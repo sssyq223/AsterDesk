@@ -300,7 +300,12 @@ export function createAssistantController(deps: AssistantControllerDependencies)
   };
   const core = new AssistantTasks(new FileTaskStore(join(deps.dataDir, "assistant", "tasks.json")), {
     now, getLocale: deps.getLocale, tickChanged: panelChanged,
-    candidates: task => sessionCandidates(task.projectPath, task.sourceSessionId, task.workSessionId, task.phase === "work" ? task.initialSessionId ?? undefined : undefined),
+    candidates: task => sessionCandidates(
+      task.projectPath,
+      task.sourceSessionId,
+      task.phase === "review" ? task.workSessionId : undefined,
+      task.phase === "work" ? (task.initialSessionId ?? (task.recurrence ? task.workSessionId : undefined)) : undefined,
+    ),
     dispatch: async (task, key) => {
       let r = registration(task.id); if (!r.activated || r.cancelled) throw Error("Task registration is inactive");
       if ((r.input.independentReview ?? true) !== (task.independentReview ?? true)) throw Error("Task review authorization mismatch");
@@ -387,7 +392,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const createdAt = new Date(now()).toISOString();
       const appendWorkPill = async () => {
         if (!task.receipt) return;
-        const action = task.initialSessionId ? "send" : "spawn";
+        const action = (task.selectedSessionId || task.initialSessionId) ? "send" : "spawn";
         const pillMessage: UiMessage = {
           id: `${idempotencyKey}:pill`,
           role: "tool",

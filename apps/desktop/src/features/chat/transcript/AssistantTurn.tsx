@@ -71,7 +71,6 @@ import { TurnProcess } from "./TurnProcess";
 import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
 import {
   AssistantMemorySavedTags,
-  AssistantQuickReplyBar,
   AssistantReactionWrap,
   AssistantReminderBubbleActions,
 } from "./AssistantBubbleExtras";
@@ -339,7 +338,7 @@ export const TranscriptRow = memo(function TranscriptRow({
 export const AssistantTurn = memo(function AssistantTurn({
   entry,
   isActive,
-  isLatestSettledTurn = false,
+  isLatestSettledTurn: _isLatestSettledTurn = false,
   currentProgressTaskId,
   runtimeActivity,
   hideProcessHeader = false,
@@ -668,11 +667,7 @@ export const AssistantTurn = memo(function AssistantTurn({
           <div className="assistant-chat-replies">
             {(() => {
               const visibleParts = assistantVisibleParts(displayParts, { active: isActive });
-              const replyMessages = visibleParts
-                .filter((p): p is { kind: "message"; message: UiMessage } => p.kind === "message" && p.message.role !== "user")
-                .map((p) => p.message);
               const animateBubble = Boolean(liveBubbleMotionRef.current);
-              const lastReplyMessage = replyMessages.at(-1);
               const showWaitingBubble = shouldShowAssistantWaitingBubble(displayParts, {
                 isActive,
                 hasAnchor: Boolean(entry.anchorId),
@@ -723,9 +718,6 @@ export const AssistantTurn = memo(function AssistantTurn({
                   {showWaitingBubble ? <AssistantWaitingBubble /> : null}
                   {!isActive ? (
                     <AssistantMemorySavedTags sessionId={decisionSessionId} parts={entry.parts} />
-                  ) : null}
-                  {isLatestSettledTurn && !isActive && lastReplyMessage && lastReplyMessage.status !== "streaming" ? (
-                    <AssistantQuickReplyBar messageId={lastReplyMessage.id} content={lastReplyMessage.content} />
                   ) : null}
                 </>
               );

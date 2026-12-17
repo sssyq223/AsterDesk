@@ -342,6 +342,24 @@ export class AssistantTasks {
       // New registrations carry the user's choice from the first confirmation.
       // Missing means a legacy task: preserve its existing selection barrier.
       if (task.initialSessionId !== undefined && (task.initialSessionId === null || task.phase === "review")) {
+        // Recurring scheduled tasks reuse their own prior worker session when it is
+        // still available and idle, keeping cycle continuity without spawning duplicate
+        // sidebar sessions; fall back to spawning fresh if deleted, archived, or busy.
+        if (task.phase === "work" && task.recurrence && task.workSessionId) {
+          const reusablePrior = (await this.ports.candidates(copy(task))).find(
+            row => row.reusable && row.sessionId === task.workSessionId && (task.projectPath ? row.projectPath === task.projectPath : !row.projectPath) && row.sessionId !== task.sourceSessionId,
+          );
+          await this.update(task.id, row => {
+            row.selectedSessionId = reusablePrior?.sessionId;
+            row.candidates = undefined;
+            this.transition(
+              row,
+              "dispatching",
+              reusablePrior ? "周期派工复用上次工作会话" : "上次周期工作会话不可复用，新建工作会话",
+            );
+          });
+          return;
+        }
         await this.update(task.id, row => {
           row.selectedSessionId = undefined; row.candidates = undefined;
           this.transition(row, "dispatching", task.phase === "review" ? "按已确认授权新建独立评审会话" : "按首次确认的选择新建工作会话");

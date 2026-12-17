@@ -102,11 +102,19 @@ async function makeControllerFixture(t) {
         if (!receipts.has(input.idempotencyKey)) {
           seq++;
           const receipt = { sessionId: input.sessionId || `worker-${seq}`, messageId: `msg-${seq}` };
+          const grant = grants.get(grantId);
+          if (!sessions.some(s => s.id === receipt.sessionId)) {
+            sessions.push({
+              id: receipt.sessionId,
+              ...(grant.projectPath ? { projectPath: grant.projectPath } : {}),
+              title: input.title || 'Worker',
+            });
+          }
           receipts.set(input.idempotencyKey, receipt);
           receiptOwners.set(input.idempotencyKey, grantId);
           messages.set(receipt.messageId, {
             id: receipt.messageId,
-            sourceSessionId: grants.get(grantId).sourceSessionId,
+            sourceSessionId: grant.sourceSessionId,
             targetSessionId: receipt.sessionId,
             pluginId: 'asterdesk.desktop-assistant',
             kind: 'task',
@@ -497,6 +505,8 @@ test('recurring scheduled dispatch re-arms across occurrences, renews expired gr
   assert.equal(task.state, 'running');
   assert.equal(task.occurrence, 0);
   const firstKey = f.dispatchRequests[0].input.idempotencyKey;
+  const firstSessionId = task.receipt.sessionId;
+  assert.equal(f.dispatchRequests[0].input.sessionId, undefined);
 
   // Complete occurrence 0 -> automatically re-arms to Monday 2026-12-21 09:00 with occurrence = 1!
   const msg0 = f.messages.get(task.receipt.messageId);
@@ -505,13 +515,15 @@ test('recurring scheduled dispatch re-arms across occurrences, renews expired gr
   task = (await f.controller.snapshot()).tasks[0];
   assert.equal(task.state, 'scheduled');
   assert.equal(task.occurrence, 1);
+  assert.equal(task.workSessionId, firstSessionId);
   assert.equal(task.startAt, Date.parse('2026-12-21T09:00:00+08:00'));
   assert.equal(task.receipt, undefined);
   assert.equal(task.selectedSessionId, undefined);
   // Occurrence 0 emitted started pill + completed pill.
   assert.equal(f.appendedMessages.filter(m => m.message.id.endsWith(':pill')).length, 2);
 
-  // Simulate initial grant expiring before occurrence 1 -> controller renews grant cleanly.
+  // Simulate initial grant expiring before occurrence 1 -> controller renews grant cleanly
+  // AND reuses the prior recurring worker session instead of spawning a duplicate!
   const initialGrant = f.grants.get(task.id);
   initialGrant.expiresAt = Date.parse('2026-12-20T09:00:00+08:00');
   f.setTime(Date.parse('2026-12-21T09:00:00+08:00'));
@@ -519,6 +531,8 @@ test('recurring scheduled dispatch re-arms across occurrences, renews expired gr
   await f.controller.tick();
   task = (await f.controller.snapshot()).tasks[0];
   assert.equal(task.state, 'running');
+  assert.equal(f.dispatchRequests[1].input.sessionId, firstSessionId);
+  assert.equal(task.receipt.sessionId, firstSessionId);
   assert.equal(f.grantRequests.length, 2);
   assert.equal(f.grantRequests[1].taskId, `${task.id}:occ:1`);
   assert.equal(f.grantRequests[1].allowProjectless, true);
