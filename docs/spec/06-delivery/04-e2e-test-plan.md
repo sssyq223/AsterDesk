@@ -1,5 +1,23 @@
 # 04. E2E Test Plan
 
+### E2E-session-delete-cascade-indexes (2026-12-17)
+
+- Preconditions: isolated temporary host data; no live provider or user profile.
+- Steps: run the host `session_delete_index_tests` and database migration tests;
+  delete a 128-turn session alongside 4096 unrelated messages. Upgrade a v28
+  fixture containing a transcript and settings, reopen, delete it and reopen
+  again. Test a failed upgrade and known v29/v30 preview compatibility. Run
+  `node scripts/e2e-smoke.mjs` against the task host to exercise create, append,
+  delete, read, and project-removal RPC wiring.
+- Expected: fewer than 10,000 SQLite full-scan steps for the cascade, unrelated
+  messages retained, no foreign-key violations, readable pre-upgrade backup,
+  rollback on upgrade failure, no deleted-session resurrection, and preview
+  stamps/team data preserved. No timeout/capacity-limit increase is required.
+- Specs: `03-runtime/04-data-storage.md`, `03-runtime/10-session-state-machine.md`.
+- Acceptance: storage regression, migration/compatibility tests and isolated
+  protocol smoke pass. The full-scan regression fails on the pre-fix schema.
+- Milestone: maintenance. Status: automated.
+
 ### E2E-chat-external-file-reveal (2026-12-16)
 
 Run `node --import ./test/helpers/test-env.mjs --test
@@ -10048,6 +10066,7 @@ errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.m
 | F — Persistence (project delete) | E2E-PROJECT-delete-removes-project-and-owned-sessions |
 | Quality (project delete) | E2E-PROJECT-delete-removes-project-and-owned-sessions |
 | Quality (two-click delete) | E2E-SESSION-two-click-delete-arms-first |
+| F — Persistence / Quality (session cascade deletion) | E2E-session-delete-cascade-indexes |
 | Security (plugin real-time capabilities) | E2E-PLUGIN-global-shortcut-owns-only-its-own-command, E2E-PLUGIN-permission-gate-for-real-time-capabilities, E2E-PLUGIN-background-audio-and-realtime-connection |
 | C — Conversation & stream (disclosure reading position) | E2E-CHAT-disclosure-toggle-keeps-reading-position |
 | E — Tools & permissions (disclosure reading position) | E2E-CHAT-disclosure-toggle-keeps-reading-position |
@@ -10082,6 +10101,7 @@ errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.m
 | Trusted extensions (R7 v1) | E2E-241, E2E-242, E2E-HOOKS-context-every-request, E2E-TRUSTED-EXTENSION-custom-agent-stream-and-binding, E2E-243, E2E-244, E2E-245, E2E-PLUGIN-imported-pi-package-skills, E2E-PLUGIN-import-extension-installs-dependencies, E2E-PLUGIN-import-extension-reports-missing-dependency, E2E-PLUGIN-declared-provider-appears-in-the-native-provider-list |
 | M6+ (Project delete) | E2E-PROJECT-delete-removes-project-and-owned-sessions |
 | M6+ (Two-click delete) | E2E-SESSION-two-click-delete-arms-first |
+| Maintenance (session cascade deletion) | E2E-session-delete-cascade-indexes |
 | C — Conversation & stream (model fallback) | E2E-SUBAGENT-ordered-model-fallback-preserves-work |
 | Quality (model fallback isolation) | E2E-SUBAGENT-ordered-model-fallback-preserves-work |
 | C — Conversation & stream (legacy subagent turn limit) | E2E-SUBAGENT-legacy-turn-limit-frontmatter-is-ignored |

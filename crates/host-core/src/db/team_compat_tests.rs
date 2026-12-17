@@ -3,7 +3,8 @@ use crate::{session_search, sessions, turn_queue};
 
 fn fixture(path: &Path, version: i64) {
     let db = Database::open(path).unwrap();
-    assert_eq!(schema_version(db.conn()), 28);
+    assert_eq!(schema_version(db.conn()), super::SCHEMA_VERSION);
+    db.conn().execute_batch("DROP INDEX idx_messages_turn; DROP INDEX idx_notifications_session; DROP INDEX idx_task_runs_session;").unwrap();
     db.conn()
         .execute_batch(match version {
             29 => include_str!("fixtures/team_v29.sql"),
@@ -46,6 +47,17 @@ fn opens_team_previews_without_changing_storage_or_running_team_work() {
         let path = dir.path().join("pi.sqlite");
         fixture(&path, version);
         let db = Database::open(&path).unwrap();
+        assert_eq!(
+            db.conn()
+                .query_row(
+                    "SELECT count(*) FROM sqlite_schema WHERE type='index' AND name IN
+             ('idx_messages_turn','idx_notifications_session','idx_task_runs_session')",
+                    [],
+                    |row| row.get::<_, i64>(0)
+                )
+                .unwrap(),
+            3
+        );
         let visible = sessions::list_sessions(&db).unwrap();
         assert_eq!(visible.len(), 1);
         assert_eq!(visible[0].id, "shared");
@@ -131,7 +143,7 @@ fn opens_team_previews_without_changing_storage_or_running_team_work() {
 
 #[test]
 fn rejects_unrecognized_schema_before_boot_maintenance() {
-    for (actual, stamp) in [(28, 29), (29, 30), (30, 29), (30, 31), (30, 30)] {
+    for (actual, stamp) in [(28, 29), (29, 30), (30, 29), (30, 32), (30, 30)] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("pi.sqlite");
         if actual > 28 {
