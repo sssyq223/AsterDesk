@@ -4,7 +4,7 @@ import { AssistantWaitingBubble } from "./AssistantWaitingBubble";
 import { DecisionHistory } from "../../../components/DecisionHistory";
 import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
 import { assistantVisibleParts } from "./assistant-visible-parts";
-import { shouldShowAssistantWaitingBubble, splitAssistantTurnBubbles } from "./assistant-bubbles";
+import { shouldShowAssistantWaitingBubble } from "./assistant-bubbles";
 import { AssistantTimeMarker, WorkVisibilityContext } from "./AssistantTimeMarker";
 import {
   Fragment,
@@ -15,7 +15,6 @@ import {
   useLayoutEffect,
   useState,
   useContext,
-  type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
@@ -672,14 +671,8 @@ export const AssistantTurn = memo(function AssistantTurn({
               const replyMessages = visibleParts
                 .filter((p): p is { kind: "message"; message: UiMessage } => p.kind === "message" && p.message.role !== "user")
                 .map((p) => p.message);
-              const replyInputs = replyMessages.map((m) => ({
-                content: m.content,
-                streaming: m.status === "streaming",
-              }));
-              const splitByReply = splitAssistantTurnBubbles(replyInputs);
               const animateBubble = Boolean(liveBubbleMotionRef.current);
               const lastReplyMessage = replyMessages.at(-1);
-              let replyCursor = 0;
               const showWaitingBubble = shouldShowAssistantWaitingBubble(displayParts, {
                 isActive,
                 hasAnchor: Boolean(entry.anchorId),
@@ -701,70 +694,23 @@ export const AssistantTurn = memo(function AssistantTurn({
                   ) : part.message.role === "user" ? (
                     <MessageRow key={part.message.id} message={part.message} isRunning={isActive} />
                   ) : (() => {
-                    const bubbles = splitByReply[replyCursor++] ?? [part.message.content];
                     const hoverTitle = formatChatTimestamp(part.message.createdAt, i18n?.resolvedLanguage ?? i18n?.language)?.full;
                     const reactionDisabled = isActive || part.message.status === "streaming";
-                    if (bubbles.length <= 1) {
-                      return (
-                        <Fragment key={part.message.id}>
-                          <AssistantTimeMarker messageId={part.message.id} />
-                          <AssistantReactionWrap messageId={part.message.id} disabled={reactionDisabled}>
-                            <div
-                              className="assistant-chat-bubble"
-                              title={hoverTitle}
-                              tabIndex={0}
-                              data-bubble-enter={animateBubble ? "true" : undefined}
-                              data-assistant-quote-id={part.message.id}
-                              data-assistant-execution={entry.requestId ?? entry.id}
-                            >
-                              <StreamingAssistantMessage message={part.message} isActive={isActive} />
-                            </div>
-                          </AssistantReactionWrap>
-                          {!reactionDisabled ? (
-                            <AssistantReminderBubbleActions
-                              messageId={part.message.id}
-                              content={part.message.content}
-                            />
-                          ) : null}
-                        </Fragment>
-                      );
-                    }
                     return (
                       <Fragment key={part.message.id}>
                         <AssistantTimeMarker messageId={part.message.id} />
-                        {bubbles.map((segment, segmentIndex) => {
-                          const isFinalBubble = segmentIndex === bubbles.length - 1;
-                          const bubbleStyle = animateBubble
-                            ? ({ "--assistant-bubble-delay": `${Math.min(segmentIndex, 3) * 95}ms` } as CSSProperties)
-                            : undefined;
-                          const bubbleNode = (
-                            <div
-                              key={`${part.message.id}:bubble:${segmentIndex}`}
-                              className="assistant-chat-bubble"
-                              style={bubbleStyle}
-                              title={hoverTitle}
-                              data-bubble-part={segmentIndex}
-                              data-bubble-enter={animateBubble ? "true" : undefined}
-                              data-assistant-quote-id={part.message.id}
-                              tabIndex={0}
-                              data-assistant-execution={entry.requestId ?? entry.id}
-                            >
-                              <StreamingAssistantMessage
-                                message={{ ...part.message, content: segment }}
-                                isActive={isActive && isFinalBubble}
-                              />
-                            </div>
-                          );
-                          return isFinalBubble ? (
-                            <AssistantReactionWrap
-                              key={`${part.message.id}:bubble:${segmentIndex}`}
-                              messageId={part.message.id}
-                              disabled={reactionDisabled}
-                            >
-                              {bubbleNode}
-                            </AssistantReactionWrap>
-                          ) : bubbleNode;
-                        })}
+                        <AssistantReactionWrap messageId={part.message.id} disabled={reactionDisabled}>
+                          <div
+                            className="assistant-chat-bubble"
+                            title={hoverTitle}
+                            tabIndex={0}
+                            data-bubble-enter={animateBubble ? "true" : undefined}
+                            data-assistant-quote-id={part.message.id}
+                            data-assistant-execution={entry.requestId ?? entry.id}
+                          >
+                            <StreamingAssistantMessage message={part.message} isActive={isActive} />
+                          </div>
+                        </AssistantReactionWrap>
                         {!reactionDisabled ? (
                           <AssistantReminderBubbleActions
                             messageId={part.message.id}
