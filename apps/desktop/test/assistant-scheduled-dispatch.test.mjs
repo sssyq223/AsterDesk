@@ -8,6 +8,8 @@ import { createRequire } from 'node:module';
 register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
 const { createAssistantController } = await import('../electron/main/services/assistant-controller.ts');
 const { MISSED_SCHEDULE_GRACE_MS } = await import('../electron/main/services/assistant-tasks.ts');
+const { assistantWorkLink } = await import('@asterdesk/chat-ui/assistant-work');
+const { createReminderDeliveryHandler } = await import('../src/lib/assistant-reminder-delivery.ts');
 const require = createRequire(import.meta.url);
 const { createActions } = require('../../../plugins/session-orchestrator-local/actions.js');
 
@@ -182,30 +184,47 @@ test('scheduled proposal freezes startAt/model/thinkingLevel, waits until due, d
   // At 02:45 (15m overdue, inside 30m grace): auto-catches up and dispatches!
   f.setTime(startAtMs + 15 * 60_000);
   await f.controller.tick(); // scheduled -> pending -> selecting -> dispatching
-  await f.controller.tick(); // dispatching -> running + chat started notice
+  await f.controller.tick(); // dispatching -> running + work pill + chat started notice
   task = (await f.controller.snapshot()).tasks[0];
   assert.equal(task.state, 'running');
   assert.equal(task.modelKey, 'cn/deepseek-reasoner');
   assert.equal(task.thinkingLevel, 'high');
   assert.equal(task.permissionCeiling, 'accept-edits');
   assert.equal(f.receipts.size, 1);
-  assert.equal(f.appendedMessages.length, 1);
-  assert.match(f.appendedMessages[0].message.content, /已到点启动/);
+  assert.equal(f.appendedMessages.length, 2);
+  // First appended message is the live SessionTask work pill receipt!
+  const pillLink = assistantWorkLink(f.appendedMessages[0].message);
+  assert.ok(pillLink);
+  assert.equal(pillLink.sessionId, task.receipt.sessionId);
+  assert.equal(pillLink.messageId, task.receipt.messageId);
+  assert.equal(pillLink.title, '合并分支并解决冲突');
+  assert.match(f.appendedMessages[1].message.content, /已到点启动/);
 
-  // Worker completes -> pushes completion summary to assistant chat once.
+  // Live renderer delivery handler accepts both the tool pill (silent) and assistant notice (toast).
+  let liveState = { activeSessionId: 'assistant', messages: [] };
+  const toasts = [];
+  const receive = createReminderDeliveryHandler({
+    update: updater => { liveState = updater(liveState); },
+    notify: text => toasts.push(text),
+  });
+  for (const item of f.deliveredMessages) receive(item);
+  assert.equal(liveState.messages.length, 2);
+  assert.equal(toasts.length, 1);
+
+  // Worker completes -> auto-completes directly (no待验收 nag) and pushes completion summary once.
   const workMsg = f.messages.get(task.receipt.messageId);
   workMsg.status = 'completed';
   workMsg.result = '已合并分支，2 处冲突已解决，所有测试通过。';
   await f.controller.tick();
   task = (await f.controller.snapshot()).tasks[0];
-  assert.equal(task.state, 'needs_confirmation');
-  assert.equal(f.appendedMessages.length, 2);
-  assert.match(f.appendedMessages[1].message.content, /已完成/);
-  assert.match(f.appendedMessages[1].message.content, /所有测试通过/);
+  assert.equal(task.state, 'completed');
+  assert.equal(f.appendedMessages.length, 3);
+  assert.match(f.appendedMessages[2].message.content, /已完成/);
+  assert.match(f.appendedMessages[2].message.content, /所有测试通过/);
 
   // Another tick does not duplicate the chat notice.
   await f.controller.tick();
-  assert.equal(f.appendedMessages.length, 2);
+  assert.equal(f.appendedMessages.length, 3);
 });
 
 test('scheduled task missed by > 30 minutes pauses for confirmation, notifies chat, and supports reschedule + run_now', async t => {

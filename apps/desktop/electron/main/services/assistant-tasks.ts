@@ -370,6 +370,10 @@ export class AssistantTasks {
         }
         row.workSummary = row.summary;
         if (row.independentReview === false) {
+          if (row.startAt !== undefined) {
+            this.transition(row, "completed", "定时派工已完成");
+            return;
+          }
           this.transition(row, "needs_confirmation", catalogs[resolveLocale(this.ports.getLocale?.())].assistantPanel.workReceived);
           return;
         }
@@ -377,7 +381,7 @@ export class AssistantTasks {
         row.dispatchKey = row.id + ":review:0";
         this.transition(row, "selecting", "工作会话已结束，安排独立评审，尚未认定任务完成");
       });
-      if (canAcceptAssistantTask(updated)) {
+      if (updated.state === "completed" || canAcceptAssistantTask(updated)) {
         await this.emitScheduledChatNotice(updated, "completed", `task-notice:${task.id}:completed:${updated.phase}:${updated.attempt}`);
       }
       return;

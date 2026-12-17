@@ -320,6 +320,28 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     notifyChat: async ({ kind, task, idempotencyKey }) => {
       const client = deps.host();
       if (!client) return;
+      const createdAt = new Date(now()).toISOString();
+      if (kind === "started" && task.receipt) {
+        const action = task.initialSessionId ? "send" : "spawn";
+        const pillMessage: UiMessage = {
+          id: `${idempotencyKey}:pill`,
+          role: "tool",
+          status: "complete",
+          toolStatus: "success",
+          toolName: "plugin_pi_session_orchestrator_SessionTask",
+          toolArgs: { action, title: task.title },
+          toolResult: JSON.stringify({
+            accepted: true,
+            action,
+            sessionId: task.receipt.sessionId,
+            messageId: task.receipt.messageId,
+          }),
+          content: "",
+          createdAt,
+        };
+        await client.call("session.appendMessage", { sessionId: task.sourceSessionId, message: pillMessage });
+        try { deps.reminderDelivered?.(task.sourceSessionId, pillMessage); } catch (error) { deps.log(error); }
+      }
       const modelMeta = [
         task.initialSessionId ? "复用会话" : (task.modelKey ? task.modelKey.split("/").slice(1).join("/") : "继承模型"),
         !task.initialSessionId && task.thinkingLevel ? `思考 ${task.thinkingLevel}` : undefined,
@@ -329,10 +351,10 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         content = `定时派工「${task.title}」已到点启动${modelMeta ? `（${modelMeta}）` : ""}，完成后我会把结果发回这里。`;
       } else if (kind === "missed") {
         const scheduledStr = task.startAt ? new Date(task.startAt).toLocaleString() : "";
-        content = `原定 ${scheduledStr} 的定时派工「${task.title}」错过了超过 30 分钟，未自动补跑。可在右上角「编排总览」或「任务与汇报」中点击「立即派工」或改期。`;
+        content = `原定 ${scheduledStr} 的定时派工「${task.title}」错过了超过 30 分钟，未自动补跑。可在右上角「编排总览」中点击「立即派工」或改期。`;
       } else if (kind === "completed") {
-        const summary = (task.phase === "review" ? task.reviewSummary : task.workSummary) || task.summary || "工作会话已结束，请查看详情。";
-        content = `定时派工「${task.title}」已完成：\n\n${summary.slice(0, 1500)}\n\n可在右上角「编排总览 / 任务与汇报」中打开工作会话核验并确认完成。`;
+        const summary = (task.phase === "review" ? task.reviewSummary : task.workSummary) || task.summary || "工作会话已结束，请点击原会话查看详情。";
+        content = `定时派工「${task.title}」已完成：\n\n${summary.slice(0, 1500)}`;
       } else {
         content = `定时派工「${task.title}」需要你处理：${task.reason || "执行暂停或失败，请查看工作会话。"}`;
       }
@@ -340,7 +362,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         id: idempotencyKey,
         role: "assistant",
         status: "complete",
-        createdAt: new Date(now()).toISOString(),
+        createdAt,
         content,
       };
       await client.call("session.appendMessage", { sessionId: task.sourceSessionId, message });

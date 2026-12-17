@@ -251,11 +251,12 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
                   (task.state === "paused" && task.pausedState === "scheduled") ||
                   (task.state === "needs_confirmation" && task.resumeState === "pending" && !task.receipt);
                 const editingTime = rescheduleTaskId === task.id;
+                const modelDisplay = task.modelKey ? task.modelKey.split("/").slice(1).join("/") || task.modelKey : undefined;
                 const specMeta = [
                   task.startAt ? `定时：${date(task.startAt)}` : undefined,
-                  task.initialSessionId ? "复用指定会话" : (task.modelKey ? `模型：${task.modelKey}` : undefined),
+                  task.initialSessionId ? "复用指定会话" : (modelDisplay ? `模型：${modelDisplay}` : undefined),
                   !task.initialSessionId && task.thinkingLevel ? `思考：${formatThinkingLevelLabel(task.thinkingLevel)}` : undefined,
-                  task.permissionCeiling ? `权限上限：${formatPermissionModeLabel(task.permissionCeiling)}` : undefined,
+                  task.permissionCeiling ? `权限：${formatPermissionModeLabel(task.permissionCeiling)}` : undefined,
                 ].filter(Boolean).join(" · ");
                 return <article key={task.id}
                   ref={task.id === initialTaskId ? initialTask : undefined}
@@ -265,10 +266,8 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
                   <div className="assistant-task-heading"><strong>{task.title}</strong><span>{t(assistantTaskStatusKey(task))}</span></div>
                   <small>{task.projectPath}</small>
                   {specMeta && <small>{specMeta}</small>}
-                  <p>{task.reason}</p>
                   <div className="assistant-task-actions">
-                    <Button disabled={busy} onClick={() => void run(() => navigate(task.sourceSessionId))}>助手会话</Button>
-                    {task.workSessionId && <Button disabled={busy} onClick={() => void run(() => navigate(task.workSessionId!))}>工作会话</Button>}
+                    {task.workSessionId && <Button variant="primary" disabled={busy} onClick={() => void run(() => navigate(task.workSessionId!))}>打开工作会话</Button>}
                     {task.phase === "review" && task.receipt && <Button disabled={busy} onClick={() => void run(() => navigate(task.receipt!.sessionId))}>评审会话</Button>}
                     {canScheduleManage && <Button variant="primary" disabled={busy} onClick={() => control(task, "run_now")}>立即派工</Button>}
                     {canScheduleManage && <Button disabled={busy} onClick={() => {
@@ -294,7 +293,6 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
                     </div>
                   )}
                   {task.state === "needs_confirmation" && task.candidates && <div className="assistant-candidates"><p>请选择要复用的上下文，或新建独立会话：</p>{task.candidates.map(candidate => <Button key={candidate.sessionId} disabled={busy} onClick={() => control(task, "resume", { sessionId: candidate.sessionId })}>{candidate.summary}</Button>)}<Button disabled={busy} onClick={() => control(task, "resume")}>新开会话</Button></div>}
-                  <details><summary>任务详情与记录</summary><p>{task.objective}</p><p>验收：{task.acceptance}</p>{task.startAt && <p>预定派工：{date(task.startAt)}</p>}<p>汇报：{date(task.reportAt)} {task.reported ? "（已保存汇报）" : ""}</p>{task.retryAt && <p>下次重试：{date(task.retryAt)}</p>}{task.lastError && <p>{task.lastError}</p>}{task.reportError && <p>{task.reportError}</p>}{task.workSummary && <><h4>工作摘要</h4><pre>{task.workSummary}</pre></>}{task.reviewSummary && <><h4>评审摘要</h4><pre>{task.reviewSummary}</pre></>}{task.events.slice(-12).map((event, index) => <p key={index}><small>{date(event.at)} · {event.note}</small></p>)}</details>
                 </article>;
               })}
             </section>

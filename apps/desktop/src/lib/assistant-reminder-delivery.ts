@@ -31,8 +31,12 @@ export function createReminderDeliveryHandler(ports: {
   const seen = new Set<string>();
   return (delivery: ReminderDelivery) => {
     const { message } = delivery;
-    if (!message.id.startsWith("assistant-reminder:") || message.role !== "assistant" || message.status !== "complete") return;
+    const isReminder = message.id.startsWith("assistant-reminder:") && message.role === "assistant" && message.status === "complete";
+    const isTaskNotice = message.id.startsWith("task-notice:") &&
+      ((message.role === "assistant" && message.status === "complete") || message.role === "tool");
+    if (!isReminder && !isTaskNotice) return;
     ports.update(state => mergeReminderDelivery(state, delivery));
+    if (message.role !== "assistant") return;
     const key = JSON.stringify([delivery.sessionId, message.id]);
     if (seen.has(key)) return;
     seen.add(key);
