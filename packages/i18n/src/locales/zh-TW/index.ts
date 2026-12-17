@@ -1088,6 +1088,10 @@ export const zhTW = {
   },
   settings: {
     "audioTitle": "音訊",
+    audioEdit: "編輯音訊服務",
+    audioDefaultVoice: "預設音色",
+    audioVoiceName: "音色名稱",
+    audioAddVoice: "新增音色",
     "audioDesc": "設定個人助理自主傳送語音訊息所用的服務，仍可正常回覆文字。",
     "audioEndpoint": "介面位址",
     "audioKeyHelp": "留空保留已儲存的金鑰。更換介面位址時請填寫新金鑰。",

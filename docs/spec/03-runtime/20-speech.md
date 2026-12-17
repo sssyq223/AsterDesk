@@ -77,6 +77,14 @@ unregisters.
 
 Settings → **Audio** independently configures endpoint, API key, built-in
 protocol, model id and optional voice id. It has no chat provider or model picker.
+The page summarizes the service and default voice; an edit dialog stages changes
+until Save. Up to 32 named voice presets (unique ids, names up to 80 characters,
+ids up to 64 characters) are saved in the same encrypted record. `voice` is the
+default id and must belong to `voices` when a list is supplied; an empty default
+uses provider behavior. Legacy single `voice` configurations remain readable and
+are presented as one preset on edit. Deleting the default clears the selection.
+Both runtime and reverse-RPC host policy allow `send_voice` only for the trusted
+assistant identity. Ordinary sessions cannot bypass this through `tools.execute`.
 The record is saved through the host's encrypted secret mechanism, separately
 from `AppSettings.speech`. Public reads return only configuration plus `hasKey`.
 Blank keys retain the previous credential; a changed endpoint requires a new key

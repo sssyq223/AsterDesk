@@ -922,6 +922,10 @@ export const ko = {
   },
   settings: {
     "audioTitle": "오디오",
+    audioEdit: "오디오 서비스 편집",
+    audioDefaultVoice: "기본 음성",
+    audioVoiceName: "음성 이름",
+    audioAddVoice: "음성 추가",
     "audioDesc": "개인 어시스턴트가 선택하여 보내는 음성 메시지 서비스를 설정합니다. 텍스트 답장도 사용할 수 있습니다.",
     "audioEndpoint": "엔드포인트",
     "audioKeyHelp": "비워 두면 저장된 키를 유지합니다. 엔드포인트를 변경할 때는 새 키를 입력하세요.",

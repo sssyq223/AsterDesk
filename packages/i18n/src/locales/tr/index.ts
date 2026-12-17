@@ -922,6 +922,10 @@ export const tr = {
   },
   settings: {
     "audioTitle": "Ses",
+    audioEdit: "Ses hizmetini düzenle",
+    audioDefaultVoice: "Varsayılan ses",
+    audioVoiceName: "Ses adı",
+    audioAddVoice: "Ses ekle",
     "audioDesc": "Kişisel asistanınızın seçtiği sesli mesajlar için hizmeti yapılandırın. Metin yanıtları kullanılabilir.",
     "audioEndpoint": "Uç nokta",
     "audioKeyHelp": "Kayıtlı anahtarı korumak için boş bırakın. Uç nokta değiştiğinde yeni bir anahtar girin.",

@@ -17,6 +17,19 @@ function harness() {
   } };
   return { store: createAudioConfigStore(() => host), host, calls };
 }
+test("named voices survive reload and default changes without changing the credential", async () => {
+  const { store, host } = harness();
+  const voices = [{ name: "Sarah", id: "sarah" }, { name: "Alice", id: "alice" }];
+  await store.set({ ...config, voice: "sarah", voices });
+  const reloaded = createAudioConfigStore(() => host);
+  assert.deepEqual((await reloaded.get()).voices, voices);
+  await reloaded.set({ ...config, apiKey: "", voice: "alice", voices });
+  assert.equal((await reloaded.read()).voice, "alice");
+  assert.equal((await reloaded.read()).apiKey, config.apiKey);
+  assert.throws(() => parseAudioConfig({ ...config, voices }), /Default voice/);
+  assert.throws(() => parseAudioConfig({ ...config, voice: "sarah", voices: [voices[0], voices[0]] }), /Duplicate/);
+  assert.equal(parseAudioConfig(config).voice, "speaker");
+});
 test("Audio config uses host encrypted credentials, reloads, and never returns the key", async () => {
   const { store, host, calls } = harness();
   assert.equal(await store.get(), null);

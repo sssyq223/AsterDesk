@@ -913,6 +913,10 @@ export const es = {
   },
   "settings": {
     "audioTitle": "Audio",
+    audioEdit: "Editar servicio de audio",
+    audioDefaultVoice: "Voz predeterminada",
+    audioVoiceName: "Nombre de voz",
+    audioAddVoice: "Añadir voz",
     "audioDesc": "Configura el servicio para los mensajes de voz que elija tu asistente personal. Las respuestas de texto siguen disponibles.",
     "audioEndpoint": "Punto de conexión",
     "audioKeyHelp": "Déjalo vacío para conservar la clave guardada. Introduce una clave nueva al cambiar el punto de conexión.",

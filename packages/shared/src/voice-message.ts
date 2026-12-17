@@ -6,6 +6,7 @@ export type AudioConfig = {
   protocol: BuiltinSpeechProtocolId;
   modelId: string;
   voice?: string;
+  voices?: Array<{ name: string; id: string }>;
 };
 export type AudioConfigPublic = AudioConfig & { hasKey: boolean };
 export type AudioConfigInput = AudioConfig & { apiKey?: string };
@@ -30,7 +31,7 @@ export const MAX_VOICE_AUDIO_BYTES = 25_000_000;
 export function parseAudioConfig(value: unknown): AudioConfigInput {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid audio configuration");
   const raw = value as Record<string, unknown>;
-  if (Object.keys(raw).some(key => !["endpoint", "protocol", "modelId", "voice", "apiKey"].includes(key))) throw new Error("Unknown audio configuration field");
+  if (Object.keys(raw).some(key => !["endpoint", "protocol", "modelId", "voice", "voices", "apiKey"].includes(key))) throw new Error("Unknown audio configuration field");
   const string = (field: string, max: number, required = false) => {
     const item = raw[field];
     if (item === undefined && !required) return undefined;
@@ -46,8 +47,20 @@ export function parseAudioConfig(value: unknown): AudioConfigInput {
   const modelId = string("modelId", 256, true)!;
   const voice = string("voice", 64);
   const apiKey = string("apiKey", 8192);
+  let voices: AudioConfig["voices"];
+  if (raw.voices !== undefined) {
+    if (!Array.isArray(raw.voices) || raw.voices.length > 32) throw new Error("Invalid voice list");
+    voices = raw.voices.map(value => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid voice preset");
+      const item = value as Record<string, unknown>;
+      if (Object.keys(item).some(key => key !== "name" && key !== "id") || typeof item.name !== "string" || typeof item.id !== "string" || !item.name.trim() || item.name.length > 80 || !item.id.trim() || item.id.length > 64) throw new Error("Invalid voice preset");
+      return { name: item.name.trim(), id: item.id.trim() };
+    });
+    if (new Set(voices.map(item => item.id)).size !== voices.length) throw new Error("Duplicate voice id");
+    if (voice && !voices.some(item => item.id === voice)) throw new Error("Default voice must be saved");
+  }
   return { endpoint: url.toString().replace(/\/+$/, ""), protocol: protocol as BuiltinSpeechProtocolId, modelId,
-    ...(voice ? { voice } : {}), ...(apiKey !== undefined ? { apiKey } : {}) };
+    ...(voices ? { voices } : {}), ...(voice ? { voice } : {}), ...(apiKey !== undefined ? { apiKey } : {}) };
 }
 
 /** Accept only the versioned audio payload, never an arbitrary media URL. */

@@ -1092,6 +1092,10 @@ export const en = {
   },
   settings: {
     "audioTitle": "Audio",
+    audioEdit: "Edit audio service",
+    audioDefaultVoice: "Default voice",
+    audioVoiceName: "Voice name",
+    audioAddVoice: "Add voice",
     "audioDesc": "Configure speech for voice messages chosen by your personal assistant. Ordinary replies remain available as text.",
     "audioEndpoint": "Endpoint",
     "audioKeyHelp": "Leave blank to keep the saved key. Enter a new key when changing the endpoint.",

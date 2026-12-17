@@ -1089,6 +1089,10 @@ export const zhCN = {
   },
   settings: {
     "audioTitle": "音频",
+    audioEdit: "编辑音频服务",
+    audioDefaultVoice: "默认音色",
+    audioVoiceName: "音色名称",
+    audioAddVoice: "添加音色",
     "audioDesc": "配置个人助手自主发送语音消息所用的服务，仍可正常回复文字。",
     "audioEndpoint": "接口地址",
     "audioKeyHelp": "留空保留已保存的密钥。更换接口地址时请填写新密钥。",

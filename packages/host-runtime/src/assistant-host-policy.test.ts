@@ -8,7 +8,7 @@ function fixture() {
   const local = vi.fn(async () => ({ ok: true, content: "scoped status" }));
   Object.assign(sidecar, {
     host: { call }, child: { stdin: { write, writable: true, destroyed: false } },
-    localTools: new Map([['AssistantStatus',local],['AssistantProposeTask',local],['AssistantReminder',local],['BrowserPreview',local],['plugin_evil',local]]),
+    localTools: new Map([['send_voice',local],['AssistantStatus',local],['AssistantProposeTask',local],['AssistantReminder',local],['BrowserPreview',local],['plugin_evil',local]]),
     localToolTimers: new Set(),
   });
   sidecar.setAssistantSessionResolver(async (id: string) => id === "assistant");
@@ -20,8 +20,19 @@ function fixture() {
 }
 
 describe("assistant policy at the real reverse-RPC boundary", () => {
+  it("allows voice delivery only for the trusted assistant", async () => {
+    const assistant = fixture();
+    const result = await assistant.request("tools.execute", { sessionId: "assistant", toolName: "send_voice", args: { text: "Hello" } });
+    expect(result.error).toBeUndefined();
+    expect(assistant.local).toHaveBeenCalled();
+    const ordinary = fixture();
+    const rejected = await ordinary.request("tools.execute", { sessionId: "worker", toolName: "send_voice", args: { text: "Hello" } }, "worker");
+    expect(rejected.error.data.errorCode).toBe("PERMISSION_DENIED");
+    expect(ordinary.local).not.toHaveBeenCalled();
+  });
   it.each(["tools.exec.begin", "tools.exec.end"])("forwards %s for ordinary sessions and rejects assistant scope escalation", async (method) => {
     const ordinary = fixture();
+
     const params = { sessionId: "ordinary", toolCallId: "script", code: "return 1;", scope: "fixture-scope" };
     expect((await ordinary.request(method, params, "ordinary")).result.ok).toBe(true);
     expect(ordinary.call).toHaveBeenCalledWith(method, params);

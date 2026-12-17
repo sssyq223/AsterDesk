@@ -36,13 +36,13 @@ export async function enforceAssistantHostPolicy(
     denied("Cannot act as another assistant session");
   }
   if (!assistant) {
-    if (method === "tools.execute" && ["AssistantStatus", "AssistantProposeTask", "AssistantReminder"].includes(String(params.toolName))) denied("Assistant identity required");
+    if (method === "tools.execute" && ["AssistantStatus", "AssistantProposeTask", "AssistantReminder", "send_voice"].includes(String(params.toolName))) denied("Assistant identity required");
     return;
   }
   if (targetId && targetId !== caller) denied("Assistant requests must stay in their own session");
   if (typeof params.id === "string" && readsHistory && params.id !== caller) denied("Assistant history is session scoped");
   if (method === "tools.execute") {
-    if (targetId !== caller || !["AssistantStatus", "AssistantProposeTask", "AssistantReminder", "plugin_pi_session_orchestrator_SessionTask", "Read", "memory_search", "memory_recall", "memory_get", "memory_save", "memory_update", "memory_list", "memory_forget", "memory_restore"].includes(String(params.toolName))) denied("Assistant management tools only");
+    if (targetId !== caller || !["send_voice", "AssistantStatus", "AssistantProposeTask", "AssistantReminder", "plugin_pi_session_orchestrator_SessionTask", "Read", "memory_search", "memory_recall", "memory_get", "memory_save", "memory_update", "memory_list", "memory_forget", "memory_restore"].includes(String(params.toolName))) denied("Assistant tools only");
     return;
   }
   if (!maintenance.has(method)) denied("Assistant management requests only");
