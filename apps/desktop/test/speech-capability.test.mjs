@@ -58,6 +58,7 @@ function speechHarness({ transcribeProtocol = "openai_audio", synthesizeProtocol
       if (method === "providers.get") {
         return { provider: { id: "p", baseUrl: "https://api.openai.com/v1", enabled: true } };
       }
+      if (method === "secrets.getForRuntime") return { value: null };
       if (method === "providers.getSecret") return { value: "sk" };
       if (method === "session.getScratchPath") return { path: scratch };
       throw new Error(method);

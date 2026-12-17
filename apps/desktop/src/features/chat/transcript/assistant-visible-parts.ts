@@ -1,4 +1,4 @@
-import type { UiMessage } from "@asterdesk/shared";
+import { voiceMessageFromTool, type VoiceMessageResult, type UiMessage } from "@asterdesk/shared";
 import type { AssistantTurnPart } from "../../../lib/assistant-turns";
 import { assistantWorkLink, type AssistantWorkLink } from "../../../lib/assistant-work-links";
 import { isDecisionMessage } from "../../../lib/decision-record";
@@ -63,6 +63,7 @@ export function assistantToolFailure(message: UiMessage): string {
 }
 
 type AssistantVisiblePart =
+  | { kind: "voice"; message: UiMessage; voice: VoiceMessageResult }
   | { kind: "message"; message: UiMessage }
   | { kind: "error"; id: string; text: string }
   | { kind: "decision"; message: UiMessage }
@@ -114,6 +115,12 @@ export function assistantVisibleParts(
           }
           continue;
         }
+        const voice = voiceMessageFromTool(message);
+        if (voice && !seenReceipts.has(message.id)) {
+          seenReceipts.add(message.id);
+          candidates.push({ kind: "voice", message, voice });
+          continue;
+        }
         const link = assistantWorkLink(message);
         if (link && !seenReceipts.has(link.messageId)) {
           seenReceipts.add(link.messageId);
@@ -133,7 +140,7 @@ export function assistantVisibleParts(
     }
     if (active) continue;
     const recoveredLater = candidates.slice(i + 1).some(
-      next => next.kind === "work-link" || next.kind === "decision" || (next.kind === "message" && next.message.role === "assistant"),
+      next => next.kind === "voice" || next.kind === "work-link" || next.kind === "decision" || (next.kind === "message" && next.message.role === "assistant"),
     );
     if (!recoveredLater) {
       visible.push({ kind: "error", id: item.id, text: item.text });

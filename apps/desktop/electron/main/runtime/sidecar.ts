@@ -6,6 +6,8 @@ import {
   modelConfigWithBinding,
   subagentProviderLookupError,
 } from "@asterdesk/agent-runtime";
+import { createSendVoiceTool } from "../services/send-voice";
+import type { SpeechService } from "../services/speech-service";
 import { loadBuiltinSkillBody } from "../builtin-skills";
 import { registerPluginDevTools } from "../plugin-dev-tools";
 import { modelConfigFromModelsDev } from "../models-dev-catalog";
@@ -23,6 +25,7 @@ import type { RuntimeState } from "./context";
 import type { FinishTurn } from "./plans";
 
 export type SidecarRuntimeDependencies = {
+  speech: SpeechService;
   assistantReminder?: (sessionId: string, toolCallId: string, args: unknown) => Promise<unknown>;
   assistantManagementStatus?: (sessionId: string, lookup?: unknown) => Promise<unknown>;
   assistantProposeTask: (sessionId: string, toolCallId: string, args: any) => Promise<unknown>;
@@ -63,6 +66,7 @@ export type SidecarRuntimeDependencies = {
 };
 
 export function createSidecarRuntime({
+  speech,
   assistantReminder,
   assistantManagementStatus,
   assistantProposeTask,
@@ -527,6 +531,7 @@ export function createSidecarRuntime({
   // Plugin skills (D174): the model loads a declared skill document by id.
   // Served in main because the plugin runtime — and the plugin directories —
   // live here, not in host-core.
+  s.setLocalTool("send_voice", createSendVoiceTool({ isAssistantSession, speech }));
   s.setLocalTool("AssistantProposeTask", async ({ sessionId, toolCallId, args }) => ({
     ok:true, content:JSON.stringify(await assistantProposeTask(sessionId, toolCallId, args))
   }));

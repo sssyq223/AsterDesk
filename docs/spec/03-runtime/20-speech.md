@@ -32,8 +32,8 @@ app; ADR 0306. Input is capped at 25 MiB (`SPEECH_INPUT_TOO_LARGE`).
 ```
 
 Protocol ids match `^[a-z][a-z0-9._-]{0,63}$`. Absent/empty speech is a valid
-unconfigured state. Desktop voice replies consume the synthesis binding
-(ADR 0306); plugins and IPC consumers retain the independent capability.
+unconfigured state. Plugins and IPC consumers retain this capability; personal
+assistant voice messages use the independent Audio configuration (ADR 0306).
 
 ## 3. Built-in protocols
 
@@ -75,24 +75,42 @@ unregisters.
 
 ## 6. Product
 
-Settings → AI has one optional **Voice replies** card (ADR 0306) that writes
-`settings.speech.synthesize` (provider, protocol, model id, optional voice id).
-With a synthesis binding, Agent answer prose and personal-assistant reply
-bubbles show voice bars instead of text. Right-click the bar to view/hide the
-original Markdown or copy the reply. Without the binding, ordinary text is
-shown and no voice bar exists. Tool/process rows and errors remain unchanged.
-Streaming voice bars are disabled until the reply settles. Each split assistant
-bubble owns its segment's clip while retaining the original message quote id.
+Settings → **Audio** independently configures endpoint, API key, built-in
+protocol, model id and optional voice id. It has no chat provider or model picker.
+The record is saved through the host's encrypted secret mechanism, separately
+from `AppSettings.speech`. Public reads return only configuration plus `hasKey`.
+Blank keys retain the previous credential; a changed endpoint requires a new key
+when one was saved. Clearing configuration removes the credential from the record.
+HTTPS is required except on loopback. Configuration updates are serialized.
 
-Clicking a settled bar calls `speech/synthesize` and plays its bounded `dataUrl`
-in-app. Playback shows a pause icon instead of the play triangle; clicking pauses,
-and clicking again resumes the same audio at the retained position without
-resynthesis. Switching clips stops the old clip. Removing/changing the binding,
-unmounting the reply or changing sessions stops playback and invalidates pending
-results. Replies are never auto-played. Duration is unknown until audio metadata
-is available, rather than an estimated length presented as real duration.
-Other speech bindings (`transcribe`, plugin adapters) stay without a Settings
-surface (ADR 0291). Whisper / TTS models must not appear in the chat model
-picker.
+Only the trusted personal-assistant coordinator receives `send_voice({ text })`.
+The runtime catalog and main handler enforce assistant identity independently.
+Text is required, nonblank and limited to 16,000 characters; no other arguments
+are accepted. The assistant may choose to speak autonomously and may also send
+ordinary text. Missing configuration and synthesis failures are tool errors.
+Ordinary replies remain text and never gain global speech-conversion controls.
 
-v1 does not implement microphone capture, Realtime, or agent tools.
+Synthesis produces a session-scratch audio file capped at 25,000,000 bytes.
+Successful tool details contain a versioned `VoiceMessageResult` with
+`kind: "voice_message"`, `version: 1`, `path`, allowlisted `mimeType`, and `text`.
+Persistence retains the payload in `toolResult.structuredResult`; readers also
+accept runtime `toolResult.details`. A successful typed receipt projects as a
+voice bubble even with no accompanying text. No audio bytes or credentials are
+stored in the transcript. Failed/malformed results never render playable audio.
+
+`asterdesk/audio/configGet` and `asterdesk/audio/configSet` manage configuration.
+`asterdesk/audio/readVoiceMessage` accepts only session/message identities and
+returns an `app-file://voice/<sessionId>/<messageId>` URL. Playback rereads the
+canonical successful receipt and validates realpath containment within that
+session's scratch, generated file name, MIME and size before returning bytes.
+GET/HEAD and bounded byte ranges support seeking. Foreign sessions, arbitrary
+paths, outside symlinks, missing files and oversized audio are rejected.
+
+Clicking plays the saved file without resynthesis. One clip is active; pause and
+resume retain position. Switching clips, sessions or unmounting stops playback
+and invalidates pending loads. Duration comes from media metadata, and clips do
+not auto-play. Right-click offers show/hide spoken text and copy. Configuration
+changes affect future sends; saved audio stays playable across reload and after
+configuration removal. Other plugin speech bindings retain their API contracts.
+
+This feature adds no microphone capture or Realtime surface.

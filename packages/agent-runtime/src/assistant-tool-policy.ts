@@ -1,5 +1,5 @@
 /** Trusted runtime policy, never a model-supplied permission grant. */
-export const ASSISTANT_MANAGEMENT_TOOLS = ["AssistantStatus", "AssistantProposeTask", "AssistantReminder", "plugin_pi_session_orchestrator_SessionTask", "memory_search", "memory_recall", "memory_get", "memory_save", "memory_update", "memory_list", "memory_forget", "memory_restore"] as const;
+export const ASSISTANT_MANAGEMENT_TOOLS = ["send_voice", "AssistantStatus", "AssistantProposeTask", "AssistantReminder", "plugin_pi_session_orchestrator_SessionTask", "memory_search", "memory_recall", "memory_get", "memory_save", "memory_update", "memory_list", "memory_forget", "memory_restore"] as const;
 // Runtime-local interaction only: answers never grant execution permission.
 const ASSISTANT_INTERACTION_TOOLS = ["asktool"] as const;
 // Bounded read-only document inspection (plans/specs/docs) before delegating;
@@ -11,5 +11,5 @@ export function assistantToolAllowed(name: string): boolean {
     || (ASSISTANT_READONLY_TOOLS as readonly string[]).includes(name);
 }
 export function restrictAssistantTools<T extends { name: string }>(tools: T[], coordinator: boolean): T[] {
-  return coordinator ? tools.filter(tool => assistantToolAllowed(tool.name)) : tools;
+  return tools.filter(tool => coordinator ? assistantToolAllowed(tool.name) : tool.name !== "send_voice");
 }

@@ -1091,6 +1091,11 @@ export const en = {
     dismiss: "Dismiss",
   },
   settings: {
+    "audioTitle": "Audio",
+    "audioDesc": "Configure speech for voice messages chosen by your personal assistant. Ordinary replies remain available as text.",
+    "audioEndpoint": "Endpoint",
+    "audioKeyHelp": "Leave blank to keep the saved key. Enter a new key when changing the endpoint.",
+    "audioKeySaved": "Key saved",
     speechReplyTitle: "Voice replies",
     speechReplyDesc: "Synthesize assistant replies as audio. Click the play button on a reply to listen.",
     speechReplyProvider: "Provider",

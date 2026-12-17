@@ -26,6 +26,7 @@ import {
   IconSmartphone,
   IconSparkles,
   IconSubagents,
+  IconVoiceChat,
 } from "../../components/icons";
 import { MemoryManagerDialog } from "../../components/MemoryManagerDialog";
 import { AgentMcpPage } from "../../components/settings/AgentMcpPage";
@@ -219,6 +220,7 @@ export function SettingsPage() {
       // Semantic Lucide glyphs for the settings destinations.
       general: <IconSliders size={14} />,
       notifications: <IconBell size={14} />,
+      audio: <IconVoiceChat size={14} />,
       ai: <IconSparkles size={14} />,
       shortcuts: <IconKeyboard size={14} />,
       instructions: <IconFileText size={14} />,
@@ -544,9 +546,11 @@ export function SettingsPage() {
                 saveSettings={saveSettings}
               />
               {voicePlugin && <LiveVoiceSettings t={t} settings={settings} saveSettings={saveSettings} />}
-              <SpeechReplyCard settings={settings} saveSettings={saveSettings} />
+
             </div>
           )}
+
+          {tab === "audio" && <div className="settings-stack"><SpeechReplyCard /></div>}
 
           {tab === "shortcuts" && settings && (
             <div className="settings-stack">

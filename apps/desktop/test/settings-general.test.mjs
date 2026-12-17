@@ -89,11 +89,9 @@ const stylesSource = await loadStyles();
 test("Basics and AI tabs expose their respective app and AI controls", () => {
   const generalStart = settingsPageSource.indexOf('{tab === "general" && settings && (');
   const aiStart = settingsPageSource.indexOf('{tab === "ai" && settings && (');
-  const shortcutsStart = settingsPageSource.indexOf(
-    '{tab === "shortcuts" && settings && (',
-  );
+  const audioStart = settingsPageSource.indexOf('{tab === "audio"');
   const generalSource = settingsPageSource.slice(generalStart, aiStart);
-  const aiSource = settingsPageSource.slice(aiStart, shortcutsStart);
+  const aiSource = settingsPageSource.slice(aiStart, audioStart);
 
   assert.match(generalSource, /<ThemeRow /);
   assert.match(generalSource, /<LanguageRow /);
@@ -141,11 +139,11 @@ test("Basics and AI tabs expose their respective app and AI controls", () => {
   // The AI tab keeps the Settings picker control: a native <select> popup is
   // platform-drawn and cannot carry the shared menu surface or its check mark.
   assert.doesNotMatch(aiSource, /<select/);
-  // Host Speech remains a plugin-facing capability without a Settings card;
-  // Live Voice has its own explicit provider-binding surface.
-  assert.doesNotMatch(settingsPageSource, /VoiceSettingsCard/);
+  // Assistant voice configuration belongs to Audio, not the AI tab.
+  assert.doesNotMatch(aiSource, /SpeechReplyCard/);
+  assert.match(settingsPageSource, /tab === "audio"/);
   assert.match(aiSource, /<LiveVoiceSettings\b/);
-  assert.doesNotMatch(settingsSearchSource, /settings\.speech/);
+  assert.match(settingsSearchSource, /settings\.speech/);
   assert.doesNotMatch(stylesSource, /\.settings-speech/);
   assert.doesNotMatch(enLocaleSource, /speechTitle:|speechVoicePlaceholder:/);
   assert.match(protocolSource, /speechTranscribe: "asterdesk\/speech\/transcribe"/);
@@ -322,6 +320,7 @@ test("OAuth account identity is provider-scoped across IPC and pi-ai", () => {
 test("settings nav icons map each destination to a semantic lucide glyph", () => {
   assert.match(settingsPageSource, /general: <IconSliders/);
   assert.match(settingsPageSource, /ai: <IconSparkles/);
+  assert.match(settingsPageSource, /audio: <IconVoiceChat/);
   assert.doesNotMatch(settingsPageSource, /usage: <IconActivity/);
   assert.match(settingsPageSource, /shortcuts: <IconKeyboard/);
   assert.match(settingsPageSource, /instructions: <IconFileText/);

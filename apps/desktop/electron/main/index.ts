@@ -3,10 +3,12 @@ import {
   app,
   BrowserWindow,
   ipcMain,
+  protocol,
   session,
   nativeTheme,
   Tray,
 } from "electron";
+import { createVoiceFileHandler } from "./services/voice-file";
 import { createDesktopNotifications } from "./desktop-notifications";
 import { createNotificationSoundRuntime } from "./notification-sound-runtime";
 import { taskNotificationNotice } from "./task-notification-copy";
@@ -920,6 +922,7 @@ const eventPersistence = createEventPersistence({
 const { persistAgentEvent } = eventPersistence;
 
 const sidecarRuntime = createSidecarRuntime({
+  speech,
   assistantReminder: (sessionId, toolCallId, args) => assistantController.reminder(sessionId, toolCallId, args),
   assistantManagementStatus: (sessionId, lookup) => assistantController.managementStatus(sessionId, lookup),
   assistantProposeTask: (sessionId, toolCallId, args) => assistantController.proposeTask(sessionId, toolCallId, args),
@@ -1001,6 +1004,7 @@ state.runtimeLifecycle = createRuntimeLifecycle({
 const { bootHostStatus, runtimeArch, bootBackends } = state.runtimeLifecycle;
 
 function registerIpc() {
+  protocol.handle("app-file", createVoiceFileHandler(speech));
   installLiveMicrophonePermissionHandlers({
     targetSession: session.defaultSession,
     getMainWindow: () => state.mainWindow,
@@ -1155,6 +1159,8 @@ app.on("web-contents-created", (_event, contents) => {
   });
 });
 
+
+protocol.registerSchemesAsPrivileged([{ scheme: "app-file", privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
 
 registerApplicationStartup({
   isolatedProfile: !singleInstanceRequired,

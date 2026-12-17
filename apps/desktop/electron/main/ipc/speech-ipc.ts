@@ -1,4 +1,4 @@
-import { IPC } from "@asterdesk/shared";
+import { IPC, parseAudioConfig } from "@asterdesk/shared";
 import type { SpeechService } from "../services/speech-service";
 import type { IpcRegistrar } from "./types";
 
@@ -10,6 +10,13 @@ export function registerSpeechIpc({
   speech: SpeechService;
 }): void {
   const { handle } = registrar;
+  handle(IPC.invoke.audioConfigGet, () => speech.getAudioConfig());
+  handle(IPC.invoke.audioConfigSet, (input: unknown) => speech.setAudioConfig(input === null ? null : parseAudioConfig(input)));
+  handle(IPC.invoke.voiceMessageRead, async (input: unknown) => {
+    if (!input || typeof input !== "object" || !("sessionId" in input) || !("messageId" in input) ||
+        typeof input.sessionId !== "string" || typeof input.messageId !== "string") throw new Error("Invalid voice message identity");
+    return speech.voiceMessageSource({ sessionId: input.sessionId, messageId: input.messageId });
+  });
   handle(IPC.invoke.speechGetStatus, () => speech.status());
   handle(IPC.invoke.speechTranscribe, (input: Record<string, unknown> = {}) =>
     speech.transcribe({

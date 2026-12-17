@@ -1,42 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { IconPlay } from "../../../components/icons";
 import { speechReplyController, useSpeechReply } from "../../../lib/speech-reply";
-import { useAppStore } from "../../../stores/app-store";
 import { useChatTextActions, useTranscriptMenu } from "./TranscriptMenu";
 import "./speech-reply.css";
-
-/** Voice presentation owns only its transcript disclosure, never message data. */
-export function SpeechReplyContent({
-  messageId, sessionId, text, enabled, pending, children,
-}: {
-  messageId: string;
-  sessionId?: string | null;
-  text: string;
-  enabled: boolean;
-  pending: boolean;
-  children: ReactNode;
-}) {
-  const binding = useAppStore((state) => state.settings?.speech?.synthesize);
-  const voice = enabled && Boolean(binding) && Boolean(text.trim());
-  const [expanded, setExpanded] = useState(false);
-  useEffect(() => {
-    setExpanded(false);
-    return () => {
-      if (speechReplyController.getSnapshot().messageId === messageId) {
-        speechReplyController.stop();
-      }
-    };
-  }, [messageId, sessionId, binding, voice, text, pending]);
-  if (!voice) return children;
-  return (
-    <div className="speech-reply-content">
-      <SpeechReplyButton messageId={messageId} sessionId={sessionId} text={text}
-        pending={pending} expanded={expanded} onToggleText={() => setExpanded((value) => !value)} />
-      {expanded ? <div className="speech-reply-transcript">{children}</div> : null}
-    </div>
-  );
-}
 
 export function SpeechReplyButton({
   messageId, sessionId, text, pending, expanded, onToggleText,

@@ -32,9 +32,8 @@ synthesize({ sessionId, text, voice?, format? }) → { path, mimeType, dataUrl? 
 }
 ```
 
-协议 id 匹配 `^[a-z][a-z0-9._-]{0,63}$`。speech 为空或缺省即未配置状态；应用界面
-不再读取该绑定，调用方只有插件与显式 IPC 调用（ADR 0291）；聊天助手的
-“语音回复”卡片与播放按钮是 ADR 0306 开出的产品入口。
+协议 id 匹配 `^[a-z][a-z0-9._-]{0,63}$`。speech 为空或缺省即未配置状态。
+插件和显式 IPC 调用保留该能力；个人助手语音消息使用独立音频配置（ADR 0306）。
 
 ## 3. 内置协议
 
@@ -74,11 +73,27 @@ asterdesk/speech/synthesize
 
 ## 6. 产品
 
-设置 → AI 有一张可选的**语音回复**卡片（ADR 0306），写入
-`settings.speech.synthesize`（服务商、协议、模型 id、可选音色 id）。
-已完成的助手回复显示播放控件，点击调用 `speech/synthesize` 并在应用内播放返回的
-`dataUrl`；同一时间只播一段，再点一次停止，不自动播放。
-其他语音绑定（`transcribe`、插件适配器）仍不提供设置界面（ADR 0291）。
-Whisper / TTS 模型不得出现在聊天模型选择器中。
+设置 → **音频**独立配置 endpoint、API key、内置协议、模型 id 和可选音色 id，
+不依赖聊天 Provider 或模型选择器。宿主加密保存配置和密钥；公开读取仅返回配置和
+`hasKey`。留空密钥保留原值；已有密钥时更换 endpoint 必须重新输入密钥。
+清除配置同时清除密钥。除回环地址外要求 HTTPS，配置写入串行执行。
 
-v1 不实现麦克风采集、Realtime 和 agent 工具。
+只有个人助手获得内置 `send_voice({ text })`；运行时目录与宿主分别校验助手身份。
+文本须非空且不超过 16,000 字符，拒绝其他参数。助手可自主选择文字、语音或两者，
+未配置或合成失败返回工具错误。普通文字回复不再附加转语音控件。
+
+音频保存到会话 scratch，最大 25,000,000 字节。成功结果为版本化
+`VoiceMessageResult`：`kind: "voice_message"`、`version: 1`、`path`、白名单
+`mimeType` 和 `text`。消息保留 `toolResult.structuredResult`，并兼容读取
+`toolResult.details`。不存音频字节或凭据；失败或无效结果不显示可播放消息。
+
+`asterdesk/audio/configGet`、`asterdesk/audio/configSet` 管理配置。
+`asterdesk/audio/readVoiceMessage` 仅接收会话和消息身份，返回
+`app-file://voice/<sessionId>/<messageId>`。播放前重新读取成功消息，校验真实路径
+位于对应会话 scratch、生成文件名、MIME 和大小；支持 GET/HEAD 和字节范围。
+拒绝任意路径、外部符号链接、缺失文件或超限音频。
+
+点击播放已保存文件，不重新合成、不自动播放。同一时间只播一段；暂停后可从原位置
+继续。切换消息、会话或卸载时停止并作废旧请求。时长来自媒体元数据，右键可显示或
+隐藏朗读文本并复制。清除配置或重启后，已保存消息仍可播放。插件语音契约保持兼容。
+本功能不增加麦克风采集或 Realtime。

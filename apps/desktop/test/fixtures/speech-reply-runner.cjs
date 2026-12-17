@@ -46,7 +46,7 @@ app.whenReady().then(async () => {
   await click(".speech-reply-bar", "right");
   await wait('document.querySelector(\'[role="menuitem"]\')?.textContent === "View text"');
   await click('[data-context-menu-item="speech-text"]');
-  await wait('document.querySelector(".speech-reply-transcript .prose-chat")?.textContent.includes("deterministic assistant")');
+  await wait('document.querySelector(".speech-reply-transcript")?.textContent.includes("deterministic assistant")');
   await click(".speech-reply-bar", "right");
   await wait('document.querySelector(\'[role="menuitem"]\')?.textContent === "Hide text"');
   await click('[data-context-menu-item="speech-text"]');
@@ -54,7 +54,7 @@ app.whenReady().then(async () => {
 
   await click(".speech-reply-bar");
   await phase("playing");
-  assert.deepEqual(await evaluate("window.speechFixture.requests()"), [{ sessionId: "session-one", text: "A deterministic assistant voice reply." }]);
+  assert.deepEqual(await evaluate("window.speechFixture.requests()"), [{ sessionId: "session-one", messageId: "reply-one" }]);
   assert.equal(await evaluate('document.querySelector(".speech-reply-bar").getAttribute("aria-label")'), "Pause playback");
   assert.equal(await evaluate('document.querySelector(".speech-reply-duration").textContent'), "1:06");
   await singleIcon();
@@ -70,19 +70,11 @@ app.whenReady().then(async () => {
   assert.equal(await evaluate("window.speechFixture.requests().length"), 1, "Resume reuses the synthesized clip");
   await singleIcon();
 
-  await evaluate("window.speechFixture.configure(false)");
+  await evaluate("window.speechFixture.show('text')");
   await phase("idle");
   await wait('!document.querySelector(".speech-reply-bar") && Boolean(document.querySelector(".prose-chat"))');
-  assert.equal(await evaluate("window.speechFixture.clips()[0].paused"), true, "Disabling configuration stops playback");
-  await evaluate("window.speechFixture.configure(true); window.speechFixture.render({isActive:true, message:{id:'reply-one',role:'assistant',content:'Partial response',status:'streaming'}})");
-  await wait('document.querySelector(".speech-reply-bar")?.disabled');
-  assert.equal(await evaluate('document.querySelector(".speech-reply-bar").getAttribute("aria-busy")'), "true");
-  await click(".speech-reply-bar");
-  assert.equal(await evaluate("window.speechFixture.requests().length"), 1, "Streaming replies cannot synthesize");
-  assert.equal(await evaluate('Boolean(document.querySelector(".prose-chat"))'), false);
-
-  await evaluate("window.speechFixture.render({isActive:false,message:{id:'reply-one',role:'assistant',content:'Finished response',status:'complete'}})");
-  await wait('document.querySelector(".speech-reply-bar") && !document.querySelector(".speech-reply-bar").disabled');
+  assert.equal(await evaluate("window.speechFixture.clips()[0].paused"), true);
+  await evaluate("window.speechFixture.show('voice')");
   await click(".speech-reply-bar");
   await phase("playing");
   await evaluate("window.speechFixture.render({sessionId:'session-two'})");
@@ -105,6 +97,29 @@ app.whenReady().then(async () => {
   await evaluate("window.speechFixture.resolveSynthesis()");
   assert.equal(await evaluate("window.speechFixture.clips().length"), clipCount);
   assert.equal(await evaluate("window.speechFixture.snapshot().phase"), "idle");
-  console.log("Speech reply UI user paths passed: real streaming message, transcript menu, one icon, pause/resume, duration, configuration, streaming, session/unmount cancellation");
+  await evaluate("window.speechFixture.show('settings')");
+  await wait('Boolean(document.querySelector(\'input[aria-label="Endpoint"]\'))');
+  await wait('!document.querySelector(\'input[aria-label="Endpoint"]\').disabled');
+  assert.equal(await evaluate('document.querySelector(\'input[aria-label="API key"]\').type'), "password");
+  const input = async (label, value) => evaluate(`(() => {
+    const el = document.querySelector('input[aria-label=' + JSON.stringify(${JSON.stringify(label)}) + ']');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(value)});
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await input("Endpoint", "https://speech.example");
+  await input("API key", "fixture-key");
+  await input("Model", "fixture-model");
+  await wait('[...document.querySelectorAll("button")].some(b => b.textContent === "Save" && !b.disabled)');
+  await evaluate('[...document.querySelectorAll("button")].find(b => b.textContent === "Save").click()');
+  await wait('window.speechFixture.saves().length === 1');
+  assert.deepEqual(await evaluate("window.speechFixture.saves()[0]"), { endpoint: "https://speech.example", apiKey: "fixture-key", protocol: "fish_audio", modelId: "fixture-model" });
+  await wait('document.querySelector(\'input[aria-label="API key"]\').value === ""');
+  await evaluate("window.speechFixture.unmount(); window.speechFixture.render()");
+  await wait('document.querySelector(\'input[aria-label="API key"]\')?.placeholder === "Key saved"');
+  assert.equal(await evaluate('document.querySelector(\'input[aria-label="Endpoint"]\').value'), "https://speech.example");
+  await evaluate('[...document.querySelectorAll("button")].find(b => b.textContent === "Remove voice reply").click()');
+  await wait('window.speechFixture.saves().length === 2');
+  assert.equal(await evaluate("window.speechFixture.saves()[1]"), null);
+  console.log("Speech reply UI user paths passed: persisted voice, transcript menu, pause/resume, cancellation, plain text, independent Audio settings save/reload/disable");
   clearTimeout(watchdog); win.destroy(); app.exit(0);
 }).catch((error) => { clearTimeout(watchdog); console.error(error); app.exit(1); });

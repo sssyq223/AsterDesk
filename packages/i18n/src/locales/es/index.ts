@@ -912,6 +912,11 @@ export const es = {
     "dismiss": "Descartar"
   },
   "settings": {
+    "audioTitle": "Audio",
+    "audioDesc": "Configura el servicio para los mensajes de voz que elija tu asistente personal. Las respuestas de texto siguen disponibles.",
+    "audioEndpoint": "Punto de conexión",
+    "audioKeyHelp": "Déjalo vacío para conservar la clave guardada. Introduce una clave nueva al cambiar el punto de conexión.",
+    "audioKeySaved": "Clave guardada",
     "speechReplyTitle": "Respuestas de voz",
     "speechReplyDesc": "Convierte las respuestas del asistente en audio. Pulsa el botón de reproducción en una respuesta para escucharla.",
     "speechReplyProvider": "Proveedor",

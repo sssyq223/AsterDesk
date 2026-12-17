@@ -7,6 +7,7 @@
 
 export type SettingsTabId =
   | "general"
+  | "audio"
   | "notifications"
   | "ai"
   | "shortcuts"
@@ -53,6 +54,7 @@ export type SettingsNavEntry = {
 };
 
 export const SETTINGS_NAV: SettingsNavEntry[] = [
+  { id: "audio", labelKey: "settings.audioTitle", titleKey: "settings.audioTitle", group: "preferences", keywordKeys: ["settings.audioEndpoint", "settings.apiKey", "settings.speechReplyProtocol", "settings.speechReplyModel", "settings.speechReplyVoice"] },
   {
     id: "general",
     labelKey: "settings.nav.general",

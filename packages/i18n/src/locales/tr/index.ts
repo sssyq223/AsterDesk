@@ -921,6 +921,11 @@ export const tr = {
     dismiss: "Kapat",
   },
   settings: {
+    "audioTitle": "Ses",
+    "audioDesc": "Kişisel asistanınızın seçtiği sesli mesajlar için hizmeti yapılandırın. Metin yanıtları kullanılabilir.",
+    "audioEndpoint": "Uç nokta",
+    "audioKeyHelp": "Kayıtlı anahtarı korumak için boş bırakın. Uç nokta değiştiğinde yeni bir anahtar girin.",
+    "audioKeySaved": "Anahtar kaydedildi",
     speechReplyTitle: "Sesli yanıtlar",
     speechReplyDesc: "Asistanın metin yanıtlarını sese dönüştürür. Dinlemek için yanıtın oynat düğmesine tıklayın.",
     speechReplyProvider: "Sağlayıcı",

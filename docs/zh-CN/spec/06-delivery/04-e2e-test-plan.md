@@ -1,5 +1,17 @@
 # 04. E2E 测试 Plan
 
+### E2E-assistant-send-voice (2026-12-17)
+
+- 前置条件：隔离临时文件和确定性的服务边界，不使用真实 API、凭据或用户实例。
+- 步骤：保存并重新读取独立音频配置；个人助手调用 `send_voice`；序列化恢复消息，
+  重建语音服务，投影纯语音与文字语音并存的回合；通过消息身份和实际文件处理器读取音频。
+  覆盖暂停继续、过期请求、失败、清除配置和无效路径。
+- 预期：公开配置不含密钥；拒绝普通会话及额外参数；消息不存内联音频；播放不重新合成。
+  拒绝失败或无效结果、外部路径与超限文件。普通文字保持文字，不自动播放。
+- 验收：`audio-config.test.mjs`、`send-voice.test.mjs`、`voice-message.test.mjs`、
+  `speech-reply.test.mjs`、运行时助手工具策略、桌面类型检查与 JS 构建通过。
+  此为集成和控制器覆盖，不等同于真实 Electron/API 端到端运行。
+- 规格：`03-runtime/20-speech.md`、`04-ux/06-settings-ia.md`、ADR 0306。
 ### E2E-manual-continuation-durable-response (2026-12-12)
 
 Run `cargo test -p host-core --locked session_collaboration::continuation::tests`.

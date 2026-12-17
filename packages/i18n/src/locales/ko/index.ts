@@ -921,6 +921,11 @@ export const ko = {
     dismiss: "닫기",
   },
   settings: {
+    "audioTitle": "오디오",
+    "audioDesc": "개인 어시스턴트가 선택하여 보내는 음성 메시지 서비스를 설정합니다. 텍스트 답장도 사용할 수 있습니다.",
+    "audioEndpoint": "엔드포인트",
+    "audioKeyHelp": "비워 두면 저장된 키를 유지합니다. 엔드포인트를 변경할 때는 새 키를 입력하세요.",
+    "audioKeySaved": "키 저장됨",
     speechReplyTitle: "음성 답장",
     speechReplyDesc: "어시스턴트의 텍스트 답장을 음성으로 합성합니다. 답장의 재생 버튼을 클릭하면 들을 수 있습니다.",
     speechReplyProvider: "공급자",

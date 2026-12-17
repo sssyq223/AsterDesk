@@ -912,6 +912,11 @@ export const de = {
     "dismiss": "Verwerfen"
   },
   "settings": {
+    "audioTitle": "Audio",
+    "audioDesc": "Sprachdienst für Sprachnachrichten deines persönlichen Assistenten. Textantworten bleiben verfügbar.",
+    "audioEndpoint": "Endpunkt",
+    "audioKeyHelp": "Leer lassen, um den gespeicherten Schlüssel zu behalten. Bei einem neuen Endpunkt einen neuen Schlüssel eingeben.",
+    "audioKeySaved": "Schlüssel gespeichert",
     "speechReplyTitle": "Sprachantworten",
     "speechReplyDesc": "Textantworten des Assistenten als Audio ausgeben. Klicke auf die Wiedergabetaste einer Antwort, um sie anzuhören.",
     "speechReplyProvider": "Anbieter",

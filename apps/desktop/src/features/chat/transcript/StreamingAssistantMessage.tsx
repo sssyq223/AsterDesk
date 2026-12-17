@@ -1,5 +1,4 @@
 import { memo, useContext } from "react";
-import { SpeechReplyContent } from "./SpeechReplyButton";
 import type { UiMessage } from "@asterdesk/shared";
 import { Markdown } from "../../../components/Markdown";
 import { StreamingRevealContext, useStreamingText } from "../../../lib/streaming-text";
@@ -7,15 +6,9 @@ import { StreamingRevealContext, useStreamingText } from "../../../lib/streaming
 export const StreamingAssistantMessage = memo(function StreamingAssistantMessage({
   message,
   isActive,
-  sessionId,
-  speechId,
-  voiceReply = false,
 }: {
   message: UiMessage;
   isActive: boolean;
-  sessionId?: string | null;
-  speechId?: string;
-  voiceReply?: boolean;
 }) {
   const animate = useContext(StreamingRevealContext) === message.id;
   const displayed = useStreamingText(
@@ -34,19 +27,11 @@ export const StreamingAssistantMessage = memo(function StreamingAssistantMessage
         }`}
         data-message-id={message.id}
       >
-        <SpeechReplyContent
-          messageId={speechId ?? message.id}
-          sessionId={sessionId}
-          text={message.content || ""}
-          enabled={voiceReply && !message.error}
-          pending={isActive || message.status === "streaming"}
-        >
           {displayed ? (
             <div className={`prose-chat${revealing ? " prose-chat-streaming" : ""}`}>
               <Markdown source={displayed} animateStreaming={revealing} />
             </div>
           ) : null}
-        </SpeechReplyContent>
       </div>
     </div>
   );

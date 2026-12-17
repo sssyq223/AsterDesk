@@ -1087,6 +1087,11 @@ export const zhTW = {
     dismiss: "關閉",
   },
   settings: {
+    "audioTitle": "音訊",
+    "audioDesc": "設定個人助理自主傳送語音訊息所用的服務，仍可正常回覆文字。",
+    "audioEndpoint": "介面位址",
+    "audioKeyHelp": "留空保留已儲存的金鑰。更換介面位址時請填寫新金鑰。",
+    "audioKeySaved": "金鑰已儲存",
     speechReplyTitle: "語音回覆",
     speechReplyDesc: "把助手的文字回覆合成為語音，點擊回覆上的播放按鈕收聽。",
     speechReplyProvider: "服務商",

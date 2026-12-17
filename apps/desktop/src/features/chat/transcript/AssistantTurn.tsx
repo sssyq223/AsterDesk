@@ -1,3 +1,4 @@
+import { VoiceMessageBubble } from "./VoiceMessageBubble";
 import { formatChatTimestamp } from "../../../lib/chat-timestamps";
 import { AssistantWorkLinks } from "../../../components/AssistantWorkLinks";
 import { AssistantWaitingBubble } from "./AssistantWaitingBubble";
@@ -639,8 +640,6 @@ export const AssistantTurn = memo(function AssistantTurn({
         key={part.message.id}
         message={part.message}
         isActive={isActive}
-        sessionId={decisionSessionId}
-        voiceReply={responses.includes(part)}
       />
     );
 
@@ -701,6 +700,8 @@ export const AssistantTurn = memo(function AssistantTurn({
                       <AssistantTimeMarker messageId={part.message.id} />
                       <DecisionHistory sessionId={decisionSessionId} source={part.message} />
                     </Fragment>
+                  ) : part.kind === "voice" ? (
+                    <Fragment key={`voice:${part.message.id}`}><AssistantTimeMarker messageId={part.message.id} /><VoiceMessageBubble messageId={part.message.id} sessionId={decisionSessionId} voice={part.voice} /></Fragment>
                   ) : part.message.role === "user" ? (
                     <MessageRow key={part.message.id} message={part.message} isRunning={isActive} />
                   ) : (() => {
@@ -720,7 +721,7 @@ export const AssistantTurn = memo(function AssistantTurn({
                               data-assistant-quote-id={part.message.id}
                               data-assistant-execution={entry.requestId ?? entry.id}
                             >
-                              <StreamingAssistantMessage message={part.message} isActive={isActive} sessionId={decisionSessionId} voiceReply />
+                              <StreamingAssistantMessage message={part.message} isActive={isActive} />
                             </div>
                           </AssistantReactionWrap>
                           {!reactionDisabled ? (
@@ -757,9 +758,6 @@ export const AssistantTurn = memo(function AssistantTurn({
                               <StreamingAssistantMessage
                                 message={{ ...part.message, content: segment }}
                                 isActive={isActive && isFinalBubble}
-                                sessionId={decisionSessionId}
-                                speechId={`${part.message.id}:bubble:${segmentIndex}`}
-                                voiceReply
                               />
                             </div>
                           );

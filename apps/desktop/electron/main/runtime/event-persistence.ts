@@ -1,4 +1,4 @@
-import { applyMessageUpdate, ErrorCodes, IPC, type AgentEventEnvelope, type UiMessage } from "@asterdesk/shared";
+import { voiceMessageFromTool, applyMessageUpdate, ErrorCodes, IPC, type AgentEventEnvelope, type UiMessage } from "@asterdesk/shared";
 import type { FinishTurn } from "./plans";
 import type { RuntimeState } from "./context";
 import type { InflightCheckpointer } from "@asterdesk/host-runtime";
@@ -410,7 +410,11 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
       toolName: started?.toolName,
       toolArgs: started?.args,
       toolStatus: event.isError ? "error" : "success",
-      toolResult: event.result,
+      toolResult: (() => {
+        const voice = voiceMessageFromTool({ toolName: started?.toolName, toolStatus: event.isError ? "error" : "success", toolResult: event.result });
+        return voice && event.result && typeof event.result === "object"
+          ? { ...event.result, structuredResult: voice } : event.result;
+      })(),
       ...(event.toolUsage ? { toolUsage: event.toolUsage } : {}),
       toolCompletedAt: new Date(envelope.ts).toISOString(),
       toolDurationMs: started

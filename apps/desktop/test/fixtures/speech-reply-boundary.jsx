@@ -1,26 +1,26 @@
 import { create } from "zustand";
-
-export const binding = { providerId: "fixture", protocol: "fish_audio", modelId: "fixture" };
-export const useAppStore = create(() => ({
-  settings: { speech: { synthesize: binding }, theme: "light" },
-  projects: [], sessions: [], toasts: [],
-  showToast() {},
-}));
-
+export const useAppStore = create(() => ({ settings: { theme: "light" }, projects: [], sessions: [], toasts: [], showToast() {} }));
 export const requests = [];
+export const saves = [];
 let deferred = false;
 let resolvePending;
-const result = { dataUrl: "data:audio/wav;base64,AAAA", mimeType: "audio/wav", path: "fixture.wav" };
+const result = { url: "app-file://voice/session-one/reply-one" };
+let audioConfig = null;
 export const api = {
-  speechSynthesize(request) {
+  getAudioConfig: async () => audioConfig,
+  setAudioConfig: async (input) => {
+    saves.push(input);
+    if (!input) return audioConfig = null;
+    const { apiKey, ...config } = input;
+    return audioConfig = { ...config, hasKey: Boolean(apiKey || audioConfig?.hasKey) };
+  },
+  voiceMessageSource(request) {
     requests.push(request);
-    return deferred ? new Promise((resolve) => { resolvePending = resolve; }) : Promise.resolve(result);
+    return deferred ? new Promise(resolve => { resolvePending = resolve; }) : Promise.resolve(result);
   },
 };
 export function deferSynthesis(value) { deferred = value; }
 export function resolveSynthesis() { resolvePending?.(result); resolvePending = undefined; }
-
-// The media device and host IPC are the only playback boundaries replaced.
 export const clips = [];
 export class FixtureAudio {
   currentTime = 0;

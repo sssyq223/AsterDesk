@@ -1,22 +1,24 @@
 # 04. E2E Test Plan
 
-### E2E-voice-first-replies (2026-12-17)
+### E2E-assistant-send-voice (2026-12-17)
 
-- Preconditions: isolated renderer fixture, deterministic synthesis/audio boundary;
-  no provider request, API key, or live user profile.
-- Steps: enable a synthesis binding, render Agent answer prose and split personal
-  assistant bubbles. Right-click a voice bar, view text, then hide it. Play,
-  pause at a nonzero position, resume, switch clips, remove the binding, and
-  unmount a reply while synthesis is pending. Exercise streaming and errors.
-- Expected: voice-first bars with exactly one play/pause icon; no action label
-  or permanent transcript button. Expanded original Markdown stays below the bar.
-  Resume retains position and makes no second synthesis call. No stale result
-  starts playback. Disabled configuration restores text with no bar. Tool/error
-  rows and original quote/copy identities remain intact. No system player opens.
-- Specs: `03-runtime/20-speech.md`; ADR 0306.
-- Acceptance: controller regressions and production-component user-path fixture
-  pass; desktop typecheck and renderer build pass.
-- Milestone: maintenance. Status: automated component/controller coverage.
+- Preconditions: isolated temporary files and deterministic provider boundaries;
+  no API request, credential or live user profile.
+- Steps: save independent Audio configuration, reload public configuration, invoke
+  `send_voice` as the personal assistant, serialize the typed receipt, reopen the
+  speech service and project voice-only and mixed text/voice turns. Resolve the
+  saved message identity and fetch its bytes through the production file handler.
+  Exercise pause/resume, stale loads, errors, clear configuration and invalid paths.
+- Expected: no key in public reads; ordinary sessions and extra tool arguments are
+  rejected. No inline audio is persisted. Saved messages play without resynthesis;
+  malformed or failed receipts and foreign or oversized files are rejected.
+  Ordinary text remains text; no global conversion button or automatic playback.
+- Specs: `03-runtime/20-speech.md`, `04-ux/06-settings-ia.md`; ADR 0306.
+- Acceptance: `audio-config.test.mjs`, `send-voice.test.mjs`,
+  `voice-message.test.mjs`, `speech-reply.test.mjs`, runtime assistant-tool policy,
+  desktop typecheck and JS build pass. These are integration/controller checks,
+  not a live Electron/provider E2E run.
+- Milestone: maintenance. Status: automated integration/controller coverage.
 
 ### E2E-session-delete-cascade-indexes (2026-12-17)
 

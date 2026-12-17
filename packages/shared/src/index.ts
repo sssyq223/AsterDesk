@@ -51,6 +51,7 @@ export * from "./network-proxy.js";
 export * from "./notification-sound.js";
 export * from "./attachment-limits.js";
 export * from "./speech.js";
+export * from "./voice-message.js";
 export * from "./font-size.js";
 export * from "./chat-content-width.js";
 export * from "./racp.js";

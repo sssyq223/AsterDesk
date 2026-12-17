@@ -1,16 +1,7 @@
-/**
- * Assistant reply speech playback.
- *
- * One synthesized clip plays at a time and every reply's play button reads
- * the same external store. The active control pauses/resumes the same clip;
- * starting another reply stops it. The host returns a bounded
- * `dataUrl` (<= 8 MiB, see MAX_SPEECH_TTS_DATA_URL_BYTES) for the clip; the
- * renderer only ever plays that payload and never reads files itself.
- */
+/** Playback of existing, persisted voice messages. Never synthesizes a reply. */
 import { useSyncExternalStore } from "react";
 import type {
-  SpeechSynthesizeRequest,
-  SpeechSynthesizeResult,
+  VoiceMessageResult,
 } from "@asterdesk/shared";
 import { api } from "./api";
 
@@ -33,16 +24,14 @@ export type SpeechReplyAudio = Pick<
   >;
 
 export type SpeechReplyDeps = {
-  synthesize: (
-    request: SpeechSynthesizeRequest,
-  ) => Promise<SpeechSynthesizeResult>;
+  load: (request: { sessionId: string; messageId: string }) => Promise<{ url: string }>;
   createAudio: (dataUrl: string) => SpeechReplyAudio;
 };
 
 export type SpeechReplyToggleInput = {
   messageId: string;
   sessionId?: string | null;
-  text: string;
+  text: VoiceMessageResult["text"];
 };
 
 const IDLE: SpeechReplySnapshot = { messageId: null, phase: "idle" };
@@ -160,12 +149,10 @@ export function createSpeechReplyController(deps: SpeechReplyDeps) {
     // A subscriber may synchronously cancel or replace this request.
     if (seq !== requestSeq) return;
 
-    let result: SpeechSynthesizeResult;
+    let result: { url: string };
     try {
-      result = await deps.synthesize({
-        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-        text,
-      });
+      if (!input.sessionId) throw new Error("Voice message session is unavailable");
+      result = await deps.load({ sessionId: input.sessionId, messageId });
     } catch (cause) {
       if (seq === requestSeq) {
         emit({
@@ -177,7 +164,7 @@ export function createSpeechReplyController(deps: SpeechReplyDeps) {
       return;
     }
     if (seq !== requestSeq) return;
-    const dataUrl = result?.dataUrl;
+    const dataUrl = result?.url;
     if (!dataUrl) {
       emit({ messageId, phase: "error", error: "speech audio is unavailable" });
       return;
@@ -236,7 +223,7 @@ export function createSpeechReplyController(deps: SpeechReplyDeps) {
 }
 
 export const speechReplyController = createSpeechReplyController({
-  synthesize: (request) => api.speechSynthesize(request),
+  load: (request) => api.voiceMessageSource(request),
   createAudio: (dataUrl) => new Audio(dataUrl),
 });
 

@@ -4208,7 +4208,7 @@ export class DesktopAgentRuntime {
   }
 
   private isToolAllowedInMode(name: string): boolean {
-    if (enterToolKind(name)) return false;
+    if (enterToolKind(name) || (name === "send_voice" && !this.assistantCoordinator)) return false;
     if (this.assistantCoordinator) return assistantToolAllowed(name);
     const kind = proposalKindForMode(this.mode);
     if (!kind) return true;

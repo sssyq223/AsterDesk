@@ -1,8 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   ErrorCodes,
+  MAX_VOICE_AUDIO_BYTES,
+  voiceMessageFromTool,
+  type AudioConfigInput,
+  type AudioConfigPublic,
+  type UiMessage,
   MAX_SPEECH_TTS_DATA_URL_BYTES,
   assertSpeechInputSize,
   builtinSpeechProtocols,
@@ -23,6 +28,7 @@ import {
   type SpeechHttpResult,
   type SpeechJob,
 } from "@asterdesk/agent-runtime";
+import { createAudioConfigStore } from "./audio-config";
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
 import type { PluginRuntime } from "../plugin-runtime";
@@ -53,6 +59,10 @@ function extensionFor(mimeType: string, format?: string): string {
 }
 
 export type SpeechService = {
+  getAudioConfig(): Promise<AudioConfigPublic | null>;
+  setAudioConfig(input: AudioConfigInput | null): Promise<AudioConfigPublic | null>;
+  voiceMessageSource(input: { sessionId: string; messageId: string }): Promise<{ url: string }>;
+  readVoiceMessage(input: { sessionId: string; messageId: string }): Promise<{ bytes: Uint8Array<ArrayBuffer>; mimeType: string }>;
   status(): Promise<SpeechStatus>;
   transcribe(input: {
     sessionId?: string | null;
@@ -63,6 +73,7 @@ export type SpeechService = {
   synthesize(input: {
     sessionId?: string | null;
     text: string;
+    dedicatedAudio?: boolean;
     voice?: string;
     format?: string;
   }): Promise<SpeechSynthesizeResult>;
@@ -75,6 +86,7 @@ export function createSpeechService(options: {
   logger: Pick<Logger, "app">;
 }): SpeechService {
   const { dataDir, getHost, plugins, logger } = options;
+  const audioConfig = createAudioConfigStore(getHost);
 
   const hostOrThrow = () => {
     const host = getHost();
@@ -193,7 +205,31 @@ export function createSpeechService(options: {
     return runBuiltinSpeech(job, endpoint);
   };
 
+  const readVoiceMessage: SpeechService["readVoiceMessage"] = async ({ sessionId, messageId }) => {
+      if (!sessionId || !messageId || sessionId.length > 256 || messageId.length > 256) fail(ErrorCodes.INVALID_ARGUMENT, "session and message ids required");
+      const result = await hostOrThrow().call<{ message?: UiMessage }>("session.getMessage", { id: sessionId, messageId });
+      const message = result.message;
+      const payload = message ? voiceMessageFromTool(message) : null;
+      if (message?.toolName !== "send_voice" || message.toolStatus !== "success" || !payload) fail(ErrorCodes.NOT_FOUND, "voice message unavailable");
+      const dir = await realpath(await scratchDir(sessionId));
+      const path = await realpath(payload.path);
+      const rel = relative(dir, path);
+      if (!rel || rel.startsWith("..") || isAbsolute(rel) || !/^speech-[a-f0-9-]+\.(mp3|wav|ogg|flac|m4a|webm)$/.test(basename(path))) fail(ErrorCodes.INVALID_ARGUMENT, "invalid voice message file");
+      const info = await stat(path);
+      if (!info.isFile() || info.size > MAX_VOICE_AUDIO_BYTES) fail(ErrorCodes.INVALID_ARGUMENT, "invalid voice message size");
+      const bytes = await readFile(path);
+      if (bytes.byteLength > MAX_VOICE_AUDIO_BYTES) fail(ErrorCodes.INVALID_ARGUMENT, "voice message too large");
+      return { bytes: new Uint8Array(bytes), mimeType: payload.mimeType };
+  };
+
   return {
+    getAudioConfig: audioConfig.get,
+    setAudioConfig: audioConfig.set,
+    readVoiceMessage,
+    async voiceMessageSource(input) {
+      await readVoiceMessage(input);
+      return { url: `app-file://voice/${encodeURIComponent(input.sessionId)}/${encodeURIComponent(input.messageId)}` };
+    },
     async status() {
       const settings = await loadSettings().catch(() => null);
       const protocols = protocolCatalog();
@@ -240,8 +276,12 @@ export function createSpeechService(options: {
     async synthesize(input) {
       const text = String(input.text ?? "").trim();
       if (!text) fail(ErrorCodes.INVALID_ARGUMENT, "speech text is required");
-      const binding = await bindingFor("synthesize");
-      const endpoint = await resolveEndpoint(binding);
+      const configuredAudio = input.dedicatedAudio ? await audioConfig.read() : null;
+      const direct = configuredAudio && !("disabled" in configuredAudio) ? configuredAudio : null;
+      if (input.dedicatedAudio && !direct) fail(ErrorCodes.SPEECH_NOT_CONFIGURED, "Configure speech in Audio settings first");
+      const binding: SpeechBinding = direct ? { providerId: "desktop-audio", modelId: direct.modelId, protocol: direct.protocol, voice: direct.voice } : await bindingFor("synthesize");
+      const endpoint = direct ? { baseUrl: direct.endpoint, apiKey: direct.apiKey } : await resolveEndpoint(binding);
+      const dir = await scratchDir(input.sessionId);
       const result = await runJob(
         {
           role: "synthesize",
@@ -255,12 +295,12 @@ export function createSpeechService(options: {
         endpoint,
       );
       if (result.kind !== "audio") fail(ErrorCodes.PROVIDER_ERROR, "speech adapter did not return audio");
-      const dir = await scratchDir(input.sessionId);
+      if (input.dedicatedAudio && (!result.bytes.byteLength || result.bytes.byteLength > MAX_VOICE_AUDIO_BYTES)) fail(ErrorCodes.INVALID_ARGUMENT, "invalid synthesized audio size");
       const ext = extensionFor(result.mimeType, input.format || binding.format);
       const path = join(dir, `speech-${randomUUID()}.${ext}`);
       await writeFile(path, result.bytes);
       const payload: SpeechSynthesizeResult = { path, mimeType: result.mimeType };
-      if (result.bytes.byteLength <= MAX_SPEECH_TTS_DATA_URL_BYTES) {
+      if (!input.dedicatedAudio && result.bytes.byteLength <= MAX_SPEECH_TTS_DATA_URL_BYTES) {
         payload.dataUrl = `data:${result.mimeType};base64,${Buffer.from(result.bytes).toString("base64")}`;
       }
       logger.app("provider", "info", "speech synthesized", {

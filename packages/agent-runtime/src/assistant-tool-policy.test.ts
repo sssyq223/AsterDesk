@@ -32,7 +32,14 @@ describe("assistant management tool policy", () => {
   });
   it("preserves ordinary sessions unchanged", () => {
     const tools = [{name:"Bash"},{name:"ToolSearch"}];
-    expect(restrictAssistantTools(tools,false)).toBe(tools);
+    expect(restrictAssistantTools(tools,false)).toEqual(tools);
+  });
+  it("exposes send_voice only to the trusted assistant coordinator", () => {
+    const tools = [{ name: "send_voice" }, { name: "Bash" }];
+    expect(assistantToolAllowed("send_voice")).toBe(true);
+    expect(assistantToolAllowed("send_voice ")).toBe(false);
+    expect(restrictAssistantTools(tools, true)).toEqual([tools[0]]);
+    expect(restrictAssistantTools(tools, false)).toEqual([tools[1]]);
   });
   it("fails closed when no approved management tools exist", () => {
     expect(restrictAssistantTools([{name:"Bash"}],true)).toEqual([]);

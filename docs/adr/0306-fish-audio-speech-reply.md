@@ -1,56 +1,67 @@
-# ADR 0306: Built-in Fish Audio speech protocol and assistant voice replies
+# ADR 0306: Dedicated Audio settings and assistant-chosen voice messages
 
-- Status: Accepted for implementation
+- Status: Accepted
 - Date: 2026-12-17
 - Deciders: AsterDesk core
-- Amends: [ADR 0291](0291-remove-speech-settings-ui.md) (one optional Settings
-  entry), [ADR 0281](0281-host-speech-capability.md) (adds a built-in protocol)
-- Related: [03-runtime/20-speech.md](../spec/03-runtime/20-speech.md) ·
-  [04-ux/06-settings-ia.md](../spec/04-ux/06-settings-ia.md)
+- Amends: [ADR 0291](0291-remove-speech-settings-ui.md),
+  [ADR 0281](0281-host-speech-capability.md)
+- Related: [Speech](../spec/03-runtime/20-speech.md),
+  [Settings IA](../spec/04-ux/06-settings-ia.md)
 
 ## Context
 
-Users with a Fish Audio API key want the assistant's reply itself spoken: the
-reply shows a play control, clicking it synthesizes that reply through the
-host speech capability and plays the clip in the desktop app (like a chat
-app's voice message) — not a realtime voice call and not a plugin. ADR 0291
-removed every speech settings surface, and the built-in protocols only cover
-OpenAI Audio and Chat Completions audio, so a Fish Audio key had nowhere to go
-and a reply had no playback control. The host already returns a bounded
-`dataUrl` (<= 8 MiB) on `speech/synthesize`, while ADR 0281/0291 assumed no
-renderer consumer existed.
+Personal-assistant conversations need voice messages that the assistant can
+choose to send, optionally accompanied by ordinary text. Configuring a speech
+endpoint must not require adding a chat provider or exposing speech models in
+the chat model picker. Converting every reply when the user presses play loses
+the original clip on reload and makes all conversations depend on speech settings.
 
 ## Decision
 
-1. Add the built-in `fish_audio` speech protocol (synthesize only, no
-   transcription): `POST {baseUrl}/v1/tts` with the provider key as Bearer, the
-   binding's `modelId` as the `model` header, and a JSON body carrying `text`,
-   `format` (default `mp3`) and the optional voice as `reference_id`. A base
-   URL already ending in `/v1` does not double the segment. No new IPC channel
-   and no new settings field: the binding is the existing
-   `settings.speech.synthesize`.
-2. Settings → AI regains one optional **Voice replies** card that writes
-   `settings.speech.synthesize` (custom provider, protocol, model id, optional
-   voice id). Transcription bindings and search indexing stay as ADR 0291 left
-   them.
-3. A synthesis binding selects voice-first Agent answers and personal-assistant
-   bubbles: a play/waveform/duration bar replaces prose, with reversible text
-   disclosure and copy in its context menu. Without a binding, text is shown
-   without a bar. Clicking a settled bar calls the existing `speech/synthesize`
-   IPC and plays the returned `dataUrl` in the renderer. Clicking during playback
-   pauses; the next click resumes the same audio and position without synthesis.
-   Only one clip is active, stale results are discarded, and removing/changing
-   configuration or leaving the reply stops playback. Replies never auto-play.
-   Process/error content keeps its existing presentation.
-4. The renderer consumes the TTS `dataUrl` only for that playback path; no
-   provider secret and no raw audio file path cross the boundary.
+1. Settings has a dedicated **Audio** destination with endpoint, API key,
+   protocol, model id and optional voice id. Built-in protocols are `fish_audio`,
+   `openai_audio` and `openai_chat_audio`. There is no provider selector or chat
+   model picker. Configuration is optional and absent by default.
+2. Electron main stores the configuration as one atomic versioned record through
+   the existing Rust host `secrets.set` / `secrets.getForRuntime` mechanism.
+   The credential is never written to AppSettings, localStorage or a transcript.
+   Reading configuration returns only public fields and `hasKey`. A blank key
+   retains the saved key; changing endpoint requires a new key when a key exists.
+   Clearing writes a disabled record without retaining the old credential.
+3. `send_voice({ text })` is a built-in tool exposed only to the trusted personal
+   assistant coordinator. Runtime catalog policy and the main-process handler
+   both enforce this boundary. Tool arguments cannot select a session, endpoint,
+   key, model or voice. The tool description allows autonomous conversational
+   use and instructs the assistant to report failure honestly in text.
+4. Synthesis runs when the assistant invokes the tool. Successful audio is saved
+   in the calling session's durable scratch directory. The successful tool result
+   carries `{ kind: "voice_message", version: 1, path, mimeType, text }` in its
+   runtime `details`; persistence retains the typed payload as `structuredResult`.
+   Readers accept either envelope. No inline audio or secret is persisted.
+5. The personal-assistant transcript projects a successful typed tool result as
+   a voice bubble in chronological order. Voice-only messages are supported;
+   accompanying ordinary assistant prose stays text. Right-click offers text
+   disclosure and copy. Ordinary Agent replies have no global conversion control.
+6. Playback resolves a session/message identity through allowlisted IPC and
+   `app-file://voice/<sessionId>/<messageId>`. Main rereads the canonical tool
+   receipt, resolves real paths, enforces session scratch containment, file name,
+   MIME and size limits, and serves bounded audio with range support. URLs never
+   grant arbitrary filesystem reads. Reloading recreates the URL from persisted
+   identity and does not invoke synthesis again.
+7. One clip plays at a time. Pause/resume retains position, duration comes from
+   media metadata, and session changes/unmount cancel pending loads and stop
+   playback. Clips never auto-play. Changing or clearing Audio configuration
+   affects future sends; historical voice messages remain playable.
+8. The Fish Audio adapter sends `POST {endpoint}/v1/tts`, a Bearer key, a `model`
+   header, and JSON `text`, `format` (default `mp3`) and optional `reference_id`
+   from the configured voice. An endpoint ending in `/v1` does not double it.
+   Existing plugin speech bindings and IPC synthesis retain their contracts.
 
 ## Consequences
 
-- A Fish Audio key works through a custom API-key provider with no plugin
-  install; other speech protocols can use the same card.
-- `dataUrl` becomes an intentional renderer payload (previously unused), so
-  the "audio bytes never enter the renderer" wording in ADR 0281/0291 is
-  superseded for TTS playback only.
-- The chat model picker still excludes speech models; bindings remain optional
-  and absent by default.
+The host remains the credential owner and Electron main remains the speech
+orchestrator. No database migration or chat provider entry is required. Missing,
+invalid, failed or deleted audio is reported as unavailable and never triggers
+an automatic paid request. Session deletion may remove its owned audio with the
+rest of its scratch data. This decision replaces the earlier per-reply global
+conversion UI proposal; it adds no microphone capture or realtime call surface.

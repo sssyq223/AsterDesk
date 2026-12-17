@@ -1088,6 +1088,11 @@ export const zhCN = {
     dismiss: "关闭",
   },
   settings: {
+    "audioTitle": "音频",
+    "audioDesc": "配置个人助手自主发送语音消息所用的服务，仍可正常回复文字。",
+    "audioEndpoint": "接口地址",
+    "audioKeyHelp": "留空保留已保存的密钥。更换接口地址时请填写新密钥。",
+    "audioKeySaved": "密钥已保存",
     speechReplyTitle: "语音回复",
     speechReplyDesc: "把助手的文字回复合成为语音，点击回复上的播放按钮收听。",
     speechReplyProvider: "服务商",

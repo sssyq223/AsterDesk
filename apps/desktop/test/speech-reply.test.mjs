@@ -21,22 +21,22 @@ function deferred() {
 function createHarness({ playError } = {}) {
   const calls = [];
   const created = [];
-  const synthQueue = [];
+  const loadQueue = [];
   const playQueue = [];
   const controller = createSpeechReplyController({
-    synthesize: (request) => {
+    load: (request) => {
       calls.push(request);
-      const next = synthQueue.shift();
+      const next = loadQueue.shift();
       if (next) return next.promise;
       return Promise.resolve({
         path: "/tmp/x.mp3",
         mimeType: "audio/mpeg",
-        dataUrl: "data:audio/mpeg;base64,AA",
+        url: "app-file://voice/s1/AA",
       });
     },
     createAudio: (dataUrl) => {
       const audio = {
-        dataUrl,
+        url: dataUrl,
         pauseCount: 0,
         playCount: 0,
         currentTime: 0,
@@ -58,7 +58,7 @@ function createHarness({ playError } = {}) {
       return audio;
     },
   });
-  return { controller, calls, created, synthQueue, playQueue };
+  return { controller, calls, created, loadQueue, playQueue };
 }
 
 test("loads the clip, plays it, and returns to idle when playback ends", async () => {
@@ -67,9 +67,9 @@ test("loads the clip, plays it, and returns to idle when playback ends", async (
   const unsubscribe = controller.subscribe(() => seen.push(controller.getSnapshot()));
 
   await controller.toggle({ messageId: "m1", sessionId: "s1", text: "  你好  " });
-  assert.deepEqual(calls, [{ sessionId: "s1", text: "你好" }]);
+  assert.deepEqual(calls, [{ sessionId: "s1", messageId: "m1" }]);
   assert.equal(created.length, 1);
-  assert.equal(created[0].dataUrl, "data:audio/mpeg;base64,AA");
+  assert.equal(created[0].url, "app-file://voice/s1/AA");
   assert.deepEqual(controller.getSnapshot(), { messageId: "m1", phase: "playing" });
 
   created[0].onended();
@@ -80,8 +80,8 @@ test("loads the clip, plays it, and returns to idle when playback ends", async (
 
 test("clicking a loading reply cancels it; another reply replaces playback", async () => {
   const first = deferred();
-  const { controller, calls, created, synthQueue } = createHarness();
-  synthQueue.push(first);
+  const { controller, calls, created, loadQueue } = createHarness();
+  loadQueue.push(first);
   const firstToggle = controller.toggle({ messageId: "m1", sessionId: "s1", text: "one" });
   assert.deepEqual(controller.getSnapshot(), { messageId: "m1", phase: "loading" });
 
@@ -90,7 +90,7 @@ test("clicking a loading reply cancels it; another reply replaces playback", asy
   first.resolve({
     path: "/tmp/one.mp3",
     mimeType: "audio/mpeg",
-    dataUrl: "data:audio/mpeg;base64,ONE",
+    url: "app-file://voice/s1/ONE",
   });
   await firstToggle;
   assert.equal(created.length, 0, "stale clip must not play after stop");
@@ -101,14 +101,14 @@ test("clicking a loading reply cancels it; another reply replaces playback", asy
   assert.deepEqual(controller.getSnapshot(), { messageId: "m2", phase: "playing" });
 
   const second = deferred();
-  synthQueue.push(second);
+  loadQueue.push(second);
   const pending = controller.toggle({ messageId: "m3", sessionId: "s1", text: "three" });
   assert.equal(created[0].pauseCount, 1, "starting another reply stops playback first");
   assert.deepEqual(controller.getSnapshot(), { messageId: "m3", phase: "loading" });
   second.resolve({
     path: "/tmp/three.mp3",
     mimeType: "audio/mpeg",
-    dataUrl: "data:audio/mpeg;base64,THREE",
+    url: "app-file://voice/s1/THREE",
   });
   await pending;
   assert.equal(created.length, 2);
@@ -122,33 +122,33 @@ test("clicking a loading reply cancels it; another reply replaces playback", asy
 test("stale synthesis results from an earlier reply never replace the current one", async () => {
   const slow = deferred();
   const fast = deferred();
-  const { controller, created, synthQueue } = createHarness();
-  synthQueue.push(slow, fast);
-  const slowToggle = controller.toggle({ messageId: "m1", text: "slow" });
-  const fastToggle = controller.toggle({ messageId: "m2", text: "fast" });
+  const { controller, created, loadQueue } = createHarness();
+  loadQueue.push(slow, fast);
+  const slowToggle = controller.toggle({ sessionId: "s1", messageId: "m1", text: "slow" });
+  const fastToggle = controller.toggle({ sessionId: "s1", messageId: "m2", text: "fast" });
   fast.resolve({
     path: "/tmp/fast.mp3",
     mimeType: "audio/mpeg",
-    dataUrl: "data:audio/mpeg;base64,FAST",
+    url: "app-file://voice/s1/FAST",
   });
   await fastToggle;
   assert.deepEqual(controller.getSnapshot(), { messageId: "m2", phase: "playing" });
   slow.resolve({
     path: "/tmp/slow.mp3",
     mimeType: "audio/mpeg",
-    dataUrl: "data:audio/mpeg;base64,SLOW",
+    url: "app-file://voice/s1/SLOW",
   });
   await slowToggle;
   assert.equal(created.length, 1);
-  assert.equal(created[0].dataUrl, "data:audio/mpeg;base64,FAST");
+  assert.equal(created[0].url, "app-file://voice/s1/FAST");
   assert.deepEqual(controller.getSnapshot(), { messageId: "m2", phase: "playing" });
 });
 
 test("synthesis failures, missing audio, and playback failures surface as error state", async () => {
-  const { controller, synthQueue } = createHarness();
+  const { controller, loadQueue } = createHarness();
   const rejected = deferred();
-  synthQueue.push(rejected);
-  const failed = controller.toggle({ messageId: "m1", text: "hi" });
+  loadQueue.push(rejected);
+  const failed = controller.toggle({ sessionId: "s1", messageId: "m1", text: "hi" });
   rejected.reject(new Error("SPEECH_NOT_CONFIGURED: synthesize is not configured"));
   await failed;
   assert.deepEqual(controller.getSnapshot(), {
@@ -158,29 +158,29 @@ test("synthesis failures, missing audio, and playback failures surface as error 
   });
 
   const noAudio = deferred();
-  synthQueue.push(noAudio);
-  const missing = controller.toggle({ messageId: "m1", text: "hi" });
+  loadQueue.push(noAudio);
+  const missing = controller.toggle({ sessionId: "s1", messageId: "m1", text: "hi" });
   noAudio.resolve({ path: "/tmp/big.mp3", mimeType: "audio/mpeg" });
   await missing;
   assert.equal(controller.getSnapshot().phase, "error");
   assert.equal(controller.getSnapshot().messageId, "m1");
 
   const broken = createHarness({ playError: new Error("play blocked") });
-  await broken.controller.toggle({ messageId: "m2", text: "hi" });
+  await broken.controller.toggle({ sessionId: "s1", messageId: "m2", text: "hi" });
   assert.equal(broken.controller.getSnapshot().phase, "error");
   assert.match(broken.controller.getSnapshot().error, /play blocked/);
 
   const empty = createHarness();
-  await empty.controller.toggle({ messageId: "m3", text: "   " });
+  await empty.controller.toggle({ sessionId: "s1", messageId: "m3", text: "   " });
   assert.equal(empty.calls.length, 0);
   assert.equal(empty.controller.getSnapshot().phase, "error");
 
   let failedAudio;
   const elementFail = createSpeechReplyController({
-    synthesize: async () => ({
+    load: async () => ({
       path: "/tmp/a.mp3",
       mimeType: "audio/mpeg",
-      dataUrl: "data:audio/mpeg;base64,AA",
+      url: "app-file://voice/s1/AA",
     }),
     createAudio: () => {
       failedAudio = {
@@ -193,69 +193,31 @@ test("synthesis failures, missing audio, and playback failures surface as error 
       return failedAudio;
     },
   });
-  await elementFail.toggle({ messageId: "m5", text: "hi" });
+  await elementFail.toggle({ sessionId: "s1", messageId: "m5", text: "hi" });
   assert.equal(elementFail.getSnapshot().phase, "playing");
   failedAudio.onerror();
   assert.equal(elementFail.getSnapshot().phase, "error");
   assert.equal(elementFail.getSnapshot().messageId, "m5");
 });
 
-test("assistant replies and settings mount the voice reply controls", () => {
+test("only persisted voice messages mount voice controls; Audio settings are independent of chat providers", () => {
   const turn = read("../src/features/chat/transcript/AssistantTurn.tsx");
-  assert.match(turn, /voiceReply/);
-  assert.match(turn, /sessionId=\{decisionSessionId\}/);
-  const message = read("../src/features/chat/transcript/StreamingAssistantMessage.tsx");
-  assert.match(message, /<SpeechReplyContent\b/);
-  assert.match(message, /messageId=\{speechId \?\? message\.id\}/);
-  assert.match(message, /sessionId=\{sessionId\}/);
-  assert.match(message, /enabled=\{voiceReply && !message\.error\}/);
-
-  const button = read("../src/features/chat/transcript/SpeechReplyButton.tsx");
-  assert.match(button, /state\.settings\?\.speech\?\.synthesize/);
-  assert.match(button, /speechReplyController\.toggle/);
-  assert.match(button, /t\("chat\.speakReply"\)/);
-  assert.match(button, /t\("chat\.speakReplyPause"\)/);
-  assert.match(button, /t\("chat\.speakReplyResume"\)/);
-  assert.match(button, /t\("chat\.speakReplyLoading"\)/);
-  assert.match(button, /t\("chat\.speakReplyFailed"\)/);
-
-  const settingsPage = read("../src/features/settings/SettingsPage.tsx");
-  assert.match(
-    settingsPage,
-    /<SpeechReplyCard settings=\{settings\} saveSettings=\{saveSettings\} \/>/,
-  );
+  assert.match(turn, /<VoiceMessageBubble/);
+  assert.doesNotMatch(read("../src/features/chat/transcript/StreamingAssistantMessage.tsx"), /SpeechReplyContent|voiceReply/);
   const card = read("../src/features/settings/speech-reply-card.tsx");
-  assert.match(card, /settings\.speech\?\.synthesize/);
-  assert.match(card, /synthesize: bindingFromDraft\(draft\)/);
-  assert.match(card, /t\("settings\.speechReplyTitle"\)/);
-  assert.match(card, /t\("settings\.speechReplyProtocol"\)/);
-  assert.match(card, /OAUTH_AUTH_KIND/);
-  assert.match(card, /useAppStore\(\(state\) => state\.providers\)/);
-  assert.match(card, /refreshProviders\(\)/);
-  assert.doesNotMatch(card, /api\.listProviders/);
-
+  assert.match(card, /api\.setAudioConfig/);
+  assert.doesNotMatch(card, /providerId|useAppStore|speech\.synthesize/);
   for (const locale of ["en", "de", "es", "fr", "ko", "tr", "zh-CN", "zh-TW"]) {
     const source = read(`../../../packages/i18n/src/locales/${locale}/index.ts`);
-    for (const key of [
-      "speakReply",
-      "speakReplyStop",
-      "speakReplyLoading",
-      "speakReplyFailed",
-      "speechReplyTitle",
-      "speechReplyProvider",
-      "speechReplyProtocol",
-      "speechReplyModel",
-      "speechReplyVoice",
-      "speechReplyClear",
-    ]) {
-      assert.match(source, new RegExp(`"?${key}"?:`), `${locale} is missing ${key}`);
+    for (const key of ["audioTitle", "audioDesc", "audioEndpoint", "audioKeyHelp", "audioKeySaved"]) {
+      assert.ok(source.includes(key), locale + " is missing " + key);
     }
   }
 });
 
 test("playing pauses and resumes the same clip at its current position without synthesis", async () => {
   const { controller, calls, created } = createHarness();
-  const input = { messageId: "m1", text: "one" };
+  const input = { sessionId: "s1", messageId: "m1", text: "one" };
   await controller.toggle(input);
   const clip = created[0];
   clip.currentTime = 4.25;
@@ -270,7 +232,7 @@ test("playing pauses and resumes the same clip at its current position without s
   assert.equal(created.length, 1);
   assert.equal(calls.length, 1);
   await controller.toggle(input);
-  await controller.toggle({ messageId: "m2", text: "two" });
+  await controller.toggle({ sessionId: "s1", messageId: "m2", text: "two" });
   assert.equal(clip.onended, null);
   assert.equal(clip.onerror, null);
   assert.equal(controller.getSnapshot().messageId, "m2");
@@ -278,7 +240,7 @@ test("playing pauses and resumes the same clip at its current position without s
 
 test("metadata exposes finite duration in seconds while playing and paused; stop detaches events", async () => {
   const { controller, created } = createHarness();
-  const input = { messageId: "m1", text: "one" };
+  const input = { sessionId: "s1", messageId: "m1", text: "one" };
   await controller.toggle(input);
   const clip = created[0];
   assert.equal(controller.getSnapshot().duration, undefined);
@@ -306,7 +268,7 @@ test("stop and dispose invalidate pending play and stale element events", async 
     const { controller, created, playQueue } = createHarness();
     const pending = deferred();
     playQueue.push(pending);
-    const playing = controller.toggle({ messageId: "m1", text: "one" });
+    const playing = controller.toggle({ sessionId: "s1", messageId: "m1", text: "one" });
     await Promise.resolve();
     const clip = created[0];
     const staleEnd = clip.onended;
@@ -324,7 +286,7 @@ test("stop and dispose invalidate pending play and stale element events", async 
 test("stale resume fulfillment or rejection cannot stop or overwrite a newer resume", async () => {
   for (const reject of [false, true]) {
     const { controller, created, calls, playQueue } = createHarness();
-    const input = { messageId: "m1", text: "one" };
+    const input = { sessionId: "s1", messageId: "m1", text: "one" };
     await controller.toggle(input);
     await controller.toggle(input);
     const pending = deferred();
@@ -345,7 +307,7 @@ test("stale resume fulfillment or rejection cannot stop or overwrite a newer res
 
 test("resume failure releases the clip and allows a fresh synthesis", async () => {
   const { controller, created, calls, playQueue } = createHarness();
-  const input = { messageId: "m1", text: "one" };
+  const input = { sessionId: "s1", messageId: "m1", text: "one" };
   await controller.toggle(input);
   await controller.toggle(input);
   const rejected = deferred();
@@ -363,14 +325,14 @@ test("resume failure releases the clip and allows a fresh synthesis", async () =
 
 
 test("dispose cancels synthesis and prevents future requests", async () => {
-  const { controller, calls, created, synthQueue } = createHarness();
+  const { controller, calls, created, loadQueue } = createHarness();
   const pending = deferred();
-  synthQueue.push(pending);
-  const toggle = controller.toggle({ messageId: "m1", text: "one" });
+  loadQueue.push(pending);
+  const toggle = controller.toggle({ sessionId: "s1", messageId: "m1", text: "one" });
   controller.dispose();
-  pending.resolve({ dataUrl: "data:audio/mpeg;base64,AA" });
+  pending.resolve({ url: "app-file://voice/s1/AA" });
   await toggle;
-  await controller.toggle({ messageId: "m2", text: "two" });
+  await controller.toggle({ sessionId: "s1", messageId: "m2", text: "two" });
   assert.equal(created.length, 0);
   assert.equal(calls.length, 1);
   assert.deepEqual(controller.getSnapshot(), { messageId: null, phase: "idle" });
@@ -381,11 +343,11 @@ test("replacing a pending play ignores both stale fulfillment and rejection", as
     const { controller, created, playQueue } = createHarness();
     const pending = deferred();
     playQueue.push(pending);
-    const first = controller.toggle({ messageId: "m1", text: "one" });
+    const first = controller.toggle({ sessionId: "s1", messageId: "m1", text: "one" });
     await Promise.resolve();
     const clip = created[0];
     const staleError = clip.onerror;
-    await controller.toggle({ messageId: "m2", text: "two" });
+    await controller.toggle({ sessionId: "s1", messageId: "m2", text: "two" });
     if (reject) pending.reject(new Error("old clip interrupted"));
     else pending.resolve();
     await first;

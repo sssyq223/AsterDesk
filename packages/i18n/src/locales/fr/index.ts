@@ -912,6 +912,11 @@ export const fr = {
     "dismiss": "Ignorer"
   },
   "settings": {
+    "audioTitle": "Audio",
+    "audioDesc": "Configurez le service des messages vocaux choisis par votre assistant personnel. Les réponses textuelles restent disponibles.",
+    "audioEndpoint": "Point de terminaison",
+    "audioKeyHelp": "Laissez vide pour conserver la clé enregistrée. Saisissez une nouvelle clé si vous changez de point de terminaison.",
+    "audioKeySaved": "Clé enregistrée",
     "speechReplyTitle": "Réponses vocales",
     "speechReplyDesc": "Transforme les réponses de l'assistant en audio. Clique sur le bouton de lecture d'une réponse pour l'écouter.",
     "speechReplyProvider": "Fournisseur",
