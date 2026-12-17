@@ -63,7 +63,8 @@
   .assistant-task-card { gap: 4px; }
   .assistant-task-card svg:last-child { display: none; }
 }
-.dialog.assistant-task-dialog{display:flex;flex-direction:column;overflow:hidden;padding:0;color:var(--ds-text-primary);background:var(--ds-bg-primary);border:1px solid var(--ds-border-subtle);border-radius:16px}
+.dialog.assistant-task-dialog{display:flex;flex-direction:column;overflow:hidden;padding:0;width:min(640px, calc(100vw - 40px));max-width:calc(100vw - 40px);color:var(--ds-text-primary);background:var(--ds-bg-primary);border:1px solid var(--ds-border-subtle);border-radius:var(--radius-lg)}
+.overlay.central-dialog-overlay > .dialog.assistant-task-dialog{width:min(640px, 100%)}
 .assistant-task-dialog-header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 20px;border-bottom:1px solid var(--ds-border-subtle);flex-shrink:0}
 .assistant-task-dialog-header h2{margin:0;font-size:16px;font-weight:600}
 .assistant-task-dialog-body{padding:16px 20px;min-height:0;overflow:auto;overscroll-behavior:contain}

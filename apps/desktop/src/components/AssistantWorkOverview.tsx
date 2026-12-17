@@ -351,7 +351,7 @@ export function AssistantWorkOverview({
           <header className="assistant-work-overview-header">
             <div className="assistant-work-overview-heading">
               <strong>{t("sessionCollaboration.overviewTitle")}</strong>
-              <span className="assistant-work-overview-count">{overview.total}</span>
+              <span className="assistant-work-overview-count">{overview.total + scheduledTasks.length}</span>
             </div>
             <div className="assistant-work-overview-header-actions">
               {settledItems.length > 0 && (

@@ -65,7 +65,15 @@ export function AssistantChatTasks({
   const operation = useRef(false);
   const source = snapshot?.sessions.find(s => s.sessionId === sessionId);
   const proposals = source ? snapshot?.proposals?.filter(p => p.sourceSessionId === sessionId) ?? [] : [];
-  const tasks = snapshot?.tasks?.filter(task => task.sourceSessionId === sessionId) ?? [];
+  const allTasks = snapshot?.tasks?.filter(task => task.sourceSessionId === sessionId) ?? [];
+  // When the unified top-right bar is mounted, scheduled tasks live inside its
+  // Work Overview popover instead of duplicating a second floating chip on the left.
+  const tasks = hideReminderTrigger
+    ? allTasks.filter(task =>
+        task.state !== "scheduled" &&
+        !(task.state === "needs_confirmation" && task.resumeState === "pending" && task.startAt !== undefined),
+      )
+    : allTasks;
   const assistantSession = sessions?.find(s => s.id === sessionId);
   const rawPermission = assistantSession?.permissionMode;
   const permissionMode: "ask" | "accept-edits" | "auto" =
