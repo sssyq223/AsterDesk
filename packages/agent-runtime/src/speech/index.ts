@@ -10,6 +10,7 @@ export {
 } from "./http.js";
 export {
   builtinSpeechCall,
+  fishAudioCall,
   openaiAudioCall,
   openaiChatAudioCall,
   runBuiltinSpeech,

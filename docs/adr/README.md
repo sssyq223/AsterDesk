@@ -342,6 +342,7 @@ Each ADR includes:
 | 0303 | [Work-panel browser and plugin views as `<webview>`](0303-work-panel-views-as-webview.md) | Proposed |
 | 0304 | [Session-scoped agent sidecar processes](0304-session-sidecar-process-isolation.md) | Accepted for implementation |
 | 0305 | [Plugin appearance preferences and durable session archival](0305-plugin-appearance-and-session-archival.md) | Implemented on request branch |
+| 0306 | [Built-in Fish Audio speech protocol and assistant voice replies](0306-fish-audio-speech-reply.md) | Accepted for implementation |
 | turn-process-and-thinking-display | [Turn process and thinking presentation](turn-process-and-thinking-display.md) | Accepted |
 | user-controlled-operating-modes | [User-controlled operating modes](user-controlled-operating-modes.md) | Accepted |
 | task-and-session-routing | [Task delegation and independent-session routing](task-and-session-routing.md) | Accepted |

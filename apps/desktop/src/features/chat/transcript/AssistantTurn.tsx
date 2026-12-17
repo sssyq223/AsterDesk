@@ -76,6 +76,7 @@ import {
   AssistantReactionWrap,
   AssistantReminderBubbleActions,
 } from "./AssistantBubbleExtras";
+import { SpeechReplyButton } from "./SpeechReplyButton";
 import { StreamingAssistantMessage } from "./StreamingAssistantMessage";
 import { TaskProgressHistory } from "../task-progress/TaskProgressHistory";
 import { terminalProgressHistory, withoutProgressTools } from "../task-progress/model";
@@ -460,6 +461,11 @@ export const AssistantTurn = memo(function AssistantTurn({
           >
             <IconReview size={13} />
           </TooltipButton>
+          <SpeechReplyButton
+            messageId={actionMessage!.id}
+            sessionId={decisionSessionId}
+            text={content}
+          />
         </>
       ) : null}
     </div>
@@ -721,10 +727,18 @@ export const AssistantTurn = memo(function AssistantTurn({
                             </div>
                           </AssistantReactionWrap>
                           {!reactionDisabled ? (
-                            <AssistantReminderBubbleActions
-                              messageId={part.message.id}
-                              content={part.message.content}
-                            />
+                            <>
+                              <AssistantReminderBubbleActions
+                                messageId={part.message.id}
+                                content={part.message.content}
+                              />
+                              <SpeechReplyButton
+                                variant="chip"
+                                messageId={part.message.id}
+                                sessionId={decisionSessionId}
+                                text={part.message.content}
+                              />
+                            </>
                           ) : null}
                         </Fragment>
                       );
@@ -766,10 +780,18 @@ export const AssistantTurn = memo(function AssistantTurn({
                           ) : bubbleNode;
                         })}
                         {!reactionDisabled ? (
-                          <AssistantReminderBubbleActions
-                            messageId={part.message.id}
-                            content={part.message.content}
-                          />
+                          <>
+                            <AssistantReminderBubbleActions
+                              messageId={part.message.id}
+                              content={part.message.content}
+                            />
+                            <SpeechReplyButton
+                              variant="chip"
+                              messageId={part.message.id}
+                              sessionId={decisionSessionId}
+                              text={part.message.content}
+                            />
+                          </>
                         ) : null}
                       </Fragment>
                     );

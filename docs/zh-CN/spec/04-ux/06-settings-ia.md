@@ -106,9 +106,11 @@
   「跟随输入框当前模型」。因此会有两行都题为「默认模型」，靠各自卡片标题区分（提示词增强 vs 模型默认项）。思考
   强度行是一个菜单选择器，列出所选模型实际支持的等级（不支持时该行仍显示「关闭思考」并禁用），默认「关闭
   思考」，且不提供「跟随会话」项。设置搜索会索引该卡、其开关、模板行、默认模型行与思考强度行。
-- 语音绑定（`AppSettings.speech`）**不属于设置页面**（ADR 0291）。宿主仍保留语音能力与
-  `speech/*` IPC，供插件和已存绑定使用；这里不再提供转写/朗读的服务、协议、模型或音色
-  选择，设置搜索也不再索引语音相关键。
+- 语音绑定（`AppSettings.speech`）只有一个可选设置入口：AI 页签的**语音回复**卡片
+  （ADR 0306），选择自定义服务商、可合成的协议（`fish_audio`、`openai_audio`、
+  `openai_chat_audio` 或插件适配器）、模型 id 与可选音色 id，写入
+  `settings.speech.synthesize`。转写与其他语音绑定仍不提供设置界面（ADR 0291），
+  设置搜索不索引语音相关键。
 - **默认项**卡中的**命令 Shell**行：主机发现的本机 PowerShell 5.1、PowerShell 7、
   cmd、Git Bash 和 ID 为 `windows-powershell`、`windows-pwsh`、`cmd`、`git-bash`
   的 Bash 和

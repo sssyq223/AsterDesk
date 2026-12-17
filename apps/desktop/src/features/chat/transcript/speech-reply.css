@@ -1,0 +1,43 @@
+.speech-reply-btn.is-playing,
+.assistant-speech-reply-chip.is-playing {
+  border-color: color-mix(in srgb, var(--ds-accent) 45%, transparent);
+  color: var(--ds-accent);
+}
+
+.speech-reply-btn.is-error,
+.assistant-speech-reply-chip.is-error {
+  border-color: color-mix(in srgb, var(--ds-error) 45%, transparent);
+  color: var(--ds-error);
+}
+
+.assistant-speech-reply-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.assistant-speech-reply-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.assistant-speech-reply-chip.is-playing {
+  background: color-mix(in srgb, var(--ds-accent) 12%, var(--ds-bg-primary));
+}
+
+.speech-reply-icon.is-loading {
+  animation: speech-reply-pulse 900ms ease-in-out infinite;
+}
+
+@keyframes speech-reply-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}

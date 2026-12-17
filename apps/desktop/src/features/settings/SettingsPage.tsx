@@ -1,4 +1,3 @@
-import { MemoryManagerDialog } from "../../components/MemoryManagerDialog";
 import type {
   AgentBehaviorMode,
   AppSettings,
@@ -12,13 +11,13 @@ import {
   IconArchive,
   IconBell,
   IconBookOpen,
-  IconModel,
   IconChevronLeft,
   IconDownload,
   IconFileText,
   IconGlobe,
   IconInfo,
   IconKeyboard,
+  IconModel,
   IconPalette,
   IconPlug,
   IconSearch,
@@ -28,13 +27,13 @@ import {
   IconSparkles,
   IconSubagents,
 } from "../../components/icons";
+import { MemoryManagerDialog } from "../../components/MemoryManagerDialog";
 import { AgentMcpPage } from "../../components/settings/AgentMcpPage";
 import { AgentSkillsPage } from "../../components/settings/AgentSkillsPage";
 import { AgentSubagentsPage } from "../../components/settings/AgentSubagentsPage";
+import { AppearanceColorRows } from "../../components/settings/AppearanceColorRows";
 import { FontFamilyRow } from "../../components/settings/FontFamilyRow";
 import { FontSizeRow } from "../../components/settings/FontSizeRow";
-import { ThemeRow } from "../../components/settings/ThemeRow";
-import { AppearanceColorRows } from "../../components/settings/AppearanceColorRows";
 import { KeyboardShortcutsSection } from "../../components/settings/KeyboardShortcutsSection";
 import { LanguageRow } from "../../components/settings/LanguageRow";
 import { ModelConfigPage } from "../../components/settings/ModelConfigPage";
@@ -44,11 +43,11 @@ import { PluginScenicThemesDestination } from "../../components/settings/PluginS
 import { RemoteDevicesPage } from "../../components/settings/RemoteDevicesPage";
 import { RemoteHostsPage } from "../../components/settings/RemoteHostsPage";
 import { SettingsMenuSelect } from "../../components/settings/SettingsMenuSelect";
+import { ThemeRow } from "../../components/settings/ThemeRow";
 import { ThinkingDisplayModeRow } from "../../components/settings/ThinkingDisplayModeRow";
 import { Badge, Button, cx } from "../../components/ui";
 import { api } from "../../lib/api";
 import { pluginViewIcon } from "../../lib/plugin-view-icons";
-import { MemorySettingsCard } from "./memory-section";
 import {
   isSettingsDestinationHidden,
   SETTINGS_NAV_GROUP_LABELS,
@@ -56,11 +55,13 @@ import {
   visibleSettingsNav,
 } from "../../lib/settings-search";
 import { PluginsPage } from "../../pages/PluginsPage";
-import { ArchivedChatsPage } from "../sessions/ArchivedChatsPage";
 import { useAppStore } from "../../stores/app-store";
+import { ArchivedChatsPage } from "../sessions/ArchivedChatsPage";
+import { useVoicePlugin } from "../voice/live/useVoicePlugin";
 import { AgentInstructionsSection, UpdatesRow } from "./agent-sections";
 import { CloseBehaviorSection, DeveloperSection } from "./developer-sections";
 import { ImportSection } from "./import-page";
+import { MemorySettingsCard } from "./memory-section";
 import {
   CommandShellRow,
   ContextUsageDisplayRow,
@@ -71,7 +72,7 @@ import {
   SettingsRow,
 } from "./primitives";
 import { PromptEnhancementCard } from "./prompt-enhancement-card";
-import { useVoicePlugin } from "../voice/live/useVoicePlugin";
+import { SpeechReplyCard } from "./speech-reply-card";
 import { LiveVoiceSettings } from "./voice/LiveVoiceSettings";
 
 type SettingsTab = ReturnType<typeof useAppStore.getState>["settingsTab"];
@@ -543,6 +544,7 @@ export function SettingsPage() {
                 saveSettings={saveSettings}
               />
               {voicePlugin && <LiveVoiceSettings t={t} settings={settings} saveSettings={saveSettings} />}
+              <SpeechReplyCard settings={settings} saveSettings={saveSettings} />
             </div>
           )}
 

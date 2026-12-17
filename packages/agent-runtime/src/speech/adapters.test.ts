@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { SpeechBinding } from "@asterdesk/shared";
-import { openaiAudioCall, openaiChatAudioCall, runBuiltinSpeech } from "./adapters.js";
+import {
+  fishAudioCall,
+  openaiAudioCall,
+  openaiChatAudioCall,
+  runBuiltinSpeech,
+} from "./adapters.js";
 import { assertSameOrigin } from "./http.js";
 
 const transcribe: SpeechBinding = {
@@ -108,6 +113,91 @@ describe("builtin speech adapters", () => {
     expect(result.kind).toBe("audio");
     if (result.kind === "audio") {
       expect(Buffer.from(result.bytes).toString()).toBe("RIFF");
+    }
+  });
+
+  it("builds Fish Audio TTS JSON with a model header", () => {
+    const fish: SpeechBinding = {
+      providerId: "fish",
+      modelId: "s3-pro-free",
+      protocol: "fish_audio",
+      voice: "41fc87b445ac4bedbbe26c8236d64c0b",
+    };
+    const call = fishAudioCall(
+      { role: "synthesize", binding: fish, text: "你好" },
+      { baseUrl: "https://api.fish.audio" },
+    );
+    expect(call.url).toBe("https://api.fish.audio/v1/tts");
+    expect(call.headers).toEqual({ model: "s3-pro-free" });
+    expect(call.parse).toBe("bytes");
+    expect(call.body).toMatchObject({
+      type: "json",
+      value: { text: "你好", format: "mp3", reference_id: "41fc87b445ac4bedbbe26c8236d64c0b" },
+    });
+  });
+
+  it("accepts a Fish Audio base URL that already ends in /v1", () => {
+    const fish: SpeechBinding = {
+      providerId: "fish",
+      modelId: "s3-pro-free",
+      protocol: "fish_audio",
+      format: "wav",
+    };
+    const call = fishAudioCall(
+      { role: "synthesize", binding: fish, text: "hi" },
+      { baseUrl: "https://api.fish.audio/v1" },
+    );
+    expect(call.url).toBe("https://api.fish.audio/v1/tts");
+    expect(call.body).toMatchObject({
+      type: "json",
+      value: { text: "hi", format: "wav" },
+    });
+    if (call.body?.type === "json") {
+      expect(call.body.value).not.toHaveProperty("reference_id");
+    }
+  });
+
+  it("rejects Fish Audio transcription", () => {
+    expect(() =>
+      fishAudioCall(
+        { role: "transcribe", binding: { ...tts, protocol: "fish_audio" } },
+        { baseUrl: "https://api.fish.audio" },
+      ),
+    ).toThrow(/does not transcribe/);
+  });
+
+  it("synthesizes through a mock Fish Audio server", async () => {
+    const fish: SpeechBinding = {
+      providerId: "fish",
+      modelId: "s3-pro-free",
+      protocol: "fish_audio",
+      voice: "voice-1",
+    };
+    const result = await runBuiltinSpeech(
+      { role: "synthesize", binding: fish, text: "hello" },
+      {
+        baseUrl: "https://api.fish.audio",
+        apiKey: "fish-test",
+        fetchImpl: async (url, init) => {
+          expect(String(url)).toBe("https://api.fish.audio/v1/tts");
+          expect((init?.headers as Headers).get("Authorization")).toBe("Bearer fish-test");
+          expect((init?.headers as Headers).get("model")).toBe("s3-pro-free");
+          expect(JSON.parse(String(init?.body))).toMatchObject({
+            text: "hello",
+            format: "mp3",
+            reference_id: "voice-1",
+          });
+          return new Response(new Uint8Array([1, 2, 3, 4]), {
+            status: 200,
+            headers: { "content-type": "audio/mpeg" },
+          });
+        },
+      },
+    );
+    expect(result.kind).toBe("audio");
+    if (result.kind === "audio") {
+      expect(result.mimeType).toBe("audio/mpeg");
+      expect(Array.from(result.bytes)).toEqual([1, 2, 3, 4]);
     }
   });
 

@@ -53,7 +53,9 @@ callers.
    `validateSpeechSettings`, the built-in `openai_audio` / `openai_chat_audio`
    protocols, the plugin `speech.adapter.register` permission, and the renderer
    API bridge in `lib/api.ts` are unchanged. Audio bytes still never enter the
-   renderer.
+   renderer — amended by [ADR 0306](0306-fish-audio-speech-reply.md): the
+   bounded TTS `dataUrl` is played in-app by the reply control, while no raw
+   audio file path crosses the boundary.
 4. **Bindings stay written by a caller.** `AppSettings.speech` keeps its shape,
    validation, and persisted semantics; a binding is written through the host
    settings API (`settings/set`), and its consumers are plugins and IPC calls.
@@ -62,7 +64,9 @@ callers.
    0281 item 5's Composer transcription and draft-speech actions stay withdrawn:
    the controls they describe were already removed in `344ef4ec2`, so their copy
    is retired and `04-ux/08-component-spec.md` §2.5 no longer describes them.
-   `04-ux/06-settings-ia.md` states that speech is not a Settings surface.
+   `04-ux/06-settings-ia.md` states that speech is not a Settings surface —
+   amended by [ADR 0306](0306-fish-audio-speech-reply.md), which adds one
+   optional Voice replies card for `settings.speech.synthesize`.
 
 ## Consequences
 

@@ -8,7 +8,11 @@ export const SPEECH_PROTOCOL_PATTERN = /^[a-z][a-z0-9._-]{0,63}$/;
 export const MAX_SPEECH_INPUT_BYTES = 25_000_000;
 export const MAX_SPEECH_TTS_DATA_URL_BYTES = 8_000_000;
 
-export const BUILTIN_SPEECH_PROTOCOL_IDS = ["openai_audio", "openai_chat_audio"] as const;
+export const BUILTIN_SPEECH_PROTOCOL_IDS = [
+  "openai_audio",
+  "openai_chat_audio",
+  "fish_audio",
+] as const;
 export type BuiltinSpeechProtocolId = (typeof BUILTIN_SPEECH_PROTOCOL_IDS)[number];
 
 export const BUILTIN_SPEECH_PROTOCOLS: Record<
@@ -23,6 +27,11 @@ export const BUILTIN_SPEECH_PROTOCOLS: Record<
   openai_chat_audio: {
     id: "openai_chat_audio",
     label: "Chat Completions Audio",
+    roles: ["synthesize"],
+  },
+  fish_audio: {
+    id: "fish_audio",
+    label: "Fish Audio",
     roles: ["synthesize"],
   },
 };

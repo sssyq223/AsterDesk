@@ -93,12 +93,40 @@ export function openaiChatAudioCall(job: SpeechJob, endpoint: SpeechEndpoint): S
   };
 }
 
+/**
+ * Fish Audio `/v1/tts`: JSON body with `text` and optional `reference_id`,
+ * `format`; the model id rides in the `model` header and the response is raw
+ * audio bytes. A base URL that already ends in `/v1` maps to `tts`.
+ */
+export function fishAudioCall(job: SpeechJob, endpoint: SpeechEndpoint): SpeechHttpCall {
+  if (job.role !== "synthesize") {
+    fail(ErrorCodes.SPEECH_PROTOCOL_UNSUPPORTED, "fish_audio does not transcribe");
+  }
+  const fallbackPath = /\/v1\/?$/.test(endpoint.baseUrl) ? "tts" : "v1/tts";
+  return {
+    url: endpointUrl(endpoint, job.binding, fallbackPath),
+    headers: { model: job.binding.modelId },
+    body: {
+      type: "json",
+      value: {
+        text: job.text ?? "",
+        format: job.binding.format || "mp3",
+        ...(job.binding.voice ? { reference_id: job.binding.voice } : {}),
+        ...(job.binding.extra ?? {}),
+      },
+    },
+    parse: "bytes",
+  };
+}
+
 export function builtinSpeechCall(job: SpeechJob, endpoint: SpeechEndpoint): SpeechHttpCall {
   switch (job.binding.protocol) {
     case "openai_audio":
       return openaiAudioCall(job, endpoint);
     case "openai_chat_audio":
       return openaiChatAudioCall(job, endpoint);
+    case "fish_audio":
+      return fishAudioCall(job, endpoint);
     default:
       fail(ErrorCodes.SPEECH_PROTOCOL_UNSUPPORTED, `unknown speech protocol: ${job.binding.protocol}`);
   }

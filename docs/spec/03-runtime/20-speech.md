@@ -15,9 +15,10 @@ synthesize({ sessionId, text, voice?, format? }) → { path, mimeType, dataUrl? 
 ```
 
 Input is a session-scratch file path. Output audio is written to that session's
-scratch. The renderer never receives a provider secret. TTS `dataUrl` is omitted
-when the file is larger than 8 MiB. Input is capped at 25 MiB
-(`SPEECH_INPUT_TOO_LARGE`).
+scratch. The renderer never receives a provider secret. TTS `dataUrl` (the same
+synthesized clip as a bounded data URL, omitted when the file is larger than
+8 MiB) is the one audio payload allowed across IPC so a reply can play in the
+app; ADR 0306. Input is capped at 25 MiB (`SPEECH_INPUT_TOO_LARGE`).
 
 ## 2. Bindings
 
@@ -40,10 +41,15 @@ consumers (ADR 0291).
 |---|---|---|
 | `openai_audio` | `POST {baseUrl}/audio/transcriptions` multipart | `POST {baseUrl}/audio/speech` JSON |
 | `openai_chat_audio` | unsupported | `POST {baseUrl}/chat/completions` with `audio:{format,voice}`; read `choices.0.message.audio.data` |
+| `fish_audio` | unsupported | `POST {baseUrl}/v1/tts` JSON with `model` header, `text`, `format` (default `mp3`), optional `reference_id` from `voice`; raw audio bytes |
 
 Local OpenAI-Audio-compatible servers use an `openai_compatible` provider and
 `openai_audio`. Suggested models: OpenAI `whisper-1` / `tts-1`, Groq
-`whisper-large-v3`, Xiaomi `mimo-v2.5-tts`.
+`whisper-large-v3`, Xiaomi `mimo-v2.5-tts`. Fish Audio (`api.fish.audio`)
+uses the built-in `fish_audio` protocol: any provider whose key is a Fish
+Audio key, the model id in the binding (e.g. `s3-pro-free`) is sent as the
+`model` header, and a base URL ending in `/v1` is accepted without doubling
+the segment.
 
 ## 4. IPC
 
@@ -69,9 +75,13 @@ unregisters.
 
 ## 6. Product
 
-Settings exposes **no** speech surface (ADR 0291). A binding is written by a
-caller through the host settings API; plugins and the `speech/*` IPC are its
-only consumers, and the renderer has no transcription or speech control.
-Whisper / TTS models must not appear in the chat model picker.
+Settings → AI has one optional **Voice replies** card (ADR 0306) that writes
+`settings.speech.synthesize` (provider, protocol, model id, optional voice id).
+Completed assistant replies show a play control that calls
+`speech/synthesize` and plays the returned `dataUrl` in-app; a single clip
+plays at a time, clicking it again stops it, and replies are not auto-played.
+Other speech bindings (`transcribe`, plugin adapters) stay without a Settings
+surface (ADR 0291). Whisper / TTS models must not appear in the chat model
+picker.
 
 v1 does not implement microphone capture, Realtime, or agent tools.

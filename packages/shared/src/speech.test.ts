@@ -54,6 +54,12 @@ describe("builtinSpeechProtocols", () => {
     expect(builtinSpeechProtocols().map((item) => item.id)).toEqual([
       "openai_audio",
       "openai_chat_audio",
+      "fish_audio",
     ]);
+  });
+
+  it("marks fish_audio synthesize-only", () => {
+    const fish = builtinSpeechProtocols().find((item) => item.id === "fish_audio");
+    expect(fish).toMatchObject({ label: "Fish Audio", roles: ["synthesize"], source: "builtin" });
   });
 });
