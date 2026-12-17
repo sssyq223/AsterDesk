@@ -1,6 +1,6 @@
 import { observeSessionCollaboration } from "../features/sessions/session-collaboration-reader";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { CircleAlert, LoaderCircle, ChevronRight, CircleHelp, PauseCircle } from "lucide-react";
+import { CircleAlert, CircleCheck, LoaderCircle, ChevronRight, CircleHelp, PauseCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { SessionCollaborationSummary } from "@asterdesk/shared";
 import { api } from "../lib/api";
@@ -99,7 +99,7 @@ function WorkLink({ link, onVisibility }: { link: AssistantWorkLink } & Visibili
     ? nowMs - activeSinceRef.current
     : 0;
   const elapsedSuffix = elapsedMs >= 5_000 ? ` · ${formatWorkElapsed(elapsedMs)}` : "";
-  const hidden = isHistoricalWork(state);
+  const hidden = isHistoricalWork(state) && !(link.keepCompleted && state === "returned");
   useLayoutEffect(() => {
     if (!hidden || !onVisibility) return;
     onVisibility(link.messageId, true);
@@ -115,12 +115,15 @@ function WorkLink({ link, onVisibility }: { link: AssistantWorkLink } & Visibili
     queued: "sessionCollaboration.statusQueued",
     retrying: "sessionCollaboration.statusRetrying",
     running: "sessionCollaboration.statusRunning",
+    returned: "sessionCollaboration.statusCompleted",
     failed: "sessionCollaboration.statusFailed",
     interrupted: "sessionCollaboration.statusInterrupted",
     unknown: "sessionCollaboration.statusReceiptUnknown",
   }[state]);
-  const label = `${baseLabel}${elapsedSuffix}`;
-  const Icon = state === "paused" ? PauseCircle : active ? LoaderCircle : failed ? CircleAlert : CircleHelp;
+  const label = state === "returned"
+    ? `${baseLabel} · ${t("sessionCollaboration.overviewOpenSession")}`
+    : `${baseLabel}${elapsedSuffix}`;
+  const Icon = state === "returned" ? CircleCheck : state === "paused" ? PauseCircle : active ? LoaderCircle : failed ? CircleAlert : CircleHelp;
   const title = assistantWorkTitle(link, summary?.title, session?.title);
   const meta = assistantWorkMeta(title, session);
   const originalTurnId = summary?.result?.messageId === link.messageId ? summary.result.turnId : undefined;

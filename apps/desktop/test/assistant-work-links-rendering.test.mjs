@@ -46,12 +46,12 @@ async function harness(locale = "zh-CN") {
   };
   runInNewContext(compiled, {exports,document:{visibilityState:"visible"},require: id => id in modules ? modules[id] : require(id)});
   return {
-    render(value, failedRead = false, sessions = [], pendingPermissions = {}, runningSessions = {}) {
+    render(value, failedRead = false, sessions = [], pendingPermissions = {}, runningSessions = {}, linkOverride = link) {
       stateValues = [value,failedRead,false,"",0,false,0]; index = 0; effects = [];
       storeSessions = sessions;
       storePendingPermissions = pendingPermissions;
       storeRunningSessions = runningSessions;
-      return renderToStaticMarkup(React.createElement(exports.AssistantWorkLinks,{links:[link]}));
+      return renderToStaticMarkup(React.createElement(exports.AssistantWorkLinks,{links:[linkOverride]}));
     },
     observe() { effects[0]?.(); return options; },
     reads,
@@ -164,4 +164,22 @@ test("work pills expose inline stop while active, live permission wait highlight
   const liveObserver = h.observe();
   liveObserver.onUnavailable();
   assert.equal(liveObserver.isVisible(), true);
+});
+
+test("scheduled work pills stay visible after completion with a completed-open label while still hiding cancellations", async () => {
+  const scheduledLink = { ...link, keepCompleted: true };
+  const zh = await harness("zh-CN");
+  const zhDone = zh.render(summary("completed"), false, [{ id: "worker", projectPath: "D:\\AsterDesk", modelId: "deepseek-v4.1-flash" }], {}, {}, scheduledLink);
+  assert.match(zhDone, /assistant-work-pill/);
+  assert.match(zhDone, /data-state="returned"/);
+  assert.match(zhDone, /lucide-circle-check/);
+  assert.match(zhDone, /已完成 · 打开/);
+  assert.doesNotMatch(zhDone, />停止</);
+
+  const zhCancelled = zh.render(summary("cancelled"), false, [{ id: "worker" }], {}, {}, scheduledLink);
+  assert.doesNotMatch(zhCancelled, /assistant-work-pill/);
+
+  const en = await harness("en");
+  const enDone = en.render(summary("completed"), false, [{ id: "worker" }], {}, {}, scheduledLink);
+  assert.match(enDone, /Completed · Open/);
 });

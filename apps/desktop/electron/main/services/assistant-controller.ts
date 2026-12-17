@@ -329,7 +329,8 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const client = deps.host();
       if (!client) return;
       const createdAt = new Date(now()).toISOString();
-      if (kind === "started" && task.receipt) {
+      const appendWorkPill = async () => {
+        if (!task.receipt) return;
         const action = task.initialSessionId ? "send" : "spawn";
         const pillMessage: UiMessage = {
           id: `${idempotencyKey}:pill`,
@@ -337,18 +338,22 @@ export function createAssistantController(deps: AssistantControllerDependencies)
           status: "complete",
           toolStatus: "success",
           toolName: "plugin_pi_session_orchestrator_SessionTask",
-          toolArgs: { action, title: task.title },
+          toolArgs: { action, title: task.title, scheduled: true },
           toolResult: JSON.stringify({
             accepted: true,
             action,
             sessionId: task.receipt.sessionId,
             messageId: task.receipt.messageId,
+            scheduled: true,
           }),
           content: "",
           createdAt,
         };
         await client.call("session.appendMessage", { sessionId: task.sourceSessionId, message: pillMessage });
         try { deps.reminderDelivered?.(task.sourceSessionId, pillMessage); } catch (error) { deps.log(error); }
+      };
+      if (kind === "started") {
+        await appendWorkPill();
       }
       const modelMeta = [
         task.initialSessionId ? "复用会话" : (task.modelKey ? task.modelKey.split("/").slice(1).join("/") : "继承模型"),
@@ -375,6 +380,9 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       };
       await client.call("session.appendMessage", { sessionId: task.sourceSessionId, message });
       try { deps.reminderDelivered?.(task.sourceSessionId, message); } catch (error) { deps.log(error); }
+      if (kind === "completed") {
+        await appendWorkPill();
+      }
     },
     cancel: cancelTask,
   });

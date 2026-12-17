@@ -202,6 +202,7 @@ test('scheduled proposal freezes startAt/model/thinkingLevel, waits until due, d
   assert.equal(pillLink.sessionId, task.receipt.sessionId);
   assert.equal(pillLink.messageId, task.receipt.messageId);
   assert.equal(pillLink.title, '合并分支并解决冲突');
+  assert.equal(pillLink.keepCompleted, true);
   assert.match(f.appendedMessages[1].message.content, /已到点启动/);
 
   // Live renderer delivery handler accepts both the tool pill (silent) and assistant notice (toast).
@@ -215,20 +216,29 @@ test('scheduled proposal freezes startAt/model/thinkingLevel, waits until due, d
   assert.equal(liveState.messages.length, 2);
   assert.equal(toasts.length, 1);
 
-  // Worker completes -> auto-completes directly (no待验收 nag) and pushes completion summary once.
+  // Worker completes -> auto-completes directly (no待验收 nag), pushes completion summary + persistent work pill once.
   const workMsg = f.messages.get(task.receipt.messageId);
   workMsg.status = 'completed';
   workMsg.result = '已合并分支，2 处冲突已解决，所有测试通过。';
   await f.controller.tick();
   task = (await f.controller.snapshot()).tasks[0];
   assert.equal(task.state, 'completed');
-  assert.equal(f.appendedMessages.length, 3);
+  assert.equal(f.appendedMessages.length, 4);
   assert.match(f.appendedMessages[2].message.content, /已完成/);
   assert.match(f.appendedMessages[2].message.content, /所有测试通过/);
+  const completedPill = assistantWorkLink(f.appendedMessages[3].message);
+  assert.ok(completedPill);
+  assert.equal(completedPill.sessionId, task.receipt.sessionId);
+  assert.equal(completedPill.messageId, task.receipt.messageId);
+  assert.equal(completedPill.keepCompleted, true);
+
+  for (const item of f.deliveredMessages.slice(2)) receive(item);
+  assert.equal(liveState.messages.length, 4);
+  assert.equal(toasts.length, 2);
 
   // Another tick does not duplicate the chat notice.
   await f.controller.tick();
-  assert.equal(f.appendedMessages.length, 3);
+  assert.equal(f.appendedMessages.length, 4);
 });
 
 test('scheduled task missed by > 30 minutes pauses for confirmation, notifies chat, and supports reschedule + run_now', async t => {

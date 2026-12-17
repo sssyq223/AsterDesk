@@ -1,12 +1,19 @@
 import type { SessionCollaborationSummary } from "@asterdesk/shared";
 
-export type AssistantWorkLink = { messageId: string; sessionId: string; title: string; taskTitle?: string };
+export type AssistantWorkLink = {
+  messageId: string;
+  sessionId: string;
+  title: string;
+  taskTitle?: string;
+  /** Retain a compact completed card in chat so users can jump straight to the finished worker session. */
+  keepCompleted?: boolean;
+};
 
 function object(value: unknown): Record<string, unknown> | undefined {
   if (typeof value === "string") { try { return object(JSON.parse(value)); } catch { return; } }
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
-export function assistantWorkLink(message: { toolName?: string; status?: string; toolStatus?: string; toolArgs?: unknown; toolResult?: unknown; content?: unknown }): AssistantWorkLink | undefined {
+export function assistantWorkLink(message: { id?: string; toolName?: string; status?: string; toolStatus?: string; toolArgs?: unknown; toolResult?: unknown; content?: unknown }): AssistantWorkLink | undefined {
   if (!message.toolName?.endsWith("SessionTask") || (message.status === "error" || message.toolStatus === "error" || message.toolStatus === "denied")) return;
   const args = object(message.toolArgs);
   if (!args || !["send", "spawn"].includes(String(args.action)) || args.kind === "completion") return;
@@ -16,8 +23,13 @@ export function assistantWorkLink(message: { toolName?: string; status?: string;
     ...(Array.isArray(result.content) ? result.content.map(x => object(object(x)?.text)) : [])];
   for (const data of candidates) {
     if (data?.accepted !== true || typeof data.messageId !== "string" || typeof data.sessionId !== "string" || !data.messageId.trim() || !data.sessionId.trim()) continue;
+    const keepCompleted =
+      data.scheduled === true ||
+      args.scheduled === true ||
+      (typeof message.id === "string" && message.id.startsWith("task-notice:") && message.id.endsWith(":pill"));
     return { messageId: data.messageId, sessionId: data.sessionId,
       ...(typeof args.title === "string" && args.title.trim() ? { taskTitle: args.title.trim().slice(0, 80) } : {}),
+      ...(keepCompleted ? { keepCompleted: true } : {}),
       title: typeof args.title === "string" && args.title.trim() ? args.title.trim().slice(0, 80) : "已安排工作" };
   }
 }

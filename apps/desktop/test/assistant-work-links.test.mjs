@@ -182,3 +182,18 @@ test('hasRunningAssistantWork detects active delegated SessionTask workers and d
  assert.equal(hasRunningAssistantWork(undefined, {}, [{ state: 'reviewing' }]), true);
  assert.equal(hasRunningAssistantWork(undefined, {}, [{ state: 'completed' }]), false);
 });
+
+test('scheduled dispatch work pills set keepCompleted while ordinary SessionTask calls do not', () => {
+ assert.equal(assistantWorkLink(message).keepCompleted, undefined);
+ const explicit = assistantWorkLink({
+  ...message,
+  toolArgs: { action: 'spawn', title: 'Scheduled audit', scheduled: true },
+  toolResult: JSON.stringify({ accepted: true, action: 'spawn', sessionId: 'worker', messageId: 'receipt-2', scheduled: true }),
+ });
+ assert.equal(explicit.keepCompleted, true);
+ const legacyScheduled = assistantWorkLink({
+  ...message,
+  id: 'task-notice:sched-1:started:0:pill',
+ });
+ assert.equal(legacyScheduled.keepCompleted, true);
+});

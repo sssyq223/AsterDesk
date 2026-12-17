@@ -2,6 +2,7 @@
 .assistant-work-pill { display:inline-flex; align-items:stretch; max-width:100%; border:1px solid var(--ds-border-subtle); border-radius:var(--radius-2xl); background:var(--ds-bg-primary); overflow:hidden; }
 .assistant-work-pill[data-state="waiting_permission"] { border-color:var(--ds-warning); }
 .assistant-work-pill[data-state="waiting_permission"] .assistant-work-state { color:var(--ds-warning); font-weight:var(--font-weight-medium); }
+.assistant-work-pill[data-state="returned"] .assistant-work-link > svg:first-child { color:var(--ds-success); }
 .assistant-work-link { display:inline-flex; align-items:center; gap:9px; min-width:0; max-width:100%; border:0; border-radius:0; background:transparent; color:var(--ds-text-primary); padding:9px 14px; min-height:40px; box-sizing:border-box; cursor:pointer; font:inherit; font-size:var(--text-base); }
 .assistant-work-link:hover { background:var(--ds-bg-secondary); }
 .assistant-work-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:340px; }
