@@ -856,6 +856,50 @@ fn desktop_projectless_grant_spawns_scratch_worker_and_blocks_project_targets() 
         "accept-edits"
     );
 
+    // Complete occurrence 0, then verify session.list + session.collaboration.status + taskGrant.dispatch
+    // can reuse the exact same projectless worker session for occurrence 1.
+    let turn_id = super::super::settlement::begin_turn(
+        &db,
+        worker_id,
+        delivery["message"]["id"].as_str().unwrap(),
+        Some("provider"),
+        Some("model"),
+    )
+    .unwrap();
+    db.conn()
+        .execute("UPDATE turns SET status='completed' WHERE id=?1", params![turn_id])
+        .unwrap();
+    super::super::settlement::settle_turn(&db, &turn_id).unwrap();
+    let listed = sessions::list_sessions(&db).unwrap();
+    let listed_worker = listed
+        .iter()
+        .find(|s| s.id == worker_id)
+        .expect("projectless worker must appear in session.list");
+    assert_eq!(listed_worker.project_path, None);
+    let live = super::super::handle(
+        &db,
+        "session.collaboration.status",
+        &json!({ "sessionId": worker_id }),
+    )
+    .unwrap();
+    assert_eq!(live["status"].as_str(), Some("completed"));
+    let second_delivery = dispatch(
+        &db,
+        &json!({
+            "grantId": grant.id,
+            "idempotencyKey": "daily-briefing:work:occ1:0",
+            "sessionId": worker_id,
+            "content": "Fetch next day AI headlines",
+            "title": "执行 · 每日简报",
+            "notifyOnCompletion": true
+        }),
+    )
+    .unwrap();
+    assert_eq!(
+        second_delivery["message"]["targetSessionId"].as_str(),
+        Some(worker_id)
+    );
+
     // Least privilege: a projectless grant CANNOT target a project-bound session.
     let project_session = sessions::create_session_with_options(
         &db,
