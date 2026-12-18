@@ -16,8 +16,13 @@
 - Keep single-line personal-assistant predictions at the compact editor height,
   sharing padding and line height with the editable draft.
 
-- Keep assistant work cards compact and move returned or cancelled work to
-  delegation history. Expand mobile proposals only when ready to review.
+- Simplify personal-assistant work cards to task summary, status and elapsed time.
+  Open task details for model information, execution-session navigation, retry and
+  manual hand-back. Move stop into details with confirmation; unnamed tasks use
+  their original instructions. Keep completed and cancelled cards visible.
+  Match task details to the compact preview with an icon-only close, grouped
+  information, receipt-backed progress and a primary execution-session action.
+  Expand mobile proposals only when ready to review.
 
 - Start or continue chatting from the mobile Assistant home screen. Task,
   report, reminder and profile pages no longer repeat the chat button.

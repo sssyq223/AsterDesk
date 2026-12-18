@@ -5,6 +5,8 @@ export type AssistantWorkLink = {
   sessionId: string;
   title: string;
   taskTitle?: string;
+  /** Original receipt-bound instructions, used for unnamed task summaries. */
+  taskText?: string;
   /** Retain a compact completed card in chat so users can jump straight to the finished worker session. */
   keepCompleted?: boolean;
 };
@@ -29,6 +31,7 @@ export function assistantWorkLink(message: { id?: string; toolName?: string; sta
       (typeof message.id === "string" && message.id.startsWith("task-notice:") && message.id.endsWith(":pill"));
     return { messageId: data.messageId, sessionId: data.sessionId,
       ...(typeof args.title === "string" && args.title.trim() ? { taskTitle: args.title.trim().slice(0, 80) } : {}),
+      ...(typeof args.text === "string" && args.text.trim() ? { taskText: args.text.trim() } : {}),
       ...(keepCompleted ? { keepCompleted: true } : {}),
       title: typeof args.title === "string" && args.title.trim() ? args.title.trim().slice(0, 80) : "已安排工作" };
   }

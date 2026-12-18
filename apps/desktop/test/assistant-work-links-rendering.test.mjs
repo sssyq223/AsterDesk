@@ -16,6 +16,9 @@ const source = readFileSync(new URL("../src/components/AssistantWorkLinks.tsx", 
 const compiled = ts.transpileModule(source, { compilerOptions: {
   module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022,
 } }).outputText;
+const detailsCompiled = ts.transpileModule(readFileSync(new URL("../src/components/AssistantWorkDetails.tsx", import.meta.url), "utf8"), { compilerOptions: {
+  module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022,
+} }).outputText;
 const catalogs = {};
 for (const locale of ["en", "zh-CN", "zh-TW", "de", "es", "fr", "ko", "tr"]) {
   catalogs[locale] = (await import(new URL("../../../packages/i18n/src/locales/" + locale + "/index.ts", import.meta.url))).default;
@@ -34,24 +37,31 @@ async function harness(locale = "zh-CN") {
     { getState: () => ({ sessions: storeSessions, runningSessions: storeRunningSessions, pendingPermissions: storePendingPermissions }) },
   );
   const modules = {
-    react: {...React, useState: () => [stateValues[index++], () => {}], useEffect: fn => { effects.push(fn); }},
+    react: {...React, useState: initial => [index < stateValues.length ? stateValues[index++] : initial, () => {}], useEffect: fn => { effects.push(fn); }},
     "react-i18next": {useTranslation: () => ({t:i18n.t.bind(i18n)})},
     "../lib/assistant-work-links": workLinks,
     "../lib/assistant-work-overview": workOverview,
     "../lib/api": {api:{getSessionCollaboration: (...args) => { reads.push(args); }}},
     "../stores/app-store": {useAppStore},
+    "../lib/blocking-overlay": { useBlockingOverlay() {} },
     "../features/sessions/session-collaboration-reader": {observeSessionCollaboration: value => { options = value; return () => {}; }},
     "./ManualContinuationAction": {ManualContinuationAction: ({request}) => React.createElement("span",{"data-handback":request.originalMessageId,"data-original-turn":request.originalTurnId ?? "none"})},
     "./assistant-work-links.css": {},
   };
+  const detailsExports = {};
+  runInNewContext(detailsCompiled, {exports: detailsExports, require: id => id in modules ? modules[id] : require(id)});
+  modules["./AssistantWorkDetails"] = detailsExports;
   runInNewContext(compiled, {exports,document:{visibilityState:"visible"},require: id => id in modules ? modules[id] : require(id)});
   return {
-    render(value, failedRead = false, sessions = [], pendingPermissions = {}, runningSessions = {}, linkOverride = link) {
-      stateValues = [value,failedRead,false,"",0,false,0]; index = 0; effects = [];
+    render(value, failedRead = false, sessions = [], pendingPermissions = {}, runningSessions = {}, linkOverride = link, details = false) {
+      stateValues = [value,failedRead,0,0,details ? "owner" : null]; index = 0; effects = [];
       storeSessions = sessions;
       storePendingPermissions = pendingPermissions;
       storeRunningSessions = runningSessions;
       return renderToStaticMarkup(React.createElement(exports.AssistantWorkLinks,{links:[linkOverride]}));
+    },
+    details(value, failedRead = false, sessions = [{ id: "worker" }]) {
+      return this.render(value, failedRead, sessions, {}, {}, link, true);
     },
     observe() { effects[0]?.(); return options; },
     reads,
@@ -103,11 +113,12 @@ test("paused, retrying, permission wait, loading, failures and unavailable recei
 
   const unavailableLive = h.render(summary("completed"),true,[{id:"worker",projectPath:"D:\\AsterDesk",modelId:"gpt-5.6-sol"}]);
   assert.match(unavailableLive,/assistant-work-pill/);
-  assert.match(unavailableLive,/assistant-work-inline-action/);
-  assert.match(unavailableLive,/重试/);
+  assert.doesNotMatch(unavailableLive,/assistant-work-inline-action|重试/);
+  assert.match(h.details(summary("completed"), true), /重试/);
 
   const withMeta = h.render(summary("running"),false,[{id:"worker",projectPath:"D:\\AsterDesk",modelId:"gpt-5.6-sol"}]);
-  assert.match(withMeta,/assistant-work-meta">AsterDesk · gpt-5\.6-sol</);
+  assert.doesNotMatch(withMeta,/gpt-5\.6-sol|assistant-work-meta/);
+  assert.match(h.details(summary("running"),false,[{id:"worker",modelId:"gpt-5.6-sol"}]), /gpt-5\.6-sol/);
 });
 
 test("returned receipts retain slow reconciliation while unavailable receipts stop polling immediately", async () => {
@@ -129,26 +140,27 @@ test("returned receipts retain slow reconciliation while unavailable receipts st
 
 test("only interrupted exact task cards expose explicit manual hand-back with original turn guard",async()=>{
   const h=await harness();
-  assert.match(h.render(summary("interrupted",{turnId:"original-turn"})),/data-handback="receipt-1" data-original-turn="original-turn"/);
-  assert.match(h.render(summary("interrupted")),/data-original-turn="none"/);
+  assert.match(h.details(summary("interrupted",{turnId:"original-turn"})),/data-handback="receipt-1" data-original-turn="original-turn"/);
+  assert.match(h.details(summary("interrupted")),/data-original-turn="none"/);
   for(const status of ["completed","failed","cancelled","queued","running"]){
-    assert.doesNotMatch(h.render(summary(status)),/data-handback/);
+    assert.doesNotMatch(h.details(summary(status)),/data-handback/);
   }
 });
 
-test("work pills expose inline stop while active, live permission wait highlight, and follow-up while visible", async () => {
+test("work pills retain live status and follow-up identity while stop moves into details", async () => {
   const h = await harness();
   const liveSession = [{ id: "worker", projectPath: "D:\\AsterDesk", modelId: "gpt-5.6-sol" }];
 
   const running = h.render(summary("running"), false, liveSession);
   assert.match(running, /data-state="running"/);
-  assert.match(running, />停止</);
+  assert.doesNotMatch(running, />停止</);
+  assert.match(h.details(summary("running")), />停止</);
   assert.doesNotMatch(running, />补充</);
 
   const livePermission = h.render(summary("running"), false, liveSession, { worker: [{ id: "perm-1" }] });
   assert.match(livePermission, /data-state="waiting_permission"/);
   assert.match(livePermission, /等待授权/);
-  assert.match(livePermission, />停止</);
+  assert.doesNotMatch(livePermission, />停止</);
 
   const returned = h.render(summary("completed"), false, liveSession);
   assert.match(returned, /assistant-work-pill/);
@@ -169,7 +181,7 @@ test("work pills expose inline stop while active, live permission wait highlight
   const transientWhileRunning = h.render(summary("running"), true, liveSession, {}, { worker: true });
   assert.match(transientWhileRunning, /data-state="running"/);
   assert.match(transientWhileRunning, /进行中/);
-  assert.match(transientWhileRunning, />停止</);
+  assert.doesNotMatch(transientWhileRunning, />停止</);
   assert.doesNotMatch(transientWhileRunning, /状态暂不可用/);
   const liveObserver = h.observe();
   liveObserver.onUnavailable();
@@ -200,4 +212,17 @@ test("scheduled work pills stay visible after completion and cancellation with c
   assert.doesNotMatch(enDone, /Completed · Open/);
   const enCancelled = en.render(summary("cancelled"), false, [{ id: "worker" }], {}, {}, scheduledLink);
   assert.match(enCancelled, />Cancelled</);
+});
+
+
+test("compact cards expose only task summary, status and details entry in every locale", async () => {
+  for (const locale of Object.keys(catalogs)) {
+    const h = await harness(locale);
+    for (const status of ["running", "completed", "cancelled", "interrupted", "failed"]) {
+      const html = h.render(summary(status), false, [{ id: "worker", projectPath: "D:\\AsterDesk", modelId: "private-model-id" }]);
+      assert.doesNotMatch(html, /private-model-id|assistant-work-meta|assistant-work-inline-action|data-handback/, `${locale}: ${status}`);
+      assert.equal((html.match(/<button /g) ?? []).length, 1, `${locale}: ${status}`);
+      assert.match(html, /aria-haspopup="dialog"/);
+    }
+  }
 });

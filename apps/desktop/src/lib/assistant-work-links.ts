@@ -3,6 +3,25 @@ import type { AssistantTurnPart } from "./assistant-turns";
 import { assistantWorkLink, type AssistantWorkLink } from "@asterdesk/chat-ui/assistant-work";
 export { isHistoricalWork, assistantWorkLink, assistantWorkMeta, assistantWorkState, assistantWorkTitle, type AssistantWorkLink } from "@asterdesk/chat-ui/assistant-work";
 
+/** Receipt-bound text takes precedence over a mutable (often model-named) worker. */
+export function assistantWorkCardTitle(
+  link: AssistantWorkLink,
+  summaryTitle?: string,
+  sessionTitle?: string,
+  models: ReadonlyArray<string | undefined> = [],
+): string | undefined {
+  const clean = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, " ").replace(/\s+/g, " ").trim();
+  const text = clean(link.taskTitle || link.taskText || "");
+  if (text) {
+    const characters = Array.from(text);
+    return characters.slice(0, 64).join("") + (characters.length > 64 ? "…" : "");
+  }
+  return [summaryTitle, sessionTitle, link.title].find(value => {
+    const title = value?.trim();
+    return title && title !== "已安排工作" && !models.some(model => model && (title === model || title.endsWith(`:${model}`)));
+  });
+}
+
 // Bound concurrent receipt reads across inline cards and the orchestration overview
 // so long assistant transcripts never saturate the Rust Host's general RPC semaphore.
 const MAX_CONCURRENT_COLLABORATION_READS = 3;
