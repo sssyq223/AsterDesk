@@ -29,7 +29,7 @@ export const assistantTools = [
   },
   {
     name: "AssistantReminder",
-    description: "Local text reminders (one-shot or custom recurring: daily/weekly/monthly, or {frequency, interval?, weekdays?: [1..7] (1=Mon..7=Sun), monthDays?: [1..31]} e.g. Mon/Wed/Sat = {frequency:'weekly',weekdays:[1,3,6]}). Use clock for host time and timezone, count for a total, list for a page, get for one id. Create with text, dueAt (ISO with offset), and optional recurrence (cannot combine with reportTarget). Optional reportTarget checks your exact SessionTask receipt once at delivery. Update/cancel require current id and revision. Only confirm after success. No worker instructions or execution. Requires awake app, catches up on reopening. Use userMessage on cancellation, which leaves workers running.",
+    description: "Passive user-only local text alarms (one-shot or custom recurring: daily/weekly/monthly, or {frequency, interval?, weekdays?: [1..7] (1=Mon..7=Sun), monthDays?: [1..31]} e.g. Mon/Wed/Sat = {frequency:'weekly',weekdays:[1,3,6]}). ONLY posts a static reminder card for the user — NEVER wakes the assistant model, runs tools, or messages other sessions. NEVER promise to act or send a message when a reminder fires; for any future automated execution or scheduled message to an existing/new session, use AssistantProposeTask with startAt. Use clock for host time and timezone, count for a total, list for a page, get for one id. Create with text, dueAt (ISO with offset), and optional recurrence (cannot combine with reportTarget). Optional reportTarget checks your exact SessionTask receipt once at delivery. Update/cancel require current id and revision. Only confirm after success. Requires awake app, catches up on reopening. Use userMessage on cancellation, which leaves workers running.",
     parameters: {
       type: "object", additionalProperties: false, required: ["action"],
       properties: {
@@ -55,16 +55,23 @@ export const assistantTools = [
   },
   {
     name: "AssistantProposeTask",
-    description: "Book a one-shot or recurring scheduled dispatch directly (when startAt is provided; call AssistantReminder clock first — registers immediately with no confirmation card, freezing project/model/thinkingLevel/assistant permission ceiling; user can reschedule, run now, or cancel in Orchestration Overview), or save a non-scheduled durable task proposal awaiting user confirmation (when startAt is omitted). REQUIRED for any future/scheduled dispatch: pass exact registered project/worktree path for project tasks (never fall back to immediate SessionTask if unregistered), or omit projectPath for non-project daily scheduled tasks (e.g. web search, news briefing, daily check).",
+    description: "Book a one-shot or recurring scheduled dispatch directly (when startAt is provided; call AssistantReminder clock first — registers immediately with no confirmation card; user can reschedule, run now, or cancel in Orchestration Overview), or save a non-scheduled durable task proposal awaiting user confirmation (when startAt is omitted). REQUIRED for ANY future/scheduled execution OR scheduled message to an existing session (never use AssistantReminder or immediate SessionTask for future sends). To send a scheduled message directly into an existing worker session (e.g. '继续' at 05:05), pass sessionId + startAt + message (verbatim text; objective/acceptance optional) and omit model/thinkingLevel — it sends directly to that session using its own model without spawning a new session. For new scheduled tasks, pass exact registered project/worktree path for project tasks or omit projectPath for non-project daily tasks.",
     parameters: {
-      type: "object", additionalProperties: false, required: ["title", "objective", "acceptance"],
+      type: "object", additionalProperties: false, required: ["title"],
       properties: {
-        sessionId: id,
+        sessionId: {
+          ...id,
+          description: "Optional existing worker session ID to send directly into at startAt (reuses that session and its own model/thinkingLevel; does NOT spawn a new session — omit model/thinkingLevel).",
+        },
         projectPath: {
           ...projectPath,
-          description: "Exact registered project or verified Git worktree path. Required for project/code tasks and non-scheduled proposals; omit for non-project daily scheduled tasks (with startAt).",
+          description: "Exact registered project or verified Git worktree path. Required for project/code tasks and non-scheduled proposals; omit for non-project daily scheduled tasks (with startAt) or auto-inherit from target sessionId.",
         },
         title: { type: "string", maxLength: 200 },
+        message: {
+          type: "string", maxLength: 16000,
+          description: "Optional verbatim message to send directly into an existing sessionId at startAt (e.g. '继续'), without wrapping in a task template. Requires both startAt and sessionId; allows omitting objective and acceptance.",
+        },
         objective: { type: "string", maxLength: 16000 }, acceptance: { type: "string", maxLength: 8000 },
         startAt: {
           anyOf: [{ type: "string" }, { type: "number" }],
@@ -76,11 +83,11 @@ export const assistantTools = [
         },
         model: {
           type: "string", maxLength: 512,
-          description: "Optional configured model key, alias, or name for a new work session (e.g. 'deepseek'). Omit to inherit assistant model; reused sessions keep their own model.",
+          description: "Optional configured model key, alias, or name for a new work session (e.g. 'deepseek'). Omit when targeting an existing sessionId (reused sessions always keep their own model) or to inherit assistant model.",
         },
         thinkingLevel: {
           type: "string", enum: ["off", "minimal", "low", "medium", "high", "xhigh"],
-          description: "Optional reasoning intensity for a new work session. Must be supported by the selected model; omit to inherit assistant thinking level.",
+          description: "Optional reasoning intensity for a new work session. Must be supported by the selected model; omit when targeting an existing sessionId or to inherit assistant thinking level.",
         },
         reportAt: { type: "number", description: "Only on explicit request, Unix milliseconds within 24 hours, known timezone." },
       },

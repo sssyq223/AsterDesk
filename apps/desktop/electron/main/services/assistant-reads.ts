@@ -52,8 +52,10 @@ function taskStatus(task: AssistantTaskView, detail = false) {
     ...(task.startAt !== undefined ? { startAt: task.startAt } : {}),
     ...(task.recurrence ? { recurrence: task.recurrence } : {}),
     ...(task.occurrence !== undefined ? { occurrence: task.occurrence } : {}),
-    ...(task.modelKey ? { modelKey: task.modelKey } : {}),
-    ...(task.thinkingLevel ? { thinkingLevel: task.thinkingLevel } : {}),
+    ...(task.initialSessionId ? { targetSessionId: task.initialSessionId } : {}),
+    ...(task.directMessage ? { directMessage: true } : {}),
+    ...(!task.initialSessionId && task.modelKey ? { modelKey: task.modelKey } : {}),
+    ...(!task.initialSessionId && task.thinkingLevel ? { thinkingLevel: task.thinkingLevel } : {}),
     ...(task.permissionCeiling ? { permissionCeiling: task.permissionCeiling } : {}),
     reason: reason?.slice(0, 400), canAccept, userAccepted,
     ...(detail && {

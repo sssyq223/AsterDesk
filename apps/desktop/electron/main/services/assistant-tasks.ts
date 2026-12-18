@@ -73,6 +73,7 @@ export function validateLedger(value: unknown): asserts value is TaskLedger {
     if (task.modelKey !== undefined && (typeof task.modelKey !== "string" || !task.modelKey.trim() || task.modelKey.length > 512)) throw new Error("Invalid task modelKey");
     if (task.thinkingLevel !== undefined && !THINKING_LEVELS.includes(task.thinkingLevel)) throw new Error("Invalid task thinkingLevel");
     if (task.permissionCeiling !== undefined && !["ask", "accept-edits", "auto"].includes(task.permissionCeiling)) throw new Error("Invalid task permissionCeiling");
+    if (task.directMessage !== undefined && typeof task.directMessage !== "boolean") throw new Error("Invalid task directMessage");
     if (task.notifiedChatKey !== undefined && (typeof task.notifiedChatKey !== "string" || task.notifiedChatKey.length > 256)) throw new Error("Invalid task notifiedChatKey");
     if (task.independentReview !== undefined && typeof task.independentReview !== "boolean") throw new Error("Invalid independent review choice");
     if (task.independentReview === false && (task.phase !== "work" || task.state === "reviewing" || task.reviewSummary !== undefined)) throw new Error("Review outside task authorization");
@@ -171,7 +172,7 @@ export class AssistantTasks {
     task.transportFailures = 0; task.transportRetryAt = undefined; task.lastError = undefined;
     this.transition(task, "cancelling", note);
   }
-  async create(input: Pick<AssistantTask, "sourceSessionId" | "projectPath" | "title" | "objective" | "acceptance" | "startAt" | "recurrence" | "modelKey" | "thinkingLevel" | "permissionCeiling" | "reportAt" | "initialSessionId" | "independentReview">, registrationId?: string): Promise<AssistantTask> {
+  async create(input: Pick<AssistantTask, "sourceSessionId" | "projectPath" | "title" | "objective" | "acceptance" | "startAt" | "recurrence" | "modelKey" | "thinkingLevel" | "permissionCeiling" | "directMessage" | "reportAt" | "initialSessionId" | "independentReview">, registrationId?: string): Promise<AssistantTask> {
     return this.serial(async () => {
       await this.load();
       const id = registrationId ? bounded(registrationId, "registration id", 80) : randomUUID(), now = this.ports.now();
@@ -186,6 +187,7 @@ export class AssistantTasks {
         if ((existing.independentReview ?? true) !== independentReview) throw new Error("Task registration idempotency conflict");
         if ((existing.projectPath ?? undefined) !== normalizedProject) throw new Error("Task registration idempotency conflict");
         if (JSON.stringify(existing.recurrence ?? null) !== JSON.stringify(recurrence ?? null)) throw new Error("Task registration idempotency conflict");
+        if ((existing.directMessage ?? false) !== (input.directMessage ?? false)) throw new Error("Task registration idempotency conflict");
         for (const key of ["sourceSessionId", "title", "objective", "acceptance", "startAt", "modelKey", "thinkingLevel", "permissionCeiling", "reportAt", "initialSessionId"] as const) {
           if (existing[key] !== input[key]) throw new Error("Task registration idempotency conflict");
         }
@@ -197,7 +199,7 @@ export class AssistantTasks {
       const isScheduled = input.startAt !== undefined && input.startAt > now;
       const initialState: TaskState = isScheduled ? "scheduled" : "pending";
       const initialNote = isScheduled
-        ? `已预约${recurrence ? "周期" : "定时"}派工（${new Date(input.startAt!).toLocaleString()}）`
+        ? `已预约${recurrence ? "周期" : "定时"}${input.directMessage ? "消息发送" : "派工"}（${new Date(input.startAt!).toLocaleString()}）`
         : "任务已保存，等待安排工作会话";
       const task: AssistantTask = {
         id, independentReview, sourceSessionId: bounded(input.sourceSessionId, "source session", 200),
@@ -208,6 +210,7 @@ export class AssistantTasks {
         ...(input.modelKey ? { modelKey: bounded(input.modelKey, "modelKey", 512) } : {}),
         ...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}),
         ...(input.permissionCeiling ? { permissionCeiling: input.permissionCeiling } : {}),
+        ...(input.directMessage ? { directMessage: true } : {}),
         ...(input.initialSessionId !== undefined ? { initialSessionId: input.initialSessionId } : {}),
         state: initialState, phase: "work", attempt: 0, dispatchKey: `${id}:work:0`, createdAt: now, updatedAt: now,
         ...(input.reportAt !== undefined ? { reportAt: input.reportAt } : {}),
@@ -365,7 +368,12 @@ export class AssistantTasks {
           this.transition(row, "dispatching", task.phase === "review" ? "按已确认授权新建独立评审会话" : "按首次确认的选择新建工作会话");
         }); return;
       }
-      const candidates = (await this.ports.candidates(copy(task))).filter(row => row.reusable && (task.projectPath ? row.projectPath === task.projectPath : !row.projectPath) && row.sessionId !== task.sourceSessionId && row.sessionId !== task.workSessionId);
+      const candidates = (await this.ports.candidates(copy(task))).filter(
+        row => row.reusable
+          && (task.projectPath ? row.projectPath === task.projectPath : !row.projectPath)
+          && row.sessionId !== task.sourceSessionId
+          && (task.phase === "work" && task.initialSessionId === row.sessionId ? true : row.sessionId !== task.workSessionId),
+      );
       await this.update(task.id, row => {
         if (task.initialSessionId !== undefined) {
           const selected = candidates.find(candidate => candidate.sessionId === task.initialSessionId);

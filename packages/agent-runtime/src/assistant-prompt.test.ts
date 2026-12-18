@@ -109,6 +109,13 @@ describe("assistant coordinator prompt", () => {
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("emit the tool calls in the same turn");
   });
 
+  it("clarifies that reminders never wake the assistant and scheduled direct messages use AssistantProposeTask", () => {
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("AssistantReminder posts passive user alerts only");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("never wakes you or runs tools");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("never promise action on a reminder");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("pass sessionId+message to send verbatim to an existing session on its own model");
+  });
+
   it("provides a concise assistant-tailored SessionTask description prioritizing projectPath", () => {
     expect(ASSISTANT_SESSION_TASK_DESCRIPTION.length).toBeLessThan(1200);
     expect(ASSISTANT_SESSION_TASK_DESCRIPTION).toContain("ALWAYS pass projectPath");

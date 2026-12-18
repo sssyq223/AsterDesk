@@ -74,6 +74,9 @@ async function makeControllerFixture(t) {
       async drain() {},
       async settle() {},
       async resolveDesktopTaskModel(_source, requestedModel, requestedThinking) {
+        if (requestedModel === 'gpt-6.1-sol') {
+          throw Error('所选模型未开启 AI 委派权限');
+        }
         if (requestedModel === 'deepseek') {
           return { modelKey: 'cn/deepseek-reasoner', ...(requestedThinking ? { thinkingLevel: requestedThinking } : {}) };
         }
@@ -134,6 +137,7 @@ async function makeControllerFixture(t) {
   await controller.open(dir);
   return {
     dir,
+    sessions,
     grants,
     grantRequests,
     dispatchRequests,
@@ -616,4 +620,92 @@ test('aborting a running scheduled worker settles without needs_confirmation bad
   assert.equal(recTask.occurrence, 1);
   assert.equal(recTask.startAt, Date.parse('2026-12-19T11:00:00+08:00'));
   assert.equal(f.appendedMessages.filter(m => m.message.role === 'assistant').length, 0);
+});
+
+test('scheduled direct message to an existing session sends verbatim content, preserves target model, and supports recurrence', async t => {
+  const f = await makeControllerFixture(t);
+  // Seed an existing projectless failed worker session (matching the real 05:05 resume scenario)
+  // and an existing project-bound worker session.
+  f.sessions.push({ id: '8fc76aba-codex', title: '查找 .codex 下的会话记录', updatedAt: '2026-12-18T01:00:00Z' });
+  f.sessions.push({ id: 'proj-worker-1', projectPath: f.dir, title: '项目工作会话', updatedAt: '2026-12-18T01:00:00Z' });
+
+  // Reject direct message without both startAt and sessionId.
+  await assert.rejects(
+    f.controller.proposeTask('assistant', 'call-direct-bad-1', {
+      title: '缺少会话',
+      message: '继续',
+      startAt: '2026-12-18T05:05:00+08:00',
+    }),
+    /startAt 和 sessionId/,
+  );
+
+  // Even if the model passes model='gpt-6.1-sol' (which is not enabled for subagent delegation),
+  // targeting an existing sessionId ignores dispatch-model overrides and preserves the target session's own model.
+  const booked = await f.controller.proposeTask('assistant', 'call-direct-codex', {
+    sessionId: '8fc76aba-codex',
+    title: '05:05 给 .codex 会话发继续',
+    message: '继续',
+    model: 'gpt-6.1-sol',
+    thinkingLevel: 'high',
+    startAt: '2026-12-18T05:05:00+08:00',
+  });
+  assert.equal(booked.status, 'scheduled');
+  assert.equal(booked.targetSessionId, '8fc76aba-codex');
+  assert.equal(booked.reusesTargetSessionModel, true);
+  assert.equal(booked.directMessage, true);
+  assert.equal(booked.modelKey, undefined);
+  assert.equal(booked.thinkingLevel, undefined);
+  assert.match(booked.notice, /不新建会话，沿用原会话自身模型/);
+
+  // AssistantStatus shows targetSessionId + directMessage and omits fallback modelKey so the model is never misled.
+  const status = await f.controller.managementStatus('assistant', { taskId: booked.taskId });
+  assert.equal(status.task.targetSessionId, '8fc76aba-codex');
+  assert.equal(status.task.directMessage, true);
+  assert.equal(status.task.modelKey, undefined);
+  assert.equal(status.task.thinkingLevel, undefined);
+
+  // At 05:05, the exact verbatim text '继续' is dispatched directly into 8fc76aba-codex with no task wrapper.
+  f.setTime(Date.parse('2026-12-18T05:05:00+08:00'));
+  await f.controller.tick();
+  await f.controller.tick();
+  assert.equal(f.dispatchRequests.length, 1);
+  assert.equal(f.dispatchRequests[0].input.sessionId, '8fc76aba-codex');
+  assert.equal(f.dispatchRequests[0].input.content, '继续');
+
+  // Auto-resolving projectPath from an existing project-bound worker session + recurring delivery to the same session.
+  const recurringBooked = await f.controller.proposeTask('assistant', 'call-direct-proj-rec', {
+    sessionId: 'proj-worker-1',
+    title: '每日向项目会话发状态检查',
+    message: '检查一下今天的构建状态',
+    startAt: '2026-12-18T09:00:00+08:00',
+    recurrence: 'daily',
+  });
+  assert.equal(recurringBooked.status, 'scheduled');
+  assert.equal(recurringBooked.projectPath?.toLowerCase(), f.dir.replace(/\\/g, '/').toLowerCase());
+  assert.equal(recurringBooked.targetSessionId, 'proj-worker-1');
+  assert.equal(recurringBooked.modelKey, undefined);
+
+  // Occurrence 0 dispatches verbatim to proj-worker-1.
+  f.setTime(Date.parse('2026-12-18T09:00:00+08:00'));
+  await f.controller.tick();
+  await f.controller.tick();
+  assert.equal(f.dispatchRequests.length, 2);
+  assert.equal(f.dispatchRequests[1].input.sessionId, 'proj-worker-1');
+  assert.equal(f.dispatchRequests[1].input.content, '检查一下今天的构建状态');
+
+  let recTask = (await f.controller.snapshot()).tasks.find(item => item.id === recurringBooked.taskId);
+  const msg0 = f.messages.get(recTask.receipt.messageId);
+  f.messages.set(msg0.id, { ...msg0, status: 'completed', result: '第 1 天完成' });
+  await f.controller.tick();
+  recTask = (await f.controller.snapshot()).tasks.find(item => item.id === recurringBooked.taskId);
+  assert.equal(recTask.state, 'scheduled');
+  assert.equal(recTask.occurrence, 1);
+
+  // Occurrence 1 still targets the exact same proj-worker-1 instead of tripping workSessionId exclusion.
+  f.setTime(Date.parse('2026-12-19T09:00:00+08:00'));
+  await f.controller.tick();
+  await f.controller.tick();
+  assert.equal(f.dispatchRequests.length, 3);
+  assert.equal(f.dispatchRequests[2].input.sessionId, 'proj-worker-1');
+  assert.equal(f.dispatchRequests[2].input.content, '检查一下今天的构建状态');
 });

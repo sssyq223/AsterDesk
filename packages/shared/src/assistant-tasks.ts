@@ -44,6 +44,8 @@ export type AssistantTaskView = {
   thinkingLevel?: ThinkingLevel;
   /** Frozen permission ceiling from the task grant. */
   permissionCeiling?: "ask" | "accept-edits" | "auto";
+  /** When true, scheduled dispatch into an existing target session sends `objective` verbatim without a task template. */
+  directMessage?: boolean;
   /** Dedup key of the last chat notice pushed to the assistant transcript. */
   notifiedChatKey?: string;
   state: AssistantTaskState; phase: AssistantTaskPhase; createdAt: number; updatedAt: number;
@@ -60,7 +62,7 @@ export type AssistantCreateInput = {
   requestId: string; sourceSessionId: string; projectPath?: string; title: string; objective: string; acceptance: string;
   reportAt?: number; startAt?: number | null; recurrence?: AssistantReminderRecurrence | null;
   modelKey?: string | null; thinkingLevel?: ThinkingLevel | null;
-  sessionId?: string | null; independentReview?: boolean;
+  sessionId?: string | null; independentReview?: boolean; directMessage?: boolean;
 };
 export type AssistantControlInput = {
   id: string; action: "pause" | "resume" | "complete" | "cancel" | "run_now" | "reschedule";
