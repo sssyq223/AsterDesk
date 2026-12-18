@@ -25,6 +25,7 @@ import {
   fileLocationGuidance,
   searchToolGuidance,
   editingToolGuidance,
+  onDemandToolRoutingGuidance,
 } from "./tool-guidance.js";
 export { commandShellGuidance } from "./tool-guidance.js";
 import { isActiveInProject, normalizeChoiceDetails, type ActivationScope } from "@asterdesk/shared";
@@ -4296,9 +4297,11 @@ export class DesktopAgentRuntime {
         `- ... ${entries.length - visibleEntries.length} more; search by exact name or capability`,
       );
     }
+    const routing = onDemandToolRoutingGuidance(this.deferredToolNames);
     return [
       "# On-demand tools",
       `The following capabilities are available on demand. Call ${TOOL_SEARCH_NAME} with an exact tool name or a short capability description before using one that is not in the current tool list.`,
+      ...(routing ? [routing] : []),
       ...lines,
     ].join("\n");
   }

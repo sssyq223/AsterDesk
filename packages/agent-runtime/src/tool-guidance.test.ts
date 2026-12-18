@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { CommandShellOption } from "@asterdesk/shared";
-import { commandShellGuidance, commandShellToolDescription, fileLocationGuidance } from "./tool-guidance.js";
+import {
+  commandShellGuidance,
+  commandShellToolDescription,
+  fileLocationGuidance,
+  onDemandToolRoutingGuidance,
+} from "./tool-guidance.js";
 
 describe("shell guidance follows the delegate's actual tools", () => {
   const shell: CommandShellOption = {
@@ -47,5 +52,48 @@ describe("file references preserve their real destinations", () => {
     expect(prompt).toContain("never invent a path");
     expect(prompt).toContain("If the full path is unknown, explain that");
     expect(prompt).toContain("requires permission unless the effective mode is Auto");
+  });
+});
+
+describe("on-demand browser and desktop tool routing guidance", () => {
+  it("omits routing guidance when no browser or desktop automation tools are deferred", () => {
+    expect(onDemandToolRoutingGuidance(new Set(["BrowserPreview", "PluginCheck"]))).toBeUndefined();
+  });
+
+  it("prefers built-in Browser first, scopes Playwright to E2E/advanced/fallback, and prefers Slipwing over CUA only when requested", () => {
+    const prompt = onDemandToolRoutingGuidance(new Set([
+      "plugin_pi_browser_Browser",
+      "mcp_playwright_browser_navigate",
+      "plugin_cn_star_slipwing_native_run",
+      "plugin_cn_star_computer_use_list_apps",
+    ]));
+    expect(prompt).toContain("prefer plugin_pi_browser_Browser first");
+    expect(prompt).toContain("instead of shell/curl web scraping");
+    expect(prompt).toContain("project E2E or CI-reproducible tests");
+    expect(prompt).toContain("network interception, file downloads, complex hover/keyboard flows");
+    expect(prompt).toContain("browser fallback when plugin_pi_browser_Browser cannot reliably read or click");
+    expect(prompt).not.toContain("only when the user explicitly requests Playwright");
+    expect(prompt).toContain("use Slipwing or Computer Use only when the user explicitly asks");
+    expect(prompt).toContain("prefer Slipwing over Computer Use");
+  });
+
+  it("emits scoped guidance when only built-in Browser and Slipwing are present", () => {
+    const prompt = onDemandToolRoutingGuidance(new Set([
+      "plugin_pi_browser_Browser",
+      "plugin_cn_star_slipwing_native_run",
+    ]));
+    expect(prompt).toContain("prefer plugin_pi_browser_Browser");
+    expect(prompt).toContain("instead of shell/curl web scraping");
+    expect(prompt).not.toContain("Playwright");
+    expect(prompt).toContain("use Slipwing only when the user explicitly asks");
+    expect(prompt).not.toContain("Computer Use");
+  });
+
+  it("routes web browsing to Playwright over shell scraping when built-in Browser is absent", () => {
+    const prompt = onDemandToolRoutingGuidance(new Set([
+      "mcp_playwright_browser_navigate",
+    ]));
+    expect(prompt).toContain("use Playwright to browse and interact with web pages instead of shell/curl web scraping");
+    expect(prompt).not.toContain("plugin_pi_browser_Browser");
   });
 });

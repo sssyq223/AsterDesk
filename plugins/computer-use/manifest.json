@@ -48,7 +48,7 @@
     "agentTools": [
       {
         "name": "list_apps",
-        "description": "Find running apps; include_installed also finds apps to launch. Use query for a named target.",
+        "description": "Fallback CUA desktop tool (use only when CUA requested or Slipwing unavailable): find running/installed apps.",
         "risk": "low",
         "schema": {
           "type": "object",
@@ -106,7 +106,7 @@
       },
       {
         "name": "get_app_state",
-        "description": "Observe a window's screenshot and/or accessibility tree. Optional read-only condition wait or exact value lookup. Input requires current actionable evidence.",
+        "description": "Fallback CUA desktop tool (only when CUA requested or Slipwing unavailable): capture app screenshot and UI tree. Optional read-only condition wait or exact value lookup. Input requires current actionable evidence.",
         "risk": "high",
         "schema": {
           "type": "object",

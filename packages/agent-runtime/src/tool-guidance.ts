@@ -85,3 +85,40 @@ export function behaviorPrompt(mode: AgentBehaviorMode): string {
     ? "Fast behavior profile: bound exploration to the relevant symbols, dependencies, and tests; stop searching once there is enough evidence to act. Move directly from locating the relevant code to one coherent implementation. Batch independent reads and searches with a reasonable context budget; this is guidance, not a hard call-count or failure budget. Use ReadContext when available for a bounded, padded range around the complete symbol or block you will change. In Agent mode use PatchEdit when available for structured replace/insert/delete changes; do not emit textual PUT/CUT operations inside PatchEdit content. Keep each file's changes in one coherent call when possible, then reread the affected range and run the narrowest relevant check. Broaden verification only for affected dependencies, material risk, or failures; do not repeat a full survey or review without new evidence. Report checks skipped or failures honestly. " + boundaries
     : "Safe behavior profile: inspect the complete symbol or block before editing, use the smallest unique Edit range when available, reread after every successful structural change, and stop after the configured mutation recovery limit. Run relevant verification and report failures or skipped checks honestly. " + boundaries;
 }
+
+/**
+ * Concise routing priorities for on-demand browser and desktop automation tools.
+ * Emitted only when matching deferred tools exist so unrelated sessions pay zero tokens.
+ */
+export function onDemandToolRoutingGuidance(deferredToolNames: ReadonlySet<string>): string | undefined {
+  const hasBuiltinBrowser = deferredToolNames.has("plugin_pi_browser_Browser");
+  const hasPlaywright = [...deferredToolNames].some(name => /playwright/i.test(name));
+  const hasSlipwing = [...deferredToolNames].some(name => /slipwing/i.test(name));
+  const hasCua = [...deferredToolNames].some(name => /computer_use/i.test(name));
+  const parts: string[] = [];
+  if (hasBuiltinBrowser) {
+    parts.push(
+      hasPlaywright
+        ? "Web routing: prefer plugin_pi_browser_Browser first for web search, opening URLs, reading rendered pages, and ordinary web browsing instead of shell/curl web scraping. Use Playwright for project E2E or CI-reproducible tests, network interception, file downloads, complex hover/keyboard flows, or as a browser fallback when plugin_pi_browser_Browser cannot reliably read or click a noisy/complex page."
+        : "Web routing: prefer plugin_pi_browser_Browser for web search, opening URLs, reading rendered pages, and ordinary web browsing instead of shell/curl web scraping.",
+    );
+  } else if (hasPlaywright) {
+    parts.push(
+      "Web routing: use Playwright to browse and interact with web pages instead of shell/curl web scraping.",
+    );
+  }
+  if (hasSlipwing && hasCua) {
+    parts.push(
+      "Desktop/local-browser routing: use Slipwing or Computer Use only when the user explicitly asks to automate desktop apps or a signed-in local browser; prefer Slipwing over Computer Use unless the user explicitly asks for CUA/Computer Use.",
+    );
+  } else if (hasSlipwing) {
+    parts.push(
+      "Desktop/local-browser routing: use Slipwing only when the user explicitly asks to automate desktop apps or a signed-in local browser.",
+    );
+  } else if (hasCua) {
+    parts.push(
+      "Desktop routing: use Computer Use only when the user explicitly asks to automate desktop apps.",
+    );
+  }
+  return parts.length > 0 ? parts.join(" ") : undefined;
+}

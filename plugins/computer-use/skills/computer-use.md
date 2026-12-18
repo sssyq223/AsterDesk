@@ -1,6 +1,6 @@
 ---
 name: computer-use
-description: Control Windows desktop apps through Computer Use. Load before GUI automation; use the built-in Browser tool for web pages.
+description: Fallback Windows desktop GUI automation via Computer Use (CUA). Use only when the user explicitly requests CUA/Computer Use, or when Slipwing is unavailable/insufficient for a requested desktop task; use the built-in Browser tool for web pages.
 ---
 
 # Computer Use
