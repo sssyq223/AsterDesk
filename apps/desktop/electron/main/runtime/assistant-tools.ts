@@ -29,13 +29,17 @@ export const assistantTools = [
   },
   {
     name: "AssistantReminder",
-    description: "Passive user-only local text alarms (one-shot or custom recurring: daily/weekly/monthly, or {frequency, interval?, weekdays?: [1..7] (1=Mon..7=Sun), monthDays?: [1..31]} e.g. Mon/Wed/Sat = {frequency:'weekly',weekdays:[1,3,6]}). ONLY posts a static reminder card for the user — NEVER wakes the assistant model, runs tools, or messages other sessions. NEVER promise to act or send a message when a reminder fires; for any future automated execution or scheduled message to an existing/new session, use AssistantProposeTask with startAt. Use clock for host time and timezone, count for a total, list for a page, get for one id. Create with text, dueAt (ISO with offset), and optional recurrence (cannot combine with reportTarget). Optional reportTarget checks your exact SessionTask receipt once at delivery. Update/cancel require current id and revision. Only confirm after success. Requires awake app, catches up on reopening. Use userMessage on cancellation, which leaves workers running.",
+    description: "Passive user-only local text alarms (one-shot or custom recurring: daily/weekly/monthly, or {frequency, interval?, weekdays?: [1..7] (1=Mon..7=Sun), monthDays?: [1..31]} e.g. Mon/Wed/Sat = {frequency:'weekly',weekdays:[1,3,6]}). ONLY posts a static reminder card for the user — NEVER wakes the assistant model, runs tools, or messages other sessions. NEVER promise to act or send a message when a reminder fires; for any future automated execution or scheduled message to an existing/new session, use AssistantProposeTask with startAt. Keep text to a crisp, concise one-line summary for the user (never include raw session UUIDs, internal IDs, or multi-sentence checklists). Use clock for host time and timezone, count for a total, list for a page, get for one id. Create with text, dueAt (ISO with offset), and optional recurrence (cannot combine with reportTarget). Optional reportTarget checks your exact SessionTask receipt once at delivery. Update/cancel require current id and revision. Only confirm after success. Requires awake app, catches up on reopening. Use userMessage on cancellation, which leaves workers running.",
     parameters: {
       type: "object", additionalProperties: false, required: ["action"],
       properties: {
         action: { type: "string", enum: ["clock", "count", "get", "list", "create", "update", "cancel"] },
         id, revision: { type: "integer", minimum: 1 }, ...paging,
-        text: { type: "string", maxLength: 2000 }, dueAt: { type: "string" },
+        text: {
+          type: "string", maxLength: 2000,
+          description: "Concise one-line reminder summary for the user (e.g. '运动', '给 .codex 会话发「继续」'). Keep it short and natural; never include raw session UUIDs, internal IDs, or verbose instructions.",
+        },
+        dueAt: { type: "string" },
         recurrence: recurrenceSchema,
         reportTarget: { type: "object", additionalProperties: false, required: ["sessionId", "messageId"], properties: { sessionId: id, messageId: id } },
       },

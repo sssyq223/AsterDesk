@@ -314,13 +314,21 @@ fn dispatch(db: &Database, input: &Value) -> Result<Value> {
         .get("notifyOnCompletion")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let requested_allow_busy = input
+        .get("allowBusy")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let mut request_obj = json!({"content":content,"sessionId":session,"title":title});
     if notify {
         request_obj["notifyOnCompletion"] = json!(true);
     }
+    if requested_allow_busy {
+        request_obj["allowBusy"] = json!(true);
+    }
     let request = request_obj.to_string();
     let tx = db.conn().unchecked_transaction()?;
     let grant = get(db, id)?;
+    let allow_busy = requested_allow_busy && grant.plugin_id == DESKTOP_ASSISTANT;
     let prior:Option<(String,String)>=db.conn().query_row("SELECT message_id,request_json FROM assistant_task_deliveries WHERE grant_id=?1 AND delivery_key=?2",params![id,key],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
     if let Some((message_id, saved)) = prior {
         if saved != request {
@@ -349,12 +357,15 @@ fn dispatch(db: &Database, input: &Value) -> Result<Value> {
     let message = if let Some(target_id) = session {
         target(db, &grant, target_id)?;
         // Idempotent replay has already returned above. Only a new delivery
-        // needs an idle target; never enqueue over another in-flight task.
+        // needs an idle target unless the desktop assistant explicitly queued
+        // a scheduled direct message into the user's chosen session.
         let status = super::projections::status(db, target_id)?;
-        if !matches!(
-            status.as_str(),
-            "idle" | "completed" | "failed" | "cancelled"
-        ) {
+        if !allow_busy
+            && !matches!(
+                status.as_str(),
+                "idle" | "completed" | "failed" | "cancelled"
+            )
+        {
             return Err(anyhow!(
                 "SESSION_BUSY: selected work session is busy; confirm another session"
             ));

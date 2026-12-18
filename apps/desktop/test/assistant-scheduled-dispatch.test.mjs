@@ -30,6 +30,7 @@ async function makeControllerFixture(t) {
   const cancelledGrants = [];
   const identities = new Set();
   let currentPermissionCeiling = 'accept-edits';
+  const sessionStatuses = new Map();
 
   const host = {
     async call(method, input) {
@@ -57,7 +58,7 @@ async function makeControllerFixture(t) {
           ),
         };
       }
-      if (method === 'session.collaboration.status') return { status: 'idle' };
+      if (method === 'session.collaboration.status') return { status: sessionStatuses.get(input.sessionId) ?? 'idle' };
       throw Error(`unexpected host method: ${method}`);
     },
   };
@@ -143,6 +144,7 @@ async function makeControllerFixture(t) {
     dispatchRequests,
     cancelledGrants,
     setPermissionCeiling(mode) { currentPermissionCeiling = mode; },
+    setSessionStatus(id, status) { sessionStatuses.set(id, status); },
     messages,
     receipts,
     appendedMessages,
@@ -708,4 +710,33 @@ test('scheduled direct message to an existing session sends verbatim content, pr
   assert.equal(f.dispatchRequests.length, 3);
   assert.equal(f.dispatchRequests[2].input.sessionId, 'proj-worker-1');
   assert.equal(f.dispatchRequests[2].input.content, '检查一下今天的构建状态');
+  assert.equal(f.dispatchRequests[2].input.allowBusy, true);
+});
+
+test('scheduled direct message can be booked while target session is running and dispatches with allowBusy at due time', async t => {
+  const f = await makeControllerFixture(t);
+  f.sessions.push({ id: 'sleep-worker', title: '执行 sleep 10分钟命令', updatedAt: '2026-12-18T10:15:00Z' });
+  f.setSessionStatus('sleep-worker', 'running');
+  f.setTime(Date.parse('2026-12-18T10:15:00+08:00'));
+
+  const booked = await f.controller.proposeTask('assistant', 'call-busy-direct', {
+    sessionId: 'sleep-worker',
+    title: '10:17 给 sleep 会话发继续',
+    message: '继续',
+    startAt: '2026-12-18T10:17:00+08:00',
+  });
+  assert.equal(booked.status, 'scheduled');
+  assert.equal(booked.targetSessionId, 'sleep-worker');
+  assert.equal(booked.directMessage, true);
+  assert.equal(f.dispatchRequests.length, 0);
+
+  // At 10:17 while sleep-worker is still running, scheduled directMessage dispatches with allowBusy=true.
+  f.setTime(Date.parse('2026-12-18T10:17:00+08:00'));
+  await f.controller.tick();
+  await f.controller.tick();
+  assert.equal(f.dispatchRequests.length, 1);
+  assert.equal(f.dispatchRequests[0].input.sessionId, 'sleep-worker');
+  assert.equal(f.dispatchRequests[0].input.content, '继续');
+  assert.equal(f.dispatchRequests[0].input.allowBusy, true);
+  assert.equal(f.dispatchRequests[0].input.notifyOnCompletion, true);
 });

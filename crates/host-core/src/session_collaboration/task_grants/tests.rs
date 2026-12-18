@@ -930,3 +930,138 @@ fn desktop_projectless_grant_spawns_scratch_worker_and_blocks_project_targets() 
         .to_string()
         .contains("target outside task workspace"));
 }
+
+#[test]
+fn desktop_scheduled_direct_message_queues_into_busy_session_and_preserves_cancel_reasons() {
+    let dir = tempfile::tempdir_in(
+        std::env::var_os("PI_SCRATCH_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir),
+    )
+    .unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    let source = sessions::create_session_with_options(
+        &db,
+        sessions::SessionCreateOptions {
+            title: Some("Personal Assistant".into()),
+            mode: Some("agent".into()),
+            provider_id: Some("provider".into()),
+            model_id: Some("model".into()),
+            permission_mode: Some("accept-edits".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .id;
+    crate::assistant_identity::register(&db, &source).unwrap();
+    let worker = sessions::create_session_with_options(
+        &db,
+        sessions::SessionCreateOptions {
+            title: Some("Busy Sleep Worker".into()),
+            mode: Some("agent".into()),
+            provider_id: Some("provider".into()),
+            model_id: Some("model".into()),
+            permission_mode: Some("accept-edits".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .id;
+    // Simulate a currently running turn in the target worker session.
+    let running_turn = sessions::begin_turn(&db, &worker, Some("provider"), Some("model")).unwrap();
+
+    let grant_res = handle(
+        &db,
+        "session.collaboration.taskGrant.createDesktop",
+        &json!({
+            "taskId": "scheduled-direct-busy",
+            "sourceSessionId": source,
+            "allowProjectless": true,
+            "expiresAt": now_ms() + 3_600_000,
+            "providerId": "provider",
+            "modelId": "model",
+            "maxDeliveries": 4
+        }),
+    )
+    .unwrap();
+    let grant = serde_json::from_value::<Grant>(grant_res["grant"].clone()).unwrap();
+
+    // Default dispatch still fails closed with SESSION_BUSY.
+    let rejected = dispatch(
+        &db,
+        &json!({
+            "grantId": grant.id,
+            "idempotencyKey": "busy-default",
+            "sessionId": worker,
+            "content": "继续"
+        }),
+    );
+    assert!(rejected.unwrap_err().to_string().contains("SESSION_BUSY"));
+
+    // Desktop assistant scheduled direct message with allowBusy=true queues cleanly into the busy worker.
+    let queued = dispatch(
+        &db,
+        &json!({
+            "grantId": grant.id,
+            "idempotencyKey": "busy-allow",
+            "sessionId": worker,
+            "content": "继续",
+            "notifyOnCompletion": true,
+            "allowBusy": true
+        }),
+    )
+    .unwrap();
+    let queued_id = queued["message"]["id"].as_str().unwrap();
+    assert_eq!(queued["message"]["status"].as_str(), Some("queued"));
+
+    // Cancelling from the queue bar records an explicit USER_CANCELLED reason in both message and callback.
+    super::super::handle(
+        &db,
+        "session.collaboration.cancel",
+        &json!({
+            "sessionId": worker,
+            "messageId": queued_id,
+            "reason": "USER_CANCELLED: cancelled by user from target session queue"
+        }),
+    )
+    .unwrap();
+    let cancelled_msg = repository::get(&db, queued_id).unwrap().unwrap();
+    assert_eq!(cancelled_msg.status, "cancelled");
+    assert_eq!(
+        cancelled_msg.error.as_deref(),
+        Some("USER_CANCELLED: cancelled by user from target session queue")
+    );
+    let callbacks = repository::pending_callbacks(&db, Some(&source)).unwrap();
+    assert!(callbacks
+        .iter()
+        .any(|cb| cb.content.contains("USER_CANCELLED: cancelled by user from target session queue")));
+
+    // Stopping a running dispatched turn (aborted with null error_code) also carries USER_CANCELLED.
+    sessions::end_turn(&db, &running_turn, "completed", None, None, false).unwrap();
+    let second = dispatch(
+        &db,
+        &json!({
+            "grantId": grant.id,
+            "idempotencyKey": "busy-abort-check",
+            "sessionId": worker,
+            "content": "继续",
+            "notifyOnCompletion": true,
+            "allowBusy": true
+        }),
+    )
+    .unwrap();
+    let second_id = second["message"]["id"].as_str().unwrap();
+    let turn2 = super::super::settlement::begin_turn(
+        &db,
+        &worker,
+        second_id,
+        Some("provider"),
+        Some("model"),
+    )
+    .unwrap();
+    sessions::end_turn(&db, &turn2, "aborted", None, None, false).unwrap();
+    let cb2 = super::super::settlement::settle_turn(&db, &turn2)
+        .unwrap()
+        .expect("aborted turn with notifyOnCompletion should emit callback");
+    assert!(cb2.content.contains("USER_CANCELLED: stopped by user"));
+}

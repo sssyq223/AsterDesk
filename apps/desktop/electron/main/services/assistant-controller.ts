@@ -31,7 +31,7 @@ export type AssistantControllerDependencies = {
   collaboration: {
     resolveDesktopTaskModel?(source: string, requestedModel?: string, requestedThinking?: unknown): Promise<{ modelKey?: string; thinkingLevel?: ThinkingLevel }>;
     createDesktopTaskGrant(source: string, data: { taskId: string; expiresAt: number; projectPath?: string; allowProjectless?: boolean; modelKey?: string; thinkingLevel?: ThinkingLevel }): Promise<AssistantTaskGrant>;
-    dispatchTaskGrant(grant: string, data: { content: string; idempotencyKey: string; sessionId?: string; title?: string; notifyOnCompletion?: boolean }): Promise<TaskReceipt>;
+    dispatchTaskGrant(grant: string, data: { content: string; idempotencyKey: string; sessionId?: string; title?: string; notifyOnCompletion?: boolean; allowBusy?: boolean }): Promise<TaskReceipt>;
     cancelDesktopTask(grant: string, receipt?: TaskReceipt,
       delivery?: { taskId: string; sourceSessionId: string; idempotencyKey: string }): Promise<void | "pending">;
     settle(sessionId: string, turnId: string): Promise<void>;
@@ -210,10 +210,13 @@ export function createAssistantController(deps: AssistantControllerDependencies)
   }
   const host = () => { const value = deps.host(); if (!value || !deps.available()) throw Error("电脑后台暂不可用，任务已保留"); return value; };
   const registration = (id: string) => { const r = state.registrations.find(r => r.input.requestId === id); if (!r?.grant) throw Error("任务尚未获得持久授权"); return r; };
-  async function sessionCandidates(projectPath: string | undefined, sourceSessionId: string, exclude?: string, only?: string): Promise<Candidate[]> {
+  async function sessionCandidates(projectPath: string | undefined, sourceSessionId: string, exclude?: string, only?: string, allowBusy = false): Promise<Candidate[]> {
     const { sessions } = await host().call<{ sessions: { id: string; projectPath?: string; title?: string; archivedAt?: string; updatedAt?: string }[] }>("session.list");
     const result: Candidate[] = [];
     const project = projectPath ? await canonical(projectPath) : undefined;
+    const reusableStatuses = allowBusy
+      ? ["idle", "completed", "failed", "cancelled", "running", "queued"]
+      : ["idle", "completed", "failed", "cancelled"];
     for (const session of sessions) {
       if (session.archivedAt || session.id === sourceSessionId || session.id === exclude || (only && session.id !== only) || state.sessions.some(s => s.sessionId === session.id)) continue;
       if (project) {
@@ -223,7 +226,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         continue;
       }
       let reusable = false;
-      try { const live = await host().call<{status:string}>("session.collaboration.status", {sessionId:session.id}); reusable = ["idle","completed","failed","cancelled"].includes(live.status); } catch { /* Unknown state is not permission to reuse. */ }
+      try { const live = await host().call<{status:string}>("session.collaboration.status", {sessionId:session.id}); reusable = reusableStatuses.includes(live.status); } catch { /* Unknown state is not permission to reuse. */ }
       result.push({sessionId:session.id,projectPath:projectPath ?? "",summary:`${session.title || "未命名会话"} · ${session.updatedAt || ""}`.slice(0,2000),reusable});
       if (result.length === 20) break;
     }
@@ -232,7 +235,9 @@ export function createAssistantController(deps: AssistantControllerDependencies)
   async function validateSelection(input: Input) {
     if (!input.sessionId) return;
     const path = input.projectPath ?? state.sessions.find(s => s.sessionId === input.sourceSessionId)?.projectPath;
-    if ((!path && input.startAt === undefined) || !(await sessionCandidates(path,input.sourceSessionId,undefined,input.sessionId)).some(c => c.reusable)) throw Error("所选会话已不可复用（忙碌、归档、目录不符或状态未知）；请在确认卡改选，未派工");
+    // Future scheduled sends may target a session that is currently running or queued.
+    const allowBusy = input.startAt !== undefined;
+    if ((!path && input.startAt === undefined) || !(await sessionCandidates(path,input.sourceSessionId,undefined,input.sessionId,allowBusy)).some(c => c.reusable)) throw Error("所选会话已不可复用（忙碌、归档、目录不符或状态未知）；请在确认卡改选，未派工");
   }
   const reminderHost = () => { const value = deps.host(); if (!value) throw Error("Local Host unavailable"); return value; };
   // The controller serializes ticks and UI mutations. Only panel invalidations
@@ -306,6 +311,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       task.sourceSessionId,
       task.phase === "review" ? task.workSessionId : undefined,
       task.phase === "work" ? (task.initialSessionId ?? (task.recurrence ? task.workSessionId : undefined)) : undefined,
+      task.phase === "work" && task.directMessage === true && Boolean(task.initialSessionId),
     ),
     dispatch: async (task, key) => {
       let r = registration(task.id); if (!r.activated || r.cancelled) throw Error("Task registration is inactive");
@@ -348,6 +354,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         sessionId: task.selectedSessionId,
         title: `${task.phase === "review" ? "评审" : "执行"} · ${task.title}`.slice(0, 80),
         ...(task.startAt !== undefined && task.independentReview === false ? { notifyOnCompletion: true } : {}),
+        ...(task.phase === "work" && task.directMessage === true && task.selectedSessionId ? { allowBusy: true } : {}),
       }).then(async receipt => {
         if (task.recurrence) {
           await updateRegistration(task.id, { grantDeliveries: (r.grantDeliveries ?? 0) + 1 }).catch(deps.log);

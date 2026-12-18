@@ -103,6 +103,9 @@ test("sessionCollaboration.cancelQueued cancels only queued incoming messages fo
           runningTurnIds: [],
         };
       }
+      if (method === "session.collaboration.pending") {
+        return { messages: [] };
+      }
       throw new Error(`unexpected method: ${method}`);
     },
   };
@@ -129,6 +132,9 @@ test("sessionCollaboration.cancelQueued cancels only queued incoming messages fo
   const cancelled = await service.cancelQueued("worker-1", "msg-queued");
   assert.deepEqual(cancelled, { sessionId: "worker-1", messageId: "msg-queued", cancelled: true });
   assert.deepEqual(cancelledInBridge, [["worker-1", "msg-queued"]]);
+  const cancelCall = calls.find(([method]) => method === "session.collaboration.cancel");
+  assert.match(cancelCall?.[1]?.reason ?? "", /USER_CANCELLED/);
+  assert.ok(calls.some(([method]) => method === "session.collaboration.pending"));
 
   const skippedRunning = await service.cancelQueued("worker-1", "msg-running");
   assert.deepEqual(skippedRunning, { sessionId: "worker-1", messageId: "msg-running", cancelled: false });

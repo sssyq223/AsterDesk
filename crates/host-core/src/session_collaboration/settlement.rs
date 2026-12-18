@@ -167,9 +167,16 @@ pub fn settle_turn(db: &Database, turn_id: &str) -> Result<Option<Message>> {
     } else {
         None
     };
+    let effective_error = if outcome == "cancelled"
+        && error.as_deref().map(str::trim).unwrap_or("").is_empty()
+    {
+        Some("USER_CANCELLED: stopped by user".to_string())
+    } else {
+        error
+    };
     for message in originals {
         db.conn().execute("UPDATE session_collaboration_messages SET status=?2,result=?3,error=?4,updated_at=?5 WHERE id=?1",
-            params![message.id,outcome,report,error,now_ms()])?;
+            params![message.id,outcome,report,effective_error,now_ms()])?;
         let updated = repository::get(db, &message.id)?
             .ok_or_else(|| anyhow!("NOT_FOUND: settled message"))?;
         // Persist every callback; the existing outbox drains them individually.
@@ -197,6 +204,12 @@ pub(super) fn cancel(db: &Database, input: &Value) -> Result<Value> {
     }
     let plugin = input.get("pluginId").and_then(Value::as_str);
     let source = input.get("sourceSessionId").and_then(Value::as_str);
+    let cancel_reason = input
+        .get("reason")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| repository::bounded(value, 400));
     let candidates = db
         .conn()
         .prepare_cached(&format!(
@@ -229,9 +242,17 @@ pub(super) fn cancel(db: &Database, input: &Value) -> Result<Value> {
                 "DELETE FROM turn_queue WHERE session_message_id=?1",
                 params![message.id],
             )?;
-            db.conn().execute("UPDATE session_collaboration_messages SET status='cancelled',updated_at=?2 WHERE id=?1 AND status='queued'",
-                params![message.id,now_ms()])?;
+            let effective_error = cancel_reason
+                .clone()
+                .or_else(|| Some("CANCELLED: cancelled before execution".to_string()));
+            db.conn().execute(
+                "UPDATE session_collaboration_messages SET status='cancelled',error=COALESCE(?3,error),updated_at=?2 WHERE id=?1 AND status='queued'",
+                params![message.id, now_ms(), effective_error],
+            )?;
             message.status = "cancelled".into();
+            if effective_error.is_some() {
+                message.error = effective_error;
+            }
             callback(db, &message)?;
             message_ids.push(message.id);
         }

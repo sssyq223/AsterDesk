@@ -458,7 +458,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
         return ["completed", "failed", "interrupted", "cancelled"].includes(message.status);
       }
       if (await stopped()) return;
-      await cancel(host, { sessionId, messageId, ...owner });
+      await cancel(host, { sessionId, messageId, ...owner, reason: "USER_CANCELLED: cancelled by user from orchestration panel" });
       if (!await stopped()) return "pending";
     },
     // Host-internal APIs only. These are deliberately not registered as plugin
@@ -481,7 +481,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
       return result.grant;
     },
     async dispatchTaskGrant(grantId: string, request: {
-      content: string; idempotencyKey: string; sessionId?: string; title?: string; notifyOnCompletion?: boolean;
+      content: string; idempotencyKey: string; sessionId?: string; title?: string; notifyOnCompletion?: boolean; allowBusy?: boolean;
     }): Promise<SessionCollaborationDelivery> {
       const host = requireHost();
       const { grant } = await host.call<{ grant: AssistantTaskGrant }>("session.collaboration.taskGrant.get", { grantId });
@@ -502,6 +502,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
         ...(request.sessionId ? { sessionId: request.sessionId } : {}),
         ...(request.title ? { title: request.title } : {}),
         ...(request.notifyOnCompletion ? { notifyOnCompletion: true } : {}),
+        ...(request.allowBusy ? { allowBusy: true } : {}),
       });
       checkCurrent(host);
       // Publish creation before runtime events can refresh the session list.
@@ -629,7 +630,12 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
       if (message.status !== "queued") {
         return { sessionId, messageId, cancelled: false };
       }
-      await cancel(host, { sessionId, messageId });
+      await cancel(host, {
+        sessionId,
+        messageId,
+        reason: "USER_CANCELLED: cancelled by user from target session queue",
+      });
+      await drain();
       return { sessionId, messageId, cancelled: true };
     },
     drain,
