@@ -72,6 +72,14 @@ Must show:
 5. workspace context
 6. actions: Allow once / Allow for session / Deny
 
+Visually the permission card is the same paper surface as the asktool card:
+`--ds-bg-elevated-opaque`, a 1 px `--ds-border-subtle` hairline,
+`--radius-md-plus`, and `--ds-card-shadow`. Its head is a flat eyebrow row
+(tool icon, tool name, and a tinted risk pill — `--ds-warning` for medium,
+`--ds-error` for high), followed by the prompt line, the reason, the args
+block, a flat meta row (workspace, agent, countdown), and a right-aligned
+action row: ghost Deny, outlined Allow for session, and accent Allow once.
+
 The card is rendered inline only in its originating session's transcript.
 Background requests remain pending without opening an overlay, changing the
 active page/project/session, or moving keyboard focus. Opening that session
@@ -155,6 +163,11 @@ A Goal submitted while the effective permission mode is Auto skips this card:
 the host commits approval, preserves Auto, queues the execution, and emits the
 approved checkpoint in one flow. It must never downgrade the session to Ask.
 Plan submissions and Goal submissions under Ask or Accept edits use the card.
+
+The bar is one compact row in the dock: an eyebrow carrying the Plan/Goal
+glyph and label, the proposal title as heading, the artifact opener beneath it,
+and the right-aligned Reject pill, split Approve control, and a ghost close X
+that also rejects.
 
 The card shows only the structured title and an opener for the exact artifact
 path. It does not render the submitted question/description, status, or

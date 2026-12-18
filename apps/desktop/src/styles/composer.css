@@ -765,12 +765,12 @@
   letter-spacing: var(--tracking-wide);
 }
 
-/* Asktool mounts in the composer dock as the same white paper card the
- * transcript uses (03-permission-ux §9). It stays narrower than the composer
- * plate so a question never reads as wide as the input it sits above. */
+/* Asktool mounts in the composer dock as the same card the transcript uses
+ * (03-permission-ux §9). It spans the composer width: the card is the active
+ * surface, and a narrower plate beside a collapsed input read as a stray tile. */
 .composer-stack > .asktool-card {
   width: 100%;
-  max-width: 480px;
+  max-width: none;
   margin: 0 0 8px;
   background: var(--ds-bg-elevated-opaque);
   box-shadow: var(--ds-card-shadow, var(--ds-shadow-composer));
@@ -818,6 +818,56 @@
   outline: 2px solid color-mix(in oklab, var(--ds-accent) 72%, transparent);
   outline-offset: 3px;
 }
+
+/* A pending card owns the conversation: the composer collapses to one line
+ * so the card and the input share the dock instead of the input reserving a
+ * full multi-line plate. Assistant mode already owns its own single-row grid. */
+.composer-shell.is-compact:not(.assistant-message-composer) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 50px;
+  padding: 0 9px 0 10px;
+}
+
+.composer-shell.is-compact:not(.assistant-message-composer) .composer-input-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-direction: row;
+  align-items: center;
+  padding: 0;
+  min-height: 0;
+}
+
+.composer-shell.is-compact:not(.assistant-message-composer) .composer-input-stage {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.composer-shell.is-compact:not(.assistant-message-composer) .composer-input {
+  height: 34px;
+  min-height: 0;
+  max-height: 34px;
+  padding: 7px 4px;
+  overflow: hidden;
+}
+
+.composer-shell.is-compact:not(.assistant-message-composer) .composer-placeholder {
+  top: 7px;
+  right: 4px;
+  left: 4px;
+}
+
+.composer-shell.is-compact:not(.assistant-message-composer) .composer-toolbar {
+  flex: 0 0 auto;
+  padding: 0;
+  gap: 4px;
+}
+
+.composer-shell.is-compact:not(.assistant-message-composer) .composer-left > :not(.composer-plus) {
+  display: none;
+}
+
 
 .composer-input-wrap {
   min-width: 0;
@@ -1370,14 +1420,15 @@
    The dock itself is transparent, so this plate uses the composer elevated
    fill and shadow rather than the in-flow `--ds-tile` wash. */
 .plan-approval-bar {
+  position: relative;
   display: grid;
   width: 100%;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: stretch;
-  gap: 10px 14px;
+  align-items: center;
+  gap: 10px 12px;
   margin-bottom: 8px;
-  padding: 7px 9px;
+  padding: 11px 40px 11px 16px;
   border-radius: var(--radius-md);
   background: var(--ds-bg-composer);
   box-shadow: var(--ds-shadow-composer);
@@ -1388,17 +1439,38 @@
   min-width: 0;
   flex-direction: column;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
+}
+
+.plan-approval-heading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.plan-approval-eyebrow {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs-plus);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
 }
 
 .plan-approval-title {
   min-width: 0;
   margin: 0;
+  overflow: hidden;
   color: var(--ds-text-primary);
   font-size: var(--text-md-plus);
-  font-weight: var(--font-weight-strong);
-  line-height: var(--leading-compact);
-  overflow-wrap: anywhere;
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .plan-approval-details {
@@ -1418,8 +1490,8 @@
   gap: 6px;
   border-radius: var(--radius-3xs);
   padding: 2px 5px;
-  color: var(--ds-text-secondary);
-  font-size: var(--text-xs-plus);
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
   line-height: var(--leading-compact);
   text-align: left;
   transition:
@@ -1448,6 +1520,7 @@
   overflow: hidden;
   color: var(--ds-text-muted);
   font-family: var(--font-mono);
+  font-size: var(--text-xs-plus);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1455,9 +1528,8 @@
 .plan-approval-actions {
   display: flex;
   min-width: 0;
-  flex: 0 1 auto;
-  align-self: end;
-  flex-wrap: wrap;
+  flex: none;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
@@ -1466,60 +1538,98 @@
 .plan-approval-reject,
 .plan-approval-approve-main,
 .plan-approval-approve-menu {
-  min-height: 30px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm-plus);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  min-height: 34px;
+  border: 1px solid transparent;
+  background: transparent;
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-medium);
   line-height: var(--leading-compact);
+  white-space: nowrap;
   transition:
     background var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
     color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .plan-approval-reject {
-  flex: 0 0 auto;
-  padding: 0 9px;
+  flex: none;
+  padding: 0 14px;
+  border-color: var(--ds-border-default);
+  border-radius: var(--radius-full);
   color: var(--ds-text-secondary);
-  white-space: nowrap;
 }
 
 .plan-approval-reject:hover:not(:disabled) {
+  border-color: var(--ds-border-strong);
   background: var(--ds-bg-hover);
   color: var(--ds-text-primary);
 }
 
 .plan-approval-split {
   position: relative;
-  display: flex;
-  width: 220px;
+  display: inline-flex;
+  width: auto;
   min-width: 0;
-  flex: 0 1 220px;
+  flex: none;
   align-items: stretch;
-  border-radius: var(--radius-sm);
-  background: var(--ds-tile-deep);
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--ds-accent);
+  color: var(--ds-accent-foreground);
 }
 
 .plan-approval-approve-main {
   min-width: 0;
   flex: 1 1 auto;
-  padding: 0 10px;
-  border-radius: var(--radius-3xs) 0 0 var(--radius-3xs);
-  color: var(--ds-text-primary);
+  padding: 0 12px;
+  border-radius: 0;
+  color: inherit;
   overflow-wrap: anywhere;
 }
 
 .plan-approval-approve-main:hover:not(:disabled),
 .plan-approval-approve-menu:hover:not(:disabled) {
-  background: var(--ds-bg-hover);
+  background: color-mix(in oklab, var(--ds-accent-foreground) 14%, transparent);
 }
 
 .plan-approval-approve-menu {
-  display: inline-flex;
   width: 30px;
   flex: 0 0 30px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 0 var(--radius-3xs) var(--radius-3xs) 0;
-  color: var(--ds-text-secondary);
+  padding: 0;
+  border-radius: 0;
+  border-left: 1px solid color-mix(in oklab, var(--ds-accent-foreground) 24%, transparent);
+  color: inherit;
+}
+
+.plan-approval-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ds-text-muted);
+  transition:
+    background var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.plan-approval-close:hover:not(:disabled) {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.plan-approval-close:disabled {
+  opacity: 0.55;
 }
 
 @container composer-stack (max-width: 520px) {
@@ -1560,7 +1670,6 @@
     width: 100%;
     flex: 0 0 auto;
   }
-
 }
 
 /* A folder drop asks for an explicit choice instead of attaching contents. */

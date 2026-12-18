@@ -23,6 +23,7 @@ import { latestTurnContextInspector } from "../lib/latest-turn-context";
 import { isActivePlanExecution } from "../lib/plan-mode-state";
 import { publishComposerDockHeight } from "../lib/composer-dock-height";
 import { headAsk, queuedAskCount } from "../lib/pending-asks";
+import { headPermission } from "../lib/pending-permissions";
 import type { QueuedPrompt } from "../lib/queued-prompts";
 import {
   modelDisplayName,
@@ -168,6 +169,9 @@ export function Composer({
   const pendingAsk = useAppStore((s) =>
     headAsk(s.pendingAsks, s.activeSessionId),
   );
+  const pendingPermission = useAppStore((s) =>
+    headPermission(s.pendingPermissions, s.activeSessionId),
+  );
   const queuedAsks = useAppStore((s) =>
     queuedAskCount(s.pendingAsks, s.activeSessionId),
   );
@@ -225,6 +229,10 @@ export function Composer({
     handleInput,
   } = draft;
 
+  const cardPending =
+    Boolean(pendingAsk) ||
+    planCheckpoint?.status === "pending" ||
+    Boolean(pendingPermission);
   const approvalPending = planCheckpoint?.status === "pending";
   const largePasteThreshold = normalizeLargePasteThreshold(
     settings?.largePasteThreshold,
@@ -613,8 +621,8 @@ export function Composer({
         <div
           ref={composerShellRef}
           className={`composer-shell${assistant ? " assistant-simple-composer assistant-message-composer" : ""}${inputBlocked ? " is-gated" : ""}${
-            dropTargetActive ? " is-drop-target" : ""
-          }`}
+            cardPending ? " is-compact" : ""
+          }${dropTargetActive ? " is-drop-target" : ""}`}
           onKeyDown={(event) => {
             if (assistant && event.key === "Escape" && activeSessionId && getAssistantReplyQuote(activeSessionId)) {
               event.preventDefault();

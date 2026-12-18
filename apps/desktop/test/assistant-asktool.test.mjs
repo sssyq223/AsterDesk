@@ -7,6 +7,7 @@ const require = createRequire(import.meta.url);
 const ts = require('typescript');
 const shared = await import('@asterdesk/shared');
 const asks = await import('../src/lib/pending-asks.ts');
+const permissions = await import('../src/lib/pending-permissions.ts');
 const { createAskDraftStore } = await import('../src/stores/ask-draft-store.ts');
 const { createEventsSlice } = await import('../src/stores/slices/events-slice.ts');
 
@@ -86,7 +87,7 @@ function harness(activeSessionId = 'assistant') {
   const { AskToolCard } = load('../src/components/AskToolCard.tsx', { ...mocks, '@asterdesk/chat-ui/transcript': { QuestionCard } });
   const { NativeSessionNotice } = load('../src/features/chat/composer/NativeSessionNotice.tsx', mocks);
   const composerMocks = {
-    ...mocks, './AskToolCard': { AskToolCard }, '../lib/pending-asks': asks,
+    ...mocks, './AskToolCard': { AskToolCard }, '../lib/pending-asks': asks, '../lib/pending-permissions': permissions,
     '../features/chat/composer/NativeSessionNotice': { NativeSessionNotice },
     '../features/chat/composer/model': {
       PLACEHOLDER_KEYS: { docked: ['placeholder'] }, isPermissionMode: () => false,
@@ -108,11 +109,14 @@ function harness(activeSessionId = 'assistant') {
     '../lib/composer-models': { thinkingLevelDisplayName: noop },
     '../lib/session-thinking': { resolveComposerThinkingProvider: noop, providerThinkingLevels: () => [] },
     '../lib/assistant-presentation': { useAssistantPresentation: () => state.activeSessionId === 'assistant' },
+    '../lib/assistant-drop-bridge': { subscribeAssistantDropItems: () => noop },
+    '../lib/assistant-reply-quote': { clearAssistantReplyQuote: noop, getAssistantReplyQuote: () => undefined },
   };
   for (const name of ['ComposerAutocomplete', 'PlanApprovalBar', 'GoalStatusBar']) composerMocks[`./${name}`] = { [name]: name };
   /* The progress row lives in the task-progress feature and owns its own store
      wiring; this harness only asserts how Composer composes its slot. */
   composerMocks['../features/chat/task-progress/ComposerProgressRow'] = { ComposerProgressRow: 'ComposerProgressRow' };
+  composerMocks['../features/chat/composer/AssistantReplyQuoteBanner'] = { AssistantReplyQuoteBanner: 'AssistantReplyQuoteBanner' };
   for (const name of ['ComposerImageAttachments', 'ComposerInput', 'ComposerToolbar', 'ComposerStatus', 'ComposerChangesSummary']) {
     composerMocks[`../features/chat/composer/${name}`] = { [name]: name };
   }
@@ -177,7 +181,8 @@ for (const projectPath of [undefined, 'D:/fixture-project']) {
     const ordinaryRequest = { ...request, sessionId: 'worker' };
     h.emit({ type: 'asktool_request', request: ordinaryRequest }, 'worker');
     const tree = nodes(h.render());
-    assert.equal(tree.filter(n => n.props?.role === 'radio').length, 3);
+    assert.equal(tree.filter(n => n.props?.role === 'radio').length, 2);
+    assert.ok(tree.some(n => n.type === 'input' && n.props?.className === 'asktool-custom-input'), 'inline card keeps the always-visible reply input');
     assert.ok(!tree.some(n => n.props?.className === 'asktool-stack-front' || n.type === 'dialog' || n.type === 'img'));
     assert.deepEqual(asks.headAsk(h.get().pendingAsks, 'worker').questions, request.questions, 'presentation does not rewrite stored metadata');
     tree.find(n => n.props?.role === 'radio').props.onClick();
@@ -192,6 +197,6 @@ test('explicit ordinary presentation overrides assistant identity for the choice
   const h = harness();
   h.emit({ type: 'asktool_request', request });
   const tree = nodes(h.render({ assistantPresentation: false }));
-  assert.equal(tree.filter(n => n.props?.role === 'radio').length, 3);
+  assert.equal(tree.filter(n => n.props?.role === 'radio').length, 2);
   assert.ok(!tree.some(n => n.props?.className === 'asktool-stack-front'));
 });

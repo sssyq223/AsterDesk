@@ -75,35 +75,27 @@ export function PermissionCardView({ permission, risk, queued = 0, t, workspace,
       aria-label={t("permission.title")}
     >
       <div className="permission-card-head">
-        <span className="permission-card-icon" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M12 3l7 3v5c0 4.5-2.9 8.2-7 10-4.1-1.8-7-5.5-7-10V6l7-3z" />
-            <path d="M12 9v4" />
-            <circle cx="12" cy="16.5" r=".6" fill="currentColor" />
-          </svg>
+        <span className="permission-card-eyebrow">
+          <span className="permission-card-icon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 3.5 5 6.5v5.2c0 4.2 2.8 7.4 7 8.8 4.2-1.4 7-4.6 7-8.8V6.5l-7-3z" />
+              <path d="M12 9v4M12 16h.01" />
+            </svg>
+          </span>
+          <span className="permission-card-title" role="status" aria-live="polite">
+            {t("permission.title")}
+          </span>
+          <span className={`permission-risk risk-${risk}`}>
+            {t(`permission.risk.${risk}`)}
+          </span>
         </span>
-        <div className="permission-card-heading">
-          <div className="permission-card-eyebrow">
-            <span className="permission-card-title" role="status" aria-live="polite">
-              {t("permission.title")}
-            </span>
-            <span className={`permission-risk risk-${risk}`}>
-              {t(`permission.risk.${risk}`)}
-            </span>
-          </div>
-          <div className="permission-card-prompt">{prompt}</div>
-        </div>
         {queued > 0 ? (
           <span className="permission-card-queued">
             {t("permission.queuedChip", { count: queued, defaultValue: `Queue +${queued}` })}
           </span>
         ) : null}
       </div>
-      {permission.agentName ? (
-        <div className="permission-card-agent">
-          {t("permission.fromSubagent", { agent: permission.agentName })}
-        </div>
-      ) : null}
+      <div className="permission-card-prompt">{prompt}</div>
       {permission.reason ? (
         <div className="permission-card-reason">{permission.reason}</div>
       ) : null}
@@ -112,23 +104,26 @@ export function PermissionCardView({ permission, risk, queued = 0, t, workspace,
           {details}
         </div>
       ) : null}
-      <div className="permission-card-foot">
-        <div className="permission-card-meta">
-          <span className="permission-card-workspace" title={workspace}>
-            {t("permission.workspace", {
-              workspace: workspace || t("permission.temporarySession"),
-            })}
+      <div className="permission-card-meta">
+        <span className="permission-card-workspace" title={workspace}>
+          {t("permission.workspace", {
+            workspace: workspace || t("permission.temporarySession"),
+          })}
+        </span>
+        {permission.agentName ? (
+          <span className="permission-card-agent">
+            {t("permission.fromSubagent", { agent: permission.agentName })}
           </span>
-          <span className="permission-card-timer" role="timer">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="8.5" />
-              <path d="M12 7.5V12l3 2" />
-            </svg>
-            {countdown}
-          </span>
-        </div>
-        <div className="permission-card-actions">{actions}</div>
+        ) : null}
+        <span className="permission-card-timer" role="timer">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="8.5" />
+            <path d="M12 7.5V12l3 2" />
+          </svg>
+          {countdown}
+        </span>
       </div>
+      <div className="permission-card-actions">{actions}</div>
     </section>
   );
 }

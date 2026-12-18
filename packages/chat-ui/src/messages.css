@@ -133,48 +133,42 @@
 .permission-card,
 .asktool-card {
   box-sizing: border-box;
-  width: min(100%, 560px);
+  width: 100%;
   margin: 10px 0;
-  padding: 18px 20px;
+  padding: 15px 16px 12px;
   border: 1px solid var(--ds-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md-plus);
   background: var(--ds-bg-elevated-opaque);
   box-shadow: var(--ds-card-shadow, var(--ds-raised-shadow, 0 1px 2px rgb(0 0 0 / 0.08)));
 }
 
-/* Questions stay narrower than the approval card they sit beside. */
-.asktool-card {
-  width: min(100%, 480px);
-}
-
 .asktool-card-header {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  align-items: center;
+  gap: 7px;
+  min-height: 24px;
 }
 
-.asktool-card-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border: 1px solid color-mix(in oklab, var(--ds-accent) 12%, var(--ds-border-subtle));
-  border-radius: var(--radius-sm);
-  background: color-mix(in oklab, var(--ds-accent) 5%, var(--ds-bg-elevated-opaque));
-  color: var(--ds-accent);
-}
-
-.asktool-card-heading {
-  flex: 1;
+.asktool-card-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs-plus);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-tight);
+}
+
+.asktool-card-eyebrow svg {
+  flex: none;
 }
 
 .asktool-card-title {
-  color: var(--ds-text-muted);
-  font-size: var(--text-2xs);
-  font-weight: var(--font-weight-medium);
-  letter-spacing: var(--tracking-wide);
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
 }
 
 .asktool-card-progress {
@@ -184,18 +178,22 @@
 }
 
 .asktool-decline {
+  display: grid;
+  place-items: center;
   flex: none;
-  padding: 2px 4px;
+  width: 24px;
+  height: 24px;
+  margin: 0 -4px 0 auto;
+  padding: 0;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--ds-text-muted);
   cursor: pointer;
-  font: inherit;
-  font-size: var(--text-xs);
 }
 
 .asktool-decline:hover:not(:disabled) {
+  background: var(--ds-bg-hover);
   color: var(--ds-text-primary);
 }
 
@@ -222,106 +220,156 @@
   background: var(--ds-accent);
 }
 
-.asktool-indicator.skipped {
-  background: var(--ds-text-muted);
-}
-
 .asktool-question {
-  margin: 2px 0 0;
+  margin: 4px 0 0;
   color: var(--ds-text-primary);
-  font-size: var(--text-lg);
+  font-size: var(--text-md-plus);
   font-weight: var(--font-weight-semibold);
-  line-height: var(--leading-normal);
+  line-height: var(--leading-body);
   overflow-wrap: anywhere;
 }
 
 .asktool-options {
-  display: grid;
-  gap: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   max-height: min(320px, 36vh);
-  max-height: min(320px, 36dvh);
-  margin-top: 12px;
-  padding: 2px 4px 2px 0;
-  overflow-x: hidden;
+  max-height: min(212px, 36dvh);
+  margin: 10px -6px 0;
+  padding: 0 2px;
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ds-border-strong) transparent;
   scroll-padding-block: 2px;
 }
 
-/* Options are white keys with a hairline, never inlaid grey wells: the card
-   itself is already paper, so a fill would read as a second recess. */
+/* Options are quiet rows: the number tile and the selection wash carry the
+   state, so the list never reads as a stack of bordered keys. */
 .asktool-option {
   display: flex;
   width: 100%;
   align-items: center;
   gap: 11px;
-  min-height: 40px;
-  padding: 11px 13px;
-  border: 1px solid var(--ds-border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--ds-bg-elevated-opaque);
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--ds-text-primary);
   cursor: pointer;
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
   font-weight: var(--font-weight-medium);
   line-height: var(--leading-normal);
   text-align: start;
-  transition: border-color 120ms var(--motion-ease-out), background 120ms var(--motion-ease-out);
+  transition: background 120ms var(--motion-ease-out), color 120ms var(--motion-ease-out);
 }
 
 .asktool-option:hover:not(:disabled) {
-  border-color: var(--ds-border-strong);
   background: var(--ds-bg-hover);
 }
 
-.asktool-option.selected {
-  border-color: var(--ds-accent);
-  background: color-mix(in oklab, var(--ds-accent) 5%, var(--ds-bg-elevated-opaque));
-  box-shadow: 0 0 0 1px var(--ds-accent);
+.asktool-option.selected,
+.asktool-option[aria-pressed="true"],
+.asktool-option[aria-checked="true"] {
+  background: color-mix(in oklab, var(--ds-accent) 8%, transparent);
+}
+
+.asktool-option:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.asktool-option-num {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-2xs);
+  background: var(--ds-tile-deep);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-xs-plus);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.asktool-option.selected .asktool-option-num,
+.asktool-option[aria-pressed="true"] .asktool-option-num,
+.asktool-option[aria-checked="true"] .asktool-option-num {
+  background: var(--ds-accent);
+  color: var(--ds-accent-foreground);
+}
+
+/* The numbered tile already carries selection, so the shared choice
+   indicator stays out of the row: number and label sit 11 px apart. */
+.asktool-option .chat-choice-content {
+  flex: 1;
+  min-width: 0;
+  gap: 0;
 }
 
 .asktool-option .chat-choice-content .asktool-option-mark {
-  width: 18px;
-  height: 18px;
-  border: 1.5px solid var(--ds-text-muted);
-  border-radius: var(--radius-full);
+  display: none;
+}
+
+.asktool-option-label {
+  overflow-wrap: anywhere;
+}
+
+.asktool-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ds-border-subtle);
+}
+
+.asktool-reply {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--ds-tile);
+  color: var(--ds-text-muted);
+}
+
+.asktool-reply:focus-within {
+  border-color: var(--ds-border-strong);
   background: var(--ds-bg-elevated-opaque);
 }
 
-.asktool-option.selected .chat-choice-content .asktool-option-mark {
-  border-color: var(--ds-accent);
-  background: var(--ds-accent);
-}
-
-.asktool-option-badge {
+.asktool-reply svg {
   flex: none;
-  margin-inline-start: auto;
-  color: var(--ds-accent);
-  font-size: var(--text-2xs);
-  font-weight: var(--font-weight-medium);
 }
 
-.asktool-custom-input {
+.asktool-reply .asktool-custom-input {
   box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
   width: 100%;
-  height: 40px;
-  margin-top: 8px;
-  padding: 0 12px;
-  border: 1px dashed var(--ds-border-strong);
-  border-radius: var(--radius-md);
-  background: var(--ds-bg-primary);
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--ds-text-primary);
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
+  outline: none;
 }
 
-.asktool-custom-input:focus-visible {
-  outline: none;
-  border-style: solid;
-  border-color: var(--ds-accent);
-  box-shadow: 0 0 0 2px color-mix(in oklab, var(--ds-accent) 22%, transparent);
+.asktool-reply .asktool-custom-input::placeholder {
+  color: var(--ds-placeholder-ink);
 }
 
 .asktool-card-actions {
@@ -329,18 +377,41 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 16px;
+  margin-inline-start: auto;
 }
 
 .asktool-card-actions .btn {
-  min-height: 36px;
-  padding: 8px 14px;
-  font-size: var(--text-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  font-size: var(--text-md);
   font-weight: var(--font-weight-medium);
 }
 
-.asktool-action-arrow {
-  flex: none;
+.asktool-card-actions .btn-ghost {
+  border-color: var(--ds-border-default);
+  background: transparent;
+  color: var(--ds-text-secondary);
+}
+
+.asktool-card-actions .btn-ghost:hover:not(:disabled) {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.asktool-card-actions .btn-primary {
+  background: var(--ds-accent);
+  color: var(--ds-accent-foreground);
+}
+
+.asktool-card-actions .btn-primary:hover:not(:disabled) {
+  background: var(--ds-accent-hover);
 }
 
 @media (max-width: 560px) {
@@ -354,6 +425,7 @@
     flex: 1 1 auto;
   }
 }
+
 
 /* Pre-stream/runtime feedback uses the same prose metrics as the transcript
    instead of a smaller status-only scale. */
@@ -1142,44 +1214,39 @@
 
 .permission-card-head {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.permission-card-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--ds-border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--ds-bg-sidebar);
-  color: var(--ds-text-secondary);
-}
-
-.permission-card-heading {
-  flex: 1;
-  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  min-height: 24px;
 }
 
 .permission-card-eyebrow {
-  display: flex;
-  flex-wrap: wrap;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 2px;
+  min-width: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs-plus);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-tight);
+}
+
+.permission-card-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: inherit;
 }
 
 .permission-card-title {
-  color: var(--ds-text-muted);
-  font-size: var(--text-2xs);
-  font-weight: var(--font-weight-medium);
-  letter-spacing: var(--tracking-wide);
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
 }
 
 .permission-card-queued {
   flex: none;
+  margin-inline-start: auto;
   padding: 3px 9px;
   border: 1px solid var(--ds-border-subtle);
   border-radius: var(--radius-full);
@@ -1189,68 +1256,62 @@
   white-space: nowrap;
 }
 
-.permission-card-agent {
-  margin-top: 8px;
-  color: var(--ds-text-muted);
-  font-size: var(--text-sm);
+.permission-card-prompt {
+  margin: 4px 0 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md-plus);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
 }
 
 .permission-risk {
   flex: none;
-  padding: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--ds-text-muted);
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  background: color-mix(in oklab, var(--ds-warning) 12%, transparent);
+  color: var(--ds-warning);
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-medium);
-  letter-spacing: var(--tracking-wide);
+  letter-spacing: var(--tracking-normal);
+  white-space: nowrap;
 }
 
 .permission-risk.risk-high {
-  background: transparent;
+  background: color-mix(in oklab, var(--ds-error) 12%, transparent);
   color: var(--ds-error);
 }
 
 .permission-risk.risk-medium {
-  background: transparent;
+  background: color-mix(in oklab, var(--ds-warning) 12%, transparent);
   color: var(--ds-warning);
-}
-
-.permission-card-prompt {
-  color: var(--ds-text-primary);
-  font-size: var(--text-lg);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--leading-normal);
-  overflow-wrap: anywhere;
 }
 
 .permission-tool-chip {
   padding: 1px 6px;
   border: 1px solid var(--ds-border-subtle);
-  border-radius: 6px;
-  background: var(--ds-field-inset-bg);
+  border-radius: var(--radius-2xs);
+  background: var(--ds-tile);
   font-family: var(--font-mono);
   font-size: 0.92em;
   font-weight: var(--font-weight-medium);
 }
 
 .permission-card-reason {
-  margin-top: 10px;
-  color: var(--ds-text-secondary);
-  font-size: var(--text-sm);
-  line-height: 1.6;
+  margin-top: 4px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm-plus);
+  line-height: var(--leading-normal);
   overflow-wrap: anywhere;
 }
 
-/* The argument well: a recessed plate with its own command bar, so the command
-   never reads as another line of the question. */
 .permission-card-args {
-  max-height: 240px;
-  margin-top: 12px;
+  max-height: 96px;
+  margin-top: 10px;
   overflow: auto;
-  border: 1px solid var(--ds-border-subtle);
+  border: 1px solid var(--ds-border-default);
   border-radius: var(--radius-sm);
-  background: var(--ds-field-inset-bg);
+  background: var(--ds-tile);
 }
 
 .permission-card-args .tool-block {
@@ -1260,7 +1321,7 @@
 .permission-card-args .tool-row-section-head {
   padding: 6px 10px 6px 12px;
   border-bottom: 1px solid var(--ds-border-subtle);
-  color: var(--ds-text-faint);
+  color: var(--ds-text-muted);
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-medium);
   letter-spacing: var(--tracking-wide);
@@ -1268,30 +1329,26 @@
 
 .permission-card-args .tool-row-content {
   margin: 0;
-  padding: 10px 12px;
+  padding: 9px 12px;
   background: transparent;
   color: var(--ds-text-primary);
   font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  line-height: 1.55;
-}
-
-.permission-card-foot {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 16px;
+  font-size: var(--text-sm-plus);
+  line-height: var(--leading-prose);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .permission-card-meta {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
   min-width: 0;
+  margin-top: 9px;
   color: var(--ds-text-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
 }
 
 .permission-card-workspace {
@@ -1301,16 +1358,19 @@
   white-space: nowrap;
 }
 
+.permission-card-agent {
+  color: var(--ds-text-muted);
+}
+
 .permission-card-timer {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   color: var(--ds-text-muted);
 }
 
 .permission-card-timer svg {
   flex: none;
-  color: var(--ds-text-faint);
 }
 
 .permission-card-actions {
@@ -1319,25 +1379,16 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+  margin-top: 10px;
 }
 
 @media (max-width: 560px) {
-  .permission-card-foot {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
   .permission-card-actions .btn {
     flex: 1 1 auto;
   }
 }
 
 @container main-pane (max-width: 560px) {
-  .permission-card-foot {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
   .permission-card-actions .btn {
     flex: 1 1 auto;
   }
@@ -4982,6 +5033,8 @@
 .asktool-choice-image { min-width: 0; min-height: 96px; display: flex; flex-direction: column; gap: 8px; justify-content: center; align-items: center; border-radius: var(--radius-sm); background: var(--ds-bg-hover); color: var(--ds-text-secondary); }
 .asktool-choice-image img { display: block; max-width: 100%; width: 100%; height: auto; max-height: 200px; object-fit: contain; border-radius: var(--radius-sm); }
 .asktool-dialog-footer { padding: 8px 16px; min-width: 0; max-height: none; overflow: visible; }
+
+.asktool-dialog .asktool-reply { margin-top: 8px; }
 .asktool-dialog .asktool-indicators { margin: 8px 0; }
 @media (min-width: 680px) {
   .asktool-choice-content-with-image { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
