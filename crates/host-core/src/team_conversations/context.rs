@@ -39,7 +39,12 @@ pub(crate) fn dispatch_context(
     let target = db
         .conn()
         .query_row(
-            "SELECT tm.team_session_id, tm.id
+            "SELECT tm.team_session_id, tm.id, EXISTS(
+                 SELECT 1 FROM team_entries e
+                 WHERE e.team_session_id=tm.team_session_id AND e.speaker_kind='user'
+                   AND e.id=substr(dispatch.source_turn_id,length('user:')+1)
+                   AND dispatch.source_turn_id='user:'||e.id AND e.text=?5
+             )
              FROM team_dispatches dispatch
              JOIN team_members tm ON tm.team_session_id=dispatch.team_session_id
                AND tm.session_id=?2
@@ -51,15 +56,31 @@ pub(crate) fn dispatch_context(
                 message.id,
                 message.target_session_id,
                 message.plugin_id,
-                message.source_session_id
+                message.source_session_id,
+                message.content
             ],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, bool>(2)?,
+                ))
+            },
         )
         .optional()?;
-    let Some((team_id, member_id)) = target else {
+    let Some((team_id, member_id, user_question)) = target else {
         return Ok(None);
     };
-    build_context(db, &team_id, &member_id, None)
+    let mut context = build_context(db, &team_id, &member_id, None)?;
+    if let Some(member) = &mut context {
+        member.addressed_review = user_question
+            && message.kind == "message"
+            && message.notify_on_completion
+            && message.source_session_id == team_id
+            && member.depth > 0
+            && !member.discussion.trim().is_empty();
+    }
+    Ok(context)
 }
 
 /// Return temporary context for the actual Leader session only. A normal
@@ -170,6 +191,7 @@ fn build_context(
         members,
         discussion,
         addressed_summary,
+        addressed_review: false,
     }))
 }
 

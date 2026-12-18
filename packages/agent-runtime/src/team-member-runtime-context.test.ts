@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseTeamMemberRuntimeContext } from "./team-member-runtime-context.js";
+import { isAddressedReview, parseTeamMemberRuntimeContext } from "./team-member-runtime-context.js";
 
 const valid = {
   teamId: "team-1", memberId: "member-1", name: "Analyst", role: "Compare options",
@@ -12,11 +12,33 @@ describe("team member runtime context boundary", () => {
   it("accepts bounded Host-projected role data and omits absent context", () => {
     expect(parseTeamMemberRuntimeContext(undefined)).toBeUndefined();
     expect(parseTeamMemberRuntimeContext(valid)).toEqual(valid);
+    const review = { ...valid, addressedReview: true };
+    expect(parseTeamMemberRuntimeContext(review)).toEqual(review);
     const summary = { ...valid, depth: 0, addressedSummary: true };
     expect(parseTeamMemberRuntimeContext(summary)).toEqual(summary);
   });
 
+  it("requires matching delivery provenance before omitting private history", () => {
+    const review = { ...valid, addressedReview: true as const };
+    const origin = {
+      kind: "message" as const, sourceSessionId: valid.teamId, targetSessionId: "reviewer",
+      messageId: "request", sourceTitle: "Leader",
+    };
+    expect(isAddressedReview(review, origin, "reviewer")).toBe(true);
+    expect(isAddressedReview(valid, origin, "reviewer")).toBe(false);
+    expect(isAddressedReview(review, undefined, "reviewer")).toBe(false);
+    for (const change of [
+      { kind: "task" as const }, { kind: "completion" as const }, { sourceSessionId: "peer" },
+      { targetSessionId: "other" }, { messageId: "" }, { replyToMessageId: "earlier" },
+    ]) {
+      expect(isAddressedReview(review, { ...origin, ...change }, "reviewer")).toBe(false);
+    }
+  });
+
   it.each([
+    { ...valid, addressedReview: "true" },
+    { ...valid, addressedReview: true, depth: 0 },
+    { ...valid, addressedReview: true, discussion: "" },
     { ...valid, addressedSummary: true },
     { ...valid, depth: 0, addressedSummary: "true" },
     { ...valid, depth: 0, addressedSummary: true, discussion: "" },

@@ -259,3 +259,27 @@ keys. Ordinary non-index string keys generally follow insertion order.
 The Host usage delta matched both assistant rows. The five project hashes
 were unchanged. This is one sequential comparison with additional discussion
 history, not an estimate of average savings or compliance across tasks.
+
+## Addressed member replay on 2026-12-18
+
+The same isolated team and model repeated the read-only key-order question.
+The baseline already includes the Leader projection (061b1dab3). The first
+two runs also projected the member request. The last run added guidance to
+both addressed roles to answer repeated questions and respect length limits.
+Input includes cache. Totals sum assistant rows, including silent responses.
+
+| Run | Reviewer input | Reviewer total | Leader total | Combined | Reviewer chars | Leader chars |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Leader only | 21,528 | 21,582 | 17,095 | 38,677 | 93 | 115 |
+| Member projection | 14,448 | 14,732 | 16,450 | 31,182 | 111 | 144 |
+| Repeat | 14,765 | 15,145 | 16,856 | 32,001 | 167 | 0 |
+| With guidance | 15,606 | 15,742 | 17,560 | 33,302 | 133 | 112 |
+
+All visible answers put 2 before 10. The first Leader appended unrelated
+test status. The repeat produced no visible summary. Host statistics counted
+15,145 tokens for that repeat, omitting the silent Leader row with 16,856
+tokens. The other two Host deltas matched both rows. The final summary fit
+one sentence and the 120-character cap. The final reviewer exceeded the cap
+by 13 characters. Guidance does not guarantee compliance. No tools ran and
+the five project hashes stayed unchanged. Sequential trials have different
+discussion history and cache hits, so they cannot isolate the prompt effect.

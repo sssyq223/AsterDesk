@@ -1343,6 +1343,16 @@ the existing system instructions, roster and discussion. Earlier private
 messages remain in live and durable history for subsequent requests. Context
 extension handlers retain their normal input. Missing markers, incomplete
 rounds, ordinary development callbacks and other sessions use normal history.
+For a member review the Host sets `addressedReview: true` only when a
+user addressed the member and requested a Leader recap. The dispatch must
+match the user entry and its full text. The runtime also checks the team
+source and recipient of the initial message. Its first request retains the
+question, untrusted delivery framing, role and bounded team discussion.
+The runtime reminds both addressed roles to answer repeated questions and
+respect current length and sentence limits without unrelated status updates.
+This guidance does not alter completion handling or truncate replies.
+Private development history is available again on tool continuations and
+later turns. Member-only mentions and agent invitations keep normal history.
 This optimization does not change tool permissions or compaction policy.
 
 Ordinary sessions and directly started member turns receive no team context.

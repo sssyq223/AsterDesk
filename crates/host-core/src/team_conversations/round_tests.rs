@@ -245,6 +245,7 @@ fn human_mentions_use_the_outbox_even_while_leader_is_active() {
     let id = messages["messages"][0]["id"].as_str().unwrap();
     let request = collaboration::get(&db, id).unwrap().unwrap();
     assert!(!request.notify_on_completion);
+    assert!(!request.team_context.as_ref().unwrap().addressed_review);
     assert_eq!(request.content, "Check both");
     crate::turn_queue::push(
         &db,
@@ -328,7 +329,9 @@ fn addressed_context_keeps_distinct_entries_and_unabridged_replies() {
         ("long", &long),
     ] {
         address(&db, &team, "Check dates", key, &ids).unwrap();
-        let turn = claim(&db, &next_delivery(&db, &session.id));
+        let request = next_delivery(&db, &session.id);
+        assert!(request.team_context.as_ref().unwrap().addressed_review);
+        let turn = claim(&db, &request);
         let reply = serde_json::from_value(json!({
             "id": Uuid::new_v4().to_string(), "role": "assistant",
             "content": answer, "createdAt": crate::db::ms_to_ts(crate::db::now_ms())

@@ -626,8 +626,10 @@ status), and `replyToEntryId` even when the request is on an earlier page.
 `session.configure` preserves the team discriminator on the Leader session.
 On verified completion deliveries for a complete user-addressed round,
 the Host may include `teamContext.addressedSummary: true` for the paired
-sidecar. This transient hint is absent on older Hosts, ordinary dispatches
-and incomplete rounds. It grants no capabilities. Upgrade the Host and
+sidecar. For the corresponding member delivery the Host may include
+`teamContext.addressedReview: true` when the team dispatch matches the
+original user entry and requests a completion for the Leader. These hints
+are absent on older Hosts and grant no capabilities. Upgrade the Host and
 sidecar together because older sidecars reject unknown context fields.
 
 Host-internal session collaboration methods are additive to protocol v11 and

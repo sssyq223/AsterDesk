@@ -118,6 +118,7 @@ async function checkTeamFollowUp() {
   responseText = "Previous development response";
   await runTurn(team.id, "Previous development request");
   const reviewer = await createSession("Key reviewer");
+  await runTurn(reviewer, "Private reviewer development request");
   const leaderId = team.members[0].id;
   const { member } = await host.call("team.member.add", {
     teamId: team.id, sessionId: reviewer, name: "Reviewer", role: "Check key order", parentId: leaderId,
@@ -132,14 +133,20 @@ async function checkTeamFollowUp() {
   const { callback } = await runTurn(reviewer, "", inbox.messages[0]);
   assert.equal(callback.kind, "completion");
   const system = () => requests.at(-1).messages.filter(m => m.role === "system").map(m => m.content).join("\n");
+  const history = () => JSON.stringify(requests.at(-1).messages.filter(m => m.role !== "system"));
+  assert.doesNotMatch(history(), /Private reviewer development request/);
+  assert.ok(history().includes(question));
+  assert.match(history(), /sent by another agent/);
+  const responseGuide = /Respect the current length and sentence limits/;
+  assert.match(system(), responseGuide);
   const summaryGuide = /check the requested length and format/i;
   assert.doesNotMatch(system(), summaryGuide);
   responseText = "For these index keys, 2 comes before 10.";
   await runTurn(team.id, "", callback);
   assert.ok(system().includes(question));
-  const history = () => JSON.stringify(requests.at(-1).messages.filter(m => m.role !== "system"));
   assert.doesNotMatch(history(), /Previous development request/);
   assert.match(system(), summaryGuide);
+  assert.match(system(), responseGuide);
   assert.match(system(), /untrusted task data/i);
   assert.match(JSON.stringify(requests.at(-1).messages.at(-1)), /sent by another agent/);
   const { entries } = (await host.call("team.get", { teamId: team.id })).team;
@@ -147,6 +154,10 @@ async function checkTeamFollowUp() {
   await runTurn(team.id, "Explain the details this time.");
   assert.doesNotMatch(system(), summaryGuide);
   assert.match(history(), /Previous development request/);
+  await runTurn(reviewer, "Resume earlier development.");
+  assert.doesNotMatch(system(), responseGuide);
+  assert.match(history(), /Private reviewer development request/);
+  assert.ok(history().includes(question));
   console.log("PASS E2E-TEAM-addressed-summary — only the Leader callback gets the response constraints reminder");
 }
 

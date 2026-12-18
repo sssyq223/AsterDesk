@@ -44,6 +44,8 @@ export type TeamMemberRuntimeContext = {
   discussion?: string;
   /** Host verified a complete, user-addressed round for a Leader recap. */
   addressedSummary?: true;
+  /** User addressed this member and requested a Leader recap. */
+  addressedReview?: true;
 };
 
 /** `available` is false when the host knows the referenced session is gone (deleted or absent). */

@@ -50,6 +50,8 @@ pub struct TeamMemberRuntimeContext {
     pub discussion: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub addressed_summary: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub addressed_review: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

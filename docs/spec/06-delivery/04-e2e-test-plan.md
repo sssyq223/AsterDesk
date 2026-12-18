@@ -43,13 +43,16 @@
   Each addressed question and short reply appears once per entry in the
   callback discussion. Equal text from another round remains distinct.
   A reserved preview does not remove the longer reply from recent history.
-  Only the verified Leader callback receives the reminder to check the current
-  question's requested length and format. Member text remains untrusted evidence;
-  the next ordinary prompt has no stale reminder. The offline provider fixture
+  Only the verified Leader callback receives the summary reminder to use
+  the Host-recorded question. Member text remains untrusted evidence.
+  The next ordinary prompt has no stale reminder. The offline provider fixture
   verifies request framing and summary projection, not live model compliance.
-  Seed a previous development request. Verify it is absent from the private
-  messages of the complete addressed summary request and present again on
-  the next ordinary turn. Cover long or failed replies and unmarked callbacks
+  Seed distinct private development requests for the Reviewer and Leader.
+  Verify each is absent during its addressed first request and present again
+  on its next ordinary turn. The Reviewer must still receive the question
+  with the original collaboration framing. Check that both addressed roles
+  receive the length and sentence guidance and the next ordinary turn does
+  not. Cover long or failed replies and unmarked callbacks
   with Host and runtime tests to ensure they retain normal history.
   Invitations stay in the roster and settled replies do not trigger redundant
   Leader turns after summary. The work panel shows only the
