@@ -96,10 +96,12 @@ test("ready binds only the authorized inert document and exact Electron session"
   const f = fixture(), s = f.create(), p = f.params(s);
   f.registry.authorize(f.win.webContents, {}, p);
   const bad = f.contents("persist:other", p.src);
-  f.win.webContents.emit("did-attach-webview", {}, bad); bad.emit("dom-ready");
+  f.win.webContents.emit("did-attach-webview", {}, bad); bad.emit("did-finish-load");
   assert.equal(bad.isDestroyed(), true); assert.equal(s.webContents, null);
   const good = f.contents(p.partition, p.src);
   f.win.webContents.emit("did-attach-webview", {}, good); good.emit("dom-ready");
+  assert.equal(s.webContents, null, "the bootstrap load must finish before a target can navigate");
+  good.emit("did-finish-load");
   assert.equal(await s.ready, good); assert.equal(f.timers.size, 0);
   s.destroy(); assert.equal(good.isDestroyed(), true);
 });
@@ -118,7 +120,7 @@ test("owner replacement rejects late attaches from the prior window", async () =
   f.registry.authorize(f.win.webContents, {}, p); f.registry.setWindow(f.window());
   await assert.rejects(s.ready);
   const guest = f.contents(p.partition, p.src);
-  f.win.webContents.emit("did-attach-webview", {}, guest); guest.emit("dom-ready");
+  f.win.webContents.emit("did-attach-webview", {}, guest); guest.emit("did-finish-load");
   assert.equal(guest.isDestroyed(), true); assert.equal(f.registry.snapshot().guests.length, 0);
 });
 

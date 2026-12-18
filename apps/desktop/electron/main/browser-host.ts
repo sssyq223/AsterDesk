@@ -271,12 +271,16 @@ export class BrowserHost {
     if (!announce && sequence !== this.chromeNavigationSequence) {
       throw new Error("Browser navigation was superseded");
     }
-    const background = announce && owner !== this.chromeSessionId;
     const plan = planNavigateTab({
       announce, newTab: input.newTab, tabId: announce ? undefined : tabId,
       chromeTabId: this.chromeTabId,
       agentTabId: owner ? this.agentTabs.get(owner) : undefined,
     });
+    // Reusing the agent's tab must not select it behind the renderer's back.
+    // Another tab in the same session can own chrome; switching only the pane
+    // leaves its guest identity out of sync and the DOM host hides the page.
+    const background = announce && (owner !== this.chromeSessionId ||
+      (!plan.announceNewTab && plan.tab !== this.chromeTabId));
     const existing = announce ? this.agentTabs.get(owner!) : chromeTab ?? undefined;
     let roots: readonly BrowserFileRoot[];
     if ("error" in authorization) {

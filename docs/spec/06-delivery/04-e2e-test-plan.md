@@ -17901,6 +17901,28 @@ an explicit isolated investigation, not an always-running product feature.
 
 ### Bounded browser automation and phone layout (2026-11-20)
 
+- Same-session tab reuse regression: open an agent page, select a second manual
+  browser tab, then navigate the agent to another URL without `newTab`. The
+  manual page stays selected with its original document/address; the agent
+  receives its actual new page, without adding a tab or leaving a gray guest
+  area. Select the agent tab and verify the new URL appears without another
+  load. Also cover an unnamed background guest reused while a different,
+  location-keyed tab of its session owns chrome, then adopt the matching guest.
+  Automated Host/Pane user-path coverage: `browser-session-isolation.test.mjs`.
+  Spec: `04-ux/08-component-spec.md`, Agent browser tab reuse. Acceptance: work
+  panel and automation isolation. Milestone: maintenance. Status: automated
+  service integration; real desktop visual acceptance remains separate.
+- Real Electron coverage in `test/work-panel-guests.electron.mjs` now runs
+  Host -> Pane -> retained DOM guests with two pages and asserts composed-window
+  pixels for both the selected manual page after background reuse and the second
+  agent URL after selection. Cold navigation must return the requested document,
+  not the inert bootstrap. Keep the host draft focused, focus only a guest DOM
+  input, and verify raw input rejects without modifying the draft; explicitly
+  focus the host webview to verify authorized input still reaches the page.
+  Guest destruction must not throw or overwrite the original fixture failure.
+  Zero-width animation samples assert invisibility/input blocking; measurable
+  frames assert clip geometry. Spec: Browser guest readiness and input in
+  `04-ux/08-component-spec.md`. Status: automated isolated Electron integration.
 - Run `browser-automation.test.mjs` for input validation, target-local reversible
   viewport changes, rollback, wait errors/disposal and failed postconditions that
   do not repeat actions. Run `browser-tool-session-routing.test.mjs` and

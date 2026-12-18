@@ -22,13 +22,15 @@ import {app,BrowserWindow} from 'electron';
 import assert from 'node:assert/strict';import {writeFileSync} from 'node:fs';import {join} from 'node:path';
 import {workPanelSurfaces} from ${source('electron/main/work-panel-surface.ts')};
 import {BrowserPane} from ${source('electron/main/browser-view.ts')};
+import {BrowserHost} from ${source('electron/main/browser-host.ts')};
 import {PluginViewHost} from ${source('electron/main/plugin-view-host.ts')};
 import {BrowserCdp} from ${source('electron/main/browser-cdp.ts')};
 const root=${JSON.stringify(root)};const result={checks:[],events:[]};const delay=ms=>new Promise(r=>setTimeout(r,ms));
 app.setPath('userData',join(root,'profile'));app.setPath('sessionData',join(root,'profile'));
 const check=(name,ok)=>{assert.ok(ok,name);result.checks.push(name)};
-const done=code=>{writeFileSync(join(root,'result.json'),JSON.stringify(result,null,2));app.exit(code)};
-process.on('uncaughtException',e=>{result.error=String(e.stack);done(1)});
+let exiting=false;
+const done=code=>{writeFileSync(join(root,'result.json'),JSON.stringify(result,null,2));if(!exiting){exiting=true;app.exit(code)}};
+process.on('uncaughtException',e=>{if(result.error)result.cleanupError=String(e.stack);else result.error=String(e.stack);done(1)});
 setTimeout(()=>{result.error='integration watchdog exceeded';done(1)},35000).unref();
 app.on('web-contents-created',(_e,wc)=>{wc.setWindowOpenHandler(()=>({action:'deny'}));wc.on('will-attach-webview',(event,prefs,params)=>{if(!workPanelSurfaces.authorize(wc,prefs,params)){result.events.push('denied:'+params.src);event.preventDefault()}})});
 app.whenReady().then(async()=>{
@@ -53,16 +55,25 @@ app.whenReady().then(async()=>{
  const isolationCdp=new BrowserCdp(); await isolationCdp.attach(wc);
  await win.webContents.executeJavaScript("(()=>{const input=document.createElement('textarea');input.id='draft';input.value='untouched draft';input.style='position:fixed;top:0;left:0;z-index:2000';document.body.appendChild(input)})()");
  async function focusDraft(){win.focus();win.webContents.focus();await win.webContents.executeJavaScript("document.querySelector('#draft').focus()");}
+ async function focusGuest(){
+   await win.webContents.executeJavaScript('(()=>{const guest=[...document.querySelectorAll("webview")].find(e=>e.getWebContentsId()==='+wc.id+');if(!guest)throw Error("Missing target guest");guest.focus()})()');
+   wc.focus();
+ }
  await focusDraft();
  await wc.executeJavaScript("document.querySelector('#field').value='';document.querySelector('#field').focus()");
+ await assert.rejects(isolationCdp.send(wc,'Input.insertText',{text:'must not reach draft'}),{code:'BROWSER_INPUT_FOCUS_FAILED'});
+ check('guest DOM focus alone cannot grant host keyboard focus',await win.webContents.executeJavaScript("document.querySelector('#draft').value")==='untouched draft');
+ await focusGuest();
  await isolationCdp.send(wc,'Input.insertText',{text:'isolation 中文'});
  check('CDP insertText never changes host draft',await win.webContents.executeJavaScript("document.querySelector('#draft').value")==='untouched draft');
  check('CDP insertText reaches intended guest',await wc.executeJavaScript("document.querySelector('#field').value")==='isolation 中文');
  await focusDraft();
+ await focusGuest();
  await isolationCdp.send(wc,'Input.dispatchKeyEvent',{type:'char',text:'!'});
  check('CDP key event never changes host draft',await win.webContents.executeJavaScript("document.querySelector('#draft').value")==='untouched draft');
  check('CDP key event reaches intended guest',await wc.executeJavaScript("document.querySelector('#field').value")==='isolation 中文!');
  await focusDraft();
+ await focusGuest();
  const button=await wc.executeJavaScript("(()=>{const r=document.querySelector('#hit').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()");
  await isolationCdp.send(wc,'Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...button});
  await isolationCdp.send(wc,'Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...button});
@@ -76,7 +87,7 @@ app.whenReady().then(async()=>{
  await isolationCdp.detach(wc);
  await delay(150);win.focus();
  win.webContents.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,x:80,y:215});win.webContents.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,x:80,y:215});await delay(100);
- wc.focus();const cdp=new BrowserCdp();await cdp.send(wc,'Page.bringToFront');await cdp.send(wc,'Runtime.evaluate',{expression:'document.querySelector("#field").focus();document.querySelector("#field").value=""'});
+ await focusGuest();const cdp=new BrowserCdp();await cdp.send(wc,'Page.bringToFront');await cdp.send(wc,'Runtime.evaluate',{expression:'document.querySelector("#field").focus();document.querySelector("#field").value=""'});
  await cdp.send(wc,'Input.insertText',{text:'retained 中文'});
  const input=await wc.executeJavaScript('document.querySelector("#field").value');result.input=input;result.focus=await wc.executeJavaScript('({active:document.activeElement?.id,focused:document.hasFocus(),visibility:document.visibilityState})');result.surfaces=workPanelSurfaces.snapshot();writeFileSync(join(root,'input.png'),(await win.webContents.capturePage()).toPNG());check('CDP input' ,input==='retained 中文');
  const clickHost=async selector=>{const r=await win.webContents.executeJavaScript('(()=>{const r=document.querySelector('+JSON.stringify(selector)+').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()');win.webContents.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,...r});win.webContents.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,...r});await delay(80)};
@@ -125,7 +136,9 @@ app.whenReady().then(async()=>{
  result.motion=motion;
  check('opening has intermediate widths, not one final jump',motion.filter(s=>s.width>1&&s.width<749).length>=3);
  check('browser content viewport stays fixed throughout opening',motion.every(s=>s.contentWidth===750));
- check('local guest clip tracks animated allocation',motion.every(s=>Math.abs(Number(s.clipPath.match(/ ([0-9.]+)px\\)$/)?.[1])-s.left)<1));
+ check('local guest clip tracks animated allocation',motion.every(s=>s.width<1
+   ? s.opacity==='0'&&s.inputBlocked
+   : Math.abs(Number(s.clipPath.match(/ ([0-9.]+)px\\)$/)?.[1])-s.left)<1));
  check('opening blocks input during partial frames',motion.filter(s=>s.time<200).every(s=>s.inputBlocked));
  const close=await win.webContents.executeJavaScript(\`(async()=>{
    const panel=motionShell.firstElementChild;panel.dataset.exiting='true';panel.classList.add('is-exiting');
@@ -146,7 +159,57 @@ app.whenReady().then(async()=>{
  const pending=workPanelSurfaces.create({partition:'isolated-cancel'},'page');pending.destroy();await assert.rejects(pending.ready);check('pending attach cancellation',!workPanelSurfaces.snapshot().guests.some(s=>s.id===pending.id));
  for(let i=0;i<10;i++)await pane.navigateAndWait(join(root,'fixtures','page.html'),[{path:root}],5000,'lru-'+i);
  check('browser guest LRU bounded',workPanelSurfaces.snapshot().guests.filter(g=>g.layer==='page').length<=8);
- plugins.closePlugin('fixture');pane.dispose();await delay(100);check('dispose removes all guests',workPanelSurfaces.snapshot().guests.length===0);done(0);
+ plugins.closePlugin('fixture');pane.dispose();await delay(100);check('dispose removes all guests',workPanelSurfaces.snapshot().guests.length===0);
+ // Exercise actual Host -> Pane -> retained DOM guest presentation. The old
+ // Host switched only its pane during reuse, leaving the selected tab gray.
+ writeFileSync(join(root,'fixtures/manual.html'),'<body style="margin:0;background:#287ac4;color:white"><h1>Manual tab stays visible</h1><input value="manual retained">');
+ writeFileSync(join(root,'fixtures/agent-next.html'),'<body style="margin:0;background:#218c64;color:white"><h1>Second agent URL is visible</h1>');
+ const browserPane=new BrowserPane(()=>{});browserPane.setWindow(win);
+ let selected='agent',announcements=0;
+ async function paintOwner(tabId){
+   await win.webContents.executeJavaScript('(()=>{let shell=document.querySelector("#reuse-shell");if(!shell){shell=document.createElement("div");shell.id="reuse-shell";shell.className="app-shell";shell.style="position:fixed;left:30px;top:70px;width:750px;height:560px;display:flex";const panel=document.createElement("aside");panel.className="work-panel";panel.style="--work-panel-width:750px;animation:none;width:750px;height:560px";const viewport=document.createElement("div");viewport.className="work-panel-viewport";const surface=document.createElement("div");surface.className="work-plugin-view-surface";surface.dataset.guestSession="A";surface.style.height="100%";viewport.append(surface);panel.append(viewport);shell.append(panel);document.body.append(shell)}shell.querySelector(".work-plugin-view-surface").dataset.guestTab='+JSON.stringify(tabId)+'})()');
+ }
+ const host=new BrowserHost({pane:browserPane,isPluginLoaded:()=>true,getFileRoots:async()=>[{path:root}],onState:()=>{},
+   onNavigate:()=>{announcements++;host.setChromeSession('A','agent');}});
+ await paintOwner(selected);host.setChromeSession('A',selected);
+ host.setChromeSurface({pluginId:'pi.browser',viewId:'browser',visible:true,bounds:{x:30,y:70,width:750,height:560}});
+ host.setGuestHole('pi.browser',{x:0,y:0,width:750,height:560});
+ const initial=await host.navigate({path:join(root,'fixtures/page.html')},'A');
+ check('first agent navigation waits for the requested document',initial?.url.endsWith('/page.html'));
+ const agent=browserPane.getWebContents();const agentId=agent.id;
+ selected='manual';await paintOwner(selected);host.setChromeSession('A',selected);
+ await host.navigate({path:join(root,'fixtures/manual.html')},undefined,false);
+ const manual=browserPane.getWebContents();const manualOrigin=await manual.executeJavaScript('performance.timeOrigin');
+ await host.navigate({path:join(root,'fixtures/agent-next.html')},'A');
+ check('same-session reuse does not change the selected guest',browserPane.getWebContents()===manual);
+ check('second URL loads in retained agent guest',agent.getURL().endsWith('/agent-next.html'));
+ check('default reuse does not announce another tab',announcements===1);
+ async function assertPainted(target,color,label){
+   let surface;
+   for(let i=0;i<100;i++){
+     surface=workPanelSurfaces.snapshot().guests.find(g=>g.layer==='page'&&g.owner?.tabId===selected);
+     if(surface?.visible)break;
+     await delay(20);
+   }
+   assert.ok(surface?.visible,label+' main visibility');
+   let painted=false;
+   for(let i=0;i<100&&!painted;i++){
+     painted=await win.webContents.executeJavaScript('(()=>{const g=[...document.querySelectorAll("webview")].find(g=>g.dataset.guestId==='+JSON.stringify(surface.id)+');return g?.style.opacity==="1"&&g.dataset.inputBlocked==="false"})()');
+     if(!painted)await delay(20);
+   }
+   check(label+' DOM presentation',painted);
+   const screenshot=await win.webContents.capturePage();writeFileSync(join(root,label+'.png'),screenshot.toPNG());
+   const pixel=(await win.webContents.capturePage({x:650,y:450,width:1,height:1})).toBitmap();
+   check(label+' pixels contain the page instead of gray',color.every((channel,i)=>Math.abs(pixel[i]-channel)<5));
+   check(label+' page has content',Boolean(await target.executeJavaScript('document.querySelector("h1").textContent')));
+ }
+ await assertPainted(manual,[196,122,40],'manual-after-reuse');
+ check('manual document and form survive agent navigation',await manual.executeJavaScript('performance.timeOrigin')===manualOrigin&&await manual.executeJavaScript('document.querySelector("input").value')==='manual retained');
+ selected='agent';await paintOwner(selected);host.setChromeSession('A',selected);
+ await assertPainted(agent,[100,140,33],'agent-second-url');
+ check('selecting the agent tab reuses the same live guest',browserPane.getWebContents().id===agentId);
+ host.disposeGuest();check('Host cleanup releases real guests',workPanelSurfaces.snapshot().guests.length===0);
+ done(0);
 }).catch(e=>{result.error=String(e.stack);done(1)});
 `;
 writeFileSync(join(root,'entry.ts'),main);

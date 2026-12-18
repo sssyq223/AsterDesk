@@ -420,6 +420,20 @@ assert it remains unchanged during guest text/key/mouse operations, and verify
 hidden guest input rejects. This is input routing, not a permission granted to
 remote page scripts.
 
+The current foreground policy does not transfer focus on an agent's behalf.
+The controller verifies that the matching host webview already owns DOM focus
+and is not input-blocked, then rechecks guest admission after the asynchronous
+host query. Electron can report a guest as focused after its inner input is
+focused while the host draft still receives keyboard events. The isolated
+fixture covers rejection in that state and explicitly grants webview focus
+only when testing the authorized input path. It also retains the debugger
+emitter for safe listener cleanup after native WebContents destruction.
+
+DOM readiness now waits for the inert document's `did-finish-load`, rather than
+`dom-ready`: navigating during bootstrap can otherwise resolve the next
+`loadURL` promise with the bootstrap completion and return a blank page. The
+same identity, partition, authorization, cancellation and timeout checks apply.
+
 ## Revision history
 
 - 2026-10-28 — Proposed. Superseded the private draft.

@@ -234,6 +234,48 @@ test('background navigation does not rebind the visible page or report it as the
   assert.equal(f.announcements.at(-1).session, 'B');
 });
 
+test('reusing the agent tab preserves another selected tab in the same session', async () => {
+  const f = fixture();
+  const agent = await agentPage(f, 'A', local);
+  f.pane.setWindow({ isDestroyed: () => false });
+  f.host.setChromeSurface({ pluginId: 'pi.browser', viewId: 'browser', visible: true,
+    bounds: { x: 0, y: 0, width: 500, height: 500 } });
+  f.host.setGuestHole('pi.browser', { x: 0, y: 40, width: 500, height: 460 });
+  const manualTab = tab('A', 'https://manual.example/');
+  f.host.setChromeSession('A', manualTab);
+  await f.host.navigate({ url: 'https://manual.example/' }, undefined, false);
+  const manual = f.pane.getWebContents();
+  const stateCount = f.states.length;
+  const result = await f.host.navigate({ url: linux }, 'A');
+  assert.equal(result.url, linux);
+  assert.equal(agent.url, linux);
+  assert.equal(f.pane.getWebContents(), manual, 'host selection must agree with renderer selection');
+  assert.equal(f.createdSurfaces.find(surface => surface.webContents === manual).visible, true);
+  assert.equal(f.createdSurfaces.find(surface => surface.webContents === agent).visible, false);
+  assert.equal(manual.url, 'https://manual.example/');
+  assert.ok(f.states.slice(stateCount).every(state => state.tabId !== manualTab || state.url === manual.url));
+  assert.equal(f.announcements.length, 1, 'reuse must not create another tab');
+  f.host.setChromeSession('A', tab('A', local));
+  assert.equal(f.pane.getWebContents(), agent);
+  assert.equal(f.pane.getState().url, linux);
+  assert.equal(agent.loads, 2, 'returning to the agent tab must not reload it');
+});
+
+test('a pending agent tab stays hidden when reused beside its own session chrome', async () => {
+  const f = fixture();
+  await agentPage(f, 'B', local);
+  await f.host.navigate({ url: linux }, 'A');
+  const agent = f.host.getState('A');
+  f.host.setChromeSession('A', tab('A', 'https://manual.example/'));
+  const result = await f.host.navigate({ url: linux + 'latest' }, 'A');
+  assert.equal(result.url, linux + 'latest');
+  assert.equal(f.pane.getState(), null, 'an unnamed guest must not replace the selected empty tab');
+  f.host.setChromeSession('A', tab('A', linux));
+  assert.equal(f.pane.getState().url, result.url);
+  assert.equal(f.pane.getWebContents().loads, 2);
+  assert.equal(agent.url, linux);
+});
+
 test('switching sessions during file-root lookup cannot navigate the new session', async () => {
   const f = fixture(); await agentPage(f, 'A', local);
   let finish; f.setRoot(() => new Promise(resolve => { finish = resolve; }));

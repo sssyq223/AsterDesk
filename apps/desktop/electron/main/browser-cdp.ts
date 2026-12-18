@@ -188,6 +188,7 @@ export class BrowserCdp {
 
   private attachedId: number | null = null;
   private attachedGuest: WebContents | null = null;
+  private attachedDebugger: WebContents["debugger"] | null = null;
   private onDetach?: () => void;
   /** Re-installs the presence cursor after the guest commits a navigation. */
   private onGuestNavigate?: () => void;
@@ -228,6 +229,7 @@ export class BrowserCdp {
     }
     this.attachedId = wc.id;
     this.attachedGuest = wc;
+    this.attachedDebugger = wc.debugger;
     this.onDetach = () => { if (this.attachedGuest === wc) this.detach(); };
     wc.debugger.on("detach", this.onDetach);
     wc.once("destroyed", this.onDetach);
@@ -274,15 +276,19 @@ export class BrowserCdp {
   detach(_wc?: WebContents): void | Promise<void> {
     const wc = this.attachedGuest;
     if (!wc) return this.detachCleanup;
+    // Electron's native debugger getter throws after WebContents destruction.
+    // Keep the live emitter so destruction can still release our listeners.
+    const debuggerSession = this.attachedDebugger;
+    this.attachedDebugger = null;
     this.setAgentActive(wc, false);
     const clearViewport = this.automationController.hasViewport();
     this.automationController.reset();
     this.attachedGuest = null;
     if (wc && this.onDetach) {
-      wc.debugger.off("detach", this.onDetach);
+      debuggerSession?.off("detach", this.onDetach);
       wc.removeListener("destroyed", this.onDetach);
     }
-    if (wc && this.onDebuggerMessage) wc.debugger.off("message", this.onDebuggerMessage);
+    if (wc && this.onDebuggerMessage) debuggerSession?.off("message", this.onDebuggerMessage);
     this.onDetach = undefined;
     if (wc && this.onGuestNavigate) {
       wc.removeListener("did-navigate", this.onGuestNavigate);
@@ -337,6 +343,21 @@ export class BrowserCdp {
         this.focusEmulated = false;
       }
       this.assertInputFocus(wc);
+      const host = wc.hostWebContents;
+      if (host) {
+        // DOM focus inside a guest can coexist with a focused host composer.
+        // Check the actual host focus chain without moving the user's focus.
+        const focused = await host.executeJavaScript(`(() => {
+          const active = document.activeElement;
+          return active?.tagName === "WEBVIEW" &&
+            active.dataset.inputBlocked !== "true" &&
+            active.getWebContentsId() === ${wc.id};
+        })()`).catch((cause: unknown) => {
+          throw Object.assign(browserError("BROWSER_INPUT_FOCUS_FAILED", "Browser host focus could not be verified"), { cause });
+        });
+        if (!focused) throw browserError("BROWSER_INPUT_FOCUS_FAILED", "Browser guest does not own host focus");
+        this.assertInputFocus(wc);
+      }
     }
     if (this.inputMode(wc) !== mode) {
       throw Object.assign(new Error("Browser input target changed during preparation"), { code: "BROWSER_INPUT_FOCUS_FAILED" });

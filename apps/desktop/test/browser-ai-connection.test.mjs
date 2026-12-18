@@ -33,3 +33,33 @@ test('tab activity badge does not replace site icon or user-selected state',()=>
 });
 
 test('failed connection initialization clears active presence',async()=>{const events=[],cdp=new BrowserCdp((wc,on)=>events.push(on)),a=guest(9);cdp.setAgentActive(a,true);a.debugger.sendCommand=async()=>{throw Error('init failed');};await assert.rejects(cdp.attach(a),/init failed/);assert.deepEqual(events,[true,false]);assert.equal(cdp.isAttached(a),false);});
+
+test('destroyed guest cleanup does not access its invalid native debugger getter', async () => {
+ const wc=guest(20),debuggerSession=wc.debugger,cdp=new BrowserCdp();
+ await cdp.attach(wc);
+ wc.isDestroyed=()=>true;
+ Object.defineProperty(wc,'debugger',{get(){throw Error('Object has been destroyed');}});
+ assert.doesNotThrow(()=>wc.emit('destroyed'));
+ assert.equal(debuggerSession.listenerCount('message'),0);
+ assert.equal(wc.listenerCount('did-navigate'),0);
+ assert.doesNotThrow(()=>cdp.detach());
+});
+
+test('DOM raw input requires the matching focused host webview and rechecks after awaiting', async () => {
+ for(const hostFocused of [false,true]) {
+  const wc=guest(21),cdp=new BrowserCdp(),sent=[];
+  wc.isFocused=()=>true;
+  wc.debugger.sendCommand=async method=>{sent.push(method);return {};};
+  wc.hostWebContents={isDestroyed:()=>false,executeJavaScript:async()=>hostFocused};
+  if(hostFocused)await cdp.send(wc,'Input.insertText',{text:'guest'});
+  else await assert.rejects(cdp.send(wc,'Input.insertText',{text:'guest'}),{code:'BROWSER_INPUT_FOCUS_FAILED'});
+  assert.equal(sent.includes('Input.insertText'),hostFocused);
+ }
+ const wc=guest(22),cdp=new BrowserCdp(),sent=[];
+ let focused=true;
+ wc.isFocused=()=>focused;
+ wc.debugger.sendCommand=async method=>{sent.push(method);return {};};
+ wc.hostWebContents={isDestroyed:()=>false,executeJavaScript:async()=>{focused=false;return true;}};
+ await assert.rejects(cdp.send(wc,'Input.insertText',{text:'stale'}),{code:'BROWSER_INPUT_FOCUS_FAILED'});
+ assert.equal(sent.includes('Input.insertText'),false);
+});

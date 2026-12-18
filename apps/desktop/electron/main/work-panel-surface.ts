@@ -119,7 +119,9 @@ class WorkPanelSurfaces {
     if (!window) return;
     const owner = window.webContents;
     owner.on("did-attach-webview", (_event, guest) => {
-      guest.once("dom-ready", () => {
+      // Navigating at dom-ready races the bootstrap's did-finish-load: Electron
+      // can resolve the next loadURL promise with that earlier completion.
+      guest.once("did-finish-load", () => {
         const prefix = "about:blank#asterdesk-guest-";
         const url = guest.getURL();
         const token = url.startsWith(prefix) ? url.slice(prefix.length) : "";
