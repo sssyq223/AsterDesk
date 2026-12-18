@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { AssistantReminder, AssistantReminderCommand, AssistantReminderFrequency, AssistantReminderRecurrence } from "@asterdesk/shared";
 import { api } from "../lib/api";
+import { useTranslation } from "react-i18next";
 import {
   formatRecurrenceLabel,
   formatReminderStateLabel,
@@ -11,6 +12,7 @@ import { Button } from "./ui";
 
 type Props = { enabled: boolean; reminders: AssistantReminder[]; onChanged: () => Promise<void> };
 export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props) {
+  const { t } = useTranslation();
   const [text, setText] = useState("");
   const [dueAt, setDueAt] = useState("");
   const [frequency, setFrequency] = useState<"" | AssistantReminderFrequency>("");
@@ -20,6 +22,7 @@ export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props
   const [busy, setBusy] = useState(false);
   const requestId = useRef(crypto.randomUUID());
   const inflight = useRef(false);
+  const editingPayloadLocked = editing?.deliveryStartedAt !== undefined;
   const reset = () => {
     setEditing(undefined); setText(""); setDueAt(""); setFrequency(""); setWeekdays([]); setError("");
     requestId.current = crypto.randomUUID();
@@ -52,7 +55,8 @@ export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props
     if (!Number.isFinite(time)) { setError("请选择有效时间"); return; }
     const nextRecurrence = buildRecurrence();
     const recurrencePatch = editing.reportTarget ? {} : { recurrence: nextRecurrence ?? null };
-    void run({ action: "update", id: editing.id, revision: editing.revision, text, dueAt: new Date(time).toISOString(), ...recurrencePatch });
+    const payloadPatch = editingPayloadLocked ? {} : { text, ...recurrencePatch };
+    void run({ action: "update", id: editing.id, revision: editing.revision, dueAt: new Date(time).toISOString(), ...payloadPatch });
   }
   const sorted = [...reminders].sort((a, b) => Number(b.state === "scheduled") - Number(a.state === "scheduled") || b.createdAt - a.createdAt);
   return <section aria-labelledby="assistant-reminders-title">
@@ -75,11 +79,15 @@ export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props
                 {row.deliveredAt && row.deliveredAt - row.dueAt >= 60_000 ? " · 延迟送达" : ""}
               </p>
               {row.reportTarget && <p className="assistant-hint assistant-reminder-note">绑定一次派工回执；仅查询状态与摘要，不包含后续新派工。</p>}
-              {row.state === "failed" && <p className="assistant-hint assistant-reminder-note">自动投递已停止，请核对聊天记录；需要时让助手重新登记。</p>}
+              {row.state === "failed" && !row.reportTarget && <p className="assistant-hint assistant-reminder-note">{t("assistantPanel.reminderRetryHint")}</p>}
               {row.state === "delivering" && <p className="assistant-hint assistant-reminder-note">已开始投递，暂不可编辑或取消。</p>}
             </div>
             <div className="assistant-reminder-side">
               <span className="assistant-reminder-state" data-state={row.state}>{statusLabel}</span>
+              {enabled && row.state === "failed" && <>
+                {!row.reportTarget && <Button disabled={busy} title={t("assistantPanel.reminderRetryHint")} onClick={() => void run({ action: "update", id: row.id, revision: row.revision, dueAt: new Date(Date.now() + 1000).toISOString() })}>{t("common.retry")}</Button>}
+                <Button disabled={busy} onClick={() => void run({ action: "cancel", id: row.id, revision: row.revision })}>{t("common.cancel")}</Button>
+              </>}
               {enabled && row.state === "scheduled" && !isEditing && <>
                 <Button disabled={busy} onClick={() => {
                   const rule = row.recurrence ? (typeof row.recurrence === "string" ? { frequency: row.recurrence } : row.recurrence) : undefined;
@@ -90,10 +98,11 @@ export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props
             </div>
           </div>
           {isEditing && <fieldset disabled={busy} className="assistant-reminder-form assistant-reminder-inline-edit">
-            <label className="assistant-form-field">提醒内容<input aria-label="提醒内容" maxLength={2000} value={text} onChange={e => { setText(e.target.value); requestId.current = crypto.randomUUID(); }} /></label>
+            {editingPayloadLocked && <p className="assistant-hint">{t("assistantPanel.reminderPayloadLockedHint")}</p>}
+            <label className="assistant-form-field">提醒内容<input aria-label="提醒内容" maxLength={2000} readOnly={editingPayloadLocked} value={text} onChange={e => { setText(e.target.value); requestId.current = crypto.randomUUID(); }} /></label>
             <div className="assistant-reminder-edit-grid">
               <label className="assistant-form-field">提醒时间<input aria-label="提醒时间" type="datetime-local" step="1" value={dueAt} onChange={e => { setDueAt(e.target.value); requestId.current = crypto.randomUUID(); }} /></label>
-              {!editing.reportTarget && <label className="assistant-form-field">重复周期<select aria-label="重复周期" value={frequency} onChange={e => { setFrequency(e.target.value as "" | AssistantReminderFrequency); if (e.target.value !== "weekly") setWeekdays([]); requestId.current = crypto.randomUUID(); }}>
+              {!editing.reportTarget && <label className="assistant-form-field">重复周期<select aria-label="重复周期" disabled={editingPayloadLocked} value={frequency} onChange={e => { setFrequency(e.target.value as "" | AssistantReminderFrequency); if (e.target.value !== "weekly") setWeekdays([]); requestId.current = crypto.randomUUID(); }}>
                 <option value="">不重复（一次性）</option>
                 <option value="daily">每天</option>
                 <option value="weekly">每周（可选星期）</option>
@@ -107,7 +116,7 @@ export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props
                   const day = idx + 1;
                   const checked = weekdays.includes(day);
                   return <label key={day} className="assistant-reminder-weekday">
-                    <input type="checkbox" checked={checked} onChange={() => toggleWeekday(day)} />周{name}
+                    <input type="checkbox" disabled={editingPayloadLocked} checked={checked} onChange={() => toggleWeekday(day)} />周{name}
                   </label>;
                 })}
               </div>

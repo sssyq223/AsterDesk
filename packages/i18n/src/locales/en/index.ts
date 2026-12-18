@@ -133,6 +133,8 @@ export const en = {
     emptyHelp: "Select a record to view or manage it. Memory remains available after its source conversation is deleted.",
   },
   assistantPanel: {
+    reminderRetryHint: "Retry the original message without duplicating it. Later recurring reminders remain scheduled.",
+    reminderPayloadLockedHint: "Delivery has already started. Only the retry time can be changed; message content and repeat settings are locked.",
     readReceipt: "Read",
     unreadMessages: "{{count}} unread assistant messages",
     menuLabel: "Assistant menu",

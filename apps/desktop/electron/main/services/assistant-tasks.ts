@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import { readTaskStatus, type TaskLookup } from "./assistant-reads";
+import { queueTaskChatNotice, validateTaskChatNotices, deliverTaskChatNotices, type PendingTaskChatNotice } from "./assistant-task-notices";
 import { nextRecurringDueAt, normalizeRecurrence } from "./assistant-reminders";
 
 /** Overdue scheduled dispatches within 30 min auto catch up; older ones pause for confirmation. */
@@ -18,7 +19,7 @@ export type TaskReport = { taskId: string; sourceSessionId: string; title: strin
 export type TaskChatNotice = { kind: "started" | "missed" | "completed" | "needs_attention"; task: AssistantTask; idempotencyKey: string };
 type TickError = { taskId: string; error: string };
 export type AssistantTask = AssistantTaskView;
-export type TaskLedger = { version: 1 | 2; tasks: AssistantTask[] };
+export type TaskLedger = { version: 1 | 2; tasks: AssistantTask[]; chatNotices?: PendingTaskChatNotice[] };
 // A v1 scheduler would start review without consent. Restore v1 once safe.
 function ledgerVersion(tasks: AssistantTask[]): TaskLedger["version"] {
   return tasks.some(task => task.independentReview === false && task.state !== "completed" && task.state !== "cancelled") ? 2 : 1;
@@ -35,7 +36,7 @@ export interface TaskPorts {
   outcome(task: AssistantTask, receipt: TaskReceipt): Promise<TaskOutcome>;
   // Delivery MUST be idempotent across process restarts; it cannot require an LLM.
   report(report: TaskReport, idempotencyKey: string): Promise<void>;
-  // Best-effort idempotent chat notice for scheduled tasks; never blocks task progress.
+  // Idempotent chat append only; failures retry independently of task execution.
   notifyChat?(notice: TaskChatNotice): Promise<void>;
   // Revoke first. Resolve a missing receipt by its original key without dispatch.
   // Return pending until the exact delivery has stopped or is proven absent.
@@ -88,6 +89,7 @@ export function validateLedger(value: unknown): asserts value is TaskLedger {
     }
     ids.add(task.id);
   }
+  validateTaskChatNotices(ledger.chatNotices, ledger.tasks, task => validateLedger({ version: ledgerVersion([task]), tasks: [task] }));
 }
 /** One main-process owner only. Never use a renderer path or a model-supplied path. */
 export class FileTaskStore implements TaskStore {
@@ -156,10 +158,12 @@ export class AssistantTasks {
       });
     });
   }
-  private async update(id: string, change: (task: AssistantTask) => void) {
+  private async update(id: string, change: (task: AssistantTask) => void, notice?: (task: AssistantTask) => TaskChatNotice | undefined) {
     const next = copy(this.ledger), task = next.tasks.find(row => row.id === id);
     if (!task) throw new Error("Task not found");
     change(task); task.updatedAt = this.ports.now();
+    const chatNotice = notice?.(task);
+    if (chatNotice && this.ports.notifyChat) queueTaskChatNotice(next, chatNotice);
     next.version = ledgerVersion(next.tasks);
     await this.store.save(next); this.ledger = next; return copy(task);
   }
@@ -312,15 +316,6 @@ export class AssistantTasks {
       });
     });
   }
-  private async emitScheduledChatNotice(task: AssistantTask, kind: TaskChatNotice["kind"], idempotencyKey: string) {
-    if (!this.ports.notifyChat || task.startAt === undefined || task.notifiedChatKey === idempotencyKey) return;
-    try {
-      await this.ports.notifyChat({ kind, task: copy(task), idempotencyKey });
-      await this.update(task.id, row => { row.notifiedChatKey = idempotencyKey; });
-    } catch {
-      // Best-effort notification: never fail or roll back durable task state.
-    }
-  }
   private async run(task: AssistantTask) {
     if (task.state === "cancelling") {
       if (await this.ports.cancel(copy(task), task.receipt) === "pending") return;
@@ -331,11 +326,10 @@ export class AssistantTasks {
       const current = this.ports.now();
       if (current < due) return;
       if (current - due > MISSED_SCHEDULE_GRACE_MS) {
-        const updated = await this.update(task.id, row => {
+        await this.update(task.id, row => {
           row.resumeState = "pending";
           this.transition(row, "needs_confirmation", `已错过预定派工时间（${new Date(due).toLocaleString()}）超过 30 分钟，未自动补跑；可点击「立即派工」或改期`);
-        });
-        await this.emitScheduledChatNotice(updated, "missed", `task-notice:${task.id}:missed:${due}`);
+        }, row => ({ kind: "missed", task: row, idempotencyKey: `task-notice:${task.id}:missed:${due}` }));
         return;
       }
       task = await this.update(task.id, row => this.transition(row, "pending", "到达预定时间，开始安排派工"));
@@ -398,11 +392,13 @@ export class AssistantTasks {
       if (receipt.sessionId === task.sourceSessionId) throw new Error("Worker cannot be the assistant source session");
       if (task.selectedSessionId && receipt.sessionId !== task.selectedSessionId) throw new Error("Dispatch receipt does not match selected session");
       if (task.phase === "review" && receipt.sessionId === task.workSessionId) throw new Error("Review must use an independent session");
-      const updated = await this.update(task.id, row => { row.receipt = receipt; if (row.phase === "work") row.workSessionId = receipt.sessionId; this.transition(row, row.phase === "work" ? "running" : "reviewing", "派工回执已保存"); });
-      if (updated.phase === "work") {
-        const occSuffix = updated.occurrence ? `:occ${updated.occurrence}` : "";
-        await this.emitScheduledChatNotice(updated, "started", `task-notice:${task.id}:started${occSuffix}:${updated.attempt}`);
-      }
+      await this.update(task.id, row => {
+        row.receipt = receipt; if (row.phase === "work") row.workSessionId = receipt.sessionId;
+        this.transition(row, row.phase === "work" ? "running" : "reviewing", "派工回执已保存");
+      }, row => row.phase === "work" ? {
+        kind: "started", task: row,
+        idempotencyKey: `task-notice:${task.id}:started${row.occurrence ? `:occ${row.occurrence}` : ""}:${row.attempt}`,
+      } : undefined);
       return;
     }
     if (!["running", "reviewing", "needs_confirmation"].includes(task.state) || !task.receipt || task.resumeState !== undefined || canAcceptAssistantTask(task)) return;
@@ -417,7 +413,7 @@ export class AssistantTasks {
       completedReceiptSnapshot.summary = (outcome.summary || "未提供结果摘要").slice(0, 8000);
       completedReceiptSnapshot.workSummary = completedReceiptSnapshot.summary;
       let rearmedRecurring = false;
-      const updated = await this.update(task.id, row => {
+      await this.update(task.id, row => {
         row.summary = (outcome.summary || "未提供结果摘要").slice(0, 8000);
         if (row.phase === "review") {
           row.reviewSummary = row.summary;
@@ -453,22 +449,12 @@ export class AssistantTasks {
         row.phase = "review"; row.attempt = 0; row.receipt = undefined; row.selectedSessionId = undefined;
         row.dispatchKey = row.id + ":review:0";
         this.transition(row, "selecting", "工作会话已结束，安排独立评审，尚未认定任务完成");
+      }, row => {
+        if (!rearmedRecurring && row.state !== "completed" && !canAcceptAssistantTask(row)) return;
+        const completed = rearmedRecurring ? completedReceiptSnapshot : row;
+        const occSuffix = prevOccurrence ? `:occ${prevOccurrence}` : "";
+        return { kind: "completed", task: completed, idempotencyKey: `task-notice:${task.id}:completed${occSuffix}:${completed.phase}:${completed.attempt}` };
       });
-      if (rearmedRecurring && this.ports.notifyChat) {
-        const occSuffix = prevOccurrence ? `:occ${prevOccurrence}` : "";
-        try {
-          await this.ports.notifyChat({
-            kind: "completed",
-            task: completedReceiptSnapshot,
-            idempotencyKey: `task-notice:${task.id}:completed${occSuffix}:${task.phase}:${task.attempt}`,
-          });
-        } catch {
-          // Best-effort pill append; recurring schedule is already durably re-armed.
-        }
-      } else if (updated.state === "completed" || canAcceptAssistantTask(updated)) {
-        const occSuffix = prevOccurrence ? `:occ${prevOccurrence}` : "";
-        await this.emitScheduledChatNotice(updated, "completed", `task-notice:${task.id}:completed${occSuffix}:${updated.phase}:${updated.attempt}`);
-      }
       return;
     }
     if (outcome.status === "failed" && outcome.retryable === true && task.attempt < 3) {
@@ -507,8 +493,9 @@ export class AssistantTasks {
       ? "工作会话等待用户确认；不自动批准" : `执行${outcome.status}，需要用户处理`)).slice(0, 2000);
     // A repeated observation of the current receipt must not append another event.
     if (task.state === "needs_confirmation" && task.reason === reason) return;
-    const updated = await this.update(task.id, row => this.transition(row, "needs_confirmation", reason));
-    await this.emitScheduledChatNotice(updated, "needs_attention", `task-notice:${task.id}:attention:${updated.phase}:${updated.attempt}:${outcome.status}`);
+    await this.update(task.id, row => this.transition(row, "needs_confirmation", reason), row => ({
+      kind: "needs_attention", task: row, idempotencyKey: `task-notice:${task.id}:attention:${row.phase}:${row.attempt}:${outcome.status}`,
+    }));
   }
   private async advance(task: AssistantTask, errors: TickError[]) {
     const { id } = task;
@@ -553,14 +540,9 @@ export class AssistantTasks {
         } else {
           row.transportRetryAt = this.ports.now() + Math.min(30 * 60_000, 60_000 * 2 ** Math.min(row.transportFailures - 1, 5));
         }
-      });
-      if (blockedNotice) {
-        await this.emitScheduledChatNotice(
-          blockedNotice,
-          "needs_attention",
-          `task-notice:${id}:dispatch-blocked:${blockedNotice.phase}:${blockedNotice.attempt}:${blockedNotice.updatedAt}`,
-        );
-      }
+      }, row => blockedNotice ? {
+        kind: "needs_attention", task: row, idempotencyKey: `task-notice:${id}:dispatch-blocked:${row.phase}:${row.attempt}:${row.updatedAt}`,
+      } : undefined);
     }
   }
   private async reportDue(task: AssistantTask, errors: TickError[]) {
@@ -626,7 +608,13 @@ export class AssistantTasks {
         }
         return { errors };
       } finally {
-        if (before !== this.ledger) this.ports.tickChanged?.();
+        try {
+          await deliverTaskChatNotices(this.ledger, this.ports.now(), this.ports.notifyChat?.bind(this.ports), async next => {
+            await this.store.save(next); this.ledger = next;
+          }, errors);
+        } finally {
+          if (before !== this.ledger) this.ports.tickChanged?.();
+        }
       }
     });
   }

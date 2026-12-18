@@ -8,7 +8,11 @@ export const es = {
     page: "Página {{page}} de {{count}}",
   },
   memoryManager: en.memoryManager,
-  assistantPanel: en.assistantPanel,
+  assistantPanel: {
+    ...en.assistantPanel,
+    reminderRetryHint: "Reintentar el mensaje original sin duplicarlo. Los siguientes recordatorios periódicos siguen programados.",
+    reminderPayloadLockedHint: "El envío ya ha comenzado. Solo se puede cambiar la hora del reintento; el contenido y la repetición están bloqueados.",
+  },
   "app": {
     "shellName": "AsterDesk",
     "tagline": "Socio de codificación de IA local",

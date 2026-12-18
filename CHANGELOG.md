@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Retry persisted scheduled-task notices without rerunning work.
+- Keep recurring reminders alive after a failed occurrence and allow safe retry
+  without changing the original message content or repeat settings. Progress
+  reports retain explicit acknowledgement rather than ordinary reminder retry.
+- Refresh assistant work receipts after events, failures and focus changes.
+
 - Keep personal assistant conversations out of ordinary sidebar groups after
   bootstrap and background updates. Share verified identities across navigation
   and chat, retain worker sessions, and ignore stale identity snapshots.

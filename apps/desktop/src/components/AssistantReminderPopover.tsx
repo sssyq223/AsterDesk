@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AlarmClock, Bell, BellOff, Check, CircleAlert, Clock, ListFilter, Repeat } from "lucide-react";
 import type { AssistantReminder, AssistantReminderCommand, AssistantReminderFrequency, AssistantReminderRecurrence } from "@asterdesk/shared";
 import { api } from "../lib/api";
+import { useTranslation } from "react-i18next";
 import { useBlockingOverlay } from "../lib/blocking-overlay";
 import {
   SNOOZE_PRESETS,
@@ -116,8 +117,10 @@ export function AssistantReminderPopover({
   const inflight = useRef(false);
 
   const activeCount = useMemo(() => reminders.filter(isActiveReminder).length, [reminders]);
+  const { t } = useTranslation();
   const hasFailedReminder = useMemo(() => reminders.some(r => r.state === "failed"), [reminders]);
   const groups = useMemo(() => groupRemindersForPopover(reminders, filter), [reminders, filter]);
+  const editingPayloadLocked = editing?.deliveryStartedAt !== undefined;
 
   const resetEdit = () => {
     setEditing(undefined);
@@ -202,7 +205,8 @@ export function AssistantReminderPopover({
     }
     const nextRecurrence = buildRecurrence();
     const recurrencePatch = editing.reportTarget ? {} : { recurrence: nextRecurrence ?? null };
-    void run({ action: "update", id: editing.id, revision: editing.revision, text, dueAt: new Date(time).toISOString(), ...recurrencePatch });
+    const payloadPatch = editingPayloadLocked ? {} : { text, ...recurrencePatch };
+    void run({ action: "update", id: editing.id, revision: editing.revision, dueAt: new Date(time).toISOString(), ...payloadPatch });
   }
 
   async function handleSnoozeRow(row: AssistantReminder, delayMs: number) {
@@ -300,6 +304,12 @@ export function AssistantReminderPopover({
                             <p className="assistant-reminder-popover-item-sub">
                               {formatReminderSubtitle(row)}
                             </p>
+                            {enabled && row.state === "failed" && (
+                              <div className="assistant-reminder-popover-item-actions">
+                                {!row.reportTarget && <button type="button" className="assistant-reminder-popover-action" disabled={busy} title={t("assistantPanel.reminderRetryHint")} onClick={() => void run({ action: "update", id: row.id, revision: row.revision, dueAt: new Date(Date.now() + 1000).toISOString() })}>{t("common.retry")}</button>}
+                                <button type="button" className="assistant-reminder-popover-action is-danger" disabled={busy} onClick={() => void run({ action: "cancel", id: row.id, revision: row.revision })}>{t("common.cancel")}</button>
+                              </div>
+                            )}
                             {enabled && row.state === "scheduled" && !isEditing && (
                               <div className="assistant-reminder-popover-item-actions">
                                 <button
@@ -328,11 +338,13 @@ export function AssistantReminderPopover({
 
                         {isEditing && (
                           <fieldset disabled={busy} className="assistant-reminder-popover-edit">
+                            {editingPayloadLocked && <p className="assistant-hint">{t("assistantPanel.reminderPayloadLockedHint")}</p>}
                             <label className="assistant-reminder-popover-field">
                               <span>提醒内容</span>
                               <input
                                 aria-label="提醒内容"
                                 maxLength={2000}
+                                readOnly={editingPayloadLocked}
                                 value={text}
                                 onChange={e => {
                                   setText(e.target.value);
@@ -358,6 +370,7 @@ export function AssistantReminderPopover({
                                 <span>重复周期</span>
                                 <select
                                   aria-label="重复周期"
+                                  disabled={editingPayloadLocked}
                                   value={frequency}
                                   onChange={e => {
                                     setFrequency(e.target.value as "" | AssistantReminderFrequency);
@@ -381,7 +394,7 @@ export function AssistantReminderPopover({
                                     const checked = weekdays.includes(day);
                                     return (
                                       <label key={day} className="assistant-reminder-popover-weekday">
-                                        <input type="checkbox" checked={checked} onChange={() => toggleWeekday(day)} />
+                                        <input type="checkbox" disabled={editingPayloadLocked} checked={checked} onChange={() => toggleWeekday(day)} />
                                         周{name}
                                       </label>
                                     );

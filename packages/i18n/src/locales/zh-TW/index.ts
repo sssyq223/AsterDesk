@@ -135,6 +135,8 @@ export const zhTW = {
     emptyHelp: "選擇記錄查看或管理；來源對話刪除後，記憶仍保留在這裡。",
   },
   assistantPanel: {
+    reminderRetryHint: "重試原訊息，不會重複傳送。後續週期提醒仍按計畫繼續。",
+    reminderPayloadLockedHint: "已開始投遞，只能修改重試時間；訊息內容和重複週期已鎖定。",
     readReceipt: "已讀",
     unreadMessages: "{{count}} 則助手訊息未讀",
     menuLabel: "助手選單",

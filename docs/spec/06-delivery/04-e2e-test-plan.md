@@ -18299,3 +18299,27 @@ This scenario requires a dedicated test provider and microphone-capable environm
   Keep sidebar-assistant-identity.test.mjs, assistant-presentation.test.mjs and
   sidebar-pinned-rendering.test.mjs green. This is component/service coverage;
   packaged startup and background-delivery acceptance remain pending.
+
+### Assistant failure recovery regression
+
+- Lose a scheduled notice append reply, then reopen: one started/completed/missed/
+  attention message is visible with the original receipt; no extra work dispatch.
+  Cancel or reschedule a missed task before retry: no obsolete action prompt.
+- Fail a daily reminder five times: retain the failed occurrence and exactly one
+  next cycle. Reopen, retry the failed row, and verify one message identity and no
+  duplicate next cycle. Foreign/stale revisions and changed retry content reject.
+- In both the popover and management panel, a failed progress report has Cancel
+  but no ordinary Retry or retry hint. Ordinary failed reminders expose Retry,
+  prevent overlapping commands and refresh after acknowledgement. Disabled
+  assistants expose no recovery actions. Edit a recovered pending reminder:
+  content, recurrence and weekdays are locked; change only the time and verify
+  that the update omits content/recurrence. An unattempted reminder remains fully
+  editable and saves its content and recurrence normally.
+- Open the assistant overview during delegated work; return a receipt, then fail
+  a refresh and recover: the displayed work status updates. Replace an in-flight
+  read, change owner, or close the panel: late replies do not change current state.
+- Automated coverage: assistant-recovery.test.mjs, assistant-work-receipts.test.mjs,
+  assistant-reminder-popover.test.mjs, assistant-reminder-recovery-browser.test.mjs,
+  assistant-scheduled-dispatch.test.mjs and
+  assistant-reminder-controller.test.mjs. Tests use isolated ledgers and Host edges,
+  never a user's running instance or a paid provider.

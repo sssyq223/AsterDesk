@@ -8,7 +8,11 @@ export const ko = {
     page: "{{count}}페이지 중 {{page}}페이지",
   },
   memoryManager: en.memoryManager,
-  assistantPanel: en.assistantPanel,
+  assistantPanel: {
+    ...en.assistantPanel,
+    reminderRetryHint: "원래 메시지를 중복 없이 다시 전송합니다. 이후 반복 알림은 예정대로 유지됩니다.",
+    reminderPayloadLockedHint: "이미 전송을 시작했습니다. 재시도 시간만 변경할 수 있으며 메시지 내용과 반복 설정은 잠겨 있습니다.",
+  },
   app: {
     shellName: "AsterDesk",
     tagline: "로컬 AI 코딩 파트너",

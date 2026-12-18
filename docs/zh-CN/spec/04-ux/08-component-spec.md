@@ -2735,3 +2735,35 @@ default nor provider configuration. OAuth accounts remain in their separate sect
 ### 输入框文件芯片前的原生删除
 
 删除内联文件引用前面的文字时，不得插入空行或把芯片挤到下一行。保留原生编辑与撤销/重做。原生删除前记录浏览器的目标范围和已有 BR 节点；输入之后，仅当去掉那颗新出现的 BR 后草稿恰好等于这次删除的目标时才移除它。绝不裁掉前导换行，也不整批规范化所有 BR。用弱引用记住已证实的占位节点，避免原生重做把它们恢复回来。显式换行、输入法合成、文件引用和芯片删除保持原有行为。由输入框安装并卸载这些原生事件监听。
+
+### Assistant recovery and overview reconciliation
+
+Scheduled-task chat notices are a durable optional outbox in the existing v1/v2
+ledger. The task transition and immutable occurrence/receipt snapshot are saved
+atomically before sending. Failed appends (including Host absence) retry with
+bounded backoff across ticks and restart, using the original Host idempotency
+key; retrying a notice never dispatches work, approves it, or calls a model.
+Acknowledgement is persisted only after append success. A lost append/save reply
+replays the same message identity, not another message. Obsolete missed/attention
+prompts are discarded after cancellation or rescheduling. Existing ledgers without
+an outbox remain readable; previously lost pre-upgrade notices are not reconstructed.
+
+Five failed deliveries stop only that reminder occurrence, not its recurrence.
+Its failed row remains visible and exactly one successor is scheduled; reopening
+also repairs older failed recurring rows without recreating cancelled successors.
+Retry/Cancel are available on failed ordinary reminder rows. Retry preserves the original
+message ID, content and delivery snapshot, resets its failure budget and uses the
+normal ownership, revision, enabled-assistant and active-reminder limits. It never
+generates a second successor or creates a new assistant session. Report-target
+reminders keep their existing explicit acknowledgement semantics: both reminder
+surfaces hide ordinary Retry and its hint for these rows while retaining Cancel.
+Once delivery has started, the edit form locks content, recurrence and weekday
+controls and explains that only the retry time can change. Saving omits content
+and recurrence fields. Reminders with no delivery attempt remain fully editable.
+
+The assistant work overview observes each persisted collaboration receipt through
+the shared bounded reader. Collaboration/task events, window focus and reader
+retries reconcile status; a failed read releases stale remote summary state while
+local live state remains available. Membership changes, owner changes, panel close
+and replacement reads dispose subscriptions/timers and reject late responses.
+Refreshing receipts never starts a worker or grants task permission.

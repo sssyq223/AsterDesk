@@ -398,7 +398,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     },
     notifyChat: async ({ kind, task, idempotencyKey }) => {
       const client = deps.host();
-      if (!client) return;
+      if (!client) throw Error("Host unavailable for scheduled chat notice");
       const createdAt = new Date(now()).toISOString();
       const appendWorkPill = async () => {
         if (!task.receipt) return;

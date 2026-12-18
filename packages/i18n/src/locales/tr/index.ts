@@ -8,7 +8,11 @@ export const tr = {
     page: "Sayfa {{page}} / {{count}}",
   },
   memoryManager: en.memoryManager,
-  assistantPanel: en.assistantPanel,
+  assistantPanel: {
+    ...en.assistantPanel,
+    reminderRetryHint: "Özgün mesajı çoğaltmadan yeniden deneyin. Sonraki yinelenen hatırlatmalar planlandığı gibi kalır.",
+    reminderPayloadLockedHint: "İletim başladı. Yalnızca yeniden deneme zamanı değiştirilebilir; mesaj içeriği ve yineleme ayarları kilitlidir.",
+  },
   app: {
     shellName: "AsterDesk",
     tagline: "Yerel AI kodlama ortağı",

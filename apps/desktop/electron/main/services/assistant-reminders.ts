@@ -1,7 +1,10 @@
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import type { AssistantReminder, AssistantReminderInput, AssistantReminderCommand, AssistantReminderFrequency, AssistantReminderRecurrence, AssistantReminderRecurrenceRule } from "@asterdesk/shared";
+import type { AssistantReminder as SharedAssistantReminder, AssistantReminderInput, AssistantReminderCommand, AssistantReminderFrequency, AssistantReminderRecurrence, AssistantReminderRecurrenceRule } from "@asterdesk/shared";
+
+// The original append payload survives manual retry rescheduling.
+type AssistantReminder = SharedAssistantReminder & { deliveryDueAt?: number };
 
 const FREQUENCIES = new Set<AssistantReminderFrequency>(["daily", "weekly", "monthly"]);
 
@@ -168,6 +171,7 @@ export class AssistantReminders {
         !Number.isInteger(r.failures) || r.failures < 0 || r.failures > 5 || typeof r.registrationKey !== "string" || !r.registrationKey ||
         typeof r.requestFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(r.requestFingerprint) || r.messageId !== `assistant-reminder:${r.id}` ||
         (r.deliveryStartedAt !== undefined && !Number.isFinite(r.deliveryStartedAt)) ||
+        (r.deliveryDueAt !== undefined && !Number.isFinite(r.deliveryDueAt)) ||
         (r.deliveredAt !== undefined && !Number.isFinite(r.deliveredAt)) ||
         (["delivering", "delivered", "failed"].includes(r.state) && !Number.isFinite(r.deliveryStartedAt)) ||
         (r.retryAt !== undefined && !Number.isFinite(r.retryAt)))) throw Error("Invalid reminder ledger; recovery required");
@@ -225,7 +229,15 @@ export class AssistantReminders {
       if (!row) throw Error("Reminder not found");
       if (input.action === "cancel" && row.state === "cancelled") return structuredClone(row);
       if (row.revision !== revision) throw Error("Reminder changed; refresh before editing");
-      if (row.state !== "scheduled") throw Error("Only a pending reminder can be changed or cancelled");
+      const recovering = row.state === "failed";
+      const previousDueAt = row.dueAt;
+      if (recovering && row.reportTarget && input.action !== "cancel") throw Error("Report reminders require explicit acknowledgement");
+      if (row.state !== "scheduled" && !recovering) throw Error("Only a pending reminder can be changed or cancelled");
+      if ((recovering || row.deliveryStartedAt !== undefined) && input.action === "update") {
+        // A lost append reply may already have committed this message. Retry its identity, not new content.
+        if (!input.dueAt || (input.text !== undefined && input.text !== row.text) || input.recurrence !== undefined) throw Error("Failed reminders can only be retried at a new time or cancelled");
+        if (rows.filter(r => r.sourceSessionId === source && ["scheduled", "delivering"].includes(r.state)).length >= 100) throw Error("Too many active reminders");
+      }
       if (input.action === "update") {
         if (input.recurrence !== undefined) {
           if (row.reportTarget && input.recurrence !== null) throw Error("Scheduled progress reports cannot be recurring");
@@ -237,20 +249,53 @@ export class AssistantReminders {
           }
         }
         Object.assign(row, this.normalize({ text: input.text ?? row.text, dueAt: input.dueAt ?? new Date(row.dueAt).toISOString() }));
+        if (recovering) {
+          row.deliveryDueAt ??= previousDueAt; row.state = "scheduled"; row.failures = 0; delete row.retryAt;
+        }
       }
       else if (input.action === "cancel") row.state = "cancelled";
       else throw Error("Unknown reminder operation");
       row.revision++; row.updatedAt = this.ports.now(); await this.save(rows); return structuredClone(row);
     });
   }
+  private scheduleNextOccurrence(rows: AssistantReminder[], row: AssistantReminder, at: number) {
+    if (row.recurrence && !row.reportTarget) {
+      const nextKey = `recurrence:${row.id}`;
+      const activeCount = rows.filter(r => r.sourceSessionId === row.sourceSessionId && ["scheduled", "delivering"].includes(r.state)).length;
+      if (!rows.some(r => r.sourceSessionId === row.sourceSessionId && r.registrationKey === nextKey) && activeCount < 100) {
+        const nextDue = nextRecurringDueAt(row.dueAt, row.recurrence, at);
+        const nextId = randomUUID();
+        const nextFingerprint = createHash("sha256").update(JSON.stringify({ text: row.text, dueAt: new Date(nextDue).toISOString(), recurrence: row.recurrence })).digest("hex");
+        rows.push({
+          id: nextId,
+          sourceSessionId: row.sourceSessionId,
+          registrationKey: nextKey,
+          requestFingerprint: nextFingerprint,
+          messageId: `assistant-reminder:${nextId}`,
+          recurrence: row.recurrence,
+          text: row.text,
+          dueAt: nextDue,
+          revision: 1,
+          state: "scheduled",
+          failures: 0,
+          createdAt: at,
+          updatedAt: at,
+        });
+      }
+    }
+  }
   tick() {
     return this.serial(async () => {
       await this.load();
+      // Repair older failed series too; an existing successor (even cancelled) is authoritative.
+      const recovered = structuredClone(this.rows!);
+      for (const row of [...recovered]) if (row.state === "failed") this.scheduleNextOccurrence(recovered, row, this.ports.now());
+      if (recovered.length !== this.rows!.length) await this.save(recovered);
       for (const id of this.rows!.filter(r => (r.state === "scheduled" && r.dueAt <= this.ports.now()) || (r.state === "delivering" && (r.retryAt ?? 0) <= this.ports.now())).map(r => r.id)) {
         let rows = structuredClone(this.rows!), row = rows.find(r => r.id === id)!;
         // Commit delivery intent before calling the idempotent message sink.
         if (row.state === "scheduled") {
-          row.state = "delivering"; row.revision++; row.deliveryStartedAt = this.ports.now(); row.updatedAt = this.ports.now();
+          row.state = "delivering"; row.revision++; row.deliveryStartedAt ??= this.ports.now(); row.deliveryDueAt ??= row.dueAt; row.updatedAt = this.ports.now();
           await this.save(rows);
         }
         try {
@@ -262,43 +307,25 @@ export class AssistantReminders {
             row.reportContent = content; row.reportObservedAt = this.ports.now(); row.updatedAt = this.ports.now();
             await this.save(rows);
           }
-          await this.ports.deliver(structuredClone(row));
+          const delivery = structuredClone(row);
+        delivery.dueAt = row.deliveryDueAt ?? row.dueAt;
+        await this.ports.deliver(delivery);
         }
         catch (error) {
           try { this.ports.log?.(error); } catch { /* Diagnostics cannot prevent durable retry settlement. */ }
           rows = structuredClone(this.rows!); row = rows.find(r => r.id === id)!;
           row.failures++; row.updatedAt = this.ports.now();
-          if (row.failures >= 5) row.state = "failed";
+          if (row.failures >= 5) {
+            row.state = "failed"; delete row.retryAt;
+            this.scheduleNextOccurrence(rows, row, this.ports.now());
+          }
           else row.retryAt = this.ports.now() + Math.min(15 * 60_000, 30_000 * 2 ** (row.failures - 1));
           await this.save(rows); continue;
         }
         rows = structuredClone(this.rows!); row = rows.find(r => r.id === id)!;
         const settledAt = this.ports.now();
         row.state = "delivered"; row.deliveredAt = settledAt; row.updatedAt = settledAt; delete row.retryAt;
-        if (row.recurrence && !row.reportTarget) {
-          const nextKey = `recurrence:${row.id}`;
-          const activeCount = rows.filter(r => r.sourceSessionId === row.sourceSessionId && ["scheduled", "delivering"].includes(r.state)).length;
-          if (!rows.some(r => r.sourceSessionId === row.sourceSessionId && r.registrationKey === nextKey) && activeCount < 100) {
-            const nextDue = nextRecurringDueAt(row.dueAt, row.recurrence, settledAt);
-            const nextId = randomUUID();
-            const nextFingerprint = createHash("sha256").update(JSON.stringify({ text: row.text, dueAt: new Date(nextDue).toISOString(), recurrence: row.recurrence })).digest("hex");
-            rows.push({
-              id: nextId,
-              sourceSessionId: row.sourceSessionId,
-              registrationKey: nextKey,
-              requestFingerprint: nextFingerprint,
-              messageId: `assistant-reminder:${nextId}`,
-              recurrence: row.recurrence,
-              text: row.text,
-              dueAt: nextDue,
-              revision: 1,
-              state: "scheduled",
-              failures: 0,
-              createdAt: settledAt,
-              updatedAt: settledAt,
-            });
-          }
-        }
+        this.scheduleNextOccurrence(rows, row, settledAt);
         await this.save(rows);
       }
     });

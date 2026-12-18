@@ -8,7 +8,7 @@ import { useBlockingOverlay } from "../lib/blocking-overlay";
 import { useAssistantTaskSnapshot } from "../lib/use-assistant-task-snapshot";
 import { api } from "../lib/api";
 import { formatRecurrenceLabel } from "../lib/assistant-reminder-format";
-import { scheduleBoundedCollaborationRead } from "../lib/assistant-work-links";
+import { useAssistantWorkReceipts } from "../lib/use-assistant-work-receipts";
 import {
   buildAssistantWorkOverview,
   readDismissedOverviewIds,
@@ -72,7 +72,6 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
   const dialog = useRef<HTMLDialogElement>(null);
   const initialTask = useRef<HTMLElement>(null);
   const busyRef = useRef(false);
-  const fetchedSummaries = useRef(new Set<string>());
   const selectSession = useAppStore(s => s.selectSession);
   const setPage = useAppStore(s => s.setPage);
   const abortSession = useAppStore(s => s.abortSession);
@@ -111,19 +110,7 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
     [delegatedWork.items],
   );
 
-  useEffect(() => {
-    let disposed = false;
-    for (const item of delegatedWork.items) {
-      if (!item.sessionExists || fetchedSummaries.current.has(item.messageId)) continue;
-      fetchedSummaries.current.add(item.messageId);
-      void scheduleBoundedCollaborationRead(() => api.getSessionCollaboration(item.sessionId, item.messageId))
-        .then(summary => {
-          if (!disposed) setSummaries(prev => ({ ...prev, [item.messageId]: summary }));
-        })
-        .catch(() => { /* Keep live store state if an individual receipt is unavailable. */ });
-    }
-    return () => { disposed = true; };
-  }, [delegatedWork.items]);
+  useAssistantWorkReceipts(delegatedWork.items, setSummaries, primarySessionId);
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;

@@ -135,6 +135,8 @@ export const zhCN = {
     emptyHelp: "选择记录查看或管理；来源会话删除后，记忆仍保留在这里。",
   },
   assistantPanel: {
+    reminderRetryHint: "重试原消息，不会重复发送。后续周期提醒仍按计划继续。",
+    reminderPayloadLockedHint: "已开始投递，只能修改重试时间；消息内容和重复周期已锁定。",
     readReceipt: "已读",
     unreadMessages: "{{count}} 条助手消息未读",
     menuLabel: "助手菜单",
