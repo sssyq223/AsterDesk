@@ -274,6 +274,19 @@ pub fn send_member_message(
             source_turn_id,
             &dispatch_key,
         )?;
+        let outstanding: bool = db.conn().query_row(
+            "SELECT EXISTS(SELECT 1 FROM team_dispatches d
+         JOIN session_collaboration_messages m ON m.id=d.message_id
+         WHERE d.team_session_id=?1 AND d.source_session_id=?2 AND m.target_session_id=?3
+           AND m.status IN ('queued','running'))",
+            params![source.team_id, source_session_id, target],
+            |r| r.get(0),
+        )?;
+        if source.depth == 0 && outstanding {
+            return Err(anyhow!(
+                "CONFLICT: member work is pending; wait for its completion notification"
+            ));
+        }
         let mut dispatch = crate::session_collaboration::send_team_record(
             db,
             plugin_id,

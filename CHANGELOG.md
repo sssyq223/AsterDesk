@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Coalesce team completion wakes by the Leader source turn. Wait for outstanding
+  member work, retain original results and end coordination loops after a
+  wait or denied tool approval instead of polling or sending reminders.
+
 - Keep team questions and replies in the standard transcript across session
   switches. Address members from the composer, see delivery status and open
   read-only member and nested Task traces from the work panel. Include the

@@ -32,6 +32,7 @@ pub fn begin_turn(
             "CONFLICT: session message already claimed or settled"
         ));
     }
+    crate::team_conversations::wake::claim(db, &message)?;
     super::permissions::check_target(db, session_id, &message.permission_ceiling)?;
     super::task_grants::check_begin(db, &message, provider, model)?;
     let turn = sessions::begin_turn(db, session_id, provider, model)?;

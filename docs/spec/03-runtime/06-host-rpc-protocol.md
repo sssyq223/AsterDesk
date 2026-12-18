@@ -619,7 +619,11 @@ Desktop team operations use the Host-owned roster. The optional
 `targetMemberIds` on `team.message.append` requires an idempotency key
 and at least one active non-Leader member. The Host resolves roster IDs,
 stores one user entry and enqueues all deliveries atomically. Including the
-Leader requests a summary. Retries must match the text, recipients and
+Leader requests a summary. Pending-work admission is enforced again when
+claiming the completion. Same-source-turn Leader wakes are consumed together;
+original member results remain queryable. Leader-authored reminders to a
+member with outstanding work return CONFLICT.
+Retries must match the text, recipients and
 notification choice. Omitting the field retains ordinary append behavior.
 `team.get` entries may expose `invitation`, `deliveries` (memberId and
 status), and `replyToEntryId` even when the request is on an earlier page.

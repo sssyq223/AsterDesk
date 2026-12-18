@@ -14,6 +14,7 @@ mod permissions;
 mod projections;
 mod provenance;
 mod repository;
+pub(crate) use repository::pending_callbacks;
 mod settlement;
 mod task_grants;
 mod task_outcome;

@@ -309,3 +309,33 @@ no permission requests or tool calls, and the five project hashes matched.
 The Host totals agreed with the two assistant messages in every run. These
 runs did not need retries. Forced empty and over-limit recovery, interrupted
 accounting and replay idempotence were tested offline.
+
+## Coalesced team wake replay on 2026-12-18
+
+A new three-member team reviewed the same inventory source and signed
+acceptance record used by the A/B/C pilot. All participants used
+cn:deepseek-v4.1-flash with thinking off. This working-tree candidate is
+based on f3ce8f20d. The prompt explicitly asked for three invitations followed
+by one wait and no polling. Approval was handled during execution.
+
+The Leader made two runs, invitation and wait followed by one completion
+continuation. The five tool calls were one ToolSearch, three createTeamMember
+calls and one wait. There were no status, list, supervise or reminder calls.
+Four one-time approvals were granted. The run completed in 134.501 seconds.
+Three member replies and a visible Leader conclusion were retained.
+
+Total usage including cache was 172,351 tokens, equal to the Host increment
+and all assistant rows, across five participant turns. Input excluding cache
+was 101,621, cache reads 56,320 and output 14,410. Reasoning is included in
+output. The original first C review cost 364,848 tokens, but approval timeouts,
+prompt differences, caching and orchestration retries confound that comparison.
+Do not attribute the difference to this fix alone.
+
+The answer correctly retained atomic rollback, original stock, duplicate SKU
+accumulation, integer validation, signed-document precedence and special own
+keys. It exceeded the requested 380-character answer length. The final text
+appears as a shared Leader message, not an explicit summary entry, matching
+ordinary non-addressed collaboration semantics. No implementation files were
+changed by the review. This trial covers normal completion, while wait timeout,
+denied coordination, direct claim admission and one-source-turn wake consumption
+were checked with regression tests.

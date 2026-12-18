@@ -1327,6 +1327,16 @@ Within the discussion block, skip the same question entry and any exact reply
 entry fully represented by its reserved result. Keep distinct entries with
 identical text and retain longer replies in the bounded recent history.
 Never include raw delivery errors in this projection.
+A team completion claim repeats the pending-work admission check inside its
+transaction. Claiming a receipt consumes other queued, unclaimed completion
+wakes from the same Leader source turn. Original member deliveries and their
+results remain queryable. Separate user questions retain separate wakes.
+A Leader may not send another member message while its prior delivery to that
+member is queued or running. Idempotent retries retain the original receipt.
+A team Leader yields after SessionTask.wait returns or a coordination tool
+fails, including permission denial, unless input is queued. Completion
+notifications resume it after members settle. Ordinary session coordination
+keeps its existing behavior.
 On a Host-verified completion addressed to the Leader, the runtime reminds the
 Leader to identify the current round's user question in the projected discussion
 and check its requested answer length and format before publishing a summary.

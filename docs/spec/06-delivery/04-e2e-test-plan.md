@@ -57,6 +57,12 @@
   assistant replay, one summary and separate discarded-attempt counters.
   Cover long or failed replies and unmarked callbacks
   with Host and runtime tests to ensure they retain normal history.
+  Hold a member delivery open while another member finishes. A direct
+  completion claim must fail. Finish the last member and verify one Leader
+  turn consumes the same source turn's redundant wakes without requiring a
+  published summary. Another user question must retain its own callback.
+  Attempt a Leader reminder while work is pending, then retry after completion.
+  Verify wait timeout and denied coordination calls yield instead of polling.
   Invitations stay in the roster and settled replies do not trigger redundant
   Leader turns after summary. The work panel shows only the
   selected member's bounded Agent and nested Task trajectory. Creating and

@@ -421,3 +421,52 @@ fn addressed_completion_has_leader_context_and_one_summary_per_question() {
         3
     );
 }
+
+#[test]
+fn completion_batch_is_claimed_once_and_cannot_bypass_pending_members() {
+    let (_dir, db, team, turn) = setup();
+    let first = invite(&db, &team, &turn, "First");
+    let second = invite(&db, &team, &turn, "Second");
+    finish(&db, &claim(&db, &first.dispatch));
+    finish(&db, &turn);
+    let id: String = db.conn().query_row(
+        "SELECT id FROM session_collaboration_messages WHERE reply_to_message_id=?1 AND kind='completion'",
+        [&first.dispatch.id], |r|r.get(0)).unwrap();
+    assert!(collaboration::begin_turn(&db, &team, &id, None, None).is_err());
+    finish(&db, &claim(&db, &second.dispatch));
+    assert_eq!(pending(&db, &team), 1);
+    let notice = next_delivery(&db, &team);
+    let resumed = claim(&db, &notice);
+    finish(&db, &resumed);
+    assert_eq!(pending(&db, &team), 0);
+}
+
+#[test]
+fn leader_cannot_send_a_reminder_while_member_work_is_pending() {
+    let (_dir, db, team, turn) = setup();
+    let member = invite(&db, &team, &turn, "Reviewer");
+    let result = send_member_message(
+        &db,
+        PLUGIN,
+        &team,
+        &turn,
+        &member.member.id,
+        "Reminder",
+        "reminder",
+    );
+    assert!(result
+        .unwrap_err()
+        .to_string()
+        .contains("member work is pending"));
+    finish(&db, &claim(&db, &member.dispatch));
+    assert!(send_member_message(
+        &db,
+        PLUGIN,
+        &team,
+        &turn,
+        &member.member.id,
+        "New question",
+        "next"
+    )
+    .is_ok());
+}

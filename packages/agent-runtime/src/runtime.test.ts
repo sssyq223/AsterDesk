@@ -4489,6 +4489,36 @@ describe("DesktopAgentRuntime team-scoped role context", () => {
     }
   });
 
+  it.each([false, true])("yields a team Leader after waiting or a denied coordination call (%s)", async (denied) => {
+    const runtime = createRuntime();
+    const agent = runtime["agent"];
+    const handle = runtime["handleAgentEvent"].bind(runtime);
+    vi.spyOn(agent, "prompt").mockImplementation(async () => {
+      runtime["activeToolCalls"].set("wait", {
+        toolName: "plugin_pi_session_orchestrator_SessionTask", startedAt: Date.now(),
+        args: { action: denied ? "sendTeamMessage" : "wait" },
+      });
+      await handle({ type: "tool_execution_end", toolCallId: "wait", toolName:"plugin_pi_session_orchestrator_SessionTask", isError: denied,
+        result: { content: [{ type: "text", text: denied ? "Permission denied" : "Waiting" }],
+          details: denied ? undefined : { action: "wait", timedOut: true }, isError: denied } });
+      runtime["activeToolCalls"].set("status", {
+        toolName: "plugin_pi_session_orchestrator_SessionTask", startedAt: Date.now(),
+        args: { action: "status" },
+      });
+      await handle({type:"tool_execution_end",toolCallId:"status",toolName:"plugin_pi_session_orchestrator_SessionTask",isError:false,
+        result:{content:[{type:"text",text:"running"}],details:{action:"status"}}});
+      expect(await agent.shouldStopAfterTurn?.({
+        message: assistantMessage({content:[]}) as AssistantMessage,
+        context: {systemPrompt:agent.state.systemPrompt,messages:agent.state.messages,tools:agent.state.tools},
+        newMessages: [],
+        toolResults: [{role:"toolResult",toolCallId:"wait",content:[{type:"text",text:"waiting"}],timestamp:Date.now(),toolName: "plugin_pi_session_orchestrator_SessionTask", isError: denied}],
+      })).toBe(true);
+    });
+    try {
+      await runtime.prompt({text:"Review",teamContext:{...teamContext,teamId:"session-1",depth:0}}, "user", "turn");
+    } finally { await runtime.dispose(); }
+  });
+
   it("keeps a Leader in read-only review until feedback arrives and preserves the user's scope", async () => {
     const runtime = createRuntime({ systemPrompt: "Baseline safety policy" });
     const agent = (runtime as unknown as { agent: Agent }).agent;
