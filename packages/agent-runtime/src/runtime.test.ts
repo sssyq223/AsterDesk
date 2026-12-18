@@ -4425,6 +4425,37 @@ describe("DesktopAgentRuntime team-scoped role context", () => {
     }
   });
 
+  it.each([true, false])("isolates addressed summaries without losing development history (%s)", async (addressedSummary) => {
+    const runtime = createRuntime();
+    const { agent } = runtime as unknown as { agent: Agent };
+    const requests: string[] = [];
+    agent.streamFunction = (_model, context) => {
+      requests.push(JSON.stringify(context.messages));
+      const message = assistantMessage({ content: [{ type: "text", text: "Answer recorded." }] }) as AssistantMessage;
+      const stream = createAssistantMessageEventStream();
+      stream.push({ type: "done", reason: "stop", message });
+      return stream;
+    };
+    try {
+      await runtime.prompt("Earlier development details", "old-user", "old-turn");
+      await runtime.prompt({
+        text: "Current member evidence",
+        teamContext: { ...teamContext, teamId: "session-1", depth: 0, ...(addressedSummary ? { addressedSummary: true } : {}) },
+        sessionMessage: {
+          messageId: "receipt-1", sourceSessionId: "reviewer-1", sourceTitle: "Reviewer", targetSessionId: "session-1",
+          kind: "completion", replyToMessageId: "request-1",
+        },
+      }, "callback-user", "callback-turn");
+      expect(requests[1]).toContain("Current member evidence");
+      expect(requests[1].includes("Earlier development details")).toBe(!addressedSummary);
+      await runtime.prompt("Resume development", "next-user", "next-turn");
+      expect(requests[2]).toContain("Earlier development details");
+      expect(requests[2]).toContain("Current member evidence");
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it("keeps a Leader in read-only review until feedback arrives and preserves the user's scope", async () => {
     const runtime = createRuntime({ systemPrompt: "Baseline safety policy" });
     const agent = (runtime as unknown as { agent: Agent }).agent;

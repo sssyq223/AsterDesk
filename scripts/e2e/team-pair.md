@@ -234,3 +234,28 @@ one-sentence, 120-character limit (301 characters including formatting).
 The two turns used 76,934 tokens, made no tool calls and left all five file
 hashes unchanged. This run preceded the Host callback discussion fix. It
 does not establish a cause for the length violation.
+
+## Addressed summary replay on 2026-12-18
+
+The same isolated Rovai 106 team received the identical read-only question
+about the enumeration order of keys 10 and 2, first on 404223029 and then
+with the working-tree summary projection and direct-answer guidance on that
+base. Both runs used cn:deepseek-v4.1-flash and one reviewer. Count Unicode
+code points including whitespace and Markdown. Input includes cache reads.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Leader input | 57,949 | 16,588 |
+| Leader cache reads included above | 512 | 0 |
+| Leader output including reasoning | 47 | 507 |
+| Reviewer total | 20,440 | 21,582 |
+| Combined total | 78,436 | 38,677 |
+| Leader characters | 49 | 115 |
+| Leader sentences | 2 | 1 |
+
+The new summary explicitly returned 2 before 10 and met both format limits.
+The lexical-order qualification depends on how this fixture inserts other
+keys. Ordinary non-index string keys generally follow insertion order.
+The Host usage delta matched both assistant rows. The five project hashes
+were unchanged. This is one sequential comparison with additional discussion
+history, not an estimate of average savings or compliance across tasks.

@@ -624,6 +624,11 @@ notification choice. Omitting the field retains ordinary append behavior.
 `team.get` entries may expose `invitation`, `deliveries` (memberId and
 status), and `replyToEntryId` even when the request is on an earlier page.
 `session.configure` preserves the team discriminator on the Leader session.
+On verified completion deliveries for a complete user-addressed round,
+the Host may include `teamContext.addressedSummary: true` for the paired
+sidecar. This transient hint is absent on older Hosts, ordinary dispatches
+and incomplete rounds. It grants no capabilities. Upgrade the Host and
+sidecar together because older sidecars reject unknown context fields.
 
 Host-internal session collaboration methods are additive to protocol v11 and
 are called by Electron main only after the reviewed plugin gateway has checked

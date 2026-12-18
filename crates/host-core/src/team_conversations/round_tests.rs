@@ -337,8 +337,12 @@ fn addressed_context_keeps_distinct_entries_and_unabridged_replies() {
         sessions::append_message(&db, &session.id, &reply, Some(&turn)).unwrap();
         finish(&db, &turn);
     }
-    for _ in 0..3 {
+    for eligible in [true, true, false] {
         let callback = next_delivery(&db, &team);
+        assert_eq!(
+            callback.team_context.as_ref().unwrap().addressed_summary,
+            eligible
+        );
         let discussion = &callback.team_context.as_ref().unwrap().discussion;
         assert_eq!(discussion.matches("Same answer").count(), 2);
         assert_eq!(discussion.matches("Check dates").count(), 3);
@@ -389,6 +393,7 @@ fn addressed_completion_has_leader_context_and_one_summary_per_question() {
             .is_some_and(|line| line == format!("[Question] {key}")));
         assert!(!context.discussion.contains("Unavailable"));
         if key == "failed" {
+            assert!(!context.addressed_summary);
             assert!(context.discussion.contains("[Ops] failed"));
             assert!(context.discussion.contains("[Finance] failed"));
         }

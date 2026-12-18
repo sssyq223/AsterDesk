@@ -48,6 +48,8 @@ pub struct TeamMemberRuntimeContext {
     pub depth: i64,
     pub members: Vec<TeamRuntimeMember>,
     pub discussion: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub addressed_summary: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

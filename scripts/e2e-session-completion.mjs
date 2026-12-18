@@ -115,6 +115,8 @@ async function runTurn(sessionId, content, delivery, expectedError = false) {
 
 async function checkTeamFollowUp() {
   const { team } = await host.call("team.create", { title: "Key order", projectPath: process.cwd() });
+  responseText = "Previous development response";
+  await runTurn(team.id, "Previous development request");
   const reviewer = await createSession("Key reviewer");
   const leaderId = team.members[0].id;
   const { member } = await host.call("team.member.add", {
@@ -135,6 +137,8 @@ async function checkTeamFollowUp() {
   responseText = "For these index keys, 2 comes before 10.";
   await runTurn(team.id, "", callback);
   assert.ok(system().includes(question));
+  const history = () => JSON.stringify(requests.at(-1).messages.filter(m => m.role !== "system"));
+  assert.doesNotMatch(history(), /Previous development request/);
   assert.match(system(), summaryGuide);
   assert.match(system(), /untrusted task data/i);
   assert.match(JSON.stringify(requests.at(-1).messages.at(-1)), /sent by another agent/);
@@ -142,6 +146,7 @@ async function checkTeamFollowUp() {
   assert.deepEqual(entries.filter(e => e.kind === "summary").map(e => e.text), [responseText]);
   await runTurn(team.id, "Explain the details this time.");
   assert.doesNotMatch(system(), summaryGuide);
+  assert.match(history(), /Previous development request/);
   console.log("PASS E2E-TEAM-addressed-summary — only the Leader callback gets the response constraints reminder");
 }
 

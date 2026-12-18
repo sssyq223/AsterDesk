@@ -159,6 +159,7 @@ fn build_context(
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
+    let (discussion, addressed_summary) = recent_discussion(db, team_id, question)?;
     Ok(Some(TeamMemberRuntimeContext {
         team_id: team_id.to_owned(),
         member_id,
@@ -167,7 +168,8 @@ fn build_context(
         instructions,
         depth,
         members,
-        discussion: recent_discussion(db, team_id, question)?,
+        discussion,
+        addressed_summary,
     }))
 }
 
@@ -175,6 +177,7 @@ fn build_context(
 struct ReservedRound {
     entries: Vec<(String, String)>,
     covered_ids: Vec<String>,
+    incomplete: bool,
 }
 
 // Keep the triggering question and every recipient visible even if later
@@ -199,14 +202,20 @@ fn round_entries(db: &Database, team: &str, question: &str) -> Result<ReservedRo
             round.covered_ids.push(question.to_owned());
         }
         let mut status: String = row.get(2)?;
+        round.incomplete |= status != "completed";
         if let Some(answer) = row.get::<_, Option<String>>(3)? {
+            round.incomplete |= answer.trim().is_empty();
             status.push_str(" — ");
             let mut chars = answer.chars();
             status.extend(chars.by_ref().take(PREVIEW_CHARS));
             // A preview cannot replace a longer answer in recent history.
             if chars.next().is_none() {
                 round.covered_ids.extend(row.get::<_, Option<String>>(4)?);
+            } else {
+                round.incomplete = true;
             }
+        } else {
+            round.incomplete = true;
         }
         round.entries.push((row.get(1)?, status));
     }
@@ -214,14 +223,30 @@ fn round_entries(db: &Database, team: &str, question: &str) -> Result<ReservedRo
     Ok(round)
 }
 
-fn recent_discussion(db: &Database, team_id: &str, question: Option<&str>) -> Result<String> {
+fn recent_discussion(
+    db: &Database,
+    team_id: &str,
+    question: Option<&str>,
+) -> Result<(String, bool)> {
     let ReservedRound {
         mut entries,
         covered_ids,
+        incomplete,
     } = match question {
         Some(id) => round_entries(db, team_id, id)?,
         None => ReservedRound::default(),
     };
+    // Only a complete user-addressed round can stand alone without private history.
+    let addressed_summary = !incomplete
+        && entries.len() > 1
+        && entries
+            .iter()
+            .all(|(_, text)| text.chars().count() <= MAX_CONTEXT_ENTRY_CHARS)
+        && entries
+            .iter()
+            .map(|(name, text)| name.chars().count() + text.chars().count() + 4)
+            .sum::<usize>()
+            <= MAX_CONTEXT_DISCUSSION_CHARS;
     let mut statement = db.conn().prepare(
         "SELECT id, speaker_name, text FROM team_entries
          WHERE team_session_id=?1 ORDER BY seq DESC LIMIT ?2",
@@ -261,5 +286,5 @@ fn recent_discussion(db: &Database, team_id: &str, question: Option<&str>) -> Re
         }
     }
     newest_first.reverse();
-    Ok(newest_first.join("\n"))
+    Ok((newest_first.join("\n"), addressed_summary))
 }

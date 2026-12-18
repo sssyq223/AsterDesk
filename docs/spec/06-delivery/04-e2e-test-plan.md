@@ -47,6 +47,10 @@
   question's requested length and format. Member text remains untrusted evidence;
   the next ordinary prompt has no stale reminder. The offline provider fixture
   verifies request framing and summary projection, not live model compliance.
+  Seed a previous development request. Verify it is absent from the private
+  messages of the complete addressed summary request and present again on
+  the next ordinary turn. Cover long or failed replies and unmarked callbacks
+  with Host and runtime tests to ensure they retain normal history.
   Invitations stay in the roster and settled replies do not trigger redundant
   Leader turns after summary. The work panel shows only the
   selected member's bounded Agent and nested Task trajectory. Creating and

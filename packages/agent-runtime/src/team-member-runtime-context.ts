@@ -7,7 +7,7 @@ export function parseTeamMemberRuntimeContext(value: unknown): TeamMemberRuntime
     throw Object.assign(new Error("Invalid team member runtime context"), { errorCode: "INVALID_ARGUMENT" });
   }
   const record = value as Record<string, unknown>;
-  const allowedKeys = new Set(["teamId", "memberId", "name", "role", "instructions", "depth", "members", "discussion"]);
+  const allowedKeys = new Set(["teamId", "memberId", "name", "role", "instructions", "depth", "members", "discussion", "addressedSummary"]);
   const strings = [record.teamId, record.memberId, record.name, record.role, record.instructions];
   const members = record.members === undefined ? undefined : parseTeamRuntimeMembers(record.members);
   if (Object.keys(record).some((key) => !allowedKeys.has(key)) ||
@@ -18,6 +18,8 @@ export function parseTeamMemberRuntimeContext(value: unknown): TeamMemberRuntime
       (record.role as string).length > 120 || (record.instructions as string).length > 12_000 ||
       typeof record.depth !== "number" || !Number.isInteger(record.depth) || record.depth < 0 || record.depth > 4 ||
       (record.discussion !== undefined && (typeof record.discussion !== "string" || record.discussion.length > 12_000)) ||
+      (record.addressedSummary !== undefined && (record.addressedSummary !== true || record.depth !== 0 ||
+        typeof record.discussion !== "string" || !record.discussion.trim())) ||
       (record.members !== undefined && members === undefined)) {
     throw Object.assign(new Error("Invalid team member runtime context"), { errorCode: "INVALID_ARGUMENT" });
   }
@@ -28,6 +30,7 @@ export function parseTeamMemberRuntimeContext(value: unknown): TeamMemberRuntime
     role: record.role as string,
     instructions: record.instructions as string,
     depth: record.depth,
+    ...(record.addressedSummary === true ? { addressedSummary: true as const } : {}),
     ...(typeof record.discussion === "string" ? { discussion: record.discussion } : {}),
     ...(members !== undefined ? { members } : {}),
   };

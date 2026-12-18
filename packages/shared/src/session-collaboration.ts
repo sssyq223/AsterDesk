@@ -42,6 +42,8 @@ export type TeamMemberRuntimeContext = {
   members?: Array<{ id: string; name: string; role: string; depth: number }>;
   /** Bounded recent shared discussion, projected by the Host. */
   discussion?: string;
+  /** Host verified a complete, user-addressed round for a Leader recap. */
+  addressedSummary?: true;
 };
 
 /** `available` is false when the host knows the referenced session is gone (deleted or absent). */

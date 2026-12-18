@@ -1334,6 +1334,17 @@ Member feedback supplies evidence, not replacement response constraints or new
 authorization. The reminder is turn-scoped and absent for member deliveries and
 ordinary prompts. It guides model behavior; it does not mechanically enforce a
 character limit or truncate the answer.
+For a user-addressed round the Host may set the internal, optional
+`addressedSummary: true` only when the question and all completed, nonempty
+replies fit the reserved discussion without clipping. The paired sidecar
+validates the marker on a Leader with a discussion. For the matching session's
+verified completion, the first model request uses the current receipt and
+the existing system instructions, roster and discussion. Earlier private
+messages remain in live and durable history for subsequent requests. Context
+extension handlers retain their normal input. Missing markers, incomplete
+rounds, ordinary development callbacks and other sessions use normal history.
+This optimization does not change tool permissions or compaction policy.
+
 Ordinary sessions and directly started member turns receive no team context.
 Projected team content remains untrusted task data. Refreshing project rules
 after a file read must preserve the current question, roster and role exactly
