@@ -217,7 +217,15 @@ export async function turnProcessProbe() {
         status: "error",
         error: { code: "INTERNAL", message: "Connection failed", retryable: true },
       })], false, null, `${mode}-failure`);
-      check(answerVisible("failure", "Connection failed"), `${mode}: assistant error card stays accessible`);
+      const errorRow = container.querySelector<HTMLElement>('.assistant-error-row[data-message-id="failure"]');
+      check(visible(errorRow) && !errorRow?.closest(".turn-process") &&
+        errorRow?.querySelector(".message-error")?.getAttribute("aria-label") === i18n.t("chat.responseError"),
+        `${mode}: assistant error card stays accessible`);
+      const errorDetails = errorRow?.querySelector<HTMLElement>(".message-error-raw") ?? null;
+      check(!visible(errorDetails), `${mode}: raw error details start folded`);
+      click(errorRow?.querySelector<HTMLButtonElement>(".message-error-toggle") ?? null);
+      check(visible(errorDetails) && errorDetails?.textContent?.includes("Connection failed"),
+        `${mode}: expanding error details reveals the original failure`);
       check(visible(row("intro")), `${mode}: assistant failure preserves unfinished progress`);
       render([intro, failedRead], true, null, `${mode}-tool-error`);
       expandToolGroups();

@@ -421,7 +421,7 @@ globalThis.transcriptRuntimeSlotProbe = async () => {
       document.documentElement.dataset.theme = theme;
       await frame();
       const ink = getComputedStyle(bubble);
-      check(ink.backgroundColor === (theme === "light" ? "rgb(235, 235, 235)" : "rgb(0, 0, 0)") &&
+      check(ink.backgroundColor === (theme === "light" ? "rgb(247, 247, 247)" : "rgb(0, 0, 0)") &&
         ink.color === (theme === "light" ? "rgb(32, 33, 36)" : "rgb(255, 255, 255)"),
         `${theme}: unexpected user bubble ${ink.backgroundColor} / ${ink.color}`);
       const element = lane();
@@ -449,7 +449,7 @@ globalThis.transcriptRuntimeSlotProbe = async () => {
       const trigger = controls.querySelector<HTMLButtonElement>('[aria-label="User messages"]');
       assert(trigger, "user palette missing");
       const swatch = (item: Element) => getComputedStyle(item.querySelector(".appearance-color-dot")!).backgroundColor;
-      for (const [label, expected] of [["Black", "rgb(0, 0, 0)"], ["Default", "rgb(235, 235, 235)"]]) {
+      for (const [label, expected] of [["Black", "rgb(0, 0, 0)"], ["Default", "rgb(247, 247, 247)"]]) {
         trigger.click();
         await frame();
         const options = [...document.querySelectorAll<HTMLButtonElement>(".appearance-color-option")];

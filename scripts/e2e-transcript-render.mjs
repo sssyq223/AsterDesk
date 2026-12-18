@@ -137,7 +137,8 @@ const { app, BrowserWindow } = require("electron");
 const path = require("node:path");
 app.setPath("userData", path.join(__dirname, "profile"));
 app.whenReady().then(async () => {
-  const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  // Geometry checks need animation frames even while this isolated window stays hidden.
+  const window = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false, sandbox: true, contextIsolation: true, nodeIntegration: false } });
   window.webContents.on("console-message", (event) => console.error(event.message));
   try {
     await window.loadFile(path.join(__dirname, "index.html"));
@@ -165,7 +166,8 @@ app.whenReady().then(async () => {
     stream.on("data", (data) => {
       output += data;
     });
-  const timeout = setTimeout(() => child.kill("SIGKILL"), 45_000);
+  // The default run serializes render, interaction, and geometry probes.
+  const timeout = setTimeout(() => child.kill("SIGKILL"), 120_000);
   let code;
   try {
     code = await new Promise((resolve, reject) => {
