@@ -27,10 +27,11 @@ text.
 
 Options are quiet borderless rows (`transparent` fill, `--radius-sm`,
 6 px x 8 px padding, 36 px minimum height) that hover to `--ds-bg-hover`. Each
-row leads with a 22 px numbered tile (`--ds-tile`, tabular numerals). The
-selected option takes an 8% accent wash, fills its number tile with
-`--ds-accent` and `--ds-accent-foreground` numerals, and reveals a trailing
-accent check mark. Green is reserved for success; it never marks a selection.
+row leads with a 22 px numbered tile (`--ds-tile`, tabular numerals) sitting
+11 px from the label, because the shared choice indicator is hidden in these
+rows. The selected option takes an 8% accent wash and fills its number tile
+with `--ds-accent` and `--ds-accent-foreground` numerals. Green is reserved
+for success; it never marks a selection.
 Options carry no second-line helper copy. Choice controls use radio semantics
 for single-select and checkbox semantics for multi-select. Every question keeps
 a visible custom reply field in the footer: a 34 px `--ds-tile` row with a

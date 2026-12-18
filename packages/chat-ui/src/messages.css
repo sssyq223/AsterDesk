@@ -303,37 +303,16 @@
   color: var(--ds-accent-foreground);
 }
 
+/* The numbered tile already carries selection, so the shared choice
+   indicator stays out of the row: number and label sit 11 px apart. */
 .asktool-option .chat-choice-content {
   flex: 1;
   min-width: 0;
+  gap: 0;
 }
 
 .asktool-option .chat-choice-content .asktool-option-mark {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 16px;
-  height: 16px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--ds-accent);
-  opacity: 0;
-}
-
-.asktool-option.selected .chat-choice-content .asktool-option-mark,
-.asktool-option[aria-pressed="true"] .chat-choice-content .asktool-option-mark,
-.asktool-option[aria-checked="true"] .chat-choice-content .asktool-option-mark {
-  opacity: 1;
-}
-
-.asktool-option .asktool-radio-dot {
-  width: 14px;
-  height: 14px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: currentColor;
-  box-shadow: inset 0 0 0 4px var(--ds-bg-elevated-opaque);
+  display: none;
 }
 
 .asktool-option-label {

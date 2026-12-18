@@ -194,6 +194,13 @@ test("asktool card is a stepwise, non-expiring composer question surface", () =>
     messageStyleSource,
     /\.asktool-reply \.asktool-custom-input \{[^}]*background: transparent/,
   );
+  // The numbered tile carries selection, so the shared choice indicator must
+  // not reserve a 16 px column between the number and the option label.
+  assert.match(
+    messageStyleSource,
+    /\.asktool-option \.chat-choice-content \.asktool-option-mark \{[^}]*display: none/,
+  );
+  assert.match(messageStyleSource, /\.asktool-option \{[^}]*gap: 11px/);
 });
 
 test("permission countdown uses its absolute receipt time", () => {
