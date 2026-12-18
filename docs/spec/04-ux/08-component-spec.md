@@ -4397,3 +4397,35 @@ retries reconcile status; a failed read releases stale remote summary state whil
 local live state remains available. Membership changes, owner changes, panel close
 and replacement reads dispose subscriptions/timers and reject late responses.
 Refreshing receipts never starts a worker or grants task permission.
+
+
+### Compact personal-assistant work cards
+
+A delegated work card displays only its task summary, exact receipt state and
+available elapsed time. Model/project metadata and independent action buttons
+are absent from the card, its tooltip and accessible name. An explicit task name
+wins; otherwise summarize the original receipt-bound instructions, not a mutable
+model-named worker session. Legacy records retain meaningful title fallbacks.
+
+Clicking or activating the card opens a native modal task-details dialog, not
+immediate navigation. The dialog shows the model when available, task text and
+exact result/error when present. Its execution-session entry opens the ordinary
+worker conversation for the full process, permissions and report. Closing or
+Escape restores focus to the card and does not stop execution. Tab stays within
+the dialog; switching the owner conversation closes it and any nested hand-back.
+
+The detail layout follows the approved compact preview: a borderless 48px
+heading with an accessible close icon, status above the task heading and original
+instructions, a grouped metadata panel, receipt-backed progress and a primary
+execution-session action beside the secondary stop action. Use semantic theme
+tokens and keep 390px layouts within the viewport. Metadata includes the model,
+exact task dispatch timestamp when valid, existing live elapsed time and title
+origin when known. Do not invent completed duration, another task's timestamp,
+model-generated progress steps or notification delivery.
+
+Stop is available only for an existing active worker and requires explicit
+confirmation; cancelling confirmation does nothing. Failed stop/navigation stays
+observable. Status-read retry and interrupted-task manual hand-back live in the
+details, preserving the exact original owner, message and turn guards. Opening
+or closing details neither re-dispatches work nor changes task acceptance,
+permissions, receipt polling, cancellation or persisted history semantics.
