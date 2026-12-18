@@ -592,6 +592,9 @@ export function Composer({
         ) : null}
         <ComposerStatus
           t={t}
+          sessionId={activeSessionId ?? undefined}
+          isRunning={isRunning}
+          isAssistantSession={assistant}
           queuedPrompts={queuedPrompts}
           compactContext={compactContext}
           removeQueuedPrompt={removeQueuedPrompt}

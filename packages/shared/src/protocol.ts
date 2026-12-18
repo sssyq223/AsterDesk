@@ -113,6 +113,7 @@ export const IPC = {
     sessionGet: "asterdesk/session/get",
     sessionGetMessage: "asterdesk/session/getMessage",
     sessionCollaboration: "asterdesk/session/collaboration",
+    sessionCollaborationCancelQueued: "asterdesk/session/collaboration/cancelQueued",
     manualContinuationCandidates: "asterdesk/session/manualContinuation/candidates",
     manualContinuationConfirm: "asterdesk/session/manualContinuation/confirm",
     /** Validate and select a durable session from a reviewed host operation. */

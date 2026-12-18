@@ -58,13 +58,20 @@ async function harness(locale = "zh-CN") {
   };
 }
 
-test("returned and cancelled deliveries leave chat even when that worker starts another task", async () => {
+test("returned and cancelled deliveries stay visible as compact status pills without stop controls", async () => {
   for (const locale of Object.keys(catalogs)) {
     const h = await harness(locale);
-    for (const status of ["completed", "cancelled"]) {
-      const html = h.render(summary(status), false, [{id:"worker"}], {}, {worker:true});
-      assert.doesNotMatch(html, /assistant-work-pill|<button/, locale);
-    }
+    const doneHtml = h.render(summary("completed"), false, [{id:"worker"}], {}, {worker:true});
+    assert.match(doneHtml, /assistant-work-pill/, locale);
+    assert.match(doneHtml, /data-state="returned"/, locale);
+    assert.match(doneHtml, /lucide-circle-check/, locale);
+    assert.doesNotMatch(doneHtml, /assistant-work-inline-action/, locale);
+
+    const cancelledHtml = h.render(summary("cancelled"), false, [{id:"worker"}], {}, {worker:true});
+    assert.match(cancelledHtml, /assistant-work-pill/, locale);
+    assert.match(cancelledHtml, /data-state="cancelled"/, locale);
+    assert.match(cancelledHtml, /lucide-circle-alert/, locale);
+    assert.doesNotMatch(cancelledHtml, /assistant-work-inline-action/, locale);
   }
 });
 
@@ -144,13 +151,16 @@ test("work pills expose inline stop while active, live permission wait highlight
   assert.match(livePermission, />停止</);
 
   const returned = h.render(summary("completed"), false, liveSession);
-  assert.doesNotMatch(returned, /assistant-work-pill/);
+  assert.match(returned, /assistant-work-pill/);
+  assert.match(returned, /data-state="returned"/);
+  assert.match(returned, />已完成</);
   assert.match(running, /data-assistant-work-followup="1"/);
   assert.doesNotMatch(returned, />补充</);
   assert.doesNotMatch(returned, />停止</);
 
   // Deleted worker sessions never expose stop or follow-up hooks.
   const deletedReturned = h.render(summary("completed"), false, []);
+  assert.match(deletedReturned, /assistant-work-pill/);
   assert.doesNotMatch(deletedReturned, /data-assistant-work-followup="1"/);
   assert.doesNotMatch(deletedReturned, />停止</);
 

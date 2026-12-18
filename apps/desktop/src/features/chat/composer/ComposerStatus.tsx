@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type UIEvent, type WheelEvent } from "react";
+import { Bot } from "lucide-react";
 import { QueuedPromptActionIcon, QueuedPromptList, QueuedPromptRow } from "@asterdesk/chat-ui/transcript";
 import type { TFunction } from "i18next";
 import { TooltipButton } from "../../../components/ui";
@@ -7,6 +8,8 @@ import {
   IconX,
 } from "../../../components/icons";
 import type { ComposerDropItem } from "../../../lib/composer-drop";
+import type { QueuedCollaborationMessage } from "../../../lib/queued-collaboration";
+import { useQueuedCollaborationMessages } from "./hooks/useQueuedCollaborationMessages";
 import {
   canReorderQueuedPrompt,
   QUEUE_DRAG_MIME,
@@ -45,7 +48,12 @@ function snapQueuedPromptScroll(element: HTMLDivElement, behavior: ScrollBehavio
 
 export type ComposerStatusProps = {
   t: TFunction;
+  sessionId?: string;
+  isRunning?: boolean;
+  isAssistantSession?: boolean;
   queuedPrompts: readonly QueuedPrompt[];
+  queuedCollaborationMessages?: readonly QueuedCollaborationMessage[];
+  cancelQueuedCollaboration?: (messageId: string) => Promise<void>;
   queuePaused?: "context-too-large" | "context-compaction-failed";
   compactContext: () => Promise<void>;
   removeQueuedPrompt: (id: string) => void;
@@ -63,7 +71,12 @@ export type ComposerStatusProps = {
 
 export function ComposerStatus({
   t,
+  sessionId,
+  isRunning = false,
+  isAssistantSession = false,
   queuedPrompts: allQueuedPrompts,
+  queuedCollaborationMessages: externalCollaborationMessages,
+  cancelQueuedCollaboration: externalCancelCollaboration,
   queuePaused,
   compactContext,
   removeQueuedPrompt,
@@ -78,6 +91,14 @@ export function ComposerStatus({
   insertDroppedDirectoryPaths,
   dismissDroppedDirectories,
 }: ComposerStatusProps) {
+  const observedCollaboration = useQueuedCollaborationMessages({
+    sessionId,
+    isRunning,
+    enabled: externalCollaborationMessages === undefined && Boolean(sessionId && !isAssistantSession),
+  });
+  const collaborationItems = externalCollaborationMessages ?? observedCollaboration.items;
+  const cancellingCollaborationIds = observedCollaboration.cancellingIds;
+  const cancelCollaborationMessage = externalCancelCollaboration ?? observedCollaboration.cancelMessage;
   // Ctrl+Enter and Send now stay invisible while their transport is in flight;
   // an ambiguous/delivered receipt becomes visible again for reconciliation.
   const queuedPrompts = useMemo(
@@ -228,7 +249,7 @@ export function ComposerStatus({
           </button>
         </div>
       ) : null}
-      {queuedPrompts.length ? (
+      {queuedPrompts.length || collaborationItems.length ? (
         <QueuedPromptList
           ref={queueScrollRef}
           reordering={dragging}
@@ -371,16 +392,63 @@ export function ComposerStatus({
               />
             );
           })}
-          <div
-            className="composer-queued-prompts-drop-end"
-            data-testid="queued-prompt-drop-end"
-            aria-hidden="true"
-            onDragOver={(event) => {
-              const last = queuedPrompts.at(-1);
-              if (last) previewDrop(event, last.id, "after");
-            }}
-            onDrop={dropAfterLast}
-          />
+          {collaborationItems.map((item) => {
+            const senderLabel = item.senderTitle
+              ? t("chat.queuedFromSender", { name: item.senderTitle })
+              : t("chat.queuedFromAssistant");
+            const preview = item.preview || t("chat.queuedPromptEmpty");
+            const cancelling = cancellingCollaborationIds.has(item.messageId);
+            return (
+              <QueuedPromptRow
+                key={`collab:${item.messageId}`}
+                data-queued-source="collaboration"
+                aria-busy={cancelling}
+                dragHandle={(
+                  <span className="composer-queued-prompt-action" aria-hidden="true">
+                    <Bot size={14} strokeWidth={1.75} />
+                  </span>
+                )}
+                summaryTitle={`${senderLabel} · ${preview}`}
+                summary={<>
+                  <span role="status">{senderLabel} · </span>
+                  {preview}
+                </>}
+                actions={(
+                  <TooltipButton
+                    type="button"
+                    className="composer-queued-prompt-action composer-queued-prompt-remove"
+                    tooltip={t("chat.cancelQueuedCollaboration")}
+                    ariaLabel={t("chat.cancelQueuedCollaboration")}
+                    disabled={cancelling}
+                    aria-disabled={cancelling}
+                    onPointerDown={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                    }}
+                    onClick={(event) => {
+                      event?.preventDefault?.();
+                      event?.stopPropagation?.();
+                      void cancelCollaborationMessage(item.messageId);
+                    }}
+                  >
+                    <QueuedPromptActionIcon action="remove" />
+                  </TooltipButton>
+                )}
+              />
+            );
+          })}
+          {queuedPrompts.length ? (
+            <div
+              className="composer-queued-prompts-drop-end"
+              data-testid="queued-prompt-drop-end"
+              aria-hidden="true"
+              onDragOver={(event) => {
+                const last = queuedPrompts.at(-1);
+                if (last) previewDrop(event, last.id, "after");
+              }}
+              onDrop={dropAfterLast}
+            />
+          ) : null}
         </QueuedPromptList>
       ) : null}
       {enhancementError ? (

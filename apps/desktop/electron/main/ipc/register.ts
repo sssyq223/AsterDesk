@@ -63,6 +63,7 @@ export type RegisterIpcDependencies = {
    */
   getBackendRouter?: () => BackendRouter | null;
   drainSessionCollaboration: () => Promise<void>;
+  cancelQueuedCollaboration?: (sessionId: string, messageId: string) => Promise<{ sessionId: string; messageId: string; cancelled: boolean }>;
   getNotificationViewingSessionId: () => string | null;
   setNotificationViewingSessionId: (sessionId: string | null) => void;
   dismissNativeInteractiveNotification?: (requestId: string) => void;
@@ -314,6 +315,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     acquireSessionOperation,
     stripWinLongPrefix,
     releaseBrowserSession: (sessionId, reason) => browserHost.disposeSession(sessionId, reason),
+    cancelQueuedCollaboration: dependencies.cancelQueuedCollaboration,
   });
   registerSettingsIpc({
     registrar,

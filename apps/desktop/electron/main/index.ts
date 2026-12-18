@@ -1016,6 +1016,7 @@ function registerIpc() {
     visibleSession: pluginServices.visibleSession,
     assistantController,
     drainSessionCollaboration: sessionCollaboration.drain,
+    cancelQueuedCollaboration: sessionCollaboration.cancelQueued,
     traySessions: state.applicationLifecycle!.traySessions,
     ipcMain,
     getMainWindow: () => state.mainWindow,

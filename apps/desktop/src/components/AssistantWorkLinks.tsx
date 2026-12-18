@@ -1,12 +1,11 @@
 import { observeSessionCollaboration } from "../features/sessions/session-collaboration-reader";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CircleAlert, CircleCheck, LoaderCircle, ChevronRight, CircleHelp, PauseCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { SessionCollaborationSummary } from "@asterdesk/shared";
 import { api } from "../lib/api";
 import { useAppStore } from "../stores/app-store";
 import {
-  isHistoricalWork,
   assistantWorkMeta,
   assistantWorkState,
   assistantWorkTitle,
@@ -27,7 +26,7 @@ export function AssistantWorkLinks({ links, onVisibility }: { links: AssistantWo
   return links.map(link => <WorkLink key={link.messageId} link={link} onVisibility={onVisibility} />);
 }
 
-function WorkLink({ link, onVisibility }: { link: AssistantWorkLink } & Visibility) {
+function WorkLink({ link }: { link: AssistantWorkLink } & Visibility) {
   const { t } = useTranslation();
   const [summary, setSummary] = useState<SessionCollaborationSummary>();
   const [failedRead, setFailedRead] = useState(false);
@@ -99,13 +98,6 @@ function WorkLink({ link, onVisibility }: { link: AssistantWorkLink } & Visibili
     ? nowMs - activeSinceRef.current
     : 0;
   const elapsedSuffix = elapsedMs >= 5_000 ? ` · ${formatWorkElapsed(elapsedMs)}` : "";
-  const hidden = isHistoricalWork(state) && !(link.keepCompleted && (state === "returned" || state === "cancelled"));
-  useLayoutEffect(() => {
-    if (!hidden || !onVisibility) return;
-    onVisibility(link.messageId, true);
-    return () => onVisibility(link.messageId, false);
-  }, [hidden, link.messageId, onVisibility]);
-  if (hidden) return null;
   const failed = ["failed", "cancelled", "interrupted", "unavailable", "waiting_permission"].includes(state);
   const baseLabel = t({
     loading: "sessionCollaboration.loading",

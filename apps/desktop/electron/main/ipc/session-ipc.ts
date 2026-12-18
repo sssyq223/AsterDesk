@@ -110,6 +110,7 @@ export type SessionIpcDependencies = {
   acquireSessionOperation: (sessionId: string) => Promise<() => void>;
   stripWinLongPrefix: (path: string) => string;
   releaseBrowserSession?: (sessionId: string, reason?: "project-move") => void;
+  cancelQueuedCollaboration?: (sessionId: string, messageId: string) => Promise<{ sessionId: string; messageId: string; cancelled: boolean }>;
 };
 
 export function registerSessionIpc({
@@ -127,6 +128,7 @@ export function registerSessionIpc({
   acquireSessionOperation,
   stripWinLongPrefix,
   releaseBrowserSession,
+  cancelQueuedCollaboration,
 }: SessionIpcDependencies): void {
   let host: HostProcess | null = null;
   let sidecar: AgentSidecar | null = null;
@@ -362,6 +364,24 @@ export function registerSessionIpc({
       throw Object.assign(new Error("messageId must be a non-empty string of at most 256 characters"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
     }
     return readSessionCollaboration(host, sidecar, sessionId, messageId);
+  });
+  handle(IPC.invoke.sessionCollaborationCancelQueued, async (input?: { sessionId?: unknown; messageId?: unknown }) => {
+    if (!host) throw new Error("host unavailable");
+    if (!cancelQueuedCollaboration) throw new Error("session collaboration unavailable");
+    const sessionId = typeof input?.sessionId === "string" ? input.sessionId.trim() : "";
+    rejectNativeMutation(sessionId, "collaboration");
+    if (!sessionId || sessionId.length > 256) {
+      throw Object.assign(new Error("sessionId must be a non-empty string of at most 256 characters"), {
+        errorCode: ErrorCodes.INVALID_ARGUMENT,
+      });
+    }
+    const messageId = typeof input?.messageId === "string" ? input.messageId.trim() : "";
+    if (!messageId || messageId.length > 256) {
+      throw Object.assign(new Error("messageId must be a non-empty string of at most 256 characters"), {
+        errorCode: ErrorCodes.INVALID_ARGUMENT,
+      });
+    }
+    return cancelQueuedCollaboration(sessionId, messageId);
   });
   handle(IPC.invoke.sessionOpen, async (rawSessionId: string) => {
     if (!host) throw new Error("host unavailable");

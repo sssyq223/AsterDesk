@@ -662,6 +662,8 @@ export const api = {
     invoke<{ message: UiMessage | null }>(IPC.invoke.sessionGetMessage, { id: sessionId, messageId }),
   getSessionCollaboration: (sessionId: string, messageId?: string) =>
     invoke<SessionCollaborationSummary>(IPC.invoke.sessionCollaboration, { sessionId, ...(messageId ? { messageId } : {}) }),
+  cancelQueuedCollaborationMessage: (sessionId: string, messageId: string) =>
+    invoke<{ sessionId: string; messageId: string; cancelled: boolean }>(IPC.invoke.sessionCollaborationCancelQueued, { sessionId, messageId }),
   getManualContinuationCandidates: (input: ManualContinuationRequest) =>
     invoke<ManualContinuationCandidates>(IPC.invoke.manualContinuationCandidates, input),
   confirmManualContinuation: (input: ManualContinuationConfirmation) =>

@@ -614,6 +614,24 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
       await drain();
       deps.onChanged();
     },
+    /** User-initiated cancel of a single queued incoming collaboration message; never interrupts an already-running turn. */
+    async cancelQueued(sessionId: string, messageId: string): Promise<{ sessionId: string; messageId: string; cancelled: boolean }> {
+      const host = deps.getHost();
+      if (!host) fail("INTERNAL", "Host is unavailable");
+      const { message } = await host.call<{ message?: SessionCollaborationMessage | null }>(
+        "session.collaboration.message",
+        { messageId },
+      );
+      checkCurrent(host);
+      if (!message || message.targetSessionId !== sessionId) {
+        fail("NOT_FOUND", "Queued collaboration message not found for session");
+      }
+      if (message.status !== "queued") {
+        return { sessionId, messageId, cancelled: false };
+      }
+      await cancel(host, { sessionId, messageId });
+      return { sessionId, messageId, cancelled: true };
+    },
     drain,
   };
 }
