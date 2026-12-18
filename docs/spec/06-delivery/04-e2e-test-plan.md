@@ -10670,10 +10670,16 @@ This test plan spec is accepted when:
   running/error/denied state.
 - Fork-family tools show the GitFork branch icon instead of the generic tool
   glyph.
-- For a completed command summary beside Chinese action labels, verify the
-  terminal outline is vertically centred on the text ink at 100%, 125% and
-  150% Appearance font scale. Keep its 15px scaled box and other tool glyphs
-  unchanged. Isolated Chromium coverage: `tool-run-icon-align-browser.test.mjs`.
+- For completed command summaries and their expanded command rows beside
+  Chinese action labels, verify the terminal SVG box and label line box share
+  a vertical centre at 100%, 125% and 150% Appearance font scale. Check actual
+  rendered geometry rather than an estimated canvas-text baseline. Keep its
+  15px scaled box and other tool glyphs unchanged; its enlarged terminal frame
+  should reach the adjacent action text's top and bottom edges without clipping.
+  Isolated Chromium coverage:
+  `tool-run-icon-align-browser.test.mjs`. For a supplied transcript, import only
+  that session into an isolated profile, expand its command group, capture the
+  real summary and command rows, and repeat after reload without sending a turn.
 - Expanding a completed call reveals output before input. Both sections are
   independently copyable and capped with internal scrolling.
 - Reloading the session preserves the action label and argument hint instead of

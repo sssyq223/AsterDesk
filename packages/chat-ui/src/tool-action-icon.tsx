@@ -55,22 +55,20 @@ function glyphBox(size: number): CSSProperties {
   return { width: box, height: box, flex: "none" };
 }
 
-/** Softer terminal outline with a separated prompt/cursor for run rows.
- * Offset its closed frame to meet the label's optical centre in the prose row.
- */
+/** Fill the tool slot with a terminal outline at the action text's height. */
 function TerminalGlyph({ size }: { size: number }) {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
       width={size}
       height={size}
-      viewBox="0 0 24 24"
+      viewBox="1 1 22 22"
       fill="none"
       stroke="currentColor"
       strokeWidth={1.75}
       strokeLinecap="round"
       strokeLinejoin="round"
-      style={{ ...glyphBox(size), transform: "translateY(calc(1px * var(--font-scale, 1)))" }}
+      style={glyphBox(size)}
       aria-hidden
     >
       <rect x="3" y="3.5" width="18" height="17" rx="4.5" />
@@ -123,10 +121,8 @@ export function ToolActionIcon({ tool, size = 15 }: { tool?: ToolIconSource; siz
   }
   const browserAction = getBrowserToolAction(toolName, toolArgs);
   if (browserAction) return <SiteGlyph favicon={getBrowserToolFavicon(toolResult)} size={glyphSize} />;
-  /* The bespoke outline stays: it is the mark this row is recognised by, and a
-     Lucide square-terminal reads as a generic app window at 15px. The frame is
-     18x17 in the 24-unit grid, one unit shorter than the file and search marks
-     beside it, which is inside the tolerance that keeps one optical size. */
+  /* The tighter viewBox gives the terminal frame the text's painted height
+     while retaining the same 15px slot as the other action glyphs. */
   if (action === "run") return <TerminalGlyph size={glyphSize} />;
   const Glyph = ACTION_GLYPHS[action] ?? Wrench;
   return <Glyph size={glyphSize} strokeWidth={1.75} aria-hidden style={glyphBox(glyphSize)} />;

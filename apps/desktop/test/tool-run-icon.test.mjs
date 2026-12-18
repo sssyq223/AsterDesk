@@ -18,10 +18,9 @@ test("run tools use a distinct terminal glyph while other action icons stay dist
   assert.match(source, /if \(processAction === "start"\) return <SquarePlay/);
 });
 
-test("command terminal draws its own centred outline at the row's icon size", () => {
+test("command terminal fills its existing slot with a larger outline", () => {
   assert.match(source, /function TerminalGlyph\(\{ size \}: \{ size: number \}\)/);
-  // The frame is the glyph's own shape, drawn on the shared 24-unit grid: an
-  // 18x17 rounded box at (3, 3.5) with a chevron prompt and a cursor stroke.
+  // Crop the original outline's unused padding rather than widening the slot.
   assert.match(source, /<rect x="3" y="3\.5" width="18" height="17" rx="4\.5" \/>/);
   assert.match(source, /<path d="m7\.5 8\.5 3 3-3 3" \/>/);
   assert.match(source, /<path d="M14 15h3" \/>/);
@@ -30,15 +29,15 @@ test("command terminal draws its own centred outline at the row's icon size", ()
   // mix 1.5 and 1.75 hairlines.
   assert.match(source, /strokeWidth=\{1\.75\}/);
   const markup = renderToStaticMarkup(createElement(ToolActionIcon, { tool: { toolName: "Bash" } }));
+  assert.match(markup, /viewBox="1 1 22 22"/);
   assert.match(markup, /<svg[^>]*\bwidth="15"[^>]*\bheight="15"/);
   assert.match(markup, /<rect x="3" y="3\.5" width="18" height="17" rx="4\.5"/);
   assert.doesNotMatch(markup, /width="18" height="18"/);
 });
 
-test("only the command terminal receives the optical alignment offset", () => {
+test("tool glyphs leave vertical centring to their row layout", () => {
   const render = toolName => renderToStaticMarkup(createElement(ToolActionIcon, { tool: { toolName } }));
-  assert.match(render("Bash"), /transform:translateY\(calc\(1px \* var\(--font-scale, 1\)\)\)/);
-  for (const toolName of ["Write", "Read", "Grep", "UnknownTool"]) {
+  for (const toolName of ["Bash", "Write", "Read", "Grep", "UnknownTool"]) {
     assert.doesNotMatch(render(toolName), /transform:/);
   }
 });

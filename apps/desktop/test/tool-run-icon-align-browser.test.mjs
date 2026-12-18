@@ -13,7 +13,7 @@ const browser = process.env.ASTERDESK_TEST_BROWSER ??
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const modulePath = (relative) => JSON.stringify(fileURLToPath(new URL(relative, import.meta.url)).replaceAll("\\", "/"));
 
-test("command summary terminal is optically centred beside its label", {
+test("command terminal stays centred in summary and individual row label boxes", {
   skip: !existsSync(browser) && "Set ASTERDESK_TEST_BROWSER to an installed Chromium browser",
   timeout: 90000,
 }, async (t) => {
@@ -31,24 +31,24 @@ test("command summary terminal is optically centred beside its label", {
         host.className = 'thread-content';
         host.style.setProperty('--font-scale', scale);
         document.body.append(host);
-        flushSync(() => createRoot(host).render(
-          <div className="tool-activity-group"><button className="tool-activity-header">
+        flushSync(() => createRoot(host).render(<>
+          <div className="tool-activity-group"><button className="tool-activity-header" data-case="summary">
             <span className="tool-activity-icon"><ToolActionIcon tool={{ toolName: 'Bash' }} /></span>
-            <span className="tool-activity-label">已运行命令、已写入文件、已执行脚本</span>
+            <span className="tool-activity-label chat-tool-label">已运行命令、已查看图片、已执行脚本</span>
           </button></div>
-        ));
-        const svg = host.querySelector('svg');
-        const label = host.querySelector('.tool-activity-label');
-        const style = getComputedStyle(label);
-        const canvas = document.createElement('canvas').getContext('2d');
-        canvas.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
-        const m = canvas.measureText(label.textContent);
-        const box = label.getBoundingClientRect();
-        const baseline = box.top + (parseFloat(style.lineHeight) - m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2 + m.fontBoundingBoxAscent;
-        const inkCentre = baseline - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
-        const glyph = svg.getBoundingClientRect();
-        rows.push({ scale, delta: (glyph.top + glyph.bottom) / 2 - inkCentre,
-          width: glyph.width, height: glyph.height });
+          <div className="tool-row"><div className="tool-row-head is-run"><button className="tool-row-header" data-case="row">
+            <span className="tool-row-icon"><ToolActionIcon tool={{ toolName: 'Bash' }} /></span>
+            <span className="tool-row-name">已运行命令</span>
+            <span className="tool-row-summary">Get-ChildItem -LiteralPath C:\\fixture</span>
+          </button></div></div>
+        </>));
+        for (const header of host.querySelectorAll('[data-case]')) {
+          const glyph = header.querySelector('svg').getBoundingClientRect();
+          const label = header.querySelector('.tool-activity-label, .tool-row-name').getBoundingClientRect();
+          rows.push({ scale, kind: header.dataset.case,
+            delta: (glyph.top + glyph.bottom - label.top - label.bottom) / 2,
+            width: glyph.width, height: glyph.height });
+        }
       }
       document.getElementById('results').textContent = JSON.stringify(rows);
     `);
@@ -75,10 +75,10 @@ test("command summary terminal is optically centred beside its label", {
     const rows = JSON.parse(raw);
     assert.equal(rows.error, undefined, rows.error);
     t.diagnostic(JSON.stringify(rows));
-    assert.equal(rows.length, 3);
+    assert.equal(rows.length, 6);
     for (const row of rows) {
-      assert.ok(Math.abs(row.delta) <= 0.75 * row.scale,
-        `scale ${row.scale}: terminal is ${row.delta}px from the text ink centre`);
+      assert.ok(Math.abs(row.delta) <= 0.1,
+        `${row.kind} at scale ${row.scale}: terminal is ${row.delta}px from the label centre`);
       assert.equal(row.width, 15 * row.scale);
       assert.equal(row.height, 15 * row.scale);
     }
