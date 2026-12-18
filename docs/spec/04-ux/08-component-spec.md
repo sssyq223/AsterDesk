@@ -4365,3 +4365,26 @@ stream events still apply immediately with animation-frame paint batching. Date
 formatters may be shared across renders, but Today/Yesterday labels must remain
 relative to the current day. Preserve queued-turn visibility, idempotency,
 uncertain-send recovery and message-order semantics.
+
+
+### Compact personal-assistant work cards
+
+A delegated work card displays only its task summary, exact receipt state and
+available elapsed time. Model/project metadata and independent action buttons
+are absent from the card, its tooltip and accessible name. An explicit task name
+wins; otherwise summarize the original receipt-bound instructions, not a mutable
+model-named worker session. Legacy records retain meaningful title fallbacks.
+
+Clicking or activating the card opens a native modal task-details dialog, not
+immediate navigation. The dialog shows the model when available, task text and
+exact result/error when present. Its execution-session entry opens the ordinary
+worker conversation for the full process, permissions and report. Closing or
+Escape restores focus to the card and does not stop execution. Tab stays within
+the dialog; switching the owner conversation closes it and any nested hand-back.
+
+Stop is available only for an existing active worker and requires explicit
+confirmation; cancelling confirmation does nothing. Failed stop/navigation stays
+observable. Status-read retry and interrupted-task manual hand-back live in the
+details, preserving the exact original owner, message and turn guards. Opening
+or closing details neither re-dispatches work nor changes task acceptance,
+permissions, receipt polling, cancellation or persisted history semantics.

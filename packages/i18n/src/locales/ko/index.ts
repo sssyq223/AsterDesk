@@ -211,6 +211,13 @@ export const ko = {
     hoverCardBranchAria: "브랜치 {{name}}",
   },
   sessionCollaboration: {
+    workDetails: "작업 상세",
+    workDetailsAria: "{{name}} · {{status}} · 작업 상세 보기",
+    workModel: "모델: {{model}}",
+    workOpenSession: "실행 세션 보기",
+    workProcessHint: "도구 활동, 권한 요청 및 전체 보고서는 실행 세션에서 확인하세요.",
+    workStopConfirm: "중지 확인",
+    workStopWarning: "이 작업 세션의 현재 실행을 중지할까요? 완료된 작업과 기록은 유지됩니다.",
     handbackOpen: "계속 작업 보고서 선택",
     handbackConfirm: "도우미에게 반환 (검토 대기)",
     handbackSelect: "완료된 보고서를 선택하세요",

@@ -376,6 +376,13 @@ export const zhTW = {
     hoverCardBranchAria: "分支 {{name}}",
   },
   sessionCollaboration: {
+    workDetails: "任務詳情",
+    workDetailsAria: "{{name}} · {{status}} · 查看任務詳情",
+    workModel: "執行模型：{{model}}",
+    workOpenSession: "查看執行工作階段",
+    workProcessHint: "工具呼叫、權限請求及完整報告可在執行工作階段中查看。",
+    workStopConfirm: "確認停止",
+    workStopWarning: "停止這個工作階段目前的執行？已完成的工作與歷程記錄會保留。",
     handbackOpen: "選擇續做報告",
     handbackConfirm: "交回助理（待驗收）",
     handbackSelect: "請選擇一份已完成的報告",

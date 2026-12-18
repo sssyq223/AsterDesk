@@ -4,6 +4,7 @@ import { register } from 'node:module';
 import { readFileSync } from 'node:fs';
 register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
 const { assistantWorkLink, assistantWorkLinks, assistantWorkMeta, assistantWorkState, assistantWorkTitle, hasRunningAssistantWork } = await import('../src/lib/assistant-work-links.ts');
+const { assistantWorkCardTitle } = await import('../src/lib/assistant-work-links.ts');
 const { readSessionCollaboration } = await import('../electron/main/services/session-collaboration.ts');
 const receipt={accepted:true,action:'send',messageId:'receipt-1',sessionId:'worker',status:'running'};
 const message={role:'tool',toolName:'plugin_pi_session_orchestrator_SessionTask',toolArgs:{action:'send',kind:'task'},toolResult:{content:[{type:'text',text:JSON.stringify(receipt)}],details:receipt,isError:false}};
@@ -80,6 +81,19 @@ test('reused workers keep independent receipt titles and legacy fallbacks', () =
  assert.equal(assistantWorkTitle(legacy, 'Summary title', 'Session title'), 'Summary title');
  assert.equal(assistantWorkTitle(legacy, undefined, 'Session title'), 'Session title');
  assert.equal(assistantWorkTitle(legacy), '已安排工作');
+});
+
+test('unnamed task summaries come from original text and never mutable model identities', () => {
+ const link = assistantWorkLink({...message, toolArgs:{action:'send',text:'  整理 Windows 常用快捷键\n完成后通知我。  '}});
+ assert.equal(link.taskText, '整理 Windows 常用快捷键\n完成后通知我。');
+ assert.equal(assistantWorkCardTitle(link, 'cn:model-id', 'model-id', ['model-id']), '整理 Windows 常用快捷键 完成后通知我。');
+ assert.equal(assistantWorkCardTitle({...link,taskTitle:'Explicit name'}), 'Explicit name');
+ assert.equal(assistantWorkCardTitle({...link,taskText:'😀'.repeat(70)}), '😀'.repeat(64)+'…');
+ const legacy = {...link,taskText:undefined};
+ assert.equal(assistantWorkCardTitle(legacy, 'cn:model-id', 'model-id', ['model-id']), undefined);
+ assert.equal(assistantWorkCardTitle(legacy, 'Old task', 'model-id', ['model-id']), 'Old task');
+ assert.equal(assistantWorkCardTitle({...link,taskText:'\u202e\u0000'}, undefined, undefined), undefined);
+ assert.equal(assistantWorkLink({...message, toolArgs:{action:'send',text:{bad:true}}}).taskText, undefined);
 });
 
 

@@ -211,6 +211,13 @@ export const tr = {
     hoverCardBranchAria: "Dal {{name}}",
   },
   sessionCollaboration: {
+    workDetails: "Görev ayrıntıları",
+    workDetailsAria: "{{name}} · {{status}} · Görev ayrıntılarını görüntüle",
+    workModel: "Model: {{model}}",
+    workOpenSession: "Yürütme oturumunu görüntüle",
+    workProcessHint: "Araç etkinliği, izinler ve tam rapor için yürütme oturumunu açın.",
+    workStopConfirm: "Durdurmayı onayla",
+    workStopWarning: "Bu çalışma oturumunun mevcut yürütmesi durdurulsun mu? Tamamlanan işler ve geçmiş korunacaktır.",
     handbackOpen: "Devam raporunu seç",
     handbackConfirm: "Asistana geri gönder (inceleme bekliyor)",
     handbackSelect: "Tamamlanmış bir rapor seçin",

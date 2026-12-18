@@ -381,6 +381,13 @@ export const en = {
     hoverCardBranchAria: "Branch {{name}}",
   },
   sessionCollaboration: {
+    workDetails: "Task details",
+    workDetailsAria: "{{name}} · {{status}} · View task details",
+    workModel: "Model: {{model}}",
+    workOpenSession: "View execution session",
+    workProcessHint: "Open the execution session for tool activity, permissions and the complete report.",
+    workStopConfirm: "Confirm stop",
+    workStopWarning: "Stop this worker's current execution? Completed work and its history will be kept.",
     handbackOpen: "Choose continuation report",
     handbackConfirm: "Send back to assistant (pending review)",
     handbackSelect: "Select an exact completed report",

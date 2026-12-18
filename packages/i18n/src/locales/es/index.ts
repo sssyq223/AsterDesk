@@ -202,6 +202,13 @@ export const es = {
     "hoverCardBranchAria": "Rama {{name}}"
   },
   "sessionCollaboration": {
+    workDetails: "Detalles de la tarea",
+    workDetailsAria: "{{name}} · {{status}} · Ver detalles de la tarea",
+    workModel: "Modelo: {{model}}",
+    workOpenSession: "Ver sesión de ejecución",
+    workProcessHint: "Abre la sesión de ejecución para ver las herramientas, los permisos y el informe completo.",
+    workStopConfirm: "Confirmar detención",
+    workStopWarning: "¿Detener la ejecución actual de esta sesión? Se conservarán el trabajo completado y el historial.",
     handbackOpen: "Elegir informe de continuación",
     handbackConfirm: "Devolver al asistente (pendiente de revisión)",
     handbackSelect: "Seleccionar un informe completado",

@@ -6,9 +6,8 @@ import type { SessionCollaborationSummary } from "@asterdesk/shared";
 import { api } from "../lib/api";
 import { useAppStore } from "../stores/app-store";
 import {
-  assistantWorkMeta,
+  assistantWorkCardTitle,
   assistantWorkState,
-  assistantWorkTitle,
   scheduleBoundedCollaborationRead,
   type AssistantWorkLink,
 } from "../lib/assistant-work-links";
@@ -18,7 +17,7 @@ import {
   type AssistantWorkOverviewState,
 } from "../lib/assistant-work-overview";
 import "./assistant-work-links.css";
-import { ManualContinuationAction } from "./ManualContinuationAction";
+import { AssistantWorkDetails } from "./AssistantWorkDetails";
 
 type Visibility = { onVisibility?: (id: string, hidden: boolean) => void };
 
@@ -30,11 +29,10 @@ function WorkLink({ link }: { link: AssistantWorkLink } & Visibility) {
   const { t } = useTranslation();
   const [summary, setSummary] = useState<SessionCollaborationSummary>();
   const [failedRead, setFailedRead] = useState(false);
-  const [opening, setOpening] = useState(false);
-  const [openError, setOpenError] = useState("");
   const [retryNonce, setRetryNonce] = useState(0);
-  const [stopping, setStopping] = useState(false);
   const [nowMs, setNowMs] = useState(0);
+  const [detailsOwner, setDetailsOwner] = useState<string | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const activeSinceRef = useRef<number | null>(null);
   useEffect(() => {
     setSummary(undefined); setFailedRead(false);
@@ -115,53 +113,25 @@ function WorkLink({ link }: { link: AssistantWorkLink } & Visibility) {
   }[state]);
   const label = state === "returned" || state === "cancelled" ? baseLabel : `${baseLabel}${elapsedSuffix}`;
   const Icon = state === "returned" ? CircleCheck : state === "paused" ? PauseCircle : active ? LoaderCircle : failed ? CircleAlert : CircleHelp;
-  const title = assistantWorkTitle(link, summary?.title, session?.title);
-  const meta = assistantWorkMeta(title, session);
-  const originalTurnId = summary?.result?.messageId === link.messageId ? summary.result.turnId : undefined;
-  const canRetry = state === "unavailable" && Boolean(session);
-  const canStop = ["queued", "running", "retrying", "waiting_permission"].includes(state) && Boolean(session);
+  const title = assistantWorkCardTitle(link, summary?.title, session?.title, [session?.modelId, summary?.modelName, summary?.modelKey]) ?? t("sessionCollaboration.sessionTask");
   const canFollowUp = Boolean(owner) && Boolean(session);
-  const showHandback = state === "interrupted" && Boolean(owner);
+  useEffect(() => { setDetailsOwner(null); }, [owner, link.messageId, link.sessionId]);
   return <div className="assistant-work-links">
-    <div
-      className="assistant-work-pill"
-      data-state={state}
-      data-assistant-work-title={title}
-      data-assistant-work-followup={canFollowUp ? "1" : undefined}
-    >
-      <button type="button" className="assistant-work-link" disabled={opening} aria-label={`${title}${meta ? ` · ${meta}` : ""} · ${label}，打开工作会话`}
-        title={`${title}${meta ? ` · ${meta}` : ""} · ${label}`} onClick={() => {
-          setOpening(true); setOpenError("");
-          void useAppStore.getState().selectSession(link.sessionId).catch(() => setOpenError(t("sessionCollaboration.overviewOpenFailed")))
-            .finally(() => setOpening(false));
-        }}>
+    <div className="assistant-work-pill" data-state={state} data-assistant-work-title={title}
+      data-assistant-work-followup={canFollowUp ? "1" : undefined}>
+      <button ref={triggerRef} type="button" className="assistant-work-link" aria-haspopup="dialog"
+        aria-label={t("sessionCollaboration.workDetailsAria", { name: title, status: label })}
+        title={`${title} · ${label}`} onClick={() => setDetailsOwner(owner ?? null)}>
         <Icon size={16} className={active ? "assistant-work-spinner" : undefined} aria-hidden="true" />
         <span className="assistant-work-title">{title}</span>
-        {meta && <span className="assistant-work-meta">{meta}</span>}
         <span className="assistant-work-state">{label}</span><ChevronRight size={16} aria-hidden="true" />
       </button>
-      {canStop && (
-        <button type="button" className="assistant-work-inline-action" disabled={stopping}
-          aria-label={t("sessionCollaboration.stopWorkAria", { name: title })}
-          onClick={() => {
-            if (stopping) return;
-            setStopping(true); setOpenError("");
-            void useAppStore.getState().abortSession(link.sessionId)
-              .catch(() => setOpenError(t("sessionCollaboration.overviewStopFailed")))
-              .finally(() => { setStopping(false); setRetryNonce(value => value + 1); });
-          }}>
-          {stopping ? t("sessionCollaboration.stoppingWork") : t("sessionCollaboration.stopWork")}
-        </button>
-      )}
-      {canRetry && (
-        <button type="button" className="assistant-work-inline-action" onClick={() => { setFailedRead(false); setRetryNonce(value => value + 1); }}>
-          {t("sessionCollaboration.handbackRetry")}
-        </button>
-      )}
-      {showHandback && owner && <ManualContinuationAction inline key={`${owner}:${link.messageId}`} request={{
-        expectedSourceSessionId: owner, workerSessionId: link.sessionId, originalMessageId: link.messageId, originalTurnId: originalTurnId ?? null,
-      }} />}
     </div>
-    {openError && <span role="alert" className="assistant-work-error">{openError}</span>}
+    {owner && detailsOwner === owner && <AssistantWorkDetails key={`${owner}:${link.messageId}`}
+      link={link} owner={owner} title={title} label={label} state={state} summary={summary}
+      model={summary?.modelName || summary?.modelKey || session?.modelId}
+      sessionExists={Boolean(session)} onClose={() => setDetailsOwner(null)}
+      restoreFocus={() => triggerRef.current?.focus({ preventScroll: true })}
+      onRetry={() => { setFailedRead(false); setRetryNonce(value => value + 1); }} />}
   </div>;
 }

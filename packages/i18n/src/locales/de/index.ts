@@ -202,6 +202,13 @@ export const de = {
     "hoverCardBranchAria": "Zweig {{name}}"
   },
   "sessionCollaboration": {
+    workDetails: "Aufgabendetails",
+    workDetailsAria: "{{name}} · {{status}} · Aufgabendetails anzeigen",
+    workModel: "Modell: {{model}}",
+    workOpenSession: "Ausführungssitzung anzeigen",
+    workProcessHint: "Werkzeugaktivität, Berechtigungen und den vollständigen Bericht finden Sie in der Ausführungssitzung.",
+    workStopConfirm: "Stopp bestätigen",
+    workStopWarning: "Die aktuelle Ausführung dieser Arbeitssitzung stoppen? Abgeschlossene Arbeit und Verlauf bleiben erhalten.",
     handbackOpen: "Fortsetzungsbericht auswählen",
     handbackConfirm: "An Assistent zurückgeben (zur Prüfung)",
     handbackSelect: "Einen abgeschlossenen Bericht auswählen",

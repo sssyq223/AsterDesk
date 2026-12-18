@@ -376,6 +376,13 @@ export const zhCN = {
     hoverCardBranchAria: "分支 {{name}}",
   },
   sessionCollaboration: {
+    workDetails: "任务详情",
+    workDetailsAria: "{{name}} · {{status}} · 查看任务详情",
+    workModel: "执行模型：{{model}}",
+    workOpenSession: "查看执行会话",
+    workProcessHint: "工具调用、权限请求和完整报告可在执行会话中查看。",
+    workStopConfirm: "确认停止",
+    workStopWarning: "停止这个工作会话当前的执行？已完成的工作和历史记录会保留。",
     handbackOpen: "选择续做报告",
     handbackConfirm: "交回助手（待验收）",
     handbackSelect: "请选择一份已完成的报告",
