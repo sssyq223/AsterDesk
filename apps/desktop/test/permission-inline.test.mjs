@@ -201,6 +201,16 @@ test("asktool card is a stepwise, non-expiring composer question surface", () =>
     /\.asktool-option \.chat-choice-content \.asktool-option-mark \{[^}]*display: none/,
   );
   assert.match(messageStyleSource, /\.asktool-option \{[^}]*gap: 11px/);
+  // The number tile must stay visible against the card paper: a deeper tile
+  // fill and a stronger ink than the faint muted tone.
+  assert.match(
+    messageStyleSource,
+    /\.asktool-option-num \{[^}]*background: var\(--ds-tile-deep\)/,
+  );
+  assert.match(
+    messageStyleSource,
+    /\.asktool-option-num \{[^}]*color: var\(--ds-text-secondary\)/,
+  );
 });
 
 test("permission countdown uses its absolute receipt time", () => {

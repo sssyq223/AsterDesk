@@ -27,7 +27,8 @@ text.
 
 Options are quiet borderless rows (`transparent` fill, `--radius-sm`,
 6 px x 8 px padding, 36 px minimum height) that hover to `--ds-bg-hover`. Each
-row leads with a 22 px numbered tile (`--ds-tile`, tabular numerals) sitting
+row leads with a 22 px numbered tile (`--ds-tile-deep` fill so it stays
+distinct from the card paper, semibold `--ds-text-secondary` numerals) sitting
 11 px from the label, because the shared choice indicator is hidden in these
 rows. The selected option takes an 8% accent wash and fills its number tile
 with `--ds-accent` and `--ds-accent-foreground` numerals. Green is reserved
@@ -61,7 +62,7 @@ may wrap naturally without clipping.
 | Eyebrow / progress   | `--text-xs-plus`  | 11.5 px | medium     | Muted, question-mark glyph   |
 | Question text        | `--text-md-plus`  | 13.5 px | semibold   | Primary focal point          |
 | Option text          | `--text-md`       | 13 px   | medium     | Borderless row               |
-| Option number        | `--text-xs-plus`  | 11.5 px | medium     | 22 px tile, tabular numerals |
+| Option number        | `--text-xs-plus`  | 11.5 px | semibold   | 22 px tile, tabular numerals |
 | Custom input text    | `--text-md`       | 13 px   | —          | Matches option text          |
 | Decline button       | —                  | 24 px   | —          | Ghost close icon, top right  |
 | Action buttons       | `--text-md`       | 13 px   | medium     | 34 px pill height            |
