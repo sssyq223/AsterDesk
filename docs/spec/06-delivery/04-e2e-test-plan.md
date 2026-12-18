@@ -18077,7 +18077,9 @@ and busy rejection retains the slash draft without another host request.
   and supersede a delayed lookup with another user navigation. Pass the URL to
   `Read` in Ask mode, first denying and then allowing the permission request.
 - **Expected:** the composer and both message projections display the title;
-  canonical links survive draft/copy/send, without scratch-file writes. Repeated
+  canonical links survive draft/copy/send, without scratch-file writes.
+  In the default themes, verify both transcript links retain their chat icon,
+  use link blue without a pill, and underline on hover and keyboard focus. Repeated
   references remove independently. Missing/stale targets never replace the
   current conversation. Host-core uses its current data root, shows the resolved
   transcript in the external-path permission card and reads only the bounded

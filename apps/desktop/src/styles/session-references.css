@@ -1,14 +1,18 @@
-.chat-session-reference {
+a.chat-session-reference,
+.prose-chat a.chat-session-reference,
+.message-row.user .message-bubble .prose-chat a.chat-session-reference {
   display: inline-flex;
   align-items: baseline;
   gap: 4px;
   max-width: 100%;
-  padding-inline: 4px;
-  border-radius: var(--radius-sm);
-  color: var(--ds-accent);
-  background: var(--ds-tile-deep);
+  color: var(--ds-file-link);
   text-decoration: none;
   overflow-wrap: anywhere;
+
+  &:is(:hover, :focus-visible) {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
 }
 
 .chat-session-reference > svg {

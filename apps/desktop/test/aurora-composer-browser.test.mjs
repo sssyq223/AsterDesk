@@ -66,9 +66,16 @@ try {
   const baseline = () => ({ display: getComputedStyle(reference).display, background: getComputedStyle(reference).backgroundColor,
     color: getComputedStyle(reference).color, position: getComputedStyle(remove).position });
   const before = baseline();
-  document.documentElement.dataset.pluginTheme = 'plugin:local.aurora-scenic:aurora';
   const blue = document.createElement('span');
   blue.style.color = 'var(--ds-file-link)'; document.body.append(blue);
+  check(getComputedStyle(anchor).color === getComputedStyle(blue).color, 'base transcript must use link blue');
+  check(getComputedStyle(anchor).backgroundColor === 'rgba(0, 0, 0, 0)', 'base transcript link must be transparent');
+  check(anchor.querySelector('svg').getBoundingClientRect().width > 0, 'base transcript must retain its chat icon');
+  check(getComputedStyle(anchor).textDecorationLine === 'none', 'base link must rest without an underline');
+  anchor.focus();
+  check(getComputedStyle(anchor).textDecorationLine === 'underline', 'keyboard focus must underline the link');
+  anchor.blur();
+  document.documentElement.dataset.pluginTheme = 'plugin:local.aurora-scenic:aurora';
   for (const width of [460, 320]) {
     document.querySelector('.composer-shell').style.width = width + 'px';
     for (const node of [reference, anchor]) {
