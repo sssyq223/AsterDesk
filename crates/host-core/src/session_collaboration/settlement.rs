@@ -32,6 +32,7 @@ pub fn begin_turn(
             "CONFLICT: session message already claimed or settled"
         ));
     }
+    crate::team_conversations::plan::check_notification(db, &message.id, session_id)?;
     crate::team_conversations::wake::claim(db, &message)?;
     super::permissions::check_target(db, session_id, &message.permission_ceiling)?;
     super::task_grants::check_begin(db, &message, provider, model)?;
@@ -260,14 +261,21 @@ pub(super) fn cancel(db: &Database, input: &Value) -> Result<Value> {
 }
 
 /// Fence original work without replay. Unclaimed Host completion receipts remain
-/// queued for the existing outbox; normal turn_queue rows remain held by Agent Host.
+/// queued for the existing outbox. Indexed unclaimed team plan notifications
+/// also survive. Normal turn_queue rows remain held by Agent Host.
 pub fn recover(db: &Database) -> Result<()> {
     let tx = db.conn().unchecked_transaction()?;
     // Snapshot only newly interrupted operations before inserting any callbacks.
     let interrupted = db.conn()
         .prepare_cached(&format!("{} WHERE status='running'
             OR (status='queued' AND (kind!='completion' OR turn_id IS NOT NULL)
-                AND NOT EXISTS(SELECT 1 FROM turn_queue q WHERE q.session_message_id=session_collaboration_messages.id))
+                AND NOT EXISTS(SELECT 1 FROM turn_queue q WHERE q.session_message_id=session_collaboration_messages.id)
+                AND NOT (turn_id IS NULL AND EXISTS(
+                    SELECT 1 FROM kv notice JOIN team_dispatches d ON d.message_id=notice.key
+                    WHERE notice.ns='team.plan.notifications.v1'
+                    AND notice.key=session_collaboration_messages.id
+                    AND d.source_session_id=d.team_session_id
+                )))
             ORDER BY created_at,id", repository::SELECT))?
         .query_map([], repository::row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;

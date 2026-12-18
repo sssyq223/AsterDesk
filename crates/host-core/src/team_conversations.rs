@@ -321,6 +321,7 @@ pub(crate) fn awaiting_feedback(db: &Database, session_id: &str) -> Result<bool>
     )?)
 }
 
+pub(crate) mod plan;
 mod receipts;
 pub(crate) mod wake;
 pub(crate) use receipts::address;

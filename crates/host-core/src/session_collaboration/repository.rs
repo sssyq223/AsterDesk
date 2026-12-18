@@ -216,7 +216,11 @@ pub fn pending_callbacks(db: &Database, session_id: Option<&str>) -> Result<Vec<
             )
         )) OR (kind='message' AND EXISTS (
             SELECT 1 FROM team_dispatches d WHERE d.message_id=session_collaboration_messages.id
-              AND d.source_turn_id GLOB 'user:*' AND d.source_session_id=d.team_session_id
+              AND d.source_session_id=d.team_session_id AND (
+                d.source_turn_id GLOB 'user:*' OR EXISTS(
+                    SELECT 1 FROM kv notice WHERE notice.ns='team.plan.notifications.v1'
+                    AND notice.key=session_collaboration_messages.id
+                ))
         ) AND NOT EXISTS (
             SELECT 1 FROM turn_queue q WHERE q.session_message_id=session_collaboration_messages.id
         )))

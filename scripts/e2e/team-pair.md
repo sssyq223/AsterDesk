@@ -339,3 +339,40 @@ ordinary non-addressed collaboration semantics. No implementation files were
 changed by the review. This trial covers normal completion, while wait timeout,
 denied coordination, direct claim admission and one-source-turn wake consumption
 were checked with regression tests.
+
+## Shared-plan live acceptance on 2026-12-18 UTC
+
+An isolated new team used two existing attached members and
+cn:deepseek-v4.1-flash with thinking off. The synthetic task was to verify
+20 minus 3 and the fraction 17/20. No files or network tools were authorized.
+The first run used candidate 7468e8539 and exercised publishTeamPlan, wait
+and readTeamPlan. Publication succeeded, but one member treated readTeamPlan
+as a separate tool and claimed it was unavailable. The Leader repeated that
+claim even though the other member had successfully used the action. All
+computed values were correct. This is an instruction-following failure.
+
+The notification and tool description now identify readTeamPlan explicitly
+as an action of SessionTask and permit ToolSearch discovery. In the same
+conversation, a user follow-up supplied that explicit clarification. Both
+members then called SessionTask with action=readTeamPlan and returned the
+correct task and result. The Leader published one 35-character summary.
+This follow-up verifies action access and matching member tasks. It is not
+a fresh-team repeat of the new notification wording.
+
+| Observation | Initial publication | Clarified follow-up |
+| --- | ---: | ---: |
+| Tokens including cache | 127,581 | 104,997 |
+| Seconds including approvals | 71.289 | 37.482 |
+| Successful plan reads | 1 | 2 |
+| Member reply characters | 76 and 55 | 69 and 79 |
+| Leader reply characters | 53 | 35 |
+
+Both Host deltas match the assistant rows. Total trial spend was 232,578
+tokens. These are protocol acceptance trials, not evidence of lower token
+cost. The first two member replies exceeded their requested 40-character
+limit. The follow-up's three replies met the 80-character limit. Shared
+artifact file access and dependency handoff were verified offline with the
+production Host and tools in scripts/e2e-team-plan.mjs.
+
+Raw evidence remains in the isolated QA directory as plan-live-initial.json
+and plan-live-confirmed.json. No data from the user's running desktop was used.

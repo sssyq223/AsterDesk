@@ -524,3 +524,19 @@ test("receipt projection preserves paused business outcome", async()=>{
  const summary=await readSessionCollaboration({call:async()=>({message:{id:"task",targetSessionId:"worker",targetTitle:"Worker",status:"completed",taskOutcome:outcome}})},null,"worker","task");
  assert.equal(summary.result.status,"completed");assert.deepEqual(summary.result.taskOutcome,outcome);
 });
+
+test("team plan operations derive identity from the active plugin turn", async () => {
+  const host=createHost("plan", method=>method==="team.plan.publish"?{dispatches:[],revision:{version:1}}:{current:null,versions:[]});
+  const {service}=createService({host,activeTurns:{"source-session":"turn-1"}});
+  const pluginContext={pluginId:"demo-plugin",sessionId:"source-session",turnId:"turn-1",invocationId:"i"};
+  const args={expectedVersion:0,idempotencyKey:"p1",plan:{goal:"Review"},sourceSessionId:"forged"};
+  const result=await service.invoke({operation:"team/plan/publish",source:"plugin",args:[args],pluginContext});
+  assert.equal(result.revision.version,1);
+  assert.deepEqual(methodCalls(host,"team.plan.publish")[0].params,{
+    pluginId:"demo-plugin",sourceSessionId:"source-session",sourceTurnId:"turn-1",
+    plan:args.plan,expectedVersion:0,idempotencyKey:"p1"
+  });
+  await service.invoke({operation:"team/plan/read",source:"plugin",args:[{}],pluginContext});
+  assert.equal(methodCalls(host,"team.plan.read")[0].params.sourceSessionId,"source-session");
+  await assert.rejects(service.invoke({operation:"team/plan/read",source:"plugin",args:[{}]}));
+});

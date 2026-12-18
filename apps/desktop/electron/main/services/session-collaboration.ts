@@ -447,6 +447,21 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
           return host.call("session.collaboration.result", {
             sessionId: text(data, "sessionId"), messageId: text(data, "messageId", false), turnId: text(data, "turnId", false),
           });
+        case "team/plan/read":
+          return host.call("team.plan.read", { ...sender(input), ...(data.version !== undefined ? {version:data.version} : {}) });
+        case "team/plan/publish": {
+          const context = sender(input);
+          const result = await host.call<{ dispatches: SessionCollaborationMessage[] }>("team.plan.publish", {
+            ...context, plan: data.plan, expectedVersion: data.expectedVersion,
+            idempotencyKey: text(data, "idempotencyKey"),
+          });
+          checkCurrent(host, input.signal);
+          const deliveries = [];
+          for (const receipt of result.dispatches) {
+            deliveries.push(await dispatchTeamReceipt(host, { dispatch: receipt }, input));
+          }
+          return { ...result, deliveries };
+        }
         case "team/summary/publish": {
           const context = sender(input);
           const result = await host.call("team.summary.publish", {

@@ -638,6 +638,17 @@ may carry an optional sibling `responseCharacterLimit` integer from 1 to
 are absent on older Hosts and grant no capabilities. Upgrade the Host and
 sidecar together because older sidecars reject unknown context fields.
 
+Host-internal team.plan.read accepts authenticated sourceSessionId and an
+optional positive version. It returns current and available versions.
+team.plan.publish accepts authenticated sourceSessionId/sourceTurnId/pluginId,
+expectedVersion, idempotencyKey and plan. Plan contains goal, acceptance,
+leaderId and tasks. Tasks contain id, assigneeId, brief, dependsOn and optional
+state (pending, running, completed, blocked). Publication returns revision,
+dispatches and replayed. Version conflicts return CONFLICT and changed retries
+return IDEMPOTENCY_CONFLICT. Old Hosts reject unsupported operations. The
+bundled Session Orchestrator exposes readTeamPlan and publishTeamPlan through
+plugin-only desktop.control operations. No renderer mutation channel is added.
+
 Host-internal session collaboration methods are additive to protocol v11 and
 are called by Electron main only after the reviewed plugin gateway has checked
 the plugin permission and active Agent tool invocation. They are not renderer

@@ -3208,6 +3208,7 @@ pub(crate) fn delete_session_records(db: &Database, id: &str) -> Result<bool> {
         .execute(params![id])?;
     if n > 0 {
         compaction_progress::clear(db, id)?;
+        crate::team_conversations::plan::clear(db, id)?;
     }
     Ok(n > 0)
 }

@@ -9,7 +9,7 @@ const rejectsCode = (code) => (error) => error.code === code;
 
 test("manifest and registration share the bounded reviewed tool schema", async (t) => {
   const h = await loadHarness(t);
-  assert.equal(manifest.version, "0.7.2-asterdesk.9");
+  assert.equal(manifest.version, "0.7.2-asterdesk.10");
   assert.equal(manifest.enabledByDefault, true);
   assert.equal(manifest.schemaVersion, 1);
   assert.equal(manifest.id, "pi.session-orchestrator");
@@ -19,7 +19,7 @@ test("manifest and registration share the bounded reviewed tool schema", async (
   assert.equal(h.registered.tool.description, descriptor.description);
   assert.equal(descriptor.risk, "high");
   assert.deepEqual(descriptor.schema.properties.action.enum,
-    ["spawn", "send", "supervise", "status", "wait", "result", "accept", "cancel", "list", "models", "recordPause", "publishSummary", "createTeamMember", "sendTeamMessage"]);
+    ["spawn", "send", "supervise", "status", "wait", "result", "accept", "cancel", "list", "models", "recordPause", "publishSummary", "createTeamMember", "sendTeamMessage", "readTeamPlan", "publishTeamPlan"]);
   for (const locale of ["en", "zh-CN"]) {
     assert.ok(manifest.i18n[locale].description);
     assert.ok(manifest.i18n[locale].safetyNotes);
@@ -500,4 +500,17 @@ test("team members use scoped role data and contribute through the shared discus
   assert.equal(sent.accepted, true);
   assert.equal(h.calls.at(-1).operation, "team/member/send");
   assert.deepEqual(h.calls.at(-1).args[0], { targetMemberId: "member-1", text: "Check the maintenance tradeoff" });
+});
+
+test("team plans use the reviewed operations and explicit versioned payload", async(t) => {
+  const h = await loadHarness(t);
+  const context={sessionId:"team-session",turnId:"turn-1",signal:new AbortController().signal};
+  assert.equal((await h.execute({action:"readTeamPlan"},context)).current,null);
+  const plan={goal:"Review",acceptance:"Evidence",leaderId:"leader",tasks:[
+    {id:"review",assigneeId:"member",brief:"Read",dependsOn:[]}]};
+  const result=await h.execute({action:"publishTeamPlan",expectedVersion:0,plan,idempotencyKey:"plan-1"},context);
+  assert.equal(result.revision.version,1);
+  assert.deepEqual(h.calls.at(-1).args[0],{expectedVersion:0,plan,idempotencyKey:"plan-1"});
+  assert.equal(h.calls.at(-1).operation,"team/plan/publish");
+  await assert.rejects(()=>h.execute({action:"publishTeamPlan",expectedVersion:0,plan},context));
 });

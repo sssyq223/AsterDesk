@@ -206,6 +206,18 @@ pub fn create_member(
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct MessageAuthor<'a> {
+    plugin_id: &'a str,
+    source_session_id: &'a str,
+    source_turn_id: &'a str,
+}
+#[derive(Clone, Copy, PartialEq)]
+enum MessagePurpose {
+    Question,
+    PlanRevision,
+}
+
 pub fn send_member_message(
     db: &Database,
     plugin_id: &str,
@@ -215,6 +227,56 @@ pub fn send_member_message(
     text: &str,
     idempotency_key: &str,
 ) -> Result<(TeamEntry, crate::session_collaboration::Message)> {
+    send_member(
+        db,
+        MessageAuthor {
+            plugin_id,
+            source_session_id,
+            source_turn_id,
+        },
+        target_member_id,
+        text,
+        idempotency_key,
+        MessagePurpose::Question,
+    )
+}
+
+pub(super) fn send_plan_notification(
+    db: &Database,
+    plugin_id: &str,
+    source_session_id: &str,
+    source_turn_id: &str,
+    target_member_id: &str,
+    text: &str,
+    idempotency_key: &str,
+) -> Result<(TeamEntry, crate::session_collaboration::Message)> {
+    send_member(
+        db,
+        MessageAuthor {
+            plugin_id,
+            source_session_id,
+            source_turn_id,
+        },
+        target_member_id,
+        text,
+        idempotency_key,
+        MessagePurpose::PlanRevision,
+    )
+}
+
+fn send_member(
+    db: &Database,
+    author: MessageAuthor<'_>,
+    target_member_id: &str,
+    text: &str,
+    idempotency_key: &str,
+    purpose: MessagePurpose,
+) -> Result<(TeamEntry, crate::session_collaboration::Message)> {
+    let MessageAuthor {
+        plugin_id,
+        source_session_id,
+        source_turn_id,
+    } = author;
     let text = validate_text(text, MAX_TEXT_CHARS, "text")?;
     let key = validate_text(idempotency_key, 200, "idempotencyKey")?;
     let source = member_for_session(db, source_session_id)?;
@@ -264,7 +326,11 @@ pub fn send_member_message(
             "PERMISSION_DENIED: team message requires the active source turn"
         ));
     }
-    let tx = db.conn().unchecked_transaction()?;
+    let tx = if db.conn().is_autocommit() {
+        Some(db.conn().unchecked_transaction()?)
+    } else {
+        None
+    };
     let result = (|| {
         check_dispatch_budget(
             db,
@@ -282,7 +348,7 @@ pub fn send_member_message(
             params![source.team_id, source_session_id, target],
             |r| r.get(0),
         )?;
-        if source.depth == 0 && outstanding {
+        if purpose == MessagePurpose::Question && source.depth == 0 && outstanding {
             return Err(anyhow!(
                 "CONFLICT: member work is pending; wait for its completion notification"
             ));
@@ -322,11 +388,15 @@ pub fn send_member_message(
     })();
     match result {
         Ok(receipt) => {
-            tx.commit()?;
+            if let Some(tx) = tx {
+                tx.commit()?;
+            }
             Ok(receipt)
         }
         Err(error) => {
-            let _ = tx.rollback();
+            if let Some(tx) = tx {
+                tx.rollback()?;
+            }
             Err(error)
         }
     }
@@ -467,7 +537,7 @@ pub(super) fn record_dispatch_budget(
     Ok(())
 }
 
-fn member_for_session(db: &Database, session_id: &str) -> Result<TeamMember> {
+pub(super) fn member_for_session(db: &Database, session_id: &str) -> Result<TeamMember> {
     let team_id: Option<String> = db
         .conn()
         .query_row(

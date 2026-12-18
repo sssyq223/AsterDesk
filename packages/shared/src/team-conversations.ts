@@ -99,3 +99,28 @@ export type TeamConversationMessageAppendInput = {
   /** Reuses the stored entry when a renderer retries delivery. */
   idempotencyKey?: string;
 };
+
+/** Host-owned team plan. State is reported by the Leader, not acceptance proof. */
+export type TeamPlanTask = {
+  id: string;
+  assigneeId: string;
+  brief: string;
+  dependsOn?: string[];
+  state?: "pending" | "running" | "completed" | "blocked";
+};
+export type TeamPlan = {
+  goal: string;
+  acceptance: string;
+  leaderId: string;
+  tasks: TeamPlanTask[];
+};
+export type TeamPlanRevision = {
+  version: number;
+  expectedVersion: number;
+  idempotencyKey: string;
+  plan: TeamPlan;
+  markdown: string;
+  /** Project-relative references. Existing file permissions still apply. */
+  artifacts: Record<string, string>;
+  dispatchIds: string[];
+};

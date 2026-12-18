@@ -344,6 +344,7 @@ Each ADR includes:
 | 0305 | [Plugin appearance preferences and durable session archival](0305-plugin-appearance-and-session-archival.md) | Implemented on request branch |
 | 0306 | [Host-Owned Team Conversations](0306-host-owned-team-conversations.md) | Accepted for implementation |
 | 0307 | [Interrupted turn usage](0307-interrupted-turn-usage.md) | Accepted |
+| 0308 | [Versioned team plans](0308-versioned-team-plans.md) | Accepted |
 | turn-process-and-thinking-display | [Turn process and thinking presentation](turn-process-and-thinking-display.md) | Accepted |
 | user-controlled-operating-modes | [User-controlled operating modes](user-controlled-operating-modes.md) | Accepted |
 | task-and-session-routing | [Task delegation and independent-session routing](task-and-session-routing.md) | Accepted |

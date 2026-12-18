@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Publish a versioned shared team plan through SessionTask. Validate member IDs
+  and dependencies, retry notifications safely and pass project-relative
+  artifact references between tasks without changing file permissions.
+
 - Coalesce team completion wakes by the Leader source turn. Wait for outstanding
   member work, retain original results and end coordination loops after a
   wait or denied tool approval instead of polling or sending reminders.

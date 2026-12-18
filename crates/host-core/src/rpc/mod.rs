@@ -2335,6 +2335,52 @@ async fn handle_request(
             .map_err(session_collaboration_rpc_err)?;
             Ok(json!({ "member": member }))
         }
+        "team.plan.read" | "team.plan.publish" => {
+            let source = params
+                .get("sourceSessionId")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "sourceSessionId required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            if method == "team.plan.read" {
+                let version = match params.get("version") {
+                    None => None,
+                    Some(v) => Some(
+                        v.as_u64()
+                            .filter(|v| *v > 0)
+                            .ok_or_else(|| rpc_err(1002, "invalid version", "INVALID_PARAMS"))?,
+                    ),
+                };
+                return (if version.is_none() {
+                    crate::team_conversations::plan::read(&st.db, source)
+                } else {
+                    crate::team_conversations::plan::read_version(&st.db, source, version)
+                })
+                .map_err(session_collaboration_rpc_err);
+            }
+            let turn = params
+                .get("sourceTurnId")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "sourceTurnId required", "INVALID_PARAMS"))?;
+            let plugin = params
+                .get("pluginId")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "pluginId required", "INVALID_PARAMS"))?;
+            let key = params
+                .get("idempotencyKey")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "idempotencyKey required", "INVALID_PARAMS"))?;
+            let expected = params
+                .get("expectedVersion")
+                .and_then(Value::as_u64)
+                .filter(|v| *v < 9_007_199_254_740_991)
+                .ok_or_else(|| rpc_err(1002, "expectedVersion required", "INVALID_PARAMS"))?;
+            let plan = serde_json::from_value(params.get("plan").cloned().unwrap_or(Value::Null))
+                .map_err(|_| rpc_err(1002, "invalid plan", "INVALID_PARAMS"))?;
+            crate::team_conversations::plan::publish(
+                &st.db, plugin, source, turn, expected, key, plan,
+            )
+            .map_err(session_collaboration_rpc_err)
+        }
         "team.member.create" => {
             let source_session_id = params
                 .get("sourceSessionId")

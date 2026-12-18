@@ -51,6 +51,16 @@ export const SESSION_COLLABORATION_OPERATIONS: McpControlOperation[] = [
     pluginOnly: true,
   },
   {
+    id: "team/plan/read", channel: "internal:session-collaboration", risk: "read",
+    description: "Read the current team plan for the authenticated member.",
+    argumentShape: ["{version?}"], pluginOnly: true,
+  },
+  {
+    id: "team/plan/publish", channel: "internal:session-collaboration", risk: "write",
+    description: "Replace a versioned team plan and notify each assigned member once.",
+    argumentShape: ["{plan,expectedVersion,idempotencyKey}"], pluginOnly: true,
+  },
+  {
     id: "team/summary/publish", channel: "internal:session-collaboration", risk: "write",
     description: "Publish the leader's final analysis summary to the shared team discussion.",
     argumentShape: ["{teamId,text,idempotencyKey?}"],

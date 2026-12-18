@@ -1327,6 +1327,27 @@ Within the discussion block, skip the same question entry and any exact reply
 entry fully represented by its reserved result. Keep distinct entries with
 identical text and retain longer replies in the bounded recent history.
 Never include raw delivery errors in this projection.
+Team plans are Host-owned versioned task data. SessionTask.readTeamPlan reads
+the current or a specified historical version. publishTeamPlan replaces the
+complete plan with expectedVersion and an idempotencyKey. Only an active Leader
+may publish. The Host validates active same-team member IDs, unique path-safe
+task IDs and an acyclic dependency graph. Unknown fields are rejected.
+Each version notifies each assigned non-Leader once through existing team
+dispatch budgets and the outbox. Retrying reuses those delivery IDs, including
+recovery after persistence but before dispatch. A failed batch rolls back the
+plan and all notifications. A new version can queue one update behind outstanding member work; ordinary
+reminder messages remain blocked while prior work is pending. Separate tasks assigned to one member share one notification.
+Task states are reported planning data, not proof of execution or acceptance.
+Pending tasks with no dependencies can start. Others wait for an explicit
+upstream handoff. A plan does not introduce another task executor.
+A team.md view is generated from the canonical plan, without overwriting project
+files. Project-backed plans expose project-relative artifact directories under
+playground/<team-session-id>/task-<hex-task-id>/. Assigned members must share the
+project. Delivery claims recheck the saved project binding and membership.
+The Host creates no directory and grants no file permission. Existing
+authorized tools own reads and writes. Plans without a project have no artifact
+paths. Namespacing prevents cross-team and Windows case/reserved-name collisions.
+
 A team completion claim repeats the pending-work admission check inside its
 transaction. Claiming a receipt consumes other queued, unclaimed completion
 wakes from the same Leader source turn. Original member deliveries and their

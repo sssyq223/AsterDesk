@@ -262,3 +262,26 @@ Team Conversations can create members with role instructions scoped to that
 team. Members contribute through the shared timeline, and the leader publishes
 an analysis summary when discussion is complete. Host verifies membership and
 recursion limits; ordinary session deliveries keep their existing context.
+
+## Versioned team plans
+
+Call SessionTask with action=readTeamPlan to get the current team.md view and version list. Supply
+version to inspect a historical plan. Publish the
+complete plan with SessionTask action=publishTeamPlan, expectedVersion and a stable idempotencyKey.
+Only the active Leader can replace a plan. Member IDs must belong to this team
+and dependencies must form an acyclic graph. Existing dispatch limits apply.
+
+A plan has goal, acceptance, leaderId and tasks. Each task has id, assigneeId,
+brief, dependsOn and state (pending, running, completed or blocked). State is
+reported planning data and does not prove task completion or user acceptance.
+A publication notifies each assigned non-Leader once, even for multiple tasks.
+Only pending entry tasks start immediately. Others wait for an explicit
+upstream handoff. The plan does not run a second task executor.
+
+For project-backed teams, artifacts map task IDs to project-relative directories
+under playground/<team-session-id>/task-<hex-encoded-task-id>/. Prefixing and
+encoding avoid Windows reserved names and case collisions. The plan grants no
+file permissions and creates no directories. Use existing authorized file tools.
+Members must share the project to use these references. Teams without a project
+can publish plans without artifact paths. team.md is a Host-rendered text view,
+not a file written over the user's project.

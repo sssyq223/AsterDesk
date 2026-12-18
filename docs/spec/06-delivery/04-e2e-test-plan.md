@@ -18035,3 +18035,16 @@ This scenario requires a dedicated test provider and microphone-capable environm
 - Return one valid preference with an exact evidence substring. Verify it appears as a pending memory candidate and is absent from confirmed memory. Reject it, then repeat the submit RPC and verify no duplicate. Repeat with approval and verify only the personal assistant's explicit memory tools can retrieve the confirmed record.
 - As an ordinary worker, verify memory list, directory, FTS and lexical fallback search, recall, and direct get do not reveal a profile record. Verify ordinary global records remain readable as before.
 - Cover opt-out, sensitive text, attachments, slash commands, steering/collaboration input, new-turn cancellation, setting revocation, stale transcript snapshots, unavailable provider/model, process disposal, and bounded candidate count. Tests use fake timers, a mock one-shot stream and isolated SQLite. Packaged live-provider acceptance is separate and requires explicit user action.
+
+#### E2E-TEAM-plan
+
+Use node scripts/e2e-team-plan.mjs against the built Host in an isolated profile.
+Publish tasks for two existing same-project members with an upstream dependency.
+Retry and verify identical delivery IDs. Read the shared team.md view, create an
+artifact via the first member's authorized Write tool and read it with the next
+member. Settle both turns, replace the plan and read its historical version.
+Host tests cover stale versions, changed retries, foreign members, missing and
+cyclic dependencies, restart, permanent deletion and atomic dispatch rollback.
+Plugin tests cover schema and gateway identity. No real provider is contacted.
+This verifies coordination and shared file permissions, not model compliance
+with task dependencies or semantic task completion.

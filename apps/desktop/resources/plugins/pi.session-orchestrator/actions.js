@@ -366,6 +366,15 @@ function createActions(runtime) {
       case "supervise": return supervise(args, ctx);
       case "accept": return accept(args, ctx);
       case "recordPause": return recordPause(args, ctx);
+      case "readTeamPlan":
+        contextSessionId(ctx);
+        return { action, ...(await runtime.invoke("team/plan/read", { ...(args.version !== undefined ? { version: args.version } : {}) }, { signal: ctx.signal })) };
+      case "publishTeamPlan":
+        contextSessionId(ctx);
+        return { action, ...(await runtime.invoke("team/plan/publish", {
+          plan: args.plan, expectedVersion: args.expectedVersion,
+          idempotencyKey: text(args.idempotencyKey, "idempotencyKey", 160),
+        }, { signal: ctx.signal, read: false })) };
       case "publishSummary": return publishSummary(args, ctx);
       case "createTeamMember": return createTeamMember(args, ctx);
       case "sendTeamMessage": return sendTeamMessage(args, ctx);

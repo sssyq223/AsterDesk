@@ -1712,3 +1712,18 @@ Team messages, callbacks and queued work stay with the preview. Session deletion
 and bulk project removal must preserve team membership and associated data.
 Orphan cleanup still sees all live session IDs. Quit one build before opening
 the same profile with the other.
+
+### Versioned team plans
+
+The additive team.plan.v1 KV namespace stores one immutable revision list per
+team session, including the current plan, rendered Markdown, artifact paths and
+dispatch IDs. Compare-and-replace and notification admission share a transaction.
+Permanent session deletion clears the namespace. Soft deletion preserves it.
+Existing databases have no plan until first publication. This uses the existing
+KV table and payload version 1, without changing existing persisted records.
+The team.plan.notifications.v1 KV index keys each durable delivery ID so the
+existing outbox can discover queued plan notices after restart, without scanning
+revision documents. Only indexed queued notifications with no claimed turn
+survive restart. Running deliveries are interrupted and never replayed.
+Permanent team deletion clears both namespaces.
+No database schema migration is required for these additive namespaces.
