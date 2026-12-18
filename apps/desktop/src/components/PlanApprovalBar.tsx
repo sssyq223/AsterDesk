@@ -189,9 +189,15 @@ export function PlanApprovalBar({
         {copy("readyAnnouncement")}
       </span>
       <div className="plan-approval-copy">
-        <h2 className="plan-approval-title">
-          {proposal.title.trim() || copy("untitled")}
-        </h2>
+        <div className="plan-approval-heading">
+          <span className="plan-approval-eyebrow">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-3.5L6 20V5a1 1 0 0 1 1-1z" /><path d="M9.5 9h5M9.5 12.5h3.5" /></svg>
+            {copy("approvalRegion")}
+          </span>
+          <h2 className="plan-approval-title">
+            {proposal.title.trim() || copy("untitled")}
+          </h2>
+        </div>
         <div className="plan-approval-details">
           {artifactPath ? (
             <button
@@ -285,6 +291,18 @@ export function PlanApprovalBar({
             ))}
           </AnchoredMenu>
         </div>
+      ) : null}
+      {isPending ? (
+        <button
+          type="button"
+          className="plan-approval-close"
+          disabled={busy}
+          aria-label={copy("reject")}
+          title={copy("reject")}
+          onClick={() => void resolve("reject")}
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
       ) : null}
     </section>
   );

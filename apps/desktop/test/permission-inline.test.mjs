@@ -173,10 +173,10 @@ test("asktool card is a stepwise, non-expiring composer question surface", () =>
   assert.match(askCardSource, /draft\.skipped/);
   assert.doesNotMatch(askCardSource, /permissionSecondsLeft|setInterval/);
   assert.match(messageStyleSource, /\.asktool-options[\s\S]*?overflow-y:\s*auto/);
-  assert.match(messageStyleSource, /\.asktool-options[\s\S]*?max-height:\s*min\(320px,\s*36dvh\)/);
+  assert.match(messageStyleSource, /\.asktool-options[\s\S]*?max-height:\s*min\(212px,\s*36dvh\)/);
   assert.match(messageStyleSource, /\.asktool-options[\s\S]*?overscroll-behavior-y:\s*contain/);
-  // The card is white paper in the composer dock too, and narrower than the
-  // composer plate so a question never reads as wide as the input it sits above.
+  // The card is white paper in the composer dock too and spans the composer
+  // width: the card is the active surface, not a narrower tile beside the input.
   assert.match(
     composerStyleSource,
     /\.composer-stack > \.asktool-card \{[^}]*background: var\(--ds-bg-elevated-opaque\)/,
@@ -185,12 +185,14 @@ test("asktool card is a stepwise, non-expiring composer question surface", () =>
     composerStyleSource,
     /\.composer-stack > \.asktool-card \{[^}]*box-shadow: var\(--ds-card-shadow/,
   );
-  assert.match(composerStyleSource, /\.composer-stack > \.asktool-card \{[^}]*max-width: 480px/);
+  assert.match(composerStyleSource, /\.composer-stack > \.asktool-card \{[^}]*width: 100%/);
+  assert.match(composerStyleSource, /\.composer-stack > \.asktool-card \{[^}]*max-width: none/);
   assert.doesNotMatch(messageStyleSource, /\.asktool-option \{[^}]*--ds-raised/);
-  assert.match(messageStyleSource, /\.asktool-option \{[^}]*background: var\(--ds-bg-elevated-opaque\)/);
+  assert.match(messageStyleSource, /\.asktool-option \{[^}]*background: transparent/);
+  assert.match(messageStyleSource, /\.asktool-reply \{[^}]*background: var\(--ds-tile\)/);
   assert.match(
     messageStyleSource,
-    /\.asktool-custom-input \{[^}]*background: var\(--ds-bg-primary\)/,
+    /\.asktool-reply \.asktool-custom-input \{[^}]*background: transparent/,
   );
 });
 
