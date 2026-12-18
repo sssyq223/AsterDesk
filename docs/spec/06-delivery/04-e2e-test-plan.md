@@ -52,7 +52,10 @@
   on its next ordinary turn. The Reviewer must still receive the question
   with the original collaboration framing. Check that both addressed roles
   receive the length and sentence guidance and the next ordinary turn does
-  not. Cover long or failed replies and unmarked callbacks
+  not. Simulate a member draft over an explicit 120-character limit and
+  an empty Leader answer. Verify a single bounded retry for each, no empty
+  assistant replay, one summary and separate discarded-attempt counters.
+  Cover long or failed replies and unmarked callbacks
   with Host and runtime tests to ensure they retain normal history.
   Invitations stay in the roster and settled replies do not trigger redundant
   Leader turns after summary. The work panel shows only the
@@ -13072,8 +13075,10 @@ are withdrawn with ADR 0165.
   - The rail has no Usage / 用量 destination. Preferences is General, AI,
     Shortcuts.
   - Settings search does not surface a usage tab.
-  - `stats.getTokenUsageHistory` still returns completed-turn totals that
-    include subagent spend.
+  - `stats.getTokenUsageHistory` includes completed-turn totals with subagent
+    and rejected draft spend. Verify an interrupted turn with recorded usage
+    survives restart, repeated delivery does not inflate costs and explicit
+    settlement replaces partial counters. Plugin lists remain completed-only.
   - The assistant chip under the transcript still shows parent-only provider
     usage.
   - Token Insights is the heatmap / KPI dashboard. When the plugin is

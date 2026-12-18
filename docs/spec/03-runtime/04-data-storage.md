@@ -1360,7 +1360,11 @@ truncating at a guessed position.
   - session list → `idx_sessions_updated`
   - group-by-project → `idx_sessions_project`
   - badges/cost rollup → `idx_turns_session` (latest turn per session)
-  - global token history → `idx_turns_ended_at` (completed turns by end time)
+  - global token history → `idx_turns_ended_at` (completed turns and
+    interrupted turns with recorded consumption by end time). Each indexed
+    terminal parent assistant message checkpoints usage on its running turn
+    in the index transaction. An explicit endTurn rollup replaces this value.
+    A restart preserves the checkpoint without scanning earlier transcripts.
   - artifacts by session → PK; global recent artifacts → `idx_artifacts_time`
   - run history → `idx_task_runs`
   - audit forensics/pruning → `idx_audit_session` / `idx_audit_ts`

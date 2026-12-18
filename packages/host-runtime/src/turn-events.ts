@@ -236,7 +236,10 @@ export class TurnEventPipeline {
         void finish("completed", undefined);
         return;
       case "turn_end":
-        if (!envelope.parentToolCallId) this.addTurnUsage(sessionId, event.subagentUsage);
+        if (!envelope.parentToolCallId) {
+          this.addTurnUsage(sessionId, event.subagentUsage);
+          this.addTurnUsage(sessionId, event.retryUsage);
+        }
         return;
       case "message_end":
         return this.persistMessageEnd(envelope, event.message, event.precedingAssistant, turnId);

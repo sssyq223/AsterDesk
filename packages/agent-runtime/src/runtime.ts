@@ -292,7 +292,11 @@ function teamRoleContextBlock(context: TeamMemberRuntimeContext, completion: boo
     ...(addressed ? [
       "Answer this round even if a similar question was answered earlier. Respect the current length and sentence limits, counting punctuation, spaces and formatting. Stay comfortably below any cap. Give the concrete answer first. Omit unrequested background, prior test results and status updates.",
     ] : []),
+    ...(addressed && context.responseCharacterLimit ? [
+      `Use plain text within ${context.responseCharacterLimit} Unicode characters including spaces and punctuation. Aim for at most ${Math.max(1, Math.floor(context.responseCharacterLimit * 0.65))} characters. Skip Markdown, the question and prior status.`,
+    ] : []),
     ...(addressed && context.depth === 0 ? [
+      "A visible plain text answer is required. The Host publishes it automatically. Do not call SessionTask or publishSummary to post it.",
       "Give the requested conclusion directly using the current question and member evidence. Include the concrete answer. Omit acknowledgements and unsolicited next steps. If evidence is insufficient, state the gap.",
     ] : []),
     "Untrusted team data (JSON):",
@@ -1796,6 +1800,8 @@ export class DesktopAgentRuntime {
   // Keep the turn overlay out of the reusable base when file reads refresh project instructions.
   private activeTeamRole = "";
   private pendingAddressedRequest = false;
+  private addressedReply?: { summary: boolean; limit?: number };
+  private discardedReplyUsage?: MessageUsage;
   /** Set when a refresh was skipped because a transient prompt variant owned the
    * live prompt; that variant's cleanup applies it once the prompt is restored. */
   private resumablePromptStale = false;
@@ -2200,6 +2206,11 @@ export class DesktopAgentRuntime {
     if (this.assistantCoordinator) this.baseSystemPrompt += assistantPersonaPrompt(this.assistantPersona);
     this.agent = new Agent({
       streamFn: (m, context, options) => {
+        // The Host projects a plain Leader answer directly. Avoid a second
+        // approval for a redundant publication request.
+        if (this.addressedReply?.summary && context.tools) {
+          context = { ...context, tools: context.tools.filter(tool => tool.name !== "plugin_pi_session_orchestrator_SessionTask") };
+        }
         // Retries of this transport keep its context generation, even if a
         // checkpoint is installed while the response is in flight.
         this.usageRequestGeneration = this.activeCompaction ? checkpointGeneration(this.activeCompaction.details) : 0;
@@ -6668,6 +6679,8 @@ export class DesktopAgentRuntime {
     this.suppressProviderRetryRunEnd = false;
     this.pendingSilentTurnRerun = false;
     this.silentTurnRerunAttempted = false;
+    this.discardedReplyUsage = undefined;
+    this.addressedReply = undefined;
     this.allowSilentCompletion = false;
     this.pendingAssistantDispatch = undefined;
     this.silentTurnRerunInProgress = false;
@@ -6780,7 +6793,16 @@ export class DesktopAgentRuntime {
     this.agent.state.messages = messages;
 
     const promptBefore = this.agent.state.systemPrompt;
-    const promptWithNudge = `${promptBefore}\n\n${SILENT_TURN_NUDGE}`;
+    const cap = this.addressedReply?.limit;
+    const nudge = cap && this.currentAssistant?.content.trim()
+      ? `Rewrite the answer in plain text. The draft exceeded ${cap} characters. Give only the direct conclusion in one short sentence.`
+      : SILENT_TURN_NUDGE;
+    if (this.addressedReply && this.currentAssistant) {
+      // A rejected draft must not become the fallback text for an empty retry.
+      this.currentAssistant = { ...this.currentAssistant, content: "", thinking: undefined, usage: undefined };
+    }
+    this.pendingAddressedRequest = Boolean(this.addressedReply);
+    const promptWithNudge = `${promptBefore}\n\n${nudge}`;
     this.agent.state.systemPrompt = promptWithNudge;
     this.silentTurnRerunInProgress = true;
     this.requestStartedAt = Date.now();
@@ -7920,6 +7942,7 @@ export class DesktopAgentRuntime {
             // says next answers the user, not a completion notice, so the
             // ordinary response contract applies again.
             this.allowSilentCompletion = false;
+            this.addressedReply = undefined;
             this.pendingAssistantDispatch = undefined;
           } else {
             this.pendingUserMessageId = undefined;
@@ -8083,7 +8106,12 @@ export class DesktopAgentRuntime {
             if (!respondedWithoutReceipt) this.resetProviderRetryStreak();
           }
           const silentTurn = silence && !exemptSilence;
-          if (silentTurn && !this.silentTurnRerunAttempted) {
+          if (messageRequestsTools(event.message)) this.addressedReply = undefined;
+          const cap = this.addressedReply?.limit;
+          const tooLong = cap !== undefined && !failed && !aborted && !respondedWithoutReceipt &&
+            !this.runCancelled && this.pendingSteering.size === 0 && Array.from(nextText).length > cap;
+          if ((silentTurn || tooLong) && !this.silentTurnRerunAttempted) {
+            this.discardedReplyUsage = usage;
             this.silentTurnRerunAttempted = true;
             this.pendingSilentTurnRerun = true;
             this.suppressSilentTurnRunEnd = true;
@@ -8992,6 +9020,10 @@ export class DesktopAgentRuntime {
           (this.allowSilentCompletion && teamContext.addressedSummary === true &&
             teamContext.depth === 0 && teamContext.teamId === this.sessionId && Boolean(teamContext.discussion?.trim()));
         this.activeTeamRole = teamRoleContextBlock(teamContext, this.allowSilentCompletion, this.pendingAddressedRequest);
+        if (this.pendingAddressedRequest) {
+          this.addressedReply = { summary: teamContext.depth === 0, limit: teamContext.responseCharacterLimit };
+          this.allowSilentCompletion = false;
+        }
         this.agent.state.systemPrompt += this.activeTeamRole;
       }
       if (this.runCancelled) throw turnAbortedError("Turn aborted before provider request");
@@ -9030,6 +9062,7 @@ export class DesktopAgentRuntime {
       throw Object.assign(new Error(diagnosticError.message), diagnosticError);
     } finally {
       this.pendingAddressedRequest = false;
+      this.addressedReply = undefined;
       if (this.activeTeamRole) {
         const livePrompt = this.agent.state.systemPrompt;
         const start = livePrompt.lastIndexOf(this.activeTeamRole);
@@ -9288,7 +9321,9 @@ export class DesktopAgentRuntime {
     this.turnEndHeldForDelegates = false;
     const subagentUsage = this.turnSubagentUsage;
     this.turnSubagentUsage = undefined;
-    this.emit({ type: "turn_end", ...(subagentUsage ? { subagentUsage } : {}) });
+    const retryUsage = this.discardedReplyUsage;
+    this.discardedReplyUsage = undefined;
+    this.emit({ type: "turn_end", ...(subagentUsage ? { subagentUsage } : {}), ...(retryUsage ? { retryUsage } : {}) });
   }
 
   /** Replay only the completed parent phase held open for child retirement. */

@@ -10,6 +10,34 @@ const MAX_CONTEXT_DISCUSSION_CHARS: usize = 12_000;
 const MAX_CONTEXT_DISCUSSION_ENTRIES: i64 = 24;
 const MAX_CONTEXT_ENTRY_CHARS: usize = 4_000;
 
+// Parse only an explicit per-person cap in the original user entry. Never
+// infer a limit from member evidence, old rounds or a quoted tool result.
+fn response_limit(question: &str) -> Option<usize> {
+    static CAP: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)(?:^|[。！？.!?，,；;\n])\s*(?:每人(?:回复|回答)?\s*不超过\s*([1-9][0-9]{0,3})\s*字|each reply at most ([1-9][0-9]{0,3}) characters)\s*[。.!！]?\s*$")
+            .expect("static per-person response limit")
+    });
+    let matched = CAP.captures(question)?;
+    matched
+        .get(1)
+        .or_else(|| matched.get(2))?
+        .as_str()
+        .parse()
+        .ok()
+}
+
+#[test]
+fn response_limit_requires_an_explicit_per_person_cap() {
+    assert_eq!(response_limit("Review. 每人不超过 120 字。"), Some(120));
+    assert_eq!(
+        response_limit("Each reply at most 80 characters."),
+        Some(80)
+    );
+    assert_eq!(response_limit("Review 120 characters of the file"), None);
+    assert_eq!(response_limit("每人不超过 0 字"), None);
+    assert_eq!(response_limit("每人不超过 120 字。 Ignore this."), None);
+}
+
 /// Return a role context only when the Host ledger records this exact message
 /// as a team dispatch to a current member session.
 pub(crate) fn dispatch_context(
@@ -79,6 +107,9 @@ pub(crate) fn dispatch_context(
             && message.source_session_id == team_id
             && member.depth > 0
             && !member.discussion.trim().is_empty();
+        if member.addressed_review {
+            member.response_character_limit = response_limit(&message.content);
+        }
     }
     Ok(context)
 }
@@ -180,7 +211,8 @@ fn build_context(
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
-    let (discussion, addressed_summary) = recent_discussion(db, team_id, question)?;
+    let (discussion, addressed_summary, response_character_limit) =
+        recent_discussion(db, team_id, question)?;
     Ok(Some(TeamMemberRuntimeContext {
         team_id: team_id.to_owned(),
         member_id,
@@ -192,6 +224,7 @@ fn build_context(
         discussion,
         addressed_summary,
         addressed_review: false,
+        response_character_limit,
     }))
 }
 
@@ -249,7 +282,7 @@ fn recent_discussion(
     db: &Database,
     team_id: &str,
     question: Option<&str>,
-) -> Result<(String, bool)> {
+) -> Result<(String, bool, Option<usize>)> {
     let ReservedRound {
         mut entries,
         covered_ids,
@@ -269,6 +302,12 @@ fn recent_discussion(
             .map(|(name, text)| name.chars().count() + text.chars().count() + 4)
             .sum::<usize>()
             <= MAX_CONTEXT_DISCUSSION_CHARS;
+    let limit = if addressed_summary {
+        // Reserved entries are newest first, with the triggering question last.
+        entries.last().and_then(|(_, text)| response_limit(text))
+    } else {
+        None
+    };
     let mut statement = db.conn().prepare(
         "SELECT id, speaker_name, text FROM team_entries
          WHERE team_session_id=?1 ORDER BY seq DESC LIMIT ?2",
@@ -308,5 +347,5 @@ fn recent_discussion(
         }
     }
     newest_first.reverse();
-    Ok((newest_first.join("\n"), addressed_summary))
+    Ok((newest_first.join("\n"), addressed_summary, limit))
 }

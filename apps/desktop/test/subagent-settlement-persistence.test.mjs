@@ -9,6 +9,20 @@ register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { createEventPersistence } = await import("../electron/main/runtime/event-persistence.ts");
 const { PersistenceOutbox } = await import("../electron/main/persistence-outbox.ts");
 
+test("discarded drafts add usage once to the parent turn only", () => {
+  const costs = [];
+  const { persistAgentEvent } = createEventPersistence({
+    activeTurns: new Map([["session", "turn"]]),
+    approvedExecutionIdsBySession: new Map(),
+    addActiveTurnUsage: (_session, usage) => { if (usage) costs.push(usage.totalTokens); },
+  });
+  const envelope = { sessionId: "session", turnId: "turn",
+    event: { type: "turn_end", retryUsage: { totalTokens: 11 }, subagentUsage: { totalTokens: 7 } } };
+  persistAgentEvent({ ...envelope, parentToolCallId: "nested" });
+  persistAgentEvent(envelope);
+  assert.equal(costs.reduce((sum, n) => sum + n, 0), 18);
+});
+
 test("a settled Task snapshot survives corrupt outbox recovery with its original turn and metadata", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-subagent-settlement-"));
   const silent = () => undefined;

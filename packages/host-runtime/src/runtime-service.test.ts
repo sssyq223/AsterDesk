@@ -299,6 +299,22 @@ describe("RuntimeService prompt lifecycle", () => {
     expect(service.isBusy("s1")).toBe(true);
   });
 
+  it("accounts for a discarded response separately from the visible assistant", async () => {
+    const { host, sidecar, service } = build();
+    await service.prompt({ sessionId: "s1", content: "hello", effectivePermissionMode: "ask", principal: owner });
+    const turn = { sessionId: "s1", turnId: "turn-1", ts: 1 };
+    const usage = { inputTokens: 10, outputTokens: 3, totalTokens: 13 };
+    const message = { id: "answer", role: "assistant", content: "OK", createdAt: "2026-09-18T00:00:00.000Z", status: "complete", usage };
+    sidecar.notify?.("agent.event", { ...turn, event: { type: "message_end", message } });
+    sidecar.notify?.("agent.event", { ...turn, event: { type: "turn_end", retryUsage: usage } });
+    sidecar.notify?.("agent.event", { ...turn, event: { type: "agent_end", messageIds: ["answer"] } });
+    await settle();
+    expect(host.calls.find(c => c.method === "session.endTurn")?.params).toMatchObject({
+      usage: { inputTokens: 20, outputTokens: 6, totalTokens: 26 },
+    });
+    expect(message.usage.totalTokens).toBe(13);
+  });
+
   it("persists completed assistant and tool rows under the owning turn", async () => {
     const { host, sidecar, service } = build();
     await service.prompt({ sessionId: "s1", content: "hello", effectivePermissionMode: "ask", principal: owner });

@@ -241,7 +241,7 @@ export type AgentEvent =
   | { type: "agent_start" }
   | { type: "agent_end"; messageIds: string[] }
   | { type: "turn_start" }
-  | { type: "turn_end"; subagentUsage?: MessageUsage }
+  | { type: "turn_end"; subagentUsage?: MessageUsage; retryUsage?: MessageUsage }
   | { type: "message_start"; message: UiMessage }
   | {
       type: "message_update";

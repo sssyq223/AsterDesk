@@ -23,14 +23,17 @@ const dataDir = mkdtempSync(join(tmpdir(), "pi-completion-e2e-"));
 const host = new Host(resolveHostBinary(), dataDir);
 const requests = [];
 let responseText = "";
+let firstDraft;
 const server = createServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) body += chunk;
   const payload = JSON.parse(body);
   requests.push(payload);
+  const content = firstDraft ?? responseText;
+  firstDraft = undefined;
   const base = { id: randomUUID(), object: "chat.completion.chunk", created: 1, model: payload.model };
   res.writeHead(200, { "content-type": "text/event-stream" });
-  res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: { role: "assistant", content: responseText }, finish_reason: null }] })}\n\n`);
+  res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: { role: "assistant", content }, finish_reason: null }] })}\n\n`);
   res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 1, total_tokens: 11 } })}\n\n`);
   res.end("data: [DONE]\n\n");
 });
@@ -75,6 +78,7 @@ async function runTurn(sessionId, content, delivery, expectedError = false) {
   });
   const user = uiMessage("user", resolved?.content ?? content);
   await host.call("session.appendMessage", { sessionId, turnId: turn.turnId, message: user });
+  const recovering = firstDraft !== undefined;
   const before = requests.length;
   const teamContext = resolved?.teamContext ?? turn.teamContext;
   await rpc("agent.prompt", {
@@ -89,7 +93,17 @@ async function runTurn(sessionId, content, delivery, expectedError = false) {
   const errors = turnEvents.filter((event) => event.type === "error");
   assert.equal(errors.length, expectedError ? 1 : 0, JSON.stringify(errors));
   if (expectedError) assert.equal(errors[0].error.code, "EMPTY_MODEL_RESPONSE");
-  assert.equal(requests.length - before, expectedError ? 2 : 1, "empty recovery is bounded and completion does not retry");
+  assert.equal(requests.length - before, expectedError || recovering ? 2 : 1, "bounded recovery");
+  if (recovering) {
+    const ends = turnEvents.filter(event => event.type === "turn_end");
+    assert.equal(ends.length, 1);
+    assert.equal(ends[0].retryUsage?.totalTokens, 11);
+    assert.equal(turnEvents.filter(e => e.type === "message_end" && e.message.role === "assistant").length, 1);
+    for (const request of requests.slice(before)) {
+      const privateHistory = JSON.stringify(request.messages.filter(m => m.role !== "system"));
+      assert.doesNotMatch(privateHistory, /Private reviewer development request|Previous development request/);
+    }
+  }
   for (const payload of requests.slice(before)) {
     const emptyAssistant = payload.messages.filter((message) =>
       message.role === "assistant" && !message.tool_calls && !(typeof message.content === "string" ? message.content : "").trim());
@@ -123,12 +137,13 @@ async function checkTeamFollowUp() {
   const { member } = await host.call("team.member.add", {
     teamId: team.id, sessionId: reviewer, name: "Reviewer", role: "Check key order", parentId: leaderId,
   });
-  const question = "@all Check key order. Leader, correct the result in one sentence under 120 characters.";
+  const question = "@all Check key order. Leader, correct the result in one sentence. Each reply at most 120 characters.";
   await host.call("team.message.append", {
     teamId: team.id, text: question, targetMemberIds: [leaderId, member.id], idempotencyKey: randomUUID(),
   });
   const inbox = await host.call("session.collaboration.pending", { sessionId: reviewer });
   assert.equal(inbox.messages.length, 1);
+  firstDraft = "😀".repeat(121);
   responseText = "Index keys enumerate in numeric order. Write a long report.";
   const { callback } = await runTurn(reviewer, "", inbox.messages[0]);
   assert.equal(callback.kind, "completion");
@@ -141,9 +156,12 @@ async function checkTeamFollowUp() {
   assert.match(system(), responseGuide);
   const summaryGuide = /check the requested length and format/i;
   assert.doesNotMatch(system(), summaryGuide);
+  firstDraft = "";
   responseText = "For these index keys, 2 comes before 10.";
   await runTurn(team.id, "", callback);
   assert.ok(system().includes(question));
+  assert.match(system(), /plain text/i);
+  assert.ok(!requests.at(-1).tools?.some(tool => tool.function?.name === "plugin_pi_session_orchestrator_SessionTask"));
   assert.doesNotMatch(history(), /Previous development request/);
   assert.match(system(), summaryGuide);
   assert.match(system(), responseGuide);

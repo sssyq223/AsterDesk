@@ -46,6 +46,8 @@ export type TeamMemberRuntimeContext = {
   addressedSummary?: true;
   /** User addressed this member and requested a Leader recap. */
   addressedReview?: true;
+  /** Unicode character cap from an explicit, per-person user instruction. */
+  responseCharacterLimit?: number;
 };
 
 /** `available` is false when the host knows the referenced session is gone (deleted or absent). */

@@ -14,6 +14,7 @@ use crate::transcripts::{self, CompactionRecord, MessageRecord, RevisionRecord};
 pub mod compaction_progress;
 mod provider_replay;
 mod task_snapshot;
+mod turn_usage;
 
 pub const MODES: [&str; 3] = ["plan", "goal", "agent"];
 
@@ -3314,10 +3315,13 @@ pub fn append_message(
                     "streaming assistant is missing from its transcript"
                 ));
             }
-            db.conn().execute(
+            let tx = db.conn().unchecked_transaction()?;
+            tx.execute(
                 "UPDATE messages SET text = ?3, is_error = ?4 WHERE session_id = ?1 AND id = ?2",
                 params![session_id, record.id, text, record.is_error],
             )?;
+            turn_usage::checkpoint(&tx, session_id, turn_id, &record)?;
+            tx.commit()?;
         } else {
             task_snapshot::refresh(db, session_id, &message, &record.id)?;
             return Ok(());
@@ -3477,6 +3481,7 @@ fn append_record(
         return Err(anyhow!("session not found: {session_id}"));
     };
     insert_index_row(&tx, session_id, seq - 1, turn_id, record, text)?;
+    turn_usage::checkpoint(&tx, session_id, turn_id, record)?;
     if record.role == "user"
         && !record_is_nested(record)
         && record
@@ -5161,7 +5166,12 @@ pub fn get_token_usage_history(
     let mut stmt = db.conn().prepare_cached(
         "SELECT ended_at, input_tokens, output_tokens, usage_json
          FROM turns
-         WHERE status = 'completed' AND ended_at IS NOT NULL AND ended_at >= ?1 AND ended_at <= ?2
+         WHERE ended_at >= ?1 AND ended_at <= ?2 AND
+           (status='completed' OR (status IN ('aborted','error') AND
+            (input_tokens>0 OR output_tokens>0 OR
+             CASE WHEN json_valid(usage_json) THEN
+                json_extract(usage_json,'$.cacheReadTokens')>0 OR json_extract(usage_json,'$.cacheWriteTokens')>0
+             ELSE 0 END)))
          ORDER BY ended_at ASC",
     )?;
 

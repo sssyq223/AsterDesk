@@ -1257,7 +1257,8 @@ plus `subagentUsage` into `session.endTurn.usage`.
 
 `bucket` is `day` | `week` | `month`. Omitted dates use the host default window
 (53 weeks / 52 weeks / 24 months) in the host's local calendar. `week` keys use
-ISO week year (`%G-W%V`). The result fills empty buckets in range. This channel
+ISO week year (`%G-W%V`). Count completed turns and ended error or aborted
+turns with recorded spend, including cache-only usage. Fill empty buckets in range. This channel
 is not a Settings page; the user-facing dashboard is plugin `pi.token-insights`
 (D335 / ADR 0173).
 

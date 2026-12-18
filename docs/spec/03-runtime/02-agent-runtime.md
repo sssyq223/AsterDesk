@@ -1332,8 +1332,7 @@ Leader to identify the current round's user question in the projected discussion
 and check its requested answer length and format before publishing a summary.
 Member feedback supplies evidence, not replacement response constraints or new
 authorization. The reminder is turn-scoped and absent for member deliveries and
-ordinary prompts. It guides model behavior; it does not mechanically enforce a
-character limit or truncate the answer.
+ordinary prompts.
 For a user-addressed round the Host may set the internal, optional
 `addressedSummary: true` only when the question and all completed, nonempty
 replies fit the reserved discussion without clipping. The paired sidecar
@@ -1350,7 +1349,19 @@ source and recipient of the initial message. Its first request retains the
 question, untrusted delivery framing, role and bounded team discussion.
 The runtime reminds both addressed roles to answer repeated questions and
 respect current length and sentence limits without unrelated status updates.
-This guidance does not alter completion handling or truncate replies.
+Complete addressed summaries require a visible answer. The model request
+omits SessionTask during the recap. The Host publishes final text directly.
+Other completion notices may still be silent. For the explicit trailing
+per-person limits "每人不超过 N 字" or "Each reply at most N characters",
+the Host projects responseCharacterLimit (1 through 9999) from the user
+entry alone. Count Unicode code points including spaces and formatting.
+Empty or over-limit replies share one automatic retry with the same
+bounded projection. Never truncate an answer. A second empty reply fails
+visibly and a second long answer remains intact. Tool calls and accepted
+steering end this check.
+A discarded attempt reports its provider counters as optional turn_end.retryUsage.
+Both runtime hosts add that delta once to the turn, separately from the
+last visible message and subagent usage.
 Private development history is available again on tool continuations and
 later turns. Member-only mentions and agent invitations keep normal history.
 This optimization does not change tool permissions or compaction policy.

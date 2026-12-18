@@ -4456,6 +4456,39 @@ describe("DesktopAgentRuntime team-scoped role context", () => {
     }
   });
 
+  it("keeps SessionTask available outside a recap and accepts exactly 120 Unicode characters", async () => {
+    const name = "plugin_pi_session_orchestrator_SessionTask";
+    const runtime = createRuntime({
+      assistantCoordinator: true,
+      pluginTools: [{ name, description: "Coordinate", parameters: { type: "object", properties: {} } }],
+    });
+    const offered: boolean[] = [];
+    const stream = vi.spyOn(runtime["models"], "streamSimple").mockImplementation((_model, context) => {
+      offered.push(Boolean(context.tools?.some(tool => tool.name === name)));
+      const output = createAssistantMessageEventStream();
+      const message = assistantMessage({ content: [{ type: "text", text: "😀".repeat(120) }] }) as AssistantMessage;
+      output.push({ type: "done", reason: "stop", message });
+      output.end();
+      return output;
+    });
+    try {
+      await runtime.prompt("Prepare review", "old-user", "old-turn");
+      await runtime.prompt({
+        text: "Current evidence",
+        teamContext: { ...teamContext, teamId: "session-1", depth: 0, addressedSummary: true, responseCharacterLimit: 120 },
+        sessionMessage: {
+          messageId: "receipt-1", sourceSessionId: "reviewer-1", sourceTitle: "Reviewer", targetSessionId: "session-1",
+          kind: "completion", replyToMessageId: "request-1",
+        },
+      }, "callback-user", "callback-turn");
+      await runtime.prompt("Resume development", "next-user", "next-turn");
+      expect(offered).toEqual([true, false, true]);
+    } finally {
+      stream.mockRestore();
+      await runtime.dispose();
+    }
+  });
+
   it("keeps a Leader in read-only review until feedback arrives and preserves the user's scope", async () => {
     const runtime = createRuntime({ systemPrompt: "Baseline safety policy" });
     const agent = (runtime as unknown as { agent: Agent }).agent;

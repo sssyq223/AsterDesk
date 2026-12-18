@@ -628,7 +628,9 @@ On verified completion deliveries for a complete user-addressed round,
 the Host may include `teamContext.addressedSummary: true` for the paired
 sidecar. For the corresponding member delivery the Host may include
 `teamContext.addressedReview: true` when the team dispatch matches the
-original user entry and requests a completion for the Leader. These hints
+original user entry and requests a completion for the Leader. Either marker
+may carry an optional sibling `responseCharacterLimit` integer from 1 to
+9999 derived from an explicit per-person cap in that entry. These hints
 are absent on older Hosts and grant no capabilities. Upgrade the Host and
 sidecar together because older sidecars reject unknown context fields.
 
@@ -674,13 +676,15 @@ deletes per 60 seconds. P2/P3 methods are not present in protocol v11.
 
 ### Stats
 
-- `stats.getTokenUsageHistory` — roll up completed `turns` token columns and
+- `stats.getTokenUsageHistory` — include completed turns and interrupted
+  (aborted or error) turns with positive input, output or cache usage.
+  Roll up `turns` token columns and
   `usage_json` cache/reasoning fields into local-calendar `day` / `week` /
   `month` buckets. Additive RPC; no protocol version bump. Default range is
   bounded (53 weeks / 52 weeks / 24 months). `week` uses ISO week year.
   Empty buckets in range are returned as zero rows so a calendar consumer sees a
   complete window. `session.endTurn.usage` is the durable turn total: parent
-  assistant messages plus settled subagent usage, not a rewrite of
+  assistant messages plus discarded response retries and settled subagent usage, without rewriting
   `message.usage`. The user-facing dashboard is plugin `pi.token-insights`
   (D335 / ADR 0173), not a Settings destination.
 

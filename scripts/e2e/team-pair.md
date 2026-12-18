@@ -283,3 +283,29 @@ one sentence and the 120-character cap. The final reviewer exceeded the cap
 by 13 characters. Guidance does not guarantee compliance. No tools ran and
 the five project hashes stayed unchanged. Sequential trials have different
 discussion history and cache hits, so they cannot isolate the prompt effect.
+
+## Visible Leader recap and usage retest on 2026-12-18
+
+Correction to the preceding repeat: the empty text belonged to a SessionTask
+publishSummary tool call awaiting approval. The QA instance was closed before
+the turn settled. Its durable status became aborted on restart with zero
+counters. It was not a silent model stop. The 16,856 tokens were present
+on the provider row. Historical missing counters were not backfilled.
+
+Three sequential repeats used the same synthetic history, key-order question
+and cn:deepseek-v4.1-flash on the fixes based on 677552aa6. Counts include
+spaces, punctuation and Markdown. Token totals include cache reads.
+
+| Run | Reviewer chars | Leader chars | Reviewer tokens | Leader tokens | Host delta |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 64 | 65 | 14,993 | 14,867 | 29,860 |
+| 2 | 105 | 76 | 12,954 | 12,411 | 25,365 |
+| 3 | 83 | 86 | 12,044 | 12,026 | 24,070 |
+
+Each turn settled. All six answers put 2 before 10 and stayed within 120
+characters. Each Leader answer was a single sentence. The lexical-order
+qualification applies only to the fixture's insertion behavior. There were
+no permission requests or tool calls, and the five project hashes matched.
+The Host totals agreed with the two assistant messages in every run. These
+runs did not need retries. Forced empty and over-limit recovery, interrupted
+accounting and replay idempotence were tested offline.

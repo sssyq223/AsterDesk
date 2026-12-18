@@ -12,7 +12,7 @@ describe("team member runtime context boundary", () => {
   it("accepts bounded Host-projected role data and omits absent context", () => {
     expect(parseTeamMemberRuntimeContext(undefined)).toBeUndefined();
     expect(parseTeamMemberRuntimeContext(valid)).toEqual(valid);
-    const review = { ...valid, addressedReview: true };
+    const review = { ...valid, addressedReview: true, responseCharacterLimit: 120 };
     expect(parseTeamMemberRuntimeContext(review)).toEqual(review);
     const summary = { ...valid, depth: 0, addressedSummary: true };
     expect(parseTeamMemberRuntimeContext(summary)).toEqual(summary);
@@ -36,6 +36,10 @@ describe("team member runtime context boundary", () => {
   });
 
   it.each([
+    { ...valid, responseCharacterLimit: 120 },
+    { ...valid, addressedReview: true, responseCharacterLimit: -1 },
+    { ...valid, addressedReview: true, responseCharacterLimit: 1.5 },
+    { ...valid, addressedReview: true, responseCharacterLimit: "120" },
     { ...valid, addressedReview: "true" },
     { ...valid, addressedReview: true, depth: 0 },
     { ...valid, addressedReview: true, discussion: "" },

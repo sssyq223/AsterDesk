@@ -277,6 +277,7 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
   }
   if (event.type === "turn_end" && !envelope.parentToolCallId) {
     addActiveTurnUsage(envelope.sessionId, event.subagentUsage);
+    if (event.retryUsage) addActiveTurnUsage(envelope.sessionId, event.retryUsage);
   }
   if (event.type === "message_end" && event.message.role === "user" && !envelope.parentToolCallId) {
     // Reserve the current reply before persisting input accepted during its stream.

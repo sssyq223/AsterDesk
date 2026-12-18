@@ -52,6 +52,8 @@ pub struct TeamMemberRuntimeContext {
     pub addressed_summary: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub addressed_review: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub response_character_limit: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize)]
