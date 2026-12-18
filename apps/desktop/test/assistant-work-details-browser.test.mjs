@@ -25,7 +25,7 @@ const known = {
   f.reads.push([sessionId,messageId]);
   if(f.failRead) throw Error('Fixture unavailable');
   return {sessionId,title:'cn:private-model-id',modelName:'private-model-id',status:f.status,observedAt:new Date().toISOString(),
-   currentTask:{messageId,text:'整理 Windows 常用快捷键，完成后通知我。',createdAt:new Date(Date.now()-13000).toISOString()},
+   currentTask:{messageId:f.taskMessageId??messageId,text:'整理 Windows 常用快捷键，完成后通知我。',createdAt:f.invalidTaskTime?'not-a-date':new Date(Date.now()-13000).toISOString()},
    result:{messageId,turnId:'original-turn',status:f.status},recentExchanges:[]};
  },
  abort: async id => {
@@ -75,7 +75,7 @@ const frame=()=>new Promise(requestAnimationFrame);
 const until=async(predicate)=>{const end=performance.now()+6000;while(!predicate()){if(performance.now()>end)throw Error('Fixture condition timeout: '+predicate);await frame()}};
 const click=async element=>{check(Boolean(element),'interaction target exists');flushSync(()=>element.click());await frame()};
 const dialog=()=>document.querySelector('dialog.assistant-work-details[open]');
-const button=text=>Array.from(dialog()?.querySelectorAll('button')??[]).find(node=>node.textContent===text);
+const button=text=>Array.from(dialog()?.querySelectorAll('button')??[]).find(node=>node.textContent===text||node.getAttribute('aria-label')===text);
 const f=window.fixture;
 const root=createRoot(document.getElementById('root'));
 const i18n=createInstance();let generation=0;
@@ -100,6 +100,15 @@ window.resultPromise=(async()=>{
  check(f.opens.length===0,'opening details does not navigate or dispatch');
  check(dialog().textContent.includes('private-model-id'),'model appears only inside details');
  check(document.activeElement===dialog().querySelector('h2'),'dialog initially focuses heading');
+ const header=dialog().querySelector('.assistant-work-details-header');
+ check(header.getBoundingClientRect().height<=56,'details heading stays compact rather than a padded toolbar');
+ check(getComputedStyle(header).borderBottomWidth==='0px','details heading has no toolbar separator');
+ check(Boolean(header.querySelector('button[aria-label="关闭"] svg')),'details closes through a named icon button');
+ check(Boolean(dialog().querySelector('dl.assistant-work-details-metadata')),'task information is grouped in a metadata panel');
+ check(dialog().querySelector('.assistant-work-details-status').compareDocumentPosition(dialog().querySelector('h3')) & Node.DOCUMENT_POSITION_FOLLOWING,'status precedes task heading');
+ check(dialog().querySelector('.assistant-work-details-objective').textContent.includes('整理 Windows'),'task instructions use the preview objective layout');
+ check(dialog().querySelector('.assistant-work-details-primary')?.textContent.includes('查看执行会话'),'execution entry is the primary footer action');
+ check(dialog().textContent.includes('任务信息')&&dialog().textContent.includes('执行进度'),'information and progress keep the preview hierarchy');
  await click(button('关闭'));await until(()=>!dialog());
  check(document.activeElement===trigger,'closing restores focus to card');
  await click(trigger);await click(button('停止'));
@@ -111,6 +120,13 @@ window.resultPromise=(async()=>{
  check(f.aborts[0]==='worker','confirmation stops exact worker once');
  f.releaseAbort();await until(()=>document.querySelector('.assistant-work-pill').dataset.state==='cancelled');
  check(!button('停止'),'settled worker has no stop action');
+ f.taskMessageId='another-receipt';await mount('completed');await click(document.querySelector('.assistant-work-link'));
+ check(!dialog().querySelector('time'),'another task cannot supply the dispatch timestamp');
+ check(!dialog().querySelector('.assistant-work-details-progress').textContent.includes('已接收任务'),'another task cannot supply a received step');
+ check(!dialog().querySelector('.assistant-work-details-metadata').textContent.includes('已用时间'),'settled receipt never invents a total duration');
+ f.taskMessageId=undefined;f.invalidTaskTime=true;await mount('completed');await click(document.querySelector('.assistant-work-link'));
+ check(!dialog().querySelector('time'),'invalid legacy timestamp is omitted without breaking details');
+ f.invalidTaskTime=false;
  await mount();await click(document.querySelector('.assistant-work-link'));await click(button('停止'));
  f.failAbort=true;await click(button('确认停止'));await until(()=>dialog().querySelector('[role="alert"]'));
  check(dialog().querySelector('[role="alert"]').textContent.includes('停止'),'stop failure stays visible and recoverable');

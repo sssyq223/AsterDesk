@@ -202,6 +202,15 @@ export const fr = {
     "hoverCardBranchAria": "Branche {{name}}"
   },
   "sessionCollaboration": {
+    workInfo: "Informations sur la tâche",
+    workModelLabel: "Modèle d’exécution",
+    workRequestedAt: "Attribuée le",
+    workElapsed: "Temps écoulé",
+    workTaskName: "Nom de la tâche",
+    workNameExplicit: "Spécifié",
+    workNameDerived: "D’après les instructions",
+    workProgress: "Progression de l’exécution",
+    workReceived: "Tâche reçue",
     workDetails: "Détails de la tâche",
     workDetailsAria: "{{name}} · {{status}} · Afficher les détails de la tâche",
     workModel: "Modèle : {{model}}",

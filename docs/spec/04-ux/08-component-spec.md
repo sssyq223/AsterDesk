@@ -4382,6 +4382,15 @@ worker conversation for the full process, permissions and report. Closing or
 Escape restores focus to the card and does not stop execution. Tab stays within
 the dialog; switching the owner conversation closes it and any nested hand-back.
 
+The detail layout follows the approved compact preview: a borderless 48px
+heading with an accessible close icon, status above the task heading and original
+instructions, a grouped metadata panel, receipt-backed progress and a primary
+execution-session action beside the secondary stop action. Use semantic theme
+tokens and keep 390px layouts within the viewport. Metadata includes the model,
+exact task dispatch timestamp when valid, existing live elapsed time and title
+origin when known. Do not invent completed duration, another task's timestamp,
+model-generated progress steps or notification delivery.
+
 Stop is available only for an existing active worker and requires explicit
 confirmation; cancelling confirmation does nothing. Failed stop/navigation stays
 observable. Status-read retry and interrupted-task manual hand-back live in the

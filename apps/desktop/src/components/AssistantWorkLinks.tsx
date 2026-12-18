@@ -128,7 +128,8 @@ function WorkLink({ link }: { link: AssistantWorkLink } & Visibility) {
       </button>
     </div>
     {owner && detailsOwner === owner && <AssistantWorkDetails key={`${owner}:${link.messageId}`}
-      link={link} owner={owner} title={title} label={label} state={state} summary={summary}
+      link={link} owner={owner} title={title} label={baseLabel} state={state} summary={summary}
+      elapsed={elapsedMs >= 5_000 ? formatWorkElapsed(elapsedMs) : undefined}
       model={summary?.modelName || summary?.modelKey || session?.modelId}
       sessionExists={Boolean(session)} onClose={() => setDetailsOwner(null)}
       restoreFocus={() => triggerRef.current?.focus({ preventScroll: true })}
