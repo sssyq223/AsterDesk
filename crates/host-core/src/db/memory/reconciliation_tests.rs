@@ -57,19 +57,59 @@ fn reconciliation_preserves_dates_sources_and_open_items_across_restart() {
 }
 
 #[test]
-fn reconciliation_global_requires_confirmation_and_keeps_provenance() {
+fn reconciliation_saves_global_preferences_and_confirms_other_global_memory() {
     let (_dir, db) = fixture();
-    let result = db.memory_reconcile_compaction(&request(vec![candidate("global")])).unwrap();
+    let result = db
+        .memory_reconcile_compaction(&request(vec![candidate("global")]))
+        .unwrap();
+    assert_eq!(result["saved"], 1);
+    assert_eq!(result["candidates"], 0);
+    let preference_id = result["ids"][0].as_str().unwrap();
+    let preference = db.memory_get(preference_id, false).unwrap().unwrap();
+    assert_eq!(preference.kind, "preference");
+    assert_eq!(preference.source, "assistant-compaction");
+    assert_eq!(
+        db.memory_compaction_source(preference_id).unwrap().unwrap()["sessionId"],
+        "assistant"
+    );
+    assert_eq!(
+        db.conn()
+            .query_row(
+                "SELECT count(*) FROM memory_candidates WHERE status='pending'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+        0
+    );
+
+    let mut decision = candidate("global");
+    decision["kind"] = json!("decision");
+    decision["title"] = json!("Release decision");
+    decision["content"] = json!("Keep the release on this branch.");
+    decision["evidence"] = json!("Use concise replies.");
+    let result = db
+        .memory_reconcile_compaction(&request(vec![decision]))
+        .unwrap();
     assert_eq!(result["saved"], 0);
     assert_eq!(result["candidates"], 1);
     let id = result["ids"][0].as_str().unwrap();
     let pending = db.memory_candidate_get(id).unwrap().unwrap();
     assert_eq!(pending.status, "pending");
-    assert_eq!(pending.source, "assistant-compaction");
-    assert_eq!(db.conn().query_row("SELECT count(*) FROM memory_records", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
-    db.memory_candidate_resolve("assistant", id, true, None, None, None, None, "").unwrap();
-    let saved_id: String = db.conn().query_row("SELECT id FROM memory_records", [], |r| r.get(0)).unwrap();
-    assert_eq!(db.memory_compaction_source(&saved_id).unwrap().unwrap()["sessionId"], "assistant");
+    db.memory_candidate_resolve("assistant", id, true, None, None, None, None, "")
+        .unwrap();
+    let saved_id: String = db
+        .conn()
+        .query_row(
+            "SELECT id FROM memory_records WHERE kind='decision'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        db.memory_compaction_source(&saved_id).unwrap().unwrap()["sessionId"],
+        "assistant"
+    );
 }
 
 #[test]
@@ -110,8 +150,8 @@ fn reconciliation_is_idempotent_and_does_not_resurrect_forgotten_records() {
     let (_dir, db) = fixture();
     let input = request(vec![candidate("session"), candidate("global")]);
     let first = db.memory_reconcile_compaction(&input).unwrap();
-    assert_eq!(first["saved"], 1);
-    assert_eq!(first["candidates"], 1);
+    assert_eq!(first["saved"], 2);
+    assert_eq!(first["candidates"], 0);
     let second = db.memory_reconcile_compaction(&input).unwrap();
     assert_eq!(second["saved"], 0);
     assert_eq!(second["candidates"], 0);

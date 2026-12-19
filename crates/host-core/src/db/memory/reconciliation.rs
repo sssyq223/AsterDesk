@@ -138,7 +138,7 @@ impl Database {
                 |row| row.get(0),
             )?;
             if known { continue; }
-            let entity_id = if candidate.scope == "global" {
+            let entity_id = if candidate.scope == "global" && source_kind != "preference" {
                 let record = self.memory_candidate_create(session_id, &candidate.scope, &scope_key,
                     title, content, source_kind, SOURCE, candidate.confidence)?;
                 candidates += 1;
@@ -148,8 +148,10 @@ impl Database {
                 let record = self.memory_save_with_meta(None, &candidate.scope, &scope_key, title,
                     content, source_kind, SOURCE, candidate.confidence, false,
                     MemoryMeta { status: Some(status), ..MemoryMeta::default() })?;
-                tx.execute("INSERT OR IGNORE INTO memory_origins SELECT ?1,id,title FROM sessions WHERE id=?2",
-                    params![record.id, session_id])?;
+                if candidate.scope != "global" {
+                    tx.execute("INSERT OR IGNORE INTO memory_origins SELECT ?1,id,title FROM sessions WHERE id=?2",
+                        params![record.id, session_id])?;
+                }
                 saved += 1;
                 record.id
             };

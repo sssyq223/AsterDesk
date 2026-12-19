@@ -622,7 +622,10 @@ impl Database {
                 .collect::<Result<Vec<Value>>>()?;
             return Ok(Value::Array(items));
         }
-        if scope == "global" && tool_name == "memory_save" {
+        if scope == "global"
+            && tool_name == "memory_save"
+            && args.get("kind").and_then(Value::as_str) != Some("preference")
+        {
             let kind = args
                 .get("kind")
                 .and_then(Value::as_str)
@@ -645,6 +648,20 @@ impl Database {
             return Ok(
                 serde_json::json!({"status": "pending_confirmation", "candidate": candidate}),
             );
+        }
+        if scope == "global" && tool_name == "memory_save" {
+            if let Some(key) = normalize_topic_key(args.get("topicKey").and_then(Value::as_str))? {
+                if let Some(existing_id) = self.find_existing_topic_id(scope, &scope_key, &key)? {
+                    let existing = self
+                        .memory_get(&existing_id, true)?
+                        .ok_or_else(|| anyhow!("memory topic disappeared"))?;
+                    if existing.kind != "preference" {
+                        return Err(anyhow!(
+                            "global preference cannot replace a non-preference memory"
+                        ));
+                    }
+                }
+            }
         }
         if scope == "global"
             && matches!(

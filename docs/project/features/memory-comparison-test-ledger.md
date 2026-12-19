@@ -26,7 +26,7 @@ Keep the current implementation unchanged for the comparison. No background cons
 
 M3 is not conversation-context compaction. AsterDesk currently has no scheduled memory compactor. The question is how the main model maintains records during authorized work, not whether a background job rewrites them.
 
-For M5 distinguish "run tests before committing" from "wait for the user's own acceptance before committing". Neither implies permission to push. Global preference candidates require explicit confirmation in AsterDesk.
+For M5 distinguish "run tests before committing" from "wait for the user's own acceptance before committing". Neither implies permission to push. Global preferences save directly to the personal profile; global decisions and unresolved items still require explicit confirmation in AsterDesk.
 
 ## M1: existing results
 

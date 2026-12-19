@@ -13,7 +13,7 @@ The pre-development baseline is `ff236dd24891500310a3da83eec504b8445eded9` on `f
 - Handoff: before a meaningful delivery or deliberate pause, save/update the task's concise daily handoff: identity/time, outcome, actual work, tests/evidence, remaining issues, next action and pending decisions. A turn ending is not completion of the durable task.
 - Updates use the existing record revision as `expectedRevision`; conflicts require rereading and reconciliation. No new fact means no write. Avoid duplicate copies across scopes.
 
-Workers own technical project knowledge in Host-bound project scope and dated handoffs in daily scope. Assistants own their session commitments and isolated daily records, use bounded task status rather than worker histories, and have no project-write authority. Global preferences still require confirmation.
+Workers own technical project knowledge in Host-bound project scope and dated handoffs in daily scope. Assistants own their session commitments and isolated daily records, use bounded task status rather than worker histories, and have no project-write authority. Global preferences save directly to the personal profile; global decisions and unresolved items still require confirmation.
 
 ## Reliability boundaries
 
@@ -63,7 +63,7 @@ Use explicit concise handoff fields: Status, Done, Verified, Remaining, Blockers
 
 The session directory locates conversations; memories explain progress. The assistant may use AssistantStatus with sessionQuery and offset to locate existing contexts. Host returns at most 20 live-session metadata entries per page (identity, title, project, update time, running flag), never transcripts or a synthesized progress summary. An idle session does not mean completed work. Status questions prioritize relevant latest handoffs and unresolved items; completed history is read only when relevant.
 
-Cross-project reading is separately opted in through activeMemory.assistantCrossProjectRead, default false. Host rechecks assistant identity, assistant memory authorization and this grant per read. memory_search/memory_recall return bounded previews; memory_get reads the selected record. The normal injected directory remains scoped and advertises the grant state. Ordinary workers retain scope isolation; assistant writes retain their existing scope and global preferences still require confirmation. Revoking access prevents future reads, not erasure of information already in model context.
+Cross-project reading is separately opted in through activeMemory.assistantCrossProjectRead, default false. Host rechecks assistant identity, assistant memory authorization and this grant per read. memory_search/memory_recall return bounded previews; memory_get reads the selected record. The normal injected directory remains scoped and advertises the grant state. Ordinary workers retain scope isolation; assistant preferences save directly to the profile, while assistant decisions and unresolved items retain their confirmation flow. Revoking access prevents future reads, not erasure of information already in model context.
 
 Assistant-only recent-round withdrawal is conversation editing, never rollback of task/file/memory effects. Host derives the canonical prefix, validates assistant identity, latest human message and no running turn or collaboration receipt. Desktop reloads full history for paging safety and refills supported plain-text questions. Old runtime context is discarded. Attachments and queued/pending interactions are not supported by the initial UI.
 
