@@ -28,7 +28,14 @@ export function UnifiedMemoryManager({
   initialQuery?: string;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const renderTimestamp = (value: number) => {
+    // The Host contract uses UTC milliseconds; never infer seconds from magnitude.
+    const timestamp = Number.isFinite(value) ? new Date(value) : null;
+    return timestamp && Number.isFinite(timestamp.getTime())
+      ? <time dateTime={timestamp.toISOString()}>{timestamp.toLocaleString(i18n.resolvedLanguage ?? i18n.language, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time>
+      : <span>{t("memoryManager.dateUnavailable")}</span>;
+  };
   const [scope, setScope] = useState<Scope>("");
   const [source, setSource] = useState(sessionId ?? "");
   const [partition, setPartition] = useState("");
@@ -45,7 +52,7 @@ export function UnifiedMemoryManager({
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<Item | null>(null);
   const [origin, setOrigin] = useState<MemoryOrigin | null>(null);
-  const [draft, setDraft] = useState<{ title: string; content: string; kind: string; status: DurableMemoryStatus; topicKey: string; projectTag: string; confidence: string; pinned: boolean }>({ title: "", content: "", kind: "fact", status: "active", topicKey: "", projectTag: "", confidence: "", pinned: false });
+  const [draft, setDraft] = useState<{ title: string; content: string; kind: string; status: DurableMemoryStatus; topicKey: string; projectTag: string; profileSection: NonNullable<DurableMemory["profileSection"]>; confidence: string; pinned: boolean }>({ title: "", content: "", kind: "fact", status: "active", topicKey: "", projectTag: "", profileSection: "personal", confidence: "", pinned: false });
   const [batchMode, setBatchMode] = useState(false);
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [confirmBatchDelete, setConfirmBatchDelete] = useState(false);
@@ -79,13 +86,21 @@ export function UnifiedMemoryManager({
   const labelScope = (s: string) => ({ daily: t("memoryManager.scopeDaily"), project: t("memoryManager.scopeProject"), session: t("memoryManager.scopeSession"), global: t("memoryManager.scopeGlobal") } as Record<string, string>)[s] ?? t("memoryManager.scopeAll");
   const labelKind = (s: string) => ({ fact: t("memoryManager.kindFact"), preference: t("memoryManager.kindPreference"), decision: t("memoryManager.kindDecision"), procedure: t("memoryManager.kindProcedure"), constraint: t("memoryManager.kindConstraint") } as Record<string, string>)[s] ?? t("memoryManager.kindOther");
   const labelStatus = (s?: string) => ({ active: t("memoryManager.statusActive"), waiting: t("memoryManager.statusWaiting"), done: t("memoryManager.statusDone"), abandoned: t("memoryManager.statusAbandoned"), reference: t("memoryManager.statusReference") } as Record<string, string>)[s ?? "active"] ?? t("memoryManager.statusActive");
+  const labelProfileSection = (s?: string) => ({ work_learning: t("memoryManager.profileWorkLearning"), personal: t("memoryManager.profilePersonal"), stable_preferences: t("memoryManager.profileStablePreferences"), current_focus: t("memoryManager.profileCurrentFocus"), recent_activity: t("memoryManager.profileRecentActivity") } as Record<string, string>)[s ?? "personal"] ?? t("memoryManager.profilePersonal");
+  const profileSectionOrder = ["work_learning", "personal", "stable_preferences", "current_focus", "recent_activity"];
   const labelOrigin = (o?: MemoryOrigin | null) => o ? `${o.title || t("memoryManager.untitledConversation")}${o.deleted ? t("memoryManager.deletedConversationSuffix") : ""}` : t("memoryManager.sourceUnavailable");
-  // Daily partitions are keyed by (project, date); the date is the axis a reader
-  // filters on, and several projects can share one day.
-  const labelDay = (key: string) => { try { const parsed = JSON.parse(key); return typeof parsed?.[1] === "string" ? parsed[1] : ""; } catch { return ""; } };
+  // A daily key's second element is the partition day, not the record's creation time.
+  const labelDay = (key: string) => {
+    try {
+      const parsed: unknown = JSON.parse(key);
+      if (!Array.isArray(parsed) || parsed.length !== 2 || typeof parsed[0] !== "string" || typeof parsed[1] !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(parsed[1])) return "";
+      const day = new Date(`${parsed[1]}T00:00:00Z`);
+      return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === parsed[1] ? parsed[1] : "";
+    } catch { return ""; }
+  };
   const labelPartition = (s: string, key: string) => {
     if (s === "global") return labelScope(s);
-    if (s === "daily") { try { const [project, day] = JSON.parse(key); return `${day} · ${project || t("memoryManager.noProject")}`; } catch { return t("memoryManager.dailyPartition"); } }
+    if (s === "daily") return labelDay(key) || t("memoryManager.dailyPartition");
     if (s === "session") return labelOrigin(data.sources.find((o) => o.sessionId === key));
     return key || t("memoryManager.noProject");
   };
@@ -112,6 +127,7 @@ export function UnifiedMemoryManager({
       status: mem?.status ?? "active",
       topicKey: mem?.topicKey ?? "",
       projectTag: mem?.projectTag ?? "",
+      profileSection: mem?.profileSection ?? "personal",
       confidence: item.confidence == null ? "" : String(item.confidence),
       pinned: mem ? mem.pinned : false,
     });
@@ -253,6 +269,7 @@ export function UnifiedMemoryManager({
             status: draft.status,
             ...(draft.topicKey.trim() || action === "update" ? { topicKey: draft.topicKey.trim() || null } : {}),
             ...(draft.projectTag.trim() || action === "update" ? { projectTag: draft.projectTag.trim() || null } : {}),
+            ...(profile || action === "update" ? { profileSection: draft.profileSection } : {}),
           }
         : {};
       const result = await api.manageMemory({ action, id: selected?.id, scope: scope || "global", scopeKey: partition, sourceSessionId: source, title: draft.title, content: draft.content, kind: draft.kind, confidence: confidence ?? null, pinned: draft.pinned, ...structuredFields, ...(selected && "revision" in selected ? { revision: selected.revision } : {}) });
@@ -308,6 +325,7 @@ export function UnifiedMemoryManager({
     void saveSettings({ sessionEnrollment: { id: sessionId, enrolled: next } });
   };
   const items = profile && !profileLoaded ? [] : (tab === "candidates" ? data.candidates : data.memories).slice(0, PAGE_SIZE);
+  const displayItems = profile ? [...items].sort((a, b) => profileSectionOrder.indexOf((isCandidate(a) ? "personal" : a.profileSection) ?? "personal") - profileSectionOrder.indexOf((isCandidate(b) ? "personal" : b.profileSection) ?? "personal")) : items;
   const total = tab === "audit" ? (data.entries ?? []).length : tab === "candidates" ? data.candidateTotal : data.total;
   const canClearFiltered = tab === "memories" && !deleted && total > 0 && !!(scope || source || partition || date || statusFilter || search);
   const changePage = (next: number) => {
@@ -319,7 +337,7 @@ export function UnifiedMemoryManager({
     if (scope && scope !== "global" && !partition) { setError(t("memoryManager.partitionRequired")); return; }
     selectionIntent.current++; deepLinkPending.current = false;
     setTab("memories"); setSelected(null); setOrigin(null); setConfirmDelete(false); setNotice("");
-    setDraft({ title: "", content: "", kind: "fact", status: "active", topicKey: "", projectTag: "", confidence: "", pinned: false });
+    setDraft({ title: "", content: "", kind: "fact", status: "active", topicKey: "", projectTag: "", profileSection: "personal", confidence: "", pinned: false });
     setCreating(true); setEditing(true); setDetailOpen(true); setError("");
   };
   const pageIds = tab === "memories" ? items.map((item) => item.id) : [];
@@ -395,8 +413,8 @@ export function UnifiedMemoryManager({
             </> : canClearFiltered ? <Button variant="ghost" className={confirmClearFiltered ? "memory-manager-danger-confirm" : undefined} disabled={busy} onClick={() => { if (confirmClearFiltered) void runBatch("forgetFiltered"); else setConfirmClearFiltered(true); }}>{confirmClearFiltered ? t("memoryManager.confirmClearFiltered", { count: total }) : t("memoryManager.clearFiltered", { count: total })}</Button> : null}
           </div> : null}
           <div className="memory-manager-list" aria-busy={loading}>
-            {loading ? <p role="status">{t("memoryManager.loading")}</p> : tab === "audit" ? <div className="memory-manager-audit">{(data.entries ?? []).slice(offset, offset + PAGE_SIZE).map((e) => <article key={e.id}><strong>{({ memory_candidate_saved: t("memoryManager.auditCandidateSaved"), memory_candidate_created: t("memoryManager.auditCandidateCreated"), memory_candidate_rejected: t("memoryManager.auditCandidateRejected"), memory_updated: t("memoryManager.auditMemoryUpdated"), memory_forgotten: t("memoryManager.auditMemoryDeleted"), memory_restored: t("memoryManager.auditMemoryRestored") } as Record<string, string>)[e.kind] ?? t("memoryManager.auditOperation")}</strong><time dateTime={new Date(e.ts).toISOString()}>{new Date(e.ts).toLocaleString()}</time></article>)}{!total && <p>{t("memoryManager.empty")}</p>}</div> : <>
-              {items.map((item) => {
+            {loading ? <p role="status">{t("memoryManager.loading")}</p> : tab === "audit" ? <div className="memory-manager-audit">{(data.entries ?? []).slice(offset, offset + PAGE_SIZE).map((e) => <article key={e.id}><strong>{({ memory_candidate_saved: t("memoryManager.auditCandidateSaved"), memory_candidate_created: t("memoryManager.auditCandidateCreated"), memory_candidate_rejected: t("memoryManager.auditCandidateRejected"), memory_updated: t("memoryManager.auditMemoryUpdated"), memory_forgotten: t("memoryManager.auditMemoryDeleted"), memory_restored: t("memoryManager.auditMemoryRestored") } as Record<string, string>)[e.kind] ?? t("memoryManager.auditOperation")}</strong>{renderTimestamp(e.ts)}</article>)}{!total && <p>{t("memoryManager.empty")}</p>}</div> : <>
+              {displayItems.map((item) => {
                 const mem = isCandidate(item) ? null : item;
                 const rowButton = <button disabled={busy} key={item.id} type="button" aria-current={selected?.id === item.id ? "true" : undefined} className={`memory-manager-row ${selected?.id === item.id ? "active" : ""}`} onClick={() => { if (!operationInFlight.current) choose(item, data.origins.find((o) => o.entityId === item.id)); }}>
                   <strong>{item.title}</strong>
@@ -405,6 +423,10 @@ export function UnifiedMemoryManager({
                     <span>{profile ? t("memoryManager.confirmed") : labelScope(item.scope)}{mem?.deletedAt ? t("memoryManager.deletedSuffix") : ""}</span>
                     {!profile && mem?.status ? <span className="memory-manager-badge" data-status={mem.status}>{labelStatus(mem.status)}</span> : null}
                     {mem?.projectTag ? <span className="memory-manager-badge">{mem.projectTag}</span> : null}
+                    {profile && <span className="memory-manager-badge">{labelProfileSection(mem?.profileSection)}</span>}
+                    {item.scope === "daily" && labelDay(item.scopeKey) ? <span>{t("memoryManager.partitionDate")}: {labelDay(item.scopeKey)}</span> : null}
+                    <span>{t("memoryManager.createdAt")}: {renderTimestamp(item.createdAt)}</span>
+                    <span>{t("memoryManager.updatedAt")}: {renderTimestamp(item.updatedAt)}</span>
                   </small>
                 </button>;
                 return batchMode && tab === "memories" && !deleted
@@ -427,6 +449,7 @@ export function UnifiedMemoryManager({
               <div className="memory-manager-fields-extra">
                 <label>{t("memoryManager.kind")}<select aria-label={t("memoryManager.kind")} value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value })}>{["fact", "preference", "decision", "procedure", "constraint"].map((k) => <option key={k} value={k}>{labelKind(k)}</option>)}</select></label>
                 {!candidate ? <label>{t("memoryManager.statusFilter")}<select aria-label={t("memoryManager.statusFilter")} value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value as DurableMemoryStatus })}>{MEMORY_STATUSES.map((s) => <option key={s} value={s}>{labelStatus(s)}</option>)}</select></label> : null}
+                {profile ? <label>{t("memoryManager.profileSection")}<select aria-label={t("memoryManager.profileSection")} value={draft.profileSection} onChange={(e) => setDraft({ ...draft, profileSection: e.target.value as NonNullable<DurableMemory["profileSection"]> })}>{profileSectionOrder.map((section) => <option key={section} value={section}>{labelProfileSection(section)}</option>)}</select></label> : null}
                 {!candidate ? <label>{t("memoryManager.topicKey")}<Input aria-label={t("memoryManager.topicKey")} placeholder={t("memoryManager.topicKeyPlaceholder")} value={draft.topicKey} onChange={(e) => setDraft({ ...draft, topicKey: e.target.value })} /></label> : null}
                 {!candidate ? <label>{t("memoryManager.projectTag")}<Input aria-label={t("memoryManager.projectTag")} placeholder={t("memoryManager.projectTagPlaceholder")} value={draft.projectTag} onChange={(e) => setDraft({ ...draft, projectTag: e.target.value })} /></label> : null}
                 <label>{t("memoryManager.confidence")}<Input type="number" min="0" max="1" step="0.1" value={draft.confidence} onChange={(e) => setDraft({ ...draft, confidence: e.target.value })} /></label>
@@ -435,13 +458,16 @@ export function UnifiedMemoryManager({
             </fieldset> : <div className="memory-manager-reading"><Markdown source={selected?.content ?? ""} /></div>}
             {!editing && !creating && selected && <dl className="memory-manager-facts">
               <div className="memory-manager-fact-wide"><dt>{t("memoryManager.sourceConversation")}</dt><dd>{labelOrigin(origin)}</dd></div>
+              <div><dt>{t("memoryManager.createdAt")}</dt><dd>{renderTimestamp(selected.createdAt)}</dd></div>
+              <div><dt>{t("memoryManager.updatedAt")}</dt><dd>{renderTimestamp(selected.updatedAt)}</dd></div>
+              {profile && selectedMemory ? <div><dt>{t("memoryManager.profileSection")}</dt><dd>{labelProfileSection(selectedMemory.profileSection)}</dd></div> : null}
               <div><dt>{t("memoryManager.kind")}</dt><dd>{labelKind(selected.kind)}</dd></div>
               {selectedMemory ? <div><dt>{t("memoryManager.statusFilter")}</dt><dd>{labelStatus(selectedMemory.status)}</dd></div> : null}
               {selectedMemory?.topicKey ? <div><dt>{t("memoryManager.topicKey")}</dt><dd>{selectedMemory.topicKey}</dd></div> : null}
               {selectedMemory?.projectTag ? <div><dt>{t("memoryManager.projectTag")}</dt><dd>{selectedMemory.projectTag}</dd></div> : null}
               <div><dt>{t("memoryManager.confidence")}</dt><dd>{selected.confidence ?? t("memoryManager.notSpecified")}</dd></div>
               <div><dt>{t("memoryManager.source")}</dt><dd>{selected.source}</dd></div>
-              <div><dt>{t("memoryManager.partition")}</dt><dd>{labelPartition(selected.scope, selected.scopeKey)}</dd></div>
+              <div><dt>{selected.scope === "daily" ? t("memoryManager.partitionDate") : t("memoryManager.partition")}</dt><dd>{labelPartition(selected.scope, selected.scopeKey)}</dd></div>
               {"revision" in selected && <><div><dt>{t("memoryManager.revision")}</dt><dd>{selected.revision}</dd></div><div><dt>{t("memoryManager.pin")}</dt><dd>{selected.pinned ? t("memoryManager.yes") : t("memoryManager.no")}</dd></div></>}
             </dl>}
             <div className="memory-manager-actions">

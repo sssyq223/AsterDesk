@@ -557,6 +557,7 @@ export type DurableMemory = {
   topicKey?: string;
   status?: DurableMemoryStatus;
   projectTag?: string;
+  profileSection?: "work_learning" | "personal" | "stable_preferences" | "current_focus" | "recent_activity";
 };
 
 export type MemoryOrigin = { entityId?: string; sessionId: string; title: string; deleted: boolean };

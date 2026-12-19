@@ -196,7 +196,7 @@ impl Database {
                 archive_legacy_db(path, legacy)?;
                 return Self::open(path);
             }
-            21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 => {}
+            21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 31 => {}
             SCHEMA_VERSION => {}
             29 | 30 => super::team_compat::validate(&conn, version)?,
             other => {
@@ -286,6 +286,11 @@ impl Database {
         }
         let cascade_version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         super::session_delete_indexes::migrate(&conn, path, cascade_version)?;
+        let profile_section_version: i64 =
+            conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if profile_section_version == 31 {
+            super::profile_section_migration::migrate_v31_to_v32(&conn, path)?;
+        }
         super::team_compat::install(&conn, version)?;
         crate::assistant_identity::initialize(&conn, &data_dir)?;
         let db = Self { conn, data_dir };

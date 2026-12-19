@@ -259,7 +259,8 @@ CREATE TABLE memory_records (
   revision     INTEGER NOT NULL DEFAULT 1,
   topic_key    TEXT,
   status       TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'waiting', 'done', 'abandoned', 'reference')),
-  project_tag  TEXT
+  project_tag  TEXT,
+  profile_section TEXT
 );
 CREATE INDEX idx_memory_scope ON memory_records(scope, scope_key, deleted_at, updated_at DESC);
 CREATE INDEX idx_memory_updated ON memory_records(updated_at DESC);

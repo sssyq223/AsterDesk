@@ -123,7 +123,11 @@ impl Database {
         } else {
             " AND status IN ('active', 'waiting')"
         };
-        let profile_clause = if allow_profile { "" } else { " AND source != 'assistant-profile'" };
+        let profile_clause = if allow_profile {
+            ""
+        } else {
+            " AND source != 'assistant-profile'"
+        };
         let mut groups = Vec::new();
         // Reserve ample space for bounded group headers. Count UTF-8 bytes,
         // not characters; long CJK previews cannot overflow this budget.
@@ -435,6 +439,115 @@ impl Database {
             serde_json::json!({"sessionId": session_id, "projectName": project_name, "count": entries.len()}),
         )?;
         Ok(serde_json::json!({ "memories": entries }))
+    }
+
+    /// Read recent daily memories for assistant compaction. The Host groups
+    /// entries by their trusted date partition and explicit project metadata;
+    /// message text is never inspected to infer a project.
+    pub fn assistant_recent_activity_memories(
+        &self,
+        session_id: &str,
+        days: usize,
+        limit: usize,
+    ) -> Result<Value> {
+        if !self.assistant_cross_project_read_allowed(session_id)? {
+            return Err(anyhow!("Cross-project read access is disabled"));
+        }
+        let day_count = days.clamp(1, 14);
+        let cap = limit.clamp(1, 40);
+        let today = chrono::Local::now().date_naive();
+        let per_day = ((cap + day_count - 1) / day_count).max(1);
+        let mut day_groups = Vec::new();
+        let mut remaining = cap;
+        for offset in 0..day_count {
+            if remaining == 0 {
+                break;
+            }
+            let date = today - chrono::Duration::days(offset as i64);
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT id, title, substr(content, 1, 160), kind, status, updated_at,
+                        topic_key, project_tag, scope_key
+                 FROM memory_records
+                 WHERE scope='daily' AND deleted_at IS NULL AND json_valid(scope_key)
+                   AND json_extract(scope_key, '$[1]')=?1
+                 ORDER BY updated_at DESC, id
+                 LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(
+                params![date.to_string(), per_day.min(remaining) as i64],
+                |row| {
+                    let updated_at = row.get::<_, i64>(5)?;
+                    let topic_key = row.get::<_, Option<String>>(6)?;
+                    let project_tag = row.get::<_, Option<String>>(7)?;
+                    let scope_key = row.get::<_, String>(8)?;
+                    let project = project_tag
+                        .as_deref()
+                        .filter(|tag| !tag.trim().is_empty())
+                        .map(str::to_owned)
+                        .or_else(|| {
+                            serde_json::from_str::<Value>(&scope_key)
+                                .ok()
+                                .and_then(|value| {
+                                    value.get(0).and_then(Value::as_str).map(str::to_owned)
+                                })
+                                .filter(|path| {
+                                    !path.trim().is_empty()
+                                        && !path.starts_with("assistant-memory:")
+                                })
+                                .map(|path| {
+                                    let normalized = canonical_project_path(&path).unwrap_or(path);
+                                    project_display_name(&normalized)
+                                })
+                        })
+                        .unwrap_or_else(|| "personal".to_string());
+                    let mut memory = serde_json::json!({
+                        "id": row.get::<_, String>(0)?,
+                        "title": row.get::<_, String>(1)?,
+                        "preview": row.get::<_, String>(2)?,
+                        "kind": row.get::<_, String>(3)?,
+                        "status": row.get::<_, String>(4)?,
+                        "updatedAt": updated_at,
+                        "updatedAtLocal": ms_to_local_minute(updated_at),
+                        "project": project,
+                        "readWith": "memory_get"
+                    });
+                    if let Some(topic_key) = topic_key {
+                        memory["topicKey"] = serde_json::json!(topic_key);
+                    }
+                    if let Some(project_tag) = project_tag {
+                        memory["projectTag"] = serde_json::json!(project_tag);
+                    }
+                    Ok((
+                        memory["project"].as_str().unwrap_or("personal").to_owned(),
+                        memory,
+                    ))
+                },
+            )?;
+            let mut projects: std::collections::BTreeMap<String, Vec<Value>> =
+                std::collections::BTreeMap::new();
+            for row in rows {
+                let (project, memory) = row?;
+                projects.entry(project).or_default().push(memory);
+                remaining = remaining.saturating_sub(1);
+            }
+            if !projects.is_empty() {
+                let project_groups = projects
+                    .into_iter()
+                    .map(|(project, memories)| serde_json::json!({"project": project, "memories": memories}))
+                    .collect::<Vec<_>>();
+                day_groups.push(serde_json::json!({
+                    "date": date.to_string(),
+                    "projects": project_groups
+                }));
+            }
+        }
+        crate::audit::append(
+            self,
+            "assistant_recent_activity_read",
+            None,
+            serde_json::json!({"sessionId": session_id, "days": day_count, "count": cap.saturating_sub(remaining)}),
+        )?;
+        Ok(serde_json::json!({"days": day_groups, "daysRequested": day_count}))
     }
 
     fn assistant_memory_read(&self, tool: &str, args: &Value, session_id: &str) -> Result<Value> {
@@ -764,6 +877,7 @@ impl Database {
                         topic_key: args.get("topicKey").and_then(Value::as_str),
                         status: args.get("status").and_then(Value::as_str),
                         project_tag: args.get("projectTag").and_then(Value::as_str),
+                        profile_section: args.get("profileSection").and_then(Value::as_str),
                     },
                 )?;
                 let mut value = serde_json::to_value(&saved)?;
@@ -795,6 +909,7 @@ impl Database {
                         topic_key: args.get("topicKey").map(Value::as_str),
                         status: args.get("status").and_then(Value::as_str),
                         project_tag: args.get("projectTag").map(Value::as_str),
+                        profile_section: args.get("profileSection").map(Value::as_str),
                     },
                 )?;
                 let mut value = serde_json::to_value(&updated)?;
