@@ -1,4 +1,4 @@
-import { canAcceptAssistantTask, type RemoteAssistantAccess, type RemoteAssistantChat, type SessionCollaborationMessage, type RemoteProfileEntry } from "@asterdesk/shared";
+import type { RemoteAssistantAccess, RemoteAssistantChat, SessionCollaborationMessage, RemoteProfileEntry } from "@asterdesk/shared";
 import type { HostRpc } from "@asterdesk/host-runtime";
 import type { createAssistantController } from "./services/assistant-controller";
 
@@ -54,7 +54,7 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
         tasks: tasks.map(task => ({
           id: task.id, title: task.title, state: task.state, updatedAt: task.updatedAt,
           workSessionId: task.workSessionId, summary: task.summary, reason: task.reason,
-          acceptable: canAcceptAssistantTask(task), resumable: task.state === "paused" || (task.state === "needs_confirmation" && !!task.resumeState),
+          resumable: task.state === "paused" || (task.state === "needs_confirmation" && !!task.resumeState),
         })),
         pending: pending.filter(row => !row.cancelled).map(({ id, title }) => ({ id, title })),
         proposals: proposals.map(({ requestId, title, objective, acceptance, projectPath, reportAt, sessionId }) =>
@@ -99,7 +99,7 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
           if (!proposal) throw Error("Proposal unavailable");
           const { requestId, sourceSessionId, projectPath, sessionId, title, objective, acceptance, reportAt, startAt, modelKey, thinkingLevel } = proposal;
           await controller.create({ requestId, sourceSessionId, projectPath, sessionId, title, objective, acceptance,
-            reportAt, startAt, modelKey, thinkingLevel, independentReview: input.independentReview });
+            reportAt, startAt, modelKey, thinkingLevel });
           break;
         }
         default:

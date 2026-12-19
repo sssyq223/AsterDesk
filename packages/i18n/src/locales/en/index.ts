@@ -143,24 +143,21 @@ export const en = {
     openingMemory: "Opening memory…",
     tasksLabel: "Tasks and reports",
     restartLabel: "Restart assistant",
-    emptyTaskHint: "Choose a worker when confirming a proposal. Independent review is optional.",
-    independentReview: "Independent review (optional)",
-    reviewHint: "After the worker finishes, request a read-only check in a separate session before you accept the result.",
+    emptyTaskHint: "Choose a worker when confirming a proposal.",
     taskConsent: "Authorize the selected background work in this directory for up to 24 hours and 8 dispatches. New sessions use the assistant’s permission ceiling and model or the app default. Reused sessions keep their model.",
     newTaskHint: "This form starts a new worker. To reuse an existing conversation, choose it in a chat proposal.",
-    workReceived: "Work received. Awaiting your acceptance.",
-    awaitingAcceptance: "Awaiting acceptance",
+
     openTask: "Open task {{title}} · {{status}}",
     openTaskWithMore: "Open task {{title}} · {{status}} · {{count}} more",
     moreCount: "+{{count}}",
-    arrangingReview: "Arranging independent review",
+
     taskState: {
       scheduled: "Scheduled",
       pending: "Pending",
       selecting: "Finding a session",
       dispatching: "Dispatching",
       running: "Running",
-      reviewing: "Independent review",
+
       retry_wait: "Waiting to retry",
       needs_confirmation: "Needs your confirmation",
       paused: "Scheduling paused",
@@ -168,8 +165,7 @@ export const en = {
       completed: "Completed",
       cancelled: "Cancelled",
     },
-    acceptTask: "I verified the result. Mark complete",
-    invalidReview: "Invalid independent review choice.",
+
     title: "Tasks & reports",
     subtitle: "Personal assistant · Task management",
     tabs: {

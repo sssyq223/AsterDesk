@@ -8,8 +8,8 @@ const dueAt = Type.String({ minLength: 1, maxLength: 64 });
 const strict = { additionalProperties: false };
 export const RemoteAssistantCommandSchema = Type.Union([
   Type.Object({ action: Type.Literal("open") }, strict),
-  Type.Object({ action: Type.Literal("confirm"), id, independentReview: Type.Boolean() }, strict),
-  Type.Object({ action: Type.Union([Type.Literal("pause"), Type.Literal("resume"), Type.Literal("cancel"), Type.Literal("complete")]), id }, strict),
+  Type.Object({ action: Type.Literal("confirm"), id }, strict),
+  Type.Object({ action: Type.Union([Type.Literal("pause"), Type.Literal("resume"), Type.Literal("cancel")]), id }, strict),
   Type.Object({ action: Type.Literal("createReminder"), requestId: id, text, dueAt }, strict),
   Type.Object({ action: Type.Literal("updateReminder"), id, revision, text, dueAt }, strict),
   Type.Object({ action: Type.Literal("cancelReminder"), id, revision }, strict),
@@ -19,8 +19,8 @@ export const RemoteAssistantCommandSchema = Type.Union([
 export type RemoteAssistantCommand = Type.Static<typeof RemoteAssistantCommandSchema>;
 export type RemoteAssistantSnapshot = {
   primarySessionId?: string;
-  tasks: (Pick<AssistantTaskView, "id" | "title" | "state" | "updatedAt" | "summary" | "reason" | "workSessionId"> & { acceptable: boolean; resumable: boolean })[];
-  proposals: Omit<AssistantCreateInput, "sourceSessionId" | "independentReview">[];
+  tasks: (Pick<AssistantTaskView, "id" | "title" | "state" | "updatedAt" | "summary" | "reason" | "workSessionId"> & { resumable: boolean })[];
+  proposals: Omit<AssistantCreateInput, "sourceSessionId">[];
   pending: { id: string; title: string }[];
   reports: Pick<AssistantReport, "taskId" | "title" | "state" | "summary" | "reason" | "observedAt">[];
   reminders: Pick<AssistantReminder, "id" | "revision" | "text" | "dueAt" | "state" | "recurrence">[];

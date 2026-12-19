@@ -16,7 +16,7 @@ type Reminder = RemoteAssistantSnapshot["reminders"][number];
 type Execute = (input: RemoteAssistantCommand) => Promise<boolean>;
 const titles = { home: "个人助手", tasks: "任务", reports: "汇报", reminders: "定时提醒", profile: "用户画像" };
 const status = {
-  pending: "等待中", selecting: "选择会话", dispatching: "派工中", running: "进行中", reviewing: "评审中",
+  pending: "等待中", selecting: "选择会话", dispatching: "派工中", running: "进行中",
   retry_wait: "等待重试", needs_confirmation: "待确认", paused: "已暂停", cancelling: "取消中", completed: "已完成", cancelled: "已取消",
   scheduled: "待提醒", delivering: "发送中", delivered: "已提醒", failed: "发送失败",
 };
@@ -101,9 +101,8 @@ export function ProposalCard({ proposal: p, execute }: { proposal: RemoteAssista
       {p.sessionId && <p>复用会话　{p.sessionId}</p>}{p.reportAt && <p>汇报时间　{date(p.reportAt)}</p>}
       <form onSubmit={event => {
         event.preventDefault();
-        void execute({ action: "confirm", id: p.requestId, independentReview: new FormData(event.currentTarget).has("review") });
+        void execute({ action: "confirm", id: p.requestId });
       }}>
-        <label className="ah-check"><input type="checkbox" name="review"/>独立评审</label>
         <button type="button" onClick={() => confirm("确定取消这项任务？") && void execute({ action: "cancel", id: p.requestId })}>取消提案</button><button className="ah-primary">确认派工</button>
       </form>
     </article>;
@@ -119,14 +118,13 @@ function Tasks({ data, execute, open }: { data: RemoteAssistantSnapshot; execute
       const ongoing = !["completed", "cancelled", "cancelling"].includes(t.state);
       const id = t.id;
       return <article key={id}>
-        <small>{t.acceptable ? "待验收" : status[t.state]} · {date(t.updatedAt)}</small><h3>{t.title}</h3>
+        <small>{status[t.state]} · {date(t.updatedAt)}</small><h3>{t.title}</h3>
         {t.summary && <p>{t.summary}</p>}{t.reason && <p>{t.reason}</p>}
         {t.workSessionId && <button onClick={() => open(t.workSessionId)}>工作会话</button>}
         {ongoing && <>
           {t.resumable ? <button onClick={() => void execute({ action: "resume", id })}>恢复调度</button>
             : <button onClick={() => void execute({ action: "pause", id })}>暂停调度</button>}
           <button onClick={() => cancel(id)}>取消任务</button>
-          {t.acceptable && <button className="ah-primary" onClick={() => confirm("已核验工作结果，确认完成？") && void execute({ action: "complete", id })}>确认完成</button>}
         </>}
       </article>;
     })}

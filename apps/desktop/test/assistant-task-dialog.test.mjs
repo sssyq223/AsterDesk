@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
-import { canAcceptAssistantTask } from '@asterdesk/shared';
 import { en } from '@asterdesk/i18n';
 const source=readFileSync(new URL('../src/components/AssistantChatTasks.tsx',import.meta.url),'utf8');
 function harness(){
@@ -15,7 +14,7 @@ function harness(){
  const require=name=>{
   if(name==='react')return react;
   if(name==='react-i18next')return {useTranslation:()=>({t:(key,values)=>key.split('.').reduce((catalog,part)=>catalog[part],en).replace(/{{(\w+)}}/g,(_,param)=>values[param])})};
-  if(name==='@asterdesk/shared')return {canAcceptAssistantTask};
+
   if(name==='./AssistantTaskCard')return card;
   if(name==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};
   if(name==='react-dom')return {createPortal:children=>({type:'portal',props:{children}})};
@@ -45,8 +44,8 @@ test('restored and new proposals stay collapsed until explicitly opened',()=>{
 });
 test('confirmation is guarded synchronously and closes only after successful reconciliation',async()=>{
  const h=harness();h.view.snapshot.proposals=[proposal];find(h.render(),'Button').props.onClick();let tree=h.render();
- const card=find(tree,'ProposalCard');card.props.onConfirm(null,true);card.props.onConfirm(null,false);dialog(tree).props.onClose();
- assert.equal(h.calls.length,1);assert.ok(dialog(h.render()));assert.equal(h.calls[0].sessionId,null);assert.equal(h.calls[0].independentReview,true);assert.equal(h.calls[0].candidates,undefined);
+ const card=find(tree,'ProposalCard');card.props.onConfirm(null);card.props.onConfirm(null);dialog(tree).props.onClose();
+ assert.equal(h.calls.length,1);assert.ok(dialog(h.render()));assert.equal(h.calls[0].sessionId,null);assert.equal(h.calls[0].candidates,undefined);
  h.resolve({...h.view.snapshot,proposals:[]});await new Promise(ok=>setImmediate(ok));assert.equal(h.render(),null);
 });
 test('dialog uses native overlay protection and portal shell; launcher is outside document flow',()=>{
@@ -54,32 +53,36 @@ test('dialog uses native overlay protection and portal shell; launcher is outsid
  const css=readFileSync(new URL('../src/components/assistant-chat-tasks.css',import.meta.url),'utf8');assert.match(css,/assistant-task-confirm-launcher\s*\{\s*position:\s*fixed/);assert.match(css,/overflow:auto/);
 });
 
-const task={id:'work',sourceSessionId:'assistant',title:'Audit project',state:'running',phase:'work',workSessionId:'worker'};
+const task={id:'work',sourceSessionId:'assistant',title:'Audit project',state:'running',workSessionId:'worker'};
 const taskCard=tree=>nodes(tree).find(n=>n.props?.className==='assistant-task-card');
 test('a task opens its own row in the existing panel with the current subscription',()=>{
- const h=harness();h.view.snapshot.tasks=[{...task,phase:'review',state:'reviewing'}];
+ const h=harness();h.view.snapshot.tasks=[{...task,state:'running'}];
  let tree=h.render();assert.ok(find(tree,'portal'));assert.equal(dialog(tree),undefined);
  const card=taskCard(tree);assert.ok(card);assert.equal(card.props['aria-haspopup'],'dialog');
- assert.match(card.props['aria-label'],/Audit project.*Independent review/);
+ assert.match(card.props['aria-label'],/Audit project.*Running/);
  card.props.onClick();tree=h.render();const panel=find(tree,'AssistantPanel');assert.equal(panel.props.initialTaskId,task.id);assert.equal(panel.props.taskSource,h.view);assert.equal(find(tree,'portal'),undefined);
  find(tree,'AssistantPanel').props.onClose();assert.ok(find(h.render(),'portal'));assert.equal(h.calls.length,0);
 });
 
-test('the live card separates acceptance from confirmation and review dispatch without mutating tasks',()=>{
+test('the live card separates terminal tasks from open ones without mutating tasks',()=>{
  const h=harness();
  const receipt={messageId:'r',sessionId:'worker'};
  for(const [update,label] of [
   [{},'Running'],
-  [{phase:'review',state:'selecting'},'Arranging independent review'],
-  [{phase:'review',state:'dispatching'},'Arranging independent review'],
-  [{phase:'review',state:'reviewing'},'Independent review'],
-  [{state:'needs_confirmation',receipt,workSummary:'delivered',independentReview:false},'Awaiting acceptance'],
-  [{state:'needs_confirmation',receipt,workSummary:'delivered',independentReview:false,resumeState:'running'},'Needs your confirmation'],
-  [{state:'needs_confirmation',phase:'review',receipt,reviewSummary:'invalid reviewer'},'Needs your confirmation'],
-  [{state:'needs_confirmation',phase:'review',receipt:{...receipt,sessionId:'reviewer'},reviewSummary:'reviewed'},'Awaiting acceptance'],
+  [{state:'selecting'},'Finding a session'],
+  [{state:'dispatching'},'Dispatching'],
+  [{state:'needs_confirmation',receipt},'Needs your confirmation'],
+  [{state:'needs_confirmation',receipt,resumeState:'running'},'Needs your confirmation'],
+  [{state:'paused'},'Scheduling paused'],
+  [{state:'cancelling'},'Cancelling'],
  ]){
   h.view.snapshot.tasks=[{...task,...update}];
   const card=taskCard(h.render());assert.ok(card);assert.ok(card.props['aria-label'].includes(label),card.props['aria-label']);
+ }
+ for(const terminal of ['completed','cancelled']){
+  h.view.snapshot.tasks=[{...task,state:terminal,receipt}];
+  const tree=h.render();assert.equal(taskCard(tree),undefined);
+  assert.equal(find(tree,'Button').props.children,'Tasks & reports');
  }
  assert.equal(h.calls.length,0);
 });

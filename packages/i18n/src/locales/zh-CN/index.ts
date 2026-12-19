@@ -145,24 +145,21 @@ export const zhCN = {
     openingMemory: "正在打开记忆…",
     tasksLabel: "任务与汇报",
     restartLabel: "重启助手",
-    emptyTaskHint: "确认提案时可选择工作会话，也可以按需开启独立评审。",
-    independentReview: "独立评审（可选）",
-    reviewHint: "执行结束后，另开会话进行只读核验，再交给你验收。",
+    emptyTaskHint: "确认提案时可选择工作会话。",
     taskConsent: "授权按以上选择在所选目录内后台派工，最长 24 小时、最多 8 次。新会话沿用助手的权限上限和模型，未配置时使用应用默认模型。复用会话保留原模型。",
     newTaskHint: "此表单会新建工作会话。如需复用已有会话，请在聊天提案中选择。",
-    workReceived: "已收到工作结果，等待你验收。",
-    awaitingAcceptance: "待验收",
+
     openTask: "打开任务「{{title}}」· {{status}}",
     openTaskWithMore: "打开任务「{{title}}」· {{status}} · 另有 {{count}} 项",
     moreCount: "+{{count}}",
-    arrangingReview: "正在安排独立评审",
+
     taskState: {
       scheduled: "已预约定时",
       pending: "待安排",
       selecting: "查找会话",
       dispatching: "正在派工",
       running: "执行中",
-      reviewing: "独立评审中",
+
       retry_wait: "等待重试",
       needs_confirmation: "需要你确认",
       paused: "已暂停调度",
@@ -170,8 +167,7 @@ export const zhCN = {
       completed: "已完成",
       cancelled: "已取消",
     },
-    acceptTask: "我已核验，确认完成",
-    invalidReview: "独立评审选项无效。",
+
     title: "任务与汇报",
     subtitle: "个人助手 · 任务管理",
     tabs: {

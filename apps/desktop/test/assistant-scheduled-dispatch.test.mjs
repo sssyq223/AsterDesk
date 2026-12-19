@@ -277,7 +277,6 @@ test('scheduled task missed by > 30 minutes pauses for confirmation, notifies ch
     modelKey: 'cn/deepseek-reasoner',
     thinkingLevel: 'medium',
     sessionId: null,
-    independentReview: false,
   });
 
   // PC wakes up 2 hours late (> 30m grace): must NOT auto-dispatch!
@@ -380,7 +379,6 @@ test('scheduled task fails fast with clear chat notice when dispatch hits PERMIS
     modelKey: 'cn/deepseek-reasoner',
     thinkingLevel: 'high',
     sessionId: null,
-    independentReview: false,
   });
 
   // Simulate Host rejecting dispatch because assistant permission was upgraded after task confirmation.
@@ -407,7 +405,6 @@ test('scheduled task fails fast with clear chat notice when dispatch hits PERMIS
     title: '权限变更后的定时派工',
     objective: '检查 git log',
     acceptance: '输出最近 3 条提交',
-    independentReview: false,
     initialSessionId: null,
     startAt: now,
   }, 'perm-fast-fail');
@@ -472,7 +469,7 @@ test('projectless daily scheduled dispatch books without projectPath while non-s
   await f.controller.tick();
   task = (await f.controller.snapshot()).tasks[0];
   assert.equal(task.state, 'completed');
-  assert.equal(task.workSummary, '今日 5 条 AI 动态已汇总');
+  assert.equal(task.summary, '今日 5 条 AI 动态已汇总');
 });
 
 test('recurring scheduled dispatch re-arms across occurrences, renews expired grants without escalating permissions, and cancels cleanly', async t => {

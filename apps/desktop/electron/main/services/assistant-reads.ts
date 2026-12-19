@@ -1,4 +1,4 @@
-import { canAcceptAssistantTask, type AssistantReminder, type AssistantTaskView } from "@asterdesk/shared";
+import type { AssistantReminder, AssistantTaskView } from "@asterdesk/shared";
 
 const statusViews = ["tasks", "reports", "pending", "proposals", "projects"] as const;
 type StatusView = typeof statusViews[number];
@@ -39,16 +39,13 @@ export type TaskLookup = Pick<ReturnType<typeof parseStatus>, "taskId" | "timeli
 type State = AssistantTaskView["state"];
 
 function taskStatus(task: AssistantTaskView, detail = false) {
-  const { id, title, projectPath, updatedAt, state, phase, independentReview, reason, receipt } = task;
+  const { id, title, projectPath, updatedAt, state, reason, receipt } = task;
   const { sourceSessionId, createdAt, attempt } = task;
   const last = task.events.at(-1);
   const lastTransitionAt = last?.state === state && Number.isFinite(last.at) ? last.at : undefined;
-  const canAccept = canAcceptAssistantTask(task), userAccepted = state === "completed";
-  // The generic summary can still belong to the executor during review.
-  const summary = detail && receipt && (canAccept || userAccepted)
-    ? (phase === "review" ? task.reviewSummary : task.workSummary) : undefined;
+  const summary = detail && receipt && state === "completed" ? task.summary : undefined;
   return {
-    id, title, projectPath, updatedAt, state, phase, independentReview: independentReview ?? true,
+    id, title, projectPath, updatedAt, state,
     ...(task.startAt !== undefined ? { startAt: task.startAt } : {}),
     ...(task.recurrence ? { recurrence: task.recurrence } : {}),
     ...(task.occurrence !== undefined ? { occurrence: task.occurrence } : {}),
@@ -57,14 +54,12 @@ function taskStatus(task: AssistantTaskView, detail = false) {
     ...(!task.initialSessionId && task.modelKey ? { modelKey: task.modelKey } : {}),
     ...(!task.initialSessionId && task.thinkingLevel ? { thinkingLevel: task.thinkingLevel } : {}),
     ...(task.permissionCeiling ? { permissionCeiling: task.permissionCeiling } : {}),
-    reason: reason?.slice(0, 400), canAccept, userAccepted,
+    reason: reason?.slice(0, 400),
     ...(detail && {
       sourceSessionId, createdAt, lastTransitionAt, attempt,
       receipt: receipt && { sessionId: receipt.sessionId, messageId: receipt.messageId },
     }),
-    ...(summary !== undefined && {
-      summary: summary.slice(0, 800), summarySource: phase === "review" ? "reviewer" : "worker",
-    }),
+    ...(summary !== undefined && { summary: summary.slice(0, 800) }),
     ...(((reason?.length ?? 0) > 400 || (summary?.length ?? 0) > 800) && { truncated: true }),
   };
 }

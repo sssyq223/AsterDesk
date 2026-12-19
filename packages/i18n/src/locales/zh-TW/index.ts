@@ -145,24 +145,21 @@ export const zhTW = {
     openingMemory: "正在開啟記憶…",
     tasksLabel: "任務與報告",
     restartLabel: "重新啟動助手",
-    emptyTaskHint: "確認提案時可選擇工作對話，也可以依需要開啟獨立評審。",
-    independentReview: "獨立評審（選填）",
-    reviewHint: "執行結束後，另開對話進行唯讀核驗，再交給你驗收。",
+    emptyTaskHint: "確認提案時可選擇工作對話。",
     taskConsent: "授權依上述選擇在所選目錄內背景派工，最長 24 小時、最多 8 次。新對話沿用助理的權限上限和模型，未設定時使用應用程式預設模型。沿用對話保留原模型。",
     newTaskHint: "此表單會新建工作對話。如需沿用現有對話，請在聊天提案中選擇。",
-    workReceived: "已收到工作結果，等待你驗收。",
-    awaitingAcceptance: "待驗收",
+
     openTask: "開啟任務「{{title}}」· {{status}}",
     openTaskWithMore: "開啟任務「{{title}}」· {{status}} · 另有 {{count}} 項",
     moreCount: "+{{count}}",
-    arrangingReview: "正在安排獨立評審",
+
     taskState: {
       scheduled: "已預約定時",
       pending: "待安排",
       selecting: "尋找對話",
       dispatching: "正在派工",
       running: "執行中",
-      reviewing: "獨立評審中",
+
       retry_wait: "等待重試",
       needs_confirmation: "需要你確認",
       paused: "已暫停排程",
@@ -170,8 +167,7 @@ export const zhTW = {
       completed: "已完成",
       cancelled: "已取消",
     },
-    acceptTask: "我已核驗，確認完成",
-    invalidReview: "獨立評審選項無效。",
+
     title: "任務與彙報",
     subtitle: "個人助理 · 任務管理",
     tabs: {

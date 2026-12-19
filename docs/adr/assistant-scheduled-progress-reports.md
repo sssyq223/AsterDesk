@@ -36,7 +36,7 @@ No transcript history, model completion, new dispatch, review or task resume is
 triggered. Failed status returns a coarse explanation rather than raw errors.
 Worker summaries are limited to 1800 characters and explicitly unverified data.
 Missing blockers or confirmation details mean unknown, not no blockers. Completed
-means execution ended, not that tests or independent review passed. A report is an
+means execution ended, not that tests passed. A report is an
 observation of this dispatch; it does not aggregate later rework or other receipts.
 
 Persist the generated reportContent and reportObservedAt before appending the chat

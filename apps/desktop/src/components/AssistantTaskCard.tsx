@@ -1,19 +1,14 @@
 import type { Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronRight, CircleAlert, ListTodo } from "lucide-react";
-import { canAcceptAssistantTask, type AssistantTaskView } from "@asterdesk/shared";
+import type { AssistantTaskView } from "@asterdesk/shared";
 import { Button } from "./ui";
 
 export function isOpenAssistantTask(task: AssistantTaskView) {
   return task.state !== "completed" && task.state !== "cancelled";
 }
 
-/** A review assignment is not yet a review receipt, and neither implies acceptance. */
 export function assistantTaskStatusKey(task: AssistantTaskView) {
-  if (canAcceptAssistantTask(task)) return "assistantPanel.awaitingAcceptance";
-  if (task.phase === "review" && (task.state === "selecting" || task.state === "dispatching")) {
-    return "assistantPanel.arrangingReview";
-  }
   return `assistantPanel.taskState.${task.state}`;
 }
 

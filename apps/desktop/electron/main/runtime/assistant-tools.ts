@@ -47,7 +47,7 @@ export const assistantTools = [
   },
   {
     name: "AssistantStatus",
-    description: "Choose one source. Use taskId for one managed task (add timeline=true to page recorded transitions only), view (default tasks) for a page or countOnly, projectPath for registered worktree routing, or sessionQuery for session metadata (empty for recent, offset only). canAccept is not user acceptance. No execution authority or transcript access.",
+    description: "Choose one source. Use taskId for one managed task (add timeline=true to page recorded transitions only), view (default tasks) for a page or countOnly, projectPath for registered worktree routing, or sessionQuery for session metadata (empty for recent, offset only). No execution authority or transcript access.",
     parameters: {
       type: "object", additionalProperties: false,
       properties: {

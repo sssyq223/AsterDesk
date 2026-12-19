@@ -22,16 +22,13 @@ export type AssistantReminder = {
 };
 export type AssistantReminderCommand = { action: "list" | "create" | "update" | "cancel"; id?: string; revision?: number; text?: string; dueAt?: string; reportTarget?: AssistantReportTarget; recurrence?: AssistantReminderRecurrence | null };
 export type AssistantReminderResult = { userMessage?: string; now: string; timeZone: string; reminder?: AssistantReminder; scheduledFor?: string; reminders: AssistantReminder[] };
-export type AssistantTaskState = "scheduled" | "pending" | "selecting" | "dispatching" | "running" | "reviewing" | "retry_wait" | "needs_confirmation" | "paused" | "cancelling" | "completed" | "cancelled";
-export type AssistantTaskPhase = "work" | "review";
+export type AssistantTaskState = "scheduled" | "pending" | "selecting" | "dispatching" | "running" | "retry_wait" | "needs_confirmation" | "paused" | "cancelling" | "completed" | "cancelled";
 export type AssistantCandidate = { sessionId: string; projectPath: string; summary: string; reusable: boolean };
 export type AssistantReceipt = { sessionId: string; messageId: string };
 export type AssistantOutcome = { status: "pending" | "running" | "waiting_user" | "completed" | "failed" | "cancelled" | "interrupted"; summary?: string; retryable?: boolean };
 export type AssistantReport = { taskId: string; sourceSessionId: string; title: string; state: AssistantTaskState; summary?: string; reason?: string; observedAt: number };
 export type AssistantTaskView = {
   id: string; sourceSessionId: string; projectPath?: string; title: string; objective: string; acceptance: string;
-  /** Missing only on previously authorized tasks, which included review. */
-  independentReview?: boolean;
   /** Scheduled dispatch timestamp (Unix ms). Present for scheduled tasks even after dispatch begins. */
   startAt?: number;
   /** Optional recurrence rule for repeating scheduled dispatches (daily/weekly/monthly/custom weekdays). */
@@ -48,10 +45,10 @@ export type AssistantTaskView = {
   directMessage?: boolean;
   /** Dedup key of the last chat notice pushed to the assistant transcript. */
   notifiedChatKey?: string;
-  state: AssistantTaskState; phase: AssistantTaskPhase; createdAt: number; updatedAt: number;
+  state: AssistantTaskState; createdAt: number; updatedAt: number;
   attempt: number; retryAt?: number; dispatchKey: string; selectedSessionId?: string;
   initialSessionId?: string | null; workSessionId?: string; receipt?: AssistantReceipt; candidates?: AssistantCandidate[];
-  summary?: string; workSummary?: string; reviewSummary?: string; reason?: string; reportAt?: number; reported?: boolean;
+  summary?: string; reason?: string; reportAt?: number; reported?: boolean;
   resumeState?: AssistantTaskState; transportFailures?: number; transportRetryAt?: number; lastError?: string;
   reportFailures?: number; reportRetryAt?: number; reportError?: string; preparedReport?: AssistantReport;
   pausedState?: AssistantTaskState; pausedReason?: string;
@@ -62,19 +59,11 @@ export type AssistantCreateInput = {
   requestId: string; sourceSessionId: string; projectPath?: string; title: string; objective: string; acceptance: string;
   reportAt?: number; startAt?: number | null; recurrence?: AssistantReminderRecurrence | null;
   modelKey?: string | null; thinkingLevel?: ThinkingLevel | null;
-  sessionId?: string | null; independentReview?: boolean; directMessage?: boolean;
+  sessionId?: string | null; directMessage?: boolean;
 };
 export type AssistantControlInput = {
-  id: string; action: "pause" | "resume" | "complete" | "cancel" | "run_now" | "reschedule";
+  id: string; action: "pause" | "resume" | "cancel" | "run_now" | "reschedule";
   sessionId?: string; startAt?: number; recurrence?: AssistantReminderRecurrence | null;
 };
 export type AssistantSnapshot = {
-  reminders?: AssistantReminder[]; available:boolean; primarySessionId?:string; proposals?: (Omit<AssistantCreateInput, "independentReview"> & {createdAt:number;candidates?:AssistantCandidate[]})[]; tasks:AssistantTaskView[]; sessions:{projectPath:string;sessionId:string}[]; pending:{id:string;sourceSessionId:string;title:string;error:string;cancelled?:boolean}[]; reports:(AssistantReport & {key:string})[] };
-
-/** Only a successful receipt for the last authorized phase allows acceptance. */
-export function canAcceptAssistantTask(task: AssistantTaskView): boolean {
-  if (task.state !== "needs_confirmation" || !task.receipt || task.resumeState) return false;
-  return task.independentReview === false
-    ? task.phase === "work" && task.receipt.sessionId === task.workSessionId && typeof task.workSummary === "string"
-    : task.phase === "review" && task.receipt.sessionId !== task.workSessionId && typeof task.reviewSummary === "string";
-}
+  reminders?: AssistantReminder[]; available:boolean; primarySessionId?:string; proposals?: (AssistantCreateInput & {createdAt:number;candidates?:AssistantCandidate[]})[]; tasks:AssistantTaskView[]; sessions:{projectPath:string;sessionId:string}[]; pending:{id:string;sourceSessionId:string;title:string;error:string;cancelled?:boolean}[]; reports:(AssistantReport & {key:string})[] };

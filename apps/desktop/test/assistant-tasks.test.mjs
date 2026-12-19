@@ -6,27 +6,26 @@ import { join } from 'node:path';
 register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
 const { AssistantTasks, FileTaskStore } = await import('../electron/main/services/assistant-tasks.ts');
 function setup() {
-  let data={version:1,tasks:[]},now=1000,api;
+  let data={version:2,tasks:[]},now=1000,api;
   const calls=[],reports=[],cancelled=[],receipts=new Map();
   const store={load:async()=>structuredClone(data),save:async value=>{data=structuredClone(value)}};
   const ports={now:()=>now,candidates:async()=>[],dispatch:async(task,key)=>{
-    calls.push({phase:task.phase,key,selected:task.selectedSessionId});
-    if(!receipts.has(key))receipts.set(key,{sessionId:task.selectedSessionId || (task.phase==='work'?'worker':'reviewer'),messageId:key});
+    calls.push({key,selected:task.selectedSessionId});
+    if(!receipts.has(key))receipts.set(key,{sessionId:task.selectedSessionId || 'worker',messageId:key});
     return receipts.get(key);
   },outcome:async()=>({status:'running'}),report:async(task,key)=>{reports.push({key,state:task.state})},cancel:async(task,receipt)=>{cancelled.push(receipt)}};
   const reset=()=>api=new AssistantTasks(store,ports);reset();
-  const create=extra=>api.create({sourceSessionId:'source',projectPath:'D:/project',title:'Task',objective:'Implement',acceptance:'Tests and independent review',...extra});
+  const create=extra=>api.create({sourceSessionId:'source',projectPath:'D:/project',title:'Task',objective:'Implement',acceptance:'Tests pass',...extra});
   return {get api(){return api},ports,store,calls,reports,cancelled,receipts,reset,create,advance:ms=>now+=ms,task:async()=> (await api.list('source'))[0]};
 }
 async function running(s,options){const task=await s.create(options);await s.api.tick();await s.api.tick();assert.equal((await s.task()).state,'running');return task;}
-test('opted-in work completion triggers independent review; only explicit user acceptance completes',async()=>{
- const s=setup(),task=await running(s,{independentReview:true});
- s.ports.outcome=async task=>({status:'completed',summary:task.phase==='work'?'tests passed':'review evidence'});
- await s.api.tick();assert.equal((await s.task()).state,'selecting');assert.equal((await s.task()).workSummary,'tests passed');
- s.reset();await s.api.tick();await s.api.tick();assert.equal((await s.task()).state,'reviewing');assert.equal((await s.task()).receipt.sessionId,'reviewer');
- await s.api.tick();assert.equal((await s.task()).state,'needs_confirmation');assert.equal((await s.task()).reviewSummary,'review evidence');
- await assert.rejects(s.api.confirm('other',task.id,{action:'complete',note:'ok'}),/not found/);
- await s.api.confirm('source',task.id,{action:'complete',note:'用户核验通过'});assert.equal((await s.task()).state,'completed');
+test('work completion finishes the task directly and terminal tasks reject further controls',async()=>{
+ const s=setup(),task=await running(s);
+ s.ports.outcome=async()=>({status:'completed',summary:'tests passed'});
+ await s.api.tick();assert.equal((await s.task()).state,'completed');assert.equal((await s.task()).summary,'tests passed');
+ assert.equal(s.calls.length,1);assert.equal(s.calls[0].selected,undefined);
+ await assert.rejects(s.api.confirm('source',task.id,{action:'cancel',note:'late'}),/terminal/);
+ s.reset();await s.api.tick();assert.equal((await s.task()).state,'completed');assert.equal(s.calls.length,1);
 });
 test('existing context candidates require a choice and retain their session on dispatch',async()=>{
  const s=setup();s.ports.candidates=async()=>[{sessionId:'existing',projectPath:'D:/project',summary:'half implemented',reusable:true},{sessionId:'wrong',projectPath:'D:/other',summary:'other',reusable:true}];
@@ -84,7 +83,7 @@ test('a lost dispatch is reconciled only by cancellation, even when paused befor
  assert.equal((await s.task()).state,'cancelled');assert.equal(s.calls.length,1);
 });
 test('a pending cancellation survives repeated transport failures and ignores stale work success', async () => {
- const s=setup(), task=await running(s,{independentReview:true}), {receipt}=await s.task();
+ const s=setup(), task=await running(s), {receipt}=await s.task();
  s.ports.outcome=async()=>({status:'completed',summary:'Finished work'});
  s.ports.cancel=async()=>{throw Error('unavailable')};
  await s.api.confirm('source',task.id,{action:'cancel',note:'stop'});
@@ -96,7 +95,7 @@ test('a pending cancellation survives repeated transport failures and ignores st
  s.ports.cancel=async()=>'pending';assert.deepEqual((await s.api.tick()).errors,[]);
  await s.api.settle(receipt);assert.equal((await s.task()).state,'cancelling');
  s.ports.cancel=async()=>{};s.reset();await s.api.tick();
- assert.equal((await s.task()).state,'cancelled');assert.equal((await s.task()).workSummary,undefined);
+ assert.equal((await s.task()).state,'cancelled');assert.equal((await s.task()).summary,undefined);
  assert.equal(s.calls.length,1);
 });
 test('legacy cancellation barriers cannot be resumed as dispatches after reopening',async()=>{
@@ -113,7 +112,7 @@ test('legacy cancellation barriers cannot be resumed as dispatches after reopeni
  }
 });
 test('settlement observes one matching receipt, leaving other work and reports to the clock',async()=>{
- const s=setup();await running(s,{independentReview:true});const {receipt}=await s.task();
+ const s=setup();await running(s);const {receipt}=await s.task();
  const other=await s.create({reportAt:1000});let changes=0;
  s.ports.tickChanged=()=>changes++;
  s.ports.outcome=async()=>({status:'completed',summary:'Executor evidence'});
@@ -124,7 +123,7 @@ test('settlement observes one matching receipt, leaving other work and reports t
  assert.equal((await s.task()).state,'running');assert.equal(changes,0);
  await Promise.all([s.api.settle(receipt),s.api.settle(receipt)]);
  const [first,second]=await s.api.list('source');
- assert.equal(first.phase,'review');assert.equal(first.state,'selecting');assert.equal(first.workSummary,'Executor evidence');
+ assert.equal(first.state,'completed');assert.equal(first.summary,'Executor evidence');
  assert.deepEqual(await s.api.activeReceipts(receipt.sessionId),[]);
  assert.deepEqual(second,other);assert.equal(s.calls.length,1);assert.deepEqual(s.reports,[]);assert.equal(changes,1);
 });
@@ -142,7 +141,7 @@ test('settlement honors pause, transport backoff and old attempts on a reused wo
  const next=(await s.task()).receipt;assert.equal(next.sessionId,receipt.sessionId);assert.notEqual(next.messageId,receipt.messageId);
  s.ports.outcome=async()=>({status:'completed',summary:'Latest result'});await s.api.settle(receipt);
  assert.equal((await s.task()).state,'running');await s.api.settle(next);
- assert.equal((await s.task()).workSummary,'Latest result');
+ assert.equal((await s.task()).summary,'Latest result');
  assert.deepEqual(await s.api.activeReceipts(receipt.sessionId),[]);
 });
 test('failed ledger write leaves original state and prevents dispatch',async()=>{
@@ -157,9 +156,10 @@ test('concurrent creates and ticks are serialized',async()=>{
  const s=setup();await Promise.all([s.create(),s.create()]);await Promise.all([s.api.tick(),s.api.tick(),s.api.tick()]);assert.equal((await s.api.list('source')).length,2);assert.equal(s.calls.length,2);
 });
 
-test('pause and resume preserve review acceptance and transport recovery states',async()=>{
- const s=setup(),task=await running(s,{independentReview:true});s.ports.outcome=async()=>({status:'completed',summary:'verified'});
- await s.api.tick();await s.api.tick();await s.api.tick();await s.api.tick();await s.api.pause('source',task.id);s.reset();await s.api.confirm('source',task.id,{action:'resume',note:'resume'});await s.api.confirm('source',task.id,{action:'complete',note:'accepted'});assert.equal((await s.task()).state,'completed');
+test('pause and resume preserve transport recovery states',async()=>{
+ const s=setup(),task=await running(s);s.ports.outcome=async()=>({status:'completed',summary:'verified'});
+ await s.api.pause('source',task.id);s.reset();await s.api.tick();assert.equal((await s.task()).state,'paused');
+ await s.api.confirm('source',task.id,{action:'resume',note:'resume'});await s.api.tick();assert.equal((await s.task()).state,'completed');assert.equal((await s.task()).summary,'verified');
 });
 test('report retries replay a persisted snapshot even after task progress changes',async()=>{
  const s=setup(),reports=[];s.ports.report=async report=>{reports.push(report);if(reports.length===1)throw Error('receipt lost')};
@@ -178,52 +178,51 @@ test('dispatch-time busy conflict pauses immediately and allows explicit fresh-s
  await f.api.confirm('source',task.id,{action:'resume',note:'Create a fresh session'});await f.api.tick();
  current=(await f.api.list('source'))[0];assert.equal(current.state,'running');assert.notEqual(current.receipt.sessionId,'old');
 });
-test('default work awaits user acceptance without dispatching review across restart', async () => {
+test('default work completes without dispatching review across restart', async () => {
  const s=setup(), task=await running(s);
  s.ports.outcome=async()=>({status:'waiting_user'});
  await s.api.tick();
- await assert.rejects(s.api.confirm('source',task.id,{action:'complete',note:'premature'}));
+ await assert.rejects(s.api.confirm('source',task.id,{action:'complete',note:'premature'}),/Unknown confirmation action/);
  s.ports.outcome=async()=>({status:'completed',summary:'Findings'});
  await s.api.tick();
- assert.equal((await s.task()).state,'needs_confirmation');
+ assert.equal((await s.task()).state,'completed');
+ assert.equal((await s.task()).summary,'Findings');
  s.reset();
  s.ports.outcome=async()=>{throw Error('unexpected repeat poll')};
  assert.deepEqual((await s.api.tick()).errors,[]);
- assert.equal((await s.task()).workSummary,'Findings');
- assert.equal((await s.task()).reviewSummary,undefined);
  assert.equal(s.calls.length,1);
- await s.api.confirm('source',task.id,{action:'complete',note:'accepted'});
- assert.equal((await s.task()).state,'completed');
 });
 
-test('legacy authorized tasks retain review and inconsistent choices fail closed', async () => {
- const s=setup();await running(s);
- const old=await s.store.load(); delete old.tasks[0].independentReview; old.version=1;
- await s.store.save(old);s.reset();s.ports.outcome=async()=>({status:'completed',summary:'Done'});
- await s.api.tick();await s.api.tick();await s.api.tick();
- assert.equal((await s.task()).state,'reviewing');
- const saved=await s.store.load();
- for(const choice of [false,'false',null]) {
-  saved.tasks[0].independentReview=choice;await s.store.save(saved);s.reset();
-  await assert.rejects(s.api.list('source'));
+test('legacy review tasks normalize to completed and strip retired fields', async () => {
+ const s=setup();
+ await s.store.save({version:1,tasks:[
+  {id:'legacy-review',sourceSessionId:'source',projectPath:'D:/project',title:'Legacy',objective:'Implement',acceptance:'Tests',state:'reviewing',phase:'review',independentReview:true,workSummary:'done',dispatchKey:'legacy-review:0',createdAt:1000,updatedAt:1000,attempt:0,events:[{at:1000,state:'reviewing',note:'legacy'}]},
+  {id:'legacy-accept',sourceSessionId:'source',projectPath:'D:/project',title:'Legacy accept',objective:'Implement',acceptance:'Tests',state:'needs_confirmation',phase:'work',independentReview:false,workSummary:'finished',receipt:{sessionId:'worker',messageId:'m1'},dispatchKey:'legacy-accept:0',createdAt:1000,updatedAt:1000,attempt:0,events:[{at:1000,state:'needs_confirmation',note:'legacy'}]},
+ ]});
+ s.reset();
+ const rows=await s.api.list('source');
+ for(const row of rows){
+  assert.equal(row.state,'completed');assert.equal(row.phase,undefined);assert.equal(row.independentReview,undefined);assert.equal(row.workSummary,undefined);assert.equal(row.reviewSummary,undefined);
  }
+ assert.equal(rows[0].summary,'done');assert.equal(rows[1].summary,'finished');
+ const saved=await s.store.load();assert.equal(saved.version,2);
+ await s.api.tick();assert.equal(s.calls.length,0);
 });
 
-test('failed work and missing receipts cannot bypass user acceptance checks', async () => {
+test('failed work still needs a decision and terminal states reject acceptance', async () => {
  const s=setup(), task=await running(s);
- const complete=()=>s.api.confirm('source',task.id,{action:'complete',note:'accepted'});
  s.ports.outcome=async()=>({status:'failed',summary:'No result'});
- await s.api.tick();await assert.rejects(complete(),/evidence/);
+ await s.api.tick();assert.equal((await s.task()).state,'needs_confirmation');assert.equal((await s.task()).reason,'No result');
+ await assert.rejects(s.api.confirm('source',task.id,{action:'complete',note:'accepted'}),/Unknown confirmation action/);
  s.ports.outcome=async()=>({status:'completed',summary:'Findings'});
- await s.api.tick();await s.api.pause('source',task.id);await assert.rejects(complete(),/confirmation/);
- await s.api.confirm('source',task.id,{action:'resume',note:'resume'});
- const saved=await s.store.load();delete saved.tasks[0].receipt;
- await s.store.save(saved);s.reset();await assert.rejects(complete(),/evidence/);
+ await s.api.tick();assert.equal((await s.task()).state,'completed');
+ const saved=await s.store.load();saved.tasks[0].state='cancelling';await s.store.save(saved);s.reset();
+ await s.api.tick();assert.equal((await s.task()).state,'cancelled');
 });
 
 test('repeated blockers survive restart without event churn and a changed decision still arrives',async()=>{
  const s=setup();await running(s);
- for(const status of ['failed','cancelled','interrupted','waiting_user']) {
+ for(const status of ['failed','interrupted','waiting_user']) {
   const note=status+' evidence';
   s.ports.outcome=async()=>({status,summary:note});
   await s.api.tick();const blocked=await s.task();
@@ -231,20 +230,19 @@ test('repeated blockers survive restart without event churn and a changed decisi
   s.reset();s.advance(3000);await s.api.tick();assert.deepEqual(await s.task(),blocked);
  }
  s.ports.outcome=async()=>({status:'completed',summary:'resolved'});
- await s.api.tick();assert.equal((await s.task()).workSummary,'resolved');
+ await s.api.tick();assert.equal((await s.task()).summary,'resolved');assert.equal((await s.task()).state,'completed');
 });
 
-test('a due review snapshot uses new findings and never labels work evidence as the review result',async()=>{
- const s=setup(), reports=[];await running(s,{independentReview:true,reportAt:2000});
+test('a due report snapshot freezes the completed summary and replays it on retry',async()=>{
+ const s=setup(), reports=[];await running(s,{reportAt:2000});
  s.ports.report=async report=>{reports.push(report);if(reports.length===1)throw Error('lost acknowledgment')};
  s.ports.outcome=async()=>({status:'completed',summary:'old success'});
- await s.api.tick();await s.api.tick();await s.api.tick();
- s.ports.outcome=async()=>({status:'failed',summary:'review blocked'});
  s.advance(1000);await s.api.tick();
- assert.equal(reports[0].state,'needs_confirmation');assert.equal(reports[0].reason,'review blocked');
- assert.equal(reports[0].summary,undefined);assert.equal((await s.task()).workSummary,'old success');
- s.reset();s.advance(60000);s.ports.outcome=async()=>({status:'completed',summary:'revised finding'});
- await s.api.tick();assert.deepEqual(reports[1],reports[0]);assert.equal((await s.task()).reviewSummary,'revised finding');
+ // Observation runs before freezing: the finished turn completes the task and its summary is reported once.
+ assert.equal(reports.length,1);assert.equal(reports[0].state,'completed');assert.equal(reports[0].summary,'old success');
+ s.advance(60000);await s.api.tick();
+ assert.deepEqual(reports[1],reports[0]);assert.equal((await s.task()).state,'completed');assert.equal((await s.task()).summary,'old success');
+ assert.equal((await s.task()).reported,true);
 });
 
 test('a later persistence failure cannot hide a committed update for another task',async()=>{
