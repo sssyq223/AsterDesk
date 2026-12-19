@@ -147,7 +147,7 @@ export type OAuthQuotaResult =
       limitReached?: boolean;
     }
   | { status: "unsupported"; reason: "api_key" | "vendor" }
-  | { status: "error"; errorCode: string };
+  | { status: "error"; errorCode: string; reason?: string };
 
 export type OAuthPromptOption = {
   id: string;

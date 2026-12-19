@@ -388,9 +388,18 @@ export class VendorOAuth {
         }
         result = await fetchCodexQuota(refreshedHeaders);
       }
+      if (result.status === "error") {
+        this.log("warn", "codex quota lookup failed", {
+          providerId,
+          errorCode: result.errorCode,
+          reason: result.reason,
+        });
+      }
       return result;
-    } catch {
-      return { status: "error", errorCode: "PROVIDER_QUOTA_FETCH_FAILED" };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      this.log("error", "codex quota lookup failed", { providerId, reason });
+      return { status: "error", errorCode: "PROVIDER_QUOTA_FETCH_FAILED", reason };
     }
   }
 

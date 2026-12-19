@@ -83,6 +83,9 @@ export function VendorAccountsSection() {
     setLoadingQuota(account.providerId);
     try {
       const result = await api.getOauthQuota(account.providerId);
+      if (result.status === "error" && result.reason) {
+        console.error("[codex-quota]", account.providerId, result.reason);
+      }
       setQuotas((previous) => ({ ...previous, [account.providerId]: result }));
     } catch {
       setQuotas((previous) => ({

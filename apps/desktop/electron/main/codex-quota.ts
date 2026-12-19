@@ -50,7 +50,7 @@ export type CodexQuotaFetchResult =
       planType?: string;
       limitReached?: boolean;
     }
-  | { status: "error"; errorCode: string };
+  | { status: "error"; errorCode: string; reason?: string };
 
 export type CodexQuotaFetchOptions = {
   fetch?: typeof fetch;
@@ -140,8 +140,14 @@ export async function fetchCodexQuota(
       return { status: "error", errorCode: "PROVIDER_QUOTA_INVALID_RESPONSE" };
     }
     return parseCodexQuota(payload);
-  } catch {
-    return { status: "error", errorCode: "TIMEOUT" };
+  } catch (error) {
+    const aborted = controller.signal.aborted;
+    const detail = error instanceof Error ? error.message : String(error);
+    return {
+      status: "error",
+      errorCode: aborted ? "TIMEOUT" : "PROVIDER_QUOTA_FETCH_FAILED",
+      reason: aborted ? "quota request timed out" : detail,
+    };
   } finally {
     clearTimeout(timeout);
   }

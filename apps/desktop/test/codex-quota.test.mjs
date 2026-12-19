@@ -113,3 +113,19 @@ test("fetches the vendor-owned usage endpoint", async () => {
   assert.equal(headers.Authorization, "Bearer access-token");
   assert.equal(headers["ChatGPT-Account-Id"], "account-id");
 });
+
+test("reports the underlying fetch failure without returning secrets", async () => {
+  const secret = "secret-network-detail";
+  const result = await fetchCodexQuota(
+    { Authorization: "Bearer secret" },
+    {
+      fetch: async () => {
+        throw new Error(secret);
+      },
+    },
+  );
+  assert.equal(result.status, "error");
+  assert.equal(result.errorCode, "PROVIDER_QUOTA_FETCH_FAILED");
+  assert.match(result.reason ?? "", /secret-network-detail/);
+  assert.ok(!result.reason?.includes("Bearer"));
+});
