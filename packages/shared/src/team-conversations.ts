@@ -34,6 +34,8 @@ export type TeamConversationEntry = {
 };
 
 export type TeamConversation = {
+  activity?: TeamExecutionDelivery[];
+  plan?: TeamPlanRevision;
   id: string;
   title: string;
   status: TeamConversationStatus;
@@ -123,4 +125,17 @@ export type TeamPlanRevision = {
   /** Project-relative references. Existing file permissions still apply. */
   artifacts: Record<string, string>;
   dispatchIds: string[];
+};
+
+/** Read-only Host dispatch ancestry; reported plan states never override it. */
+export type TeamExecutionDelivery = {
+  id: string;
+  roundId: string;
+  sourceMemberId: string;
+  targetMemberId: string;
+  status: import("./session-collaboration").SessionMessageStatus;
+  createdAt: string;
+  startedAt?: string | null;
+  endedAt?: string | null;
+  steps: number;
 };

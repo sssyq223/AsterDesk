@@ -18063,3 +18063,25 @@ sibling failures. Main-service tests verify unready reports stay in the Host
 outbox and later drain once without failed or duplicate runtime admission.
 Runtime regressions distinguish an unfinished/denied wait, which yields, from
 a completed wait with all results ready, which must continue to the answer.
+
+
+### E2E-team-progress-canvas-and-member-history (2026-12-18)
+
+- Start two real or deterministic members concurrently, hand their artifacts to
+  a reviewer, and collect one Leader summary. Verify overlap from persisted turn
+  intervals and one card per dispatch root, including continuation dispatches.
+- Select a progress row, read streaming text and tool updates in the full member
+  conversation, expand a tool, load older messages, and open a nested Task.
+  Switch to canvas and back while another member reports. Selection, disclosure,
+  history, elapsed time and steps must survive; background events do not switch
+  the view. Reload and verify the durable ledger and full history still exist.
+- Inspect plan dependencies as a directed canvas: independent A/B nodes share
+  the top row, C is centered below their join, and D follows below C. Select a
+  node and return to overview; retain the selection and transcript disclosure.
+  Resize the panel and verify arrow endpoints still meet their nodes. Inspect
+  artifact paths and recorded
+  handoffs. Reported completion must never masquerade as accepted execution;
+  queued, cancelled, failed and interrupted deliveries remain inspectable.
+- Reuse identical question text in a separate round. Keep its card separate.
+  Group reports and receipts into one Leader wake, preserve the 120-character
+  summary requirement, and reconcile provider usage including cached input.

@@ -161,6 +161,10 @@ struct AppendEntryInput<'a> {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TeamConversation {
+    #[serde(default)]
+    pub activity: Vec<progress::Delivery>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<plan::Revision>,
     pub id: String,
     pub title: String,
     pub status: String,
@@ -280,9 +284,15 @@ pub fn get(
         updated_at: crate::db::ms_to_ts(header.3),
         members,
         entries: Vec::new(),
+        activity: Vec::new(),
+        plan: None,
     };
     if limit == Some(0) {
         return Ok(conversation);
+    }
+    if after_seq.unwrap_or(0) == 0 {
+        conversation.activity = progress::read(db, team_id)?;
+        conversation.plan = plan::latest(db, team_id)?;
     }
     let limit = limit.unwrap_or(100).clamp(1, 500);
     let mut statement = db.conn().prepare(
@@ -322,6 +332,7 @@ pub(crate) fn awaiting_feedback(db: &Database, session_id: &str) -> Result<bool>
 }
 
 pub(crate) mod plan;
+mod progress;
 mod receipts;
 pub(crate) mod wake;
 pub(crate) use receipts::address;

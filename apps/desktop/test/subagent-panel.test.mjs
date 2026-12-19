@@ -14,6 +14,8 @@ const workPanelSource = await readFile(
 const appSource = await readAppSource();
 const transcriptSource = await readTranscriptSource();
 const teamTraceSource = await readFile(new URL("../src/components/workpanel/TeamMemberTracePanel.tsx", import.meta.url), "utf8");
+const teamWorkspaceSource = await readFile(new URL("../src/components/TeamWorkspace.tsx", import.meta.url), "utf8");
+const memberTranscriptSource = await readFile(new URL("../src/components/use-member-transcript.ts", import.meta.url), "utf8");
 const detailSource = await readFile(new URL("../src/features/chat/transcript/SubagentDetail.tsx", import.meta.url), "utf8");
 const failureCardSource = transcriptSource.slice(
   transcriptSource.indexOf("function SubagentFailureCard("),
@@ -78,9 +80,10 @@ test("the side panel re-finds live rows instead of storing a stale render snapsh
 test("the work-panel dock hosts subagent details without creating a resource tab", () => {
   assert.match(workPanelSource, /subagentPanel\?: SubagentPanelSelection \| null/);
   assert.match(workPanelSource, /<SubagentPanel selection=\{subagentPanel\} \/>/);
-  assert.match(workPanelSource, /<TeamMemberTracePanel key=\{teamMemberTrace.memberSessionId\} selection=\{teamMemberTrace\}/);
+  assert.match(workPanelSource, /<TeamWorkspace key=\{activeSessionId\} sessionId=\{activeSessionId\} selection=\{teamMemberTrace\}/);
+  assert.match(teamWorkspaceSource, /<TeamMemberTracePanel selection=\{member\}/);
   assert.match(teamTraceSource, /<SubagentPanel selection=\{child\} memberMessages=\{messages\}/);
-  assert.match(teamTraceSource, /const TRANSCRIPT_LIMIT = 50/);
+  assert.match(memberTranscriptSource, /conversationLimit: 50/);
   assert.match(workPanelSource, /teamMemberTrace\?: TeamMemberTraceSelection \| null/);
   assert.match(workPanelSource, /!detailPanel && activeTab\?\.kind === "review"/);
   assert.doesNotMatch(workPanelSource, /onCloseSubagentPanel|work-panel-subagent-back/);
@@ -94,7 +97,8 @@ test("the work-panel dock hosts subagent details without creating a resource tab
 });
 
 test("team member trace reads the selected member session without switching the active chat", () => {
-  assert.match(teamTraceSource, /api\.getSession\(selection\.memberSessionId/);
+  assert.match(teamTraceSource, /useMemberTranscript\(selection\.memberSessionId\)/);
+  assert.match(memberTranscriptSource, /api\.getSession\(sessionId/);
   assert.match(teamTraceSource, /<ChatTranscript/);
   assert.match(teamTraceSource, /data-testid="team-member-trace-panel"/);
   assert.match(workPanelSource, /s\.teamMemberTrace && s\.teamMemberTrace\.teamSessionId === s\.activeSessionId/);

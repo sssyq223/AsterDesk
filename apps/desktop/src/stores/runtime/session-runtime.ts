@@ -1,3 +1,4 @@
+import { projectTranscriptEvent as projectMemberTranscriptEvent } from "../../lib/project-transcript-event";
 import { currentDisplayedTranscript, isPreservedPageAdvance, preserveHydratedPageBodies, preserveTranscriptPageBridge, transcriptWasRewritten } from "../../lib/transcript-reading";
 import { mergePagedSessionMessages } from "../../lib/session-transcript";
 import type {
@@ -5,16 +6,13 @@ import type {
   SessionSummary,
   UiMessage,
 } from "@asterdesk/shared";
-import { applyMessageUpdate } from "@asterdesk/shared";
 import { api, type SessionHistoryReadOptions } from "../../lib/api";
 import { createNavigationIntentController } from "../../lib/navigation-intent";
 import {
   dedupeSessionMessages,
   durableCoversLiveSessionMessages,
   mergeLiveSessionMessages,
-  projectMessageEnd,
   removeLiveSessionMessage,
-  reconcileUserMessageEvent,
   upsertLiveSessionMessage,
 } from "../../lib/session-transcript";
 import { sessionIsArchived, type SessionMeta } from "../../lib/sidebar-preferences";
@@ -23,7 +21,6 @@ import {
   sessionMatchesProject,
 } from "../../lib/sidebar-session-groups";
 import type { ComposerDraftSnapshot } from "../../lib/composer-smart-stop";
-import { formatToolValue } from "../../lib/tool-display";
 import { recordPaneTranscript } from "../../lib/session-panes";
 import type { AppState, SessionHistoryWindow } from "../app-state";
 import type { StoreAccess } from "../slices/types";
@@ -380,112 +377,10 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
   }
 
   function projectTranscriptEvent(current: UiMessage[], envelope: AgentEventEnvelope): UiMessage[] {
-    const { event } = envelope;
-    let next = current;
-    switch (event.type) {
-      case "message_start":
-        next = event.message.role === "user"
-          ? reconcileUserMessageEvent(
-              current,
-              event.message,
-              optimisticUserMessageIdsBySession.get(envelope.sessionId),
-            )
-          : upsertLiveSessionMessage(current, event.message);
-        break;
-      case "message_update": {
-        const previous = current.find((message) => message.id === event.message.id);
-        next = upsertLiveSessionMessage(current, applyMessageUpdate(previous, event));
-        break;
-      }
-        break;
-      case "message_end": {
-        next = event.message.role === "user"
-          ? reconcileUserMessageEvent(
-              current,
-              event.message,
-              optimisticUserMessageIdsBySession.get(envelope.sessionId),
-            )
-          : projectMessageEnd(current, event);
-        break;
-      }
-      case "tool_start":
-        next = upsertLiveSessionMessage(current, {
-          id: event.toolCallId,
-          role: "tool",
-          content: "",
-          createdAt: new Date(envelope.ts).toISOString(),
-          toolCallId: event.toolCallId,
-          toolName: event.toolName,
-          toolArgs: event.args,
-          toolStatus: "running",
-          status: "streaming",
-          ...(envelope.parentToolCallId
-            ? { parentToolCallId: envelope.parentToolCallId }
-            : {}),
-          ...(envelope.agentName ? { agentName: envelope.agentName } : {}),
-        });
-        break;
-      case "tool_update": {
-        if (event.partialResult === undefined) return current;
-        const existing = current.find(
-          (message) =>
-            message.toolCallId === event.toolCallId &&
-            message.toolStatus === "running",
-        );
-        if (!existing) return current;
-        next = upsertLiveSessionMessage(current, {
-          ...existing,
-          content:
-            typeof event.partialResult === "string"
-              ? event.partialResult
-              : formatToolValue(event.partialResult),
-          toolResult: event.partialResult,
-        });
-        break;
-      }
-      case "tool_end": {
-        const toolStart = toolStartsByCallId.get(event.toolCallId);
-        const completedAt = new Date(envelope.ts).toISOString();
-        const completed: UiMessage = {
-          id: event.toolCallId,
-          role: "tool",
-          content:
-            typeof event.result === "string"
-              ? event.result
-              : JSON.stringify(event.result, null, 2),
-          createdAt: toolStart?.createdAt ?? completedAt,
-          toolCallId: event.toolCallId,
-          ...(toolStart?.toolName ? { toolName: toolStart.toolName } : {}),
-          ...(toolStart ? { toolArgs: toolStart.args } : {}),
-          toolCompletedAt: completedAt,
-          toolDurationMs: toolStart
-            ? Math.max(0, envelope.ts - Date.parse(toolStart.createdAt))
-            : 0,
-          toolStatus: event.isError ? "error" : "success",
-          toolResult: event.result,
-          ...(event.toolUsage ? { toolUsage: event.toolUsage } : {}),
-          status: "complete",
-          isError: event.isError,
-        };
-        const existing = current.find(
-          (message) => message.toolCallId === event.toolCallId,
-        );
-        next = existing
-          ? upsertLiveSessionMessage(current, {
-              ...existing,
-              ...completed,
-              toolName: existing.toolName ?? completed.toolName,
-              toolArgs: existing.toolArgs ?? completed.toolArgs,
-              createdAt: existing.createdAt || completed.createdAt,
-            })
-          : upsertLiveSessionMessage(current, completed);
-        break;
-      }
-      default:
-        return current;
-    }
-
-    return next;
+    return projectMemberTranscriptEvent(current, envelope, {
+      optimisticIds: optimisticUserMessageIdsBySession.get(envelope.sessionId),
+      toolStart: "toolCallId" in envelope.event ? toolStartsByCallId.get(envelope.event.toolCallId) : undefined,
+    });
   }
 
   function cacheBackgroundTranscriptEvent(envelope: AgentEventEnvelope): void {

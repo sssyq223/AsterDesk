@@ -1,6 +1,7 @@
 import { api } from "../../lib/api";
 import {
   activateWorkPanelTabState,
+  toolWorkPanelTab,
   browserPluginTab,
   sessionBrowserTab,
   parsePluginViewRef,
@@ -145,17 +146,20 @@ export function createWorkPanelSlice({
     if (!teamSessionId || !memberSessionId || get().activeSessionId !== teamSessionId) return;
     const state = get();
     const context = currentWorkPanelContext(state);
+    const next = openWorkPanelTabState(context, toolWorkPanelTab("team"));
     set({
+      workPanelTabs: next.tabs,
+      activeWorkPanelTabId: next.activeTabId,
       teamMemberTrace: { ...selection, teamSessionId, memberSessionId },
       subagentPanel: null,
       workPanelOpen: true,
       workPanelContexts: {
         ...state.workPanelContexts,
-        [teamSessionId]: { ...context, open: true },
+        [teamSessionId]: { ...context, ...next, open: true },
       },
     });
   },
-  closeTeamMemberTrace: () => set({ teamMemberTrace: null }),
+  closeTeamMemberTrace: () => set({ teamMemberTrace: null, subagentPanel: null }),
 
   openWorkPanel: () => {
     const state = get();

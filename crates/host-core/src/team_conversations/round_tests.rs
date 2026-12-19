@@ -692,3 +692,106 @@ fn a_member_created_worker_still_reports_to_its_owner() {
     collaboration::recover(&db).unwrap();
     assert_eq!(pending(&db, &member.dispatch.target_session_id), 1);
 }
+
+#[test]
+fn progress_projection_preserves_parallel_roots_and_peer_handoffs() {
+    let (_dir, db, team, turn) = setup();
+    let a = invite(&db, &team, &turn, "Producer");
+    let b = invite(&db, &team, &turn, "Analyst");
+    let at = claim(&db, &a.dispatch);
+    let bt = claim(&db, &b.dispatch);
+    let tool = serde_json::from_value(json!({
+        "id":Uuid::new_v4().to_string(), "role":"tool", "content":"Original artifact",
+        "toolName":"Read", "toolCallId":"read-artifact", "toolStatus":"success",
+        "createdAt":crate::db::ms_to_ts(crate::db::now_ms())
+    }))
+    .unwrap();
+    sessions::append_message(
+        &db,
+        a.member.session_id.as_deref().unwrap(),
+        &tool,
+        Some(&at),
+    )
+    .unwrap();
+    let running = get(&db, &team, None, None).unwrap().activity;
+    assert_eq!(
+        running
+            .iter()
+            .find(|d| d.target_member_id == a.member.id)
+            .unwrap()
+            .steps,
+        1
+    );
+    assert_eq!(
+        running
+            .iter()
+            .find(|d| d.target_member_id == b.member.id)
+            .unwrap()
+            .steps,
+        0
+    );
+    assert_eq!(running.len(), 2);
+    assert!(running
+        .iter()
+        .all(|d| d.round_id == turn && d.status == "running" && d.started_at.is_some()));
+    let (_, handoff) = send_member_message(
+        &db,
+        PLUGIN,
+        &a.member.session_id.clone().unwrap(),
+        &at,
+        &b.member.id,
+        "Read the artifact",
+        "artifact",
+    )
+    .unwrap();
+    finish(&db, &at);
+    finish(&db, &bt);
+    let next = claim(&db, &handoff);
+    finish(&db, &next);
+    let snapshot = get(&db, &team, None, None).unwrap();
+    assert_eq!(snapshot.activity.len(), 3);
+    assert!(snapshot
+        .activity
+        .iter()
+        .all(|d| d.round_id == turn && d.status == "completed" && d.ended_at.is_some()));
+    let repeated = get(&db, &team, None, None).unwrap();
+    assert_eq!(
+        serde_json::to_value(snapshot.activity).unwrap(),
+        serde_json::to_value(repeated.activity).unwrap()
+    );
+    assert!(get(&db, &team, Some(0), Some(0))
+        .unwrap()
+        .activity
+        .is_empty());
+}
+
+#[test]
+fn callback_dispatches_keep_the_original_progress_card_root() {
+    let (_dir, db, team, turn) = setup();
+    let a = invite(&db, &team, &turn, "Producer");
+    finish(&db, &claim(&db, &a.dispatch));
+    finish(&db, &turn);
+    let notice = collaboration::handle(
+        &db,
+        "session.collaboration.pending",
+        &json!({"sessionId":team}),
+    )
+    .unwrap();
+    let id = notice["messages"][0]["id"].as_str().unwrap();
+    let message = collaboration::get(&db, id).unwrap().unwrap();
+    let callback = claim(&db, &message);
+    let (_, followup) = send_member_message(
+        &db,
+        PLUGIN,
+        &team,
+        &callback,
+        &a.member.id,
+        "Check new plan",
+        "plan-check",
+    )
+    .unwrap();
+    finish(&db, &claim(&db, &followup));
+    let progress = get(&db, &team, None, None).unwrap().activity;
+    assert_eq!(progress.len(), 2);
+    assert!(progress.iter().all(|delivery| delivery.round_id == turn));
+}

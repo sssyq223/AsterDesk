@@ -63,6 +63,8 @@ type ChatTranscriptProps = {
   hasMoreBefore?: boolean;
   onLoadOlder?: () => Promise<void>;
   isRunning: boolean;
+  /** Team execution details live in its progress card and member work panel. */
+  compactTeamProgress?: boolean;
   pendingPermission?: PendingPermission;
   /** Requests waiting behind this one, from other delegates (ADR 0062). */
   queuedPermissions?: number;
@@ -128,6 +130,7 @@ function TranscriptBody({
   hasMoreBefore = false,
   onLoadOlder,
   isRunning,
+  compactTeamProgress = false,
   pendingPermission,
   queuedPermissions = 0,
   askPending = false,
@@ -237,12 +240,12 @@ function TranscriptBody({
   // A manual operation owns one tail indicator, even when it adopts a pending
   // background checkpoint whose durable presentation anchor is inside history.
   // Keep those marks in the store for recovery; only defer their historical row.
-  const transcriptCompactions = useMemo(() => manualCompaction
+  const transcriptCompactions = useMemo(() => compactTeamProgress ? undefined : manualCompaction
     ? compactions?.filter(mark => mark.phase === undefined ||
       (manualCompaction.compactionId !== undefined
         ? mark.id !== manualCompaction.compactionId
         : mark.phase !== "running"))
-    : compactions, [compactions, manualCompaction]);
+    : compactions, [compactions, manualCompaction, compactTeamProgress]);
   const timingRef = useRef<{ sessionId?: string; requestId?: string; timings: ReadonlyMap<string, RuntimeTurnTiming> }>({ sessionId, timings: new Map() });
   if (timingRef.current.sessionId !== sessionId) timingRef.current = { sessionId, timings: new Map() };
   timingRef.current.timings = projectRuntimeTurnTimings(
@@ -425,7 +428,7 @@ function TranscriptBody({
     showPlanning ? <PlanningIndicator kind={planningKind} /> : null
   );
   const assistantWaiting = <div className="message-row assistant assistant-waiting-row" data-row-role="assistant"><div className="message-col"><div className="assistant-chat-replies"><div className="assistant-chat-bubble assistant-chat-typing" role="status" aria-label="助理正在回复"><span aria-hidden="true">•••</span></div></div></div></div>;
-  const runtimeStatusRow = runtimeStatusLane ? (assistant ? null : (
+  const runtimeStatusRow = !compactTeamProgress && runtimeStatusLane ? (assistant ? null : (
     <div
       className="transcript-runtime-status"
       data-pending-turn={showPendingTurn ? "true" : undefined}
@@ -454,7 +457,7 @@ function TranscriptBody({
 
   const historyRows = useSettledTranscriptRows(historyEntries, transcriptRunning, currentProgressTaskId);
   const afterRows = useSettledTranscriptRows(tailAfterEntries, transcriptRunning, currentProgressTaskId);
-  const terminalTiming = !readingWindow && !transcriptRunning &&
+  const terminalTiming = !compactTeamProgress && !readingWindow && !transcriptRunning &&
     tailEntry?.kind === "assistant-error" &&
     latestTurnResult?.status === "failed" &&
     request &&

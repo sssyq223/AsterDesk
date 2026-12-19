@@ -1,3 +1,4 @@
+import { TeamProgressCard } from "../../../components/TeamProgressCard";
 import { TeamAvatar } from "../../../components/TeamAvatar";
 import { MemberTraceContext } from "../../../lib/tool-detail-session-context";
 import type { DiscussionRow } from "../../../components/team-conversation-actions";
@@ -187,6 +188,8 @@ export const MessageRow = memo(function MessageRow({
       }),
     });
   };
+  if (message.teamProgress) return <TeamProgressCard {...message.teamProgress} messageId={message.id} />;
+
   return <><AssistantTimeMarker messageId={message.id} /><MessageFrame
     rowProps={{ ref: messageRowRef, className: `message-row ${isSessionMessage ? "session-message" : isUser ? "user" : speaker ? "assistant" : message.role}${conversationBreak ? " conversation-user-break" : ""}`,
       "data-minimap-id": message.id, "data-message-id": message.id, "data-row-role": isSessionMessage ? undefined : isUser ? "user" : "assistant",

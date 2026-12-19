@@ -220,7 +220,7 @@ pub(crate) fn publish(
     if revisions.last().map_or(0, |r| r.version) != expected {
         return Err(anyhow!("CONFLICT: plan version changed"));
     }
-    let current = get(db, session, None, None)?;
+    let current = get(db, session, Some(0), Some(0))?;
     let members: HashSet<_> = current
         .members
         .iter()
@@ -666,4 +666,9 @@ mod budget_tests {
             .unwrap()
             .contains("Depends on CON"));
     }
+}
+
+// Read an explicitly selected room without resolving ambiguous memberships.
+pub(super) fn latest(db: &Database, team: &str) -> Result<Option<Revision>> {
+    Ok(load(db, team)?.pop())
 }

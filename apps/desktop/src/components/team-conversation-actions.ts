@@ -52,6 +52,7 @@ export function teamIdentities(team: TeamConversation) {
 }
 
 export type DiscussionRow = UiMessage & {
+  teamProgress?: { team: TeamConversation; roundId: string };
   discussion?: {
     name?: string;
     leader: boolean;
@@ -127,4 +128,37 @@ export function projectTeamDiscussion(messages: UiMessage[], team: TeamConversat
     if (user) question = rows.at(-1);
   }
   return rows.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+}
+
+
+/** One display row per Host-owned dispatch root. Raw entries remain durable. */
+export function projectTeamProgress(messages: UiMessage[], team: TeamConversation | null): DiscussionRow[] {
+  const publicMessages = messages.filter(message => message.role !== "tool" &&
+    (message.role !== "assistant" || Boolean(message.content.trim()) || Boolean(message.error)));
+  const leader = team ? [...teamIdentities(team).values()].find(identity => identity.leader) : undefined;
+  const rows = projectTeamDiscussion(publicMessages, team).filter(row =>
+    (!row.discussion || row.role === "user" || row.discussion.leader) &&
+    !(row.discussion?.leader && row.discussion.recipients?.length))
+    .map(row => row.role === "assistant" && leader
+      ? { ...row, role: "system" as const, discussion: { ...leader, summary: false } }
+      : row.discussion ? { ...row, discussion: { ...row.discussion, recipients: undefined } } : row);
+  if (!team) return rows;
+  const rounds = new Map<string, string>();
+  for (const delivery of team.activity ?? []) {
+    if (!rounds.has(delivery.roundId)) rounds.set(delivery.roundId, delivery.createdAt);
+  }
+  for (const [roundId, createdAt] of rounds) rows.push({
+    id: `team-progress:${roundId}`, role: "system", content: "", createdAt,
+    teamProgress: { team, roundId },
+  });
+  return rows.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+}
+
+
+/** Prefer actual claimed execution over cancelled, unclaimed duplicate reports. */
+export function teamMemberExecution(deliveries: NonNullable<TeamConversation["activity"]>) {
+  return deliveries.findLast(item => item.status === "running")
+    ?? deliveries.findLast(item => item.status === "queued")
+    ?? deliveries.findLast(item => Boolean(item.startedAt))
+    ?? deliveries.at(-1);
 }

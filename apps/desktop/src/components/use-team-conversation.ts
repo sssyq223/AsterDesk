@@ -32,7 +32,7 @@ function createFeed(id: string) {
       const offSessions = api.onSessionsChanged(refresh);
       const offAgent = api.onAgentEvent(({ sessionId, event }) => {
         if (id !== sessionId && !team?.members.some(m => m.sessionId === sessionId)) return;
-        if (["agent_end", "tool_end", "message_end"].includes(event.type)) refresh();
+        if (["agent_start", "agent_end", "tool_start", "tool_end", "message_end"].includes(event.type)) refresh();
       });
       stop = () => { offSessions(); offAgent(); };
       refresh();

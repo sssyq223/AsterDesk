@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Show one team progress card per dispatch round, with a team plan canvas and
+  recorded handoffs in the work panel. Switch to streaming full member
+  conversations with older history, elapsed time, steps and tool details.
+
+
 - Fix duplicate team Leader wakes by grouping task reports and completion
   receipts through Host-recorded handoffs, and stop reverse completion
   callbacks from a Leader summary to its reporting member.

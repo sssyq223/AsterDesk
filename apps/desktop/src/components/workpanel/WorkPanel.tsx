@@ -53,9 +53,8 @@ import { PluginViewTab } from "./PluginViewTab";
 import { SubagentPanel } from "./SubagentPanel";
 import type { SubagentPanelSelection } from "../../lib/subagent-panel";
 import type { TeamMemberTraceSelection } from "../../stores/app-state";
-import { TeamConversationSession } from "../TeamConversationSession";
+import { TeamWorkspace } from "../TeamWorkspace";
 import { TeamAvatar } from "../TeamAvatar";
-import { TeamMemberTracePanel } from "./TeamMemberTracePanel";
 import {
   MAIN_PANE_MIN_WIDTH,
   WORK_PANEL_DEFAULT_WIDTH,
@@ -943,7 +942,7 @@ export function WorkPanel({
                     className="work-panel-team-task-return"
                     data-testid="work-panel-team-task-return"
                     onClick={closeTeamMemberTrace}
-                  >{t("teamConversation.members")}</button>
+                  >{t("teamConversation.canvas")}</button>
                 ) : null}
               </>
             ) : (
@@ -1117,12 +1116,9 @@ export function WorkPanel({
           </div>
         </header>
         <div className="work-panel-body">
-          {teamMemberTrace ? (
-            <TeamMemberTracePanel key={teamMemberTrace.memberSessionId} selection={teamMemberTrace} />
+          {isTeam && activeSessionId && (teamMemberTrace || (!detailPanel && activeTab?.kind === "team")) ? (
+            <TeamWorkspace key={activeSessionId} sessionId={activeSessionId} selection={teamMemberTrace} />
           ) : subagentPanel ? <SubagentPanel selection={subagentPanel} /> : null}
-          {!detailPanel && isTeam && activeSessionId && activeTab?.kind === "team" && (
-            <TeamConversationSession key={activeSessionId} sessionId={activeSessionId} />
-          )}
           {!detailPanel && activeTab?.kind === "review" && (
             <div
               id={`work-panel-surface-${activeTab.id}`}

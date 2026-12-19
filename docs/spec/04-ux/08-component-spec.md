@@ -4296,3 +4296,34 @@ stream events still apply immediately with animation-frame paint batching. Date
 formatters may be shared across renders, but Today/Yesterday labels must remain
 relative to the current day. Preserve queued-turn visibility, idempotency,
 uncertain-send recovery and message-order semantics.
+
+
+## Team progress and work panel (2026-12-18)
+
+The discussion projects one compact progress card per Host-owned dispatch root.
+Peer handoffs and work dispatched by its completion continuation share that root;
+independent human questions remain separate even when their text is identical.
+Member output and tool details remain in the original Agent transcript, opened
+from a progress row, canvas task, or execution handoff. Public Leader messages
+and the final summary remain in the discussion. No history is deleted or added
+to model context by this display projection.
+
+The team work panel switches between Team canvas and Full member conversation.
+The canvas lays out a directed graph from top to bottom. Independent tasks
+share a row (A and B side by side), converge on their dependent task (C), then
+continue to the final task (D). Nodes contain only a compact original brief
+excerpt, artifact reference, member and status; full instructions remain in
+expandable plan details and member conversations. Dashed arrows show planned
+dependencies. Solid arrows require a uniquely matched claimed Host handoff,
+excluding plan notices. A separate expandable execution ledger shows Host-recorded
+source/target deliveries, terminal failures, start/end timing, and tool-step
+counts. Project-relative artifact directories remain plain plan references.
+No UI action schedules, retries, or accepts tasks. Existing roster editing stays
+available under member settings.
+
+Visited member conversations stay mounted while switching between the two views.
+Background activity does not select another member or force the member tab open.
+Full conversation uses the existing transcript, duration/steps and expandable
+tool details, supports older-history paging, and applies live text and tool
+events through the same reducer as the main transcript. Reload restores durable
+history and Host execution timing. No synthetic token-by-token output is shown.

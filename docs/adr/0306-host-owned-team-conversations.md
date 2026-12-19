@@ -104,3 +104,13 @@ stale session references, idempotent and bounded Host dispatch, permission and
 membership checks, and a discussion journey that creates no implementation
 task. Member work-panel projections must be bounded, scoped to actual team
 membership, and preserve existing Task lifecycle semantics.
+
+
+### Display refinement (2026-12-18)
+
+The compact discussion now renders member execution as one progress card per
+Host dispatch root. Stored shared entries and private Agent transcripts retain
+all original content. The work panel exposes a read-only plan canvas, actual
+delivery ledger and paged, streaming full member conversations. This changes
+presentation only; Host ownership, collaboration and permission boundaries stay
+the same.

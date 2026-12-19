@@ -2164,3 +2164,15 @@ Main resolves the exact provider/model recorded on those turns. It makes one sep
 Suggestions are ordinary pending global memory candidates with source assistant-profile; they do not become profile records until the user reviews and accepts them. An identical suggestion is skipped even after rejection. Confirmed profile records retain this source marker. The assistant may retrieve them only through explicit memory tools when relevant. Do not inject profile contents into new session prompts or worker prompts. Host tool list, search, full-text fallback, recall, get, and directory views filter the marker for every non-assistant session; automatic memory directories always omit profile records. Administrative memory management can still show and edit them.
 
 The toggle is off by default. Model invocation may incur provider usage only after the user opts in. Transcript storage is unchanged. No profile-specific transcript copy, database table, or schema migration is introduced.
+
+
+### Read-only team execution projection (2026-12-18)
+
+Desktop `team.get` additionally returns optional `plan` (the latest canonical
+revision) and `activity` dispatch ledger entries. Each delivery contains its
+stable ID, originating dispatch root, same-room source/target member IDs,
+outbox status, persisted creation/start/end timestamps, and indexed tool-step
+count. Callback continuations resolve to their original root. List-only reads
+and continuation entry pages omit the ledger; the first page supplies it once. The projection reuses existing storage and dispatch ancestry;
+it neither mutates messages nor changes admission, wake grouping, usage,
+permissions, or model context. Older consumers can ignore these additive fields.

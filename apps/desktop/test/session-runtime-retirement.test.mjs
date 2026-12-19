@@ -175,3 +175,24 @@ test('review: background completion supplies the payload of a retiring displayed
   assert.equal(f.get().transcriptViews.s.messageStart, 40);
   assert.deepEqual(f.runtime.sessionTranscriptCache.get('s'), [prompt]);
 });
+
+test('background member transcript streams text and retains tool timing and final rekeys', () => {
+  const f = fixture(), id = 'member';
+  f.runtime.cacheSessionTranscript(id, []);
+  const emit = (event, ts = 1000) => f.runtime.cacheBackgroundTranscriptEvent({ sessionId: id, ts, event });
+  const row = { id: 'stream', role: 'assistant', content: '', status: 'streaming', createdAt: '2026-12-18T00:00:00Z' };
+  emit({ type: 'message_start', message: row });
+  emit({ type: 'message_update', stream: 'delta', message: row, deltaText: 'Read ' });
+  emit({ type: 'message_update', stream: 'delta', message: row, deltaText: 'artifact' });
+  assert.equal(f.runtime.sessionTranscriptCache.get(id)[0].content, 'Read artifact');
+  emit({ type: 'tool_start', toolCallId: 'read', toolName: 'Read', args: { path: 'evidence.json' } });
+  emit({ type: 'tool_end', toolCallId: 'read', result: '{"ok":true}', toolUsage: { totalTokens: 17 } }, 2500);
+  const tool = f.runtime.sessionTranscriptCache.get(id).find(m => m.toolCallId === 'read');
+  assert.equal(tool.toolDurationMs, 1500);
+  assert.deepEqual(tool.toolArgs, { path: 'evidence.json' });
+  assert.equal(tool.toolResult, '{"ok":true}');
+  emit({ type: 'message_end', replacesMessageId: 'stream', message: { ...row, id: 'durable', content: 'Read artifact', status: 'complete' } });
+  const rows = f.runtime.sessionTranscriptCache.get(id);
+  assert.equal(rows.filter(m => m.role === 'assistant').length, 1);
+  assert.equal(rows.find(m => m.role === 'assistant').id, 'durable');
+});

@@ -482,3 +482,84 @@ the persisted message by session/turn/message identity. Keep duration, steps,
 tools and reasoning in expandable execution details. Retries update the same
 state rather than creating another bubble or resetting the room clock. Do not
 simulate text that the model has not sent. This change does not implement the UI.
+
+## Team progress card and dependency canvas, 2026-12-19
+
+The desktop now projects one progress card per Host dispatch root and keeps
+original room entries and private Agent histories. Callback-created work stays
+under its original root. The work panel has Team overview and Full member
+conversation views. The overview renders a vertical dependency graph: A/B in
+parallel, C at their join, then D. Nodes show short original task text, artifact
+references, member identity and execution state. Full briefs and reported plan
+state remain in expandable details. Planned edges are dashed; a solid edge
+requires a uniquely matched claimed handoff and excludes plan notices. The
+member view reuses ChatTranscript with history paging, actual streaming,
+elapsed time, steps, tool details and nested Task navigation. Opening a member
+from a file tab preserves the file tab and makes overview return to the team.
+
+Three isolated live trials used only model configuration and synthetic project
+files. A WorkBuddy outage was followed by Trae at the user's request. Source
+profiles, their histories and the user's existing desktop were left untouched.
+
+| Trial | Model | Provider responses with usage | Reported total tokens | Automatic Leader wakes | Final result |
+| --- | --- | ---: | ---: | ---: | --- |
+| Dynamic three-member setup | WorkBuddy `cn:deepseek-v4.1-flash` | 60 | 1,267,623 | 2 | Files correct; final plain reply 139 characters, over 120 |
+| Pre-attached three-member plan | WorkBuddy same model | 21 | 430,458 | 1 | Provider 503/no healthy account; two workers failed; Leader retry aborted |
+| Pre-attached three-member plan | Trae `deepseek-v4.1-flash-1214` | 37 | 1,073,366 | 2 | Files read back; publishSummary accepted a 30-character conclusion |
+
+The Trae run reported 274,473 uncached input, 789,760 cached input and 9,133
+output tokens. Its 3,159 reasoning tokens are included in output, not added
+again. JSONL response usage exactly reconciled with Host turn usage in all
+three trials. Total reported consumption was 2,771,447 tokens, including the
+failed WorkBuddy trial. Failed requests without provider usage are not estimated
+as free or assigned invented token counts. No monetary cost is inferred.
+
+Producer and Analyst turn intervals overlapped by 19.344 seconds in the Trae
+run. Its final summary was: `验收通过：2+3+5=10，乘2得20；三份产物已读取复核。`
+No member turn started after the final Leader resume. The room showed one
+progress card through both continuation waves. A real member pane produced 82
+observed DOM text/step updates before the observation was stopped.
+
+The one-automatic-wake target did not pass end to end. In the dynamic setup,
+three invitations plus three plan notices exceed the existing five-dispatch
+turn budget; plan publication moved to another turn. In the pre-attached
+fixture, member_for_session only admits the Leader or sessions with a creation
+idempotency key. The attached workers could receive/read the plan but their
+sendTeamMessage calls returned PERMISSION_DENIED. The Leader supplied a new
+explicit Reviewer handoff, then resumed again for the final summary. These are
+two work waves; the deterministic result/receipt/restart regression still
+admits one wake per settled wave. No permission check or dispatch limit was
+weakened to make the trial pass. A single attached-member fixture does not
+establish that the dynamically created member path has the same restriction.
+
+The plain-response 120-character requirement also remains a known gap: the
+first model ignored it, while explicit publishSummary validation enforced it
+in the Trae trial. This presentation change does not alter prompts or model
+context and is not evidence of lower token use. Providers, member setup and
+requests differ, so these trials are not a controlled efficiency comparison.
+
+Validation included 119 desktop regressions covering projection, graph layout,
+node ownership, shared streaming, tool timing, history paging, late reads,
+right-panel selection and nested transcript presentation; 25 i18n tests; desktop
+typecheck/build; lint; cargo fmt; clippy; and five real Host suites (team-wake,
+team-plan, team-conversation, session-collaboration, session-completion).
+The Host full run passed 865/866; the unrelated Bash-abort startup timing test
+failed under concurrent build load and passed immediately when rerun alone.
+The 32 targeted team/plan/round Host tests passed. No verify:ui:* command ran.
+
+Evidence is in the synthetic profiles under AsterDesk-Isolated-Test:
+team-canvas-live-1797652153348 and team-canvas-trae-1797663606253. Per-team
+`audit-<team-id>.json`, live projections/events, regression logs, screenshots
+and final commit/binary validation identify the observations. The latest main
+observed before delivery was 377ebbbdf59343f8870791be19aa2111ac9d3c0b.
+The user requested the current branch without merging. No main integration
+candidate or PR integration validation was performed; results apply to this
+branch, not to a merged main tree.
+
+
+Final renderer inspection used the built desktop against the saved Trae room.
+Real DOM geometry confirmed side-by-side A/B, centered C and D on lower rows,
+three planned arrows, one discussion card, and a completed D after accepted
+summary publication despite stale reported plan state. Clicking C opened the
+Reviewer transcript. A tool disclosure stayed expanded and a reader-released
+scroll position of 200 CSS pixels survived overview/member switching.

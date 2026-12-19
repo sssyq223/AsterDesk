@@ -5,7 +5,7 @@ import { headPermission, sessionPermissions } from "../lib/pending-permissions";
 import { headAsk } from "../lib/pending-asks";
 import { useTranscriptView } from "../hooks/use-transcript-view";
 import { useTeamConversation } from "./use-team-conversation";
-import { projectTeamDiscussion } from "./team-conversation-actions";
+import { projectTeamProgress } from "./team-conversation-actions";
 
 /**
  * One retained conversation pane (ADR 0137).
@@ -33,7 +33,7 @@ export const SessionPane = memo(function SessionPane({
   );
   const { team } = useTeamConversation(isTeamConversation && visible ? sessionId : undefined);
   const messages = useMemo(() => isTeamConversation && !transcript.historical
-    ? projectTeamDiscussion(transcript.messages, team)
+    ? projectTeamProgress(transcript.messages, team)
     : transcript.messages, [isTeamConversation, transcript.historical, transcript.messages, team]);
   const sessionHasHistory = useAppStore((state) => {
     const summary = state.sessions.find((session) => session.id === sessionId);
@@ -84,6 +84,7 @@ export const SessionPane = memo(function SessionPane({
       <ChatTranscript
         sessionId={sessionId}
         messages={messages}
+        compactTeamProgress={isTeamConversation && !transcript.historical}
         hasMoreBefore={transcript.hasMoreBefore}
         onLoadOlder={() => loadTranscriptPage(sessionId, "before")}
         searchTarget={searchTarget}
