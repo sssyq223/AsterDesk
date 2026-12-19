@@ -67,8 +67,6 @@ export const zhCN = {
     close: "关闭",
     settings: "记忆设置",
     masterSwitch: "启用记忆（全局）",
-    profileDigest: "后台归纳个人偏好",
-    profileDigestHelp: "需开启助手记忆。个人助手对话空闲 60 秒后，使用本轮模型归纳你近期发给助手的文字，可能额外计费。请在记忆管理中确认候选，确认后仅个人助手可按需检索。",
     masterSwitchHelp: "只影响已加入的会话（当前 {{count}} 个）。关闭后这些会话暂停使用记忆，名单保留，重新打开只恢复原来那些会话；Assistant 记忆单独控制。",
     recordsTitle: "记忆记录",
     manageRecords: "管理记忆",

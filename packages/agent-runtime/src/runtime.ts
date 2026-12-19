@@ -7484,6 +7484,27 @@ export class DesktopAgentRuntime {
     return planSummaryRequests(this.model, preparation, budget);
   }
 
+  private async reconcileAssistantMemory(checkpoint: ContextCompactionRecord): Promise<"skipped" | "saved" | "failed"> {
+    if (!this.assistantCoordinator || !isRecord(checkpoint.details)) return "skipped";
+    const candidates = checkpoint.details.assistantMemoryCandidates;
+    if (!Array.isArray(candidates) || candidates.length === 0) return "skipped";
+    try {
+      const result = await this.host.call<{ ok?: boolean }>(
+        "memory.compactionReconcile",
+        {
+          sessionId: this.sessionId,
+          checkpointId: checkpoint.id,
+          throughMessageId: checkpoint.throughMessageId,
+          candidates,
+        },
+        3_000,
+      );
+      return result?.ok === true ? "saved" : "failed";
+    } catch {
+      return "failed";
+    }
+  }
+
   private async persistCheckpoint(
     checkpoint: ContextCompactionRecord,
     reason: ContextCompactionReason,
@@ -7537,6 +7558,14 @@ export class DesktopAgentRuntime {
             providerId: this.provider.id, modelId: this.provider.modelId,
             contextWindow: Math.round(this.model.contextWindow || DEFAULT_CONTEXT_WINDOW) },
         } : {}),
+      },
+    };
+    const reconciliation = await this.reconcileAssistantMemory(checkpoint);
+    checkpoint = {
+      ...checkpoint,
+      details: {
+        ...(isRecord(checkpoint.details) ? checkpoint.details : {}),
+        ...(reconciliation !== "skipped" ? { assistantMemoryReconciliation: { status: reconciliation } } : {}),
       },
     };
     checkpoint = retainCompactionImages(checkpoint, this.fullEntries, checkpoint.throughMessageId, this.activeCompaction,

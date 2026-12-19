@@ -4,7 +4,7 @@ import { Button, cx } from "../../components/ui";
 import { api } from "../../lib/api";
 import { SettingsRow } from "./primitives";
 
-type State = { profileDigest?: boolean; assistantEnabled?: boolean; enabled: boolean; sessionIds: string[] };
+type State = { enabled: boolean; sessionIds: string[] };
 
 const HELP_ID = "memory-master-help";
 const ERROR_ID = "memory-master-error";
@@ -51,7 +51,7 @@ export function MemorySettingsCard({ onOpenManager }: { onOpenManager: () => voi
     void load();
   }, [load]);
 
-  const toggle = async (patch: { enabled: boolean } | { profileDigest: boolean }) => {
+  const toggle = async (patch: { enabled: boolean }) => {
     // A ref guard, not the rendered `busy` flag: two clicks in one tick both
     // read the same stale render and would otherwise submit twice.
     if (inFlight.current || !state) return;
@@ -105,23 +105,6 @@ export function MemorySettingsCard({ onOpenManager }: { onOpenManager: () => voi
           aria-busy={loading || busy}
           disabled={busy || !state}
           onClick={() => void toggle({ enabled: !state?.enabled })}
-        >
-          <span className="settings-toggle-thumb" />
-        </button>
-      </SettingsRow>
-      <SettingsRow
-        title={t("memoryManager.profileDigest")}
-        description={<span id="profile-digest-help">{t("memoryManager.profileDigestHelp")}</span>}
-      >
-        <button
-          type="button"
-          className={cx("settings-toggle", state?.profileDigest && "on")}
-          role="switch"
-          aria-checked={state?.profileDigest ?? false}
-          aria-label={t("memoryManager.profileDigest")}
-          aria-describedby="profile-digest-help"
-          disabled={busy || !state || (state.assistantEnabled === false && !state.profileDigest)}
-          onClick={() => void toggle({ profileDigest: !state?.profileDigest })}
         >
           <span className="settings-toggle-thumb" />
         </button>

@@ -18,6 +18,19 @@ export type MemoryCompactionCandidate = {
   expectedRevision?: number;
 };
 
+export type AssistantCompactionCandidate = {
+  scope: MemoryCompactionScope;
+  kind: "decision" | "preference" | "open_item";
+  title: string;
+  content: string;
+  evidence: string;
+  confidence?: number;
+  eventDateText?: string;
+  datePrecision?: "unknown" | "year" | "month" | "day" | "minute" | "second";
+  timezone?: string;
+  uncertain?: boolean;
+};
+
 const DURABLE_MEMORY_BLOCK = /<durable_memory>\s*([\s\S]*?)\s*<\/durable_memory>/gi;
 const MAX_CANDIDATES = 8;
 const MAX_TITLE_CHARS = 200;
@@ -38,6 +51,19 @@ const KINDS = new Set<NonNullable<MemoryCompactionCandidate["kind"]>>([
   "decision",
   "procedure",
   "constraint",
+]);
+const ASSISTANT_KINDS = new Set<AssistantCompactionCandidate["kind"]>([
+  "decision",
+  "preference",
+  "open_item",
+]);
+const DATE_PRECISIONS = new Set<NonNullable<AssistantCompactionCandidate["datePrecision"]>>([
+  "unknown",
+  "year",
+  "month",
+  "day",
+  "minute",
+  "second",
 ]);
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -92,6 +118,40 @@ function normalizeCandidate(value: unknown): MemoryCompactionCandidate | undefin
   };
 }
 
+function normalizeAssistantCandidate(value: unknown): AssistantCompactionCandidate | undefined {
+  const record = asRecord(value);
+  const scope = typeof record?.scope === "string" && SCOPES.has(record.scope as MemoryCompactionScope)
+    ? (record.scope as MemoryCompactionScope)
+    : undefined;
+  const kind = typeof record?.kind === "string" && ASSISTANT_KINDS.has(record.kind as AssistantCompactionCandidate["kind"])
+    ? (record.kind as AssistantCompactionCandidate["kind"])
+    : undefined;
+  const title = bounded(record?.title, 200);
+  const content = bounded(record?.content, 2_000);
+  const evidence = bounded(record?.evidence, 1_000);
+  if (!scope || !kind || !title || !content || !evidence ||
+      SENSITIVE_MEMORY_PATTERN.test(`${title}\n${content}`)) return undefined;
+  const datePrecision = typeof record?.datePrecision === "string" &&
+      DATE_PRECISIONS.has(record.datePrecision as NonNullable<AssistantCompactionCandidate["datePrecision"]>)
+    ? (record.datePrecision as NonNullable<AssistantCompactionCandidate["datePrecision"]>)
+    : undefined;
+  const confidence = parseConfidence(record?.confidence);
+  const eventDateText = bounded(record?.eventDateText, 120);
+  const timezone = bounded(record?.timezone, 64);
+  return {
+    scope,
+    kind,
+    title,
+    content,
+    evidence,
+    ...(confidence === undefined ? {} : { confidence }),
+    ...(eventDateText ? { eventDateText } : {}),
+    ...(datePrecision ? { datePrecision } : {}),
+    ...(timezone ? { timezone } : {}),
+    ...(typeof record?.uncertain === "boolean" ? { uncertain: record.uncertain } : {}),
+  };
+}
+
 /**
  * Parse the optional MemoryRefiner envelope emitted by a compaction summary.
  * The envelope is deliberately opt-in: ordinary summaries never become durable
@@ -109,6 +169,26 @@ export function extractCompactionMemoryCandidates(summary: string): MemoryCompac
     const values = Array.isArray(parsed) ? parsed : [parsed];
     for (const value of values) {
       const candidate = normalizeCandidate(value);
+      if (candidate) candidates.push(candidate);
+      if (candidates.length >= MAX_CANDIDATES) return candidates;
+    }
+  }
+  return candidates;
+}
+
+/** Extract the assistant-only, source-bearing reconciliation records. */
+export function extractAssistantCompactionCandidates(summary: string): AssistantCompactionCandidate[] {
+  const candidates: AssistantCompactionCandidate[] = [];
+  for (const match of summary.matchAll(DURABLE_MEMORY_BLOCK)) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(match[1]);
+    } catch {
+      continue;
+    }
+    const values = Array.isArray(parsed) ? parsed : [parsed];
+    for (const value of values) {
+      const candidate = normalizeAssistantCandidate(value);
       if (candidate) candidates.push(candidate);
       if (candidates.length >= MAX_CANDIDATES) return candidates;
     }

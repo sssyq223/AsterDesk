@@ -16,6 +16,7 @@ import { omitThinkingModel } from "./thinking-level.js";
 import { alignRetainedReasoningIdentity, harvestRetainedReasoning, type ReasoningReplayIdentity } from "./reasoning-replay.js";
 import { buildSessionContext, normalizeToolCallPairs } from "./session-context.js";
 import { formatAssistantMessageTimestamp, stampAssistantUserMessagesForLlm, stampUserMessagesForLlm } from "./message-timestamps.js";
+import { extractAssistantCompactionCandidates, stripCompactionMemoryEnvelope } from "./memory-compaction.js";
 
 export type CheckpointBuildSuccess = {
   ok: true;
@@ -298,9 +299,14 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
       recoverable: false,
     };
   }
-  // Keep the model-authored summary verbatim. Request safety checks are
-  // separate from storage; never silently discard its middle to fit a cap.
-  const summary = result.value.summary;
+  // Keep provider-facing memory metadata out of the durable conversation
+  // summary. The Host receives the structured candidates at installation time.
+  const assistantMemoryCandidates = binding.assistantCoordinator
+    ? extractAssistantCompactionCandidates(result.value.summary)
+    : [];
+  const summary = binding.assistantCoordinator
+    ? stripCompactionMemoryEnvelope(result.value.summary)
+    : result.value.summary;
   return {
     ok: true,
     entries,
@@ -314,6 +320,7 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
       {
         ...checkpointDetails(preparation.value as ShapedPreparation),
         ...(isRecord(result.value.details) ? result.value.details : {}),
+        ...(assistantMemoryCandidates.length ? { assistantMemoryCandidates } : {}),
         strategy: "summary" satisfies CompactionStrategy,
         summaryPolicy: "full_summary",
         summaryRequestMode,

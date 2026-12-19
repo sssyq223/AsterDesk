@@ -123,11 +123,7 @@ impl Database {
         } else {
             " AND status IN ('active', 'waiting')"
         };
-        let status_clause = if allow_profile {
-            status_clause.to_owned()
-        } else {
-            format!("{status_clause} AND source != 'assistant-profile'")
-        };
+        let profile_clause = if allow_profile { "" } else { " AND source != 'assistant-profile'" };
         let mut groups = Vec::new();
         // Reserve ample space for bounded group headers. Count UTF-8 bytes,
         // not characters; long CJK previews cannot overflow this budget.
@@ -164,14 +160,14 @@ impl Database {
             let page_size = base_limit.min(group_cap);
             let total: i64 = self.conn.query_row(
                 &format!(
-                    "SELECT COUNT(*) FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND (?1!='daily' OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4))) AND deleted_at IS NULL{status_clause}"
+                    "SELECT COUNT(*) FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND (?1!='daily' OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4))) AND deleted_at IS NULL{status_clause}{profile_clause}"
                 ),
                 params![scope, key, cross_project, day.as_deref().unwrap_or("")],
                 |row| row.get(0),
             )?;
             let mut stmt = self.conn.prepare(&format!(
                 "SELECT id, substr(title,1,80), substr(content,1,120), kind, updated_at, revision, status, topic_key, project_tag
-                 FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND (?1!='daily' OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4))) AND deleted_at IS NULL{status_clause}
+                 FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND (?1!='daily' OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4))) AND deleted_at IS NULL{status_clause}{profile_clause}
                  ORDER BY pinned DESC,
                           CASE status WHEN 'active' THEN 0 WHEN 'waiting' THEN 1 ELSE 2 END ASC,
                           CASE WHEN topic_key IS NOT NULL THEN 0 ELSE 1 END ASC,
@@ -571,13 +567,6 @@ impl Database {
             .map(|id| self.memory_get(id, true))
             .transpose()?
             .flatten();
-        if !allow_profile
-            && target
-                .as_ref()
-                .is_some_and(|record| record.source == profile::SOURCE)
-        {
-            return Err(anyhow!("memory not found"));
-        }
         let scope = args
             .get("scope")
             .and_then(Value::as_str)
@@ -638,11 +627,7 @@ impl Database {
                 .get("kind")
                 .and_then(Value::as_str)
                 .unwrap_or("preference");
-            let source = if allow_profile && kind == "preference" {
-                profile::SOURCE.to_owned()
-            } else {
-                format!("agent:{session_id}")
-            };
+            let source = format!("agent:{session_id}");
             let candidate = self.memory_candidate_create(
                 session_id,
                 "global",
