@@ -64,6 +64,7 @@ import type {
   McpOAuthLoginEvent,
   OnboardingState,
   OAuthLoginEvent,
+  OAuthQuotaResult,
   OAuthRespondInput,
   OAuthStartResult,
   OAuthVendor,
@@ -837,6 +838,9 @@ export const api = {
   /** Vendor catalog plus every locally configured account for each vendor. */
   listOauthVendors: () =>
     invoke<{ vendors: OAuthVendor[] }>(IPC.invoke.providersOauthVendors),
+  /** Vendor-reported quota snapshot for one signed-in account. */
+  getOauthQuota: (providerId: string) =>
+    invoke<OAuthQuotaResult>(IPC.invoke.providersOauthQuota, providerId),
   /** Begin a login; progress arrives through `onOauthLogin`. */
   startOauthLogin: (vendorId: string) =>
     invoke<OAuthStartResult>(IPC.invoke.providersOauthStart, vendorId),

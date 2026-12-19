@@ -180,6 +180,14 @@ non-secret `accountLabel`, and a `connected` flag. The custom-provider dialog
 does not edit or delete OAuth rows; the Vendor accounts card calls
 `providers.delete` for the selected row.
 
+For `openai-codex` vendor rows, the main process may read the vendor-owned
+quota snapshot through `providers.oauth.quota` using the row's OAuth grant.
+The result is a `status: ok | unsupported | error` contract with remaining
+percentages per window; API-key rows and other vendors are `unsupported`.
+HTTP 401/403 forces one token refresh and retry. The renderer never receives
+the OAuth token, account id, raw endpoint body, or error body, and failed
+queries never display an invented balance.
+
 `models` is the provider's selected model binding array. Each binding owns its
 context/output limits and explicit thinking configuration. Published catalog
 levels seed a newly selected known model, but the binding may enable any
@@ -417,6 +425,7 @@ change for the raw snapshot.
 - `providers.refreshModels`
 - `providers.upsertUserModel`
 - `providers.deleteUserModel`
+- `providers.oauth.quota` (read a vendor-reported quota snapshot; no raw secrets)
 
 ## 6. Security constraints
 

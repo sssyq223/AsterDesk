@@ -121,6 +121,34 @@ export type OAuthVendor = {
   accounts: OAuthAccount[];
 };
 
+/**
+ * A vendor-reported rate-limit window. `remainingPercent` is derived from the
+ * vendor's `usedPercent` so the renderer never has to interpret raw payloads.
+ */
+export type OAuthQuotaWindow = {
+  id: "primary" | "secondary" | "code_review";
+  usedPercent: number;
+  remainingPercent: number;
+  /** Unix seconds when the window resets, when the vendor reports it. */
+  resetAt?: number;
+  limitWindowSeconds?: number;
+};
+
+/**
+ * Non-secret quota snapshot for one vendor-account provider row. A failure is
+ * reported as data instead of a thrown error so the settings row can offer a
+ * retry without inventing a balance.
+ */
+export type OAuthQuotaResult =
+  | {
+      status: "ok";
+      windows: OAuthQuotaWindow[];
+      planType?: string;
+      limitReached?: boolean;
+    }
+  | { status: "unsupported"; reason: "api_key" | "vendor" }
+  | { status: "error"; errorCode: string };
+
 export type OAuthPromptOption = {
   id: string;
   label: string;

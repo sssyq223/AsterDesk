@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Show vendor-reported quota for connected Codex/ChatGPT subscription accounts
+  in Settings → Agent → Vendor accounts, with per-window remaining percentages,
+  reset times and explicit loading/unsupported/failed states.
+- Classify `The usage limit has been reached` as provider quota exhaustion so
+  the error card opens the owning settings page instead of `UNKNOWN_ERROR`.
 - Keep assistant entry responsive during delegated work by routing unread reports
   from the verified open response rather than a queued full work snapshot.
 

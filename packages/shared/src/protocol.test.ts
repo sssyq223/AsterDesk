@@ -81,6 +81,7 @@ describe("Plan protocol contracts", () => {
     );
     for (const channel of [
       IPC.invoke.providersOauthVendors,
+      IPC.invoke.providersOauthQuota,
       IPC.invoke.providersOauthStart,
       IPC.invoke.providersOauthRespond,
       IPC.invoke.providersOauthCancel,

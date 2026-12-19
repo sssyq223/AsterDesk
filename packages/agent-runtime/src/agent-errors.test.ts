@@ -48,6 +48,7 @@ describe("classifyAgentError", () => {
     [Object.assign(new Error("network error"), { status: 401 }), "PROVIDER_UNAUTHORIZED"],
     [Object.assign(new Error("Payment required"), { status: 402 }), "PROVIDER_QUOTA_EXHAUSTED"],
     [Object.assign(new Error("insufficient_quota: check billing"), { status: 429 }), "PROVIDER_QUOTA_EXHAUSTED"],
+    ["Codex error: The usage limit has been reached", "PROVIDER_QUOTA_EXHAUSTED"],
     [Object.assign(new Error("Not found: /v1/responses"), { status: 404 }), "PROVIDER_ENDPOINT_NOT_FOUND"],
     [Object.assign(new Error("Image payload too large"), { status: 413 }), "PAYLOAD_TOO_LARGE"],
     [Object.assign(new Error("Unknown option"), { status: 400 }), "PROVIDER_REQUEST_INVALID"],

@@ -153,6 +153,10 @@ Messages 和 Google Generative AI；OpenCode Go 仍通过具名服务配置。
 提供 Anthropic、Chat Completions 与 Responses 模型，因此样式跟随所选模型，
 并在每次切换模型时重写。`config_json.oauth.accountLabel` 保存已登录账户的
 非敏感展示标签。
+`openai-codex` 厂商行可通过 `providers.oauth.quota` 读取厂商自己的额度快照；
+结果按 `ok | unsupported | error` 返回各窗口剩余百分比，API Key 行和其他厂商
+返回 `unsupported`。HTTP 401/403 会强制刷新一次 token 后重试。渲染器拿不到
+OAuth token、账户 ID、原始响应体或错误响应体；查询失败时不展示虚构余额。
 
 ### 将提供商配置复制为独立草稿
 
@@ -291,6 +295,7 @@ Copilot 的上下文相关请求标头；已保存的同名自定义 header 会�
 - `providers.refreshModels`
 - `providers.upsertUserModel`
 - `providers.deleteUserModel`
+- `providers.oauth.quota`（读取厂商报告的额度快照，不返回原始秘密）
 
 ## 6. 安全限制
 

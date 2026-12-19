@@ -244,6 +244,7 @@ export const IPC = {
     providersRefreshModelCatalog: "asterdesk/providers/refreshModelCatalog",
     providersModelCatalogStatus: "asterdesk/providers/modelCatalogStatus",
     providersOauthVendors: "asterdesk/providers/oauth/vendors",
+    providersOauthQuota: "asterdesk/providers/oauth/quota",
     providersOauthStart: "asterdesk/providers/oauth/start",
     providersOauthRespond: "asterdesk/providers/oauth/respond",
     providersOauthCancel: "asterdesk/providers/oauth/cancel",

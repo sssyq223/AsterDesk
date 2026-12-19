@@ -45,12 +45,18 @@ import {
   OAUTH_AUTH_KIND,
   type OAuthLoginEvent,
   type OAuthPromptRequest,
+  type OAuthQuotaResult,
   type OAuthRespondInput,
   type OAuthStartResult,
   type OAuthVendor,
   type ModelBinding,
   type ThinkingLevel,
 } from "@asterdesk/shared";
+import {
+  CODEX_QUOTA_VENDOR_ID,
+  codexQuotaHeaders,
+  fetchCodexQuota,
+} from "./codex-quota.ts";
 
 export { OAUTH_AUTH_KIND };
 
@@ -339,6 +345,53 @@ export class VendorOAuth {
       if (!resolved) throw new Error(`vendor account not signed in: ${providerId}`);
       return resolved.auth;
     });
+  }
+
+  /**
+   * Read a vendor-reported quota snapshot. Only the Codex/ChatGPT subscription
+   * endpoint is wired today; every other vendor reports `unsupported` rather
+   * than a fabricated balance.
+   */
+  async quotaFor(providerId: string): Promise<OAuthQuotaResult> {
+    const row = (await this.rows()).find((candidate) => candidate.id === providerId);
+    if (row?.authKind !== OAUTH_AUTH_KIND) {
+      return { status: "unsupported", reason: "api_key" };
+    }
+    if (row.vendorKey !== CODEX_QUOTA_VENDOR_ID) {
+      return { status: "unsupported", reason: "vendor" };
+    }
+    // A very large minimum validity forces pi-ai's locked refresh even when a
+    // long-lived token exists, so a 401/403 can be retried with a fresh token.
+    const resolve = (minOAuthValidityMs?: number) =>
+      this.withRowHeaders(providerId, async () => {
+        const account = await this.accountForProvider(providerId);
+        if (!account) return null;
+        const resolved = await account.models.getAuth(account.vendorId, {
+          ...(minOAuthValidityMs === undefined
+            ? {}
+            : { minOAuthValidityMs }),
+        });
+        return resolved?.auth ?? null;
+      });
+    try {
+      const auth = await resolve();
+      if (!auth) return { status: "error", errorCode: "PROVIDER_UNAUTHORIZED" };
+      const headers = codexQuotaHeaders(auth);
+      if (!headers) return { status: "error", errorCode: "LIVE_ACCOUNT_ID_MISSING" };
+      let result = await fetchCodexQuota(headers);
+      if (result.status === "error" && result.errorCode === "PROVIDER_UNAUTHORIZED") {
+        const refreshed = await resolve(Number.MAX_SAFE_INTEGER);
+        if (!refreshed) return { status: "error", errorCode: "PROVIDER_UNAUTHORIZED" };
+        const refreshedHeaders = codexQuotaHeaders(refreshed);
+        if (!refreshedHeaders) {
+          return { status: "error", errorCode: "LIVE_ACCOUNT_ID_MISSING" };
+        }
+        result = await fetchCodexQuota(refreshedHeaders);
+      }
+      return result;
+    } catch {
+      return { status: "error", errorCode: "PROVIDER_QUOTA_FETCH_FAILED" };
+    }
   }
 
   /**

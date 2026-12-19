@@ -201,6 +201,12 @@ export function registerProviderIpc({
   handle(IPC.invoke.providersOauthVendors, async () => {
     return { vendors: await vendorOAuth.listVendors() };
   });
+  handle(IPC.invoke.providersOauthQuota, async (providerId: unknown) => {
+    if (typeof providerId !== "string" || !providerId) {
+      throw new Error("providerId required");
+    }
+    return vendorOAuth.quotaFor(providerId);
+  });
   handle(IPC.invoke.providersOauthStart, async (vendorId: unknown) => {
     if (typeof vendorId !== "string" || !vendorId) {
       throw new Error("vendorId required");

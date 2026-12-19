@@ -353,7 +353,7 @@ function isHttpStatus(value: unknown): value is number {
 const APP_ERROR_CODES = new Set<string>(Object.values(ErrorCodes));
 const TRANSIENT_APP_CODES = new Set(["NETWORK_ERROR", "TIMEOUT", "STREAM_FAILED", "PROVIDER_RATE_LIMITED"]);
 const AUTH_PATTERN = /invalid[ _]api[ _]key|api key not valid|unauthorized|authentication|invalid[_ ]token/i;
-const QUOTA_PATTERN = /insufficient[_ ]quota|quota.{0,40}(?:exceeded|exhausted)|(?:insufficient|exhausted).{0,24}(?:credit|balance)|(?:credit|balance).{0,24}(?:insufficient|exhausted)|billing[_ ]hard[_ ]limit|payment required/i;
+const QUOTA_PATTERN = /insufficient[_ ]quota|quota.{0,40}(?:exceeded|exhausted)|usage limit.{0,24}(?:reached|exceeded)|(?:insufficient|exhausted).{0,24}(?:credit|balance)|(?:credit|balance).{0,24}(?:insufficient|exhausted)|billing[_ ]hard[_ ]limit|payment required/i;
 const RATE_WINDOW_PATTERN = /per (?:minute|second)|rate.?limit|retry after|try again in/i;
 const MODEL_MISSING_PATTERN = /model[_ ]not[_ ]found|model.{0,20}(?:not found|does not exist|unknown)|unknown model/i;
 const LOCAL_EXCEPTION_PATTERN = /cannot (?:read|set) propert(?:y|ies) of (?:undefined|null)|\b\w+ is not (?:defined|a function)\b|maximum call stack size exceeded/i;

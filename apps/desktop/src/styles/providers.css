@@ -1373,6 +1373,57 @@
   line-height: var(--leading-body);
 }
 
+.vendor-account-quota {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 2px;
+  margin-top: 4px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs-plus);
+  line-height: var(--leading-body);
+}
+
+.vendor-account-quota-window {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 5px;
+}
+
+.vendor-account-quota-label {
+  color: var(--ds-text-muted);
+}
+
+.vendor-account-quota-value {
+  color: var(--ds-text-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.vendor-account-quota-reset {
+  color: var(--ds-text-muted);
+}
+
+.vendor-account-quota-status {
+  color: var(--ds-text-muted);
+}
+
+.vendor-account-quota-retry {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ds-accent);
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+}
+
+.vendor-account-quota-retry:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
 .vendor-btn-inner,
 .oauth-btn-inner {
   display: inline-flex;

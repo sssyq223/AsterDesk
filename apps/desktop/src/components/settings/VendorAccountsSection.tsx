@@ -6,7 +6,12 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { OAuthAccount, OAuthVendor, ProviderPublic } from "@asterdesk/shared";
+import type {
+  OAuthAccount,
+  OAuthQuotaResult,
+  OAuthVendor,
+  ProviderPublic,
+} from "@asterdesk/shared";
 import { useAppStore } from "../../stores/app-store";
 import { api } from "../../lib/api";
 import {
@@ -49,6 +54,8 @@ export function VendorAccountsSection() {
   const showToast = useAppStore((s) => s.showToast);
 
   const [vendors, setVendors] = useState<OAuthVendor[] | null>(null);
+  const [quotas, setQuotas] = useState<Record<string, OAuthQuotaResult>>({});
+  const [loadingQuota, setLoadingQuota] = useState<string | null>(null);
   const [busyAccount, setBusyAccount] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
@@ -71,6 +78,37 @@ export function VendorAccountsSection() {
   useEffect(() => {
     void loadVendors();
   }, [loadVendors]);
+
+  const loadQuota = useCallback(async (account: OAuthAccount) => {
+    setLoadingQuota(account.providerId);
+    try {
+      const result = await api.getOauthQuota(account.providerId);
+      setQuotas((previous) => ({ ...previous, [account.providerId]: result }));
+    } catch {
+      setQuotas((previous) => ({
+        ...previous,
+        [account.providerId]: {
+          status: "error",
+          errorCode: "PROVIDER_QUOTA_FETCH_FAILED",
+        },
+      }));
+    } finally {
+      setLoadingQuota((current) =>
+        current === account.providerId ? null : current,
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!vendors) return;
+    void Promise.all(
+      vendors.flatMap((vendor) =>
+        vendor.accounts
+          .filter((account) => account.connected)
+          .map((account) => loadQuota(account)),
+      ),
+    );
+  }, [vendors, loadQuota]);
 
   // Closing the dialog — done, cancelled, or the whole page going away — stops
   // the renderer listening. Cancelling the attempt itself is the dialog's job.
@@ -253,6 +291,8 @@ export function VendorAccountsSection() {
               const confirming = confirmDeleteId === account.providerId;
               const busy = busyAccount === account.providerId;
               const testing = testingAccount === account.providerId;
+              const quota = quotas[account.providerId];
+              const quotaLoading = loadingQuota === account.providerId;
               const rowBusy = busy || testing;
               return (
                 <div
@@ -281,6 +321,60 @@ export function VendorAccountsSection() {
                         {duplicateLabel}
                       </span>
                     </div>
+                    {connected && (quotaLoading || quota || vendor.isSubscription) ? (
+                      <div className="vendor-account-quota">
+                        {quotaLoading && !quota ? (
+                          <span className="vendor-account-quota-status">
+                            {t("settings.vendorQuotaLoading")}
+                          </span>
+                        ) : quota?.status === "ok" ? (
+                          <>
+                            {quota.windows.map((window) => (
+                              <span key={window.id} className="vendor-account-quota-window">
+                                <span className="vendor-account-quota-label">
+                                  {t(window.id === "primary" ? "settings.vendorQuotaWindow.primary" : window.id === "secondary" ? "settings.vendorQuotaWindow.secondary" : "settings.vendorQuotaWindow.code_review")}
+                                </span>
+                                <span className="vendor-account-quota-value">
+                                  {t("settings.vendorQuotaRemaining", {
+                                    percent: window.remainingPercent,
+                                  })}
+                                </span>
+                                {window.resetAt ? (
+                                  <span className="vendor-account-quota-reset">
+                                    {t("settings.vendorQuotaResets", {
+                                      time: new Date(window.resetAt * 1000).toLocaleString(),
+                                    })}
+                                  </span>
+                                ) : null}
+                              </span>
+                            ))}
+                            {quotaLoading ? (
+                              <span className="vendor-account-quota-status">
+                                {t("settings.vendorQuotaRefreshing")}
+                              </span>
+                            ) : null}
+                          </>
+                        ) : quota?.status === "unsupported" ? (
+                          <span className="vendor-account-quota-status">
+                            {quota.reason === "api_key"
+                              ? t("settings.vendorQuotaUnsupportedApiKey")
+                              : t("settings.vendorQuotaUnsupportedVendor")}
+                          </span>
+                        ) : quota?.status === "error" ? (
+                          <span className="vendor-account-quota-status">
+                            {t("settings.vendorQuotaFailed")}{" "}
+                            <button
+                              type="button"
+                              className="vendor-account-quota-retry"
+                              disabled={quotaLoading}
+                              onClick={() => void loadQuota(account)}
+                            >
+                              {t("settings.vendorQuotaRetry")}
+                            </button>
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
                     {!connected ? (
                       <div className="vendor-account-status">
                         {t("settings.vendorDisconnectedDesc")}

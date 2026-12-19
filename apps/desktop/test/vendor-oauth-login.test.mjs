@@ -1,3 +1,4 @@
+import { withCodexQuotaFetch } from "../electron/main/codex-quota.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -438,6 +439,124 @@ test("a second attempt waits for the first to let go of its callback port", asyn
   oauth.cancel(second.loginId);
 });
 
+
+test("quotaFor reports unsupported for API key and other vendor accounts", async () => {
+  const host = fakeHost();
+  const oauth = new VendorOAuth({
+    call: host.call,
+    emit: () => {},
+    openExternal: async () => {},
+  });
+  assert.deepEqual(await oauth.quotaFor("missing"), {
+    status: "unsupported",
+    reason: "api_key",
+  });
+
+  host.providers.set("other", {
+    id: "other",
+    vendorKey: "anthropic",
+    authKind: "oauth",
+    hasOauth: true,
+  });
+  assert.deepEqual(await oauth.quotaFor("other"), {
+    status: "unsupported",
+    reason: "vendor",
+  });
+});
+
+test("quotaFor retries a 401 with a refreshed Codex token", async () => {
+  const host = fakeHost();
+  host.providers.set("codex", {
+    id: "codex",
+    vendorKey: "openai-codex",
+    authKind: "oauth",
+    hasOauth: true,
+    headers: {},
+  });
+  const secretRef = secretRefForProviderOauth("codex");
+  host.secrets.set(
+    secretRef,
+    JSON.stringify({
+      type: "oauth",
+      access: "access-token",
+      refresh: "refresh-token",
+      expires: Date.now() + 3_600_000,
+    }),
+  );
+
+  const seen = [];
+  const result = await withCodexQuotaFetch(
+    async (_url, init) => {
+      const authorization = init.headers.Authorization;
+      seen.push(authorization);
+      if (seen.length === 1) {
+        return {
+          ok: false,
+          status: 401,
+          json: async () => ({ message: "secret denied body" }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          plan_type: "plus",
+          rate_limit: {
+            allowed: true,
+            primary_window: { used_percent: 25, reset_at: 1797681036 },
+          },
+        }),
+      };
+    },
+    async () => {
+      const models = {
+        getProvider: (id) => ({ id, name: "OpenAI (ChatGPT Plus/Pro)" }),
+        getProviders: () => [],
+        refresh: async () => ({ aborted: false, errors: new Map() }),
+        getAvailable: async () => [],
+        login: async () => undefined,
+        logout: async () => undefined,
+        getAuth: async (id, overrides) => {
+          const credential = JSON.parse(host.secrets.get(secretRef));
+          if (overrides?.minOAuthValidityMs !== undefined) {
+            credential.access = "refreshed-access-token";
+            host.secrets.set(
+              secretRef,
+              JSON.stringify(credential),
+            );
+          }
+          return {
+            auth: {
+              apiKey: `Bearer ${credential.access}`,
+              headers: {
+                Authorization: `Bearer ${credential.access}`,
+                "ChatGPT-Account-Id": "account-id",
+              },
+            },
+            source: "OAuth",
+          };
+        },
+      };
+      const oauth = new VendorOAuth({
+        call: host.call,
+        emit: () => {},
+        openExternal: async () => {},
+        createModels: () => models,
+      });
+      return oauth.quotaFor("codex");
+    },
+  );
+
+  assert.equal(result.status, "ok", JSON.stringify(result));
+  if (result.status === "ok") {
+    assert.equal(result.windows[0].remainingPercent, 75);
+  }
+  assert.deepEqual(seen, [
+    "Bearer access-token",
+    "Bearer refreshed-access-token",
+  ]);
+  assert.ok(!JSON.stringify(result).includes("secret denied body"));
+});
 test("the real pi-ai catalog offers every vendor account we ship", async () => {
   const host = fakeHost();
   // No createModels seam here: this exercises registerBunOAuthFlows() plus the

@@ -3976,7 +3976,11 @@ default nor provider configuration. OAuth accounts remain in their separate sect
    single-level list panel using the same row surface as AI services; one row
    per OAuth account, including duplicate vendors, with account label, Edit,
    Test connection, and Remove actions; the default model is edited in the
-   account dialog and selected from Defaults
+   account dialog and selected from Defaults. Connected `openai-codex` rows
+   also expose a compact quota summary: loading, remaining percentage and reset
+   time per available window, unsupported, or failed/retry. Failed and
+   unsupported states never fabricate a balance, and raw vendor responses and
+   OAuth credentials stay in the main process.
 3. **Providers head** — section title + primary Add provider action; its
    button treatment matches Add account
 4. **Dialogs** — both the vendor-account edit dialog and the provider dialog

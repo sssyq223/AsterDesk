@@ -231,6 +231,7 @@ const CONTROL_OPERATION_SPECS: OperationSpec[] = [
   spec("providersRefreshModelCatalog", "providers/refreshModelCatalog", "Refresh the models.dev catalog.", "write", []),
   spec("providersModelCatalogStatus", "providers/modelCatalogStatus", "Read model catalog status.", "read", []),
   spec("providersOauthVendors", "providers/oauth/vendors", "List OAuth vendors and local accounts.", "read", []),
+  spec("providersOauthQuota", "providers/oauth/quota", "Read a vendor account's reported quota.", "read", ["input"]),
   spec("projectGet", "project/get", "Read the active project workspace.", "read", []),
   spec("projectList", "project/list", "List durable projects.", "read", []),
   spec("projectSet", "project/set", "Open and bind a project path.", "write", ["path"]),
