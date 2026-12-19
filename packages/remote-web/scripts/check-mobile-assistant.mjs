@@ -97,9 +97,8 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   assert.deepEqual(await chatEntries(),['继续对话']);
   await press('任务');
   assert.deepEqual(await chatEntries(),[]);
-  assert.equal(await evaluate("$('input[name=review]').checked"),false);
-  await act("$('input[name=review]').click();press('确认派工')");
-  assert.deepEqual(await evaluate("calls.find(c=>c.action==='confirm')"),{method:'assistant/command',action:'confirm',id:'p',independentReview:true});
+  await press('确认派工');
+  assert.deepEqual(await evaluate("calls.find(c=>c.action==='confirm')"),{method:'assistant/command',action:'confirm',id:'p'});
   await press('暂停调度');
   assert.match(await evaluate("$('#mobileAssistant').innerText"),/恢复调度/);
   await press('汇报');
@@ -159,7 +158,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
     addRow('安排检查','user',0);
     dispatchRow('hidden-tool','r','检查文档',5);
     dispatchRow('duplicate','r','重复',6);
-    dispatchRow('review-tool','review','独立评审',7);
+    dispatchRow('review-tool','review','检查样式',7);
     addRow('已安排','assistant',8);
     chatCards.proposals=[{requestId:'inline',createdAt:sampleAt+60000*6,title:'准备发版',objective:'准备材料',acceptance:'提供清单'}];
     renderTranscript();
@@ -171,7 +170,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   assert.ok(await evaluate("!$('#chat .assistant-proposal').open && $('#chat .assistant-proposal').offsetHeight<=50 && $('#chat .assistant-work-card').offsetHeight<=50 && $('#chat .assistant-work-card').offsetHeight>=44"));
   await screenshot('assistant-compact');
   await act("$('#chat .assistant-proposal summary').click()");
-  assert.ok(await evaluate("!$('#chat input[name=review]').checked && !$('#chat').innerText.includes('hidden-tool')"));
+  assert.ok(await evaluate("!$('#chat input[name=review]') && !$('#chat').innerText.includes('hidden-tool')"));
   assert.ok(await evaluate("$('#chat .ah-primary').getBoundingClientRect().height>=44 && document.documentElement.scrollWidth<=innerWidth"));
   await screenshot('assistant-cards');
   await act(`
@@ -189,8 +188,8 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
     longPress();
   `);
   assert.match(await evaluate("$('#chat dialog[open] time').textContent"),/10:00:02/);
-  await act("$('#chat dialog button').click();$('#chat input[name=review]').click();$('#chat .ah-primary').click()");
-  assert.deepEqual(await evaluate("calls.find(c=>c.id==='inline')"),{method:'assistant/command',action:'confirm',id:'inline',independentReview:true});
+  await act("$('#chat dialog button').click();$('#chat .ah-primary').click()");
+  assert.deepEqual(await evaluate("calls.find(c=>c.id==='inline')"),{method:'assistant/command',action:'confirm',id:'inline'});
   assert.equal(await evaluate("!!$('#chat .assistant-proposal')"),false);
   await act("chatCards.receipts[0].status='completed';document.dispatchEvent(new Event('visibilitychange'))");
   assert.ok(await evaluate("!$('#chat .assistant-work-card') && !$('#chat .work-history-trigger')"));
@@ -198,7 +197,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   await act("$('#assistantTasks').click()");
   await act("$('#mobileAssistant .work-history-trigger').click()");
   assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#mobileAssistant dialog[open] .assistant-work-card'),el=>el.innerText.replace(/\\s/g,''))"),
-    ['独立评审Demo已反馈›','检查文档Demo已反馈›']);
+    ['检查样式Demo已反馈›','检查文档Demo已反馈›']);
   await screenshot('assistant-history');
   await act("$('#mobileAssistant .work-history-close').click()");
   await act("setView('chat')");

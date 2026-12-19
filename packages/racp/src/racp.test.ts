@@ -86,7 +86,7 @@ describe("RACP-WS handshake and authentication", () => {
     await expect(client.request("assistant/command", { action: "archive", id: "m", revision: 1 }))
       .rejects.toMatchObject({ code: "INTERNAL", message: "Assistant operation failed. Refresh before retrying." });
     for (const input of [{ action: "restart" }, { action: "open", sessionId: "other" },
-      { action: "confirm", id: "p", projectPath: "/x", independentReview: false },
+      { action: "confirm", id: "p", projectPath: "/x" },
       { action: "archive", id: "m" }]) {
       await expect(client.request("assistant/command", input)).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
     }

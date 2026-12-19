@@ -61,7 +61,7 @@ export function hasRunningAssistantWork(
   runningSessions: Record<string, boolean>,
   activeTasks?: ReadonlyArray<{ state: string; receipt?: { sessionId?: string } }>,
 ): boolean {
-  if (activeTasks?.some((task) => task.state === "dispatching" || task.state === "running" || task.state === "reviewing")) {
+  if (activeTasks?.some((task) => task.state === "dispatching" || task.state === "running")) {
     return true;
   }
   if (!messages?.length) return false;

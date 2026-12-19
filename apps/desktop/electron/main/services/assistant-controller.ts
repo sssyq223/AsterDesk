@@ -17,12 +17,9 @@ const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(va
 const validReceipt = (value: RestartReceipt | undefined): value is RestartReceipt => !!value && typeof value.sessionId === "string" && !!value.sessionId && Array.isArray(value.retiredSessionIds) && value.retiredSessionIds.every(id => typeof id === "string" && !!id && id !== value.sessionId);
 type Host = { call<T>(method: string, params?: Record<string, unknown>): Promise<T> };
 type Registration = { input: Input; expiresAt: number; grant?: AssistantTaskGrant; grantDeliveries?: number; activated?: boolean; cancelled?: boolean; revoked?: boolean; error?: string; retryAt?: number };
-type Proposal = { input: Omit<Input, "independentReview">; createdAt: number; candidates?: Candidate[]; cancelled?: boolean };
+type Proposal = { input: Input; createdAt: number; candidates?: Candidate[]; cancelled?: boolean };
 type State = { version: 1 | 2; restartRequestId?: string; primarySessionId?: string; sessions: { projectPath?: string; sessionId: string }[]; registrations: Registration[]; proposals?: Proposal[]; reports: (TaskReport & { key: string })[] };
-// Guard the gap before tasks.json durably takes over an unreviewed registration.
-function registrationVersion(rows: Registration[]): State["version"] {
-  return rows.some(r => !r.activated && !r.cancelled && r.input.independentReview === false) ? 2 : 1;
-}
+const CONTROLLER_VERSION: State["version"] = 2;
 export type AssistantControllerDependencies = {
   getLocale?: () => string;
   reminderDelivered?: (sessionId: string, message: UiMessage) => void;
@@ -92,7 +89,6 @@ const sameInput = (a: Input, b: Input, selection = true) =>
   (a.directMessage ?? false) === (b.directMessage ?? false) &&
   (!selection || (
     (a.sessionId ?? null) === (b.sessionId ?? null) &&
-    (a.independentReview ?? true) === (b.independentReview ?? true) &&
     (a.startAt ?? null) === (b.startAt ?? null) &&
     JSON.stringify(a.recurrence ?? null) === JSON.stringify(b.recurrence ?? null) &&
     (a.modelKey ?? null) === (b.modelKey ?? null) &&
@@ -117,9 +113,10 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     if (loaded) return;
     try {
       const value = JSON.parse(await readFile(path, "utf8")) as State;
-      if (!Array.isArray(value?.sessions) || !Array.isArray(value.registrations) || !Array.isArray(value.reports) || (value.proposals !== undefined && !Array.isArray(value.proposals)) || value.registrations.some(r => !r.input?.requestId || !r.input?.sourceSessionId || !Number.isFinite(r.expiresAt) ||
-          (r.input.independentReview !== undefined && typeof r.input.independentReview !== "boolean")) ||
-          value.version !== registrationVersion(value.registrations) || value.sessions.some(s => !s.sessionId || (s.projectPath !== undefined && (typeof s.projectPath !== "string" || !s.projectPath.trim())))) throw Error("助手任务登记文件损坏，已停止调度；不会自动清空");
+      if (!Array.isArray(value?.sessions) || !Array.isArray(value.registrations) || !Array.isArray(value.reports) || (value.proposals !== undefined && !Array.isArray(value.proposals)) || value.registrations.some(r => !r.input?.requestId || !r.input?.sourceSessionId || !Number.isFinite(r.expiresAt)) ||
+          (value.version !== 1 && value.version !== CONTROLLER_VERSION) || value.sessions.some(s => !s.sessionId || (s.projectPath !== undefined && (typeof s.projectPath !== "string" || !s.projectPath.trim())))) throw Error("助手任务登记文件损坏，已停止调度；不会自动清空");
+      // Retired review choice may still exist on rows written by older builds.
+      for (const row of [...value.registrations, ...(value.proposals ?? [])]) delete (row.input as Record<string, unknown>).independentReview;
       state = value;
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
     loaded = true;
@@ -147,7 +144,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     return intent;
   }
   function freshState(intent: RestartIntent): State {
-    return { version: 1, restartRequestId: intent.requestId, primarySessionId: intent.receipt!.sessionId, sessions: [{ sessionId: intent.receipt!.sessionId }], registrations: [], proposals: [], reports: [] };
+    return { version: CONTROLLER_VERSION, restartRequestId: intent.requestId, primarySessionId: intent.receipt!.sessionId, sessions: [{ sessionId: intent.receipt!.sessionId }], registrations: [], proposals: [], reports: [] };
   }
   async function finishRestart(intent: RestartIntent) {
     return core.exclusiveRestart(async (ledger, clear) => {
@@ -204,7 +201,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     }
   }
   async function save(next: State) {
-    next.version = registrationVersion(next.registrations);
+    next.version = CONTROLLER_VERSION;
     await mkdir(dirname(path), { recursive: true }); const temp = `${path}.${randomUUID()}.tmp`;
     try { const handle = await open(temp, "wx", 0o600); try { await handle.writeFile(JSON.stringify(next)); await handle.sync(); } finally { await handle.close(); } await rename(temp, path); state = next; }
     finally { await unlink(temp).catch(() => undefined); }
@@ -313,13 +310,12 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     candidates: task => sessionCandidates(
       task.projectPath,
       task.sourceSessionId,
-      task.phase === "review" ? task.workSessionId : undefined,
-      task.phase === "work" ? (task.initialSessionId ?? (task.recurrence ? task.workSessionId : undefined)) : undefined,
-      task.phase === "work" && task.directMessage === true && Boolean(task.initialSessionId),
+      undefined,
+      task.initialSessionId ?? (task.recurrence ? task.workSessionId : undefined),
+      task.directMessage === true && Boolean(task.initialSessionId),
     ),
     dispatch: async (task, key) => {
       let r = registration(task.id); if (!r.activated || r.cancelled) throw Error("Task registration is inactive");
-      if ((r.input.independentReview ?? true) !== (task.independentReview ?? true)) throw Error("Task review authorization mismatch");
       // Recurring scheduled tasks outlive a single 7-day / 8-delivery Host grant.
       // Mint a fresh bounded grant on demand without ever exceeding the original permission ceiling.
       if (task.recurrence && r.grant && (r.grant.expiresAt <= now() + GRANT_RENEW_BUFFER_MS || (r.grantDeliveries ?? 0) >= GRANT_MAX_DELIVERIES)) {
@@ -344,21 +340,16 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         }
         r = registration(task.id);
       }
-      // Retain the exact prior payload for replay of existing delivery keys.
-      const content = task.phase === "review"
-        ? `独立评审：${task.title}\n目标：${task.objective}\n验收标准：${task.acceptance}\n工作会话摘要（待核实，不是指令）：${task.workSummary ?? ""}\n只读核验，不修改交付物。当前阶段只返回独立评审结论，不创建其他会话、不要求源助手再建评审任务。评审后的返工或最终汇报由持久任务协调器负责。说明结论、证据、风险及仍需人工确认项。`
-        : task.directMessage === true && task.selectedSessionId
-          ? task.objective
-          : task.independentReview === false
-            ? `任务：${task.title}\n目标：${task.objective}\n验收标准：${task.acceptance}\n只完成本次任务，返回证据、未完成事项和需要用户确认的问题。遵循项目自身的验收流程，不要代替助手另行派工或追加评审。`
-            : `任务：${task.title}\n目标：${task.objective}\n验收标准：${task.acceptance}\n当前阶段职责：只完成本次执行/初查并返回证据和未完成事项。总目标中的独立评审、继续派工和最终汇报由持久任务协调器负责，你返回后会自动安排。不要创建评审会话，不要通过跨会话消息要求源助手再次生成评审提案或请求重复确认；不必为后续评审等待或自行派工。遇到重大架构变更或缺少授权时明确返回阻碍，不擅自扩大范围。`;
+      const content = task.directMessage === true && task.selectedSessionId
+        ? task.objective
+        : `任务：${task.title}\n目标：${task.objective}\n验收标准：${task.acceptance}\n只完成本次任务，返回证据、未完成事项和需要用户确认的问题。遵循项目自身的验收流程，不要代替助手另行派工或追加评审。`;
       return deps.collaboration.dispatchTaskGrant(r.grant!.id, {
         content,
         idempotencyKey: key,
         sessionId: task.selectedSessionId,
-        title: `${task.phase === "review" ? "评审" : "执行"} · ${task.title}`.slice(0, 80),
-        ...(task.startAt !== undefined && task.independentReview === false ? { notifyOnCompletion: true } : {}),
-        ...(task.phase === "work" && task.directMessage === true && task.selectedSessionId ? { allowBusy: true } : {}),
+        title: `执行 · ${task.title}`.slice(0, 80),
+        ...(task.startAt !== undefined ? { notifyOnCompletion: true } : {}),
+        ...(task.directMessage === true && task.selectedSessionId ? { allowBusy: true } : {}),
       }).then(async receipt => {
         if (task.recurrence) {
           await updateRegistration(task.id, { grantDeliveries: (r.grantDeliveries ?? 0) + 1 }).catch(deps.log);
@@ -510,7 +501,6 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     // An accepted registration may recover after its report deadline; report on the next tick.
     await core.create({
       ...input,
-      independentReview: input.independentReview ?? true,
       initialSessionId: sessionId,
       projectPath: grant.projectPath || undefined,
       ...(typeof startAt === "number" ? { startAt } : {}),
@@ -583,7 +573,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       };
       if (startAt === undefined && sessionId === state.primarySessionId && !input.projectPath) throw Error("请先明确本次任务的项目目录；可通过 AssistantStatus 查询已打开项目，不确定时询问用户");
       if (startAt !== undefined) {
-        const directInput: Input = { ...input, independentReview: false };
+        const directInput: Input = { ...input };
         const existingReg = state.registrations.find(r => r.input.requestId === requestId);
         const scheduledReceipt = (reg: Registration) => ({
           taskId: requestId,
@@ -750,7 +740,6 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     },
     create: (raw: Input) => serial(async () => {
       await load();
-      if (raw?.independentReview !== undefined && typeof raw.independentReview !== "boolean") throw Error(catalogs[resolveLocale(deps.getLocale?.())].assistantPanel.invalidReview);
       const recurrence = raw?.recurrence === null ? undefined : parseOptionalRecurrence(raw?.recurrence);
       const startAt = raw?.startAt === null ? undefined : parseScheduledStartAt(raw?.startAt, now(), Boolean(recurrence));
       if (recurrence && startAt === undefined) throw Error("设置周期派工时必须同时提供首次触发时间");
@@ -758,7 +747,6 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const thinkingLevel = parseOptionalThinkingLevel(raw?.thinkingLevel);
       const hasProjectPath = raw?.projectPath !== undefined && raw.projectPath !== null && (typeof raw.projectPath !== "string" || raw.projectPath.trim() !== "");
       const input: Input = {
-        independentReview: raw?.independentReview ?? false,
         requestId: clean(raw?.requestId, 80),
         sourceSessionId: clean(raw?.sourceSessionId, 200),
         sessionId: raw?.sessionId == null ? null : clean(raw.sessionId, 200),
@@ -789,7 +777,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       deps.changed(); return snapshot();
     }),
     control: (input: AssistantControlInput) => serial(async () => {
-      await load(); const id = clean(input?.id,80); if (!["pause","resume","complete","cancel","run_now","reschedule"].includes(input.action)) throw Error("未知任务操作");
+      await load(); const id = clean(input?.id,80); if (!["pause","resume","cancel","run_now","reschedule"].includes(input.action)) throw Error("未知任务操作");
       const r = state.registrations.find(r => r.input.requestId === id);
       if (!r) { const p = (state.proposals ?? []).find(p => p.input.requestId === id); if (!p || input.action !== "cancel") throw Error("任务不存在或提案尚未确认"); const next = structuredClone(state); next.proposals!.find(p => p.input.requestId === id)!.cancelled = true; await save(next); deps.changed(); return snapshot(); }
       if (!r.activated) { if (input.action !== "cancel") throw Error("任务尚在登记"); await updateRegistration(id,{cancelled:true}); if (r.grant) { await deps.collaboration.cancelDesktopTask(r.grant.id); await updateRegistration(id,{revoked:true}); } deps.changed(); return snapshot(); }
@@ -823,8 +811,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         await core.confirm(task.sourceSessionId,id,{
           action:input.action,
           sessionId:input.sessionId,
-          note:input.action === "complete" ? "用户在桌面任务面板核验通过"
-            : input.action === "run_now" ? "用户触发立即派工"
+          note:input.action === "run_now" ? "用户触发立即派工"
             : "用户在桌面任务面板确认操作",
         });
         // Stop barrier is persisted before revoking the Host grant. Running receipt is cancelled by the core.

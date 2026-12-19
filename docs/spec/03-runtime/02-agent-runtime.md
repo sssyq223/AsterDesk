@@ -1743,10 +1743,10 @@ Lists default to five records and allow up to ten (session metadata uses the
 Host page). Mutations return only the affected schedule. The existing UI
 snapshot, persisted ledgers, grant checks and reminder IPC remain unchanged.
 
-An exact task read includes its source, current phase, attempt, available
-receipt, latest recorded transition, readiness for acceptance and explicit
-user acceptance. Only the current successful phase can supply a result,
-attributed to its worker or reviewer. `timeline: true` with `taskId` pages
+An exact task read includes its source, attempt, available receipt, latest
+recorded transition and, once the work session finished, its recorded summary.
+Only the current receipt can supply a result, attributed to its worker.
+`timeline: true` with `taskId` pages
 recorded transitions in stored order and flags known gaps. A list prioritizes
 decisions, includes counts by state and omits detailed results. Only owned
 tasks are eligible. A count-only request returns just the total.
@@ -1850,7 +1850,7 @@ is a policy for the current turn. No background classification runs.
   assistant. Never substitute another checkout. If the target is ambiguous,
   clarify it. If no authorized worker can check, state the gap. Respect a
   request for recall only. Do not use delegation to bypass a denied read.
-- For the assistant's own dispatch, approval, acceptance or reminder state,
+- For the assistant's own dispatch, approval, reported result or reminder state,
   consult the corresponding owner directly. A memory hit about project work
   cannot establish these separate transitions.
 
@@ -1918,9 +1918,9 @@ internally. Ordinary workers retain its original contract.
   requests, chat messages or memory entries. Preserve existing delivery of
   requested reports, collaboration callbacks, approvals and reminders.
   The chat launcher shows one live task outside the transcript. Prioritize
-  pending decisions, count only other open tasks and distinguish review
-  assignment from review in progress. An available final receipt awaiting
-  acceptance has its own label. Opening the card focuses the matching task.
+  pending decisions, count only other open tasks and distinguish waiting for
+  dispatch from a running worker. A completed task keeps its recorded summary.
+  Opening the card focuses the matching task.
   The panel and launcher use the same snapshot subscription. Closing the
   panel restores focus. Pending proposals stay collapsed until opened.
 - A question about one task selects only that task. For an overview, count
@@ -1928,11 +1928,10 @@ internally. Ordinary workers retain its original contract.
   needs to make. Do not preload all open tasks on later turns. Keep a task
   reference with any decision pending in the conversation so a short reply
   can be resolved safely. Clarify ambiguous references before acting.
-- For the same task, distinguish dispatch attempts, worker claims, review
-  findings and user acceptance. A delayed success from an earlier attempt
-  cannot clear a later blocker. A completed review with findings establishes
-  neither user acceptance nor a rework dispatch. Preserve the owner's actual
-  state and describe the finding separately. Surface conflicting evidence.
+- For the same task, distinguish dispatch attempts, worker claims and the
+  reported result. A delayed success from an earlier attempt cannot clear a
+  later blocker. A reported result proves no rework. Preserve the owner's
+  actual state and describe the result separately. Surface conflicting evidence.
 - Keep active call/result pairs and the recent window intact. When summarizing
   older exchanges, omit routine transitions and superseded observations. Carry
   forward a relevant unresolved constraint or promise once with its source.
@@ -1968,7 +1967,7 @@ Neither operation adds a model tool or a plugin permission.
 
 After collaboration settlement, reconcile only active receipts bound to
 the settled worker session and turn. The scheduler remains responsible for
-new dispatch, consented review, retries and requested reports. A missed
+new dispatch, retries and requested reports. A missed
 event falls back to the next scheduler observation. Paused tasks stay paused.
 Routine observations neither start an assistant turn nor append chat messages.
 
@@ -2021,7 +2020,7 @@ started.” Neither completion nor failure to start follows from silence.
   task. For ordinary delegation, check the precise dispatch and receipt.
   For a reminder, verify registration or delivery independently of execution.
 - Distinguish a proposal, authorization, dispatch, worker report, verified
-  result and acceptance. Only claim the stage supported by the relevant
+  result and completion. Only claim the stage supported by the relevant
   owner. A passing test covers its tested revision and scope. A commit alone
   cannot establish deployment. Attribute external progress reported by the user.
 - If an authorized check cannot resolve a conflict or stale result, give the
@@ -2062,11 +2061,11 @@ When a missing decision materially affects a durable task, the coordinator shoul
 
 Assistant coordination reuses the enabled, scoped Session Orchestrator tool, not a parallel executor or assistant-only session partition. The exact tool name is admitted by runtime, reverse-RPC and Host guards; its original schema, risk and plugin authorization remain in effect. Ordinary plugin/MCP behavior is unchanged. No wildcard plugin access, direct Bash/file execution, Plan/Goal execution, or automatic authority upgrade is introduced.
 
-Use ordinary collaboration list/status/result/send/spawn for explicit coordination, using existing creator/peer links and receipts. Progress lookup does not require a new task proposal. Reuse relevant sessions based on context evidence. Durable tracking, optional review and scheduled reports use the task proposal/grant controller. A direct spawn inherits the source directory and does not select an arbitrary worktree. Do not claim a schedule from a plain collaboration receipt or repeat managed-task dispatch. Missing plugins are reported, not silently replaced.
+Use ordinary collaboration list/status/result/send/spawn for explicit coordination, using existing creator/peer links and receipts. Progress lookup does not require a new task proposal. Reuse relevant sessions based on context evidence. Durable tracking and scheduled reports use the task proposal/grant controller. A direct spawn inherits the source directory and does not select an arbitrary worktree. Do not claim a schedule from a plain collaboration receipt or repeat managed-task dispatch. Missing plugins are reported, not silently replaced.
 
-Answer directly when relevant, current evidence suffices. Use existing lookups for small gaps and qualify the scope of observations. Delegate execution or material investigation, reusing relevant work and requesting missing evidence from the original worker. The project owns its verification procedures. Ordinary coordination requests an independent reviewer only on explicit user request for that task.
+Answer directly when relevant, current evidence suffices. Use existing lookups for small gaps and qualify the scope of observations. Delegate execution or material investigation, reusing relevant work and requesting missing evidence from the original worker. The project owns its verification procedures. Ordinary coordination requests a separate reviewer only on explicit user request for that task.
 
-In chat proposals, panel proposals and manual creation, independent review starts unchecked. Changing the worker or review choice clears consent. The model cannot set this choice in AssistantProposeTask. After successful execution, the scheduler retains the work receipt and summary for user acceptance unless review was selected. In that case a separate reviewer returns evidence before user acceptance. A permission wait, failure or interrupted delivery cannot be accepted as a successful result. The user marks completion in either flow.
+Proposals in chat, the task panel and manual creation do not select a review phase. Changing the worker clears consent. The model cannot set a worker or schedule choice in AssistantProposeTask. A finished work session ends the task in completed with its summary; a permission wait, failure or interrupted delivery stays a decision or failed state. There is no separate review stage and no manual acceptance step. The assistant reports the result and the user inspects the session transcript when needed.
 
 All created workers remain ordinary sessions. Collaboration creation publishes the existing sessionsChanged event before runtime admission; the renderer uses the normal new-project reveal helper without switching focus. Pathless sessions remain in the ordinary session list. Existing closed projects are not reopened by status-only updates. No new persistence or RPC contract is introduced. See [ADR: assistant collaboration reuse](../../adr/assistant-reuses-session-collaboration.md).
 

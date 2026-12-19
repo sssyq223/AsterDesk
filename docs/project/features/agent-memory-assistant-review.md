@@ -1,5 +1,7 @@
 # Agent Memory 分支：私人助理能力审查报告
 
+> 历史文档（2026-12-19 注）：本文记录当时分支上的能力审查结论，其中“工作会话与独立评审会话两阶段流程”和“用户显式确认完成”已于后续移除。当前行为见 [assistant-capability-matrix.md](assistant-capability-matrix.md)：工作会话结束即进入 completed 终态，不再有独立评审阶段和用户验收动作。
+
 ## 1. 审查目的
 
 本文审查 `feature/agent-memory` 分支当前已经实现的私人助理、记忆、跨会话协作和任务编排能力，重点回答以下问题：

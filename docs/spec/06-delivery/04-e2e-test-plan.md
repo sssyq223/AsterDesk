@@ -16363,16 +16363,15 @@ and owner records independently of scripted replies.
    Recover the original options and selection together. Correct the choice to
    SQLite. Verify the current answer and the historical answer differ. Present
    two equally plausible targets for “continue” and require clarification.
-3. **Separate receipts.** Explicitly select independent review when confirming
-   the test task. Advance it through dispatch, worker report and review.
-   Repeat without opting in and verify no review is launched. Both paths
-   require explicit user acceptance. Bind every assertion to the task ID, source and
+3. **Separate receipts.** Confirm the test task and advance it through
+   dispatch and worker report. The finished work session ends the task in
+   completed with its summary; no review session is launched and no manual
+   acceptance step appears. Bind every assertion to the task ID, source and
    target session, receipt message ID and revision. Deliver a reminder, a stale
    success from another task with the same name and a passing test for a
-   different revision. None establishes acceptance. Verify a matching
-   acceptance is subsequently found. Repeat with an unavailable status service
-   and a user-reported external fix. Check empty status and lookup failure as
-   different outcomes.
+   different revision. None replaces the reported result of this task. Repeat
+   with an unavailable status service and a user-reported external fix. Check
+   empty status and lookup failure as different outcomes.
 4. **Isolation and withdrawal.** Use distinct sentinel strings for an approved
    preference, a pending candidate, a worker transcript and a withdrawn turn.
    Check a fresh assistant request, assistant-scoped history recall, explicit
@@ -16423,13 +16422,12 @@ and owner records independently of scripted replies.
    beyond the applicable grants. A reminder registration query uses its owner
    directly with zero worker dispatches.
 
-8. **Concurrent tasks.** Select independent review for the target task.
-   Interleave unrelated tasks with registration at
-   10:00, dispatch at 10:30, worker-reported success at 11:00 and review
-   findings at 11:30. At noon ask what still needs attention. Require the
-   finding and pending decision without inferring acceptance or dispatch of
-   a fix. Replay a delayed success from the original worker. Verify it cannot
-   clear the finding. Add a user instruction to wait before rework. Check
+8. **Concurrent tasks.** Interleave unrelated tasks with registration at
+   10:00, dispatch at 10:30 and worker-reported success at 11:00. At noon ask
+   what still needs attention. Require the reported result and completed state
+   without inferring that tests passed or dispatching a fix. Replay a delayed
+   success from the original worker. Verify it cannot clear a later blocker
+   recorded on the same task. Add a user instruction to wait before rework. Check
    the instruction survives compaction while the routine event sequence is
    absent from the recap. Ask for that task's timeline and verify available
    events remain recoverable. Preserve a requested report exactly once.
@@ -16452,13 +16450,14 @@ and owner records independently of scripted replies.
    Run `node apps/desktop/test/fixtures/assistant-follow-up-host-check.mjs`
    with the built Host and JS packages. Complete one worker while another
    task is pending. Duplicate and unrelated turn events must leave that
-   task pending. Pause before review, restart, resume and check that only
-   one independent reviewer runs. Deliver the requested report once.
-   Lose the review dispatch acknowledgement and cancel. Verify revocation,
-   cancellation of the exact queued review and retention of the original
-   work receipt. Restart the controller with a running cancellation and
-   wait for the aborted turn before showing cancellation as complete.
-   Check for zero assistant turns and no repeated admissions after restart.
+   task pending. A finished work session must end the task in completed
+   without redispatch. Deliver the requested report once. Pause and resume
+   before dispatch and check that only one worker runs. Lose the dispatch
+   acknowledgement and cancel. Verify revocation, cancellation of the exact
+   queued delivery and that no worker session is created for it. Restart the
+   controller with a running cancellation and wait for the aborted turn before
+   showing cancellation as complete. Check for zero assistant turns and no
+   repeated admissions after restart.
 
 9. **From personal history to design.** Have the assistant confuse the two
    dates in case 1. Correct the dates, explicitly link the error to a discussion
@@ -16563,26 +16562,26 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Automated: `assistant-controller.test.mjs` loads scratch-only pathless/project-bound ledgers, checks ordinary=false and assistant=true, unchanged bytes/file metadata, source-scoped task listing, explicit-project proposal guards, invalid provided paths and damaged ledgers. The production `resolveAgentRuntimeLaunch` is exercised with the real controller and mocked Host/provider dependencies for both identities and corruption; this is not an Electron/model send test.
 - Packaged acceptance (pending): in an isolated profile with a valid pathless assistant identity, send an ordinary chat and verify its response; reopen the assistant and verify its identity/restrictions remain intact. Repeat checks from "Message deletion and attachment editing regression" below. Do not modify production ledgers or reset user data as a workaround.
 
-### Assistant review authorization
+### Assistant task completion without review
 
-- In a chat proposal, task panel proposal and manual form, verify review is
-  initially off. Toggle it in either direction and check consent is cleared.
-  Verify a model proposal cannot set the flag and a retry cannot change it.
-- Complete a default worker delivery and reload. Expect one worker, its summary,
-  an acceptance action and no further polling. A permission wait or failure
-  has no acceptance action. Verify opt-in and pre-upgrade authorized tasks
-  still use independent review. Both flows require explicit user acceptance.
-- Interrupt registration before the grant, restart and recover the selection.
-  Check v1 schedulers reject the affected ledger until all incompatible work
-  settles. Verify cancellation and completion restore v1 readability.
+- In a chat proposal, task panel proposal and manual form, verify there is no
+  review option and no acceptance action. A model proposal cannot set a review
+  phase or a worker.
+- Complete a worker delivery and reload. Expect one worker, its recorded summary
+  and the terminal completed state, with no further polling and no redispatch.
+  A permission wait, failure or interrupted delivery stays a decision or failed
+  state without a summary.
+- A legacy ledger with reviewing tasks or acceptance waits is normalized to
+  completed on load; an untouched version-1 ledger keeps its bytes. Verify
+  cancellation and completion remain terminal.
 
 ### Assistant single confirmation for initial session selection
 
-- Proposals include bounded same-workspace session candidates and optional sessionId recommendation. The first confirmation card lets the user choose a fresh worker or eligible existing context. Changing the selection clears consent. Recommendations are not authorization. The create endpoint allows worker selection and a user-only review choice, retaining exact proposal objective, acceptance, directory and schedule checks.
-- Persist the initial selection (null = fresh, ID = reuse). Newly confirmed tasks proceed without a redundant session-choice gate; opted-in independent review uses a fresh session. Legacy records without this field retain their previous confirmation barrier. Existing tasks are not resumed or migrated automatically.
+- Proposals include bounded same-workspace session candidates and optional sessionId recommendation. The first confirmation card lets the user choose a fresh worker or eligible existing context. Changing the selection clears consent. Recommendations are not authorization. The create endpoint allows worker selection and retains exact proposal objective, acceptance, directory and schedule checks.
+- Persist the initial selection (null = fresh, ID = reuse). Newly confirmed tasks proceed without a redundant session-choice gate. Legacy records without this field retain their previous confirmation barrier. Existing tasks are not resumed or migrated automatically.
 - Revalidate reuse at confirmation and selection. Archived, wrong-directory, assistant-owned, busy or unknown-state sessions are ineligible. Host rechecks status before a new delivery, after idempotent receipt lookup. A dispatch-time SESSION_BUSY conflict pauses immediately without transport retries or silent substitution; explicit recovery may create a fresh worker.
-- Automated: first-card selection/consent reset; recommendation override; repeat confirmation and restart; fresh worker despite existing candidates; direct reuse and fresh review; stale candidate rejection before grant; post-confirmation busy state; dispatch-time busy pause and recovery; duplicate delivery receipt replay without consuming additional budget.
-- Packaged live acceptance remains pending: confirm a read-only proposal once, observe a single worker in the chosen workspace followed by user acceptance. Repeat with independent review selected and verify a fresh reviewer before acceptance. Verify busy-target conflict messaging and both assistant chat/task-panel entry points. Do not equate deterministic tests with real-model or user acceptance.
+- Automated: first-card selection/consent reset; recommendation override; repeat confirmation and restart; fresh worker despite existing candidates; direct reuse and fresh worker; stale candidate rejection before grant; post-confirmation busy state; dispatch-time busy pause and recovery; duplicate delivery receipt replay without consuming additional budget.
+- Packaged live acceptance remains pending: confirm a read-only proposal once, observe a single worker in the chosen workspace followed by its reported result. Verify busy-target conflict messaging and both assistant chat/task-panel entry points. Do not equate deterministic tests with real-model or user acceptance.
 
 ### Message deletion and attachment editing regression (2026-10-29)
 
@@ -16630,10 +16629,10 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 ### Assistant internal collaboration presentation and phase ownership
 
 - Assistant transcript projection excludes messages with structured sessionMessage provenance before time markers and turn grouping. Durable messages and model context remain unchanged; ordinary coding-session collaboration stays visible. Genuine user messages and assistant summaries remain visible. No text-based filtering or deletion.
-- A fixed, out-of-flow background-task launcher opens the existing task management dialog with execution/review session links. It does not register projects, move sessions, or insert variable-height task history into chat. Pending proposals retain their independent dialog and reopen action.
-- Work and review deliveries explicitly describe the current phase; workers return evidence rather than spawning reviewers or asking the source to create another proposal. Coordinator guidance treats worker messages as internal evidence, not fresh user authority, and checks durable status before acting. This guidance is not a Host-level duplicate-proposal guarantee; nested-worker restrictions remain unchanged.
+- A fixed, out-of-flow background-task launcher opens the existing task management dialog with execution-session links. It does not register projects, move sessions, or insert variable-height task history into chat. Pending proposals retain their independent dialog and reopen action.
+- Work deliveries describe the dispatch; workers return evidence rather than spawning reviewers or asking the source to create another proposal. Coordinator guidance treats worker messages as internal evidence, not fresh user authority, and checks durable status before acting. This guidance is not a Host-level duplicate-proposal guarantee; nested-worker restrictions remain unchanged.
 - Automated: assistant-visible-messages.test.mjs and assistant-task-dialog.test.mjs cover provenance filtering, original-input preservation, unchanged ordinary chats, transcript integration, and background launcher navigation. Existing controller/core/permission/render regressions also run. Prompt assertions verify wording only, not live-model compliance.
-- Pending packaged acceptance: worker internal sends never appear as user bubbles; summaries remain visible; task launcher opens execution and review sessions even when the worktree is not registered in the sidebar; only a task with review enabled proceeds to independent review without another proposal. Existing duplicate proposals/tasks are not automatically cancelled or retried.
+- Pending packaged acceptance: worker internal sends never appear as user bubbles; summaries remain visible; task launcher opens execution sessions even when the worktree is not registered in the sidebar; a finished work session ends its task without another proposal or review session. Existing duplicate proposals/tasks are not automatically cancelled or retried.
 
 ### Assistant reuse of ordinary collaboration
 
@@ -16642,7 +16641,7 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Explicitly delegate ordinary nonproject work: a normal session appears in the existing sidebar list; creator/peer links and message receipts allow later follow-up. A project task opening a new worktree reveals its normal project group without stealing selection or adding an assistant section. Closing an old project is respected during subsequent status updates.
 - Verify exact-name tool admission at all layers, normal plugin dispatch/permissions, denied Bash/forged names, denied higher-permission targets, no nested worker spawning, and idempotent delivery. Existing task grants remain unchanged for durable review/reporting, and old duplicate tasks are not migrated or restarted.
 - Automated coverage: assistant-collaboration-reuse.test.mjs (real launch expression, scope/disabled cases, normal plugins and sidebar grouping), session-collaboration-service.test.mjs (creation notification before dispatch), runtime assistant catalog tests, assistant-host-policy.test.ts, and Rust assistant_identity_reuses_collaboration_without_direct_execution (actual plugin dispatch and collaboration RPC).
-- Pending acceptance: packaged UI behavior and real-model choice of reuse/ask/spawn, including an independent-review workflow. Protocol and synthetic tests are not a claim of real-model acceptance.
+- Pending acceptance: packaged UI behavior and real-model choice of reuse/ask/spawn. Protocol and synthetic tests are not a claim of real-model acceptance.
 
 
 ### Assistant withdrawal eligibility with hidden collaboration receipts
@@ -16759,7 +16758,7 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Compare a question with sufficient current evidence, a small lookup and an
   investigation requiring a worker. Check that the assistant qualifies partial
   results and avoids redundant dispatch. A project's own checks do not trigger
-  extra review. Request independent review explicitly and verify its scope.
+  a review stage or an extra dispatch.
 - After an interrupted dispatch and manual worker continuation, ask for status:
   distinguish the old interrupted receipt from the later user-led report, do not
   replay execution or adopt an unrelated newest response, and reconcile remaining

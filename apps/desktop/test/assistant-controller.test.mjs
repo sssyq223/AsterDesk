@@ -41,7 +41,7 @@ async function fixture(t, initialLedger) {
    },
    async cancelDesktopTask(grant,receipt){calls.push(['cancel',grant]);if(receipt)messages.set(receipt.messageId,{...messages.get(receipt.messageId),status:'cancelled'})}}};
  let controller=createAssistantController(deps);if(initialLedger === undefined)await controller.open(dir);
- return {dir,calls,sessions,messages,receipts,grants,identities,collaboration:deps.collaboration,get changes(){return changes},get controller(){return controller},restart(){controller=createAssistantController(deps)},time(value){time=value},fail(value){failGrant=value},available(value){available=value},input:{requestId:'task1',sourceSessionId:'assistant',projectPath:dir,title:'项目任务',objective:'实现功能',acceptance:'测试和独立评审通过',reportAt:110000}};
+ return {dir,calls,sessions,messages,receipts,grants,identities,collaboration:deps.collaboration,get changes(){return changes},get controller(){return controller},restart(){controller=createAssistantController(deps)},time(value){time=value},fail(value){failGrant=value},available(value){available=value},input:{requestId:'task1',sourceSessionId:'assistant',projectPath:dir,title:'项目任务',objective:'实现功能',acceptance:'测试通过',reportAt:110000}};
 }
 test('only the matching worker turn advances, and a paused receipt waits for resume', async t => {
  const f = await fixture(t);
@@ -58,7 +58,7 @@ test('only the matching worker turn advances, and a paused receipt waits for res
  assert.equal((await first()).state,'paused');
  await f.controller.control({id:'task1',action:'resume'});
  await f.controller.settle(message.targetSessionId,message.turnId);
- assert.equal((await first()).state,'needs_confirmation');
+ assert.equal((await first()).state,'completed');
  assert.equal((await f.controller.snapshot()).tasks.find(task=>task.id==='second').state,'pending');
  assert.equal(f.receipts.size,1);
 });
@@ -97,12 +97,11 @@ test('assistant is projectless and restores the same identity without a hidden p
  assert.equal(f.calls.filter(([method])=>method==='session.create').length,1);
  assert.deepEqual(f.calls.filter(([method])=>method==='session.assistant.register').map(([,input])=>input),[{sessionId:id},{sessionId:id}]);
 });
-test('desktop task dispatch -> independent review -> explicit acceptance; persistent report and no duplicate registration',async t=>{
- const f=await fixture(t);f.input.independentReview=true;let s=await f.controller.create(f.input);assert.equal(s.tasks.length,1);await f.controller.create(f.input);assert.equal(f.grants.size,1);
+test('desktop task dispatch completes directly, records a report and does not duplicate registration',async t=>{
+ const f=await fixture(t);let s=await f.controller.create(f.input);assert.equal(s.tasks.length,1);await f.controller.create(f.input);assert.equal(f.grants.size,1);
  await f.controller.tick();await f.controller.tick();await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'running');const work=s.tasks[0].receipt;
- f.messages.set(work.messageId,{...f.messages.get(work.messageId),status:'completed',result:'测试通过，产物已完成'});await f.controller.tick();await f.controller.tick();await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'reviewing');assert.notEqual(s.tasks[0].receipt.sessionId,work.sessionId);
- const review=s.tasks[0].receipt;f.messages.set(review.messageId,{...f.messages.get(review.messageId),status:'completed',result:'独立核验通过'});await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'needs_confirmation');
- await f.controller.control({id:'task1',action:'complete'});f.time(111000);await f.controller.tick();f.restart();await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'completed');assert.equal(s.reports.length,1);assert.equal(s.tasks[0].reviewSummary,'独立核验通过');assert.equal(s.reports[0].summary,'独立核验通过');assert.equal(f.receipts.size,2);
+ f.messages.set(work.messageId,{...f.messages.get(work.messageId),status:'completed',result:'测试通过，产物已完成'});await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'completed');assert.equal(s.tasks[0].summary,'测试通过，产物已完成');assert.equal(f.receipts.size,1);
+ f.time(111000);await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.reports.length,1);assert.equal(s.reports[0].summary,'测试通过，产物已完成');f.restart();await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'completed');assert.equal(s.reports.length,1);assert.equal(f.receipts.size,1);
 });
 test('offline registration recovers after deadline using persisted ID and reports once',async t=>{
  const f=await fixture(t);f.fail(true);let s=await f.controller.create(f.input);assert.equal(s.pending.length,1);assert.equal(s.tasks.length,0);f.restart();f.time(180000);f.fail(false);await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.pending.length,0);assert.equal(s.tasks.length,1);assert.equal(s.reports.length,1);await f.controller.create(f.input);assert.equal((await f.controller.snapshot()).tasks.length,1);
@@ -206,31 +205,29 @@ test('parallel tasks keep independent reports and publish one refresh without ch
  assert.equal((await f.controller.snapshot()).tasks.find(row=>row.id==='approval').state,'running');
 });
 
-test('a verified pause cannot trigger acceptance or review',async t=>{
- const f=await fixture(t);await f.controller.create({...f.input,independentReview:true});
+test('a verified pause cannot complete the task or trigger review',async t=>{
+ const f=await fixture(t);await f.controller.create(f.input);
  const get=async()=>(await f.controller.snapshot()).tasks[0];
  await f.controller.tick();await f.controller.tick();const work=(await get()).receipt;
  const message=f.messages.get(work.messageId);
  Object.assign(message,{status:'completed',result:'older work success',taskOutcome:{state:'paused',note:'await user decision'}});
  await f.controller.tick();f.restart();await f.controller.tick();
  assert.equal((await get()).state,'needs_confirmation');assert.match((await get()).reason,/await user decision/);
- assert.equal((await get()).workSummary,undefined);assert.equal(f.receipts.size,1);
- await assert.rejects(f.controller.control({id:'task1',action:'complete'}),/evidence/);
+ assert.equal((await get()).summary,undefined);assert.equal(f.receipts.size,1);
+ await assert.rejects(f.controller.control({id:'task1',action:'complete'}),/未知任务操作/);
 });
 
-test('a delayed success from the original worker cannot clear a newer review finding',async t=>{
- const f=await fixture(t);await f.controller.create({...f.input,independentReview:true});
+test('a delayed worker outcome cannot overwrite a newer blocker',async t=>{
+ const f=await fixture(t);await f.controller.create(f.input);
  const get=async()=>(await f.controller.snapshot()).tasks[0];
  await f.controller.tick();await f.controller.tick();const work=(await get()).receipt;
  const message=f.messages.get(work.messageId);
  Object.assign(message,{status:'completed',result:'older work success'});
- await f.controller.tick();await f.controller.tick();await f.controller.tick();
- const review=(await get()).receipt;assert.notEqual(review.messageId,work.messageId);
- Object.assign(f.messages.get(review.messageId),{status:'failed',error:'missing review coverage'});
- f.time(110000);await f.controller.tick();const blocked=await get();
- assert.equal(blocked.reason,'missing review coverage');assert.equal(blocked.workSummary,'older work success');
- message.result='late success';f.time(120000);await f.controller.tick();assert.deepEqual(await get(),blocked);
- assert.equal(f.receipts.size,2);assert.equal((await f.controller.snapshot()).reports[0].summary,undefined);
+ await f.controller.tick();
+ const done=await get();assert.equal(done.state,'completed');assert.equal(done.summary,'older work success');
+ assert.equal(f.receipts.size,1);
+ message.result='late success';message.taskOutcome={state:'paused',note:'late note'};f.time(120000);await f.controller.tick();const late=await get();assert.equal(late.state,'completed');assert.equal(late.summary,'older work success');
+ assert.equal(f.receipts.size,1);
 });
 
 test('fresh settled receipts require the task owner, target, kind, desktop principal and grant',async t=>{
@@ -330,7 +327,7 @@ test('worktree proposals reject unrelated directories and revalidate removed wor
  await assert.rejects(f.controller.create(input));assert.equal(f.grants.size,0);assert.equal(f.receipts.size,0);
 });
 
-test('first proposal confirmation selects reuse and proceeds to a fresh independent review without a second choice',async t=>{
+test('first proposal confirmation selects reuse and proceeds directly to dispatch without a second choice',async t=>{
  const f=await fixture(t);f.sessions.push({id:'old',projectPath:f.dir,title:'Existing context'});
  const raw={projectPath:f.dir,title:'Continue',objective:'Continue existing work',acceptance:'Review evidence',sessionId:'old'};
  await f.controller.proposeTask('assistant','once',raw);
@@ -343,7 +340,7 @@ test('first proposal confirmation selects reuse and proceeds to a fresh independ
  await assert.rejects(f.controller.create({...input,sessionId:null}),/编号/);
  f.messages.set(task.receipt.messageId,{...f.messages.get(task.receipt.messageId),status:'completed',result:'Work done'});
  await f.controller.tick();await f.controller.tick();await f.controller.tick();task=(await f.controller.snapshot()).tasks[0];
- assert.equal(task.state,'reviewing');assert.notEqual(task.receipt.sessionId,'old');assert.equal(task.events.some(e=>e.state==='needs_confirmation'),false);
+ assert.equal(task.state,'completed');assert.equal(task.receipt.sessionId,'old');assert.equal(task.summary,'Work done');
 });
 
 test('user may choose new on the first card despite an assistant reuse recommendation',async t=>{
@@ -417,10 +414,10 @@ test('project-bound version-1 identities and task listing remain compatible alon
 
 test('provided invalid project paths and corrupt ledgers block scheduling without controlling Host identity queries', async t => {
  const invalid=[null,'',' \t\n',false,0,42,{},[]].map(projectPath=>identityLedger({sessionId:'assistant',projectPath}));
- invalid.push('{broken',null,{...identityLedger(),version:2},{...identityLedger(),sessions:{}},
+ invalid.push('{broken',null,{...identityLedger(),version:3},{...identityLedger(),sessions:{}},
   {...identityLedger(),registrations:{}},{...identityLedger(),reports:{}},{...identityLedger(),proposals:{}},
   identityLedger({projectPath:'some-project'}),identityLedger({sessionId:''}),identityLedger(null),
-  {...identityLedger(),registrations:[{input:{requestId:'task',sourceSessionId:'assistant',independentReview:'false'},expiresAt:190000}]},
+  {...identityLedger(),registrations:[{input:{sourceSessionId:'assistant'},expiresAt:190000}]},
   {...identityLedger(),registrations:[{input:{requestId:'task',sourceSessionId:'assistant'},expiresAt:'invalid'}]});
  for (const ledger of invalid) {
   const f=await fixture(t,ledger);const path=join(f.dir,'assistant','controller.json');const before=await readFile(path,'utf8');
@@ -526,55 +523,59 @@ test('open fast-paths an already loaded primary assistant without stalling behin
  await slowTick;
 });
 
-test('review belongs to user registration, never model proposals or retries',async t=>{
+test('retired review choice is ignored on registration and tasks complete directly',async t=>{
  const f=await fixture(t);
  const raw={projectPath:f.dir,title:'Inspect',objective:'Read only',acceptance:'Report'};
  await assert.rejects(f.controller.proposeTask('assistant','choice',{...raw,independentReview:true}));
  await f.controller.proposeTask('assistant','choice',raw);
  const {createdAt,candidates,...input}=(await f.controller.snapshot()).proposals[0];
- for(const independentReview of [1,'false',null]) await assert.rejects(f.controller.create({...input,independentReview}));
  assert.equal(f.grants.size,0);
- f.fail(true);await f.controller.create(input);f.restart();f.time(180000);f.fail(false);
+ f.fail(true);await f.controller.create({...input,independentReview:true});f.restart();f.time(180000);f.fail(false);
  await f.controller.tick();await f.controller.tick();
  const task=(await f.controller.snapshot()).tasks[0];
- assert.equal(task.independentReview,false);
- assert.doesNotMatch(f.calls.find(([name])=>name==='dispatch')[1].content,/会自动安排/);
- await assert.rejects(f.controller.create({...input,independentReview:true}));
+ assert.equal(task.independentReview,undefined);
+ const dispatch=f.calls.find(([name])=>name==='dispatch')[1];
+ assert.match(dispatch.content,/任务：Inspect/);assert.doesNotMatch(dispatch.content,/独立评审/);
  f.messages.set(task.receipt.messageId,{...f.messages.get(task.receipt.messageId),status:'completed',result:'Findings'});
  await f.controller.tick();f.restart();await f.controller.tick();await f.controller.tick();
  assert.equal(f.receipts.size,1);
- assert.equal((await f.controller.snapshot()).tasks[0].state,'needs_confirmation');
- await f.controller.control({id:task.id,action:'complete'});
- assert.equal((await f.controller.snapshot()).tasks[0].state,'completed');
- assert.equal(JSON.parse(await readFile(join(f.dir,'assistant','tasks.json'),'utf8')).version,1);
+ const done=(await f.controller.snapshot()).tasks[0];
+ assert.equal(done.state,'completed');assert.equal(done.summary,'Findings');
+ assert.equal(JSON.parse(await readFile(join(f.dir,'assistant','tasks.json'),'utf8')).version,2);
 });
 
-test('older schedulers cannot run unreviewed work, including offline registrations', async t => {
+test('offline registrations dispatch once after recovery and keep v2 ledgers', async t => {
  const f=await fixture(t);
  const version=async name=>JSON.parse(await readFile(join(f.dir,'assistant',name+'.json'),'utf8')).version;
  f.fail(true);await f.controller.create(f.input);
  assert.equal(await version('controller'),2);
  f.restart();f.fail(false);f.time(180000);await f.controller.tick();
- assert.equal(await version('controller'),1);
+ assert.equal(await version('controller'),2);
  assert.equal(await version('tasks'),2);
  await f.controller.tick(); // Wait for the dispatch receipt before cancelling.
+ assert.equal(f.receipts.size,1);
  await f.controller.control({id:f.input.requestId,action:'cancel'});await f.controller.tick();
- assert.equal(await version('tasks'),1);
+ assert.equal(await version('tasks'),2);
+ assert.equal(f.receipts.size,1);
 });
 
-test('previously authorized offline registrations still include review after upgrade', async t => {
- const f=await fixture(t);f.fail(true);await f.controller.create({...f.input,independentReview:true});
+test('legacy offline registrations drop the retired review choice after upgrade', async t => {
+ const f=await fixture(t);f.fail(true);await f.controller.create(f.input);
  const path=join(f.dir,'assistant','controller.json');
  const legacy=JSON.parse(await readFile(path,'utf8'));
- delete legacy.registrations[0].input.independentReview;
+ legacy.version=1;legacy.registrations[0].input.independentReview=true;
  await writeFile(path,JSON.stringify(legacy));f.restart();f.fail(false);f.time(180000);
  await f.controller.tick();await f.controller.tick();
  const task=(await f.controller.snapshot()).tasks[0];
- assert.equal(task.independentReview,true);
+ assert.equal(task.independentReview,undefined);
+ assert.equal(f.receipts.size,1);
  f.messages.set(task.receipt.messageId,{...f.messages.get(task.receipt.messageId),status:'completed',result:'Done'});
- await f.controller.tick();await f.controller.tick();await f.controller.tick();
- assert.equal((await f.controller.snapshot()).tasks[0].state,'reviewing');
- assert.equal(f.receipts.size,2);
+ await f.controller.tick();await f.controller.tick();
+ assert.equal((await f.controller.snapshot()).tasks[0].state,'completed');
+ assert.equal(f.receipts.size,1);
+ const saved=JSON.parse(await readFile(path,'utf8'));
+ assert.equal(saved.version,2);
+ assert.equal(saved.registrations.some(r=>r.input && 'independentReview' in r.input),false);
 });
 
 test('chat only projects receipts and proposals owned by the current assistant', async t => {

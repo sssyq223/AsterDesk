@@ -42,7 +42,7 @@ export async function deliverTaskChatNotices(
     const task = current.tasks.find(row => row.id === notice.task.id)!;
     const actionable = notice.kind === "missed" || notice.kind === "needs_attention";
     const stale = actionable && (task.state !== "needs_confirmation" || task.startAt !== notice.task.startAt ||
-      task.phase !== notice.task.phase || task.attempt !== notice.task.attempt || task.reason !== notice.task.reason);
+      task.attempt !== notice.task.attempt || task.reason !== notice.task.reason);
     let failure: string | undefined;
     try { if (!stale) await send(structuredClone(notice)); }
     catch (error) { failure = String(error).slice(0, 2000); }

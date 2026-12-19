@@ -20,16 +20,17 @@ describe("assistant coordinator prompt", () => {
     expect(ASSISTANT_COORDINATOR_PROMPT).not.toContain("several layouts may mean multiple valid rooms");
   });
 
-  it("digests worker output before escalating and checks evidence before accepting", () => {
+  it("digests worker output before escalating and checks evidence before reporting", () => {
     for (const rule of [
       "Digest technical reports before talking to the user",
       "established facts versus assumptions",
       "up to two rounds",
       "Multiple candidates are not automatically competing versions",
       "Treat a finished worker turn as feedback received, not automatic acceptance",
-      "only when the user explicitly requests it for this task",
+      "Do not open a separate review stage",
       "return gaps to the worker",
     ]) expect(ASSISTANT_COORDINATOR_PROMPT).toContain(rule);
+    expect(ASSISTANT_COORDINATOR_PROMPT).not.toMatch(/independent review|reviewer/i);
   });
 
   it("leaves project-specific acceptance procedures to the project", () => {
@@ -59,7 +60,7 @@ describe("assistant coordinator prompt", () => {
       "same subject and period",
       "Elapsed time and message count never prove execution",
       "Drafting an ADR never authorizes implementation",
-      "A review finding proves no rework",
+      "A reported result proves no rework",
       "Older success cannot clear a newer blocker",
     ]) expect(ASSISTANT_COORDINATOR_PROMPT).toContain(rule);
   });
@@ -84,7 +85,7 @@ describe("assistant coordinator prompt", () => {
       "restart interruptions as status updates",
       "manual-continuation hand-backs as separate evidence pending verification",
       "AssistantProposeTask",
-      "user selects independent review",
+      "no review stage to add",
       "material gaps",
       "Avoid duplicate work",
       "AssistantStatus",

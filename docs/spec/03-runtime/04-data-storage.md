@@ -1638,20 +1638,22 @@ provider `config_json`, requiring no provider-table migration.
 
 The existing activeMemory value in kv may contain profileDigest (default false) and, while enabled, profileDigestSince as a millisecond timestamp. The Host reads original completed assistant user messages at execution time; Main retains only recent turn IDs during the idle interval. Snapshot hashes bind the eligible text, turn IDs, session, model binding, and opt-in boundary. Candidate content and exact evidence are validated before the existing memory_candidates insert. Accepted profile memories use memory_records.source='assistant-profile' so Host tool authorization can suppress them from worker reads without affecting ordinary global memories. There is no schema-version change or new transcript store.
 
-### Managed task review selection
+### Managed task completion and legacy review normalization
 
-New confirmed registrations in assistant/controller.json and their corresponding
-assistant/tasks.json entries store independentReview as a boolean. Omission on
-an existing registration or task preserves prior authorization for review.
-Pending proposals confer no authorization. Replay must retain the same choice.
-Only the final successful phase receipt and summary allow user acceptance.
-
-Unactivated, uncancelled registrations without review require controller version
-2 until activation or cancellation. The task ledger requires version 2 whenever
-any nonterminal task has review disabled. The task write precedes activation,
-so a crash cannot expose an unsupported choice to a v1 scheduler. Each ledger
-returns to v1 when its condition clears. Readers validate without rewriting
-restart backups. This does not change the SQLite schema.
+Confirmed registrations in assistant/controller.json and their corresponding
+assistant/tasks.json entries no longer carry an independent review choice, a
+review phase or a user-acceptance flag. A successful work-session receipt ends
+the task in completed with its recorded summary; a recurring task rearms its
+next occurrence instead. needs_confirmation remains only for pre-dispatch or
+user-action blockers such as session selection, a missed schedule, a busy
+target or exhausted transport retries. The controller ledger accepts version 1
+or 2, strips the retired independentReview input field, and writes version 2.
+The task ledger accepts version 1 or 2 and writes version 2. On load, legacy
+reviewing tasks and receipts parked in needs_confirmation awaiting acceptance
+are normalized to completed with the latest recorded summary and a transition
+note. An untouched version-1 task ledger is not rewritten until its next write,
+so restart recovery can still match its backup digest. Readers validate without
+rewriting restart backups. This does not change the SQLite schema.
 
 ### Team preview compatibility in the assistant build
 

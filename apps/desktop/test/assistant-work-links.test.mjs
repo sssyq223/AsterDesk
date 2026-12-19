@@ -194,7 +194,8 @@ test('hasRunningAssistantWork detects active delegated SessionTask workers and d
  assert.equal(hasRunningAssistantWork([message], { worker: false }), false);
  assert.equal(hasRunningAssistantWork([message], { unrelated: true }), false);
  assert.equal(hasRunningAssistantWork(undefined, {}, [{ state: 'running' }]), true);
- assert.equal(hasRunningAssistantWork(undefined, {}, [{ state: 'reviewing' }]), true);
+ assert.equal(hasRunningAssistantWork(undefined, {}, [{ state: 'dispatching' }]), true);
+ assert.equal(hasRunningAssistantWork(undefined, {}, [{ state: 'cancelling' }]), false);
  assert.equal(hasRunningAssistantWork(undefined, {}, [{ state: 'completed' }]), false);
 });
 

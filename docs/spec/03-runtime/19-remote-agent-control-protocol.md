@@ -750,8 +750,8 @@ on exit or disconnect and never stores them in browser storage.
 
 `RemoteAssistantCommandSchema` defines the closed command set. Opening returns
 the primary session id for normal session attachment. Confirmation reuses the
-stored proposal and requires an explicit independent review choice, initially
-off. Task pause, resume, cancel and acceptance use desktop lifecycle checks.
+stored proposal. Task pause, resume and cancel use desktop lifecycle checks.
+A completed task is terminal and has no separate acceptance command.
 One-time reminder creation uses a stable request id and an ISO timestamp with
 time zone. Changes and cancellation require the current reminder revision.
 Profile edits and archival require a registered assistant and the current

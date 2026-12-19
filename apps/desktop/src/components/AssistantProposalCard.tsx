@@ -54,11 +54,11 @@ export function ProposalCard({ proposal: p, projectPath, busy, models, permissio
   models?: ProposalModelChoice[];
   permissionMode?: "ask" | "accept-edits" | "auto";
   embedded?: boolean;
-  onConfirm: (sessionId: string | null, independentReview: boolean, options?: ProposalConfirmOptions) => void;
+  onConfirm: (sessionId: string | null, options?: ProposalConfirmOptions) => void;
   onDiscard: () => void;
 }) {
   const [consent, setConsent] = useState(false);
-  const [independentReview, setIndependentReview] = useState(false);
+
   const [sessionId, setSessionId] = useState(p.sessionId ?? "");
   const [scheduled, setScheduled] = useState(typeof p.startAt === "number");
   const [startAtInput, setStartAtInput] = useState(
@@ -173,7 +173,7 @@ export function ProposalCard({ proposal: p, projectPath, busy, models, permissio
         当前助手权限为「每次询问」，夜间无人值守时修改文件或执行命令会暂停等待审批；如需无人值守自动推进，建议先调为「自动允许编辑」或「完全自动」后再确认。
       </p>
     )}
-    <TaskConsent disabled={busy || !eligible || !scheduleValid} {...{ consent, setConsent, independentReview, setIndependentReview }} />
+    <TaskConsent disabled={busy || !eligible || !scheduleValid} {...{ consent, setConsent }} />
     <footer>
       <Button disabled={!canConfirm} onClick={() => {
         if (!canConfirm) return;
@@ -182,29 +182,20 @@ export function ProposalCard({ proposal: p, projectPath, busy, models, permissio
           modelKey: !sessionId && modelKey ? modelKey : null,
           thinkingLevel: !sessionId && thinkingLevel ? (thinkingLevel as ThinkingLevel) : null,
         };
-        onConfirm(sessionId || null, independentReview, options);
+        onConfirm(sessionId || null, options);
       }}>{scheduled ? "确认并预约定时派工" : "确认并派工"}</Button>
       <Button disabled={busy} onClick={onDiscard}>丢弃提案</Button>
     </footer>
   </article>;
 }
 
-export function TaskConsent({ disabled, consent, setConsent, independentReview, setIndependentReview }: {
+export function TaskConsent({ disabled, consent, setConsent }: {
   disabled: boolean;
   consent: boolean;
   setConsent: (value: boolean) => void;
-  independentReview: boolean;
-  setIndependentReview: (value: boolean) => void;
 }) {
   const { t } = useTranslation();
   return <>
-    <label className="assistant-consent">
-      <input name="independentReview" type="checkbox" disabled={disabled} checked={independentReview} onChange={event => {
-        setIndependentReview(event.target.checked);
-        setConsent(false);
-      }} />
-      <span>{t("assistantPanel.independentReview", { defaultValue: "独立评审（可选）" })}<br /><small>{t("assistantPanel.reviewHint", { defaultValue: "执行结束后，另开会话进行只读核验，再交给你验收。" })}</small></span>
-    </label>
     <label className="assistant-consent">
       <input name="consent" type="checkbox" disabled={disabled} checked={consent} onChange={event => setConsent(event.target.checked)} />
       {t("assistantPanel.taskConsent", { defaultValue: "授权按以上选择在所选目录内后台派工，最长 24 小时、最多 8 次。新会话沿用助手的权限上限和模型，未配置时使用应用默认模型。复用会话保留原模型。" })}

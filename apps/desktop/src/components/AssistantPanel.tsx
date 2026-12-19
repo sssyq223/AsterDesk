@@ -17,7 +17,7 @@ import {
 } from "../lib/assistant-work-overview";
 import { useAppStore } from "../stores/app-store";
 import { Button } from "./ui";
-import { canAcceptAssistantTask, type AssistantControlInput, type AssistantTaskView, type SessionCollaborationSummary } from "@asterdesk/shared";
+import type { AssistantControlInput, AssistantTaskView, SessionCollaborationSummary } from "@asterdesk/shared";
 import { assistantTaskStatusKey, isOpenAssistantTask } from "./AssistantTaskCard";
 import {
   collectProposalModels,
@@ -198,9 +198,9 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
         <div className="assistant-panel-views">
           <div className="assistant-panel-view" role="tabpanel" id="assistant-panel-tabpanel-tasks" aria-labelledby="assistant-panel-tab-tasks" hidden={activeTab !== "tasks"} tabIndex={0}>
             {activeTab === "tasks" && snapshot?.primarySessionId && <AssistantWorkOverview sessionId={snapshot.primarySessionId} onNavigate={onClose} />}
-            {!!snapshot?.proposals?.length && <section><div className="assistant-section-heading"><h3>待确认的任务提案</h3><span className="assistant-count">{snapshot.proposals.length}</span></div><p>助手只保存了提案，尚未授权或派工。</p>{snapshot.proposals.map(proposal => <ProposalCard key={proposal.requestId} proposal={proposal} projectPath={proposal.projectPath ?? snapshot.sessions.find(session => session.sessionId === proposal.sourceSessionId)?.projectPath} busy={busy} models={proposalModels} permissionMode={primaryPermissionMode} onConfirm={(sessionId, independentReview, options) => void run(() => mutate(() => {
+            {!!snapshot?.proposals?.length && <section><div className="assistant-section-heading"><h3>待确认的任务提案</h3><span className="assistant-count">{snapshot.proposals.length}</span></div><p>助手只保存了提案，尚未授权或派工。</p>{snapshot.proposals.map(proposal => <ProposalCard key={proposal.requestId} proposal={proposal} projectPath={proposal.projectPath ?? snapshot.sessions.find(session => session.sessionId === proposal.sourceSessionId)?.projectPath} busy={busy} models={proposalModels} permissionMode={primaryPermissionMode} onConfirm={(sessionId, options) => void run(() => mutate(() => {
               const { createdAt, candidates, ...input } = proposal;
-              return api.assistantCreate({ ...input, sessionId, independentReview, ...(options ?? {}) });
+              return api.assistantCreate({ ...input, sessionId, ...(options ?? {}) });
             }))} onDiscard={() => void run(() => mutate(() => api.assistantControl({ id: proposal.requestId, action: "cancel" })))} />)}</section>}
             {!!openDelegatedItems.length && <section aria-labelledby="assistant-delegated-title"><div className="assistant-section-heading"><h3 id="assistant-delegated-title">{t("sessionCollaboration.overviewSectionTitle")}</h3><span className="assistant-count">{openDelegatedItems.length}</span></div>
               <div className="assistant-compact-list">
@@ -259,7 +259,6 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
                   {showReason && <p>{task.reason}</p>}
                   <div className="assistant-task-actions">
                     {task.workSessionId && <Button variant="primary" disabled={busy} onClick={() => void run(() => navigate(task.workSessionId!))}>打开工作会话</Button>}
-                    {task.phase === "review" && task.receipt && <Button disabled={busy} onClick={() => void run(() => navigate(task.receipt!.sessionId))}>评审会话</Button>}
                     {canScheduleManage && <Button variant="primary" disabled={busy} onClick={() => control(task, "run_now")}>立即派工</Button>}
                     {canScheduleManage && <Button disabled={busy} onClick={() => {
                       if (editingTime) { setRescheduleTaskId(null); return; }
@@ -269,7 +268,6 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
                     {!["completed", "cancelled", "cancelling", "paused"].includes(task.state) && <Button disabled={busy} onClick={() => control(task, "pause")}>暂停调度</Button>}
                     {(task.state === "paused" || (task.state === "needs_confirmation" && task.resumeState && !canScheduleManage)) && <Button disabled={busy} onClick={() => control(task, "resume")}>恢复检查</Button>}
                     {!["completed", "cancelled", "cancelling"].includes(task.state) && <Button disabled={busy} onClick={() => control(task, "cancel")}>取消任务</Button>}
-                    {canAcceptAssistantTask(task) && <Button disabled={busy} variant="primary" onClick={() => control(task, "complete")}>{t("assistantPanel.acceptTask", { defaultValue: "我已核验，确认完成" })}</Button>}
                   </div>
                   {editingTime && canScheduleManage && (
                     <div className="assistant-task-actions">
