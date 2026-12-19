@@ -45,6 +45,7 @@ pub fn begin_turn(
             "CONFLICT: session message already claimed or settled"
         ));
     }
+    crate::team_conversations::executions::claimed(db, &message, &turn)?;
     tx.commit()?;
     Ok(turn)
 }
@@ -184,6 +185,7 @@ pub fn settle_turn(db: &Database, turn_id: &str) -> Result<Option<Message>> {
             crate::team_conversations::project_leader_turn(db, turn_id, text)?;
         }
     }
+    crate::team_conversations::executions::settle(db, turn_id)?;
     if originals.is_empty() {
         tx.commit()?;
         return Ok(receipt);
@@ -298,6 +300,7 @@ pub fn recover(db: &Database) -> Result<()> {
     let interrupted = db.conn()
         .prepare_cached(&format!("{} WHERE status='running'
             OR (status='queued' AND (kind!='completion' OR turn_id IS NOT NULL)
+                AND NOT EXISTS(SELECT 1 FROM kv task WHERE task.ns='team.execution.handoffs.v1' AND task.key=session_collaboration_messages.id)
                 AND NOT EXISTS(SELECT 1 FROM turn_queue q WHERE q.session_message_id=session_collaboration_messages.id)
                 AND NOT (turn_id IS NULL AND EXISTS(
                     SELECT 1 FROM kv notice JOIN team_dispatches d ON d.message_id=notice.key
@@ -321,6 +324,7 @@ pub fn recover(db: &Database) -> Result<()> {
         message.error = Some("Execution interrupted by application restart".into());
         callback(db, &message)?;
     }
+    crate::team_conversations::executions::recover(db)?;
     tx.commit()?;
     Ok(())
 }

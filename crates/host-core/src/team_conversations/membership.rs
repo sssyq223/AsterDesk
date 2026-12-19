@@ -214,6 +214,7 @@ use crate::session_collaboration::TeamMessageAuthor as MessageAuthor;
 enum MessagePurpose {
     Question,
     PlanRevision,
+    TaskExecution,
 }
 
 pub fn send_member_message(
@@ -259,6 +260,29 @@ pub(super) fn send_plan_notification(
         text,
         idempotency_key,
         MessagePurpose::PlanRevision,
+    )
+}
+
+pub(super) fn send_task_notification(
+    db: &Database,
+    plugin: &str,
+    session: &str,
+    turn: &str,
+    target: &str,
+    text: &str,
+    key: &str,
+) -> Result<(TeamEntry, crate::session_collaboration::Message)> {
+    send_member(
+        db,
+        MessageAuthor {
+            plugin_id: plugin,
+            source_session_id: session,
+            source_turn_id: turn,
+        },
+        target,
+        text,
+        key,
+        MessagePurpose::TaskExecution,
     )
 }
 
@@ -361,7 +385,7 @@ fn send_member(
             &target,
             &text,
             &dispatch_key,
-            source.depth == 0,
+            source.depth == 0 && purpose != MessagePurpose::TaskExecution,
         )?;
         record_dispatch_budget(
             db,

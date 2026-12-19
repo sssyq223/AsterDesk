@@ -18,6 +18,15 @@ describe("team member runtime context boundary", () => {
     expect(parseTeamMemberRuntimeContext(summary)).toEqual(summary);
   });
 
+  it("accepts exact tracked task identity without enabling summary history omission",()=>{
+    const taskExecution={runId:"run",executionId:"execution",taskId:"J",planVersion:2};
+    expect(parseTeamMemberRuntimeContext({...valid,taskExecution})).toEqual({...valid,taskExecution});
+    for(const invalid of [{...taskExecution,planVersion:0},{...taskExecution,executionId:""},{...taskExecution,extra:true},null]) {
+      expect(()=>parseTeamMemberRuntimeContext({...valid,taskExecution:invalid})).toThrow();
+    }
+    expect(()=>parseTeamMemberRuntimeContext({...valid,taskExecution,addressedReview:true})).toThrow();
+  });
+
   it("requires matching delivery provenance before omitting private history", () => {
     const review = { ...valid, addressedReview: true as const };
     const origin = {

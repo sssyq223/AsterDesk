@@ -2335,6 +2335,11 @@ async fn handle_request(
             .map_err(session_collaboration_rpc_err)?;
             Ok(json!({ "member": member }))
         }
+        "team.execution.begin" | "team.execution.finish" | "team.execution.handoff" => {
+            let st = state.lock().await;
+            crate::team_conversations::executions::handle(&st.db, method, &params)
+                .map_err(session_collaboration_rpc_err)
+        }
         "team.plan.read" | "team.plan.publish" => {
             let source = params
                 .get("sourceSessionId")
@@ -2376,8 +2381,23 @@ async fn handle_request(
                 .ok_or_else(|| rpc_err(1002, "expectedVersion required", "INVALID_PARAMS"))?;
             let plan = serde_json::from_value(params.get("plan").cloned().unwrap_or(Value::Null))
                 .map_err(|_| rpc_err(1002, "invalid plan", "INVALID_PARAMS"))?;
-            crate::team_conversations::plan::publish(
-                &st.db, plugin, source, turn, expected, key, plan,
+            crate::team_conversations::plan::publish_tracked(
+                &st.db,
+                plugin,
+                source,
+                turn,
+                expected,
+                key,
+                plan,
+                params
+                    .get("trackExecution")
+                    .map(|value| {
+                        value.as_bool().ok_or_else(|| {
+                            rpc_err(1002, "trackExecution must be boolean", "INVALID_PARAMS")
+                        })
+                    })
+                    .transpose()?
+                    .unwrap_or(false),
             )
             .map_err(session_collaboration_rpc_err)
         }

@@ -4306,6 +4306,31 @@ describe("DesktopAgentRuntime team-scoped role context", () => {
     discussion: "[You] Compare the alternatives.\n[Reviewer] Keep keyboard use in scope.",
   };
 
+  it("executes an admitted tracked join with task guidance and retains its earlier development context", async () => {
+    const runtime = createRuntime({ systemPrompt: "Baseline safety policy" });
+    const agent = (runtime as unknown as { agent: Agent }).agent;
+    const basePrompt = agent.state.systemPrompt;
+    const handle = (runtime as unknown as { handleAgentEvent: (event: unknown) => Promise<void> }).handleAgentEvent.bind(runtime);
+    let seen = "";
+    vi.spyOn(agent, "prompt").mockImplementation(async () => {
+      seen = agent.state.systemPrompt;
+      const reply = assistantMessage({ content: [{ type: "text", text: "Join executed" }] });
+      agent.state.messages = [...agent.state.messages, reply as never];
+      await handle({ type: "agent_start" });
+      await handle({ type: "message_start", message: reply });
+      await handle({ type: "message_end", message: reply });
+      await handle({ type: "agent_end", messages: [] });
+    });
+    vi.spyOn(agent, "waitForIdle").mockResolvedValue();
+    await runtime.prompt({text:"Source A handed off",teamContext:{...teamContext,teamId:"session-1",depth:0,taskExecution:{runId:"run",executionId:"join",taskId:"J",planVersion:2}}},"join-input","join-turn");
+    expect(seen).toContain("# Temporary tracked team task");
+    expect(seen).toContain("readTeamPlan");
+    expect(seen).toContain('"executionId":"join"');
+    expect(seen).not.toContain("# Temporary role for this team discussion");
+    expect(agent.state.systemPrompt).toBe(basePrompt);
+    await runtime.dispose();
+  });
+
   it("adds escaped team data only for the dispatched turn and removes it after completion", async () => {
     const runtime = createRuntime({ systemPrompt: "Baseline safety policy" });
     const agent = (runtime as unknown as { agent: Agent }).agent;
@@ -4520,6 +4545,16 @@ describe("DesktopAgentRuntime team-scoped role context", () => {
     try {
       await runtime.prompt({text:"Review",teamContext:{...teamContext,teamId:"session-1",depth:0}}, "user", "turn");
     } finally { await runtime.dispose(); }
+  });
+
+  it.each(["INVALID_ARGUMENT", "PERMISSION_DENIED", "CONFLICT"])("handles milestone errors without losing the permission wait boundary (%s)", async code => {
+    const runtime=createRuntime();const agent=runtime["agent"],handle=runtime["handleAgentEvent"].bind(runtime);
+    vi.spyOn(agent,"prompt").mockImplementation(async()=>{
+      runtime["activeToolCalls"].set("finish",{toolName:"plugin_pi_session_orchestrator_SessionTask",startedAt:Date.now(),args:{action:"finishTeamTask"}});
+      await handle({type:"tool_execution_end",toolCallId:"finish",toolName:"plugin_pi_session_orchestrator_SessionTask",isError:true,result:{isError:true,content:[{type:"text",text:code}],details:{error:code+": rejected artifact"}}});
+      expect(await agent.shouldStopAfterTurn?.({message:assistantMessage({content:[]}) as AssistantMessage,context:{systemPrompt:agent.state.systemPrompt,messages:agent.state.messages,tools:agent.state.tools},newMessages:[],toolResults:[{role:"toolResult",toolCallId:"finish",toolName:"plugin_pi_session_orchestrator_SessionTask",content:[{type:"text",text:code}],timestamp:Date.now(),isError:true}]})).toBe(code!=="INVALID_ARGUMENT");
+    });
+    try {await runtime.prompt({text:"Execute tracked join",teamContext:{...teamContext,teamId:"session-1",depth:0,taskExecution:{runId:"run",executionId:"join",taskId:"J",planVersion:1}}},"input","turn");} finally {await runtime.dispose();}
   });
 
   it("keeps a Leader in read-only review until feedback arrives and preserves the user's scope", async () => {

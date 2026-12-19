@@ -541,6 +541,37 @@ test("team plan operations derive identity from the active plugin turn", async (
   await assert.rejects(service.invoke({operation:"team/plan/read",source:"plugin",args:[{}]}));
 });
 
+test("task milestones flush history and derive identity from the live plugin turn",async()=>{
+ let flushed=false;
+ const host=createHost('milestone',(method)=>{if(method==='team.execution.finish')assert.equal(flushed,true);return {execution:{id:'exact'}};});
+ const {service}=createService({host,activeTurns:{'source-session':'turn-1'},flushTranscript:async()=>{flushed=true;return true;}});
+ const pluginContext={pluginId:'demo-plugin',sessionId:'source-session',turnId:'turn-1',invocationId:'i'};
+ await service.invoke({operation:'team/execution/finish',source:'plugin',args:[{executionId:'exact',outcome:'completed',artifacts:['task/out.md'],sourceSessionId:'forged',sourceTurnId:'forged',pluginId:'forged'}],pluginContext});
+ assert.deepEqual(methodCalls(host,'team.execution.finish')[0].params,{pluginId:'demo-plugin',sourceSessionId:'source-session',sourceTurnId:'turn-1',executionId:'exact',outcome:'completed',artifacts:['task/out.md']});
+ await assert.rejects(service.invoke({operation:'team/execution/begin',source:'plugin',args:[{executionId:'exact'}]}));
+});
+
+test("a stale milestone cannot cross a turn change while flushing",async()=>{
+ const activeTurns={'source-session':'turn-1'},host=createHost('milestone');
+ const {service}=createService({host,activeTurns,flushTranscript:async()=>{activeTurns['source-session']='turn-2';return true;}});
+ await assert.rejects(service.invoke({operation:'team/execution/begin',source:'plugin',args:[{executionId:'exact'}],pluginContext:{pluginId:'demo-plugin',sessionId:'source-session',turnId:'turn-1',invocationId:'i'}}));
+ assert.equal(methodCalls(host,'team.execution.begin').length,0);
+});
+
+for(const ready of [false,true])test(`task receipt keeps identity without echoing dispatch context (${ready})`,async()=>{
+ const message=sessionMessage({content:'FULL_DISPATCH_AND_HISTORY',teamContext:{teamId:'room',depth:1,discussion:'PRIVATE_DUPLICATE_CONTEXT'}});
+ const host=createHost('task-receipt',method=>{
+  if(method==='team.execution.handoff')return {handoff:{id:'hop',sourceExecutionId:'a',targetExecutionId:'b'},dispatch:message,ready,replayed:false};
+  if(method==='session.collaboration.message')return {message};
+  return {};
+ });
+ let starts=0;const bridge={queue:{list:()=>[]},agentHost:{startTurn:async()=>{starts++;message.status='running';return{turn:{status:'running'}};}}};
+ const {service}=createService({host,bridge,activeTurns:{'source-session':'turn-1'}});
+ const result=await service.invoke({operation:'team/execution/handoff',source:'plugin',args:[{sourceExecutionId:'a',targetExecutionId:'b'}],pluginContext:{pluginId:'demo-plugin',sessionId:'source-session',turnId:'turn-1',invocationId:'i'}});
+ assert.equal(result.handoff.id,'hop');assert.equal(result.ready,ready);assert.equal(starts,ready?1:0);
+ assert.equal(Object.hasOwn(result,'dispatch'),false);assert.ok(!JSON.stringify(result).includes('FULL_DISPATCH'));assert.ok(!JSON.stringify(result).includes('PRIVATE_DUPLICATE'));
+});
+
 test("a team report waits in the Host outbox and starts once after admission", async () => {
   const message = sessionMessage({ targetSessionId: "leader", notifyOnCompletion: false,
     teamContext: { teamId: "leader", depth: 0 } });

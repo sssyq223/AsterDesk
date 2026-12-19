@@ -18,7 +18,8 @@ export function TeamWorkspace({ sessionId, selection }: { sessionId: string; sel
   const [last, setLast] = useState<TeamMemberTraceSelection | null>(null);
   if (selection && last !== selection) {
     setLast(selection);
-    if (!visited.some(item => item.memberSessionId === selection.memberSessionId)) setVisited([...visited, selection]);
+    setVisited(previous => previous.some(item=>item.memberSessionId===selection.memberSessionId)
+      ? previous.map(item=>item.memberSessionId===selection.memberSessionId?selection:item) : [...previous,selection]);
   }
   return <section className="team-workspace" data-testid="team-workspace">
     <nav className="team-workspace-tabs" aria-label={t("teamConversation.views")}>

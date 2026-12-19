@@ -20,7 +20,7 @@ mod task_grants;
 mod task_outcome;
 pub const TASK_GRANTS_SCHEMA: &str = task_grants::SCHEMA;
 pub use provenance::{prepare_append, validate_replacement};
-pub use repository::{Message, TeamMemberRuntimeContext, TeamRuntimeMember};
+pub use repository::{Message, TeamMemberRuntimeContext, TeamRuntimeMember, TeamTaskContext};
 pub use settlement::{begin_turn, recover, settle_turn};
 pub const SCHEMA: &str = include_str!("schema.sql");
 

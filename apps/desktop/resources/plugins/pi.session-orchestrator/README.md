@@ -297,3 +297,27 @@ file permissions and creates no directories. Use existing authorized file tools.
 Members must share the project to use these references. Teams without a project
 can publish plans without artifact paths. team.md is a Host-rendered text view,
 not a file written over the user's project.
+
+
+## Tracked multi-phase tasks
+
+For three or more parallel tasks or repeated fork/join phases, publish with
+trackExecution=true. Use a distinct task ID for each phase, even when the owner
+is reused. Read executionRun to obtain actual execution IDs; never use member or
+task IDs in milestone operations. Begin the current task, finish it with exact
+artifact references, then handoffTeamTask to every declared direct downstream
+execution. A downstream join is admitted once all prerequisites and handoffs
+exist; no polling or generic result message is needed. Intermediate Leader tasks
+must execute their brief and next phase before the terminal summary.
+
+Tracked artifact directories append v<version>/<execution-id> to the ordinary
+per-task directory. Task status, timing, steps and handoffs survive reload and
+remain inspectable in older revisions. Full original conversations are retained.
+A finished milestone does not prove user acceptance. Replacing a tracked plan
+requires running tasks to finish or stop first. Existing dispatch budgets remain
+unchanged; prepare newly created members in a separate turn before a large plan.
+
+Artifact references may include exact published artifacts of completed direct
+dependencies as well as the current execution directory. Unknown upstream paths,
+other task directories, traversal and absolute paths are rejected. These are
+references only; existing file tools retain their permission checks.

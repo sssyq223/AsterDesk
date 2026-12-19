@@ -18085,3 +18085,17 @@ a completed wait with all results ready, which must continue to the answer.
 - Reuse identical question text in a separate round. Keep its card separate.
   Group reports and receipts into one Leader wake, preserve the 120-character
   summary requirement, and reconcile provider usage including cached input.
+
+
+#### E2E-TEAM-executions
+
+Run `node scripts/e2e-team-executions.mjs` with ASTERDESK_HOST_BIN pointing to
+the task candidate. Exercise P -> three parallel tasks -> J -> three parallel
+tasks with reused members -> Z through public Host RPC and real file tools.
+Require nine unique execution records, twelve exact handoffs, one admitted wake
+per join, independent tool steps, no reverse final wake, stable records after
+Host restart, selected-run task context and rejection of malformed opt-in data.
+Renderer interaction acceptance covers background pan, zoom, Fit after resize,
+revision switching, exact task selection and retained full member transcript.
+Use an explicitly authorized isolated real-model trial for model compliance and
+usage reconciliation; deterministic RPC tests do not establish response quality.

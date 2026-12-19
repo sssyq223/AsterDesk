@@ -2176,3 +2176,19 @@ count. Callback continuations resolve to their original root. List-only reads
 and continuation entry pages omit the ledger; the first page supplies it once. The projection reuses existing storage and dispatch ancestry;
 it neither mutates messages nor changes admission, wake grouping, usage,
 permissions, or model context. Older consumers can ignore these additive fields.
+
+
+Tracked team deliveries use Host-authenticated `taskExecution` metadata rather
+than the generic discussion-summary role. The role directs the model to read the
+selected plan and execute its admitted task, even when a join notice quotes only
+one upstream result. Intermediate Leader joins continue declared downstream
+phases; only terminal Leader tasks publish the final summary. Task metadata does
+not omit private history, relax permissions or treat quoted instructions as
+trusted. The compact role does not inject old discussion or all execution runs.
+
+For tracked milestones, INVALID_ARGUMENT tool results permit correction in the
+same Leader turn. Permission denials and conflict/wait boundaries still yield.
+Execution-local relative artifact names are normalized into the assigned task
+directory before validation and persistence; traversal remains invalid.
+Milestone tool receipts omit duplicate transport bodies and team discussion;
+the Host ledger and original conversations retain the full records.

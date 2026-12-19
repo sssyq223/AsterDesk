@@ -456,12 +456,35 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
           return host.call("session.collaboration.result", {
             sessionId: text(data, "sessionId"), messageId: text(data, "messageId", false), turnId: text(data, "turnId", false),
           });
+        case "team/execution/begin":
+        case "team/execution/finish":
+        case "team/execution/handoff": {
+          const context = sender(input);
+          if (!await deps.flushTranscript()) fail("HOST_UNAVAILABLE", "Task history has not settled");
+          checkCurrent(host,input.signal);
+          sender(input);
+          const operation = input.operation.split("/").at(-1);
+          const result = await host.call<{ dispatch?: SessionCollaborationMessage | null; ready?: boolean }>(`team.execution.${operation}`, {
+            ...context,
+            ...(operation === "handoff" ? { sourceExecutionId:text(data,"sourceExecutionId"), targetExecutionId:text(data,"targetExecutionId"), text:text(data,"text",false) ?? "" }
+              : { executionId:text(data,"executionId"), ...(operation === "finish" ? {outcome:data.outcome,artifacts:data.artifacts} : {}) }),
+          });
+          checkCurrent(host,input.signal);
+          deps.onChanged();
+          const { dispatch: notice, ...milestone } = result;
+          if (notice && result.ready) {
+            const receipt = await dispatchTeamReceipt(host,{...result,dispatch:notice},input);
+            return {...milestone,delivery:receipt.delivery};
+          }
+          return milestone;
+        }
         case "team/plan/read":
           return host.call("team.plan.read", { ...sender(input), ...(data.version !== undefined ? {version:data.version} : {}) });
         case "team/plan/publish": {
           const context = sender(input);
           const result = await host.call<{ dispatches: SessionCollaborationMessage[] }>("team.plan.publish", {
             ...context, plan: data.plan, expectedVersion: data.expectedVersion,
+            ...(data.trackExecution === true ? {trackExecution:true} : {}),
             idempotencyKey: text(data, "idempotencyKey"),
           });
           checkCurrent(host, input.signal);

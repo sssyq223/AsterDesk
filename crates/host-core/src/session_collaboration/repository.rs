@@ -40,6 +40,8 @@ pub struct Message {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TeamMemberRuntimeContext {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task_execution: Option<TeamTaskContext>,
     pub team_id: String,
     pub member_id: String,
     pub name: String,
@@ -54,6 +56,15 @@ pub struct TeamMemberRuntimeContext {
     pub addressed_review: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub response_character_limit: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamTaskContext {
+    pub run_id: String,
+    pub execution_id: String,
+    pub task_id: String,
+    pub plan_version: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -233,7 +244,19 @@ pub fn pending_callbacks(db: &Database, session_id: Option<&str>) -> Result<Vec<
     let values = statement
         .query_map(params![session_id], row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(values)
+    let mut admitted = Vec::new();
+    for value in values {
+        if crate::team_conversations::executions::delivery_ready(db, &value.id)? {
+            admitted.push(value);
+        }
+    }
+    for message in crate::team_conversations::executions::pending(db, session_id)? {
+        if !admitted.iter().any(|m| m.id == message.id) {
+            admitted.push(message);
+        }
+    }
+
+    Ok(admitted)
 }
 
 pub fn fail_queued(db: &Database, id: &str, error: &str) -> Result<()> {

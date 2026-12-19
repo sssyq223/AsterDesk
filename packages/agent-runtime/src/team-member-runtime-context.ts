@@ -7,10 +7,12 @@ export function parseTeamMemberRuntimeContext(value: unknown): TeamMemberRuntime
     throw Object.assign(new Error("Invalid team member runtime context"), { errorCode: "INVALID_ARGUMENT" });
   }
   const record = value as Record<string, unknown>;
-  const allowedKeys = new Set(["teamId", "memberId", "name", "role", "instructions", "depth", "members", "discussion", "addressedSummary", "addressedReview", "responseCharacterLimit"]);
+  const allowedKeys = new Set(["teamId", "memberId", "name", "role", "instructions", "depth", "members", "discussion", "addressedSummary", "addressedReview", "responseCharacterLimit", "taskExecution"]);
+  const taskExecution = record.taskExecution === undefined ? undefined : parseTaskExecution(record.taskExecution);
   const strings = [record.teamId, record.memberId, record.name, record.role, record.instructions];
   const members = record.members === undefined ? undefined : parseTeamRuntimeMembers(record.members);
-  if (Object.keys(record).some((key) => !allowedKeys.has(key)) ||
+  if ((record.taskExecution !== undefined && (!taskExecution || record.addressedReview === true || record.addressedSummary === true)) ||
+      Object.keys(record).some((key) => !allowedKeys.has(key)) ||
       strings.some((item) => typeof item !== "string") ||
       (record.teamId as string).length < 1 || (record.teamId as string).length > 128 ||
       (record.memberId as string).length < 1 || (record.memberId as string).length > 128 ||
@@ -30,6 +32,7 @@ export function parseTeamMemberRuntimeContext(value: unknown): TeamMemberRuntime
     throw Object.assign(new Error("Invalid team member runtime context"), { errorCode: "INVALID_ARGUMENT" });
   }
   return {
+    ...(taskExecution ? { taskExecution } : {}),
     teamId: record.teamId as string,
     memberId: record.memberId as string,
     name: record.name as string,
@@ -77,4 +80,13 @@ function parseTeamRuntimeMember(value: unknown): NonNullable<TeamMemberRuntimeCo
     return undefined;
   }
   return { id, name, role, depth };
+}
+
+function parseTaskExecution(value: unknown): TeamMemberRuntimeContext["taskExecution"] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  const record=value as Record<string,unknown>;
+  if (Object.keys(record).length!==4 || Object.keys(record).some(k=>!["runId","executionId","taskId","planVersion"].includes(k)) ||
+      [record.runId,record.executionId,record.taskId].some(v=>typeof v!=="string"||v.length<1||v.length>128) ||
+      typeof record.planVersion!=="number" || !Number.isSafeInteger(record.planVersion) || record.planVersion<1) return;
+  return {runId:record.runId as string,executionId:record.executionId as string,taskId:record.taskId as string,planVersion:record.planVersion};
 }

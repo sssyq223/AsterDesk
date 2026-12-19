@@ -1417,3 +1417,53 @@ forks copy it. Configuration changes remain blocked by running turns and
 pending/queued/running Plan/Goal work; same-value requests remain idempotent.
 New workers and scheduled sessions do not inherit Fast. This is additive to
 protocol v11; storage migration is v27 → v28 with a pre-upgrade backup.
+
+
+### Tracked team task executions
+
+`team.plan.publish` accepts optional boolean `trackExecution` (default false).
+Tracked revisions return `executionRunId`. `team.plan.read` returns the selected
+revision's compact `executionRun`, not prior execution history. `team.get` first
+page includes `planHistory` and `executionRuns` for presentation and inspection.
+Each run owns unique task execution IDs, dependency execution IDs, session/member
+ownership, status, artifacts, turn ID, timing and message sequence boundaries.
+
+Plugin-only reviewed operations map to authenticated Host methods:
+- `team.execution.begin`: `executionId`; idempotent in the same owning turn.
+- `team.execution.finish`: `executionId`, optional `outcome` (completed, failed,
+  cancelled), optional `artifacts` (at most 16 project-relative paths inside the
+  execution's revision-specific artifact directory).
+- `team.execution.handoff`: `sourceExecutionId`, `targetExecutionId`, optional
+  bounded text. Only completed declared dependencies may hand off. An identical
+  source/target retry reuses its receipt; changed text conflicts.
+
+All require an active Agent turn, authenticated plugin, same team/project and
+assigned member. No new permissions or executor are introduced. A downstream
+notice is admitted after all dependencies finish and explicitly hand off. One
+notice contains all upstream records; individual handoffs share its message ID.
+Older queued duplicates remain readable as coalesced. Handoffs to the same
+session are local records. Task notices never request reverse completion wakes.
+The claim binds an execution to its actual turn. Task context carries a bounded
+`taskExecution` descriptor (runId, executionId, taskId, planVersion); it cannot
+activate addressed summary/review history omission. Runtime validates the new
+field before selecting task-specific role guidance.
+
+Main flushes transcript persistence before milestones. Host counts tools between
+session sequence watermarks, preserving separate metrics when members repeat.
+Restart interrupts unfinished running executions and blocks dependents, retains
+completed records and preserves unclaimed queued handoffs. Plan replacement
+rejects running executions, cancels old pending work and keeps all old runs.
+These additive methods use protocol v11 and require the bundled plugin/runtime
+upgrade together. Untracked plans and original transcripts retain prior semantics.
+
+Artifact references may include exact published artifacts of completed direct
+dependencies as well as the current execution directory. Unknown upstream paths,
+other task directories, traversal and absolute paths are rejected. These are
+references only; existing file tools retain their permission checks.
+
+For tracked milestones, INVALID_ARGUMENT tool results permit correction in the
+same Leader turn. Permission denials and conflict/wait boundaries still yield.
+Execution-local relative artifact names are normalized into the assigned task
+directory before validation and persistence; traversal remains invalid.
+Milestone tool receipts omit duplicate transport bodies and team discussion;
+the Host ledger and original conversations retain the full records.

@@ -44,6 +44,17 @@ pub(crate) fn dispatch_context(
     db: &Database,
     message: &Message,
 ) -> Result<Option<TeamMemberRuntimeContext>> {
+    if let Some(task) = super::executions::task_context(db, message)? {
+        let target = super::membership::member_for_session(db, &message.target_session_id)?;
+        let mut context = build_context(db, &target.team_id, &target.id, None)?;
+        if let Some(context) = &mut context {
+            context.task_execution = Some(task);
+            context.addressed_summary = false;
+            context.addressed_review = false;
+            context.response_character_limit = None;
+        }
+        return Ok(context);
+    }
     // Reports and receipts use the same Host-recorded task ancestry, including
     // peer handoffs. Generic messages cannot acquire a team role from prose.
     if let Some((team, turn)) = super::wake::source_round(db, message)? {
@@ -213,6 +224,7 @@ fn build_context(
     let (discussion, addressed_summary, response_character_limit) =
         recent_discussion(db, team_id, question)?;
     Ok(Some(TeamMemberRuntimeContext {
+        task_execution: None,
         team_id: team_id.to_owned(),
         member_id,
         name,

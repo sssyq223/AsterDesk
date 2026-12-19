@@ -34,6 +34,8 @@ export type TeamConversationEntry = {
 };
 
 export type TeamConversation = {
+  executionRuns?: TeamTaskRun[];
+  planHistory?: TeamPlanRevision[];
   activity?: TeamExecutionDelivery[];
   plan?: TeamPlanRevision;
   id: string;
@@ -117,6 +119,7 @@ export type TeamPlan = {
   tasks: TeamPlanTask[];
 };
 export type TeamPlanRevision = {
+  executionRunId?: string;
   version: number;
   expectedVersion: number;
   idempotencyKey: string;
@@ -138,4 +141,23 @@ export type TeamExecutionDelivery = {
   startedAt?: string | null;
   endedAt?: string | null;
   steps: number;
+};
+
+
+export type TeamTaskExecution = {
+  id: string; taskId: string; assigneeId: string; sessionId: string;
+  dependsOn: string[];
+  status: "pending" | "running" | "completed" | "failed" | "cancelled" | "interrupted" | "blocked";
+  artifactDirectory?: string | null; artifacts: string[];
+  turnId?: string | null; startedAt?: string | null; endedAt?: string | null;
+  startSeq?: number | null; endSeq?: number | null; steps: number;
+};
+export type TeamTaskHandoff = {
+  id: string; sourceExecutionId: string; targetExecutionId: string;
+  messageId?: string | null; text: string; createdAt: string;
+  status: import("./session-collaboration").SessionMessageStatus | "coalesced";
+};
+export type TeamTaskRun = {
+  id: string; teamId: string; pluginId: string; planVersion: number; createdAt: string;
+  executions: TeamTaskExecution[]; handoffs: TeamTaskHandoff[];
 };

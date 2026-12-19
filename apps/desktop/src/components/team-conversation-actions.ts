@@ -162,3 +162,11 @@ export function teamMemberExecution(deliveries: NonNullable<TeamConversation["ac
     ?? deliveries.findLast(item => Boolean(item.startedAt))
     ?? deliveries.at(-1);
 }
+
+
+/** Associate a tracked run through durable dispatch IDs, never member names. */
+export function teamRunsForRound(team: TeamConversation, roundId: string) {
+  const ids=new Set((team.activity ?? []).filter(item=>item.roundId===roundId).map(item=>item.id));
+  return (team.executionRuns ?? []).filter(run=>run.handoffs.some(h=>h.messageId&&ids.has(h.messageId)) ||
+    team.planHistory?.some(plan=>plan.executionRunId===run.id&&plan.dispatchIds.some(id=>ids.has(id))));
+}

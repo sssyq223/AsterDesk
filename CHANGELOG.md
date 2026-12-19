@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Support repeated parallel team phases with task execution IDs, independent
+  status/timing/steps, explicit dependency handoffs and retained plan history.
+  Add canvas zoom, background dragging and Fit to window.
+
 - Show one team progress card per dispatch round, with a team plan canvas and
   recorded handoffs in the work panel. Switch to streaming full member
   conversations with older history, elapsed time, steps and tool details.

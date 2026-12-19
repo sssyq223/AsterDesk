@@ -266,3 +266,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.team-canvas-toolbar { display: flex; align-items: center; gap: 6px; margin-block: 10px; }
+.team-canvas-toolbar button { border: 1px solid var(--ds-border-subtle); border-radius: var(--radius-md); background: var(--ds-bg-primary); color: var(--ds-text-primary); padding: 5px 9px; cursor: pointer; }
+.team-canvas-toolbar output { min-width: 44px; text-align: center; font-size: var(--text-sm); color: var(--ds-text-secondary); }
+.team-canvas-navigation .team-canvas-viewport { position: relative; height: clamp(360px, 58vh, 640px); overflow: hidden; cursor: grab; touch-action: none; }
+.team-canvas-navigation .team-canvas-viewport[data-dragging="true"] { cursor: grabbing; user-select: none; }
+.team-canvas-transform { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.team-canvas-history { display: flex; gap: 8px; align-items: center; font-size: var(--text-sm); color: var(--ds-text-secondary); }
+.team-canvas-history select { min-width: 0; max-width: 100%; background: var(--ds-bg-primary); color: var(--ds-text-primary); border: 1px solid var(--ds-border-subtle); border-radius: var(--radius-md); padding: 5px; }
+.team-canvas-metrics { margin-left: auto; white-space: nowrap; }
+.team-execution-heading { display: grid; flex: 0 0 auto; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--ds-border-subtle); font-size: var(--text-sm); }
+.team-execution-heading small { color: var(--ds-text-secondary); overflow-wrap: anywhere; }

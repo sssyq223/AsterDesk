@@ -72,6 +72,7 @@ export type ToastItem = {
 };
 
 export type TeamMemberTraceSelection = {
+  executionId?: string;
   teamSessionId: string;
   memberId: string;
   memberSessionId: string;

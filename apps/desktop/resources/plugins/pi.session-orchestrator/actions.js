@@ -366,6 +366,15 @@ function createActions(runtime) {
       case "supervise": return supervise(args, ctx);
       case "accept": return accept(args, ctx);
       case "recordPause": return recordPause(args, ctx);
+      case "beginTeamTask":
+      case "finishTeamTask":
+      case "handoffTeamTask": {
+        contextSessionId(ctx);
+        const method = {beginTeamTask:"begin",finishTeamTask:"finish",handoffTeamTask:"handoff"}[action];
+        return {action,...(await runtime.invoke(`team/execution/${method}`, action === "handoffTeamTask"
+          ? {sourceExecutionId:text(args.sourceExecutionId,"sourceExecutionId"),targetExecutionId:text(args.targetExecutionId,"targetExecutionId"),text:args.text}
+          : {executionId:text(args.executionId,"executionId"),...(action === "finishTeamTask" ? {outcome:args.outcome,artifacts:args.artifacts} : {})}, {signal:ctx.signal,read:false}))};
+      }
       case "readTeamPlan":
         contextSessionId(ctx);
         return { action, ...(await runtime.invoke("team/plan/read", { ...(args.version !== undefined ? { version: args.version } : {}) }, { signal: ctx.signal })) };
@@ -373,6 +382,7 @@ function createActions(runtime) {
         contextSessionId(ctx);
         return { action, ...(await runtime.invoke("team/plan/publish", {
           plan: args.plan, expectedVersion: args.expectedVersion,
+          ...(args.trackExecution === true ? {trackExecution:true} : {}),
           idempotencyKey: text(args.idempotencyKey, "idempotencyKey", 160),
         }, { signal: ctx.signal, read: false })) };
       case "publishSummary": return publishSummary(args, ctx);

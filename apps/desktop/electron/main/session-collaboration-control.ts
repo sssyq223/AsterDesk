@@ -50,6 +50,12 @@ export const SESSION_COLLABORATION_OPERATIONS: McpControlOperation[] = [
     argumentShape: ["{sessionId,messageId?}"],
     pluginOnly: true,
   },
+  { id: "team/execution/begin", channel: "internal:session-collaboration", risk: "write",
+    description: "Start an owned ready task execution in the active turn.", argumentShape: ["{executionId}"], pluginOnly: true },
+  { id: "team/execution/finish", channel: "internal:session-collaboration", risk: "write",
+    description: "Finish one owned task execution without accepting its outcome.", argumentShape: ["{executionId,outcome?,artifacts?}"], pluginOnly: true },
+  { id: "team/execution/handoff", channel: "internal:session-collaboration", risk: "write",
+    description: "Record an exact task-to-task handoff through the team outbox.", argumentShape: ["{sourceExecutionId,targetExecutionId,text?}"], pluginOnly: true },
   {
     id: "team/plan/read", channel: "internal:session-collaboration", risk: "read",
     description: "Read the current team plan for the authenticated member.",
@@ -58,7 +64,7 @@ export const SESSION_COLLABORATION_OPERATIONS: McpControlOperation[] = [
   {
     id: "team/plan/publish", channel: "internal:session-collaboration", risk: "write",
     description: "Replace a versioned team plan and notify each assigned member once.",
-    argumentShape: ["{plan,expectedVersion,idempotencyKey}"], pluginOnly: true,
+    argumentShape: ["{plan,expectedVersion,idempotencyKey,trackExecution?}"], pluginOnly: true,
   },
   {
     id: "team/summary/publish", channel: "internal:session-collaboration", risk: "write",

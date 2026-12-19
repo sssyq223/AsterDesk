@@ -1,4 +1,4 @@
-import type { TeamConversation, TeamExecutionDelivery, TeamPlanTask } from "@asterdesk/shared";
+import type { TeamConversation, TeamExecutionDelivery, TeamPlanTask, TeamTaskRun } from "@asterdesk/shared";
 
 const NODE_HEIGHT = 112;
 const ROW_GAP = 56;
@@ -9,6 +9,7 @@ export function layoutTeamCanvas(
   tasks: readonly TeamPlanTask[],
   activity: readonly TeamExecutionDelivery[],
   planDispatchIds: readonly string[],
+  run?: TeamTaskRun,
 ) {
   const ranks = new Map<string, number>();
   const rank = (id: string, visiting = new Set<string>()): number => {
@@ -37,10 +38,13 @@ export function layoutTeamCanvas(
     if (!source) return [];
     const samePair = tasks.filter(task => task.assigneeId === target.task.assigneeId)
       .flatMap(task => (task.dependsOn ?? []).filter(parent => tasks.find(item => item.id === parent)?.assigneeId === source.task.assigneeId));
-    const delivered = source.task.assigneeId !== target.task.assigneeId && samePair.length === 1 && activity.some(item =>
+    const legacyDelivered = source.task.assigneeId !== target.task.assigneeId && samePair.length === 1 && activity.some(item =>
       !planDispatchIds.includes(item.id) && item.sourceMemberId === source.task.assigneeId &&
       item.targetMemberId === target.task.assigneeId && Boolean(item.startedAt) &&
       ["running", "completed"].includes(item.status));
+    const sourceExecution=run?.executions.find(e=>e.taskId===source.task.id);
+    const targetExecution=run?.executions.find(e=>e.taskId===target.task.id);
+    const delivered=run ? run.handoffs.some(h=>h.sourceExecutionId===sourceExecution?.id&&h.targetExecutionId===targetExecution?.id&&["running","completed","coalesced"].includes(h.status)) : legacyDelivered;
     const sx = source.x + source.width / 2, sy = source.y + source.height;
     const tx = target.x + target.width / 2, ty = target.y;
     const middle = (sy + ty) / 2;

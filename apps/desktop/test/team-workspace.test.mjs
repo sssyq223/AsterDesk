@@ -28,3 +28,11 @@ test('canvas and conversation tabs retain member panels and selection across upd
  tree.props.children[0].props.children[1].props.onClick();assert.equal(f.selection().memberSessionId,'a');
  tree=f.render(member);assert.equal(tree.props.children[2][0].props.hidden,false);
 });
+
+test('selecting a later execution updates the same member panel without losing its identity',()=>{
+ const f=fixture(),member={teamSessionId:'room',memberSessionId:'a',memberId:'a',memberName:'Producer',executionId:'first'};
+ f.render(member);let tree=f.render(member);const key=tree.props.children[2][0].key;
+ const later={...member,executionId:'second'};f.render(later);tree=f.render(later);
+ assert.equal(tree.props.children[2][0].key,key);
+ assert.equal(tree.props.children[2][0].props.children.props.selection.executionId,'second');
+});

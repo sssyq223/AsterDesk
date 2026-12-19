@@ -163,6 +163,10 @@ struct AppendEntryInput<'a> {
 pub struct TeamConversation {
     #[serde(default)]
     pub activity: Vec<progress::Delivery>,
+    #[serde(default)]
+    pub execution_runs: Vec<executions::Run>,
+    #[serde(default)]
+    pub plan_history: Vec<plan::Revision>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<plan::Revision>,
     pub id: String,
@@ -285,6 +289,8 @@ pub fn get(
         members,
         entries: Vec::new(),
         activity: Vec::new(),
+        execution_runs: Vec::new(),
+        plan_history: Vec::new(),
         plan: None,
     };
     if limit == Some(0) {
@@ -292,7 +298,9 @@ pub fn get(
     }
     if after_seq.unwrap_or(0) == 0 {
         conversation.activity = progress::read(db, team_id)?;
-        conversation.plan = plan::latest(db, team_id)?;
+        conversation.plan_history = plan::history(db, team_id)?;
+        conversation.plan = conversation.plan_history.last().cloned();
+        conversation.execution_runs = executions::read(db, team_id)?;
     }
     let limit = limit.unwrap_or(100).clamp(1, 500);
     let mut statement = db.conn().prepare(
@@ -331,6 +339,7 @@ pub(crate) fn awaiting_feedback(db: &Database, session_id: &str) -> Result<bool>
     )?)
 }
 
+pub(crate) mod executions;
 pub(crate) mod plan;
 mod progress;
 mod receipts;

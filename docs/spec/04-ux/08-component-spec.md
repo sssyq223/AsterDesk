@@ -4327,3 +4327,18 @@ Full conversation uses the existing transcript, duration/steps and expandable
 tool details, supports older-history paging, and applies live text and tool
 events through the same reducer as the main transcript. Reload restores durable
 history and Host execution timing. No synthetic token-by-token output is shown.
+
+
+Tracked plans display three or more independent tasks on a row and support
+repeated fork/join phases. Each task execution ID owns its status, start/end
+time, tool steps, artifacts and handoffs. Reusing a member in a later phase
+must not change an earlier task's metrics. Revision selection opens retained
+plans and runs. Older untracked plans keep their legacy delivery projection.
+Full member conversation stays unfiltered; an execution header identifies the
+selected task and its exact metrics.
+
+The canvas supports zoom controls, background pointer dragging and Fit to window.
+Fit responds to viewport resize; manual navigation survives tab switches and is
+stored per room/run for the browser session. Nodes remain clickable and never
+initiate execution. The discussion card shows active tasks with an expandable
+list of all task executions in the round.

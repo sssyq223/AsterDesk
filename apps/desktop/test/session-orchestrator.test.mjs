@@ -9,7 +9,7 @@ const rejectsCode = (code) => (error) => error.code === code;
 
 test("manifest and registration share the bounded reviewed tool schema", async (t) => {
   const h = await loadHarness(t);
-  assert.equal(manifest.version, "0.7.2-asterdesk.10");
+  assert.equal(manifest.version, "0.7.2-asterdesk.11");
   assert.equal(manifest.enabledByDefault, true);
   assert.equal(manifest.schemaVersion, 1);
   assert.equal(manifest.id, "pi.session-orchestrator");
@@ -19,7 +19,7 @@ test("manifest and registration share the bounded reviewed tool schema", async (
   assert.equal(h.registered.tool.description, descriptor.description);
   assert.equal(descriptor.risk, "high");
   assert.deepEqual(descriptor.schema.properties.action.enum,
-    ["spawn", "send", "supervise", "status", "wait", "result", "accept", "cancel", "list", "models", "recordPause", "publishSummary", "createTeamMember", "sendTeamMessage", "readTeamPlan", "publishTeamPlan"]);
+    ["spawn", "send", "supervise", "status", "wait", "result", "accept", "cancel", "list", "models", "recordPause", "publishSummary", "createTeamMember", "sendTeamMessage", "readTeamPlan", "publishTeamPlan", "beginTeamTask", "finishTeamTask", "handoffTeamTask"]);
   for (const locale of ["en", "zh-CN"]) {
     assert.ok(manifest.i18n[locale].description);
     assert.ok(manifest.i18n[locale].safetyNotes);
@@ -513,4 +513,16 @@ test("team plans use the reviewed operations and explicit versioned payload", as
   assert.deepEqual(h.calls.at(-1).args[0],{expectedVersion:0,plan,idempotencyKey:"plan-1"});
   assert.equal(h.calls.at(-1).operation,"team/plan/publish");
   await assert.rejects(()=>h.execute({action:"publishTeamPlan",expectedVersion:0,plan},context));
+});
+
+
+test("task milestones forward explicit execution identity",async t=>{
+ const h=await loadHarness(t),ctx={sessionId:"team-session",turnId:"turn-1",signal:new AbortController().signal};
+ for(const [action,method,args] of [
+  ["beginTeamTask","begin",{executionId:"a"}],
+  ["finishTeamTask","finish",{executionId:"a",outcome:"completed",artifacts:["task/a.txt"]}],
+  ["handoffTeamTask","handoff",{sourceExecutionId:"a",targetExecutionId:"b",text:"Read task/a.txt"}]]){
+  await h.execute({action,...args},ctx);assert.equal(h.calls.at(-1).operation,"team/execution/"+method);assert.deepEqual(h.calls.at(-1).args[0],args);
+ }
+ await assert.rejects(()=>h.execute({action:"beginTeamTask"},ctx));
 });

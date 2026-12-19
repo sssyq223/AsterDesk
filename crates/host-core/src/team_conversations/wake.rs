@@ -81,6 +81,9 @@ pub(super) fn failure_context(db: &Database, team: &str, round: &str) -> Result<
 /// A durable receipt remains queryable after its redundant wake is consumed.
 /// Group only callbacks from the same source turn. User rounds stay distinct.
 pub(crate) fn claim(db: &Database, notice: &Message) -> Result<()> {
+    if super::executions::claim_handoff(db, notice)? {
+        return Ok(());
+    }
     let Some((team, source_turn)) = source_round(db, notice)? else {
         return Ok(());
     };
@@ -96,7 +99,8 @@ pub(crate) fn claim(db: &Database, notice: &Message) -> Result<()> {
         &format!(
             "WITH RECURSIVE {ROUTES_SQL}, {WAKES_SQL}
          UPDATE session_collaboration_messages SET status='cancelled',updated_at=?4
-         WHERE id<>?2 AND status='queued' AND turn_id IS NULL AND id IN (
+         WHERE id<>?2 AND status='queued' AND turn_id IS NULL
+           AND NOT EXISTS(SELECT 1 FROM kv WHERE ns='team.execution.handoffs.v1' AND key=session_collaboration_messages.id) AND id IN (
            SELECT id FROM leader_wake_routes WHERE team_session_id=?1 AND source_turn_id=?3)"
         ),
         params![team, notice.id, source_turn, now_ms()],

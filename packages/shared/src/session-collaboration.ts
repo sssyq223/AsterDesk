@@ -32,6 +32,7 @@ export type SessionMessageOrigin = {
 
 /** Host-projected team role data scoped to a single team turn or dispatch. */
 export type TeamMemberRuntimeContext = {
+  taskExecution?: { runId: string; executionId: string; taskId: string; planVersion: number };
   teamId: string;
   memberId: string;
   name: string;
