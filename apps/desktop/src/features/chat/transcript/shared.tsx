@@ -41,7 +41,10 @@ import {
   type SessionTaskAction,
   type ToolAction,
 } from "../../../lib/tool-display";
-import { calculateTokenRate } from "../../../lib/context-usage";
+import {
+  calculateTokenRate,
+  responseGenerationTokenCount,
+} from "../../../lib/context-usage";
 import { modelDisplayName } from "../../../lib/composer-models";
 import { useAppStore } from "../../../stores/app-store";
 import { Markdown, useCopy } from "../../../components/Markdown";
@@ -121,14 +124,14 @@ export function MessageMeta({
   providerId,
   usage,
   responseDurationMs,
-  responseOutputTokens,
+  responseGenerationTokens,
   actions,
 }: {
   modelId?: string;
   providerId?: string;
   usage?: MessageUsage;
   responseDurationMs?: number;
-  responseOutputTokens?: number;
+  responseGenerationTokens?: number;
   actions?: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -137,7 +140,7 @@ export function MessageMeta({
   const behaviorMode = useAppStore((s) => s.settings?.behaviorMode ?? "safe");
   const modelLabel = modelId ? modelDisplayName(modelId, provider, catalog) : undefined;
   const throughput = calculateTokenRate(
-    responseOutputTokens ?? usage?.outputTokens ?? 0,
+    responseGenerationTokens ?? (usage ? responseGenerationTokenCount(usage) : 0),
     responseDurationMs,
   );
   const showThroughput = !usage && throughput !== undefined;

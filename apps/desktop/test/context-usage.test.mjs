@@ -4,6 +4,7 @@ import {
   aggregateToolTokenUsage,
   calculateCacheRate,
   calculateTokenRate,
+  responseGenerationTokenCount,
   calculateContextUsage,
   contextOccupancyTokens,
   contextUsageView,
@@ -196,13 +197,15 @@ test("occupancy sums last-request input, output, reasoning, and cache", () => {
   assert.equal(usageTokenTotal(usage), 15);
 });
 
-test("generation throughput uses provider output and stream duration", () => {
-  assert.equal(calculateTokenRate(1_200, 4_000), 300);
+test("generation throughput includes provider reasoning tokens", () => {
+  const generationTokens = responseGenerationTokenCount({ outputTokens: 1_200, reasoningTokens: 300 });
+  assert.equal(generationTokens, 1_500);
+  assert.equal(calculateTokenRate(generationTokens, 4_000), 375);
   assert.equal(calculateTokenRate(0, 4_000), undefined);
   assert.equal(calculateTokenRate(1_200, undefined), undefined);
 });
 
-test("stopped responses get immediate estimated output and duration metadata", () => {
+test("stopped responses estimate both thinking and answer text", () => {
   const message = {
     id: "assistant-1",
     role: "assistant",
@@ -218,6 +221,19 @@ test("stopped responses get immediate estimated output and duration metadata", (
       ...message,
       responseDurationMs: 2_500,
       responseOutputTokens: 6,
+    },
+  );
+
+  const reasoningUsage = {
+    ...message,
+    usage: { inputTokens: 10, outputTokens: 0, reasoningTokens: 8, totalTokens: 18 },
+  };
+  assert.deepEqual(
+    settleStoppedAssistantMetrics(reasoningUsage, Date.parse("2026-08-11T00:00:02.500Z")),
+    {
+      ...reasoningUsage,
+      responseDurationMs: 2_500,
+      responseOutputTokens: undefined,
     },
   );
 });

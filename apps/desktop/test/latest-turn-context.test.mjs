@@ -61,7 +61,7 @@ test("latest turn inspector keeps the newest usage-bearing turn", () => {
     modelId: "catalog-model",
     usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
     responseDurationMs: 1000,
-    responseOutputTokens: 5,
+    responseGenerationTokens: 5,
   });
   const streaming = message("a2", "assistant", "partial", {
     createdAt: "2026-09-08T00:00:03.000Z",
@@ -92,12 +92,12 @@ test("stopped throughput uses the output estimate when provider usage reports ze
       status: "aborted",
       usage: { inputTokens: 100, outputTokens: 0, totalTokens: 100 },
       responseDurationMs: 2_000,
-      responseOutputTokens: 20,
+      responseGenerationTokens: 20,
     }),
   ], providerModels, providers);
 
   assert.equal(inspector?.usage.outputTokens, 0);
-  assert.equal(inspector?.responseOutputTokens, 20);
+  assert.equal(inspector?.responseGenerationTokens, 20);
   assert.equal(inspector?.responseOutputEstimated, true);
   assert.equal(calculateTokenRate(inspector.responseOutputTokens, inspector.responseDurationMs), 10);
 });

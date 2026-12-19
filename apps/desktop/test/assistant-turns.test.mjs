@@ -8,7 +8,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
 const {
   assistantTurnContent,
-  assistantTurnResponseOutputTokens,
+  assistantTurnResponseGenerationTokens,
   assistantTurnResponseOutputIsEstimated,
   assistantTurnUsage,
   buildTranscriptEntries,
@@ -57,18 +57,18 @@ test("groups assistant fragments and tools into one conversational turn", () => 
   );
 });
 
-test("assistant turn output prefers exact usage and falls back to stopped estimates", () => {
+test("assistant turn generation includes reasoning and falls back to stopped estimates", () => {
   const { entries } = buildTranscriptEntries([
     message("user", "user", "Stop"),
     message("first", "assistant", "Partial", { responseOutputTokens: 7 }),
     message("second", "assistant", "Done", {
-      usage: { inputTokens: 10, outputTokens: 3, totalTokens: 13 },
+      usage: { inputTokens: 10, outputTokens: 3, reasoningTokens: 5, totalTokens: 18 },
       responseOutputTokens: 99,
     }),
   ]);
   const turn = entries[1];
   assert.equal(turn.kind, "assistant-turn");
-  assert.equal(assistantTurnResponseOutputTokens(turn), 10);
+  assert.equal(assistantTurnResponseGenerationTokens(turn), 15);
   assert.equal(assistantTurnResponseOutputIsEstimated(turn), true);
 });
 

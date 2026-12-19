@@ -6,6 +6,7 @@ import type {
 } from "@asterdesk/shared";
 import { hostedSearchRounds } from "@asterdesk/shared";
 import { isDelegationActivityItem } from "@asterdesk/chat-ui/transcript";
+import { responseGenerationTokenCount } from "./context-usage";
 
 export type AssistantActivityItem =
   | { kind: "thinking"; message: UiMessage }
@@ -1000,13 +1001,12 @@ export function assistantTurnElapsedDuration(entry: AssistantTurnEntry): number 
   return Math.max(...ends) - start;
 }
 
-export function assistantTurnResponseOutputTokens(
+export function assistantTurnResponseGenerationTokens(
   entry: AssistantTurnEntry,
 ): number | undefined {
   const counts = assistantTurnMessages(entry).flatMap((message) => {
-    const reported = message.usage?.outputTokens;
-    const value = typeof reported === "number" && Number.isFinite(reported) && reported > 0
-      ? reported : message.responseOutputTokens;
+    const reported = message.usage ? responseGenerationTokenCount(message.usage) : 0;
+    const value = reported > 0 ? reported : message.responseOutputTokens;
     return typeof value === "number" && Number.isFinite(value) && value > 0
       ? [value]
       : [];
@@ -1020,7 +1020,7 @@ export function assistantTurnResponseOutputIsEstimated(
 ): boolean {
   return assistantTurnMessages(entry).some(
     (message) =>
-      (!message.usage || message.usage.outputTokens <= 0) &&
+      (!message.usage || responseGenerationTokenCount(message.usage) <= 0) &&
       typeof message.responseOutputTokens === "number" &&
       message.responseOutputTokens > 0,
   );

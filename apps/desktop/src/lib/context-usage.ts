@@ -18,6 +18,12 @@ function positiveTokenCount(value: number | undefined): number {
     : 0;
 }
 
+export function responseGenerationTokenCount(
+  usage: Pick<MessageUsage, "outputTokens" | "reasoningTokens">,
+): number {
+  return positiveTokenCount(usage.outputTokens) + positiveTokenCount(usage.reasoningTokens);
+}
+
 export function usageTokenTotal(usage: MessageUsage): number {
   const reportedTotal = positiveTokenCount(usage.totalTokens);
   if (reportedTotal > 0) return reportedTotal;
@@ -295,19 +301,19 @@ export function aggregateToolTokenUsage(
 }
 
 export function calculateTokenRate(
-  outputTokens: number,
+  generationTokens: number,
   responseDurationMs: number | undefined,
 ): number | undefined {
   if (
-    !Number.isFinite(outputTokens) ||
-    outputTokens <= 0 ||
+    !Number.isFinite(generationTokens) ||
+    generationTokens <= 0 ||
     !Number.isFinite(responseDurationMs) ||
     responseDurationMs === undefined ||
     responseDurationMs <= 0
   ) {
     return undefined;
   }
-  return Math.round(outputTokens / (responseDurationMs / 1000));
+  return Math.round(generationTokens / (responseDurationMs / 1000));
 }
 
 /**
@@ -331,7 +337,7 @@ export function settleStoppedAssistantMetrics(
     message.responseDurationMs ??
     (Number.isFinite(createdAtMs) ? Math.max(1, stoppedAtMs - createdAtMs) : undefined);
   const responseOutputTokens =
-    positiveTokenCount(message.usage?.outputTokens) > 0
+    message.usage && responseGenerationTokenCount(message.usage) > 0
       ? message.responseOutputTokens
       : message.responseOutputTokens ?? estimateResponseOutputTokens(message);
 

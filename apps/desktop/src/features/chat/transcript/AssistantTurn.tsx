@@ -30,7 +30,7 @@ import {
   assistantTurnContent,
   assistantTurnMessages,
   assistantTurnResponseDuration,
-  assistantTurnResponseOutputTokens,
+  assistantTurnResponseGenerationTokens,
   assistantTurnUsage,
   reuseReadonlyMap,
   subagentRunsEqual,
@@ -401,7 +401,7 @@ export const AssistantTurn = memo(function AssistantTurn({
     .find((message) => message.usage);
   const usage = assistantTurnUsage(entry);
   const responseDurationMs = assistantTurnResponseDuration(entry);
-  const responseOutputTokens = assistantTurnResponseOutputTokens(entry);
+  const responseGenerationTokens = assistantTurnResponseGenerationTokens(entry);
   const modelId = metaMessage?.modelId ?? latestUsageMessage?.modelId;
   const hasError = messages.some((message) => Boolean(message.error) || message.status === "error" || message.status === "aborted");
   const complete =
@@ -794,7 +794,7 @@ export const AssistantTurn = memo(function AssistantTurn({
             providerId={metaMessage?.providerId}
             usage={usage}
             responseDurationMs={responseDurationMs}
-            responseOutputTokens={responseOutputTokens}
+            responseGenerationTokens={responseGenerationTokens}
             actions={metaActions}
           />
         ) : null}

@@ -24,6 +24,7 @@ import {
   calculateTokenRate,
   contextOccupancyTokens,
   contextUsageView,
+  responseGenerationTokenCount,
   resolveContextUsageDisplay,
 } from "../lib/context-usage";
 import {
@@ -49,7 +50,7 @@ function SessionContextUsageInspector({
   contextImageCount,
   tools,
   responseDurationMs,
-  responseOutputTokens,
+  responseGenerationTokens,
   responseOutputEstimated = false,
   contextDiagnostics,
 }: {
@@ -63,7 +64,7 @@ function SessionContextUsageInspector({
   contextDiagnostics?: AgentContextDiagnostics;
   tools: UiMessage[];
   responseDurationMs?: number;
-  responseOutputTokens?: number;
+  responseGenerationTokens?: number;
   responseOutputEstimated?: boolean;
 }) {
   const { t } = useTranslation();
@@ -98,9 +99,10 @@ function SessionContextUsageInspector({
   // model request. Summing every tool-loop call inflates cache read past
   // the window (OpenCode last-message accounting).
   const turnTotal = usage ? contextOccupancyTokens(usage) : undefined;
-  const outputTokens = responseOutputTokens ?? turnUsage?.outputTokens;
-  const throughput = outputTokens === undefined
-    ? undefined : calculateTokenRate(outputTokens, responseDurationMs);
+  const generationTokens = responseGenerationTokens ??
+    (turnUsage ? responseGenerationTokenCount(turnUsage) : undefined);
+  const throughput = generationTokens === undefined
+    ? undefined : calculateTokenRate(generationTokens, responseDurationMs);
   const cacheRate = usage
     ? calculateCacheRate(usage.inputTokens, usage.cacheReadTokens) : undefined;
   const toolRows = aggregateToolTokenUsage(tools);

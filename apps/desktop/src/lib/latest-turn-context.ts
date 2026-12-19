@@ -10,7 +10,7 @@ import type {
 import {
   assistantTurnResponseDuration,
   assistantTurnResponseOutputIsEstimated,
-  assistantTurnResponseOutputTokens,
+  assistantTurnResponseGenerationTokens,
   assistantTurnTools,
   assistantTurnUsage,
   buildTranscriptEntries,
@@ -32,7 +32,7 @@ export type LatestTurnContextInspector = {
   contextDiagnostics?: AgentContextDiagnostics;
   tools: UiMessage[];
   responseDurationMs?: number;
-  responseOutputTokens?: number;
+  responseGenerationTokens?: number;
   responseOutputEstimated: boolean;
 };
 
@@ -152,8 +152,8 @@ export function latestTurnContextInspector(
     responseDurationMs: latestTurn
       ? assistantTurnResponseDuration(latestTurn)
       : undefined,
-    responseOutputTokens: latestTurn
-      ? assistantTurnResponseOutputTokens(latestTurn)
+    responseGenerationTokens: latestTurn
+      ? assistantTurnResponseGenerationTokens(latestTurn)
       : undefined,
     responseOutputEstimated: latestTurn
       ? assistantTurnResponseOutputIsEstimated(latestTurn)
