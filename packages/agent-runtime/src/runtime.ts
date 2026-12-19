@@ -17,6 +17,7 @@ import { viewImageFromHost, MAX_VIEW_IMAGE_BYTES } from "./view-image-host.js";
 import { isSessionLinkRead, SESSION_LINK_READ_GUIDANCE } from "./session-link-read.js";
 import { CompactionPresentation } from "./compaction-presentation.js";
 import { TASK_PROGRESS_TOOL_NAME, buildTaskProgressTool, runtimeTaskProgress, withTaskProgressContext } from "./task-progress.js";
+import { loadAssistantCompactionContext } from "./assistant-compaction-context.js";
 import { isPlanResearchTool, planResearchDefinition, PLAN_PARENT_DELEGATION_GUIDANCE, PLAN_RESEARCH_SUBAGENT_GUIDANCE } from "./plan-delegation.js";
 import {
   behaviorPrompt,
@@ -7248,15 +7249,16 @@ export class DesktopAgentRuntime {
   private checkpointDetails(preparation: ShapedPreparation) {
     return checkpointDetails(preparation);
   }
-  private compactionBinding(): CompactionBinding {
+  private compactionBinding(assistantCompactionContext?: string): CompactionBinding {
     return {
       model: this.model, models: this.models, provider: this.provider, sessionId: this.sessionId,
       assistantCoordinator: this.assistantCoordinator,
       assistantHistoryRecall: !!this.assistantHistory,
+      ...(assistantCompactionContext ? { assistantCompactionContext } : {}),
     };
   }
 
-  private checkpointInput(snapshot?: CompactionSnapshot): ContextCheckpointInput {
+  private checkpointInput(snapshot?: CompactionSnapshot, assistantCompactionContext?: string): ContextCheckpointInput {
     const taskProgress = runtimeTaskProgress(this.fullEntries, this.transcriptHistory, this.activeCompaction);
     return {
       entries: snapshot?.entries ?? this.entriesWithCompaction(),
@@ -7267,7 +7269,7 @@ export class DesktopAgentRuntime {
       throughMessageId: snapshot?.throughMessageId ?? this.fullEntries.at(-1)?.id,
       request: snapshot ? snapshot.request : this.lastCompactionRequest,
       previousCheckpoint: this.activeCompaction,
-      binding: this.compactionBinding(),
+      binding: this.compactionBinding(assistantCompactionContext),
       enabled: this.compactionEnabled, strategy: this.compactionStrategy, thinkingLevel: this.thinkingLevel,
       details: {
         ...(taskProgress ? { taskProgress } : {}),
@@ -7720,7 +7722,17 @@ export class DesktopAgentRuntime {
     const revision = this.compactionRevision;
     const model = this.model;
     const generation = (this.activeCompaction ? checkpointGeneration(this.activeCompaction.details) : 0);
-    return buildContextCheckpoint(this.checkpointInput(snapshot), signal, retentionMode).then((result) => {
+    const build = async () => {
+      const assistantCompactionContext = this.assistantCoordinator
+        ? await loadAssistantCompactionContext(this.host, this.sessionId, this.projectPath, this.projectMemory)
+        : undefined;
+      return buildContextCheckpoint(
+        this.checkpointInput(snapshot, assistantCompactionContext),
+        signal,
+        retentionMode,
+      );
+    };
+    return build().then((result) => {
       if (signal.aborted || this.disposed || this.runCancelled || revision !== this.compactionRevision ||
         model !== this.model || generation !== (this.activeCompaction ? checkpointGeneration(this.activeCompaction.details) : 0)) {
         return { ok: false as const, entries: result.entries, budget: result.budget,

@@ -580,6 +580,22 @@ fn assistant_project_pulse_memories_respects_grant_and_combines_project_and_tagg
     assert!(ids.contains(&proj_hot["id"].as_str().unwrap()));
     assert!(ids.contains(&tagged_hot["id"].as_str().unwrap()));
 
+    let activity = db
+        .assistant_recent_activity_memories("excluded", 7, 30)
+        .unwrap();
+    let day = &activity["days"][0];
+    assert!(day["date"].as_str().is_some());
+    let projects = day["projects"].as_array().unwrap();
+    let tagged_group = projects
+        .iter()
+        .find(|group| group["project"] == "asterdesk")
+        .unwrap();
+    assert!(tagged_group["memories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|memory| memory["id"] == tagged_hot["id"]));
+
     // Verify local YYYY-MM-DD HH:mm timestamps are exposed on pulse, directory,
     // session summaries, and both assistant & ordinary memory reads.
     let assert_local_minute = |val: &Value, ms_key: &str, local_key: &str| {
