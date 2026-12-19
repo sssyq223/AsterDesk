@@ -12,11 +12,11 @@ class ApprovalGate {
     this.pending = null;
   }
 
-  wait({ request, key, sessionId, cliPath, nodePath, deadline, signal }) {
+  wait({ request, key, sessionId, turnId, cliPath, nodePath, deadline, signal }) {
     if (this.pending) throw approvalError("BUSY", "An approval is already pending.");
     return new Promise((resolve, reject) => {
       const entry = {
-        id: randomUUID(), key, request, sessionId, cliPath, nodePath,
+        id: randomUUID(), key, request, sessionId, turnId, cliPath, nodePath,
         expiresAt: Math.min(deadline, this.now() + MAX_APPROVAL_MS),
         inputGranted: false, finalGranted: false, resolve, reject, signal
       };
@@ -38,7 +38,8 @@ class ApprovalGate {
       browser: entry.request.browser, mode: entry.request.mode,
       timeoutMs: entry.request.timeoutMs, expiresAt: entry.expiresAt,
       inputRequired: entry.request.allowInput, finalRequired: entry.request.allowFinal,
-      inputGranted: entry.inputGranted, finalGranted: entry.finalGranted
+      inputGranted: entry.inputGranted, finalGranted: entry.finalGranted,
+      turnScoped: !!entry.turnId
     };
   }
 
@@ -54,16 +55,22 @@ class ApprovalGate {
     return entry;
   }
 
-  approve(id, kind) {
+  approve(id, kind, { all = false } = {}) {
     const entry = this.current(id);
-    if (!["input", "final"].includes(kind) || !entry.request[kind === "input" ? "allowInput" : "allowFinal"]) {
-      throw approvalError("INVALID_ARGS", "This permission was not requested.");
+    const kinds = all
+      ? ["input", "final"].filter(requested => entry.request[requested === "input" ? "allowInput" : "allowFinal"])
+      : [kind];
+    for (const requested of kinds) {
+      if (!["input", "final"].includes(requested) || !entry.request[requested === "input" ? "allowInput" : "allowFinal"]) {
+        throw approvalError("INVALID_ARGS", "This permission was not requested.");
+      }
+      entry[requested === "input" ? "inputGranted" : "finalGranted"] = true;
     }
-    entry[kind === "input" ? "inputGranted" : "finalGranted"] = true;
     if ((!entry.request.allowInput || entry.inputGranted) && (!entry.request.allowFinal || entry.finalGranted)) {
       this.finish(entry);
       entry.resolve({ key: entry.key, expiresAt: entry.expiresAt });
     }
+    return { sessionId: entry.sessionId, turnId: entry.turnId };
   }
 
   deny(id) {
@@ -88,4 +95,40 @@ class ApprovalGate {
     entry.reject(approvalError(code, message));
   }
 }
-module.exports = { ApprovalGate };
+
+// Volatile opt-in for the rest of one agent turn. Never persisted, never reused
+// across turns, sessions, Stop/Start or plugin reload.
+const MAX_TURN_GRANT_MS = 10 * 60 * 1000;
+class TurnGrants {
+  constructor({ now = Date.now } = {}) {
+    this.now = now;
+    this.active = null;
+  }
+
+  issue({ sessionId, turnId }) {
+    if (!sessionId || sessionId === "unscoped" || !turnId) return null;
+    this.active = { sessionId, turnId, expiresAt: this.now() + MAX_TURN_GRANT_MS };
+    return this.snapshot();
+  }
+
+  snapshot() {
+    const grant = this.active;
+    if (!grant) return null;
+    if (grant.expiresAt <= this.now()) {
+      this.active = null;
+      return null;
+    }
+    return { sessionId: grant.sessionId, turnId: grant.turnId, expiresAt: grant.expiresAt };
+  }
+
+  covers({ sessionId, turnId }) {
+    if (!sessionId || sessionId === "unscoped" || !turnId) return false;
+    const grant = this.snapshot();
+    return !!grant && grant.sessionId === sessionId && grant.turnId === turnId;
+  }
+
+  revoke() {
+    this.active = null;
+  }
+}
+module.exports = { ApprovalGate, TurnGrants, MAX_TURN_GRANT_MS };

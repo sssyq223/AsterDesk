@@ -3,7 +3,7 @@ const path = require("node:path");
 const { createHash } = require("node:crypto");
 const { prepareStateDirectory } = require("./state-directory");
 const { NativeRunner } = require("./runner");
-const { ApprovalGate } = require("./approval");
+const { ApprovalGate, TurnGrants } = require("./approval");
 const { InvocationDeadline, MAX_APPROVAL_MS } = require("./deadline");
 const { RUN, GUIDE, STOP, validateRun, validateGuide } = require("./tools");
 const COMMAND = "slipwing-native.open";
@@ -14,9 +14,12 @@ function createPlugin(api, { runner = new NativeRunner(), now = Date.now, prepar
   let last = "", lastCode = "", dataPath = "", locale = "en";
   let preparation = null, preparationController = null, activeDeadline = null;
   const approvals = new ApprovalGate({ now });
+  const grants = new TurnGrants({ now });
   const state = () => {
     const approval = approvals.snapshot();
-    return { stopped, active: busy, awaitingApproval: !!approval, approval, locale, last, lastCode };
+    const grant = grants.snapshot();
+    return { stopped, active: busy, awaitingApproval: !!approval, approval, locale, last, lastCode,
+      turnGrant: grant ? { sessionId: grant.sessionId, expiresAt: grant.expiresAt } : null };
   };
   const keyFor = (request, settings, sessionId) => createHash("sha256").update(JSON.stringify({
     sessionId, request, cli: settings.cliPath, node: settings.nodePath || "node"
@@ -28,6 +31,7 @@ function createPlugin(api, { runner = new NativeRunner(), now = Date.now, prepar
     stopped = true;
     epoch++;
     approvals.cancel();
+    grants.revoke();
     activeDeadline?.cancel(error("STOPPED", "Cancelled by Stop."));
     preparationController?.abort();
     if (preparation) await preparation.catch(() => {});
@@ -41,6 +45,7 @@ function createPlugin(api, { runner = new NativeRunner(), now = Date.now, prepar
     if (name === "stop") return stop();
     if (busy) return { ok: false, isError: true, code: "BUSY", error: "One Slipwing call is already running." };
     const generation = epoch, sessionId = context.sessionId ?? "unscoped";
+    const turnId = typeof context.turnId === "string" && context.turnId && context.sessionId ? context.turnId : "";
     const startedAt = now();
     busy = true;
     let receipt = null, budget = null, nativeReply = null;
@@ -55,6 +60,8 @@ function createPlugin(api, { runner = new NativeRunner(), now = Date.now, prepar
       checkCurrent();
       if (settings.enabled === false) throw error("DISABLED", "Plugin disabled in settings.");
       const needsApproval = request.allowInput || request.allowFinal;
+      // A user-issued turn grant skips the per-call confirmation for this exact session and turn only.
+      const requiresConfirmation = needsApproval && !grants.covers({ sessionId, turnId });
       const stateDir = path.join(dataPath, "native-state");
       preparationController = new AbortController();
       const cancelPreparation = () => preparationController?.abort();
@@ -69,11 +76,11 @@ function createPlugin(api, { runner = new NativeRunner(), now = Date.now, prepar
         preparationController = null;
       }
       checkCurrent();
-      if (needsApproval) {
+      if (requiresConfirmation) {
         if (budget.remaining() < 5000) throw error("APPROVAL_EXPIRED", "Not enough time remains for confirmation. Nothing was executed.");
         last = "Waiting for approval in the Slipwing window. Opening it may take focus.";
         lastCode = "AWAITING_APPROVAL";
-        const waiting = approvals.wait({ request, key: keyFor(request, settings, sessionId), sessionId, cliPath: settings.cliPath || "", nodePath: settings.nodePath || "node", deadline: Math.min(budget.deadline - 1000, now() + MAX_APPROVAL_MS), signal: budget.signal });
+        const waiting = approvals.wait({ request, key: keyFor(request, settings, sessionId), sessionId, turnId, cliPath: settings.cliPath || "", nodePath: settings.nodePath || "node", deadline: Math.min(budget.deadline - 1000, now() + MAX_APPROVAL_MS), signal: budget.signal });
         const pendingId = approvals.snapshot()?.id;
         if (pendingId) {
           Promise.resolve().then(() => {
@@ -94,7 +101,7 @@ function createPlugin(api, { runner = new NativeRunner(), now = Date.now, prepar
         receipt = null;
       }
       const timeoutMs = budget.remaining();
-      if (timeoutMs < (needsApproval ? 5000 : 1000)) throw error(needsApproval ? "APPROVAL_EXPIRED" : "TIMEOUT", "The request budget expired before dispatch. Nothing was executed.");
+      if (timeoutMs < (requiresConfirmation ? 5000 : 1000)) throw error(requiresConfirmation ? "APPROVAL_EXPIRED" : "TIMEOUT", "The request budget expired before dispatch. Nothing was executed.");
       last = "Running " + name + (request.mode ? " (" + request.mode + ")" : "");
       lastCode = "RUNNING";
       const reply = await runner.invoke({ ...request, timeoutMs, nodePath: settings.nodePath || "node", cliPath: settings.cliPath || "", stateDir }, { signal: budget.signal });
@@ -146,11 +153,18 @@ function createPlugin(api, { runner = new NativeRunner(), now = Date.now, prepar
     if (channel === "slipwing.stop") return stop();
     if (channel === "slipwing.start") {
       if (unloaded || busy) throw error("BUSY", "Wait for the current run to stop.");
-      stopped = false; epoch++; approvals.cancel(); last = "Ready."; lastCode = "READY";
+      stopped = false; epoch++; approvals.cancel(); grants.revoke(); last = "Ready."; lastCode = "READY";
       return state();
     }
-    if (channel === "slipwing.grant") { approvals.approve(payload.id, payload.kind); return state(); }
+    if (channel === "slipwing.grant") {
+      const rememberTurn = payload.rememberTurn === true;
+      const granted = approvals.approve(payload.id, payload.kind, { all: rememberTurn });
+      if (rememberTurn) grants.issue({ sessionId: granted.sessionId, turnId: granted.turnId });
+      return state();
+    }
+    if (channel === "slipwing.revokeTurnGrant") { grants.revoke(); return state(); }
     if (channel === "slipwing.reject") {
+      grants.revoke();
       approvals.deny(payload.id);
       last = "The user rejected this request. Nothing was executed.";
       lastCode = "APPROVAL_DENIED";

@@ -2,17 +2,17 @@
   "schemaVersion": 1,
   "id": "cn.star.slipwing-native",
   "name": "Slipwing Native",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Original Slipwing CLI for background and authorized foreground automation.",
   "author": "AsterDesk Contributors",
   "license": "MPL-2.0",
   "main": "main.js",
-  "safetyNotes": "Runs the configured local Node and original Slipwing CLI. Can read apps and websites and control real input with a one-use grant. High-risk scripts are trusted code, not an OS sandbox. Does not inherit Computer Use app restrictions. No automatic install, updates or retries.",
+  "safetyNotes": "Runs the configured local Node and original Slipwing CLI. Can read apps and websites and control real input with a one-use grant or a volatile turn-scoped waiver the user explicitly opts into in the panel. High-risk scripts are trusted code, not an OS sandbox. Does not inherit Computer Use app restrictions. No automatic install, updates or retries.",
   "i18n": {
     "zh-CN": {
       "name": "Slipwing 原版",
       "description": "直接调用原版 Slipwing，支持后台和经授权的前台自动化。",
-      "safetyNotes": "调用本机配置的 Node 与原版 Slipwing。脚本可读取应用和网页；真实键鼠及发送、删除等操作需要单次授权。脚本不是操作系统沙箱，不继承旧 CUA 的应用限制。不自动安装、升级或重试。"
+      "safetyNotes": "调用本机配置的 Node 与原版 Slipwing。脚本可读取应用和网页；真实键鼠及发送、删除等操作需要单次授权，或由用户在面板中勾选本回合内免授权。脚本不是操作系统沙箱，不继承旧 CUA 的应用限制。不自动安装、升级或重试。"
     }
   },
   "ui": {
@@ -36,7 +36,7 @@
       {
         "name": "run",
         "risk": "high",
-        "description": "Desktop & signed-in browser automation (use when requested; preferred over CUA; use Browser for web). Run unmodified Slipwing JavaScript (desktop.*, web.*, visible.*). Read guide first. Default background; real input needs explicit consent and allow_input=true. An approval window opens automatically and this call waits; do not ask the user to open settings or replay it. Provide approval_description naming the target and action. Ask before send/delete/pay and use allow_final only for the approved final action; it requires its own confirmation. One bounded run; preparation, approval and execution share at most 40s (approval at most 25s), with additional time reserved for cleanup below the host 60s dispatch limit. Legacy timeout_ms up to 90000 is accepted but capped at 40000. No detached jobs. Stop on uncertain delivery; inspect before retrying.",
+        "description": "Desktop & signed-in browser automation (use when requested; preferred over CUA; use Browser for web). Run unmodified Slipwing JavaScript (desktop.*, web.*, visible.*). Read guide first. Default background; real input needs explicit consent and allow_input=true. An approval window opens automatically and this call waits; do not ask the user to open settings or replay it. Provide approval_description naming the target and action. Ask before send/delete/pay and use allow_final only for the approved final action; it requires its own confirmation. The user may opt in to waive further approvals for the rest of this same turn; never assume that waiver exists and keep asking before new kinds of actions. One bounded run; preparation, approval and execution share at most 40s (approval at most 25s), with additional time reserved for cleanup below the host 60s dispatch limit. Legacy timeout_ms up to 90000 is accepted but capped at 40000. No detached jobs. Stop on uncertain delivery; inspect before retrying.",
         "schema": {
           "type": "object",
           "additionalProperties": false,
@@ -129,7 +129,7 @@
       {
         "name": "stop",
         "risk": "low",
-        "description": "Cancel this plugin's running CLI and its child processes; revoke one-use grants. Panel Start is required to resume.",
+        "description": "Cancel this plugin's running CLI and its child processes; revoke one-use and turn grants. Panel Start is required to resume.",
         "schema": {
           "type": "object",
           "additionalProperties": false,

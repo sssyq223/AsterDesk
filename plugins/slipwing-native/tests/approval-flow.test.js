@@ -194,3 +194,79 @@ test("Reject response immediately displays rejection rather than running",async 
   const state=await s.plugin.onPanelInvoke("slipwing.reject",{id:approval.id});
   assert.equal(state.lastCode,"APPROVAL_DENIED");await running;
 });
+
+test("turn-scoped waiver skips confirmation for the rest of the same turn only", async t => {
+  const s = await setup(t);
+  const turn = { mode: "agent", sessionId: "session-A", turnId: "turn-1" };
+  const first = s.run({ ...input, allow_final: true }, turn); await settle();
+  const { approval } = await s.state();
+  assert.equal(approval.turnScoped, true);
+  await s.plugin.onPanelInvoke("slipwing.grant", { id: approval.id, kind: "input", rememberTurn: true });
+  assert.equal((await first).ok, true);
+  assert.equal(s.calls.length, 1);
+  assert.ok((await s.state()).turnGrant);
+  assert.equal((await s.run({ script: "return 1;", allow_final: true }, turn)).ok, true);
+  assert.equal(s.opened.length, 1);
+  assert.equal(s.calls.length, 2);
+  const nextTurn = s.run(input, { ...turn, turnId: "turn-2" }); await settle();
+  assert.equal(s.opened.length, 2);
+  const nextApproval = (await s.state()).approval; assert.ok(nextApproval);
+  await s.plugin.onPanelInvoke("slipwing.reject", { id: nextApproval.id }); await nextTurn;
+  const otherSession = s.run(input, { mode: "agent", sessionId: "session-B", turnId: "turn-1" }); await settle();
+  assert.equal(s.opened.length, 3);
+  const otherApproval = (await s.state()).approval; assert.ok(otherApproval);
+  await s.plugin.onPanelInvoke("slipwing.reject", { id: otherApproval.id }); await otherSession;
+  assert.equal(s.calls.length, 2);
+});
+
+test("requests without a turn id cannot create or use a turn waiver", async t => {
+  const s = await setup(t);
+  const running = s.run(input); await settle();
+  const { approval } = await s.state();
+  assert.equal(approval.turnScoped, false);
+  await s.plugin.onPanelInvoke("slipwing.grant", { id: approval.id, kind: "input", rememberTurn: true });
+  assert.equal((await running).ok, true);
+  assert.equal((await s.state()).turnGrant, null);
+  const next = s.run(input); await settle();
+  assert.ok((await s.state()).approval);
+  await s.plugin.onPanelInvoke("slipwing.reject", { id: (await s.state()).approval.id }); await next;
+});
+
+test("turn waiver expires after its cap, and can be revoked explicitly", async t => {
+  let now = 100;
+  const s = await setup(t, { now: () => now });
+  const turn = { mode: "agent", sessionId: "A", turnId: "T1" };
+  const first = s.run(input, turn); await settle();
+  const { approval } = await s.state();
+  await s.plugin.onPanelInvoke("slipwing.grant", { id: approval.id, kind: "input", rememberTurn: true });
+  await first;
+  const grant = (await s.state()).turnGrant; assert.ok(grant);
+  await s.plugin.onPanelInvoke("slipwing.revokeTurnGrant");
+  assert.equal((await s.state()).turnGrant, null);
+  const second = s.run(input, turn); await settle();
+  const secondApproval = (await s.state()).approval; assert.ok(secondApproval);
+  await s.plugin.onPanelInvoke("slipwing.grant", { id: secondApproval.id, kind: "input", rememberTurn: true });
+  await second;
+  now = (await s.state()).turnGrant.expiresAt;
+  const third = s.run(input, turn); await settle();
+  assert.equal((await s.state()).turnGrant, null);
+  const thirdApproval = (await s.state()).approval; assert.ok(thirdApproval);
+  await s.plugin.onPanelInvoke("slipwing.reject", { id: thirdApproval.id }); await third;
+});
+
+test("Stop revokes the turn waiver and Start does not restore it", async t => {
+  const s = await setup(t);
+  const turn = { mode: "agent", sessionId: "A", turnId: "T1" };
+  const first = s.run(input, turn); await settle();
+  const { approval } = await s.state();
+  await s.plugin.onPanelInvoke("slipwing.grant", { id: approval.id, kind: "input", rememberTurn: true });
+  await first;
+  assert.ok((await s.state()).turnGrant);
+  await s.plugin.onPanelInvoke("slipwing.stop");
+  assert.equal((await s.state()).turnGrant, null);
+  await s.plugin.onPanelInvoke("slipwing.start");
+  assert.equal((await s.state()).turnGrant, null);
+  const next = s.run(input, turn); await settle();
+  assert.ok((await s.state()).approval);
+  await s.plugin.onPanelInvoke("slipwing.reject", { id: (await s.state()).approval.id }); await next;
+});

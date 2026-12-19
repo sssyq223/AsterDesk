@@ -62,3 +62,30 @@ test("language selection can follow host or explicitly select Chinese",async()=>
  h.elements.language.value="zh-CN";h.elements.language.onchange();
  assert.equal(h.elements.heading.textContent,"操作授权");h.close();
 });
+
+test("turn waiver checkbox sends rememberTurn, shows active grant and can revoke",async()=>{
+ let state=pending();state.approval.turnScoped=true;
+ const h=harness(async(channel)=>{
+  if(channel==="slipwing.grant")state={locale:"zh-CN",active:true,approval:null,lastCode:"RUNNING",turnGrant:{sessionId:"session-A",expiresAt:Date.now()+600000}};
+  if(channel==="slipwing.revokeTurnGrant")state={...state,turnGrant:null};
+  return state;
+ });
+ await flush();assert.equal(h.elements.rememberRow.hidden,false);
+ h.elements.rememberTurn.checked=true;await h.elements.input.onclick();
+ const grant=h.calls.find(([c])=>c==="slipwing.grant");
+ assert.deepEqual(JSON.parse(JSON.stringify(grant[1])),{id:"request-A",kind:"input",rememberTurn:true});
+ assert.equal(h.elements.grantStatus.hidden,false);assert.match(h.elements.grantStatus.textContent,/session-A/);
+ assert.equal(h.elements.revokeGrant.hidden,false);
+ await h.elements.revokeGrant.onclick();assert.ok(h.calls.some(([c])=>c==="slipwing.revokeTurnGrant"));
+ assert.equal(h.elements.grantStatus.hidden,true);h.close();
+});
+test("remember checkbox is hidden without turn scope and resets for a new request",async()=>{
+ let state=pending();
+ const h=harness(async()=>state);await flush();
+ assert.equal(h.elements.rememberRow.hidden,true);
+ state=pending();state.approval.id="request-B";state.approval.turnScoped=true;
+ await h.tick();assert.equal(h.elements.rememberRow.hidden,false);
+ h.elements.rememberTurn.checked=true;
+ state={...state,approval:{...state.approval,id:"request-C"}};
+ await h.tick();assert.equal(h.elements.rememberTurn.checked,false);h.close();
+});

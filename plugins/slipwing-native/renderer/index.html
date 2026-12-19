@@ -11,12 +11,13 @@
     <div class="section-title"><h2 id="permissionTitle"></h2><span id="countdown" role="timer"></span></div>
     <p id="description" class="description"></p>
     <p id="permissionNote" class="warning"></p>
+    <label id="rememberRow" class="remember" hidden><input type="checkbox" id="rememberTurn"><span id="rememberLabel"></span></label>
     <div class="actions approval-actions">
       <button id="input" class="primary"></button><button id="final" class="primary"></button><button id="reject" class="danger"></button>
     </div>
     <p id="grants" role="status"></p>
     <details id="requestDetails"><summary id="detailsTitle"></summary><pre id="requestMeta"></pre><h3 id="scriptTitle"></h3><pre id="script"></pre><h3 id="argsTitle"></h3><pre id="args"></pre></details>
   </section>
-  <section id="statusSection" aria-labelledby="statusTitle"><h2 id="statusTitle"></h2><p id="status" role="status"></p><div class="actions"><button id="start"></button><button id="stop" class="danger"></button><button id="refresh"></button></div></section>
+  <section id="statusSection" aria-labelledby="statusTitle"><h2 id="statusTitle"></h2><p id="status" role="status"></p><p id="grantStatus" role="status" hidden></p><div class="actions"><button id="start"></button><button id="stop" class="danger"></button><button id="refresh"></button><button id="revokeGrant" hidden></button></div></section>
   <footer id="help"></footer>
 </main><script src="panel.js"></script></body></html>
