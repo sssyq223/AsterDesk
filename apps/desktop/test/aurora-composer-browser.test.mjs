@@ -75,6 +75,19 @@ try {
   anchor.focus();
   check(getComputedStyle(anchor).textDecorationLine === 'underline', 'keyboard focus must underline the link');
   anchor.blur();
+  for (const theme of ['dark', 'light']) {
+    document.documentElement.dataset.theme = theme;
+    const style = getComputedStyle(reference);
+    check(style.color === getComputedStyle(blue).color, theme + ': pasted session title must use link blue');
+    check(style.backgroundColor === 'rgba(0, 0, 0, 0)', theme + ': pasted session title must be transparent');
+    check(parseFloat(style.paddingLeft) === 0 && parseFloat(style.paddingRight) === 0,
+      theme + ': pasted session title must not have pill padding');
+    const icon = reference.querySelector('.composer-chip-icon');
+    check(icon.getBoundingClientRect().width > 0, theme + ': pasted session title must retain its chat icon');
+    check(getComputedStyle(icon).color === style.color, theme + ': chat icon must follow the title color');
+    check(reference.querySelector('.composer-chip-remove').getBoundingClientRect().width > 0,
+      theme + ': pasted session title must retain its remove action');
+  }
   document.documentElement.dataset.pluginTheme = 'plugin:local.aurora-scenic:aurora';
   for (const width of [460, 320]) {
     document.querySelector('.composer-shell').style.width = width + 'px';

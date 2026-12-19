@@ -1882,9 +1882,10 @@ Single message render — either user (plaintext) or assistant (markdown streami
    image thumbnail resolves and opens the same way. A chip whose reference
    matches nothing opens nothing and reports itself; the OS default application
    is no longer what this click does.
-  By default, transcript session references show a chat icon and a blue
-  title on a transparent background. Hover and keyboard focus underline
-  the title.
+  By default, composer and transcript session references show a chat icon
+  and a blue title on a transparent background. The composer retains its
+  remove action and canonical Markdown source. Hover and keyboard focus
+  underline transcript links.
   In the local Aurora Scenic theme, session references in the composer and
   transcript use the blue Markdown file-link color with no pill background or
   chat glyph. The composer retains its existing remove action and canonical
