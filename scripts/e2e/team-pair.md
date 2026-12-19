@@ -563,3 +563,78 @@ three planned arrows, one discussion card, and a completed D after accepted
 summary publication despite stale reported plan state. Clicking C opened the
 Reviewer transcript. A tool disclosure stayed expanded and a reader-released
 scroll position of 200 CSS pixels survived overview/member switching.
+
+
+## Task execution canvas and multi-phase trial (2026-12-19)
+
+Code candidate: d60102b976348015198fc23a94e263cfbff4461f on
+codex/leader-summary. Observed remote main:
+51655c987592862c0ec0acbb23a4d091d626e3fa. The user requested this branch
+without merging. Main was fetched but not incorporated; no main/PR integration
+candidate was tested. All results below apply to the branch code candidate.
+
+The final explicitly authorized Trae DeepSeek V4.1 Flash 1214 trial used a fresh
+synthetic room with three dynamically created members. Member setup was a
+separate round. The formal flow was P -> A/B/C -> J -> D/E/F -> Z; the second
+fork reused the same three member sessions. All nine task executions completed,
+with twelve logical dependency handoffs represented by eight outbox notices.
+Both joins contained the complete upstream batch and each woke Leader once.
+There were three formal Leader turns (initial human turn plus two automatic
+wakes), six member turns and no member turn after final Leader admission.
+The three-way execution overlaps were 17.043 seconds and 12.912 seconds.
+
+Leader read the original JSON artifacts: 2/3/5 summed to 10 at J, then 4/6/10
+summed to 20 at Z. The final publication was 79 Unicode characters. The two
+intermediate public Leader replies were 59 and 91 characters. One final summary
+was published; all sessions were idle when the audit was frozen. Task step
+counts P/A/B/C/J/D/E/F/Z were 1/5/5/6/5/5/5/5/4, with independent task sequence
+boundaries despite reused owners.
+
+The finalized formal round reported 64 provider responses with usage:
+
+| Token category | Formal round |
+| --- | ---: |
+| Input excluding cache | 298,064 |
+| Cache read | 1,593,984 |
+| Cache write | 0 |
+| Output | 12,477 |
+| Total | 1,904,525 |
+
+The turn ledger exactly matched unique persisted assistant response usage.
+Reasoning tokens (742) are included in output and are not added again. The
+three Leader turns accounted for 179,872 / 257,613 / 333,427 total tokens.
+These include planning, original-file verification and tool requests, not just
+generating the short visible messages. Token use remains substantial; this is
+not a controlled efficiency comparison with earlier providers or shorter tasks.
+Milestone receipts now omit duplicate transport bodies and team discussion,
+while full Host messages and original conversations remain retained.
+
+Earlier diagnostic rooms exposed partial-source wake framing, an overly strict
+artifact-reference check, and the erroneous stop boundary after malformed
+milestone arguments. One long-history diagnostic request also hit a Trae
+WinHTTP response-header timeout. Those failed/interrupted histories remain in
+the isolated profile; they are excluded from the successful formal-round table.
+The entire synthetic profile, including setup and failed diagnostic trials,
+reported 12,113,601 total tokens: 2,457,636 uncached input, 9,597,824 cache read
+and 58,141 output. These are provider-reported usage totals, not a monetary bill.
+
+Validation on the branch included 113 desktop regressions, 44 targeted runtime
+checks, 38 Host team checks (including eight new execution cases), 25 i18n
+checks, desktop typecheck/build, lint, cargo fmt and clippy. Six real Host suites
+passed after the code commit: team-executions, team-plan, team-wake,
+team-conversation, session-collaboration and session-completion. Actual renderer
+interaction verified five-way layout through deterministic coverage and a
+three-way two-round graph through the built app, plus zoom, background pointer
+dragging, manual viewport resize, Fit, revision switching and reused-member
+execution selection without remounting its full conversation. No verify:ui:*
+command ran. An earlier full Host run passed 870/871; its unrelated Bash-abort
+startup-timing case passed when rerun alone. The final targeted checks passed;
+that earlier full run is not claimed as a complete green run of the final tree.
+
+Evidence is retained outside the repository at
+C:/Users/LENOVO/AppData/Local/AsterDesk-Isolated-Test/task-execution-trae-1797667308833.
+The successful room is 63e60cca-b521-4ac4-b4b6-1319a32c6c3b.
+verified-execution-audit.json, verified-final-projection.json, cumulative-usage.json,
+canvas-interaction.json, verified-canvas.png and candidate.json identify usage,
+execution records, UI observations and the tested binary. Earlier room histories
+also demonstrate retained plan revisions and interrupted execution records.
