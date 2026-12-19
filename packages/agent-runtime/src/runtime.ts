@@ -3113,7 +3113,7 @@ export class DesktopAgentRuntime {
         case "memory_get":
           return "Read one active durable memory by id within the current scope.";
         case "memory_save":
-          return "Save a concise verified memory. Default scope is daily; stable project knowledge uses project. Global user preferences become pending candidates requiring user confirmation. Never save secrets or raw output.";
+          return "Save a concise verified memory. Default scope is daily; stable project knowledge uses project. Explicit global user preferences (kind=preference) save directly to the personal profile; other global saves require user confirmation. Edit or delete global records in memory management. Never save secrets or raw output.";
         case "memory_update":
           return "Update an existing durable memory by id; pass expectedRevision to prevent stale concurrent writes.";
         case "memory_list":

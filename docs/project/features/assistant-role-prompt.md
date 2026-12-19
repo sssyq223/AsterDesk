@@ -10,10 +10,12 @@ An answer records user input. It does not approve task execution, grant permissi
 
 Open the assistant memory manager to inspect active long-term records across
 conversations. Records retain their source and can be edited or soft-deleted;
-global candidates still require confirmation. The assistant may reconcile
-explicit decisions, preferences, and unresolved open items once before context
-compaction, with evidence and uncertainty preserved. Ordinary assistant memory
-saves remain available for short sessions and conversations that never compact.
+new global preferences are saved directly to the personal profile, while global
+decisions and unresolved items still require confirmation. The assistant may
+reconcile explicit decisions, preferences, and unresolved open items once before
+context compaction, with evidence and uncertainty preserved. Ordinary assistant
+memory saves remain available for short sessions and conversations that never
+compact.
 Workers cannot read assistant-only context unless Host grants the relevant
 scope.
 

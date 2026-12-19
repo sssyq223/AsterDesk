@@ -865,10 +865,11 @@ or dismissing the card grants no authority to start work or spend money.
 
 The personal assistant memory dialog shows active, undeleted records across
 conversations. Users can inspect sources, edit or soft-delete records, and
-review pending global candidates separately. Compaction reconciliation stores
-only confirmed decisions, preferences, and unresolved open items with evidence;
-it runs before checkpoint installation and does not block compaction. Workers
-cannot retrieve assistant-only records.
+review pending global candidates for decisions and unresolved items separately.
+Compaction reconciliation stores confirmed decisions and unresolved open items
+through that candidate flow, while validated preferences enter the personal
+profile directly with evidence. It runs before checkpoint installation and does
+not block compaction. Workers cannot retrieve assistant-only records.
 
 ## 4. MainChat
 

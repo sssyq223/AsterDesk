@@ -1646,12 +1646,15 @@ checkpoint persistence.
 The reconciliation envelope accepts only explicit, already-confirmed user
 decisions, preferences, and unresolved open items. Each candidate carries its
 session, boundary message, evidence text, source time, date text, date precision,
-timezone, and uncertainty where available. `global` candidates use the existing
-user-confirmation flow; project and session candidates are written only after
-Host validates the session, project, active-memory permission, boundary, and
-evidence. The internal `open_item` kind is mapped to the existing `decision`
-record kind and remains `waiting` when unresolved. No profileDigest setting,
-idle timer, profile-specific RPC, or profile transcript store is used.
+timezone, and uncertainty where available. `global` preferences are written
+without a confirmation card so the personal profile stays useful during normal
+assistant work; `global` decisions, unresolved open items, and other global
+kinds use the existing user-confirmation flow. Project and session candidates
+are written only after Host validates the session, project, active-memory
+permission, boundary, and evidence. The internal `open_item` kind is mapped to
+the existing `decision` record kind and remains `waiting` when unresolved. No
+profileDigest setting, idle timer, profile-specific RPC, or profile transcript
+store is used.
 
 ### Managed task completion and legacy review normalization
 

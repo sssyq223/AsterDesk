@@ -2053,7 +2053,7 @@ result. Do not widen access or silently launch another model call.
 
 ### Personal assistant profile and clarification
 
-Only the coordinator with active memory receives profile guidance. It uses the current model to summarize active global records on request and keeps profile summaries out of delegated tasks. Current explicit corrections take precedence in conversation. Proposed stable changes require Host confirmation and may create separate records. Profile lookup does not scan transcripts. Optional background preference suggestions follow the separate policy below. Workers retrieve permitted memories through tools.
+Only the coordinator with active memory receives profile guidance. It uses the current model to summarize active global records on request and keeps profile summaries out of delegated tasks. Current explicit corrections take precedence in conversation. Explicit global preferences are saved directly after Host validation; decisions, unresolved items and other global memory changes require confirmation and may create separate records. Profile lookup does not scan transcripts. Optional background preference suggestions follow the separate policy below. Workers retrieve permitted memories through tools.
 
 When a missing decision materially affects a durable task, the coordinator should clarify it with the existing question card before proposing work. Choosing an answer grants no task, permission, scheduling or spending authority.
 
@@ -2115,8 +2115,10 @@ Only confirmed decisions, preferences, and unresolved open items are eligible.
 Candidates retain exact evidence, session and boundary message IDs, source time,
 date text and precision, timezone, and uncertainty. Host validates the real
 session, project, active-memory permission, boundary, and evidence. Global
-candidates use the existing confirmation flow. Project and session candidates
-may be written directly after validation; the internal `open_item` input maps
-to the existing `decision` kind and remains `waiting` while unresolved. Regular
-assistant memory saves remain the primary path, so sessions that never compact
-still retain explicitly saved memories.
+preferences are written directly to the personal profile after validation.
+Global decisions, unresolved open items and other global kinds use the existing
+confirmation flow. Project and session candidates may be written directly after
+validation; the internal `open_item` input maps to the existing `decision` kind
+and remains `waiting` while unresolved. Regular assistant memory saves remain
+the primary path, so sessions that never compact still retain explicitly saved
+memories.
