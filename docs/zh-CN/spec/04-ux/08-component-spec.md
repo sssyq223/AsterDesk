@@ -2778,3 +2778,14 @@ Refreshing receipts never starts a worker or grants task permission.
 详情布局对齐已确认的紧凑预览：48px 无分隔线标题区及具备无障碍名称的关闭图标，状态置于任务标题和原始任务文字上方，浅底信息面板、真实回执进度，以及底部主要执行会话入口和次要停止操作。使用语义主题变量，390px 内不溢出。信息仅展示已有模型、有效且精确匹配任务的派工时间、已有运行耗时及已知名称来源；不伪造完成耗时、不串用其他任务时间，也不补造执行步骤或通知送达状态。
 
 仅已有且处于活动状态的工作会话允许停止，并须显式二次确认；取消确认不产生停止请求。停止或打开失败须可见。状态重读与中断任务的手动转交移入详情，保留原始所属会话、消息和轮次校验。详情的打开或关闭不重新派工、不改变验收、权限、回执轮询、取消或持久化历史语义。
+
+
+### Assistant entry during delegated work
+
+Routing to the newest preexisting unread reply/report uses the registered identity
+list returned by assistant open, not a second queued work snapshot. A slow task
+scheduler or failed background overview refresh must not delay transcript
+selection. Worker/unknown IDs never become assistant destinations. Keep the
+navigation-intent and restart fences, snapshot unread IDs before opening, and
+acknowledge reports only after successful transcript load. New arrivals remain
+unread; switching elsewhere during open prevents late navigation or acknowledgement.

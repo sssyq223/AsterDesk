@@ -94,8 +94,11 @@ function fixture(assistantIds = []) {
     if (id.endsWith("/api")) return { api };
     if (id === "i18next") return { t: (key) => key };
     if (id.endsWith("/recent-projects")) return { rememberProject: noop };
-    if (id === "react" && path.endsWith("Sidebar.tsx")) return {
-      ...React, useEffect: noop, useCallback: (fn) => fn, useMemo: (fn) => fn(),
+    // Nested subscription hooks must use the same rendering boundary as Sidebar.
+    if (id === "react") return {
+      ...React, useEffect: noop, useLayoutEffect: noop,
+      useCallback: (fn) => fn, useMemo: (fn) => fn(),
+      useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
       useState: (initial) => {
         const index = hookIndex++;
         if (!(index in hooks)) hooks[index] = typeof initial === "function" ? initial() : initial;
@@ -1113,3 +1116,44 @@ for (const change of ["append", "revision", "delete"]) {
     }
   });
 }
+
+
+for (const snapshotFailure of [false, true]) {
+  test('assistant entry bypasses a held work snapshot with verified open identities (failure=' + snapshotFailure + ')', async () => {
+    const f = fixture(['b', 'a']), pending = f.request('a'), held = deferredPromise();
+    f.api.assistantOpen = async () => ({sessionId: 'b', assistantSessionIds: ['b', 'a']});
+    f.api.assistantSnapshot = () => held.promise;
+    f.set({notifications: [report('worker', 'old'), report('first'), report('other', 'b')], unreadNotificationCount: 3});
+    const opening = f.get().openAssistantSession();
+    try {
+      await flush();
+      assert.deepEqual(f.reads, ['a'], 'transcript selection must start while work snapshot remains held');
+      f.get().receiveNotification(report('during-load'));
+      pending.resolve(detail('a'));
+      await opening; // Work snapshot is still held, including background reads.
+    } finally {
+      if (snapshotFailure) held.reject(Error('work snapshot unavailable'));
+      else held.resolve({primarySessionId:'b',sessions:[{sessionId:'b'},{sessionId:'a'}]});
+      await held.promise.catch(() => {});
+      pending.resolve(detail('a'));
+      await opening;
+    }
+    assert.equal(f.get().activeSessionId, 'a');
+    assert.deepEqual(f.get().notifications.filter(n => n.readAt).map(n => n.id), ['first']);
+    assert.equal(f.get().notifications.find(n => n.id === 'during-load').readAt, null);
+    assert.equal(f.get().notifications.find(n => n.id === 'worker').readAt, null);
+  });
+}
+
+test('verified assistant entry still respects navigation cancellation before open resolves', async () => {
+  const f = fixture(['b', 'a']), opened = deferredPromise();
+  f.api.assistantOpen = () => opened.promise;
+  f.get().receiveNotification(report('first'));
+  const opening = f.get().openAssistantSession();
+  f.runtime.beginNavigationIntent();
+  opened.resolve({sessionId:'b',assistantSessionIds:['b','a']});
+  await opening;
+  assert.deepEqual(f.reads, []);
+  assert.equal(f.get().activeSessionId, 'old');
+  assert.equal(f.get().notifications[0].readAt, null);
+});

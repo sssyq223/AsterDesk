@@ -2482,3 +2482,14 @@ Session create/configure IPC accepts optional boolean `fastMode`; summaries may
 expose it. Older hosts omit it and default off. Main resolves the stored switch
 and `ModelBinding.fastModeAllowed` at launch. The additive field keeps protocol
 v11; Rust storage advances to v28. Remote local-command mutation is refused.
+
+
+### Assistant open identity projection
+
+The existing assistant-open IPC returns { sessionId, projectPath?, assistantSessionIds? }.
+Current Main includes a detached list of registered assistant session IDs on both
+cold and warm opens. The response follows the existing Host validation and restart
+fence; it does not wait for a full scheduled-work snapshot. It adds no task data,
+new permission, persisted field or model call. Older consumers ignore the extra
+field; a renderer receiving an older response without the field retains the
+existing authoritative snapshot fallback for cross-identity unread routing.

@@ -18324,3 +18324,19 @@ This scenario requires a dedicated test provider and microphone-capable environm
   assistant-scheduled-dispatch.test.mjs and
   assistant-reminder-controller.test.mjs. Tests use isolated ledgers and Host edges,
   never a user's running instance or a paid provider.
+
+
+### Assistant-entry scheduler isolation
+
+- Hold a controller tick in collaboration drain; open the loaded assistant and
+  verify its registered identity list returns before releasing the tick.
+- With unread reports for an older registered assistant and a worker, click the
+  assistant entry while the full snapshot is held or unavailable. Begin loading
+  the correct registered transcript and finish opening before releasing the
+  snapshot; acknowledge only that identity's reports present at click time.
+- Cancel navigation before open resolves: no late transcript selection or read.
+  Preserve legacy open-response fallback, cold creation, warm reopening, restart
+  fencing, and independent response arrays without changing the ledger format.
+- Automated coverage: sidebar-session-selection.test.mjs, assistant-controller.test.mjs
+  and assistant-restart-controller.test.mjs. All fixtures are isolated and use
+  synthetic Host/model edges rather than the user's running instance or paid APIs.

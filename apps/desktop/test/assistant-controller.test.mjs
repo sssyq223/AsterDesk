@@ -386,7 +386,7 @@ test('pathless version-1 identity loads without rewriting the ledger or granting
  await assert.rejects(f.controller.proposeTask('ordinary','call',{title:'a',objective:'b',acceptance:'c'}),/PERMISSION_DENIED/);
  await f.controller.tick();
  f.sessions.push({id:'assistant'});
- assert.deepEqual(await f.controller.open(),{sessionId:'assistant'});
+ assert.deepEqual(await f.controller.open(),{sessionId:'assistant',assistantSessionIds:['assistant']});
  f.restart();
  assert.equal(await f.controller.isAssistantSession('ordinary'),false);
  assert.equal(await f.controller.isAssistantSession('assistant'),true);
@@ -516,11 +516,12 @@ test('open fast-paths an already loaded primary assistant without stalling behin
  await f.controller.tick();
  const slowTick = f.controller.tick();
  await drainStarted;
+ t.after(() => releaseDrain());
  const opened = await Promise.race([
   f.controller.open(),
   new Promise((_, reject) => setTimeout(() => reject(new Error('open blocked behind slow tick')), 500)),
  ]);
- assert.deepEqual(opened, { sessionId: 'assistant' });
+ assert.deepEqual(opened, { sessionId: 'assistant', assistantSessionIds: ['assistant'] });
  releaseDrain();
  await slowTick;
 });
@@ -676,4 +677,28 @@ test("a prior delivery from the same grant cannot supply evidence for this attem
  assert.equal(after.state, "running");
  assert.equal(after.workSummary, undefined);
  assert.equal(after.transportFailures, 1);
+});
+
+
+test('open publishes a detached registered identity list on cold and warm paths', async t => {
+ const f=await fixture(t,{version:1,primarySessionId:'assistant',sessions:[{sessionId:'assistant'},{sessionId:'legacy'}],registrations:[],reports:[]});
+ for(const cold of [true,false]){
+  if(cold)f.restart();
+  const opened=await f.controller.open();
+  assert.deepEqual(opened.assistantSessionIds,['assistant','legacy']);
+  opened.assistantSessionIds.push('worker');
+  assert.deepEqual((await f.controller.open()).assistantSessionIds,['assistant','legacy']);
+ }
+ const saved=JSON.parse(await readFile(join(f.dir,'assistant','controller.json'),'utf8'));
+ assert.equal(Object.hasOwn(saved,'assistantSessionIds'),false,'open projection never changes ledger format');
+});
+
+
+test('new assistant open includes identity routing without persisting the projection', async t => {
+ const f=await fixture(t,{version:1,sessions:[],registrations:[],reports:[]});
+ const opened=await f.controller.open();
+ assert.deepEqual(opened,{sessionId:'assistant',assistantSessionIds:['assistant']});
+ const saved=JSON.parse(await readFile(join(f.dir,'assistant','controller.json'),'utf8'));
+ assert.deepEqual(saved.sessions,[{sessionId:'assistant'}]);
+ assert.equal(Object.hasOwn(saved.sessions[0],'assistantSessionIds'),false);
 });

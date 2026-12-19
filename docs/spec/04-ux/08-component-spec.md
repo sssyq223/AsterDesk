@@ -4429,3 +4429,14 @@ observable. Status-read retry and interrupted-task manual hand-back live in the
 details, preserving the exact original owner, message and turn guards. Opening
 or closing details neither re-dispatches work nor changes task acceptance,
 permissions, receipt polling, cancellation or persisted history semantics.
+
+
+### Assistant entry during delegated work
+
+Routing to the newest preexisting unread reply/report uses the registered identity
+list returned by assistant open, not a second queued work snapshot. A slow task
+scheduler or failed background overview refresh must not delay transcript
+selection. Worker/unknown IDs never become assistant destinations. Keep the
+navigation-intent and restart fences, snapshot unread IDs before opening, and
+acknowledge reports only after successful transcript load. New arrivals remain
+unread; switching elsewhere during open prevents late navigation or acknowledgement.

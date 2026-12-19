@@ -8628,3 +8628,19 @@ the latest destination. These assertions measure work counts, not device FPS.
 - 点击先打开任务详情，再通过“查看执行会话”进入普通工作会话。模型、状态重读、停止及精确任务手动转交仅在详情中出现。停止须确认，取消不发请求；重复确认不会重复停止，失败提示可恢复。
 - 运行 `apps/desktop/test/assistant-work-details-browser.test.mjs`：验证真实卡片、详情、回执读取器和 Store 动作，只替换 preload IPC。覆盖打开、关闭、焦点返回、Escape/Tab、停止成功与失败、不可用回执重读、执行会话导航、原始所属会话/消息/轮次的手动转交保护，以及切换会话后关闭嵌套弹窗、忽略迟到停止结果。桌面及 390px 无横向溢出；默认字号标题区不高于 56px 且无分隔线，关闭图标具备名称，状态位于任务标题之前，信息面板分组并突出主要执行入口。无效或不匹配回执的时间隐藏，已结束任务不伪造耗时。
 - 不调用真实模型，不启动或附加用户运行实例；打包应用验收另行执行。
+
+
+### Assistant-entry scheduler isolation
+
+- Hold a controller tick in collaboration drain; open the loaded assistant and
+  verify its registered identity list returns before releasing the tick.
+- With unread reports for an older registered assistant and a worker, click the
+  assistant entry while the full snapshot is held or unavailable. Begin loading
+  the correct registered transcript and finish opening before releasing the
+  snapshot; acknowledge only that identity's reports present at click time.
+- Cancel navigation before open resolves: no late transcript selection or read.
+  Preserve legacy open-response fallback, cold creation, warm reopening, restart
+  fencing, and independent response arrays without changing the ledger format.
+- Automated coverage: sidebar-session-selection.test.mjs, assistant-controller.test.mjs
+  and assistant-restart-controller.test.mjs. All fixtures are isolated and use
+  synthetic Host/model edges rather than the user's running instance or paid APIs.

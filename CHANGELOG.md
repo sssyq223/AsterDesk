@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep assistant entry responsive during delegated work by routing unread reports
+  from the verified open response rather than a queued full work snapshot.
+
 - Retry persisted scheduled-task notices without rerunning work.
 - Keep recurring reminders alive after a failed occurrence and allow safe retry
   without changing the original message content or repeat settings. Progress

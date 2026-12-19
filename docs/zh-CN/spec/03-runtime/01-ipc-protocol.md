@@ -1840,3 +1840,14 @@ unchanged. See [provider configuration](12-provider-config-schema.md).
 会话 create/configure IPC 接受可选布尔 `fastMode`，摘要可包含该值。旧 Host
 缺省并保持关闭。Main 启动时结合开关与 `ModelBinding.fastModeAllowed`。
 新增字段保持 protocol v11，Rust 存储升级 v28。拒绝用本地命令更改远程会话。
+
+
+### Assistant open identity projection
+
+The existing assistant-open IPC returns { sessionId, projectPath?, assistantSessionIds? }.
+Current Main includes a detached list of registered assistant session IDs on both
+cold and warm opens. The response follows the existing Host validation and restart
+fence; it does not wait for a full scheduled-work snapshot. It adds no task data,
+new permission, persisted field or model call. Older consumers ignore the extra
+field; a renderer receiving an older response without the field retains the
+existing authoritative snapshot fallback for cross-identity unread routing.

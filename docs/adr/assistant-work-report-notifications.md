@@ -94,3 +94,17 @@ is migrated or rewritten.
 
 Deletion/reopen, read-state retention, clear/cascade/runtime and boot pruning,
 snapshot-write rollback, and rejected app-settings provenance have focused tests.
+
+
+## Amendment: Assistant-entry identity projection
+
+Unread routing previously needed a full controller snapshot after opening the
+primary assistant. That snapshot shares the task scheduler queue, so a slow drain
+prevented transcript selection even though open itself had a safe fast path.
+Return registered identity IDs alongside the existing open result instead. This
+reuses the controller-owned source and restart fence without weakening ownership
+or moving scheduling to the renderer. Making the full snapshot concurrent would
+risk task-state consistency; skipping older-identity notifications would change
+the unread destination contract. The additive response keeps old consumers valid
+and leaves a snapshot fallback for older Main responses. Full overview snapshots
+remain serialized; response lists are detached and are never persisted.

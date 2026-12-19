@@ -109,6 +109,10 @@ export function createAssistantController(deps: AssistantControllerDependencies)
   let state: State = { version: 1, sessions: [], registrations: [], reports: [] }, loaded = false, restartDepth = 0;
   let tail: Promise<unknown> = Promise.resolve(), timer: ReturnType<typeof setTimeout> | undefined, stopped = false;
   const serial = <T>(fn: () => Promise<T>): Promise<T> => { const result = tail.then(fn); tail = result.catch(() => undefined); return result; };
+  // Identity routing must not wait for the task scheduler's full snapshot.
+  const openedAssistant = (entry: State["sessions"][number]) => ({
+    ...entry, assistantSessionIds: state.sessions.map(session => session.sessionId),
+  });
   async function loadState() {
     if (loaded) return;
     try {
@@ -729,7 +733,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
           if (value.session && restartDepth === 0 && state.primarySessionId === existing.sessionId) {
             await host().call("session.assistant.register", { sessionId: existing.sessionId });
             if (restartDepth === 0 && state.primarySessionId === existing.sessionId) {
-              return existing;
+              return openedAssistant(existing);
             }
           }
         }
@@ -737,11 +741,11 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       return serial(async () => {
         await load();
         const existing = state.sessions.find(s => s.sessionId === state.primarySessionId);
-        if (existing) { const value = await host().call<{ session?: { id: string } }>("session.get", { id: existing.sessionId, messageLimit: 1, contentLimit: 1 }); if (value.session) { await host().call("session.assistant.register", {sessionId:existing.sessionId}); return existing; } throw Error("助手会话已被删除；请先处理关联任务，暂不自动创建替代会话"); }
+        if (existing) { const value = await host().call<{ session?: { id: string } }>("session.get", { id: existing.sessionId, messageLimit: 1, contentLimit: 1 }); if (value.session) { await host().call("session.assistant.register", {sessionId:existing.sessionId}); return openedAssistant(existing); } throw Error("助手会话已被删除；请先处理关联任务，暂不自动创建替代会话"); }
         const { session } = await host().call<{ session: { id: string } }>("session.create", { title: "个人助手", mode: "agent", permissionMode: "ask" });
         if (!session?.id) throw Error("创建助手会话失败");
         await host().call("session.assistant.register", {sessionId:session.id});
-        const next = structuredClone(state), entry = { sessionId: session.id }; next.primarySessionId = session.id; next.sessions.push(entry); await save(next); deps.changed(); return entry;
+        const next = structuredClone(state), entry = { sessionId: session.id }; next.primarySessionId = session.id; next.sessions.push(entry); await save(next); deps.changed(); return openedAssistant(entry);
       });
     },
     create: (raw: Input) => serial(async () => {

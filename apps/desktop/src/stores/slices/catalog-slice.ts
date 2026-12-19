@@ -405,7 +405,11 @@ export function createCatalogSlice({
         if (unreadAtOpen.every((item) => item.sessionId === source.sessionId)) {
           unread = unreadAtOpen;
         } else {
-          const identity = await api.assistantSnapshot();
+          // Open already fences restarts and returns the registered identities.
+          // Keep the snapshot fallback only for older Main/preload contracts.
+          const identity = source.assistantSessionIds
+            ? { primarySessionId: source.sessionId, sessions: source.assistantSessionIds.map(sessionId => ({ sessionId })) }
+            : await api.assistantSnapshot();
           if (!sessionRuntime.navigationIntentIsCurrent(intent)) return;
           syncAssistantSessionIds(identity);
           unread = unreadAssistantMessages(unreadAtOpen, assistantIdentityIds(identity));
