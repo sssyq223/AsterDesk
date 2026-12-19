@@ -540,3 +540,30 @@ test("team plan operations derive identity from the active plugin turn", async (
   assert.equal(methodCalls(host,"team.plan.read")[0].params.sourceSessionId,"source-session");
   await assert.rejects(service.invoke({operation:"team/plan/read",source:"plugin",args:[{}]}));
 });
+
+test("a team report waits in the Host outbox and starts once after admission", async () => {
+  const message = sessionMessage({ targetSessionId: "leader", notifyOnCompletion: false,
+    teamContext: { teamId: "leader", depth: 0 } });
+  let ready = false;
+  let starts = 0;
+  const host = createHost("team-report", method => {
+    if (method === "team.member.send") return { dispatch: message };
+    if (method === "session.collaboration.message") return { message };
+    if (method === "session.collaboration.pending") return { messages: ready && message.status === "queued" ? [message] : [] };
+    return {};
+  });
+  const bridge = { queue: { list: () => [] }, agentHost: { startTurn: async () => {
+    starts += 1; message.status = "running"; return { turn: { status: "running" } };
+  } } };
+  const { service } = createService({ host, bridge, activeTurns: { "source-session": "turn-1" } });
+  const result = await service.invoke({ operation: "team/member/send", source: "plugin",
+    args: [{ targetMemberId: "leader-member", text: "Verified artifact", idempotencyKey: "result" }],
+    pluginContext: { pluginId: "demo-plugin", sessionId: "source-session", turnId: "turn-1", invocationId: "i" } });
+  assert.equal(result.delivery.delivery, "queued");
+  assert.equal(starts, 0);
+  assert.equal(methodCalls(host, "session.collaboration.fail").length, 0);
+  ready = true;
+  await service.drain();
+  await service.drain();
+  assert.equal(starts, 1);
+});

@@ -156,12 +156,15 @@ pub fn create_member(
         )?;
         let mut dispatch = crate::session_collaboration::send_team_record(
             db,
-            plugin_id,
-            &input.source_session_id,
-            &input.source_turn_id,
+            MessageAuthor {
+                plugin_id,
+                source_session_id: &input.source_session_id,
+                source_turn_id: &input.source_turn_id,
+            },
             &created.id,
             content,
             &create_key,
+            true,
         )?;
         record_dispatch_budget(
             db,
@@ -206,12 +209,7 @@ pub fn create_member(
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-struct MessageAuthor<'a> {
-    plugin_id: &'a str,
-    source_session_id: &'a str,
-    source_turn_id: &'a str,
-}
+use crate::session_collaboration::TeamMessageAuthor as MessageAuthor;
 #[derive(Clone, Copy, PartialEq)]
 enum MessagePurpose {
     Question,
@@ -355,12 +353,15 @@ fn send_member(
         }
         let mut dispatch = crate::session_collaboration::send_team_record(
             db,
-            plugin_id,
-            source_session_id,
-            source_turn_id,
+            MessageAuthor {
+                plugin_id,
+                source_session_id,
+                source_turn_id,
+            },
             &target,
             &text,
             &dispatch_key,
+            source.depth == 0,
         )?;
         record_dispatch_budget(
             db,

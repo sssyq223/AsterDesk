@@ -18048,3 +18048,18 @@ cyclic dependencies, restart, permanent deletion and atomic dispatch rollback.
 Plugin tests cover schema and gateway identity. No real provider is contacted.
 This verifies coordination and shared file permissions, not model compliance
 with task dependencies or semantic task completion.
+
+#### E2E-TEAM-wake
+
+Run `node scripts/e2e-team-wake.mjs` against the built Host in an isolated
+profile. Create two members, hand work from the first to the second, send the
+second member's result to the Leader before that member settles, and verify
+early claims are rejected. Settle the work, reopen the Host, and admit exactly
+one Leader turn across result messages and completion receipts. Complete the
+summary and replay settlement; no second Leader turn or reverse callback to
+either member may be eligible. Room evidence remains readable. Host
+tests additionally cover standalone questions, independent human rounds and
+sibling failures. Main-service tests verify unready reports stay in the Host
+outbox and later drain once without failed or duplicate runtime admission.
+Runtime regressions distinguish an unfinished/denied wait, which yields, from
+a completed wait with all results ready, which must continue to the answer.

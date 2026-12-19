@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fix duplicate team Leader wakes by grouping task reports and completion
+  receipts through Host-recorded handoffs, and stop reverse completion
+  callbacks from a Leader summary to its reporting member.
+
 - Publish a versioned shared team plan through SessionTask. Validate member IDs
   and dependencies, retry notifications safely and pass project-relative
   artifact references between tasks without changing file permissions.

@@ -53,6 +53,19 @@ pub(super) fn callback(db: &Database, message: &Message) -> Result<Option<Messag
     if !message.notify_on_completion || message.kind == "completion" {
         return Ok(None);
     }
+    // Member exchanges belong to the room. Legacy queued messages may still
+    // request acknowledgements; do not restart their member senders.
+    let member_exchange: bool = db.conn().query_row(
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM ({}) WHERE message_id=?1)",
+            crate::team_conversations::wake::MEMBER_EXCHANGES_SQL
+        ),
+        [&message.id],
+        |r| r.get(0),
+    )?;
+    if member_exchange {
+        return Ok(None);
+    }
     let key = format!("completion:{}", message.id);
     if let Some(existing) =
         repository::existing(db, &message.plugin_id, &message.target_session_id, &key)?
@@ -265,6 +278,22 @@ pub(super) fn cancel(db: &Database, input: &Value) -> Result<Value> {
 /// also survive. Normal turn_queue rows remain held by Agent Host.
 pub fn recover(db: &Database) -> Result<()> {
     let tx = db.conn().unchecked_transaction()?;
+    // Consume unclaimed acknowledgements produced by older versions, retaining
+    // the receipt and original result. Never interrupt a claimed execution.
+    db.conn().execute(
+        &format!(
+            "UPDATE session_collaboration_messages AS receipt SET status='cancelled',updated_at=?1
+         WHERE receipt.kind='completion' AND receipt.status='queued' AND receipt.turn_id IS NULL
+           AND EXISTS(SELECT 1 FROM team_dispatches d
+             JOIN session_collaboration_messages original ON original.id=d.message_id
+             WHERE d.message_id=receipt.reply_to_message_id AND d.message_id IN ({})
+               AND d.plugin_id=receipt.plugin_id AND original.plugin_id=d.plugin_id
+               AND original.source_session_id=receipt.target_session_id
+               AND original.target_session_id=receipt.source_session_id)",
+            crate::team_conversations::wake::MEMBER_EXCHANGES_SQL
+        ),
+        [now_ms()],
+    )?;
     // Snapshot only newly interrupted operations before inserting any callbacks.
     let interrupted = db.conn()
         .prepare_cached(&format!("{} WHERE status='running'

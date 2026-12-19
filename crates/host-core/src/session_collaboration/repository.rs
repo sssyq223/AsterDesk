@@ -197,18 +197,21 @@ pub fn pending_callbacks(db: &Database, session_id: Option<&str>) -> Result<Vec<
     // requests (including peer requests) settle. A fresh user mention must
     // still reach its recipient while the Leader or other members are busy.
     let pending_work = crate::team_conversations::PENDING_MEMBER_WORK_SQL;
+    let routes = crate::team_conversations::wake::ROUTES_SQL;
+    let wakes = crate::team_conversations::wake::WAKES_SQL;
     let mut statement = db.conn().prepare_cached(&format!(
-        "WITH leader_callbacks AS (
-            SELECT receipt.id, d.team_session_id,
-                   ROW_NUMBER() OVER (PARTITION BY d.team_session_id ORDER BY receipt.created_at, receipt.rowid) AS position
+        "WITH RECURSIVE {routes}, {wakes}, leader_callbacks AS (
+            SELECT receipt.id, route.team_session_id,
+                   ROW_NUMBER() OVER (PARTITION BY route.team_session_id ORDER BY receipt.created_at, receipt.rowid) AS position
             FROM session_collaboration_messages receipt
-            JOIN team_dispatches d ON d.message_id=receipt.reply_to_message_id
-              AND d.team_session_id=receipt.target_session_id
-            WHERE receipt.kind='completion' AND receipt.status='queued'
+            JOIN leader_wake_routes route ON route.id=receipt.id
+            WHERE receipt.status='queued'
         )
         {SELECT}
         WHERE status='queued' AND (?1 IS NULL OR target_session_id=?1)
-        AND ((kind='completion' AND NOT EXISTS (
+        AND (((kind='completion' OR EXISTS (
+            SELECT 1 FROM leader_callbacks c WHERE c.id=session_collaboration_messages.id
+        )) AND NOT EXISTS (
             SELECT 1 FROM leader_callbacks c
             WHERE c.id=session_collaboration_messages.id AND (
               c.position>1 OR EXISTS (SELECT 1 FROM turns t WHERE t.session_id=c.team_session_id AND t.status='running')
@@ -216,11 +219,12 @@ pub fn pending_callbacks(db: &Database, session_id: Option<&str>) -> Result<Vec<
             )
         )) OR (kind='message' AND EXISTS (
             SELECT 1 FROM team_dispatches d WHERE d.message_id=session_collaboration_messages.id
-              AND d.source_session_id=d.team_session_id AND (
+              AND ((d.source_session_id=d.team_session_id AND (
                 d.source_turn_id GLOB 'user:*' OR EXISTS(
                     SELECT 1 FROM kv notice WHERE notice.ns='team.plan.notifications.v1'
                     AND notice.key=session_collaboration_messages.id
-                ))
+                ))) OR (session_collaboration_messages.target_session_id=d.team_session_id
+                  AND NOT EXISTS (SELECT 1 FROM leader_wake_routes r WHERE r.id=d.message_id)))
         ) AND NOT EXISTS (
             SELECT 1 FROM turn_queue q WHERE q.session_message_id=session_collaboration_messages.id
         )))

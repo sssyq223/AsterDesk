@@ -44,25 +44,24 @@ pub(crate) fn dispatch_context(
     db: &Database,
     message: &Message,
 ) -> Result<Option<TeamMemberRuntimeContext>> {
-    // Only a Host-created callback for this team's own dispatch can restore
-    // the Leader context. A generic session completion carries no team data.
+    // Reports and receipts use the same Host-recorded task ancestry, including
+    // peer handoffs. Generic messages cannot acquire a team role from prose.
+    if let Some((team, turn)) = super::wake::source_round(db, message)? {
+        let mut context = leader_context_for_round(db, &team, turn.strip_prefix("user:"))?;
+        if let Some(context) = context.as_mut() {
+            let failures = super::wake::failure_context(db, &team, &turn)?;
+            if !failures.is_empty() {
+                context.discussion = format!("{failures}{}", context.discussion)
+                    .chars()
+                    .take(MAX_CONTEXT_DISCUSSION_CHARS)
+                    .collect();
+                context.addressed_summary = false;
+            }
+        }
+        return Ok(context);
+    }
     if message.kind == "completion" {
-        let source_turn = db.conn().query_row(
-            "SELECT d.source_turn_id FROM team_dispatches d
-             JOIN session_collaboration_messages original ON original.id=d.message_id
-             JOIN session_collaboration_messages receipt ON receipt.reply_to_message_id=d.message_id
-             WHERE receipt.id=?1 AND receipt.kind='completion' AND receipt.plugin_id=d.plugin_id
-               AND receipt.target_session_id=?2 AND d.team_session_id=?2 AND d.source_session_id=?2
-               AND original.target_session_id=receipt.source_session_id AND original.notify_on_completion=1",
-            params![message.id, message.target_session_id], |row| row.get::<_, String>(0)).optional()?;
-        let Some(turn) = source_turn else {
-            return Ok(None);
-        };
-        return leader_context_for_round(
-            db,
-            &message.target_session_id,
-            turn.strip_prefix("user:"),
-        );
+        return Ok(None);
     }
     let target = db
         .conn()

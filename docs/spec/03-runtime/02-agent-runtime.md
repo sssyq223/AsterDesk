@@ -1348,16 +1348,31 @@ The Host creates no directory and grants no file permission. Existing
 authorized tools own reads and writes. Plans without a project have no artifact
 paths. Namespacing prevents cross-team and Windows case/reserved-name collisions.
 
-A team completion claim repeats the pending-work admission check inside its
-transaction. Claiming a receipt consumes other queued, unclaimed completion
-wakes from the same Leader source turn. Original member deliveries and their
-results remain queryable. Separate user questions retain separate wakes.
+A team result claim repeats the pending-work admission check inside its
+transaction. Host-recorded dispatch ancestry groups member-to-Leader result
+messages and completion receipts, including results reached through peer
+handoffs, by their originating Leader turn or addressed user question. Admit
+one result after member work settles and atomically consume redundant queued,
+unclaimed wakes in that group. Original deliveries, results and room entries
+remain queryable. Failed, cancelled and interrupted work remains explicit in
+the Leader context. Separate user questions retain separate wakes. Standalone
+member messages without dispatch ancestry remain independently deliverable.
+Main leaves an unready result in the Host outbox without creating an Agent
+queue entry or marking admission as failed. Member-origin discussion exchanges use
+the room timeline for results and do not request reverse acknowledgement
+callbacks. Settlement also honors this rule for legacy queued exchanges, so
+neither peer handoffs nor the Leader's final answer restart their senders.
+Startup consumes unclaimed legacy member acknowledgements without removing
+their receipt or original evidence; claimed executions are never interrupted.
+Explicit member-created worker delegations retain completion callbacks to
+their owning member; they are not acknowledgement messages.
 A Leader may not send another member message while its prior delivery to that
 member is queued or running. Idempotent retries retain the original receipt.
-A team Leader yields after SessionTask.wait returns or a coordination tool
+A team Leader yields after an unfinished SessionTask.wait or a coordination tool
 fails, including permission denial, unless input is queued. Completion
 notifications resume it after members settle. Ordinary session coordination
-keeps its existing behavior.
+keeps its existing behavior. A successful wait with every result ready lets
+the Leader read the artifacts and finish its answer in the same turn.
 On a Host-verified completion addressed to the Leader, the runtime reminds the
 Leader to identify the current round's user question in the projected discussion
 and check its requested answer length and format before publishing a summary.

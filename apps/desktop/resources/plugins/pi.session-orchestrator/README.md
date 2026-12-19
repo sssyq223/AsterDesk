@@ -92,6 +92,18 @@ authorization. Host-generated completion notices never request another notice.
 | `accept(sessionId|sessionIds, messageId?, note?)` | Stores review metadata for an exact completed delivery. |
 | `cancel(sessionId, messageId?)` | Cancels collaboration work without deleting the session. |
 
+Member-origin team discussion exchanges publish their results in the room without waking
+the sender for an automatic acknowledgement. A result sent to the Leader can
+remain queued until dispatched member work settles. Finish the member turn
+after reporting; do not wait for the Leader to acknowledge that report. The
+Host groups reports and completion receipts by dispatch ancestry, including
+peer handoffs, and admits one Leader continuation per originating round.
+Independent human questions remain separate. A timed-out team wait yields to
+the outbox; a wait with all results ready lets the Leader continue reading
+artifacts and finish the summary in its current turn.
+Explicitly creating a worker still delivers its completion to the member
+that owns the delegation.
+
 `result.ready` means the host has settled the delivery, including failure,
 cancellation, or interruption. Successful work requires
 `message.status === "completed"`. For push mode, avoid polling the same delivery:

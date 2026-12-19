@@ -126,24 +126,34 @@ pub(crate) fn send_record(
     send_record_with_hops(db, input, target, kind, None)
 }
 
-/// Persist a queued collaboration delivery from an already Host-validated team
-/// member. The caller owns the surrounding transaction and team authorization.
+/// Identity already validated by the team domain's active-turn boundary.
+pub(crate) struct TeamMessageAuthor<'a> {
+    pub plugin_id: &'a str,
+    pub source_session_id: &'a str,
+    pub source_turn_id: &'a str,
+}
+
+/// Persist inside the caller's transaction; team membership owns callback policy.
 pub(crate) fn send_team_record(
     db: &Database,
-    plugin_id: &str,
-    source_session_id: &str,
-    source_turn_id: &str,
+    author: TeamMessageAuthor<'_>,
     target_session_id: &str,
     text: &str,
     idempotency_key: &str,
+    notify_on_completion: bool,
 ) -> Result<Message> {
+    let TeamMessageAuthor {
+        plugin_id,
+        source_session_id,
+        source_turn_id,
+    } = author;
     let input = json!({
         "pluginId": plugin_id,
         "sourceSessionId": source_session_id,
         "sourceTurnId": source_turn_id,
         "content": text,
         "idempotencyKey": idempotency_key,
-        "notifyOnCompletion": true
+        "notifyOnCompletion": notify_on_completion
     });
     send_record(db, &input, target_session_id, "message")
 }

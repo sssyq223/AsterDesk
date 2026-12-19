@@ -187,7 +187,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
   async function dispatch(message: SessionCollaborationMessage, signal?: AbortSignal, durableTask = false, steer = false): Promise<SessionCollaborationDelivery> {
     const existing = dispatching.get(message.id);
     if (existing) return existing;
-    const operation = (async () => {
+    const operation = (async (): Promise<SessionCollaborationDelivery> => {
       const host = requireHost();
       try {
         checkCurrent(host, signal);
@@ -197,6 +197,15 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
         checkCurrent(host, signal);
         if (!current) fail("NOT_FOUND", "Session message not found");
         if (current.status !== "queued") return delivery(current);
+        if (current.teamContext?.depth === 0 && current.targetSessionId === current.teamContext.teamId) {
+          const pending = await host.call<{ messages: SessionCollaborationMessage[] }>(
+            "session.collaboration.pending", { sessionId: current.targetSessionId },
+          );
+          checkCurrent(host, signal);
+          if (!pending.messages.some((item) => item.id === current.id)) {
+            return { ...delivery(current), delivery: "queued" };
+          }
+        }
         const bridge = deps.getBridge();
         if (!bridge || !deps.getSidecar()) fail("HOST_UNAVAILABLE", "The Agent runtime is unavailable");
         const queued = bridge.queue.list(current.targetSessionId).find((entry) => entry.sessionMessageId === current.id);

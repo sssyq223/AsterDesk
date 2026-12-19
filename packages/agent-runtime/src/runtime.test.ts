@@ -4489,7 +4489,9 @@ describe("DesktopAgentRuntime team-scoped role context", () => {
     }
   });
 
-  it.each([false, true])("yields a team Leader after waiting or a denied coordination call (%s)", async (denied) => {
+  it.each(["waiting", "denied", "ready"])("continues a team Leader only after a completed wait (%s)", async (outcome) => {
+    const denied = outcome === "denied";
+    const ready = outcome === "ready";
     const runtime = createRuntime();
     const agent = runtime["agent"];
     const handle = runtime["handleAgentEvent"].bind(runtime);
@@ -4500,7 +4502,8 @@ describe("DesktopAgentRuntime team-scoped role context", () => {
       });
       await handle({ type: "tool_execution_end", toolCallId: "wait", toolName:"plugin_pi_session_orchestrator_SessionTask", isError: denied,
         result: { content: [{ type: "text", text: denied ? "Permission denied" : "Waiting" }],
-          details: denied ? undefined : { action: "wait", timedOut: true }, isError: denied } });
+            details: denied ? undefined : { action: "wait", timedOut: !ready,
+              ...(ready ? { results: [{ ready: true, message: { status: "completed" } }] } : {}) }, isError: denied } });
       runtime["activeToolCalls"].set("status", {
         toolName: "plugin_pi_session_orchestrator_SessionTask", startedAt: Date.now(),
         args: { action: "status" },
@@ -4512,7 +4515,7 @@ describe("DesktopAgentRuntime team-scoped role context", () => {
         context: {systemPrompt:agent.state.systemPrompt,messages:agent.state.messages,tools:agent.state.tools},
         newMessages: [],
         toolResults: [{role:"toolResult",toolCallId:"wait",content:[{type:"text",text:"waiting"}],timestamp:Date.now(),toolName: "plugin_pi_session_orchestrator_SessionTask", isError: denied}],
-      })).toBe(true);
+      })).toBe(!ready);
     });
     try {
       await runtime.prompt({text:"Review",teamContext:{...teamContext,teamId:"session-1",depth:0}}, "user", "turn");

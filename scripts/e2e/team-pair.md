@@ -376,3 +376,109 @@ production Host and tools in scripts/e2e-team-plan.mjs.
 
 Raw evidence remains in the isolated QA directory as plan-live-initial.json
 and plan-live-confirmed.json. No data from the user's running desktop was used.
+
+## Result and receipt coalescing on 2026-12-19 UTC
+
+The user's isolated shared-plan test reproduced two automatic Leader wakes and
+two final summaries for one question. A member's explicit result message
+started the Leader independently of queued completion receipts. Finishing that
+Leader turn also generated a reverse acknowledgement that restarted a member.
+
+The fix follows Host-recorded dispatch ancestry, including peer handoffs, to
+group reports and receipts by the originating Leader turn or human question.
+Admission waits for outstanding member work and consumes redundant queued
+wakes transactionally. Original evidence remains readable. Member-origin team
+messages no longer request automatic acknowledgement turns. Standalone member
+questions and distinct human rounds retain independent admission.
+
+A first live intermediate candidate exposed an additional failure: one Leader
+continuation called wait on an already completed result, and the unconditional
+wait boundary ended the turn without an answer. That trial consumed 658,163
+tokens and produced no visible Leader summary. It is a failed trial, not a
+passing length-limit result. The runtime now yields only for unfinished waits
+or denied coordination calls; an explicit ready result continues to the answer.
+
+The final live trial used a fresh team in a separate Windows QA instance,
+`cn:deepseek-v4.1-flash`, thinking configured off, and auto permission mode.
+It submitted the identical 1,795-byte synthetic prompt through a pasted-file
+reference. Both members called readTeamPlan. The producer wrote evidence.json;
+the reviewer eventually consumed the queued handoff, read the file, recomputed
+17 and 85%, and wrote review.md. The Leader's continuation called wait once,
+received ready results, then actually read both files and answered correctly.
+
+| Observation | User's pre-fix run | Final live candidate |
+| --- | ---: | ---: |
+| Leader automatic continuation turns | 2 | 1 |
+| Visible Leader final replies | 2 | 1 |
+| Final reply Unicode characters, cap 120 | 87 and 83 | 72 |
+| All team execution turns | 10 | 7 |
+| Non-cached input tokens | 285,650 | 201,765 |
+| Cache-read tokens | 575,232 | 589,696 |
+| Output tokens, reasoning included | 12,692 | 10,294 |
+| Total tokens | 873,574 | 801,755 |
+| Leader total tokens across all its requests | 171,263 | 201,430 |
+
+The final Leader continuation used 116,498 tokens across wait, file reading and
+the answer. All 39 provider responses in the final team used the intended model.
+The final team took 119.341 seconds from first Host turn start to final end.
+No member turn began after the Leader continuation started, and no reverse
+member callback remained eligible. Host turn usage JSON totals match all
+assistant usage rows at 801,755 tokens. Reasoning is a subset of output and is
+not added a second time. Cached token counts are not a monetary cost estimate.
+
+The final total is 8.2% below the earlier observation, but this is not a
+controlled token-efficiency benchmark. The earlier run included an aborted
+initial Leader turn, project paths differ, provider caching varies, and model
+tool choices are nondeterministic. In particular, fewer wakes did not lower
+the Leader's own total in this pair. Producer and reviewer still spent 600,325
+tokens across 31 provider responses, including late plan acknowledgements and
+dependency waiting. Those are remaining optimization targets. Both new live
+trials together consumed 1,459,918 tokens, including cached input.
+
+Evidence is kept outside the repository under
+`C:/Users/LENOVO/AppData/Local/AsterDesk-Isolated-Test/wake-live-1797646415945/`:
+`intermediate-audit.json`, `intermediate-events.json`, `final-audit.json`,
+`final-events.json`, the isolated transcripts and the two produced files.
+The final live runnable artifacts were identified by SHA-256:
+
+- Host: `18af2c4a91949962dd9effef4546b8d0027b2b4e0a0d273b77ada6fc1997c99e`
+- Runtime: `5d88d401c4654a0bfd28f1324b97999971caaf44bd9f3cbd86046a476b643c04`
+- Main: `b11aaf4afa7f5e115ec529185b17520053bf1657fef819f26b558c1b7c7874e9`
+
+Startup-only cleanup of already queued acknowledgements from older versions
+and preservation of callbacks for explicit member-created worker delegations
+were completed after this live run. Neither changes the tested two-member
+exchange path or model input. Dedicated Host regressions and final candidate
+E2E cover these additional paths. No user desktop process or original test
+transcript was reset.
+
+### Presentation follow-up, source review only
+
+AsterDesk currently refreshes the room's persisted entries on message_end,
+tool_end and agent_end. It has no live member-text projection, which explains
+why member messages appear as complete blocks. Reusing a single Agent's
+elapsed-time/step presentation also hides who currently owns the activity.
+
+Rovai's ConversationRunPresence renders an identity-bearing conversation
+bubble for each run, links to execution details and derives an activity preview
+from real text deltas or tool activity. See
+[presence rendering](https://github.com/murray17/rovai-ai/blob/d47232be94ec221f0897ad44db0ef5cf748ec82b/apps/desktop/src/renderer/src/ConversationRunPresence.tsx)
+and its
+[delta regression](https://github.com/murray17/rovai-ai/blob/d47232be94ec221f0897ad44db0ef5cf748ec82b/apps/desktop/src/renderer/src/conversation-run-presence.test.ts).
+
+Linger keeps agent activity in a separate status dock above the composer, with
+rotating activity lines and an action to inspect activity. Its timeline has
+separate live-reply rows for voice. Its streaming-capable bubble deliberately
+avoids locking width while text grows. This source review does not establish
+universal per-token streaming for all ordinary room messages. See
+[message timeline](https://github.com/simplexai-labs/linger/blob/b348e5075dec975d8378f0104e4090b4af04c4d0/apps/web/src/features/rooms/chat/message-timeline.tsx)
+and
+[bubble sizing](https://github.com/simplexai-labs/linger/blob/b348e5075dec975d8378f0104e4090b4af04c4d0/apps/web/src/features/rooms/chat/message-bubble.tsx).
+
+Recommended follow-up: give each active member a stable named bubble, show
+animated dots and the actual waiting/tool state until public answer text
+arrives, stream only real text deltas into that bubble, then reconcile it with
+the persisted message by session/turn/message identity. Keep duration, steps,
+tools and reasoning in expandable execution details. Retries update the same
+state rather than creating another bubble or resetting the room clock. Do not
+simulate text that the model has not sent. This change does not implement the UI.

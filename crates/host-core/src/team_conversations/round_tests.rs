@@ -470,3 +470,225 @@ fn leader_cannot_send_a_reminder_while_member_work_is_pending() {
     )
     .is_ok());
 }
+
+#[test]
+fn task_reports_and_receipts_share_one_leader_wake_without_replying_to_members() {
+    let (_dir, db, team, turn) = setup();
+    let producer = invite(&db, &team, &turn, "Producer");
+    let reviewer = invite(&db, &team, &turn, "Reviewer");
+    let producer_turn = claim(&db, &producer.dispatch);
+    let reviewer_turn = claim(&db, &reviewer.dispatch);
+    let leader = get(&db, &team, None, None).unwrap().members[0].id.clone();
+    let (_, report) = send_member_message(
+        &db,
+        PLUGIN,
+        &reviewer.dispatch.target_session_id,
+        &reviewer_turn,
+        &leader,
+        "Verified artifact",
+        "report",
+    )
+    .unwrap();
+    finish(&db, &turn);
+    assert!(collaboration::begin_turn(&db, &team, &report.id, None, None).is_err());
+    finish(&db, &producer_turn);
+    assert_eq!(pending(&db, &team), 0);
+    finish(&db, &reviewer_turn);
+    assert_eq!(pending(&db, &team), 1);
+    let callback = next_delivery(&db, &team);
+    let resumed = claim(&db, &callback);
+    let reply = serde_json::from_value(json!({
+        "id": Uuid::new_v4().to_string(), "role": "assistant", "content": "Verified",
+        "createdAt": crate::db::ms_to_ts(crate::db::now_ms()), "status":"complete"
+    }))
+    .unwrap();
+    sessions::append_message(&db, &team, &reply, Some(&resumed)).unwrap();
+    finish(&db, &resumed);
+    collaboration::settle_turn(&db, &reviewer_turn).unwrap();
+    assert_eq!(pending(&db, &team), 0);
+    assert_eq!(pending(&db, &reviewer.dispatch.target_session_id), 0);
+    assert!(
+        !collaboration::get(&db, &report.id)
+            .unwrap()
+            .unwrap()
+            .notify_on_completion
+    );
+    assert!(get(&db, &team, None, None)
+        .unwrap()
+        .entries
+        .iter()
+        .any(|e| e.text == "Verified artifact"));
+}
+
+#[test]
+fn peer_handoff_report_joins_its_original_round_and_survives_restart() {
+    let (dir, db, team, turn) = setup();
+    let producer = invite(&db, &team, &turn, "Producer");
+    let reviewer = invite(&db, &team, &turn, "Reviewer");
+    let producer_turn = claim(&db, &producer.dispatch);
+    finish(&db, &claim(&db, &reviewer.dispatch));
+    let (_, handoff) = send_member_message(
+        &db,
+        PLUGIN,
+        &producer.dispatch.target_session_id,
+        &producer_turn,
+        &reviewer.member.id,
+        "Read evidence",
+        "handoff",
+    )
+    .unwrap();
+    finish(&db, &producer_turn);
+    finish(&db, &turn);
+    let review_turn = claim(&db, &handoff);
+    let leader = get(&db, &team, None, None).unwrap().members[0].id.clone();
+    let (_, report) = send_member_message(
+        &db,
+        PLUGIN,
+        &reviewer.dispatch.target_session_id,
+        &review_turn,
+        &leader,
+        "Evidence verified",
+        "review-result",
+    )
+    .unwrap();
+    assert_eq!(
+        super::wake::source_round(&db, &report).unwrap(),
+        Some((team.clone(), turn))
+    );
+    assert_eq!(pending(&db, &team), 0);
+    finish(&db, &review_turn);
+    drop(db);
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    assert_eq!(pending(&db, &team), 1);
+    let callback = next_delivery(&db, &team);
+    assert_eq!(callback.team_context.as_ref().unwrap().depth, 0);
+    finish(&db, &claim(&db, &callback));
+    assert_eq!(pending(&db, &team), 0);
+}
+
+#[test]
+fn standalone_member_question_is_not_grouped_with_dispatched_work() {
+    let (_dir, db, team, turn) = setup();
+    let member = invite(&db, &team, &turn, "Member");
+    finish(&db, &claim(&db, &member.dispatch));
+    finish(&db, &turn);
+    finish(&db, &claim(&db, &next_delivery(&db, &team)));
+    let standalone =
+        sessions::begin_turn(&db, &member.dispatch.target_session_id, None, None).unwrap();
+    let leader = get(&db, &team, None, None).unwrap().members[0].id.clone();
+    let (_, question) = send_member_message(
+        &db,
+        PLUGIN,
+        &member.dispatch.target_session_id,
+        &standalone,
+        &leader,
+        "New independent question",
+        "independent",
+    )
+    .unwrap();
+    assert_eq!(super::wake::source_round(&db, &question).unwrap(), None);
+    assert_eq!(pending(&db, &team), 1);
+    finish(&db, &claim(&db, &question));
+    assert_eq!(pending(&db, &member.dispatch.target_session_id), 0);
+}
+
+#[test]
+fn a_successful_report_does_not_hide_a_sibling_failure() {
+    let (_dir, db, team, turn) = setup();
+    let first = invite(&db, &team, &turn, "First");
+    let failed = invite(&db, &team, &turn, "Failed reviewer");
+    let work = claim(&db, &first.dispatch);
+    let leader = get(&db, &team, None, None).unwrap().members[0].id.clone();
+    send_member_message(
+        &db,
+        PLUGIN,
+        &first.dispatch.target_session_id,
+        &work,
+        &leader,
+        "First result",
+        "result",
+    )
+    .unwrap();
+    finish(&db, &work);
+    collaboration::handle(
+        &db,
+        "session.collaboration.fail",
+        &json!({
+            "messageId": failed.dispatch.id, "error":"Review unavailable"
+        }),
+    )
+    .unwrap();
+    finish(&db, &turn);
+    let notice = next_delivery(&db, &team);
+    let context = notice.team_context.as_ref().unwrap();
+    assert!(context.discussion.contains("Failed reviewer"));
+    assert!(context.discussion.contains("failed"));
+    finish(&db, &claim(&db, &notice));
+    assert_eq!(pending(&db, &team), 0);
+    assert_eq!(
+        collaboration::get(&db, &failed.dispatch.id)
+            .unwrap()
+            .unwrap()
+            .status,
+        "failed"
+    );
+}
+
+#[test]
+fn restart_consumes_legacy_member_acknowledgements_without_losing_the_result() {
+    let (_dir, db, team, turn) = setup();
+    let member = invite(&db, &team, &turn, "Member");
+    let work = claim(&db, &member.dispatch);
+    let leader = get(&db, &team, None, None).unwrap().members[0].id.clone();
+    let (_, report) = send_member_message(
+        &db,
+        PLUGIN,
+        &member.dispatch.target_session_id,
+        &work,
+        &leader,
+        "Verified result",
+        "result",
+    )
+    .unwrap();
+    finish(&db, &work);
+    finish(&db, &turn);
+    finish(&db, &claim(&db, &next_delivery(&db, &team)));
+    db.conn().execute(
+        "INSERT INTO session_collaboration_messages
+         (id,plugin_id,source_session_id,source_title,target_session_id,target_title,kind,content,status,
+          notify_on_completion,reply_to_message_id,idempotency_key,remaining_hops,permission_ceiling,created_at,updated_at)
+         SELECT 'legacy-ack',plugin_id,target_session_id,target_title,source_session_id,source_title,
+           'completion','{}','queued',0,id,'legacy-ack',remaining_hops,permission_ceiling,created_at,updated_at
+         FROM session_collaboration_messages WHERE id=?1", [&report.id],
+    ).unwrap();
+    collaboration::recover(&db).unwrap();
+    collaboration::recover(&db).unwrap();
+    assert_eq!(
+        collaboration::get(&db, "legacy-ack")
+            .unwrap()
+            .unwrap()
+            .status,
+        "cancelled"
+    );
+    assert_eq!(pending(&db, &member.dispatch.target_session_id), 0);
+    assert!(get(&db, &team, None, None)
+        .unwrap()
+        .entries
+        .iter()
+        .any(|e| e.text == "Verified result"));
+}
+
+#[test]
+fn a_member_created_worker_still_reports_to_its_owner() {
+    let (_dir, db, team, turn) = setup();
+    let member = invite(&db, &team, &turn, "Owner");
+    let work = claim(&db, &member.dispatch);
+    let child = invite(&db, &member.dispatch.target_session_id, &work, "Child");
+    assert!(child.dispatch.notify_on_completion);
+    finish(&db, &work);
+    finish(&db, &turn);
+    finish(&db, &claim(&db, &child.dispatch));
+    assert_eq!(pending(&db, &member.dispatch.target_session_id), 1);
+    collaboration::recover(&db).unwrap();
+    assert_eq!(pending(&db, &member.dispatch.target_session_id), 1);
+}
