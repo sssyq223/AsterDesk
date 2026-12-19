@@ -135,6 +135,17 @@ export const zhTW = {
     emptyHelp: "選擇記錄查看或管理；來源對話刪除後，記憶仍保留在這裡。",
   },
   teamConversation: {
+    waitingModel: "正在等待模型回應",
+    typing: "正在輸入",
+    reconnecting: "正在重新連線",
+    waitingMembers: "正在等待成員回覆",
+    preparingResponse: "正在準備回應",
+    waitingForMembers: "等待成員加入討論",
+    discussionMode: "成員討論",
+    discussionDefaultHint: "傳送問題後，Leader 會邀請互補角色參與討論，再彙整成員意見。",
+    discussionCanvasHint: "點擊成員查看完整對話；發布共享計畫後，這裡會顯示任務畫布。",
+    memberReady: "就緒",
+
     allTasks: "全部 {{count}} 個任務",
     canvasNavigation: "畫布導覽",
     zoomOut: "縮小",

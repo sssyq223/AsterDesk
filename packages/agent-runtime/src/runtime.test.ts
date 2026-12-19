@@ -4331,6 +4331,12 @@ describe("DesktopAgentRuntime team-scoped role context", () => {
     await runtime.dispose();
   });
 
+  it("defaults a newly created team to member discussion without requiring named roles in the human prompt",async()=>{
+    const runtime=createRuntime(),agent=runtime["agent"];let seen="";
+    vi.spyOn(agent,"prompt").mockImplementation(async()=>{seen=agent.state.systemPrompt;});vi.spyOn(agent,"waitForIdle").mockResolvedValue();
+    try {await runtime.prompt({text:"How can I improve a chatbot scheduler?",teamContext:{...teamContext,teamId:"session-1",depth:0,members:[{id:"leader",name:"Leader",role:"Lead",depth:0}]}},"user","turn");expect(seen).toContain("create two complementary scoped roles");expect(seen).toContain("A Team Conversation defaults to member discussion");}finally{await runtime.dispose();}
+  });
+
   it("adds escaped team data only for the dispatched turn and removes it after completion", async () => {
     const runtime = createRuntime({ systemPrompt: "Baseline safety policy" });
     const agent = (runtime as unknown as { agent: Agent }).agent;

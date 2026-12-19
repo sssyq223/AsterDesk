@@ -1,3 +1,4 @@
+import { TeamMemberPreview } from "./TeamMemberPreview";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TeamConversation } from "@asterdesk/shared";
@@ -28,7 +29,7 @@ export function TeamProgressCard({ team, roundId, messageId }: { team: TeamConve
     const current=all?run.executions:running.length?running:ready.length?ready:run.executions.slice(-1);
     return current.map(execution=>{const identity=identities.get(execution.assigneeId);const seconds=execution.startedAt?Math.max(0,Math.floor((Date.parse(execution.endedAt??new Date(now).toISOString())-Date.parse(execution.startedAt))/1000)):0;
       return <button key={execution.id} type="button" data-execution-id={execution.id} data-status={execution.status} disabled={!identity?.trace} onClick={()=>identity?.trace&&open({...identity.trace,executionId:execution.id})}>
-        <TeamAvatar name={identity?.name??execution.assigneeId} tone={identity?.tone}/><span className="team-progress-copy"><strong>{execution.taskId} · {identity?.name}</strong></span><span className="team-progress-state">{t(`teamConversation.${execution.status}`)}<small>{t("teamConversation.metrics",{seconds,steps:execution.steps})}</small></span></button>;
+        <TeamAvatar name={identity?.name??execution.assigneeId} tone={identity?.tone}/><span className="team-progress-copy"><strong>{execution.taskId} · {identity?.name}</strong>{execution.status==="running"&&<TeamMemberPreview sessionId={execution.sessionId} since={execution.startedAt}/>}</span><span className="team-progress-state">{t(`teamConversation.${execution.status}`)}<small>{t("teamConversation.metrics",{seconds,steps:execution.steps})}</small></span></button>;
     });
   };
   return <section className="team-progress-card" data-testid="team-progress-card" data-message-id={messageId}>
@@ -43,7 +44,7 @@ export function TeamProgressCard({ team, roundId, messageId }: { team: TeamConve
       return <button type="button" key={member.id} disabled={!identity?.trace} data-status={last.status}
         onClick={() => identity?.trace && open(identity.trace)}>
         <TeamAvatar name={member.name} tone={identity?.tone} />
-        <span className="team-progress-copy"><strong>{member.name}</strong><span>{member.role}</span></span>
+        <span className="team-progress-copy"><strong>{member.name}</strong><span>{member.role}</span>{last.status==="running"&&member.sessionId&&<TeamMemberPreview sessionId={member.sessionId} since={last.startedAt}/>}</span>
         <span className="team-progress-state">{t(`teamConversation.${last.status}`)}{last.status === "running" && <span className="team-progress-dots" aria-hidden="true">…</span>}<small>{t("teamConversation.metrics", { seconds, steps: work.reduce((sum, item) => sum + item.steps, 0) })}</small>{activity && last.status === "running" ? <small>{t("teamConversation.liveActivity")}</small> : null}</span>
       </button>;
     })}

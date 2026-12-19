@@ -33,3 +33,16 @@ test('coordination payloads and tools stay out of the compact discussion while s
  const rows=exports.projectTeamProgress([{id:'tool',role:'tool',content:'Full tool args',status:'streaming',createdAt:stamp},{id:'reply',role:'assistant',content:'Verifying',status:'streaming',createdAt:stamp}],team);
  assert.equal(rows.length,1);assert.equal(rows[0].content,'Verifying');assert.equal(rows[0].role,'system');assert.equal(rows[0].discussion.leader,true);
 });
+
+
+test('Leader streams successive partial frames before its persisted final discussion entry',()=>{
+ const stamp='2026-12-19T00:00:00Z',team={id:'room',members:[{id:'leader',sessionId:'room',name:'Leader'}],entries:[],activity:[]};
+ const row={id:'live',role:'assistant',createdAt:stamp,status:'streaming'};
+ for(const content of ['先','先比较','先比较两份意见']){
+  const projected=exports.projectTeamProgress([{...row,content}],team);
+  assert.equal(projected.length,1);assert.equal(projected[0].content,content);assert.equal(projected[0].status,'streaming');
+ }
+ team.entries=[{id:'final',speakerKind:'leader',speakerMemberId:'leader',text:'先比较两份意见',createdAt:stamp}];
+ const projected=exports.projectTeamProgress([{...row,status:'complete',content:'先比较两份意见'}],team);
+ assert.equal(projected.filter(row=>row.content==='先比较两份意见').length,1);
+});

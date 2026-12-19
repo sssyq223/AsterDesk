@@ -135,6 +135,17 @@ export const zhCN = {
     emptyHelp: "选择记录查看或管理；来源会话删除后，记忆仍保留在这里。",
   },
   teamConversation: {
+    waitingModel: "正在等待模型响应",
+    typing: "正在输入",
+    reconnecting: "正在重连",
+    waitingMembers: "正在等待成员回复",
+    preparingResponse: "正在准备响应",
+    waitingForMembers: "等待成员加入讨论",
+    discussionMode: "成员讨论",
+    discussionDefaultHint: "发送问题后，Leader 会邀请互补角色参与讨论，再汇总成员意见。",
+    discussionCanvasHint: "点击成员查看完整会话；发布共享计划后，这里会显示任务画布。",
+    memberReady: "就绪",
+
     allTasks: "全部 {{count}} 个任务",
     canvasNavigation: "画布导航",
     zoomOut: "缩小",

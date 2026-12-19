@@ -2192,3 +2192,12 @@ Execution-local relative artifact names are normalized into the assigned task
 directory before validation and persistence; traversal remains invalid.
 Milestone tool receipts omit duplicate transport bodies and team discussion;
 the Host ledger and original conversations retain the full records.
+
+
+Team conversations default to member discussion for substantive new human
+questions. Leader requests two complementary roles when no suitable members
+exist, reuses suitable existing members for new questions, and publishes one
+summary within 120 Unicode characters after feedback. Greetings, control inputs,
+permission replies and explicit Leader-only requests do not require invitations.
+Member results and completion notices must not trigger another invitation cycle.
+This is scoped role guidance; tracked task execution keeps its own workflow.

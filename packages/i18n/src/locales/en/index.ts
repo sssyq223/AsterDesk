@@ -133,6 +133,17 @@ export const en = {
     emptyHelp: "Select a record to view or manage it. Memory remains available after its source conversation is deleted.",
   },
   teamConversation: {
+    waitingModel: "Waiting for model response",
+    typing: "Typing",
+    reconnecting: "Reconnecting",
+    waitingMembers: "Waiting for members",
+    preparingResponse: "Preparing response",
+    waitingForMembers: "Waiting for members to join",
+    discussionMode: "Member discussion",
+    discussionDefaultHint: "Send a question. Leader will invite complementary members to discuss it before summarizing.",
+    discussionCanvasHint: "Open a member to read the full conversation. A task canvas appears when a shared plan is published.",
+    memberReady: "Ready",
+
     allTasks: "All {{count}} tasks",
     canvasNavigation: "Canvas navigation",
     zoomOut: "Zoom out",

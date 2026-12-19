@@ -4342,3 +4342,17 @@ Fit responds to viewport resize; manual navigation survives tab switches and is
 stored per room/run for the browser session. Nodes remain clickable and never
 initiate execution. The discussion card shows active tasks with an expandable
 list of all task executions in the round.
+
+
+Team discussion live state and roster (2026-12-19): the main transcript retains
+a compact animated status bubble while Leader is active, including waiting for
+the model, typing and reconnecting. Retry state takes priority over old streamed
+text and clears when the retry ends. Approval cards own permission waits. Member
+progress rows show bounded previews from actual transcript events, with no
+artificial token animation; opening a member retains the full conversation.
+A new round cannot preview an earlier task's answer.
+
+The right overview uses aligned two-column tabs and one content inset for
+headings, member rows and settings. Before a plan exists it shows the roster and
+an explanation of the default discussion flow. Empty graph legends and empty
+handoff disclosures are omitted. Shared-plan graphs retain camera navigation.

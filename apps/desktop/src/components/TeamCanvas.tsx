@@ -1,3 +1,4 @@
+import { TeamRosterOverview } from "./TeamRosterOverview";
 import type { TeamConversation } from "@asterdesk/shared";
 import { useId, useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
@@ -26,11 +27,11 @@ export function TeamCanvas({ team }: { team: TeamConversation | null }) {
   const activity = (team.activity ?? []).filter(item => roots.has(item.roundId));
   const graph = layoutTeamCanvas(tasks, activity, plan?.dispatchIds ?? [], run);
   return <section className="team-canvas" data-testid="team-canvas">
-    <header className="team-canvas-heading"><h3>{t("teamConversation.canvas")}</h3><small>{t("teamConversation.nodeHint")}</small></header>
+    <header className="team-canvas-heading"><h3>{t("teamConversation.canvas")}</h3>{!!tasks.length&&<small>{t("teamConversation.nodeHint")}</small>}</header>
     {versions.length>0 && <label className="team-canvas-history">{t("teamConversation.executionHistory")}<select aria-label={t("teamConversation.executionHistory")} value={plan?.version} onChange={event=>setVersion(Number(event.target.value))}>
       {versions.map(item=><option key={item.version} value={item.version}>{t("teamConversation.planVersion",{version:item.version})}{item.executionRunId ? ` · ${item.executionRunId.slice(0,8)}` : ` · ${t("teamConversation.legacyPlan")}`}</option>)}
     </select></label>}
-    <p className="team-canvas-goal" title={plan?.plan.goal}>{plan?.plan.goal ?? t("teamConversation.noPlan")}</p>
+    {plan ? <p className="team-canvas-goal" title={plan.plan.goal}>{plan.plan.goal}</p> : <TeamRosterOverview team={team}/>}
     {!!tasks.length && <TeamCanvasViewport key={plan?.executionRunId ?? plan?.version} width={graph.width} height={graph.height} storageKey={`asterdesk.teamCanvas.v1:${team.id}:${plan?.executionRunId ?? plan?.version}`}>
       <div className="team-canvas-graph" style={{ width:graph.width,height:graph.height }}>
         <svg viewBox={`0 0 ${graph.width} ${graph.height}`} preserveAspectRatio="none" aria-label={t("teamConversation.dependencies")}>
@@ -60,7 +61,7 @@ export function TeamCanvas({ team }: { team: TeamConversation | null }) {
         })}
       </div>
     </TeamCanvasViewport>}
-    <div className="team-canvas-legend"><span><i />{t("teamConversation.plannedEdge")}</span><span><i />{t("teamConversation.deliveredEdge")}</span></div>
+    {!!tasks.length&&<div className="team-canvas-legend"><span><i />{t("teamConversation.plannedEdge")}</span><span><i />{t("teamConversation.deliveredEdge")}</span></div>}
     {!!tasks.length && <p className="team-canvas-dependency-note">{tasks.filter(task => task.dependsOn?.length).map(task => `${task.dependsOn!.join(" + ")} → ${task.id}`).join(" · ")}</p>}
     {plan && <details className="team-canvas-plan-details"><summary>{t("teamConversation.planVersion", { version: plan.version })} · {t("teamConversation.planDetails")}</summary>
       <p>{plan.plan.goal}</p><p>{plan.plan.acceptance}</p><p>{t("teamConversation.planLegend")}</p>
@@ -71,7 +72,7 @@ export function TeamCanvas({ team }: { team: TeamConversation | null }) {
         return <button type="button" key={handoff.id} disabled={!identity?.trace} onClick={()=>identity?.trace&&open({...identity.trace,executionId:target?.id})}>
           {source?.taskId} → {target?.taskId} · {t(`teamConversation.${handoff.status}`)}<small> · {handoff.id.slice(0,8)}</small></button>;})}
     </div></details>}
-    <details className="team-canvas-plan-details"><summary>{t("teamConversation.handoffs")}</summary>
+    {!!team.activity?.length&&<details className="team-canvas-plan-details"><summary>{t("teamConversation.handoffs")}</summary>
       <div className="team-canvas-handoffs">{(team.activity ?? []).map(delivery => {
         const source = identities.get(delivery.sourceMemberId), target = identities.get(delivery.targetMemberId);
         return <button key={delivery.id} type="button" disabled={!target?.trace} onClick={() => target?.trace && open(target.trace)}>
@@ -79,6 +80,6 @@ export function TeamCanvas({ team }: { team: TeamConversation | null }) {
           <small> · {t("teamConversation.metrics", { seconds: delivery.startedAt && delivery.endedAt ? Math.floor((Date.parse(delivery.endedAt) - Date.parse(delivery.startedAt)) / 1000) : 0, steps: delivery.steps })}</small>
         </button>;
       })}</div>
-    </details>
+    </details>}
   </section>;
 }

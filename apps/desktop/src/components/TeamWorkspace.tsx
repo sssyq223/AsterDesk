@@ -28,7 +28,7 @@ export function TeamWorkspace({ sessionId, selection }: { sessionId: string; sel
     </nav>
     <div className="team-workspace-surface" hidden={Boolean(selection)}>
       <TeamCanvas team={team} />
-      <details><summary>{t("teamConversation.memberSettings")}</summary><TeamConversationSession sessionId={sessionId} /></details>
+      <details className="team-workspace-settings"><summary>{t("teamConversation.memberSettings")}</summary><TeamConversationSession sessionId={sessionId} /></details>
     </div>
     {visited.map(member => <div key={member.memberSessionId} className="team-workspace-surface" hidden={selection?.memberSessionId !== member.memberSessionId}>
       <TeamMemberTracePanel selection={member} visible={selection?.memberSessionId === member.memberSessionId} />

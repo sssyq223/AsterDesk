@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Default team questions to complementary member discussion, align the team
+  overview, and show Leader waiting/typing/reconnect status with real streamed
+  member output previews while retaining full conversations.
+
 - Support repeated parallel team phases with task execution IDs, independent
   status/timing/steps, explicit dependency handoffs and retained plan history.
   Add canvas zoom, background dragging and Fit to window.

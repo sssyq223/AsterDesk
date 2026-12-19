@@ -18099,3 +18099,16 @@ Renderer interaction acceptance covers background pan, zoom, Fit after resize,
 revision switching, exact task selection and retained full member transcript.
 Use an explicitly authorized isolated real-model trial for model compliance and
 usage reconciliation; deterministic RPC tests do not establish response quality.
+
+
+#### E2E-TEAM-default-discussion-live-state
+
+Create a Team Conversation and submit an ordinary substantive question without
+requesting named roles. Verify complementary member invitations and one final
+Leader summary, with no repeated invitation on completion. Observe the initial
+Leader waiting bubble, real streamed member previews and full right-side member
+conversation. A provider retry displays reconnecting and resumes the same turn;
+retain the existing twenty-retry budget and avoid duplicate member dispatch.
+Check narrow and wide overview alignment, roster-only empty state and member
+selection. Controlled external API events cover retry/stream timing without
+depending on paid provider availability.

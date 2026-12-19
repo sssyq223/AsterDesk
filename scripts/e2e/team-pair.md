@@ -638,3 +638,43 @@ verified-execution-audit.json, verified-final-projection.json, cumulative-usage.
 canvas-interaction.json, verified-canvas.png and candidate.json identify usage,
 execution records, UI observations and the tested binary. Earlier room histories
 also demonstrate retained plan revisions and interrupted execution records.
+
+
+## Default discussion and live presentation follow-up (2026-12-19)
+
+An ordinary scheduler-advice question, without named roles or a request to
+create members, was submitted to a new isolated Team Conversation using Trae
+DeepSeek. Leader automatically created two complementary members (scheduler
+architecture and social simulation), both completed, and one 105-character
+summary was published. A Trae rate limit was observed in the active retry
+state; the original turns recovered and all three Agents completed. No retry
+budget or dispatch lifecycle was changed. A later explicit Leader-only request
+reused the room without creating or dispatching more members.
+
+Actual renderer observation of that later request recorded the waiting-model
+and typing status bubble before completion. Controlled API-boundary tests
+exercise real member transcript projection through partial text, reconnect,
+resumed text, completion and listener cleanup, and reject previewing older task
+answers. Reconnect rendering was covered with controlled events; the real
+provider retry had ended before its panel was inspected.
+
+The built overview displayed three roster rows before any shared plan existed.
+DOM geometry confirmed aligned heading, roster and settings left edges at the
+same content inset, equal-width tabs and no horizontal overflow. Selecting a
+roster member opened its full retained conversation. The empty graph legend
+and empty handoff disclosure are omitted until their corresponding data exists.
+Leader state remains visible independently of the compact team card projection.
+
+Checks passed: 49 targeted desktop transcript/team checks, 23 targeted runtime
+role checks, 25 i18n tests, desktop typecheck/build and lint. The follow-up changes
+renderer presentation and scoped role guidance; Host contracts, original history,
+permission boundaries, tracked execution and the twenty-retry budget are retained.
+No verify:ui:* command was run. Results apply to the current request branch,
+without merging main. Full main integration validation was not performed.
+
+Evidence is retained in the existing synthetic task-execution-trae profile:
+default-discussion-start.json, default-discussion-observed.json,
+discussion-final-audit.json, leader-live-bubble.json, discussion-layout-check.json
+and discussion-roster.png. The successful room is
+42589cd1-ab43-4cb8-9808-c2a71609da0b. The user's separate manual profile was not
+used to submit test prompts; it was inspected for idle state before updating.

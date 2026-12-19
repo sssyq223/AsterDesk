@@ -1,3 +1,4 @@
+import { TeamRunStatus } from "../../../components/TeamRunStatus";
 import { advanceTranscriptTurnLatch } from "../../../lib/transcript-live-turn";
 import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
 import { assistantVisibleMessages } from "../../../lib/assistant-visible-messages";
@@ -586,6 +587,11 @@ function TranscriptBody({
             <div className="transcript-runtime-phase" data-manual-compaction-pending
               data-compaction-id={manualCompaction?.compactionId} role="status">
               <RunActivityIndicator activity={{ phase: "compacting", since: manualCompactionSince, reason: "manual" }} />
+            </div>
+          ) : null}
+          {compactTeamProgress && transcriptRunning && !readingWindow && !pendingPermission && !askPending && !approvalPending ? (
+            <div className="team-leader-live" data-testid="team-leader-live">
+              <TeamRunStatus activity={specializedActivity} typing={messages.some(row=>row.role!=="user"&&row.role!=="tool"&&row.status==="streaming"&&Boolean(row.content.trim()))}/>
             </div>
           ) : null}
           {assistant && transcriptRunning && tailEntry?.kind !== "assistant-turn" ? assistantWaiting : null}

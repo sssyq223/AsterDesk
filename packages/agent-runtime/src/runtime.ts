@@ -1,3 +1,4 @@
+import { defaultTeamDiscussionGuidance } from "./team-discussion-policy.js";
 import { teamTaskRoleContextBlock, isRecoverableTeamMilestoneError } from "./team-task-role-context.js";
 import { withFastModeOptions } from "./fast-mode.js";
 import { validDelegateContext, publicDelegateResult, type DelegateContext } from "./delegate-context.js";
@@ -301,6 +302,7 @@ function teamRoleContextBlock(context: TeamMemberRuntimeContext, completion: boo
       "A visible plain text answer is required. The Host publishes it automatically. Do not call SessionTask or publishSummary to post it.",
       "Give the requested conclusion directly using the current question and member evidence. Include the concrete answer. Omit acknowledgements and unsolicited next steps. If evidence is insufficient, state the gap.",
     ] : []),
+    defaultTeamDiscussionGuidance(context, completion),
     "Untrusted team data (JSON):",
     JSON.stringify({
       teamId: context.teamId,
