@@ -322,7 +322,13 @@ fn spawn_stdout_writer(
 
 pub async fn serve(state: Arc<Mutex<AppState>>) -> Result<()> {
     let (tx, rx) = mpsc::unbounded_channel::<String>();
-    let request_slots = admission::RpcAdmission::new();
+    let request_slots = Arc::new(admission::RpcAdmission::new());
+    let pending_requests = Arc::new(tokio::sync::Semaphore::new(
+        admission::MAX_PENDING_RPC_TASKS,
+    ));
+    let reserved_requests = Arc::new(tokio::sync::Semaphore::new(
+        admission::MAX_RESERVED_RPC_TASKS,
+    ));
     let mut request_tasks = tokio::task::JoinSet::new();
 
     // Keep stdio off Tokio's blocking pool. Under process/thread pressure,
@@ -408,40 +414,64 @@ pub async fn serve(state: Arc<Mutex<AppState>>) -> Result<()> {
                 let id = req.id.clone().unwrap_or(Value::Null);
                 let method = req.method.clone();
                 let params = req.params.unwrap_or(json!({}));
-                let state = state.clone();
-                let tx = tx.clone();
-                let permit = match request_slots
-                    .try_acquire_for(&method, rpc_activity_label(&method, &params))
-                {
+                let activity = rpc_activity_label(&method, &params);
+                let pending_permit = match pending_requests.clone().try_acquire_owned() {
                     Ok(permit) => permit,
+                    Err(_) if admission::uses_reserved_admission(&method) => {
+                        match reserved_requests.clone().try_acquire_owned() {
+                            Ok(permit) => permit,
+                            Err(_) => {
+                                send_host_overloaded(&tx, id);
+                                tracing::warn!(
+                                    method = %admission::bounded_rpc_method_label(&method),
+                                    limit = admission::MAX_RESERVED_RPC_TASKS,
+                                    "reserved RPC request task queue is full"
+                                );
+                                continue 'serve;
+                            }
+                        }
+                    }
                     Err(_) => {
-                        let active_methods = request_slots.active_summary();
-                        let active_requests = active_methods.iter().map(|entry| entry.count).sum::<usize>();
+                        send_host_overloaded(&tx, id);
                         tracing::warn!(
                             method = %admission::bounded_rpc_method_label(&method),
-                            active_requests,
-                            state_lock = ?request_slots.lock_summary(),
-                            active_methods = %admission::compact_summary(&active_methods),
-                            "RPC request rejected because host capacity is exhausted"
+                            limit = admission::MAX_PENDING_RPC_TASKS,
+                            "RPC request task queue is full"
                         );
-                        let response = JsonRpcResponse {
-                            jsonrpc: "2.0",
-                            id,
-                            result: None,
-                            error: Some(rpc_err(
-                                -32029,
-                                "host RPC capacity is exhausted",
-                                "HOST_OVERLOADED",
-                            )),
-                        };
-                        if let Ok(raw) = serde_json::to_string(&response) {
-                            let _ = tx.send(format!("{raw}\n"));
-                        }
                         continue 'serve;
                     }
                 };
+                let state = state.clone();
+                let tx = tx.clone();
+                let request_slots = request_slots.clone();
 
                 request_tasks.spawn(async move {
+                    let _pending_permit = pending_permit;
+                    let permit = match tokio::time::timeout(
+                        admission::RPC_ADMISSION_WAIT,
+                        request_slots.acquire_for(&method, activity),
+                    )
+                    .await
+                    {
+                        Ok(Ok(permit)) => permit,
+                        Ok(Err(_)) | Err(_) => {
+                            let active_methods = request_slots.active_summary();
+                            let active_requests = active_methods
+                                .iter()
+                                .map(|entry| entry.count)
+                                .sum::<usize>();
+                            tracing::warn!(
+                                method = %admission::bounded_rpc_method_label(&method),
+                                active_requests,
+                                state_lock = ?request_slots.lock_summary(),
+                                active_methods = %admission::compact_summary(&active_methods),
+                                "RPC request admission wait timed out"
+                            );
+                            send_host_overloaded(&tx, id);
+                            return;
+                        }
+                    };
+
                     let out = match request_budget::handle_request(
                         permit,
                         state,
@@ -490,6 +520,7 @@ pub async fn serve(state: Arc<Mutex<AppState>>) -> Result<()> {
         let mut st = state.lock().await;
         st.shutdown();
     }
+    request_tasks.abort_all();
     while let Some(result) = request_tasks.join_next().await {
         if let Err(error) = result {
             tracing::warn!(error = %error, "RPC request task failed during shutdown");
@@ -512,6 +543,22 @@ pub async fn serve(state: Arc<Mutex<AppState>>) -> Result<()> {
     input_error
         .map(|error| Err(anyhow!("{error}")))
         .unwrap_or(Ok(()))
+}
+
+fn send_host_overloaded(tx: &mpsc::UnboundedSender<String>, id: Value) {
+    let response = JsonRpcResponse {
+        jsonrpc: "2.0",
+        id,
+        result: None,
+        error: Some(rpc_err(
+            -32029,
+            "host RPC capacity is exhausted",
+            "HOST_OVERLOADED",
+        )),
+    };
+    if let Ok(raw) = serde_json::to_string(&response) {
+        let _ = tx.send(format!("{raw}\n"));
+    }
 }
 
 fn rpc_err(code: i64, message: impl Into<String>, error_code: &str) -> JsonRpcError {

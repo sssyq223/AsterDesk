@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, TryAcquireError};
+use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore, TryAcquireError};
 
 mod state_lock;
 pub(super) use state_lock::RequestState;
@@ -34,7 +34,14 @@ pub(super) fn bounded_rpc_method_label(method: &str) -> String {
 
 /// Bounds request tasks, including time spent waiting for permissions and locks.
 /// The owned permit must live in the request task until its response is sent.
-/// Reserved admission does not bypass the global AppState lock or impose a timeout.
+/// Reserved admission does not bypass the global AppState lock.
+pub(super) const RPC_ADMISSION_WAIT: Duration = Duration::from_secs(30);
+/// Maximum number of ordinary request tasks retained by the RPC dispatcher.
+pub(super) const MAX_PENDING_RPC_TASKS: usize = 64;
+/// Reserved task capacity keeps cancellation, model selection, and finalization responsive.
+pub(super) const MAX_RESERVED_RPC_TASKS: usize = 8;
+
+#[derive(Clone)]
 pub(super) struct RpcAdmission {
     general: Arc<Semaphore>,
     control: Arc<Semaphore>,
@@ -210,6 +217,31 @@ impl RpcAdmission {
         Ok(self.active.track(method, activity, permit))
     }
 
+    pub(super) async fn acquire_for(
+        &self,
+        method: &str,
+        activity: Option<&'static str>,
+    ) -> Result<RpcRequestPermit, AcquireError> {
+        let permit = if uses_control_reserve(method) {
+            match self.general.clone().try_acquire_owned() {
+                Ok(permit) => permit,
+                Err(TryAcquireError::NoPermits) => self.control.clone().acquire_owned().await?,
+                Err(TryAcquireError::Closed) => self.general.clone().acquire_owned().await?,
+            }
+        } else if uses_finalization_reserve(method) {
+            match self.general.clone().try_acquire_owned() {
+                Ok(permit) => permit,
+                Err(TryAcquireError::NoPermits) => {
+                    self.finalization.clone().acquire_owned().await?
+                }
+                Err(TryAcquireError::Closed) => self.general.clone().acquire_owned().await?,
+            }
+        } else {
+            self.general.clone().acquire_owned().await?
+        };
+        Ok(self.active.track(method, activity, permit))
+    }
+
     pub(super) fn active_summary(&self) -> Vec<ActiveRpcSummary> {
         self.active.summary()
     }
@@ -228,6 +260,10 @@ fn uses_control_reserve(method: &str) -> bool {
 
 fn uses_finalization_reserve(method: &str) -> bool {
     method == "session.endTurn"
+}
+
+pub(super) fn uses_reserved_admission(method: &str) -> bool {
+    uses_control_reserve(method) || uses_finalization_reserve(method)
 }
 
 #[cfg(test)]
@@ -271,7 +307,7 @@ mod tests {
         let mut tasks = JoinSet::new();
         let mut replies = Vec::new();
         // Model pending permissions/queues with explicit replies, not sleeps.
-        // Acquire before spawning and hold through completion, exactly as serve does.
+        // Hold each admitted request through completion while reserves are exercised.
         while let Ok(permit) = admission.try_acquire("tools.execute") {
             assert!(tasks.len() < 32);
             let (reply, wait) = oneshot::channel::<()>();
@@ -293,6 +329,61 @@ mod tests {
             result.unwrap();
         }
         assert_eq!(fill_general(&admission).len(), 27);
+    }
+
+    #[tokio::test]
+    async fn acquire_for_waits_for_general_capacity_and_tracks_the_request() {
+        let admission = RpcAdmission::new();
+        let holders = fill_general(&admission);
+        let admission_for_waiter = admission.clone();
+        let waiter = tokio::spawn(async move {
+            admission_for_waiter
+                .acquire_for("session.get", Some("test"))
+                .await
+                .unwrap()
+        });
+
+        tokio::task::yield_now().await;
+        assert!(!waiter.is_finished());
+        drop(holders.into_iter().next());
+
+        let permit = waiter.await.unwrap();
+        assert_eq!(admission.active_summary().len(), 1);
+        drop(permit);
+        assert!(admission.active_summary().is_empty());
+    }
+
+    #[tokio::test]
+    async fn pending_rpc_task_limit_is_bounded() {
+        let gate = Arc::new(Semaphore::new(MAX_PENDING_RPC_TASKS));
+        let permits = (0..MAX_PENDING_RPC_TASKS)
+            .map(|_| gate.clone().try_acquire_owned().unwrap())
+            .collect::<Vec<_>>();
+
+        assert!(gate.try_acquire().is_err());
+        drop(permits.into_iter().next());
+        assert!(gate.try_acquire().is_ok());
+    }
+
+    #[tokio::test]
+    async fn acquire_for_uses_control_reserve_when_general_capacity_is_full() {
+        let admission = RpcAdmission::new();
+        let holders = fill_general(&admission);
+        let permit = admission
+            .acquire_for("session.configure", Some("test"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            admission
+                .active_summary()
+                .iter()
+                .map(|entry| entry.count)
+                .sum::<usize>(),
+            28
+        );
+        drop(permit);
+        drop(holders);
     }
 
     #[test]
