@@ -1,7 +1,7 @@
 use super::*;
 
 mod active;
-mod profile;
+mod reconciliation;
 mod search;
 mod structured;
 
@@ -232,16 +232,13 @@ impl Database {
                 title.unwrap_or(&candidate.title),
                 content.unwrap_or(&candidate.content),
                 kind.unwrap_or(&candidate.kind),
-                if candidate.source == profile::SOURCE {
-                    profile::SOURCE
-                } else {
-                    "user-confirmed"
-                },
+                "user-confirmed",
                 confidence.or(candidate.confidence),
                 false,
                 MemoryMeta::default(),
                 "memory_candidate_accepted",
             )?;
+            self.copy_memory_compaction_source(id, &saved.id)?;
             self.conn.execute("UPDATE memory_candidates SET status = 'accepted', updated_at = ?1, resolved_at = ?1 WHERE id = ?2", params![now, id])?;
             crate::audit::append(
                 self,

@@ -65,8 +65,6 @@ export const en = {
     close: "Close",
     settings: "Memory settings",
     masterSwitch: "Memory enabled",
-    profileDigest: "Suggest personal preferences",
-    profileDigestHelp: "Requires assistant memory. After 60 seconds of inactivity, the assistant model reviews recent user messages in assistant chats. Extra model charges may apply. Review suggestions in Memory before the assistant can retrieve them.",
     masterSwitchHelp: "Applies to every enrolled conversation ({{count}} now). Turning it off pauses recall for them and keeps the enrollment list, so turning it back on restores the same conversations. Assistant memory is controlled separately.",
     recordsTitle: "Memory records",
     manageRecords: "Manage memories",

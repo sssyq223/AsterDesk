@@ -1634,9 +1634,24 @@ List/get/search summaries expose it; forks copy it. Model opt-in uses existing
 provider `config_json`, requiring no provider-table migration.
 
 
-### Personal assistant preference candidates
+### Compaction reconciliation and memory candidates
 
-The existing activeMemory value in kv may contain profileDigest (default false) and, while enabled, profileDigestSince as a millisecond timestamp. The Host reads original completed assistant user messages at execution time; Main retains only recent turn IDs during the idle interval. Snapshot hashes bind the eligible text, turn IDs, session, model binding, and opt-in boundary. Candidate content and exact evidence are validated before the existing memory_candidates insert. Accepted profile memories use memory_records.source='assistant-profile' so Host tool authorization can suppress them from worker reads without affecting ordinary global memories. There is no schema-version change or new transcript store.
+Context compaction keeps the rolling summary in the session checkpoint for
+continuation. For personal assistant sessions, the runtime may perform one
+bounded reconciliation immediately before installing that checkpoint. The
+reconciliation runs without tools and is advisory: parser, provider, timeout,
+permission, or Host validation failures are recorded and do not block
+checkpoint persistence.
+
+The reconciliation envelope accepts only explicit, already-confirmed user
+decisions, preferences, and unresolved open items. Each candidate carries its
+session, boundary message, evidence text, source time, date text, date precision,
+timezone, and uncertainty where available. `global` candidates use the existing
+user-confirmation flow; project and session candidates are written only after
+Host validates the session, project, active-memory permission, boundary, and
+evidence. The internal `open_item` kind is mapped to the existing `decision`
+record kind and remains `waiting` when unresolved. No profileDigest setting,
+idle timer, profile-specific RPC, or profile transcript store is used.
 
 ### Managed task completion and legacy review normalization
 

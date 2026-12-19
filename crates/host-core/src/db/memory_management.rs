@@ -241,7 +241,7 @@ impl Database {
                 )
             }
             "get" => Ok(
-                json!({"memory":self.memory_get(id,true)?,"origin":self.memory_manage_origin(id)?}),
+                json!({"memory":self.memory_get(id,true)?,"origin":self.memory_manage_origin(id)?,"compactionSource":self.memory_compaction_source(id)?}),
             ),
             "candidate" => Ok(
                 json!({"candidate":self.memory_candidate_get(id)?,"origin":self.memory_manage_origin(id)?}),
