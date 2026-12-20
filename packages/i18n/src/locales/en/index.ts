@@ -11,6 +11,8 @@ export const en = {
     dateUnavailable: "Date unavailable",
     partitionDate: "Partition date",
     profile: "Personal profile",
+    profileSectionEmpty: "No saved details in this section yet.",
+    profileRecordInfo: "Source and record details",
     profileHelp: "Only the assistant uses this overview. Other chats with memory access can read individual long-term memories.",
     profileEmpty: "No active long-term memories yet.",
     profileSection: "Profile section",

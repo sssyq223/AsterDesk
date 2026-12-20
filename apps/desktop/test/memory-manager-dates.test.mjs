@@ -74,17 +74,21 @@ async function run({ records = [fixture()], candidates = [], entries = [], local
       }
       assert.equal(args.action, "list");
       const memories = records.filter(item => (!args.scope || item.scope === args.scope) && (!args.status || item.status === args.status));
-      return { ...base, memories, candidates, total: memories.length, candidateTotal: candidates.length,
+      return { ...base, memories: memories.slice(args.offset ?? 0, (args.offset ?? 0) + 50), candidates, total: memories.length, candidateTotal: candidates.length,
         origins: [...memories, ...candidates].map(item => ({ ...origin, entityId: item.id })) };
     },
   };
   const useAppStore = select => select({ sessions: [] });
   useAppStore.getState = () => ({ refreshNotifications: async () => {} });
-  const jsx = (type, props) => ({ type, props });
-  const component = compile(source, name => {
+  const jsx = (type, props) => typeof type === "function" ? type(props) : ({ type, props });
+  const resolve = name => {
     if (name === "react") return react;
     if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" };
     if (name === "react-i18next") return { useTranslation: () => ({ t, i18n: { language: locale, resolvedLanguage: locale } }) };
+    if (name === "./PersonalProfileDocument" || name === "./personal-profile") {
+      const extension = name === "./PersonalProfileDocument" ? "tsx" : "ts";
+      return compile(readFileSync(new URL(`../src/components/${name.slice(2)}.${extension}`, import.meta.url), "utf8"), resolve);
+    }
     if (name.endsWith("/api")) return { api };
     if (name.endsWith("/app-store")) return { useAppStore };
     if (name.endsWith("/blocking-overlay")) return { useBlockingOverlay() {} };
@@ -93,7 +97,8 @@ async function run({ records = [fixture()], candidates = [], entries = [], local
     if (name.endsWith("/ui")) return { Button: "Button", Input: "Input", Textarea: "Textarea" };
     if (name.endsWith(".css")) return {};
     throw new Error(`Unexpected component import: ${name}`);
-  });
+  };
+  const component = compile(source, resolve);
   const before = { document: globalThis.document, HTMLElement: globalThis.HTMLElement };
   globalThis.HTMLElement = class HTMLElement {};
   globalThis.document = { activeElement: null, addEventListener() {}, removeEventListener() {} };
@@ -193,30 +198,28 @@ test("malformed daily partitions do not become creation dates or crash the manag
   }
 });
 
-test("profile sections display in order and edit/save preserves confirmation, dates and evidence", () => {
+test("personal profile opens as one complete five-section document", () => {
   const sections = ["work_learning", "personal", "stable_preferences", "current_focus", "recent_activity"];
   const labels = ["Work and learning background", "Personal background", "Stable preferences", "Current focus", "Recent activity"];
-  return run({ records: [...sections].reverse().map(section => fixture({ id: section, title: section, profileSection: section })) }, async h => {
+  return run({ records: [...sections].reverse().map(section => fixture({ id: section, title: section, content: `Complete prose for ${section}`, profileSection: section })) }, async h => {
     await h.click("Personal profile");
-    assert.deepEqual(h.rows().map(row => row.props.children[0].props.children), sections);
-    for (const [i, row] of h.rows().entries()) {
-      assert.ok(text(row).includes(labels[i]));
-      assert.ok(text(row).includes("Confirmed"));
-      assert.equal(times(row).length, 0);
-    }
-    await h.click("work_learning");
-    assert.equal(text(fact(h, "Profile section")), labels[0]);
+    assert.equal(h.rows().length, 0, "profile has no selectable memory-card list");
+    const document = h.nodes().find(node => node.type === "article" && node.props.className === "memory-profile-document");
+    assert.ok(document, "profile opens directly as a document");
+    assert.deepEqual(walk(document).filter(node => node.type === "h4").map(text), labels);
+    assert.equal(walk(document).filter(node => node.type === "Markdown").length, 5);
+    assert.ok(!h.nodes().some(node => node.props.className === "memory-manager-pages"));
     await h.click("Edit");
-    const field = h.nodes().find(node => node.props["aria-label"] === "Profile section");
-    assert.deepEqual(field.props.children.map(node => node.props.value), sections);
     await h.change("Profile section", "current_focus");
     await h.change("Content", "Focus on reliable dates.");
     await h.click("Save");
     assert.equal(h.calls.find(call => call.action === "update").profileSection, "current_focus");
-    assert.equal(text(fact(h, "Profile section")), "Current focus");
-    assert.equal(times(fact(h, "Updated"))[0].props.dateTime, new Date(updatedAt + 60_000).toISOString());
-    assert.ok(text(h.facts()).includes("Original evidence"));
+    assert.equal(h.rows().length, 0);
     assert.ok(h.nodes().some(node => node.type === "Markdown" && node.props.source === "Focus on reliable dates."));
+    assert.ok(h.nodes().some(node => node.type === "time" && node.props.dateTime === new Date(updatedAt + 60_000).toISOString()));
+    assert.ok(h.nodes().some(node => text(node).includes("Original evidence")));
+    await h.click("All memories");
+    assert.equal(h.rows().length, 5, "other memory categories keep their existing list");
   });
 });
 
@@ -229,4 +232,25 @@ test("pending candidates show their own dates without implying confirmation", ()
   assert.equal(times(fact(h, "Created"))[0].props.dateTime, new Date(createdAt).toISOString());
   assert.ok(!text(h.rows()[0]).includes("Confirmed"));
   assert.ok(h.nodes().some(node => text(node) === catalogs.en.memoryManager.candidateReview));
+}));
+
+for (const locale of ['en', 'zh-CN', 'zh-TW']) {
+  test(`${locale}: an empty profile retains all five localized section headings`, () => run({ locale, records: [] }, async h => {
+    await h.click(h.t('memoryManager.profile'));
+    assert.equal(h.rows().length, 0);
+    assert.equal(h.nodes().filter(n => n.type === 'h4').length, 5);
+    assert.equal(h.nodes().filter(n => n.props.className === 'memory-profile-section-empty').length, 5);
+    assert.ok(h.nodes().every(n => !text(n).includes('memoryManager.profileSectionEmpty')));
+  }));
+}
+
+test('profile includes full content beyond 10 and 50 records with legacy section fallback', () => run({
+  records: Array.from({ length: 61 }, (_, i) => fixture({ id: `record-${i}`, content: `Full passage ${i}: ${'Long prose. '.repeat(30)}`, profileSection: i === 60 ? undefined : 'stable_preferences' })),
+}, async h => {
+  await h.click('Personal profile');
+  const passages = h.nodes().filter(n => n.type === 'Markdown');
+  assert.equal(passages.length, 61);
+  assert.ok(passages.some(n => n.props.source.startsWith('Full passage 60:') && n.props.source.length > 240));
+  assert.deepEqual(h.calls.filter(c => c.status === 'active').map(c => c.offset), [0, 50]);
+  assert.equal(h.nodes().filter(n => n.type === 'time').length, 122);
 }));

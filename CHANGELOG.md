@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Open personal profile as a complete five-section reading document instead of
+  selectable cards, retaining full passages, source details and edit actions.
+
 - Keep assistant entry responsive during delegated work by routing unread reports
   from the verified open response rather than a queued full work snapshot.
 
