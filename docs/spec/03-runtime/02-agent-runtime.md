@@ -526,6 +526,15 @@ pi 0.84.4+ invokes `prepareNextTurn` only when the loop will start another
 assistant turn in the same run — including between a completed tool batch and
 the follow-up model request. A new user prompt still compacts before its first
 provider request through `automaticCompactionNeeded` in `prompt()`.
+For personal assistant compaction, the runtime performs two independent bounded
+Host reads: `memory.assistantProjectPulse` only when a normalized project path
+is present, and `memory.assistantRecent({ sessionId, days: 7, limit: 30 })` for
+trusted active/waiting daily memory. The recent read is session-authorized and
+requires no project path, so pathless assistant sessions retain authorized
+recent memory. Scheduled task and run listings are not compaction sources.
+Either read may fail without blocking checkpoint generation; successful sources
+are serialized under `projectPulse` and `recentMemory` within the 24,000
+character context budget.
 
 For every pi loop turn:
 
@@ -2053,7 +2062,7 @@ result. Do not widen access or silently launch another model call.
 
 ### Personal assistant profile and clarification
 
-Only the coordinator with active memory receives profile guidance. It uses the current model to summarize active global records on request and keeps profile summaries out of delegated tasks. Current explicit corrections take precedence in conversation. Proposed stable changes require Host confirmation and may create separate records. Profile lookup does not scan transcripts. Optional background preference suggestions follow the separate policy below. Workers retrieve permitted memories through tools.
+Only the coordinator with active memory receives profile guidance. It uses the current model to summarize active global records on request and keeps profile summaries out of delegated tasks. Current explicit corrections take precedence in conversation. Explicit global preferences are saved directly after Host validation; decisions, unresolved items and other global memory changes require confirmation and may create separate records. Profile lookup does not scan transcripts. Optional background preference suggestions follow the separate policy below. Workers retrieve permitted memories through tools.
 
 When a missing decision materially affects a durable task, the coordinator should clarify it with the existing question card before proposing work. Choosing an answer grants no task, permission, scheduling or spending authority.
 
@@ -2103,14 +2112,22 @@ alive and stops on input closure/exit. These samples do not impose a global memo
 budget or discard resumable state to make idle workers eligible for release.
 
 
-### Personal profile preference review
+### Compaction reconciliation
 
-Personal profile extraction is an opt-in, asynchronous follow-up to the personal assistant's own completed Agent turns. It is independent of compaction and of worker/project/date memory. The setting defaults off, is stored in the existing activeMemory value in kv, and requires assistant memory to be enabled. Enabling it records a lower-bound timestamp so earlier transcript history is never scanned.
+The rolling compaction summary is stored only in the session checkpoint and
+serves context continuation. Personal assistant sessions may reconcile explicit
+memory candidates once immediately before checkpoint installation. This pass
+runs without tools and cannot block compaction when parsing, timeout, provider,
+permission, or Host validation fails.
 
-After 60 seconds without a new assistant turn, Main may group up to six eligible turn IDs and ask Host to prepare an immutable input snapshot. Only explicit user text from completed, plain-text assistant turns after opt-in is eligible. Exclude steering, retries, collaboration messages, slash commands, attachments, code-like and sensitive content, and explicit requests not to remember. Never inspect worker transcripts. A new input, cancellation, assistant restart, shutdown, disabled setting, host replacement, or a stale transcript/authorization snapshot cancels or invalidates work.
-
-Main resolves the exact provider/model recorded on those turns. It makes one separate no-tools completion with thinking disabled. It does not fall back to another provider or model. The response is parsed as a bounded JSON list of at most two explicit, durable communication or working-style preferences. Every suggestion must cite an exact substring of eligible user text. Invalid, uncertain, sensitive, unsupported, or empty responses create no candidate. Errors are logged by stage only, without transcript or provider details.
-
-Suggestions are ordinary pending global memory candidates with source assistant-profile; they do not become profile records until the user reviews and accepts them. An identical suggestion is skipped even after rejection. Confirmed profile records retain this source marker. The assistant may retrieve them only through explicit memory tools when relevant. Do not inject profile contents into new session prompts or worker prompts. Host tool list, search, full-text fallback, recall, get, and directory views filter the marker for every non-assistant session; automatic memory directories always omit profile records. Administrative memory management can still show and edit them.
-
-The toggle is off by default. Model invocation may incur provider usage only after the user opts in. Transcript storage is unchanged. No profile-specific transcript copy, database table, or schema migration is introduced.
+Only confirmed decisions, preferences, and unresolved open items are eligible.
+Candidates retain exact evidence, session and boundary message IDs, source time,
+date text and precision, timezone, and uncertainty. Host validates the real
+session, project, active-memory permission, boundary, and evidence. Global
+preferences are written directly to the personal profile after validation.
+Global decisions, unresolved open items and other global kinds use the existing
+confirmation flow. Project and session candidates may be written directly after
+validation; the internal `open_item` input maps to the existing `decision` kind
+and remains `waiting` while unresolved. Regular assistant memory saves remain
+the primary path, so sessions that never compact still retain explicitly saved
+memories.

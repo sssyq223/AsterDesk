@@ -1,7 +1,7 @@
 use super::*;
 
 mod active;
-mod profile;
+mod reconciliation;
 mod search;
 mod structured;
 
@@ -9,10 +9,10 @@ pub(crate) use search::{
     candidate_matches_query, filter_and_rank_memory_records, text_matches_lexical_query,
 };
 pub use structured::{
-    build_memory_write_guidance, daily_memory_key, is_hot_status, ms_to_local_iso,
-    ms_to_local_minute, normalize_project_tag, normalize_status, normalize_topic_key,
-    status_recall_boost, MemoryMeta, MemoryMetaPatch, CONCISE_MEMORY_SOFT_CHARS, HOT_MEMORY_LIMIT,
-    MEMORY_STATUSES,
+    build_memory_write_guidance, daily_memory_key, effective_profile_section, is_hot_status,
+    ms_to_local_iso, ms_to_local_minute, normalize_profile_section, normalize_project_tag,
+    normalize_status, normalize_topic_key, status_recall_boost, MemoryMeta, MemoryMetaPatch,
+    CONCISE_MEMORY_SOFT_CHARS, HOT_MEMORY_LIMIT, MEMORY_STATUSES, PROFILE_SECTIONS,
 };
 use structured::{
     ensure_memory_target, memory_from_row, memory_from_row_at, normalize_memory_scope,
@@ -49,6 +49,8 @@ pub struct MemoryRecord {
     pub status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_tag: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile_section: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -232,16 +234,13 @@ impl Database {
                 title.unwrap_or(&candidate.title),
                 content.unwrap_or(&candidate.content),
                 kind.unwrap_or(&candidate.kind),
-                if candidate.source == profile::SOURCE {
-                    profile::SOURCE
-                } else {
-                    "user-confirmed"
-                },
+                "user-confirmed",
                 confidence.or(candidate.confidence),
                 false,
                 MemoryMeta::default(),
                 "memory_candidate_accepted",
             )?;
+            self.copy_memory_compaction_source(id, &saved.id)?;
             self.conn.execute("UPDATE memory_candidates SET status = 'accepted', updated_at = ?1, resolved_at = ?1 WHERE id = ?2", params![now, id])?;
             crate::audit::append(
                 self,
@@ -268,12 +267,12 @@ impl Database {
         let sql = if include_deleted {
             "SELECT id, scope, scope_key, title, content, kind, source, confidence,
                     pinned, created_at, updated_at, accessed_at, deleted_at, revision,
-                    topic_key, status, project_tag
+                    topic_key, status, project_tag, profile_section
              FROM memory_records WHERE id = ?1"
         } else {
             "SELECT id, scope, scope_key, title, content, kind, source, confidence,
                     pinned, created_at, updated_at, accessed_at, deleted_at, revision,
-                    topic_key, status, project_tag
+                    topic_key, status, project_tag, profile_section
              FROM memory_records WHERE id = ?1 AND deleted_at IS NULL"
         };
         self.conn
@@ -385,6 +384,10 @@ impl Database {
         let topic_key = normalize_topic_key(meta.topic_key)?;
         let status = normalize_status(meta.status)?;
         let project_tag = normalize_project_tag(meta.project_tag)?;
+        let profile_section = normalize_profile_section(meta.profile_section)?;
+        if profile_section.is_some() && scope != "global" {
+            return Err(anyhow!("profile sections are only valid for global memory"));
+        }
         if title.is_empty() {
             return Err(anyhow!("memory title must not be blank"));
         }
@@ -482,8 +485,8 @@ impl Database {
             "INSERT INTO memory_records
                (id, scope, scope_key, title, content, kind, source, confidence,
                 pinned, created_at, updated_at, accessed_at, deleted_at, revision,
-                topic_key, status, project_tag)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?10, NULL, 1, ?11, ?12, ?13)
+                topic_key, status, project_tag, profile_section)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?10, NULL, 1, ?11, ?12, ?13, ?14)
              ON CONFLICT(id) DO UPDATE SET
                scope = excluded.scope,
                scope_key = excluded.scope_key,
@@ -499,7 +502,8 @@ impl Database {
                revision = memory_records.revision + 1,
                topic_key = excluded.topic_key,
                status = excluded.status,
-               project_tag = excluded.project_tag",
+               project_tag = excluded.project_tag,
+               profile_section = excluded.profile_section",
             params![
                 id,
                 scope,
@@ -513,7 +517,8 @@ impl Database {
                 now,
                 topic_key,
                 status,
-                project_tag
+                project_tag,
+                profile_section
             ],
         )?;
         let record = self
@@ -603,6 +608,10 @@ impl Database {
             Some(v) => v,
             None => current.project_tag.as_deref(),
         };
+        let next_profile_section = match meta.profile_section {
+            Some(v) => v,
+            None => current.profile_section.as_deref(),
+        };
         self.memory_save_internal(
             Some(&current.id),
             &current.scope,
@@ -617,6 +626,7 @@ impl Database {
                 topic_key: next_topic,
                 status: Some(next_status),
                 project_tag: next_project_tag,
+                profile_section: next_profile_section,
             },
             "memory_updated",
         )
@@ -701,7 +711,7 @@ impl Database {
         let sql = format!(
             "SELECT id, scope, scope_key, title, content, kind, source, confidence,
                     pinned, created_at, updated_at, accessed_at, deleted_at, revision,
-                    topic_key, status, project_tag
+                    topic_key, status, project_tag, profile_section
              FROM memory_records WHERE scope = ?1 AND scope_key = ?2{deleted} AND (?4 OR source != 'assistant-profile')
              ORDER BY pinned DESC, updated_at DESC LIMIT ?3"
         );

@@ -46,6 +46,25 @@ in my project” remains an idea. A later request to draft an ADR authorizes
 that document alone. Preserve uncertainty if the user never connected the two
 subjects. Neither chronological proximity nor a recap establishes intent.
 
+The rolling summary is a session continuation artifact. It is not long-term
+memory. Immediately before an assistant checkpoint is generated, read the
+current project memory when available, the Host-authorized project pulse, and
+`memory.assistantRecent({ sessionId, days, limit })`. The latter returns only
+active or waiting daily records from trusted date partitions, grouped by
+explicit project metadata and bounded previews. It accepts no project path, so
+pathless assistant sessions can still receive the authorized recent memory
+view. These records are evidence for the summary and must not be copied into
+the personal profile. A failed read or reconciliation never blocks the
+checkpoint.
+
+Long-term profile records are organized into five display sections:
+`work_learning`, `personal`, `stable_preferences`, `current_focus` and
+`recent_activity`. The section is compatible with the existing `kind`, `status`,
+source, evidence and time metadata. Pending tasks, long-term goals and promises
+keep their task state and time meaning instead of being treated as profile
+facts. Global preferences may be saved directly; other global candidates remain
+subject to confirmation. Host validates scope, section and permission.
+
 The shared compaction prompt currently carries forward every named reference.
 For the assistant, keep exact references needed for current decisions and
 unresolved commitments. Recover incidental examples from authorized history
@@ -84,12 +103,19 @@ of how the assistant remembers it.
 
 ### Ownership and scope
 
-Rust Host owns SQLite, source visibility and reference validation. The runtime
-selects context within those limits. Electron Main routes requests to existing
-owners. The renderer keeps the chronological transcript. The proposal preserves
-project permissions, worker isolation and existing task and reminder lifecycles.
-Where personal profiles are supported, approved `assistant-profile` records remain
-assistant-only for model access. The administrative UI retains management access.
+Rust Host owns SQLite, source visibility, profile section validation and
+reference validation. The runtime selects context within those limits and
+only requests bounded Host APIs immediately before compression. Electron Main
+routes requests to existing owners. The renderer keeps the chronological
+transcript. The proposal preserves project permissions, worker isolation and
+existing task and reminder lifecycles. Where personal profiles are supported,
+approved `assistant-profile` records remain assistant-only for model access.
+The administrative UI retains management access.
+
+Project memory, worker handoffs and dispatch state remain project/task context.
+They are never silently re-scoped to global profile memory. The Host continues
+to enforce the final scope, permission, source and evidence checks for every
+reconciliation candidate.
 
 The first increment needs bounded coordination reads and a new assistant-scoped
 Host/runtime history contract. Reuse the existing lexical search and transcript
@@ -118,12 +144,13 @@ Measure missed corrections, rationale recovery, unsupported progress claims,
 input size and latency. Evaluate model judgment separately from deterministic
 routing and permission checks. Worker checks incur additional latency and cost.
 
-The new reads require contract tests. They can reuse existing storage without
-a schema migration. Existing sessions retain their checkpoints. Missing sources
-remain unknown. Revocation, deletion or withdrawal invalidates affected derived
-context. Falling back to the existing checkpoint path must preserve these
-restrictions. Keep the assistant prompt, memory guidance and tool descriptions
-consistent with this decision.
+The new reads require contract tests. The five profile sections require a
+backward-compatible schema migration; existing records use a read-time mapping
+from their `kind` and `status` when no section is stored. Existing sessions
+retain their checkpoints. Missing sources remain unknown. Revocation, deletion
+or withdrawal invalidates affected derived context. Falling back to the existing
+checkpoint path must preserve these restrictions. Keep the assistant prompt,
+memory guidance and tool descriptions consistent with this decision.
 
 ## Open questions
 

@@ -279,9 +279,7 @@ fn optional_thinking_level(input: &Value) -> Result<Option<String>> {
                 ))
             }
         }
-        Some(_) => Err(anyhow!(
-            "INVALID_ARGUMENT: thinkingLevel must be a string"
-        )),
+        Some(_) => Err(anyhow!("INVALID_ARGUMENT: thinkingLevel must be a string")),
     }
 }
 

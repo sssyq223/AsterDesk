@@ -416,7 +416,7 @@ impl Database {
             "SELECT m.id, m.scope, m.scope_key, m.title, m.content, m.kind, m.source,
                     m.confidence, m.pinned, m.created_at, m.updated_at, m.accessed_at,
                     m.deleted_at, m.revision, m.topic_key, m.status, m.project_tag,
-                    bm25(memory_records_fts),
+                    m.profile_section, bm25(memory_records_fts),
                     snippet(memory_records_fts, -1, '', '', '…', 24)
              FROM memory_records_fts
              JOIN memory_records m ON m.rowid = memory_records_fts.rowid
@@ -432,8 +432,8 @@ impl Database {
                 |row| {
                     Ok(MemorySearchResult {
                         memory: memory_from_row_at(row, 0)?,
-                        score: row.get(17)?,
-                        snippet: row.get(18)?,
+                        score: row.get(18)?,
+                        snippet: row.get(19)?,
                     })
                 },
             )?;
@@ -492,7 +492,8 @@ impl Database {
         let sql = format!(
             "SELECT m.id, m.scope, m.scope_key, m.title, m.content, m.kind, m.source,
                     m.confidence, m.pinned, m.created_at, m.updated_at, m.accessed_at,
-                    m.deleted_at, m.revision, m.topic_key, m.status, m.project_tag
+                    m.deleted_at, m.revision, m.topic_key, m.status, m.project_tag,
+                    m.profile_section
              FROM memory_records m
              WHERE m.deleted_at IS NULL AND {scope_clause}
                AND (?4='' OR (m.scope='daily' AND json_extract(CASE WHEN json_valid(m.scope_key) THEN m.scope_key ELSE '[]' END, '$[1]')=?4))
@@ -645,6 +646,7 @@ pub(crate) fn candidate_matches_query(candidate: &MemoryCandidate, query: &str) 
         topic_key: None,
         status: "active".into(),
         project_tag: None,
+        profile_section: None,
     };
     score_record(&synthetic, &units, false, true).is_some()
 }

@@ -241,7 +241,7 @@ impl Database {
                 )
             }
             "get" => Ok(
-                json!({"memory":self.memory_get(id,true)?,"origin":self.memory_manage_origin(id)?}),
+                json!({"memory":self.memory_get(id,true)?,"origin":self.memory_manage_origin(id)?,"compactionSource":self.memory_compaction_source(id)?}),
             ),
             "candidate" => Ok(
                 json!({"candidate":self.memory_candidate_get(id)?,"origin":self.memory_manage_origin(id)?}),
@@ -263,6 +263,7 @@ impl Database {
                         topic_key: input["topicKey"].as_str(),
                         status: input["status"].as_str(),
                         project_tag: input["projectTag"].as_str(),
+                        profile_section: input["profileSection"].as_str(),
                     },
                 )?;
                 if let Some(session) = input["sourceSessionId"].as_str().filter(|s| !s.is_empty()) {
@@ -292,6 +293,7 @@ impl Database {
                             topic_key: input.get("topicKey").map(Value::as_str),
                             status: input.get("status").and_then(Value::as_str),
                             project_tag: input.get("projectTag").map(Value::as_str),
+                            profile_section: input.get("profileSection").map(Value::as_str),
                         },
                     )?,
                     "origin": self.memory_manage_origin(id)?
@@ -336,6 +338,7 @@ impl Database {
                                 topic_key: None,
                                 status: Some(target_status),
                                 project_tag: None,
+                                profile_section: None,
                             },
                         )
                         .is_ok()

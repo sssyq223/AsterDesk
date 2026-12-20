@@ -120,37 +120,41 @@ fn daily_memory_supports_nonproject_dates_and_rejects_secrets() {
 }
 
 #[test]
-fn global_memory_tools_propose_but_cannot_silently_mutate() {
+fn global_memory_preferences_save_without_confirmation_but_other_kinds_wait() {
     let dir = tempfile::tempdir().unwrap();
     let db = enabled_db(&dir.path().join("pi.sqlite"));
-    let candidate = db.execute_memory_tool("memory_save", &json!({"scope":"global","title":"Replies", "content":"The user explicitly prefers concise replies", "kind":"preference"}), "pilot", None).unwrap();
+    let saved = db.execute_memory_tool("memory_save", &json!({"scope":"global","title":"Replies", "content":"The user explicitly prefers concise replies", "kind":"preference"}), "pilot", None).unwrap();
+    assert_eq!(saved["scope"], "global");
+    assert_eq!(saved["kind"], "preference");
+    assert_eq!(saved["source"], "agent:pilot");
+    assert_eq!(db.memory_list("global", "", false, 50).unwrap().len(), 1);
+    assert_eq!(
+        db.conn()
+            .query_row(
+                "SELECT count(*) FROM memory_candidates WHERE status='pending'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+        0
+    );
+
+    let candidate = db.execute_memory_tool("memory_save", &json!({"scope":"global","title":"Release decision", "content":"Keep the release on this branch", "kind":"decision"}), "pilot", None).unwrap();
     assert_eq!(candidate["status"], "pending_confirmation");
-    assert!(db.memory_list("global", "", false, 50).unwrap().is_empty());
-    let saved = db
-        .memory_save(
-            None,
-            "global",
-            "",
-            "Replies",
-            "Prefer concise replies",
-            "preference",
-            "user",
-            None,
-            false,
-        )
-        .unwrap();
+    assert_eq!(db.memory_list("global", "", false, 50).unwrap().len(), 1);
+
     for tool in ["memory_update", "memory_forget", "memory_restore"] {
         assert!(db
             .execute_memory_tool(
                 tool,
-                &json!({"id":saved.id,"content":"Changed"}),
+                &json!({"id":saved["id"],"content":"Changed"}),
                 "pilot",
                 None
             )
             .is_err());
     }
     assert!(db
-        .execute_memory_tool("memory_get", &json!({"id":saved.id}), "pilot", None)
+        .execute_memory_tool("memory_get", &json!({"id":saved["id"]}), "pilot", None)
         .is_ok());
 }
 

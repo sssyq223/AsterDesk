@@ -167,13 +167,12 @@ pub fn settle_turn(db: &Database, turn_id: &str) -> Result<Option<Message>> {
     } else {
         None
     };
-    let effective_error = if outcome == "cancelled"
-        && error.as_deref().map(str::trim).unwrap_or("").is_empty()
-    {
-        Some("USER_CANCELLED: stopped by user".to_string())
-    } else {
-        error
-    };
+    let effective_error =
+        if outcome == "cancelled" && error.as_deref().map(str::trim).unwrap_or("").is_empty() {
+            Some("USER_CANCELLED: stopped by user".to_string())
+        } else {
+            error
+        };
     for message in originals {
         db.conn().execute("UPDATE session_collaboration_messages SET status=?2,result=?3,error=?4,updated_at=?5 WHERE id=?1",
             params![message.id,outcome,report,effective_error,now_ms()])?;

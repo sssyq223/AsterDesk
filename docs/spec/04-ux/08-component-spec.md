@@ -863,12 +863,13 @@ keyboard navigation and independent scrolling. Switching tabs preserves drafts.
 A question card can clarify missing details before a task proposal. Answering
 or dismissing the card grants no authority to start work or spend money.
 
-The personal assistant memory dialog shows active, undeleted global records
-across conversations in Personal profile. Users can inspect sources, edit or
-soft-delete records, and review pending suggestions separately. Switching to a
-worker clears the profile selection. Opt-in background preference review
-creates candidates for approval. The assistant retrieves confirmed profile
-entries on demand. Workers cannot retrieve assistant-profile entries.
+The personal assistant memory dialog shows active, undeleted records across
+conversations. Users can inspect sources, edit or soft-delete records, and
+review pending global candidates for decisions and unresolved items separately.
+Compaction reconciliation stores confirmed decisions and unresolved open items
+through that candidate flow, while validated preferences enter the personal
+profile directly with evidence. It runs before checkpoint installation and does
+not block compaction. Workers cannot retrieve assistant-only records.
 
 ## 4. MainChat
 
