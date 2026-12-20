@@ -5349,6 +5349,9 @@ on the required platform, retain its status and identify validation still needed
   6) Open the pending candidate from its notification and accept or reject it.
   7) Inspect deleted records, restore one, and inspect audit. 8) Repeat
   navigation at a narrow window width.
+  9) Verify list rows show no dates; select saved memories and pending candidates
+  and check creation/update timestamps in the right reading pane. Daily records
+  also show their partition date there; daily filtering remains unchanged.
 - **Expected**: Compact list titles wrap at most twice; pagination stays visible;
   reading and editing are distinct. Record metadata renders as a visible grid
   without separator glyphs, and the source conversation keeps its own full-width

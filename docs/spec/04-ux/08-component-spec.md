@@ -777,6 +777,9 @@ scopes; it does not classify old records by inferred meaning or move data.
   the independently scrolling list, and search applies across the selected scope.
   The search field groups with Refresh and Add at the trailing edge of the
   toolbar instead of stretching across the row.
+  List rows show titles, memory type, status, and project labels without dates.
+  Creation/update timestamps and daily partition dates appear only in the
+  right-hand reading pane metadata, including for pending candidates.
 - Saved content opens in Markdown reading mode. Editing is explicit; cancelling
   returns to the stored content. Record metadata (source conversation, type,
   confidence, source, partition, revision, pin) is a quiet always-visible grid

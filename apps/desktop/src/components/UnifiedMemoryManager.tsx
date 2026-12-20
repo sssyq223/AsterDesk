@@ -424,9 +424,6 @@ export function UnifiedMemoryManager({
                     {!profile && mem?.status ? <span className="memory-manager-badge" data-status={mem.status}>{labelStatus(mem.status)}</span> : null}
                     {mem?.projectTag ? <span className="memory-manager-badge">{mem.projectTag}</span> : null}
                     {profile && <span className="memory-manager-badge">{labelProfileSection(mem?.profileSection)}</span>}
-                    {item.scope === "daily" && labelDay(item.scopeKey) ? <span>{t("memoryManager.partitionDate")}: {labelDay(item.scopeKey)}</span> : null}
-                    <span>{t("memoryManager.createdAt")}: {renderTimestamp(item.createdAt)}</span>
-                    <span>{t("memoryManager.updatedAt")}: {renderTimestamp(item.updatedAt)}</span>
                   </small>
                 </button>;
                 return batchMode && tab === "memories" && !deleted
@@ -460,6 +457,7 @@ export function UnifiedMemoryManager({
               <div className="memory-manager-fact-wide"><dt>{t("memoryManager.sourceConversation")}</dt><dd>{labelOrigin(origin)}</dd></div>
               <div><dt>{t("memoryManager.createdAt")}</dt><dd>{renderTimestamp(selected.createdAt)}</dd></div>
               <div><dt>{t("memoryManager.updatedAt")}</dt><dd>{renderTimestamp(selected.updatedAt)}</dd></div>
+              {selected.scope === "daily" && labelDay(selected.scopeKey) ? <div><dt>{t("memoryManager.partitionDate")}</dt><dd>{labelDay(selected.scopeKey)}</dd></div> : null}
               {profile && selectedMemory ? <div><dt>{t("memoryManager.profileSection")}</dt><dd>{labelProfileSection(selectedMemory.profileSection)}</dd></div> : null}
               <div><dt>{t("memoryManager.kind")}</dt><dd>{labelKind(selected.kind)}</dd></div>
               {selectedMemory ? <div><dt>{t("memoryManager.statusFilter")}</dt><dd>{labelStatus(selectedMemory.status)}</dd></div> : null}
