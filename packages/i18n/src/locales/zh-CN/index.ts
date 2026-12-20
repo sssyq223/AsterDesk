@@ -13,6 +13,8 @@ export const zhCN = {
     dateUnavailable: "日期未知",
     partitionDate: "分区日期",
     profile: "个人画像",
+    profileSectionEmpty: "本章节暂无记录。",
+    profileRecordInfo: "来源与记录信息",
     profileHelp: "只有个人助手使用这份概览。已开启记忆的其他会话仍可读取单条长期记忆。",
     profileSection: "画像章节",
     profileWorkLearning: "工作/学习背景",

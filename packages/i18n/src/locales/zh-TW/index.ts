@@ -13,6 +13,8 @@ export const zhTW = {
     dateUnavailable: "日期未知",
     partitionDate: "分區日期",
     profile: "個人檔案",
+    profileSectionEmpty: "本章節尚無記錄。",
+    profileRecordInfo: "來源與記錄資訊",
     profileHelp: "只有個人助理使用這份概覽。已啟用記憶的其他對話仍可讀取單筆長期記憶。",
     profileSection: "檔案章節",
     profileWorkLearning: "工作/學習背景",

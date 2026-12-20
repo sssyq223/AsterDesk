@@ -5352,6 +5352,12 @@ on the required platform, retain its status and identify validation still needed
   9) Verify list rows show no dates; select saved memories and pending candidates
   and check creation/update timestamps in the right reading pane. Daily records
   also show their partition date there; daily filtering remains unchanged.
+  10) In an assistant session, open Personal profile with more than 50 active
+  global records across five sections. Read the entire document without selecting
+  a record or paging; verify empty section placeholders, full content and source
+  details. Edit a passage, change its section, save, and cancel another edit.
+  Search and refresh; switch categories and session while a later page is loading.
+  Verify stale results never replace the current view and other lists still page.
 - **Expected**: Compact list titles wrap at most twice; pagination stays visible;
   reading and editing are distinct. Record metadata renders as a visible grid
   without separator glyphs, and the source conversation keeps its own full-width

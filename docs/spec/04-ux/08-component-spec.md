@@ -780,6 +780,17 @@ scopes; it does not classify old records by inferred meaning or move data.
   List rows show titles, memory type, status, and project labels without dates.
   Creation/update timestamps and daily partition dates appear only in the
   right-hand reading pane metadata, including for pending candidates.
+- Personal profile opens directly as one scrollable, prose-style document beside
+  category navigation, without a selectable card list or reading-pane selection.
+  Its five titled sections are always present in order: work/learning background,
+  personal background, stable preferences, current focus, and recent activity.
+  Empty sections show a localized placeholder. Load all matching active global
+  records through bounded Host pages; never truncate the document to the list page.
+  Render stored content verbatim through Markdown, without model rewriting or
+  reclassification. Each passage retains an explicit edit action and an optional
+  source/record-details disclosure with origin, confirmation and timestamps.
+  Editing uses the existing revision-aware form; save/cancel returns to the document.
+  Other categories keep the compact list and detail pane unchanged.
 - Saved content opens in Markdown reading mode. Editing is explicit; cancelling
   returns to the stored content. Record metadata (source conversation, type,
   confidence, source, partition, revision, pin) is a quiet always-visible grid
