@@ -16337,6 +16337,12 @@ offline retrieval journey. It verifies three checkpoints, cold restoration,
 source attribution, one-request expansion, worker isolation, withdrawal and
 retirement through a real session-bound sidecar and a loopback provider.
 The scripted replies do not measure the model's recall judgment.
+The compaction fixture also covers a pathless assistant session: `memory.assistantRecent`
+receives only `{ sessionId, days: 7, limit }`, scheduled task/run RPCs are never
+called, active/waiting daily records remain grouped by their trusted date and
+project metadata, and an unavailable pulse or recent read degrades to the other
+source. Verify the serialized `recentMemory` output stays within 24,000
+characters and no transcript, session, global, or worker record is returned.
 
 Use a disposable profile, real Host and runtime, a controlled Asia/Shanghai
 clock and a deterministic provider fixture. Start in the personal assistant.

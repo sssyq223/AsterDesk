@@ -100,12 +100,32 @@ describe("assistant policy at the real reverse-RPC boundary", () => {
     const f=fixture();expect((await f.request("tools.execute",{sessionId:"assistant",toolName:"AssistantStatus",args:{}})).result.ok).toBe(true);
     expect(f.local).toHaveBeenCalledOnce();expect(f.call).not.toHaveBeenCalled();
   });
-  it.each(["session.get","session.getContext","session.getMessage","session.appendMessage","session.appendCompaction","session.replaceMessages","memory.settings.get","plans.pending"])(
+  it.each(["session.get","session.getContext","session.getMessage","session.appendMessage","session.appendCompaction","session.replaceMessages","memory.settings.get","memory.assistantProjectPulse","memory.assistantRecent","plans.pending"])(
     "preserves own-session maintenance: %s",async method=>{
       const f=fixture();const params=(method==="session.get" || method==="session.getContext" || method==="session.getMessage")?{id:"assistant"}:{sessionId:"assistant"};
       expect((await f.request(method,params)).result.ok).toBe(true);expect(f.call).toHaveBeenCalledWith(method,params);
     },
   );
+  it("allows assistantRecent only for the caller's session", async () => {
+    const own = fixture();
+    expect((await own.request("memory.assistantRecent", { sessionId: "assistant", days: 7, limit: 30 })).result.ok).toBe(true);
+    expect(own.call).toHaveBeenCalledOnce();
+
+    const missing = fixture();
+    expect((await missing.request("memory.assistantRecent", {})).error.data.errorCode).toBe("PERMISSION_DENIED");
+    expect(missing.call).not.toHaveBeenCalled();
+
+    const forged = fixture();
+    expect((await forged.request("memory.assistantRecent", { sessionId: "worker" })).error.data.errorCode).toBe("PERMISSION_DENIED");
+    expect(forged.call).not.toHaveBeenCalled();
+  });
+
+  it.each(["scheduled.list", "scheduled.listRuns"])("keeps %s outside assistant maintenance", async method => {
+    const f = fixture();
+    const result = await f.request(method, { sessionId: "assistant" });
+    expect(result.error).toBeDefined();
+    expect(f.call).not.toHaveBeenCalled();
+  });
   it("blocks canonical message reads targeting the assistant under a forged sessionId", async () => {
     const f = fixture();
     const result = await f.request("session.getMessage", { id: "assistant", sessionId: "worker", messageId: "task" }, "worker");
@@ -129,7 +149,7 @@ describe("assistant policy at the real reverse-RPC boundary", () => {
     const f=fixture();expect((await f.request("tools.execute",{sessionId:"worker",toolName:"Bash"},null)).error.data.errorCode).toBe("PERMISSION_DENIED");
     expect(f.call).not.toHaveBeenCalled();
   });
-  it.each(["session.get", "memory.settings.get", "provider.resolveAuth"])(
+  it.each(["session.get", "memory.settings.get", "memory.assistantRecent", "provider.resolveAuth"])(
     "rejects unbound session access: %s", async method => {
       const f = fixture();
       const result = await f.request(method, { sessionId: "assistant", id: "assistant" }, null);

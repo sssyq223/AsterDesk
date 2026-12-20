@@ -526,6 +526,15 @@ pi 0.84.4+ invokes `prepareNextTurn` only when the loop will start another
 assistant turn in the same run — including between a completed tool batch and
 the follow-up model request. A new user prompt still compacts before its first
 provider request through `automaticCompactionNeeded` in `prompt()`.
+For personal assistant compaction, the runtime performs two independent bounded
+Host reads: `memory.assistantProjectPulse` only when a normalized project path
+is present, and `memory.assistantRecent({ sessionId, days: 7, limit: 30 })` for
+trusted active/waiting daily memory. The recent read is session-authorized and
+requires no project path, so pathless assistant sessions retain authorized
+recent memory. Scheduled task and run listings are not compaction sources.
+Either read may fail without blocking checkpoint generation; successful sources
+are serialized under `projectPulse` and `recentMemory` within the 24,000
+character context budget.
 
 For every pi loop turn:
 

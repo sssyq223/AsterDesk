@@ -2,7 +2,7 @@
 export type AssistantSessionResolver = (sessionId: string) => Promise<boolean>;
 const maintenance = new Set([
   "session.get", "session.getContext", "session.getMessage", "session.appendMessage", "session.appendCompaction", "session.setCompactionProgress", "session.replaceMessages",
-  "memory.settings.get", "provider.resolveAuth", "plans.pending", "app.health",
+  "memory.settings.get", "memory.assistantProjectPulse", "memory.assistantRecent", "provider.resolveAuth", "plans.pending", "app.health",
 ]);
 const unboundReads = new Set(["app.health", "workspace.get"]);
 function denied(message: string): never {

@@ -4023,7 +4023,7 @@ async fn dispatch_request(
                 .assistant_project_pulse_memories(session_id, project_path, limit)
                 .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))
         }
-        "memory.assistantRecentActivity" => {
+        "memory.assistantRecent" => {
             let st = state.lock().await;
             let session_id = params
                 .get("sessionId")
@@ -4032,7 +4032,7 @@ async fn dispatch_request(
             let days = params.get("days").and_then(Value::as_u64).unwrap_or(7) as usize;
             let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(30) as usize;
             st.db
-                .assistant_recent_activity_memories(session_id, days, limit)
+                .assistant_recent_memory_memories(session_id, days, limit)
                 .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))
         }
         "memory.settings.get" => {
