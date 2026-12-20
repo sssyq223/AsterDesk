@@ -557,6 +557,9 @@ fn assistant_project_pulse_memories_respects_grant_and_combines_project_and_tagg
 
     // Blocked before assistantCrossProjectRead is granted, and always blocked for workers.
     assert!(db
+        .assistant_recent_memory_memories("excluded", 7, 30)
+        .is_err());
+    assert!(db
         .assistant_project_pulse_memories("excluded", project.to_str().unwrap(), 15)
         .is_err());
     db.set_setting(
@@ -581,7 +584,7 @@ fn assistant_project_pulse_memories_respects_grant_and_combines_project_and_tagg
     assert!(ids.contains(&tagged_hot["id"].as_str().unwrap()));
 
     let activity = db
-        .assistant_recent_activity_memories("excluded", 7, 30)
+        .assistant_recent_memory_memories("excluded", 7, 30)
         .unwrap();
     let day = &activity["days"][0];
     assert!(day["date"].as_str().is_some());
@@ -597,6 +600,21 @@ fn assistant_project_pulse_memories_respects_grant_and_combines_project_and_tagg
         .any(|memory| memory["id"] == tagged_hot["id"]));
 
     // Verify local YYYY-MM-DD HH:mm timestamps are exposed on pulse, directory,
+    let recent_memories = day["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|group| group["memories"].as_array().unwrap().iter())
+        .collect::<Vec<_>>();
+    assert!(recent_memories
+        .iter()
+        .any(|memory| memory["id"] == tagged_hot["id"]));
+    for memory in recent_memories {
+        assert!(memory.get("content").is_none());
+        assert!(memory["preview"].as_str().unwrap().len() <= 512);
+        assert!(memory.get("metadata").is_some());
+        assert_eq!(memory["date"], day["date"]);
+    }
     // session summaries, and both assistant & ordinary memory reads.
     let assert_local_minute = |val: &Value, ms_key: &str, local_key: &str| {
         let ms = val[ms_key].as_i64().unwrap();
@@ -662,4 +680,210 @@ fn assistant_project_pulse_memories_respects_grant_and_combines_project_and_tagg
         .collect::<Vec<_>>();
     assert!(!dir_entries.is_empty());
     assert_local_minute(dir_entries[0], "updatedAt", "updatedAtLocal");
+}
+
+#[test]
+fn assistant_recent_memory_is_bounded_date_scoped_and_project_isolated() {
+    let dir = tempfile::tempdir().unwrap();
+    let project_a = dir.path().join("left").join("AsterDesk");
+    let project_b = dir.path().join("right").join("AsterDesk");
+    std::fs::create_dir_all(&project_a).unwrap();
+    std::fs::create_dir_all(&project_b).unwrap();
+    let db = enabled_db(&dir.path().join("recent.sqlite"));
+    crate::assistant_identity::register(&db, "excluded").unwrap();
+    db.set_setting(
+        "activeMemory",
+        &json!({
+            "enabled": true,
+            "sessionIds": ["pilot", "excluded"],
+            "assistantCrossProjectRead": true
+        }),
+    )
+    .unwrap();
+
+    let today = chrono::Local::now().date_naive();
+    let save_daily =
+        |title: &str, date: String, status: &str, session: &str, project: Option<&str>| {
+            db.execute_memory_tool(
+                "memory_save",
+                &json!({
+                    "title": title,
+                    "content": format!("{title} {}", "🙂".repeat(400)),
+                    "scope": "daily",
+                    "date": date,
+                    "status": status,
+                    "projectTag": "shared-tag"
+                }),
+                session,
+                project,
+            )
+            .unwrap()
+        };
+
+    let current = save_daily(
+        "Current assistant",
+        today.to_string(),
+        "active",
+        "excluded",
+        None,
+    );
+    let left = save_daily(
+        "Left project",
+        (today - chrono::Duration::days(1)).to_string(),
+        "active",
+        "pilot",
+        project_a.to_str(),
+    );
+    let right = save_daily(
+        "Right project",
+        (today - chrono::Duration::days(1)).to_string(),
+        "waiting",
+        "pilot",
+        project_b.to_str(),
+    );
+    let done = save_daily(
+        "Done daily",
+        today.to_string(),
+        "done",
+        "pilot",
+        project_a.to_str(),
+    );
+    let old = save_daily(
+        "Too old",
+        (today - chrono::Duration::days(7)).to_string(),
+        "active",
+        "pilot",
+        project_a.to_str(),
+    );
+    let future = save_daily(
+        "Future daily",
+        (today + chrono::Duration::days(1)).to_string(),
+        "active",
+        "pilot",
+        project_a.to_str(),
+    );
+    let project_only = db
+        .execute_memory_tool(
+            "memory_save",
+            &json!({"title":"Project scope","content":"project only","scope":"project"}),
+            "pilot",
+            project_a.to_str(),
+        )
+        .unwrap();
+    let session_only = db
+        .execute_memory_tool(
+            "memory_save",
+            &json!({"title":"Session scope","content":"session only","scope":"session"}),
+            "pilot",
+            None,
+        )
+        .unwrap();
+    let global_only = db
+        .execute_memory_tool(
+            "memory_save",
+            &json!({"title":"Global scope","content":"global only","scope":"global"}),
+            "pilot",
+            None,
+        )
+        .unwrap();
+
+    assert!(db.assistant_recent_memory_memories("pilot", 7, 40).is_err());
+    let recent = db
+        .assistant_recent_memory_memories("excluded", 7, 40)
+        .unwrap();
+    let memories = recent["days"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|day| day["projects"].as_array().unwrap())
+        .flat_map(|group| group["memories"].as_array().unwrap())
+        .collect::<Vec<_>>();
+    let ids = memories
+        .iter()
+        .map(|memory| memory["id"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert!(ids.contains(&current["id"].as_str().unwrap()));
+    assert!(ids.contains(&left["id"].as_str().unwrap()));
+    assert!(ids.contains(&right["id"].as_str().unwrap()));
+    for excluded in [
+        &done,
+        &old,
+        &future,
+        &project_only,
+        &session_only,
+        &global_only,
+    ] {
+        if let Some(id) = excluded.get("id").and_then(Value::as_str) {
+            assert!(!ids.contains(&id));
+        }
+    }
+    assert!(memories.iter().all(|memory| {
+        memory["preview"].as_str().unwrap().as_bytes().len() <= 512
+            && memory.get("content").is_none()
+            && memory["metadata"]["status"] != "done"
+    }));
+    let project_groups = recent["days"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|day| day["projects"].as_array().unwrap())
+        .filter(|group| group["project"] != "shared-tag")
+        .collect::<Vec<_>>();
+    assert!(project_groups.iter().any(|group| group["memories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|memory| memory["id"] == left["id"])));
+    assert!(project_groups.iter().any(|group| group["memories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|memory| memory["id"] == right["id"])));
+    assert_ne!(
+        project_groups
+            .iter()
+            .find(|group| group["memories"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|memory| memory["id"] == left["id"]))
+            .unwrap()["project"],
+        project_groups
+            .iter()
+            .find(|group| group["memories"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|memory| memory["id"] == right["id"]))
+            .unwrap()["project"]
+    );
+
+    let limited = db
+        .assistant_recent_memory_memories("excluded", 7, 2)
+        .unwrap();
+    let limited_count = limited["days"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|day| day["projects"].as_array().unwrap())
+        .map(|group| group["memories"].as_array().unwrap().len())
+        .sum::<usize>();
+    assert_eq!(limited_count, 2);
+
+    db.set_setting(
+        "activeMemory",
+        &json!({"enabled":true,"sessionIds":["pilot","excluded"],"assistantCrossProjectRead":false}),
+    )
+    .unwrap();
+    assert!(db
+        .assistant_recent_memory_memories("excluded", 7, 40)
+        .is_err());
+    db.set_setting(
+        "activeMemory",
+        &json!({"enabled":true,"sessionIds":["pilot","excluded"],"assistantCrossProjectRead":true,"assistantEnabled":false}),
+    )
+    .unwrap();
+    assert!(db
+        .assistant_recent_memory_memories("excluded", 7, 40)
+        .is_err());
 }

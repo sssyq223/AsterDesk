@@ -47,11 +47,14 @@ that document alone. Preserve uncertainty if the user never connected the two
 subjects. Neither chronological proximity nor a recap establishes intent.
 
 The rolling summary is a session continuation artifact. It is not long-term
-memory. Immediately before an assistant checkpoint is generated, run a bounded
-reconciliation using the current project memory, Host-authorized project pulse
-records (including worker handoffs) and recent scheduled task/run state. These
-records are evidence for the summary and task status; they must not be copied
-into the personal profile. A failed read or reconciliation never blocks the
+memory. Immediately before an assistant checkpoint is generated, read the
+current project memory when available, the Host-authorized project pulse, and
+`memory.assistantRecent({ sessionId, days, limit })`. The latter returns only
+active or waiting daily records from trusted date partitions, grouped by
+explicit project metadata and bounded previews. It accepts no project path, so
+pathless assistant sessions can still receive the authorized recent memory
+view. These records are evidence for the summary and must not be copied into
+the personal profile. A failed read or reconciliation never blocks the
 checkpoint.
 
 Long-term profile records are organized into five display sections:
