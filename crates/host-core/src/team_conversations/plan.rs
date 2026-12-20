@@ -210,6 +210,31 @@ pub(crate) fn publish_tracked(
     plan: Plan,
     track_execution: bool,
 ) -> Result<Value> {
+    let tx = db.conn().unchecked_transaction()?;
+    let result = publish_tracked_in_transaction(
+        db,
+        plugin,
+        session,
+        turn,
+        expected,
+        key,
+        plan,
+        track_execution,
+    )?;
+    tx.commit()?;
+    Ok(result)
+}
+
+pub(crate) fn publish_tracked_in_transaction(
+    db: &Database,
+    plugin: &str,
+    session: &str,
+    turn: &str,
+    expected: u64,
+    key: &str,
+    plan: Plan,
+    track_execution: bool,
+) -> Result<Value> {
     let key = validate_text(key, 160, "idempotencyKey")?;
     let source = membership::member_for_session(db, session)?;
     if source.depth != 0 || source.team_id != session {
@@ -217,7 +242,6 @@ pub(crate) fn publish_tracked(
             "PERMISSION_DENIED: only the team Leader can publish a plan"
         ));
     }
-    let tx = db.conn().unchecked_transaction()?;
     let mut revisions = load(db, session)?;
     if let Some(previous) = revisions.iter().find(|r| r.idempotency_key == key) {
         if previous.plan != plan
@@ -434,7 +458,6 @@ End of team plan.",revision.version,member,revision.markdown);
     db.conn().execute("INSERT INTO kv(ns,key,value_json,updated_at) VALUES(?1,?2,?3,?4)
         ON CONFLICT(ns,key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at",
         params![NS,session,serde_json::to_string(&revisions)?,crate::db::now_ms()])?;
-    tx.commit()?;
     Ok(json!({"revision":revision,"dispatches":dispatches,"replayed":false}))
 }
 

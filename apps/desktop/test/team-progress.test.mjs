@@ -5,18 +5,19 @@ import {readFileSync} from 'node:fs';
 const source = readFileSync(new URL('../src/components/team-conversation-actions.ts', import.meta.url), 'utf8');
 const exports = {};
 new Function('exports', ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(exports);
-test('one progress card per stable root keeps separate rounds and public Leader replies', () => {
+test('discussion rows stay in the main timeline and only tracked execution roots get cards', () => {
  const team={id:'room',members:[{id:'lead',sessionId:'room',name:'Leader'},{id:'a',sessionId:'a',name:'Producer'}],entries:[
  {id:'q',speakerKind:'user',text:'Build',createdAt:'2026-12-18T00:00:00Z'},
  {id:'r',speakerKind:'member',speakerMemberId:'a',text:'Long report',createdAt:'2026-12-18T00:00:02Z'},
  {id:'s',speakerKind:'leader',kind:'summary',text:'Done',createdAt:'2026-12-18T00:00:03Z'}],activity:[
  {id:'d1',roundId:'turn1',sourceMemberId:'lead',targetMemberId:'a',status:'completed',createdAt:'2026-12-18T00:00:01Z'},
  {id:'d2',roundId:'turn1',sourceMemberId:'a',targetMemberId:'lead',status:'completed',createdAt:'2026-12-18T00:00:02Z'},
- {id:'d3',roundId:'turn2',sourceMemberId:'lead',targetMemberId:'a',status:'running',createdAt:'2026-12-18T00:01:00Z'}]};
+ {id:'d3',roundId:'turn2',sourceMemberId:'lead',targetMemberId:'a',status:'running',createdAt:'2026-12-18T00:01:00Z'}],executionRuns:[
+ {id:'run2',teamId:'room',pluginId:'pi.session-orchestrator',planVersion:1,createdAt:'2026-12-18T00:01:00Z',executions:[],handoffs:[{id:'h1',sourceExecutionId:'e1',targetExecutionId:'e2',messageId:'d3',text:'',createdAt:'2026-12-18T00:01:01Z',status:'completed'}]}]};
  const rows=exports.projectTeamProgress([],team);
- assert.equal(rows.filter(r=>r.teamProgress).length,2);
- assert.equal(rows.filter(r=>r.teamProgress?.roundId==='turn1').length,1);
- assert.ok(!rows.some(r=>r.content==='Long report'));
+ assert.equal(rows.filter(r=>r.teamProgress).length,1);
+ assert.equal(rows.filter(r=>r.teamProgress?.roundId==='turn2').length,1);
+ assert.ok(rows.some(r=>r.content==='Long report'));
  assert.ok(rows.some(r=>r.content==='Done'));
  assert.equal(team.entries.length,3);
 });

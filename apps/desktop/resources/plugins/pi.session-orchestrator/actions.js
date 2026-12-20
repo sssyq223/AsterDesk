@@ -297,8 +297,17 @@ function createActions(runtime) {
   async function publishSummary(args, ctx) {
     const summary = text(args.summary, "summary", 65_536);
     const idempotencyKey = optionalText(args.idempotencyKey, "idempotencyKey", 256);
+    if (args.plan !== undefined && (args.plan === null || typeof args.plan !== "object" || Array.isArray(args.plan))) {
+      throw taskError("INVALID_ARGUMENT", "plan must be a structured object");
+    }
+    const expectedVersion = args.expectedVersion === undefined ? undefined :
+      (Number.isSafeInteger(args.expectedVersion) && args.expectedVersion >= 0 ? args.expectedVersion :
+        (() => { throw taskError("INVALID_ARGUMENT", "expectedVersion must be a non-negative integer"); })());
     const result = await runtime.invoke("team/summary/publish", {
-      text: summary, ...(idempotencyKey ? { idempotencyKey } : {}),
+      text: summary,
+      ...(args.plan !== undefined ? { plan: args.plan } : {}),
+      ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+      ...(idempotencyKey ? { idempotencyKey } : {}),
     }, { signal: ctx.signal, read: false });
     return { action: "publishSummary", ...result };
   }

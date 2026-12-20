@@ -92,8 +92,9 @@ The shared discussion has stable ordering and speaker attribution independent of
 any individual Agent transcript, while Agent transcripts retain the ordinary
 delivery and response history for each session. Team membership, discussion
 state, and execution state have distinct owners. This adds a Host storage migration and
-cross-process contracts. The initial scope ends with an analysis summary and
-does not define an implementation approval or automatic work-dispatch flow.
+cross-process contracts. Analysis-only discussions still end with a summary.
+When the user requests implementation or execution, the Leader's plan-bearing
+summary starts the Host-owned tracked plan, run and dispatches automatically.
 
 ## Validation
 

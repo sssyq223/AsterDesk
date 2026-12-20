@@ -5,6 +5,7 @@
 use anyhow::{anyhow, Result};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::{db::Database, sessions};
@@ -850,8 +851,51 @@ fn append_entry_with_turn(db: &Database, input: AppendEntryInput<'_>) -> Result<
     tx.commit()?;
     Ok(entry)
 }
+fn ensure_no_pending_member_work(db: &Database, team_id: &str) -> Result<()> {
+    let pending: bool = db.conn().query_row(
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM ({PENDING_MEMBER_WORK_SQL}) WHERE team_session_id=?1)"
+        ),
+        [team_id],
+        |row| row.get(0),
+    )?;
+    if pending {
+        return Err(anyhow!(
+            "CONFLICT: team contributions are still pending. Wait for completion before publishing a summary."
+        ));
+    }
+    Ok(())
+}
+
+fn find_entry_by_idempotency_key(
+    db: &Database,
+    team_id: &str,
+    idempotency_key: Option<&str>,
+) -> Result<Option<TeamEntry>> {
+    let Some(key) = idempotency_key else {
+        return Ok(None);
+    };
+    db.conn()
+        .query_row(
+            "SELECT id, kind, speaker_kind, speaker_member_id, text, created_at,
+                    idempotency_key GLOB 'team-create-entry:*' AND source_turn_id IS NOT NULL
+             FROM team_entries WHERE team_session_id=?1 AND idempotency_key=?2",
+            params![team_id, key],
+            |row| entry_from_row(row, team_id),
+        )
+        .optional()
+        .map_err(Into::into)
+}
 
 fn append_entry_in_transaction(db: &Database, input: AppendEntryInput<'_>) -> Result<TeamEntry> {
+    append_entry_in_transaction_with_pending_guard(db, input, true)
+}
+
+fn append_entry_in_transaction_with_pending_guard(
+    db: &Database,
+    input: AppendEntryInput<'_>,
+    enforce_pending_guard: bool,
+) -> Result<TeamEntry> {
     let AppendEntryInput {
         team_id,
         kind,
@@ -880,19 +924,7 @@ fn append_entry_in_transaction(db: &Database, input: AppendEntryInput<'_>) -> Re
             "INVALID_ARGUMENT: idempotencyKey must contain 1 to 256 characters"
         ));
     }
-    let existing = if let Some(key) = idempotency_key {
-        db.conn()
-            .query_row(
-                "SELECT id, kind, speaker_kind, speaker_member_id, text, created_at,
-                    idempotency_key GLOB 'team-create-entry:*' AND source_turn_id IS NOT NULL
-             FROM team_entries WHERE team_session_id=?1 AND idempotency_key=?2",
-                params![team_id, key],
-                |row| entry_from_row(row, team_id),
-            )
-            .optional()?
-    } else {
-        None
-    };
+    let existing = find_entry_by_idempotency_key(db, team_id, idempotency_key)?;
     if let Some(entry) = existing {
         if entry.kind != kind
             || entry.speaker_kind != speaker_kind
@@ -905,19 +937,8 @@ fn append_entry_in_transaction(db: &Database, input: AppendEntryInput<'_>) -> Re
         }
         return Ok(entry);
     }
-    if kind == "summary" {
-        let pending: bool = db.conn().query_row(
-            &format!(
-                "SELECT EXISTS(SELECT 1 FROM ({PENDING_MEMBER_WORK_SQL}) WHERE team_session_id=?1)"
-            ),
-            [team_id],
-            |row| row.get(0),
-        )?;
-        if pending {
-            return Err(anyhow!(
-                "CONFLICT: team contributions are still pending. Wait for completion before publishing a summary."
-            ));
-        }
+    if kind == "summary" && enforce_pending_guard {
+        ensure_no_pending_member_work(db, team_id)?;
     }
     let (member_id, speaker_name) =
         match speaker_kind {
@@ -1023,19 +1044,35 @@ pub(crate) fn publish_summary(
     text: &str,
     idempotency_key: Option<&str>,
 ) -> Result<TeamEntry> {
+    let result = publish_summary_with_plan(
+        db,
+        "",
+        team_id,
+        source_session_id,
+        source_turn_id,
+        text,
+        None,
+        None,
+        idempotency_key,
+    )?;
+    serde_json::from_value(result["summary"].clone())
+        .map_err(|error| anyhow!("INTERNAL: invalid summary response: {error}"))
+}
+
+pub(crate) fn publish_summary_with_plan(
+    db: &Database,
+    plugin_id: &str,
+    team_id: &str,
+    source_session_id: &str,
+    source_turn_id: &str,
+    text: &str,
+    plan: Option<plan::Plan>,
+    expected_version: Option<u64>,
+    idempotency_key: Option<&str>,
+) -> Result<Value> {
     if source_session_id != team_id {
         return Err(anyhow!(
             "PERMISSION_DENIED: only the team Leader session can publish a summary"
-        ));
-    }
-    let turn_is_active: bool = db.conn().query_row(
-        "SELECT EXISTS(SELECT 1 FROM turns WHERE id=?1 AND session_id=?2 AND status='running')",
-        params![source_turn_id, source_session_id],
-        |row| row.get(0),
-    )?;
-    if !turn_is_active {
-        return Err(anyhow!(
-            "PERMISSION_DENIED: summary must be published during the active Leader turn"
         ));
     }
     let leader_id = db
@@ -1047,7 +1084,123 @@ pub(crate) fn publish_summary(
         )
         .optional()?
         .ok_or_else(|| anyhow!("NOT_FOUND: team Leader not found"))?;
-    append_entry_with_turn(
+    if plan.is_some() && plugin_id.trim().is_empty() {
+        return Err(anyhow!(
+            "INVALID_ARGUMENT: pluginId required for tracked summary"
+        ));
+    }
+    if plan.is_some() && idempotency_key.is_none() {
+        return Err(anyhow!(
+            "INVALID_ARGUMENT: idempotencyKey required when summary includes a plan"
+        ));
+    }
+
+    let tx = db.conn().unchecked_transaction()?;
+    let existing_plan = if let (Some(_), Some(key)) = (&plan, idempotency_key) {
+        plan::history(db, team_id)?
+            .into_iter()
+            .find(|revision| revision.idempotency_key == key)
+    } else {
+        None
+    };
+    if plan.is_some() && existing_plan.is_none() {
+        // Check the pre-existing discussion state before creating this plan's
+        // own dispatches. The plan and summary are committed together below.
+        ensure_no_pending_member_work(db, team_id)?;
+    }
+    let plan_result = if let Some(plan) = plan {
+        let key = idempotency_key.ok_or_else(|| {
+            anyhow!("INVALID_ARGUMENT: idempotencyKey required when summary includes a plan")
+        })?;
+        let revisions = plan::history(db, team_id)?;
+        let expected = expected_version.unwrap_or_else(|| {
+            revisions
+                .iter()
+                .find(|revision| revision.idempotency_key == key)
+                .map_or_else(
+                    || revisions.last().map_or(0, |revision| revision.version),
+                    |revision| revision.expected_version,
+                )
+        });
+        Some(plan::publish_tracked_in_transaction(
+            db,
+            plugin_id,
+            team_id,
+            source_turn_id,
+            expected,
+            key,
+            plan,
+            true,
+        )?)
+    } else {
+        None
+    };
+
+    let plan_replayed = plan_result
+        .as_ref()
+        .and_then(|value| value.get("replayed"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if plan_replayed {
+        let existing = find_entry_by_idempotency_key(db, team_id, idempotency_key)?;
+        if let Some(entry) = existing {
+            if entry.kind != "summary" || entry.speaker_kind != "leader" || entry.text != text {
+                return Err(anyhow!(
+                    "CONFLICT: idempotency key reused with different summary"
+                ));
+            }
+            tx.commit()?;
+            let entry = serde_json::to_value(&entry)?;
+            let revision = plan_result
+                .as_ref()
+                .and_then(|value| value.get("revision"))
+                .cloned()
+                .unwrap_or(Value::Null);
+            let dispatches = plan_result
+                .as_ref()
+                .and_then(|value| value.get("dispatches"))
+                .cloned()
+                .unwrap_or_else(|| json!([]));
+            return Ok(json!({
+                "entry": entry.clone(),
+                "summary": entry,
+                "revision": revision,
+                "dispatches": dispatches,
+                "replayed": true,
+            }));
+        }
+    }
+
+    let turn_is_active: bool = db.conn().query_row(
+        "SELECT EXISTS(SELECT 1 FROM turns WHERE id=?1 AND session_id=?2 AND status='running')",
+        params![source_turn_id, source_session_id],
+        |row| row.get(0),
+    )?;
+    if !turn_is_active {
+        return Err(anyhow!(
+            "PERMISSION_DENIED: summary must be published during the active Leader turn"
+        ));
+    }
+    if plan_result.is_none() {
+        let existing = find_entry_by_idempotency_key(db, team_id, idempotency_key)?;
+        if let Some(entry) = existing {
+            if entry.kind != "summary" || entry.speaker_kind != "leader" || entry.text != text {
+                return Err(anyhow!(
+                    "CONFLICT: idempotency key reused with different summary"
+                ));
+            }
+            tx.commit()?;
+            let entry = serde_json::to_value(&entry)?;
+            return Ok(json!({
+                "entry": entry.clone(),
+                "summary": entry,
+                "revision": Value::Null,
+                "dispatches": [],
+                "replayed": true,
+            }));
+        }
+    }
+    let entry = append_entry_in_transaction_with_pending_guard(
         db,
         AppendEntryInput {
             team_id,
@@ -1058,7 +1211,32 @@ pub(crate) fn publish_summary(
             idempotency_key,
             source_turn_id: Some(source_turn_id),
         },
-    )
+        plan_result.is_none(),
+    )?;
+    tx.commit()?;
+    let entry = serde_json::to_value(&entry)?;
+    let revision = plan_result
+        .as_ref()
+        .and_then(|value| value.get("revision"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let dispatches = plan_result
+        .as_ref()
+        .and_then(|value| value.get("dispatches"))
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+    let replayed = plan_result
+        .as_ref()
+        .and_then(|value| value.get("replayed"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    Ok(json!({
+        "entry": entry.clone(),
+        "summary": entry,
+        "revision": revision,
+        "dispatches": dispatches,
+        "replayed": replayed,
+    }))
 }
 
 fn read_members(db: &Database, team_id: &str) -> Result<Vec<TeamMember>> {

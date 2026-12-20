@@ -104,6 +104,25 @@ export type TeamConversationMessageAppendInput = {
   idempotencyKey?: string;
 };
 
+export type TeamConversationSummaryPublishInput =
+  | {
+      teamId: string;
+      text: string;
+      /** A work request must publish its complete plan with the summary. */
+      plan: TeamPlan;
+      expectedVersion?: number;
+      /** Required so Host retries can replay the plan and summary together. */
+      idempotencyKey: string;
+    }
+  | {
+      teamId: string;
+      text: string;
+      /** Analysis-only summaries keep the existing summary-only contract. */
+      plan?: undefined;
+      expectedVersion?: never;
+      idempotencyKey?: string;
+    };
+
 /** Host-owned team plan. State is reported by the Leader, not acceptance proof. */
 export type TeamPlanTask = {
   id: string;

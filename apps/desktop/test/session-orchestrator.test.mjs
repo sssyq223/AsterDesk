@@ -465,19 +465,26 @@ test("recordPause forwards explicit evidence without execution or authority chan
  await assert.rejects(h.execute({...args,memoryEnabled:true}),rejectsCode("INVALID_ARGUMENT"));
 });
 
-test("publishSummary uses the authenticated team operation and preserves the requested text", async(t) => {
+test("publishSummary uses the authenticated team operation and preserves summary-only and tracked payloads", async(t) => {
   const h = await loadHarness(t);
+  const plan = { goal: "Implement the chosen option", acceptance: "The change is tested", leaderId: "leader", tasks: [{ id: "implement", assigneeId: "member-1", brief: "Implement and verify", dependsOn: [], state: "pending" }] };
   const result = await h.execute({
     action: "publishSummary",
     summary: "The options are compatible, with the API boundary as the main trade-off.",
+    plan,
+    expectedVersion: 0,
     idempotencyKey: "summary-turn-1",
   }, { sessionId: "team-session", turnId: "turn-1", signal: new AbortController().signal });
   assert.equal(result.action, "publishSummary");
   assert.equal(h.calls.at(-1).operation, "team/summary/publish");
   assert.deepEqual(h.calls.at(-1).args[0], {
     text: "The options are compatible, with the API boundary as the main trade-off.",
+    plan,
+    expectedVersion: 0,
     idempotencyKey: "summary-turn-1",
   });
+  await h.execute({ action: "publishSummary", summary: "Analysis only", idempotencyKey: "summary-only" }, { sessionId: "team-session", turnId: "turn-1", signal: new AbortController().signal });
+  assert.deepEqual(h.calls.at(-1).args[0], { text: "Analysis only", idempotencyKey: "summary-only" });
 });
 
 test("team members use scoped role data and contribute through the shared discussion", async(t) => {

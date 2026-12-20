@@ -322,3 +322,56 @@ button.team-discussion-speaker:hover > span:nth-child(2) { text-decoration: unde
   padding-left: 8px;
   border-left: 2px solid var(--ds-border-default);
 }
+
+/* Public speakers and replies use the reference's quiet discussion bubbles. */
+.team-discussion-speaker {
+  flex-wrap: wrap;
+}
+.team-discussion-speaker .team-conversation-avatar,
+.team-roster-list .team-conversation-avatar,
+.team-progress-card .team-conversation-avatar {
+  border-radius: var(--radius-md);
+}
+.team-discussion-speaker ~ .prose-chat {
+  margin-inline-start: 38px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm) var(--radius-lg) var(--radius-lg) var(--radius-lg);
+  background: var(--ds-bg-secondary);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.team-discussion-speaker ~ .prose-chat > :first-child {
+  margin-top: 0;
+}
+.team-discussion-speaker ~ .prose-chat > :last-child {
+  margin-bottom: 0;
+}
+.team-reply-context {
+  white-space: normal;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  margin-inline-start: 38px;
+  background: var(--ds-bg-secondary);
+  overflow-wrap: anywhere;
+}
+button.team-discussion-speaker:focus-visible,
+.team-recipients button:focus-visible {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 2px;
+}
+.team-conversation-roster {
+  background: var(--ds-bg-secondary);
+}
+.team-conversation-roster-heading {
+  border-bottom: 1px solid var(--ds-border-subtle);
+  padding-bottom: 8px;
+}
+.team-conversation-roster-state {
+  margin: 4px 8px;
+  padding: 10px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--ds-text-secondary);
+  background: var(--ds-bg-primary);
+  font-size: var(--text-sm);
+}

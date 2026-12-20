@@ -125,7 +125,7 @@
             "summary": {
               "type": "string",
               "maxLength": 65536,
-              "description": "Final analysis summary to publish to this Team Conversation's shared discussion."
+              "description": "Final summary to publish. Include plan when the original user request asks for actual implementation or execution."
             },
             "role": {
               "type": "string",
@@ -178,7 +178,7 @@
             "idempotencyKey": {
               "type": "string",
               "maxLength": 256,
-              "description": "Optional retry identity for one spawn, send, team-member creation, or team message; reuse only for retrying the same request."
+              "description": "Retry identity for one operation. For publishSummary with plan it is required by the Host and replays the plan, run, dispatches and summary together; reuse only for the same request."
             },
             "memoryEnabled": {
               "type": "boolean",
@@ -200,11 +200,13 @@
             "expectedVersion": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 9007199254740990
+              "maximum": 9007199254740990,
+              "description": "For publishSummary with a work plan: current Host plan version for compare-and-swap. Omit for analysis-only summaries."
             },
             "plan": {
               "type": "object",
               "additionalProperties": false,
+              "description": "For publishSummary only when the user requested actual work. The Host creates the tracked plan, run and dispatches atomically with the summary and starts execution automatically. Omit for analysis-only requests.",
               "required": [
                 "goal",
                 "acceptance",

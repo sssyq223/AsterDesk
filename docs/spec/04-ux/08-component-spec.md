@@ -4300,13 +4300,17 @@ uncertain-send recovery and message-order semantics.
 
 ## Team progress and work panel (2026-12-18)
 
-The discussion projects one compact progress card per Host-owned dispatch root.
-Peer handoffs and work dispatched by its completion continuation share that root;
+The main discussion timeline retains public user, member and Leader messages with
+speaker attribution. It projects one compact progress card per Host-owned
+dispatch root only when an explicit tracked execution run is present, such as a
+`trackExecution` plan with matching Host execution evidence. Ordinary discussion
+deliveries and `team.activity` records do not create a progress card. Peer
+handoffs and work dispatched by its completion continuation share that root;
 independent human questions remain separate even when their text is identical.
-Member output and tool details remain in the original Agent transcript, opened
-from a progress row, canvas task, or execution handoff. Public Leader messages
-and the final summary remain in the discussion. No history is deleted or added
-to model context by this display projection.
+Private member output and tool details remain in the original Agent transcript,
+opened from a progress row, canvas task, or execution handoff. Public Leader
+messages and the final summary remain in the discussion. No history is deleted
+or added to model context by this display projection.
 
 The team work panel switches between Team canvas and Full member conversation.
 The canvas lays out a directed graph from top to bottom. Independent tasks
@@ -4333,8 +4337,9 @@ Tracked plans display three or more independent tasks on a row and support
 repeated fork/join phases. Each task execution ID owns its status, start/end
 time, tool steps, artifacts and handoffs. Reusing a member in a later phase
 must not change an earlier task's metrics. Revision selection opens retained
-plans and runs. Older untracked plans keep their legacy delivery projection.
-Full member conversation stays unfiltered; an execution header identifies the
+plans and runs. Older untracked plans remain available through the discussion
+and member conversation without creating an execution progress card. Full
+member conversation stays unfiltered; an execution header identifies the
 selected task and its exact metrics.
 
 The canvas supports zoom controls, background pointer dragging and Fit to window.

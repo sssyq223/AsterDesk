@@ -309,3 +309,106 @@
 @media (prefers-reduced-motion: reduce) { .team-live-dots i { animation: none; } }
 
 .team-leader-live > .team-live-status { padding: 8px 12px; border-radius: var(--radius-lg); background: var(--ds-bg-secondary); }
+
+/* Execution rows mirror the discussion reference without changing dispatch visibility. */
+.team-progress-card {
+  padding: 0;
+  background: var(--ds-bg-primary);
+}
+.team-progress-card > header {
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--ds-bg-secondary);
+  font-size: var(--text-sm);
+}
+.team-progress-card > header > span {
+  font-size: var(--text-xs);
+}
+.team-progress-card button {
+  min-width: 0;
+  padding: 12px;
+  border-top: 1px solid var(--ds-border-subtle);
+}
+.team-progress-card button:enabled:hover,
+.team-roster-list > button:enabled:hover {
+  background: var(--ds-bg-hover);
+}
+.team-progress-card button:disabled,
+.team-roster-list > button:disabled,
+.team-canvas-node:disabled,
+.team-canvas-handoffs button:disabled {
+  cursor: default;
+  opacity: .72;
+}
+.team-progress-copy > strong {
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+}
+.team-progress-state {
+  flex: 0 1 auto;
+  max-width: 40%;
+  overflow-wrap: anywhere;
+  font-size: var(--text-xs);
+}
+.team-progress-card button[data-status="running"] .team-progress-state {
+  color: var(--ds-accent);
+}
+.team-progress-card button[data-status="failed"] .team-progress-state {
+  color: var(--ds-error);
+}
+.team-progress-card button[data-status="completed"] .team-progress-state {
+  color: var(--ds-success);
+}
+.team-progress-card details > summary {
+  padding: 10px 12px;
+  border-top: 1px solid var(--ds-border-subtle);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.team-progress-card button:focus-visible,
+.team-progress-card summary:focus-visible,
+.team-roster-list > button:focus-visible,
+.team-canvas button:focus-visible,
+.team-canvas summary:focus-visible,
+.team-canvas select:focus-visible,
+.team-workspace-tabs button:focus-visible {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: -2px;
+}
+.team-canvas-heading {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--ds-border-subtle);
+}
+.team-canvas-goal,
+.team-overview-empty {
+  background: var(--ds-bg-secondary);
+  border-radius: var(--radius-md);
+}
+.team-canvas-history,
+.team-canvas-toolbar,
+.team-canvas-legend {
+  flex-wrap: wrap;
+}
+.team-canvas-node[data-status="failed"] {
+  border-color: var(--ds-error);
+}
+.team-roster-list > button {
+  background: var(--ds-bg-primary);
+}
+.team-roster-copy strong,
+.team-roster-copy small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.team-roster-list > button > small {
+  max-width: 35%;
+  overflow-wrap: anywhere;
+}
+.team-workspace-tabs button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

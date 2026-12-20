@@ -48,8 +48,12 @@ The role data is supplied only for team deliveries and does not become the
 session's permanent persona or instructions. The leader keeps turns focused,
 invites another perspective only when it adds useful information, and closes
 the discussion with `publishSummary` once the main points, disagreements, and
-open questions are clear. Continue into implementation only after the user
-requests it. Ordinary subagent work outside a Team Conversation uses Task.
+open questions are clear. For analysis-only requests, publish the summary text
+without a plan. When the user requests actual implementation or execution,
+include the complete structured `plan` in that same `publishSummary` call;
+the Host creates the tracked plan, run and dispatches atomically and starts
+work automatically, so no UI click or separate `publishTeamPlan` call is
+needed. Ordinary subagent work outside a Team Conversation uses Task.
 
 ## A normal workflow
 
@@ -82,7 +86,7 @@ authorization. Host-generated completion notices never request another notice.
 | `send(sessionId, message, kind?, notifyOnCompletion?)` | Sends to an existing session, including a busy session's host queue; pull mode is default. |
 | `createTeamMember(name, role, instructions, model?)` | Creates an Agent session attached only to this team and asks it to contribute to the shared discussion. |
 | `sendTeamMessage(targetMemberId, text)` | Sends a focused contribution request to a teammate through the shared discussion. |
-| `publishSummary(summary)` | Posts the leader's analysis and closes the team's discussion. |
+| `publishSummary(summary, plan?)` | Posts the leader's summary. Include a complete structured plan for actual implementation or execution; Host atomically creates the tracked plan, run and dispatches and starts work. Omit `plan` for analysis-only requests. |
 | `models()` | Lists ready model keys, aliases, reasoning metadata, delegation eligibility, and the default. |
 | `status(sessionIds?)` | Reads live host summaries; omission selects this caller's recent references. |
 | `list()` | Reads a bounded host-backed directory of communicable Agent sessions. |

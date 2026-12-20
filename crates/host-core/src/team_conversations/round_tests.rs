@@ -224,6 +224,76 @@ fn only_one_leader_callback_is_admitted_and_an_incoming_question_does_not_deadlo
 }
 
 #[test]
+fn tracked_summary_publishes_plan_and_summary_atomically_and_replays() {
+    let (_dir, db, team, turn) = setup();
+    let member = invite(&db, &team, &turn, "Implementer");
+    collaboration::handle(
+        &db,
+        "session.collaboration.cancel",
+        &json!({
+            "sessionId": member.dispatch.target_session_id,
+            "messageId": member.dispatch.id,
+        }),
+    )
+    .unwrap();
+    let leader = get(&db, &team, None, None).unwrap().members[0].id.clone();
+    let plan = plan::Plan {
+        goal: "Implement the agreed change".into(),
+        acceptance: "The change is verified".into(),
+        leader_id: leader,
+        tasks: vec![plan::Task {
+            id: "implement".into(),
+            assignee_id: member.member.id,
+            brief: "Implement and verify the change".into(),
+            depends_on: vec![],
+            state: plan::TaskState::Pending,
+        }],
+    };
+    let first = publish_summary_with_plan(
+        &db,
+        PLUGIN,
+        &team,
+        &team,
+        &turn,
+        "Implementation is ready to start.",
+        Some(plan.clone()),
+        Some(0),
+        Some("summary-plan-1"),
+    )
+    .unwrap();
+    assert_eq!(
+        first["summary"]["text"],
+        "Implementation is ready to start."
+    );
+    assert!(first["revision"]["executionRunId"].is_string());
+    assert_eq!(first["dispatches"].as_array().unwrap().len(), 1);
+
+    let replay = publish_summary_with_plan(
+        &db,
+        PLUGIN,
+        &team,
+        &team,
+        &turn,
+        "Implementation is ready to start.",
+        Some(plan),
+        Some(0),
+        Some("summary-plan-1"),
+    )
+    .unwrap();
+    assert_eq!(replay["replayed"], true);
+    assert_eq!(replay["summary"]["id"], first["summary"]["id"]);
+    let dispatch_count: i64 = db
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM team_dispatches WHERE team_session_id=?1",
+            [&team],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(dispatch_count, 2);
+}
+
+#[test]
 fn human_mentions_use_the_outbox_even_while_leader_is_active() {
     let (_dir, db, team, turn) = setup();
     let first = invite(&db, &team, &turn, "First");

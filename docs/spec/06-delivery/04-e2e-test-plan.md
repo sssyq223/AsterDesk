@@ -65,9 +65,12 @@
   Verify wait timeout and denied coordination calls yield instead of polling.
   Invitations stay in the roster and settled replies do not trigger redundant
   Leader turns after summary. The work panel shows only the
-  selected member's bounded Agent and nested Task trajectory. Creating and
-  discussing the team, including publishing a summary, creates no implementation
-  task or implementation dispatch. Member creation and messages are
+  selected member's bounded Agent and nested Task trajectory. Ordinary member
+  discussion replies remain in the main timeline with speaker attribution.
+  Creating and discussing the team, including publishing a summary, creates no
+  implementation task or implementation dispatch. Activity records alone do not
+  create a progress card; only a tracked plan with `trackExecution` and matching
+  Host execution run evidence displays one. Member creation and messages are
   idempotent, bounded, and attributed to authenticated team members. Scoped
   instructions do not modify Agent identity or permission settings. Invalid or
   deleted session references are not silently rebound. No peer/A2A route is

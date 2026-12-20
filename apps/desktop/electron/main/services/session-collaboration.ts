@@ -497,10 +497,11 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
         case "team/summary/publish": {
           const context = sender(input);
           const result = await host.call("team.summary.publish", {
+            ...context,
             teamId: context.sourceSessionId,
-            sourceSessionId: context.sourceSessionId,
-            sourceTurnId: context.sourceTurnId,
             text: text(data, "text"),
+            ...(data.plan !== undefined ? { plan: data.plan } : {}),
+            ...(data.expectedVersion !== undefined ? { expectedVersion: data.expectedVersion } : {}),
             idempotencyKey: text(data, "idempotencyKey", false) ?? randomUUID(),
           });
           checkCurrent(host, input.signal);

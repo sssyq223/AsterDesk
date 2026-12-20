@@ -2592,17 +2592,38 @@ async fn handle_request(
                 .get("text")
                 .and_then(Value::as_str)
                 .ok_or_else(|| rpc_err(1002, "text required", "INVALID_PARAMS"))?;
+            let plugin_id = params.get("pluginId").and_then(Value::as_str).unwrap_or("");
+            let plan = match params.get("plan") {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(
+                    serde_json::from_value(value.clone())
+                        .map_err(|_| rpc_err(1002, "invalid plan", "INVALID_PARAMS"))?,
+                ),
+            };
+            let expected_version = match params.get("expectedVersion") {
+                None => None,
+                Some(value) => Some(
+                    value
+                        .as_u64()
+                        .filter(|version| *version < 9_007_199_254_740_991)
+                        .ok_or_else(|| {
+                            rpc_err(1002, "invalid expectedVersion", "INVALID_PARAMS")
+                        })?,
+                ),
+            };
             let st = state.lock().await;
-            let entry = crate::team_conversations::publish_summary(
+            crate::team_conversations::publish_summary_with_plan(
                 &st.db,
+                plugin_id,
                 team_id,
                 source_session_id,
                 source_turn_id,
                 text,
+                plan,
+                expected_version,
                 params.get("idempotencyKey").and_then(Value::as_str),
             )
-            .map_err(session_collaboration_rpc_err)?;
-            Ok(json!({ "entry": entry }))
+            .map_err(session_collaboration_rpc_err)
         }
         "session.list" => {
             let st = state.lock().await;

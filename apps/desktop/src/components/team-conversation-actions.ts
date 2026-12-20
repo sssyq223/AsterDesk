@@ -131,13 +131,12 @@ export function projectTeamDiscussion(messages: UiMessage[], team: TeamConversat
 }
 
 
-/** One display row per Host-owned dispatch root. Raw entries remain durable. */
+/** Keep discussion rows public and add cards only for Host-owned execution roots. */
 export function projectTeamProgress(messages: UiMessage[], team: TeamConversation | null): DiscussionRow[] {
   const publicMessages = messages.filter(message => message.role !== "tool" &&
     (message.role !== "assistant" || Boolean(message.content.trim()) || Boolean(message.error)));
   const leader = team ? [...teamIdentities(team).values()].find(identity => identity.leader) : undefined;
   const rows = projectTeamDiscussion(publicMessages, team).filter(row =>
-    (!row.discussion || row.role === "user" || row.discussion.leader) &&
     !(row.discussion?.leader && row.discussion.recipients?.length))
     .map(row => row.role === "assistant" && leader
       ? { ...row, role: "system" as const, discussion: { ...leader, summary: false } }
@@ -145,7 +144,9 @@ export function projectTeamProgress(messages: UiMessage[], team: TeamConversatio
   if (!team) return rows;
   const rounds = new Map<string, string>();
   for (const delivery of team.activity ?? []) {
-    if (!rounds.has(delivery.roundId)) rounds.set(delivery.roundId, delivery.createdAt);
+    if (teamRunsForRound(team, delivery.roundId).length && !rounds.has(delivery.roundId)) {
+      rounds.set(delivery.roundId, delivery.createdAt);
+    }
   }
   for (const [roundId, createdAt] of rounds) rows.push({
     id: `team-progress:${roundId}`, role: "system", content: "", createdAt,
