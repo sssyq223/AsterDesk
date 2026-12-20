@@ -6,15 +6,17 @@ fn fixture() -> (tempfile::TempDir, Database) {
         .unwrap_or_else(std::env::temp_dir);
     let dir = tempfile::tempdir_in(root).unwrap();
     let db = Database::open_in_dir(dir.path()).unwrap();
-    db.conn().execute_batch(
-        "INSERT INTO sessions(id,title,created_at,updated_at) VALUES
+    db.conn()
+        .execute_batch(
+            "INSERT INTO sessions(id,title,created_at,updated_at) VALUES
            ('assistant','Assistant',1,1),('ordinary','Ordinary',1,1);
          INSERT INTO messages(id,session_id,seq,role,text,created_at) VALUES
            ('user','assistant',1,'user','Use concise replies. Revisit next Friday.',1000),
            ('boundary','assistant',2,'assistant','Not a user preference',2000),
            ('later','assistant',3,'user','Future evidence',3000),
            ('foreign','ordinary',1,'user','Foreign evidence',1000);",
-    ).unwrap();
+        )
+        .unwrap();
     crate::assistant_identity::register(&db, "assistant").unwrap();
     (dir, db)
 }
@@ -49,10 +51,22 @@ fn reconciliation_preserves_dates_sources_and_open_items_across_restart() {
     assert_eq!(provenance["uncertain"], true);
     assert_eq!(provenance["checkpointId"], "cp");
     assert_eq!(provenance["throughMessageId"], "boundary");
-    assert_eq!(db.conn().query_row("SELECT session_id FROM memory_origins WHERE entity_id=?1", [id.as_str()], |r| r.get::<_, String>(0)).unwrap(), "assistant");
+    assert_eq!(
+        db.conn()
+            .query_row(
+                "SELECT session_id FROM memory_origins WHERE entity_id=?1",
+                [id.as_str()],
+                |r| r.get::<_, String>(0)
+            )
+            .unwrap(),
+        "assistant"
+    );
     drop(db);
     let db = Database::open_in_dir(dir.path()).unwrap();
-    assert_eq!(db.memory_compaction_source(&id).unwrap().unwrap()["messageId"], "user");
+    assert_eq!(
+        db.memory_compaction_source(&id).unwrap().unwrap()["messageId"],
+        "user"
+    );
     assert_eq!(db.memory_get(&id, false).unwrap().unwrap().kind, "decision");
 }
 
@@ -115,13 +129,22 @@ fn reconciliation_saves_global_preferences_and_confirms_other_global_memory() {
 #[test]
 fn reconciliation_rejects_foreign_future_non_user_and_invalid_evidence() {
     let (_dir, db) = fixture();
-    let candidates = ["Foreign evidence", "Future evidence", "Not a user preference", "Absent"]
-        .into_iter().map(|evidence| {
-            let mut value = candidate("session");
-            value["evidence"] = json!(evidence);
-            value
-        }).collect();
-    let result = db.memory_reconcile_compaction(&request(candidates)).unwrap();
+    let candidates = [
+        "Foreign evidence",
+        "Future evidence",
+        "Not a user preference",
+        "Absent",
+    ]
+    .into_iter()
+    .map(|evidence| {
+        let mut value = candidate("session");
+        value["evidence"] = json!(evidence);
+        value
+    })
+    .collect();
+    let result = db
+        .memory_reconcile_compaction(&request(candidates))
+        .unwrap();
     assert_eq!(result["rejected"], 4);
     assert_eq!(result["saved"], 0);
 }
@@ -136,13 +159,23 @@ fn reconciliation_enforces_host_permissions_and_project_binding() {
     input["throughMessageId"] = json!("foreign");
     assert!(db.memory_reconcile_compaction(&input).is_err());
     input["throughMessageId"] = json!("boundary");
-    db.set_setting("activeMemory", &json!({"assistantEnabled":false})).unwrap();
+    db.set_setting("activeMemory", &json!({"assistantEnabled":false}))
+        .unwrap();
     assert!(db.memory_reconcile_compaction(&input).is_err());
-    db.set_setting("activeMemory", &json!({"assistantEnabled":true})).unwrap();
-    db.conn().execute("UPDATE sessions SET mode='plan' WHERE id='assistant'", []).unwrap();
+    db.set_setting("activeMemory", &json!({"assistantEnabled":true}))
+        .unwrap();
+    db.conn()
+        .execute("UPDATE sessions SET mode='plan' WHERE id='assistant'", [])
+        .unwrap();
     assert!(db.memory_reconcile_compaction(&input).is_err());
-    db.conn().execute("UPDATE sessions SET mode='agent' WHERE id='assistant'", []).unwrap();
-    assert_eq!(db.memory_reconcile_compaction(&request(vec![candidate("project")])).unwrap()["rejected"], 1);
+    db.conn()
+        .execute("UPDATE sessions SET mode='agent' WHERE id='assistant'", [])
+        .unwrap();
+    assert_eq!(
+        db.memory_reconcile_compaction(&request(vec![candidate("project")]))
+            .unwrap()["rejected"],
+        1
+    );
 }
 
 #[test]
@@ -170,10 +203,35 @@ fn reconciliation_rolls_back_records_candidates_origins_provenance_and_audit() {
     let input = request(vec![candidate("session"), candidate("global")]);
     assert!(db.memory_reconcile_compaction(&input).is_err());
     for table in ["memory_records", "memory_candidates", "memory_origins"] {
-        assert_eq!(db.conn().query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get::<_, i64>(0)).unwrap(), 0, "{table}");
+        assert_eq!(
+            db.conn()
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            0,
+            "{table}"
+        );
     }
-    assert_eq!(db.conn().query_row("SELECT count(*) FROM kv WHERE ns=?1", [PROVENANCE_NS], |r| r.get::<_, i64>(0)).unwrap(), 0);
-    assert_eq!(db.conn().query_row("SELECT count(*) FROM audit_log WHERE kind LIKE 'memory_%'", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    assert_eq!(
+        db.conn()
+            .query_row(
+                "SELECT count(*) FROM kv WHERE ns=?1",
+                [PROVENANCE_NS],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        db.conn()
+            .query_row(
+                "SELECT count(*) FROM audit_log WHERE kind LIKE 'memory_%'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+        0
+    );
     assert!(db.conn().is_autocommit());
 }
 
@@ -184,7 +242,14 @@ fn reconciliation_rejects_malformed_and_sensitive_metadata_without_stopping_batc
     secret["timezone"] = json!("password=should-not-persist");
     let mut invalid = candidate("session");
     invalid["kind"] = json!("fact");
-    let result = db.memory_reconcile_compaction(&request(vec![secret, invalid, json!({}), candidate("session")])).unwrap();
+    let result = db
+        .memory_reconcile_compaction(&request(vec![
+            secret,
+            invalid,
+            json!({}),
+            candidate("session"),
+        ]))
+        .unwrap();
     assert_eq!(result["rejected"], 3);
     assert_eq!(result["saved"], 1);
 }

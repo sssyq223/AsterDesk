@@ -609,7 +609,10 @@ fn desktop_scheduled_grant_freezes_thinking_level_and_allows_multi_day_horizon()
     .unwrap();
     let grant = serde_json::from_value::<Grant>(value["grant"].clone()).unwrap();
     assert_eq!(grant.thinking_level.as_deref(), Some("high"));
-    assert_eq!(get(&db, &grant.id).unwrap().thinking_level.as_deref(), Some("high"));
+    assert_eq!(
+        get(&db, &grant.id).unwrap().thinking_level.as_deref(),
+        Some("high")
+    );
 
     // Invalid thinking level is rejected.
     assert!(handle(
@@ -665,8 +668,14 @@ fn desktop_scheduled_grant_freezes_thinking_level_and_allows_multi_day_horizon()
     .unwrap()
     .unwrap();
     assert_eq!(worker_session.summary.thinking_level, "high");
-    assert_eq!(worker_session.summary.provider_id.as_deref(), Some("deepseek"));
-    assert_eq!(worker_session.summary.model_id.as_deref(), Some("deepseek-reasoner"));
+    assert_eq!(
+        worker_session.summary.provider_id.as_deref(),
+        Some("deepseek")
+    );
+    assert_eq!(
+        worker_session.summary.model_id.as_deref(),
+        Some("deepseek-reasoner")
+    );
 
     // Direct session.collaboration.spawn also honors explicit thinkingLevel and falls back to parent when omitted.
     let direct_high = super::super::handle(
@@ -867,7 +876,10 @@ fn desktop_projectless_grant_spawns_scratch_worker_and_blocks_project_targets() 
     )
     .unwrap();
     db.conn()
-        .execute("UPDATE turns SET status='completed' WHERE id=?1", params![turn_id])
+        .execute(
+            "UPDATE turns SET status='completed' WHERE id=?1",
+            params![turn_id],
+        )
         .unwrap();
     super::super::settlement::settle_turn(&db, &turn_id).unwrap();
     let listed = sessions::list_sessions(&db).unwrap();
@@ -1032,9 +1044,9 @@ fn desktop_scheduled_direct_message_queues_into_busy_session_and_preserves_cance
         Some("USER_CANCELLED: cancelled by user from target session queue")
     );
     let callbacks = repository::pending_callbacks(&db, Some(&source)).unwrap();
-    assert!(callbacks
-        .iter()
-        .any(|cb| cb.content.contains("USER_CANCELLED: cancelled by user from target session queue")));
+    assert!(callbacks.iter().any(|cb| cb
+        .content
+        .contains("USER_CANCELLED: cancelled by user from target session queue")));
 
     // Stopping a running dispatched turn (aborted with null error_code) also carries USER_CANCELLED.
     sessions::end_turn(&db, &running_turn, "completed", None, None, false).unwrap();

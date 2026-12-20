@@ -30,3 +30,32 @@ pub(crate) fn migrate_v31_to_v32(conn: &Connection, path: &Path) -> Result<()> {
     })?;
     Ok(())
 }
+
+/// Team compatibility databases keep their original schema version so the team
+/// build can still recognize them, but the shared memory code needs the optional
+/// profile chapter column as well.
+pub(crate) fn migrate_team_compat_profile_section(
+    conn: &Connection,
+    path: &Path,
+    version: i64,
+) -> Result<()> {
+    if !matches!(version, 29 | 30) || has_column(conn, "memory_records", "profile_section")? {
+        return Ok(());
+    }
+    let backup = create_migration_backup(conn, path, version)?;
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch("ALTER TABLE memory_records ADD COLUMN profile_section TEXT;")
+        .with_context(|| {
+            format!(
+                "add profile_section to team compatibility database; backup {} remains",
+                backup.display()
+            )
+        })?;
+    tx.commit().with_context(|| {
+        format!(
+            "commit team compatibility profile section migration; backup {} remains",
+            backup.display()
+        )
+    })?;
+    Ok(())
+}

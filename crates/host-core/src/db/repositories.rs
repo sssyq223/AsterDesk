@@ -291,6 +291,11 @@ impl Database {
         if profile_section_version == 31 {
             super::profile_section_migration::migrate_v31_to_v32(&conn, path)?;
         }
+        // Team preview databases retain v29/v30 so the team build can identify
+        // them, but shared memory code still needs the optional profile column.
+        super::profile_section_migration::migrate_team_compat_profile_section(
+            &conn, path, version,
+        )?;
         super::team_compat::install(&conn, version)?;
         crate::assistant_identity::initialize(&conn, &data_dir)?;
         let db = Self { conn, data_dir };
