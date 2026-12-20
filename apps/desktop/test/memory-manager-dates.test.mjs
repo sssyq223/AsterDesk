@@ -137,13 +137,13 @@ const fact = (h, label) => walk(h.facts()).find(node => node.type === "div"
 const times = root => walk(root).filter(node => node.type === "time");
 
 for (const locale of ["en", "zh-CN", "zh-TW"]) {
-  test(`${locale}: cards and details label creation/update in the UI language and retain evidence`, () => run({ locale }, async h => {
+  test(`${locale}: dates appear only in details with localized labels and evidence`, () => run({ locale }, async h => {
     const row = h.rows()[0];
     for (const [label, value] of [[h.t("memoryManager.createdAt"), createdAt], [h.t("memoryManager.updatedAt"), updatedAt]]) {
       assert.ok(!label.startsWith("memoryManager."), "translated date label exists");
-      assert.ok(text(row).includes(label));
+      assert.ok(!text(row).includes(label));
       const expected = new Date(value).toLocaleString(locale, dateOptions);
-      assert.ok(times(row).some(node => node.props.dateTime === new Date(value).toISOString() && text(node) === expected));
+      assert.equal(times(row).length, 0);
       assert.equal(text(fact(h, label)), expected);
     }
     await h.click("Stored preference");
@@ -155,7 +155,8 @@ for (const locale of ["en", "zh-CN", "zh-TW"]) {
 test("numeric memory dates use milliseconds, including zero and second-shaped numbers", () => run({
   records: [fixture({ createdAt: 0, updatedAt: 1_700_000_000 })],
 }, h => {
-  assert.deepEqual(times(h.rows()[0]).map(node => node.props.dateTime), ["1970-01-01T00:00:00.000Z", "1970-01-20T16:13:20.000Z"]);
+  assert.equal(times(h.rows()[0]).length, 0);
+  assert.equal(times(fact(h, "Updated"))[0].props.dateTime, "1970-01-20T16:13:20.000Z");
   assert.equal(times(fact(h, "Created"))[0].props.dateTime, "1970-01-01T00:00:00.000Z");
 }));
 
@@ -163,7 +164,7 @@ test("invalid timestamps render a localized fallback without invalid time elemen
   for (const invalid of [NaN, Infinity, -Infinity, 8.64e15 + 1, undefined, null, "2026-12-19"]) {
     await run({ records: [fixture({ createdAt: invalid, updatedAt: invalid })], entries: [{ id: 1, kind: "memory_updated", ts: invalid }] }, async h => {
       assert.equal(times(h.rows()[0]).length, 0);
-      assert.ok(text(h.rows()[0]).includes(h.t("memoryManager.dateUnavailable")));
+      assert.ok(!text(h.rows()[0]).includes(h.t("memoryManager.dateUnavailable")));
       assert.equal(text(fact(h, "Created")), h.t("memoryManager.dateUnavailable"));
       assert.equal(text(fact(h, "Updated")), h.t("memoryManager.dateUnavailable"));
       await h.click("Audit");
@@ -176,7 +177,8 @@ test("invalid timestamps render a localized fallback without invalid time elemen
 test("daily partition dates stay distinct from record creation and do not expose the assistant ID as a project", () => run({
   records: [fixture({ scope: "daily", scopeKey: '["assistant-private-id","2025-04-03"]' })],
 }, h => {
-  assert.match(text(h.rows()[0]), /Partition date: 2025-04-03/);
+  assert.doesNotMatch(text(h.rows()[0]), /Partition date|2025-04-03/);
+  assert.equal(text(fact(h, "Partition date")), "2025-04-03");
   assert.equal(text(fact(h, "Partition date")), "2025-04-03");
   assert.equal(times(fact(h, "Created"))[0].props.dateTime, new Date(createdAt).toISOString());
   assert.ok(!text(h.facts()).includes("assistant-private-id"));
@@ -200,7 +202,7 @@ test("profile sections display in order and edit/save preserves confirmation, da
     for (const [i, row] of h.rows().entries()) {
       assert.ok(text(row).includes(labels[i]));
       assert.ok(text(row).includes("Confirmed"));
-      assert.equal(times(row).length, 2);
+      assert.equal(times(row).length, 0);
     }
     await h.click("work_learning");
     assert.equal(text(fact(h, "Profile section")), labels[0]);
@@ -223,7 +225,7 @@ test("pending candidates show their own dates without implying confirmation", ()
 }, async h => {
   await h.click("Awaiting confirmation");
   await h.click("Stored preference");
-  assert.equal(times(h.rows()[0]).length, 2);
+  assert.equal(times(h.rows()[0]).length, 0);
   assert.equal(times(fact(h, "Created"))[0].props.dateTime, new Date(createdAt).toISOString());
   assert.ok(!text(h.rows()[0]).includes("Confirmed"));
   assert.ok(h.nodes().some(node => text(node) === catalogs.en.memoryManager.candidateReview));
