@@ -142,7 +142,12 @@ pub fn normalize_profile_section(raw: Option<&str>) -> Result<Option<String>> {
         .copied()
         .find(|candidate| *candidate == trimmed)
         .map(|value| Some(value.to_owned()))
-        .ok_or_else(|| anyhow!("memory profileSection must be one of: {}", PROFILE_SECTIONS.join(", ")))
+        .ok_or_else(|| {
+            anyhow!(
+                "memory profileSection must be one of: {}",
+                PROFILE_SECTIONS.join(", ")
+            )
+        })
 }
 
 pub fn effective_profile_section(
