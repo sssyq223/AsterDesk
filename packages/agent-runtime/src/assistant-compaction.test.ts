@@ -92,6 +92,23 @@ describe("personal assistant compaction", () => {
     }
   });
 
+  it.each(["text", "cached", "downgrade"])("normalizes activity evidence on the %s checkpoint path", async (mode) => {
+    const { input, complete, entries } = fixture(true, true);
+    const quote = "How does iOS App Store review handle this API?";
+    entries[0].message = { role: "user", content: quote, timestamp: start };
+    const candidate = { scope: "session", kind: "fact", profileSection: "recent_activity",
+      title: "iOS App Store", content: "Recently discussed iOS App Store review", evidence: quote };
+    const unsupported = { ...candidate, title: "Invented company", evidence: "I own an iOS company." };
+    complete.mockResolvedValue(reply(`Current checkpoint.\n<durable_memory>${JSON.stringify([candidate, unsupported])}</durable_memory>`));
+    if (mode !== "text") attachCache(input);
+    if (mode === "downgrade") complete.mockResolvedValueOnce({ ...reply(), stopReason: "length" });
+    const result = await buildContextCheckpoint(input, new AbortController().signal, "active_turn");
+    if (!result.ok) throw Error(result.message);
+    expect(result.checkpoint.details).toMatchObject({ assistantMemoryCandidates: [expect.objectContaining(candidate)] });
+    expect(result.checkpoint.summary).not.toContain("durable_memory");
+    expect(result.checkpoint.summary).not.toContain("Invented company");
+    expect(complete).toHaveBeenCalledTimes(mode === "downgrade" ? 2 : 1);
+  });
   it("keeps the evidence rules and rolling summary in each chunk without changing original messages", async () => {
     const { input, complete, entries } = fixture(true, true);
     entries[0].message = { role: "user", content: "Start tomorrow. " + "a".repeat(20_000), timestamp: start };

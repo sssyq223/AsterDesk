@@ -131,6 +131,31 @@ describe.each(["manual", "background"] as const)("assistant %s reconciliation us
   });
 });
 
+it("manual /compact submits current focus and recent discussion alongside preferences without filling background", async () => {
+  const quotes = ["I am focusing on AsterDesk.", "Companion Orb is another focus.",
+    "I am looking for AI jobs in Hangzhou.", "How does iOS App Store review handle this API?", "Keep replies short."];
+  const candidates = quotes.map((evidence, i) => ({
+    scope: i === 4 ? "global" : "session", kind: i === 4 ? "preference" : "fact",
+    profileSection: i === 4 ? "stable_preferences" : i === 3 ? "recent_activity" : "current_focus",
+    title: ["AsterDesk", "Companion Orb", "Hangzhou AI job search", "Recently discussed iOS App Store review", "Reply style"][i],
+    content: i === 3 ? "Recently discussed iOS App Store review" : evidence, evidence,
+  }));
+  const reconcile = vi.fn(async () => ({ ok: true, saved: 5, candidates: 0, duplicates: 0, rejected: 0 }));
+  const f = actor("main", { assistant: true, input: quotes.join("\n"), reconcile,
+    summary: async () => response(`Current focus and discussion.\n<durable_memory>${JSON.stringify(candidates)}</durable_memory>`) });
+  if (!f.runtime) throw Error("Expected main runtime");
+  await f.runtime.compactManually();
+  expect(f.writes).toHaveLength(1);
+  expect(reconcile).toHaveBeenCalledWith(expect.objectContaining({
+    checkpointId: f.writes[0].id, candidates: candidates.map((item) => expect.objectContaining(item)),
+  }));
+  expect(f.writes[0].summary).not.toContain("durable_memory");
+  const request = String(vi.mocked(globalThis.fetch).mock.calls[0]?.[1]?.body);
+  for (const phrase of ["16 total", "recently discussed", "never force empty sections", "ALL other global entries"]) {
+    expect(request).toContain(phrase);
+  }
+});
+
 describe.each(["main", "child"] as const)("%s shared compaction lifecycle", (kind) => {
   it("releases a hard-boundary Stop even when summary transport ignores abort and rejects late", async () => {
     const entered = deferred<void>(), summary = deferred<Response>();
