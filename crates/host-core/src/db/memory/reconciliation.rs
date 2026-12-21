@@ -4,11 +4,17 @@ use serde_json::json;
 
 const SOURCE: &str = "assistant-compaction";
 const PROVENANCE_NS: &str = "memory.compaction-source.v1";
-const MAX_CANDIDATES: usize = 8;
+const MAX_CANDIDATES: usize = 16;
+const MAX_DURABLE_CANDIDATES: usize = 8;
+const MAX_DYNAMIC_SECTION_CANDIDATES: usize = 4;
 
 #[cfg(test)]
 #[path = "reconciliation_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "reconciliation_dynamic_tests.rs"]
+mod dynamic_tests;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -30,7 +36,7 @@ impl ReconciliationCandidate {
     fn validated_profile_section(&self) -> Result<Option<String>> {
         let section = normalize_profile_section(self.profile_section.as_deref())?;
         if self.profile_section.is_some() {
-            let compatible = self.scope == "global"
+            let compatible = (self.scope == "global"
                 && matches!(
                     (self.kind.as_str(), section.as_deref()),
                     ("preference", Some("stable_preferences"))
@@ -41,7 +47,8 @@ impl ReconciliationCandidate {
                             )
                         )
                         | ("decision", Some("current_focus" | "recent_activity"))
-                );
+                ))
+                || is_session_profile_section(&self.scope, &self.kind, section.as_deref());
             if !compatible {
                 return Err(anyhow!("incompatible compaction profile section"));
             }
@@ -134,6 +141,9 @@ impl Database {
             *rejection_reasons.entry(reason).or_insert(0usize) += 1;
         };
         let mut accepted = Vec::new();
+        let mut durable_count = 0usize;
+        let mut focus_count = 0usize;
+        let mut recent_count = 0usize;
         for raw in raw_candidates {
             let candidate: ReconciliationCandidate = match serde_json::from_value(raw.clone()) {
                 Ok(value) => value,
@@ -268,6 +278,24 @@ impl Database {
                 duplicates += 1;
                 continue;
             }
+            let (count, limit) = if is_session_profile_section(
+                &candidate.scope,
+                &candidate.kind,
+                profile_section.as_deref(),
+            ) {
+                if profile_section.as_deref() == Some("current_focus") {
+                    (&mut focus_count, MAX_DYNAMIC_SECTION_CANDIDATES)
+                } else {
+                    (&mut recent_count, MAX_DYNAMIC_SECTION_CANDIDATES)
+                }
+            } else {
+                (&mut durable_count, MAX_DURABLE_CANDIDATES)
+            };
+            if *count >= limit {
+                reject("candidate_quota_exceeded");
+                continue;
+            }
+            *count += 1;
             let entity_id = if candidate.scope == "global" && source_kind != "preference" {
                 let record = self.memory_candidate_create(
                     session_id,

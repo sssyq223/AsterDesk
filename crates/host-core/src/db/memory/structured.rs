@@ -150,6 +150,12 @@ pub fn normalize_profile_section(raw: Option<&str>) -> Result<Option<String>> {
         })
 }
 
+pub(super) fn is_session_profile_section(scope: &str, kind: &str, section: Option<&str>) -> bool {
+    scope == "session"
+        && kind == "fact"
+        && matches!(section, Some("current_focus" | "recent_activity"))
+}
+
 pub fn effective_profile_section(
     scope: &str,
     stored: Option<&str>,
@@ -157,7 +163,9 @@ pub fn effective_profile_section(
     status: &str,
 ) -> Option<String> {
     if scope != "global" {
-        return None;
+        return stored
+            .and_then(|value| normalize_profile_section(Some(value)).ok().flatten())
+            .filter(|section| is_session_profile_section(scope, kind, Some(section)));
     }
     stored
         .and_then(|value| normalize_profile_section(Some(value)).ok().flatten())

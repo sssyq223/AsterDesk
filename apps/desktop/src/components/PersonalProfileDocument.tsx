@@ -35,7 +35,8 @@ export function PersonalProfileDocument({ memories, origins, loading, loaded, bu
                   <div><dt>{t("memoryManager.createdAt")}</dt><dd>{renderTimestamp(memory.createdAt)}</dd></div>
                   <div><dt>{t("memoryManager.updatedAt")}</dt><dd>{renderTimestamp(memory.updatedAt)}</dd></div>
                   <div><dt>{t("memoryManager.source")}</dt><dd>{memory.source}</dd></div>
-                  <div><dt>{t("memoryManager.confirmed")}</dt><dd>{t("memoryManager.yes")}</dd></div>
+                  <div><dt>{t("memoryManager.partition")}</dt><dd>{t(memory.scope === "session" ? "memoryManager.scopeSession" : "memoryManager.scopeGlobal")}</dd></div>
+                  {memory.scope === "global" && <div><dt>{t("memoryManager.confirmed")}</dt><dd>{t("memoryManager.yes")}</dd></div>}
                 </dl>
               </details>
               <Button variant="ghost" disabled={busy} onClick={() => onEdit(memory)}>{t("memoryManager.edit")}</Button>

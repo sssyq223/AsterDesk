@@ -2133,13 +2133,27 @@ boundary, evidence and dates.
 
 The optional global `profileSection` is `work_learning` or `personal` for facts,
 `stable_preferences` for preferences, and `current_focus` or `recent_activity`
-for facts/decisions. Non-global entries and open items cannot carry a section.
-Do not fill unsupported sections or relabel background facts as preferences.
+for facts/decisions. A session-local `fact` may carry only `current_focus` or
+`recent_activity`, as an original-user-backed discussion/activity projection.
+Other non-global entries and open items cannot carry a section. Discussing a
+project is eligible; worker reports and memory previews are not user evidence.
+Do not infer ownership, fill unsupported sections or relabel facts as preferences.
 Global preferences are written directly after validation; ALL other global
 entries, including background facts, require the existing confirmation flow.
 Acceptance preserves section and provenance. Older candidates without a section
 remain valid. Project/session entries may save directly; `open_item` maps to
 `decision` with `waiting` status and stays outside the personal profile.
+
+Merge and deduplicate candidates from every compaction chunk before bounded
+selection: eight durable candidates, four session focus facts and four session
+recent-activity facts, sixteen total. Preserve final-chunk continuation metadata,
+usage and cancellation behavior. Durable candidates cannot consume dynamic slots.
+The Host independently enforces the same limits and section/scope compatibility.
+`memory.manage` with `profileSessionId` validates Host assistant identity and
+returns active, non-deleted global records plus dynamic facts owned by that exact
+session scope key. Other assistants, workers, todos and pending global facts are
+excluded, regardless of mutable origin metadata. Missing this filter preserves
+the existing management listing contract.
 
 `memory.compactionReconcile` is narrowly allowed through both Host proxy and
 assistant maintenance policies, bound to the verified caller's session.

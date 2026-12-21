@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve assistant memory candidates from every compaction chunk, reserve
+  separate focus/activity budgets, and show source-backed session discussions
+  in the profile without promoting them to confirmed global facts.
 - Fix assistant compaction memory reconciliation through both Host policies; extract
   natural user facts into the five profile sections, preserve confirmation and
   provenance, keep todos separate, and report safe saved/duplicate/rejected counts.

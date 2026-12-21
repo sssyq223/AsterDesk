@@ -15,8 +15,8 @@ pub use structured::{
     CONCISE_MEMORY_SOFT_CHARS, HOT_MEMORY_LIMIT, MEMORY_STATUSES, PROFILE_SECTIONS,
 };
 use structured::{
-    ensure_memory_target, memory_from_row, memory_from_row_at, normalize_memory_scope,
-    reject_sensitive_memory,
+    ensure_memory_target, is_session_profile_section, memory_from_row, memory_from_row_at,
+    normalize_memory_scope, reject_sensitive_memory,
 };
 
 pub const MAX_MEMORY_TITLE_BYTES: usize = 256;
@@ -395,8 +395,13 @@ impl Database {
         let status = normalize_status(meta.status)?;
         let project_tag = normalize_project_tag(meta.project_tag)?;
         let profile_section = normalize_profile_section(meta.profile_section)?;
-        if profile_section.is_some() && scope != "global" {
-            return Err(anyhow!("profile sections are only valid for global memory"));
+        if profile_section.is_some()
+            && scope != "global"
+            && !is_session_profile_section(&scope, kind, profile_section.as_deref())
+        {
+            return Err(anyhow!(
+                "profile section is incompatible with memory scope or kind"
+            ));
         }
         if title.is_empty() {
             return Err(anyhow!("memory title must not be blank"));
@@ -622,6 +627,19 @@ impl Database {
             Some(v) => v,
             None => current.profile_section.as_deref(),
         };
+        let normalized_profile_section = normalize_profile_section(next_profile_section)?;
+        if normalized_profile_section.is_some()
+            && current.scope != "global"
+            && !is_session_profile_section(
+                &current.scope,
+                kind.unwrap_or(&current.kind),
+                normalized_profile_section.as_deref(),
+            )
+        {
+            return Err(anyhow!(
+                "profile section is incompatible with memory scope or kind"
+            ));
+        }
         self.memory_save_internal(
             Some(&current.id),
             &current.scope,

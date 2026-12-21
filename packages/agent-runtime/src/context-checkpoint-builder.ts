@@ -16,7 +16,7 @@ import { omitThinkingModel } from "./thinking-level.js";
 import { alignRetainedReasoningIdentity, harvestRetainedReasoning, type ReasoningReplayIdentity } from "./reasoning-replay.js";
 import { buildSessionContext, normalizeToolCallPairs } from "./session-context.js";
 import { formatAssistantMessageTimestamp, stampAssistantUserMessagesForLlm, stampUserMessagesForLlm } from "./message-timestamps.js";
-import { extractAssistantCompactionCandidates, stripCompactionMemoryEnvelope } from "./memory-compaction.js";
+import { extractAssistantCompactionCandidates, normalizeAssistantCompactionCandidates, stripCompactionMemoryEnvelope } from "./memory-compaction.js";
 
 export type CheckpointBuildSuccess = {
   ok: true;
@@ -301,8 +301,13 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
   }
   // Keep provider-facing memory metadata out of the durable conversation
   // summary. The Host receives the structured candidates at installation time.
+  const originalMessages = [...preparation.value.messagesToSummarize, ...preparation.value.turnPrefixMessages];
   const assistantMemoryCandidates = binding.assistantCoordinator
-    ? extractAssistantCompactionCandidates(result.value.summary)
+    ? normalizeAssistantCompactionCandidates([
+      ...(isRecord(result.value.details) && Array.isArray(result.value.details.assistantMemoryCandidates)
+        ? result.value.details.assistantMemoryCandidates : []),
+      ...extractAssistantCompactionCandidates(result.value.summary, originalMessages),
+    ], originalMessages)
     : [];
   const summary = binding.assistantCoordinator
     ? stripCompactionMemoryEnvelope(result.value.summary)
@@ -320,7 +325,7 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
       {
         ...checkpointDetails(preparation.value as ShapedPreparation),
         ...(isRecord(result.value.details) ? result.value.details : {}),
-        ...(assistantMemoryCandidates.length ? { assistantMemoryCandidates } : {}),
+        ...(binding.assistantCoordinator ? { assistantMemoryCandidates } : {}),
         strategy: "summary" satisfies CompactionStrategy,
         summaryPolicy: "full_summary",
         summaryRequestMode,
