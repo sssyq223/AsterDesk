@@ -329,7 +329,7 @@ impl Database {
     }
     /// default scope. Project scope is derived from the persisted session root,
     /// never from an arbitrary tool argument.
-    fn assistant_cross_project_read_allowed(&self, session_id: &str) -> Result<bool> {
+    pub(super) fn assistant_cross_project_read_allowed(&self, session_id: &str) -> Result<bool> {
         Ok(crate::assistant_identity::is_assistant(self, session_id)?
             && self.active_memory_allowed(session_id)?
             && self

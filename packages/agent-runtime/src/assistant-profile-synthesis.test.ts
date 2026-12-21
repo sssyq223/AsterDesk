@@ -1,0 +1,116 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { Api, AssistantMessage, Model, Models } from "@earendil-works/pi-ai";
+import { expect, it, vi } from "vitest";
+import { generateAssistantProfile } from "./assistant-profile-extraction.js";
+
+const model = { id: "fixture", provider: "fixture", api: "openai-completions", baseUrl: "https://invalid.test",
+  contextWindow: 32_000, maxTokens: 4_000, reasoning: false } as Model<Api>;
+const usage = { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15,
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+const user = (content: string): AgentMessage => ({ role: "user", content, timestamp: 1 });
+const source = { id: "project-record", revision: 3, scope: "project", kind: "fact", status: "active",
+  title: "Companion Orb", content: "The duplicate bubble fix was verified; QQ remains unverified.", updatedAt: 12, projectTag: "Companion Orb" };
+const oldProfile = { id: "profile-record", revision: 2, scope: "global", kind: "preference", status: "active",
+  title: "Replies", content: "Keep replies concise.", updatedAt: 10, profileSection: "stable_preferences" };
+const hostContext = { version: 1 as const, existingProfile: [oldProfile], sources: [source], truncated: false };
+const draft = (chapters: Record<string, unknown[]> = {}, openItems: unknown[] = []) => ({
+  chapters: { work_learning: [], personal: [], stable_preferences: [], current_focus: [], recent_activity: [], ...chapters }, openItems,
+});
+const topic = (title: string, evidence: string) => ({ title, content: title, evidence, scope: "session", kind: "fact" });
+function fixture(output: unknown) {
+  const complete = vi.fn<Models["completeSimple"]>(async () => ({ role: "assistant", api: model.api,
+    provider: model.provider, model: model.id, content: [{ type: "text", text: JSON.stringify(output) }],
+    stopReason: "stop", timestamp: 1, usage } satisfies AssistantMessage));
+  return { complete, binding: { model, sessionId: "fixture", models: { completeSimple: complete } as unknown as Models,
+    provider: { id: "fixture", name: "Fixture", modelId: "fixture", apiKey: "fixture-only", supportsReasoning: false,
+      supportedThinkingLevels: ["off" as const] } } };
+}
+
+it("synthesizes all chapter topics before enforcing admission quotas, with count-only loss diagnostics", async () => {
+  const topics = Array.from({ length: 7 }, (_, i) => topic(`Topic ${i}`, `I focus on ${i}.`));
+  const f = fixture(draft({ current_focus: topics }));
+  const result = await generateAssistantProfile({ binding: f.binding, messages: [user(topics.map(x => x.evidence).join("\n"))] }, new AbortController().signal);
+  expect(result).toMatchObject({ status: "completed", diagnostics: { rawCandidates: 7, draftTopics: 7,
+    normalizedCandidates: 4, rejectedCandidates: 3, reasons: { quota_exceeded: 3 } } });
+  expect(result.candidates.map(x => x.title)).toEqual(topics.slice(-4).map(x => x.title));
+  expect(result.candidates.every(x => x.profileSection === "current_focus")).toBe(true);
+  const prompt = f.complete.mock.calls[0][1].systemPrompt;
+  expect(prompt).not.toContain("at most 8");
+  expect(prompt).toContain("chapters");
+  expect(JSON.stringify(result.diagnostics)).not.toContain("Topic 0");
+});
+
+it("uses authorized memory references only for dynamic chapters and does not turn the old profile into evidence", async () => {
+  const referenced = { ...topic("Companion Orb fix", "The duplicate bubble fix was verified"), evidenceSource: { memoryId: source.id, revision: 3 } };
+  const invalidBackground = { ...referenced, scope: "global", title: "Expert developer" };
+  const f = fixture(draft({ recent_activity: [referenced], work_learning: [invalidBackground],
+    stable_preferences: [{ ...topic("Concise", oldProfile.content), scope: "global", kind: "preference",
+      evidenceSource: { memoryId: oldProfile.id, revision: 2 } }] }));
+  const result = await generateAssistantProfile({ binding: f.binding, messages: [user("What changed?")], context: hostContext }, new AbortController().signal);
+  expect(result.candidates).toEqual([expect.objectContaining({ ...referenced, profileSection: "recent_activity" })]);
+  expect(result.diagnostics).toMatchObject({ rawCandidates: 3, sourceRecords: 1, existingProfileRecords: 1,
+    rejectedCandidates: 2, reasons: { invalid_evidence_source: 2 } });
+  const sent = JSON.stringify(f.complete.mock.calls[0][1]);
+  expect(sent).toContain(source.content);
+  expect(sent).toContain(oldProfile.content);
+});
+
+it("rejects forged and stale memory references rather than falling back to a coincidentally matching user quote", async () => {
+  const quote = "The duplicate bubble fix was verified";
+  const candidates = [
+    { ...topic("Stale", quote), evidenceSource: { memoryId: source.id, revision: 2 } },
+    { ...topic("Forged", quote), evidenceSource: { memoryId: "other-assistant", revision: 3 } },
+    { ...topic("Malformed", quote), evidenceSource: { memoryId: source.id, revision: 0 } },
+  ];
+  const f = fixture(draft({ recent_activity: candidates }));
+  const result = await generateAssistantProfile({ binding: f.binding, messages: [user(quote)], context: hostContext }, new AbortController().signal);
+  expect(result.candidates).toEqual([]);
+  expect(result.diagnostics?.reasons.invalid_evidence_source).toBe(3);
+});
+
+it("keeps ordinary corrections, background and separate unfinished items in their proper admission lanes", async () => {
+  const f = fixture(draft({
+    work_learning: [{ ...topic("Study", "I studied literature."), scope: "global" }],
+    personal: [{ ...topic("Device", "I use an iPhone."), scope: "global" }],
+    stable_preferences: [{ ...topic("Plain language", "Use fewer technical terms."), scope: "global", kind: "preference" }],
+    current_focus: [topic("Job search", "I am looking for work in Hangzhou.")],
+    recent_activity: [topic("App Store", "I asked about the App Store today.")],
+  }, [{ ...topic("Unfinished", "Keep that task open."), kind: "open_item" }]));
+  const result = await generateAssistantProfile({ binding: f.binding, messages: [user("I studied literature. I use an iPhone. Use fewer technical terms. I am looking for work in Hangzhou. I asked about the App Store today. Keep that task open.")] }, new AbortController().signal);
+  expect(result.candidates).toHaveLength(6);
+  expect(result.candidates.filter(x => x.profileSection).map(x => x.profileSection)).toEqual([
+    "work_learning", "personal", "stable_preferences", "current_focus", "recent_activity",
+  ]);
+  expect(result.candidates.at(-1)).toMatchObject({ kind: "open_item" });
+  expect(result.candidates.at(-1)?.profileSection).toBeUndefined();
+});
+
+it("can synthesize a bounded source-only snapshot without inventing a transcript", async () => {
+  const f = fixture(draft({ current_focus: [{ ...topic("Project status", "QQ remains unverified."),
+    evidenceSource: { memoryId: source.id, revision: 3 } }] }));
+  const result = await generateAssistantProfile({ binding: f.binding, messages: [], context: hostContext }, new AbortController().signal);
+  expect(f.complete).toHaveBeenCalledOnce();
+  expect(result.candidates).toHaveLength(1);
+});
+
+
+it("keeps comparison-only topics without rewriting them or accepting assistant/tool statements as user facts", async () => {
+  const f = fixture(draft({
+    stable_preferences: [{ ...topic("Existing", oldProfile.content), change: "retain" }],
+    personal: [{ ...topic("Unsupported", "The user owns a company."), scope: "global" }],
+  }));
+  const result = await generateAssistantProfile({ binding: f.binding, context: hostContext, messages: [
+    user("What next?"), { role: "assistant", api: model.api, provider: model.provider, model: model.id,
+      content: [{ type: "text", text: "The user owns a company." }], stopReason: "stop", timestamp: 2, usage },
+  ] }, new AbortController().signal);
+  expect(result.candidates).toEqual([]);
+  expect(result.diagnostics).toMatchObject({ draftTopics: 2, rawCandidates: 1, rejectedCandidates: 1,
+    reasons: { invalid_evidence: 1 } });
+});
+
+it("makes malformed chapter output observable without leaking provider output", async () => {
+  const f = fixture({ chapters: { personal: [{ content: "private response text" }] } });
+  const result = await generateAssistantProfile({ binding: f.binding, messages: [user("I use an iPhone.")] }, new AbortController().signal);
+  expect(result).toMatchObject({ status: "failed", failedChunks: 1, error: "invalid_response", candidates: [] });
+  expect(JSON.stringify(result)).not.toContain("private response text");
+});

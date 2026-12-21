@@ -16,7 +16,8 @@ import { omitThinkingModel } from "./thinking-level.js";
 import { alignRetainedReasoningIdentity, harvestRetainedReasoning, type ReasoningReplayIdentity } from "./reasoning-replay.js";
 import { buildSessionContext, normalizeToolCallPairs } from "./session-context.js";
 import { formatAssistantMessageTimestamp, stampAssistantUserMessagesForLlm, stampUserMessagesForLlm } from "./message-timestamps.js";
-import { extractAssistantCompactionCandidates, normalizeAssistantCompactionCandidates, stripCompactionMemoryEnvelope } from "./memory-compaction.js";
+import { stripCompactionMemoryEnvelope } from "./memory-compaction.js";
+import { generateAssistantProfile, type AssistantProfileResult } from "./assistant-profile-extraction.js";
 
 export type CheckpointBuildSuccess = {
   ok: true;
@@ -198,6 +199,7 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
     );
   }
 
+  const prepared = preparation.value;
   const cached = await planCachedSummary({
     snapshot: requestSnapshot,
     model: summaryModel,
@@ -227,6 +229,16 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
     };
   }
 
+  // This comes from the frozen transcript, not the prepared (possibly already
+  // compacted) context. Include retained turns, exclude compaction summaries and
+  // any messages beyond this job's durable boundary.
+  const boundary = entries.findIndex((entry) => entry.id === throughMessageId);
+  const originalMessages = entries.slice(0, boundary < 0 ? entries.length : boundary + 1)
+    .flatMap((entry) => entry.type === "message" ? [entry.message] : []);
+  const profileAbort = new AbortController();
+  const profileSignal = AbortSignal.any([signal, profileAbort.signal]);
+  let profileTask: Promise<AssistantProfileResult | undefined> = Promise.resolve(undefined);
+  let profile: AssistantProfileResult | undefined;
   let result: Awaited<ReturnType<typeof generateCompactionText>>;
   let summaryRequestFallbackReason = cached.fallbackReason;
   let summaryRequestMode = cached.plan ? "cached_suffix" : "text_fallback";
@@ -237,35 +249,50 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
     throw new Error("Compaction summary input exceeds the safe model budget");
   };
   try {
-    if (!cached.plan) result = await textSummary();
-    else try {
-      result = await generateCachedCompaction({
-          plan: cached.plan,
-          preparation: preparation.value,
-          model: summaryModel,
-          models: binding.models,
-          signal,
-          requestOptions: (requestContext, options) => (snapshot.requestOptions ?? ((_context, options) => options))(requestContext,
-            compactionRequestOptions({
-              provider: binding.provider,
-              sessionId: binding.sessionId,
-              model: summaryModel,
-              context: requestContext,
-              options,
-            }),
-            summaryModel,
-          ),
+    const continuation = (async () => {
+      if (!cached.plan) result = await textSummary();
+      else try {
+        result = await generateCachedCompaction({
+            plan: cached.plan,
+            preparation: prepared,
+            model: summaryModel,
+            models: binding.models,
+            signal,
+            requestOptions: (requestContext, options) => (snapshot.requestOptions ?? ((_context, options) => options))(requestContext,
+              compactionRequestOptions({
+                provider: binding.provider,
+                sessionId: binding.sessionId,
+                model: summaryModel,
+                context: requestContext,
+                options,
+              }),
+              summaryModel,
+            ),
+          });
+      } catch (error) {
+        if (signal.aborted || !(error instanceof CachedSummaryFallback)) throw error;
+        // One representation downgrade only. Auth/rate-limit/transient failures
+        // retain their existing bounded retry semantics; abort never falls back.
+        summaryRequestMode = "text_fallback";
+        summaryRequestFallbackReason = error.reason;
+        result = await textSummary();
+        if (result.ok) result.value.usage = addSummaryUsage(error.usage, result.value.usage);
+      }
+      return result;
+    })();
+    if (binding.assistantCoordinator && binding.assistantHistoryRecall) {
+      profileTask = generateAssistantProfile({ binding, messages: originalMessages, budget, context: binding.assistantProfileContext }, profileSignal)
+        .catch((): AssistantProfileResult | undefined => profileSignal.aborted ? undefined : {
+          status: "failed", candidates: [], chunks: 0, failedChunks: 0, error: "provider_failed",
         });
-    } catch (error) {
-      if (signal.aborted || !(error instanceof CachedSummaryFallback)) throw error;
-      // One representation downgrade only. Auth/rate-limit/transient failures
-      // retain their existing bounded retry semantics; abort never falls back.
-      summaryRequestMode = "text_fallback";
-      summaryRequestFallbackReason = error.reason;
-      result = await textSummary();
-      if (result.ok) result.value.usage = addSummaryUsage(error.usage, result.value.usage);
     }
+    result = await continuation;
+    if (!result.ok) profileAbort.abort();
+    profile = await profileTask;
+    signal.throwIfAborted();
   } catch (error) {
+    profileAbort.abort();
+    await profileTask;
     return {
       ok: false,
       entries,
@@ -301,14 +328,7 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
   }
   // Keep provider-facing memory metadata out of the durable conversation
   // summary. The Host receives the structured candidates at installation time.
-  const originalMessages = [...preparation.value.messagesToSummarize, ...preparation.value.turnPrefixMessages];
-  const assistantMemoryCandidates = binding.assistantCoordinator
-    ? normalizeAssistantCompactionCandidates([
-      ...(isRecord(result.value.details) && Array.isArray(result.value.details.assistantMemoryCandidates)
-        ? result.value.details.assistantMemoryCandidates : []),
-      ...extractAssistantCompactionCandidates(result.value.summary, originalMessages),
-    ], originalMessages)
-    : [];
+  const assistantMemoryCandidates = profile?.candidates ?? [];
   const summary = binding.assistantCoordinator
     ? stripCompactionMemoryEnvelope(result.value.summary)
     : result.value.summary;
@@ -321,11 +341,18 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
       snapshot, preparation.value,
       throughMessageId,
       summary,
-      result.value.usage,
+      addSummaryUsage(result.value.usage, profile?.usage),
       {
         ...checkpointDetails(preparation.value as ShapedPreparation),
         ...(isRecord(result.value.details) ? result.value.details : {}),
         ...(binding.assistantCoordinator ? { assistantMemoryCandidates } : {}),
+        ...(profile ? { assistantProfileExtraction: {
+          status: profile.status, chunks: profile.chunks, failedChunks: profile.failedChunks,
+          candidateCount: profile.candidates.length,
+          ...(profile.diagnostics ? { diagnostics: profile.diagnostics } : {}),
+          ...(profile.error ? { error: profile.error } : {}),
+          ...(profile.usage ? { usage: profile.usage } : {}),
+        } } : {}),
         strategy: "summary" satisfies CompactionStrategy,
         summaryPolicy: "full_summary",
         summaryRequestMode,

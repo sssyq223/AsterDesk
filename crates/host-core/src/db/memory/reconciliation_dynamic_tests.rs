@@ -291,3 +291,243 @@ fn dynamic_profile_listing_excludes_cold_deleted_and_pending_across_pages_and_se
     assert_eq!(search["total"], 1);
     assert_eq!(search["memories"][0]["title"], "Discussion 060");
 }
+
+fn profile_source_record(db: &Database, scope: &str, key: &str, title: &str) -> MemoryRecord {
+    db.memory_save_with_meta(
+        None,
+        scope,
+        key,
+        title,
+        title,
+        "fact",
+        "agent:worker",
+        None,
+        false,
+        MemoryMeta {
+            status: Some("active"),
+            ..MemoryMeta::default()
+        },
+    )
+    .unwrap()
+}
+fn source_grant(db: &Database, enabled: bool) {
+    db.set_setting(
+        "activeMemory",
+        &json!({"enabled":true,"sessionIds":["assistant","other","worker"],
+        "assistantCrossProjectRead":enabled}),
+    )
+    .unwrap();
+}
+fn sourced_candidate(record: &MemoryRecord) -> Value {
+    json!({"scope":"session","kind":"fact","profileSection":"recent_activity",
+        "title":"Project progress","content":"Project progress was recorded.","evidence":record.content,
+        "evidenceSource":{"memoryId":record.id,"revision":record.revision}})
+}
+#[test]
+fn profile_context_grant_partition_bounds_and_projection() {
+    let (dir, db) = fixture();
+    let key = dir.path().to_str().unwrap();
+    let record = profile_source_record(&db, "project", key, "AsterDesk implementation is ongoing.");
+    let global = save(&db, "Confirmed background", "global", "", "active");
+    let own = save(&db, "Own discussion", "session", "assistant", "active");
+    let foreign = save(&db, "Foreign discussion", "session", "other", "active");
+    source_grant(&db, false);
+    let context = db.assistant_profile_context("assistant").unwrap();
+    assert!(context["sources"].as_array().unwrap().is_empty());
+    let ids: Vec<_> = context["existingProfile"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["id"].as_str().unwrap())
+        .collect();
+    assert!(ids.contains(&global.id.as_str()) && ids.contains(&own.id.as_str()));
+    assert!(!ids.contains(&foreign.id.as_str()));
+    assert!(db.assistant_profile_context("worker").is_err());
+    source_grant(&db, true);
+    let today = chrono::Local::now().date_naive();
+    let own_daily = profile_source_record(
+        &db,
+        "daily",
+        &json!(["assistant-memory:assistant", today.to_string()]).to_string(),
+        "Own daily progress",
+    );
+    let other_daily = profile_source_record(
+        &db,
+        "daily",
+        &json!(["assistant-memory:other", today.to_string()]).to_string(),
+        "Private other daily",
+    );
+    let old = profile_source_record(
+        &db,
+        "daily",
+        &json!([key, (today - chrono::Duration::days(7)).to_string()]).to_string(),
+        "Old daily",
+    );
+    let context = db.assistant_profile_context("assistant").unwrap();
+    let ids: Vec<_> = context["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["id"].as_str().unwrap())
+        .collect();
+    assert!(ids.contains(&record.id.as_str()) && ids.contains(&own_daily.id.as_str()));
+    assert!(!ids.contains(&other_daily.id.as_str()) && !ids.contains(&old.id.as_str()));
+    assert!(!ids.contains(&global.id.as_str()) && !ids.contains(&own.id.as_str()));
+    for i in 0..70 {
+        profile_source_record(&db, "project", key, &format!("Bounded record {i}"));
+    }
+    let context = db.assistant_profile_context("assistant").unwrap();
+    assert!(context["sources"].as_array().unwrap().len() <= 48);
+    assert!(context.to_string().len() < 49_000);
+    assert_eq!(context["truncated"], true);
+}
+#[test]
+fn authorized_memory_source_reconciles_projects_into_session_profile_with_provenance() {
+    let (dir, db) = fixture();
+    source_grant(&db, true);
+    let record = profile_source_record(
+        &db,
+        "project",
+        dir.path().to_str().unwrap(),
+        "Project implementation advanced.",
+    );
+    let result = db
+        .memory_reconcile_compaction(&request(vec![sourced_candidate(&record)]))
+        .unwrap();
+    assert_eq!(
+        (result["saved"].as_u64(), result["rejected"].as_u64()),
+        (Some(1), Some(0))
+    );
+    let id = result["ids"][0].as_str().unwrap();
+    let provenance = db.memory_compaction_source(id).unwrap().unwrap();
+    assert!(provenance["messageId"].is_null());
+    assert_eq!(provenance["evidenceSource"]["memoryId"], record.id);
+    assert_eq!(provenance["evidenceSource"]["revision"], record.revision);
+    assert_eq!(provenance["evidenceSource"]["quote"], record.content);
+    assert_eq!(profile(&db)["memories"].as_array().unwrap().len(), 1);
+}
+#[test]
+fn memory_source_rechecks_revision_deletion_status_scope_and_grant() {
+    for failure in [
+        "revision",
+        "deleted",
+        "status",
+        "grant",
+        "foreign",
+        "global",
+        "profile",
+        "quote",
+        "promotion",
+        "date",
+    ] {
+        let (dir, db) = fixture();
+        source_grant(&db, true);
+        let record = profile_source_record(
+            &db,
+            "project",
+            dir.path().to_str().unwrap(),
+            "Project implementation advanced.",
+        );
+        let mut candidate = sourced_candidate(&record);
+        match failure {
+            "revision" => {
+                db.conn()
+                    .execute(
+                        "UPDATE memory_records SET revision=revision+1 WHERE id=?1",
+                        [&record.id],
+                    )
+                    .unwrap();
+            }
+            "deleted" => {
+                db.conn()
+                    .execute(
+                        "UPDATE memory_records SET deleted_at=1 WHERE id=?1",
+                        [&record.id],
+                    )
+                    .unwrap();
+            }
+            "status" => {
+                db.conn()
+                    .execute(
+                        "UPDATE memory_records SET status='done' WHERE id=?1",
+                        [&record.id],
+                    )
+                    .unwrap();
+            }
+            "grant" => source_grant(&db, false),
+            "foreign" => {
+                db.conn()
+                    .execute(
+                        "UPDATE memory_records SET scope='daily',scope_key=?2 WHERE id=?1",
+                        params![
+                            record.id,
+                            json!([
+                                "assistant-memory:other",
+                                chrono::Local::now().date_naive().to_string()
+                            ])
+                            .to_string()
+                        ],
+                    )
+                    .unwrap();
+            }
+            "global" => {
+                db.conn()
+                    .execute(
+                        "UPDATE memory_records SET scope='global',scope_key='' WHERE id=?1",
+                        [&record.id],
+                    )
+                    .unwrap();
+            }
+            "profile" => {
+                db.conn()
+                    .execute(
+                        "UPDATE memory_records SET profile_section='recent_activity' WHERE id=?1",
+                        [&record.id],
+                    )
+                    .unwrap();
+            }
+            "quote" => candidate["evidence"] = json!("A forged statement"),
+            "promotion" => {
+                candidate["scope"] = json!("global");
+                candidate["profileSection"] = json!("personal");
+            }
+            "date" => {
+                candidate["eventDateText"] = json!("2026-12-21");
+                candidate["datePrecision"] = json!("day");
+            }
+            _ => unreachable!(),
+        }
+        let result = db
+            .memory_reconcile_compaction(&request(vec![candidate]))
+            .unwrap();
+        assert_eq!(result["rejected"], 1, "{failure}");
+        assert_eq!(result["saved"], 0, "{failure}");
+        assert!(
+            profile(&db)["memories"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|item| item["title"] != "Project progress"),
+            "{failure}"
+        );
+    }
+}
+#[test]
+fn malformed_memory_reference_never_falls_back_to_user_evidence() {
+    for reference in [
+        Value::Null,
+        json!({}),
+        json!({"memoryId":"missing","revision":0}),
+        json!({"memoryId":"missing","revision":1,"extra":true}),
+    ] {
+        let (_dir, db) = fixture();
+        let mut candidate = json!({"scope":"session","kind":"fact","profileSection":"recent_activity",
+            "title":"Malformed source","content":"Quoted user text","evidence":"Short replies."});
+        candidate["evidenceSource"] = reference;
+        let result = db
+            .memory_reconcile_compaction(&request(vec![candidate]))
+            .unwrap();
+        assert_eq!(result["rejected"], 1);
+        assert_eq!(result["saved"], 0);
+    }
+}

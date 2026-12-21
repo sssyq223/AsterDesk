@@ -4023,6 +4023,17 @@ async fn dispatch_request(
                 .assistant_project_pulse_memories(session_id, project_path, limit)
                 .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))
         }
+        "memory.assistantProfileContext" => {
+            let st = state.lock().await;
+            st.db
+                .assistant_profile_context(
+                    params
+                        .get("sessionId")
+                        .and_then(Value::as_str)
+                        .unwrap_or(""),
+                )
+                .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))
+        }
         "memory.assistantRecent" => {
             let st = state.lock().await;
             let session_id = params

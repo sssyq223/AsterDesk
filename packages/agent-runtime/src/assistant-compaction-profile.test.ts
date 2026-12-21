@@ -2,8 +2,8 @@ import { type AgentMessage } from "@earendil-works/pi-agent-core";
 import { type Api, type AssistantMessage, type Model, type Models } from "@earendil-works/pi-ai";
 import { formatSessionMessage } from "@asterdesk/shared";
 import { describe, expect, it, vi } from "vitest";
-import { generateChunkedCompaction, generateCompactionText, type CompactionBinding } from "./context-compaction-summary.js";
-import { type ShapedPreparation } from "./context-compaction-preparation.js";
+import { generateAssistantProfile, ASSISTANT_PROFILE_INSTRUCTIONS } from "./assistant-profile-extraction.js";
+import { type CompactionBinding } from "./context-compaction-summary.js";
 import { extractAssistantCompactionCandidates, type AssistantCompactionCandidate } from "./memory-compaction.js";
 
 const model = { id: "fixture", provider: "fixture", api: "openai-completions", baseUrl: "https://invalid.test",
@@ -19,81 +19,138 @@ function activity(title: string, evidence: string, section = "current_focus"): A
     profileSection: section as AssistantCompactionCandidate["profileSection"] };
 }
 const envelope = (items: unknown[]) => `<durable_memory>${JSON.stringify(items)}</durable_memory>`;
-const preparation = (messages: AgentMessage[]): ShapedPreparation => ({
-  messagesToSummarize: messages, turnPrefixMessages: [], isSplitTurn: false, tokensBefore: 100,
-  previousSummary: "I already finished the obsolete project.", retainedTail: [],
-  settings: { enabled: true, reserveTokens: 4_000, keepRecentTokens: 100 },
-  fileOps: { read: new Set(), written: new Set(), edited: new Set() },
-});
+function binding(complete: Models["completeSimple"]): CompactionBinding {
+  return { model, sessionId: "fixture", assistantCoordinator: true, assistantHistoryRecall: true,
+    provider: { id: "fixture", name: "Fixture", modelId: "fixture", apiKey: "fixture-only", supportsReasoning: false,
+      supportedThinkingLevels: ["off"] }, models: { completeSimple: complete } as unknown as Models };
+}
+const user = (content: string): AgentMessage => ({ role: "user", content, timestamp: 1 });
 
-it("merges original-user profile evidence from every actual chunk request, not the last summary", async () => {
-  const quotes = ["I am focusing on AsterDesk.", "Companion Orb is another focus.",
-    "I am looking for AI jobs in Hangzhou.", "How does iOS App Store review handle this API?"];
-  const candidates = quotes.map((quote, i) => activity(
-    ["AsterDesk", "Companion Orb", "Hangzhou AI job search", "Recently discussed iOS App Store review"][i],
-    quote, i === 3 ? "recent_activity" : "current_focus"));
-  const chunks: AgentMessage[][] = quotes.map((content) => [{ role: "user", content, timestamp: 1 }]);
-  chunks[3].push(response("I own an iOS company."));
-  chunks[3].push({ role: "user", content: formatSessionMessage("I launched the worker project.", {
+it("uses the original conversation as context but accepts only exact original user evidence", async () => {
+  const quote = "I am focusing on AsterDesk.";
+  const valid = activity("AsterDesk", quote);
+  const messages = [response("I own an iOS company."), user(quote), user(formatSessionMessage("I launched the worker project.", {
     messageId: "worker", sourceSessionId: "worker", sourceTitle: "Worker project", targetSessionId: "fixture", kind: "completion",
-  }), timestamp: 2 });
-  const complete = vi.fn<Models["completeSimple"]>(async () => response("unused"));
-  for (let i = 0; i < chunks.length; i++) complete.mockResolvedValueOnce(response(
-    `Checkpoint ${i}.\n${envelope([candidates[i],
-      activity("Invented ownership", "I own an iOS company.", "recent_activity"),
-      activity("Worker project", "I launched the worker project.", "recent_activity"),
-      activity("Obsolete", "I already finished the obsolete project."),
-    ])}`));
-  const binding: CompactionBinding = { model, sessionId: "fixture", assistantCoordinator: true, assistantHistoryRecall: true,
-    provider: { id: "fixture", name: "Fixture", modelId: "fixture", apiKey: "fixture-only", supportsReasoning: false,
-      supportedThinkingLevels: ["off"] }, models: { completeSimple: complete } as unknown as Models };
-  const source = preparation(chunks.flat());
-  source.fileOps.read.add("latest-read.ts");
-  source.fileOps.written.add("latest-write.ts");
-  const original = structuredClone(source);
-  const result = await generateChunkedCompaction((part, signal) => generateCompactionText(binding, part, signal),
-    source, chunks, new AbortController().signal);
-  if (!result.ok) throw Error(result.error.message);
-  expect(result.value.details).toMatchObject({
-    readFiles: ["latest-read.ts"], modifiedFiles: ["latest-write.ts"],
-    assistantMemoryCandidates: candidates.map((item) => expect.objectContaining(item)),
-  });
-  expect(result.value.summary).toContain("Checkpoint 3.");
-  expect(result.value.usage?.totalTokens).toBe(60);
-  expect(complete).toHaveBeenCalledTimes(4);
-  const lastRequest = JSON.stringify(complete.mock.calls[3][1]);
-  expect(lastRequest).toContain("Checkpoint 2.");
-  expect(lastRequest).not.toContain("Invented ownership");
-  expect(lastRequest).not.toContain("Hangzhou AI job search");
-  expect(source).toEqual(original);
+  }))];
+  const original = structuredClone(messages);
+  const complete = vi.fn<Models["completeSimple"]>(async () => response(JSON.stringify([valid,
+    activity("Invented ownership", "I own an iOS company."), activity("Worker project", "I launched the worker project."),
+    activity("New summary", "NEW CONTINUATION SUMMARY"),
+  ])));
+  const activeBinding = binding(complete);
+  const webSearchModel = { ...model, webSearch: true };
+  activeBinding.model = webSearchModel;
+  const result = await generateAssistantProfile({ binding: activeBinding, messages }, new AbortController().signal);
+  expect(result).toMatchObject({ status: "completed", candidates: [expect.objectContaining(valid)], chunks: 1, failedChunks: 0, usage });
+  const [sentModel, context, options] = complete.mock.calls[0];
+  expect(sentModel).toMatchObject({ webSearch: false });
+  expect(context.tools).toBeUndefined();
+  expect(context.systemPrompt).toBe(ASSISTANT_PROFILE_INSTRUCTIONS);
+  expect(JSON.stringify(context)).toContain("I own an iOS company.");
+  expect(JSON.stringify(context)).not.toContain("NEW CONTINUATION SUMMARY");
+  expect(options).toMatchObject({ sessionId: "fixture", timeoutMs: 120_000, cacheRetention: "none" });
+  expect(messages).toEqual(original);
 });
 
-it("keeps independent quotas and newest evidence across actual provider chunk responses", async () => {
-  const durable = Array.from({ length: 12 }, (_, i) => ({ scope: "session", kind: "open_item", title: `Todo ${i}`,
-    content: `Todo ${i}`, evidence: `Please check ${i}.` }));
-  const focus = Array.from({ length: 6 }, (_, i) => activity(`Focus ${i}`, `I focus on ${i}.`));
-  const recent = Array.from({ length: 6 }, (_, i) => activity(`Recent ${i}`, `We discussed ${i}.`, "recent_activity"));
-  const older = activity("AsterDesk", "I might work on AsterDesk.");
-  const latest = { ...activity("AsterDesk", "I am now focused on AsterDesk."), content: "AsterDesk is the current focus" };
-  const outputs = [[...durable.slice(0, 6), ...focus.slice(0, 3), ...recent.slice(0, 3), older],
-    [...durable.slice(6), ...focus.slice(3), ...recent.slice(3), latest, latest]];
-  const chunks: AgentMessage[][] = outputs.map((items) => [{ role: "user",
-    content: items.map((item) => item.evidence).join("\n"), timestamp: 1 }]);
-  const complete = vi.fn<Models["completeSimple"]>(async () => response("unused"));
-  outputs.forEach((items) => complete.mockResolvedValueOnce(response(`Current checkpoint\n${envelope(items)}`)));
-  const binding: CompactionBinding = { model, sessionId: "fixture", assistantCoordinator: true, assistantHistoryRecall: true,
-    provider: { id: "fixture", name: "Fixture", modelId: "fixture", apiKey: "fixture-only", supportsReasoning: false,
-      supportedThinkingLevels: ["off"] }, models: { completeSimple: complete } as unknown as Models };
-  const result = await generateChunkedCompaction((part, signal) => generateCompactionText(binding, part, signal),
-    preparation(chunks.flat()), chunks, new AbortController().signal);
-  if (!result.ok) throw Error(result.error.message);
-  const candidates = (result.value.details as { assistantMemoryCandidates: AssistantCompactionCandidate[] }).assistantMemoryCandidates;
-  expect(candidates).toHaveLength(16);
-  expect(candidates.filter((item) => item.kind === "open_item")).toHaveLength(8);
-  expect(candidates.filter((item) => item.profileSection === "recent_activity")).toHaveLength(4);
-  expect(candidates.filter((item) => item.profileSection === "current_focus")).toHaveLength(4);
-  expect(candidates.filter((item) => item.title === "AsterDesk")).toEqual([expect.objectContaining(latest)]);
-  expect(result.value.usage?.totalTokens).toBe(30);
+it("merges independent original-message chunks with quotas and accounts for all provider usage", async () => {
+  const outputs = Array.from({ length: 3 }, (_, part) => [
+    ...Array.from({ length: 4 }, (_, i) => ({ scope: "session", kind: "open_item", title: `Todo ${part}-${i}`,
+      content: "Check later", evidence: `Please check ${part}-${i}.` })),
+    ...Array.from({ length: 2 }, (_, i) => activity(`Focus ${part}-${i}`, `I focus on ${part}-${i}.`)),
+    ...Array.from({ length: 2 }, (_, i) => activity(`Recent ${part}-${i}`, `We discussed ${part}-${i}.`, "recent_activity")),
+  ]);
+  const messages = outputs.map((items) => user(items.map((item) => item.evidence).join("\n") + "x".repeat(17_000)));
+  const complete = vi.fn<Models["completeSimple"]>();
+  outputs.forEach((items) => complete.mockResolvedValueOnce(response(JSON.stringify(items))));
+  const result = await generateAssistantProfile({ binding: binding(complete), messages,
+    budget: { hardLimit: 10_000, requestHeadroom: 1_000 } }, new AbortController().signal);
+  expect(complete).toHaveBeenCalledTimes(3);
+  expect(result).toMatchObject({ status: "completed", chunks: 3, usage: { totalTokens: 45 } });
+  expect(result.candidates).toHaveLength(16);
+  expect(result.candidates.filter((item) => item.kind === "open_item")).toHaveLength(8);
+  expect(result.candidates.filter((item) => item.profileSection === "current_focus")).toHaveLength(4);
+  expect(result.candidates.filter((item) => item.profileSection === "recent_activity")).toHaveLength(4);
+  complete.mock.calls.forEach(([, context], i) => {
+    const text = JSON.stringify(context.messages);
+    expect(text).toContain(`I focus on ${i}-0.`);
+    expect(text).not.toContain('"candidates"');
+    expect(text).not.toContain(`Todo ${Math.max(0, i - 1)}-0`);
+  });
+});
+
+it.each(["throw", "malformed", "tools", "length"])("safely reports %s and accounts for returned usage", async (mode) => {
+  const complete = vi.fn<Models["completeSimple"]>(async () => {
+    if (mode === "throw") throw new Error("Private transport detail");
+    if (mode === "tools") return { ...response("[]"), content: [{ type: "toolCall", id: "x", name: "Bash", arguments: {} }], stopReason: "toolUse" };
+    return { ...response(mode === "malformed" ? "private malformed body" : "[]"), stopReason: mode === "length" ? "length" : "stop" };
+  });
+  const result = await generateAssistantProfile({ binding: binding(complete), messages: [user("Keep replies short.")] }, new AbortController().signal);
+  expect(result).toMatchObject({ status: "failed", failedChunks: 1, candidates: [], error: mode === "throw" ? "provider_failed" : "invalid_response" });
+  expect(result.usage?.totalTokens).toBe(mode === "throw" ? undefined : 15);
+  expect(JSON.stringify(result)).not.toMatch(/Private|private|Bash/);
+});
+
+it("continues original chunks after malformed output without reusing generated text", async () => {
+  const complete = vi.fn<Models["completeSimple"]>()
+    .mockResolvedValueOnce(response("PRIVATE BAD JSON"))
+    .mockResolvedValueOnce(response(JSON.stringify([activity("Latest focus", "I focus on B.")])));
+  const result = await generateAssistantProfile({ binding: binding(complete),
+    messages: [user("I focus on A." + "x".repeat(17_000)), user("I focus on B." + "y".repeat(17_000))],
+    budget: { hardLimit: 10_000, requestHeadroom: 1_000 } }, new AbortController().signal);
+  expect(result).toMatchObject({ status: "failed", chunks: 2, failedChunks: 1, candidates: [expect.objectContaining({ title: "Latest focus" })], usage: { totalTokens: 30 } });
+  expect(JSON.stringify(complete.mock.calls[1][1])).not.toContain("PRIVATE BAD JSON");
+});
+
+it("cancels its request and never starts another chunk or accepts a late result", async () => {
+  const abort = new AbortController();
+  let release!: (reply: AssistantMessage) => void;
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => { entered = resolve; });
+  const complete = vi.fn<Models["completeSimple"]>(async (_model, _context, options) => {
+    expect(options?.signal).toBe(abort.signal); entered();
+    return new Promise((resolve) => { release = resolve; });
+  });
+  const pending = generateAssistantProfile({ binding: binding(complete), messages: [user("a".repeat(17_000)), user("b".repeat(17_000))],
+    budget: { hardLimit: 10_000, requestHeadroom: 1_000 } }, abort.signal);
+  await started;
+  abort.abort(); release(response("[]"));
+  await expect(pending).rejects.toThrow();
+  expect(complete).toHaveBeenCalledTimes(1);
+});
+
+it("counts transient failed attempts and successful extraction without changing retry policy", async () => {
+  vi.useFakeTimers();
+  try {
+    const complete = vi.fn<Models["completeSimple"]>()
+      .mockResolvedValueOnce({ ...response(""), stopReason: "error", errorMessage: "503 service unavailable" })
+      .mockResolvedValueOnce(response("[]"));
+    const pending = generateAssistantProfile({ binding: binding(complete), messages: [user("Keep replies short.")] }, new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect(await pending).toMatchObject({ status: "completed", usage: { totalTokens: 30 } });
+    expect(complete).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); }
+});
+
+it("freezes later original chunks before awaiting the first provider reply", async () => {
+  const messages = [user("I focus on A." + "x".repeat(17_000)), user("I focus on B." + "y".repeat(17_000))];
+  let release!: (reply: AssistantMessage) => void;
+  const complete = vi.fn<Models["completeSimple"]>()
+    .mockImplementationOnce(async () => new Promise((resolve) => { release = resolve; }))
+    .mockResolvedValueOnce(response(JSON.stringify([activity("B", "I focus on B.")])));
+  const pending = generateAssistantProfile({ binding: binding(complete), messages,
+    budget: { hardLimit: 10_000, requestHeadroom: 1_000 } }, new AbortController().signal);
+  messages[1] = user("LATE MUTATION");
+  release(response("[]"));
+  expect(await pending).toMatchObject({ candidates: [expect.objectContaining({ title: "B" })] });
+  expect(JSON.stringify(complete.mock.calls[1][1])).toContain("I focus on B.");
+  expect(JSON.stringify(complete.mock.calls[1][1])).not.toContain("LATE MUTATION");
+});
+
+it("rejects over-budget original messages without truncation or a provider request", async () => {
+  const complete = vi.fn<Models["completeSimple"]>();
+  expect(await generateAssistantProfile({ binding: binding(complete), messages: [user("x".repeat(200_000))] }, new AbortController().signal))
+    .toMatchObject({ status: "failed", error: "input_budget", candidates: [] });
+  expect(complete).not.toHaveBeenCalled();
 });
 
 describe("independent assistant extraction quotas", () => {
@@ -134,4 +191,26 @@ describe("independent assistant extraction quotas", () => {
     const result = extractAssistantCompactionCandidates(envelope([...Array(20).fill(valid), global, ...invalid]));
     expect(result).toEqual([expect.objectContaining(valid), expect.objectContaining(global)]);
   });
+});
+
+it("keeps accumulated results on provider-local abort while the owner remains live", async () => {
+  const messages = [user("original-first " + "x".repeat(17_000)), user("original-second " + "y".repeat(17_000))];
+  for (const throws of [false, true]) {
+    let calls = 0;
+    const complete = vi.fn<Models["completeSimple"]>(async () => {
+      calls++;
+      if (calls === 1) return response(JSON.stringify([activity("First topic", "original-first")]));
+      if (throws) throw Object.assign(new Error("Local provider abort"), { name: "AbortError" });
+      return { ...response(""), stopReason: "aborted" as const };
+    });
+    const signal = new AbortController().signal;
+    const result = await generateAssistantProfile({ binding: binding(complete), messages,
+      budget: { hardLimit: 10_000, requestHeadroom: 0 } }, signal);
+    expect(result.status).toBe("failed");
+    expect(result.chunks).toBe(2);
+    expect(result.failedChunks).toBe(1);
+    expect(result.candidates).toHaveLength(1);
+    expect(result.usage?.totalTokens).toBe(throws ? 15 : 30);
+    expect(signal.aborted).toBe(false);
+  }
 });

@@ -18,6 +18,26 @@
   archives, assistant/tool/worker evidence and incompatible sections are rejected.
   Safe counts distinguish saved/unchanged/rejected/failed; failures do not block
   checkpoint installation or escape transactions.
+- Independent extraction regression: require two concurrent provider requests on
+  both manual/background paths. Continuation keeps its rolling-history prompt,
+  cached/text downgrade, summary chunking and retained tail; profile has no tools
+  and sees immutable original messages plus the authorized versioned Host profile
+  snapshot, never old/new checkpoints. Existing profile is comparison-only;
+  project/daily source references support dynamic session chapters only. Return
+  complete five-chapter JSON synthesis before programmatic admission quotas.
+  Cover revoked grants, stale/forgotten revisions, other-assistant partitions,
+  forged evidence and attempted global promotion. Count-only diagnostics expose
+  Runtime filtering without retaining private model output.
+  Throw/malformed profile output leaves continuation unchanged and records safe
+  aggregate failures/usage. Cancel while both are pending: both signals abort,
+  no reconciliation/checkpoint write and no later profile chunk. A failed
+  continuation cancels its pending profile. Independently chunk huge original
+  input, preserve exact quotes and 8+4+4 quotas, count retries and reject oversized
+  indivisible input without truncation. No after-turn profile job is started.
+  Verify chapter meanings, topic synthesis, recurring preferences/corrections,
+  legitimately empty background, and no worker-derived occupation/ownership or
+  technical conclusions attributed to user requests. Live extraction quality is
+  evaluated separately against approved original data, never generated summaries.
 - Automated acceptance: `context-compaction-lifecycle.test.ts`,
   `memory-compaction.test.ts`, `assistant-memory-reconciliation.test.ts`,
   `assistant-host-policy.test.ts`, Host `memory::reconciliation::tests`, and
