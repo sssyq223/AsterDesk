@@ -23,6 +23,14 @@
   `assistant-host-policy.test.ts`, Host `memory::reconciliation::tests`, and
   the isolated compaction-profile Host/runtime fixture. These do not certify live
   model extraction quality or a running Desktop build; report those separately.
+- Dynamic regression: discuss AsterDesk, Companion Orb, AI job search and iOS /
+  App Store across compaction chunks. Fill the durable quota with old tasks;
+  verify all chunk candidates merge and the independent focus/activity budgets
+  survive. Before confirming global facts, read `profileSessionId`: preference
+  plus three session focus facts and the discussion must be visible, without
+  todo entries or another assistant's session facts. Replay, restart and reread
+  the profile; IDs and timestamps stay stable. Session details display session
+  scope rather than global confirmation. This uses fixture model output only.
 
 ### E2E-assistant-voice-settings (2026-12-17)
 
@@ -5377,11 +5385,13 @@ on the required platform, retain its status and identify validation still needed
   and check creation/update timestamps in the right reading pane. Daily records
   also show their partition date there; daily filtering remains unchanged.
   10) In an assistant session, open Personal profile with more than 50 active
-  global records across five sections. Read the entire document without selecting
-  a record or paging; verify empty section placeholders, full content and source
-  details. Edit a passage, change its section, save, and cancel another edit.
-  Search and refresh; switch categories and session while a later page is loading.
-  Verify stale results never replace the current view and other lists still page.
+  global records across five sections and this assistant's dynamic session facts.
+  Read the entire document without selecting a record or paging; verify empty
+  section placeholders, full content, source and scope details. Other assistants'
+  dynamics and pending global facts must not appear. Edit a passage, change its
+  valid section, save, and cancel another edit. Search and refresh; switch
+  categories and session while a later page is loading. Verify stale results
+  never replace the current view and other lists still page.
 - **Expected**: Compact list titles wrap at most twice; pagination stays visible;
   reading and editing are distinct. Record metadata renders as a visible grid
   without separator glyphs, and the source conversation keeps its own full-width

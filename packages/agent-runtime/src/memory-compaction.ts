@@ -1,3 +1,4 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 export type MemoryCompactionDecision =
   | "skip"
   | "create"
@@ -35,6 +36,8 @@ export type AssistantCompactionCandidate = {
 
 const DURABLE_MEMORY_BLOCK = /<durable_memory>\s*([\s\S]*?)\s*<\/durable_memory>/gi;
 const MAX_CANDIDATES = 8;
+const MAX_ASSISTANT_VALUES = 256;
+const MAX_SESSION_SECTION_CANDIDATES = 4;
 const MAX_TITLE_CHARS = 200;
 const MAX_CONTENT_CHARS = 12_000;
 const SENSITIVE_MEMORY_PATTERN =
@@ -75,7 +78,11 @@ const PROFILE_SECTIONS = new Set<AssistantProfileSection>([
 function parseProfileSection(item: Record<string, unknown>): AssistantProfileSection | false | undefined {
   if (item.profileSection === undefined) return undefined;
   const section = item.profileSection as AssistantProfileSection;
-  if (!PROFILE_SECTIONS.has(section) || item.scope !== "global") return false;
+  if (!PROFILE_SECTIONS.has(section)) return false;
+  if (item.scope === "session") {
+    return item.kind === "fact" && (section === "current_focus" || section === "recent_activity") ? section : false;
+  }
+  if (item.scope !== "global") return false;
   if (item.kind === "preference") return section === "stable_preferences" ? section : false;
   if (item.kind === "fact") return section !== "stable_preferences" ? section : false;
   if (item.kind === "decision") return section === "current_focus" || section === "recent_activity" ? section : false;
@@ -144,7 +151,9 @@ function normalizeAssistantCandidate(value: unknown): AssistantCompactionCandida
     : undefined;
   const title = bounded(record?.title, 200);
   const content = bounded(record?.content, 2_000);
-  const evidence = bounded(record?.evidence, 1_000);
+  // Never truncate a quote into different evidence.
+  const evidence = typeof record?.evidence === "string" && record.evidence.length <= 1_000
+    ? bounded(record.evidence, 1_000) : undefined;
   if (!scope || !kind || !title || !content || !evidence ||
       SENSITIVE_MEMORY_PATTERN.test(`${title}\n${content}`)) return undefined;
   const profileSection = parseProfileSection(record!);
@@ -196,9 +205,54 @@ export function extractCompactionMemoryCandidates(summary: string): MemoryCompac
   return candidates;
 }
 
-/** Extract the assistant-only, source-bearing reconciliation records. */
-export function extractAssistantCompactionCandidates(summary: string): AssistantCompactionCandidate[] {
+/** Normalize both extraction envelopes and merged chunk metadata with the same quotas. */
+export function normalizeAssistantCompactionCandidates(
+  values: readonly unknown[],
+  originalMessages?: readonly AgentMessage[],
+): AssistantCompactionCandidate[] {
+  // Only real user turns qualify, before convertToLlm can project custom/worker
+  // messages into user-shaped context. Host still validates quoted archives.
+  const userTexts = originalMessages?.flatMap((message) => {
+    if (message.role !== "user") return [];
+    const texts = typeof message.content === "string" ? [message.content] :
+      message.content.flatMap((block) => block.type === "text" ? [block.text] : []);
+    // Live/restored collaboration deliveries intentionally use a user role,
+    // but their shared framing explicitly says they are not user statements.
+    return texts.some((text) => text.includes("[Session communication — sent by another agent, not by the user]"))
+      ? [] : texts;
+  });
   const candidates: AssistantCompactionCandidate[] = [];
+  const seen = new Set<string>();
+  let durable = 0, focus = 0, recent = 0;
+  // Prefer the latest supported candidate when a bucket is full. Bound both
+  // scanning and dedupe storage, independently of malformed model output.
+  for (const value of values.slice(-MAX_ASSISTANT_VALUES).reverse()) {
+    const candidate = normalizeAssistantCandidate(value);
+    if (!candidate || (userTexts && !userTexts.some((text) => text.includes(candidate.evidence)))) continue;
+    const key = JSON.stringify([candidate.scope, candidate.kind, candidate.profileSection, candidate.title, candidate.content]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (candidate.scope === "session" && candidate.kind === "fact" && candidate.profileSection === "current_focus") {
+      if (focus >= MAX_SESSION_SECTION_CANDIDATES) continue;
+      focus++;
+    } else if (candidate.scope === "session" && candidate.kind === "fact" && candidate.profileSection === "recent_activity") {
+      if (recent >= MAX_SESSION_SECTION_CANDIDATES) continue;
+      recent++;
+    } else {
+      if (durable >= MAX_CANDIDATES) continue;
+      durable++;
+    }
+    candidates.push(candidate);
+  }
+  return candidates.reverse();
+}
+
+/** Extract the assistant-only, source-bearing reconciliation records. */
+export function extractAssistantCompactionCandidates(
+  summary: string,
+  originalMessages?: readonly AgentMessage[],
+): AssistantCompactionCandidate[] {
+  let values: unknown[] = [];
   for (const match of summary.matchAll(DURABLE_MEMORY_BLOCK)) {
     let parsed: unknown;
     try {
@@ -206,14 +260,10 @@ export function extractAssistantCompactionCandidates(summary: string): Assistant
     } catch {
       continue;
     }
-    const values = Array.isArray(parsed) ? parsed : [parsed];
-    for (const value of values) {
-      const candidate = normalizeAssistantCandidate(value);
-      if (candidate) candidates.push(candidate);
-      if (candidates.length >= MAX_CANDIDATES) return candidates;
-    }
+    values = [...values, ...(Array.isArray(parsed) ? parsed.slice(-MAX_ASSISTANT_VALUES) : [parsed])]
+      .slice(-MAX_ASSISTANT_VALUES);
   }
-  return candidates;
+  return normalizeAssistantCompactionCandidates(values, originalMessages);
 }
 
 /** Keep provider-facing memory metadata out of the durable conversation summary. */

@@ -73,6 +73,23 @@ Global preferences save directly; ALL other global candidates, including
 background facts, require confirmation. This avoids turning a richer profile
 into implicit consent to save arbitrary global facts.
 
+Current focus and recent activity also have a narrow session-local projection:
+`scope=session`, `kind=fact`, with either dynamic section, backed by the
+assistant's original user messages. This records what the user is discussing,
+not a global biography or proof of project ownership. User statements about a
+project qualify; worker reports and existing memory previews remain context only.
+The projection never upgrades a fact to global scope or bypasses confirmation.
+
+Chunked compaction merges candidates from every chunk before reconciliation.
+Independent budgets reserve eight durable candidates, four session focus facts
+and four session activity facts (sixteen total), so old todos cannot consume the
+activity budget. Deduplication precedes quota selection; unsupported sections stay
+empty rather than being invented. The profile query uses `profileSessionId`,
+validated against Host assistant identity, to combine active global records with
+only that assistant's dynamic session facts. Session ownership follows the stored
+scope key, never the mutable source-origin label. The UI distinguishes session
+records from confirmed global records.
+
 The Host proxy and assistant maintenance policy permit only the session-bound
 `memory.compactionReconcile` method needed for this pass. Checkpoints retain safe
 aggregate outcomes (saved, unchanged/duplicates, rejected, failed), not raw errors.

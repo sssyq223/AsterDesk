@@ -56,6 +56,9 @@ function harness({ records = [fixture()], candidates = [], entries = [], interce
     if (args.action === 'list') {
       const match = item => (!args.scope || item.scope === args.scope)
         && (!args.scopeKey || item.scopeKey === args.scopeKey)
+        && (!args.profileSessionId || item.scope === 'global'
+          || (item.scope === 'session' && item.scopeKey === args.profileSessionId && item.kind === 'fact'
+            && ['current_focus', 'recent_activity'].includes(item.profileSection)))
         && (!args.sourceSessionId || sourceOrigin(item).sessionId === args.sourceSessionId)
         && (!args.date || (item.scope === 'daily' && JSON.parse(item.scopeKey)[1] === args.date))
         && (!args.status
@@ -412,6 +415,42 @@ test('assistant profile lists active global records across sources, with edit, d
   assert.equal(h.rows().length, 0);
   assert.equal(h.nodes().filter(n => n.type === 'Markdown').length, 2);
   assert.ok(h.nodes().some(n => n.type === 'dd' && /Rule pending/.test(h.text(n))));
+}));
+
+test('profile includes this assistant focus and discussion without promoting them to global facts', () => run({
+  sessionId: 'assistant', settings: { assistant: true },
+  records: [
+    fixture('style', { scope: 'global', kind: 'preference', profileSection: 'stable_preferences', content: 'Use concise replies.' }),
+    ...['AsterDesk', 'Companion Orb', 'AI job search'].map((name, i) => fixture(`focus-${i}`, {
+      scope: 'session', scopeKey: 'assistant', kind: 'fact', profileSection: 'current_focus', content: `Discussing ${name}.`,
+    })),
+    fixture('store', { scope: 'session', scopeKey: 'assistant', kind: 'fact', profileSection: 'recent_activity', content: 'Discussed iOS and App Store.' }),
+    fixture('foreign', { scope: 'session', scopeKey: 'other', kind: 'fact', profileSection: 'recent_activity', content: 'Other assistant discussion.' }),
+    fixture('worker', { scope: 'project', kind: 'fact', profileSection: 'recent_activity', content: 'Worker report.' }),
+  ],
+}, async h => {
+  await h.click('Personal profile');
+  const request = h.calls.filter(call => call.action === 'list').at(-1);
+  assert.equal(request.profileSessionId, 'assistant');
+  assert.equal(request.scope, undefined);
+  const passages = () => h.nodes().filter(n => n.type === 'Markdown').map(n => n.props.source);
+  assert.deepEqual(passages(), ['Use concise replies.', 'Discussing AsterDesk.', 'Discussing Companion Orb.', 'Discussing AI job search.', 'Discussed iOS and App Store.']);
+  const activity = h.nodes().find(n => n.props.className === 'memory-profile-entry' && h.text(n).includes('Rule store'));
+  assert.ok(activity);
+  assert.match(h.text(activity), /Session memory/);
+  assert.ok(!h.text(activity).includes('ConfirmedYes'));
+  const within = node => Array.isArray(node) ? node.flatMap(within)
+    : node && typeof node === 'object' ? [node, ...within(node.props?.children)] : [];
+  within(activity).find(n => n.type === 'Button' && h.text(n) === 'Edit').props.onClick();
+  await h.flush();
+  const sectionField = h.nodes().find(n => n.type === 'select' && n.props['aria-label'] === translate('memoryManager.profileSection'));
+  assert.deepEqual(within(sectionField).filter(n => n.type === 'option').map(n => n.props.value), ['current_focus', 'recent_activity']);
+  await h.change('Content', 'Discussed App Store review requirements.');
+  await h.click('Save');
+  const update = h.calls.find(call => call.action === 'update');
+  assert.equal(update.kind, 'fact');
+  assert.equal(update.profileSection, 'recent_activity');
+  assert.ok(passages().includes('Discussed App Store review requirements.'));
 }));
 
 for (const action of ['accept', 'reject']) {

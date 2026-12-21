@@ -89,7 +89,9 @@ export function UnifiedMemoryManager({
   const labelKind = (s: string) => ({ fact: t("memoryManager.kindFact"), preference: t("memoryManager.kindPreference"), decision: t("memoryManager.kindDecision"), procedure: t("memoryManager.kindProcedure"), constraint: t("memoryManager.kindConstraint") } as Record<string, string>)[s] ?? t("memoryManager.kindOther");
   const labelStatus = (s?: string) => ({ active: t("memoryManager.statusActive"), waiting: t("memoryManager.statusWaiting"), done: t("memoryManager.statusDone"), abandoned: t("memoryManager.statusAbandoned"), reference: t("memoryManager.statusReference") } as Record<string, string>)[s ?? "active"] ?? t("memoryManager.statusActive");
   const labelProfileSection = (s?: string) => ({ work_learning: t("memoryManager.profileWorkLearning"), personal: t("memoryManager.profilePersonal"), stable_preferences: t("memoryManager.profileStablePreferences"), current_focus: t("memoryManager.profileCurrentFocus"), recent_activity: t("memoryManager.profileRecentActivity") } as Record<string, string>)[s ?? "personal"] ?? t("memoryManager.profilePersonal");
-  const profileSectionOrder = PROFILE_SECTIONS;
+  const profileSectionOrder = selected?.scope === "session"
+    ? PROFILE_SECTIONS.filter((section) => section === "current_focus" || section === "recent_activity")
+    : PROFILE_SECTIONS;
   const labelOrigin = (o?: MemoryOrigin | null) => o ? `${o.title || t("memoryManager.untitledConversation")}${o.deleted ? t("memoryManager.deletedConversationSuffix") : ""}` : t("memoryManager.sourceUnavailable");
   // A daily key's second element is the partition day, not the record's creation time.
   const labelDay = (key: string) => {
@@ -192,7 +194,7 @@ export function UnifiedMemoryManager({
     const intent = selectionIntent.current;
     setLoading(true); setError("");
     const filters = profile
-      ? { scope: "global", status: "active", includeDeleted: false }
+      ? { profileSessionId: sessionId, status: "active", includeDeleted: false }
       : { scope, sourceSessionId: source, ...(partition ? { scopeKey: partition } : {}), ...(date ? { date } : {}), ...(statusFilter && tab === "memories" ? { status: statusFilter } : {}), includeDeleted: deleted };
     if (profile) setProfileLoaded(false);
     const isCurrent = () => id === request.current && mounted.current && context === viewContext.current;

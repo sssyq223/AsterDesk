@@ -20,6 +20,11 @@ const sections = ["work_learning", "personal", "stable_preferences", "current_fo
 const candidates = evidence.map((quote, i) => ({ scope: i < 5 ? "global" : "session",
   kind: i === 2 ? "preference" : i === 5 ? "open_item" : "fact",
   ...(i < 5 ? { profileSection: sections[i] } : {}), title: `Fixture ${i}`, content: quote, evidence: quote }));
+const discussions = ["I am working on AsterDesk.", "I am developing Companion Orb.",
+  "I am looking for AI roles in Hangzhou.", "I am discussing iOS and App Store review requirements."];
+evidence.push(...discussions);
+candidates.push(...discussions.map((quote, i) => ({ scope: "session", kind: "fact",
+  profileSection: i < 3 ? "current_focus" : "recent_activity", title: `Discussion ${i}`, content: quote, evidence: quote })));
 const summary = `User background and current goals.\n<durable_memory>${JSON.stringify(candidates)}</durable_memory>`;
 const results = [];
 
@@ -87,13 +92,17 @@ for (const mode of ["manual", "background"]) {
     assert.ok(checkpoint);
     assert.equal(checkpoint.summary, "User background and current goals.");
     assert.deepEqual(checkpoint.details.assistantMemoryReconciliation,
-      { status: "saved", counts: { saved: 2, candidates: 4, duplicates: 0, rejected: 0 } });
+      { status: "saved", counts: { saved: 6, candidates: 4, duplicates: 0, rejected: 0 } });
     const before = await host.call("memory.manage", { action: "list" });
-    assert.equal(before.memories.length, 2);
+    assert.equal(before.memories.length, 6);
     assert.equal(before.candidates.length, 4);
+    const profileBefore = await host.call("memory.manage", { action: "list", profileSessionId: sessionId });
+    assert.equal(profileBefore.memories.length, 5, "Preference and this assistant's four discussions are visible before global confirmation");
+    assert.deepEqual(profileBefore.memories.filter(item => item.scope === "session").map(item => item.content).sort(), [...discussions].sort());
+    assert.ok(profileBefore.memories.every(item => item.kind !== "decision"), "Todos remain outside the profile");
     const replay = await proxy.call("memory.compactionReconcile", { sessionId, checkpointId: checkpoint.id,
       throughMessageId: checkpoint.throughMessageId, candidates: checkpoint.details.assistantMemoryCandidates });
-    assert.deepEqual([replay.saved, replay.candidates, replay.duplicates, replay.rejected], [0, 0, 6, 0]);
+    assert.deepEqual([replay.saved, replay.candidates, replay.duplicates, replay.rejected], [0, 0, 10, 0]);
     const repeated = await host.call("memory.manage", { action: "list" });
     assert.deepEqual(repeated.memories, before.memories, "Duplicate reconciliation must not refresh records");
     assert.deepEqual(repeated.candidates, before.candidates, "Duplicate reconciliation must not refresh candidates");
@@ -102,8 +111,10 @@ for (const mode of ["manual", "background"]) {
       assert.ok(accepted.memory);
     }
     const after = await host.call("memory.manage", { action: "list" });
-    assert.equal(after.memories.length, 6);
-    assert.deepEqual(after.memories.filter((item) => item.profileSection).map((item) => item.profileSection).sort(), [...sections].sort());
+    assert.equal(after.memories.length, 10);
+    assert.deepEqual([...new Set(after.memories.filter(item => item.profileSection).map(item => item.profileSection))].sort(), [...sections].sort());
+    const profileAfter = await host.call("memory.manage", { action: "list", profileSessionId: sessionId });
+    assert.equal(profileAfter.memories.length, 9);
     const todo = after.memories.find((item) => item.title === "Fixture 5");
     assert.equal(todo.status, "waiting");
     assert.ok(!todo.profileSection);
@@ -117,10 +128,12 @@ for (const mode of ["manual", "background"]) {
     await runtime.dispose(); runtime = undefined;
     await host.dispose(); host = openHost(); await host.handshake();
     const restored = await host.call("memory.manage", { action: "list" });
-    assert.equal(restored.memories.length, 6);
+    assert.equal(restored.memories.length, 10);
     assert.deepEqual(restored.memories.map((item) => [item.id, item.updatedAt]).sort(),
       after.memories.map((item) => [item.id, item.updatedAt]).sort());
-    results.push({ mode, saved: 2, pending: 4, duplicate: 6, confirmedSections: 5, restored: 6 });
+    const restoredProfile = await host.call("memory.manage", { action: "list", profileSessionId: sessionId });
+    assert.deepEqual(restoredProfile.memories.map(item => item.id).sort(), profileAfter.memories.map(item => item.id).sort());
+    results.push({ mode, saved: 6, pending: 4, duplicate: 10, profileBeforeConfirmation: 5, profileAfterConfirmation: 9, confirmedSections: 5, restored: 10 });
     const restoredContext = await host.call("session.getContext", { id: sessionId });
     assert.equal(restoredContext.session.compaction.id, checkpoint.id);
     assert.equal(restoredContext.session.compaction.summary, checkpoint.summary);

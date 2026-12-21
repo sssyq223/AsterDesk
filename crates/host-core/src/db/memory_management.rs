@@ -5,6 +5,8 @@ use anyhow::{anyhow, Result};
 use rusqlite::params;
 use serde_json::{json, Value};
 
+mod profile;
+
 impl Database {
     pub fn memory_manage(&self, input: &Value) -> Result<Value> {
         let action = input["action"].as_str().unwrap_or("list");
@@ -89,6 +91,9 @@ impl Database {
         let id = input["id"].as_str().unwrap_or("");
         match action {
             "list" => {
+                if input.get("profileSessionId").is_some() {
+                    return self.memory_manage_profile(input);
+                }
                 let scope = input["scope"].as_str().unwrap_or("");
                 let source = input["sourceSessionId"].as_str().unwrap_or("");
                 let partition = input["scopeKey"].as_str();
