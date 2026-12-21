@@ -2120,14 +2120,31 @@ memory candidates once immediately before checkpoint installation. This pass
 runs without tools and cannot block compaction when parsing, timeout, provider,
 permission, or Host validation fails.
 
-Only confirmed decisions, preferences, and unresolved open items are eligible.
-Candidates retain exact evidence, session and boundary message IDs, source time,
-date text and precision, timezone, and uncertainty. Host validates the real
-session, project, active-memory permission, boundary, and evidence. Global
-preferences are written directly to the personal profile after validation.
-Global decisions, unresolved open items and other global kinds use the existing
-confirmation flow. Project and session candidates may be written directly after
-validation; the internal `open_item` input maps to the existing `decision` kind
-and remains `waiting` while unresolved. Regular assistant memory saves remain
-the primary path, so sessions that never compact still retain explicitly saved
-memories.
+Eligible kinds are user-stated `fact`, confirmed `decision`, explicit
+`preference`, and unresolved `open_item`. Important new information from natural
+user conversation is eligible without an explicit request to remember it.
+Candidates retain exact original-user evidence, session and boundary message
+IDs, source time, date text and precision, timezone, and uncertainty. Quoted
+archives, agent-to-agent messages, assistant text, tools and rolling summaries
+are not original-user evidence. An event date must occur verbatim in that
+evidence; otherwise the runtime removes the date/zone and uses unknown precision.
+Host independently validates the real session, project, active-memory permission,
+boundary, evidence and dates.
+
+The optional global `profileSection` is `work_learning` or `personal` for facts,
+`stable_preferences` for preferences, and `current_focus` or `recent_activity`
+for facts/decisions. Non-global entries and open items cannot carry a section.
+Do not fill unsupported sections or relabel background facts as preferences.
+Global preferences are written directly after validation; ALL other global
+entries, including background facts, require the existing confirmation flow.
+Acceptance preserves section and provenance. Older candidates without a section
+remain valid. Project/session entries may save directly; `open_item` maps to
+`decision` with `waiting` status and stays outside the personal profile.
+
+`memory.compactionReconcile` is narrowly allowed through both Host proxy and
+assistant maintenance policies, bound to the verified caller's session.
+Checkpoint diagnostics report `saved`, `unchanged` (empty/duplicate), `rejected`,
+or `failed`, with safe saved/candidate/duplicate/rejected counts when available.
+No raw failure text is persisted. A failed reconciliation never blocks checkpoint
+installation. Regular assistant saves remain the primary path for sessions that
+never compact.

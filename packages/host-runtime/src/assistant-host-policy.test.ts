@@ -20,6 +20,17 @@ function fixture() {
 }
 
 describe("assistant policy at the real reverse-RPC boundary", () => {
+  it("allows compaction reconciliation only for the bound assistant identity", async () => {
+    const { call, request } = fixture();
+    const params = { sessionId: "assistant", checkpointId: "checkpoint", candidates: [] };
+    expect((await request("memory.compactionReconcile", params)).result).toEqual({ ok: true });
+    expect(call).toHaveBeenCalledWith("memory.compactionReconcile", params);
+    call.mockClear();
+    expect((await request("memory.compactionReconcile", { ...params, sessionId: "worker" })).error.message).toContain("own session");
+    expect((await request("memory.compactionReconcile", params, "")).error.data.errorCode).toBe("PERMISSION_DENIED");
+    expect(call).not.toHaveBeenCalled();
+  });
+
   it("allows voice delivery only for the trusted assistant", async () => {
     const assistant = fixture();
     const result = await assistant.request("tools.execute", { sessionId: "assistant", toolName: "send_voice", args: { text: "Hello" } });

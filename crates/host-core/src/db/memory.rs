@@ -227,6 +227,12 @@ impl Database {
         }
         let now = now_ms();
         if accept {
+            let compaction_source = self.memory_compaction_source(id)?;
+            let source = compaction_source.as_ref();
+            let profile_section = source.and_then(|value| value["profileSection"].as_str());
+            let status = source.and_then(|value| {
+                (value["kind"] == "open_item" || value["uncertain"] == true).then_some("waiting")
+            });
             let saved = self.memory_save_internal(
                 None,
                 &candidate.scope,
@@ -237,7 +243,11 @@ impl Database {
                 "user-confirmed",
                 confidence.or(candidate.confidence),
                 false,
-                MemoryMeta::default(),
+                MemoryMeta {
+                    profile_section,
+                    status,
+                    ..MemoryMeta::default()
+                },
                 "memory_candidate_accepted",
             )?;
             self.copy_memory_compaction_source(id, &saved.id)?;

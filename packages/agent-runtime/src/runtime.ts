@@ -18,6 +18,7 @@ import { isSessionLinkRead, SESSION_LINK_READ_GUIDANCE } from "./session-link-re
 import { CompactionPresentation } from "./compaction-presentation.js";
 import { TASK_PROGRESS_TOOL_NAME, buildTaskProgressTool, runtimeTaskProgress, withTaskProgressContext } from "./task-progress.js";
 import { loadAssistantCompactionContext } from "./assistant-compaction-context.js";
+import { reconcileAssistantCandidates, type AssistantReconciliationOutcome } from "./assistant-memory-reconciliation.js";
 import { isPlanResearchTool, planResearchDefinition, PLAN_PARENT_DELEGATION_GUIDANCE, PLAN_RESEARCH_SUBAGENT_GUIDANCE } from "./plan-delegation.js";
 import {
   behaviorPrompt,
@@ -7486,25 +7487,17 @@ export class DesktopAgentRuntime {
     return planSummaryRequests(this.model, preparation, budget);
   }
 
-  private async reconcileAssistantMemory(checkpoint: ContextCompactionRecord): Promise<"skipped" | "saved" | "failed"> {
-    if (!this.assistantCoordinator || !isRecord(checkpoint.details)) return "skipped";
+  private async reconcileAssistantMemory(checkpoint: ContextCompactionRecord): Promise<AssistantReconciliationOutcome> {
+    if (!this.assistantCoordinator || !isRecord(checkpoint.details)) return { status: "skipped" };
     const candidates = checkpoint.details.assistantMemoryCandidates;
-    if (!Array.isArray(candidates) || candidates.length === 0) return "skipped";
-    try {
-      const result = await this.host.call<{ ok?: boolean }>(
-        "memory.compactionReconcile",
-        {
-          sessionId: this.sessionId,
-          checkpointId: checkpoint.id,
-          throughMessageId: checkpoint.throughMessageId,
-          candidates,
-        },
-        3_000,
-      );
-      return result?.ok === true ? "saved" : "failed";
-    } catch {
-      return "failed";
-    }
+    if (!Array.isArray(candidates) || candidates.length === 0) return {
+      status: "unchanged", counts: { saved: 0, candidates: 0, duplicates: 0, rejected: 0 },
+    };
+    return reconcileAssistantCandidates(() => this.host.call(
+      "memory.compactionReconcile",
+      { sessionId: this.sessionId, checkpointId: checkpoint.id, throughMessageId: checkpoint.throughMessageId, candidates },
+      3_000,
+    ));
   }
 
   private async persistCheckpoint(
@@ -7567,7 +7560,7 @@ export class DesktopAgentRuntime {
       ...checkpoint,
       details: {
         ...(isRecord(checkpoint.details) ? checkpoint.details : {}),
-        ...(reconciliation !== "skipped" ? { assistantMemoryReconciliation: { status: reconciliation } } : {}),
+        ...(reconciliation.status !== "skipped" ? { assistantMemoryReconciliation: toJsonValue(reconciliation) } : {}),
       },
     };
     checkpoint = retainCompactionImages(checkpoint, this.fullEntries, checkpoint.throughMessageId, this.activeCompaction,
