@@ -25,11 +25,19 @@ struct ReconciliationCandidate {
     title: String,
     content: String,
     evidence: String,
+    evidence_source: Option<MemoryEvidenceReference>,
     confidence: Option<f64>,
     event_date_text: Option<String>,
     date_precision: Option<String>,
     timezone: Option<String>,
     uncertain: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MemoryEvidenceReference {
+    memory_id: String,
+    revision: i64,
 }
 
 impl ReconciliationCandidate {
@@ -145,6 +153,15 @@ impl Database {
         let mut focus_count = 0usize;
         let mut recent_count = 0usize;
         for raw in raw_candidates {
+            // Presence is deliberate: null/malformed references must never
+            // downgrade to the original-user-message evidence path.
+            if raw
+                .get("evidenceSource")
+                .is_some_and(|value| !value.is_object())
+            {
+                reject("malformed_candidate");
+                continue;
+            }
             let candidate: ReconciliationCandidate = match serde_json::from_value(raw.clone()) {
                 Ok(value) => value,
                 Err(_) => {
@@ -211,22 +228,66 @@ impl Database {
                 reject("unsupported_date_metadata");
                 continue;
             }
-            let evidence_source: Option<(String, Option<String>, i64)> = tx
-                .query_row(
-                    "SELECT m.id,m.turn_id,m.created_at FROM messages m
-                 WHERE m.session_id=?1 AND m.role='user' AND m.seq<=?2 AND instr(m.text,?3)>0
-                   AND m.tool_name IS NULL AND m.is_error=0
-                   AND instr(m.text,'[Session communication')=0
-                   AND NOT EXISTS (SELECT 1 FROM session_collaboration_messages c
-                     WHERE c.target_session_id=m.session_id AND (c.id=m.id OR c.turn_id=m.turn_id))
-                 ORDER BY m.seq DESC LIMIT 1",
-                    params![session_id, boundary, evidence],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            let (message_id, turn_id, source_created_at, memory_evidence) = if let Some(reference) =
+                &candidate.evidence_source
+            {
+                if candidate.scope != "session"
+                    || candidate.kind != "fact"
+                    || !matches!(
+                        profile_section.as_deref(),
+                        Some("current_focus" | "recent_activity")
+                    )
+                {
+                    reject("invalid_evidence_source");
+                    continue;
+                }
+                if reference.memory_id.is_empty()
+                    || reference.memory_id.len() > 512
+                    || reference.revision <= 0
+                {
+                    reject("invalid_evidence_source");
+                    continue;
+                }
+                let record = self.memory_get(&reference.memory_id, true)?;
+                let Some(record) = record.filter(|record| {
+                    record.revision == reference.revision
+                        && reference.revision > 0
+                        && !evidence.is_empty()
+                        && record.content.contains(evidence)
+                }) else {
+                    reject("invalid_evidence_source");
+                    continue;
+                };
+                if !self.assistant_profile_source_allowed(session_id, &record)? {
+                    reject("invalid_evidence_source");
+                    continue;
+                }
+                (
+                    None,
+                    None,
+                    record.updated_at,
+                    Some(serde_json::json!({
+                    "type":"memory_record","memoryId":record.id,"revision":record.revision,
+                    "scope":record.scope,"scopeKey":record.scope_key,"quote":evidence})),
                 )
-                .optional()?;
-            let Some((message_id, turn_id, source_created_at)) = evidence_source else {
-                reject("invalid_evidence");
-                continue;
+            } else {
+                let evidence_source: Option<(String, Option<String>, i64)> = tx
+                    .query_row(
+                        "SELECT m.id,m.turn_id,m.created_at FROM messages m
+                         WHERE m.session_id=?1 AND m.role='user' AND m.seq<=?2 AND instr(m.text,?3)>0
+                           AND m.tool_name IS NULL AND m.is_error=0
+                           AND instr(m.text,'[Session communication')=0
+                           AND NOT EXISTS (SELECT 1 FROM session_collaboration_messages c
+                             WHERE c.target_session_id=m.session_id AND (c.id=m.id OR c.turn_id=m.turn_id))
+                         ORDER BY m.seq DESC LIMIT 1",
+                        params![session_id, boundary, evidence],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    ).optional()?;
+                let Some((message_id, turn_id, time)) = evidence_source else {
+                    reject("invalid_evidence");
+                    continue;
+                };
+                (Some(message_id), turn_id, time, None)
             };
             // An event date is a quote, not a model-invented normalized timestamp.
             if candidate
@@ -338,7 +399,7 @@ impl Database {
                 saved += 1;
                 record.id
             };
-            let provenance = json!({
+            let mut provenance = json!({
                 "version":1,"sessionId":session_id,"messageId":message_id,"turnId":turn_id,
                 "sourceCreatedAt":source_created_at,"checkpointId":checkpoint_id,
                 "throughMessageId":through_message_id,"kind":candidate.kind,"evidence":evidence,
@@ -346,6 +407,9 @@ impl Database {
                 "timezone":candidate.timezone,"uncertain":candidate.uncertain,
                 "profileSection":profile_section,
             });
+            if let Some(reference) = memory_evidence {
+                provenance["evidenceSource"] = reference;
+            }
             tx.execute(
                 "INSERT INTO kv(ns,key,value_json,updated_at) VALUES(?1,?2,?3,?4)",
                 params![PROVENANCE_NS, entity_id, provenance.to_string(), now_ms()],

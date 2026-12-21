@@ -27,6 +27,8 @@ export type AssistantCompactionCandidate = {
   title: string;
   content: string;
   evidence: string;
+  /** Host memory evidence is restricted to session dynamic chapters. */
+  evidenceSource?: { memoryId: string; revision: number };
   confidence?: number;
   eventDateText?: string;
   datePrecision?: "unknown" | "year" | "month" | "day" | "minute" | "second";
@@ -158,6 +160,13 @@ function normalizeAssistantCandidate(value: unknown): AssistantCompactionCandida
       SENSITIVE_MEMORY_PATTERN.test(`${title}\n${content}`)) return undefined;
   const profileSection = parseProfileSection(record!);
   if (profileSection === false) return undefined;
+  const reference = asRecord(record?.evidenceSource);
+  const evidenceSource = reference && typeof reference.memoryId === "string" &&
+    reference.memoryId.length > 0 && reference.memoryId.length <= 128 &&
+    typeof reference.revision === "number" && Number.isSafeInteger(reference.revision) && reference.revision > 0
+    ? { memoryId: reference.memoryId, revision: reference.revision } : undefined;
+  // A malformed memory reference must not silently become a user quote.
+  if (record?.evidenceSource !== undefined && !evidenceSource) return undefined;
   const datePrecision = typeof record?.datePrecision === "string" &&
       DATE_PRECISIONS.has(record.datePrecision as NonNullable<AssistantCompactionCandidate["datePrecision"]>)
     ? (record.datePrecision as NonNullable<AssistantCompactionCandidate["datePrecision"]>)
@@ -173,6 +182,7 @@ function normalizeAssistantCandidate(value: unknown): AssistantCompactionCandida
     title,
     content,
     evidence,
+    ...(evidenceSource ? { evidenceSource } : {}),
     ...(confidence === undefined ? {} : { confidence }),
     ...(eventDateText ? { eventDateText } : {}),
     datePrecision: eventDateText ? datePrecision ?? "unknown" : "unknown",
@@ -205,46 +215,91 @@ export function extractCompactionMemoryCandidates(summary: string): MemoryCompac
   return candidates;
 }
 
-/** Normalize both extraction envelopes and merged chunk metadata with the same quotas. */
-export function normalizeAssistantCompactionCandidates(
+export type AssistantMemoryEvidence = {
+  id: string;
+  revision: number;
+  scope: string;
+  status: string;
+  content: string;
+  profileSection?: string;
+};
+export type AssistantNormalizationReason = "invalid_candidate" | "invalid_profile_section" |
+  "invalid_evidence" | "invalid_evidence_source" | "duplicate" | "quota_exceeded" | "input_limit";
+export type AssistantNormalization = {
+  candidates: AssistantCompactionCandidate[];
+  rawCandidates: number;
+  rejectedCandidates: number;
+  reasons: Partial<Record<AssistantNormalizationReason, number>>;
+};
+
+/** Separate validation/coverage from the final bounded admission batch. */
+export function normalizeAssistantCompactionCandidatesDetailed(
   values: readonly unknown[],
   originalMessages?: readonly AgentMessage[],
-): AssistantCompactionCandidate[] {
+  options: { sources?: readonly AssistantMemoryEvidence[]; applyQuotas?: boolean } = {},
+): AssistantNormalization {
   // Only real user turns qualify, before convertToLlm can project custom/worker
   // messages into user-shaped context. Host still validates quoted archives.
   const userTexts = originalMessages?.flatMap((message) => {
     if (message.role !== "user") return [];
     const texts = typeof message.content === "string" ? [message.content] :
       message.content.flatMap((block) => block.type === "text" ? [block.text] : []);
-    // Live/restored collaboration deliveries intentionally use a user role,
-    // but their shared framing explicitly says they are not user statements.
     return texts.some((text) => text.includes("[Session communication — sent by another agent, not by the user]"))
       ? [] : texts;
   });
+  const reasons: AssistantNormalization["reasons"] = {};
+  const reject = (reason: AssistantNormalizationReason, count = 1) => { reasons[reason] = (reasons[reason] ?? 0) + count; };
   const candidates: AssistantCompactionCandidate[] = [];
   const seen = new Set<string>();
   let durable = 0, focus = 0, recent = 0;
-  // Prefer the latest supported candidate when a bucket is full. Bound both
-  // scanning and dedupe storage, independently of malformed model output.
+  if (values.length > MAX_ASSISTANT_VALUES) reject("input_limit", values.length - MAX_ASSISTANT_VALUES);
   for (const value of values.slice(-MAX_ASSISTANT_VALUES).reverse()) {
     const candidate = normalizeAssistantCandidate(value);
-    if (!candidate || (userTexts && !userTexts.some((text) => text.includes(candidate.evidence)))) continue;
+    if (!candidate) {
+      const record = asRecord(value);
+      reject(record?.evidenceSource !== undefined ? "invalid_evidence_source" :
+        record && parseProfileSection(record) === false ? "invalid_profile_section" : "invalid_candidate");
+      continue;
+    }
+    if (candidate.evidenceSource) {
+      const source = options.sources?.find(item => item.id === candidate.evidenceSource?.memoryId &&
+        item.revision === candidate.evidenceSource?.revision);
+      if (candidate.scope !== "session" || candidate.kind !== "fact" ||
+          (candidate.profileSection !== "current_focus" && candidate.profileSection !== "recent_activity") ||
+          !source || (source.scope !== "project" && source.scope !== "daily") ||
+          (source.status !== "active" && source.status !== "waiting") || source.profileSection ||
+          !source.content.includes(candidate.evidence)) {
+        reject("invalid_evidence_source"); continue;
+      }
+    } else if (userTexts && !userTexts.some(text => text.includes(candidate.evidence))) {
+      reject("invalid_evidence"); continue;
+    }
     const key = JSON.stringify([candidate.scope, candidate.kind, candidate.profileSection, candidate.title, candidate.content]);
-    if (seen.has(key)) continue;
+    if (seen.has(key)) { reject("duplicate"); continue; }
     seen.add(key);
-    if (candidate.scope === "session" && candidate.kind === "fact" && candidate.profileSection === "current_focus") {
-      if (focus >= MAX_SESSION_SECTION_CANDIDATES) continue;
-      focus++;
-    } else if (candidate.scope === "session" && candidate.kind === "fact" && candidate.profileSection === "recent_activity") {
-      if (recent >= MAX_SESSION_SECTION_CANDIDATES) continue;
-      recent++;
-    } else {
-      if (durable >= MAX_CANDIDATES) continue;
-      durable++;
+    if (options.applyQuotas !== false) {
+      if (candidate.scope === "session" && candidate.kind === "fact" && candidate.profileSection === "current_focus") {
+        if (focus >= MAX_SESSION_SECTION_CANDIDATES) { reject("quota_exceeded"); continue; }
+        focus++;
+      } else if (candidate.scope === "session" && candidate.kind === "fact" && candidate.profileSection === "recent_activity") {
+        if (recent >= MAX_SESSION_SECTION_CANDIDATES) { reject("quota_exceeded"); continue; }
+        recent++;
+      } else {
+        if (durable >= MAX_CANDIDATES) { reject("quota_exceeded"); continue; }
+        durable++;
+      }
     }
     candidates.push(candidate);
   }
-  return candidates.reverse();
+  return { candidates: candidates.reverse(), rawCandidates: values.length,
+    rejectedCandidates: values.length - candidates.length, reasons };
+}
+
+/** Existing envelope callers retain the same admission limits and return shape. */
+export function normalizeAssistantCompactionCandidates(
+  values: readonly unknown[], originalMessages?: readonly AgentMessage[],
+): AssistantCompactionCandidate[] {
+  return normalizeAssistantCompactionCandidatesDetailed(values, originalMessages).candidates;
 }
 
 /** Extract the assistant-only, source-bearing reconciliation records. */

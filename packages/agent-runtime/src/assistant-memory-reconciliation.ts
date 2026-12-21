@@ -4,6 +4,7 @@ export type AssistantReconciliationOutcome = {
   status: "skipped" | "saved" | "unchanged" | "rejected" | "failed";
   counts?: { saved: number; candidates: number; duplicates: number; rejected: number };
   error?: "rpc_failed" | "invalid_response";
+  rejectionReasons?: Record<string, number>;
 };
 
 /** Only safe aggregate diagnostics cross into the compaction checkpoint. */
@@ -30,7 +31,16 @@ export async function reconcileAssistantCandidates(
     return { status: "failed", error: "invalid_response" };
   }
   const counts = { saved, candidates, duplicates, rejected };
-  if (saved + candidates > 0) return { status: "saved", counts };
-  if (rejected > 0) return { status: "rejected", counts };
-  return { status: "unchanged", counts };
+  const reasons: Record<string, number> = {};
+  if (isRecord(response.rejectionReasons)) {
+    for (const reason of ["malformed_candidate", "invalid_scope_or_kind", "invalid_profile_section", "invalid_metadata",
+      "unsupported_date_metadata", "invalid_evidence_source", "invalid_evidence", "invalid_event_date", "missing_project", "candidate_quota_exceeded"]) {
+      const value = count(response.rejectionReasons[reason]);
+      if (value !== undefined && value > 0) reasons[reason] = value;
+    }
+  }
+  const diagnostics = Object.keys(reasons).length ? { rejectionReasons: reasons } : {};
+  if (saved + candidates > 0) return { status: "saved", counts, ...diagnostics };
+  if (rejected > 0) return { status: "rejected", counts, ...diagnostics };
+  return { status: "unchanged", counts, ...diagnostics };
 }

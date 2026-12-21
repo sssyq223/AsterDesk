@@ -18,6 +18,7 @@ import { isSessionLinkRead, SESSION_LINK_READ_GUIDANCE } from "./session-link-re
 import { CompactionPresentation } from "./compaction-presentation.js";
 import { TASK_PROGRESS_TOOL_NAME, buildTaskProgressTool, runtimeTaskProgress, withTaskProgressContext } from "./task-progress.js";
 import { loadAssistantCompactionContext } from "./assistant-compaction-context.js";
+import { loadAssistantProfileContext, type AssistantProfileContext } from "./assistant-profile-context.js";
 import { reconcileAssistantCandidates, type AssistantReconciliationOutcome } from "./assistant-memory-reconciliation.js";
 import { isPlanResearchTool, planResearchDefinition, PLAN_PARENT_DELEGATION_GUIDANCE, PLAN_RESEARCH_SUBAGENT_GUIDANCE } from "./plan-delegation.js";
 import {
@@ -7250,16 +7251,17 @@ export class DesktopAgentRuntime {
   private checkpointDetails(preparation: ShapedPreparation) {
     return checkpointDetails(preparation);
   }
-  private compactionBinding(assistantCompactionContext?: string): CompactionBinding {
+  private compactionBinding(assistantCompactionContext?: string, assistantProfileContext?: AssistantProfileContext): CompactionBinding {
     return {
       model: this.model, models: this.models, provider: this.provider, sessionId: this.sessionId,
       assistantCoordinator: this.assistantCoordinator,
       assistantHistoryRecall: !!this.assistantHistory,
       ...(assistantCompactionContext ? { assistantCompactionContext } : {}),
+      ...(assistantProfileContext ? { assistantProfileContext } : {}),
     };
   }
 
-  private checkpointInput(snapshot?: CompactionSnapshot, assistantCompactionContext?: string): ContextCheckpointInput {
+  private checkpointInput(snapshot?: CompactionSnapshot, assistantCompactionContext?: string, assistantProfileContext?: AssistantProfileContext): ContextCheckpointInput {
     const taskProgress = runtimeTaskProgress(this.fullEntries, this.transcriptHistory, this.activeCompaction);
     return {
       entries: snapshot?.entries ?? this.entriesWithCompaction(),
@@ -7270,7 +7272,7 @@ export class DesktopAgentRuntime {
       throughMessageId: snapshot?.throughMessageId ?? this.fullEntries.at(-1)?.id,
       request: snapshot ? snapshot.request : this.lastCompactionRequest,
       previousCheckpoint: this.activeCompaction,
-      binding: this.compactionBinding(assistantCompactionContext),
+      binding: this.compactionBinding(assistantCompactionContext, assistantProfileContext),
       enabled: this.compactionEnabled, strategy: this.compactionStrategy, thinkingLevel: this.thinkingLevel,
       details: {
         ...(taskProgress ? { taskProgress } : {}),
@@ -7716,11 +7718,16 @@ export class DesktopAgentRuntime {
     const model = this.model;
     const generation = (this.activeCompaction ? checkpointGeneration(this.activeCompaction.details) : 0);
     const build = async () => {
-      const assistantCompactionContext = this.assistantCoordinator
-        ? await loadAssistantCompactionContext(this.host, this.sessionId, this.projectPath, this.projectMemory)
-        : undefined;
+      const [assistantCompactionContext, assistantProfileContext] = await Promise.all([
+        this.assistantCoordinator
+          ? loadAssistantCompactionContext(this.host, this.sessionId, this.projectPath, this.projectMemory)
+          : undefined,
+        this.assistantCoordinator && this.assistantHistory
+          ? loadAssistantProfileContext(this.host, this.sessionId) : undefined,
+      ]);
+      signal.throwIfAborted();
       return buildContextCheckpoint(
-        this.checkpointInput(snapshot, assistantCompactionContext),
+        this.checkpointInput(snapshot, assistantCompactionContext, assistantProfileContext),
         signal,
         retentionMode,
       );
