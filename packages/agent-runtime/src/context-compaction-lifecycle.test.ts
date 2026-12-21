@@ -17,14 +17,17 @@ function deferred<T>() {
 }
 const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
-function response(): Response {
-  return new Response('data: {"id":"summary","choices":[{"index":0,"delta":{"role":"assistant","content":"Complete fixture summary"},"finish_reason":null}]}\n\ndata: {"id":"summary","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+function response(text = "Complete fixture summary"): Response {
+  return new Response(`data: ${JSON.stringify({ id: "summary", choices: [{ index: 0, delta: { role: "assistant", content: text }, finish_reason: null }] })}\n\ndata: {"id":"summary","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n`,
     { headers: { "content-type": "text/event-stream" } });
 }
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const close of cleanups.splice(0)) await close(); vi.restoreAllMocks(); });
 
-function actor(kind: "main" | "child", options: { summary?: () => Promise<Response>; persist?: () => Promise<void> } = {}) {
+function actor(kind: "main" | "child", options: {
+  summary?: () => Promise<Response>; persist?: () => Promise<void>; assistant?: boolean; input?: string;
+  reconcile?: (params: unknown) => Promise<unknown>;
+} = {}) {
   const provider: RuntimeProviderConfig = { id: "fixture", name: "Fixture", modelId: "model", apiKey: "fixture-only",
     apiStyle: "openai-chat", authKind: "api_key_and_base_url", baseUrl: "https://fixture.invalid/v1", supportsReasoning: false,
     supportedThinkingLevels: ["off"], modelConfig: { ...genericModelConfig("model", "https://fixture.invalid/v1"), contextWindow: 32_000, maxTokens: 4_000 } };
@@ -45,11 +48,13 @@ function actor(kind: "main" | "child", options: { summary?: () => Promise<Respon
     return { controller: child.controller, entries: child.entries, model, provider, writes,
       checkpoint: () => child.checkpoint, stop: () => child.close(), changeConfig: () => child.invalidate() };
   }
-  const history: UiMessage[] = [{ id: "input", role: "user", content: "Preserve goal", createdAt: "2026-10-01T00:00:00Z" },
+  const history: UiMessage[] = [{ id: "input", role: "user", content: options.input ?? "Preserve goal", createdAt: "2026-10-01T00:00:00Z" },
     { id: "evidence", role: "assistant", content: "x".repeat(62_000), status: "complete", createdAt: "2026-10-01T00:00:01Z" }];
   const runtime = new DesktopAgentRuntime({ sessionId: "fixture-session", mode: "agent", provider, thinkingLevel: "off", history,
+    assistantCoordinator: options.assistant, assistantHistoryRecall: options.assistant,
     commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
     host: { onNotification: () => () => {}, call: async <T = unknown>(method: string, params?: unknown) => {
+      if (method === "memory.compactionReconcile") return await options.reconcile?.(params) as T;
       if (method === "session.appendCompaction") {
         await options.persist?.(); writes.push((params as { compaction: ContextCompactionRecord }).compaction);
       }
@@ -62,6 +67,69 @@ function actor(kind: "main" | "child", options: { summary?: () => Promise<Respon
     checkpoint: () => internal.activeCompaction, stop: () => runtime.abort(), changeConfig: () => runtime.setCompactionSettings() };
 }
 const turn = { toolResults: [], message: undefined } as unknown as PrepareNextTurnContext;
+
+
+describe.each(["manual", "background"] as const)("assistant %s reconciliation user path", (path) => {
+  const input = "I studied literature. Short answers work best for me.";
+  const candidates = [
+    { scope: "global", kind: "fact", profileSection: "work_learning", title: "Education", content: "Studied literature", evidence: "I studied literature." },
+    { scope: "global", kind: "preference", profileSection: "stable_preferences", title: "Reply style", content: "Use short answers", evidence: "Short answers work best for me." },
+  ];
+  async function compact(f: ReturnType<typeof actor>) {
+    if (path === "manual") {
+      if (!f.runtime) throw new Error("Expected main runtime");
+      await f.runtime.compactManually();
+    } else {
+      f.controller.maybeStartBackgroundCompaction();
+      const job = f.controller.backgroundCompaction;
+      expect(job).toBeDefined();
+      await job?.promise;
+      expect(await f.controller.installBackgroundCompactionIfReady(true)).toBe(true);
+    }
+    expect(f.writes).toHaveLength(1);
+    expect(f.checkpoint()).toBeDefined();
+  }
+
+  it.each([
+    { status: "saved", saved: 1, candidates: 1, duplicates: 0, rejected: 0 },
+    { status: "unchanged", saved: 0, candidates: 0, duplicates: 2, rejected: 0 },
+    { status: "rejected", saved: 0, candidates: 0, duplicates: 0, rejected: 2 },
+  ])("submits natural user facts and records $status without leaking the envelope", async ({ status, ...counts }) => {
+    const reconcile = vi.fn(async () => ({ ok: true, ...counts }));
+    const f = actor("main", { assistant: true, input, reconcile,
+      summary: async () => response(`User background and reply style.\n<durable_memory>${JSON.stringify(candidates)}</durable_memory>`) });
+    await compact(f);
+    expect(reconcile).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "fixture-session",
+      checkpointId: f.writes[0].id, throughMessageId: f.writes[0].throughMessageId,
+      candidates: candidates.map((item) => expect.objectContaining(item)) }));
+    expect(f.writes[0].summary).toBe("User background and reply style.");
+    expect(f.writes[0].details).toMatchObject({ assistantMemoryReconciliation: { status, counts } });
+    const request = String(vi.mocked(globalThis.fetch).mock.calls[0]?.[1]?.body);
+    expect(request).toContain(input);
+    expect(request).toContain("work_learning");
+    expect(request).toContain("without a request to remember");
+  });
+
+  it("still installs compaction when reconciliation fails, retaining only a safe error code", async () => {
+    const f = actor("main", { assistant: true, input,
+      reconcile: async () => { throw new Error("Private text must never be copied into diagnostics"); },
+      summary: async () => response(`Continue normally.\n<durable_memory>${JSON.stringify(candidates)}</durable_memory>`) });
+    await compact(f);
+    expect(f.writes[0].summary).toBe("Continue normally.");
+    expect(f.writes[0].details).toMatchObject({ assistantMemoryReconciliation: { status: "failed", error: "rpc_failed" } });
+    expect(JSON.stringify(f.writes[0].details)).not.toContain("Private text");
+  });
+
+  it("records an empty extraction as unchanged without calling the Host writer", async () => {
+    const reconcile = vi.fn();
+    const f = actor("main", { assistant: true, input, reconcile,
+      summary: async () => response("No new information.\n<durable_memory>[]</durable_memory>") });
+    await compact(f);
+    expect(reconcile).not.toHaveBeenCalled();
+    expect(f.writes[0].details).toMatchObject({ assistantMemoryReconciliation: { status: "unchanged",
+      counts: { saved: 0, candidates: 0, duplicates: 0, rejected: 0 } } });
+  });
+});
 
 describe.each(["main", "child"] as const)("%s shared compaction lifecycle", (kind) => {
   it("releases a hard-boundary Stop even when summary transport ignores abort and rejects late", async () => {

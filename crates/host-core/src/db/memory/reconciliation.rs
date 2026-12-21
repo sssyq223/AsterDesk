@@ -15,6 +15,7 @@ mod tests;
 struct ReconciliationCandidate {
     scope: String,
     kind: String,
+    profile_section: Option<String>,
     title: String,
     content: String,
     evidence: String,
@@ -23,6 +24,30 @@ struct ReconciliationCandidate {
     date_precision: Option<String>,
     timezone: Option<String>,
     uncertain: Option<bool>,
+}
+
+impl ReconciliationCandidate {
+    fn validated_profile_section(&self) -> Result<Option<String>> {
+        let section = normalize_profile_section(self.profile_section.as_deref())?;
+        if self.profile_section.is_some() {
+            let compatible = self.scope == "global"
+                && matches!(
+                    (self.kind.as_str(), section.as_deref()),
+                    ("preference", Some("stable_preferences"))
+                        | (
+                            "fact",
+                            Some(
+                                "work_learning" | "personal" | "current_focus" | "recent_activity"
+                            )
+                        )
+                        | ("decision", Some("current_focus" | "recent_activity"))
+                );
+            if !compatible {
+                return Err(anyhow!("incompatible compaction profile section"));
+            }
+        }
+        Ok(section)
+    }
 }
 
 impl Database {
@@ -101,24 +126,38 @@ impl Database {
         let mut saved = 0usize;
         let mut candidates = 0usize;
         let mut rejected = 0usize;
+        let mut duplicates = 0usize;
+        // Fixed reason codes and bounded counts only; never return rejected text.
+        let mut rejection_reasons = std::collections::BTreeMap::new();
+        let mut reject = |reason: &'static str| {
+            rejected += 1;
+            *rejection_reasons.entry(reason).or_insert(0usize) += 1;
+        };
         let mut accepted = Vec::new();
         for raw in raw_candidates {
             let candidate: ReconciliationCandidate = match serde_json::from_value(raw.clone()) {
                 Ok(value) => value,
                 Err(_) => {
-                    rejected += 1;
+                    reject("malformed_candidate");
                     continue;
                 }
             };
             if !matches!(candidate.scope.as_str(), "global" | "project" | "session")
                 || !matches!(
                     candidate.kind.as_str(),
-                    "decision" | "preference" | "open_item"
+                    "fact" | "decision" | "preference" | "open_item"
                 )
             {
-                rejected += 1;
+                reject("invalid_scope_or_kind");
                 continue;
             }
+            let profile_section = match candidate.validated_profile_section() {
+                Ok(section) => section,
+                Err(_) => {
+                    reject("invalid_profile_section");
+                    continue;
+                }
+            };
             let title = candidate.title.trim();
             let content = candidate.content.trim();
             let evidence = candidate.evidence.as_str();
@@ -149,20 +188,34 @@ impl Database {
                 || reject_sensitive_memory(content).is_err()
                 || reject_sensitive_memory(evidence).is_err()
             {
-                rejected += 1;
+                reject("invalid_metadata");
+                continue;
+            }
+            if candidate.event_date_text.is_none()
+                && (candidate
+                    .date_precision
+                    .as_deref()
+                    .is_some_and(|precision| precision != "unknown")
+                    || candidate.timezone.is_some())
+            {
+                reject("unsupported_date_metadata");
                 continue;
             }
             let evidence_source: Option<(String, Option<String>, i64)> = tx
                 .query_row(
-                    "SELECT id,turn_id,created_at FROM messages
-                 WHERE session_id=?1 AND role='user' AND seq<=?2 AND instr(text,?3)>0
-                 ORDER BY seq DESC LIMIT 1",
+                    "SELECT m.id,m.turn_id,m.created_at FROM messages m
+                 WHERE m.session_id=?1 AND m.role='user' AND m.seq<=?2 AND instr(m.text,?3)>0
+                   AND m.tool_name IS NULL AND m.is_error=0
+                   AND instr(m.text,'[Session communication')=0
+                   AND NOT EXISTS (SELECT 1 FROM session_collaboration_messages c
+                     WHERE c.target_session_id=m.session_id AND (c.id=m.id OR c.turn_id=m.turn_id))
+                 ORDER BY m.seq DESC LIMIT 1",
                     params![session_id, boundary, evidence],
                     |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
                 )
                 .optional()?;
             let Some((message_id, turn_id, source_created_at)) = evidence_source else {
-                rejected += 1;
+                reject("invalid_evidence");
                 continue;
             };
             // An event date is a quote, not a model-invented normalized timestamp.
@@ -171,7 +224,7 @@ impl Database {
                 .as_deref()
                 .is_some_and(|v| v.is_empty() || !evidence.contains(v))
             {
-                rejected += 1;
+                reject("invalid_event_date");
                 continue;
             }
             let scope_key = match candidate.scope.as_str() {
@@ -180,7 +233,7 @@ impl Database {
                 "project" => match project_path.as_deref().and_then(canonical_project_path) {
                     Some(path) => path,
                     None => {
-                        rejected += 1;
+                        reject("missing_project");
                         continue;
                     }
                 },
@@ -212,6 +265,7 @@ impl Database {
                 |row| row.get(0),
             )?;
             if known {
+                duplicates += 1;
                 continue;
             }
             let entity_id = if candidate.scope == "global" && source_kind != "preference" {
@@ -245,6 +299,7 @@ impl Database {
                     false,
                     MemoryMeta {
                         status: Some(status),
+                        profile_section: profile_section.as_deref(),
                         ..MemoryMeta::default()
                     },
                 )?;
@@ -261,6 +316,7 @@ impl Database {
                 "throughMessageId":through_message_id,"kind":candidate.kind,"evidence":evidence,
                 "eventDateText":candidate.event_date_text,"datePrecision":candidate.date_precision,
                 "timezone":candidate.timezone,"uncertain":candidate.uncertain,
+                "profileSection":profile_section,
             });
             tx.execute(
                 "INSERT INTO kv(ns,key,value_json,updated_at) VALUES(?1,?2,?3,?4)",
@@ -277,7 +333,8 @@ impl Database {
         }
         tx.commit()?;
         Ok(
-            json!({"ok":true,"saved":saved,"candidates":candidates,"rejected":rejected,"ids":accepted}),
+            json!({"ok":true,"saved":saved,"candidates":candidates,"rejected":rejected,
+                "duplicates":duplicates,"rejectionReasons":rejection_reasons,"ids":accepted}),
         )
     }
 }

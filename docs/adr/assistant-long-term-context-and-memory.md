@@ -57,13 +57,26 @@ view. These records are evidence for the summary and must not be copied into
 the personal profile. A failed read or reconciliation never blocks the
 checkpoint.
 
-Long-term profile records are organized into five display sections:
+Long-term profile records use five extraction and display sections:
 `work_learning`, `personal`, `stable_preferences`, `current_focus` and
-`recent_activity`. The section is compatible with the existing `kind`, `status`,
-source, evidence and time metadata. Pending tasks, long-term goals and promises
-keep their task state and time meaning instead of being treated as profile
-facts. Global preferences may be saved directly; other global candidates remain
-subject to confirmation. Host validates scope, section and permission.
+`recent_activity`. Natural user statements qualify without a request to remember
+them. The extraction protocol includes `fact` and optional `profileSection`;
+background facts use the first two sections, preferences use `stable_preferences`,
+and facts/decisions may use the last two. Empty sections stay empty. Host validates
+kind/section/scope compatibility and copies section/provenance on confirmation.
+Older candidates without sections remain compatible.
+
+Candidates require exact original-user evidence, not archives, worker messages,
+tool output or assistant summaries. Unstated event dates remain unknown.
+Unfinished tasks remain independent `open_item` entries, without profile sections.
+Global preferences save directly; ALL other global candidates, including
+background facts, require confirmation. This avoids turning a richer profile
+into implicit consent to save arbitrary global facts.
+
+The Host proxy and assistant maintenance policy permit only the session-bound
+`memory.compactionReconcile` method needed for this pass. Checkpoints retain safe
+aggregate outcomes (saved, unchanged/duplicates, rejected, failed), not raw errors.
+Failure continues to be independent of compaction success.
 
 The shared compaction prompt currently carries forward every named reference.
 For the assistant, keep exact references needed for current decisions and

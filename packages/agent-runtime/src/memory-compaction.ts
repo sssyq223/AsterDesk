@@ -18,9 +18,11 @@ export type MemoryCompactionCandidate = {
   expectedRevision?: number;
 };
 
+export type AssistantProfileSection = "work_learning" | "personal" | "stable_preferences" | "current_focus" | "recent_activity";
 export type AssistantCompactionCandidate = {
   scope: MemoryCompactionScope;
-  kind: "decision" | "preference" | "open_item";
+  kind: "fact" | "decision" | "preference" | "open_item";
+  profileSection?: AssistantProfileSection;
   title: string;
   content: string;
   evidence: string;
@@ -53,6 +55,7 @@ const KINDS = new Set<NonNullable<MemoryCompactionCandidate["kind"]>>([
   "constraint",
 ]);
 const ASSISTANT_KINDS = new Set<AssistantCompactionCandidate["kind"]>([
+  "fact",
   "decision",
   "preference",
   "open_item",
@@ -65,6 +68,19 @@ const DATE_PRECISIONS = new Set<NonNullable<AssistantCompactionCandidate["datePr
   "minute",
   "second",
 ]);
+const PROFILE_SECTIONS = new Set<AssistantProfileSection>([
+  "work_learning", "personal", "stable_preferences", "current_focus", "recent_activity",
+]);
+
+function parseProfileSection(item: Record<string, unknown>): AssistantProfileSection | false | undefined {
+  if (item.profileSection === undefined) return undefined;
+  const section = item.profileSection as AssistantProfileSection;
+  if (!PROFILE_SECTIONS.has(section) || item.scope !== "global") return false;
+  if (item.kind === "preference") return section === "stable_preferences" ? section : false;
+  if (item.kind === "fact") return section !== "stable_preferences" ? section : false;
+  if (item.kind === "decision") return section === "current_focus" || section === "recent_activity" ? section : false;
+  return false;
+}
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -131,22 +147,26 @@ function normalizeAssistantCandidate(value: unknown): AssistantCompactionCandida
   const evidence = bounded(record?.evidence, 1_000);
   if (!scope || !kind || !title || !content || !evidence ||
       SENSITIVE_MEMORY_PATTERN.test(`${title}\n${content}`)) return undefined;
+  const profileSection = parseProfileSection(record!);
+  if (profileSection === false) return undefined;
   const datePrecision = typeof record?.datePrecision === "string" &&
       DATE_PRECISIONS.has(record.datePrecision as NonNullable<AssistantCompactionCandidate["datePrecision"]>)
     ? (record.datePrecision as NonNullable<AssistantCompactionCandidate["datePrecision"]>)
     : undefined;
   const confidence = parseConfidence(record?.confidence);
-  const eventDateText = bounded(record?.eventDateText, 120);
-  const timezone = bounded(record?.timezone, 64);
+  const dateText = bounded(record?.eventDateText, 120);
+  const eventDateText = dateText && evidence.includes(dateText) ? dateText : undefined;
+  const timezone = eventDateText ? bounded(record?.timezone, 64) : undefined;
   return {
     scope,
     kind,
+    ...(profileSection ? { profileSection } : {}),
     title,
     content,
     evidence,
     ...(confidence === undefined ? {} : { confidence }),
     ...(eventDateText ? { eventDateText } : {}),
-    ...(datePrecision ? { datePrecision } : {}),
+    datePrecision: eventDateText ? datePrecision ?? "unknown" : "unknown",
     ...(timezone ? { timezone } : {}),
     ...(typeof record?.uncertain === "boolean" ? { uncertain: record.uncertain } : {}),
   };

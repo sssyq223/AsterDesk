@@ -1,5 +1,29 @@
 # 04. E2E Test Plan
 
+### E2E-assistant-compaction-profile-reconciliation (2026-12-20)
+
+- Preconditions: temporary Host data and fixture provider responses, never a live
+  profile or paid API. Enable memory for a pathless, Host-registered assistant.
+- Steps: converse naturally about education, interests, reply style, current focus,
+  recent developments and an unresolved task, without a remember instruction.
+  Trigger manual and shared automatic compaction. Inspect the persisted checkpoint,
+  direct preference record and pending non-preference candidates; confirm the facts
+  through memory management and read the resulting sections/provenance. Repeat the
+  same extraction, then supply empty, rejected and failed reconciliation results.
+- Expected: all five supported sections survive extraction and confirmation; tasks
+  remain separate. No envelope in rolling summary; exact original-user evidence,
+  unknown unstated dates, and confirmation for every non-preference global entry.
+  Repeated extraction creates no duplicate or timestamp refresh. Both proxy policies
+  allow only the verified assistant's own request. Missing/foreign identity, quoted
+  archives, assistant/tool/worker evidence and incompatible sections are rejected.
+  Safe counts distinguish saved/unchanged/rejected/failed; failures do not block
+  checkpoint installation or escape transactions.
+- Automated acceptance: `context-compaction-lifecycle.test.ts`,
+  `memory-compaction.test.ts`, `assistant-memory-reconciliation.test.ts`,
+  `assistant-host-policy.test.ts`, Host `memory::reconciliation::tests`, and
+  the isolated compaction-profile Host/runtime fixture. These do not certify live
+  model extraction quality or a running Desktop build; report those separately.
+
 ### E2E-assistant-voice-settings (2026-12-17)
 
 - Preconditions: isolated Electron fixture with production assistant settings,

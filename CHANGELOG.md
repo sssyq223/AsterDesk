@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fix assistant compaction memory reconciliation through both Host policies; extract
+  natural user facts into the five profile sections, preserve confirmation and
+  provenance, keep todos separate, and report safe saved/duplicate/rejected counts.
 - Open personal profile as a complete five-section reading document instead of
   selectable cards, retaining full passages, source details and edit actions.
 
