@@ -1,5 +1,57 @@
 # 04. E2E Test Plan
 
+### E2E-assistant-compaction-profile-reconciliation (2026-12-20)
+
+- Preconditions: temporary Host data and fixture provider responses, never a live
+  profile or paid API. Enable memory for a pathless, Host-registered assistant.
+- Steps: converse naturally about education, interests, reply style, current focus,
+  recent developments and an unresolved task, without a remember instruction.
+  Trigger manual and shared automatic compaction. Inspect the persisted checkpoint,
+  direct preference record and pending non-preference candidates; confirm the facts
+  through memory management and read the resulting sections/provenance. Repeat the
+  same extraction, then supply empty, rejected and failed reconciliation results.
+- Expected: all five supported sections survive extraction and confirmation; tasks
+  remain separate. No envelope in rolling summary; exact original-user evidence,
+  unknown unstated dates, and confirmation for every non-preference global entry.
+  Repeated extraction creates no duplicate or timestamp refresh. Both proxy policies
+  allow only the verified assistant's own request. Missing/foreign identity, quoted
+  archives, assistant/tool/worker evidence and incompatible sections are rejected.
+  Safe counts distinguish saved/unchanged/rejected/failed; failures do not block
+  checkpoint installation or escape transactions.
+- Independent extraction regression: require two concurrent provider requests on
+  both manual/background paths. Continuation keeps its rolling-history prompt,
+  cached/text downgrade, summary chunking and retained tail; profile has no tools
+  and sees immutable original messages plus the authorized versioned Host profile
+  snapshot, never old/new checkpoints. Existing profile is comparison-only;
+  project/daily source references support dynamic session chapters only. Return
+  complete five-chapter JSON synthesis before programmatic admission quotas.
+  Cover revoked grants, stale/forgotten revisions, other-assistant partitions,
+  forged evidence and attempted global promotion. Count-only diagnostics expose
+  Runtime filtering without retaining private model output.
+  Throw/malformed profile output leaves continuation unchanged and records safe
+  aggregate failures/usage. Cancel while both are pending: both signals abort,
+  no reconciliation/checkpoint write and no later profile chunk. A failed
+  continuation cancels its pending profile. Independently chunk huge original
+  input, preserve exact quotes and 8+4+4 quotas, count retries and reject oversized
+  indivisible input without truncation. No after-turn profile job is started.
+  Verify chapter meanings, topic synthesis, recurring preferences/corrections,
+  legitimately empty background, and no worker-derived occupation/ownership or
+  technical conclusions attributed to user requests. Live extraction quality is
+  evaluated separately against approved original data, never generated summaries.
+- Automated acceptance: `context-compaction-lifecycle.test.ts`,
+  `memory-compaction.test.ts`, `assistant-memory-reconciliation.test.ts`,
+  `assistant-host-policy.test.ts`, Host `memory::reconciliation::tests`, and
+  the isolated compaction-profile Host/runtime fixture. These do not certify live
+  model extraction quality or a running Desktop build; report those separately.
+- Dynamic regression: discuss AsterDesk, Companion Orb, AI job search and iOS /
+  App Store across compaction chunks. Fill the durable quota with old tasks;
+  verify all chunk candidates merge and the independent focus/activity budgets
+  survive. Before confirming global facts, read `profileSessionId`: preference
+  plus three session focus facts and the discussion must be visible, without
+  todo entries or another assistant's session facts. Replay, restart and reread
+  the profile; IDs and timestamps stay stable. Session details display session
+  scope rather than global confirmation. This uses fixture model output only.
+
 ### E2E-assistant-voice-settings (2026-12-17)
 
 - Preconditions: isolated Electron fixture with production assistant settings,
@@ -5349,6 +5401,17 @@ on the required platform, retain its status and identify validation still needed
   6) Open the pending candidate from its notification and accept or reject it.
   7) Inspect deleted records, restore one, and inspect audit. 8) Repeat
   navigation at a narrow window width.
+  9) Verify list rows show no dates; select saved memories and pending candidates
+  and check creation/update timestamps in the right reading pane. Daily records
+  also show their partition date there; daily filtering remains unchanged.
+  10) In an assistant session, open Personal profile with more than 50 active
+  global records across five sections and this assistant's dynamic session facts.
+  Read the entire document without selecting a record or paging; verify empty
+  section placeholders, full content, source and scope details. Other assistants'
+  dynamics and pending global facts must not appear. Edit a passage, change its
+  valid section, save, and cancel another edit. Search and refresh; switch
+  categories and session while a later page is loading. Verify stale results
+  never replace the current view and other lists still page.
 - **Expected**: Compact list titles wrap at most twice; pagination stays visible;
   reading and editing are distinct. Record metadata renders as a visible grid
   without separator glyphs, and the source conversation keeps its own full-width
@@ -16337,6 +16400,12 @@ offline retrieval journey. It verifies three checkpoints, cold restoration,
 source attribution, one-request expansion, worker isolation, withdrawal and
 retirement through a real session-bound sidecar and a loopback provider.
 The scripted replies do not measure the model's recall judgment.
+The compaction fixture also covers a pathless assistant session: `memory.assistantRecent`
+receives only `{ sessionId, days: 7, limit }`, scheduled task/run RPCs are never
+called, active/waiting daily records remain grouped by their trusted date and
+project metadata, and an unavailable pulse or recent read degrades to the other
+source. Verify the serialized `recentMemory` output stays within 24,000
+characters and no transcript, session, global, or worker record is returned.
 
 Use a disposable profile, real Host and runtime, a controlled Asia/Shanghai
 clock and a deterministic provider fixture. Start in the personal assistant.

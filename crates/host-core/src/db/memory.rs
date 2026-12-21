@@ -1,7 +1,8 @@
 use super::*;
 
 mod active;
-mod profile;
+mod profile_context;
+mod reconciliation;
 mod search;
 mod structured;
 
@@ -9,14 +10,14 @@ pub(crate) use search::{
     candidate_matches_query, filter_and_rank_memory_records, text_matches_lexical_query,
 };
 pub use structured::{
-    build_memory_write_guidance, daily_memory_key, is_hot_status, ms_to_local_iso,
-    ms_to_local_minute, normalize_project_tag, normalize_status, normalize_topic_key,
-    status_recall_boost, MemoryMeta, MemoryMetaPatch, CONCISE_MEMORY_SOFT_CHARS, HOT_MEMORY_LIMIT,
-    MEMORY_STATUSES,
+    build_memory_write_guidance, daily_memory_key, effective_profile_section, is_hot_status,
+    ms_to_local_iso, ms_to_local_minute, normalize_profile_section, normalize_project_tag,
+    normalize_status, normalize_topic_key, status_recall_boost, MemoryMeta, MemoryMetaPatch,
+    CONCISE_MEMORY_SOFT_CHARS, HOT_MEMORY_LIMIT, MEMORY_STATUSES, PROFILE_SECTIONS,
 };
 use structured::{
-    ensure_memory_target, memory_from_row, memory_from_row_at, normalize_memory_scope,
-    reject_sensitive_memory,
+    ensure_memory_target, is_session_profile_section, memory_from_row, memory_from_row_at,
+    normalize_memory_scope, reject_sensitive_memory,
 };
 
 pub const MAX_MEMORY_TITLE_BYTES: usize = 256;
@@ -49,6 +50,8 @@ pub struct MemoryRecord {
     pub status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_tag: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile_section: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -225,6 +228,12 @@ impl Database {
         }
         let now = now_ms();
         if accept {
+            let compaction_source = self.memory_compaction_source(id)?;
+            let source = compaction_source.as_ref();
+            let profile_section = source.and_then(|value| value["profileSection"].as_str());
+            let status = source.and_then(|value| {
+                (value["kind"] == "open_item" || value["uncertain"] == true).then_some("waiting")
+            });
             let saved = self.memory_save_internal(
                 None,
                 &candidate.scope,
@@ -232,16 +241,17 @@ impl Database {
                 title.unwrap_or(&candidate.title),
                 content.unwrap_or(&candidate.content),
                 kind.unwrap_or(&candidate.kind),
-                if candidate.source == profile::SOURCE {
-                    profile::SOURCE
-                } else {
-                    "user-confirmed"
-                },
+                "user-confirmed",
                 confidence.or(candidate.confidence),
                 false,
-                MemoryMeta::default(),
+                MemoryMeta {
+                    profile_section,
+                    status,
+                    ..MemoryMeta::default()
+                },
                 "memory_candidate_accepted",
             )?;
+            self.copy_memory_compaction_source(id, &saved.id)?;
             self.conn.execute("UPDATE memory_candidates SET status = 'accepted', updated_at = ?1, resolved_at = ?1 WHERE id = ?2", params![now, id])?;
             crate::audit::append(
                 self,
@@ -268,12 +278,12 @@ impl Database {
         let sql = if include_deleted {
             "SELECT id, scope, scope_key, title, content, kind, source, confidence,
                     pinned, created_at, updated_at, accessed_at, deleted_at, revision,
-                    topic_key, status, project_tag
+                    topic_key, status, project_tag, profile_section
              FROM memory_records WHERE id = ?1"
         } else {
             "SELECT id, scope, scope_key, title, content, kind, source, confidence,
                     pinned, created_at, updated_at, accessed_at, deleted_at, revision,
-                    topic_key, status, project_tag
+                    topic_key, status, project_tag, profile_section
              FROM memory_records WHERE id = ?1 AND deleted_at IS NULL"
         };
         self.conn
@@ -385,6 +395,15 @@ impl Database {
         let topic_key = normalize_topic_key(meta.topic_key)?;
         let status = normalize_status(meta.status)?;
         let project_tag = normalize_project_tag(meta.project_tag)?;
+        let profile_section = normalize_profile_section(meta.profile_section)?;
+        if profile_section.is_some()
+            && scope != "global"
+            && !is_session_profile_section(&scope, kind, profile_section.as_deref())
+        {
+            return Err(anyhow!(
+                "profile section is incompatible with memory scope or kind"
+            ));
+        }
         if title.is_empty() {
             return Err(anyhow!("memory title must not be blank"));
         }
@@ -482,8 +501,8 @@ impl Database {
             "INSERT INTO memory_records
                (id, scope, scope_key, title, content, kind, source, confidence,
                 pinned, created_at, updated_at, accessed_at, deleted_at, revision,
-                topic_key, status, project_tag)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?10, NULL, 1, ?11, ?12, ?13)
+                topic_key, status, project_tag, profile_section)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?10, NULL, 1, ?11, ?12, ?13, ?14)
              ON CONFLICT(id) DO UPDATE SET
                scope = excluded.scope,
                scope_key = excluded.scope_key,
@@ -499,7 +518,8 @@ impl Database {
                revision = memory_records.revision + 1,
                topic_key = excluded.topic_key,
                status = excluded.status,
-               project_tag = excluded.project_tag",
+               project_tag = excluded.project_tag,
+               profile_section = excluded.profile_section",
             params![
                 id,
                 scope,
@@ -513,7 +533,8 @@ impl Database {
                 now,
                 topic_key,
                 status,
-                project_tag
+                project_tag,
+                profile_section
             ],
         )?;
         let record = self
@@ -603,6 +624,23 @@ impl Database {
             Some(v) => v,
             None => current.project_tag.as_deref(),
         };
+        let next_profile_section = match meta.profile_section {
+            Some(v) => v,
+            None => current.profile_section.as_deref(),
+        };
+        let normalized_profile_section = normalize_profile_section(next_profile_section)?;
+        if normalized_profile_section.is_some()
+            && current.scope != "global"
+            && !is_session_profile_section(
+                &current.scope,
+                kind.unwrap_or(&current.kind),
+                normalized_profile_section.as_deref(),
+            )
+        {
+            return Err(anyhow!(
+                "profile section is incompatible with memory scope or kind"
+            ));
+        }
         self.memory_save_internal(
             Some(&current.id),
             &current.scope,
@@ -617,6 +655,7 @@ impl Database {
                 topic_key: next_topic,
                 status: Some(next_status),
                 project_tag: next_project_tag,
+                profile_section: next_profile_section,
             },
             "memory_updated",
         )
@@ -701,7 +740,7 @@ impl Database {
         let sql = format!(
             "SELECT id, scope, scope_key, title, content, kind, source, confidence,
                     pinned, created_at, updated_at, accessed_at, deleted_at, revision,
-                    topic_key, status, project_tag
+                    topic_key, status, project_tag, profile_section
              FROM memory_records WHERE scope = ?1 AND scope_key = ?2{deleted} AND (?4 OR source != 'assistant-profile')
              ORDER BY pinned DESC, updated_at DESC LIMIT ?3"
         );

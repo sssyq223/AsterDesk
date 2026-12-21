@@ -142,6 +142,40 @@ fn opens_team_previews_without_changing_storage_or_running_team_work() {
 }
 
 #[test]
+fn team_compat_memory_management_adds_profile_section_column() {
+    for version in [29_i64, 30_i64] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pi.sqlite");
+        fixture(&path, version);
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch("ALTER TABLE memory_records DROP COLUMN profile_section;")
+                .unwrap();
+            assert!(!has_column(&conn, "memory_records", "profile_section"));
+        }
+        let db = Database::open(&path).unwrap();
+        assert!(has_column(db.conn(), "memory_records", "profile_section"));
+        assert_eq!(schema_version(db.conn()), version);
+        let managed = db
+            .memory_manage(&serde_json::json!({"action": "list"}))
+            .unwrap();
+        assert!(managed["memories"].is_array());
+    }
+}
+
+fn has_column(conn: &Connection, table: &str, column: &str) -> bool {
+    let mut statement = conn
+        .prepare(&format!("PRAGMA table_info({table})"))
+        .unwrap();
+    let names = statement
+        .query_map([], |row| row.get::<_, String>(1))
+        .unwrap()
+        .filter_map(Result::ok)
+        .collect::<Vec<_>>();
+    names.iter().any(|name| name == column)
+}
+
+#[test]
 fn rejects_unrecognized_schema_before_boot_maintenance() {
     for (actual, stamp) in [(28, 29), (29, 30), (30, 29), (30, 32), (30, 30)] {
         let dir = tempfile::tempdir().unwrap();

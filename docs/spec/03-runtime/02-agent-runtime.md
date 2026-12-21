@@ -526,6 +526,15 @@ pi 0.84.4+ invokes `prepareNextTurn` only when the loop will start another
 assistant turn in the same run — including between a completed tool batch and
 the follow-up model request. A new user prompt still compacts before its first
 provider request through `automaticCompactionNeeded` in `prompt()`.
+For personal assistant compaction, the runtime performs two independent bounded
+Host reads: `memory.assistantProjectPulse` only when a normalized project path
+is present, and `memory.assistantRecent({ sessionId, days: 7, limit: 30 })` for
+trusted active/waiting daily memory. The recent read is session-authorized and
+requires no project path, so pathless assistant sessions retain authorized
+recent memory. Scheduled task and run listings are not compaction sources.
+Either read may fail without blocking checkpoint generation; successful sources
+are serialized under `projectPulse` and `recentMemory` within the 24,000
+character context budget.
 
 For every pi loop turn:
 
@@ -2053,7 +2062,7 @@ result. Do not widen access or silently launch another model call.
 
 ### Personal assistant profile and clarification
 
-Only the coordinator with active memory receives profile guidance. It uses the current model to summarize active global records on request and keeps profile summaries out of delegated tasks. Current explicit corrections take precedence in conversation. Proposed stable changes require Host confirmation and may create separate records. Profile lookup does not scan transcripts. Optional background preference suggestions follow the separate policy below. Workers retrieve permitted memories through tools.
+Only the coordinator with active memory receives profile guidance. It uses the current model to summarize active global records on request and keeps profile summaries out of delegated tasks. Current explicit corrections take precedence in conversation. Explicit global preferences are saved directly after Host validation; decisions, unresolved items and other global memory changes require confirmation and may create separate records. Profile lookup does not scan transcripts. Optional background preference suggestions follow the separate policy below. Workers retrieve permitted memories through tools.
 
 When a missing decision materially affects a durable task, the coordinator should clarify it with the existing question card before proposing work. Choosing an answer grants no task, permission, scheduling or spending authority.
 
@@ -2103,14 +2112,133 @@ alive and stops on input closure/exit. These samples do not impose a global memo
 budget or discard resumable state to make idle workers eligible for release.
 
 
-### Personal profile preference review
+### Compaction reconciliation
 
-Personal profile extraction is an opt-in, asynchronous follow-up to the personal assistant's own completed Agent turns. It is independent of compaction and of worker/project/date memory. The setting defaults off, is stored in the existing activeMemory value in kv, and requires assistant memory to be enabled. Enabling it records a lower-bound timestamp so earlier transcript history is never scanned.
 
-After 60 seconds without a new assistant turn, Main may group up to six eligible turn IDs and ask Host to prepare an immutable input snapshot. Only explicit user text from completed, plain-text assistant turns after opt-in is eligible. Exclude steering, retries, collaboration messages, slash commands, attachments, code-like and sensitive content, and explicit requests not to remember. Never inspect worker transcripts. A new input, cancellation, assistant restart, shutdown, disabled setting, host replacement, or a stale transcript/authorization snapshot cancels or invalidates work.
+The Host-authoritative `memory.assistantProfileContext` read returns a bounded,
+versioned snapshot: existing profile entries are comparison-only; authorized
+project/daily records carry source IDs and revisions. Cross-project source reads
+require `assistantCrossProjectRead`; without that grant the existing personal
+profile remains available but external sources do not. The new read accepts no
+arbitrary project path and never scans unrelated private assistant partitions.
+The Host caps comparison entries at 16 and sources at 48, sharing a 48,000-byte
+serialized-record budget. Sources are active/waiting project memories and daily
+records from the last seven local calendar dates. Runtime independently validates
+the versioned shape and bounds it to 64 whole records and 48,000 characters, then
+fits whole records to the model budget. Omitted records set `truncated`; quotes
+are never shortened to fit.
 
-Main resolves the exact provider/model recorded on those turns. It makes one separate no-tools completion with thinking disabled. It does not fall back to another provider or model. The response is parsed as a bounded JSON list of at most two explicit, durable communication or working-style preferences. Every suggestion must cite an exact substring of eligible user text. Invalid, uncertain, sensitive, unsupported, or empty responses create no candidate. Errors are logged by stage only, without transcript or provider details.
+The independent request synthesizes every supported topic under a complete
+five-chapter `chapters` object with separate `openItems`. It is not asked to trim
+coverage to a write quota. Runtime then validates evidence and chapter/scope,
+deduplicates across chunks, and applies the existing 8 durable + 4 focus + 4
+activity admission quotas. Unchanged topics may be marked `change: retain` and
+are not written again. This transient draft does not introduce another profile
+store or destructively replace the existing page.
 
-Suggestions are ordinary pending global memory candidates with source assistant-profile; they do not become profile records until the user reviews and accepts them. An identical suggestion is skipped even after rejection. Confirmed profile records retain this source marker. The assistant may retrieve them only through explicit memory tools when relevant. Do not inject profile contents into new session prompts or worker prompts. Host tool list, search, full-text fallback, recall, get, and directory views filter the marker for every non-assistant session; automatic memory directories always omit profile records. Administrative memory management can still show and edit them.
+A candidate may cite `{memoryId, revision}` in `evidenceSource` only for a session
+fact in `current_focus` or `recent_activity`. Host independently rechecks current
+read permission, active/waiting state, exact source revision and content quote.
+Profile-derived, forgotten, revised or other-assistant records are not fresh
+evidence. Project progress never establishes a user's identity, background,
+preference, ownership or acceptance. Recording timestamps are not event dates.
 
-The toggle is off by default. Model invocation may incur provider usage only after the user opts in. Transcript storage is unchanged. No profile-specific transcript copy, database table, or schema migration is introduced.
+Only count diagnostics and fixed reason codes are retained: draft topics, raw
+candidates, normalized candidates, rejection reasons, source/profile counts and
+input truncation. Host write outcomes retain safe aggregate rejection counts;
+raw responses, evidence quotes and source contents are not logged.
+
+Missing/failed context reads degrade to original-message extraction. Both
+parallel model requests still settle before checkpoint installation: detached
+retries, persistent cursors, periodic/24-hour fallback, automatic expiry and
+historical supersession are deferred. No timer wakes an idle model, and old
+unfinished items do not expire by age.
+
+
+The rolling compaction summary is stored only in the session checkpoint and
+serves context continuation. Personal assistant sessions may reconcile explicit
+memory candidates once immediately before checkpoint installation. A dedicated,
+tools-free profile request runs concurrently with continuation generation, owned
+by the same compaction lifecycle. Both use the same immutable pre-compaction
+transcript snapshot. Profile extraction reads original speaker-labelled messages,
+including retained turns, never previous/new summaries or projected archives.
+A separate authorized Host snapshot supplies comparison-only existing profile
+and versioned project/daily evidence, not Worker speech presented as user text. The continuation prompt contains only rolling-history
+instructions, not profile extraction or a durable-memory envelope. Its input,
+cache, chunking, retained-tail and retry behavior are unchanged.
+
+Profile requests use bounded original-message chunks (at most sixteen), never
+feeding generated summaries or candidates into later requests. Oversized indivisible
+messages fail extraction safely rather than being truncated. Profile failure does
+not fail continuation; safe extraction status, chunk/failure/candidate counts and
+provider usage are recorded separately in checkpoint details. Checkpoint usage
+includes both continuation and all returned profile-attempt usage. Cancellation
+cancels both owned requests, fences installation and prevents later chunks or
+memory writes. Failed continuation cancels any pending profile. There is no new
+60-second deadline, idle timer or after-turn profile job; requests use the existing
+bounded compaction timeout/retry policy. Parsing, timeout, provider, permission,
+or Host validation failures cannot block checkpoint installation.
+
+Eligible kinds are user-stated `fact`, confirmed `decision`, explicit
+`preference`, and unresolved `open_item`. Important new information from natural
+user conversation is eligible without an explicit request to remember it.
+Candidates retain exact original-user evidence, session and boundary message
+IDs, source time, date text and precision, timezone, and uncertainty. Quoted
+archives, agent-to-agent messages, assistant text, tools and rolling summaries
+are not original-user evidence. An event date must occur verbatim in that
+evidence; otherwise the runtime removes the date/zone and uses unknown precision.
+Host independently validates the real session, project, active-memory permission,
+boundary, evidence and dates.
+
+The optional global `profileSection` is `work_learning` or `personal` for facts,
+`stable_preferences` for preferences, and `current_focus` or `recent_activity`
+for facts/decisions. A session-local `fact` may carry only `current_focus` or
+`recent_activity`, as an original-user-backed discussion/activity projection.
+Other non-global entries and open items cannot carry a section. Discussing a
+project is eligible; worker reports and memory previews are not user evidence.
+Do not infer ownership, fill unsupported sections or relabel facts as preferences.
+The five chapter meanings are explicit in the extraction prompt:
+
+- `work_learning`: user-supported occupation, field, education, skills, tools and
+  long-term direction; coding requests do not establish these facts.
+- `personal`: language, explicitly stated timezone, life constraints and explicit
+  identity. Message timestamps never establish a timezone.
+- `stable_preferences`: supported recurring reply style, decision thresholds and
+  formatting habits/corrections, without speculative personality labels.
+- `current_focus`: recently sustained topics, interests/projects, reasons and
+  latest supported state, not operational job logs.
+- `recent_activity`: dated changes, events and progress, recent-first, not
+  historical execution logs; unstated dates remain unknown.
+
+Merge repeated topics into short natural prose (normally one or two sentences per
+entry). Background chapters may be empty. Omit worker model names, paths/line
+numbers, RPC details, delivery times and scheduling debugging unless essential
+to a user-owned fact. Full original conversation may clarify a user's statement,
+but assistant/worker technical conclusions must not become facts attached to a
+user request. Questions may support a recent discussion, not employment, skills,
+ownership or completion. Todos stay outside the profile.
+
+Global preferences are written directly after validation; ALL other global
+entries, including background facts, require the existing confirmation flow.
+Acceptance preserves section and provenance. Older candidates without a section
+remain valid. Project/session entries may save directly; `open_item` maps to
+`decision` with `waiting` status and stays outside the personal profile.
+
+Merge and deduplicate candidates from every original-message profile chunk before bounded
+selection: eight durable candidates, four session focus facts and four session
+recent-activity facts, sixteen total. Preserve final-chunk continuation metadata,
+usage and cancellation behavior. Durable candidates cannot consume dynamic slots.
+The Host independently enforces the same limits and section/scope compatibility.
+`memory.manage` with `profileSessionId` validates Host assistant identity and
+returns active, non-deleted global records plus dynamic facts owned by that exact
+session scope key. Other assistants, workers, todos and pending global facts are
+excluded, regardless of mutable origin metadata. Missing this filter preserves
+the existing management listing contract.
+
+`memory.compactionReconcile` is narrowly allowed through both Host proxy and
+assistant maintenance policies, bound to the verified caller's session.
+Checkpoint diagnostics report `saved`, `unchanged` (empty/duplicate), `rejected`,
+or `failed`, with safe saved/candidate/duplicate/rejected counts when available.
+No raw failure text is persisted. A failed reconciliation never blocks checkpoint
+installation. Regular assistant saves remain the primary path for sessions that
+never compact.

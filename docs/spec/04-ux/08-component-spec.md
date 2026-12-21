@@ -777,6 +777,23 @@ scopes; it does not classify old records by inferred meaning or move data.
   the independently scrolling list, and search applies across the selected scope.
   The search field groups with Refresh and Add at the trailing edge of the
   toolbar instead of stretching across the row.
+  List rows show titles, memory type, status, and project labels without dates.
+  Creation/update timestamps and daily partition dates appear only in the
+  right-hand reading pane metadata, including for pending candidates.
+- Personal profile opens directly as one scrollable, prose-style document beside
+  category navigation, without a selectable card list or reading-pane selection.
+  Its five titled sections are always present in order: work/learning background,
+  personal background, stable preferences, current focus, and recent activity.
+  Empty sections show a localized placeholder. Use Host `profileSessionId` pages
+  to load active global records and only this assistant's session-local focus and
+  recent-activity facts; never truncate the document to the list page. Pending
+  global facts, other sessions and todos stay outside this view. Render stored
+  content verbatim through Markdown, without model rewriting or reclassification.
+  Each passage retains an explicit edit action and optional source/record details
+  with origin, scope and timestamps. Session activity is labeled session memory,
+  not confirmed global information; global passages retain confirmation metadata.
+  Editing uses the existing revision-aware form; save/cancel returns to the document.
+  Other categories keep the compact list and detail pane unchanged.
 - Saved content opens in Markdown reading mode. Editing is explicit; cancelling
   returns to the stored content. Record metadata (source conversation, type,
   confidence, source, partition, revision, pin) is a quiet always-visible grid
@@ -863,12 +880,13 @@ keyboard navigation and independent scrolling. Switching tabs preserves drafts.
 A question card can clarify missing details before a task proposal. Answering
 or dismissing the card grants no authority to start work or spend money.
 
-The personal assistant memory dialog shows active, undeleted global records
-across conversations in Personal profile. Users can inspect sources, edit or
-soft-delete records, and review pending suggestions separately. Switching to a
-worker clears the profile selection. Opt-in background preference review
-creates candidates for approval. The assistant retrieves confirmed profile
-entries on demand. Workers cannot retrieve assistant-profile entries.
+The personal assistant memory dialog shows active, undeleted records across
+conversations. Users can inspect sources, edit or soft-delete records, and
+review pending global candidates for decisions and unresolved items separately.
+Compaction reconciliation stores confirmed decisions and unresolved open items
+through that candidate flow, while validated preferences enter the personal
+profile directly with evidence. It runs before checkpoint installation and does
+not block compaction. Workers cannot retrieve assistant-only records.
 
 ## 4. MainChat
 

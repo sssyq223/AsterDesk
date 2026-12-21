@@ -8,6 +8,17 @@ fn attach_local_timestamps(mut value: Value, created_at: i64, updated_at: i64) -
     value
 }
 
+fn bounded_utf8_prefix(value: &str, max_bytes: usize) -> String {
+    if value.len() <= max_bytes {
+        return value.to_string();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    value[..end].to_string()
+}
+
 impl Database {
     /// Small, keyword-free navigation index. Full records remain behind memory_get.
     pub fn active_memory_directory(
@@ -123,10 +134,10 @@ impl Database {
         } else {
             " AND status IN ('active', 'waiting')"
         };
-        let status_clause = if allow_profile {
-            status_clause.to_owned()
+        let profile_clause = if allow_profile {
+            ""
         } else {
-            format!("{status_clause} AND source != 'assistant-profile'")
+            " AND source != 'assistant-profile'"
         };
         let mut groups = Vec::new();
         // Reserve ample space for bounded group headers. Count UTF-8 bytes,
@@ -164,14 +175,14 @@ impl Database {
             let page_size = base_limit.min(group_cap);
             let total: i64 = self.conn.query_row(
                 &format!(
-                    "SELECT COUNT(*) FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND (?1!='daily' OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4))) AND deleted_at IS NULL{status_clause}"
+                    "SELECT COUNT(*) FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND (?1!='daily' OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4))) AND deleted_at IS NULL{status_clause}{profile_clause}"
                 ),
                 params![scope, key, cross_project, day.as_deref().unwrap_or("")],
                 |row| row.get(0),
             )?;
             let mut stmt = self.conn.prepare(&format!(
                 "SELECT id, substr(title,1,80), substr(content,1,120), kind, updated_at, revision, status, topic_key, project_tag
-                 FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND (?1!='daily' OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4))) AND deleted_at IS NULL{status_clause}
+                 FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND (?1!='daily' OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4))) AND deleted_at IS NULL{status_clause}{profile_clause}
                  ORDER BY pinned DESC,
                           CASE status WHEN 'active' THEN 0 WHEN 'waiting' THEN 1 ELSE 2 END ASC,
                           CASE WHEN topic_key IS NOT NULL THEN 0 ELSE 1 END ASC,
@@ -318,7 +329,7 @@ impl Database {
     }
     /// default scope. Project scope is derived from the persisted session root,
     /// never from an arbitrary tool argument.
-    fn assistant_cross_project_read_allowed(&self, session_id: &str) -> Result<bool> {
+    pub(super) fn assistant_cross_project_read_allowed(&self, session_id: &str) -> Result<bool> {
         Ok(crate::assistant_identity::is_assistant(self, session_id)?
             && self.active_memory_allowed(session_id)?
             && self
@@ -439,6 +450,146 @@ impl Database {
             serde_json::json!({"sessionId": session_id, "projectName": project_name, "count": entries.len()}),
         )?;
         Ok(serde_json::json!({ "memories": entries }))
+    }
+
+    /// Read a bounded cross-project daily memory view for assistant compaction.
+    /// The caller supplies only the assistant session and numeric bounds; project
+    /// identity is derived from the trusted daily scope key or explicit tag.
+    pub fn assistant_recent_memory_memories(
+        &self,
+        session_id: &str,
+        days: usize,
+        limit: usize,
+    ) -> Result<Value> {
+        self.require_active_memory(session_id)?;
+        if !self.assistant_cross_project_read_allowed(session_id)? {
+            return Err(anyhow!("Cross-project read access is disabled"));
+        }
+        let day_count = days.clamp(1, 7);
+        let cap = limit.clamp(1, 40);
+        let today = chrono::Local::now().date_naive();
+        // Use the remaining global cap for each day so sparse recent days do not
+        // hide older entries while the total result remains bounded.
+        let mut day_groups = Vec::new();
+        let mut remaining = cap;
+        for offset in 0..day_count {
+            if remaining == 0 {
+                break;
+            }
+            let date = today - chrono::Duration::days(offset as i64);
+            let assistant_partition = format!("assistant-memory:{session_id}");
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT id, substr(title, 1, 256), content, kind, status, updated_at,
+                        topic_key, project_tag, profile_section, scope_key, revision
+                 FROM memory_records
+                 WHERE scope='daily' AND status IN ('active', 'waiting')
+                   AND deleted_at IS NULL AND json_valid(scope_key)
+                   AND json_extract(scope_key, '$[1]')=?1
+                   AND (
+                        json_extract(scope_key, '$[0]')=?2
+                        OR instr(json_extract(scope_key, '$[0]'), 'assistant-memory:') != 1
+                        OR NOT EXISTS (
+                            SELECT 1 FROM assistant_session_identities a
+                            WHERE a.session_id = substr(
+                                json_extract(scope_key, '$[0]'), length('assistant-memory:') + 1
+                            )
+                        )
+                   )
+                 ORDER BY updated_at DESC, id
+                 LIMIT ?3",
+            )?;
+            let rows = stmt.query_map(
+                params![date.to_string(), assistant_partition, remaining as i64],
+                |row| {
+                    let updated_at = row.get::<_, i64>(5)?;
+                    let topic_key = row.get::<_, Option<String>>(6)?;
+                    let project_tag = row.get::<_, Option<String>>(7)?;
+                    let profile_section = row.get::<_, Option<String>>(8)?;
+                    let scope_key = row.get::<_, String>(9)?;
+                    let revision = row.get::<_, i64>(10)?;
+                    let (project_path, path_label) = serde_json::from_str::<Value>(&scope_key)
+                        .ok()
+                        .and_then(|value| {
+                            value.get(0).and_then(Value::as_str).map(|path| {
+                                if path.starts_with("assistant-memory:") || path.trim().is_empty() {
+                                    (None, "personal".to_string())
+                                } else {
+                                    let normalized = canonical_project_path(path)
+                                        .unwrap_or_else(|| path.to_string());
+                                    (Some(normalized.clone()), project_display_name(&normalized))
+                                }
+                            })
+                        })
+                        .unwrap_or((None, "personal".to_string()));
+                    let tag = project_tag
+                        .as_deref()
+                        .filter(|tag| !tag.trim().is_empty())
+                        .map(str::to_owned);
+                    let project = project_path
+                        .as_deref()
+                        .map(project_display_name)
+                        .or_else(|| tag.as_deref().map(str::to_owned))
+                        .unwrap_or(path_label);
+                    let project_group = project_path
+                        .clone()
+                        .or(tag.clone())
+                        .unwrap_or_else(|| "personal".to_string());
+                    let mut metadata = serde_json::json!({
+                        "kind": row.get::<_, String>(3)?,
+                        "status": row.get::<_, String>(4)?,
+                        "revision": revision
+                    });
+                    if let Some(topic_key) = topic_key {
+                        metadata["topicKey"] = serde_json::json!(topic_key);
+                    }
+                    if let Some(profile_section) = profile_section {
+                        metadata["profileSection"] = serde_json::json!(profile_section);
+                    }
+                    let mut memory = serde_json::json!({
+                        "id": row.get::<_, String>(0)?,
+                        "date": date.to_string(),
+                        "title": row.get::<_, String>(1)?,
+                        "preview": bounded_utf8_prefix(&row.get::<_, String>(2)?, 512),
+                        "project": project,
+                        "updatedAt": updated_at,
+                        "updatedAtLocal": ms_to_local_minute(updated_at),
+                        "metadata": metadata,
+                        "readWith": "memory_get"
+                    });
+                    if let Some(project_path) = project_path {
+                        memory["projectPath"] = serde_json::json!(project_path);
+                    }
+                    if let Some(project_tag) = project_tag {
+                        memory["projectTag"] = serde_json::json!(project_tag);
+                    }
+                    Ok((project_group, memory))
+                },
+            )?;
+            let mut projects: std::collections::BTreeMap<String, Vec<Value>> =
+                std::collections::BTreeMap::new();
+            for row in rows {
+                let (project, memory) = row?;
+                projects.entry(project).or_default().push(memory);
+                remaining = remaining.saturating_sub(1);
+            }
+            if !projects.is_empty() {
+                let project_groups = projects
+                    .into_iter()
+                    .map(|(project, memories)| serde_json::json!({"project": project, "memories": memories}))
+                    .collect::<Vec<_>>();
+                day_groups.push(serde_json::json!({
+                    "date": date.to_string(),
+                    "projects": project_groups
+                }));
+            }
+        }
+        crate::audit::append(
+            self,
+            "assistant_recent_memory_read",
+            None,
+            serde_json::json!({"sessionId": session_id, "days": day_count, "limit": cap, "count": cap.saturating_sub(remaining)}),
+        )?;
+        Ok(serde_json::json!({"days": day_groups, "daysRequested": day_count, "limit": cap}))
     }
 
     fn assistant_memory_read(&self, tool: &str, args: &Value, session_id: &str) -> Result<Value> {
@@ -571,13 +722,6 @@ impl Database {
             .map(|id| self.memory_get(id, true))
             .transpose()?
             .flatten();
-        if !allow_profile
-            && target
-                .as_ref()
-                .is_some_and(|record| record.source == profile::SOURCE)
-        {
-            return Err(anyhow!("memory not found"));
-        }
         let scope = args
             .get("scope")
             .and_then(Value::as_str)
@@ -633,16 +777,15 @@ impl Database {
                 .collect::<Result<Vec<Value>>>()?;
             return Ok(Value::Array(items));
         }
-        if scope == "global" && tool_name == "memory_save" {
+        if scope == "global"
+            && tool_name == "memory_save"
+            && args.get("kind").and_then(Value::as_str) != Some("preference")
+        {
             let kind = args
                 .get("kind")
                 .and_then(Value::as_str)
                 .unwrap_or("preference");
-            let source = if allow_profile && kind == "preference" {
-                profile::SOURCE.to_owned()
-            } else {
-                format!("agent:{session_id}")
-            };
+            let source = format!("agent:{session_id}");
             let candidate = self.memory_candidate_create(
                 session_id,
                 "global",
@@ -660,6 +803,20 @@ impl Database {
             return Ok(
                 serde_json::json!({"status": "pending_confirmation", "candidate": candidate}),
             );
+        }
+        if scope == "global" && tool_name == "memory_save" {
+            if let Some(key) = normalize_topic_key(args.get("topicKey").and_then(Value::as_str))? {
+                if let Some(existing_id) = self.find_existing_topic_id(scope, &scope_key, &key)? {
+                    let existing = self
+                        .memory_get(&existing_id, true)?
+                        .ok_or_else(|| anyhow!("memory topic disappeared"))?;
+                    if existing.kind != "preference" {
+                        return Err(anyhow!(
+                            "global preference cannot replace a non-preference memory"
+                        ));
+                    }
+                }
+            }
         }
         if scope == "global"
             && matches!(
@@ -762,6 +919,7 @@ impl Database {
                         topic_key: args.get("topicKey").and_then(Value::as_str),
                         status: args.get("status").and_then(Value::as_str),
                         project_tag: args.get("projectTag").and_then(Value::as_str),
+                        profile_section: args.get("profileSection").and_then(Value::as_str),
                     },
                 )?;
                 let mut value = serde_json::to_value(&saved)?;
@@ -793,6 +951,7 @@ impl Database {
                         topic_key: args.get("topicKey").map(Value::as_str),
                         status: args.get("status").and_then(Value::as_str),
                         project_tag: args.get("projectTag").map(Value::as_str),
+                        profile_section: args.get("profileSection").map(Value::as_str),
                     },
                 )?;
                 let mut value = serde_json::to_value(&updated)?;

@@ -5,6 +5,8 @@ use anyhow::{anyhow, Result};
 use rusqlite::params;
 use serde_json::{json, Value};
 
+mod profile;
+
 impl Database {
     pub fn memory_manage(&self, input: &Value) -> Result<Value> {
         let action = input["action"].as_str().unwrap_or("list");
@@ -89,6 +91,9 @@ impl Database {
         let id = input["id"].as_str().unwrap_or("");
         match action {
             "list" => {
+                if input.get("profileSessionId").is_some() {
+                    return self.memory_manage_profile(input);
+                }
                 let scope = input["scope"].as_str().unwrap_or("");
                 let source = input["sourceSessionId"].as_str().unwrap_or("");
                 let partition = input["scopeKey"].as_str();
@@ -241,7 +246,7 @@ impl Database {
                 )
             }
             "get" => Ok(
-                json!({"memory":self.memory_get(id,true)?,"origin":self.memory_manage_origin(id)?}),
+                json!({"memory":self.memory_get(id,true)?,"origin":self.memory_manage_origin(id)?,"compactionSource":self.memory_compaction_source(id)?}),
             ),
             "candidate" => Ok(
                 json!({"candidate":self.memory_candidate_get(id)?,"origin":self.memory_manage_origin(id)?}),
@@ -263,6 +268,7 @@ impl Database {
                         topic_key: input["topicKey"].as_str(),
                         status: input["status"].as_str(),
                         project_tag: input["projectTag"].as_str(),
+                        profile_section: input["profileSection"].as_str(),
                     },
                 )?;
                 if let Some(session) = input["sourceSessionId"].as_str().filter(|s| !s.is_empty()) {
@@ -292,6 +298,7 @@ impl Database {
                             topic_key: input.get("topicKey").map(Value::as_str),
                             status: input.get("status").and_then(Value::as_str),
                             project_tag: input.get("projectTag").map(Value::as_str),
+                            profile_section: input.get("profileSection").map(Value::as_str),
                         },
                     )?,
                     "origin": self.memory_manage_origin(id)?
@@ -336,6 +343,7 @@ impl Database {
                                 topic_key: None,
                                 status: Some(target_status),
                                 project_tag: None,
+                                profile_section: None,
                             },
                         )
                         .is_ok()

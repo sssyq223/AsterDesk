@@ -18,7 +18,6 @@ import { withPromptEnhancementTimeout } from "../prompt-enhancement-timeout";
 import { SteeringNotDispatchedError } from "../steering-not-dispatched-error";
 
 export type AgentIpcDependencies = {
-  profileDigest?: import("../services/assistant-profile-digest").AssistantProfileDigest;
   registrar: IpcRegistrar;
   getHost: () => HostProcess | null;
   getSidecar: () => AgentSidecar | null;
@@ -84,7 +83,6 @@ function isRetryOfPersistedUserMessage(
 
 /** Register prompt, agent lifecycle, queue, approval and plan channels. */
 export function registerAgentIpc({
-  profileDigest,
   registrar,
   getHost,
   getSidecar,
@@ -547,11 +545,6 @@ export function registerAgentIpc({
     onTurnStarted?.(req.sessionId, durableTurnId);
     activeTurnUsages.delete(req.sessionId);
 
-    if (launch.sidecarParams.assistantCoordinator === true) {
-      profileDigest?.started(host, req.sessionId, durableTurnId,
-        launch.sidecarParams.mode === "agent" && !sessionMessage && !prior?.message &&
-        !req.content.startsWith("/") && !req.attachments?.length);
-    }
 
     // Slash expansion (D123, ADR 0024): templates expand before persistence
     // so reseed replays exactly what the model saw; the typed form rides along

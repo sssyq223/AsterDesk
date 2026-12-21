@@ -1,6 +1,13 @@
 use super::*;
 
 pub const MEMORY_STATUSES: [&str; 5] = ["active", "waiting", "done", "abandoned", "reference"];
+pub const PROFILE_SECTIONS: [&str; 5] = [
+    "work_learning",
+    "personal",
+    "stable_preferences",
+    "current_focus",
+    "recent_activity",
+];
 pub const HOT_MEMORY_LIMIT: usize = 25;
 pub const CONCISE_MEMORY_SOFT_CHARS: usize = 450;
 pub const MAX_TOPIC_KEY_BYTES: usize = 128;
@@ -11,6 +18,7 @@ pub struct MemoryMeta<'a> {
     pub topic_key: Option<&'a str>,
     pub status: Option<&'a str>,
     pub project_tag: Option<&'a str>,
+    pub profile_section: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -18,11 +26,15 @@ pub struct MemoryMetaPatch<'a> {
     pub topic_key: Option<Option<&'a str>>,
     pub status: Option<&'a str>,
     pub project_tag: Option<Option<&'a str>>,
+    pub profile_section: Option<Option<&'a str>>,
 }
 
 impl<'a> MemoryMetaPatch<'a> {
     pub fn is_empty(&self) -> bool {
-        self.topic_key.is_none() && self.status.is_none() && self.project_tag.is_none()
+        self.topic_key.is_none()
+            && self.status.is_none()
+            && self.project_tag.is_none()
+            && self.profile_section.is_none()
     }
 }
 
@@ -105,6 +117,59 @@ pub fn status_recall_boost(status: &str) -> f64 {
         "reference" => 0.03,
         _ => 0.0,
     }
+}
+
+fn legacy_profile_section(kind: &str, status: &str) -> &'static str {
+    match kind {
+        "preference" => "stable_preferences",
+        "procedure" => "work_learning",
+        "decision" | "constraint" => "current_focus",
+        _ if is_hot_status(status) => "current_focus",
+        _ => "recent_activity",
+    }
+}
+
+pub fn normalize_profile_section(raw: Option<&str>) -> Result<Option<String>> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    PROFILE_SECTIONS
+        .iter()
+        .copied()
+        .find(|candidate| *candidate == trimmed)
+        .map(|value| Some(value.to_owned()))
+        .ok_or_else(|| {
+            anyhow!(
+                "memory profileSection must be one of: {}",
+                PROFILE_SECTIONS.join(", ")
+            )
+        })
+}
+
+pub(super) fn is_session_profile_section(scope: &str, kind: &str, section: Option<&str>) -> bool {
+    scope == "session"
+        && kind == "fact"
+        && matches!(section, Some("current_focus" | "recent_activity"))
+}
+
+pub fn effective_profile_section(
+    scope: &str,
+    stored: Option<&str>,
+    kind: &str,
+    status: &str,
+) -> Option<String> {
+    if scope != "global" {
+        return stored
+            .and_then(|value| normalize_profile_section(Some(value)).ok().flatten())
+            .filter(|section| is_session_profile_section(scope, kind, Some(section)));
+    }
+    stored
+        .and_then(|value| normalize_profile_section(Some(value)).ok().flatten())
+        .or_else(|| Some(legacy_profile_section(kind, status).to_string()))
 }
 
 /// Format an epoch-ms timestamp in host local time as `YYYY-MM-DD HH:mm` so
@@ -267,14 +332,19 @@ pub(super) fn memory_from_row_at(
     row: &rusqlite::Row<'_>,
     offset: usize,
 ) -> rusqlite::Result<MemoryRecord> {
+    let scope: String = row.get(offset + 1)?;
+    let kind: String = row.get(offset + 5)?;
+    let status: String = row.get(offset + 15)?;
+    let source: String = row.get(offset + 6)?;
+    let stored_profile_section: Option<String> = row.get(offset + 17)?;
     Ok(MemoryRecord {
         id: row.get(offset)?,
-        scope: row.get(offset + 1)?,
+        scope: scope.clone(),
         scope_key: row.get(offset + 2)?,
         title: row.get(offset + 3)?,
         content: row.get(offset + 4)?,
-        kind: row.get(offset + 5)?,
-        source: row.get(offset + 6)?,
+        kind: kind.clone(),
+        source: source.clone(),
         confidence: row.get(offset + 7)?,
         pinned: row.get(offset + 8)?,
         created_at: row.get(offset + 9)?,
@@ -283,8 +353,14 @@ pub(super) fn memory_from_row_at(
         deleted_at: row.get(offset + 12)?,
         revision: row.get(offset + 13)?,
         topic_key: row.get(offset + 14)?,
-        status: row.get(offset + 15)?,
+        status: status.clone(),
         project_tag: row.get(offset + 16)?,
+        profile_section: effective_profile_section(
+            &scope,
+            stored_profile_section.as_deref(),
+            &kind,
+            &status,
+        ),
     })
 }
 

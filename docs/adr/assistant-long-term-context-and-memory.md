@@ -46,6 +46,104 @@ in my project” remains an idea. A later request to draft an ADR authorizes
 that document alone. Preserve uncertainty if the user never connected the two
 subjects. Neither chronological proximity nor a recap establishes intent.
 
+The rolling summary is a session continuation artifact. It is not long-term
+memory. Immediately before an assistant checkpoint is generated, read the
+current project memory when available, the Host-authorized project pulse, and
+`memory.assistantRecent({ sessionId, days, limit })`. The latter returns only
+active or waiting daily records from trusted date partitions, grouped by
+explicit project metadata and bounded previews. It accepts no project path, so
+pathless assistant sessions can still receive the authorized recent memory
+view. These previews provide continuation context, not direct personal-profile
+evidence. Profile synthesis uses a separate versioned source snapshot. A failed read or reconciliation never blocks the
+checkpoint.
+
+Long-term profile records use five extraction and display sections:
+`work_learning`, `personal`, `stable_preferences`, `current_focus` and
+`recent_activity`. Natural user statements qualify without a request to remember
+them. The extraction protocol includes `fact` and optional `profileSection`;
+background facts use the first two sections, preferences use `stable_preferences`,
+and facts/decisions may use the last two. Empty sections stay empty. Host validates
+kind/section/scope compatibility and copies section/provenance on confirmation.
+Older candidates without sections remain compatible.
+
+Candidates require exact original-user evidence, not archives, worker messages,
+tool output or assistant summaries. Unstated event dates remain unknown.
+Unfinished tasks remain independent `open_item` entries, without profile sections.
+Global preferences save directly; ALL other global candidates, including
+background facts, require confirmation. This avoids turning a richer profile
+into implicit consent to save arbitrary global facts.
+
+Current focus and recent activity also have a narrow session-local projection:
+`scope=session`, `kind=fact`, with either dynamic section, backed by the
+assistant's original user messages. This records what the user is discussing,
+not a global biography or proof of project ownership. User statements about a
+project qualify. Authorized project/daily records may additionally support only
+project-state dynamics through the versioned source-reference path below;
+unversioned worker reports and previews remain context only.
+The projection never upgrades a fact to global scope or bypasses confirmation.
+
+Profile extraction uses an independent tools-free provider request alongside
+continuation compaction, from the same frozen original pre-compaction messages.
+It never uses generated summaries or the existing profile as fresh evidence. Bounded extraction
+chunks merge candidates before reconciliation; failure is advisory and cancellation
+stops both owned requests. Continuation input/cache/chunking/retry/tail behavior
+remains unchanged. Chapter-specific topic synthesis omits worker execution logs
+and unsupported biography; original conversation can clarify user statements but
+cannot turn assistant technical conclusions into user facts.
+Independent budgets reserve eight durable candidates, four session focus facts
+and four session activity facts (sixteen total), so old todos cannot consume the
+activity budget. Deduplication precedes quota selection; unsupported sections stay
+empty rather than being invented. The profile query uses `profileSessionId`,
+validated against Host assistant identity, to combine active global records with
+only that assistant's dynamic session facts. Session ownership follows the stored
+scope key, never the mutable source-origin label. The UI distinguishes session
+records from confirmed global records.
+
+The Host proxy and assistant maintenance policy permit only the session-bound
+`memory.compactionReconcile` method needed for this pass. Checkpoints retain safe
+aggregate outcomes (saved, unchanged/duplicates, rejected, failed), not raw errors.
+Failure continues to be independent of compaction success.
+
+The Host-authoritative `memory.assistantProfileContext` read returns a bounded,
+versioned snapshot: existing profile entries are comparison-only; authorized
+project/daily records carry source IDs and revisions. Cross-project source reads
+require `assistantCrossProjectRead`; without that grant the existing personal
+profile remains available but external sources do not. The new read accepts no
+arbitrary project path and never scans unrelated private assistant partitions.
+The Host caps comparison entries at 16 and sources at 48, sharing a 48,000-byte
+serialized-record budget. Sources are active/waiting project memories and daily
+records from the last seven local calendar dates. Runtime independently validates
+the versioned shape and bounds it to 64 whole records and 48,000 characters, then
+fits whole records to the model budget. Omitted records set `truncated`; quotes
+are never shortened to fit.
+
+The independent request synthesizes every supported topic under a complete
+five-chapter `chapters` object with separate `openItems`. It is not asked to trim
+coverage to a write quota. Runtime then validates evidence and chapter/scope,
+deduplicates across chunks, and applies the existing 8 durable + 4 focus + 4
+activity admission quotas. Unchanged topics may be marked `change: retain` and
+are not written again. This transient draft does not introduce another profile
+store or destructively replace the existing page.
+
+A candidate may cite `{memoryId, revision}` in `evidenceSource` only for a session
+fact in `current_focus` or `recent_activity`. Host independently rechecks current
+read permission, active/waiting state, exact source revision and content quote.
+Profile-derived, forgotten, revised or other-assistant records are not fresh
+evidence. Project progress never establishes a user's identity, background,
+preference, ownership or acceptance. Recording timestamps are not event dates.
+
+Only count diagnostics and fixed reason codes are retained: draft topics, raw
+candidates, normalized candidates, rejection reasons, source/profile counts and
+input truncation. Host write outcomes retain safe aggregate rejection counts;
+raw responses, evidence quotes and source contents are not logged.
+
+Missing/failed context reads degrade to original-message extraction. Both
+parallel model requests still settle before checkpoint installation: detached
+retries, persistent cursors, periodic/24-hour fallback, automatic expiry and
+historical supersession are deferred. No timer wakes an idle model, and old
+unfinished items do not expire by age.
+
+
 The shared compaction prompt currently carries forward every named reference.
 For the assistant, keep exact references needed for current decisions and
 unresolved commitments. Recover incidental examples from authorized history
@@ -84,12 +182,19 @@ of how the assistant remembers it.
 
 ### Ownership and scope
 
-Rust Host owns SQLite, source visibility and reference validation. The runtime
-selects context within those limits. Electron Main routes requests to existing
-owners. The renderer keeps the chronological transcript. The proposal preserves
-project permissions, worker isolation and existing task and reminder lifecycles.
-Where personal profiles are supported, approved `assistant-profile` records remain
-assistant-only for model access. The administrative UI retains management access.
+Rust Host owns SQLite, source visibility, profile section validation and
+reference validation. The runtime selects context within those limits and
+only requests bounded Host APIs immediately before compression. Electron Main
+routes requests to existing owners. The renderer keeps the chronological
+transcript. The proposal preserves project permissions, worker isolation and
+existing task and reminder lifecycles. Where personal profiles are supported,
+approved `assistant-profile` records remain assistant-only for model access.
+The administrative UI retains management access.
+
+Project memory, worker handoffs and dispatch state remain project/task context.
+They are never silently re-scoped to global profile memory. The Host continues
+to enforce the final scope, permission, source and evidence checks for every
+reconciliation candidate.
 
 The first increment needs bounded coordination reads and a new assistant-scoped
 Host/runtime history contract. Reuse the existing lexical search and transcript
@@ -118,12 +223,13 @@ Measure missed corrections, rationale recovery, unsupported progress claims,
 input size and latency. Evaluate model judgment separately from deterministic
 routing and permission checks. Worker checks incur additional latency and cost.
 
-The new reads require contract tests. They can reuse existing storage without
-a schema migration. Existing sessions retain their checkpoints. Missing sources
-remain unknown. Revocation, deletion or withdrawal invalidates affected derived
-context. Falling back to the existing checkpoint path must preserve these
-restrictions. Keep the assistant prompt, memory guidance and tool descriptions
-consistent with this decision.
+The new reads require contract tests. The five profile sections require a
+backward-compatible schema migration; existing records use a read-time mapping
+from their `kind` and `status` when no section is stored. Existing sessions
+retain their checkpoints. Missing sources remain unknown. Revocation, deletion
+or withdrawal invalidates affected derived context. Falling back to the existing
+checkpoint path must preserve these restrictions. Keep the assistant prompt,
+memory guidance and tool descriptions consistent with this decision.
 
 ## Open questions
 

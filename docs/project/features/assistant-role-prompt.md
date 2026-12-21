@@ -6,11 +6,18 @@ When a missing detail would materially change a durable task's scope, project, d
 
 An answer records user input. It does not approve task execution, grant permissions, schedule work, or authorize spending. Task proposals and permission requests keep their existing explicit confirmation flows.
 
-## Personal-assistant-only profile
+## Personal assistant memory
 
-Open **Personal assistant > Assistant memory > Personal profile** to view active long-term memories across conversations. Select a record to inspect its source, edit it in place or delete it. Restore deleted entries from **Long-term user memory > Show deleted**. Use **Awaiting confirmation** to review proposed preferences separately. Changes affect the underlying shared records. Workers cannot read assistant-profile records. Only the coordinator receives the profile guidance, which tells it to keep summaries out of worker handoffs.
-
-When asked for a user profile, the coordinator summarizes only active confirmed global memories on demand. Project, daily, and session memories remain separate and are not profile evidence. An explicit correction takes precedence in the current conversation. A stable preference update proposed by the model remains a pending candidate until the user confirms it. The existing memory manager provides source review, editing, and deletion. The separate opt-in background review considers recent eligible assistant turns and suggests preferences for confirmation. Accepting a correction can add a separate record. Edit the original directly to replace it.
+Open the assistant memory manager to inspect active long-term records across
+conversations. Records retain their source and can be edited or soft-deleted;
+new global preferences are saved directly to the personal profile, while global
+decisions and unresolved items still require confirmation. The assistant may
+reconcile explicit decisions, preferences, and unresolved open items once before
+context compaction, with evidence and uncertainty preserved. Ordinary assistant
+memory saves remain available for short sessions and conversations that never
+compact.
+Workers cannot read assistant-only context unless Host grants the relevant
+scope.
 
 ## Current ownership
 

@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- Personal-assistant profile synthesis now combines original conversation with a
+  bounded, authorized Host snapshot of the existing profile and project/daily
+  records. Five-chapter synthesis precedes candidate admission; aggregate
+  diagnostics distinguish draft coverage, validation loss and write quotas.
+  Project records can support session dynamics only, never personal background or
+  global preferences; stale/revoked evidence is rechecked by Host.
+
+- Extract the assistant's five-section profile independently from original
+  conversation alongside continuation compaction, with tools disabled, shared
+  cancellation, safe failures and unchanged confirmation/evidence boundaries.
+- Preserve assistant memory candidates from every profile extraction chunk, reserve
+  separate focus/activity budgets, and show source-backed session discussions
+  in the profile without promoting them to confirmed global facts.
+- Fix assistant compaction memory reconciliation through both Host policies; extract
+  natural user facts into the five profile sections, preserve confirmation and
+  provenance, keep todos separate, and report safe saved/duplicate/rejected counts.
+- Open personal profile as a complete five-section reading document instead of
+  selectable cards, retaining full passages, source details and edit actions.
+
 - Keep assistant entry responsive during delegated work by routing unread reports
   from the verified open response rather than a queued full work snapshot.
 

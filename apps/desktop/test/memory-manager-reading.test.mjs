@@ -56,6 +56,9 @@ function harness({ records = [fixture()], candidates = [], entries = [], interce
     if (args.action === 'list') {
       const match = item => (!args.scope || item.scope === args.scope)
         && (!args.scopeKey || item.scopeKey === args.scopeKey)
+        && (!args.profileSessionId || item.scope === 'global'
+          || (item.scope === 'session' && item.scopeKey === args.profileSessionId && item.kind === 'fact'
+            && ['current_focus', 'recent_activity'].includes(item.profileSection)))
         && (!args.sourceSessionId || sourceOrigin(item).sessionId === args.sourceSessionId)
         && (!args.date || (item.scope === 'daily' && JSON.parse(item.scopeKey)[1] === args.date))
         && (!args.status
@@ -148,11 +151,18 @@ function harness({ records = [fixture()], candidates = [], entries = [], interce
   };
   const useAppStore = select => select({ sessions });
   useAppStore.getState = () => ({ refreshNotifications: async () => {} });
-  const jsx = (type, props) => ({ type, props });
+  const jsx = (type, props) => typeof type === 'function' ? type(props) : ({ type, props });
   const require = name => {
     if (name === 'react') return react;
     if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'Fragment' };
     if (name === 'react-i18next') return { useTranslation: () => ({ i18n: { language: 'en' }, t: translate }) };
+    if (name === './PersonalProfileDocument' || name === './personal-profile') {
+      const extension = name === './PersonalProfileDocument' ? 'tsx' : 'ts';
+      const module = {};
+      const code = ts.transpileModule(readFileSync(new URL(`../src/components/${name.slice(2)}.${extension}`, import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+      new Function('require', 'exports', code)(require, module);
+      return module;
+    }
     if (name.endsWith('/api')) return { api };
     if (name.endsWith('/blocking-overlay')) return { useBlockingOverlay() {} };
     if (name.endsWith('/app-store')) return { useAppStore };
@@ -342,7 +352,8 @@ test('changing the managed session discards the assistant profile and its select
   records: [fixture('personal', { scope: 'global', scopeKey: '' })],
 }, async h => {
   await h.click('Personal profile');
-  assert.equal(h.rows().length, 1);
+  assert.equal(h.rows().length, 0);
+  assert.ok(h.nodes().some(n => n.props.className === 'memory-profile-document'));
   h.props.sessionId = 'worker';
   await h.flush();
   assert.equal(h.calls.at(-1).sourceSessionId, 'worker');
@@ -358,10 +369,10 @@ test('profile distinguishes failed reads from an empty list and retries', () => 
   }, async h => {
     await h.click('Personal profile');
     assert.ok(h.nodes().some(n => n.props.role === 'alert'));
-    assert.ok(!h.nodes().some(n => h.text(n) === 'No active long-term memories yet.'));
+    assert.ok(!h.nodes().some(n => h.text(n) === 'No saved details in this section yet.'));
     failed = false;
     await h.click('Refresh');
-    assert.ok(h.nodes().some(n => h.text(n) === 'No active long-term memories yet.'));
+    assert.ok(h.nodes().some(n => h.text(n) === 'No saved details in this section yet.'));
   });
 });
 
@@ -373,14 +384,15 @@ test('assistant profile lists active global records across sources, with edit, d
   candidates: [candidate('pending', { scope: 'global', scopeKey: '' })],
 }, async h => {
   await h.click('Personal profile');
-  assert.equal(h.rows().length, 1);
-  assert.match(h.text(h.rows()[0]), /Use short replies/);
+  assert.equal(h.rows().length, 0);
+  assert.ok(h.nodes().some(n => n.props.className === 'memory-profile-document'));
   assert.equal(h.reading(), 'Use short replies.');
   assert.ok(h.nodes().some(n => n.type === 'dd' && h.text(n) === 'Source conversation'));
   await h.click('Edit');
   await h.change('Content', 'Use detailed replies.');
   await h.click('Save');
   assert.equal(h.reading(), 'Use detailed replies.');
+  await h.click('Edit');
   await h.click('Delete');
   await h.click('Confirm deletion');
   assert.equal(h.calls.filter(c => c.action === 'forget').at(-1).revision, 2);
@@ -393,14 +405,52 @@ test('assistant profile lists active global records across sources, with edit, d
   await h.click('Rule tone');
   await h.click('Restore');
   await h.click('Personal profile');
-  assert.equal(h.rows().length, 1);
-  assert.match(h.text(h.rows()[0]), /Use detailed replies/);
+  assert.equal(h.rows().length, 0);
+  assert.ok(h.nodes().some(n => n.props.className === 'memory-profile-document'));
+  assert.equal(h.reading(), 'Use detailed replies.');
   await h.click('Awaiting confirmation');
   await h.click('Rule pending');
   await h.click('Confirm and save');
   await h.click('Personal profile');
-  assert.equal(h.rows().length, 2);
-  assert.ok(h.rows().some(row => /Rule pending/.test(h.text(row))));
+  assert.equal(h.rows().length, 0);
+  assert.equal(h.nodes().filter(n => n.type === 'Markdown').length, 2);
+  assert.ok(h.nodes().some(n => n.type === 'dd' && /Rule pending/.test(h.text(n))));
+}));
+
+test('profile includes this assistant focus and discussion without promoting them to global facts', () => run({
+  sessionId: 'assistant', settings: { assistant: true },
+  records: [
+    fixture('style', { scope: 'global', kind: 'preference', profileSection: 'stable_preferences', content: 'Use concise replies.' }),
+    ...['AsterDesk', 'Companion Orb', 'AI job search'].map((name, i) => fixture(`focus-${i}`, {
+      scope: 'session', scopeKey: 'assistant', kind: 'fact', profileSection: 'current_focus', content: `Discussing ${name}.`,
+    })),
+    fixture('store', { scope: 'session', scopeKey: 'assistant', kind: 'fact', profileSection: 'recent_activity', content: 'Discussed iOS and App Store.' }),
+    fixture('foreign', { scope: 'session', scopeKey: 'other', kind: 'fact', profileSection: 'recent_activity', content: 'Other assistant discussion.' }),
+    fixture('worker', { scope: 'project', kind: 'fact', profileSection: 'recent_activity', content: 'Worker report.' }),
+  ],
+}, async h => {
+  await h.click('Personal profile');
+  const request = h.calls.filter(call => call.action === 'list').at(-1);
+  assert.equal(request.profileSessionId, 'assistant');
+  assert.equal(request.scope, undefined);
+  const passages = () => h.nodes().filter(n => n.type === 'Markdown').map(n => n.props.source);
+  assert.deepEqual(passages(), ['Use concise replies.', 'Discussing AsterDesk.', 'Discussing Companion Orb.', 'Discussing AI job search.', 'Discussed iOS and App Store.']);
+  const activity = h.nodes().find(n => n.props.className === 'memory-profile-entry' && h.text(n).includes('Rule store'));
+  assert.ok(activity);
+  assert.match(h.text(activity), /Session memory/);
+  assert.ok(!h.text(activity).includes('ConfirmedYes'));
+  const within = node => Array.isArray(node) ? node.flatMap(within)
+    : node && typeof node === 'object' ? [node, ...within(node.props?.children)] : [];
+  within(activity).find(n => n.type === 'Button' && h.text(n) === 'Edit').props.onClick();
+  await h.flush();
+  const sectionField = h.nodes().find(n => n.type === 'select' && n.props['aria-label'] === translate('memoryManager.profileSection'));
+  assert.deepEqual(within(sectionField).filter(n => n.type === 'option').map(n => n.props.value), ['current_focus', 'recent_activity']);
+  await h.change('Content', 'Discussed App Store review requirements.');
+  await h.click('Save');
+  const update = h.calls.find(call => call.action === 'update');
+  assert.equal(update.kind, 'fact');
+  assert.equal(update.profileSection, 'recent_activity');
+  assert.ok(passages().includes('Discussed App Store review requirements.'));
 }));
 
 for (const action of ['accept', 'reject']) {
@@ -592,4 +642,42 @@ test('status filter, structured metadata facts, and batch cleanup work end-to-en
   await h.click('Confirm clear (2)');
   assert.equal(h.calls.find(c => c.action === 'forgetFiltered').scope, 'daily');
   assert.equal(h.rows().length, 0);
+}));
+
+for (const target of ['category', 'session']) {
+  test(`profile drops a stale later page after changing ${target}`, () => {
+    const pending = deferred();
+    return run({ sessionId: 'assistant', settings: { assistant: true },
+      records: Array.from({ length: 101 }, (_, i) => fixture(`profile-${i}`, { scope: 'global', scopeKey: '' })),
+      intercept: (args, respond) => args.status === 'active' && args.offset === 50 ? pending.promise.then(() => respond(args)) : undefined,
+    }, async h => {
+      await h.click('Personal profile');
+      assert.ok(h.calls.some(c => c.status === 'active' && c.offset === 50));
+      if (target === 'category') await h.click('Project memory');
+      else { h.props.sessionId = 'worker'; await h.flush(); }
+      pending.resolve();
+      await h.flush();
+      assert.ok(!h.nodes().some(n => n.props.className === 'memory-profile-document'));
+      assert.equal(h.calls.filter(c => c.status === 'active' && c.offset === 100).length, 0);
+    });
+  });
+}
+
+test('profile search, refresh and edit cancellation return the complete document', () => run({
+  sessionId: 'assistant', settings: { assistant: true },
+  records: Array.from({ length: 61 }, (_, i) => fixture(`profile-${i}`, { scope: 'global', scopeKey: '', content: `Passage ${i}` })),
+}, async h => {
+  await h.click('Personal profile');
+  assert.equal(h.nodes().filter(n => n.type === 'Markdown').length, 61);
+  await h.click('Edit');
+  await h.change('Content', 'Unsaved prose');
+  await h.click('Cancel');
+  assert.equal(h.nodes().filter(n => n.type === 'Markdown').length, 61);
+  assert.ok(!h.nodes().some(n => n.type === 'Markdown' && n.props.source === 'Unsaved prose'));
+  await h.change('Search memories', 'Passage 60');
+  await h.click('Search');
+  assert.equal(h.reading(), 'Passage 60');
+  assert.equal(h.nodes().filter(n => n.type === 'Markdown').length, 1);
+  await h.click('Refresh');
+  assert.equal(h.reading(), 'Passage 60');
 }));

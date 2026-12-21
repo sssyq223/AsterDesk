@@ -72,6 +72,7 @@ describe("assistant coordinator prompt", () => {
       "Exclude waiting, archived, deleted and pending items",
       "Distinguish an empty profile from an incomplete or failed lookup",
       "A current explicit correction overrides older records",
+      "A global preference is saved directly to the personal profile",
       "Report pending_confirmation only after the tool returns it",
       "Never claim an older record was replaced without verification",
       "direct the user to Assistant memory > Personal profile to edit or delete older entries",
