@@ -8,6 +8,7 @@ import { HostProcess } from "../../packages/host-runtime/dist/host-process.js";
 import { AgentSidecar } from "../../packages/host-runtime/dist/agent-sidecar.js";
 import { DesktopAgentRuntime } from "../../packages/agent-runtime/dist/runtime.js";
 import { genericModelConfig } from "../../packages/agent-runtime/dist/model-capabilities.js";
+import { exerciseProfileDocumentVersions, verifyProfileVersionsAfterRestart } from "./profile-document-versions.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const scratch = process.env.PI_SCRATCH_DIR;
@@ -169,6 +170,8 @@ for (const mode of ["manual", "background", "sources"]) {
       assert.equal(detail.compactionSource.datePrecision, "unknown");
       assert.ok(!detail.compactionSource.eventDateText);
     }
+    const { versions: profileVersions, nextCheckpoint } = await exerciseProfileDocumentVersions({ host, sessionId, checkpoint,
+      reconcile: input => proxy.call("memory.compactionReconcile", input) });
     await runtime.dispose(); runtime = undefined;
     await host.dispose(); host = openHost(); await host.handshake();
     const restored = await host.call("memory.manage", { action: "list" });
@@ -177,12 +180,14 @@ for (const mode of ["manual", "background", "sources"]) {
       after.memories.map((item) => [item.id, item.updatedAt]).sort());
     const restoredProfile = await host.call("memory.manage", { action: "list", profileSessionId: sessionId });
     assert.deepEqual(restoredProfile.memories.map(item => item.id).sort(), profileAfter.memories.map(item => item.id).sort());
-    results.push({ mode, saved: 10 + sourceCount, pending: 0, duplicate: 10 + sourceCount, profileWithoutConfirmation: 9 + sourceCount, savedSections: 5, restored: 10 + sourceCount * 2 });
+    await verifyProfileVersionsAfterRestart(host, sessionId, profileVersions);
+    results.push({ mode, saved: 10 + sourceCount, pending: 0, duplicate: 10 + sourceCount, profileWithoutConfirmation: 9 + sourceCount,
+      savedSections: 5, restored: 10 + sourceCount * 2, versions: profileVersions.map(item => `v${item.major}.${item.minor}`) });
     const restoredContext = await host.call("session.getContext", { id: sessionId });
-    assert.equal(restoredContext.session.compaction.id, checkpoint.id);
-    assert.equal(restoredContext.session.compaction.summary, checkpoint.summary);
+    assert.equal(restoredContext.session.compaction.id, nextCheckpoint.id);
+    assert.equal(restoredContext.session.compaction.summary, nextCheckpoint.summary);
     assert.deepEqual(restoredContext.session.compaction.details.assistantMemoryReconciliation,
-      checkpoint.details.assistantMemoryReconciliation);
+      nextCheckpoint.details.assistantMemoryReconciliation);
   } finally {
     globalThis.fetch = originalFetch;
     await runtime?.dispose();

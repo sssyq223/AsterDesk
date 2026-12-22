@@ -7492,12 +7492,24 @@ export class DesktopAgentRuntime {
   private async reconcileAssistantMemory(checkpoint: ContextCompactionRecord): Promise<AssistantReconciliationOutcome> {
     if (!this.assistantCoordinator || !isRecord(checkpoint.details)) return { status: "skipped" };
     const candidates = checkpoint.details.assistantMemoryCandidates;
-    if (!Array.isArray(candidates) || candidates.length === 0) return {
+    const extraction = checkpoint.details.assistantProfileExtraction;
+    // Forward lifecycle aggregates only; diagnostics and provider text are not evidence.
+    const profileDiagnostics = isRecord(extraction) &&
+      (extraction.status === "completed" || extraction.status === "failed") &&
+      typeof extraction.chunks === "number" && Number.isSafeInteger(extraction.chunks) && extraction.chunks >= 0 &&
+      typeof extraction.failedChunks === "number" && Number.isSafeInteger(extraction.failedChunks) && extraction.failedChunks >= 0
+      ? { status: extraction.error === undefined ? extraction.status : "failed",
+          chunks: extraction.chunks, failedChunks: extraction.failedChunks }
+      : undefined;
+    const completedProfile = profileDiagnostics?.status === "completed" &&
+      profileDiagnostics.chunks > 0 && profileDiagnostics.failedChunks === 0;
+    if ((!Array.isArray(candidates) || candidates.length === 0) && !completedProfile) return {
       status: "unchanged", counts: { saved: 0, candidates: 0, duplicates: 0, rejected: 0 },
     };
     return reconcileAssistantCandidates(() => this.host.call(
       "memory.compactionReconcile",
-      { sessionId: this.sessionId, checkpointId: checkpoint.id, throughMessageId: checkpoint.throughMessageId, candidates },
+      { sessionId: this.sessionId, checkpointId: checkpoint.id, throughMessageId: checkpoint.throughMessageId,
+        candidates: Array.isArray(candidates) ? candidates : [], ...(profileDiagnostics ? { profileDiagnostics } : {}) },
       3_000,
     ));
   }

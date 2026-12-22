@@ -1,0 +1,14 @@
+.memory-profile-document-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.memory-profile-document .memory-profile-document-header h3 { margin: 0; overflow-wrap: anywhere; }
+.memory-profile-document-header > button { flex: 0 0 auto; margin-inline-start: auto; }
+.memory-profile-version-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.memory-profile-version-bar label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; max-width: 100%; color: var(--ds-text-secondary); font-size: var(--text-xs); }
+.memory-profile-version-bar select { max-width: 100%; }
+.memory-profile-version-date { color: var(--ds-text-secondary); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.memory-profile-version-help { font-size: var(--text-xs); line-height: var(--leading-prose); margin-block: 12px 24px; }
+.memory-profile-form { display: flex; flex-direction: column; min-width: 0; }
+.memory-profile-form > p { font-size: var(--text-xs); line-height: var(--leading-prose); }
+.memory-profile-form textarea { display: block; width: 100%; min-width: 0; min-height: 180px; resize: vertical; line-height: var(--leading-prose); }
+.memory-profile-form small { display: block; margin-top: 6px; overflow-wrap: anywhere; }
+.memory-profile-error, .memory-profile-error p { color: var(--ds-error); overflow-wrap: anywhere; }
+.memory-profile-document .memory-manager-facts { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }

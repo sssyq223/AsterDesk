@@ -789,13 +789,19 @@ scopes; it does not classify old records by inferred meaning or move data.
   recent-activity facts; never truncate the document to the list page. Pending
   global facts, other sessions and todos stay outside this view. Render stored
   content verbatim through Markdown, without model rewriting or reclassification.
-  Each passage retains an explicit edit action. One default-closed disclosure in
-  the document footer holds all source/record details with origin, scope, source
-  and timestamps; do not repeat provenance controls beneath each paragraph.
-  Session activity remains labeled session memory. Automatic global writes must
-  not be presented as user-confirmed. Evidence stays available through existing
-  record management, not in profile prose.
-  Editing uses the existing revision-aware form; save/cancel returns to the document.
+  A single top-right edit action opens all five chapter bodies together; save is
+  atomic and cancel discards the draft. One default-closed disclosure in the
+  document footer holds live source/record details with origin, scope, source and
+  timestamps. Session activity remains labeled session memory. Automatic global
+  writes must not be presented as user-confirmed; editing prose never changes or
+  promotes underlying evidence records. Keep immutable document snapshots in Host:
+  successful compaction regenerates all chapters into a new major version (first
+  v1.0); it never permanently pins manually edited chapters. Whole-document manual
+  saves increment the minor version (before first compaction, first save is v0.1).
+  Earlier versions, including prior manual prose, remain readable and immutable.
+  History navigation is read-only; edit is enabled only on the latest version.
+  Saves require the latest version id; a conflict preserves the unsaved draft
+  instead of overwriting a concurrent save.
   Other categories keep the compact list and detail pane unchanged.
 - Saved content opens in Markdown reading mode. Editing is explicit; cancelling
   returns to the stored content. Record metadata (source conversation, type,

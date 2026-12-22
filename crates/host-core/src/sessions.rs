@@ -3650,7 +3650,9 @@ pub fn append_compaction(
     }
     let session_created = session_created_at(db, session_id)?;
     transcripts::append_compaction(db.data_dir(), session_id, &session_created, compaction)?;
-    compaction_progress::complete(db, session_id, compaction.details.as_ref())
+    compaction_progress::complete(db, session_id, compaction.details.as_ref())?;
+    db.finalize_profile_document_compaction(session_id, compaction);
+    Ok(())
 }
 
 fn compaction_valid_for_records(compaction: &CompactionRecord, records: &[MessageRecord]) -> bool {

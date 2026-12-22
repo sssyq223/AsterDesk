@@ -2253,3 +2253,29 @@ or `failed`, with safe saved/candidate/duplicate/rejected counts when available.
 No raw failure text is persisted. A failed reconciliation never blocks checkpoint
 installation. Regular assistant saves remain the primary path for sessions that
 never compact.
+
+Personal-profile documents retain immutable five-chapter snapshots separately
+from evidence-bearing memory records. The desktop-only `memory.manage` actions
+`profileHistory`, `profileDocument`, and `profileSave` require an enabled,
+Host-registered assistant's `profileSessionId`. Manual saves require an exact
+`expectedVersionId` (null only before the first snapshot), validate all five
+chapters, and atomically create the next minor version without changing record
+scope, evidence or confirmation state. Before the first compaction, manual
+versions start at v0.1; first successful extraction creates v1.0 and later ones
+advance the major version with minor reset to zero. Historical documents remain
+read-only and session-owned; schema migration is additive and backed up.
+
+Runtime forwards only the extraction lifecycle status and chunk/failure counts
+as `profileDiagnostics` to reconciliation. A completed, positive-chunk,
+zero-failure extraction reaches Host even when its admitted candidates are empty.
+Reconciliation admits evidence but cannot allocate a major version by itself.
+After the checkpoint is durably appended, Host finalizes a fresh five-chapter
+snapshot in a separate SQLite transaction. Failed/partial extraction, failed
+reconciliation and failed checkpoint persistence do not create a major version.
+Snapshot failure is safely logged and never fails continuation compaction. File
+append and SQLite history are not one atomic transaction; a crash between them
+may omit a version, never create a version for an unpersisted checkpoint.
+Finalization is idempotent per session/checkpoint, including replay after manual
+edits. Every new major regenerates all chapters from eligible records; manual
+prose remains intact in earlier versions, never pinned over future extraction.
+See [ADR 0307](../../adr/0307-personal-profile-document-versions.md).

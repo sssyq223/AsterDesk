@@ -114,7 +114,9 @@ describe.each(["manual", "background"] as const)("assistant %s reconciliation us
     await compact(f);
     expect(reconcile).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "fixture-session",
       checkpointId: f.writes[0].id, throughMessageId: f.writes[0].throughMessageId,
-      candidates: candidates.map((item) => expect.objectContaining(item)) }));
+      candidates: candidates.map((item) => expect.objectContaining(item)),
+      profileDiagnostics: { status: "completed", chunks: 1, failedChunks: 0 },
+    }));
     expect(f.writes[0].summary).toBe("User background and reply style.");
     expect(f.writes[0].details).toMatchObject({ assistantMemoryReconciliation: { status, counts } });
     const request = String(vi.mocked(globalThis.fetch).mock.calls[0]?.[1]?.body);
@@ -191,12 +193,15 @@ describe.each(["manual", "background"] as const)("assistant %s reconciliation us
     expect(reconcile).not.toHaveBeenCalled();
   });
 
-  it("records an empty extraction as unchanged without calling the Host writer", async () => {
-    const reconcile = vi.fn();
+  it("submits a successful empty extraction so Host can version the complete document", async () => {
+    const reconcile = vi.fn(async () => ({ ok: true, saved: 0, candidates: 0, duplicates: 0, rejected: 0 }));
     const f = actor("main", { assistant: true, input, reconcile,
       summary: async () => response("No new information."), profile: async () => response(profileDraft()) });
     await compact(f);
-    expect(reconcile).not.toHaveBeenCalled();
+    expect(reconcile).toHaveBeenCalledWith({ sessionId: "fixture-session",
+      checkpointId: f.writes[0].id, throughMessageId: f.writes[0].throughMessageId,
+      candidates: [], profileDiagnostics: { status: "completed", chunks: 1, failedChunks: 0 },
+    });
     expect(f.writes[0].details).toMatchObject({ assistantMemoryReconciliation: { status: "unchanged",
       counts: { saved: 0, candidates: 0, duplicates: 0, rejected: 0 } } });
   });

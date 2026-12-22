@@ -170,7 +170,7 @@ export function UnifiedMemoryManager({
     return () => { document.removeEventListener("keydown", keydown); previous?.focus(); };
   }, [onClose]);
   useEffect(() => {
-    if (profile && !editing && profileLoaded) {
+    if (profile && !editing && profileLoaded && !dialog.current?.querySelector(".memory-profile-form")) {
       dialog.current?.querySelector<HTMLElement>("#memory-profile-title")?.focus();
     } else if (detailOpen) {
       const field = editing ? dialog.current?.querySelector<HTMLInputElement>('.memory-manager-fields input') : null;
@@ -198,7 +198,7 @@ export function UnifiedMemoryManager({
       : { scope, sourceSessionId: source, ...(partition ? { scopeKey: partition } : {}), ...(date ? { date } : {}), ...(statusFilter && tab === "memories" ? { status: statusFilter } : {}), includeDeleted: deleted };
     if (profile) setProfileLoaded(false);
     const isCurrent = () => id === request.current && mounted.current && context === viewContext.current;
-    const fetchPage = (pageOffset: number) => api.manageMemory({ action: tab === "audit" ? "audit" : "list", ...filters, query: search, offset: pageOffset });
+    const fetchPage = (pageOffset: number) => api.manageMemory({ action: tab === "audit" ? "audit" : "list", ...filters, query: profile ? "" : search, offset: pageOffset });
     void (profile ? loadProfileDocument(fetchPage, isCurrent) : fetchPage(offset)).then((result) => {
       if (!result || !isCurrent()) return;
       if (profile) setProfileLoaded(true);
@@ -386,7 +386,7 @@ export function UnifiedMemoryManager({
           <label><input type="checkbox" checked={deleted} disabled={busy} onChange={(e) => filter(() => { setDeleted(e.target.checked); if (e.target.checked) setBatchMode(false); })} />{t("memoryManager.showDeleted")}</label>
         </div> : <div />}
         <div className="memory-manager-toolbar-actions">
-          <div className="memory-manager-search"><Input disabled={busy || loading} aria-label={t("memoryManager.searchPlaceholder")} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") filter(() => setSearch(query.trim())); }} placeholder={t("memoryManager.searchPlaceholder")} /><Button variant="ghost" disabled={busy} onClick={() => filter(() => setSearch(query.trim()))}>{t("memoryManager.search")}</Button></div>
+          {!profile && <div className="memory-manager-search"><Input disabled={busy || loading} aria-label={t("memoryManager.searchPlaceholder")} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") filter(() => setSearch(query.trim())); }} placeholder={t("memoryManager.searchPlaceholder")} /><Button variant="ghost" disabled={busy} onClick={() => filter(() => setSearch(query.trim()))}>{t("memoryManager.search")}</Button></div>}
           <Button variant="ghost" disabled={busy} onClick={() => { if (!operationInFlight.current) setRevision((n) => n + 1); }}>{t("memoryManager.refresh")}</Button>
           {!profile && <Button disabled={busy} onClick={addMemory}>{t("memoryManager.add")}</Button>}
         </div>
@@ -402,10 +402,10 @@ export function UnifiedMemoryManager({
           <button type="button" disabled={busy} aria-current={tab === "candidates" ? "page" : undefined} onClick={() => filter(() => setTab("candidates"))}>{t("memoryManager.pending")}<span>{data.candidateTotal}</span></button>
           <button type="button" disabled={busy} aria-current={tab === "audit" ? "page" : undefined} onClick={() => filter(() => setTab("audit"))}>{t("memoryManager.audit")}</button>
         </nav>
-        {profile && !editing && <PersonalProfileDocument
+        {profile && sessionId && <PersonalProfileDocument
+          key={sessionId} sessionId={sessionId} refreshKey={revision}
           memories={profileLoaded ? data.memories : []} origins={data.origins} loading={loading} loaded={profileLoaded} busy={busy}
           labelSection={labelProfileSection} labelOrigin={labelOrigin} renderTimestamp={renderTimestamp}
-          onEdit={(memory) => { if (operationInFlight.current) return; choose(memory, data.origins.find((o) => o.entityId === memory.id)); setEditing(true); }}
         />}
         {!profile && <div className={`memory-manager-list-pane${tab === "audit" ? " memory-manager-audit-pane" : ""}`}>
           <div className="memory-manager-list-heading">
@@ -443,7 +443,7 @@ export function UnifiedMemoryManager({
           </div>
           {pages}
         </div>}
-        {tab !== "audit" && (!profile || editing) && <div className="memory-manager-editor">
+        {tab !== "audit" && !profile && <div className="memory-manager-editor">
           {!profile && <button type="button" className="memory-manager-back" disabled={busy || editing || creating} onClick={() => { if (operationInFlight.current || editing || creating) return; setDetailOpen(false); }}>{t("memoryManager.back")}</button>}
           {selected || creating ? <>
             <div className="memory-manager-detail-header"><span className="memory-manager-eyebrow">{candidate ? t("memoryManager.confirmCandidate") : creating ? t("memoryManager.add") : t("memoryManager.savedMemory")}</span><h3 ref={detailHeading} tabIndex={-1}>{creating ? t("memoryManager.add") : selected?.title}</h3><p className="memory-manager-meta">{labelScope(selected?.scope ?? (scope || "global"))}{selectedMemory?.status ? ` · ${labelStatus(selectedMemory.status)}` : ""}{selectedMemory?.projectTag ? ` · ${selectedMemory.projectTag}` : ""}{isDeleted ? t("memoryManager.deletedSuffix") : ""}</p></div>

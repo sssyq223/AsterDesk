@@ -2,10 +2,13 @@
 
 ## Unreleased
 
+- Edit the personal profile as one five-chapter document from its header. Retain
+  immutable history: compaction advances the major version and manual saves
+  advance the minor version, with atomic writes and stale-editor protection.
 - Save evidence-checked personal/work background facts directly during assistant
   compaction, retaining automatic provenance and confirmation for other global
   facts/decisions. Keep profile prose brief and move source metadata into one
-  default-closed document footer while preserving per-paragraph editing.
+  default-closed document footer while preserving access to source records.
 
 - Personal-assistant profile synthesis now combines original conversation with a
   bounded, authorized Host snapshot of the existing profile and project/daily
