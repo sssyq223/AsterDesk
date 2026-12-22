@@ -7,16 +7,19 @@
 - Steps: converse naturally about education, interests, reply style, current focus,
   recent developments and an unresolved task, without a remember instruction.
   Trigger manual and shared automatic compaction. Inspect the persisted checkpoint,
-  direct preference record and pending non-preference candidates; confirm the facts
-  through memory management and read the resulting sections/provenance. Repeat the
-  same extraction, then supply empty, rejected and failed reconciliation results.
-- Expected: all five supported sections survive extraction and confirmation; dynamic
-  facts are session-scoped and visible before global confirmation even if the model
+  directly saved profile facts/preferences and pending non-profile global facts
+  and decisions. Read all five sections and their automatic provenance without
+  accepting background candidates. Repeat the same extraction, then supply empty,
+  rejected and failed reconciliation results.
+- Expected: all five supported sections are visible without confirmation; dynamic
+  facts are session-scoped even if the model
   draft labels them global. Tasks remain separate, and only explicitly unresolved
   user-requested actions enter the open-item lane. No envelope in rolling summary;
-  exact original-user evidence, unknown unstated dates, and confirmation for every
-  non-preference global entry. Repeated extraction creates no duplicate or timestamp
-  refresh. Both proxy policies allow only the verified assistant's own request.
+  exact original-user evidence and unknown unstated dates. Evidence-checked
+  background facts save automatically; non-profile global facts and all global
+  decisions still require confirmation. Existing pending candidates are unchanged.
+  Repeated extraction creates no duplicate or timestamp refresh. Both proxy policies
+  allow only the verified assistant's own request.
   Missing/foreign identity, quoted archives, assistant/tool/worker evidence and
   incompatible sections are rejected. Safe counts distinguish saved/unchanged/
   rejected/failed; failures do not block checkpoint installation or escape transactions.
@@ -36,6 +39,10 @@
   continuation cancels its pending profile. Independently chunk huge original
   input, preserve exact quotes and 8+4+4 quotas, count retries and reject oversized
   indivisible input without truncation. No after-turn profile job is started.
+  Verify one-sentence topic synthesis without evidence retellings or technical
+  term lists; do not promote one-off test instructions into stable preferences.
+  Profile uses one default-closed source footer while paragraph edit/save,
+  delete/restore and revision conflicts remain functional.
   Verify chapter meanings, topic synthesis, recurring preferences/corrections,
   legitimately empty background, and no worker-derived occupation/ownership or
   technical conclusions attributed to user requests. Live extraction quality is

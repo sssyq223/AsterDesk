@@ -73,8 +73,10 @@ fn save(db: &Database, title: &str, scope: &str, key: &str, status: &str) -> Mem
 }
 
 #[test]
-fn dynamic_profile_saves_discussions_without_global_confirmation_bypass() {
-    let (_dir, db) = fixture();
+fn dynamic_profile_saves_validated_background_and_discussions_before_confirmation_and_restart() {
+    let (dir, db) = fixture();
+    db.conn().execute("UPDATE messages SET text=?1 WHERE id='user'",
+        ["Short replies. I studied literature. I live in Paris. This build uses SQLite. Keep release on this branch."]).unwrap();
     let mut values: Vec<Value> = (0..4).map(discussion).collect();
     values.push(
         json!({"scope":"global","kind":"fact","profileSection":"work_learning",
@@ -88,14 +90,25 @@ fn dynamic_profile_saves_discussions_without_global_confirmation_bypass() {
         json!({"scope":"session","kind":"open_item","title":"Follow up",
         "content":"Review requirements","evidence":QUOTES[3]}),
     );
+    values.push(
+        json!({"scope":"global","kind":"fact","profileSection":"personal",
+        "title":"Home","content":"I live in Paris.","evidence":"I live in Paris."}),
+    );
+    for (kind, quote) in [
+        ("fact", "This build uses SQLite."),
+        ("decision", "Keep release on this branch."),
+    ] {
+        values.push(json!({"scope":"global","kind":kind,"title":kind,
+            "content":quote,"evidence":quote}));
+    }
     let result = db
         .memory_reconcile_compaction(&request(values.clone()))
         .unwrap();
-    assert_eq!(result["saved"], 6);
-    assert_eq!(result["candidates"], 1);
+    assert_eq!(result["saved"], 8);
+    assert_eq!(result["candidates"], 2);
     assert_eq!(result["rejected"], 0);
     let before = profile(&db);
-    assert_eq!(before["total"], 5);
+    assert_eq!(before["total"], 7);
     assert_eq!(before["candidateTotal"], 0);
     for index in 0..4 {
         let memory = before["memories"]
@@ -118,9 +131,65 @@ fn dynamic_profile_saves_discussions_without_global_confirmation_bypass() {
         assert_eq!(source["messageId"], "discussion");
         assert_eq!(source["evidence"], QUOTES[index]);
     }
-    let replay = db.memory_reconcile_compaction(&request(values)).unwrap();
-    assert_eq!(replay["duplicates"], 7);
+    for (section, quote) in [
+        ("work_learning", "I studied literature."),
+        ("personal", "I live in Paris."),
+    ] {
+        let memory = before["memories"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|memory| memory["profileSection"] == section)
+            .unwrap();
+        assert_eq!(memory["scope"], "global");
+        assert_eq!(memory["kind"], "fact");
+        assert_eq!(memory["status"], "active");
+        assert_eq!(memory["source"], "assistant-compaction");
+        assert_eq!(memory["content"], quote);
+        let id = memory["id"].as_str().unwrap();
+        assert!(db.memory_candidate_get(id).unwrap().is_none());
+        let source = db.memory_compaction_source(id).unwrap().unwrap();
+        assert_eq!(source["messageId"], "user");
+        assert_eq!(source["evidence"], quote);
+        assert_eq!(source["sourceCreatedAt"], 1000);
+        assert_eq!(source["checkpointId"], "dynamic-checkpoint");
+        assert!(source.get("evidenceSource").is_none());
+        let audit: String = db.conn().query_row(
+            "SELECT payload_json FROM audit_log WHERE kind='memory_saved' AND json_extract(payload_json,'$.memoryId')=?1",
+            [id], |row| row.get(0)).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&audit).unwrap()["source"],
+            "assistant-compaction"
+        );
+    }
+    for index in [8, 9] {
+        let id = result["ids"][index].as_str().unwrap();
+        assert!(db.memory_get(id, false).unwrap().is_none());
+        assert_eq!(
+            db.memory_candidate_get(id).unwrap().unwrap().status,
+            "pending"
+        );
+    }
+    let replay = db
+        .memory_reconcile_compaction(&request(values.clone()))
+        .unwrap();
+    assert_eq!(replay["duplicates"], 10);
+    assert_eq!(replay["saved"], 0);
+    assert_eq!(replay["candidates"], 0);
     assert_eq!(before["memories"], profile(&db)["memories"]);
+    drop(db);
+    let db = Database::open_in_dir(dir.path()).unwrap();
+    assert_eq!(before, profile(&db));
+    let mut next = request(values);
+    next["checkpointId"] = json!("after-restart");
+    let replay = db.memory_reconcile_compaction(&next).unwrap();
+    assert_eq!(replay["duplicates"], 10);
+    assert_eq!(replay["saved"], 0);
+    assert_eq!(before, profile(&db));
+    let accepted: i64 = db.conn().query_row(
+        "SELECT count(*) FROM audit_log WHERE kind='memory_candidate_accepted' OR json_extract(payload_json,'$.source')='user-confirmed'",
+        [], |row| row.get(0)).unwrap();
+    assert_eq!(accepted, 0);
     let activity = before["memories"]
         .as_array()
         .unwrap()
@@ -144,6 +213,17 @@ fn dynamic_profile_saves_discussions_without_global_confirmation_bypass() {
         .unwrap();
     assert_eq!(edited["memory"]["scope"], "session");
     assert_eq!(edited["memory"]["profileSection"], "recent_activity");
+    assert_eq!(profile(&db)["total"], 7);
+    for index in [4, 7] {
+        let id = result["ids"][index].as_str().unwrap();
+        db.memory_forget(id).unwrap();
+        let replay = db
+            .memory_reconcile_compaction(&request(vec![next["candidates"][index].clone()]))
+            .unwrap();
+        assert_eq!(replay["duplicates"], 1);
+        assert_eq!(replay["saved"], 0);
+        assert!(db.memory_get(id, false).unwrap().is_none());
+    }
     assert_eq!(profile(&db)["total"], 5);
 }
 
@@ -418,6 +498,7 @@ fn memory_source_rechecks_revision_deletion_status_scope_and_grant() {
         "profile",
         "quote",
         "promotion",
+        "promotion_work_learning",
         "date",
     ] {
         let (dir, db) = fixture();
@@ -487,9 +568,13 @@ fn memory_source_rechecks_revision_deletion_status_scope_and_grant() {
                     .unwrap();
             }
             "quote" => candidate["evidence"] = json!("A forged statement"),
-            "promotion" => {
+            "promotion" | "promotion_work_learning" => {
                 candidate["scope"] = json!("global");
-                candidate["profileSection"] = json!("personal");
+                candidate["profileSection"] = json!(if failure == "promotion" {
+                    "personal"
+                } else {
+                    "work_learning"
+                });
             }
             "date" => {
                 candidate["eventDateText"] = json!("2026-12-21");

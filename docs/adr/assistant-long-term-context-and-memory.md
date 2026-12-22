@@ -72,10 +72,12 @@ Candidates require exact original-user evidence, not archives, worker messages,
 tool output or assistant summaries. Unstated event dates remain unknown.
 Unfinished tasks remain independent `open_item` entries, without profile sections;
 only explicitly unresolved user-requested actions qualify, not old reminders or
-assistant suggestions. Global preferences save directly; ALL other global
-candidates, including background facts and decisions, require confirmation. This
-avoids turning a richer profile into implicit consent to save arbitrary global
-facts.
+assistant suggestions. Global preferences and evidence-checked global facts in
+`work_learning` or `personal` save directly during compaction reconciliation.
+Users review and edit these records on demand. Non-profile global facts and all
+global decisions still require confirmation. Automatic writes keep machine-derived
+provenance, never `user-confirmed`; generic saves and existing pending candidates
+are unchanged. Host still rejects absent, forged or ineligible original evidence.
 
 Current focus and recent activity use the narrow session-local projection:
 `scope=session`, `kind=fact`, with either dynamic section, backed by the
@@ -101,8 +103,12 @@ activity budget. Deduplication precedes quota selection; unsupported sections st
 empty rather than being invented. The profile query uses `profileSessionId`,
 validated against Host assistant identity, to combine active global records with
 only that assistant's dynamic session facts. Session ownership follows the stored
-scope key, never the mutable source-origin label. The UI distinguishes session
-records from confirmed global records.
+scope key, never the mutable source-origin label. Profile items use one short
+natural sentence per theme, preserving uncertainty without quoting evidence or
+listing technical details. One-off testing instructions are not stable preferences.
+The UI renders stored content unchanged, keeps paragraph edit actions, and places
+origin, scope, source and timestamps in one default-closed document footer. It
+does not label automatic global writes as user-confirmed.
 
 The Host proxy and assistant maintenance policy permit only the session-bound
 `memory.compactionReconcile` method needed for this pass. Checkpoints retain safe

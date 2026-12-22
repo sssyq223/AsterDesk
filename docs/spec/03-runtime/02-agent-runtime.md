@@ -2213,8 +2213,10 @@ The five chapter meanings are explicit in the extraction prompt:
 - `recent_activity`: dated changes, events and progress, recent-first, not
   historical execution logs; unstated dates remain unknown.
 
-Merge repeated topics into short natural prose (normally one or two sentences per
-entry). Background chapters may be empty. Omit worker model names, paths/line
+Merge repeated topics into one short natural sentence per entry, aiming for at
+most 40 Chinese characters or 25 English words without dropping qualifiers or
+uncertainty. Keep verbatim evidence outside profile prose. Do not turn a one-off
+test instruction into a stable preference or enumerate technical terms/tool steps. Background chapters may be empty. Omit worker model names, paths/line
 numbers, RPC details, delivery times and scheduling debugging unless essential
 to a user-owned fact. Full original conversation may clarify a user's statement,
 but assistant/worker technical conclusions must not become facts attached to a
@@ -2224,8 +2226,11 @@ for an action the user explicitly requested that remains unresolved at the end;
 old reminders, completed/abandoned requests, quoted history and assistant
 suggestions do not qualify. Todos stay outside the profile.
 
-Global preferences are written directly after validation; ALL other global
-entries, including background facts, require the existing confirmation flow.
+During compaction reconciliation, global preferences and global background facts
+in `work_learning` or `personal` save directly after original-user evidence
+validation. Preserve automatic provenance, never `user-confirmed`. Non-profile
+global facts and all global decisions require the existing confirmation flow.
+Generic memory saves are unchanged; old pending candidates are not bulk accepted.
 Acceptance preserves section and provenance. Older candidates without a section
 remain valid. Project/session entries may save directly; `open_item` maps to
 `decision` with `waiting` status and stays outside the personal profile.

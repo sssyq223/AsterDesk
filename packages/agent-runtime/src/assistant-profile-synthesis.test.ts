@@ -1,7 +1,16 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessage, Model, Models } from "@earendil-works/pi-ai";
 import { expect, it, vi } from "vitest";
-import { generateAssistantProfile } from "./assistant-profile-extraction.js";
+import { ASSISTANT_PROFILE_INSTRUCTIONS, generateAssistantProfile } from "./assistant-profile-extraction.js";
+
+it("requests concise profile prose while preserving evidence and honest automatic provenance", () => {
+  expect(ASSISTANT_PROFILE_INSTRUCTIONS).toContain("Write each profile item as one short, natural sentence");
+  expect(ASSISTANT_PROFILE_INSTRUCTIONS).toContain("Do not turn a one-off test instruction into a stable preference");
+  expect(ASSISTANT_PROFILE_INSTRUCTIONS).toContain("Do not enumerate technical terms, repository details, or tool steps");
+  expect(ASSISTANT_PROFILE_INSTRUCTIONS).toContain("Evidence-checked profile facts and preferences are saved automatically");
+  expect(ASSISTANT_PROFILE_INSTRUCTIONS).toContain("Never claim that an automatically saved item was user-confirmed");
+  expect(ASSISTANT_PROFILE_INSTRUCTIONS).toContain("Keep each original user quote verbatim in evidence, not in the profile prose");
+});
 
 const model = { id: "fixture", provider: "fixture", api: "openai-completions", baseUrl: "https://invalid.test",
   contextWindow: 32_000, maxTokens: 4_000, reasoning: false } as Model<Api>;
