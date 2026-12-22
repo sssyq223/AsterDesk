@@ -61,6 +61,8 @@ async function run({ records = [fixture()], candidates = [], entries = [], local
   const t = key => key.split(".").reduce((value, part) => value?.[part], catalogs[locale]) ?? key;
   const origin = { sessionId: "source", title: "Original evidence", deleted: true };
   const api = {
+    async personalProfileHistory() { return { versions: [], currentVersionId: null }; },
+    async personalProfileDocument() { return { document: null }; },
     async memorySettingsGet() { return { enabled: true, sessionIds: [], assistant: true }; },
     async manageMemory(args) {
       calls.push(args);
@@ -85,7 +87,7 @@ async function run({ records = [fixture()], candidates = [], entries = [], local
     if (name === "react") return react;
     if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" };
     if (name === "react-i18next") return { useTranslation: () => ({ t, i18n: { language: locale, resolvedLanguage: locale } }) };
-    if (name === "./PersonalProfileDocument" || name === "./personal-profile") {
+    if (name === "./PersonalProfileDocument" || name === "./personal-profile" || name === "./use-personal-profile-document") {
       const extension = name === "./PersonalProfileDocument" ? "tsx" : "ts";
       return compile(readFileSync(new URL(`../src/components/${name.slice(2)}.${extension}`, import.meta.url), "utf8"), resolve);
     }
@@ -210,13 +212,11 @@ test("personal profile opens as one complete five-section document", () => {
     assert.equal(walk(document).filter(node => node.type === "Markdown").length, 5);
     assert.ok(!h.nodes().some(node => node.props.className === "memory-manager-pages"));
     await h.click("Edit");
-    await h.change("Profile section", "current_focus");
-    await h.change("Content", "Focus on reliable dates.");
-    await h.click("Save");
-    assert.equal(h.calls.find(call => call.action === "update").profileSection, "current_focus");
+    assert.equal(h.nodes().filter(node => node.type === "Textarea").length, 5);
+    await h.change("Current focus", "Focus on reliable dates.");
+    await h.click("Cancel");
     assert.equal(h.rows().length, 0);
-    assert.ok(h.nodes().some(node => node.type === "Markdown" && node.props.source === "Focus on reliable dates."));
-    assert.ok(h.nodes().some(node => node.type === "time" && node.props.dateTime === new Date(updatedAt + 60_000).toISOString()));
+    assert.ok(h.nodes().some(node => node.type === "time" && node.props.dateTime === new Date(updatedAt).toISOString()));
     assert.ok(h.nodes().some(node => text(node).includes("Original evidence")));
     await h.click("All memories");
     assert.equal(h.rows().length, 5, "other memory categories keep their existing list");

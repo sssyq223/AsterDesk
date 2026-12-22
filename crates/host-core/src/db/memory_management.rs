@@ -90,6 +90,9 @@ impl Database {
         let action = input["action"].as_str().unwrap_or("list");
         let id = input["id"].as_str().unwrap_or("");
         match action {
+            "profileHistory" | "profileDocument" | "profileSave" => {
+                self.memory_manage_profile_document(input)
+            }
             "list" => {
                 if input.get("profileSessionId").is_some() {
                     return self.memory_manage_profile(input);

@@ -2,6 +2,7 @@ use super::*;
 
 mod active;
 mod profile_context;
+mod profile_documents;
 mod reconciliation;
 mod search;
 mod structured;

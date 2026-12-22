@@ -1,5 +1,33 @@
 # 04. E2E Test Plan
 
+### E2E-personal-profile-document-versions (2026-12-22)
+
+- Use a temporary Host database, registered assistant identity and fixture-only
+  compaction responses. Never migrate a running user's data for this check.
+- Open legacy five-chapter profile data without a snapshot. Edit from the document
+  header, change several chapter bodies, cancel and verify stored prose is intact.
+  Save all five chapters atomically; before first compaction this is v0.1.
+- Persist a successfully reconciled checkpoint: first major version is v1.0.
+  Edit/save twice to obtain v1.1 and v1.2. A subsequent durable compaction creates
+  v2.0, regenerating all five chapters rather than pinning manual edits. Restart
+  Host and reopen every earlier version; their stored chapter bodies stay intact.
+- Reconciliation alone and failed checkpoint persistence allocate no version.
+  Repeat a checkpoint append/reconciliation without another version. Failed
+  profile extraction, rejected evidence or transaction rollback must not create
+  an empty/partial version or interfere with continuation compaction.
+- Select an old version: it is read-only, its text is not paired with live-source
+  metadata, and returning to latest restores editing. Other memory categories
+  retain their existing single-record workflow and confirmation requirements.
+- Submit simultaneous edits with the same expected version id: one succeeds and
+  one conflicts, retaining the losing editor's draft. Reject missing/duplicate
+  chapters, oversized bodies, foreign-session version ids and unregistered
+  identities. Switch sessions while history/read/save is pending; ignore stale
+  completions rather than updating the new session's document.
+- Cover schema upgrade and backup from the prior version, unchanged underlying
+  evidence records on manual save, and session-delete cleanup of snapshots.
+- Offline process acceptance: `node scripts/e2e/compaction-profile.mjs` exercises
+  manual/background/source-backed compaction plus the document lifecycle helper
+  in `scripts/e2e/profile-document-versions.mjs`, including a real Host restart.
 ### E2E-assistant-compaction-profile-reconciliation (2026-12-20)
 
 - Preconditions: temporary Host data and fixture provider responses, never a live
@@ -41,8 +69,8 @@
   indivisible input without truncation. No after-turn profile job is started.
   Verify one-sentence topic synthesis without evidence retellings or technical
   term lists; do not promote one-off test instructions into stable preferences.
-  Profile uses one default-closed source footer while paragraph edit/save,
-  delete/restore and revision conflicts remain functional.
+  Profile uses one default-closed source footer and one top-right whole-document
+  editor; ordinary memory edit/delete/restore and revision conflicts stay intact.
   Verify chapter meanings, topic synthesis, recurring preferences/corrections,
   legitimately empty background, and no worker-derived occupation/ownership or
   technical conclusions attributed to user requests. Live extraction quality is

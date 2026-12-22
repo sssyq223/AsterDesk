@@ -561,6 +561,23 @@ export type DurableMemory = {
 };
 
 export type MemoryOrigin = { entityId?: string; sessionId: string; title: string; deleted: boolean };
+export type ProfileSection = NonNullable<DurableMemory["profileSection"]>;
+export type PersonalProfileSectionContent = { section: ProfileSection; content: string };
+export type PersonalProfileVersion = {
+  id: string; major: number; minor: number; createdAt: number;
+  source: "compaction" | "manual";
+};
+export type PersonalProfileDocument = PersonalProfileVersion & {
+  sections: PersonalProfileSectionContent[];
+};
+export type PersonalProfileHistoryResult = {
+  versions: PersonalProfileVersion[]; currentVersionId: string | null;
+};
+export type PersonalProfileDocumentResult = { document: PersonalProfileDocument | null };
+export type PersonalProfileSaveRequest = {
+  action: "profileSave"; profileSessionId: string; expectedVersionId: string | null;
+  sections: PersonalProfileSectionContent[];
+};
 export type MemoryManagementResult = {
   memories: DurableMemory[]; candidates: MemoryCandidate[]; origins: MemoryOrigin[];
   sources: MemoryOrigin[]; partitions: Array<{ scope: DurableMemory["scope"]; scopeKey: string }>;
@@ -932,6 +949,12 @@ export const api = {
   pickPhotos: () =>
     invoke<{ token: string | null; canceled?: boolean }>(IPC.invoke.composerPickPhotos),
   manageMemory: (input: Record<string, unknown>) => invoke<MemoryManagementResult>(IPC.invoke.memoryManage, input),
+  personalProfileHistory: (profileSessionId: string, limit = 100) =>
+    invoke<PersonalProfileHistoryResult>(IPC.invoke.memoryManage, { action: "profileHistory", profileSessionId, limit }),
+  personalProfileDocument: (profileSessionId: string, versionId?: string) =>
+    invoke<PersonalProfileDocumentResult>(IPC.invoke.memoryManage, { action: "profileDocument", profileSessionId, versionId }),
+  personalProfileSave: (input: PersonalProfileSaveRequest) =>
+    invoke<PersonalProfileDocumentResult>(IPC.invoke.memoryManage, input),
   listMemoryCandidates: (sessionId: string, includeResolved = false) =>
     invoke<{ candidates: MemoryCandidate[] }>(IPC.invoke.memoryCandidateList, { sessionId, includeResolved }),
   acceptMemoryCandidate: (input: { sessionId: string; id: string; title?: string; content?: string; kind?: DurableMemory["kind"]; confidence?: number }) =>

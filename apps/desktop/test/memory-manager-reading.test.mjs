@@ -25,14 +25,14 @@ const empty = () => ({ memories: [], candidates: [], origins: [], sources: [], p
 
 // Render the real manager and run its effects. Only host/store, dialog, input,
 // and Markdown boundaries are replaced; selection and mutation wiring is real.
-function harness({ records = [fixture()], candidates = [], entries = [], intercept, sessions = [], ...initialProps } = {}) {
+function harness({ records = [fixture()], candidates = [], entries = [], intercept, sessions = [], documents = [], profileOnly = false, ...initialProps } = {}) {
   const slots = [], effects = [], calls = [];
-  let cursor = 0, tree, closed = 0;
+  let cursor = 0, tree, closed = 0, unmounted = false, lateUpdates = 0;
   const react = {
     useState(initial) {
       const index = cursor++;
       if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial;
-      return [slots[index], value => { slots[index] = typeof value === 'function' ? value(slots[index]) : value; }];
+      return [slots[index], value => { if (unmounted) lateUpdates++; slots[index] = typeof value === 'function' ? value(slots[index]) : value; }];
     },
     useRef(initial) {
       const index = cursor++;
@@ -50,7 +50,18 @@ function harness({ records = [fixture()], candidates = [], entries = [], interce
   };
   const sourceOrigin = record => ({ entityId: record.id, sessionId: record.sessionId ?? 'source-one', title: 'Source conversation', deleted: false });
   const baseResult = () => ({ ...empty(), sources: [sourceOrigin(fixture())], partitions: [{ scope: 'project', scopeKey: 'D:/sample' }, { scope: 'daily', scopeKey: '["","2026-11-26"]' }, { scope: 'daily', scopeKey: '["","2026-10-13"]' }] });
+  const profileDocuments = [...documents];
   const respond = args => {
+    if (args.action === 'profileHistory') return { versions: profileDocuments.map(({ sections, ...version }) => version), currentVersionId: profileDocuments[0]?.id ?? null };
+    if (args.action === 'profileDocument') return { document: args.versionId ? profileDocuments.find(doc => doc.id === args.versionId) ?? null : profileDocuments[0] ?? null };
+    if (args.action === 'profileSave') {
+      const current = profileDocuments[0];
+      if (args.expectedVersionId !== (current?.id ?? null)) throw new Error('CONFLICT: profile document version changed');
+      assert.equal(args.sections.length, 5);
+      const document = { id: 'manual-' + profileDocuments.length, major: current?.major ?? 0, minor: (current?.minor ?? 0) + 1, createdAt: 3, source: 'manual', sections: args.sections.map(item => ({ ...item })) };
+      profileDocuments.unshift(document);
+      return { document };
+    }
     if (args.action === 'candidate') return { ...baseResult(), candidate: candidates.find(item => item.id === args.id) };
     if (args.action === 'audit') return { ...baseResult(), entries };
     if (args.action === 'list') {
@@ -133,6 +144,9 @@ function harness({ records = [fixture()], candidates = [], entries = [], interce
       const overridden = intercept?.(args, respond);
       return overridden === undefined ? respond(args) : overridden;
     },
+    personalProfileHistory(profileSessionId) { return api.manageMemory({ action: 'profileHistory', profileSessionId }); },
+    personalProfileDocument(profileSessionId, versionId) { return api.manageMemory({ action: 'profileDocument', profileSessionId, versionId }); },
+    personalProfileSave(args) { return api.manageMemory(args); },
     async memorySettingsGet(id) { return { ...settingsState, assistant: settingsState.assistant && id === initialProps.sessionId, sessionIds: [...settingsState.sessionIds] }; },
     async memorySettingsSet(args) {
       // The host merges a partial update and echoes the stored value back.
@@ -156,7 +170,7 @@ function harness({ records = [fixture()], candidates = [], entries = [], interce
     if (name === 'react') return react;
     if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'Fragment' };
     if (name === 'react-i18next') return { useTranslation: () => ({ i18n: { language: 'en' }, t: translate }) };
-    if (name === './PersonalProfileDocument' || name === './personal-profile') {
+    if (name === './PersonalProfileDocument' || name === './personal-profile' || name === './use-personal-profile-document') {
       const extension = name === './PersonalProfileDocument' ? 'tsx' : 'ts';
       const module = {};
       const code = ts.transpileModule(readFileSync(new URL(`../src/components/${name.slice(2)}.${extension}`, import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
@@ -181,7 +195,14 @@ function harness({ records = [fixture()], candidates = [], entries = [], interce
   const listeners = new Map();
   globalThis.document = { activeElement: null, addEventListener(type, handler) { listeners.set(type, handler); }, removeEventListener(type) { listeners.delete(type); } };
   const props = { ...initialProps, onClose: () => closed++ };
-  function render() { cursor = 0; tree = exported.UnifiedMemoryManager(props); return tree; }
+  const profileComponent = profileOnly ? require('./PersonalProfileDocument').PersonalProfileDocument : null;
+  function render() {
+    cursor = 0;
+    tree = profileComponent ? profileComponent({ ...props, refreshKey: props.refreshKey ?? 0, memories: records, origins: [], loading: false, loaded: true, busy: false,
+      labelSection: section => translate(({ work_learning: 'memoryManager.profileWorkLearning', personal: 'memoryManager.profilePersonal', stable_preferences: 'memoryManager.profileStablePreferences', current_focus: 'memoryManager.profileCurrentFocus', recent_activity: 'memoryManager.profileRecentActivity' })[section]),
+      labelOrigin: () => 'Source conversation', renderTimestamp: value => String(value) }) : exported.UnifiedMemoryManager(props);
+    return tree;
+  }
   async function flush() {
     // Drain chained host promises and effects without timers or a live desktop.
     for (let pass = 0; pass < 8; pass++) {
@@ -224,14 +245,15 @@ function harness({ records = [fixture()], candidates = [], entries = [], interce
   }
   const reading = () => nodes().find(node => node.type === 'Markdown')?.props.source;
   const rows = () => nodes().filter(node => String(node.props?.className).split(' ').includes('memory-manager-row'));
+  const unmount = () => { unmounted = true; for (const slot of slots) slot?.cleanup?.(); };
   const close = () => {
-    for (const slot of slots) slot?.cleanup?.();
+    unmount();
     globalThis.document = before.document;
     globalThis.HTMLElement = before.HTMLElement;
   };
   function focusDialog(dialog) { nodes().find(node => node.props.role === 'dialog').props.ref.current = dialog; }
   function keydown(event) { listeners.get('keydown')?.(event); }
-  return { flush, nodes, text, button, click, change, reading, rows, calls, records, props, close, focusDialog, keydown, get closed() { return closed; } };
+  return { flush, nodes, text, button, click, change, reading, rows, calls, records, profileDocuments, props, close, unmount, focusDialog, keydown, get lateUpdates() { return lateUpdates; }, get closed() { return closed; } };
 }
 async function run(options, body) {
   const h = harness(options);
@@ -376,7 +398,7 @@ test('profile distinguishes failed reads from an empty list and retries', () => 
   });
 });
 
-test('assistant profile lists active global records across sources, with edit, deletion, and restore', () => run({
+test('assistant profile edits a document without altering legacy memory; records retain delete and restore', () => run({
   sessionId: 'assistant', settings: { assistant: true },
   records: [fixture('project'), ...['waiting', 'reference', 'done', 'abandoned'].map(status => fixture(status, { scope: 'global', scopeKey: '', status })),
     fixture('deleted', { scope: 'global', deletedAt: 3 }),
@@ -389,15 +411,18 @@ test('assistant profile lists active global records across sources, with edit, d
   assert.equal(h.reading(), 'Use short replies.');
   assert.ok(h.nodes().some(n => n.type === 'dd' && h.text(n) === 'Source conversation'));
   await h.click('Edit');
-  await h.change('Content', 'Use detailed replies.');
+  assert.equal(h.nodes().filter(node => node.type === 'Textarea').length, 5);
+  assert.ok(!h.nodes().some(node => node.props['aria-label'] === 'Type'));
+  await h.change('Personal background', 'Use detailed replies.');
   await h.click('Save');
   assert.equal(h.reading(), 'Use detailed replies.');
-  await h.click('Edit');
+  assert.equal(h.calls.find(call => call.action === 'profileSave').expectedVersionId, null);
+  await h.click('Long-term user memory');
+  await h.click('Rule tone');
   await h.click('Delete');
   await h.click('Confirm deletion');
-  assert.equal(h.calls.filter(c => c.action === 'forget').at(-1).revision, 2);
-  assert.equal(h.rows().length, 0);
-  assert.equal(h.reading(), undefined);
+  assert.equal(h.calls.filter(c => c.action === 'forget').at(-1).revision, 1);
+  assert.ok(!h.rows().some(row => h.text(row).startsWith('Rule tone')));
   await h.click('Long-term user memory');
   const showDeleted = h.nodes().find(n => n.type === 'label' && h.text(n) === 'Show deleted').props.children[0];
   showDeleted.props.onChange({ target: { checked: true } });
@@ -408,12 +433,13 @@ test('assistant profile lists active global records across sources, with edit, d
   assert.equal(h.rows().length, 0);
   assert.ok(h.nodes().some(n => n.props.className === 'memory-profile-document'));
   assert.equal(h.reading(), 'Use detailed replies.');
+  assert.equal(h.records.find(record => record.id === 'tone').content, 'Use short replies.');
   await h.click('Awaiting confirmation');
   await h.click('Rule pending');
   await h.click('Confirm and save');
   await h.click('Personal profile');
   assert.equal(h.rows().length, 0);
-  assert.equal(h.nodes().filter(n => n.type === 'Markdown').length, 2);
+  assert.equal(h.nodes().filter(n => n.type === 'Markdown').length, 1);
   assert.ok(h.nodes().some(n => n.type === 'footer' && /Rule pending/.test(h.text(n))));
 }));
 
@@ -443,15 +469,13 @@ test('profile includes this assistant focus and discussion without promoting the
   const sources = h.nodes().find(n => n.type === 'footer');
   assert.match(h.text(sources), /Session memory/);
   assert.ok(!h.text(sources).includes('ConfirmedYes'));
-  within(activity).find(n => n.type === 'Button' && h.text(n) === 'Edit').props.onClick();
-  await h.flush();
-  const sectionField = h.nodes().find(n => n.type === 'select' && n.props['aria-label'] === translate('memoryManager.profileSection'));
-  assert.deepEqual(within(sectionField).filter(n => n.type === 'option').map(n => n.props.value), ['current_focus', 'recent_activity']);
-  await h.change('Content', 'Discussed App Store review requirements.');
+  await h.click('Edit');
+  assert.equal(h.nodes().filter(n => n.type === 'Textarea').length, 5);
+  await h.change('Recent activity', 'Discussed App Store review requirements.');
   await h.click('Save');
-  const update = h.calls.find(call => call.action === 'update');
-  assert.equal(update.kind, 'fact');
-  assert.equal(update.profileSection, 'recent_activity');
+  const update = h.calls.find(call => call.action === 'profileSave');
+  assert.equal(update.sections.find(chapter => chapter.section === 'recent_activity').content, 'Discussed App Store review requirements.');
+  assert.equal(h.calls.some(call => call.action === 'update'), false);
   assert.ok(passages().includes('Discussed App Store review requirements.'));
 }));
 
@@ -665,27 +689,24 @@ for (const target of ['category', 'session']) {
   });
 }
 
-test('profile search, refresh and edit cancellation return the complete document', () => run({
+test('profile refresh and edit cancellation retain the complete unfiltered document', () => run({
   sessionId: 'assistant', settings: { assistant: true },
   records: Array.from({ length: 61 }, (_, i) => fixture(`profile-${i}`, { scope: 'global', scopeKey: '', content: `Passage ${i}` })),
 }, async h => {
   await h.click('Personal profile');
   assert.equal(h.nodes().filter(n => n.type === 'Markdown').length, 61);
   await h.click('Edit');
-  await h.change('Content', 'Unsaved prose');
+  await h.change('Personal background', 'Unsaved prose');
   await h.click('Cancel');
   assert.equal(h.nodes().filter(n => n.type === 'Markdown').length, 61);
   assert.ok(!h.nodes().some(n => n.type === 'Markdown' && n.props.source === 'Unsaved prose'));
-  await h.change('Search memories', 'Passage 60');
-  await h.click('Search');
-  assert.equal(h.reading(), 'Passage 60');
-  assert.equal(h.nodes().filter(n => n.type === 'Markdown').length, 1);
+  assert.ok(!h.nodes().some(n => n.props['aria-label'] === 'Search memories'));
   await h.click('Refresh');
-  assert.equal(h.reading(), 'Passage 60');
+  assert.equal(h.nodes().filter(n => n.type === 'Markdown').length, 61);
 }));
 
 
-test('profile keeps provenance in one closed footer and preserves paragraph editing', () => run({
+test('profile keeps provenance in one closed footer and edits all chapters together', () => run({
   sessionId: 'assistant', settings: { assistant: true },
   records: [fixture('personal', { scope: 'global', scopeKey: '', kind: 'fact', profileSection: 'personal', content: 'Uses an iPhone.' }),
     fixture('focus', { scope: 'session', scopeKey: 'assistant', kind: 'fact', profileSection: 'current_focus', content: 'Exploring iOS distribution.' })],
@@ -700,11 +721,231 @@ test('profile keeps provenance in one closed footer and preserves paragraph edit
   assert.ok(h.text(footer).includes('Rule focus'));
   assert.ok(!h.text(footer).includes('Confirmed'));
   const entry = h.nodes().find(n => n.props.className === 'memory-profile-entry');
-  assert.equal(entry.props.children[0].props.children.props.source, 'Uses an iPhone.');
-  entry.props.children[1].props.children.props.onClick();
-  await h.flush();
-  await h.change('Content', 'Uses an iPhone for reading.');
+  assert.equal(entry.props.children.props.children.props.source, 'Uses an iPhone.');
+  await h.click('Edit');
+  await h.change('Personal background', 'Uses an iPhone for reading.');
   await h.click('Save');
-  assert.equal(h.calls.find(call => call.action === 'update').revision, 1);
+  assert.equal(h.calls.find(call => call.action === 'profileSave').expectedVersionId, null);
   assert.ok(h.nodes().some(n => n.type === 'Markdown' && n.props.source === 'Uses an iPhone for reading.'));
+}));
+
+
+const chapterNames = ['work_learning', 'personal', 'stable_preferences', 'current_focus', 'recent_activity'];
+const profileVersion = (id, major, minor, content = 'Current chapter prose') => ({
+  id, major, minor, createdAt: 1_798_000_000_000, source: minor ? 'manual' : 'compaction',
+  sections: chapterNames.map(section => ({ section, content: section === 'personal' ? content : '' })),
+});
+const versionField = h => h.nodes().find(node => node.type === 'select' && node.props['aria-label'] === 'Version history');
+const paragraphs = h => h.nodes().filter(node => node.type === 'Markdown').map(node => node.props.source);
+
+test('versioned profile loads latest, saves all five chapters as v1.1 then v1.2, and cancels a draft', () => run({
+  sessionId: 'assistant', settings: { assistant: true }, documents: [profileVersion('v1', 1, 0)],
+}, async h => {
+  await h.click('Personal profile');
+  assert.equal(h.reading(), 'Current chapter prose');
+  assert.equal(versionField(h).props.value, 'v1');
+  await h.click('Edit');
+  assert.equal(h.nodes().filter(node => node.type === 'Textarea').length, 5);
+  assert.ok(versionField(h).props.disabled);
+  assert.equal(h.nodes().some(node => node.props['aria-label'] === 'Title'), false);
+  await h.change('Personal background', '## Maintained prose');
+  await h.change('Recent activity', 'Read a long book.');
+  await h.click('Save');
+  const first = h.calls.find(call => call.action === 'profileSave');
+  assert.equal(first.expectedVersionId, 'v1');
+  assert.deepEqual(first.sections.map(chapter => chapter.section), chapterNames);
+  assert.equal(h.profileDocuments[0].minor, 1);
+  assert.ok(paragraphs(h).includes('## Maintained prose'));
+  assert.ok(h.nodes().some(node => node.type === 'option' && h.text(node).includes('v1.1')));
+  await h.click('Edit');
+  await h.change('Personal background', 'Second revision');
+  await h.click('Save');
+  assert.equal(h.profileDocuments[0].minor, 2);
+  assert.equal(h.calls.filter(call => call.action === 'profileSave').at(-1).expectedVersionId, h.profileDocuments[1].id);
+  await h.click('Edit');
+  await h.change('Personal background', 'Discard this draft');
+  await h.click('Cancel');
+  assert.equal(h.reading(), 'Second revision');
+  assert.equal(h.calls.filter(call => call.action === 'profileSave').length, 2);
+  assert.equal(h.calls.some(call => call.action === 'update' || call.action === 'save'), false);
+}));
+
+test('legacy profile starts v0.1 and keeps its original records unchanged', () => run({
+  sessionId: 'assistant', profileOnly: true, records: [fixture('legacy', { profileSection: 'personal', content: 'Legacy paragraph' })],
+}, async h => {
+  assert.ok(versionField(h).props.disabled);
+  assert.equal(h.reading(), 'Legacy paragraph');
+  await h.click('Edit');
+  assert.equal(h.nodes().find(node => node.props['aria-label'] === 'Personal background').props.value, 'Legacy paragraph');
+  await h.change('Personal background', 'Manual baseline');
+  await h.click('Save');
+  assert.deepEqual([h.profileDocuments[0].major, h.profileDocuments[0].minor], [0, 1]);
+  assert.equal(h.records[0].content, 'Legacy paragraph');
+}));
+
+test('historical profile is read-only, hides current sources, and returns to latest before editing', () => run({
+  sessionId: 'assistant', profileOnly: true,
+  documents: [profileVersion('v2', 2, 0, 'Latest prose'), profileVersion('v1', 1, 0, 'Older prose')],
+}, async h => {
+  await h.change('Version history', 'v1');
+  assert.equal(h.reading(), 'Older prose');
+  assert.ok(h.button('Edit').props.disabled);
+  assert.ok(h.nodes().some(node => node.props.role === 'status' && h.text(node).includes('read-only')));
+  assert.ok(!h.nodes().some(node => node.type === 'footer'));
+  await h.click('Return to latest');
+  assert.equal(h.reading(), 'Latest prose');
+  assert.ok(!h.button('Edit').props.disabled);
+}));
+
+test('OCC conflict preserves the complete draft and expected version even across refresh', () => run({
+  sessionId: 'assistant', profileOnly: true, documents: [profileVersion('v1', 1, 0)],
+}, async h => {
+  await h.click('Edit');
+  await h.change('Personal background', 'Keep my draft');
+  h.profileDocuments.unshift(profileVersion('concurrent', 2, 0, 'Concurrent write'));
+  await h.click('Save');
+  assert.equal(h.nodes().find(node => node.props['aria-label'] === 'Personal background').props.value, 'Keep my draft');
+  assert.ok(h.nodes().some(node => node.props.role === 'alert' && h.text(node).includes('draft is preserved')));
+  h.props.refreshKey = 1;
+  await h.flush();
+  assert.equal(h.nodes().find(node => node.props['aria-label'] === 'Personal background').props.value, 'Keep my draft');
+  await h.click('Save');
+  assert.deepEqual(h.calls.filter(call => call.action === 'profileSave').map(call => call.expectedVersionId), ['v1', 'v1']);
+  assert.equal(h.profileDocuments.length, 2);
+  await h.click('Cancel');
+  h.props.refreshKey = 2;
+  await h.flush();
+  assert.equal(h.reading(), 'Concurrent write');
+}));
+
+for (const boundary of ['profileHistory', 'profileDocument', 'profileSave']) {
+  test('profile ignores stale ' + boundary + ' results after a session switch', () => {
+    const pending = deferred();
+    let delay = true;
+    return run({ sessionId: 'assistant', profileOnly: true, documents: [profileVersion('v1', 1, 0)],
+      intercept: (args, respond) => delay && args.profileSessionId === 'assistant' && args.action === boundary
+        ? pending.promise.then(() => respond(args)) : undefined,
+    }, async h => {
+      if (boundary === 'profileSave') { await h.click('Edit'); await h.change('Personal background', 'Old session draft'); await h.click('Save'); }
+      h.props.sessionId = 'new-assistant';
+      delay = false;
+      await h.flush();
+      assert.equal(h.reading(), 'Current chapter prose');
+      pending.resolve();
+      await h.flush();
+      assert.equal(h.reading(), 'Current chapter prose');
+      assert.equal(h.nodes().some(node => node.type === 'Textarea'), false);
+      assert.equal(h.nodes().some(node => node.props.role === 'alert'), false);
+    });
+  });
+}
+
+for (const boundary of ['profileHistory', 'profileDocument', 'profileSave']) {
+  test('profile does not update state after unmount during ' + boundary, () => {
+    const pending = deferred();
+    return run({ sessionId: 'assistant', profileOnly: true, documents: [profileVersion('v1', 1, 0)],
+      intercept: (args, respond) => args.action === boundary ? pending.promise.then(() => respond(args)) : undefined,
+    }, async h => {
+      if (boundary === 'profileSave') { await h.click('Edit'); await h.click('Save'); }
+      h.unmount();
+      pending.resolve();
+      for (let i = 0; i < 12; i++) await Promise.resolve();
+      assert.equal(h.lateUpdates, 0);
+    });
+  });
+}
+
+test('profile enforces Unicode chapter and total limits without clipping drafts', () => run({
+  sessionId: 'assistant', profileOnly: true, documents: [profileVersion('v1', 1, 0)],
+}, async h => {
+  await h.click('Edit');
+  await h.change('Personal background', '😀'.repeat(20_000));
+  assert.ok(!h.button('Save').props.disabled, 'Unicode scalars match Host counting');
+  await h.change('Personal background', '😀'.repeat(20_001));
+  assert.ok(h.button('Save').props.disabled);
+  assert.equal(h.nodes().find(node => node.props['aria-label'] === 'Personal background').props.value.length, 40_002);
+  for (const label of ['Work and learning background', 'Personal background', 'Stable preferences', 'Current focus']) await h.change(label, 'a'.repeat(20_000));
+  await h.change('Recent activity', 'x');
+  assert.ok(h.button('Save').props.disabled);
+  assert.ok(h.nodes().some(node => node.props.role === 'alert'));
+  await h.change('Recent activity', '');
+  assert.ok(!h.button('Save').props.disabled);
+}));
+
+test('profile load failure retries latest without falsely rendering an empty profile', () => {
+  let failed = true;
+  return run({ sessionId: 'assistant', profileOnly: true, documents: [profileVersion('v1', 1, 0)],
+    intercept: args => args.action === 'profileHistory' && failed ? Promise.reject(new Error('offline')) : undefined,
+  }, async h => {
+    assert.ok(h.nodes().some(node => node.props.role === 'alert'));
+    assert.ok(h.button('Edit').props.disabled);
+    assert.equal(h.nodes().filter(node => node.type === 'h4').length, 0);
+    failed = false;
+    await h.click('Retry');
+    assert.equal(h.reading(), 'Current chapter prose');
+  });
+});
+
+test('profile keyboard edit entry and cancel restore focus to reachable controls', () => run({
+  sessionId: 'assistant', profileOnly: true, documents: [profileVersion('v1', 1, 0)],
+}, async h => {
+  let focused = '';
+  h.nodes().find(node => node.type === 'article').props.ref.current = {
+    querySelector: selector => ({ focus() { focused = selector; } }),
+  };
+  await h.click('Edit');
+  assert.equal(focused, 'textarea');
+  await h.click('Cancel');
+  assert.equal(focused, '.memory-profile-edit');
+}));
+
+
+test('profile save disables fields, cancel and version selection, and rejects duplicate activation', () => {
+  const pending = deferred();
+  return run({ sessionId: 'assistant', profileOnly: true, documents: [profileVersion('v1', 1, 0)],
+    intercept: (args, respond) => args.action === 'profileSave' ? pending.promise.then(() => respond(args)) : undefined,
+  }, async h => {
+    await h.click('Edit');
+    await h.change('Personal background', 'Saved once');
+    const save = h.button('Save');
+    save.props.onClick();
+    save.props.onClick();
+    await h.flush();
+    assert.equal(h.calls.filter(call => call.action === 'profileSave').length, 1);
+    assert.ok(h.button('Saving…').props.disabled);
+    assert.ok(h.button('Cancel').props.disabled);
+    assert.ok(versionField(h).props.disabled);
+    assert.ok(h.nodes().filter(node => node.type === 'Textarea').every(node => node.props.disabled));
+    h.props.refreshKey = 1;
+    await h.flush();
+    pending.resolve();
+    await h.flush();
+    assert.equal(h.reading(), 'Saved once');
+    assert.ok(!h.button('Edit').props.disabled);
+  });
+});
+
+test('intentionally empty saved chapters never fall back to legacy prose', () => run({
+  sessionId: 'assistant', profileOnly: true, documents: [profileVersion('v1', 1, 0)],
+  records: [fixture('legacy', { content: 'Legacy text must not reappear', profileSection: 'personal' })],
+}, async h => {
+  await h.click('Edit');
+  await h.change('Personal background', '');
+  await h.click('Save');
+  assert.equal(paragraphs(h).length, 0);
+  assert.equal(h.nodes().filter(node => node.props.className === 'memory-profile-section-empty').length, 5);
+  assert.equal(h.profileDocuments[0].sections.every(chapter => chapter.content === ''), true);
+}));
+
+test('missing historical document shows a retryable error instead of live-record fallback', () => run({
+  sessionId: 'assistant', profileOnly: true, documents: [profileVersion('v2', 2, 0), profileVersion('v1', 1, 0)],
+  intercept: args => args.action === 'profileDocument' && args.versionId === 'v1' ? { document: null } : undefined,
+}, async h => {
+  await h.change('Version history', 'v1');
+  assert.equal(paragraphs(h).length, 0);
+  assert.ok(h.button('Edit').props.disabled);
+  assert.ok(h.nodes().some(node => node.props.role === 'alert'));
+  assert.equal(h.nodes().some(node => node.type === 'footer'), false);
+  await h.click('Retry');
+  assert.equal(h.reading(), 'Current chapter prose');
 }));
