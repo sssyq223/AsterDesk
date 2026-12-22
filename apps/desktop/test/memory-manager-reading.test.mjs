@@ -414,7 +414,7 @@ test('assistant profile lists active global records across sources, with edit, d
   await h.click('Personal profile');
   assert.equal(h.rows().length, 0);
   assert.equal(h.nodes().filter(n => n.type === 'Markdown').length, 2);
-  assert.ok(h.nodes().some(n => n.type === 'dd' && /Rule pending/.test(h.text(n))));
+  assert.ok(h.nodes().some(n => n.type === 'footer' && /Rule pending/.test(h.text(n))));
 }));
 
 test('profile includes this assistant focus and discussion without promoting them to global facts', () => run({
@@ -435,12 +435,14 @@ test('profile includes this assistant focus and discussion without promoting the
   assert.equal(request.scope, undefined);
   const passages = () => h.nodes().filter(n => n.type === 'Markdown').map(n => n.props.source);
   assert.deepEqual(passages(), ['Use concise replies.', 'Discussing AsterDesk.', 'Discussing Companion Orb.', 'Discussing AI job search.', 'Discussed iOS and App Store.']);
-  const activity = h.nodes().find(n => n.props.className === 'memory-profile-entry' && h.text(n).includes('Rule store'));
-  assert.ok(activity);
-  assert.match(h.text(activity), /Session memory/);
-  assert.ok(!h.text(activity).includes('ConfirmedYes'));
   const within = node => Array.isArray(node) ? node.flatMap(within)
     : node && typeof node === 'object' ? [node, ...within(node.props?.children)] : [];
+  const activity = h.nodes().find(n => n.props.className === 'memory-profile-entry'
+    && within(n).some(child => child.type === 'Markdown' && child.props.source === 'Discussed iOS and App Store.'));
+  assert.ok(activity);
+  const sources = h.nodes().find(n => n.type === 'footer');
+  assert.match(h.text(sources), /Session memory/);
+  assert.ok(!h.text(sources).includes('ConfirmedYes'));
   within(activity).find(n => n.type === 'Button' && h.text(n) === 'Edit').props.onClick();
   await h.flush();
   const sectionField = h.nodes().find(n => n.type === 'select' && n.props['aria-label'] === translate('memoryManager.profileSection'));
@@ -680,4 +682,29 @@ test('profile search, refresh and edit cancellation return the complete document
   assert.equal(h.nodes().filter(n => n.type === 'Markdown').length, 1);
   await h.click('Refresh');
   assert.equal(h.reading(), 'Passage 60');
+}));
+
+
+test('profile keeps provenance in one closed footer and preserves paragraph editing', () => run({
+  sessionId: 'assistant', settings: { assistant: true },
+  records: [fixture('personal', { scope: 'global', scopeKey: '', kind: 'fact', profileSection: 'personal', content: 'Uses an iPhone.' }),
+    fixture('focus', { scope: 'session', scopeKey: 'assistant', kind: 'fact', profileSection: 'current_focus', content: 'Exploring iOS distribution.' })],
+}, async h => {
+  await h.click('Personal profile');
+  const disclosures = h.nodes().filter(n => n.type === 'details');
+  assert.equal(disclosures.length, 1);
+  assert.ok(!disclosures[0].props.open);
+  const footer = h.nodes().find(n => n.type === 'footer');
+  assert.ok(footer);
+  assert.ok(h.text(footer).includes('Rule personal'));
+  assert.ok(h.text(footer).includes('Rule focus'));
+  assert.ok(!h.text(footer).includes('Confirmed'));
+  const entry = h.nodes().find(n => n.props.className === 'memory-profile-entry');
+  assert.equal(entry.props.children[0].props.children.props.source, 'Uses an iPhone.');
+  entry.props.children[1].props.children.props.onClick();
+  await h.flush();
+  await h.change('Content', 'Uses an iPhone for reading.');
+  await h.click('Save');
+  assert.equal(h.calls.find(call => call.action === 'update').revision, 1);
+  assert.ok(h.nodes().some(n => n.type === 'Markdown' && n.props.source === 'Uses an iPhone for reading.'));
 }));

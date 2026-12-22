@@ -789,9 +789,12 @@ scopes; it does not classify old records by inferred meaning or move data.
   recent-activity facts; never truncate the document to the list page. Pending
   global facts, other sessions and todos stay outside this view. Render stored
   content verbatim through Markdown, without model rewriting or reclassification.
-  Each passage retains an explicit edit action and optional source/record details
-  with origin, scope and timestamps. Session activity is labeled session memory,
-  not confirmed global information; global passages retain confirmation metadata.
+  Each passage retains an explicit edit action. One default-closed disclosure in
+  the document footer holds all source/record details with origin, scope, source
+  and timestamps; do not repeat provenance controls beneath each paragraph.
+  Session activity remains labeled session memory. Automatic global writes must
+  not be presented as user-confirmed. Evidence stays available through existing
+  record management, not in profile prose.
   Editing uses the existing revision-aware form; save/cancel returns to the document.
   Other categories keep the compact list and detail pane unchanged.
 - Saved content opens in Markdown reading mode. Editing is explicit; cancelling

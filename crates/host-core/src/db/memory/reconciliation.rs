@@ -357,7 +357,19 @@ impl Database {
                 continue;
             }
             *count += 1;
-            let entity_id = if candidate.scope == "global" && source_kind != "preference" {
+            // Only validated original-user background facts bypass confirmation here.
+            // Project-memory evidence remains restricted to session-local dynamics.
+            let automatic_profile_fact = candidate.kind == "fact"
+                && matches!(
+                    profile_section.as_deref(),
+                    Some("work_learning" | "personal")
+                )
+                && candidate.evidence_source.is_none()
+                && message_id.is_some();
+            let entity_id = if candidate.scope == "global"
+                && source_kind != "preference"
+                && !automatic_profile_fact
+            {
                 let record = self.memory_candidate_create(
                     session_id,
                     &candidate.scope,

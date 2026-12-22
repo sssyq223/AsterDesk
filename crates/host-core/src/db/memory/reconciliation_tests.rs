@@ -206,7 +206,14 @@ fn reconciliation_rolls_back_records_candidates_origins_provenance_and_audit() {
     let mut fact = candidate("global");
     fact["kind"] = json!("fact");
     fact["profileSection"] = json!("personal");
-    let input = request(vec![candidate("session"), fact, candidate("global")]);
+    let mut decision = candidate("global");
+    decision["kind"] = json!("decision");
+    let input = request(vec![
+        candidate("session"),
+        fact,
+        decision,
+        candidate("global"),
+    ]);
     assert!(db.memory_reconcile_compaction(&input).is_err());
     for table in ["memory_records", "memory_candidates", "memory_origins"] {
         assert_eq!(
@@ -313,7 +320,7 @@ fn reconciliation_accepts_unknown_or_omitted_date_precision_without_a_date() {
 }
 
 #[test]
-fn reconciliation_five_profile_sections_survive_confirmation_and_restart() {
+fn reconciliation_five_profile_sections_preserve_uncertainty_and_confirmation_boundaries() {
     let (dir, db) = fixture();
     let sections = [
         "work_learning",
@@ -342,8 +349,8 @@ fn reconciliation_five_profile_sections_survive_confirmation_and_restart() {
     batch.push(preference);
     let result = db.memory_reconcile_compaction(&request(batch)).unwrap();
     assert_eq!(result["rejected"], 0);
-    assert_eq!(result["saved"], 1);
-    assert_eq!(result["candidates"], 4);
+    assert_eq!(result["saved"], 3);
+    assert_eq!(result["candidates"], 2);
     assert_eq!(result["duplicates"], 0);
     let preference_id = result["ids"][4].as_str().unwrap();
     assert_eq!(
@@ -367,11 +374,21 @@ fn reconciliation_five_profile_sections_survive_confirmation_and_restart() {
     let db = Database::open_in_dir(dir.path()).unwrap();
     for (i, section) in sections.iter().enumerate() {
         let id = result["ids"][i].as_str().unwrap();
-        assert!(db.memory_get(id, false).unwrap().is_none());
         let origin = db.memory_compaction_source(id).unwrap().unwrap();
         assert_eq!(origin["profileSection"], *section);
         assert_eq!(origin["evidence"], evidence[i]);
         assert_eq!(origin["uncertain"], true);
+        if i < 2 {
+            let saved = db.memory_get(id, false).unwrap().unwrap();
+            assert_eq!(saved.profile_section.as_deref(), Some(*section));
+            assert_eq!(saved.kind, "fact");
+            assert_eq!(saved.status, "waiting");
+            assert_eq!(saved.confidence, Some(0.9));
+            assert_eq!(saved.source, SOURCE);
+            assert!(db.memory_candidate_get(id).unwrap().is_none());
+            continue;
+        }
+        assert!(db.memory_get(id, false).unwrap().is_none());
         assert_eq!(
             db.memory_candidate_get(id).unwrap().unwrap().confidence,
             Some(0.9)
@@ -483,16 +500,23 @@ fn reconciliation_excludes_tool_and_agent_session_communication_evidence() {
         "Agent-turn evidence",
     ]
     .into_iter()
-    .map(|e| {
-        let mut c = candidate("global");
-        c["evidence"] = json!(e);
-        c
+    .flat_map(|e| {
+        [None, Some("work_learning"), Some("personal")].map(|section| {
+            let mut c = candidate("global");
+            c["evidence"] = json!(e);
+            if let Some(section) = section {
+                c["kind"] = json!("fact");
+                c["profileSection"] = json!(section);
+            }
+            c
+        })
     })
     .collect();
     let result = db.memory_reconcile_compaction(&request(invalid)).unwrap();
-    assert_eq!(result["rejected"], 5);
+    assert_eq!(result["rejected"], 15);
     assert_eq!(result["saved"], 0);
-    assert_eq!(result["rejectionReasons"]["invalid_evidence"], 5);
+    assert_eq!(result["candidates"], 0);
+    assert_eq!(result["rejectionReasons"]["invalid_evidence"], 15);
 }
 
 #[test]
@@ -500,7 +524,6 @@ fn reconciliation_counts_duplicates_and_retains_rejection_across_checkpoints() {
     let (_dir, db) = fixture();
     let mut fact = candidate("global");
     fact["kind"] = json!("fact");
-    fact["profileSection"] = json!("personal");
     let first = db
         .memory_reconcile_compaction(&request(vec![
             fact.clone(),
@@ -608,4 +631,103 @@ fn reconciliation_legacy_open_item_remains_waiting_after_confirmation() {
         )
         .unwrap();
     assert_eq!(stored, None);
+}
+
+#[test]
+fn reconciliation_background_facts_require_original_user_evidence() {
+    let (_dir, db) = fixture();
+    for section in ["work_learning", "personal"] {
+        let mut values = Vec::new();
+        for evidence in [
+            "",
+            "Absent",
+            "Foreign evidence",
+            "Future evidence",
+            "Not a user preference",
+        ] {
+            values.push(
+                json!({"scope":"global","kind":"fact","profileSection":section,
+                "title":"Background","content":"A background fact.","evidence":evidence}),
+            );
+        }
+        values.push(
+            json!({"scope":"global","kind":"fact","profileSection":section,
+            "title":"Missing evidence","content":"A background fact."}),
+        );
+        for reference in [Value::Null, json!({"memoryId":"forged","revision":1})] {
+            values.push(
+                json!({"scope":"global","kind":"fact","profileSection":section,
+                "title":"Forged source","content":"A background fact.",
+                "evidence":"Use concise replies.","evidenceSource":reference}),
+            );
+        }
+        let result = db.memory_reconcile_compaction(&request(values)).unwrap();
+        assert_eq!(result["rejected"], 8);
+        assert_eq!(result["saved"], 0);
+        assert_eq!(result["candidates"], 0);
+    }
+}
+
+#[test]
+fn reconciliation_does_not_autoaccept_existing_pending_profile_facts() {
+    let (dir, db) = fixture();
+    let mut values = Vec::new();
+    let mut pending_ids = Vec::new();
+    for section in ["work_learning", "personal"] {
+        let mut fact = candidate("global");
+        fact["kind"] = json!("fact");
+        fact["title"] = json!(section);
+        fact["profileSection"] = json!(section);
+        let pending = db
+            .memory_candidate_create(
+                "assistant",
+                "global",
+                "",
+                section,
+                fact["content"].as_str().unwrap(),
+                "fact",
+                SOURCE,
+                None,
+            )
+            .unwrap();
+        db.conn()
+            .execute(
+                "INSERT INTO kv(ns,key,value_json,updated_at) VALUES(?1,?2,?3,1)",
+                params![
+                    PROVENANCE_NS,
+                    pending.id,
+                    json!({"profileSection":section}).to_string()
+                ],
+            )
+            .unwrap();
+        pending_ids.push(pending.id);
+        values.push(fact);
+    }
+    drop(db);
+    let db = Database::open_in_dir(dir.path()).unwrap();
+    let result = db.memory_reconcile_compaction(&request(values)).unwrap();
+    assert_eq!(result["duplicates"], 2);
+    assert_eq!(result["saved"], 0);
+    assert_eq!(result["candidates"], 0);
+    for id in pending_ids {
+        assert_eq!(
+            db.memory_candidate_get(&id).unwrap().unwrap().status,
+            "pending"
+        );
+        assert!(db.memory_get(&id, false).unwrap().is_none());
+        assert_eq!(
+            db.memory_compaction_source(&id)
+                .unwrap()
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+    assert_eq!(
+        db.memory_manage(&json!({"action":"list","profileSessionId":"assistant"}))
+            .unwrap()["total"],
+        0
+    );
 }
