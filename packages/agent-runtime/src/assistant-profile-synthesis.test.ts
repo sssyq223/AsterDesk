@@ -16,15 +16,40 @@ const hostContext = { version: 1 as const, existingProfile: [oldProfile], source
 const draft = (chapters: Record<string, unknown[]> = {}, openItems: unknown[] = []) => ({
   chapters: { work_learning: [], personal: [], stable_preferences: [], current_focus: [], recent_activity: [], ...chapters }, openItems,
 });
-const topic = (title: string, evidence: string) => ({ title, content: title, evidence, scope: "session", kind: "fact" });
+const topic = (title: string, evidence: string, scope = "session") => ({ title, content: title, evidence, scope, kind: "fact" });
 function fixture(output: unknown) {
-  const complete = vi.fn<Models["completeSimple"]>(async () => ({ role: "assistant", api: model.api,
-    provider: model.provider, model: model.id, content: [{ type: "text", text: JSON.stringify(output) }],
-    stopReason: "stop", timestamp: 1, usage } satisfies AssistantMessage));
-  return { complete, binding: { model, sessionId: "fixture", models: { completeSimple: complete } as unknown as Models,
+  const message = (text: string): AssistantMessage => ({ role: "assistant", api: model.api, provider: model.provider,
+    model: model.id, content: [{ type: "text", text }], stopReason: "stop", timestamp: 1, usage } satisfies AssistantMessage);
+  const complete = vi.fn<Models["completeSimple"]>(async () => message(JSON.stringify(output)));
+  return { complete, message, binding: { model, sessionId: "fixture", models: { completeSimple: complete } as unknown as Models,
     provider: { id: "fixture", name: "Fixture", modelId: "fixture", apiKey: "fixture-only", supportsReasoning: false,
       supportedThinkingLevels: ["off" as const] } } };
 }
+it("rejects the legacy candidate array instead of silently omitting chapter assignment", async () => {
+  const f = fixture(draft());
+  f.complete.mockResolvedValue(f.message(JSON.stringify([{ ...topic("Unrouted discussion", "I am discussing iOS today.") }])));
+  const result = await generateAssistantProfile({ binding: f.binding, messages: [user("I am discussing iOS today.")] }, new AbortController().signal);
+  expect(result.candidates).toEqual([]);
+  expect(result.diagnostics?.reasons).toMatchObject({ invalid_candidate: 1 });
+});
+
+it("normalizes misplaced dynamic fact scope and admits only evidenced openItems", async () => {
+  const pending = "Please follow up before release.";
+  const unsupported = "An old reminder from quoted history.";
+  const f = fixture(draft({
+    recent_activity: [{ ...topic("App Store discussion", "I am discussing the App Store.", "global") }],
+  }, [
+    { ...topic("Open release task", pending, "global"), kind: "open_item" },
+    { ...topic("False old task", unsupported, "global"), kind: "open_item" },
+  ]));
+  const result = await generateAssistantProfile({ binding: f.binding,
+    messages: [user(`I am discussing the App Store. ${pending}`)] }, new AbortController().signal);
+  expect(result.candidates).toEqual([
+    expect.objectContaining({ scope: "session", kind: "fact", profileSection: "recent_activity" }),
+    expect.objectContaining({ scope: "global", kind: "open_item", evidence: pending }),
+  ]);
+  expect(result.diagnostics).toMatchObject({ rejectedCandidates: 1, reasons: { invalid_evidence: 1 } });
+});
 
 it("synthesizes all chapter topics before enforcing admission quotas, with count-only loss diagnostics", async () => {
   const topics = Array.from({ length: 7 }, (_, i) => topic(`Topic ${i}`, `I focus on ${i}.`));
@@ -40,15 +65,22 @@ it("synthesizes all chapter topics before enforcing admission quotas, with count
   expect(JSON.stringify(result.diagnostics)).not.toContain("Topic 0");
 });
 
-it("uses authorized memory references only for dynamic chapters and does not turn the old profile into evidence", async () => {
+it("routes chapter facts to their proper scope while allowing global-source decisions to stay confirmable", async () => {
   const referenced = { ...topic("Companion Orb fix", "The duplicate bubble fix was verified"), evidenceSource: { memoryId: source.id, revision: 3 } };
-  const invalidBackground = { ...referenced, scope: "global", title: "Expert developer" };
-  const f = fixture(draft({ recent_activity: [referenced], work_learning: [invalidBackground],
+  const misplacedDynamicFact = { ...topic("iOS focus", "I am discussing iOS today.", "global"), title: "iOS focus" };
+  const globalDecision = { ...topic("Publish gate", "Require tests before release.", "global"), kind: "decision" };
+  const f = fixture(draft({ recent_activity: [referenced, misplacedDynamicFact],
+    current_focus: [globalDecision], work_learning: [{ ...referenced, scope: "global", title: "Expert developer" }],
     stable_preferences: [{ ...topic("Concise", oldProfile.content), scope: "global", kind: "preference",
       evidenceSource: { memoryId: oldProfile.id, revision: 2 } }] }));
-  const result = await generateAssistantProfile({ binding: f.binding, messages: [user("What changed?")], context: hostContext }, new AbortController().signal);
-  expect(result.candidates).toEqual([expect.objectContaining({ ...referenced, profileSection: "recent_activity" })]);
-  expect(result.diagnostics).toMatchObject({ rawCandidates: 3, sourceRecords: 1, existingProfileRecords: 1,
+  const result = await generateAssistantProfile({ binding: f.binding,
+    messages: [user("What changed? I am discussing iOS today. Require tests before release.")], context: hostContext }, new AbortController().signal);
+  expect(result.candidates).toEqual([
+    expect.objectContaining({ title: "Publish gate", kind: "decision", scope: "global", profileSection: "current_focus" }),
+    expect.objectContaining({ ...referenced, profileSection: "recent_activity" }),
+    expect.objectContaining({ title: "iOS focus", scope: "session", profileSection: "recent_activity" }),
+  ]);
+  expect(result.diagnostics).toMatchObject({ rawCandidates: 5, sourceRecords: 1, existingProfileRecords: 1,
     rejectedCandidates: 2, reasons: { invalid_evidence_source: 2 } });
   const sent = JSON.stringify(f.complete.mock.calls[0][1]);
   expect(sent).toContain(source.content);

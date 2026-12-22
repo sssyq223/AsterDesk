@@ -13,6 +13,15 @@ const model = {
   contextWindow: 256_000, maxTokens: 8_000, reasoning: false,
 } as Model<Api>;
 const summary = "Task T1, user corrected date. Draft only. Wait for the user's decision.";
+function profileDraft(topics: Array<Record<string, unknown>> = []) {
+  return JSON.stringify({ chapters: {
+    work_learning: topics.filter(item => item.profileSection === "work_learning"),
+    personal: topics.filter(item => item.profileSection === "personal"),
+    stable_preferences: topics.filter(item => item.profileSection === "stable_preferences"),
+    current_focus: topics.filter(item => item.profileSection === "current_focus"),
+    recent_activity: topics.filter(item => item.profileSection === "recent_activity"),
+  }, openItems: topics.filter(item => item.kind === "open_item") });
+}
 function reply(text = summary): AssistantMessage {
   return {
     role: "assistant", api: model.api, provider: model.provider, model: model.id,
@@ -67,7 +76,7 @@ describe("personal assistant compaction", () => {
     f.complete.mockImplementation(async (_model, context) => {
       if (!context.systemPrompt?.includes("five-chapter")) return reply(summary);
       expect(prompt(context)).toContain(source.content);
-      return reply(JSON.stringify([{ scope:"session",kind:"fact",profileSection:"recent_activity",
+      return reply(profileDraft([{ scope:"session",kind:"fact",profileSection:"recent_activity",
         title:"Project progress",content:"The project advanced.",evidence:source.content,
         evidenceSource:{memoryId:source.id,revision:source.revision} }]));
     });
@@ -121,7 +130,7 @@ describe("personal assistant compaction", () => {
       title: "iOS App Store", content: "Recently discussed iOS App Store review", evidence: quote };
     const unsupported = { ...candidate, title: "Invented company", evidence: "I own an iOS company." };
     complete.mockImplementation(async (_model, context) => reply(context.systemPrompt?.includes("five-chapter")
-      ? JSON.stringify([candidate, unsupported]) : "Current checkpoint."));
+      ? profileDraft([candidate, unsupported]) : "Current checkpoint."));
     if (mode !== "text") attachCache(input);
     if (mode === "downgrade") complete.mockResolvedValueOnce({ ...reply(), stopReason: "length" });
     const result = await buildContextCheckpoint(input, new AbortController().signal, "active_turn");

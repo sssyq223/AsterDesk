@@ -51,7 +51,7 @@ for (const mode of ["manual", "background", "sources"]) {
       assert.ok(sourceRecord);
       const snapshot = await host.call("memory.assistantProfileContext", {sessionId});
       assert.ok(snapshot.sources.some(record => record.id === sourceRecord.id), "Host snapshot includes eligible project source");
-      submittedCandidates.push({scope:"session",kind:"fact",profileSection:"current_focus",title:"Authorized project focus",
+      submittedCandidates.push({scope:"session",kind:"fact",profileSection:"recent_activity",title:"Authorized project focus",
         content:"The project reached an implementation milestone.",evidence:sourceQuote,
         evidenceSource:{memoryId:sourceRecord.id,revision:sourceRecord.revision}});
     }
@@ -134,13 +134,13 @@ for (const mode of ["manual", "background", "sources"]) {
     assert.equal(checkpoint.summary, "User background and current goals.");
     assert.equal(checkpoint.details.assistantProfileExtraction.status, "completed", JSON.stringify({mode,profile:checkpoint.details.assistantProfileExtraction}));
     assert.deepEqual(checkpoint.details.assistantMemoryReconciliation,
-      { status: "saved", counts: { saved: 6 + sourceCount, candidates: 4, duplicates: 0, rejected: 0 } });
+      { status: "saved", counts: { saved: 8 + sourceCount, candidates: 2, duplicates: 0, rejected: 0 } });
     const before = await host.call("memory.manage", { action: "list" });
-    assert.equal(before.memories.length, 6 + sourceCount * 2);
-    assert.equal(before.candidates.length, 4);
+    assert.equal(before.memories.length, 8 + sourceCount * 2);
+    assert.equal(before.candidates.length, 2);
     const profileBefore = await host.call("memory.manage", { action: "list", profileSessionId: sessionId });
-    assert.equal(profileBefore.memories.length, 5 + sourceCount, "Preference and this assistant's four discussions are visible before global confirmation");
-    assert.deepEqual(profileBefore.memories.filter(item => item.scope === "session").map(item => item.content).sort(), [...discussions, ...(sourceCount ? ["The project reached an implementation milestone."] : [])].sort());
+    assert.equal(profileBefore.memories.length, 7 + sourceCount, "Preference, routed chapter facts and this assistant's discussions appear before global confirmation");
+    assert.deepEqual(profileBefore.memories.filter(item => item.scope === "session").map(item => item.content).sort(), [...discussions, evidence[3], evidence[4], ...(sourceCount ? ["The project reached an implementation milestone."] : [])].sort());
     assert.ok(profileBefore.memories.every(item => item.kind !== "decision"), "Todos remain outside the profile");
     const replay = await proxy.call("memory.compactionReconcile", { sessionId, checkpointId: checkpoint.id,
       throughMessageId: checkpoint.throughMessageId, candidates: checkpoint.details.assistantMemoryCandidates });
@@ -180,7 +180,7 @@ for (const mode of ["manual", "background", "sources"]) {
       after.memories.map((item) => [item.id, item.updatedAt]).sort());
     const restoredProfile = await host.call("memory.manage", { action: "list", profileSessionId: sessionId });
     assert.deepEqual(restoredProfile.memories.map(item => item.id).sort(), profileAfter.memories.map(item => item.id).sort());
-    results.push({ mode, saved: 6 + sourceCount, pending: 4, duplicate: 10 + sourceCount, profileBeforeConfirmation: 5 + sourceCount, profileAfterConfirmation: 9 + sourceCount, confirmedSections: 5, restored: 10 + sourceCount * 2 });
+    results.push({ mode, saved: 8 + sourceCount, pending: 2, duplicate: 10 + sourceCount, profileBeforeConfirmation: 7 + sourceCount, profileAfterConfirmation: 9 + sourceCount, confirmedSections: 5, restored: 10 + sourceCount * 2 });
     const restoredContext = await host.call("session.getContext", { id: sessionId });
     assert.equal(restoredContext.session.compaction.id, checkpoint.id);
     assert.equal(restoredContext.session.compaction.summary, checkpoint.summary);

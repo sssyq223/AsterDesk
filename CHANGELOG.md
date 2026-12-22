@@ -8,6 +8,11 @@
   diagnostics distinguish draft coverage, validation loss and write quotas.
   Project records can support session dynamics only, never personal background or
   global preferences; stale/revoked evidence is rechecked by Host.
+- Route `current_focus` and `recent_activity` facts to session scope even when a
+  model draft labels them global, keeping current discussions visible without
+  bypassing evidence checks or creating confirmation-only biography records.
+  Restrict separate open items to explicitly requested unresolved actions and
+  reject legacy candidate arrays that have no chapter assignment.
 
 - Extract the assistant's five-section profile independently from original
   conversation alongside continuation compaction, with tools disabled, shared

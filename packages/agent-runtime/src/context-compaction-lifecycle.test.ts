@@ -23,6 +23,15 @@ function response(text = "Complete fixture summary"): Response {
 }
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { vi.useRealTimers(); for (const close of cleanups.splice(0)) await close(); vi.restoreAllMocks(); });
+function profileDraft<T extends { profileSection?: string; kind?: string }>(topics: T[] = []) {
+  return JSON.stringify({ chapters: {
+    work_learning: topics.filter(item => item.profileSection === "work_learning"),
+    personal: topics.filter(item => item.profileSection === "personal"),
+    stable_preferences: topics.filter(item => item.profileSection === "stable_preferences"),
+    current_focus: topics.filter(item => item.profileSection === "current_focus"),
+    recent_activity: topics.filter(item => item.profileSection === "recent_activity"),
+  }, openItems: topics.filter(item => item.kind === "open_item") });
+}
 
 function actor(kind: "main" | "child", options: {
   summary?: () => Promise<Response>; profile?: () => Promise<Response>; persist?: () => Promise<void>; assistant?: boolean; input?: string;
@@ -38,7 +47,7 @@ function actor(kind: "main" | "child", options: {
     api: model.api, provider: model.provider, model: model.id, stopReason: "stop", usage, timestamp: 2 }));
   vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) =>
     String(init?.body).includes("five-chapter personal assistant profile")
-      ? options.profile?.() ?? Promise.resolve(response("[]"))
+      ? options.profile?.() ?? Promise.resolve(response(profileDraft()))
       : options.summary?.() ?? Promise.resolve(response()));
   const writes: ContextCompactionRecord[] = [];
   if (kind === "child") {
@@ -101,7 +110,7 @@ describe.each(["manual", "background"] as const)("assistant %s reconciliation us
     const reconcile = vi.fn(async () => ({ ok: true, ...counts }));
     const f = actor("main", { assistant: true, input, reconcile,
       summary: async () => response("User background and reply style."),
-      profile: async () => response(JSON.stringify(candidates)) });
+      profile: async () => response(profileDraft(candidates)) });
     await compact(f);
     expect(reconcile).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "fixture-session",
       checkpointId: f.writes[0].id, throughMessageId: f.writes[0].throughMessageId,
@@ -126,7 +135,7 @@ describe.each(["manual", "background"] as const)("assistant %s reconciliation us
     const f = actor("main", { assistant: true, input,
       reconcile: async () => { throw new Error("Private text must never be copied into diagnostics"); },
       summary: async () => response("Continue normally."),
-      profile: async () => response(JSON.stringify(candidates)) });
+      profile: async () => response(profileDraft(candidates)) });
     await compact(f);
     expect(f.writes[0].summary).toBe("Continue normally.");
     expect(f.writes[0].details).toMatchObject({ assistantMemoryReconciliation: { status: "failed", error: "rpc_failed" } });
@@ -175,7 +184,7 @@ describe.each(["manual", "background"] as const)("assistant %s reconciliation us
     await f.stop();
     expect(calls.every(([, init]) => init?.signal?.aborted)).toBe(true);
     summary.resolve(response("CONTINUATION OUTPUT"));
-    profile.resolve(response(JSON.stringify(candidates)));
+    profile.resolve(response(profileDraft(candidates)));
     await pending;
     await Promise.resolve(); await Promise.resolve();
     expect(f.writes).toHaveLength(0);
@@ -185,7 +194,7 @@ describe.each(["manual", "background"] as const)("assistant %s reconciliation us
   it("records an empty extraction as unchanged without calling the Host writer", async () => {
     const reconcile = vi.fn();
     const f = actor("main", { assistant: true, input, reconcile,
-      summary: async () => response("No new information."), profile: async () => response("[]") });
+      summary: async () => response("No new information."), profile: async () => response(profileDraft()) });
     await compact(f);
     expect(reconcile).not.toHaveBeenCalled();
     expect(f.writes[0].details).toMatchObject({ assistantMemoryReconciliation: { status: "unchanged",
@@ -205,12 +214,12 @@ it("manual /compact submits current focus and recent discussion alongside prefer
   const reconcile = vi.fn(async () => ({ ok: true, saved: 5, candidates: 0, duplicates: 0, rejected: 0 }));
   const f = actor("main", { assistant: true, input: quotes.join("\n"), reconcile,
     summary: async () => response("Current focus and discussion."),
-    profile: async () => response(JSON.stringify(candidates)) });
+    profile: async () => response(profileDraft(candidates)) });
   if (!f.runtime) throw Error("Expected main runtime");
   await f.runtime.compactManually();
   expect(f.writes).toHaveLength(1);
   expect(reconcile).toHaveBeenCalledWith(expect.objectContaining({
-    checkpointId: f.writes[0].id, candidates: candidates.map((item) => expect.objectContaining(item)),
+    checkpointId: f.writes[0].id, candidates: expect.arrayContaining(candidates.map((item) => expect.objectContaining(item))),
   }));
   expect(f.writes[0].summary).not.toContain("durable_memory");
   const request = String(vi.mocked(globalThis.fetch).mock.calls.find(([, options]) => String(options?.body).includes("five-chapter"))?.[1]?.body);

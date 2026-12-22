@@ -62,25 +62,30 @@ Long-term profile records use five extraction and display sections:
 `recent_activity`. Natural user statements qualify without a request to remember
 them. The extraction protocol includes `fact` and optional `profileSection`;
 background facts use the first two sections, preferences use `stable_preferences`,
-and facts/decisions may use the last two. Empty sections stay empty. Host validates
-kind/section/scope compatibility and copies section/provenance on confirmation.
-Older candidates without sections remain compatible.
+and current-focus/recent-activity facts are session-local. Decisions may use
+those dynamic sections but remain global confirmation candidates. Empty sections
+stay empty. Host validates kind/section/scope compatibility and copies
+section/provenance on confirmation. Legacy top-level candidate arrays are
+rejected because they cannot preserve chapter assignment.
 
 Candidates require exact original-user evidence, not archives, worker messages,
 tool output or assistant summaries. Unstated event dates remain unknown.
-Unfinished tasks remain independent `open_item` entries, without profile sections.
-Global preferences save directly; ALL other global candidates, including
-background facts, require confirmation. This avoids turning a richer profile
-into implicit consent to save arbitrary global facts.
+Unfinished tasks remain independent `open_item` entries, without profile sections;
+only explicitly unresolved user-requested actions qualify, not old reminders or
+assistant suggestions. Global preferences save directly; ALL other global
+candidates, including background facts and decisions, require confirmation. This
+avoids turning a richer profile into implicit consent to save arbitrary global
+facts.
 
-Current focus and recent activity also have a narrow session-local projection:
+Current focus and recent activity use the narrow session-local projection:
 `scope=session`, `kind=fact`, with either dynamic section, backed by the
-assistant's original user messages. This records what the user is discussing,
-not a global biography or proof of project ownership. User statements about a
-project qualify. Authorized project/daily records may additionally support only
-project-state dynamics through the versioned source-reference path below;
-unversioned worker reports and previews remain context only.
-The projection never upgrades a fact to global scope or bypasses confirmation.
+assistant's original user messages. Runtime normalizes dynamic facts into this
+lane even if the model labels them global, so they appear in the active profile
+without becoming global biography or bypassing evidence validation. User
+statements about a project qualify. Authorized project/daily records may
+additionally support only project-state dynamics through the versioned
+source-reference path below; unversioned worker reports and previews remain
+context only.
 
 Profile extraction uses an independent tools-free provider request alongside
 continuation compaction, from the same frozen original pre-compaction messages.
