@@ -19,6 +19,8 @@ export const zhTW = {
     profileVersionHelp: "壓縮產生 v1.0、v2.0；手動編輯產生 v1.1、v1.2。首次壓縮前，手動編輯從 v0.1 開始。",
     profileLegacy: "尚無文件版本，目前顯示既有記憶記錄。",
     profileEditorHelp: "以 Markdown 編輯全部五個章節。每章最多 {{chapterLimit}} 字，全文最多 {{totalLimit}} 字。",
+    profileInlineHelp: "連按兩下章節內文編輯。Enter 或點擊空白處儲存，Shift+Enter 換行，Esc 取消。",
+    profileEditChapter: "編輯{{chapter}}",
     profileChapterCount: "{{count}} / {{limit}} 字",
     profileTooLong: "內容過長：每章不得超過 20,000 字，全文不得超過 80,000 字。",
     profileSaveFailed: "儲存失敗，草稿已保留。如果已有新版本，請取消編輯並重新整理最新版本後再編輯。",

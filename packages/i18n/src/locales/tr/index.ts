@@ -20,6 +20,8 @@ export const tr = {
     profileVersionHelp: "Sıkıştırmalar v1.0, v2.0; elle düzenlemeler v1.1, v1.2 oluşturur. İlk sıkıştırmadan önce elle düzenlemeler v0.1 ile başlar.",
     profileLegacy: "Henüz belge sürümü yok. Güncel bellek kayıtları gösteriliyor.",
     profileEditorHelp: "Beş bölümü Markdown ile düzenleyin. Bölüm başına {{chapterLimit}}, toplam {{totalLimit}} karakter sınırı.",
+    profileInlineHelp: "Düzenlemek için bölüme çift tıklayın. Enter veya dışarıya tıklama kaydeder; Shift+Enter yeni satır ekler; Esc iptal eder.",
+    profileEditChapter: "{{chapter}} bölümünü düzenle",
     profileChapterCount: "{{count}} / {{limit}} karakter",
     profileTooLong: "Profil çok uzun. Her bölümü 20.000, toplamı 80.000 karaktere indirin.",
     profileSaveFailed: "Kaydedilemedi. Taslağınız korundu. Yeni bir sürüm varsa iptal edip düzenlemeden önce güncel sürümü yeniden yükleyin.",

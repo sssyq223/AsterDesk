@@ -17,6 +17,8 @@ export const en = {
     profileVersionHelp: "Compactions create v1.0, v2.0; manual edits create v1.1, v1.2. Before the first compaction, manual edits start at v0.1.",
     profileLegacy: "No document version yet. Showing current memory records.",
     profileEditorHelp: "Edit all five chapters in Markdown. Limit: {{chapterLimit}} characters per chapter, {{totalLimit}} in total.",
+    profileInlineHelp: "Double-click a chapter to edit. Enter or click outside to save; Shift+Enter for a new line; Esc to cancel.",
+    profileEditChapter: "Edit {{chapter}}",
     profileChapterCount: "{{count}} / {{limit}} characters",
     profileTooLong: "The profile is too long. Shorten chapters to 20,000 characters each and 80,000 in total.",
     profileSaveFailed: "Could not save. Your draft is preserved. If another version was saved, cancel and reload the latest before editing again.",

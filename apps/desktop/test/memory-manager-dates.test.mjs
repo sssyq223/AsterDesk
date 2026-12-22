@@ -115,7 +115,7 @@ async function run({ records = [fixture()], candidates = [], entries = [], local
     }
   };
   const h = {
-    nodes, calls, t,
+    nodes, calls, t, flush,
     rows: () => nodes().filter(node => String(node.props.className).split(" ").includes("memory-manager-row")),
     facts: () => nodes().find(node => node.type === "dl" && node.props.className === "memory-manager-facts"),
     async click(label) {
@@ -212,9 +212,12 @@ test("personal profile opens as one complete five-section document", () => {
     assert.equal(walk(document).filter(node => node.type === "Markdown").length, 5);
     assert.ok(!h.nodes().some(node => node.props.className === "memory-manager-pages"));
     await h.click("Edit");
-    assert.equal(h.nodes().filter(node => node.type === "Textarea").length, 5);
-    await h.change("Current focus", "Focus on reliable dates.");
-    await h.click("Cancel");
+    const inputs = h.nodes().filter(node => node.type === "Textarea");
+    assert.equal(inputs.length, 1, "only the active chapter is editable");
+    await h.change("Work and learning background", "Focus on reliable dates.");
+    inputs[0].props.onKeyDown({ key: "Escape", nativeEvent: { isComposing: false }, preventDefault() {}, stopPropagation() {} });
+    await h.flush();
+    assert.equal(h.nodes().filter(node => node.type === "Textarea").length, 0);
     assert.equal(h.rows().length, 0);
     assert.ok(h.nodes().some(node => node.type === "time" && node.props.dateTime === new Date(updatedAt).toISOString()));
     assert.ok(h.nodes().some(node => text(node).includes("Original evidence")));

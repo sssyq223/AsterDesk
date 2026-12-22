@@ -19,6 +19,8 @@ export const zhCN = {
     profileVersionHelp: "压缩生成 v1.0、v2.0；手动编辑生成 v1.1、v1.2。首次压缩前，手动编辑从 v0.1 开始。",
     profileLegacy: "暂无文档版本，当前显示已有记忆记录。",
     profileEditorHelp: "以 Markdown 编辑全部五个章节。每章最多 {{chapterLimit}} 字，全文最多 {{totalLimit}} 字。",
+    profileInlineHelp: "双击章节正文编辑。回车或点击空白处保存，Shift+Enter 换行，Esc 取消。",
+    profileEditChapter: "编辑{{chapter}}",
     profileChapterCount: "{{count}} / {{limit}} 字",
     profileTooLong: "内容过长：每章不得超过 20,000 字，全文不得超过 80,000 字。",
     profileSaveFailed: "保存失败，草稿已保留。如果已有新版本，请取消编辑并刷新最新版本后再编辑。",

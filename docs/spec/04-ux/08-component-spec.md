@@ -789,8 +789,15 @@ scopes; it does not classify old records by inferred meaning or move data.
   recent-activity facts; never truncate the document to the list page. Pending
   global facts, other sessions and todos stay outside this view. Render stored
   content verbatim through Markdown, without model rewriting or reclassification.
-  A single top-right edit action opens all five chapter bodies together; save is
-  atomic and cancel discards the draft. One default-closed disclosure in the
+  Keep the document in preview mode. Double-click a chapter body (including an
+  empty placeholder) to edit it in place; other chapters remain in preview. The
+  top-right edit action and focusable chapter bodies also support keyboard entry.
+  Enter or blur saves; Shift+Enter inserts a newline; Esc cancels without closing
+  the manager. IME composition keys never save or cancel. No floating save/cancel
+  toolbar is shown. Save the complete five-chapter snapshot atomically, retaining
+  other chapter bodies. Unchanged edits create no version. Duplicate Enter/blur
+  events cannot submit twice. Keep the latest input and expected version on error.
+  One default-closed disclosure in the
   document footer holds live source/record details with origin, scope, source and
   timestamps. Session activity remains labeled session memory. Automatic global
   writes must not be presented as user-confirmed; editing prose never changes or

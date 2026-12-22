@@ -4,7 +4,7 @@ import type { DurableMemory, MemoryOrigin } from "../lib/api";
 import { Markdown } from "./Markdown";
 import { Button, Textarea } from "./ui";
 import { PROFILE_SECTIONS } from "./personal-profile";
-import { PROFILE_CHAPTER_LIMIT, PROFILE_DOCUMENT_LIMIT, profileCharacterCount, usePersonalProfileDocument } from "./use-personal-profile-document";
+import { PROFILE_CHAPTER_LIMIT, profileCharacterCount, usePersonalProfileDocument } from "./use-personal-profile-document";
 import "./PersonalProfileDocument.css";
 
 export function PersonalProfileDocument({ sessionId, refreshKey, memories, origins, loading, loaded, busy, labelSection, labelOrigin, renderTimestamp }: {
@@ -22,22 +22,35 @@ export function PersonalProfileDocument({ sessionId, refreshKey, memories, origi
   const { t } = useTranslation();
   const profile = usePersonalProfileDocument(sessionId, refreshKey);
   const article = useRef<HTMLElement>(null);
-  const wasEditing = useRef(false);
+  const returnFocus = useRef(false);
+  const lastSection = useRef(profile.editingSection);
   const editing = profile.draft !== null;
   const historical = profile.selectedVersionId !== profile.currentVersionId;
   const ready = profile.ready && (!!profile.document || loaded);
   const reading = profile.loading || (!profile.document && loading);
+  const canEdit = !busy && ready && !reading && !historical && !editing;
   useEffect(() => {
-    if (editing) article.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus();
-    else if (wasEditing.current) article.current?.querySelector<HTMLButtonElement>(".memory-profile-edit")?.focus();
-    wasEditing.current = editing;
-  }, [editing]);
+    if (editing) {
+      lastSection.current = profile.editingSection;
+      article.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus({ preventScroll: true });
+    } else if (returnFocus.current) {
+      article.current?.querySelector<HTMLElement>(`[data-profile-section="${lastSection.current}"]`)?.focus({ preventScroll: true });
+      returnFocus.current = false;
+    }
+  }, [editing, profile.editingSection]);
+  useEffect(() => {
+    const input = article.current?.querySelector<HTMLTextAreaElement>("textarea");
+    if (input?.style) {
+      input.style.height = "auto";
+      input.style.height = `${input.scrollHeight}px`;
+    }
+  }, [profile.draft]);
 
   return <article ref={article} className="memory-profile-document" aria-labelledby="memory-profile-title" aria-busy={reading || profile.saving}>
     <div className="memory-profile-paper">
       <header className="memory-profile-document-header">
         <h3 id="memory-profile-title" tabIndex={-1}>{t("memoryManager.profile")}</h3>
-        {!editing && <Button className="memory-profile-edit" variant="ghost" disabled={busy || !ready || reading || historical} onClick={() => profile.edit(memories)}>{t("memoryManager.edit")}</Button>}
+        {!editing && <Button className="memory-profile-edit" variant="ghost" disabled={!canEdit} onClick={() => profile.edit(memories)}>{t("memoryManager.edit")}</Button>}
       </header>
       <div className="memory-profile-version-bar">
         <label>{t("memoryManager.profileVersions")}<select aria-label={t("memoryManager.profileVersions")} value={profile.selectedVersionId ?? ""} disabled={busy || reading || editing || !profile.versions.length} onChange={event => void profile.selectVersion(event.target.value)}>
@@ -51,29 +64,47 @@ export function PersonalProfileDocument({ sessionId, refreshKey, memories, origi
       {historical && <p role="status">{t("memoryManager.profileHistorical")}</p>}
       {profile.loadFailed && <div className="memory-profile-error" role="alert"><p>{t("memoryManager.profileLoadFailed")}</p><Button variant="ghost" disabled={busy} onClick={() => void profile.reload()}>{t("common.retry")}</Button></div>}
       {profile.saved && <p role="status">{t("memoryManager.changesSaved")}</p>}
-      {editing ? <form className="memory-profile-form" onSubmit={event => { event.preventDefault(); if (!busy) void profile.save(); }}>
-        <p id="memory-profile-limits">{t("memoryManager.profileEditorHelp", { chapterLimit: PROFILE_CHAPTER_LIMIT, totalLimit: PROFILE_DOCUMENT_LIMIT })}</p>
-        {profile.draft?.map(chapter => <section className="memory-profile-section" key={chapter.section}>
-          <h4><label htmlFor={`memory-profile-draft-${chapter.section}`}>{labelSection(chapter.section)}</label></h4>
-          <Textarea id={`memory-profile-draft-${chapter.section}`} aria-label={labelSection(chapter.section)} aria-describedby="memory-profile-limits" aria-invalid={profileCharacterCount(chapter.content) > PROFILE_CHAPTER_LIMIT || undefined} disabled={busy || profile.saving} rows={8} value={chapter.content} onChange={event => profile.change(chapter.section, event.target.value)} />
-          <small>{t("memoryManager.profileChapterCount", { count: profileCharacterCount(chapter.content), limit: PROFILE_CHAPTER_LIMIT })}</small>
-        </section>)}
-        {profile.tooLong && <p id="memory-profile-size-error" className="memory-profile-error" role="alert">{t("memoryManager.profileTooLong")}</p>}
-        {profile.saveFailed && <p className="memory-profile-error" role="alert">{t("memoryManager.profileSaveFailed")}</p>}
-        <div className="memory-manager-actions">
-          <Button type="button" onClick={() => void profile.save()} disabled={busy || profile.saving || profile.tooLong}>{t(profile.saving ? "common.saving" : "common.save")}</Button>
-          <Button type="button" variant="ghost" disabled={busy || profile.saving} onClick={profile.cancel}>{t("memoryManager.cancel")}</Button>
-        </div>
-      </form> : reading ? <p role="status">{t("memoryManager.loading")}</p> : !ready ? null : <>
+      {reading ? <p role="status">{t("memoryManager.loading")}</p> : !ready ? null : <>
         {!profile.document && <p className="memory-profile-version-help">{t("memoryManager.profileLegacy")}</p>}
+        {!historical && <p className="memory-profile-inline-help" id="memory-profile-inline-help">{t("memoryManager.profileInlineHelp")}</p>}
         {PROFILE_SECTIONS.map(section => {
           const records = memories.filter(memory => (PROFILE_SECTIONS.includes(memory.profileSection ?? "personal") ? memory.profileSection ?? "personal" : "personal") === section);
           const content = profile.document?.sections.find(chapter => chapter.section === section)?.content;
+          const chapter = profile.editingSection === section ? profile.draft?.find(item => item.section === section) : null;
           return <section className="memory-profile-section" key={section} aria-labelledby={`memory-profile-${section}`}>
             <h4 id={`memory-profile-${section}`}>{labelSection(section)}</h4>
-            {profile.document ? content ? <div className="memory-manager-reading"><Markdown source={content} /></div> : <p className="memory-profile-section-empty">{t("memoryManager.profileSectionEmpty")}</p>
-              : records.length ? records.map(memory => <div className="memory-profile-entry" key={memory.id}><div className="memory-manager-reading"><Markdown source={memory.content} /></div></div>)
-                : <p className="memory-profile-section-empty">{t("memoryManager.profileSectionEmpty")}</p>}
+            {chapter ? <div className="memory-profile-inline-editor">
+              <Textarea id={`memory-profile-draft-${section}`} aria-label={labelSection(section)} aria-describedby="memory-profile-inline-help" aria-invalid={profile.tooLong || undefined} disabled={busy} readOnly={profile.saving} rows={3} value={chapter.content}
+                onChange={event => profile.change(section, event.target.value)}
+                onKeyDown={event => {
+                  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+                    if (event.key === "Escape") event.stopPropagation();
+                    return;
+                  }
+                  if (event.key === "Escape") {
+                    event.preventDefault(); event.stopPropagation();
+                    if (!busy && !profile.saving) { returnFocus.current = true; profile.cancel(); }
+                  } else if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault(); event.stopPropagation();
+                    if (!busy) { returnFocus.current = true; void profile.save(); }
+                  }
+                }}
+                onBlur={() => { if (!busy) { returnFocus.current = false; void profile.save(); } }} />
+              <small>{t("memoryManager.profileChapterCount", { count: profileCharacterCount(chapter.content), limit: PROFILE_CHAPTER_LIMIT })}</small>
+              {profile.tooLong && <p className="memory-profile-error" role="alert">{t("memoryManager.profileTooLong")}</p>}
+              {profile.saveFailed && <p className="memory-profile-error" role="alert">{t("memoryManager.profileSaveFailed")}</p>}
+              {profile.saving && <p role="status">{t("common.saving")}</p>}
+            </div> : <div className="memory-profile-preview" data-profile-section={section} role={canEdit ? "button" : undefined} tabIndex={canEdit ? 0 : undefined}
+              aria-label={canEdit ? t("memoryManager.profileEditChapter", { chapter: labelSection(section) }) : undefined} aria-describedby={canEdit ? "memory-profile-inline-help" : undefined}
+              onDoubleClick={canEdit ? event => { if (!(event.target as HTMLElement).closest("a,button,input,textarea,select,summary")) profile.edit(memories, section); } : undefined}
+              onKeyDown={canEdit ? event => {
+                if (event.target !== event.currentTarget || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+                if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); profile.edit(memories, section); }
+              } : undefined}>
+              {profile.document ? content ? <div className="memory-manager-reading"><Markdown source={content} /></div> : <p className="memory-profile-section-empty">{t("memoryManager.profileSectionEmpty")}</p>
+                : records.length ? records.map(memory => <div className="memory-profile-entry" key={memory.id}><div className="memory-manager-reading"><Markdown source={memory.content} /></div></div>)
+                  : <p className="memory-profile-section-empty">{t("memoryManager.profileSectionEmpty")}</p>}
+            </div>}
           </section>;
         })}
         {!historical && loaded && memories.length > 0 && <footer>

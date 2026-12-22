@@ -20,6 +20,8 @@ export const de = {
     profileVersionHelp: "Verdichtungen erstellen v1.0, v2.0; manuelle Änderungen v1.1, v1.2. Vor der ersten Verdichtung beginnen manuelle Änderungen bei v0.1.",
     profileLegacy: "Noch keine Dokumentversion. Aktuelle Speichereinträge werden angezeigt.",
     profileEditorHelp: "Alle fünf Kapitel in Markdown bearbeiten. Maximal {{chapterLimit}} Zeichen pro Kapitel und {{totalLimit}} insgesamt.",
+    profileInlineHelp: "Kapitel zum Bearbeiten doppelt anklicken. Eingabe oder Klick außerhalb speichert; Umschalt+Eingabe für eine neue Zeile; Esc zum Abbrechen.",
+    profileEditChapter: "{{chapter}} bearbeiten",
     profileChapterCount: "{{count}} / {{limit}} Zeichen",
     profileTooLong: "Profil zu lang. Höchstens 20.000 Zeichen je Kapitel und 80.000 insgesamt.",
     profileSaveFailed: "Speichern fehlgeschlagen. Der Entwurf bleibt erhalten. Bei einer neueren Version abbrechen und die aktuelle Version neu laden.",

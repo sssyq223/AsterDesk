@@ -20,6 +20,8 @@ export const es = {
     profileVersionHelp: "Las compactaciones crean v1.0, v2.0; las ediciones manuales v1.1, v1.2. Antes de la primera compactación, las ediciones empiezan en v0.1.",
     profileLegacy: "Aún no hay versión del documento. Se muestran los registros actuales.",
     profileEditorHelp: "Edita los cinco capítulos en Markdown. Límite: {{chapterLimit}} caracteres por capítulo, {{totalLimit}} en total.",
+    profileInlineHelp: "Haz doble clic en un capítulo para editarlo. Intro o clic fuera guarda; Mayús+Intro inserta una línea; Esc cancela.",
+    profileEditChapter: "Editar {{chapter}}",
     profileChapterCount: "{{count}} / {{limit}} caracteres",
     profileTooLong: "El perfil es demasiado largo. Máximo 20.000 caracteres por capítulo y 80.000 en total.",
     profileSaveFailed: "No se pudo guardar. Se conserva el borrador. Si hay una versión nueva, cancela y recarga la actual antes de editar.",

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type DurableMemory, type PersonalProfileDocument, type PersonalProfileSectionContent, type PersonalProfileVersion } from "../lib/api";
+import { api, type DurableMemory, type PersonalProfileDocument, type PersonalProfileSectionContent, type PersonalProfileVersion, type ProfileSection } from "../lib/api";
 import { PROFILE_SECTIONS } from "./personal-profile";
 
 export const PROFILE_CHAPTER_LIMIT = 20_000;
 export const PROFILE_DOCUMENT_LIMIT = 80_000;
 export const profileCharacterCount = (content: string) => Array.from(content).length;
+const exceedsLimits = (sections: PersonalProfileSectionContent[]) => sections.some(item => profileCharacterCount(item.content) > PROFILE_CHAPTER_LIMIT)
+  || sections.reduce((total, item) => total + profileCharacterCount(item.content), 0) > PROFILE_DOCUMENT_LIMIT;
 
 function legacySections(memories: DurableMemory[]): PersonalProfileSectionContent[] {
   return PROFILE_SECTIONS.map(section => ({
@@ -19,6 +21,7 @@ function initialState(sessionId: string) {
     selectedVersionId: null as string | null, document: null as PersonalProfileDocument | null,
     loading: true, ready: false, loadFailed: false, saving: false, saveFailed: false, saved: false,
     draft: null as PersonalProfileSectionContent[] | null, expectedVersionId: null as string | null,
+    editingSection: null as ProfileSection | null, baseline: null as PersonalProfileSectionContent[] | null,
   };
 }
 
@@ -79,35 +82,53 @@ export function usePersonalProfileDocument(sessionId: string, refreshKey: number
     }
   };
 
-  const edit = (memories: DurableMemory[]) => {
-    if (!visible.ready || visible.loading || visible.selectedVersionId !== visible.currentVersionId || visible.draft) return;
-    const sections = visible.document?.sections ?? legacySections(memories);
-    setState(previous => ({ ...previous, draft: PROFILE_SECTIONS.map(section => ({ section, content: sections.find(item => item.section === section)?.content ?? "" })),
-      expectedVersionId: visible.currentVersionId, saveFailed: false, saved: false }));
+  const edit = (memories: DurableMemory[], section: ProfileSection = "work_learning") => {
+    const current = latestState.current;
+    if (current.sessionId !== sessionId || !current.ready || current.loading || current.selectedVersionId !== current.currentVersionId || current.draft) return;
+    const sections = current.document?.sections ?? legacySections(memories);
+    const draft = PROFILE_SECTIONS.map(name => ({ section: name, content: sections.find(item => item.section === name)?.content ?? "" }));
+    const next = { ...current, draft, baseline: draft, editingSection: section,
+      expectedVersionId: current.currentVersionId, saveFailed: false, saved: false };
+    latestState.current = next;
+    setState(next);
   };
-  const change = (section: PersonalProfileSectionContent["section"], content: string) => {
-    if (savingOwner.current === context.current) return;
-    setState(previous => ({ ...previous, draft: previous.draft?.map(item => item.section === section ? { section, content } : item) ?? null, saveFailed: false }));
+  const change = (section: ProfileSection, content: string) => {
+    const current = latestState.current;
+    if (current.sessionId !== sessionId || savingOwner.current === context.current || !current.draft) return;
+    const next = { ...current, draft: current.draft.map(item => item.section === section ? { section, content } : item), saveFailed: false };
+    // Keep the latest input available to a blur in the same React event batch.
+    latestState.current = next;
+    setState(next);
   };
   const cancel = () => {
-    if (savingOwner.current === context.current) return;
-    setState(previous => ({ ...previous, draft: null, saveFailed: false }));
+    const current = latestState.current;
+    if (current.sessionId !== sessionId || savingOwner.current === context.current) return;
+    const next = { ...current, draft: null, baseline: null, editingSection: null, saveFailed: false };
+    latestState.current = next;
+    setState(next);
   };
-  const tooLong = !!visible.draft && (visible.draft.some(item => profileCharacterCount(item.content) > PROFILE_CHAPTER_LIMIT)
-    || visible.draft.reduce((total, item) => total + profileCharacterCount(item.content), 0) > PROFILE_DOCUMENT_LIMIT);
+  const tooLong = !!visible.draft && exceedsLimits(visible.draft);
   const save = async () => {
-    if (!visible.draft || tooLong || savingOwner.current === context.current) return;
+    const current = latestState.current;
+    if (!mounted.current || current.sessionId !== sessionId || !current.draft || exceedsLimits(current.draft) || savingOwner.current === context.current) return;
+    if (current.baseline?.every((chapter, index) => chapter.content === current.draft?.[index].content)) {
+      cancel();
+      return;
+    }
     const owner = context.current;
     savingOwner.current = owner;
     setState(previous => ({ ...previous, saving: true, saveFailed: false }));
     try {
       const result = await api.personalProfileSave({ action: "profileSave", profileSessionId: sessionId,
-        expectedVersionId: visible.expectedVersionId, sections: visible.draft });
+        expectedVersionId: current.expectedVersionId, sections: current.draft });
       if (!isCurrent(owner)) return;
       const document = result.document;
       if (!document) throw new Error("Missing saved profile document");
-      setState(previous => ({ ...previous, document, currentVersionId: document.id, selectedVersionId: document.id,
-        versions: [document, ...previous.versions.filter(version => version.id !== document.id)], draft: null, saving: false, saved: true }));
+      const next = { ...latestState.current, document, currentVersionId: document.id, selectedVersionId: document.id,
+        versions: [document, ...latestState.current.versions.filter(version => version.id !== document.id)],
+        draft: null, baseline: null, editingSection: null, saving: false, saved: true };
+      latestState.current = next;
+      setState(next);
     } catch {
       // Never replace the draft or its expected version after a failed/OCC write.
       if (isCurrent(owner)) setState(previous => ({ ...previous, saving: false, saveFailed: true }));

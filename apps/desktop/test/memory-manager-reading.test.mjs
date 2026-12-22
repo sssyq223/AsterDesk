@@ -260,6 +260,39 @@ async function run(options, body) {
   try { await h.flush(); await body(h); } finally { h.close(); }
 }
 
+const profilePreview = (h, section) => {
+  const preview = h.nodes().find(node => node.props['data-profile-section'] === section);
+  assert.ok(preview, `Missing profile preview: ${section}`);
+  return preview;
+};
+const profileEditor = h => {
+  const editors = h.nodes().filter(node => node.type === 'Textarea');
+  assert.equal(editors.length, 1, 'only the active chapter is editable');
+  return editors[0];
+};
+const profileKeyEvent = (key, overrides = {}) => ({
+  key, shiftKey: false, nativeEvent: { isComposing: false, keyCode: 0 },
+  prevented: false, stopped: false,
+  preventDefault() { this.prevented = true; },
+  stopPropagation() { this.stopped = true; },
+  ...overrides,
+});
+async function editChapter(h, section = 'personal') {
+  const preview = profilePreview(h, section);
+  assert.equal(preview.props.role, 'button');
+  assert.equal(preview.props.tabIndex, 0);
+  preview.props.onDoubleClick({ target: { closest: () => null } });
+  await h.flush();
+}
+async function pressChapter(h, key = 'Enter', overrides) {
+  const event = profileKeyEvent(key, overrides);
+  profileEditor(h).props.onKeyDown(event);
+  // Model bubbling to the real manager's dialog-level Escape listener.
+  if (!event.stopped) h.keydown(event);
+  await h.flush();
+  return event;
+}
+
 test('opening a library selects the first record in Markdown; explicit editing can be cancelled', () => run({}, async h => {
   assert.equal(h.reading(), fixture().content);
   assert.equal(h.nodes().some(node => node.type === 'Textarea'), false);
@@ -410,11 +443,11 @@ test('assistant profile edits a document without altering legacy memory; records
   assert.ok(h.nodes().some(n => n.props.className === 'memory-profile-document'));
   assert.equal(h.reading(), 'Use short replies.');
   assert.ok(h.nodes().some(n => n.type === 'dd' && h.text(n) === 'Source conversation'));
-  await h.click('Edit');
-  assert.equal(h.nodes().filter(node => node.type === 'Textarea').length, 5);
+  await editChapter(h);
+  assert.equal(h.nodes().filter(node => node.type === 'Textarea').length, 1);
   assert.ok(!h.nodes().some(node => node.props['aria-label'] === 'Type'));
   await h.change('Personal background', 'Use detailed replies.');
-  await h.click('Save');
+  await pressChapter(h);
   assert.equal(h.reading(), 'Use detailed replies.');
   assert.equal(h.calls.find(call => call.action === 'profileSave').expectedVersionId, null);
   await h.click('Long-term user memory');
@@ -469,10 +502,10 @@ test('profile includes this assistant focus and discussion without promoting the
   const sources = h.nodes().find(n => n.type === 'footer');
   assert.match(h.text(sources), /Session memory/);
   assert.ok(!h.text(sources).includes('ConfirmedYes'));
-  await h.click('Edit');
-  assert.equal(h.nodes().filter(n => n.type === 'Textarea').length, 5);
+  await editChapter(h, 'recent_activity');
+  assert.equal(h.nodes().filter(n => n.type === 'Textarea').length, 1);
   await h.change('Recent activity', 'Discussed App Store review requirements.');
-  await h.click('Save');
+  await pressChapter(h);
   const update = h.calls.find(call => call.action === 'profileSave');
   assert.equal(update.sections.find(chapter => chapter.section === 'recent_activity').content, 'Discussed App Store review requirements.');
   assert.equal(h.calls.some(call => call.action === 'update'), false);
@@ -695,9 +728,9 @@ test('profile refresh and edit cancellation retain the complete unfiltered docum
 }, async h => {
   await h.click('Personal profile');
   assert.equal(h.nodes().filter(n => n.type === 'Markdown').length, 61);
-  await h.click('Edit');
+  await editChapter(h);
   await h.change('Personal background', 'Unsaved prose');
-  await h.click('Cancel');
+  await pressChapter(h, 'Escape');
   assert.equal(h.nodes().filter(n => n.type === 'Markdown').length, 61);
   assert.ok(!h.nodes().some(n => n.type === 'Markdown' && n.props.source === 'Unsaved prose'));
   assert.ok(!h.nodes().some(n => n.props['aria-label'] === 'Search memories'));
@@ -706,7 +739,7 @@ test('profile refresh and edit cancellation retain the complete unfiltered docum
 }));
 
 
-test('profile keeps provenance in one closed footer and edits all chapters together', () => run({
+test('profile keeps provenance in one closed footer and edits one chapter while preserving the atomic document', () => run({
   sessionId: 'assistant', settings: { assistant: true },
   records: [fixture('personal', { scope: 'global', scopeKey: '', kind: 'fact', profileSection: 'personal', content: 'Uses an iPhone.' }),
     fixture('focus', { scope: 'session', scopeKey: 'assistant', kind: 'fact', profileSection: 'current_focus', content: 'Exploring iOS distribution.' })],
@@ -722,9 +755,9 @@ test('profile keeps provenance in one closed footer and edits all chapters toget
   assert.ok(!h.text(footer).includes('Confirmed'));
   const entry = h.nodes().find(n => n.props.className === 'memory-profile-entry');
   assert.equal(entry.props.children.props.children.props.source, 'Uses an iPhone.');
-  await h.click('Edit');
+  await editChapter(h);
   await h.change('Personal background', 'Uses an iPhone for reading.');
-  await h.click('Save');
+  await pressChapter(h);
   assert.equal(h.calls.find(call => call.action === 'profileSave').expectedVersionId, null);
   assert.ok(h.nodes().some(n => n.type === 'Markdown' && n.props.source === 'Uses an iPhone for reading.'));
 }));
@@ -738,34 +771,36 @@ const profileVersion = (id, major, minor, content = 'Current chapter prose') => 
 const versionField = h => h.nodes().find(node => node.type === 'select' && node.props['aria-label'] === 'Version history');
 const paragraphs = h => h.nodes().filter(node => node.type === 'Markdown').map(node => node.props.source);
 
-test('versioned profile loads latest, saves all five chapters as v1.1 then v1.2, and cancels a draft', () => run({
+test('versioned profile sequential chapter edits save atomic snapshots as v1.1 then v1.2 and cancel a draft', () => run({
   sessionId: 'assistant', settings: { assistant: true }, documents: [profileVersion('v1', 1, 0)],
 }, async h => {
   await h.click('Personal profile');
   assert.equal(h.reading(), 'Current chapter prose');
   assert.equal(versionField(h).props.value, 'v1');
-  await h.click('Edit');
-  assert.equal(h.nodes().filter(node => node.type === 'Textarea').length, 5);
+  await editChapter(h);
+  assert.equal(profileEditor(h).props['aria-label'], 'Personal background');
   assert.ok(versionField(h).props.disabled);
   assert.equal(h.nodes().some(node => node.props['aria-label'] === 'Title'), false);
   await h.change('Personal background', '## Maintained prose');
-  await h.change('Recent activity', 'Read a long book.');
-  await h.click('Save');
+  await pressChapter(h);
   const first = h.calls.find(call => call.action === 'profileSave');
   assert.equal(first.expectedVersionId, 'v1');
-  assert.deepEqual(first.sections.map(chapter => chapter.section), chapterNames);
+  assert.deepEqual(first.sections, chapterNames.map(section => ({ section, content: section === 'personal' ? '## Maintained prose' : '' })));
   assert.equal(h.profileDocuments[0].minor, 1);
   assert.ok(paragraphs(h).includes('## Maintained prose'));
   assert.ok(h.nodes().some(node => node.type === 'option' && h.text(node).includes('v1.1')));
-  await h.click('Edit');
-  await h.change('Personal background', 'Second revision');
-  await h.click('Save');
+  await editChapter(h, 'recent_activity');
+  await h.change('Recent activity', 'Read a long book.');
+  await pressChapter(h);
+  const second = h.calls.filter(call => call.action === 'profileSave')[1];
   assert.equal(h.profileDocuments[0].minor, 2);
-  assert.equal(h.calls.filter(call => call.action === 'profileSave').at(-1).expectedVersionId, h.profileDocuments[1].id);
-  await h.click('Edit');
+  assert.equal(second.expectedVersionId, h.profileDocuments[1].id);
+  assert.deepEqual(second.sections, first.sections.map(chapter => chapter.section === 'recent_activity' ? { ...chapter, content: 'Read a long book.' } : chapter));
+  assert.equal(first.sections.find(chapter => chapter.section === 'recent_activity').content, '', 'earlier snapshot stays immutable');
+  await editChapter(h);
   await h.change('Personal background', 'Discard this draft');
-  await h.click('Cancel');
-  assert.equal(h.reading(), 'Second revision');
+  await pressChapter(h, 'Escape');
+  assert.deepEqual(paragraphs(h), ['## Maintained prose', 'Read a long book.']);
   assert.equal(h.calls.filter(call => call.action === 'profileSave').length, 2);
   assert.equal(h.calls.some(call => call.action === 'update' || call.action === 'save'), false);
 }));
@@ -775,10 +810,10 @@ test('legacy profile starts v0.1 and keeps its original records unchanged', () =
 }, async h => {
   assert.ok(versionField(h).props.disabled);
   assert.equal(h.reading(), 'Legacy paragraph');
-  await h.click('Edit');
+  await editChapter(h);
   assert.equal(h.nodes().find(node => node.props['aria-label'] === 'Personal background').props.value, 'Legacy paragraph');
   await h.change('Personal background', 'Manual baseline');
-  await h.click('Save');
+  await pressChapter(h);
   assert.deepEqual([h.profileDocuments[0].major, h.profileDocuments[0].minor], [0, 1]);
   assert.equal(h.records[0].content, 'Legacy paragraph');
 }));
@@ -792,6 +827,14 @@ test('historical profile is read-only, hides current sources, and returns to lat
   assert.ok(h.button('Edit').props.disabled);
   assert.ok(h.nodes().some(node => node.props.role === 'status' && h.text(node).includes('read-only')));
   assert.ok(!h.nodes().some(node => node.type === 'footer'));
+  for (const section of chapterNames) {
+    const preview = profilePreview(h, section);
+    assert.equal(preview.props.role, undefined);
+    assert.equal(preview.props.tabIndex, undefined);
+    assert.equal(preview.props.onDoubleClick, undefined);
+    assert.equal(preview.props.onKeyDown, undefined);
+  }
+  assert.equal(h.nodes().some(node => node.type === 'Textarea'), false);
   await h.click('Return to latest');
   assert.equal(h.reading(), 'Latest prose');
   assert.ok(!h.button('Edit').props.disabled);
@@ -800,19 +843,19 @@ test('historical profile is read-only, hides current sources, and returns to lat
 test('OCC conflict preserves the complete draft and expected version even across refresh', () => run({
   sessionId: 'assistant', profileOnly: true, documents: [profileVersion('v1', 1, 0)],
 }, async h => {
-  await h.click('Edit');
+  await editChapter(h);
   await h.change('Personal background', 'Keep my draft');
   h.profileDocuments.unshift(profileVersion('concurrent', 2, 0, 'Concurrent write'));
-  await h.click('Save');
+  await pressChapter(h);
   assert.equal(h.nodes().find(node => node.props['aria-label'] === 'Personal background').props.value, 'Keep my draft');
   assert.ok(h.nodes().some(node => node.props.role === 'alert' && h.text(node).includes('draft is preserved')));
   h.props.refreshKey = 1;
   await h.flush();
   assert.equal(h.nodes().find(node => node.props['aria-label'] === 'Personal background').props.value, 'Keep my draft');
-  await h.click('Save');
+  await pressChapter(h);
   assert.deepEqual(h.calls.filter(call => call.action === 'profileSave').map(call => call.expectedVersionId), ['v1', 'v1']);
   assert.equal(h.profileDocuments.length, 2);
-  await h.click('Cancel');
+  await pressChapter(h, 'Escape');
   h.props.refreshKey = 2;
   await h.flush();
   assert.equal(h.reading(), 'Concurrent write');
@@ -826,7 +869,7 @@ for (const boundary of ['profileHistory', 'profileDocument', 'profileSave']) {
       intercept: (args, respond) => delay && args.profileSessionId === 'assistant' && args.action === boundary
         ? pending.promise.then(() => respond(args)) : undefined,
     }, async h => {
-      if (boundary === 'profileSave') { await h.click('Edit'); await h.change('Personal background', 'Old session draft'); await h.click('Save'); }
+      if (boundary === 'profileSave') { await editChapter(h); await h.change('Personal background', 'Old session draft'); await pressChapter(h); }
       h.props.sessionId = 'new-assistant';
       delay = false;
       await h.flush();
@@ -846,7 +889,7 @@ for (const boundary of ['profileHistory', 'profileDocument', 'profileSave']) {
     return run({ sessionId: 'assistant', profileOnly: true, documents: [profileVersion('v1', 1, 0)],
       intercept: (args, respond) => args.action === boundary ? pending.promise.then(() => respond(args)) : undefined,
     }, async h => {
-      if (boundary === 'profileSave') { await h.click('Edit'); await h.click('Save'); }
+      if (boundary === 'profileSave') { await editChapter(h); await h.change('Personal background', 'Pending save at unmount'); await pressChapter(h); }
       h.unmount();
       pending.resolve();
       for (let i = 0; i < 12; i++) await Promise.resolve();
@@ -858,18 +901,36 @@ for (const boundary of ['profileHistory', 'profileDocument', 'profileSave']) {
 test('profile enforces Unicode chapter and total limits without clipping drafts', () => run({
   sessionId: 'assistant', profileOnly: true, documents: [profileVersion('v1', 1, 0)],
 }, async h => {
-  await h.click('Edit');
-  await h.change('Personal background', '😀'.repeat(20_000));
-  assert.ok(!h.button('Save').props.disabled, 'Unicode scalars match Host counting');
+  await editChapter(h);
   await h.change('Personal background', '😀'.repeat(20_001));
-  assert.ok(h.button('Save').props.disabled);
-  assert.equal(h.nodes().find(node => node.props['aria-label'] === 'Personal background').props.value.length, 40_002);
-  for (const label of ['Work and learning background', 'Personal background', 'Stable preferences', 'Current focus']) await h.change(label, 'a'.repeat(20_000));
-  await h.change('Recent activity', 'x');
-  assert.ok(h.button('Save').props.disabled);
+  assert.equal(profileEditor(h).props['aria-invalid'], true);
+  assert.equal(profileEditor(h).props.value.length, 40_002, 'oversized draft is not clipped');
+  await pressChapter(h);
+  profileEditor(h).props.onBlur();
+  await h.flush();
+  assert.equal(h.calls.filter(call => call.action === 'profileSave').length, 0);
   assert.ok(h.nodes().some(node => node.props.role === 'alert'));
+  await h.change('Personal background', '😀'.repeat(20_000));
+  assert.equal(profileEditor(h).props['aria-invalid'], undefined, 'Unicode scalars match Host counting');
+  await pressChapter(h);
+  for (const [section, label] of [['work_learning', 'Work and learning background'], ['stable_preferences', 'Stable preferences'], ['current_focus', 'Current focus']]) {
+    await editChapter(h, section);
+    await h.change(label, 'a'.repeat(20_000));
+    await pressChapter(h);
+  }
+  assert.equal(h.calls.filter(call => call.action === 'profileSave').length, 4);
+  assert.equal(h.profileDocuments[0].sections.reduce((total, chapter) => total + Array.from(chapter.content).length, 0), 80_000);
+  await editChapter(h, 'recent_activity');
+  await h.change('Recent activity', 'x');
+  assert.equal(profileEditor(h).props['aria-invalid'], true);
+  await pressChapter(h);
+  assert.equal(profileEditor(h).props.value, 'x');
+  assert.equal(h.calls.filter(call => call.action === 'profileSave').length, 4);
   await h.change('Recent activity', '');
-  assert.ok(!h.button('Save').props.disabled);
+  assert.equal(profileEditor(h).props['aria-invalid'], undefined);
+  await pressChapter(h);
+  assert.equal(h.nodes().some(node => node.type === 'Textarea'), false);
+  assert.equal(h.calls.filter(call => call.action === 'profileSave').length, 4, 'unchanged chapter creates no extra version');
 }));
 
 test('profile load failure retries latest without falsely rendering an empty profile', () => {
@@ -886,7 +947,7 @@ test('profile load failure retries latest without falsely rendering an empty pro
   });
 });
 
-test('profile keyboard edit entry and cancel restore focus to reachable controls', () => run({
+test('profile top Edit opens work and learning; Enter and Space edit focused chapters and restore focus', () => run({
   sessionId: 'assistant', profileOnly: true, documents: [profileVersion('v1', 1, 0)],
 }, async h => {
   let focused = '';
@@ -894,32 +955,72 @@ test('profile keyboard edit entry and cancel restore focus to reachable controls
     querySelector: selector => ({ focus() { focused = selector; } }),
   };
   await h.click('Edit');
+  assert.equal(profileEditor(h).props['aria-label'], 'Work and learning background');
   assert.equal(focused, 'textarea');
-  await h.click('Cancel');
-  assert.equal(focused, '.memory-profile-edit');
+  assert.equal(h.nodes().some(node => node.type === 'form'), false);
+  assert.equal(h.nodes().some(node => ['Button', 'button'].includes(node.type) && ['Save', 'Cancel'].includes(h.text(node))), false);
+  await pressChapter(h, 'Escape');
+  assert.equal(focused, '[data-profile-section="work_learning"]');
+  for (const [key, section, label] of [['Enter', 'personal', 'Personal background'], [' ', 'recent_activity', 'Recent activity']]) {
+    const preview = profilePreview(h, section);
+    assert.equal(preview.props.role, 'button');
+    assert.equal(preview.props.tabIndex, 0);
+    assert.match(preview.props['aria-label'], new RegExp(label));
+    for (const ignored of [
+      profileKeyEvent(key, { target: {}, currentTarget: preview }),
+      profileKeyEvent(key, { target: preview, currentTarget: preview, nativeEvent: { isComposing: true, keyCode: 0 } }),
+      profileKeyEvent(key, { target: preview, currentTarget: preview, nativeEvent: { isComposing: false, keyCode: 229 } }),
+      profileKeyEvent('a', { target: preview, currentTarget: preview }),
+    ]) {
+      preview.props.onKeyDown(ignored);
+      await h.flush();
+      assert.equal(ignored.prevented, false);
+      assert.equal(h.nodes().some(node => node.type === 'Textarea'), false);
+    }
+    const event = profileKeyEvent(key, { target: preview, currentTarget: preview });
+    preview.props.onKeyDown(event);
+    await h.flush();
+    assert.equal(event.prevented, true);
+    assert.equal(event.stopped, true);
+    assert.equal(profileEditor(h).props['aria-label'], label);
+    assert.equal(focused, 'textarea');
+    await pressChapter(h, 'Escape');
+    assert.equal(focused, '[data-profile-section="' + section + '"]');
+  }
+  assert.equal(h.calls.some(call => call.action === 'profileSave'), false);
 }));
 
 
-test('profile save disables fields, cancel and version selection, and rejects duplicate activation', () => {
+test('profile Enter plus blur submits once, keeps the editor read-only, and blocks cancel while saving', () => {
   const pending = deferred();
   return run({ sessionId: 'assistant', profileOnly: true, documents: [profileVersion('v1', 1, 0)],
     intercept: (args, respond) => args.action === 'profileSave' ? pending.promise.then(() => respond(args)) : undefined,
   }, async h => {
-    await h.click('Edit');
+    await editChapter(h);
     await h.change('Personal background', 'Saved once');
-    const save = h.button('Save');
-    save.props.onClick();
-    save.props.onClick();
+    const editor = profileEditor(h);
+    const enter = profileKeyEvent('Enter');
+    editor.props.onKeyDown(enter);
+    editor.props.onBlur();
+    editor.props.onKeyDown(profileKeyEvent('Enter'));
     await h.flush();
+    assert.equal(enter.prevented, true);
+    assert.equal(enter.stopped, true);
     assert.equal(h.calls.filter(call => call.action === 'profileSave').length, 1);
-    assert.ok(h.button('Saving…').props.disabled);
-    assert.ok(h.button('Cancel').props.disabled);
     assert.ok(versionField(h).props.disabled);
-    assert.ok(h.nodes().filter(node => node.type === 'Textarea').every(node => node.props.disabled));
+    assert.equal(profileEditor(h).props.readOnly, true);
+    assert.ok(h.nodes().some(node => node.props.role === 'status' && h.text(node).includes('Saving')));
+    await pressChapter(h, 'Escape');
+    assert.equal(profileEditor(h).props.value, 'Saved once', 'pending save cannot be cancelled');
+    profileEditor(h).props.onChange({ target: { value: 'Ignored pending change' } });
     h.props.refreshKey = 1;
     await h.flush();
+    assert.equal(profileEditor(h).props.value, 'Saved once');
     pending.resolve();
     await h.flush();
+    editor.props.onBlur();
+    await h.flush();
+    assert.equal(h.calls.filter(call => call.action === 'profileSave').length, 1, 'late blur after success is also a no-op');
     assert.equal(h.reading(), 'Saved once');
     assert.ok(!h.button('Edit').props.disabled);
   });
@@ -929,9 +1030,9 @@ test('intentionally empty saved chapters never fall back to legacy prose', () =>
   sessionId: 'assistant', profileOnly: true, documents: [profileVersion('v1', 1, 0)],
   records: [fixture('legacy', { content: 'Legacy text must not reappear', profileSection: 'personal' })],
 }, async h => {
-  await h.click('Edit');
+  await editChapter(h);
   await h.change('Personal background', '');
-  await h.click('Save');
+  await pressChapter(h);
   assert.equal(paragraphs(h).length, 0);
   assert.equal(h.nodes().filter(node => node.props.className === 'memory-profile-section-empty').length, 5);
   assert.equal(h.profileDocuments[0].sections.every(chapter => chapter.content === ''), true);
@@ -948,4 +1049,122 @@ test('missing historical document shows a retryable error instead of live-record
   assert.equal(h.nodes().some(node => node.type === 'footer'), false);
   await h.click('Retry');
   assert.equal(h.reading(), 'Current chapter prose');
+}));
+
+
+const chapterLabels = ['Work and learning background', 'Personal background', 'Stable preferences', 'Current focus', 'Recent activity'];
+
+test('double-click edits exactly the chosen chapter while every other chapter stays in preview', () => run({
+  sessionId: 'assistant', profileOnly: true,
+  documents: [{ ...profileVersion('v1', 1, 0), sections: chapterNames.map(section => ({ section, content: 'Preview ' + section })) }],
+}, async h => {
+  for (const [index, section] of chapterNames.entries()) {
+    const preview = profilePreview(h, section);
+    assert.equal(preview.props.onClick, undefined, 'a single click remains preview-only');
+    preview.props.onDoubleClick({ target: { closest(selector) {
+      assert.equal(selector, 'a,button,input,textarea,select,summary');
+      return {};
+    } } });
+    await h.flush();
+    assert.equal(h.nodes().some(node => node.type === 'Textarea'), false, 'interactive descendants do not start editing');
+    await editChapter(h, section);
+    assert.equal(profileEditor(h).props['aria-label'], chapterLabels[index]);
+    assert.equal(profileEditor(h).props.value, 'Preview ' + section);
+    assert.deepEqual(paragraphs(h), chapterNames.filter(name => name !== section).map(name => 'Preview ' + name));
+    for (const other of chapterNames.filter(name => name !== section)) {
+      const otherPreview = profilePreview(h, other);
+      assert.equal(otherPreview.props.onDoubleClick, undefined, 'cannot start a second chapter draft');
+      assert.equal(otherPreview.props.onKeyDown, undefined);
+    }
+    await pressChapter(h, 'Escape');
+  }
+  assert.equal(h.calls.some(call => call.action === 'profileSave'), false);
+}));
+
+test('Shift+Enter permits a newline and IME Enter never saves the active chapter', () => run({
+  sessionId: 'assistant', profileOnly: true, documents: [profileVersion('v1', 1, 0)],
+}, async h => {
+  await editChapter(h);
+  await h.change('Personal background', 'First line');
+  const shift = await pressChapter(h, 'Enter', { shiftKey: true });
+  assert.equal(shift.prevented, false, 'browser default may insert the newline');
+  assert.equal(shift.stopped, false);
+  await h.change('Personal background', 'First line\nSecond line');
+  for (const nativeEvent of [{ isComposing: true, keyCode: 13 }, { isComposing: false, keyCode: 229 }]) {
+    const event = await pressChapter(h, 'Enter', { nativeEvent });
+    assert.equal(event.prevented, false);
+    assert.equal(event.stopped, false);
+    assert.equal(profileEditor(h).props.value, 'First line\nSecond line');
+  }
+  assert.equal(h.calls.some(call => call.action === 'profileSave'), false);
+  await pressChapter(h);
+  assert.equal(h.reading(), 'First line\nSecond line');
+  assert.equal(h.calls.filter(call => call.action === 'profileSave').length, 1);
+}));
+
+test('Escape discards the chapter without closing the manager; IME Escape only stops propagation', () => run({
+  sessionId: 'assistant', settings: { assistant: true }, documents: [profileVersion('v1', 1, 0)],
+}, async h => {
+  await h.click('Personal profile');
+  await editChapter(h);
+  await h.change('Personal background', 'Discard this chapter');
+  for (const nativeEvent of [{ isComposing: true, keyCode: 27 }, { isComposing: false, keyCode: 229 }]) {
+    const event = await pressChapter(h, 'Escape', { nativeEvent });
+    assert.equal(event.prevented, false);
+    assert.equal(event.stopped, true);
+    assert.equal(profileEditor(h).props.value, 'Discard this chapter');
+    assert.equal(h.closed, 0);
+  }
+  const editor = profileEditor(h);
+  const escape = await pressChapter(h, 'Escape');
+  assert.equal(escape.prevented, true);
+  assert.equal(escape.stopped, true);
+  editor.props.onBlur();
+  await h.flush();
+  assert.equal(h.nodes().some(node => node.type === 'Textarea'), false);
+  assert.equal(h.reading(), 'Current chapter prose');
+  assert.equal(h.closed, 0);
+  assert.equal(h.calls.some(call => call.action === 'profileSave'), false);
+  h.keydown(profileKeyEvent('Escape'));
+  assert.equal(h.closed, 1, 'the dialog Escape listener is active outside the editor');
+}));
+
+test('change and blur in one batch save the latest chapter draft, not the last render', () => run({
+  sessionId: 'assistant', profileOnly: true, documents: [profileVersion('v1', 1, 0)],
+}, async h => {
+  await editChapter(h);
+  const editor = profileEditor(h);
+  editor.props.onChange({ target: { value: 'Intermediate text' } });
+  editor.props.onChange({ target: { value: 'Latest unrendered text' } });
+  editor.props.onBlur();
+  await h.flush();
+  const saves = h.calls.filter(call => call.action === 'profileSave');
+  assert.equal(saves.length, 1);
+  assert.equal(saves[0].expectedVersionId, 'v1');
+  assert.deepEqual(saves[0].sections, chapterNames.map(section => ({ section, content: section === 'personal' ? 'Latest unrendered text' : '' })));
+  assert.equal(h.reading(), 'Latest unrendered text');
+  assert.equal(h.nodes().some(node => node.type === 'Textarea'), false);
+}));
+
+test('unchanged Enter, blur and reverted edits close without writing a profile version', () => run({
+  sessionId: 'assistant', profileOnly: true, documents: [profileVersion('v1', 1, 0)],
+}, async h => {
+  await editChapter(h);
+  await pressChapter(h);
+  assert.equal(h.nodes().some(node => node.type === 'Textarea'), false);
+  await editChapter(h);
+  profileEditor(h).props.onBlur();
+  await h.flush();
+  assert.equal(h.nodes().some(node => node.type === 'Textarea'), false);
+  await editChapter(h);
+  await h.change('Personal background', 'Temporary edit');
+  await h.change('Personal background', 'Current chapter prose');
+  await pressChapter(h);
+  assert.equal(h.nodes().some(node => node.type === 'Textarea'), false);
+  await editChapter(h, 'work_learning');
+  assert.equal(profileEditor(h).props.value, '', 'empty placeholders are editable too');
+  await pressChapter(h);
+  assert.equal(h.profileDocuments.length, 1);
+  assert.equal(versionField(h).props.value, 'v1');
+  assert.equal(h.calls.some(call => call.action === 'profileSave'), false);
 }));

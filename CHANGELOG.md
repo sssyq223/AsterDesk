@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Edit profile chapters directly from their preview with a double-click. Save
+  with Enter or by clicking outside, use Shift+Enter for newlines and Esc to cancel,
+  without a floating action bar or unnecessary versions for unchanged text.
+
 - Edit the personal profile as one five-chapter document from its header. Retain
   immutable history: compaction advances the major version and manual saves
   advance the minor version, with atomic writes and stale-editor protection.

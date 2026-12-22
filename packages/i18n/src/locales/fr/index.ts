@@ -20,6 +20,8 @@ export const fr = {
     profileVersionHelp: "Les compactages créent v1.0, v2.0 ; les modifications manuelles v1.1, v1.2. Avant le premier compactage, elles commencent à v0.1.",
     profileLegacy: "Aucune version du document. Affichage des souvenirs actuels.",
     profileEditorHelp: "Modifiez les cinq chapitres en Markdown. Limite : {{chapterLimit}} caractères par chapitre, {{totalLimit}} au total.",
+    profileInlineHelp: "Double-cliquez sur un chapitre pour le modifier. Entrée ou un clic ailleurs enregistre ; Maj+Entrée ajoute une ligne ; Échap annule.",
+    profileEditChapter: "Modifier {{chapter}}",
     profileChapterCount: "{{count}} / {{limit}} caractères",
     profileTooLong: "Profil trop long. Maximum de 20 000 caractères par chapitre et 80 000 au total.",
     profileSaveFailed: "Échec de l’enregistrement. Le brouillon est conservé. Si une nouvelle version existe, annulez et rechargez la version actuelle avant de modifier.",

@@ -5,7 +5,10 @@
 - Use a temporary Host database, registered assistant identity and fixture-only
   compaction responses. Never migrate a running user's data for this check.
 - Open legacy five-chapter profile data without a snapshot. Edit from the document
-  header, change several chapter bodies, cancel and verify stored prose is intact.
+  header or double-click a chapter, leaving other chapters in preview. Verify
+  Enter/blur saves, Shift+Enter inserts a newline, and Esc cancels without closing
+  the manager. IME confirmation must not save; unchanged edits create no version.
+  Race Enter with blur and retain exactly one write using the latest draft.
   Save all five chapters atomically; before first compaction this is v0.1.
 - Persist a successfully reconciled checkpoint: first major version is v1.0.
   Edit/save twice to obtain v1.1 and v1.2. A subsequent durable compaction creates

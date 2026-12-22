@@ -20,6 +20,8 @@ export const ko = {
     profileVersionHelp: "압축은 v1.0, v2.0을, 수동 편집은 v1.1, v1.2를 생성합니다. 첫 압축 전 수동 편집은 v0.1부터 시작합니다.",
     profileLegacy: "문서 버전이 없습니다. 현재 기억 기록을 표시합니다.",
     profileEditorHelp: "다섯 장을 모두 Markdown으로 편집합니다. 장당 {{chapterLimit}}자, 전체 {{totalLimit}}자까지 가능합니다.",
+    profileInlineHelp: "챕터를 두 번 클릭하여 편집합니다. Enter 또는 바깥쪽 클릭으로 저장, Shift+Enter로 줄바꿈, Esc로 취소합니다.",
+    profileEditChapter: "{{chapter}} 편집",
     profileChapterCount: "{{count}} / {{limit}}자",
     profileTooLong: "프로필이 너무 깁니다. 장당 20,000자, 전체 80,000자 이하로 줄이세요.",
     profileSaveFailed: "저장하지 못했습니다. 초안은 유지됩니다. 새 버전이 있다면 취소하고 최신 버전을 다시 불러온 후 편집하세요.",
