@@ -2192,11 +2192,14 @@ boundary, evidence and dates.
 
 The optional global `profileSection` is `work_learning` or `personal` for facts,
 `stable_preferences` for preferences, and `current_focus` or `recent_activity`
-for facts/decisions. A session-local `fact` may carry only `current_focus` or
-`recent_activity`, as an original-user-backed discussion/activity projection.
-Other non-global entries and open items cannot carry a section. Discussing a
-project is eligible; worker reports and memory previews are not user evidence.
-Do not infer ownership, fill unsupported sections or relabel facts as preferences.
+for decisions. Facts in either dynamic section are session-local `fact` entries;
+the runtime routes them to this scope even if a draft labels them global, so they
+show in the active profile without global confirmation. Other non-global entries
+and open items cannot carry a section. Discussing a project is eligible; worker
+reports and memory previews are not user evidence. Do not infer ownership, fill
+Legacy top-level candidate arrays are rejected because they have no chapter or
+open-item assignment; the extraction response must use the complete object schema.
+unsupported sections or relabel facts as preferences.
 The five chapter meanings are explicit in the extraction prompt:
 
 - `work_learning`: user-supported occupation, field, education, skills, tools and
@@ -2216,7 +2219,10 @@ numbers, RPC details, delivery times and scheduling debugging unless essential
 to a user-owned fact. Full original conversation may clarify a user's statement,
 but assistant/worker technical conclusions must not become facts attached to a
 user request. Questions may support a recent discussion, not employment, skills,
-ownership or completion. Todos stay outside the profile.
+ownership or completion. `openItems` are separate and require an exact user quote
+for an action the user explicitly requested that remains unresolved at the end;
+old reminders, completed/abandoned requests, quoted history and assistant
+suggestions do not qualify. Todos stay outside the profile.
 
 Global preferences are written directly after validation; ALL other global
 entries, including background facts, require the existing confirmation flow.

@@ -6,9 +6,7 @@ export const PROFILE_CHAPTERS = ["work_learning", "personal", "stable_preference
 
 /** Complete topic synthesis is ephemeral; only independently validated changes enter memory. */
 export function profileDraftChanges(value: unknown): { values: unknown[]; topics: number } {
-  // Accept the earlier JSON-array response during the transition, without a
-  // second provider call or weakening any of its evidence checks.
-  if (Array.isArray(value)) return { values: value, topics: value.length };
+  if (Array.isArray(value)) throw new Error("Profile draft must use the five-chapter schema");
   if (!isRecord(value) || !isRecord(value.chapters)) throw new Error("Invalid profile draft");
   const chapters = value.chapters;
   if (!PROFILE_CHAPTERS.every(section => Array.isArray(chapters[section])) ||
@@ -22,7 +20,12 @@ export function profileDraftChanges(value: unknown): { values: unknown[]; topics
       if (!isRecord(item)) { values.push(item); continue; }
       // Unchanged topics participate in synthesis, not in a new write batch.
       if (item.change === "retain") continue;
-      values.push({ ...item, profileSection: section });
+      const routed: Record<string, unknown> = { ...item, profileSection: section };
+      // Dynamic chapters are session projections, never confirmation-gated globals.
+      if ((section === "current_focus" || section === "recent_activity") && routed.kind === "fact") {
+        routed.scope = "session";
+      }
+      values.push(routed);
     }
   }
   for (const item of (value.openItems ?? []) as unknown[]) {

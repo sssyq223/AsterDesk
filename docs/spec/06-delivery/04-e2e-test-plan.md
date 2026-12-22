@@ -10,14 +10,16 @@
   direct preference record and pending non-preference candidates; confirm the facts
   through memory management and read the resulting sections/provenance. Repeat the
   same extraction, then supply empty, rejected and failed reconciliation results.
-- Expected: all five supported sections survive extraction and confirmation; tasks
-  remain separate. No envelope in rolling summary; exact original-user evidence,
-  unknown unstated dates, and confirmation for every non-preference global entry.
-  Repeated extraction creates no duplicate or timestamp refresh. Both proxy policies
-  allow only the verified assistant's own request. Missing/foreign identity, quoted
-  archives, assistant/tool/worker evidence and incompatible sections are rejected.
-  Safe counts distinguish saved/unchanged/rejected/failed; failures do not block
-  checkpoint installation or escape transactions.
+- Expected: all five supported sections survive extraction and confirmation; dynamic
+  facts are session-scoped and visible before global confirmation even if the model
+  draft labels them global. Tasks remain separate, and only explicitly unresolved
+  user-requested actions enter the open-item lane. No envelope in rolling summary;
+  exact original-user evidence, unknown unstated dates, and confirmation for every
+  non-preference global entry. Repeated extraction creates no duplicate or timestamp
+  refresh. Both proxy policies allow only the verified assistant's own request.
+  Missing/foreign identity, quoted archives, assistant/tool/worker evidence and
+  incompatible sections are rejected. Safe counts distinguish saved/unchanged/
+  rejected/failed; failures do not block checkpoint installation or escape transactions.
 - Independent extraction regression: require two concurrent provider requests on
   both manual/background paths. Continuation keeps its rolling-history prompt,
   cached/text downgrade, summary chunking and retained tail; profile has no tools

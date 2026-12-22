@@ -33,10 +33,12 @@ it("uses the original conversation as context but accepts only exact original us
     messageId: "worker", sourceSessionId: "worker", sourceTitle: "Worker project", targetSessionId: "fixture", kind: "completion",
   }))];
   const original = structuredClone(messages);
-  const complete = vi.fn<Models["completeSimple"]>(async () => response(JSON.stringify([valid,
-    activity("Invented ownership", "I own an iOS company."), activity("Worker project", "I launched the worker project."),
-    activity("New summary", "NEW CONTINUATION SUMMARY"),
-  ])));
+  const complete = vi.fn<Models["completeSimple"]>(async () => response(JSON.stringify({
+    chapters: { work_learning: [], personal: [], stable_preferences: [], current_focus: [valid,
+      activity("Invented ownership", "I own an iOS company."), activity("Worker project", "I launched the worker project."),
+      activity("New summary", "NEW CONTINUATION SUMMARY")], recent_activity: [],
+    }, openItems: [],
+  })));
   const activeBinding = binding(complete);
   const webSearchModel = { ...model, webSearch: true };
   activeBinding.model = webSearchModel;
@@ -53,15 +55,19 @@ it("uses the original conversation as context but accepts only exact original us
 });
 
 it("merges independent original-message chunks with quotas and accounts for all provider usage", async () => {
-  const outputs = Array.from({ length: 3 }, (_, part) => [
-    ...Array.from({ length: 4 }, (_, i) => ({ scope: "session", kind: "open_item", title: `Todo ${part}-${i}`,
+  const outputs: AssistantCompactionCandidate[][] = Array.from({ length: 3 }, (_, part) => [
+    ...Array.from({ length: 4 }, (_, i): AssistantCompactionCandidate => ({ scope: "global", kind: "open_item", title: `Todo ${part}-${i}`,
       content: "Check later", evidence: `Please check ${part}-${i}.` })),
     ...Array.from({ length: 2 }, (_, i) => activity(`Focus ${part}-${i}`, `I focus on ${part}-${i}.`)),
     ...Array.from({ length: 2 }, (_, i) => activity(`Recent ${part}-${i}`, `We discussed ${part}-${i}.`, "recent_activity")),
   ]);
+  const asDraft = (items: AssistantCompactionCandidate[]) => ({ chapters: {
+    work_learning: [], personal: [], stable_preferences: [], current_focus: items.filter(item => item.profileSection === "current_focus"),
+    recent_activity: items.filter(item => item.profileSection === "recent_activity"),
+  }, openItems: items.filter(item => item.kind === "open_item") });
   const messages = outputs.map((items) => user(items.map((item) => item.evidence).join("\n") + "x".repeat(17_000)));
   const complete = vi.fn<Models["completeSimple"]>();
-  outputs.forEach((items) => complete.mockResolvedValueOnce(response(JSON.stringify(items))));
+  outputs.forEach((items) => complete.mockResolvedValueOnce(response(JSON.stringify(asDraft(items)))));
   const result = await generateAssistantProfile({ binding: binding(complete), messages,
     budget: { hardLimit: 10_000, requestHeadroom: 1_000 } }, new AbortController().signal);
   expect(complete).toHaveBeenCalledTimes(3);
@@ -93,7 +99,8 @@ it.each(["throw", "malformed", "tools", "length"])("safely reports %s and accoun
 it("continues original chunks after malformed output without reusing generated text", async () => {
   const complete = vi.fn<Models["completeSimple"]>()
     .mockResolvedValueOnce(response("PRIVATE BAD JSON"))
-    .mockResolvedValueOnce(response(JSON.stringify([activity("Latest focus", "I focus on B.")])));
+    .mockResolvedValueOnce(response(JSON.stringify({ chapters: { work_learning: [], personal: [], stable_preferences: [],
+      current_focus: [], recent_activity: [activity("Latest focus", "I focus on B.")] }, openItems: [] })));
   const result = await generateAssistantProfile({ binding: binding(complete),
     messages: [user("I focus on A." + "x".repeat(17_000)), user("I focus on B." + "y".repeat(17_000))],
     budget: { hardLimit: 10_000, requestHeadroom: 1_000 } }, new AbortController().signal);
@@ -113,7 +120,7 @@ it("cancels its request and never starts another chunk or accepts a late result"
   const pending = generateAssistantProfile({ binding: binding(complete), messages: [user("a".repeat(17_000)), user("b".repeat(17_000))],
     budget: { hardLimit: 10_000, requestHeadroom: 1_000 } }, abort.signal);
   await started;
-  abort.abort(); release(response("[]"));
+  abort.abort(); release(response(JSON.stringify({ chapters: { work_learning: [], personal: [], stable_preferences: [], current_focus: [], recent_activity: [] }, openItems: [] })));
   await expect(pending).rejects.toThrow();
   expect(complete).toHaveBeenCalledTimes(1);
 });
@@ -123,7 +130,7 @@ it("counts transient failed attempts and successful extraction without changing 
   try {
     const complete = vi.fn<Models["completeSimple"]>()
       .mockResolvedValueOnce({ ...response(""), stopReason: "error", errorMessage: "503 service unavailable" })
-      .mockResolvedValueOnce(response("[]"));
+      .mockResolvedValueOnce(response(JSON.stringify({ chapters: { work_learning: [], personal: [], stable_preferences: [], current_focus: [], recent_activity: [] }, openItems: [] })));
     const pending = generateAssistantProfile({ binding: binding(complete), messages: [user("Keep replies short.")] }, new AbortController().signal);
     await vi.runAllTimersAsync();
     expect(await pending).toMatchObject({ status: "completed", usage: { totalTokens: 30 } });
@@ -136,11 +143,12 @@ it("freezes later original chunks before awaiting the first provider reply", asy
   let release!: (reply: AssistantMessage) => void;
   const complete = vi.fn<Models["completeSimple"]>()
     .mockImplementationOnce(async () => new Promise((resolve) => { release = resolve; }))
-    .mockResolvedValueOnce(response(JSON.stringify([activity("B", "I focus on B.")])));
+    .mockResolvedValueOnce(response(JSON.stringify({ chapters: { work_learning: [], personal: [], stable_preferences: [],
+      current_focus: [], recent_activity: [activity("B", "I focus on B.")] }, openItems: [] })));
   const pending = generateAssistantProfile({ binding: binding(complete), messages,
     budget: { hardLimit: 10_000, requestHeadroom: 1_000 } }, new AbortController().signal);
   messages[1] = user("LATE MUTATION");
-  release(response("[]"));
+  release(response(JSON.stringify({ chapters: { work_learning: [], personal: [], stable_preferences: [], current_focus: [], recent_activity: [] }, openItems: [] })));
   expect(await pending).toMatchObject({ candidates: [expect.objectContaining({ title: "B" })] });
   expect(JSON.stringify(complete.mock.calls[1][1])).toContain("I focus on B.");
   expect(JSON.stringify(complete.mock.calls[1][1])).not.toContain("LATE MUTATION");
@@ -199,7 +207,8 @@ it("keeps accumulated results on provider-local abort while the owner remains li
     let calls = 0;
     const complete = vi.fn<Models["completeSimple"]>(async () => {
       calls++;
-      if (calls === 1) return response(JSON.stringify([activity("First topic", "original-first")]));
+      if (calls === 1) return response(JSON.stringify({ chapters: { work_learning: [], personal: [], stable_preferences: [],
+        current_focus: [activity("First topic", "original-first")], recent_activity: [] }, openItems: [] }));
       if (throws) throw Object.assign(new Error("Local provider abort"), { name: "AbortError" });
       return { ...response(""), stopReason: "aborted" as const };
     });
