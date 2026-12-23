@@ -25,7 +25,7 @@ import "@asterdesk/chat-ui/readability.css";
 import "./transcript.css";
 
 // Protocol projection belongs to the remote client; no Electron/store dependencies.
-type TurnState = { active: boolean; startedAt: number; endedAt: number; visibleEndedAt?: number; status?: string; activity?: string; providerReconnect?: ProviderReconnectState; providerWaiting?: { since: number } };
+type TurnState = { active: boolean; startedAt: number; endedAt: number; visibleEndedAt?: number; standaloneCompaction?: boolean; status?: string; activity?: string; providerReconnect?: ProviderReconnectState; providerWaiting?: { since: number } };
 type Props = {
  // Session identity scopes reuse/disclosure state; revise when stable formatters change their output.
  sessionKey?: string; renderRevision?: number | string;
@@ -184,12 +184,12 @@ function Parts({ messages, props, active }: { messages: Message[]; props: Props;
 }
 const Turn = memo(function Turn({ group, latest, props }: { group: Group; latest: boolean; props: Props }) {
  const [open, setOpen] = useState(props.expandTools);
- const active = latest && props.turnState.active;
+ const active = latest && props.turnState.active && !props.turnState.standaloneCompaction;
  const observedSteps = useRef(0);
  if (active) observedSteps.current = Math.max(observedSteps.current, group.metrics.steps);
  const stableSteps = Math.max(group.history?.steps ?? 0, group.metrics.steps, observedSteps.current);
  // Only a successfully completed turn can promote its last reply to a conclusion.
- const concluded = !group.history?.partialAfter && !active && (!latest || props.turnState.status === '已完成' || !props.turnState.status);
+ const concluded = !group.history?.partialAfter && !active && (!latest || props.turnState.standaloneCompaction || props.turnState.status === '已完成' || !props.turnState.status);
  let finalIndex = -1;
  if (concluded) for (let i = group.responses.length - 1; i >= 0; i--) if (!group.responses[i].parentToolCallId && group.responses[i].role === 'assistant' && group.responses[i].text) { finalIndex = i; break; }
  // A later timeline record must stay after the reply it follows.
@@ -199,7 +199,7 @@ const Turn = memo(function Turn({ group, latest, props }: { group: Group; latest
  const parts = group.responses.flatMap((message, i) => i !== finalIndex ? [message]
   : message.thinking?.trim() ? [{...message, text:'', attachments:[]}] : []);
  const metadata = [...group.responses].reverse().find(m => !m.parentToolCallId && (m.modelId || m.providerId));
- const measured = latest && props.turnState.endedAt ? props.turnState.endedAt - props.turnState.startedAt : group.history?.durationMs ?? group.metrics.durationMs;
+ const measured = latest && !props.turnState.standaloneCompaction && props.turnState.endedAt ? props.turnState.endedAt - props.turnState.startedAt : group.history?.durationMs ?? group.metrics.durationMs;
  // Match desktop waiting-row ownership: tool activity and streamed replies already
  // show progress; later visible output also replaces an older waiting snapshot.
  const tail = active ? projectMobileActivityParts(parts, true).at(-1) : undefined;
@@ -384,8 +384,11 @@ function Interaction({ item, queued, busy, connected, workspace, resolve, onErro
  const expired = Number.isFinite(expiry) && expiry <= now;
  const disabled = busy || expired || !connected;
  const context = () => ({ requestId: 'mobile-' + Date.now() });
- if (item.type !== 'approval') return <QuestionCard request={{ requestId: request.id, questions: request.questions || [] }} queued={queued} t={translate} disabled={disabled}
-  onSubmit={async answers => { if (!await resolve({ inputId:request.id, answers, context:context() })) throw new Error('回答未提交，请重试'); }} onError={onError} />;
+ if (item.type !== 'approval') return <div>
+  {disabled ? <p className="muted" role="status">{expired ? '请求已过期，请在桌面端处理或重新发起。' : !connected ? '连接已断开，恢复连接后可继续回答。' : '正在提交…'}</p> : null}
+  <QuestionCard request={{ requestId: request.id, questions: request.questions || [] }} queued={queued} t={translate} disabled={disabled}
+   onSubmit={async answers => { if (!await resolve({ inputId:request.id, answers, context:context() })) throw new Error('回答未提交，请重试'); }} onError={onError} />
+ </div>;
  const plan = request.kind === 'plan' || request.kind === 'goal';
  const allowed = request.allowedDecisions || [];
  const decisions = plan ? ['reject','approve'] : ['deny','allow-session','allow-once'].filter(d => allowed.includes(d) && !(request.toolName === 'exec' && d === 'allow-session'));

@@ -157,7 +157,7 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
     const renderSubmitControl=noop;
     $("#prompt").style={};
     ${section("function draftKey(", "function syncComposerInset(", source)}
-    const startTimer=(startedAt,status,activity)=>{turnState={active:true,startedAt,status,activity}},enqueueInteraction=(type,request)=>pendingInteractions.push({type,request});
+    const startTimer=(startedAt,status,activity)=>{turnState={active:true,startedAt,status,activity,standaloneCompaction:activity==='compaction'&&!activeTurnId}},enqueueInteraction=(type,request)=>pendingInteractions.push({type,request});
     const rpc=(_,method,params)=>transport(method,params);
     const call=(method,params)=>rpc(ws,method,params);
     const trackEventSubscription=()=>{},eventDelivery={subscriptions:new Map()},clearInterval=()=>{};
@@ -178,6 +178,22 @@ function deferred<T = any>() {
 
 describe("mobile session entry", () => {
   for (const mode of ["lan", "relay"] as const) {
+    it(`${mode}: restores the foreground compaction clock without restarting the turn clock`, async () => {
+      const api = selectionHarness(async method => method === "session/attach" ? {
+        session: { id: "s", status: "running" },
+        snapshot: { activeTurn: { id: "turn", status: "running", startedAt: "1970-01-01T00:00:01.000Z" }, activeItems: [{ id: "compact", itemType: "compaction", status: "streaming", turnId: "turn", createdAt: "1970-01-01T00:00:17.000Z", content: { reason: "manual", background: false, progress: { id: "a", throughMessageId: "x" } } }] },
+      } : { subscriptionId: "sub" }, mode);
+      await api.selectSession({ id: "s" });
+      expect(api.state().turnState).toMatchObject({ startedAt: 1000, activity: "compaction", compactionStartedAt: 17000, standaloneCompaction: false });
+    });
+    it(`${mode}: restores standalone compaction without charging the last settled turn`, async () => {
+      const api = selectionHarness(async method => method === "session/attach" ? {
+        session: { id: "s", status: "idle" },
+        snapshot: { activeItems: [{ id: "compact", itemType: "compaction", status: "streaming", turnId: "", createdAt: "1970-01-01T00:00:17.000Z", content: { reason: "manual", background: false, progress: { id: "a", throughMessageId: "x" } } }] },
+      } : { subscriptionId: "sub" }, mode);
+      await api.selectSession({ id: "s" });
+      expect(api.state().turnState).toMatchObject({ startedAt: 17000, compactionStartedAt: 17000, standaloneCompaction: true });
+    });
     it(`${mode}: switching during attach preserves the draft of each session`, async () => {
       const slow = deferred();
       const api = selectionHarness(async (method, params) => {

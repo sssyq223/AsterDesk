@@ -55,6 +55,23 @@ describe.each(["lan","relay"] as const)("%s live tools",mode=>{
    Date.now=()=>9000;h.tick();expect(h.clock()).toBe(9000);expect(h.state().endedAt).toBe(2000);
   } finally {Date.now=realNow;}
  });
+ it("does not reuse a completed output boundary for foreground compaction",()=>{
+  const h=harness(mode);
+  h.notify('item.completed',{type:'message_end',message:{id:'answer',role:'assistant',content:'Before compaction'}});
+  expect(h.state().visibleEndedAt).toBe(2000);
+  h.notify('item.started',{type:'compaction_start',reason:'manual',progress:{id:'compact',throughMessageId:'answer'}},{occurredAt:new Date(3000).toISOString()});
+  expect(h.state()).toMatchObject({active:true,startedAt:1000,visibleEndedAt:0,activity:'compaction',compactionStartedAt:3000});
+  h.notify('item.completed',{type:'compaction_end',reason:'manual',ok:true,mark:{id:'compact',throughMessageId:'answer'}},{occurredAt:new Date(14000).toISOString()});
+  expect(h.state()).toMatchObject({active:false,endedAt:14000});
+ });
+ it("keeps the full elapsed interval when compaction is recovered from status",()=>{
+  const h=harness(mode);
+  h.notify('item.completed',{type:'tool_end',toolCallId:'tool',result:'done'});
+  h.notify('item.delta',{type:'status',status:{compactionProgress:{id:'compact',throughMessageId:'tool',phase:'running',attempt:1}}});
+  expect(h.state().visibleEndedAt).toBe(0);
+  h.notify('turn.interrupted',undefined,{occurredAt:new Date(26000).toISOString()});
+  expect(h.state()).toMatchObject({active:false,startedAt:1000,endedAt:26000});
+ });
  it("keeps envelope attribution on live child tools, progress and recovered terminal rows",()=>{
   const h=harness(mode),child={parentToolCallId:'parent-task',agentName:'explorer'};
   h.notify('item.started',{type:'tool_start',toolCallId:'child-tool',toolName:'Read',args:{path:'src/child.ts'}},child);

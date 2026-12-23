@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createTranscriptGroupSnapshots, sameTranscriptTurnProps, snapshotTranscriptValue, type TranscriptGroup } from "../browser/transcript-reuse.js";
-import { clearTranscript, renderTranscript } from "../browser/transcript.js";
+import { clearTranscript, renderInteractions, renderTranscript } from "../browser/transcript.js";
 
 // The DOM root is the only mocked boundary. Projection and components are real;
 // server rendering verifies their output without a browser or a generated bundle.
@@ -207,6 +207,27 @@ describe("public mobile transcript rendering", () => {
   expect(html).toContain("751 个步骤");
   expect(html).toContain("加载更早步骤");
   expect(html).toContain('data-message-id="answer-old"');
+ });
+
+ it.each([true,false])("keeps the settled turn clock separate from standalone compaction (active=%s)", active => {
+  const element=root(),input=props([group('old')]);
+  input.groups[0].metrics.durationMs=13000;
+  input.turnState={active,startedAt:1000,endedAt:active?0:26000,status:'正在压缩上下文…',activity:'compaction',standaloneCompaction:true};
+  renderTranscript(element,input);
+  const html=markup(element);
+  expect(html).toContain('用时13秒');
+  expect(html).not.toContain('用时25秒');
+ });
+
+ it.each([
+  {connected:false,busy:false,expiresAt:'2099-01-01T00:00:00Z',reason:'连接已断开'},
+  {connected:true,busy:true,expiresAt:'2099-01-01T00:00:00Z',reason:'正在提交'},
+  {connected:true,busy:false,expiresAt:'2000-01-01T00:00:00Z',reason:'请求已过期'},
+ ])('explains disabled question cards: $reason', ({reason,expiresAt,...state}) => {
+  const element=root();
+  renderInteractions(element,{...state,queued:0,item:{key:'input:q',type:'input',request:{id:'q',expiresAt,questions:[{question:'Continue?',options:['Continue']}] }},resolve:async()=>false,onError:vi.fn()});
+  expect(markup(element)).toContain(reason);
+  expect(markup(element)).toContain('disabled=""');
  });
 
  it("keeps settled process bodies lazy and preserves finals and chronological compaction markers", () => {

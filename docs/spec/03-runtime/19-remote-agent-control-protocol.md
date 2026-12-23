@@ -1318,6 +1318,17 @@ Rules:
 
 1. `client.open` carries the signed `HostRouteContext` for that client. The
    Host authorizes every operation on the logical connection from that
+
+Mobile elapsed timing keeps distinct owners: the settled turn footer derives its
+interval from top-level request, assistant, and tool timestamps, including
+`toolCompletedAt` / `toolDurationMs`; child work and later manual compaction do
+not extend that interval. Standalone compaction never overwrites the settled
+turn footer. Foreground compaction clears any earlier output-end candidate so
+an eventual turn terminal does not truncate its elapsed interval. Its header
+clock uses the compaction item's creation time, restored on attach, without
+restarting an active turn's clock. Background compaction does not affect it.
+Disabled question cards explain whether the request expired, the connection is
+offline, or submission is pending; this does not relax request validity checks.
    context alone; the link's own mTLS identity authenticates the Gateway, not
    any user.
 2. Each logical connection has its own `connection/initialize`, subscriptions,
