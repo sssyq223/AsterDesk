@@ -20,6 +20,7 @@ Each ADR includes:
 
 | ID | Title | Status |
 |---|---|---|
+| launch-opted-scroll-diagnostic-persistence | [Launch-opted transcript scroll diagnostic persistence](launch-opted-scroll-diagnostic-persistence.md) | Accepted |
 | browser-tab-audio-control | [User-owned browser tab audio control](browser-tab-audio-control.md) | Accepted |
 | plugin-composer-suggestion | [Permission-gated composer suggestions and visible conversation excerpts](plugin-composer-suggestion.md) | Accepted |
 | plugin-http-binary-bodies | [Opt-in binary plugin HTTP bodies](plugin-http-binary-bodies.md) | Accepted |

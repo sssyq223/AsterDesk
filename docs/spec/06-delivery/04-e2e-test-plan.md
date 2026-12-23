@@ -6389,12 +6389,13 @@ on the required platform, retain its status and identify validation still needed
 - **Expected**: Every requested destination can win navigation; stale reads do
   not replace it. History, ten-group pagination, retained scroll positions and
   file-opening ownership remain unchanged. Normal entry installs no scroll
-  diagnostic sampler. Explicitly enable
-  the `--scroll-diagnostics` launch flag, re-enter, and verify a bounded
-  geometry-only capture; remove the flag on the next launch to disable it.
+  diagnostic sampler. A dedicated `--scroll-diagnostics` launch automatically
+  samples before first transcript positioning and writes geometry-only JSONL to
+  `<dataDir>/logs/scroll-diagnostics.jsonl`, rotating at 2 MiB with one backup.
+  No DevTools commands or clipboard export are required.
   Batch tooltip naming avoids per-control read/write layout churn and retains
   hidden-content/author-ARIA semantics. Captured file opens fence late results.
-- **Automation**: `scroll-diagnostics.test.mjs`,
+- **Automation**: `transcript-scroll-diagnostics.test.mjs`,
   `native-title-tooltip.test.mjs`, `tool-row-file-refs.test.mjs` under
   `apps/desktop/test`; separate isolated Electron profiling for the measured
   latency. Component tests alone do not establish installed-app acceptance.
@@ -17447,24 +17448,33 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 5. While collapsed, no external image request occurs. Opening and candidate navigation load only the current validated HTTPS image; source links remain independent and images can fail without losing original text/answers. History viewing never authorizes purchase or new work.
 6. Check light/dark, narrow/short viewport, focus return and side-navigation layout using production styles. Installed application, actual persisted-session reload/restart and real-model acceptance remain separate from synthetic tests.
 
-### Transcript displacement recorder (2026-11-13)
+### Transcript displacement recorder (updated 2026-12-22)
 
-- Opening capture starts in the layout effect before scroll positioning, with
-  synchronous preload opt-in rather than an async IPC response. Verify `start`
-  precedes `first-frame`, and a 32px down/up reversal before that frame retains
-  both geometry changes. Disabled and hidden panes must create no recorder.
-- In an isolated profile with `--scroll-diagnostics`, stream a prose-only reply
-  longer than the viewport. Capture navigation and shifts occurring more than
-  six seconds after entry. Compare anchor viewport/document coordinates, scroll
-  offset, padding and input flags; recording must not change these properties.
-- Simulate an up/down layout shift and a scroll jump separately in real Chromium.
-  Verify both directions and their distinct document/scroll evidence are logged.
-- Hidden panes do not sample; stable idle panes stop frame work. A blocked sink
-  cannot grow memory or pending IPCs. Cleanup cancels observers/listeners/frames.
-- Check allowlist redaction, malformed payload rejection, disk errors and rotation.
-  No flag means no recorder; the retired performance flag creates no samples or
-  guest probes. Preserve existing user logs. Automated coverage:
-  `scroll-diagnostics.test.mjs`, `e2e-transcript-displacement.mjs`.
+- Normal entry/revisits create no diagnostic geometry reads, observers, timers
+  or writes. Launch `AsterDesk.exe --scroll-diagnostics`, then switch two running
+  panes without DevTools. Verify automatic version-1 batches in
+  `<dataDir>/logs/scroll-diagnostics.jsonl`, containing both session IDs and
+  capture UUID/start time, with 2 MiB rotation and one backup. Verify a normal
+  launch rejects direct IPC writes and creates no diagnostic file.
+- `transcript-scroll-launch.electron.mjs` verifies real sandboxed preload,
+  React hook, IPC and filesystem with isolated synthetic sessions. Writer and
+  persistence unit tests cover validation, privacy, queue/rate limits, rotation,
+  serialized I/O, failure recovery and stale-capture response handling.
+- Verify synchronous before/after records retain both directions of a 32px
+  reversal, including changes occurring before the next frame. Sources identify
+  reveal-frame, revisit, composer-layout, message-layout and observer placements.
+- Compare a stable anchor's viewport/document coordinates and serial with scroll
+  offset, content height, reserve and dock state. Layout movement and scrolling
+  must be distinguishable without collecting message text or tool payloads.
+- Hidden panes record state only, never geometry. Stop, hide/unmount, filter
+  replacement and remount disconnect observers/listeners. A filtered or disabled
+  pane makes no geometry reads; wrappers preserve action/error semantics.
+- Verify the 1000-sample memory cap/drop count, detached reads, clear/restart,
+  invalid filters and redaction. Flagged launches use bounded timer/IPC writes;
+  no frame polling or upload. Existing unrelated logs stay untouched. Coverage:
+  `transcript-scroll-diagnostics.test.mjs`, `transcript-stream-reflow.test.mjs`.
+  The latter uses the production hook in isolated Chromium; it does not attach
+  to a user's running desktop or establish live-session root-cause acceptance.
 
 ### Streamed reply pre-paint compensation (2026-11-13)
 
