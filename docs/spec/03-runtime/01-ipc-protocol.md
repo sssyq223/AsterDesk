@@ -12,7 +12,10 @@ acceptance inside the standard result envelope. Main independently requires
 `--scroll-diagnostics` and rebuilds a geometry-only allowlist. Batches contain
 `{ version: 1, capture: UUID, startedAt: epochMilliseconds, dropped, samples }`;
 only fixed event/stage tags, UUID session IDs, numeric geometry and state flags
-survive validation. Message text, tool payloads and message IDs are not persisted.
+survive validation. Optional `rowDiff` adds fixed phase/kind/change tags, numeric
+anonymous row IDs, indices, geometry and structure counts (at most 40 rows per
+sample). Raw message IDs, message text and tool payloads are not persisted.
+Renderer batches split by encoded byte size as well as sample count.
 Limits are 80 samples / 64 KiB per batch, eight pending writes, 12 batches per
 rolling second, and 2 MiB per JSONL file with one `.1` backup. Files remain local.
 Main forwards the opt-in through sandboxed preload as the synchronous

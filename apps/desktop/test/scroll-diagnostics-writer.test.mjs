@@ -13,7 +13,7 @@ const UUID = "12345678-1234-4234-8234-123456789abc";
 const SOURCES = ["mount", "unmount", "pane-visibility", "capture-start", "native-scroll",
   "reader-input", "resize", "mutation", "composer-layout", "automatic", "activation",
   "revisit", "reveal-frame", "follow", "follow-frame", "message-layout",
-  "resize-observer", "mutation-observer"];
+  "resize-observer", "mutation-observer", "detail-replace"];
 const geometry = () => ({ scrollTop: -12.5, scrollHeight: 1200, clientHeight: 800,
   contentHeight: 1100, paddingBottom: 120, dockHeight: 100, anchorSerial: 1,
   anchorTop: null, anchorDocumentTop: 30.5 });
@@ -276,4 +276,153 @@ test("flush counts every unobserved failure while retaining only bounded latest-
   await writer.flush();
   assert.equal(await writer.write(batch(4)), false);
   await assert.rejects(writer.flush(), /failed 1 batch/);
+});
+const detailRow = () => ({ id: 1, kind: "assistant", change: "changed", index: 0,
+  beforeIndex: 0, top: -12.5, height: 0, beforeTop: -30.5, beforeHeight: 100.5,
+  blocks: 0, parts: 0, expanded: 0, collapsed: 0, text: 0, thinking: 0, tools: 0 });
+const rowDiff = () => ({ phase: "detail-before", baseline: 0, total: 100_000,
+  omitted: 0, rows: [detailRow()] });
+const detailedBatch = (sequence = 1) => {
+  const value = batch(sequence);
+  value.samples[0] = { ...value.samples[0], ...geometry(), rowDiff: rowDiff() };
+  return value;
+};
+
+test("row diffs persist all phases, kinds, changes and numeric boundaries as detached JSONL", async t => {
+  const { writer, file } = await fixture(t);
+  const input = detailedBatch();
+  input.samples = ["detail-before", "detail-after", "layout"].map((phase, index) => ({
+    ...sample(index + 1), ...geometry(), source: "detail-replace",
+    rowDiff: { ...rowDiff(), phase, rows: Array.from({ length: 40 }, (_, row) => ({
+      ...detailRow(), id: row + 1, index: row,
+      kind: ["user", "assistant", "tool", "system", "other"][row % 5],
+      change: ["added", "removed", "changed", "unchanged"][row % 4],
+    })) },
+  }));
+  input.samples[0].rowDiff.rows[0] = { id: 1, kind: "other", change: "removed", index: 0 };
+  input.samples[1].rowDiff = { phase: "detail-after", baseline: 1e9 + 1, total: 0,
+    omitted: 1e9 + 1, rows: [] };
+  Object.assign(input.samples[2].rowDiff.rows[0], { id: 1e9 + 1, index: 1e9 + 1,
+    beforeIndex: 1e9 + 1, top: -Number.MAX_VALUE, height: Number.MAX_VALUE,
+    beforeTop: Number.MAX_VALUE, beforeHeight: 0 });
+  const expected = structuredClone(input);
+  const write = writer.write(input);
+  input.samples[0].rowDiff.rows[0].id = "PRIVATE_ID";
+  input.samples[0].rowDiff.rows.push({ body: "PRIVATE_BODY" });
+  input.samples[2].rowDiff.phase = "PRIVATE_PHASE";
+  assert.equal(await write, true);
+  assert.equal(await writer.write(batch(4)), true);
+  await writer.flush();
+  assert.deepEqual(await lines(file), [expected, batch(4)]);
+  assert.equal((await readFile(file, "utf8")).includes("PRIVATE_"), false);
+});
+
+test("row diff allowlists discard raw ids, bodies, classes and arbitrary nested properties", async t => {
+  const { writer, file } = await fixture(t);
+  const input = detailedBatch();
+  const expected = structuredClone(input);
+  input.samples[0].rowDiff.messageId = "PRIVATE_MESSAGE";
+  input.samples[0].rowDiff.body = "PRIVATE_BODY";
+  input.samples[0].rowDiff.extra = { secret: "PRIVATE_SECRET" };
+  Object.assign(input.samples[0].rowDiff.rows[0], { messageId: "PRIVATE_ROW",
+    body: "PRIVATE_TEXT", className: "PRIVATE_CLASS", class: "PRIVATE_CLASS",
+    arbitrary: "PRIVATE_STRING", nested: { id: "PRIVATE_NESTED" } });
+  let reads = 0;
+  Object.defineProperty(input.samples[0].rowDiff.rows[0], "id", { enumerable: true,
+    get: () => reads++ === 0 ? 1 : "PRIVATE_GETTER" });
+  input.extra = { toJSON() {
+    input.samples[0].rowDiff.baseline = "PRIVATE_BASELINE";
+    input.samples[0].rowDiff.rows[0].text = "PRIVATE_COUNTER";
+    return {};
+  } };
+  assert.equal(await writer.write(input), true);
+  await writer.flush();
+  assert.deepEqual(await lines(file), [expected]);
+  assert.equal((await readFile(file, "utf8")).includes("PRIVATE_"), false);
+});
+
+test("invalid row diff fields reject the entire batch without I/O, errors or admission consumption", async t => {
+  const errors = [];
+  const { writer, directory, file } = await fixture(t, { onError: error => errors.push(error) });
+  const invalidCounts = [-1, 0.5, NaN, Infinity, -Infinity, "PRIVATE_COUNT", null];
+  const changes = [
+    ...[null, [], "PRIVATE_DIFF", 1, false].map(value => diff => value),
+    ...["phase", "baseline", "total", "omitted", "rows"].map(key => diff => { delete diff[key]; return diff; }),
+    ...[null, "PRIVATE_PHASE", "before", 0].map(phase => diff => ({ ...diff, phase })),
+    ...["baseline", "omitted", "total"].flatMap(key => invalidCounts.map(value => diff => ({ ...diff, [key]: value }))),
+    diff => ({ ...diff, total: 100_001 }),
+    ...[null, {}, "PRIVATE_ROWS", Array(1), [null], [1], [[]], Array.from({ length: 41 }, detailRow)]
+      .map(rows => diff => ({ ...diff, rows })),
+    ...["id", "kind", "change", "index"].map(key => diff => { delete diff.rows[0][key]; return diff; }),
+    ...[...invalidCounts, 0].map(id => diff => { diff.rows[0].id = id; return diff; }),
+    ...invalidCounts.map(index => diff => { diff.rows[0].index = index; return diff; }),
+    ...["PRIVATE_KIND", "message", 1, null].map(kind => diff => { diff.rows[0].kind = kind; return diff; }),
+    ...["PRIVATE_CHANGE", "updated", 1, null].map(change => diff => { diff.rows[0].change = change; return diff; }),
+    ...["beforeIndex", "blocks", "parts", "expanded", "collapsed", "text", "thinking", "tools"]
+      .flatMap(key => invalidCounts.map(value => diff => { diff.rows[0][key] = value; return diff; })),
+    ...["top", "beforeTop", "height", "beforeHeight"]
+      .flatMap(key => [NaN, Infinity, -Infinity, "PRIVATE_GEOMETRY", null]
+        .map(value => diff => { diff.rows[0][key] = value; return diff; })),
+    ...["height", "beforeHeight"].map(key => diff => { diff.rows[0][key] = -0.1; return diff; }),
+  ];
+  for (const change of changes) {
+    const value = detailedBatch();
+    value.samples[0].rowDiff = change(value.samples[0].rowDiff);
+    value.samples.unshift(sample(2));
+    assert.equal(await writer.write(value), false, change.toString());
+  }
+  const throwing = detailedBatch();
+  Object.defineProperty(throwing.samples[0].rowDiff.rows[0], "top", {
+    get() { throw new Error("PRIVATE_GETTER"); },
+  });
+  assert.equal(await writer.write(throwing), false);
+  await writer.flush();
+  assert.deepEqual(errors, []);
+  await assert.rejects(access(join(directory, "logs")), { code: "ENOENT" });
+  assert.equal(await writer.write(detailedBatch()), true);
+  assert.equal((await lines(file)).length, 1);
+});
+
+test("row diff batches retain the 80 sample and 64 KiB input/output limits", async t => {
+  const { writer, file } = await fixture(t);
+  const input = detailedBatch();
+  input.samples = Array.from({ length: 80 }, (_, index) => sample(index + 1));
+  input.samples[0].rowDiff = { ...rowDiff(), rows: Array.from({ length: 40 }, detailRow) };
+  const expected = structuredClone(input);
+  input.extra = "";
+  input.extra = "x".repeat(64 * 1024 - Buffer.byteLength(JSON.stringify(input) + "\n"));
+  assert.equal(Buffer.byteLength(JSON.stringify(input) + "\n"), 64 * 1024);
+  assert.equal(await writer.write(input), true);
+  input.extra += "x";
+  assert.equal(await writer.write(input), false);
+  assert.equal(await writer.write({ ...expected, samples: [...expected.samples, sample(81)] }), false);
+  const oversized = structuredClone(expected);
+  oversized.samples.forEach(sample => { sample.rowDiff = expected.samples[0].rowDiff; });
+  assert.ok(Buffer.byteLength(JSON.stringify(oversized) + "\n") > 64 * 1024);
+  assert.equal(await writer.write(oversized), false);
+  oversized.samples.toJSON = () => [];
+  assert.ok(Buffer.byteLength(JSON.stringify(oversized) + "\n") < 64 * 1024);
+  assert.equal(await writer.write(oversized), false);
+  await writer.flush();
+  assert.deepEqual(await lines(file), [expected]);
+  assert.ok((await stat(file)).size <= 64 * 1024);
+});
+
+test("row diff batches preserve the eight-pending and twelve-per-second queue bounds", async t => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const { writer, file } = await fixture(t);
+  const writes = Array.from({ length: 8 }, (_, index) => writer.write(detailedBatch(index + 1)));
+  assert.equal(await writer.write(detailedBatch(9)), false);
+  await writer.flush();
+  assert.deepEqual(await Promise.all(writes), Array(8).fill(true));
+  for (let i = 9; i <= 12; i++) assert.equal(await writer.write(detailedBatch(i)), true);
+  assert.equal(await writer.write(detailedBatch(13)), false);
+  now = 1000;
+  assert.equal(await writer.write(detailedBatch(13)), true);
+  await writer.flush();
+  const persisted = await lines(file);
+  assert.deepEqual(persisted.map(value => value.samples[0].sequence),
+    Array.from({ length: 13 }, (_, index) => index + 1));
+  assert.ok(persisted.every(value => value.samples[0].rowDiff.rows[0].id === 1));
 });
