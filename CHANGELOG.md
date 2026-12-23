@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Revalidate the warm session's cached conversation window (up to twenty groups)
+  instead of always shrinking it to ten after a new reply. Keep immediate warm
+  display, authoritative durable edits/deletions, and scroll ownership unchanged.
 - Prevent long-message expansion controls from shifting transcript rows after
   opening a session, including retained panes becoming visible. Keep collapsed
   controls inside the preview footprint without changing scroll compensation.

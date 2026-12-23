@@ -203,6 +203,36 @@ const clickEvent = (control = false) => ({
   preventDefault: noop, stopPropagation: noop,
 });
 
+for (const change of ["same", "edit", "delete"]) {
+  test(`warm reselect covers eleven conversations while honoring durable ${change}`, async () => {
+    const f = fixture();
+    f.connectTranscriptLifecycle();
+    f.set({ runningSessions: {} });
+    const messages = Array.from({ length: 11 }, (_, index) => [
+      { ...message(`user-${index}`), status: "complete" },
+      { ...message(`assistant-${index}`), role: "assistant", status: "complete" },
+    ]).flat();
+    f.set({ retainedSessionIds: ["old", "a"], retainedTranscripts: { ...f.get().retainedTranscripts, a: messages },
+      sessionHistory: { a: { messageStart: 0, hasMoreBefore: false } } });
+    f.runtime.cacheSessionTranscript("a", messages, { messageStart: 0, hasMoreBefore: false });
+    const pending = deferredPromise();
+    let options;
+    f.api.getSession = (_id, readOptions) => { options = readOptions; return pending.promise; };
+    const selection = f.get().selectSession("a");
+    assert.deepEqual(f.get().messages.map(row => row.id), messages.map(row => row.id), "warm paint remains immediate");
+    const durable = messages.slice(-options.conversationLimit * 2).map(row => ({ ...row }));
+    if (change === "edit") durable[3].content = "Authoritative revision";
+    if (change === "delete") durable.splice(3, 1);
+    pending.resolve({ session: { ...summary("a"), messages: durable,
+      messageStart: 0, hasMoreBefore: false } });
+    await selection;
+    assert.equal(options.conversationLimit, 11);
+    assert.deepEqual(f.get().messages, durable);
+    assert.equal(f.get().messages[0].id, messages[0].id, "revalidation keeps the warm page head");
+    assert.equal(f.get().selectingSessionId, undefined);
+  });
+}
+
 test("opening Projects stops at folders until the user expands a project", () => {
   const f = fixture();
   f.set({

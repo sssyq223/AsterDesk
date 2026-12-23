@@ -1366,6 +1366,14 @@ isolated Electron test covers this path.
 
 ### E2E-TRANSCRIPT-latest-page-continuity
 
+- Keep eleven completed conversation groups in a retained pane, switch away and
+  back, and defer the detail response. The cached rows paint immediately and the
+  request covers all eleven groups (warm reads are bounded to `10..20`; cold,
+  prefetch and older-page reads remain ten). Resolve unchanged, edited and deleted
+  durable rows separately: the first group must not disappear merely because of a
+  ten-group request, while real edits/deletions must still replace cached content.
+  Exercise steering rows and the warm-window upper bound in
+  `transcript-reading.test.mjs`; do not alter scroll compensation or ownership.
 - Load three ordinary pages in A, switch to B and back repeatedly, and defer A's
   latest-page revalidation. Reuse every loaded row and the physical before cursor
   immediately; no foreground loading, repeated older-page request, or reduced

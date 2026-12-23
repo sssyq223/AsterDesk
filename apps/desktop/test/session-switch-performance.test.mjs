@@ -29,7 +29,7 @@ const store = [sessionRuntime, sessionSlice, sessionCoordination, events].join("
 const readingRuntime = await readStoreModule("runtime/transcript-reading-runtime.ts");
 const readingView = await read("../src/hooks/use-transcript-view.ts");
 
-test("session activation loads ten complete groups and keeps search paging available", () => {
+test("session activation bounds complete groups and keeps search paging available", () => {
   assert.match(store, /SESSION_TRANSCRIPT_PAGE_SIZE = 100/);
   assert.match(store, /SESSION_TRANSCRIPT_CONTENT_LIMIT = 64 \* 1024/);
   // The shared renderer reader owns history paging; canonical caches remain
@@ -65,7 +65,9 @@ test("session activation loads ten complete groups and keeps search paging avail
   const selection = sessionSlice.match(
     /selectSession: async[\s\S]*?\n    newSession: async/,
   )?.[0] ?? "";
-  assert.match(selection, /loadSessionDetail\(id, \{\s*conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,\s*contentLimit: 64 \* 1024,/);
+  // Real cold/warm window behavior is exercised by sidebar-session-selection.
+  assert.match(selection, /loadSessionDetail\(id, \{\s*conversationLimit: transcriptSelectionConversationLimit\(warmSelection/);
+  assert.match(selection, /contentLimit: 64 \* 1024,\s*toolContentLimit: 4096,/);
   assert.doesNotMatch(selection, /messageLimit:/);
 });
 

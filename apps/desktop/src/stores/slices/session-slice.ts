@@ -7,6 +7,7 @@ import {
   preserveTranscriptPaintAhead,
   transcriptViewMessages,
   TRANSCRIPT_CONVERSATION_PAGE_SIZE,
+  transcriptSelectionConversationLimit,
 } from "../../lib/transcript-reading";
 import i18n from "i18next";
 import type {
@@ -540,7 +541,9 @@ export function createSessionSlice({
         if (!runtime.navigationIntentIsCurrent(intent)) return;
         const summary = get().sessions.find((session) => session.id === id);
         const detailPromise = runtime.loadSessionDetail(id, {
-          conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,
+          conversationLimit: transcriptSelectionConversationLimit(warmSelection
+            ? runtime.sessionTranscriptCache.get(id) ?? get().retainedTranscripts[id]
+            : undefined),
           contentLimit: 64 * 1024,
           toolContentLimit: 4096,
           foldedToolDetails: true,

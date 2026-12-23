@@ -406,8 +406,14 @@ to later refresh and inference; the vendor picker does not collect them.
   `INVALID_PARAMS` (1002). Large valid budgets are compared without allocating
   from or adding to them. Budgeted pages cap `conversationLimit` at ten;
   unbudgeted conversation reads retain their existing `1..50` behavior.
-  Ordinary UI reads request `conversationLimit: 10` without either history budget,
-  retaining `contentLimit: 65536` and `toolContentLimit: 4096` display previews.
+  Cold UI selection, prefetch and history pagination request `conversationLimit: 10`
+  without either history budget. Warm retained-pane selection revalidates the number
+  of cached non-steering user groups, clamped to `10..20`, so a recently appended
+  eleventh group does not immediately retire the first displayed group. All these
+  reads retain `contentLimit: 65536` and `toolContentLimit: 4096` display previews.
+  This is a request-window policy, not permission to merge stale completed rows:
+  durable edits/deletions remain authoritative; older loaded history uses the
+  existing physical-page continuity checks.
   For callers explicitly supplying budgets, the host selects the newest contiguous
   complete conversations before decoding, using cached physical offsets and request
   boundaries. It stops before adding an older conversation that would exceed

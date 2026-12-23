@@ -30,6 +30,15 @@ export const TRANSCRIPT_CONVERSATION_PAGE_SIZE = 10;
 export const TRANSCRIPT_SEARCH_PAGE_SIZE = 60;
 export const TRANSCRIPT_CONTENT_LIMIT = 64 * 1024;
 
+/** Revalidate the warm pane without immediately dropping a recently added group. */
+export function transcriptSelectionConversationLimit(messages: UiMessage[] | undefined): number {
+  const groups = messages?.reduce(
+    (count, message) => count + Number(message.role === "user" && !message.steering), 0,
+  ) ?? 0;
+  return Math.min(TRANSCRIPT_CONVERSATION_PAGE_SIZE * 2,
+    Math.max(TRANSCRIPT_CONVERSATION_PAGE_SIZE, groups));
+}
+
 export function transcriptViewFromSession(
   session: SessionDetail,
   focus: TranscriptSearchTarget | null = null,

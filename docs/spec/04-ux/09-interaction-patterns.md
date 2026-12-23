@@ -378,6 +378,11 @@ may be retained while exactly one workspace supplies the visible shell context.
   appended after the page, which would move the newest turn out of the mounted
   trailing window (D317 / D261 / D324). Live provenance is cleared only once
   that page already contains every live row.
+  Warm revalidation requests the cached non-steering user-group count, bounded
+  to ten through twenty complete conversations. Cold selection, prefetch and older
+  pagination remain ten. This avoids retiring the first group immediately after
+  an eleventh group was appended; it does not override durable completed edits or
+  deletions, or change physical-page continuity, scroll ownership or compensation.
 - Switching to a session with no retained pane (cold) leaves the visible pane on
   its own session until the destination commits. Only a thin progress track and
   `aria-busy` mark the wait, the composer stays non-interactive so a prompt cannot

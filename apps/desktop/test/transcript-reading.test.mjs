@@ -6,7 +6,7 @@ register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { createTranscriptReadingRuntime } = await import(
   "../src/stores/runtime/transcript-reading-runtime.ts"
 );
-const { preserveHydratedPageBodies, transcriptViewMessages } = await import("../src/lib/transcript-reading.ts");
+const { preserveHydratedPageBodies, transcriptViewMessages, transcriptSelectionConversationLimit } = await import("../src/lib/transcript-reading.ts");
 const { buildTranscriptEntries } = await import("../src/lib/assistant-turns.ts");
 const { prepareTranscriptAction } = await import("../src/stores/runtime/transcript-action.ts");
 
@@ -38,6 +38,19 @@ const deferred = () => {
   });
   return { promise, resolve, reject };
 };
+
+test("selection window counts complete conversation groups and stays bounded", () => {
+  assert.equal(transcriptSelectionConversationLimit(undefined), 10);
+  assert.equal(transcriptSelectionConversationLimit([]), 10);
+  const rows = Array.from({ length: 11 }, (_, i) => [
+    message(`user-${i}`),
+    message(`steer-${i}`, "Steering", { steering: true }),
+    message(`answer-${i}`, "Answer", { role: "assistant" }),
+  ]).flat();
+  assert.equal(transcriptSelectionConversationLimit(rows), 11);
+  assert.equal(transcriptSelectionConversationLimit(rows.slice(0, 9)), 10);
+  assert.equal(transcriptSelectionConversationLimit([...rows, ...rows, ...rows]), 20);
+});
 
 function reader(read, overrides = {}) {
   const errors = [];

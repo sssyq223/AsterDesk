@@ -40,9 +40,10 @@ test('ordinary history requests groups, coalesces requests and preserves live ta
  assert.equal(state.messages,live);assert.equal(state.transcriptViews.s.messages.length,120);
  assert.equal(state.transcriptViews.s.messageStart,18);
 });
-test('session selection and hover prefetch are bounded by the same group count',()=>{
+test('cold selection and hover prefetch use fixed page count; warm revalidation can expand',()=>{
  const s=readFileSync(new URL('../src/stores/slices/session-slice.ts',import.meta.url),'utf8');
- assert.equal((s.match(/conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE/g)||[]).length,2);
+ assert.equal((s.match(/conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE/g)||[]).length,1);
+ assert.match(s,/conversationLimit: transcriptSelectionConversationLimit\(warmSelection/);
  const ipc=readFileSync(new URL('../electron/main/ipc/session-ipc.ts',import.meta.url),'utf8');
  assert.match(ipc,/conversationLimit: request.conversationLimit/);
  const scroll=readFileSync(new URL('../src/features/chat/transcript/hooks/useTranscriptScroll.ts',import.meta.url),'utf8');
