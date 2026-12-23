@@ -14,28 +14,53 @@ sampling or per-call timing stream is enabled.
 
 ## Opt-in transcript displacement diagnostics
 
-Launch with `--scroll-diagnostics` to capture the visible conversation throughout
-streaming and navigation. The retired `--performance-diagnostics` switch has no
-effect: CPU/memory sampling, RPC timers, long-task observers and browser probes
-are removed. Existing diagnostic files are not deleted.
+Normal launches are disabled: no diagnostic geometry reads, observers, timer,
+IPC batches or log files. A diagnostic shortcut explicitly supplies
+`--scroll-diagnostics`. Main forwards `--asterdesk-scroll-diagnostics` to its
+sandboxed preload, which exposes `piDesktop.scrollDiagnosticsEnabled` before
+React mounts. The first transcript starts capture synchronously before its
+scroll positioning effects; no DevTools commands or asynchronous enabled query
+are required. Pane switches do not restart or clear the capture.
 
-DOM mutations, resizes, scrolling, user input and window reveal schedule a
-coalesced 180 ms frame burst. Idle/hidden panes have no geometry frame loop.
-Records contain scroll offset, viewport/content height and position, bottom
-padding/gap, a stable message anchor's viewport/document position and height,
-input proximity, focus, loading/running flags and UUID session/message IDs.
-Anchor replacement increments a serial; never compare different serials as a
-single displaced message. No message text, paths, URLs or tool data are logged.
-This separates scrolling from layout shifts; it does not automatically diagnose
-the cause or alter scrolling behavior. A short frame burst may miss shifts that
-leave no DOM/resize/scroll signal; diagnostics themselves add geometry reads.
+Flagged launches send geometry-only batches through the main-window-only
+`asterdesk/log/scrollDiagnostics` IPC. Main independently checks the launch flag,
+revalidates an explicit field allowlist, and appends to
+`<dataDir>/logs/scroll-diagnostics.jsonl`. Each line is a version-1 batch with a
+random capture UUID, wall-clock `startedAt`, monotonic sample times and a dropped
+count. Session IDs are UUIDs. The renderer retains at most 80 queued samples and
+one in-flight batch, flushing every second, on stop, and best-effort on hide or
+unload. Main accepts at most 80 samples/64 KiB per batch, eight queued writes and
+12 batches per second. Writes are serialized; a 2 MiB file rotates to `.1`, with
+one backup (4 MiB total). Rejected/failed batches count as dropped and surface a
+console warning; writer failures also surface in main. Nothing is uploaded.
 
-Main allowlists fields and bounds writes. `logs/scroll-diagnostics.jsonl` rotates
-at 2 MiB with one `.1` backup (4 MiB total). Renderer buffers at most 80 samples
-and sends at most one batch concurrently, counting dropped samples if blocked.
-Flush occurs once a second and on disposal; exit/crash flushing is best effort.
-Removing the launch flag disables recording. Keep both log files and report the
-local time of a visible jump. Nothing is uploaded.
+`window.asterdeskTranscriptScroll` remains available for developer inspection:
+`read()` returns detached copies of the newest 1000 samples and memory-drop count.
+`start([sessionIds])` replaces a capture (at most 24 filters); without IDs it
+includes every mounted pane. `stop()` disconnects observers and flushes pending
+records; `clear()` clears memory only. A normal launch can manually capture in
+memory, but cannot enable disk writes. Reload clears memory; flagged launches
+start a new capture while existing log lines remain. Exit/crash flushing is best
+effort; records already acknowledged by main are on disk. No frame polling loop
+is introduced, and the existing scroll decisions are unchanged.
+
+Records contain only source/stage, sequence/monotonic time, session ID, visibility,
+running/manual/pinned/reserve/dock-wait state, runway, scroll offset, viewport and
+content heights, bottom padding/dock height, and a stable anchor's viewport/document
+position and serial. No message bodies, tool arguments/results, paths, URLs or
+input key values are captured. Anchor replacement changes its serial; compare
+anchor coordinates only within one session and serial.
+
+Before/after samples identify automatic placement, revisit, reveal-frame,
+composer-layout, message-layout, resize-observer and mutation-observer requests.
+Passive scroll/input/resize/mutation samples expose non-owner changes as well.
+Hidden panes record visibility/state only and are never measured; disabled or
+filtered panes install no diagnostic observers and make no diagnostic layout
+reads. Cleanup on hide/unmount, stop and filter replacement disconnects resources.
+Recording does not write scroll positions, styles or transcript state. It adds
+synchronous layout reads while enabled, so reproduce once with and once without
+capture before attributing a timing-sensitive effect. Changes without a DOM,
+resize, scroll or instrumented-placement signal may be missed.
 
 ## 1. Goals
 

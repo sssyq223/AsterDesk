@@ -1,4 +1,5 @@
-import { shell } from "electron";
+import { app, shell } from "electron";
+import { createScrollDiagnosticWriter } from "../scroll-diagnostics";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { IPC } from "@asterdesk/shared";
@@ -24,6 +25,15 @@ export function registerDiagnosticsIpc({
   const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
     registrar.handle(channel, fn);
   };
+  const scrollDiagnosticsEnabled = app.commandLine.hasSwitch("scroll-diagnostics");
+  const writer = scrollDiagnosticsEnabled ? createScrollDiagnosticWriter(dataDir, {
+    onError: () => console.error("[scroll-diagnostics] Could not write local diagnostic log"),
+  }) : null;
+  registrar.handleWithEvent(IPC.invoke.scrollDiagnostics, async (event, payload: unknown) => {
+    registrar.assertMainWindowSender(event);
+    if (payload === undefined) return { enabled: scrollDiagnosticsEnabled };
+    return writer ? writer.write(payload) : false;
+  });
 
   handle(IPC.invoke.logOpenFolder, async () => {
     const logs = join(dataDir, "logs");

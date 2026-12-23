@@ -28,6 +28,7 @@ test('streamed shrink is compensated before paint and reader takeover remains au
 import {createRoot} from ${modulePath(require.resolve('react-dom/client'))};
 import {flushSync} from ${modulePath(require.resolve('react-dom'))};
 import {useTranscriptScroll} from ${modulePath(join(root,'src/features/chat/transcript/hooks/useTranscriptScroll.ts'))};
+const expectDiagnostics = ${process.env.ASTERDESK_TEST_SCROLL_BASELINE !== '1'};
 ` + String.raw`
 const checks=[], samples=[];
 const check=(ok,message)=>{if(!ok)throw Error(message);checks.push(message)};
@@ -43,7 +44,7 @@ function Fixture(){
  api=useTranscriptScroll({sessionId:'fixture',messages,hasMoreBefore:false,sessionLoading:false,
   settleInitial:false,isRunning:running,askPending:false,approvalPending:false,
   paneVisible:visible,searchTarget:null,readingWindow:false});
- return <div ref={api.wrapRef}><div id="scroller" ref={api.scrollRef} onScroll={api.handleScroll}
+ return <div ref={api.wrapRef} style={visible?undefined:{contentVisibility:'hidden',visibility:'hidden'}}><div id="scroller" ref={api.scrollRef} onScroll={api.handleScroll}
   style={{height:800,width:900,overflow:'auto',overflowAnchor:'none'}}>
   <div id="content" ref={api.contentRef} style={{paddingTop:40,paddingBottom:'calc(216px + var(--submitted-turn-runway, 0px))'}}>
    <div data-message-id="history" style={{height:1200}}>Earlier reply</div>
@@ -55,6 +56,11 @@ function Fixture(){
 const render=()=>flushSync(()=>root.render(<Fixture/>));
 window.resultPromise=(async()=>{
  render(); await frame(); await frame();
+ const diagnostic = window.asterdeskTranscriptScroll;
+ if(expectDiagnostics){
+  check(diagnostic && !diagnostic.read().enabled && diagnostic.read().samples.length===0,'diagnostics are disabled on normal entry');
+  diagnostic.start(['fixture']);
+ }
  messages=[user];render();running=true;render();await frame();await frame();
  messages=[user,{...user,id:'answer-row',role:'assistant',content:'A streamed conclusion'}];render();await frame();await frame();
  check(runway()>57,'fixture has unconsumed reserve');
@@ -102,7 +108,24 @@ window.resultPromise=(async()=>{
  check(Math.abs(scroller().scrollTop-reader)<1.1,'streaming does not steal manual reading');
  running=false;render();await frame();
  check(Math.abs(scroller().scrollTop-reader)<1.1,'completion does not steal manual reading');
- root.unmount();return {checks,samples};
+ if(expectDiagnostics){
+  visible=false;render();await frame();
+  height+=40;messages=[...messages];render();await frame();
+  check(diagnostic.read().samples.filter(s=>!s.visible).every(s=>s.scrollTop===undefined),'hidden pane records state without geometry');
+  visible=true;render();await frame();await frame();
+  check(Math.abs(scroller().scrollTop-reader)<1.1,'diagnosed running-pane revisit preserves manual position');
+  const records=diagnostic.read().samples;
+  check(records.some(s=>s.source==='message-layout' && s.stage==='before'),'production message placement records its source before positioning');
+  check(records.some(s=>s.source==='message-layout' && s.stage==='after'),'production message placement records after positioning');
+  check(records.some(s=>s.source==='revisit'),'production retained-pane revisit is traced');
+  check(records.some(s=>s.source==='reader-input'),'native user input is traced without its value');
+  check(records.some(s=>s.source==='resize-observer'),'production resize reconciliation is traced');
+  check(records.some(s=>s.manual),'manual owner state is captured');
+  diagnostic.stop();const count=diagnostic.read().samples.length;
+  height+=24;messages=[...messages];render();await frame();await frame();root.unmount();
+  check(diagnostic.read().samples.length===count,'stop disconnects capture across subsequent commits and unmount');
+ }else root.unmount();
+ return {checks,samples};
 })().catch(error=>({error:String(error),stack:error.stack,checks,samples}));
 `);
     const bundle = await build({

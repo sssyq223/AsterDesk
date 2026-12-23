@@ -323,6 +323,8 @@ declare global {
       onLiveVoicePort?: () => () => void;
       channels: typeof IPC;
       platform: NodeJS.Platform;
+      /** Launch-only opt-in; absent on older preloads and false for normal launches. */
+      scrollDiagnosticsEnabled?: boolean;
       workPanelGuestBackend?: "native" | "webview";
       /** Authoritative OS locale passed from the main process at window creation. */
       locale?: string;

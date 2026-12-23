@@ -6,16 +6,22 @@ the same message; initial response timing cannot differ from a durable retry.
 
 ### Optional local displacement recording
 
-`asterdesk/log/scrollDiagnostics` returns `{ enabled }` with no payload. It accepts
-bounded geometry batches only when launched with `--scroll-diagnostics`, returning
-boolean acceptance. Main allowlists geometry, fixed event tags and UUID session /
-message identifiers, bounds queued writes, and never forwards records externally.
-Main also passes the launch-only opt-in through preload as the synchronous
-`piDesktop.scrollDiagnosticsEnabled` boolean. The visible transcript registers
-its recorder before scroll positioning layout effects: `start` is measured
-synchronously, followed by `first-frame` and bounded resize/mutation/frame
-samples. Recording must not wait for the asynchronous enabled query. Main still
-checks the launch flag independently before accepting any batch.
+`asterdesk/log/scrollDiagnostics` is restricted to the current main window's
+trusted top-level frame. No payload returns `{ enabled }`; a batch returns boolean
+acceptance inside the standard result envelope. Main independently requires
+`--scroll-diagnostics` and rebuilds a geometry-only allowlist. Batches contain
+`{ version: 1, capture: UUID, startedAt: epochMilliseconds, dropped, samples }`;
+only fixed event/stage tags, UUID session IDs, numeric geometry and state flags
+survive validation. Message text, tool payloads and message IDs are not persisted.
+Limits are 80 samples / 64 KiB per batch, eight pending writes, 12 batches per
+rolling second, and 2 MiB per JSONL file with one `.1` backup. Files remain local.
+Main forwards the opt-in through sandboxed preload as the synchronous
+`piDesktop.scrollDiagnosticsEnabled` boolean. The first transcript installs the
+bounded renderer transport and starts capture before scroll positioning layout
+effects, without awaiting an IPC query. Capture-start, synchronous before/after
+placements, native scroll and bounded observer events preserve source/stage
+attribution; no frame polling is introduced. Normal launches do not install the
+transport or create diagnostic files.
 The old `asterdesk/log/performanceDiagnostics` internal endpoint is retired.
 
 ## 1. Goal

@@ -9,6 +9,8 @@ import {
 import { animateSubmittedScroll, type SubmittedScrollMotion } from "../../../../lib/submitted-turn-scroll";
 import { TranscriptEntryPreparation } from "../../../../lib/transcript-page-layout";
 import { useColdTranscriptEntry } from "./useColdTranscriptEntry";
+import { useTranscriptScrollDiagnostics } from "./useTranscriptScrollDiagnostics";
+import type { ScrollDiagnosticSource } from "../../../../lib/transcript-scroll-diagnostics";
 import { captureHistoryAnchor, restoreHistoryAnchor, type HistoryAnchor } from "../../../../lib/transcript-history-anchor";
 import {
   useCallback,
@@ -245,12 +247,19 @@ export function useTranscriptScroll({
   const previousEntriesRef = useRef<TranscriptEntry[]>([]);
   const previousSessionIdRef = useRef(sessionId);
 
+  const traceScroll = useTranscriptScrollDiagnostics({
+    sessionId, visible: paneVisible, running: isRunning,
+    scroller: scrollRef, content: contentRef, manual: userReleasedFollowRef,
+    pinned: pinnedRef, reserve: submittedTurnActiveRef, runway: submittedTurnRunwayRef,
+    dockPending: dockHeightPendingRef,
+  });
+
   const automaticScrollRef = useRef<(behavior?: ScrollBehavior) => void>(() => {});
   // Every automatic caller, including retained-pane/settle effects, uses this
   // stable entry. The current render supplies the same three-phase decision.
-  const scrollToBottom = useCallback((behavior: ScrollBehavior = "auto") => {
-    automaticScrollRef.current(behavior);
-  }, []);
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = "auto", source: ScrollDiagnosticSource = "automatic") => {
+    traceScroll(source, () => automaticScrollRef.current(behavior));
+  }, [traceScroll]);
   const bottomMotionRef = useRef<SubmittedScrollMotion | null>(null);
   const cancelBottomMotion = useCallback(() => {
     bottomMotionRef.current?.cancel();
@@ -647,11 +656,11 @@ export function useTranscriptScroll({
       // The owner checks visibility, search windows, disclosures and manual reads.
       followLayoutRef.current = null;
       layoutHeldRef.current = false;
-      automaticScrollRef.current("auto");
+      scrollToBottom("auto", "composer-layout");
     };
     window.addEventListener("asterdesk:composer-layout", reconcileDock);
     return () => window.removeEventListener("asterdesk:composer-layout", reconcileDock);
-  }, []);
+  }, [scrollToBottom]);
 
   // A pane's first layout runs before the composer publishes this session's dock
   // height (the composer's own layout effect runs after this one), so it would
@@ -680,7 +689,7 @@ export function useTranscriptScroll({
     cancelFollowScroll();
     pinnedRef.current = true;
     setShowJump(false);
-    scrollToBottom();
+    scrollToBottom("auto", "activation");
   }, [cancelFollowScroll, releaseDisclosureAnchor, scrollToBottom]);
 
   // Revisits restore this pane's own position. A hidden scroller can be clamped
@@ -732,7 +741,7 @@ export function useTranscriptScroll({
     // running session's dock is taller (stop control, queued prompts, changes
     // summary), and a runway released against the shorter reserve cannot be
     // restored.
-    placeOnComposerDockHeight(sessionId, dockHeightPendingRef, dockWaitRef, () => {
+    placeOnComposerDockHeight(sessionId, dockHeightPendingRef, dockWaitRef, () => traceScroll("revisit", () => {
       if (presentingTurn && submittedTurnActiveRef.current && !userReleasedFollowRef.current) {
         // A running turn keeps its reading owner across pane switches. Measure
         // the revealed layout: only real content exhausting the remaining runway
@@ -754,8 +763,8 @@ export function useTranscriptScroll({
       el.scrollTop = retained;
       lastScrollTopRef.current = retained;
       lastLaidOutScrollTopRef.current = retained;
-    });
-  }, [cancelFollowScroll, clearSubmittedTurnRunway, paneVisible, presentingTurn, positionSubmittedTurn, readingWindow, releaseDisclosureAnchor, scrollToBottom]);
+    }));
+  }, [cancelFollowScroll, clearSubmittedTurnRunway, paneVisible, presentingTurn, positionSubmittedTurn, readingWindow, releaseDisclosureAnchor, scrollToBottom, traceScroll]);
 
   // A revealed pane can first see the previous composer's height. Publish
   // and layout settle over the next two frames; this is a reveal-only repair,
@@ -768,7 +777,7 @@ export function useTranscriptScroll({
       if (!paneVisibleRef.current || userReleasedFollowRef.current) return;
       followLayoutRef.current = null;
       layoutHeldRef.current = false;
-      scrollToBottom();
+      scrollToBottom("auto", "reveal-frame");
       if (--remaining > 0) frame = requestAnimationFrame(reconcile);
     };
     frame = requestAnimationFrame(reconcile);
@@ -782,9 +791,9 @@ export function useTranscriptScroll({
   paneVisibleRef.current = paneVisible;
   // ResizeObserver runs before paint; rAF and retained-pane callers use the
   // same owner, including a reserve after a short answer has completed.
-  const followScrollNow = useCallback(() => {
+  const followScrollNow = useCallback((source: ScrollDiagnosticSource = "follow") => {
     cancelFollowScroll();
-    scrollToBottom();
+    scrollToBottom("auto", source);
   }, [cancelFollowScroll, scrollToBottom]);
 
   const scheduleFollowScroll = useCallback(() => {
@@ -792,7 +801,7 @@ export function useTranscriptScroll({
     if (isDisclosureAnchorHeld()) return;
     followFrameRef.current = requestAnimationFrame(() => {
       followFrameRef.current = 0;
-      followScrollNow();
+      followScrollNow("follow-frame");
     });
   }, [isDisclosureAnchorHeld, followScrollNow]);
 
@@ -1146,7 +1155,7 @@ export function useTranscriptScroll({
   useLayoutEffect(() => {
     // A streamed Markdown reflow can briefly shrink the body. Restore reserve
     // and offset in this commit, before a clamped scrollTop reaches the screen.
-    followScrollNow();
+    followScrollNow("message-layout");
   }, [
     messages,
     isRunning,
@@ -1168,7 +1177,7 @@ export function useTranscriptScroll({
       if (paneVisibleRef.current && !pinnedRef.current && !submittedTurnActiveRef.current && settledHistoryAnchorRef.current) {
         restoreHistoryAnchor(scroller, settledHistoryAnchorRef.current);
       }
-      followScrollNow();
+      followScrollNow("resize-observer");
       if (!pinnedRef.current && !submittedTurnActiveRef.current) {
         refreshJumpVisibility();
       }
@@ -1179,7 +1188,7 @@ export function useTranscriptScroll({
     // mutation checkpoint precedes paint even when ResizeObserver has already
     // delivered this frame. Ignore attributes so our own padding writes cannot
     // trigger a feedback loop; geometry-only changes remain with ResizeObserver.
-    const mutations = new MutationObserver(() => followScrollNow());
+    const mutations = new MutationObserver(() => followScrollNow("mutation-observer"));
     mutations.observe(content, { subtree: true, childList: true, characterData: true });
     return () => { ro.disconnect(); mutations.disconnect(); };
   }, [followScrollNow, refreshJumpVisibility]);
