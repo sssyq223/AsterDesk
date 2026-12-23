@@ -341,6 +341,8 @@ body[data-view="chat"] main{padding:0}
 .conversation .timeline{padding-bottom:0}
 #chat>.turn-group:last-child{padding-bottom:0;margin-bottom:0}
 #chat>.turn-group:last-child>.turn-response>.message-row:last-child{padding-bottom:0}
+/* Keep transcript prose and tool rows slightly inset from the composer edge. */
+#app[data-view="chat"] .conversation{padding-inline:calc(var(--mobile-gutter,12px) + 8px)}
 #enhance,#closeMobileSettings{display:none}
 .composer-toolbar{min-width:0}
 .composer.model-input .composer-shell{display:grid;grid-template-columns:minmax(0,1fr) auto;
