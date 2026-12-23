@@ -1162,7 +1162,10 @@ alias, so a display name containing spaces is valid.
 
 **Ordered model fallback.** A definition may declare `fallbackModels` as an
 inline list (`fallbackModels: [provider/model, other/model]`) or a block list.
-The managed host `agents.create` / `agents.update` inputs and records expose
+An optional `fallbackThinkingLevels` list may pair one reasoning level with
+each fallback (`inherit` or an empty slot uses the role default); a non-empty
+list whose length differs from `fallbackModels` is a parse error, and an
+unknown level is rejected with the offending pin named. The managed host `agents.create` / `agents.update` inputs and records expose
 `fallbackModels?: string[]`; omission preserves a list on update and `[]`
 clears it. Existing `model` pins and Task override priority remain unchanged.
 A missing primary pin still fails before launch. Alternatives are resolved in
@@ -1176,7 +1179,9 @@ provider-id/model-id duplicates are skipped; an unresolved alternative is
 reported and skipped. The runtime removes only the terminal failed assistant
 from model context, preserving the original user task and completed tools,
 then continues with the next provider's adapter, credentials, request headers,
-output cap, and re-clamped original thinking selection. `omit` stays omitted.
+output cap, and re-clamped thinking level. The fallback pin's own level wins,
+then the definition `thinkingLevel`, then the inherited parent selection, then
+the current selection; `omit` stays omitted.
 The completed tool history is never replayed by the fallback controller.
 Host/tool failures, unexpected thrown errors, no-report outcomes, and Stop do
 not trigger fallback. The run's original owner and abort signal govern every

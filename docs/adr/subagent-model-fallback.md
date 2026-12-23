@@ -37,8 +37,12 @@ model context before `continue()`. It is retained in the visible transcript.
 No task or completed tool is replayed by the fallback controller.
 
 The model, adapter, credentials, headers, output cap, and thinking level change
-together. Thinking is re-clamped from the definition or original parent
-selection for each model; `omit` remains omission. The original abort signal
+together. A definition may pair `fallbackModels` with an optional
+`fallbackThinkingLevels` list holding one level per fallback (`inherit` or an
+empty slot uses the role default). Thinking resolves from the fallback pin's
+own level, then the definition `thinkingLevel`, then the inherited parent
+selection, then the current selection, and is re-clamped for each model;
+`omit` remains omission. The original abort signal
 owns the whole chain. Host/tool failures, missing reports, unexpected thrown
 errors, and cancellation do not initiate fallback.
 

@@ -221,6 +221,33 @@ describe("subagent model fallback over real transport", () => {
     expect(changes).toEqual(["high"]);
     expect(f.requests[1].reasoning_effort).toBe("high");
   });
+  it("applies a fallback pin's own thinking level when the runtime switches models", async () => {
+    const f = await fixture();
+    const next: RuntimeProviderConfig = { ...f.provider("secondary"), supportsReasoning: true, supportedThinkingLevels: ["off", "low", "high"],
+      modelConfig: { ...genericModelConfig("secondary", f.provider("secondary").baseUrl!), reasoning: true, supportedThinkingLevels: ["off", "low", "high"] as const } };
+    const changes: string[] = [];
+    const result = await f.run({
+      definition: { name: "worker", description: "Fixture", tools: ["Edit"], prompt: "Finish.", source: "user", thinkingLevel: "low" },
+      fallbackModels: [{ key: "s/secondary", provider: next, thinkingLevel: "high" }],
+      onModelChange: (_, level) => changes.push(level),
+    });
+    expect(result.status).toBe("completed");
+    expect(result.thinkingLevel).toBe("high");
+    expect(changes).toEqual(["high"]);
+    expect(f.requests[1].reasoning_effort).toBe("high");
+  });
+  it("keeps the role thinking level when a fallback pin inherits or omits its own level", async () => {
+    const f = await fixture();
+    const next: RuntimeProviderConfig = { ...f.provider("secondary"), supportsReasoning: true, supportedThinkingLevels: ["off", "low", "high"],
+      modelConfig: { ...genericModelConfig("secondary", f.provider("secondary").baseUrl!), reasoning: true, supportedThinkingLevels: ["off", "low", "high"] as const } };
+    const result = await f.run({
+      definition: { name: "worker", description: "Fixture", tools: ["Edit"], prompt: "Finish.", source: "user", thinkingLevel: "high" },
+      fallbackModels: [{ key: "s/secondary", provider: next }],
+    });
+    expect(result.status).toBe("completed");
+    expect(result.thinkingLevel).toBe("high");
+    expect(f.requests[1].reasoning_effort).toBe("high");
+  });
   it("does not retry a host tool failure through another model", async () => {
     const f = await fixture({ editFirst: true });
     await f.run({ resolveToolOutcome: () => ({ isError: true, terminate: true }) });

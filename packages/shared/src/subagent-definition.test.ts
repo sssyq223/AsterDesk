@@ -667,4 +667,31 @@ describe("definition fallback models", () => {
     const result = parse("---\ndescription: Bad fallback.\nfallbackModels: [vendor/valid, bare-model]\n---\nFinish.");
     expect(result.ok).toBe(false);
   });
+
+  it("binds each fallback thinking level to its own candidate", () => {
+    const document = "---\ndescription: Review\nfallbackModels: [service/first, service/second]\nfallbackThinkingLevels: [omit, high]\n---\nReview.";
+    expect(parse(document)).toMatchObject({ ok: true, definition: { fallbackModels: [
+      { providerId: "service", modelId: "first", thinkingLevel: "omit" },
+      { providerId: "service", modelId: "second", thinkingLevel: "high" },
+    ] } });
+    const mismatch = parse(document.replace("omit, high", "omit"));
+    expect(mismatch).toMatchObject({ ok: false, errors: [
+      "fallbackThinkingLevels: expected one level per fallback model (use inherit for the role default)",
+    ] });
+    const unknown = parse(document.replace("omit, high", "omit, bogus"));
+    expect(unknown).toMatchObject({ ok: false, errors: [
+      'fallbackThinkingLevels: unknown level "bogus" for service/second',
+    ] });
+  });
+
+  it("treats inherit as the role default and accepts block lists", () => {
+    const result = parse("---\ndescription: Review\nfallbackModels:\n  - service/first\n  - service/second\nfallbackThinkingLevels:\n  - inherit\n  - high\n---\nReview.");
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.definition.fallbackModels).toEqual([
+      { providerId: "service", modelId: "first" },
+      { providerId: "service", modelId: "second", thinkingLevel: "high" },
+    ]);
+    expect(result.warnings).toEqual([]);
+  });
 });

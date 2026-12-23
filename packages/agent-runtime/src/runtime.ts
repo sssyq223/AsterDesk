@@ -5147,6 +5147,7 @@ export class DesktopAgentRuntime {
           fallbackModels: (definition.fallbackModels ?? []).map((pin) => ({
             key: subagentModelKey(pin),
             provider: this.subagentProviders[subagentModelKey(pin)],
+            thinkingLevel: pin.thinkingLevel,
           })),
           inheritedThinkingLevel: this.thinkingLevel,
           onModelChange: (next, level) => {

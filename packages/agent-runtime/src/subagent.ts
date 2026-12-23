@@ -133,7 +133,7 @@ export type SubagentRunOptions = {
   provider: RuntimeProviderConfig;
   thinkingLevel: SubagentThinkingLevel;
   /** User-owned definition pins only, in configured order. Missing bindings fail visibly. */
-  fallbackModels?: Array<{ key: string; provider?: RuntimeProviderConfig }>;
+  fallbackModels?: Array<{ key: string; provider?: RuntimeProviderConfig; thinkingLevel?: SubagentThinkingLevel }>;
   /** Original parent thinking selection, before primary-model clamping. */
   inheritedThinkingLevel?: SubagentThinkingLevel;
   onModelChange?: (provider: RuntimeProviderConfig, thinkingLevel: SubagentThinkingLevel) => void;
@@ -401,7 +401,7 @@ export class SubagentRun {
       this.attemptedModels.add(identity);
       this.context.invalidate();
       this.provider = next.provider;
-      const requested = this.opts.definition.thinkingLevel ?? this.opts.inheritedThinkingLevel ?? this.opts.thinkingLevel;
+      const requested = next.thinkingLevel ?? this.opts.definition.thinkingLevel ?? this.opts.inheritedThinkingLevel ?? this.opts.thinkingLevel;
       this.thinkingLevel = requested === "omit" ? "omit" : clampThinkingLevel(this.provider, requested);
       const binding = this.binding = this.modelBinding();
       this.agent.state.model = binding.model;
