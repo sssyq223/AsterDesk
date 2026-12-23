@@ -17957,7 +17957,12 @@ an explicit isolated investigation, not an always-running product feature.
   for human prompts and received Agent messages. More than eight visual lines
   default to a clipped preview; exactly eight lines and short messages have no
   toggle. Expand and Collapse change only the presentation and notify the
-  existing disclosure anchor owner.
+  existing disclosure anchor owner. Compare the complete message-row height
+  immediately after mount/reveal and after overflow measurement: showing the
+  collapsed control must not change it, including under enlarged fonts. The
+  collapsed control fits inside the faded preview tail; expanded text is not
+  faded and its control remains in normal flow. Exercise native Enter/Space
+  activation and retained keyboard focus.
 - Verify full-text Copy and Edit while collapsed, narrow-width soft wrapping,
   wider-window removal of an unnecessary toggle, and font-scaled line limits.
   Ordinary assistant replies remain fully visible and attachment layout is
