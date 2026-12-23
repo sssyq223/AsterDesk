@@ -7,7 +7,7 @@ the same message; initial response timing cannot differ from a durable retry.
 ### Optional local displacement recording
 
 `asterdesk/log/scrollDiagnostics` is restricted to the current main window's
-trusted top-level frame. No payload returns `{ enabled }`; a batch returns boolean
+webContents. No payload returns `{ enabled }`; a batch returns boolean
 acceptance inside the standard result envelope. Main independently requires
 `--scroll-diagnostics` and rebuilds a geometry-only allowlist. Batches contain
 `{ version: 1, capture: UUID, startedAt: epochMilliseconds, dropped, samples }`;
