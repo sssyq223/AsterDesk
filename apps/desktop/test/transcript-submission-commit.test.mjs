@@ -60,7 +60,7 @@ function Fixture() {
       <div className="transcript-history-loading" style={{height:26,minHeight:26,boxSizing:'border-box'}} />
       <div style={{height:bodyHeight}} />
       {messages.map(m=><div key={m.id} data-message-id={m.id} data-minimap-id={m.id} style={{height:m.role==='assistant'?answerHeight:40}}>{m.content}</div>)}
-    </div></div>{minimap && visible && !api.transcriptOverlayCovering ? <ConversationMinimap scrollRef={api.scrollRef}
+    </div></div>{minimap && !api.transcriptOverlayCovering ? <ConversationMinimap scrollRef={api.scrollRef} active={visible}
       messages={messages} hasEarlier={hasMore} loadingEarlier={api.loadingOlder} onRevealEarlier={api.revealEarlierHistory} /> : null}</div>;
 }
 const render = () => flushSync(() => root.render(<Fixture key={key} />));
@@ -238,19 +238,49 @@ window.resultPromise = (async () => {
   scroller().scrollTop=700; scroller().dispatchEvent(new Event('scroll')); await frame();
   const warmTop=scroller().scrollTop, readsBeforeWarm=olderReads;
   const markerCount=()=>document.querySelectorAll('.minimap-marker:not(.history)').length;
-  check(markerCount()===60, 'loaded thirty-group minimap has all sixty markers');
+  check(markerCount()===20, 'loaded thirty-group minimap shows only the newest ten turns');
+  const earlier = () => document.querySelector('.minimap-marker.history:not(.later)');
+  const later = () => document.querySelector('.minimap-marker.later');
+  const firstPreview = () => {
+    document.querySelector('.minimap-marker.user').focus();
+    return new Promise(resolve => requestAnimationFrame(() => resolve(document.querySelector('.minimap-popover-text')?.textContent)));
+  };
+  check(await firstPreview()==='u20', 'initial outline starts at the latest page');
+  flushSync(()=>earlier().click()); await frame();
+  check(markerCount()===20 && await firstPreview()==='u10', 'earlier click replaces the outline with the previous ten turns');
+  check(olderReads===readsBeforeWarm && Math.abs(scroller().scrollTop-warmTop)<1.1, 'cached outline paging neither reads history nor moves the transcript');
+  visible=false; render(); await frame(); visible=true; render(); await frame(); await frame();
+  check(markerCount()===20 && await firstPreview()==='u10', 'retained pane reveal keeps the selected older outline page');
+  flushSync(()=>earlier().click()); await frame();
+  check(markerCount()===20 && await firstPreview()==='u0', 'second click replaces rather than accumulates pages');
+  flushSync(()=>earlier().click()); await frame(); await frame();
+  check(olderReads===readsBeforeWarm+1 && api.loadingOlder, 'uncached earlier page is requested directly away from the transcript top');
+  check(Math.abs(scroller().scrollTop-warmTop)<1.1, 'pending outline request preserves the current body position');
+  messages=[user('old-u'),{id:'old-a',role:'assistant',content:'old answer',timestamp:1},...messages];
+  render(); await frame(); await frame();
+  check(markerCount()===2 && await firstPreview()==='old-u', 'arriving partial earlier page replaces the prior outline');
+  flushSync(()=>later().click()); await frame();
+  check(markerCount()===20 && await firstPreview()==='u0', 'later control returns to the cached following page');
+  flushSync(()=>later().click()); await frame();
+  flushSync(()=>later().click()); await frame();
+  check(markerCount()===20 && !later() && await firstPreview()==='u20', 'forward paging returns to the live latest outline');
+  // Reset the pending fixture read before exercising warm remounts.
+  key++; render(); await frame(); await frame();
+  scroller().dispatchEvent(new WheelEvent('wheel',{deltaY:-40,bubbles:true}));
+  scroller().scrollTop=warmTop; scroller().dispatchEvent(new Event('scroll')); await frame();
+  const readsAfterPaging=olderReads;
   for (let cycle=0;cycle<3;cycle++) {
     visible=false; render(); await frame();
-    check(markerCount()===0, 'hidden minimap unmounts without paging');
+    check(markerCount()===20 && document.querySelector('.minimap-rail').getAttribute('aria-hidden')==='true', 'hidden minimap retains its page while inert');
     visible=true; render(); await frame(); await frame();
-    check(markerCount()===60, 'warm reveal remeasures all retained navigation markers');
-    check(!api.loadingOlder && !api.transcriptOverlayCovering && olderReads===readsBeforeWarm, 'deferred warm revalidation never repeats pagination or hides navigation');
+    check(markerCount()===20, 'warm reveal remeasures only the current outline page');
+    check(!api.loadingOlder && !api.transcriptOverlayCovering && olderReads===readsAfterPaging, 'deferred warm revalidation never repeats pagination or hides navigation');
     check(Math.abs(scroller().scrollTop-warmTop)<1.1, 'warm reveal keeps reader-owned scroll');
     messages=messages.map(message=>({...message})); render(); await frame();
-    check(markerCount()===60 && Math.abs(scroller().scrollTop-warmTop)<1.1, 'fresh same-summary projection keeps navigation and reading position');
+    check(markerCount()===20 && Math.abs(scroller().scrollTop-warmTop)<1.1, 'fresh same-summary projection keeps bounded navigation and reading position');
   }
   messages=[...messages,user('u30'),{id:'a30',role:'assistant',content:'new answer',timestamp:3}]; render(); await frame(); await frame();
-  check(markerCount()===62 && olderReads===readsBeforeWarm, 'append extends navigation without repeating earlier pages');
+  check(markerCount()===20 && olderReads===readsAfterPaging, 'append keeps the latest outline bounded without repeating earlier pages');
   check(Math.abs(scroller().scrollTop-warmTop)<1.1, 'reader wins over an appended revalidation tail');
   root.unmount();
   return {checks,samples};

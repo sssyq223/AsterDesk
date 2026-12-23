@@ -4094,6 +4094,16 @@ on the required platform, retain its status and identify validation still needed
   A later ordinary prompt starts a new pair. The
   empty-home and docked composer use the same horizontal width envelope, and
   the composer does not shrink when the minimap appears.
+  With thirty loaded groups, the outline shows only the latest ten groups.
+  Earlier replaces it with the preceding ten; later returns to the following
+  page. Neither cached navigation nor a pending history read moves the body.
+  From the oldest cached page, earlier immediately issues one history read even
+  away from the transcript top; arriving history replaces the outline rather
+  than accumulating markers. Failure keeps the prior page retryable. Cover a
+  partial first page, forward navigation back to latest, appended streaming
+  turns, and retained-pane hide/reveal. `conversation-minimap.test.mjs` covers
+  page boundaries; `transcript-submission-commit.test.mjs` exercises the real
+  component and scroll hook together in isolated Chromium.
 - **Specs linked**: `04-ux/08-component-spec.md`
 - **Acceptance**: C (chat stream), Quality (keyboard and long-thread navigation)
 - **Milestone**: M3

@@ -14,12 +14,14 @@ export function shouldRenderConversationMinimap({
   markerCount,
   overflows,
   hasEarlier,
+  hasLater = false,
 }: {
   markerCount: number;
   overflows: boolean;
   hasEarlier: boolean;
+  hasLater?: boolean;
 }): boolean {
-  return hasEarlier || (markerCount >= 2 && overflows);
+  return hasEarlier || hasLater || (markerCount >= 2 && overflows);
 }
 
 function appendPreview(current: string, next: string): string {

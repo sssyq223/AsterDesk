@@ -1668,6 +1668,13 @@ storage but compose into one assistant turn until the next user message.
   plaintext preview; multiple assistant fragments produced within one user
   turn are combined into one AI-response marker and preview; nearby markers
   magnify horizontally without reflowing the rail
+- The minimap displays one page of at most ten conversation groups, not all
+  loaded history. Earlier/later controls replace the marker page without moving
+  the transcript. Cached pages need no read; an uncached earlier page requests
+  history immediately and replaces the outline when it arrives. Pending or
+  failed reads keep the current page, and a later-page control remains available
+  even on a short first page. A latest-page outline follows new turns; an older
+  page keeps its identity boundary during streaming and retained-pane switches.
 - Steering messages remain visible in the transcript but add no minimap marker
   and do not split the current AI-response marker. Only ordinary user prompts
   start a new pair of user/AI outline entries.
@@ -1675,8 +1682,8 @@ storage but compose into one assistant turn until the next user message.
   transcript viewport
 - Scroll the transcript: update the active minimap marker against an anchor
   near the upper third of the viewport
-- Show the minimap rail only while the transcript overflows one page; if
-  content fits the viewport, hide the rail even when two or more markers exist.
+- Show the minimap rail while earlier/later navigation is available, even on
+  a short page. Without a continuation, hide it when content fits the viewport.
   Exception (D269): while earlier history is withheld above the mounted window or
   an older page is still on the host, the rail stays visible with its
   earlier-history continuation regardless of marker count and overflow

@@ -1350,10 +1350,7 @@ export function useTranscriptScroll({
     cancelBottomMotion();
     const el = scrollRef.current;
     if (!el) return;
-    if (isHistoryRevealPosition(el)) {
-      reachTop();
-      return;
-    }
+
     releaseDisclosureAnchor();
     settledHistoryAnchorRef.current = null;
     cancelFollowScroll();
@@ -1362,13 +1359,8 @@ export function useTranscriptScroll({
     pinnedRef.current = false;
     userReleasedFollowRef.current = true;
     refreshJumpVisibility();
-    const reduceMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    el.scrollTo({
-      top: 0,
-      behavior: reduceMotion ? "auto" : "smooth",
-    });
+    // The outline pager requests its page directly; preserve the body anchor.
+    reachTop();
   }, [
     cancelFollowScroll,
     cancelSubmittedMotion,

@@ -5,6 +5,9 @@ import {
   buildConversationMinimapMarkers,
   shouldRenderConversationMinimap,
 } from "../src/lib/conversation-minimap.ts";
+import { register } from "node:module";
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+const { conversationMinimapPage } = await import("../src/lib/conversation-minimap-page.ts");
 
 function message(id, role, content) {
   return {
@@ -24,6 +27,10 @@ test("keeps the outline available while earlier history is outside the mounted w
     }),
     true,
   );
+});
+
+test("a short first page retains its route to later messages", () => {
+  assert.equal(shouldRenderConversationMinimap({ markerCount: 1, overflows: false, hasEarlier: false, hasLater: true }), true);
 });
 
 test("keeps the completed one-page outline hidden", () => {
@@ -117,4 +124,35 @@ test("caps the combined assistant preview", () => {
     markers[1].preview.length,
     CONVERSATION_MINIMAP_PREVIEW_MAX_CHARS,
   );
+});
+
+test("outline pages replace ten complete turns instead of accumulating markers", () => {
+  const markers = buildConversationMinimapMarkers(Array.from({ length: 25 }, (_, i) => [
+    message(`u${i}`, "user", `Question ${i}`),
+    message(`a${i}`, "assistant", `Answer ${i}`),
+  ]).flat());
+  const latest = conversationMinimapPage(markers, null);
+  assert.equal(latest.markers.length, 20);
+  assert.equal(latest.markers[0].id, "u15");
+  const previous = conversationMinimapPage(markers, latest.markers[0].id);
+  assert.equal(previous.markers.length, 20);
+  assert.equal(previous.markers[0].id, "u5");
+  assert.equal(previous.nextEndId, null);
+  const first = conversationMinimapPage(markers, previous.markers[0].id);
+  assert.deepEqual(first.markers.map(marker => marker.id), markers.slice(0, 10).map(marker => marker.id));
+  assert.equal(first.nextEndId, "u15");
+  assert.deepEqual(conversationMinimapPage(markers, first.nextEndId).markers, previous.markers);
+});
+
+test("a requested page waits for prepended history and ignores a newer streaming tail", () => {
+  const markers = buildConversationMinimapMarkers([message("u1", "user", "One"), message("a1", "assistant", "Answer")]);
+  assert.deepEqual(conversationMinimapPage(markers, "u1").markers, markers);
+  const loaded = Array.from({ length: 25 }, (_, index) => ({ id: `loaded-${index}`, role: "user", preview: "" }));
+  assert.deepEqual(conversationMinimapPage(loaded, "loaded-0").markers, loaded.slice(0, 10));
+  const older = { id: "u0", role: "user", preview: "Older" };
+  const prepended = [older, ...markers];
+  assert.deepEqual(conversationMinimapPage(prepended, "u1").markers, [older]);
+  assert.deepEqual(conversationMinimapPage([...prepended, { id: "u2", role: "user", preview: "New" }], "u1").markers, [older]);
+  assert.deepEqual(conversationMinimapPage(markers, "deleted").markers, markers);
+  assert.deepEqual(conversationMinimapPage([], null).markers, []);
 });

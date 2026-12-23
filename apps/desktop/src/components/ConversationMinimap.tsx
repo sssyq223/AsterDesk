@@ -16,6 +16,7 @@ import {
   type ConversationMinimapMarker,
 } from "../lib/conversation-minimap";
 import { ChatTimestamp } from "./ChatTimestamp";
+import { conversationMinimapPage } from "../lib/conversation-minimap-page";
 import { TooltipButton } from "./ui";
 
 /* Codex-style conversation minimap: a packed stack of dashes on the left edge
@@ -33,11 +34,12 @@ const POPOVER_HEIGHT = 132;
 /* Hide the rail until content actually overflows one viewport. */
 const OVERFLOW_EPSILON_PX = 1;
 const EARLIER_HISTORY_MARKER_ID = "__earlier-history__";
+const LATER_HISTORY_MARKER_ID = "__later-history__";
 
 export const ConversationMinimap = memo(function ConversationMinimap({
   scrollRef,
   messages,
-  hasEarlier = false,
+  hasEarlier: hasUnloadedEarlier = false,
   loadingEarlier = false,
   onRevealEarlier,
   active = true,
@@ -72,17 +74,25 @@ export const ConversationMinimap = memo(function ConversationMinimap({
   const activeIdRef = useRef<string | null>(null);
   const overflowsRef = useRef(false);
 
-  const markers = useMemo(
-    () => buildConversationMinimapMarkers(messages),
-    [messages],
-  );
+  const [beforeId, setBeforeId] = useState<string | null>(null);
+  const allMarkers = useMemo(() => buildConversationMinimapMarkers(messages), [messages]);
+  const page = useMemo(() => conversationMinimapPage(allMarkers, beforeId), [allMarkers, beforeId]);
+  const markers = page.markers;
+  const hasEarlier = page.hasEarlier || hasUnloadedEarlier;
+  const revealEarlier = () => {
+    const firstId = markers[0]?.id;
+    if (firstId) setBeforeId(firstId);
+    setHovered(null);
+    if (!page.hasEarlier) onRevealEarlier?.();
+  };
   const markerIdentity = useMemo(
     () =>
       [
         ...(hasEarlier ? [EARLIER_HISTORY_MARKER_ID] : []),
         ...markers.map((marker) => marker.id),
+        ...(page.hasLater ? [LATER_HISTORY_MARKER_ID] : []),
       ].join("\u0000"),
-    [hasEarlier, markers],
+    [hasEarlier, markers, page.hasLater],
   );
   const markersRef = useRef(markers);
   markersRef.current = markers;
@@ -360,6 +370,9 @@ export const ConversationMinimap = memo(function ConversationMinimap({
     for (const button of markerEls.current.values()) button.style.removeProperty("--magnify");
     setHovered(null);
   }, [active]);
+  useEffect(() => {
+    setHovered(null);
+  }, [markerIdentity]);
 
   if (hidden) return null;
 
@@ -368,6 +381,7 @@ export const ConversationMinimap = memo(function ConversationMinimap({
       markerCount: markers.length,
       overflows,
       hasEarlier,
+      hasLater: page.hasLater,
     })
   ) {
     return null;
@@ -388,7 +402,7 @@ export const ConversationMinimap = memo(function ConversationMinimap({
       inert={!active || undefined}
       style={
         {
-          "--minimap-marker-count": markers.length + Number(hasEarlier),
+          "--minimap-marker-count": markers.length + Number(hasEarlier) + Number(page.hasLater),
           visibility: active ? undefined : "hidden",
         } as CSSProperties
       }
@@ -406,8 +420,8 @@ export const ConversationMinimap = memo(function ConversationMinimap({
           ariaLabel={earlierLabel}
           tooltip={earlierLabel}
           aria-busy={loadingEarlier || undefined}
-          disabled={loadingEarlier || !onRevealEarlier}
-          onClick={onRevealEarlier}
+          disabled={loadingEarlier || (!page.hasEarlier && !onRevealEarlier)}
+          onClick={revealEarlier}
         />
       ) : null}
       {markers.map((marker) => (
@@ -432,6 +446,22 @@ export const ConversationMinimap = memo(function ConversationMinimap({
           onClick={() => jumpTo(marker.id)}
         />
       ))}
+      {page.hasLater ? (
+        <TooltipButton
+          type="button"
+          ref={(node) => {
+            if (node) markerEls.current.set(LATER_HISTORY_MARKER_ID, node);
+            else markerEls.current.delete(LATER_HISTORY_MARKER_ID);
+          }}
+          className="minimap-marker history later"
+          ariaLabel={t("chat.loadLaterMessages")}
+          tooltip={t("chat.loadLaterMessages")}
+          onClick={() => {
+            setBeforeId(page.nextEndId);
+            setHovered(null);
+          }}
+        />
+      ) : null}
       {hovered && hovered.marker.preview ? (
         <div
           className="minimap-popover"
