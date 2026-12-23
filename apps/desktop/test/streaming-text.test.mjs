@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   calculateAdaptiveStreamingStep,
   segmentStreamingText,
-} from "../src/lib/streaming-text.ts";
+} from "../../../packages/chat-ui/src/streaming-text.ts";
 
 test("adaptive streaming drains a burst without exposing it in one frame", () => {
   const step = calculateAdaptiveStreamingStep({

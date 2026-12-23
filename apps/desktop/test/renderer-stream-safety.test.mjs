@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import ts from "typescript";
 import { runInNewContext } from "node:vm";
-const streamingSource = await readFile(new URL("../src/lib/streaming-text.ts", import.meta.url), "utf8");
+const streamingSource = await readFile(new URL("../../../packages/chat-ui/src/streaming-text.ts", import.meta.url), "utf8");
 
 const transcriptSource = await readTranscriptSource();
 const rendererHtml = await readFile(

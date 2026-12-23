@@ -16,12 +16,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
-import { calculateAdaptiveStreamingStep } from "../src/lib/streaming-text.ts";
+import { calculateAdaptiveStreamingStep } from "../../../packages/chat-ui/src/streaming-text.ts";
 
 const FRAME_MS = 50;
 
 function hookBody() {
-  const text = readFileSync(new URL("../src/lib/streaming-text.ts", import.meta.url), "utf8");
+  const text = readFileSync(new URL("../../../packages/chat-ui/src/streaming-text.ts", import.meta.url), "utf8");
   const source = ts.createSourceFile("streaming-text.ts", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const declaration = source.statements.find((node) => node.name?.getText(source) === "useStreamingText");
   assert.ok(declaration, "useStreamingText is still a named declaration");

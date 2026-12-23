@@ -35,6 +35,14 @@
       "types": "./dist/markdown.d.ts",
       "import": "./dist/markdown.js"
     },
+    "./streaming-text": {
+      "types": "./dist/streaming-text.d.ts",
+      "import": "./dist/streaming-text.js"
+    },
+    "./streaming-markdown": {
+      "types": "./dist/streaming-markdown.d.ts",
+      "import": "./dist/streaming-markdown.js"
+    },
     "./readability.css": "./src/readability.css",
     "./prose.css": "./src/prose.css"
   },

@@ -19,6 +19,11 @@ import {
 } from "react";
 import type { Components, Options } from "react-markdown";
 import { ChatMarkdown } from "@asterdesk/chat-ui/markdown";
+import {
+  MarkdownSpan,
+  StreamingCommittedPrefixContext,
+  rehypeStreamingTextSegments,
+} from "@asterdesk/chat-ui/streaming-markdown";
 import { parseSessionLink, SESSION_LINK_SCHEME } from "@asterdesk/shared";
 import { SessionReferenceAnchor } from "../features/sessions/SessionReferenceAnchor";
 import remarkMath from "remark-math";
@@ -94,7 +99,6 @@ import {
   type ThemeMode,
 } from "../lib/shiki";
 import { hideCitationMarkers } from "../lib/markdown-citations";
-import { segmentStreamingText } from "../lib/streaming-text";
 
 /*
  * Streaming-optimized chat markdown renderer.
@@ -823,29 +827,6 @@ function VideoBlock({
   );
 }
 
-// A parser may replace plain text with emphasis/list nodes after delimiters
-// arrive. A remount of previously painted source must not restart its fade.
-const StreamingCommittedPrefixContext = createContext(0);
-
-type MarkdownSpanProps = ComponentProps<"span"> & {
-  node?: unknown;
-  "data-streaming-start"?: number;
-};
-
-function StreamingSpan({ node: _node, "data-streaming-start": start, style, ...rest }: MarkdownSpanProps) {
-  const committedPrefix = useContext(StreamingCommittedPrefixContext);
-  // Decide only on mount. Retained words keep their original animation; parser
-  // replacements of old source remain opaque instead of fading a second time.
-  const [alreadyVisible] = useState(() => start === undefined || start < committedPrefix);
-  return <span {...rest} style={alreadyVisible ? { ...style, animation: "none", opacity: 1 } : style} />;
-}
-
-function MarkdownSpan({ node: _node, ...props }: MarkdownSpanProps) {
-  if (props.className?.split(/\s+/).includes("streaming-fade-segment")) {
-    return <StreamingSpan {...props} />;
-  }
-  return <span {...props} />;
-}
 
 const markdownComponents: Components = {
   span: MarkdownSpan,
@@ -890,65 +871,6 @@ const sanitizeSchema = {
   ],
 };
 
-type StreamingHastNode = {
-  type: string;
-  tagName?: string;
-  value?: string;
-  properties?: Record<string, unknown>;
-  position?: { start?: { offset?: number } };
-  children?: StreamingHastNode[];
-};
-
-const STREAMING_TEXT_SKIP_TAGS = new Set([
-  "code",
-  "kbd",
-  "math",
-  "pre",
-  "samp",
-  "script",
-  "style",
-  "svg",
-  "textarea",
-]);
-
-/** Wrap only live prose text in append-stable word spans. React keeps settled
- * span nodes mounted as the tail grows, so their fade cannot restart. */
-function rehypeStreamingTextSegments() {
-  return (tree: StreamingHastNode) => {
-    const visit = (parent: StreamingHastNode, skipped: boolean) => {
-      if (!parent.children) return;
-      const nextChildren: StreamingHastNode[] = [];
-      for (const child of parent.children) {
-        const childSkipped =
-          skipped ||
-          (child.type === "element" &&
-            Boolean(child.tagName && STREAMING_TEXT_SKIP_TAGS.has(child.tagName)));
-        if (
-          !childSkipped &&
-          child.type === "text" &&
-          typeof child.value === "string" &&
-          !/^\s*$/u.test(child.value)
-        ) {
-          let start = child.position?.start?.offset;
-          for (const segment of segmentStreamingText(child.value)) {
-            nextChildren.push({
-              type: "element",
-              tagName: "span",
-              properties: { className: ["streaming-fade-segment"], "data-streaming-start": start },
-              children: [{ type: "text", value: segment }],
-            });
-            if (start !== undefined) start += segment.length;
-          }
-          continue;
-        }
-        visit(child, childSkipped);
-        nextChildren.push(child);
-      }
-      parent.children = nextChildren;
-    };
-    visit(tree, false);
-  };
-}
 
 const rehypePlugins = [rehypeRaw, [rehypeSanitize, sanitizeSchema], rehypeKatex] as Options["rehypePlugins"];
 const streamingRehypePlugins = [

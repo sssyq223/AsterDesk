@@ -4,9 +4,9 @@ import { createRequire } from "node:module";
 import vm from "node:vm";
 import test from "node:test";
 import ts from "typescript";
-import { latestRevealMessageId } from "../src/lib/streaming-text.ts";
+import { latestRevealMessageId } from "../../../packages/chat-ui/src/streaming-text.ts";
 
-const source = readFileSync(new URL("../src/lib/streaming-text.ts", import.meta.url), "utf8");
+const source = readFileSync(new URL("../../../packages/chat-ui/src/streaming-text.ts", import.meta.url), "utf8");
 const compiled = ts.transpileModule(source, { compilerOptions: {
   module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
 } }).outputText;

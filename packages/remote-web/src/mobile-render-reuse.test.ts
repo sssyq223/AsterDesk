@@ -163,7 +163,7 @@ describe("public mobile transcript rendering", () => {
   expect(onSideAsk).toHaveBeenCalledWith("answer-old");
   expect(input.onSource).not.toHaveBeenCalled();
   const html = markup(element);
-  expect(html).toContain("Answer live streamed");
+  expect(html.replace(/<[^>]*>/g, "")).toContain("Answer live streamed");
   expect(initialHtml).not.toContain("streamed");
   expect(html.indexOf('data-message-id="answer-old"')).toBeLessThan(html.indexOf('data-message-id="request-live"'));
  });

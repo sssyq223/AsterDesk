@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
-import {segmentStreamingText} from '../src/lib/streaming-text.ts';
+import {segmentStreamingText} from '../../../packages/chat-ui/src/streaming-text.ts';
 const text=readFileSync(new URL('../src/components/Markdown.tsx',import.meta.url),'utf8');
-const source=ts.createSourceFile('Markdown.tsx',text,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
-function declaration(name){return source.statements.find(n=>n.name?.getText(source)===name)?.getText(source)}
+const streamingText=readFileSync(new URL('../../../packages/chat-ui/src/streaming-markdown.tsx',import.meta.url),'utf8');
+const source=ts.createSourceFile('streaming-markdown.tsx',streamingText,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+function declaration(name){return source.statements.find(n=>n.name?.getText(source)===name)?.getText(source).replace(/^export\s+/, '')}
 function compile(body){return ts.transpileModule(body,{compilerOptions:{target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React}}).outputText}
 function spanHarness(){
  let cutoff=0,initialized=false,value;
