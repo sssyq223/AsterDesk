@@ -1,3 +1,4 @@
+import { withTranscriptDetailDiagnostics } from "../../lib/transcript-detail-diagnostics";
 import { mergePagedSessionMessages } from "../../lib/session-transcript";
 import { visibleAfterSessionDeletion } from "../../lib/session-deletion";
 import { hasContextEstimate } from "../../lib/context-usage-snapshot";
@@ -682,7 +683,9 @@ export function createSessionSlice({
         // Publish the checkpoint before ending the loading phase. Otherwise a
         // ready transcript can briefly be mistaken for an uncompacted session.
         rememberSessionCompactions(id, detail.session);
-        commitSelection(selectedMessages, false, historyWindow);
+        withTranscriptDetailDiagnostics(id, () => {
+          commitSelection(selectedMessages, false, historyWindow);
+        });
         if (
           currentState.runningSessions[id] !== true &&
           durableCoversLiveSessionMessages(detail.session?.messages ?? [], liveMessages)

@@ -62,6 +62,25 @@ synchronous layout reads while enabled, so reproduce once with and once without
 capture before attributing a timing-sensitive effect. Changes without a DOM,
 resize, scroll or instrumented-placement signal may be missed.
 
+### Row-level replacement attribution (2026-12-23)
+
+The cache-to-durable selection boundary emits `detail-replace` diagnostics before
+and after publication. The before sample measures the old DOM; publication can
+precede React commit, so subsequent layout/mutation/resize samples observe the
+committed DOM rather than treating a synchronous store return as a completed
+layout. Optional `rowDiff` snapshots use `detail-before`, `detail-after`, or
+`layout` phases and numeric baseline references. Rows describe additions,
+removals, moves, height/offset changes and fixed structure counts (blocks, parts,
+text, thinking, tools and expanded/collapsed controls). Positions are relative
+to transcript content, independent of scroll compensation.
+
+Raw message IDs remain in renderer-only bounded identity maps; emitted IDs are
+ephemeral numeric aliases. No text, tool names, classes, paths or URLs are logged.
+Each sample carries at most forty row entries; larger diffs are chunked. Snapshot
+caps and omitted-row counts make truncation explicit. Renderer transport packs
+samples by UTF-8 bytes below main's existing 64 KiB cap, preserving order and the
+80-sample queue bound. Existing logs without `rowDiff` remain valid.
+
 ## 1. Goals
 
 1. Diagnose failures quickly.

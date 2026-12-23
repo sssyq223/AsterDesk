@@ -1,6 +1,8 @@
+import type { ScrollDiagnosticRow, ScrollDiagnosticRowDiff } from "./transcript-scroll-rows";
+
 export type ScrollDiagnosticSource =
   | "mount" | "unmount" | "pane-visibility" | "capture-start"
-  | "native-scroll" | "reader-input" | "resize" | "mutation" | "composer-layout"
+  | "detail-replace" | "native-scroll" | "reader-input" | "resize" | "mutation" | "composer-layout"
   | "automatic" | "activation" | "revisit" | "reveal-frame"
   | "follow" | "follow-frame" | "message-layout" | "resize-observer" | "mutation-observer";
 
@@ -32,9 +34,39 @@ export type ScrollDiagnosticSample = ScrollDiagnosticState & Partial<ScrollDiagn
   time: number;
   source: ScrollDiagnosticSource;
   stage: "event" | "before" | "after";
+  rowDiff?: ScrollDiagnosticRowDiff;
 };
 
 const SAMPLE_LIMIT = 1000;
+const ROW_NUMBERS = ["beforeIndex", "top", "height", "beforeTop", "beforeHeight", "blocks", "parts",
+  "expanded", "collapsed", "text", "thinking", "tools"] as const;
+
+/** Explicit allowlist, including nested data; callers and subscribers never share mutable rows. */
+function copyRowDiff(diff: ScrollDiagnosticRowDiff): ScrollDiagnosticRowDiff | undefined {
+  const count = (value: number) => Number.isSafeInteger(value) && value >= 0;
+  if (!["detail-before", "detail-after", "layout"].includes(diff.phase) ||
+      !count(diff.baseline) || !count(diff.total) || diff.total > 100000 || !count(diff.omitted)) return;
+  const rows: ScrollDiagnosticRow[] = [];
+  for (const row of diff.rows.slice(0, 40)) {
+    if (!count(row.id) || row.id === 0 || !count(row.index) ||
+        !["user", "assistant", "tool", "system", "other"].includes(row.kind) ||
+        !["added", "removed", "changed", "unchanged"].includes(row.change)) continue;
+    const copy: ScrollDiagnosticRow = { id: row.id, kind: row.kind, change: row.change, index: row.index };
+    for (const key of ROW_NUMBERS) {
+      const value = row[key];
+      if (typeof value !== "number" || !Number.isFinite(value)) continue;
+      if (key !== "top" && key !== "beforeTop" && value < 0) continue;
+      if (!["top", "beforeTop", "height", "beforeHeight"].includes(key) && !count(value)) continue;
+      copy[key] = value;
+    }
+    rows.push(copy);
+  }
+  return { phase: diff.phase, baseline: diff.baseline, total: diff.total,
+    omitted: diff.omitted + diff.rows.length - rows.length, rows };
+}
+function copySample(sample: ScrollDiagnosticSample): ScrollDiagnosticSample {
+  return sample.rowDiff ? { ...sample, rowDiff: copyRowDiff(sample.rowDiff) } : { ...sample };
+}
 type Listener = () => void;
 
 /** Bounded geometry store; launch-only persistence subscribes without owning scrolling. */
@@ -64,7 +96,7 @@ export function createTranscriptScrollDiagnostics() {
     },
     stop() { enabled = false; notify(); },
     clear() { samples = []; dropped = 0; },
-    read() { return { enabled, dropped, samples: samples.map(sample => ({ ...sample })) }; },
+    read() { return { enabled, dropped, samples: samples.map(copySample) }; },
     subscribe(listener: Listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
@@ -78,6 +110,7 @@ export function createTranscriptScrollDiagnostics() {
       stage: ScrollDiagnosticSample["stage"],
       state: ScrollDiagnosticState,
       measure: () => ScrollDiagnosticGeometry | null,
+      rowDiff?: ScrollDiagnosticRowDiff,
     ) {
       if (!accepts(state.sessionId)) return;
       // Never force layout of a content-visibility:hidden pane.
@@ -99,9 +132,11 @@ export function createTranscriptScrollDiagnostics() {
         sample.anchorDocumentTop = geometry.anchorDocumentTop;
         sample.anchorSerial = geometry.anchorSerial;
       }
+      if (state.visible && rowDiff) sample.rowDiff = copyRowDiff(rowDiff);
       if (samples.length === SAMPLE_LIMIT) { samples.shift(); dropped += 1; }
       samples.push(sample);
-      for (const listener of recordListeners) listener({ ...sample });
+      for (const listener of recordListeners) listener(copySample(sample));
+      return sample.sequence;
     },
   };
 }
