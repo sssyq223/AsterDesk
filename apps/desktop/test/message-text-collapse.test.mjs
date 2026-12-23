@@ -36,6 +36,8 @@ const checks=[];
 const check=(ok,label)=>{if(!ok)throw Error(label);checks.push(label)};
 const frame=()=>new Promise(requestAnimationFrame);
 const root=createRoot(document.getElementById('root'));
+let keyboardReady;
+window.keyboardReady=new Promise(resolve=>{keyboardReady=resolve});
 let message, copied='', anchors=[];
 Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{copied=text}}});
 const i18n=createInstance();
@@ -56,14 +58,20 @@ window.resultPromise=(async()=>{
   Element.prototype.getBoundingClientRect=function(){if(this.matches('.message-text-preview,.message-text-preview > div'))mountReads++;return originalRect.call(this)};
   try{render()}finally{Element.prototype.getBoundingClientRect=originalRect}
   check(mountReads===0,'message mount does not force synchronous layout');
+  const initialRowHeight=document.querySelector('.message-row').getBoundingClientRect().height;
   await frame();await frame();
+  check(Math.abs(document.querySelector('.message-row').getBoundingClientRect().height-initialRowHeight)<.1,'cold mount disclosure does not change row height: '+session);
   check(height()<=192.5,'at most eight visual lines: '+session);
   check(toggle()?.getAttribute('aria-expanded')==='false','collapsed by default: '+session);
   check(preview().textContent===full,'presentation preserves full text: '+session);
+  const previewRect=preview().getBoundingClientRect(),controlRect=toggle().getBoundingClientRect();
+  check(controlRect.top>=previewRect.top && controlRect.bottom<=previewRect.bottom+.1,'collapsed control stays inside preview: '+session);
+  check(getComputedStyle(preview()).maskImage!=='none','collapsed preview fades text behind control: '+session);
   document.querySelector('[aria-label="Copy"]').click();await frame();
   check(copied===full,'copy includes hidden lines: '+session);
   toggle().click();await frame();
   check(height()>192 && toggle().textContent.includes('Collapse'),'expand displays full text: '+session);
+  check(getComputedStyle(toggle()).position==='static' && getComputedStyle(preview()).maskImage==='none','expanded text has no overlay or fading: '+session);
   check(anchors.at(-1).includes('message-text-preview'),'expand preserves the visible beginning');
   toggle().click();await frame();
   check(height()<=192.5 && toggle().getAttribute('aria-expanded')==='false','collapse returns to eight lines');
@@ -92,8 +100,26 @@ window.resultPromise=(async()=>{
  check(!toggle(),'content update removes unnecessary disclosure without remount');
  message={...message,content:full};render();await frame();await frame();
  check(toggle()?.getAttribute('aria-expanded')==='true','updated long text retains expansion');
+ // Hidden panes have zero geometry until selected. Read row height immediately
+ // after reveal, before ResizeObserver has inserted the disclosure button.
+ document.getElementById('root').style.display='none';
+ message=make('hidden-long',full);render();await frame();await frame();
+ check(!document.querySelector('.message-text-toggle'),'hidden pane has not measured overflow');
+ document.getElementById('root').style.display='block';
+ const revealHeight=document.querySelector('.message-row.user').getBoundingClientRect().height;
+ await frame();await frame();
+ check(Boolean(document.querySelector('.message-text-toggle')),'revealed pane measures long message');
+ const settledHeight=document.querySelector('.message-row.user').getBoundingClientRect().height;
+ check(Math.abs(settledHeight-revealHeight)<.1,'Hidden pane disclosure must not change row height: '+revealHeight+' -> '+settledHeight);
  message=make('reply',full,{role:'assistant'});render();await frame();await frame();
  check(!preview()&&!toggle(),'ordinary assistant reply is not clipped');
+ message=make('keyboard',full);render();await frame();await frame();
+ toggle().focus();
+ keyboardReady();
+ await new Promise(resolve=>{window.finishKeyboard=resolve});
+ await frame();
+ check(toggle().getAttribute('aria-expanded')==='false','Space collapses the native disclosure button');
+ check(document.activeElement===toggle(),'keyboard toggling preserves control focus');
  root.unmount();return {checks};
 })().catch(error=>({error:String(error),stack:error.stack,checks}));
 `);
@@ -129,6 +155,16 @@ body{margin:0;font:16px/24px sans-serif;--leading-chat:24px;--font-scale:1;--cha
     await send('Page.enable',{},sessionId);
     const loaded=new Promise(resolve=>{const listener=raw=>{const msg=JSON.parse(raw);if(msg.method==='Page.loadEventFired'&&msg.sessionId===sessionId){socket.off('message',listener);resolve();}};socket.on('message',listener);});
     await send('Page.navigate',{url:pathToFileURL(page).href},sessionId); await loaded;
+    const ready=await send('Runtime.evaluate',{expression:'Promise.race([window.keyboardReady.then(()=>true),window.resultPromise.then(()=>false)])',awaitPromise:true,returnByValue:true},sessionId);
+    if(ready.result?.value===true){
+      await send('Page.bringToFront',{},sessionId);
+      await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'},sessionId);
+      await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13},sessionId);
+      const expanded=await send('Runtime.evaluate',{expression:'new Promise(resolve=>requestAnimationFrame(()=>resolve(document.querySelector(".message-text-toggle").getAttribute("aria-expanded"))))',awaitPromise:true,returnByValue:true},sessionId);
+      assert.equal(expanded.result.value,'true','Enter expands the native disclosure button');
+      for(const type of ['keyDown','keyUp'])await send('Input.dispatchKeyEvent',{type,key:' ',code:'Space',windowsVirtualKeyCode:32},sessionId);
+      await send('Runtime.evaluate',{expression:'window.finishKeyboard()'},sessionId);
+    }
     const evaluated=await send('Runtime.evaluate',{expression:'window.resultPromise',awaitPromise:true,returnByValue:true},sessionId);
     assert.equal(evaluated.exceptionDetails,undefined,JSON.stringify(evaluated));
     const result=evaluated.result.value;

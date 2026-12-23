@@ -828,6 +828,10 @@ task/interactive visibility policy or durable completion-record creation.
 - User-message bubbles, including received cross-session Agent messages and
   subagent task prompts rendered through MessageRow, default to eight visual
   text lines. Only overflowing text shows localized Expand / Collapse controls.
+  The collapsed control sits inside the preview footprint over a faded tail;
+  asynchronous overflow detection must not increase bubble height on first mount
+  or when a retained hidden pane becomes visible. Expanded controls remain in
+  normal flow, with no fading applied to the complete text.
   Re-measure wrapping after width or font-size changes. Expansion is local UI
   state; canonical content, full-text copying and editing remain unchanged.
   Image/file attachments stay outside the text clipping region. Ordinary

@@ -2165,9 +2165,25 @@
   line-height: inherit;
 }
 
+.message-text-disclosure {
+  position: relative;
+}
 .message-text-preview:not(.is-expanded) {
   max-height: 8lh;
   overflow: clip;
+}
+/* Overflow is measured asynchronously, including when retained panes become
+   visible. Keep the collapsed control inside the existing preview footprint
+   so its arrival cannot move later messages. Fade the final preview line out
+   completely behind the control rather than painting text beneath its label. */
+.message-text-preview:not(.is-expanded):has(+ .message-text-toggle) {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 2lh), transparent calc(100% - 1lh));
+}
+.message-text-preview:not(.is-expanded) + .message-text-toggle {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  margin-top: 0;
 }
 .message-text-toggle {
   display: inline-flex;

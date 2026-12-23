@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Prevent long-message expansion controls from shifting transcript rows after
+  opening a session, including retained panes becoming visible. Keep collapsed
+  controls inside the preview footprint without changing scroll compensation.
+
 - Edit profile chapters directly from their preview with a double-click. Save
   with Enter or by clicking outside, use Shift+Enter for newlines and Esc to cancel,
   without a floating action bar or unnecessary versions for unchanged text.
