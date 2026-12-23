@@ -7,6 +7,9 @@
  --ds-raised:var(--surface);--ds-raised-shadow:var(--shadow);--ds-tile-deep:var(--line);--radius-full:999px;
  --ds-border:var(--line);--ds-border-default:var(--line);--ds-border-subtle:var(--line);--ds-border-strong:var(--line-strong);--ds-accent:var(--text);--ds-warning:var(--warning);--ds-error:var(--danger);--ds-success:var(--success);
  --ds-activity-ink:var(--muted);--ds-activity-heading:var(--text);
+ /* Neutral tool ink from the desktop grayscale ramp; without it shared tool
+    rows fall back to body ink or the lighter muted gray. */
+ --ds-tool-meta-ink:#5d5d5d;
  --radius-md:12px;--radius-sm:8px;--radius-round:999px;--leading-chat:1.55;--leading-compact:1.4;--leading-row:18px;
  /* Prose reading rhythm comes from chat-ui/messages.css (`--leading-prose` /
     `--chat-reading-leading`), which now declares its own defaults. Do not
@@ -22,7 +25,7 @@
     `--appearance-*` here — a local value would shadow the root echo. */
  --ds-user-message-bg:#000000;--ds-user-message-fg:#ffffff;
 }
-:root[data-theme=dark] #chat,:root[data-theme=dark] #interactionStack {--ds-bg-sidebar:#25343f;--ds-user-message-bg:#000000;--ds-user-message-fg:#ffffff}
+:root[data-theme=dark] #chat,:root[data-theme=dark] #interactionStack {--ds-bg-sidebar:#25343f;--ds-user-message-bg:#000000;--ds-user-message-fg:#ffffff;--ds-tool-meta-ink:#afafaf}
 /* Remote document scrolling owns row visibility; shared CSS owns row geometry. */
 #chat .message-row {content-visibility:visible;contain-intrinsic-size:none}
 /* Attachment labels live inside the bubble, whose foreground may invert in dark mode. */
