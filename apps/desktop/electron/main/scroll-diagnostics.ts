@@ -6,7 +6,7 @@ const SOURCES = new Set([
   "mount", "unmount", "pane-visibility", "capture-start", "native-scroll",
   "reader-input", "resize", "mutation", "composer-layout", "automatic", "activation",
   "revisit", "reveal-frame", "follow", "follow-frame", "message-layout",
-  "resize-observer", "mutation-observer",
+  "resize-observer", "mutation-observer", "detail-replace",
 ]);
 const STAGES = new Set(["event", "before", "after"]);
 const FLAGS = ["visible", "running", "manual", "pinned", "reserve", "dockPending"] as const;
@@ -16,7 +16,16 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_LINE_BYTES = 64 * 1024;
 const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
 
-type Sample = Record<string, string | number | boolean | null>;
+const ROW_PHASES = new Set(["detail-before", "detail-after", "layout"]);
+const ROW_KINDS = new Set(["user", "assistant", "tool", "system", "other"]);
+const ROW_CHANGES = new Set(["added", "removed", "changed", "unchanged"]);
+const ROW_COUNTS = ["beforeIndex", "blocks", "parts", "expanded", "collapsed",
+  "text", "thinking", "tools"] as const;
+const ROW_GEOMETRY = ["top", "height", "beforeTop", "beforeHeight"] as const;
+
+type DiagnosticRow = Record<string, string | number>;
+type RowDiff = { phase: string; baseline: number; total: number; omitted: number; rows: DiagnosticRow[] };
+type Sample = Record<string, string | number | boolean | null | RowDiff>;
 type Failure = { count: number; error: unknown };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -33,6 +42,41 @@ function isInteger(value: unknown, minimum: number): value is number {
 
 function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID.test(value);
+}
+
+function isRowInteger(value: unknown, minimum: number): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= minimum;
+}
+
+function sanitizeRowDiff(value: unknown): RowDiff | null {
+  if (!isRecord(value)) return null;
+  const { phase, baseline, total, omitted, rows: inputRows } = value;
+  if (typeof phase !== "string" || !ROW_PHASES.has(phase) || !isRowInteger(baseline, 0) ||
+      !isRowInteger(total, 0) || total > 100_000 || !isRowInteger(omitted, 0) ||
+      !Array.isArray(inputRows) || inputRows.length > 40) return null;
+  const rows: DiagnosticRow[] = [];
+  for (const input of inputRows) {
+    if (!isRecord(input)) return null;
+    const { id, kind, change, index } = input;
+    if (!isRowInteger(id, 1) || typeof kind !== "string" || !ROW_KINDS.has(kind) ||
+        typeof change !== "string" || !ROW_CHANGES.has(change) || !isRowInteger(index, 0)) return null;
+    const row: DiagnosticRow = { id, kind, change, index };
+    for (const key of ROW_COUNTS) {
+      const count = input[key];
+      if (count === undefined) continue;
+      if (!isRowInteger(count, 0)) return null;
+      row[key] = count;
+    }
+    for (const key of ROW_GEOMETRY) {
+      const number = input[key];
+      if (number === undefined) continue;
+      if (typeof number !== "number" || !Number.isFinite(number) ||
+          ((key === "height" || key === "beforeHeight") && number < 0)) return null;
+      row[key] = number;
+    }
+    rows.push(row);
+  }
+  return { phase, baseline, total, omitted, rows };
 }
 
 /** Rebuild every persisted field; unknown properties never enter the output. */
@@ -68,6 +112,12 @@ function sanitize(value: unknown): string | null {
       if (number === undefined) continue;
       if (number !== null && !isNumber(number)) return null;
       sample[key] = number;
+    }
+    const rowDiff = row.rowDiff;
+    if (rowDiff !== undefined) {
+      const sanitized = sanitizeRowDiff(rowDiff);
+      if (sanitized === null) return null;
+      sample.rowDiff = sanitized;
     }
     samples.push(sample);
   }

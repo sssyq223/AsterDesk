@@ -20,16 +20,16 @@ import {flushSync} from ${JSON.stringify(require.resolve('react-dom'))};
 import {useRef} from ${JSON.stringify(require.resolve('react'))};
 import {useTranscriptScrollDiagnostics} from ${source('src/features/chat/transcript/hooks/useTranscriptScrollDiagnostics.ts')};
 const ids=['49853886-7335-414a-adeb-c09ac9bf5efa','941f0180-b867-4b9c-8222-6a53119d0a93'];
-let active=0;
+let active=0,height=100;
 function Pane({id,visible}) {
  const scroller=useRef(null),content=useRef(null),manual=useRef(false),pinned=useRef(true),reserve=useRef(false),runway=useRef(0),dockPending=useRef(null);
  useTranscriptScrollDiagnostics({sessionId:id,visible,running:true,scroller,content,manual,pinned,reserve,runway,dockPending});
- return <div style={{contentVisibility:visible?'visible':'hidden'}}><div ref={scroller} style={{height:300,overflow:'auto'}}><div ref={content} style={{height:1200}} data-message-id={id}>Synthetic private text must never be logged</div></div></div>;
+ return <div style={{contentVisibility:visible?'visible':'hidden'}}><div ref={scroller} style={{height:300,overflow:'auto'}}><div ref={content}><div className="message-row user" data-message-id="private-user-row" style={{height}}>Synthetic private text must never be logged</div><div className="assistant-turn" data-message-id="private-answer-row" style={{height:1100}}>Private answer</div></div></div></div>;
 }
 const root=createRoot(document.getElementById('root'));
 const render=()=>flushSync(()=>root.render(<>{ids.map((id,i)=><Pane key={id} id={id} visible={i===active}/>)}</>));
 render();
-window.probe={read:()=>window.asterdeskTranscriptScroll.read(),switch:()=>{active=1-active;render();},stop:()=>window.asterdeskTranscriptScroll.stop()};
+window.probe={read:()=>window.asterdeskTranscriptScroll.read(),switch:()=>{active=1-active;render();},expand:()=>{height+=259;render();},stop:()=>window.asterdeskTranscriptScroll.stop()};
 `);
   await build({entryPoints:[join(root,'renderer.jsx')],outfile:join(root,'renderer.js'),bundle:true,platform:'browser',format:'iife',jsx:'automatic',nodePaths:[join(desktop,'node_modules')],define:{'process.env.NODE_ENV':'"production"'},logLevel:'silent'});
   writeFileSync(join(root,'fixture.html'),'<!doctype html><meta charset="utf-8"><div id="root"></div><script src="renderer.js"></script>');
@@ -65,6 +65,7 @@ app.whenReady().then(async()=>{
  const initial=await win.webContents.executeJavaScript('window.probe.read()');
  assert.equal(initial.enabled,enabled);assert.equal(initial.samples.length>0,enabled);result.checks.push('launch flag controls first-layout capture without DevTools');
  await win.webContents.executeJavaScript('window.probe.switch();window.probe.switch();');
+ await win.webContents.executeJavaScript('window.probe.expand();new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
  const file=join(directory,'logs/scroll-diagnostics.jsonl');
  if(enabled){
   await written;
@@ -73,7 +74,14 @@ app.whenReady().then(async()=>{
   assert.ok(samples.some(s=>s.source==='capture-start'));
   assert.ok(samples.some(s=>s.visible===false));
   assert.equal(new Set(samples.map(s=>s.sessionId)).size,2);
-  assert.equal(readFileSync(file,'utf8').includes('Synthetic private text'),false);
+  const output=readFileSync(file,'utf8');
+  assert.equal(output.includes('Synthetic private text'),false);
+  assert.equal(output.includes('private-user-row'),false);
+  assert.equal(output.includes('private-answer-row'),false);
+  const rowDiffs=samples.flatMap(s=>s.rowDiff?.rows??[]);
+  assert.ok(rowDiffs.some(r=>r.change==='changed'&&Math.abs(r.height-r.beforeHeight-259)<0.01),'259px growing row persisted');
+  assert.ok(rowDiffs.some(r=>r.change==='changed'&&Math.abs(r.top-r.beforeTop-259)<0.01&&r.height===r.beforeHeight),'displaced row distinguished from growing row');
+  result.checks.push('259px row growth and following-row displacement survive real IPC and disk');
   result.checks.push('automatic timer persists both switched sessions through real sandboxed IPC');
   result.checks.push('hidden panes and privacy allowlist survive the complete launch path');
  }else{

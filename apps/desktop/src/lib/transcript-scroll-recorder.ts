@@ -5,6 +5,9 @@ import {
   type ScrollDiagnosticState,
 } from "./transcript-scroll-diagnostics";
 
+import { subscribeTranscriptDetailDiagnostics } from "./transcript-detail-diagnostics";
+import { createTranscriptScrollRows, type ScrollDiagnosticRowDiff } from "./transcript-scroll-rows";
+
 let anchorSerial = 0;
 
 /** A passive observer of one pane. No scroll/padding writes or animation frames. */
@@ -16,6 +19,9 @@ export function createTranscriptScrollRecorder(
 ) {
   let anchor: HTMLElement | null = null;
   let serial = 0;
+  let disposed = false;
+  let pendingDetail = false;
+  const rows = createTranscriptScrollRows();
   const measure = (): ScrollDiagnosticGeometry => {
     const viewport = scroller.getBoundingClientRect();
     if (!anchor || !content.contains(anchor)) {
@@ -39,15 +45,38 @@ export function createTranscriptScrollRecorder(
       anchorSerial: serial,
     };
   };
-  const capture = (source: ScrollDiagnosticSource, stage: "event" | "before" | "after" = "event") => {
-    diagnostics.record(source, stage, state(), measure);
+  const capture = (source: ScrollDiagnosticSource, stage: "event" | "before" | "after" = "event",
+    phase?: ScrollDiagnosticRowDiff["phase"]) => {
+    if (disposed) return;
+    const current = state();
+    if (!diagnostics.accepts(current.sessionId)) return;
+    const layout = phase || ["capture-start", "resize", "mutation", "message-layout",
+      "resize-observer", "mutation-observer", "composer-layout"].includes(source);
+    if (current.visible && layout) {
+      const geometry = measure();
+      let emitted = false;
+      const changed = rows.capture(content, phase ?? (pendingDetail ? "detail-after" : "layout"), diff => {
+        emitted = true;
+        return diagnostics.record(source, stage, current, () => geometry, diff);
+      });
+      if (pendingDetail && changed && phase !== "detail-before") pendingDetail = false;
+      if (emitted) return;
+      diagnostics.record(source, stage, current, () => geometry);
+    } else diagnostics.record(source, stage, current, measure);
   };
   let disconnect = () => {};
   const sync = () => {
     disconnect();
     disconnect = () => {};
+    rows.reset(); pendingDetail = false; anchor = null;
     const current = state();
-    if (!current.visible || !diagnostics.accepts(current.sessionId)) return;
+    if (disposed || !current.visible || !diagnostics.accepts(current.sessionId)) return;
+    const unsubscribeDetail = subscribeTranscriptDetailDiagnostics(event => {
+      const current = state();
+      if (event.sessionId !== current.sessionId || !current.visible || !diagnostics.accepts(current.sessionId)) return;
+      if (event.stage === "before") pendingDetail = true;
+      capture("detail-replace", event.stage, event.stage === "before" ? "detail-before" : "detail-after");
+    });
     const scroll = () => capture("native-scroll");
     const input = () => capture("reader-input");
     const dock = () => capture("composer-layout");
@@ -55,7 +84,8 @@ export function createTranscriptScrollRecorder(
     const mutation = typeof MutationObserver === "undefined" ? null : new MutationObserver(() => capture("mutation"));
     resize?.observe(scroller);
     resize?.observe(content);
-    mutation?.observe(content, { childList: true, subtree: true, characterData: true });
+    mutation?.observe(content, { childList: true, subtree: true, characterData: true,
+      attributes: true, attributeFilter: ["class", "hidden", "open", "aria-expanded", "data-message-id"] });
     scroller.addEventListener("scroll", scroll, { passive: true });
     scroller.addEventListener("wheel", input, { passive: true });
     scroller.addEventListener("pointerdown", input, { passive: true });
@@ -63,6 +93,7 @@ export function createTranscriptScrollRecorder(
     scroller.addEventListener("keydown", input);
     scroller.ownerDocument.defaultView?.addEventListener("asterdesk:composer-layout", dock);
     disconnect = () => {
+      unsubscribeDetail();
       resize?.disconnect();
       mutation?.disconnect();
       scroller.removeEventListener("scroll", scroll);
@@ -83,6 +114,9 @@ export function createTranscriptScrollRecorder(
       capture(source, "before");
       try { action(); } finally { capture(source, "after"); }
     },
-    dispose() { capture("unmount"); unsubscribe(); disconnect(); },
+    dispose() {
+      if (disposed) return;
+      capture("unmount"); disposed = true; unsubscribe(); disconnect(); rows.reset(); anchor = null;
+    },
   };
 }

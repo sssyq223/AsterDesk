@@ -19,12 +19,22 @@ renderer service owns one bounded queue, one in-flight request and a one-second
 flush timer. It does not own transcript state or place scroll writes.
 
 A narrow IPC channel is accepted only from the main window. Main independently
-checks the process opt-in and validates a strict geometry-only allowlist before
+checks the process opt-in and validates a strict geometry/structure allowlist before
 serialized filesystem appends. Main owns these diagnostic files alongside the
 existing logs; no renderer filesystem access or host database access is added.
 The log rotates at 2 MiB with one backup. Batch size, rate and pending I/O are
 bounded. Failures remain observable, and capture/drop metadata distinguishes
 renderer reloads and missing records. Nothing is uploaded.
+
+### Row attribution amendment (2026-12-23)
+
+Cache-to-durable replacement emits diagnostic-only before/after signals. Visible
+panes compare bounded row snapshots at that boundary and subsequent layout
+signals; hidden and disabled panes are not measured. Row IDs are ephemeral numeric
+aliases, not persisted message IDs. Only fixed structure categories, counts and
+geometry survive the IPC allowlist. Row entries are chunked at forty and transport
+batches split beneath the existing byte cap. This does not change transcript
+projection, replacement decisions or scroll compensation.
 
 ## Alternatives
 

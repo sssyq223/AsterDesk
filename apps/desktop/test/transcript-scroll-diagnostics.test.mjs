@@ -75,7 +75,7 @@ function fixture(t) {
     ownerDocument: { defaultView: view, elementFromPoint: () => ({ closest: () => anchor }) },
   });
   const content = { contains: node => node === anchor,
-    getBoundingClientRect: () => ({ height: layout.height }) };
+    querySelectorAll: () => [], getBoundingClientRect: () => ({ top: 0, height: layout.height }) };
   let current = state();
   const make = () => createTranscriptScrollRecorder(scroller, content, () => current, d);
   return { d, observers, scroller, content, layout, make, view, set: patch => { current = { ...current, ...patch }; } };
@@ -130,4 +130,43 @@ test('diagnostic wrappers execute the action once and preserve failure semantics
   assert.equal(calls, 2);
   assert.equal(h.d.read().samples.at(-1).stage, 'after');
   r.dispose();
+});
+
+test('rowDiff uses a nested scalar allowlist and detaches reads, inputs and each record subscriber', () => {
+  const d = createTranscriptScrollDiagnostics(); d.start();
+  let observed;
+  d.subscribeRecords(sample => { sample.rowDiff.rows[0].height = 999; sample.rowDiff.rows.push({ private: 'secret' }); });
+  d.subscribeRecords(sample => { observed = sample; });
+  const diff = { phase: 'detail-after', baseline: 0, total: 1, omitted: 0, raw: 'private-body', rows: [{
+    id: 7, kind: 'assistant', change: 'changed', index: 0, beforeIndex: 1, height: 359, beforeHeight: 100,
+    top: -20, beforeTop: -30, blocks: 3, parts: 2, text: 2, thinking: 1, tools: 0, expanded: 1, collapsed: 0,
+    messageId: 'secret-id', content: 'private-body', className: 'secret-class', path: 'private-path', url: 'private-url',
+  }] };
+  const sequence = d.record('detail-replace', 'after', state(), () => geometry(), diff);
+  assert.equal(sequence, 1); assert.equal(observed.rowDiff.rows[0].height, 359); assert.equal(observed.rowDiff.rows.length, 1);
+  diff.rows[0].height = -1; diff.rows.length = 0; observed.rowDiff.rows[0].height = 777;
+  const first = d.read(); assert.equal(first.samples[0].rowDiff.rows[0].height, 359);
+  assert.doesNotMatch(JSON.stringify(first), /private|secret|messageId|className|"content"|"path"|"url"|"raw"/);
+  first.samples[0].rowDiff.rows[0].height = 1; first.samples[0].rowDiff.rows.length = 0;
+  assert.equal(d.read().samples[0].rowDiff.rows[0].height, 359);
+});
+
+test('rowDiff drops invalid scalars and enum payloads, bounds rows, reports overflow, and never copies hidden rows', () => {
+  const d = createTranscriptScrollDiagnostics(); d.start();
+  const diff = { phase: 'layout', baseline: 0, total: 60, omitted: 2, rows: Array.from({ length: 50 }, (_, i) => ({
+    id: i + 1, kind: 'tool', change: 'added', index: i, top: -10, height: NaN, beforeHeight: -1,
+    text: 'private-body', blocks: Infinity, parts: 1.5, expanded: -1,
+  })) };
+  d.record('mutation', 'event', state(), () => geometry(), diff);
+  const result = d.read().samples[0].rowDiff;
+  assert.equal(result.rows.length, 40); assert.equal(result.omitted, 12);
+  assert.deepEqual(result.rows[0], { id: 1, kind: 'tool', change: 'added', index: 0, top: -10 });
+  diff.rows[0].kind = 'private-body'; diff.rows[1].id = 'secret-id';
+  d.record('mutation', 'event', state(), () => geometry(), diff);
+  assert.equal(d.read().samples.at(-1).rowDiff.rows.length, 38);
+  assert.doesNotMatch(JSON.stringify(d.read()), /private|secret/);
+  d.record('mutation', 'event', state({ visible: false }), () => assert.fail('hidden measurement'), diff);
+  assert.equal(d.read().samples.at(-1).rowDiff, undefined);
+  d.record('mutation', 'event', state(), () => geometry(), { ...diff, phase: 'private-body' });
+  assert.equal(d.read().samples.at(-1).rowDiff, undefined);
 });

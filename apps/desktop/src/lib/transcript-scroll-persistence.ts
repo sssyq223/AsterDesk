@@ -36,7 +36,24 @@ export function createTranscriptScrollPersistence(
   const flush = (): Promise<void> => {
     if (pending) return pending;
     if (!queue.length) return Promise.resolve();
-    const batch: ScrollDiagnosticBatch = { version: 1, capture, startedAt, dropped, samples: queue.splice(0, 80) };
+    // Leave headroom for the envelope and newline beneath main's 64 KiB cap.
+    // A row-diff sample is larger than a geometry-only sample; count is not enough.
+    const encoder = new TextEncoder();
+    let bytes = 0;
+    let count = 0;
+    for (const sample of queue) {
+      const size = encoder.encode(JSON.stringify(sample)).byteLength + 1;
+      if (bytes + size > 60 * 1024) break;
+      bytes += size;
+      count++;
+    }
+    if (count === 0) {
+      queue.shift();
+      dropped++;
+      report(new Error("Diagnostic sample exceeds byte budget"));
+      return flush();
+    }
+    const batch: ScrollDiagnosticBatch = { version: 1, capture, startedAt, dropped, samples: queue.splice(0, count) };
     pending = (async () => {
       try {
         if (!await send(batch)) throw new Error("Diagnostic log batch rejected");

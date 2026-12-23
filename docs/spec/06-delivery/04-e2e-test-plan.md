@@ -17458,7 +17458,7 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 5. While collapsed, no external image request occurs. Opening and candidate navigation load only the current validated HTTPS image; source links remain independent and images can fail without losing original text/answers. History viewing never authorizes purchase or new work.
 6. Check light/dark, narrow/short viewport, focus return and side-navigation layout using production styles. Installed application, actual persisted-session reload/restart and real-model acceptance remain separate from synthetic tests.
 
-### Transcript displacement recorder (updated 2026-12-22)
+### Transcript displacement recorder (updated 2026-12-23)
 
 - Normal entry/revisits create no diagnostic geometry reads, observers, timers
   or writes. Launch `AsterDesk.exe --scroll-diagnostics`, then switch two running
@@ -17473,6 +17473,14 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Verify synchronous before/after records retain both directions of a 32px
   reversal, including changes occurring before the next frame. Sources identify
   reveal-frame, revisit, composer-layout, message-layout and observer placements.
+- Complete a reply, switch away, then return through the retained-cache and
+  durable-detail path. Verify pre-replacement row geometry and post-commit
+  additions/removals/moves/structure changes. A synthetic 259px expansion must
+  identify the growing row separately from rows merely shifted below it.
+  Verify anonymous IDs, forty-row chunks, explicit omissions and baseline
+  references; no message text or raw IDs may enter disk output.
+  `transcript-scroll-rows.test.mjs` covers row attribution; the isolated Electron
+  launch fixture verifies row diffs through real preload, IPC and disk.
 - Compare a stable anchor's viewport/document coordinates and serial with scroll
   offset, content height, reserve and dock state. Layout movement and scrolling
   must be distinguishable without collecting message text or tool payloads.

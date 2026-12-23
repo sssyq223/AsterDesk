@@ -59,3 +59,20 @@ test('late rejection from an old capture cannot change the new capture drop coun
   assert.equal(batches[1].dropped,0);assert.notEqual(batches[0].capture,batches[1].capture);
   await f.p.dispose();
 });
+
+
+test('large row snapshots split into ordered byte-bounded batches without losing rows',async()=>{
+  let emit;const batches=[];
+  const diagnostics={subscribeRecords:fn=>{emit=fn;return()=>{}},subscribe:()=>()=>{}};
+  const p=createTranscriptScrollPersistence(diagnostics,async b=>{batches.push(b);return true},
+    {schedule:()=>()=>{},onError:e=>assert.fail(String(e))});
+  const row={id:1,kind:'assistant',change:'changed',index:0,beforeIndex:0,
+    top:330.6875,height:7364.125,beforeTop:72,beforeHeight:7105.4375,
+    blocks:3,parts:4,expanded:2,collapsed:1,text:1,thinking:1,tools:2};
+  for(let i=0;i<80;i++)emit({...state,sequence:i+1,time:i,source:'detail-replace',stage:'after',
+    rowDiff:{phase:'detail-after',baseline:1,total:40,omitted:0,rows:Array.from({length:40},(_,j)=>({...row,id:j+1,index:j}))}});
+  await p.dispose();
+  assert.ok(batches.length>1);
+  assert.deepEqual(batches.flatMap(b=>b.samples.map(s=>s.sequence)),Array.from({length:80},(_,i)=>i+1));
+  for(const b of batches){assert.ok(Buffer.byteLength(JSON.stringify(b))+1<=64*1024);assert.equal(b.dropped,0);}
+});
