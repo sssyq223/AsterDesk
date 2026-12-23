@@ -327,6 +327,10 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 .composer #prompt{min-height:22px;max-height:96px;padding:4px 0;font-size:14px;line-height:22px}
 .composer #prompt::placeholder{color:var(--muted)}
 .composer-toolbar #attach{color:var(--muted)}
+#queueStack .composer-queued-prompt-text{display:flex;align-items:center;gap:6px;min-width:0}
+.composer-queued-prompt-images{display:inline-flex;align-items:center;gap:3px;flex:none}
+.composer-queued-prompt-image{width:24px;height:24px;flex:none;border:1px solid var(--line);border-radius:6px;background:var(--surface-raised);object-fit:cover}
+.composer-queued-prompt-copy{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .composer-toolbar #send{width:32px;height:32px;min-height:32px;border-radius:999px;background:var(--button);
   color:var(--button-text)}
 .composer-toolbar #send:disabled{background:var(--line-strong);color:var(--page);opacity:1}
@@ -574,6 +578,12 @@ function loadPinnedSessions(){try{const value=JSON.parse(localStorage.getItem(PI
 function loadMobilePreferences(){const defaults={theme:globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches?'dark':'light',messageSize:'normal',expandTools:false,showThinking:false,defaultPermission:'ask'};try{const stored=JSON.parse(localStorage.getItem(MOBILE_PREFERENCES_KEY)||'{}');return {...defaults,...stored}}catch{return defaults}}
 function loadSideAskHistory(){try{const stored=JSON.parse(localStorage.getItem(SIDEASK_HISTORY_KEY)||'[]');return Array.isArray(stored)?stored.filter(item=>item&&typeof item.childId==='string').slice(0,100):[]}catch{return []}}
 let sessions=[],projects=[],models=[],pendingAttachments=[],queuedTurns=[],pendingInteractions=[],transcript=new Map(),openProjects=new Set(),openToolGroups=new Set(),openSwipeRow=null,modelMenuProviderId=null,modelMenuPage='root',pinnedSessions=loadPinnedSessions(),mobilePreferences=loadMobilePreferences(),sideAskHistory=loadSideAskHistory(),resolvingInteractions=new Set(),hasMoreHistory=false,oldestItemId=null,loadingHistory=false,turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};
+const mobileAttachmentPreviewUrls=new Map();
+function rememberAttachmentPreview(attachment,file){
+ if(!attachment?.id||!(file?.type||attachment.mimeType||'').startsWith('image/'))return;
+ const preview=URL.createObjectURL(file),previous=mobileAttachmentPreviewUrls.get(attachment.id);
+ if(previous)URL.revokeObjectURL(previous);mobileAttachmentPreviewUrls.set(attachment.id,preview);
+ while(mobileAttachmentPreviewUrls.size>24){const [key]=mobileAttachmentPreviewUrls.keys();URL.revokeObjectURL(mobileAttachmentPreviewUrls.get(key));mobileAttachmentPreviewUrls.delete(key)}}
 let historyCursor=null,historyTurns=new Map();
 let historyPaging={error:false,nextAutoAt:0,touchY:null};
 const pending=new Map();
@@ -971,7 +981,10 @@ async function cancelQueuedTurn(turn){
   catch(error){if(currentSession===sessionId)showToast(error instanceof Error?error.message:String(error))}
 }
 let queueBusy=false;
-function queueSummary(turn){const message=[...transcript.values()].find(item=>item.role==='user'&&item.turnId===turn.id);const input=turn.queuedInput;const body=input?.text??message?.text??'';const names=input?.attachmentNames??(message?.attachments||[]).map(item=>item.name);return (names.length?'[附件] ':'')+String(body).split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ')}
+function queueSummary(turn){const message=[...transcript.values()].find(item=>item.role==='user'&&item.turnId===turn.id);const input=turn.queuedInput;const body=input?.text??message?.text??'';return String(body).split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ')}
+function queuedTurnImages(turn){
+ const message=[...transcript.values()].find(item=>item.role==='user'&&item.turnId===turn.id);
+ return (message?.attachments||[]).map(attachment=>{const src=mobileAttachmentPreviewUrls.get(attachment.id);return src&&(attachment.kind==='image'||!!attachment.mimeType?.startsWith('image/'))?{src,name:attachment.name}:null}).filter(Boolean)}
 function openQueueEditor(turn){
  if(queueBusy)return;const sessionId=currentSession,dialog=document.createElement('dialog');dialog.className='queue-editor';
  const title=document.createElement('h3');title.textContent='编辑消息';const input=document.createElement('textarea');input.value=turn.queuedInput?.text??[...transcript.values()].find(item=>item.turnId===turn.id&&item.role==='user')?.text??'';input.setAttribute('aria-label','编辑队列消息');
@@ -998,11 +1011,12 @@ function renderQueue(){
  const root=$('#queueStack'),userTurns=queuedTurns.filter(isUserQueuedPrompt);
  root.hidden=!userTurns.length;
  AsterDeskSidebar.renderQueuedPrompts(root,{
-  items:userTurns.map(turn=>({
+  items:userTurns.map(turn=>{const images=queuedTurnImages(turn);return {
    id:turn.id,summary:queueSummary(turn)||queuedTurnCopy(turn),title:queuedTurnCopy(turn),
+   ...(images.length?{images}:{}),
    bindDrag:(handle,card)=>bindQueueDrag(handle,card,turn),
    onEdit:()=>openQueueEditor(turn),onRemove:()=>cancelQueuedTurn(turn),onSendNow:()=>void sendQueuedTurnNow(turn),
-  })),
+  }}),
   busy:queueBusy,
  });
  syncComposerInset();
@@ -1124,7 +1138,7 @@ async function configureSession(changes,label){
 }
 function sha256Bytes(bytes){const constants=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];const rotate=(value,bits)=>(value>>>bits)|(value<<(32-bits));const bitLength=bytes.length*8;const length=Math.ceil((bytes.length+9)/64)*64;const padded=new Uint8Array(length);padded.set(bytes);padded[bytes.length]=0x80;const view=new DataView(padded.buffer);view.setUint32(length-8,Math.floor(bitLength/0x100000000));view.setUint32(length-4,bitLength>>>0);const hash=new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);const words=new Uint32Array(64);for(let offset=0;offset<length;offset+=64){for(let index=0;index<16;index+=1)words[index]=view.getUint32(offset+index*4);for(let index=16;index<64;index+=1){const a=words[index-15],b=words[index-2];const s0=rotate(a,7)^rotate(a,18)^(a>>>3);const s1=rotate(b,17)^rotate(b,19)^(b>>>10);words[index]=(words[index-16]+s0+words[index-7]+s1)>>>0}let [a,b,c,d,e,f,g,h]=hash;for(let index=0;index<64;index+=1){const s1=rotate(e,6)^rotate(e,11)^rotate(e,25);const choice=(e&f)^(~e&g);const t1=(h+s1+choice+constants[index]+words[index])>>>0;const s0=rotate(a,2)^rotate(a,13)^rotate(a,22);const majority=(a&b)^(a&c)^(b&c);const t2=(s0+majority)>>>0;h=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0}hash[0]=(hash[0]+a)>>>0;hash[1]=(hash[1]+b)>>>0;hash[2]=(hash[2]+c)>>>0;hash[3]=(hash[3]+d)>>>0;hash[4]=(hash[4]+e)>>>0;hash[5]=(hash[5]+f)>>>0;hash[6]=(hash[6]+g)>>>0;hash[7]=(hash[7]+h)>>>0}return [...hash].map(value=>value.toString(16).padStart(8,'0')).join('')}
 async function sha256(file){const buffer=await file.arrayBuffer();if(globalThis.crypto?.subtle){const digest=await globalThis.crypto.subtle.digest('SHA-256',buffer);return [...new Uint8Array(digest)].map(value=>value.toString(16).padStart(2,'0')).join('')}return sha256Bytes(new Uint8Array(buffer))}
-async function uploadFiles(files){if(!currentSessionMeta)return showToast('请先选择会话');if(serverCapabilities.attachments!==true)return showToast('桌面端未启用附件上传');for(const file of [...files]){try{showToast('正在上传 '+file.name);const hash=await sha256(file);const created=await call('attachment/create',{sessionId:currentSessionMeta.id,name:file.name,mimeType:file.type||'application/octet-stream',sizeBytes:file.size,sha256:hash});const response=await fetch(created.uploadTarget,{method:'PUT',credentials:'same-origin',headers:{'content-type':'application/octet-stream'},body:file});if(!response.ok)throw new Error((await response.json().catch(()=>null))?.error||'附件上传失败');const completed=await call('attachment/complete',{attachmentId:created.attachment.id,sizeBytes:file.size,sha256:hash});pendingAttachments.push(completed.attachment);renderPendingAttachments();showToast(file.name+' 已添加')}catch(error){showToast(error instanceof Error?error.message:String(error))}}$('#attachmentInput').value=''}
+async function uploadFiles(files){if(!currentSessionMeta)return showToast('请先选择会话');if(serverCapabilities.attachments!==true)return showToast('桌面端未启用附件上传');for(const file of [...files]){try{showToast('正在上传 '+file.name);const hash=await sha256(file);const created=await call('attachment/create',{sessionId:currentSessionMeta.id,name:file.name,mimeType:file.type||'application/octet-stream',sizeBytes:file.size,sha256:hash});const response=await fetch(created.uploadTarget,{method:'PUT',credentials:'same-origin',headers:{'content-type':'application/octet-stream'},body:file});if(!response.ok)throw new Error((await response.json().catch(()=>null))?.error||'附件上传失败');const completed=await call('attachment/complete',{attachmentId:created.attachment.id,sizeBytes:file.size,sha256:hash});rememberAttachmentPreview(completed.attachment,file);pendingAttachments.push(completed.attachment);renderPendingAttachments();showToast(file.name+' 已添加')}catch(error){showToast(error instanceof Error?error.message:String(error))}}$('#attachmentInput').value=''}
 function envelopeTime(envelope){const value=Date.parse(envelope?.occurredAt);return Number.isFinite(value)?value:Date.now()}
 function updateElapsed(){AsterDeskSidebar.updateTranscriptClock(Date.now());syncHeaderState()}
 function startTimer(startedAt,status='正在工作',activity='turn'){globalThis.__asterdeskMobileDiagnostics?.record('timer-start',{sessionId:currentSession,turnId:activeTurnId,previousStartedAt:turnState.startedAt,startedAt:startedAt||Date.now(),phase:activity});turnState={active:true,startedAt:startedAt||Date.now(),endedAt:0,visibleEndedAt:0,standaloneCompaction:activity==='compaction'&&!activeTurnId,status,activity};clearInterval(timerHandle);renderTranscript();renderComposerControls()}

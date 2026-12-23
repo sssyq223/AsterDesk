@@ -73,15 +73,15 @@ describe("shared mobile collaboration presentation", () => {
 
   it("only human queued turns receive reorder/cancel controls", () => {
     const root = new Element();
-    let items: { id: string; summary: string; bindDrag(): void; onEdit(): void; onRemove(): void; onSendNow(): void }[] = [];
+    let items: { id: string; summary: string; images?: unknown; bindDrag(): void; onEdit(): void; onRemove(): void; onSendNow(): void }[] = [];
     const sidebar = { renderQueuedPrompts: (_root: unknown, props: { items: typeof items }) => { items = props.items; } };
-    const render = new Function("AsterDeskSidebar", "$", `${presentation()}; let queuedTurns=[]; const queueSummary=()=>"[附件] 消息",queuedTurnCopy=()=>"消息",bindQueueDrag=()=>{},openQueueEditor=()=>{},cancelQueuedTurn=()=>{},sendQueuedTurnNow=()=>{},syncComposerInset=()=>{},queueBusy=false; ${section("function renderQueue(){", "function interactionKey(")}; return turns=>{queuedTurns=turns;renderQueue()}`)(sidebar, () => root);
+    const render = new Function("AsterDeskSidebar", "$", `${presentation()}; let queuedTurns=[]; const queueSummary=()=>"消息",queuedTurnImages=()=>[],queuedTurnCopy=()=>"消息",bindQueueDrag=()=>{},openQueueEditor=()=>{},cancelQueuedTurn=()=>{},sendQueuedTurnNow=()=>{},syncComposerInset=()=>{},queueBusy=false; ${section("function renderQueue(){", "function interactionKey(")}; return turns=>{queuedTurns=turns;renderQueue()}`)(sidebar, () => root);
     render([{ id: "c", sessionMessageId: "callback", queuePosition: 1 }]);
     expect(root.hidden).toBe(true);
     expect(items).toHaveLength(0);
     render([{ id: "c", sessionMessageId: "callback" }, { id: "u", queuePosition: 2 }]);
     expect(root.hidden).toBe(false);
-    expect(items).toEqual([{ id: "u", summary: "[附件] 消息", title: "消息", bindDrag: expect.any(Function), onEdit: expect.any(Function), onRemove: expect.any(Function), onSendNow: expect.any(Function) }]);
+    expect(items).toEqual([{ id: "u", summary: "消息", title: "消息", bindDrag: expect.any(Function), onEdit: expect.any(Function), onRemove: expect.any(Function), onSendNow: expect.any(Function) }]);
     expect(typeof items[0].onSendNow).toBe("function");
   });
 
@@ -558,12 +558,18 @@ describe("first-request reserve eligibility and context authority", () => {
 
 
 describe("compact mobile queue", () => {
-  it("uses one-line attachment prefix without changing original text", () => {
-    const summary = new Function(`const transcript=new Map();${section("function queueSummary(", "function openQueueEditor(")};return queueSummary`)();
-    const turn={queuedInput:{text:"第一行\n第二行",attachmentNames:["image.png"]}};
-    expect(summary(turn)).toBe("[附件] 第一行 第二行");
+  it("shows attachment images without a text prefix or changing original text", () => {
+    const previews=new Map([["a1","blob:preview"]]);
+    const message={role:"user",turnId:"q1",text:"第一行\n第二行",attachments:[{id:"a1",name:"image.png",kind:"image"},{id:"a2",name:"notes.txt",kind:"file"}]};
+    const transcript=new Map([["m",message]]);
+    const code=`const transcript=arguments[0],mobileAttachmentPreviewUrls=arguments[1];${section("function queueSummary(", "function openQueueEditor(")};return {summary:queueSummary,images:queuedTurnImages}`;
+    const {summary,images}=new Function(code)(transcript,previews);
+    const turn={id:"q1",queuedInput:{text:"第一行\n第二行",attachmentNames:["image.png","notes.txt"]}};
+    expect(summary(turn)).toBe("第一行 第二行");
+    expect(images(turn)).toEqual([{src:"blob:preview",name:"image.png"}]);
     expect(turn.queuedInput.text).toBe("第一行\n第二行");
     expect(summary({queuedInput:{text:"纯文本"}})).toBe("纯文本");
+    expect(images({id:"q2",queuedInput:{text:"纯文本",attachmentNames:["image.png"]}})).toEqual([]);
     expect(mobileClientHtml({appVersion:"test",subprotocol:"racp.v1"})).toContain("text-overflow:ellipsis");
   });
   it("moves once relative to target identity and accepts Host order", async () => {

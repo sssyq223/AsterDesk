@@ -6,6 +6,7 @@ type Item = {
   id: string;
   summary: string;
   title: string;
+  images?: { src: string; name?: string }[];
   bindDrag(handle: HTMLButtonElement, row: HTMLElement): void;
   onEdit(): void;
   onRemove(): void;
@@ -23,7 +24,12 @@ export function MobileQueuedPrompts({ items, busy }: Props) {
         <QueuedPromptRow
           key={item.id}
           data-turn-id={item.id}
-          summary={item.summary}
+          summary={item.images?.length ? <>
+            <span className="composer-queued-prompt-images">{item.images.map((image, index) => (
+              <img key={`${image.src}:${index}`} className="composer-queued-prompt-image" src={image.src} alt={image.name || "附件图片"} />
+            ))}</span>
+            <span className="composer-queued-prompt-copy">{item.summary}</span>
+          </> : item.summary}
           summaryTitle={item.title}
           dragHandle={(
             <button
