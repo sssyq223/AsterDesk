@@ -711,13 +711,13 @@ function positionSubmittedReading(settle=true){
  root.scrollTo(0,target);const remaining=row.getBoundingClientRect().top-readingTop;if(remaining>1&&submittedReserve>0){submittedReserve+=remaining;chat.style.paddingBottom=(reading.basePadding+submittedReserve)+'px';root.scrollTo(0,target)}if(submittedReserve===0){submittedReading=null;scrollToLatest()}return true;
 }
 let lastTranscriptScrollTop=0;
-function releaseSubmittedReading(event){if(event.target instanceof Element&&event.target.closest('#composer,.drawer,.modal')){historyPaging.touchY=null;return}lastTranscriptScrollTop=scrollRoot().scrollTop;manualTranscriptScroll=true;followTranscriptBottom=false;historyPaging.inputUntil=Date.now()+1500;historyPaging.touchY=event.touches?.[0]?.clientY??null;if(event.deltaY<0)maybeLoadOlderHistory(lastTranscriptScrollTop,true)}
+function releaseSubmittedReading(event){if(event.target instanceof Element&&event.target.closest('#composer,.drawer,.modal')){historyPaging.touchY=null;return}historyPaging.readingRevision=(historyPaging.readingRevision||0)+1;lastTranscriptScrollTop=scrollRoot().scrollTop;manualTranscriptScroll=true;followTranscriptBottom=false;historyPaging.inputUntil=Date.now()+1500;historyPaging.touchY=event.touches?.[0]?.clientY??null;if(event.deltaY<0)maybeLoadOlderHistory(lastTranscriptScrollTop,true)}
 function maybeLoadOlderHistory(top,up){
  if(!currentSession||!hasMoreHistory||loadingHistory||!up||!manualTranscriptScroll||top>200||historyPaging.error||Date.now()>(historyPaging.inputUntil||0)||Date.now()<historyPaging.nextAutoAt||!$('#chat')?.classList.contains('timeline'))return;
  return loadOlderHistory();
 }
 scrollRoot().addEventListener('scroll',()=>{const top=scrollRoot().scrollTop,previous=lastTranscriptScrollTop,down=top>previous+1;lastTranscriptScrollTop=top;maybeLoadOlderHistory(top,top<previous-1);if(manualTranscriptScroll&&down&&viewportNearBottom()){resetSubmittedReading();scrollToLatest()}},{passive:true});
-window.addEventListener('touchmove',event=>{const y=event.touches?.[0]?.clientY;if(y===undefined||historyPaging.touchY===null)return;historyPaging.inputUntil=Date.now()+1500;maybeLoadOlderHistory(scrollRoot().scrollTop,y>historyPaging.touchY+3);historyPaging.touchY=y},{passive:true});
+window.addEventListener('touchmove',event=>{const y=event.touches?.[0]?.clientY;if(y===undefined||historyPaging.touchY===null)return;historyPaging.readingRevision=(historyPaging.readingRevision||0)+1;historyPaging.inputUntil=Date.now()+1500;maybeLoadOlderHistory(scrollRoot().scrollTop,y>historyPaging.touchY+3);historyPaging.touchY=y},{passive:true});
 window.addEventListener('wheel',releaseSubmittedReading,{passive:true});window.addEventListener('touchstart',releaseSubmittedReading,{passive:true});
 function scrollRoot(){return $('.conversation')}
 function viewportNearBottom(){const chat=$('#chat'),last=chat?.lastElementChild,composer=$('#composer');if(!last)return true;const bottom=composer&&!composer.hidden?composer.getBoundingClientRect().top:window.innerHeight;return last.getBoundingClientRect().bottom-bottom<120}
@@ -805,7 +805,7 @@ function renderTranscript(previewMessage=null){
   metrics:personalAssistant?{steps:0,durationMs:0}:mobileGroupMetrics(group,turnState.active&&index===grouped.length-1)
  }));
  const assistantAccess=personalAssistant&&connectionReady?assistantChatAccess():undefined;
- AsterDeskSidebar.renderTranscript(chat,{groups,personalAssistant,assistantAccess,turnState,expandTools:mobilePreferences.expandTools,showThinking:mobilePreferences.showThinking===true,hasMoreHistory,loadingHistory,historyLoadError:historyPaging.error,
+ AsterDeskSidebar.renderTranscript(chat,{sessionKey:currentSession,renderRevision:JSON.stringify([new Date().toDateString(),models.map(model=>[model.providerId,model.modelId,model.label])]),groups,personalAssistant,assistantAccess,turnState,expandTools:mobilePreferences.expandTools,showThinking:mobilePreferences.showThinking===true,hasMoreHistory,loadingHistory,historyLoadError:historyPaging.error,
  displayText:displayMessageText,modelLabel:messageModelLabel,timestamp:formatMessageTimestamp,
  loadAttachmentImage:loadMobileAttachmentImage,toolAction:AsterDeskSidebar.getToolAction,toolLabel:toolActionLabel,onHistory:()=>void loadOlderHistory(),onSideAsk:openSideAskForMessage,
  readMessageChunk:readMobileMessageChunk.bind(null,currentSession),
@@ -851,12 +851,34 @@ async function completeHistoryTurn(page,sessionId,isCurrent){
  if(!isCurrent())return null;
  return {...page,items:page.items||[],hasMore:Boolean(page.hasMore)};
 }
+function captureHistoryReading(){
+ const root=scrollRoot(),anchors=[],visibleTop=document.querySelector?.('.conversation-head')?.getBoundingClientRect().bottom||80;
+ for(const row of document.querySelectorAll?.('#chat [data-message-id]')||[]){
+  const rect=row.getBoundingClientRect();if(rect.bottom<=visibleTop)continue;
+  anchors.push({id:row.dataset.messageId,top:rect.top});if(anchors.length===3)break;
+ }
+ return {root,anchors,height:root.scrollHeight,top:root.scrollTop,input:historyPaging.readingRevision||0};
+}
+function restoreHistoryReading(reading,isCurrent){
+ let restored=false;
+ const restore=()=>{
+  if(!isCurrent()||(historyPaging.readingRevision||0)!==reading.input)return;
+  const rows=[...(document.querySelectorAll?.('#chat [data-message-id]')||[])];let delta;
+  for(const anchor of reading.anchors){const row=rows.find(item=>item.dataset.messageId===anchor.id);if(row){delta=row.getBoundingClientRect().top-anchor.top;break}}
+  // The fallback is measured immediately before this commit, never before I/O.
+  if(delta===undefined&&!restored)delta=reading.root.scrollHeight-reading.height-(reading.root.scrollTop-reading.top);
+  if(Number.isFinite(delta)&&Math.abs(delta)>0.5)reading.root.scrollBy(0,delta);
+  restored=true;
+ };
+ restore();const top=reading.root.scrollTop;
+ requestAnimationFrame(()=>{if(reading.root.scrollTop===top)restore()});
+}
 async function loadOlderHistory(){
   if(!currentSession||!hasMoreHistory||loadingHistory)return;
-  const root=scrollRoot(),beforeHeight=root.scrollHeight,sessionId=currentSession,selection=sessionSelection,socket=ws;
+  const sessionId=currentSession,selection=sessionSelection,socket=ws;
   const paging=historyPaging;paging.error=false;paging.nextAutoAt=Date.now()+2000;
-  loadingHistory=true;renderTranscript();
   const isCurrent=()=>sessionId===currentSession&&selection===sessionSelection&&socket===ws;
+  const reading=captureHistoryReading();loadingHistory=true;renderTranscript();restoreHistoryReading(reading,isCurrent);
   try{
     const requestedCursor=historyCursor;
     const page=await call('session/history',{sessionId,projection:'messages',...(requestedCursor?{beforeCursor:requestedCursor}:oldestItemId?{beforeItemId:oldestItemId}:{}),limit:100});
@@ -875,9 +897,8 @@ async function loadOlderHistory(){
   finally{
     if(isCurrent()){
       paging.nextAutoAt=Date.now()+2000;
-      const anchor=[...(document.querySelectorAll?.('#chat [data-message-id]')||[])].find(row=>row.getBoundingClientRect().bottom>80),anchorTop=anchor?.getBoundingClientRect().top;
-      loadingHistory=false;renderTranscript();
-      requestAnimationFrame(()=>{if(!isCurrent()||paging.error)return;const row=anchor&&[...(document.querySelectorAll?.('#chat [data-message-id]')||[])].find(row=>row.dataset.messageId===anchor.dataset.messageId);root.scrollBy(0,row?row.getBoundingClientRect().top-anchorTop:root.scrollHeight-beforeHeight)});
+      const reading=captureHistoryReading();
+      loadingHistory=false;renderTranscript();restoreHistoryReading(reading,isCurrent);
     }
   }
 }
@@ -1186,9 +1207,12 @@ function flushEventAcknowledgements(){
  clearTimeout(eventDelivery.timer);eventDelivery.timer=null;eventDelivery.count=0;
  for(const [subscriptionId,subscription] of eventDelivery.subscriptions){
   const cursor=eventDelivery.cursors.get(subscription.scope==='host'?'host':subscription.sessionId);
-  if(!cursor||subscription.socket!==ws||subscription.socket.readyState!==WebSocket.OPEN||subscription.acking||subscription.acknowledged?.epoch===cursor.epoch&&subscription.acknowledged.sequence>=cursor.sequence)continue;
+  if(!cursor||subscription.socket!==ws||subscription.socket.readyState!==WebSocket.OPEN||subscription.acking||subscription.ackRejected||subscription.acknowledged?.epoch===cursor.epoch&&subscription.acknowledged.sequence>=cursor.sequence)continue;
   subscription.acking=true;
-  void rpc(subscription.socket,'events/ack',{subscriptionId,cursor}).then(()=>{subscription.acknowledged=cursor}).catch(()=>{}).finally(()=>{subscription.acking=false;const latest=eventDelivery.cursors.get(subscription.scope==='host'?'host':subscription.sessionId);if(eventDelivery.subscriptions.has(subscriptionId)&&subscription.socket===ws&&subscription.socket.readyState===WebSocket.OPEN&&(subscription.acknowledged?.epoch!==latest?.epoch||subscription.acknowledged?.sequence<latest?.sequence||!subscription.acknowledged)&&!eventDelivery.timer)eventDelivery.timer=setTimeout(flushEventAcknowledgements,100)});
+  void rpc(subscription.socket,'events/ack',{subscriptionId,sequence:cursor.sequence})
+   .then(()=>{subscription.acknowledged=cursor})
+   .catch(error=>{if(eventDelivery.subscriptions.get(subscriptionId)!==subscription)return;if(error?.code===-32600||error?.code===-32601||error?.code===-32602){subscription.ackRejected=true;console.warn('Mobile event acknowledgement rejected',error.code)}})
+   .finally(()=>{subscription.acking=false;const latest=eventDelivery.cursors.get(subscription.scope==='host'?'host':subscription.sessionId);if(eventDelivery.subscriptions.get(subscriptionId)===subscription&&!subscription.ackRejected&&subscription.socket===ws&&subscription.socket.readyState===WebSocket.OPEN&&(subscription.acknowledged?.epoch!==latest?.epoch||subscription.acknowledged?.sequence<latest?.sequence||!subscription.acknowledged)&&!eventDelivery.timer)eventDelivery.timer=setTimeout(flushEventAcknowledgements,100)});
  }
 }
 function receiveEventNotification(socket,message){

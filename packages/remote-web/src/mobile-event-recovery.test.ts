@@ -1,18 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mobileClientHtml } from "./mobile-client";
 import { groupHistoryTurns } from "../browser/history";
+import { harness, OWNER_TOKEN } from "../../racp/src/test-harness";
 const source=mobileClientHtml({appVersion:"test",subprotocol:"racp.v1"}).match(/<script>([\s\S]*)<\/script>/)![1];
 function section(start:string,end:string){const a=source.indexOf(start),b=source.indexOf(end,a+start.length);if(a<0||b<0)throw Error(start);return source.slice(a,b)}
-function deliveryHarness(failures=0){
+function deliveryHarness(failures=0, ack?: (params: Record<string, unknown>) => Promise<unknown>, failureCode?: number){
  const calls:any[]=[],handled:any[]=[],recover=vi.fn();
- const api=new Function("calls","handled","recover","failures",`
+ const api=new Function("calls","handled","recover","failures","ack","failureCode",`
  let ws={readyState:1},currentSubscription='session-sub',hostSubscription='host-sub';const WebSocket={OPEN:1};
- const rpc=async(socket,method,params)=>{calls.push({method,params});if(method==='events/ack'&&failures-->0)throw Error('ack unavailable');return {}},subscribeHost=async()=>{calls.push({method:'host-resubscribe'})};
+ const rpc=async(socket,method,params)=>{calls.push({method,params});if(method==='events/ack'&&failures-->0)throw Object.assign(Error('ack unavailable'),{code:failureCode});return ack?ack(params):{}},subscribeHost=async()=>{calls.push({method:'host-resubscribe'})};
  const reconcileSelectedSession=recover,handleSessionEvent=event=>handled.push(event);
  ${section('const recentHistory=','function handleSessionEvent(')}
  const cache=new Map([['s',{}],['other',{}]]);recentHistory.set(ws,cache);
  return {cache,socket:ws,track:(id,scope,sessionId)=>trackEventSubscription(ws,id,scope,sessionId),receive:message=>receiveEventNotification(ws,message),subscriptions:eventDelivery.subscriptions};
- `)(calls,handled,recover,failures);
+ `)(calls,handled,recover,failures,ack,failureCode);
  return {...api,calls,handled,recover};
 }
 function recoveryHarness(transport:(method:string,params:any)=>Promise<any>){
@@ -36,6 +37,30 @@ function recoveryHarness(transport:(method:string,params:any)=>Promise<any>){
 }
 afterEach(()=>vi.useRealTimers());
 describe('mobile event delivery recovery',()=>{
+ it('sends mobile acknowledgements through the real server validator',async()=>{
+  const server=await harness();const {client}=await server.connect(OWNER_TOKEN);
+  try{
+   const subscription=await client.request<{subscriptionId:string}>('events/subscribe',{scope:'session',sessionId:'s1'});
+   const ack=vi.spyOn(server.host,'ack');
+   const api=deliveryHarness(0,params=>client.request('events/ack',params));
+   api.track(subscription.subscriptionId,'session','s');
+   api.receive({method:'session/event',params:{scope:'session',sessionId:'s',epoch:'ep',sequence:1}});
+   api.receive({method:'session/event',params:{scope:'session',sessionId:'s',epoch:'ep',sequence:2}});
+   await vi.waitFor(()=>expect(ack).toHaveBeenCalledWith(subscription.subscriptionId,2));
+  }finally{client.close()}
+ });
+ it('does not retry deterministic parameter failures',async()=>{
+  vi.useFakeTimers();const warn=vi.spyOn(console,'warn').mockImplementation(()=>{});
+  try{
+   const api=deliveryHarness(1,undefined,-32602);api.track('session-sub','session','s');
+   api.receive({method:'session/event',params:{scope:'session',sessionId:'s',epoch:'ep',sequence:1}});
+   await vi.advanceTimersByTimeAsync(1000);
+   api.receive({method:'session/event',params:{scope:'session',sessionId:'s',epoch:'ep',sequence:2}});
+   await vi.advanceTimersByTimeAsync(1000);
+   expect(api.calls.filter(call=>call.method==='events/ack')).toHaveLength(1);
+   expect(warn).toHaveBeenCalled();
+  }finally{warn.mockRestore()}
+ });
  it('invalidates only the preview affected by a session update',()=>{
   const api=deliveryHarness();
   api.receive({method:'session/event',params:{scope:'session',sessionId:'s',kind:'item.delta'}});
@@ -49,19 +74,19 @@ describe('mobile event delivery recovery',()=>{
    api.receive({method:'session/event',params:{scope:'session',sessionId:'s',epoch:'ep',sequence}});
    await vi.advanceTimersByTimeAsync(2);
    const last=api.calls.filter(call=>call.method==='events/ack'&&call.params.subscriptionId==='session-sub').at(-1);
-   if(last)outstanding=sequence-last.params.cursor.sequence;
+   if(last)outstanding=sequence-last.params.sequence;
   }
   api.receive({method:'session/event',params:{scope:'host',epoch:'host',sequence:10}});await vi.advanceTimersByTimeAsync(100);
   expect(maximum).toBeLessThan(1000);expect(api.handled).toHaveLength(2501);
-  expect(api.calls).toContainEqual({method:'events/ack',params:{subscriptionId:'session-sub',cursor:{epoch:'ep',sequence:2500}}});
-  expect(api.calls).toContainEqual({method:'events/ack',params:{subscriptionId:'host-sub',cursor:{epoch:'host',sequence:10}}});
+  expect(api.calls).toContainEqual({method:'events/ack',params:{subscriptionId:'session-sub',sequence:2500}});
+  expect(api.calls).toContainEqual({method:'events/ack',params:{subscriptionId:'host-sub',sequence:10}});
   expect(api.calls.length).toBeLessThan(100);
  });
  it('acks replay delivered before the subscribe response and ignores transient events',async()=>{
   vi.useFakeTimers();const api=deliveryHarness();api.receive({method:'session/event',params:{scope:'session',sessionId:'s',epoch:'e',sequence:3}});
   api.receive({method:'session/event',params:{scope:'session',sessionId:'s',epoch:'e',transientSequence:4}});
   api.track('session-sub','session','s');await vi.advanceTimersByTimeAsync(100);
-  expect(api.calls.filter(call=>call.method==='events/ack')).toEqual([{method:'events/ack',params:{subscriptionId:'session-sub',cursor:{epoch:'e',sequence:3}}}]);
+  expect(api.calls.filter(call=>call.method==='events/ack')).toEqual([{method:'events/ack',params:{subscriptionId:'session-sub',sequence:3}}]);
  });
  it('retries a failed ack without waiting for another event',async()=>{
   vi.useFakeTimers();const api=deliveryHarness(1);api.track('session-sub','session','s');

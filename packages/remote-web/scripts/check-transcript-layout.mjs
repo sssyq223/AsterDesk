@@ -1,4 +1,5 @@
 import {checkMobileAssistant} from './check-mobile-assistant.mjs';
+import {checkMobileHistory} from './check-mobile-history.mjs';
 import assert from 'node:assert/strict';
 import {existsSync,mkdtempSync,writeFileSync,readFileSync} from 'node:fs';
 import {rm} from 'node:fs/promises';
@@ -167,6 +168,7 @@ let socket,closeBrowser;try{
  await evaluate('Date.now=realNow;currentSessionMeta={};renderTranscript()');
  assert.deepEqual(await labels(),[]);
  await checkMobileAssistant({call,evaluate,html,directory,scratch,settle});
+ await checkMobileHistory({call,evaluate,html,directory,settle});
  assert.deepEqual(errors,[]);
  console.log(JSON.stringify({passed:true,assistant:true,combinations:results.length,toolSpacing:tool,thinkingSpacing:thinking}));
 }finally{

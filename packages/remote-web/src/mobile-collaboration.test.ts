@@ -87,14 +87,24 @@ describe("shared mobile collaboration presentation", () => {
 
   it("shared transcript adapter navigates provenance without exposing an unavailable source", async () => {
     let props: any;const notices: string[]=[];
-    const render = new Function("AsterDeskSidebar", "showToast", `const currentSession='s',currentSessionMeta={},transcript=new Map(),turnState={},mobilePreferences={},hasMoreHistory=false,loadingHistory=false,sessions=[],chat={},refresh=async()=>{},selectSession=()=>{};
+    const render = new Function("AsterDeskSidebar", "showToast", `const currentSession='s',currentSessionMeta={},transcript=new Map(),turnState={},mobilePreferences={},hasMoreHistory=false,loadingHistory=false,sessions=[],models=[],chat={},refresh=async()=>{},selectSession=()=>{};
       let submittedReading=null,transcriptScrollSignature='';const transcriptContentSignature=()=>'',resetSubmittedReading=()=>{};
       const historyPaging={error:false},readMobileMessageChunk=()=>{};
       let providerRetryRequest=null;const sessionSelection=1,requestProviderRetry=()=>{},syncHeaderState=()=>{};
       const $=()=>chat,viewportNearBottom=()=>true,storableMessage=()=>true,visibleMessage=()=>true,groupTranscriptTurns=()=>[],turnProcessMetrics=()=>({}),displayMessageText=()=>'',renderMarkdown=()=>{},messageModelLabel=()=>'',formatMessageTimestamp=()=>null,toolActionLabel=()=>'',loadOlderHistory=()=>{},openSideAskForMessage=()=>{},renderContext=()=>{},scrollIfPinned=()=>{};
       ${section("function positionCompactionMessages(", "function recordCompaction(")}
       ${section("function renderTranscript(", "function formatTokens(")};return renderTranscript`)({renderTranscript: (_: unknown,p: any)=>{props=p}},(value: string)=>notices.push(value));
-    render();await props.onSource('deleted');expect(notices).toEqual(['来源会话已删除或当前无权访问']);
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026,11,23,23,59,59));
+      render();await props.onSource('deleted');expect(notices).toEqual(['来源会话已删除或当前无权访问']);
+      expect(props.sessionKey).toBe('s');
+      expect(JSON.parse(props.renderRevision)).toEqual([new Date(2026,11,23).toDateString(),[]]);
+      const beforeMidnight=props.renderRevision;
+      vi.setSystemTime(new Date(2026,11,24,0,0,1));render();
+      expect(props.renderRevision).not.toBe(beforeMidnight);
+      expect(JSON.parse(props.renderRevision)).toEqual([new Date(2026,11,24).toDateString(),[]]);
+    } finally { vi.useRealTimers(); }
   });
 
   it("input adapter keeps the durable request and queued count for the shared question card", () => {
@@ -577,8 +587,10 @@ describe("history and live-cache reconciliation", () => {
   it("does not let an older history request change a newly selected session", async () => {
     let resolve:any;const request=new Promise(done=>resolve=done);
     const dependencies=`let historyCursor=null,historyTurns=new Map(),historyPaging={error:false,nextAutoAt:0};const normalizeMessage=item=>item,storableMessage=()=>true;${section('function applyHistoryTurns(', 'async function loadOlderHistory(')}`;
-    const api=new Function('call',`let currentSession='old',sessionSelection=1,ws={},hasMoreHistory=true,loadingHistory=false,oldestItemId='cursor',transcript=new Map();const scrollRoot=()=>({scrollHeight:100}),renderTranscript=()=>{},normalizeItem=item=>item,visibleMessage=()=>true,showToast=()=>{throw Error('stale toast')},requestAnimationFrame=()=>{throw Error('stale scroll')};${dependencies}${section('async function loadOlderHistory(', 'function updateQueuedTurn(')};return {loadOlderHistory,switchSession(){currentSession='new';sessionSelection++;loadingHistory=true;transcript=new Map([['new',{id:'new'}]])},read(){return {ids:[...transcript.keys()],loadingHistory,oldestItemId}}}`)(()=>request);
+    const frames: Array<() => void> = [];
+    const api=new Function('call','frames',`let currentSession='old',sessionSelection=1,ws={},hasMoreHistory=true,loadingHistory=false,oldestItemId='cursor',transcript=new Map();const document={querySelectorAll:()=>[]},scrollRoot=()=>({scrollHeight:100,scrollTop:0,scrollBy:()=>{throw Error('stale scroll')}}),renderTranscript=()=>{},normalizeItem=item=>item,visibleMessage=()=>true,showToast=()=>{throw Error('stale toast')},requestAnimationFrame=callback=>frames.push(callback);${dependencies}${section('async function loadOlderHistory(', 'function updateQueuedTurn(')};return {loadOlderHistory,switchSession(){currentSession='new';sessionSelection++;loadingHistory=true;transcript=new Map([['new',{id:'new'}]])},read(){return {ids:[...transcript.keys()],loadingHistory,oldestItemId}}}`)(()=>request,frames);
     const loading=api.loadOlderHistory();api.switchSession();resolve({items:[{id:'old-message'}],hasMore:false});await loading;
+    frames.forEach(callback => callback());
     expect(api.read()).toEqual({ids:['new'],loadingHistory:true,oldestItemId:'cursor'});
   });
 });

@@ -13,7 +13,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { RemoteAttachment } from "./attachment-image";
 import { RemoteMarkdown } from "./markdown";
 import { MessageDetail } from "./message-detail";
-import type { HistoryTurn } from "./history";
+import { createTranscriptGroupSnapshots, sameTranscriptTurnProps, snapshotTranscriptValue, transcriptGroupKey, type TranscriptGroup as Group, type TranscriptMessage as Message } from "./transcript-reuse";
 import { flushSync } from "react-dom";
 import { MessageFrame, MessageImageRow, ActivityGroupView, TurnProcessView, ToolRowView, PermissionCardView, QuestionCard, SharedChatView, Button, ToolActionIcon, ProviderReconnectView, ThinkingRowView, ThinkingPreview, latestThinkingPreviewLine } from "@asterdesk/chat-ui/transcript";
 import type { AskToolQuestion, ProviderReconnectState } from "@asterdesk/shared";
@@ -25,10 +25,10 @@ import "@asterdesk/chat-ui/readability.css";
 import "./transcript.css";
 
 // Protocol projection belongs to the remote client; no Electron/store dependencies.
-type Message = { id: string; role: string; turnId?: string; displayTruncated?: boolean; text?: string; status?: string; error?: unknown; createdAt?: string; parentToolCallId?: string; toolCallId?: string; modelId?: string; providerId?: string; toolName?: string; toolArgs?: unknown; toolResult?: unknown; toolStatus?: string; isError?: boolean; thinking?: string; attachments?: { name?: string; id?: string; kind?: string; mimeType?: string; ref?: string }[]; sessionMessage?: { sourceSessionId: string; sourceTitle?: string } };
-type Group = { turnId?: string; request: Message | null; responses: Message[]; history?: HistoryTurn<Message>; metrics: { steps: number; durationMs: number } };
 type TurnState = { active: boolean; startedAt: number; endedAt: number; visibleEndedAt?: number; status?: string; activity?: string; providerReconnect?: ProviderReconnectState; providerWaiting?: { since: number } };
 type Props = {
+ // Session identity scopes reuse/disclosure state; revise when stable formatters change their output.
+ sessionKey?: string; renderRevision?: number | string;
  assistantAccess?: ChatAccess; personalAssistant?: boolean; groups: Group[]; turnState: TurnState; expandTools: boolean; showThinking?: boolean; hasMoreHistory: boolean; loadingHistory: boolean; historyLoadError?: boolean; compactMessages?: boolean;
  displayText(message: Message): string;
  modelLabel(modelId?: string, providerId?: string): string;
@@ -40,12 +40,36 @@ type Props = {
  toolAction(name?: string): string; toolLabel(action: string, running: boolean): string;
 };
 const roots = new Map<HTMLElement, Root>();
+const transcriptInputs = new Map<HTMLElement, { sessionKey?: string; prepare: ReturnType<typeof createTranscriptInputs> }>();
+function createTranscriptInputs() {
+ let current: Props;
+ let turnState: TurnState | undefined;
+ const groups = createTranscriptGroupSnapshots();
+ // Handlers retain identity for memoized turns, but always call the latest source.
+ const callbacks = {
+  onSource: (id: string) => current.onSource(id),
+  onSideAsk: (id: string) => current.onSideAsk(id),
+  onHistory: () => current.onHistory(),
+  onRetryNow: () => current.onRetryNow?.(),
+  loadAttachmentImage: (id: string, index: number) => current.loadAttachmentImage?.(id, index) ?? Promise.reject(new Error("Attachment reader unavailable")),
+  readMessageChunk: (id: string, offset: number) => current.readMessageChunk?.(id, offset) ?? Promise.reject(new Error("Message reader unavailable")),
+ };
+ return (props: Props): Props => {
+  current = props;
+  turnState = snapshotTranscriptValue(props.turnState, turnState);
+  return { ...props, ...callbacks, groups: groups(props.groups, props.sessionKey), turnState,
+   onRetryNow: props.onRetryNow ? callbacks.onRetryNow : undefined,
+   loadAttachmentImage: props.loadAttachmentImage ? callbacks.loadAttachmentImage : undefined,
+   readMessageChunk: props.readMessageChunk ? callbacks.readMessageChunk : undefined };
+ };
+}
 function mount(element: HTMLElement, node: ReactNode) {
  let root = roots.get(element); if (!root) { root = createRoot(element); roots.set(element, root); }
  flushSync(() => root!.render(node));
 }
 export function clearTranscript(element: HTMLElement) {
  const root = roots.get(element); if (root) { flushSync(() => root.unmount()); roots.delete(element); }
+ transcriptInputs.delete(element);
 }
 // The page header and the live turn label consume one clock snapshot.
 let transcriptNow = Date.now();
@@ -158,7 +182,7 @@ function Parts({ messages, props, active }: { messages: Message[]; props: Props;
   ? <div className="turn-process-step" key={'activity-' + part.items[0].message.id}><Activity items={part.items} liveThought={part.liveThought} props={props} messages={messages} active={active} live={active && index === parts.length - 1} /></div>
   : <div className="turn-process-step" key={part.message.id}><MessageView message={part.message} props={props} showMetadata={part.message.role === 'user'} /></div>)}</>;
 }
-function Turn({ group, latest, props }: { group: Group; latest: boolean; props: Props }) {
+const Turn = memo(function Turn({ group, latest, props }: { group: Group; latest: boolean; props: Props }) {
  const [open, setOpen] = useState(props.expandTools);
  const active = latest && props.turnState.active;
  const observedSteps = useRef(0);
@@ -178,7 +202,7 @@ function Turn({ group, latest, props }: { group: Group; latest: boolean; props: 
  const measured = latest && props.turnState.endedAt ? props.turnState.endedAt - props.turnState.startedAt : group.history?.durationMs ?? group.metrics.durationMs;
  // Match desktop waiting-row ownership: tool activity and streamed replies already
  // show progress; later visible output also replaces an older waiting snapshot.
- const tail = projectMobileActivityParts(parts, active).at(-1);
+ const tail = active ? projectMobileActivityParts(parts, true).at(-1) : undefined;
  const toolActivity = tail?.kind === 'activity' && tail.items.some(item => item.kind === 'tool');
  const answering = tail?.kind === 'message' && tail.message.role === 'assistant' && tail.message.status === 'streaming' && !!tail.message.text?.trim();
  const outputAt = tail?.kind === 'activity' && toolActivity ? tail.items.at(-1)?.message.createdAt
@@ -200,7 +224,7 @@ function Turn({ group, latest, props }: { group: Group; latest: boolean; props: 
    {final ? <MessageView message={final} metadata={metadata} props={props} /> : null}
   </div>
  </section>;
-}
+}, sameTranscriptTurnProps);
 type AssistantRow = Message & { link?: AssistantWorkLink; proposal?: RemoteAssistantChat["proposals"][number] };
 function assistantRows(group: Group, active: boolean, receipts: Set<string>): AssistantRow[] {
  const rows: AssistantRow[] = [];
@@ -328,8 +352,14 @@ function AssistantConversation({ props }: { props: Props }) {
 }
 
 export function renderTranscript(element: HTMLElement, props: Props) {
+ let inputs = transcriptInputs.get(element);
+ if (!inputs || inputs.sessionKey !== props.sessionKey) {
+  inputs = { sessionKey: props.sessionKey, prepare: createTranscriptInputs() };
+  transcriptInputs.set(element, inputs);
+ }
+ props = inputs.prepare(props);
  updateTranscriptClock(Date.now());
- mount(element, <>{props.hasMoreHistory && (props.loadingHistory || props.historyLoadError) ? <div className="history-status">{props.historyLoadError ? <button type="button" className="history-retry" onClick={props.onHistory}>加载失败 · 重试</button> : <span role="status"><span className="history-spinner" aria-hidden="true" />正在加载历史…</span>}</div> : null}{props.personalAssistant ? <AssistantConversation key={props.assistantAccess?.selection} props={props} /> : !props.groups.length && !props.turnState.active ? <div className="empty">当前会话还没有可显示的历史消息。</div> : (props.groups.length ? props.groups : [{request:null,responses:[],metrics:{steps:0,durationMs:0}}]).map((group, i) => <Turn key={group.request?.id || group.responses[0]?.id || 'empty'} group={group} latest={i === props.groups.length - 1 || !props.groups.length} props={props} />)}</>);
+ mount(element, <Fragment key={props.sessionKey}>{props.hasMoreHistory && (props.loadingHistory || props.historyLoadError) ? <div className="history-status">{props.historyLoadError ? <button type="button" className="history-retry" onClick={props.onHistory}>加载失败 · 重试</button> : <span role="status"><span className="history-spinner" aria-hidden="true" />正在加载历史…</span>}</div> : null}{props.personalAssistant ? <AssistantConversation key={props.assistantAccess?.selection} props={props} /> : !props.groups.length && !props.turnState.active ? <div className="empty">当前会话还没有可显示的历史消息。</div> : (props.groups.length ? props.groups : [{request:null,responses:[],metrics:{steps:0,durationMs:0}}]).map((group, i) => <Turn key={transcriptGroupKey(group)} group={group} latest={i === props.groups.length - 1 || !props.groups.length} props={props} />)}</Fragment>);
 }
 
 const labels: Record<string, string> = {

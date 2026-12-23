@@ -176,6 +176,23 @@ first bubble clears the header. While running, show approval and input cards
 in turn and verify the untimed header matches the visible card, returning to
 the busy state when it clears.
 
+For bounded long-task history, the same isolated browser runner invokes
+`check-mobile-history.mjs` against the production mobile document and controls,
+replacing only RPC. Select a 400-record partial turn: require no prefix request
+on entry, then click the older-step button and require one 100-item cursor
+request. Keep the visible message offset within 1px while loading, after a
+user scroll and concurrent tail growth, and after the prepend commits. Require
+80 -> 180 -> 280 loaded rows across two successful pages, no eager draining,
+and a failed page followed by an explicit retry without losing the reading
+position. Retain unit coverage for native browser anchoring, a missing anchor
+(including their combination), stale animation frames and a session switch.
+Mount an expanded partial turn, hydrate its missing request, and require the
+same process DOM and expanded state; switching sessions resets disclosure.
+Run render-reuse tests for old turns, in-place streaming edits, metadata,
+display-setting invalidation and local-midnight revision rollover.
+These checks use synthetic data and a disposable browser profile, not a running
+desktop, real conversation or model provider.
+
 With ordinary and registered assistant sessions loaded, open Messages and
 search for the assistant title: neither the list nor search results should
 show it, and the session count includes only ordinary conversations. An

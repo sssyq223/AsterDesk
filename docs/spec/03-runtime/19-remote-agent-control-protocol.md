@@ -994,6 +994,20 @@ excluded. Missing or ambiguous totals fall back to a loaded-only count.
 Mobile requests older details by cursor on demand. The attach
 snapshot exposes the corresponding `historyCursor` and `historyTurns` fields.
 
+The mobile older-step control performs one `session/history` request with
+`projection: "messages"` and `limit: 100` per action. Opening a partial turn
+MUST NOT recursively hydrate its prefix. Loading/error chrome and page prepends
+preserve the currently visible message and its viewport offset, measured
+immediately before each synchronous render rather than before the network
+request. A later user gesture or session/connection change invalidates deferred
+scroll correction; streamed tail growth is not prepended-history height.
+Unchanged settled turns reuse their presentation without unmounting rows or
+estimating offscreen heights. Hydrating a known turn's request preserves its
+identity and expanded process state. Message edits, history metadata, display
+settings, model labels, local calendar-day rollover and selection changes
+invalidate the relevant reused presentation. Without an eligible message anchor,
+height-based correction subtracts movement already applied by native anchoring.
+
 A message with `displayTruncated` is a display preview. Its canonical transcript
 content is unchanged. Viewer-authorized `session/message/read` accepts
 `{ sessionId, messageId, offset?: number, limit?: number }` and returns
