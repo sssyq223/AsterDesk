@@ -100,6 +100,7 @@ function harness({ reserve = false, runway = 0, reducedMotion = true, readingWin
   let automatic;
   const deps = {
     ...geometry, historyPageHead: 'u', hasMoreBefore: false, alignTranscriptTail: () => {},
+    disableSubmittedRunway: false, traceScroll: (_source, action) => action(),
     animateSubmittedScroll: (opts) => animateSubmittedScroll({ ...opts, requestFrame: fn => { frames.set(++frameId, fn); return frameId; }, cancelFrame: id => frames.delete(id) }),
     // A synthetic composer dock: one publisher, one publication channel, and a
     // committed dock that can still be measured. The default publishes the
