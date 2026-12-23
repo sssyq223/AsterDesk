@@ -364,6 +364,12 @@ body[data-view="chat"] main{padding:0}
 #chatSheet #contextPanel{position:absolute;bottom:calc(100% + 8px);top:auto;right:0;left:auto;z-index:6;
   width:min(280px,72vw);margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;
   background:var(--surface);box-shadow:0 12px 30px #0000002e}
+/* Match the desktop composer: plain plus glyph and quiet model chip without
+   a filled pill or caret, so toolbar content reads like the docked composer. */
+.model-input #attach{background:transparent;color:var(--text)}
+.model-input #assistantModel{background:transparent;color:var(--text);padding:0 4px;font-weight:400}
+.model-input #assistantModel small{color:var(--text)}
+.model-input #assistantModel::after{display:none}
 
 /* ---------- ··· 底部弹层（iOS action sheet） ---------- */
 .sheet-scrim{position:fixed;inset:0;z-index:44;border:0;border-radius:0;padding:0;background:#000;opacity:0;
@@ -2058,8 +2064,13 @@ function bindListSwipe(){
       if(!row.classList.contains('open'))return;
       event.preventDefault();event.stopImmediatePropagation();closeSwipeRow(row)},true)}}
 /* 会话页头部的状态行：运行中 / 等待确认 / 失败都只用一个点 + 短语。 */
+/** Mirror the desktop docked composer hint unless a personal assistant owns the session. */
+function syncComposerPlaceholder(){
+  const prompt=$('#prompt');
+  if(prompt)prompt.setAttribute('placeholder',currentSessionMeta?.personalAssistant?'发送消息':'输入 / 使用命令 · @ 引用文件')}
 function syncHeaderState(){
   $('#composer').classList.toggle('model-input',currentSessionMeta?.personalAssistant!==true);
+  syncComposerPlaceholder();
   const tasksButton=$('#assistantTasks');if(tasksButton)tasksButton.hidden=!currentSessionMeta?.personalAssistant;
   const node=$('#headerState'),text=$('#headerStateText');
   if(!node||!text)return;
@@ -2175,8 +2186,7 @@ function injectMobileChrome(){
   const head=document.createElement('div');head.className='list-head';
   head.innerHTML='<div class="list-copy"><h2 class="list-title">消息</h2><p class="list-sub" id="listCount">正在载入…</p></div><div class="list-actions"><button id="listNewSession" class="icon-btn" type="button" aria-label="新建会话">'+COMPOSE_ICON+'</button></div>';
   drawer.insertBefore(head,drawer.firstChild);
-  const prompt=$('#prompt');
-  if(prompt)prompt.setAttribute('placeholder','发送消息');
+  syncComposerPlaceholder();
   const heading=document.querySelector('.conversation-heading');
   if(heading&&!$('#headerState')){
     const state=document.createElement('span');state.id='headerState';state.dataset.kind='idle';state.hidden=true;
