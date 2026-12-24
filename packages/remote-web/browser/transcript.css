@@ -5,7 +5,7 @@
  --ds-tile:var(--surface);--ds-bg-main:var(--page);--ds-bg-sidebar:#e2e8ef;--ds-bg-hover:var(--surface-raised);--ds-bg-active:var(--surface-raised);
  --ds-bg-elevated-opaque:var(--surface);--ds-shadow-dialog:var(--shadow);--radius-lg:16px;--leading-normal:1.5;
  --ds-raised:var(--surface);--ds-raised-shadow:var(--shadow);--ds-tile-deep:var(--line);--radius-full:999px;
- --ds-border:var(--line);--ds-border-default:var(--line);--ds-border-subtle:var(--line);--ds-border-strong:var(--line-strong);--ds-accent:var(--text);--ds-warning:var(--warning);--ds-error:var(--danger);--ds-success:var(--success);
+ --ds-border:var(--line);--ds-border-default:var(--line);--ds-border-subtle:var(--line);--ds-border-strong:var(--line-strong);--ds-accent:var(--text);--ds-accent-foreground:var(--surface);--ds-warning:var(--warning);--ds-error:var(--danger);--ds-success:var(--success);
  --ds-activity-ink:var(--muted);--ds-activity-heading:var(--text);
  /* Neutral tool ink from the desktop grayscale ramp; without it shared tool
     rows fall back to body ink or the lighter muted gray. */
@@ -44,6 +44,9 @@
 #interactionStack .permission-card,#interactionStack .asktool-card {margin:0;width:100%;max-height:min(60dvh,580px);overflow:auto;background:var(--surface);border:1px solid var(--line);box-shadow:0 6px 24px #0000000a}
 #interactionStack .chat-action.chat-action-primary:not(:where(.asktool-card-compact *)) {background:var(--button);color:var(--button-text);padding:7px 13px;min-height:34px;border-radius:10px;font-size:13px}
 #interactionStack .asktool-option:not(:where(.asktool-card-compact *)) {display:flex;width:100%;padding:8px 12px;min-height:36px;border-radius:12px;background:var(--ds-bg-sidebar);text-align:left}
+#interactionStack .asktool-option.selected:not(:where(.asktool-card-compact *)),
+#interactionStack .asktool-option[aria-pressed="true"]:not(:where(.asktool-card-compact *)),
+#interactionStack .asktool-option[aria-checked="true"]:not(:where(.asktool-card-compact *)) {background:color-mix(in oklab,var(--ds-accent) 8%,var(--surface))}
 #interactionStack .asktool-card-actions {justify-content:flex-end;gap:8px}
 #interactionStack .asktool-card-actions .btn-ghost:not(:where(.asktool-card-compact *)) {padding:7px 13px;color:var(--muted)}
 #interactionStack .asktool-indicator {width:12px;height:12px;padding:0;border-radius:50%;background:var(--line)}
