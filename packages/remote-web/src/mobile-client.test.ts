@@ -51,4 +51,50 @@ describe("mobile client profiles", () => {
     expect(html).toContain("peer.joined");
     expect(html.indexOf("await Promise.race([relayPeerReady")).toBeLessThan(html.indexOf("connection/initialize"));
   });
+
+  it("keeps context usage in the composer toolbar when the session sheet mounts controls", () => {
+    const html = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1", mode: "lan" });
+    const script = scriptFrom(html);
+    const start = script.indexOf("function mountSheetControls()");
+    const end = script.indexOf("function chatSheetOpen()", start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    const source = script.slice(start, end);
+    const nodes = new Map<string, any>();
+    const query = (selector: string) => {
+      if (!nodes.has(selector)) nodes.set(selector, { selector, parentElement: null, appendChild(child: any) { child.parentElement = this; } });
+      return nodes.get(selector);
+    };
+    const document = { querySelector: query };
+    const context = query("#context");
+    const panel = query("#contextPanel");
+    new Function("document", `${source};mountSheetControls()`)(document);
+    expect(context.parentElement).toBeNull();
+    expect(panel.parentElement).toBeNull();
+    expect(query("#permissionControl").parentElement).toBe(query('[data-slot="permission"]'));
+    expect(query("#modelThinkingControl").parentElement).toBe(query('[data-slot="model"]'));
+    expect(html).toContain('data-slot="permission"');
+    expect(html).toContain('data-slot="model"');
+    expect(html).not.toContain('data-slot="context"');
+  });
+
+  it("renders the context percentage and ring on the composer control", () => {
+    const html = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1", mode: "lan" });
+    const script = scriptFrom(html);
+    const start = script.indexOf("function renderContext(){");
+    const end = script.indexOf("function renderPendingAttachments(", start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    const nodes = new Map<string, any>();
+    const query = (selector: string) => {
+      if (!nodes.has(selector)) nodes.set(selector, { dataset: {}, style: { setProperty(name: string, value: string) { this[name] = value; } }, textContent: "" });
+      return nodes.get(selector);
+    };
+    const render = new Function("$", `let remoteContextUsage=null;const selectedModel=()=>({contextWindow:100000}),latestUsage=()=>({inputTokens:45000}),formatTokens=String;${script.slice(start, end)};return renderContext`)(query);
+    render();
+    expect(query("#contextValue").textContent).toBe("55%");
+    expect(query("#contextRing").style["--context-percent"]).toBe("55%");
+    expect(query("#contextPercent").textContent).toBe("55%");
+    expect(query("#contextMeter").style.width).toBe("55%");
+  });
 });

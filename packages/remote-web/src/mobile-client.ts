@@ -365,8 +365,9 @@ body[data-view="chat"] main{padding:0}
 #assistantModel::after{content:'';width:5px;height:5px;flex:none;border:solid var(--muted);
   border-width:0 1.5px 1.5px 0;transform:translateY(-1px) rotate(45deg)}
 /* 菜单和面板一律向上开：弹层贴在屏幕底部，向下开会出屏。 */
-#chatSheet #contextPanel{position:absolute;bottom:calc(100% + 8px);top:auto;right:0;left:auto;z-index:6;
-  width:min(280px,72vw);margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;
+/* The context panel opens above the composer toolbar so the meter stays in the input box. */
+.composer-shell>.context-panel{right:0;bottom:calc(100% + 8px);z-index:6;width:min(280px,72vw);
+  margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;
   background:var(--surface);box-shadow:0 12px 30px #0000002e}
 /* Match the desktop composer: plain plus glyph and quiet model chip without
    a filled pill or caret, so toolbar content reads like the docked composer. */
@@ -402,8 +403,6 @@ body[data-view="chat"] main{padding:0}
 .sheet-slot .menu-control{position:relative}
 .sheet-slot .menu-trigger{display:flex;align-items:center;gap:4px;min-height:30px;padding:4px 10px;border:1px solid var(--line);
   border-radius:999px;background:var(--surface);color:var(--text);font-size:12px;font-weight:650}
-.sheet-slot .context-control{display:flex;align-items:center;gap:5px;min-height:30px;padding:4px 10px;
-  border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--text);font-size:12px}
 .sheet-slot .control-menu{position:absolute;bottom:calc(100% + 8px);top:auto;right:0;left:auto;z-index:5;min-width:200px;
   max-width:min(280px,72vw);max-height:48vh;overflow:auto;border:1px solid var(--line);border-radius:12px;
   background:var(--surface);box-shadow:0 12px 30px #0000002e}
@@ -2113,14 +2112,12 @@ function syncSettingsMeta(){
   if(origin)origin.textContent=location.origin?location.origin+'/':'--';
   if(transport)transport.textContent=TRANSPORT_MODE==='relay'?'公网中转 · 端到端加密':lanTransportMode==='http'?'局域网直连 · HTTP 流式':'局域网直连 · 同一 Wi-Fi';
   if(state){state.textContent=$('#status').textContent||'已断开';state.classList.toggle('ok',$('#status').classList.contains('connected'))}}
-/* 审批模式 / 模型 / 上下文搬进 ··· 弹层，默认不占会话页。 */
+/* 审批模式 / 模型搬进 ··· 弹层，上下文占比保留在输入框工具栏。 */
 function mountSheetControls(){
-  const slots={permission:'#permissionControl',model:'#modelThinkingControl',context:'#context'};
+  const slots={permission:'#permissionControl',model:'#modelThinkingControl'};
   for(const [slot,selector] of Object.entries(slots)){
     const node=document.querySelector(selector),target=document.querySelector('[data-slot="'+slot+'"]');
-    if(node&&target&&node.parentElement!==target)target.appendChild(node)}
-  const panel=$('#contextPanel'),contextSlot=document.querySelector('[data-slot="context"]');
-  if(panel&&contextSlot&&panel.parentElement!==contextSlot)contextSlot.appendChild(panel)}
+    if(node&&target&&node.parentElement!==target)target.appendChild(node)}}
 function chatSheetOpen(){return $('#chatSheet')?.dataset.open==='true'}
 function openChatSheet(){
   mountSheetControls();
@@ -2240,7 +2237,6 @@ function injectMobileChrome(){
   sheet.innerHTML='<div class="sheet-panel"><div class="sheet-grip"><i></i></div><div class="sheet-title" id="chatSheetTitle"></div>'
     +'<div class="sheet-row"><div class="label"><b>审批模式</b><small>改完立刻对当前会话生效</small></div><div class="sheet-slot" data-slot="permission"></div></div>'
     +'<div class="sheet-row"><div class="label"><b>模型</b><small>仅影响当前会话的后续输出</small></div><div class="sheet-slot" data-slot="model"></div></div>'
-    +'<div class="sheet-row"><div class="label"><b>上下文</b><small>只读，来自桌面端用量</small></div><div class="sheet-slot" data-slot="context"></div></div>'
     +'</div><div class="sheet-cancel"><button type="button" id="chatSheetCancel">取消</button></div>';
   app.append(scrim,sheet);
   mountSheetControls()}
