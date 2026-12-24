@@ -167,7 +167,7 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
     ${section("function applySelectedSnapshot(", "async function reconcileSelectedSession(", source)}
     ${section("function applyHistoryTurns(", "const submittedPrompts=", source)}
     ${section("async function selectSession(", "function projectLabelFor(", source)}
-    return {selectSession,loadOlderHistory,node:$,navigate:v=>{view=v},disconnect:()=>{sessionSelection++},live:m=>upsertMessage(normalizeMessage(m)),reconnect:()=>{ws={}},state:()=>({view,remoteContextUsage,currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState,loadingHistory,hasMoreHistory,historyLoadError:historyPaging.error,toasts})};`)({...documentStub,documentElement:{scrollHeight:100}}, query, transport);
+    return {selectSession,loadOlderHistory,node:$,navigate:v=>{view=v},disconnect:()=>{sessionSelection++},live:m=>upsertMessage(normalizeMessage(m)),reconnect:()=>{ws={}},state:()=>({view,remoteContextUsage,currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState,historyTurns,loadingHistory,hasMoreHistory,historyLoadError:historyPaging.error,toasts})};`)({...documentStub,documentElement:{scrollHeight:100}}, query, transport);
 }
 
 function deferred<T = any>() {
@@ -266,6 +266,40 @@ describe("mobile session entry", () => {
       const reconnect = api.selectSession({id:"one"});
       expect(api.state().transcript.size).toBe(0);
       await reconnect;
+    });
+
+    it(`${mode}: previews the latest running transcript when returning before attach finishes`, async () => {
+      const refresh = deferred();
+      let visits = 0;
+      const api = selectionHarness(async (method, params) => {
+        if (method !== "session/attach") return {subscriptionId:"sub"};
+        if (params.sessionId === "one") {
+          if (++visits === 2) return refresh.promise;
+          return {
+            session:{id:"one",status:"running",activeTurnId:"turn-1"},
+            snapshot:{
+              activeTurn:{id:"turn-1",status:"running",startedAt:"2026-09-10T00:00:00Z"},
+              items:[{id:"a",itemType:"message",content:{role:"assistant",content:"Before"}}],
+              historyTurns:[{turnId:"turn-1",steps:3,durationMs:1200,partialBefore:false,partialAfter:true,request:{id:"u",content:{role:"user",content:"Task"}}}],
+              pendingApprovals:[{id:"approval-1",sessionId:"one"}],
+            },
+          };
+        }
+        return {session:{id:params.sessionId,status:"idle"},snapshot:{items:[{id:params.sessionId,itemType:"message",content:{role:"assistant",content:"Other"}}]}};
+      }, mode);
+      await api.selectSession({id:"one",status:"running",activeTurnId:"turn-1"});
+      api.live({id:"a",role:"assistant",content:"Streamed text",status:"streaming",turnId:"turn-1",createdAt:"2026-09-10T00:00:01.000Z"});
+      await api.selectSession({id:"two",status:"idle"});
+      const pending = api.selectSession({id:"one",status:"running",activeTurnId:"turn-1"});
+      expect([...api.state().transcript.values()].map(message=>message.text)).toEqual(["Streamed text"]);
+      expect(api.state().historyTurns.get("turn-1")?.steps).toBe(3);
+      expect(api.state().turnState.active).toBe(false);
+      refresh.resolve({
+        session:{id:"one",status:"running",activeTurnId:"turn-1"},
+        snapshot:{activeTurn:{id:"turn-1",status:"running",startedAt:"2026-09-10T00:00:00Z"},items:[{id:"fresh",itemType:"message",content:{role:"assistant",content:"Fresh"}}]},
+      });
+      await pending;
+      expect([...api.state().transcript.keys()]).toEqual(["fresh"]);
     });
 
     it(`${mode}: restores compaction progress from attach status without an active item`, async () => {

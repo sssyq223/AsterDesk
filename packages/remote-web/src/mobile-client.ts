@@ -1394,7 +1394,7 @@ async function restoreConnectionSession(socket,generation,sessionId,selection){
   const isCurrent=()=>socket===ws&&generation===connectionControl.generation&&sessionId===currentSession&&selection===sessionSelection;
   const attached=await rpc(socket,'session/attach',{sessionId,includeSnapshot:true,deferContextUsage:true});
   if(!isCurrent())return;
-  const {snapshot}=applySelectedSnapshot(attached,true);
+  historyPreviewSocket=socket;const {snapshot}=applySelectedSnapshot(attached,true);
   const subscribed=await rpc(socket,'events/subscribe',{scope:'session',sessionId,...(snapshot.cursor?{after:snapshot.cursor}:{})});
   if(!isCurrent()){void rpc(socket,'events/unsubscribe',{subscriptionId:subscribed.subscriptionId}).catch(()=>{});return}
   currentSubscription=subscribed.subscriptionId;trackEventSubscription(socket,currentSubscription,'session',sessionId);
@@ -1637,12 +1637,15 @@ async function selectSession(session,element,options={}){
   return load.promise
 }
 // A preview is never a replay cursor or a source of interactive state.
-function rememberHistory(socket,session,history,snapshot){
+const HISTORY_PREVIEW_LIMIT=50;
+let historyPreviewSocket=null;
+function rememberViewedHistory(socket){
+ if(!socket||!currentSession||!transcript.size)return;
  let cache=recentHistory.get(socket);
  if(!cache){cache=new Map();recentHistory.set(socket,cache)}
- cache.delete(session.id);
- if(snapshot.activeTurn||session.activeTurnId||snapshot.pendingApprovals?.length||snapshot.pendingInputs?.length||!history.items.length||history.items.length>50)return;
- cache.set(session.id,{updatedAt:session.updatedAt,revision:session.revision,assistant:session.personalAssistant,history});
+ const messages=[...transcript.values()].slice(-HISTORY_PREVIEW_LIMIT).map(message=>({...message}));
+ cache.delete(currentSession);
+ cache.set(currentSession,{assistant:currentSessionMeta?.personalAssistant,messages,hasMore:hasMoreHistory||transcript.size>HISTORY_PREVIEW_LIMIT,historyTurns:[...historyTurns.values()].map(header=>({...header,request:header.request?{...header.request}:undefined}))});
  if(cache.size>4)cache.delete(cache.keys().next().value);
 }
 async function loadSelectedSession(session,element,options={}){
@@ -1650,12 +1653,13 @@ async function loadSelectedSession(session,element,options={}){
   resetSubmittedReading();remoteContextUsage=null;
   saveCurrentDraft();
   const selection=++sessionSelection,socket=ws;
+  if(historyPreviewSocket===socket)rememberViewedHistory(socket);
   const isCurrent=()=>selection===sessionSelection&&socket===ws;
   hideSelectionToolbar(true);if(!$('#sideAskOverlay').hidden)closeSideAskPanel();
   const previousSubscription=currentSubscription;currentSubscription=null;
   if(previousSubscription)eventDelivery.subscriptions.delete(previousSubscription);
   if(previousSubscription)void rpc(socket,'events/unsubscribe',{subscriptionId:previousSubscription}).catch(()=>{});
-  transcript=new Map();historyTurns=new Map();historyCursor=null;
+  transcript=new Map();historyTurns=new Map();historyCursor=null;historyPreviewSocket=null;
   currentSession=session.id;currentSessionMeta=session;pendingAttachments=[];queuedTurns=[];openToolGroups.clear();hasMoreHistory=false;oldestItemId=null;loadingHistory=false;renderPendingAttachments();renderQueue();
   historyPaging={error:false,nextAutoAt:0,touchY:null};
   openProjects.add(projectKeyFor(session));activeTurnId=null;turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};clearInterval(timerHandle);
@@ -1670,11 +1674,10 @@ async function loadSelectedSession(session,element,options={}){
   renderInteractions();
   const preview=recentHistory.get(socket)?.get(session.id);
   if(options.initialMessage){upsertMessage(options.initialMessage);renderTranscript()}
-  else if(preview&&preview.updatedAt===session.updatedAt&&preview.revision===session.revision&&preview.assistant===session.personalAssistant){
-    const page=preview.history;
-    applyHistoryTurns(page,true);
-    transcript=mergeTranscriptHistory(page.items.map(normalizeItem),[],page.hasMore);
-    renderTranscript();scrollToLatest();
+  else if(preview&&preview.assistant===session.personalAssistant){
+    historyTurns=new Map((preview.historyTurns||[]).filter(header=>header?.turnId).map(header=>[header.turnId,{...header,request:header.request?{...header.request}:undefined}]));
+    transcript=mergeTranscriptHistory(preview.messages||[],[],Boolean(preview.hasMore));
+    historyPreviewSocket=socket;renderTranscript();scrollToLatest();
     globalThis.__asterdeskMobileDiagnostics?.record('history-preview',{sessionId:session.id});
   }
   else{chat.className='thread-content timeline placeholder';chat.textContent='正在加载历史对话…'}
@@ -1683,7 +1686,7 @@ async function loadSelectedSession(session,element,options={}){
     const attached=await rpc(socket,'session/attach',{sessionId:session.id,includeSnapshot:true,deferContextUsage:true});
     globalThis.__asterdeskMobileDiagnostics?.record('attach-end',{sessionId:session.id,durationMs:Date.now()-loadStarted,outcome:isCurrent()?'current':'stale'});
     if(!isCurrent())return;
-    const {snapshot,history}=applySelectedSnapshot(attached,false,options.initialMessage);
+    historyPreviewSocket=socket;const {snapshot}=applySelectedSnapshot(attached,false,options.initialMessage);
     const subscribeStarted=Date.now();globalThis.__asterdeskMobileDiagnostics?.record('subscribe-start',{sessionId:session.id});
     const subscribed=await rpc(socket,'events/subscribe',{scope:'session',sessionId:session.id,...(snapshot.cursor?{after:snapshot.cursor}:{})});
     globalThis.__asterdeskMobileDiagnostics?.record('subscribe-end',{sessionId:session.id,durationMs:Date.now()-subscribeStarted,outcome:isCurrent()?'current':'stale'});
@@ -1691,10 +1694,9 @@ async function loadSelectedSession(session,element,options={}){
     currentSubscription=subscribed.subscriptionId;trackEventSubscription(socket,currentSubscription,'session',session.id);
     $('#composer').hidden=false;$('#main').classList.add('with-composer');applyDraft(loadDraft(session.id));renderComposerControls();renderQueue();renderInteractions();syncComposerInset();scrollToLatest()
     globalThis.__asterdeskMobileDiagnostics?.record('composer-ready',{sessionId:session.id,turnId:activeTurnId,startedAt:turnState.startedAt,durationMs:Date.now()-loadStarted});
-    rememberHistory(socket,currentSessionMeta,history,snapshot);
     if(snapshot.contextUsageDeferred)void refreshContextUsage(socket,session.id,isCurrent);
   }catch(error){if(isCurrent()||(sessionLoad?.selection===selection&&socket===ws&&currentSession===session.id)){
-    recentHistory.get(socket)?.delete(session.id);transcript=new Map();historyTurns=new Map();AsterDeskSidebar.clearTranscript(chat);
+    recentHistory.get(socket)?.delete(session.id);transcript=new Map();historyTurns=new Map();historyPreviewSocket=null;AsterDeskSidebar.clearTranscript(chat);
     chat.className='thread-content timeline placeholder';chat.textContent=error instanceof Error?error.message:String(error);
     const retry=document.createElement('button');retry.type='button';retry.textContent='重试';retry.onclick=()=>void selectSession(session,null);chat.appendChild(retry)
   }}
@@ -1766,7 +1768,7 @@ async function reconcileSelectedSession(force=false){
   try{
    const attached=await rpc(socket,'session/attach',{sessionId,includeSnapshot:true,deferContextUsage:true});
    if(!isCurrent()||selectedSessionSync.revision!==revision)return;
-   const {snapshot}=applySelectedSnapshot(attached,true);
+   historyPreviewSocket=socket;const {snapshot}=applySelectedSnapshot(attached,true);
    renderQueue();renderInteractions();
    // Keep the old subscription until replay from the recovered cursor is ready.
    const previous=currentSubscription;
