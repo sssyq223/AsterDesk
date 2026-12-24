@@ -23,7 +23,7 @@ ${section('let submittedReading=','function formatMessageTimestamp(')}
 ${section('function syncComposerInset()','function statusLabel(')}
 ${section('const mobileTimestampFormats=', 'const CLIENT_VERSION=')}
 ${section('function formatMessageTimestamp(','function formatTokens(')}
-${section('function syncHeaderState(','function syncSettingsMeta(')}
+${section('function syncComposerPlaceholder(','function syncSettingsMeta(')}
 ${section('function positionCompactionMessages(','function recordCompaction(')}
 ${section('function mountSheetControls()', 'function chatSheetOpen()')}
 ${section('const TAB_MSG_ICON=', 'function syncThemeSwitch()')}

@@ -23,5 +23,18 @@ describe("mobile composer session scope", () => {
     expect(html).toContain(".model-input #assistantModel{display:flex");
     expect(html).toContain("#assistantModel{display:none}");
     expect(html).not.toContain("prompt.setAttribute('placeholder','发送消息')");
+    expect(html).toContain("grid-template-columns:auto minmax(0,1fr)");
+  });
+
+  it.each(["lan", "relay"] as const)("orders upload, context meter, and model like the desktop toolbar over %s", mode => {
+    const html = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1", mode });
+    const left = html.slice(html.indexOf('<div class="toolbar-left">'), html.indexOf('<div class="toolbar-right">'));
+    const right = html.slice(html.indexOf('<div class="toolbar-right">'), html.indexOf('<div id="contextPanel"'));
+    expect(left).toContain('id="attach"');
+    expect(left).not.toContain('id="assistantModel"');
+    const positions = ['id="context"', 'id="assistantModel"', 'id="modelThinkingControl"', 'id="enhance"', 'id="send"']
+      .map(token => right.indexOf(token));
+    expect(positions.every(index => index >= 0)).toBe(true);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
   });
 });
