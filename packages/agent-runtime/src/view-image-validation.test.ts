@@ -20,8 +20,30 @@ describe("validateViewImage", () => {
     expect(() => validateViewImage(path, Buffer.from("<!doctype html>"))).toThrow("file signature");
   });
 
-  it.each(["preview.html", "vector.svg", "photo.bmp", "no-extension", "__proto__"])("rejects unsupported extension %s", (path) => {
+  it.each(["preview.html", "vector.svg", "photo.bmp", "__proto__"])("rejects unsupported extension %s", (path) => {
     expect(() => validateViewImage(path, fixtures[0][1])).toThrow("supports PNG, JPEG, WebP and GIF");
+  });
+
+  // User screenshots are stored as content-addressed blobs under
+  // attachments/<sha256> without an extension; their signature is authoritative.
+  it.each(fixtures)("identifies extensionless attachment blob %s by signature", (_path, bytes, mime) => {
+    const name = `${"0".repeat(60)}${mime.length.toString(16).padStart(4, "0")}`;
+    expect(validateViewImage(`attachments/${name}`, bytes)).toBe(mime);
+  });
+
+  it("rejects extensionless bytes that are not a supported image", () => {
+    const blob = `attachments/${"b".repeat(64)}`;
+    expect(() => validateViewImage(blob, Buffer.from("<!doctype html>"))).toThrow(
+      "supports PNG, JPEG, WebP and GIF",
+    );
+    expect(() => validateViewImage(blob, Buffer.alloc(0))).toThrow("supports PNG, JPEG, WebP and GIF");
+  });
+
+  it("rejects extensionless files outside the stored attachment layout", () => {
+    expect(() => validateViewImage("no-extension", fixtures[0][1])).toThrow("supports PNG, JPEG, WebP and GIF");
+    expect(() => validateViewImage(`attachments/${"g".repeat(64)}`, fixtures[0][1])).toThrow(
+      "supports PNG, JPEG, WebP and GIF",
+    );
   });
 
   it.each(fixtures)("rejects an empty or truncated signature for %s", (path, bytes) => {

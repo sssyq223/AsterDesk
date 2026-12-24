@@ -1,4 +1,4 @@
-# 03. Tools and Permissions
+﻿# 03. Tools and Permissions
 
 > Decisions applied: D003, D004, D005, D006, D013, D015, D093, D114, D115, D181, D186,
 > D189, D190, D195 (ADR 0057), D315, D384 (ADR 0211), ADR 0087
@@ -176,7 +176,11 @@ and GIF (`.gif`) files, with case-insensitive extensions and matching binary
 signatures. Unsupported extensions, empty/truncated signatures, and extension /
 content mismatches return text-only tool errors, never image blocks. HTML belongs
 in `BrowserPreview`; SVG and other documents must be rendered to a supported
-raster format before image viewing. The 16 MiB viewing limit applies before and
+raster format before image viewing. Stored user screenshots are the one
+exception to the extension rule: they live content-addressed at
+`attachments/<64 lowercase hex>` without an extension, so the binary signature
+alone selects the format, and only for that path layout. Every other
+extensionless path stays rejected. The 16 MiB viewing limit applies before and
 during the read. Signature validation is not full image decoding
 and does not repair previously recorded invalid image blocks in session history.
 

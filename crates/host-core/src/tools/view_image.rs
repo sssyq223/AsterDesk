@@ -65,23 +65,62 @@ pub fn requires_external_permission(
     matches!(resolve_path(workspace, scratch, &data_dir.join("attachments"), input, false), Err((_, message)) if message == "PATH_OUTSIDE_WORKSPACE")
 }
 
+fn signature_mime_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("image/jpeg")
+    } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else {
+        None
+    }
+}
+
+fn is_stored_attachment_path(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let Some(parent) = path
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+    else {
+        return false;
+    };
+    parent == "attachments"
+        && name.len() == 64
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 fn mime_type(path: &Path, bytes: &[u8]) -> Result<&'static str, ImageError> {
     let extension = path
         .extension()
         .and_then(|ext| ext.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    let (mime, matches) = match extension.as_str() {
-        "png" => ("image/png", bytes.starts_with(b"\x89PNG\r\n\x1a\n")),
-        "jpg" | "jpeg" => ("image/jpeg", bytes.starts_with(b"\xff\xd8\xff")),
-        "gif" => ("image/gif", bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")),
-        "webp" => ("image/webp", bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP"),
+    if extension.is_empty() && is_stored_attachment_path(path) {
+        // User screenshots are stored content-addressed under
+        // attachments/<sha256> with no extension; their bytes are authoritative.
+        return signature_mime_type(bytes).ok_or_else(|| {
+            error("ViewImage supports PNG, JPEG, WebP and GIF files only. Use BrowserPreview for HTML, or render the document to a supported image first.")
+        });
+    }
+    let expected = match extension.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
         _ => return Err(error("ViewImage supports PNG, JPEG, WebP and GIF files only. Use BrowserPreview for HTML, or render the document to a supported image first.")),
     };
-    if !matches {
+    if signature_mime_type(bytes) != Some(expected) {
         return Err(error("ViewImage file signature does not match its extension; supply a real PNG, JPEG, WebP or GIF image."));
     }
-    Ok(mime)
+    Ok(expected)
 }
 
 fn read_image(

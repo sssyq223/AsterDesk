@@ -22,6 +22,7 @@ import {
   ErrorCodes,
   formatFileInsert,
   MAX_INLINE_IMAGE_BYTES,
+  replayedAttachmentFileName,
   type AgentPromptAttachment,
   type MessageAttachment,
 } from "@asterdesk/shared";
@@ -206,8 +207,7 @@ async function fallbackPathForStoredAttachment(
   if (source.root !== "attachment") return source.absolute;
   const root = join(dataRoot, "scratch", sessionId, "replayed");
   mkdirSync(root, { recursive: true });
-  const safeName = name.replace(/[^\p{L}\p{N}._-]+/gu, "_") || "attachment";
-  const target = join(root, `${safeName}-${createHash("sha256").update(source.absolute).digest("hex").slice(0, 12)}`);
+  const target = join(root, replayedAttachmentFileName(name, createHash("sha256").update(source.absolute).digest("hex").slice(0, 12)));
   if (!existsSync(target)) {
     try {
       await copyFile(source.absolute, target, fsConstants.COPYFILE_EXCL);
@@ -310,8 +310,11 @@ export function appendPromptFallbackPaths(
   content: string,
   attachments: readonly PreparedPromptAttachment[],
 ): string {
+  // Every attachment keeps its reference, inlined images included. A gateway
+  // or model that drops the inlined pixels leaves the agent blind otherwise,
+  // and its only remaining lead is the shared attachments directory where
+  // other sessions' screenshots live.
   const paths = attachments
-    .filter((attachment) => !attachment.inlineData)
     .map((attachment) => formatFileInsert(attachment.fallbackPath, "file"))
     .join("")
     .trim();

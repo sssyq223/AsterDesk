@@ -307,3 +307,49 @@ async fn view_image_directory_link_escape_requires_external_permission() {
             .ok
     );
 }
+
+#[tokio::test]
+async fn view_image_reads_extensionless_attachment_blobs_by_signature() {
+    let (data, state, session) = fixture("ask", false).await;
+    let attachments = data.path().join("attachments");
+    std::fs::create_dir_all(&attachments).unwrap();
+    // Stored screenshots are content-addressed and carry no file extension.
+    let blob = "eb3705bcd93f459420b88235b3df906b37329e0f1da24208d28161dcf695baf2";
+    std::fs::write(attachments.join(blob), PNG).unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let result = execute(
+        state.clone(),
+        &session,
+        "blob",
+        Path::new(&format!("attachments/{blob}")),
+        tx,
+    )
+    .await;
+    assert_eq!(result["ok"], true, "{result}");
+    assert_eq!(result["content"]["mimeType"], "image/png");
+    assert_eq!(result["content"]["size"], PNG.len());
+    assert!(rx.try_recv().is_err(), "stored attachments need no prompt");
+    // Extensionless bytes that are not a supported image stay rejected.
+    std::fs::write(attachments.join("not-an-image"), b"<!doctype html>").unwrap();
+    let rejected = execute(
+        state.clone(),
+        &session,
+        "not-image",
+        Path::new("attachments/not-an-image"),
+        mpsc::unbounded_channel().0,
+    )
+    .await;
+    assert_eq!(rejected["ok"], false, "{rejected}");
+    assert!(rejected["content"].get("data").is_none());
+    // A supported extension still has to agree with the bytes.
+    std::fs::write(attachments.join("mismatch.jpg"), PNG).unwrap();
+    let mismatch = execute(
+        state,
+        &session,
+        "mismatch",
+        Path::new("attachments/mismatch.jpg"),
+        mpsc::unbounded_channel().0,
+    )
+    .await;
+    assert_eq!(mismatch["ok"], false, "{mismatch}");
+}
