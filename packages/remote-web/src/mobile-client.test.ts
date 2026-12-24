@@ -97,4 +97,106 @@ describe("mobile client profiles", () => {
     expect(query("#contextPercent").textContent).toBe("55%");
     expect(query("#contextMeter").style.width).toBe("55%");
   });
+
+  it("keeps the sheet triggers interactive while a turn is running", () => {
+    const html = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1", mode: "lan" });
+    const script = scriptFrom(html);
+    const start = script.indexOf("function renderControlMenus(");
+    const end = script.indexOf("function renderComposerControls(){", start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    const source = script.slice(start, end);
+    const nodes = new Map<string, any>();
+    const node = () => ({ disabled: false, innerHTML: "", value: "", textContent: "", appendChild() {}, replaceChildren() {}, classList: { toggle() {}, add() {} } });
+    const $ = (selector: string) => {
+      if (!nodes.has(selector)) nodes.set(selector, node());
+      return nodes.get(selector);
+    };
+    const closed: string[] = [];
+    const models = [{ providerId: "p", modelId: "m", label: "M", thinkingLevels: ["high"] }];
+    const run = (disabled: boolean) => {
+      new Function(
+        "$", "PERMISSION_LABELS", "THINKING_LABELS", "menuOption", "renderModelMenu", "formatModelDisplayName", "models",
+        "currentSessionMeta", "newConversationConfig", "closeControlMenus",
+        `${source};renderControlMenus(null,["high"],"ask",${disabled})`,
+      )(
+        $, { ask: "ask", auto: "auto" }, { high: "high" },
+        () => ({ classList: { add() {} } }), () => {}, (value: string) => value,
+        models, { id: "s1", permissionMode: "ask", thinkingLevel: "high" }, {},
+        () => closed.push("close"),
+      );
+    };
+    run(false);
+    expect($("#permissionTrigger").disabled).toBe(false);
+    expect($("#modelThinkingTrigger").disabled).toBe(false);
+    expect(closed).toEqual([]);
+    run(true);
+    expect($("#permissionTrigger").disabled).toBe(true);
+    expect($("#modelThinkingTrigger").disabled).toBe(true);
+    expect(closed).toEqual(["close"]);
+    expect(script).toContain("const disabled=controlsDisabled||turnState.active");
+    expect(script).toContain("renderControlMenus(chosen,levels,permissionMode,controlsDisabled)");
+  });
+
+  it("applies approval changes immediately and defers model changes until the turn ends", async () => {
+    const html = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1", mode: "lan" });
+    const script = scriptFrom(html);
+    const start = script.indexOf("function queuePendingSessionConfiguration(");
+    const end = script.indexOf("function sha256Bytes(", start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    const source = script.slice(start, end);
+    const calls: Array<{ method: string; params: any }> = [];
+    const toasts: string[] = [];
+    const pending = new Map<string, any>();
+    const sessions = [{ id: "s1", modelId: "m1", permissionMode: "ask" }];
+    const turnState: any = { active: true };
+    const currentSessionMeta: any = { id: "s1", modelId: "m1", permissionMode: "ask" };
+    const call = async (method: string, params: any) => {
+      calls.push({ method, params });
+      await Promise.resolve();
+      return { session: { id: "s1", ...params } };
+    };
+    const sandbox = new Function(
+      "pendingSessionConfigurations", "sessions", "currentSessionMeta", "sessionSelection", "turnState", "call",
+      "renderComposerControls", "renderTranscript", "showToast", "newConversationConfig", "currentSession",
+      `${source};return {configureSession,flushPendingSessionConfiguration}`,
+    )(
+      pending, sessions, currentSessionMeta, "sel", turnState, call,
+      () => {}, () => {}, (message: string) => toasts.push(message), {}, "s1",
+    );
+    await sandbox.configureSession({ permissionMode: "auto" }, "审批模式");
+    expect(calls).toEqual([{ method: "session/configure", params: { sessionId: "s1", permissionMode: "auto" } }]);
+    expect(pending.size).toBe(0);
+    await sandbox.configureSession({ modelId: "m2" }, "模型");
+    expect(calls).toHaveLength(1);
+    expect(pending.get("s1")).toEqual({ modelId: "m2" });
+    expect(sessions[0].modelId).toBe("m2");
+    expect(toasts[toasts.length - 1]).toContain("本轮结束后生效");
+    turnState.active = false;
+    await sandbox.flushPendingSessionConfiguration("s1");
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual({ method: "session/configure", params: { sessionId: "s1", modelId: "m2" } });
+    expect(pending.size).toBe(0);
+  });
+
+  it("flushes a deferred configuration when the turn finishes", () => {
+    const html = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1", mode: "lan" });
+    const script = scriptFrom(html);
+    const start = script.indexOf("function finishTimer(");
+    const end = script.indexOf("function positionCompactionMessages(", start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    const flushed: string[] = [];
+    const turnState: any = { active: true, startedAt: 1 };
+    new Function(
+      "turnState", "currentSession", "currentSessionMeta", "activeTurnId", "timerHandle", "clearInterval",
+      "serverNow", "renderTranscript", "renderComposerControls", "flushPendingSessionConfiguration",
+      `${script.slice(start, end)};finishTimer("done",2)`,
+    )(
+      turnState, "s1", { id: "s1" }, "turn-1", null, () => {}, () => 2, () => {}, () => {}, (sessionId: string) => flushed.push(sessionId),
+    );
+    expect(flushed).toEqual(["s1"]);
+    expect(turnState.active).toBe(false);
+  });
 });

@@ -565,7 +565,7 @@ function renderChatView(view){const node=document.createElement(view.tag);node.c
 
 let sessionSelection=0;
 let sessionLoad=null;
-let creatingConversation=false,newConversationConfig={};
+let creatingConversation=false,newConversationConfig={},pendingSessionConfigurations=new Map();
 const NEW_CONVERSATION_DRAFT="__new_conversation__";
 const collaborationLabels={'sessionCollaboration.statusCompleted':'已完成','sessionCollaboration.statusFailed':'执行失败','sessionCollaboration.statusCancelled':'已取消','sessionCollaboration.statusInterrupted':'已中断'};
 function displayMessageText(message){return sessionMessageDisplayText(message.text,message.sessionMessage,key=>collaborationLabels[key]||key)}
@@ -1103,7 +1103,7 @@ function renderModelMenu(chosen,levels){
  entry.append(name,value,arrow);entry.onclick=event=>{event.stopPropagation();modelMenuPage='models';renderModelMenu(chosen,levels)};summary.append(entry);
  const selection=sessionSelection,sessionId=currentSessionMeta?.id;
  AsterDeskSidebar.renderThinkingSlider(slider,{levels,value:selectedThinking,modelKey:(chosen?.providerId||'')+'/'+(chosen?.modelId||''),active:!menu.hidden,labels:THINKING_LABELS,onChange:async level=>{
-  if(selection!==sessionSelection||sessionId!==currentSessionMeta?.id||turnState.active||!ws||ws.readyState!==WebSocket.OPEN)return;
+  if(selection!==sessionSelection||sessionId!==currentSessionMeta?.id||!ws||ws.readyState!==WebSocket.OPEN)return;
   await configureSession({thinkingLevel:level},'思考强度');
  }});
 }
@@ -1121,18 +1121,44 @@ function renderControlMenus(chosen,levels,permissionMode,disabled){
   renderModelMenu(chosen,levels);
   $('#permissionTrigger').disabled=disabled;$('#modelThinkingTrigger').disabled=disabled||!models.length;if(disabled)closeControlMenus();
 }
-function renderComposerControls(){const modelSelect=$('#model');const chosen=selectedModel();modelSelect.innerHTML='';if(!models.length){const option=document.createElement('option');option.textContent='无可用模型';modelSelect.appendChild(option)}else models.forEach((model,index)=>{const option=document.createElement('option');option.value=String(index);option.textContent=formatModelDisplayName(model.label||model.modelId);if(chosen&&model.providerId===chosen.providerId&&model.modelId===chosen.modelId)option.selected=true;modelSelect.appendChild(option)});const thinking=$('#thinking');thinking.innerHTML='';const levels=chosen?.thinkingLevels?.length?chosen.thinkingLevels:['off'];for(const level of levels){const option=document.createElement('option');option.value=level;option.textContent=THINKING_LABELS[level]||level;thinking.appendChild(option)}const config=currentSessionMeta||newConversationConfig;if(levels.includes(config.thinkingLevel))thinking.value=config.thinkingLevel;const permissionMode=config.permissionMode||mobilePreferences.defaultPermission||'ask';$('#permission').value=permissionMode;$('#permissionControl').classList.toggle('is-full-access',permissionMode==='auto');const disabled=creatingConversation||turnState.active||!ws||ws.readyState!==WebSocket.OPEN;modelSelect.disabled=disabled||!models.length;thinking.disabled=disabled;$('#permission').disabled=disabled;$('#compact').disabled=disabled||!currentSessionMeta;$('#attach').disabled=!currentSessionMeta||serverCapabilities.attachments!==true;$('#enhance').disabled=disabled||!currentSessionMeta;renderControlMenus(chosen,levels,permissionMode,disabled);renderContext();renderSubmitControl()}
+function renderComposerControls(){const modelSelect=$('#model');const chosen=selectedModel();modelSelect.innerHTML='';if(!models.length){const option=document.createElement('option');option.textContent='无可用模型';modelSelect.appendChild(option)}else models.forEach((model,index)=>{const option=document.createElement('option');option.value=String(index);option.textContent=formatModelDisplayName(model.label||model.modelId);if(chosen&&model.providerId===chosen.providerId&&model.modelId===chosen.modelId)option.selected=true;modelSelect.appendChild(option)});const thinking=$('#thinking');thinking.innerHTML='';const levels=chosen?.thinkingLevels?.length?chosen.thinkingLevels:['off'];for(const level of levels){const option=document.createElement('option');option.value=level;option.textContent=THINKING_LABELS[level]||level;thinking.appendChild(option)}const config=currentSessionMeta||newConversationConfig;if(levels.includes(config.thinkingLevel))thinking.value=config.thinkingLevel;const permissionMode=config.permissionMode||mobilePreferences.defaultPermission||'ask';$('#permission').value=permissionMode;$('#permissionControl').classList.toggle('is-full-access',permissionMode==='auto');const controlsDisabled=creatingConversation||!ws||ws.readyState!==WebSocket.OPEN;const disabled=controlsDisabled||turnState.active;modelSelect.disabled=disabled||!models.length;thinking.disabled=disabled;$('#permission').disabled=disabled;$('#compact').disabled=disabled||!currentSessionMeta;$('#attach').disabled=!currentSessionMeta||serverCapabilities.attachments!==true;$('#enhance').disabled=disabled||!currentSessionMeta;renderControlMenus(chosen,levels,permissionMode,controlsDisabled);renderContext();renderSubmitControl()}
+function queuePendingSessionConfiguration(sessionId,changes){
+ pendingSessionConfigurations.set(sessionId,{...(pendingSessionConfigurations.get(sessionId)||{}),...changes})}
+async function flushPendingSessionConfiguration(sessionId){
+ const changes=pendingSessionConfigurations.get(sessionId);if(!sessionId||!changes)return;
+ pendingSessionConfigurations.delete(sessionId);
+ try{
+  const result=await call('session/configure',{sessionId,...changes});
+  const session=result.session||result,index=sessions.findIndex(item=>item.id===sessionId);
+  if(index>=0)sessions[index]={...sessions[index],...session};
+  if(currentSessionMeta?.id===sessionId){currentSessionMeta={...session,...(pendingSessionConfigurations.get(sessionId)||{})};renderComposerControls();if(currentSession===sessionId)renderTranscript()}
+ }catch(error){queuePendingSessionConfiguration(sessionId,changes);if(currentSession===sessionId)showToast(error instanceof Error?error.message:String(error))}
+}
 async function configureSession(changes,label){
  if(!currentSessionMeta){newConversationConfig={...newConversationConfig,...changes};renderComposerControls();return;}
- const previous={...currentSessionMeta},selection=sessionSelection;
+ const previous={...currentSessionMeta},selection=sessionSelection,sessionId=previous.id;
+ let payload=changes;
+ if(turnState.active){
+  const {permissionMode,...deferred}=changes;
+  if(Object.keys(deferred).length){
+   queuePendingSessionConfiguration(sessionId,deferred);
+   currentSessionMeta={...currentSessionMeta,...deferred};
+   const queuedIndex=sessions.findIndex(session=>session.id===sessionId);
+   if(queuedIndex>=0)sessions[queuedIndex]={...sessions[queuedIndex],...deferred};
+   renderComposerControls();
+   if(permissionMode===undefined){showToast(label+'将在本轮结束后生效');return}
+  }
+  payload=permissionMode===undefined?{}:{permissionMode};
+ }
  try{
-  const result=await call('session/configure',{sessionId:previous.id,...changes});
-  if(currentSessionMeta?.id!==previous.id||sessionSelection!==selection)return;
-  currentSessionMeta=result.session||result;const index=sessions.findIndex(session=>session.id===currentSessionMeta.id);
-  if(index>=0)sessions[index]={...sessions[index],...currentSessionMeta};renderComposerControls();showToast(label+'已更新');
+  const result=await call('session/configure',{sessionId,...payload});
+  if(currentSessionMeta?.id!==sessionId||sessionSelection!==selection)return;
+  const merged={...(result.session||result),...(pendingSessionConfigurations.get(sessionId)||{})};
+  currentSessionMeta=merged;const index=sessions.findIndex(session=>session.id===sessionId);
+  if(index>=0)sessions[index]={...sessions[index],...merged};renderComposerControls();showToast(label+'已更新');
  }catch(error){
-  if(currentSessionMeta?.id!==previous.id||sessionSelection!==selection)return;
-  currentSessionMeta=previous;renderComposerControls();showToast(error instanceof Error?error.message:String(error));
+  if(currentSessionMeta?.id!==sessionId||sessionSelection!==selection)return;
+  currentSessionMeta={...previous,...(pendingSessionConfigurations.get(sessionId)||{})};renderComposerControls();showToast(error instanceof Error?error.message:String(error));
  }
 }
 function sha256Bytes(bytes){const constants=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];const rotate=(value,bits)=>(value>>>bits)|(value<<(32-bits));const bitLength=bytes.length*8;const length=Math.ceil((bytes.length+9)/64)*64;const padded=new Uint8Array(length);padded.set(bytes);padded[bytes.length]=0x80;const view=new DataView(padded.buffer);view.setUint32(length-8,Math.floor(bitLength/0x100000000));view.setUint32(length-4,bitLength>>>0);const hash=new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);const words=new Uint32Array(64);for(let offset=0;offset<length;offset+=64){for(let index=0;index<16;index+=1)words[index]=view.getUint32(offset+index*4);for(let index=16;index<64;index+=1){const a=words[index-15],b=words[index-2];const s0=rotate(a,7)^rotate(a,18)^(a>>>3);const s1=rotate(b,17)^rotate(b,19)^(b>>>10);words[index]=(words[index-16]+s0+words[index-7]+s1)>>>0}let [a,b,c,d,e,f,g,h]=hash;for(let index=0;index<64;index+=1){const s1=rotate(e,6)^rotate(e,11)^rotate(e,25);const choice=(e&f)^(~e&g);const t1=(h+s1+choice+constants[index]+words[index])>>>0;const s0=rotate(a,2)^rotate(a,13)^rotate(a,22);const majority=(a&b)^(a&c)^(b&c);const t2=(s0+majority)>>>0;h=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0}hash[0]=(hash[0]+a)>>>0;hash[1]=(hash[1]+b)>>>0;hash[2]=(hash[2]+c)>>>0;hash[3]=(hash[3]+d)>>>0;hash[4]=(hash[4]+e)>>>0;hash[5]=(hash[5]+f)>>>0;hash[6]=(hash[6]+g)>>>0;hash[7]=(hash[7]+h)>>>0}return [...hash].map(value=>value.toString(16).padStart(8,'0')).join('')}
@@ -1144,7 +1170,7 @@ function serverNow(){return Date.now()+serverClockOffset}
 function applyServerTime(pong,sentAt,receivedAt){const server=Date.parse(pong?.serverTime);if(!Number.isFinite(server)||!Number.isFinite(sentAt)||!Number.isFinite(receivedAt))return;serverClockOffset=server-(sentAt+receivedAt)/2}
 function updateElapsed(){AsterDeskSidebar.updateTranscriptClock(serverNow());syncHeaderState()}
 function startTimer(startedAt,status='正在工作',activity='turn'){globalThis.__asterdeskMobileDiagnostics?.record('timer-start',{sessionId:currentSession,turnId:activeTurnId,previousStartedAt:turnState.startedAt,startedAt:startedAt||serverNow(),phase:activity});turnState={active:true,startedAt:startedAt||serverNow(),endedAt:0,visibleEndedAt:0,standaloneCompaction:activity==='compaction'&&!activeTurnId,status,activity};clearInterval(timerHandle);renderTranscript();renderComposerControls()}
-function finishTimer(label,endedAt,activity=turnState.activity||'turn'){globalThis.__asterdeskMobileDiagnostics?.record('timer-finish',{sessionId:currentSession,turnId:activeTurnId,startedAt:turnState.startedAt,endedAt:turnState.visibleEndedAt||endedAt||serverNow(),phase:activity});turnState.providerReconnect=undefined;turnState.providerWaiting=undefined;turnState.active=false;turnState.endedAt=turnState.visibleEndedAt||endedAt||serverNow();turnState.status=label;turnState.activity=activity;if(activity!=='compaction')activeTurnId=null;clearInterval(timerHandle);renderTranscript();renderComposerControls()}
+function finishTimer(label,endedAt,activity=turnState.activity||'turn'){globalThis.__asterdeskMobileDiagnostics?.record('timer-finish',{sessionId:currentSession,turnId:activeTurnId,startedAt:turnState.startedAt,endedAt:turnState.visibleEndedAt||endedAt||serverNow(),phase:activity});turnState.providerReconnect=undefined;turnState.providerWaiting=undefined;turnState.active=false;turnState.endedAt=turnState.visibleEndedAt||endedAt||serverNow();turnState.status=label;turnState.activity=activity;if(activity!=='compaction')activeTurnId=null;clearInterval(timerHandle);renderTranscript();renderComposerControls();if(currentSessionMeta?.id)void flushPendingSessionConfiguration(currentSessionMeta.id)}
 function positionCompactionMessages(messages){
  const ids=new Set(messages.filter(message=>message.role!=='compaction').map(message=>message.id)),boundaries=new Map();
  for(const message of messages)if(message.role==='compaction'&&ids.has(message.throughMessageId)){const marks=boundaries.get(message.throughMessageId)||[];marks.push(message);boundaries.set(message.throughMessageId,marks)}
@@ -2138,20 +2164,12 @@ function openChatSheet(){
   $('#chatSheetTitle').textContent=$('#sessionTitle').textContent||'会话';
   sheet.dataset.open='true';$('#chatSheetScrim').dataset.open='true';
   $('#chatMore').setAttribute('aria-expanded','true');
-  syncChatSheetControls()}
+}
 function closeChatSheet(){
   const sheet=$('#chatSheet');if(!sheet||sheet.dataset.open!=='true')return;
   sheet.dataset.open='false';$('#chatSheetScrim').dataset.open='false';
   $('#chatMore')?.setAttribute('aria-expanded','false')}
 function toggleChatSheet(){chatSheetOpen()?closeChatSheet():openChatSheet()}
-/* 弹层里的审批模式：复用会话级 session/configure 的能力，先用触发器的三个选项做对齐。 */
-function syncChatSheetControls(){
-  const approval=$('#chatSheetApproval');
-  if(!approval)return;
-  const current=currentSessionMeta?.permissionMode||$('#permission')?.value||'ask';
-  for(const button of approval.querySelectorAll('button')){
-    const on=button.dataset.approval===current;
-    button.classList.toggle('is-current',on);button.setAttribute('aria-pressed',String(on))}}
 let chatOrigin='list',assistantCleanup=null,assistantGeneration=0;
 function mountAssistantView(initial='home'){
   const element=$('#mobileAssistant'),generation=++assistantGeneration;
@@ -2196,7 +2214,7 @@ function setView(name,section='home'){
   closeSwipeRow();
   if(name==='settings'){renderMobilePreferences();syncSettingsMeta()}
   if(name==='list'){decorateSessionRows()}
-  if(name==='chat'){syncChatSheetControls();syncComposerInset()}
+  if(name==='chat')syncComposerInset()
   syncHeaderState();
   if(previous!==name)document.dispatchEvent(new Event('asterdesk:viewchange'))}
 /* Mobile navigation and conversation controls. */
