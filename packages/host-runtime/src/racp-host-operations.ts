@@ -112,8 +112,15 @@ export function createSessionCatalog(deps: HostOperationsDeps): RacpSessionCatal
     },
     async configure(sessionId, input) {
       const host = requireHost(getHost);
-      if (deps.runtime.isBusy(sessionId)) throw new RacpError("CONFLICT", "the session has an active turn");
       const current = await get(host, sessionId);
+      const changesActiveTurnFields =
+        (input.mode !== undefined && input.mode !== current.mode) ||
+        (input.providerId !== undefined && input.providerId !== current.providerId) ||
+        (input.modelId !== undefined && input.modelId !== current.modelId) ||
+        (input.thinkingLevel !== undefined && input.thinkingLevel !== current.thinkingLevel);
+      if (changesActiveTurnFields && deps.runtime.isBusy(sessionId)) {
+        throw new RacpError("CONFLICT", "the session has an active turn");
+      }
       await host
         .call("session.configure", {
           id: sessionId,

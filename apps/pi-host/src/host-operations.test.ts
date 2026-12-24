@@ -67,8 +67,10 @@ describe("pi-host operations over host-core", () => {
     await expect(operations.sessions.create({ projectId: "99" }, { subject: "d", roles: ["owner"] })).rejects.toMatchObject({ code: "NOT_FOUND" });
     busy = true;
     await expect(operations.sessions.configure("s1", { mode: "plan" })).rejects.toMatchObject({ code: "CONFLICT" });
-    busy = false;
+    await expect(operations.sessions.configure("s1", { modelId: "other" })).rejects.toMatchObject({ code: "CONFLICT" });
     expect((await operations.sessions.configure("s1", { permissionMode: "accept-edits" })).permissionMode).toBe("accept-edits");
+    busy = false;
+    expect((await operations.sessions.configure("s1", { mode: "plan" })).mode).toBe("plan");
   });
 
   it("registers only existing directories and browses inside the root only", async () => {
