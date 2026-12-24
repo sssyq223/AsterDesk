@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createTranscriptGroupSnapshots, sameTranscriptTurnProps, snapshotTranscriptValue, type TranscriptGroup } from "../browser/transcript-reuse.js";
-import { clearTranscript, renderInteractions, renderTranscript } from "../browser/transcript.js";
+import { clearTranscript, renderInteractions, renderTranscript, updateTranscriptClock } from "../browser/transcript.js";
 
 // The DOM root is the only mocked boundary. Projection and components are real;
 // server rendering verifies their output without a browser or a generated bundle.
@@ -217,6 +217,19 @@ describe("public mobile transcript rendering", () => {
   const html=markup(element);
   expect(html).toContain('用时13秒');
   expect(html).not.toContain('用时25秒');
+ });
+ it("formats long turn durations with hours and days like the desktop transcript", () => {
+  const element=root(),input=props([group('old')]);
+  input.turnState={active:true,startedAt:1000,endedAt:0,status:'正在工作'};
+  const realNow=Date.now;
+  try {
+   Date.now=()=>1000+3673000;
+   renderTranscript(element,input);
+   expect(markup(element)).toContain('用时1小时1分13秒');
+   Date.now=()=>1000+90061000;
+   renderTranscript(element,input);
+   expect(markup(element)).toContain('用时1天1小时1分1秒');
+  } finally {Date.now=realNow;updateTranscriptClock(Date.now());}
  });
 
  it.each([

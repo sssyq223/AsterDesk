@@ -14,7 +14,7 @@ function harness(mode: "lan" | "relay") {
   section("function messageText(","function formatElapsed(") +
   section("function formatElapsed(","let submittedReading=") +
   section("function envelopeTime(","function rpc(") +
-  ";return {notify(kind,event,extra={}){handleSessionEvent({scope:'session',sessionId:'s',turnId:'t',kind,occurredAt:new Date(2000).toISOString(),payload:{event},...extra})},messages:()=>[...transcript.values()],state:()=>turnState,paints:()=>paints,restore(items){transcript=mergeTranscriptHistory([],items.map(normalizeItem),false)},start:()=>startTimer(1000),tick:updateElapsed,clock:()=>clockNow};"
+  ";return {notify(kind,event,extra={}){handleSessionEvent({scope:'session',sessionId:'s',turnId:'t',kind,occurredAt:new Date(2000).toISOString(),payload:{event},...extra})},messages:()=>[...transcript.values()],state:()=>turnState,paints:()=>paints,restore(items){transcript=mergeTranscriptHistory([],items.map(normalizeItem),false)},start:()=>startTimer(1000),tick:updateElapsed,clock:()=>clockNow,formatElapsed,applyServerTime};"
  )();
 }
 
@@ -87,5 +87,32 @@ describe.each(["lan","relay"] as const)("%s live tools",mode=>{
   h.notify("turn.completed",undefined,{sessionId:"other"});
   h.notify("turn.completed",undefined,{turnId:"old"});
   expect(h.state().active).toBe(true);
+ });
+ it("calibrates a continuing turn clock to the server start time",()=>{
+  const h=harness(mode);
+  h.start();
+  expect(h.state().startedAt).toBe(1000);
+  h.notify("turn.started",undefined,{occurredAt:new Date(6000).toISOString()});
+  expect(h.state()).toMatchObject({active:true,startedAt:6000});
+  h.notify("turn.started",undefined,{occurredAt:new Date(6000).toISOString()});
+  expect(h.state()).toMatchObject({active:true,startedAt:6000});
+ });
+ it("uses the server clock offset for elapsed ticks",()=>{
+  const h=harness(mode),realNow=Date.now;
+  try {
+   Date.now=()=>4000;
+   h.applyServerTime({serverTime:new Date(10000).toISOString()},4000,4000);
+   Date.now=()=>5000;h.tick();expect(h.clock()).toBe(11000);
+   h.applyServerTime({serverTime:new Date(12000).toISOString()},5000,5000);
+   Date.now=()=>6000;h.tick();expect(h.clock()).toBe(13000);
+   h.applyServerTime({},6000,6000);Date.now=()=>7000;h.tick();expect(h.clock()).toBe(14000);
+  } finally {Date.now=realNow;}
+ });
+ it("formats long durations with hours and days like the desktop transcript",()=>{
+  const h=harness(mode);
+  expect(h.formatElapsed(67000)).toBe('1分7秒');
+  expect(h.formatElapsed(3673000)).toBe('1小时1分13秒');
+  expect(h.formatElapsed(3661000)).toBe('1小时1分1秒');
+  expect(h.formatElapsed(90061000)).toBe('1天1小时1分1秒');
  });
 });

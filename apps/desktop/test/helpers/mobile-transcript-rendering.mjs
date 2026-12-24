@@ -150,7 +150,7 @@ export async function assertMobileTranscriptRendering(script) {
       ${mobileSection(script, "function positionCompactionMessages(", "function startCompaction(")}
       ${mobileSection(script, "function transcriptContentSignature(", "function formatTokens(")}
       ${mobileSection(script, 'function syncHeaderState(', 'function syncSettingsMeta(')}
-      ${mobileSection(script, 'function updateElapsed(', 'function startTimer(')}
+      ${mobileSection(script, 'let serverClockOffset=', 'function startTimer(')}
       return {render(messages,options={}) {
         transcript=new Map(messages.map(message=>[message.id,message]));
         turnState={active:false,startedAt:0,endedAt:0,status:'已完成',...options.turnState};

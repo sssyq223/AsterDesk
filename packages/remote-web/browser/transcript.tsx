@@ -90,7 +90,14 @@ function Clock({ state }: { state: TurnState }) {
  const now = useSyncExternalStore(subscribeTranscriptClock, getTranscriptClock, getTranscriptClock);
  return <>用时{elapsed(Math.max(0, (state.active ? now : state.endedAt) - state.startedAt))}</>;
 }
-function elapsed(ms: number) { const seconds = elapsedSeconds(ms); return seconds < 60 ? `${seconds}秒` : `${Math.floor(seconds / 60)}分${seconds % 60}秒`; }
+function elapsed(ms: number) {
+ const seconds = elapsedSeconds(ms);
+ const minutes = Math.floor(seconds / 60) % 60, hours = Math.floor(seconds / 3600) % 24, days = Math.floor(seconds / 86400);
+ if (seconds < 60) return `${seconds}秒`;
+ if (seconds < 3600) return `${minutes}分${seconds % 60}秒`;
+ if (seconds < 86400) return `${hours}小时${minutes}分${seconds % 60}秒`;
+ return `${days}天${hours}小时${minutes}分${seconds % 60}秒`;
+}
 function ProviderWaiting({ since }: { since: number }) {
  const [now, setNow] = useState(Date.now);
  useEffect(() => { setNow(Date.now()); const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [since]);

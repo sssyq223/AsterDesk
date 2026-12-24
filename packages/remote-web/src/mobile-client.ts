@@ -709,7 +709,7 @@ function mergeTranscriptHistory(history,overlays,hasEarlierHistory,fromHistory=t
  return new Map(ordered.map(message=>[message.id,message]));
 }
 function upsertMessage(message){if(!storableMessage(message))return;const previous=transcript.get(message.id);if(previous){transcript.set(message.id,{...previous,...message});return}const merged=mergeTranscriptHistory([...transcript.values()],[message],hasMoreHistory,false);transcript.clear();for(const [id,item] of merged)transcript.set(id,item)}
-function formatElapsed(ms){const seconds=Math.max(0,Math.ceil(ms/1000));if(seconds<60)return seconds+'秒';return Math.floor(seconds/60)+'分'+String(seconds%60).padStart(2,'0')+'秒'}
+function formatElapsed(ms){const seconds=Math.max(0,Math.ceil(ms/1000));if(seconds<60)return seconds+'秒';const minutes=Math.floor(seconds/60)%60,hours=Math.floor(seconds/3600)%24,days=Math.floor(seconds/86400);if(seconds<3600)return minutes+'分'+(seconds%60)+'秒';if(seconds<86400)return hours+'小时'+minutes+'分'+(seconds%60)+'秒';return days+'天'+hours+'小时'+minutes+'分'+(seconds%60)+'秒'}
 let submittedReading=null,submittedReserve=0,manualTranscriptScroll=false,followTranscriptBottom=true;
 let transcriptScrollEpoch=0,pendingTailFollow=false,pendingSubmittedFollow=false;
 function resetSubmittedReading(){transcriptScrollEpoch++;pendingTailFollow=false;pendingSubmittedFollow=false;submittedReading=null;submittedReserve=0;manualTranscriptScroll=false;const chat=$('#chat');if(chat)chat.style.paddingBottom=''}
@@ -1138,10 +1138,13 @@ async function configureSession(changes,label){
 function sha256Bytes(bytes){const constants=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];const rotate=(value,bits)=>(value>>>bits)|(value<<(32-bits));const bitLength=bytes.length*8;const length=Math.ceil((bytes.length+9)/64)*64;const padded=new Uint8Array(length);padded.set(bytes);padded[bytes.length]=0x80;const view=new DataView(padded.buffer);view.setUint32(length-8,Math.floor(bitLength/0x100000000));view.setUint32(length-4,bitLength>>>0);const hash=new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);const words=new Uint32Array(64);for(let offset=0;offset<length;offset+=64){for(let index=0;index<16;index+=1)words[index]=view.getUint32(offset+index*4);for(let index=16;index<64;index+=1){const a=words[index-15],b=words[index-2];const s0=rotate(a,7)^rotate(a,18)^(a>>>3);const s1=rotate(b,17)^rotate(b,19)^(b>>>10);words[index]=(words[index-16]+s0+words[index-7]+s1)>>>0}let [a,b,c,d,e,f,g,h]=hash;for(let index=0;index<64;index+=1){const s1=rotate(e,6)^rotate(e,11)^rotate(e,25);const choice=(e&f)^(~e&g);const t1=(h+s1+choice+constants[index]+words[index])>>>0;const s0=rotate(a,2)^rotate(a,13)^rotate(a,22);const majority=(a&b)^(a&c)^(b&c);const t2=(s0+majority)>>>0;h=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0}hash[0]=(hash[0]+a)>>>0;hash[1]=(hash[1]+b)>>>0;hash[2]=(hash[2]+c)>>>0;hash[3]=(hash[3]+d)>>>0;hash[4]=(hash[4]+e)>>>0;hash[5]=(hash[5]+f)>>>0;hash[6]=(hash[6]+g)>>>0;hash[7]=(hash[7]+h)>>>0}return [...hash].map(value=>value.toString(16).padStart(8,'0')).join('')}
 async function sha256(file){const buffer=await file.arrayBuffer();if(globalThis.crypto?.subtle){const digest=await globalThis.crypto.subtle.digest('SHA-256',buffer);return [...new Uint8Array(digest)].map(value=>value.toString(16).padStart(2,'0')).join('')}return sha256Bytes(new Uint8Array(buffer))}
 async function uploadFiles(files){if(!currentSessionMeta)return showToast('请先选择会话');if(serverCapabilities.attachments!==true)return showToast('桌面端未启用附件上传');for(const file of [...files]){try{showToast('正在上传 '+file.name);const hash=await sha256(file);const created=await call('attachment/create',{sessionId:currentSessionMeta.id,name:file.name,mimeType:file.type||'application/octet-stream',sizeBytes:file.size,sha256:hash});const response=await fetch(created.uploadTarget,{method:'PUT',credentials:'same-origin',headers:{'content-type':'application/octet-stream'},body:file});if(!response.ok)throw new Error((await response.json().catch(()=>null))?.error||'附件上传失败');const completed=await call('attachment/complete',{attachmentId:created.attachment.id,sizeBytes:file.size,sha256:hash});rememberAttachmentPreview(completed.attachment,file);pendingAttachments.push(completed.attachment);renderPendingAttachments();showToast(file.name+' 已添加')}catch(error){showToast(error instanceof Error?error.message:String(error))}}$('#attachmentInput').value=''}
-function envelopeTime(envelope){const value=Date.parse(envelope?.occurredAt);return Number.isFinite(value)?value:Date.now()}
-function updateElapsed(){AsterDeskSidebar.updateTranscriptClock(Date.now());syncHeaderState()}
-function startTimer(startedAt,status='正在工作',activity='turn'){globalThis.__asterdeskMobileDiagnostics?.record('timer-start',{sessionId:currentSession,turnId:activeTurnId,previousStartedAt:turnState.startedAt,startedAt:startedAt||Date.now(),phase:activity});turnState={active:true,startedAt:startedAt||Date.now(),endedAt:0,visibleEndedAt:0,standaloneCompaction:activity==='compaction'&&!activeTurnId,status,activity};clearInterval(timerHandle);renderTranscript();renderComposerControls()}
-function finishTimer(label,endedAt,activity=turnState.activity||'turn'){globalThis.__asterdeskMobileDiagnostics?.record('timer-finish',{sessionId:currentSession,turnId:activeTurnId,startedAt:turnState.startedAt,endedAt:turnState.visibleEndedAt||endedAt||Date.now(),phase:activity});turnState.providerReconnect=undefined;turnState.providerWaiting=undefined;turnState.active=false;turnState.endedAt=turnState.visibleEndedAt||endedAt||Date.now();turnState.status=label;turnState.activity=activity;if(activity!=='compaction')activeTurnId=null;clearInterval(timerHandle);renderTranscript();renderComposerControls()}
+function envelopeTime(envelope){const value=Date.parse(envelope?.occurredAt);return Number.isFinite(value)?value:serverNow()}
+let serverClockOffset=0;
+function serverNow(){return Date.now()+serverClockOffset}
+function applyServerTime(pong,sentAt,receivedAt){const server=Date.parse(pong?.serverTime);if(!Number.isFinite(server)||!Number.isFinite(sentAt)||!Number.isFinite(receivedAt))return;serverClockOffset=server-(sentAt+receivedAt)/2}
+function updateElapsed(){AsterDeskSidebar.updateTranscriptClock(serverNow());syncHeaderState()}
+function startTimer(startedAt,status='正在工作',activity='turn'){globalThis.__asterdeskMobileDiagnostics?.record('timer-start',{sessionId:currentSession,turnId:activeTurnId,previousStartedAt:turnState.startedAt,startedAt:startedAt||serverNow(),phase:activity});turnState={active:true,startedAt:startedAt||serverNow(),endedAt:0,visibleEndedAt:0,standaloneCompaction:activity==='compaction'&&!activeTurnId,status,activity};clearInterval(timerHandle);renderTranscript();renderComposerControls()}
+function finishTimer(label,endedAt,activity=turnState.activity||'turn'){globalThis.__asterdeskMobileDiagnostics?.record('timer-finish',{sessionId:currentSession,turnId:activeTurnId,startedAt:turnState.startedAt,endedAt:turnState.visibleEndedAt||endedAt||serverNow(),phase:activity});turnState.providerReconnect=undefined;turnState.providerWaiting=undefined;turnState.active=false;turnState.endedAt=turnState.visibleEndedAt||endedAt||serverNow();turnState.status=label;turnState.activity=activity;if(activity!=='compaction')activeTurnId=null;clearInterval(timerHandle);renderTranscript();renderComposerControls()}
 function positionCompactionMessages(messages){
  const ids=new Set(messages.filter(message=>message.role!=='compaction').map(message=>message.id)),boundaries=new Map();
  for(const message of messages)if(message.role==='compaction'&&ids.has(message.throughMessageId)){const marks=boundaries.get(message.throughMessageId)||[];marks.push(message);boundaries.set(message.throughMessageId,marks)}
@@ -1192,10 +1195,10 @@ async function requestCompaction(){
  const isCurrent=()=>currentSession===sessionId&&sessionSelection===selection;
  try{
   const result=await call('session/compact',{sessionId});if(!isCurrent())return;
-  if(!result.accepted&&turnState===requestState&&turnState.active&&turnState.activity==='compaction'){recordCompaction({occurredAt:new Date().toISOString()},{reason:'manual',ok:false},true);finishTimer('暂时无法压缩',Date.now(),'compaction')}
+  if(!result.accepted&&turnState===requestState&&turnState.active&&turnState.activity==='compaction'){recordCompaction({occurredAt:new Date().toISOString()},{reason:'manual',ok:false},true);finishTimer('暂时无法压缩',serverNow(),'compaction')}
   showToast(result.accepted?'压缩请求已接收':'暂时无法压缩');
  }catch(error){if(isCurrent()){
-  if(turnState===requestState&&turnState.active&&turnState.activity==='compaction'){recordCompaction({occurredAt:new Date().toISOString()},{reason:'manual',ok:false},true);finishTimer('上下文压缩失败',Date.now(),'compaction')}
+  if(turnState===requestState&&turnState.active&&turnState.activity==='compaction'){recordCompaction({occurredAt:new Date().toISOString()},{reason:'manual',ok:false},true);finishTimer('上下文压缩失败',serverNow(),'compaction')}
   showToast(error instanceof Error?error.message:String(error));
  }}
 }
@@ -1266,7 +1269,7 @@ function handleSessionEvent(envelope){
   selectedSessionSync.revision++;selectedSessionSync.lastEventAt=Date.now();
   if(envelope.kind==='session.changed'&&Array.isArray(envelope.payload?.queuedTurns)){applyQueuedTurns(envelope.payload.queuedTurns);return}
   const event=envelope.payload?.event;
-  if(event?.type==='status'){applyRemoteContextUsage(event.status);renderContext();applyProviderReconnect(event.status,envelope);if(syncCompactionProgress(event.status,envelope)){scheduleTranscriptRender();renderComposerControls()}}
+  if(event?.type==='status'){applyRemoteContextUsage(event.status);renderContext();applyProviderReconnect(event.status,envelope);if(syncCompactionProgress(event.status,envelope)){scheduleTranscriptRender();renderComposerControls()}const runtimeStarted=Date.parse(event.status?.turnStartedAt);if(turnState.active&&turnState.activity!=='compaction'&&Number.isFinite(runtimeStarted)&&runtimeStarted!==turnState.startedAt){turnState={...turnState,startedAt:runtimeStarted};renderTranscript()}}
   if(envelope.kind==='approval.requested'){enqueueInteraction('approval',envelope.payload);return}
   if(envelope.kind==='approval.resolved'){removeInteraction('approval',envelope.payload?.approvalId||envelope.payload?.id);return}
   if(envelope.kind==='input.requested'){enqueueInteraction('input',envelope.payload);return}
@@ -1276,7 +1279,14 @@ function handleSessionEvent(envelope){
     const turnId=envelope.turnId||event?.turnId||activeTurnId;removeQueuedTurn(turnId);
     const continuing=turnState.active&&activeTurnId===turnId;
     for(const message of transcript.values())if(message.turnId===turnId&&message.status==='queued'){message.status='complete';if(!continuing&&message.role==='user'&&!message.parentToolCallId)beginSubmittedReading(message.id,message.steering===true)}
-    activeTurnId=turnId;if(!continuing)startTimer(envelopeTime(envelope));else scheduleTranscriptRender();return
+    activeTurnId=turnId;
+    if(!continuing)startTimer(envelopeTime(envelope));
+    else{
+      const authoritative=Date.parse(envelope.occurredAt);
+      if(Number.isFinite(authoritative)&&turnState.startedAt!==authoritative){turnState={...turnState,startedAt:authoritative};renderTranscript()}
+      else scheduleTranscriptRender()
+    }
+    return
   }
   if(['turn.completed','turn.interrupted','turn.canceled','turn.failed'].includes(envelope.kind)){
     removeQueuedTurn(envelope.turnId);
@@ -1586,7 +1596,8 @@ async function resumeMobileConnection(reason='resume'){
   const socket=ws,generation=connectionControl.generation;
   const work=(async()=>{
     try{
-      await rpc(socket,'connection/ping',{},2000);
+      const sentAt=Date.now();
+      const pong=await rpc(socket,'connection/ping',{},2000);applyServerTime(pong,sentAt,Date.now());
       if(socket!==ws||generation!==connectionControl.generation)return;
       await refresh();
       if(socket!==ws||generation!==connectionControl.generation)return;
@@ -1606,7 +1617,7 @@ async function keepaliveMobileConnection(){
   if(Date.now()-connectionControl.lastActivityAt<25000)return;
   const socket=ws,generation=connectionControl.generation;
   const work=(async()=>{
-    try{await rpc(socket,'connection/ping',{},3000)}
+    try{const sentAt=Date.now();const pong=await rpc(socket,'connection/ping',{},3000);applyServerTime(pong,sentAt,Date.now())}
     catch{
       if(generation!==connectionControl.generation||connectionControl.blocked||document.hidden||navigator.onLine===false)return;
       if(socket===ws){detachMobileSocket(socket);socket.close()}
@@ -1933,7 +1944,7 @@ $('#send').onclick=async()=>{
   upsertMessage(optimistic);applyDraft('');saveDraft(sessionId,'');
   pendingAttachments=[];renderPendingAttachments();
   const admission=call('turn/start',{sessionId,idempotencyKey:submission.key,admission:'queue',input:{text:value,messageId:optimistic.id,...(attachments.length?{attachments:attachments.map(item=>({id:item.id}))}:{})},context:{requestId:submission.key}});
-  if(!wasActive)startTimer(Date.now());else renderTranscript();
+  if(!wasActive)startTimer(serverNow());else renderTranscript();
   try{
     const result=await admission;
     submission.accepted=true;submittedPrompts.delete(submission.key);
@@ -1953,7 +1964,7 @@ $('#send').onclick=async()=>{
     }
     if(!isCurrent())return;
     if(!wasActive)resetSubmittedReading();
-    optimistic.status='error';upsertMessage({...optimistic});if(!wasActive)finishTimer('发送失败',Date.now());else renderTranscript();
+    optimistic.status='error';upsertMessage({...optimistic});if(!wasActive)finishTimer('发送失败',serverNow());else renderTranscript();
     showToast(error instanceof Error?error.message:String(error))
   }
 };

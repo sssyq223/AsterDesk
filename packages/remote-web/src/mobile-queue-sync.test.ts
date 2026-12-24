@@ -14,6 +14,7 @@ function harness() {
  let ws={readyState:1},currentSession='s',sessionSelection=1,creatingConversation=false,activeTurnId='active',turnState={active:true},pendingAttachments=[],queuedTurns=[],timerHandle=null,transcript=new Map(),hasMoreHistory=false;
  ${section('function recordCompaction(', 'function startCompaction(')}
  const envelopeTime=envelope=>Date.parse(envelope?.occurredAt)||Date.now();
+ const serverNow=()=>Date.now();
  const selectedSessionSync={revision:0},text=v=>String(v??'');
  ${section('function messageText(', 'function formatElapsed(')}
  ${section('function applyMessageEvent(', 'function applyProviderReconnect(')}
