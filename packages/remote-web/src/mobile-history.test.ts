@@ -129,18 +129,18 @@ describe("bounded mobile history", () => {
     let calls=0;
     const api=loader(async()=>({items:[],hasMore:true,nextCursor:'page-'+(++calls+1)}));
     api.manual(false); await api.auto(100,true); expect(calls).toBe(0);
-    api.manual(true); await api.auto(201,true); await api.auto(100,false); expect(calls).toBe(0);
-    await api.auto(200,true); expect(calls).toBe(1);
+    api.manual(true); await api.auto(801,true); await api.auto(100,false); expect(calls).toBe(0);
+    await api.auto(800,true); expect(calls).toBe(1);
     await api.auto(0,true); expect(calls).toBe(1);
-    api.advance(2001); await api.programmatic(0,true); expect(calls).toBe(1);
+    api.advance(2001); await api.programmatic(800,true); expect(calls).toBe(1);
     await api.auto(0,true); expect(calls).toBe(2);
   });
-  it("pauses automatic requests after failure and allows an explicit retry", async () => {
+  it("retries automatic requests after the failure cooldown without a manual button", async () => {
     let calls=0;
     const api=loader(async()=>{if(++calls===1)throw Error('offline');return {items:[],hasMore:false}});
     await api.loadOlderHistory(); expect(api.state().error).toBe(true);
-    api.advance(3000); await api.auto(0,true); expect(calls).toBe(1);
-    await api.loadOlderHistory(); expect(calls).toBe(2); expect(api.state().error).toBe(false);
+    api.advance(1000); await api.auto(0,true); expect(calls).toBe(1);
+    api.advance(1001); await api.auto(0,true); expect(calls).toBe(2); expect(api.state().error).toBe(false);
   });
   it("does not start a second page while one is pending", async () => {
     let finish!: (page: unknown)=>void,calls=0;

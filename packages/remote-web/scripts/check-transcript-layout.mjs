@@ -127,7 +127,7 @@ let socket,closeBrowser;try{
  historyTurns.set('page',{turnId:'page',request:make('request','user','请查一下'),partialBefore:true,partialAfter:false,steps:41,durationMs:67000});
  transcript=mergeTranscriptHistory([make('step','tool','internal',{toolName:'Read',turnId:'page'}),make('answer','assistant','完成了',{turnId:'page',modelId:'private-model'})],[],true);renderTranscript()`);
  const summary=await evaluate("$('#chat').textContent");
- assert.match(summary,/41 个步骤/);assert.match(summary,/用时1分7秒/);assert.match(summary,/加载更早步骤/);
+ assert.match(summary,/41 个步骤/);assert.match(summary,/用时1分7秒/);assert.doesNotMatch(summary,/加载更早步骤/);assert.ok(await evaluate("!!document.querySelector('#chat .history-header')"));
  await evaluate(`turnState.active=true;transcript.set('next',make('next','tool','',{turnId:'page'}));renderTranscript()`);
  assert.match(await evaluate("$('#chat').textContent"),/43 个步骤/);
  await evaluate(`turnState.active=false;transcript.delete('next');currentSessionMeta={personalAssistant:true};

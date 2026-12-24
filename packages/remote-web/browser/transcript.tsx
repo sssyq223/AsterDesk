@@ -226,8 +226,6 @@ const Turn = memo(function Turn({ group, latest, props }: { group: Group; latest
    <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0} showHeader={active || parts.length > 0 || !!measured || !!stableSteps || !!partial} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={() => setOpen(!open)} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.activity !== 'compaction' ? props.turnState.providerReconnect ? <ProviderReconnect state={props.turnState.providerReconnect} props={props} /> : props.turnState.providerWaiting && showProviderWaiting ? <ProviderWaiting since={props.turnState.providerWaiting.since} /> : props.turnState.providerWaiting ? undefined : props.turnState.status !== '正在工作' ? props.turnState.status : undefined : undefined} >
     {processOpen ? <Parts messages={parts} props={props} active={active} /> : null}
    </TurnProcessView>
-   {group.history?.partialBefore && props.hasMoreHistory && !props.loadingHistory ?
-    <button type="button" className="history-retry" onClick={props.onHistory}>加载更早步骤</button> : null}
    {final ? <MessageView message={final} metadata={metadata} props={props} /> : null}
   </div>
  </section>;
@@ -366,7 +364,17 @@ export function renderTranscript(element: HTMLElement, props: Props) {
  }
  props = inputs.prepare(props);
  updateTranscriptClock(Date.now());
- mount(element, <Fragment key={props.sessionKey}>{props.hasMoreHistory && (props.loadingHistory || props.historyLoadError) ? <div className="history-status">{props.historyLoadError ? <button type="button" className="history-retry" onClick={props.onHistory}>加载失败 · 重试</button> : <span role="status"><span className="history-spinner" aria-hidden="true" />正在加载历史…</span>}</div> : null}{props.personalAssistant ? <AssistantConversation key={props.assistantAccess?.selection} props={props} /> : !props.groups.length && !props.turnState.active ? <div className="empty">当前会话还没有可显示的历史消息。</div> : (props.groups.length ? props.groups : [{request:null,responses:[],metrics:{steps:0,durationMs:0}}]).map((group, i) => <Turn key={transcriptGroupKey(group)} group={group} latest={i === props.groups.length - 1 || !props.groups.length} props={props} />)}</Fragment>);
+ mount(element, <Fragment key={props.sessionKey}>
+  {props.hasMoreHistory && !props.personalAssistant ? (
+   <div className="history-header" role={props.loadingHistory ? "status" : undefined} aria-label={props.loadingHistory ? "正在加载更早历史" : undefined}>
+    {props.loadingHistory ? <span className="history-spinner" aria-hidden="true" /> : null}
+   </div>
+  ) : null}
+  {props.hasMoreHistory && props.personalAssistant && (props.loadingHistory || props.historyLoadError) ? (
+   <div className="history-status">{props.historyLoadError ? <button type="button" className="history-retry" onClick={props.onHistory}>加载失败 · 重试</button> : <span role="status"><span className="history-spinner" aria-hidden="true" />正在加载历史…</span>}</div>
+  ) : null}
+  {props.personalAssistant ? <AssistantConversation key={props.assistantAccess?.selection} props={props} /> : !props.groups.length && !props.turnState.active ? <div className="empty">当前会话还没有可显示的历史消息。</div> : (props.groups.length ? props.groups : [{request:null,responses:[],metrics:{steps:0,durationMs:0}}]).map((group, i) => <Turn key={transcriptGroupKey(group)} group={group} latest={i === props.groups.length - 1 || !props.groups.length} props={props} />)}
+ </Fragment>);
 }
 
 const labels: Record<string, string> = {

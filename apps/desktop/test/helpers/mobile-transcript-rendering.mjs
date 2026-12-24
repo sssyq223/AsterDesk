@@ -140,7 +140,7 @@ export async function assertMobileTranscriptRendering(script) {
       const historyTurns=new Map(),historyPaging={error:false};
       const requestProviderRetry=()=>actions.push(['retry']);
       const headerNode={hidden:true,dataset:{}},headerText={textContent:''};
-      const sessions=[], $=selector=>selector==='#headerState'?headerNode:selector==='#headerStateText'?headerText:chat, viewportNearBottom=()=>true, resetSubmittedReading=()=>{}, renderContext=()=>{}, scrollIfPinned=()=>{};
+      const sessions=[], $=selector=>selector==='#headerState'?headerNode:selector==='#headerStateText'?headerText:selector==='#prompt'?null:chat, viewportNearBottom=()=>true, resetSubmittedReading=()=>{}, renderContext=()=>{}, scrollIfPinned=()=>{};
       const loadOlderHistory=()=>actions.push(['history']),openSideAskForMessage=id=>actions.push(['sideask',id]);
       const refresh=async()=>{},selectSession=async session=>actions.push(['source',session.id]),showToast=message=>actions.push(['toast',message]);
       const readMobileMessageChunk=async()=>{throw new Error('Unexpected message detail read in rendering test')};
@@ -149,7 +149,7 @@ export async function assertMobileTranscriptRendering(script) {
       ${mobileSection(script, "function formatMessageTimestamp(", "let transcriptScrollSignature=")}
       ${mobileSection(script, "function positionCompactionMessages(", "function startCompaction(")}
       ${mobileSection(script, "function transcriptContentSignature(", "function formatTokens(")}
-      ${mobileSection(script, 'function syncHeaderState(', 'function syncSettingsMeta(')}
+      ${mobileSection(script, 'function syncComposerPlaceholder(', 'function syncSettingsMeta(')}
       ${mobileSection(script, 'let serverClockOffset=', 'function startTimer(')}
       return {render(messages,options={}) {
         transcript=new Map(messages.map(message=>[message.id,message]));
@@ -464,7 +464,8 @@ export async function assertMobileTranscriptRendering(script) {
     assert.match(markdown, /<th>方案<\/th><th style="text-align:center">可行性<\/th><th style="text-align:right">说明<\/th>/);
     assert.doesNotMatch(markdown, /<script>|href="javascript:|<img/);
     const historyLoading = render([], { hasMoreHistory: true, loadingHistory: true });
-    assert.match(historyLoading, /role="status"><span class="history-spinner" aria-hidden="true"><\/span>正在加载历史…/);
+    assert.match(historyLoading, /class="history-header"[^>]*role="status"[^>]*aria-label="正在加载更早历史"[^>]*><span class="history-spinner" aria-hidden="true"><\/span>/);
+    assert.doesNotMatch(historyLoading, /加载更早步骤|正在加载历史…/, "history loading shows only the top spinner");
     assert.doesNotMatch(historyLoading, /<button[^>]*class="history-load"/, "automatic history loading has no repeated manual action");
 
     // The reader's disclosure toggles remain production state updates; SSR
@@ -574,7 +575,7 @@ async function assertMobileQueueActions(script) {
   api.renderQueue();
   assert.equal(stack.hidden, false);
   assert.equal(queueProps.items.length, 1);
-  assert.equal(queueProps.items[0].summary, "[附件] QUESTION SECOND LINE");
+  assert.equal(queueProps.items[0].summary, "QUESTION SECOND LINE");
   assert.match(queueProps.items[0].title, /附件：phone\.png/);
   assert.equal(typeof queueProps.items[0].bindDrag, "function");
   queueProps.items[0].onEdit();
@@ -585,7 +586,7 @@ async function assertMobileQueueActions(script) {
   await dialog.querySelectorAll("button").find(button => button.textContent === "保存").onclick();
   assert.deepEqual(calls.shift(), ["turn/edit", { turnId: "queued", text: "EDITED QUESTION" }]);
   assert.equal(message.text, "EDITED QUESTION");
-  assert.equal(queueProps.items[0].summary, "[附件] EDITED QUESTION");
+  assert.equal(queueProps.items[0].summary, "EDITED QUESTION");
   assert.match(queueProps.items[0].title, /附件：phone\.png/, "editing preserves the original attachment");
   assert.equal(dialog.closed, true);
   api.setQueue([edited, second]);
@@ -616,7 +617,7 @@ async function assertMobileQueueActions(script) {
   assert.deepEqual(queueProps.items.map(item => item.id), ["queued", "second"]);
   receiveQueue([second, edited]);
   assert.deepEqual(queueProps.items.map(item => item.id), ["second", "queued"]);
-  assert.equal(queueProps.items[1].summary, "[附件] EDITED QUESTION");
+  assert.equal(queueProps.items[1].summary, "EDITED QUESTION");
   api.receive({ scope: "session", sessionId: "other", kind: "session.changed", payload: { queuedTurns: [] } });
   assert.equal(queueProps.items.length, 2, "another session cannot replace this queue");
   receiveQueue([]);
