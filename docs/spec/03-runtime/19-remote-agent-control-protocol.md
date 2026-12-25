@@ -226,6 +226,7 @@ type Session = {
   revision: number
   createdAt: string
   updatedAt: string
+  lastTurnStartedAt?: string
   lastTurnStatus?: "completed" | "failed" | "canceled" | "interrupted"
 }
 ```
@@ -236,6 +237,12 @@ projection and `awaiting_approval` means a pending contract approval exists
 even though no turn is running. An absolute workspace path MUST NOT be
 included unless the principal has an explicit path-disclosure scope. A
 `workspaceLabel` is display-only.
+
+`lastTurnStartedAt` is the host timestamp of the most recently started main
+turn. Remote desktop status restores it as epoch milliseconds only for a
+running or permission-waiting session with an active turn ID and no terminal
+`lastTurnStatus`. An acknowledged next turn must not inherit the previous
+start. Missing or invalid timestamps are omitted, not replaced by local time.
 
 `lastTurnStatus` is the outcome of the latest known main turn in the current
 Host lifetime. Normal completion, failure, cancellation, and interruption all

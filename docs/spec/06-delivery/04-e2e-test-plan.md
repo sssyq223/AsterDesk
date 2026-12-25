@@ -18411,6 +18411,13 @@ This scenario requires a dedicated test provider and microphone-capable environm
   source sessions and plugins. Check the original empty snapshot and chat
   projection through the paired LAN WebSocket.
 
+### Remote desktop turn timing
+
+- Reconnect during a running turn and while waiting for permission. Verify
+  the same host start time and unchanged pending permission state. Between
+  acknowledgement of the next turn and its start, a previous terminal result
+  must not supply a start time. Repeat with invalid and missing timestamps.
+
 ### Mobile composer actions
 
 - Type a slash, filter to `/co`, and tap the visible compact command. Check

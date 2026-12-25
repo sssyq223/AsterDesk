@@ -272,10 +272,47 @@ test("agentSteer refuses with CAPABILITY_UNAVAILABLE — no RACP counterpart exi
   assert.equal(client.calls.length, 0);
 });
 
+test("agentGetStatus restores the active host turn start in milliseconds", async () => {
+  const session = makeRacpSession({
+    status: "running",
+    activeTurnId: "turn-x",
+    lastTurnStartedAt: "2026-09-18T10:01:02.345Z",
+    updatedAt: "2026-09-18T10:02:00.000Z",
+  });
+  const { backend } = makeBackend({ "session/get": { session } });
+  const { status } = await backend.invoke(IPC.invoke.agentGetStatus, [
+    { sessionId: REMOTE_SESSION_ID },
+  ]);
+  assert.equal(status.isRunning, true);
+  assert.equal(status.currentTurnId, "turn-x");
+  assert.equal(status.turnStartedAt, Date.UTC(2026, 8, 18, 10, 1, 2, 345));
+});
+
+test("agentGetStatus omits stale, missing or invalid host turn starts", async () => {
+  const active = { status: "running", activeTurnId: "turn-x" };
+  const lastTurnStartedAt = "2026-09-18T10:01:02.345Z";
+  for (const overrides of [
+    active,
+    { ...active, lastTurnStartedAt: "invalid" },
+    { lastTurnStartedAt },
+    { status: "running", lastTurnStartedAt },
+    { ...active, status: "idle", lastTurnStartedAt },
+    { ...active, lastTurnStartedAt, lastTurnStatus: "completed" },
+  ]) {
+    const session = makeRacpSession(overrides);
+    const { backend } = makeBackend({ "session/get": { session } });
+    const { status } = await backend.invoke(IPC.invoke.agentGetStatus, [
+      { sessionId: REMOTE_SESSION_ID },
+    ]);
+    assert.equal("turnStartedAt" in status, false, JSON.stringify(overrides));
+  }
+});
+
 test("agentGetStatus lifts session status/planning into the local shape", async () => {
   const session = makeRacpSession({
     status: "waiting_permission",
     activeTurnId: "turn-x",
+    lastTurnStartedAt: "2026-09-18T10:01:02.345Z",
     planningState: "awaiting_approval",
   });
   const { backend } = makeBackend({ "session/get": () => ({ session }) });
@@ -287,6 +324,7 @@ test("agentGetStatus lifts session status/planning into the local shape", async 
   assert.equal(status.isRunning, false);
   assert.equal(status.pendingToolConfirmations, 1);
   assert.equal(status.planningState, "awaiting_approval");
+  assert.equal(status.turnStartedAt, Date.UTC(2026, 8, 18, 10, 1, 2, 345));
 });
 
 test("sessionGet returns SessionDetail built from the snapshot", async () => {

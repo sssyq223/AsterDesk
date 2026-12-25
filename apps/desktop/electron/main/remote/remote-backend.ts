@@ -221,6 +221,16 @@ export function createRemoteBackend(options: RemoteBackendOptions): RemoteBacken
           pendingToolConfirmations: session.status === "waiting_permission" ? 1 : 0,
           planningState: session.planningState,
         };
+        // The catalog keeps the previous start until agent_start, even if a new turn was acknowledged.
+        if (
+          session.activeTurnId &&
+          (session.status === "running" || session.status === "waiting_permission") &&
+          !session.lastTurnStatus &&
+          session.lastTurnStartedAt
+        ) {
+          const startedAt = Date.parse(session.lastTurnStartedAt);
+          if (Number.isFinite(startedAt)) status.turnStartedAt = startedAt;
+        }
         return { status };
       }
       case IPC.invoke.agentSteer:
