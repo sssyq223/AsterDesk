@@ -154,7 +154,7 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
   return new Function("document", "$", "transport", `${presentation(source)};${normalizers};
     const text=v=>String(v??'');let currentView='list',ws={},currentSession=null,currentSessionMeta=null,currentSubscription=null,pendingAttachments=[],queuedTurns=[],hasMoreHistory=false,oldestItemId=null,loadingHistory=false,activeTurnId=null,timerHandle=null,turnState={},transcript=new Map(),pendingInteractions=[];
     let historyCursor=null,historyTurns=new Map(),historyPaging={error:false,nextAutoAt:0,touchY:null};
-    const recentHistory=new WeakMap();let transcriptScrollSignature=null;const scrollRoot=()=>({scrollBy:()=>{},scrollHeight:100}),requestAnimationFrame=callback=>callback();
+    let transcriptScrollSignature=null;const scrollRoot=()=>({scrollBy:()=>{},scrollHeight:100}),requestAnimationFrame=callback=>callback();
     const resetSubmittedReading=()=>{},applyRemoteContextUsage=value=>{remoteContextUsage=value},renderContext=()=>{};let remoteContextUsage=null;
     ${section('function recordCompaction(', 'function startCompaction(', source)}
     const AsterDeskSidebar={clearTranscript:()=>{}},openProjects=new Set(),openToolGroups=new Set(),toasts=[],noop=()=>{},showToast=message=>toasts.push(message),hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderProjects=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=open=>{currentView=open?'list':'chat'},scrollToLatest=noop,projectKeyFor=s=>s.id;
@@ -168,14 +168,16 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
     const startTimer=(startedAt,status,activity)=>{turnState={active:true,startedAt,status,activity,standaloneCompaction:activity==='compaction'&&!activeTurnId}},enqueueInteraction=(type,request)=>pendingInteractions.push({type,request});
     const rpc=(_,method,params)=>transport(method,params);
     const call=(method,params)=>rpc(ws,method,params);
-    const trackEventSubscription=()=>{},eventDelivery={subscriptions:new Map()},clearInterval=()=>{};
+    const clearInterval=noop,handleSessionEvent=noop,window={confirm:()=>true},pinnedSessions=new Set(),persistPinnedSessions=noop,refresh=noop;
+    ${section("const recentHistory=", "function handleSessionEvent(", source)}
+    ${section("async function deleteSession(", "let sidebarSnapshot=", source)}
     ${section("function envelopeTime(", "function updateElapsed(", source)}
     ${section("function positionCompactionMessages(", "function startCompaction(", source)}
     ${section("const submittedPrompts=", "function updateQueuedTurn(", source)}
     ${section("function applySelectedSnapshot(", "async function reconcileSelectedSession(", source)}
     ${section("function applyHistoryTurns(", "const submittedPrompts=", source)}
     ${section("async function selectSession(", "function projectLabelFor(", source)}
-    return {selectSession,loadOlderHistory,node:$,navigate:v=>{currentView=v},disconnect:()=>{sessionSelection++},live:m=>upsertMessage(normalizeMessage(m)),reconnect:()=>{ws={}},state:()=>({view:currentView,remoteContextUsage,currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState,historyTurns,loadingHistory,hasMoreHistory,historyLoadError:historyPaging.error,toasts})};`)({...documentStub,documentElement:{scrollHeight:100}}, query, transport);
+    return {selectSession,deleteSession,deleteProject,notify:params=>receiveEventNotification(ws,{method:'session/event',params}),loadOlderHistory,node:$,navigate:v=>{currentView=v},disconnect:()=>{sessionSelection++},live:m=>upsertMessage(normalizeMessage(m)),reconnect:()=>{ws={}},state:()=>({view:currentView,remoteContextUsage,currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState,historyTurns,loadingHistory,hasMoreHistory,historyLoadError:historyPaging.error,toasts})};`)({...documentStub,documentElement:{scrollHeight:100}}, query, transport);
 }
 
 function deferred<T = any>() {
@@ -255,6 +257,57 @@ describe("mobile session entry", () => {
       expect(api.state().transcript.get("a")?.text).toBe("Ready");
     });
 
+    it.each([5, 10, 11])(`${mode}: bounds the preview when cycling through %i active sessions`, async count => {
+      const api = selectionHarness(async (method, params) => method === "session/attach" ? {
+        snapshot: { items: Array.from({ length: 55 }, (_, index) => ({
+          id: params.sessionId + "-" + index, content: {role:"assistant",content:"Text"},
+        })) },
+      } : {subscriptionId:"sub"}, mode);
+      for (let i = 0; i < count; i++) {
+        await api.selectSession({id:String(i), status:"running"});
+        if (i > 0) api.notify({scope:"host",kind:"session.activity",sessionId:"0"});
+      }
+      const pending = api.selectSession({id:"0",status:"running"});
+      const ids = [...api.state().transcript.keys()];
+      expect(ids).toEqual(count <= 10 ? Array.from({length:50}, (_, i) => "0-" + (i + 5)) : []);
+      await pending;
+      expect(api.state().transcript.size).toBe(55);
+    });
+
+    it.each(["archive", "delete", "project"])(`${mode}: never previews after %s removal`, async action => {
+      const api = selectionHarness(async (method, params) => method === "session/attach" ? {
+        snapshot: {items:[{id:params.sessionId,content:{role:"assistant",content:"Old"}}]},
+      } : {subscriptionId:"sub"}, mode);
+      const one = {id:"one", projectId:"p"};
+      await api.selectSession(one);
+      if (action === "archive") api.notify({scope:"host",kind:"session.archived",sessionId:"one"});
+      await api.selectSession({id:"two"});
+      if (action === "delete") await api.deleteSession(one);
+      if (action === "project") await api.deleteProject({projectId:"p",key:"p",sessions:[one]});
+      const pending = api.selectSession(one);
+      expect(api.state().transcript.size).toBe(0);
+      await pending;
+    });
+
+    it(`${mode}: does not revive a preview after an empty snapshot`, async () => {
+      let visits = 0;
+      const api = selectionHarness(async (method, params) => {
+        if (method !== "session/attach") return { subscriptionId: "sub" };
+        const empty = params.sessionId === "one" && ++visits > 1;
+        return { snapshot: { items: empty ? [] : [{ id: params.sessionId, content: { role: "assistant", content: "Old" } }] } };
+      }, mode);
+      await api.selectSession({id:"one"});
+      await api.selectSession({id:"two"});
+      const returning = api.selectSession({id:"one"});
+      expect([...api.state().transcript.keys()]).toEqual(["one"]);
+      await returning;
+      expect(api.state().transcript.size).toBe(0);
+      await api.selectSession({id:"two"});
+      const next = api.selectSession({id:"one"});
+      expect(api.state().transcript.size).toBe(0);
+      await next;
+    });
+
     it(`${mode}: previews recent settled messages only within one connection`, async () => {
       const refresh = deferred();
       let visits = 0;
@@ -298,7 +351,11 @@ describe("mobile session entry", () => {
       await api.selectSession({id:"one",status:"running",activeTurnId:"turn-1"});
       api.live({id:"a",role:"assistant",content:"Streamed text",status:"streaming",turnId:"turn-1",createdAt:"2026-09-10T00:00:01.000Z"});
       await api.selectSession({id:"two",status:"idle"});
+      api.notify({scope:"host",kind:"session.activity",sessionId:"one"});
+      api.notify({scope:"session",kind:"item.delta",sessionId:"one"});
       const pending = api.selectSession({id:"one",status:"running",activeTurnId:"turn-1"});
+      expect(api.state().pendingInteractions).toEqual([]);
+      expect(api.node("#composer").hidden).toBe(true);
       expect([...api.state().transcript.values()].map(message=>message.text)).toEqual(["Streamed text"]);
       expect(api.state().historyTurns.get("turn-1")?.steps).toBe(3);
       expect(api.state().turnState.active).toBe(false);

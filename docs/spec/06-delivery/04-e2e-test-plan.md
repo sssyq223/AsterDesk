@@ -18537,6 +18537,12 @@ This scenario requires a dedicated test provider and microphone-capable environm
   wrapping title with a chat icon. Tap it to open the referenced session
   without changing the original message or launching a protocol handler.
 
+- On LAN and relay, cycle through five then ten running sessions while the
+  first continues streaming. Delay reattachment: its last 50 messages and
+  matching headers appear immediately, without stale approvals, active timers
+  or input controls. The fresh snapshot replaces the preview. Repeat with
+  eleven distinct sessions to verify oldest eviction. Check removal, archival,
+  project deletion and reconnection never expose the discarded preview.
 - Open a long waiting-input turn, switch away and back. Check one complete
   snapshot render, a bounded preview after the attach request and no leftover
   headers from older pages. While the next page is in flight, verify that

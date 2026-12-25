@@ -1381,6 +1381,20 @@ function applyProviderReconnect(status,envelope){if(envelope?.parentToolCallId||
 function clearProviderReconnectOnOutput(event,envelope){if(envelope?.parentToolCallId||envelope?.turnId&&activeTurnId&&envelope.turnId!==activeTurnId)return;for(const key of ['providerReconnect','providerWaiting'])if(turnState[key]&&providerOutputClearsReconnect(event,turnState[key].since,envelopeTime(envelope)))turnState[key]=undefined}
 const selectedSessionSync={revision:0,lastEventAt:0,lastAttemptAt:0,pending:null};
 const recentHistory=new WeakMap();
+const HISTORY_PREVIEW_SESSIONS=10;
+let blockedPreviewSelection=null;
+function discardHistoryPreview(socket,id){
+ recentHistory.get(socket)?.delete(id);
+ // A late attach or recovery must not make a removed selection cacheable again.
+ if(socket===ws&&id===currentSession)blockedPreviewSelection=sessionSelection;
+}
+function pruneHistoryPreviews(socket,catalog){
+ const cache=recentHistory.get(socket);
+ if(currentSession&&!catalog.some(session=>session.id===currentSession))discardHistoryPreview(socket,currentSession);
+ if(!cache?.size)return;
+ const visible=new Set(catalog.map(session=>session.id));
+ for(const id of cache.keys())if(!visible.has(id))discardHistoryPreview(socket,id);
+}
 const eventDelivery={subscriptions:new Map(),cursors:new Map(),timer:null,count:0};
 function trackEventSubscription(socket,id,scope,sessionId){
  if(!id||socket!==ws)return;
@@ -1410,7 +1424,9 @@ function receiveEventNotification(socket,message){
  if(message.method==='session/event'){
   const envelope=message.params;
   if(envelope?.kind==='resync.required'){void reconcileSelectedSession(true);return}
-  if(envelope?.sessionId)recentHistory.get(socket)?.delete(envelope.sessionId);
+  // Activity and deltas may age a preview, but attach always replaces it.
+  if(envelope?.sessionId&&(envelope.kind==='session.archived'||envelope.kind==='session.deleted'))discardHistoryPreview(socket,envelope.sessionId);
+  if(envelope?.kind==='session.created')recentHistory.get(socket)?.delete(envelope.sessionId);
   try{handleSessionEvent(envelope)}finally{acknowledgeSessionEvent(socket,envelope)}
  }else if(message.method==='events/closed'){
   const id=message.params?.subscriptionId,subscription=eventDelivery.subscriptions.get(id);eventDelivery.subscriptions.delete(id);
@@ -1542,6 +1558,7 @@ async function checkDeviceSession(generation){
 }
 function detachMobileSocket(socket){
   if(ws!==socket)return;
+  recentHistory.delete(socket);historyPreviewSocket=null;
   saveCurrentDraft();connectionReady=false;ws=null;sessionSelection+=1;hostSubscription=null;currentSubscription=null;
   clearTimeout(eventDelivery.timer);eventDelivery.timer=null;eventDelivery.subscriptions.clear();
   rejectSocketPending(socket,new Error('连接已断开'));
@@ -1817,12 +1834,14 @@ function rememberViewedHistory(socket){
  }
  cache.delete(currentSession);
  cache.set(currentSession,{assistant:currentSessionMeta?.personalAssistant,messages,hasMore:hasMoreHistory||transcript.size>HISTORY_PREVIEW_LIMIT,historyTurns:headers});
- if(cache.size>4)cache.delete(cache.keys().next().value);
+ if(cache.size>HISTORY_PREVIEW_SESSIONS)cache.delete(cache.keys().next().value);
 }
 // Start the network request first, but keep the preview synchronous and
 // observe both failures even if rendering throws before the reply arrives.
 async function paintSelectionPreview(session,socket,options,chat){
-  const preview=recentHistory.get(socket)?.get(session.id);
+  const cache=recentHistory.get(socket),preview=cache?.get(session.id);
+  // Consume once: an empty replacement snapshot must not revive old rows.
+  cache?.delete(session.id);
   if(options.initialMessage){upsertMessage(options.initialMessage);renderTranscript()}
   else if(preview&&preview.assistant===session.personalAssistant){
     historyTurns=new Map((preview.historyTurns||[]).filter(header=>header?.turnId).map(header=>[header.turnId,{...header,request:header.request?{...header.request}:undefined}]));
@@ -1836,8 +1855,9 @@ async function loadSelectedSession(session,element,options={}){
   const loadStarted=Date.now();globalThis.__asterdeskMobileDiagnostics?.record('load-start',{sessionId:session.id});
   resetSubmittedReading();remoteContextUsage=null;
   saveCurrentDraft();
-  const selection=++sessionSelection,socket=ws;
-  if(historyPreviewSocket===socket)rememberViewedHistory(socket);
+  const socket=ws;
+  if(historyPreviewSocket===socket&&blockedPreviewSelection!==sessionSelection)rememberViewedHistory(socket);
+  const selection=++sessionSelection;
   const isCurrent=()=>selection===sessionSelection&&socket===ws;
   hideSelectionToolbar(true);if(!$('#sideAskOverlay').hidden)closeSideAskPanel();
   const previousSubscription=currentSubscription;currentSubscription=null;
@@ -2019,8 +2039,18 @@ async function prepareConversation(value,initialMessage=null){
   finally{creatingConversation=false;renderComposerControls()}
 }
 async function clearSelectedSession(){sessionSelection+=1;saveCurrentDraft();hideSelectionToolbar(true);if(!$('#sideAskOverlay').hidden)closeSideAskPanel();if(currentSubscription){void call('events/unsubscribe',{subscriptionId:currentSubscription}).catch(()=>{});currentSubscription=null}currentSession=null;currentSessionMeta=null;activeTurnId=null;pendingAttachments=[];queuedTurns=[];hasMoreHistory=false;oldestItemId=null;transcript=new Map();turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};clearInterval(timerHandle);renderPendingAttachments();renderQueue();renderInteractions();showNewConversation()}
-async function deleteSession(session){const title=session.title||'未命名会话';if(!window.confirm('确定删除会话“'+title+'”吗？\\n此操作会删除该会话及其历史记录。'))return;try{await call('session/delete',{sessionId:session.id});pinnedSessions.delete(session.id);persistPinnedSessions();if(currentSession===session.id)await clearSelectedSession();await refresh();showToast('会话已删除')}catch(error){showToast(error instanceof Error?error.message:String(error))}}
-async function deleteProject(group){if(!group.projectId)return;const message='确定移除项目“'+group.label+'”吗？\\n项目下的 '+group.sessions.length+' 个会话会一并删除，但不会删除电脑上的项目文件。';if(!window.confirm(message))return;try{await call('project/delete',{projectId:group.projectId});if(currentSessionMeta?.projectId===group.projectId)await clearSelectedSession();openProjects.delete(group.key);await refresh();showToast('项目已移除')}catch(error){showToast(error instanceof Error?error.message:String(error))}}
+async function deleteSession(session){const title=session.title||'未命名会话';if(!window.confirm('确定删除会话“'+title+'”吗？\\n此操作会删除该会话及其历史记录。'))return;try{
+ const socket=ws;
+ await call('session/delete',{sessionId:session.id});
+ if(socket!==ws)return;
+ discardHistoryPreview(socket,session.id);
+ pinnedSessions.delete(session.id);persistPinnedSessions();if(currentSession===session.id)await clearSelectedSession();await refresh();showToast('会话已删除')}catch(error){showToast(error instanceof Error?error.message:String(error))}}
+async function deleteProject(group){if(!group.projectId)return;const message='确定移除项目“'+group.label+'”吗？\\n项目下的 '+group.sessions.length+' 个会话会一并删除，但不会删除电脑上的项目文件。';if(!window.confirm(message))return;try{
+ const socket=ws;
+ await call('project/delete',{projectId:group.projectId});
+ if(socket!==ws)return;
+ for(const session of group.sessions)discardHistoryPreview(socket,session.id);
+ if(currentSessionMeta?.projectId===group.projectId)await clearSelectedSession();openProjects.delete(group.key);await refresh();showToast('项目已移除')}catch(error){showToast(error instanceof Error?error.message:String(error))}}
 let sidebarSnapshot=null;
 /* Flatten ordinary sessions for Messages; retain the full catalog for Assistant navigation. */
 function messageListSessions(){return sessions.filter(item=>!item.personalAssistant)}
@@ -2045,7 +2075,9 @@ function applySessionActivity(envelope){
  if(activity)session.activity=activity;else delete session.activity;
  if(activityRenderTimer===null)activityRenderTimer=setTimeout(()=>{activityRenderTimer=null;decorateSessionRows()},150);
 }
-async function refresh(){const sequence=++catalogRefreshSequence,socket=ws,startedActivityVersion=activityVersion;const [sessionResult,projectResult,modelResult,appearanceResult]=await Promise.all([call('session/list'),call('project/list'),call('model/list'),call('appearance/get').catch(()=>({appearance:null}))]);if(sequence!==catalogRefreshSequence||socket!==ws)return;appearanceSnapshot=appearanceResult&&appearanceResult.appearance||null;applyAppearanceTokens();sidebarSnapshot=sessionResult.sidebar||null;sessions=AsterDeskSidebar.orderSessions(sessionResult.sessions||[]);for(const session of sessions){const update=activityUpdates.get(session.id);if(update&&update.version>startedActivityVersion){if(update.activity)session.activity=update.activity;else delete session.activity}}for(const [id,update] of activityUpdates)if(update.version<=startedActivityVersion||!sessions.some(session=>session.id===id))activityUpdates.delete(id);projects=(projectResult.projects||[]).filter(project=>!project.archived);models=modelResult.models||[];if(currentSession){const updated=sessions.find(session=>session.id===currentSession);if(updated)currentSessionMeta={...currentSessionMeta,...updated}}renderProjectSelect();renderProjects();renderComposerControls()}
+async function refresh(){const sequence=++catalogRefreshSequence,socket=ws,startedActivityVersion=activityVersion;const [sessionResult,projectResult,modelResult,appearanceResult]=await Promise.all([call('session/list'),call('project/list'),call('model/list'),call('appearance/get').catch(()=>({appearance:null}))]);if(sequence!==catalogRefreshSequence||socket!==ws)return;appearanceSnapshot=appearanceResult&&appearanceResult.appearance||null;applyAppearanceTokens();sidebarSnapshot=sessionResult.sidebar||null;sessions=AsterDeskSidebar.orderSessions(sessionResult.sessions||[]);
+pruneHistoryPreviews(socket,sessions);
+for(const session of sessions){const update=activityUpdates.get(session.id);if(update&&update.version>startedActivityVersion){if(update.activity)session.activity=update.activity;else delete session.activity}}for(const [id,update] of activityUpdates)if(update.version<=startedActivityVersion||!sessions.some(session=>session.id===id))activityUpdates.delete(id);projects=(projectResult.projects||[]).filter(project=>!project.archived);models=modelResult.models||[];if(currentSession){const updated=sessions.find(session=>session.id===currentSession);if(updated)currentSessionMeta={...currentSessionMeta,...updated}}renderProjectSelect();renderProjects();renderComposerControls()}
 async function createSession(){const button=$('#createSession');button.disabled=true;$('#createMessage').textContent='正在创建…';try{const title=$('#newSessionTitle').value.trim()||'新建任务';const projectId=$('#newSessionProject').value;const result=await call('session/create',{title,...(projectId?{projectId}:{}),permissionMode:mobilePreferences.defaultPermission});openProjects.add(projectKeyFor(result.session));await refresh();const created=sessions.find(session=>session.id===result.session.id)||result.session;const row=[...document.querySelectorAll('.session')].find(item=>item.dataset.sessionId===created.id);$('#newSessionForm').hidden=true;$('#newSessionTitle').value='';$('#createMessage').textContent='';showToast('会话已创建');await selectSession(created,row||null)}catch(error){$('#createMessage').textContent=error instanceof Error?error.message:String(error)}finally{button.disabled=false}}
 function pairingTokenFromInput(value){const input=value.trim();if(!/^https?:[/][/]/i.test(input))return input;const url=new URL(input);if(url.origin!==location.origin)throw new Error('配对链接与当前桌面地址不同，请使用当前桌面生成的链接');const token=url.searchParams.get('pair');if(!token)throw new Error('链接中没有配对码');return token;}
 function finishLanBootstrap(){

@@ -785,8 +785,11 @@ and titles using the shared session link parser. Taps select only sessions
 available on the connected host. Preserve the original message, surrounding
 text, code examples and invalid references without opening external URLs.
 
-Mobile can preview up to four recent settled first pages in connection-local
-memory while reattaching. Limit a preview to the last 50 messages and their
+Mobile can preview up to ten recently viewed sessions, including running
+sessions, in connection-local memory while reattaching. Activity, status and
+streaming updates do not evict a preview. Discard it on removal, archival,
+identity replacement, failed attachment or disconnection. A fresh attachment
+replaces rather than merges the preview. Limit it to the last 50 messages and their
 associated turn headers, including live aliases. Start attachment before
 painting the cached preview. Apply active timing and waiting state together
 without an intermediate working render. In ordinary conversations, showing
