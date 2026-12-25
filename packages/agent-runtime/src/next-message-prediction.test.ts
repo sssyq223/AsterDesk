@@ -100,7 +100,7 @@ describe("live next-message prediction", () => {
     expect(options?.cacheRetention).toBe(request?.cacheRetention);
     expect(options?.transport).toBe(request?.transport);
     expect(options?.maxTokens).toBeLessThanOrEqual(512);
-    expect(options?.timeoutMs).toBeLessThanOrEqual(10_000);
+    expect(options?.timeoutMs).toBe(30_000);
     expect(runtime.getStatus()).toEqual(status);
     expect([events.mock.calls.length, hostCalls.length]).toEqual(before);
     expect(await runtime.predictNextMessage("turn")).toEqual({ text: "" });
@@ -139,6 +139,19 @@ describe("live next-message prediction", () => {
     expect(complete.mock.calls[0][0].thinkingLevelMap?.off).toBeNull();
   });
 
+  it("accepts a late suggestion before the 30-second deadline", async () => {
+    const { runtime, complete } = fixture();
+    await runtime.prompt("One", undefined, "first");
+    vi.useFakeTimers();
+    complete.mockImplementationOnce(model => new Promise(resolve => {
+      setTimeout(() => resolve(reply(model, [{ type: "text", text: scoredReply("What next?") }])), 29_999);
+    }));
+    const prediction = runtime.predictNextMessage("first");
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(await prediction).toEqual({ text: "What next?" });
+    expect(complete).toHaveBeenCalledOnce();
+  });
+
   it.each(["new turn", "dispose", "timeout"])("aborts on %s even if the provider ignores the signal", async reason => {
     const { runtime, complete } = fixture();
     await runtime.prompt("One", undefined, "first");
@@ -158,7 +171,11 @@ describe("live next-message prediction", () => {
     } else if (reason === "dispose") {
       await runtime.dispose();
       cleanups.delete(runtime);
-    } else await vi.advanceTimersByTimeAsync(10_000);
+    } else {
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+    }
     expect(signal?.aborted).toBe(true);
     expect(await prediction).toEqual({ text: "" });
     finish();

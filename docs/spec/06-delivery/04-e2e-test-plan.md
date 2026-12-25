@@ -3364,6 +3364,9 @@ on the required platform, retain its status and identify validation still needed
   short normalized draft and at most three attempts per rolling minute.
   Only the draft text should appear at 0.8. Repeat with 0.799, missing or invalid
   scores and plain text: no suggestion, no new saved line and no retry.
+- **Prediction timeout**: Accept a valid suggestion delayed for 15 seconds.
+  Hold another sample for 30 seconds: cancel it, ignore any late result and
+  make no retry. A new turn must still cancel the pending sample immediately.
 - **Provider hooks**: With a no-op request hook, verify one extra prediction
   request and no replay of the hook. With a replacement, nested in-place edit
   or handler error, verify the main reply still completes and no sample runs.

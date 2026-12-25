@@ -8,7 +8,7 @@ import type { RuntimeProviderConfig } from "./provider-binding.js";
 import { mergeProviderHeaders } from "./provider-headers.js";
 import { omitThinkingModel } from "./thinking-level.js";
 
-const TIMEOUT_MS = 10_000;
+const TIMEOUT_MS = 30_000;
 const MIN_CONFIDENCE = 0.8;
 const PREDICTION_PROMPT = [
   "Predict the next message the user is likely to type, in their own language and tone, grounded in the latest reply.",
