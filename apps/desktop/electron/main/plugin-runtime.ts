@@ -440,7 +440,10 @@ export type PluginHostServices = DesktopSessionScopeServices & {
     cdp: (method: string, params?: unknown, sessionId?: string) => Promise<unknown>;
     automation: (input: unknown, sessionId?: string) => Promise<unknown>;
   };
-  onPluginUnload?: (pluginId: string) => void;
+  onPluginUnload?: (pluginId: string, wasLoaded: boolean) => void;
+  /** Only for the shipped predictor, not a general plugin completion capability. */
+  tabPredictionPath?: string;
+  predictNextMessage?: (input: { sessionId: string; turnId: string; prompt?: string }) => Promise<{ text: string }>;
   listModels?: () => Promise<PluginModelInfo[]>;
   getSessionContext?: (sessionId: string, stripToolName?: string) => Promise<PluginLlmContext>;
   complete?: (input: PluginCompleteInput & {
@@ -1942,7 +1945,7 @@ export class PluginRuntime {
       this.devPlugins.delete(pluginId);
     }
     await this.services.closePanel(pluginId);
-    this.services.onPluginUnload?.(pluginId);
+    this.services.onPluginUnload?.(pluginId, !!loaded);
     if (loaded) {
       this.services.audit?.({ pluginId, api: "plugin.unload", ok: true, ts: Date.now() });
     }
@@ -2909,6 +2912,8 @@ export class PluginRuntime {
         this.assertPermission(loaded, "ui.wallpaper");
         if (!this.services.wallpapers) throw apiError("UNSUPPORTED", "wallpaper rendering is unavailable");
         return this.services.wallpapers.clear(pluginId);
+      case "composer.predictNextMessage":
+        return this.predictNextMessage(loaded, args[0]);
       case "agent.complete": {
         return this.runAgentComplete(loaded, (args[0] ?? {}) as PluginCompleteInput);
       }
@@ -4145,6 +4150,72 @@ export class PluginRuntime {
     return context;
   }
 
+  private assertBundledPredictor(loaded: LoadedPlugin): void {
+    const id = loaded.manifest.id;
+    const { tabPredictionPath } = this.services;
+    if (id !== "pi.tab-prediction" || loaded.development || !tabPredictionPath ||
+        realpathSync(loaded.path) !== realpathSync(tabPredictionPath)) {
+      throw apiError("PERMISSION_DENIED", "Only the bundled predictor may sample a turn");
+    }
+    this.assertPermission(loaded, "agent.complete");
+    this.assertPermission(loaded, "session.read.all");
+    this.assertPermission(loaded, "composer.suggest");
+  }
+
+  /** Read settings only for the same visible session throughout authorization. */
+  private async predictionSettings(loaded: LoadedPlugin, sessionId: string) {
+    const { visibleSession } = this.services;
+    const target = visibleSession?.snapshot();
+    const id = loaded.manifest.id;
+    if (!visibleSession || !target || target.sessionId !== sessionId) return;
+    const current = () => this.loaded.get(id) === loaded && !loaded.disposing &&
+      this.services.isPluginActiveInProject?.(id) && visibleSession.snapshot() === target;
+    if (!current() || await visibleSession.getActive(id) !== target || !current()) return;
+    const settings = await this.hostApi(loaded).plugin.getSettings();
+    if (current() && settings.sessionPredictionsEnabled === true) return { settings, current, target, visibleSession };
+  }
+
+  async canRestorePrediction(): Promise<boolean> {
+    const loaded = this.loaded.get("pi.tab-prediction");
+    const target = this.services.visibleSession?.snapshot();
+    if (!loaded || !target) return false;
+    try {
+      this.assertBundledPredictor(loaded);
+      const access = await this.predictionSettings(loaded, target.sessionId);
+      return !!access?.current();
+    } catch {
+      this.services.audit?.({ pluginId: loaded.manifest.id, api: "composer.restorePrediction", ok: false, ts: Date.now() });
+      return false;
+    }
+  }
+
+  private async predictNextMessage(loaded: LoadedPlugin, input: unknown): Promise<{ text: string }> {
+    this.assertBundledPredictor(loaded);
+    const id = loaded.manifest.id;
+    const { predictNextMessage } = this.services;
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw apiError("INVALID_PARAMS", "Expected a turn");
+    const { sessionId, turnId } = input as Record<string, unknown>;
+    if (typeof sessionId !== "string" || !sessionId.trim() || sessionId.length > MAX_SESSION_ID_CHARS ||
+        typeof turnId !== "string" || !turnId.trim() || turnId.length > MAX_SESSION_ID_CHARS) {
+      throw apiError("INVALID_PARAMS", "Expected sessionId and turnId");
+    }
+    const empty = { text: "" };
+    if (!predictNextMessage) return empty;
+    const access = await this.predictionSettings(loaded, sessionId);
+    if (!access?.current() || this.completeRateExceeded(id)) return empty;
+    const { settings, current, target, visibleSession } = access;
+    const prompt = typeof settings.predictionPrompt === "string" ? settings.predictionPrompt.trim().slice(0, 8000) : "";
+    try {
+      const result = await predictNextMessage({ sessionId, turnId, ...(prompt ? { prompt } : {}) });
+      if (!result?.text || !current() || await visibleSession.getActive(id) !== target || !current()) return empty;
+      return { text: composerSuggestionText(result.text) };
+    } catch {
+      // Provider errors may include private message bodies.
+      this.services.audit?.({ pluginId: id, api: "composer.predictNextMessage", ok: false, ts: Date.now() });
+      return empty;
+    }
+  }
+
   private async runAgentComplete(
     loaded: LoadedPlugin,
     input: PluginCompleteInput,
@@ -4791,7 +4862,13 @@ export class PluginRuntime {
     }
     const text = composerSuggestionText(raw.text);
     if (!text) throw apiError("INVALID_PARAMS", "text must contain at least one visible character");
-    const ttlMs = composerSuggestionTtl(raw.ttlMs);
+    let ttlMs: number | null = composerSuggestionTtl(raw.ttlMs);
+    if (loaded.manifest.id === "pi.tab-prediction" && turnId && raw.ttlMs === undefined) {
+      this.assertBundledPredictor(loaded);
+      const access = await this.predictionSettings(loaded, sessionId);
+      if (!access?.current()) return { shown: false, reason: "session-not-visible" };
+      ttlMs = null;
+    }
     // A plugin scoped to another project is not part of this conversation, so
     // it does not get to write into the composer the user is looking at.
     if (!this.services.isPluginActiveInProject?.(loaded.manifest.id)) {

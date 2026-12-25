@@ -33,7 +33,7 @@ export type CompactionRequestSnapshot = {
   options: Pick<SimpleStreamOptions, "cacheRetention" | "sessionId" | "reasoning" | "thinkingBudgets">;
 };
 
-function modelIdentity(model: Model<Api>): string {
+export function modelIdentity(model: Model<Api>): string {
   return JSON.stringify([model.provider, model.api, model.id, model.baseUrl, model.reasoning]);
 }
 
@@ -99,6 +99,38 @@ async function summaryTemplate(preparation: CompactionPreparation, model: Model<
   return captured;
 }
 
+export function matchesRequestSource(snapshot: CompactionRequestSnapshot, messages: Context["messages"]): boolean {
+  const source = snapshot.sourceMessages;
+  return source.length > 0 && source.length <= messages.length &&
+    source.every((message, i) => isDeepStrictEqual(message, messages[i]));
+}
+
+export function requestBranchFits(
+  snapshot: CompactionRequestSnapshot, context: Context, maxTokens: number, contextWindow: number,
+): boolean {
+  // A finite positive measurement belongs to this exact captured request:
+  // it already includes its system/tools and old images. Estimate ONLY the
+  // appended boundary delta and request suffix in that case, not the old
+  // image allowance again. This does not change the configured context window.
+  // Without trusted usage, conservatively estimate the complete request.
+  const measuredInput = snapshot.inputTokens;
+  const hasMeasuredInput = typeof measuredInput === "number" &&
+    Number.isFinite(measuredInput) && measuredInput > 0;
+  const estimatedContext: Context = hasMeasuredInput
+    ? { messages: context.messages.slice(snapshot.context.messages.length) }
+    : context;
+  const { length, nonAscii } = imageContextJsonSize(estimatedContext);
+  const imageCount = estimatedContext.messages.reduce((count, message) => count +
+    (Array.isArray(message.content) ? message.content.filter((block) => block.type === "image").length : 0), 0);
+  // Newly appended images have no measured cost yet: keep their full byte
+  // estimate and conservative per-image allowance, including without usage.
+  const estimatedInput = (hasMeasuredInput ? measuredInput : 0) + Math.max(
+    estimateTextSizeTokens({ length, nonAscii }) + imageCount * 16_384,
+    estimatedContext.messages.reduce((total, message) => total + estimateTokens(message), 0),
+  );
+  return Number.isFinite(contextWindow) && maxTokens > 0 && estimatedInput + maxTokens + 2_048 < contextWindow;
+}
+
 export async function planCachedSummary(input: {
   snapshot?: CompactionRequestSnapshot;
   model: Model<Api>;
@@ -115,8 +147,7 @@ export async function planCachedSummary(input: {
   if (snapshot.identity !== modelIdentity(input.model)) return { fallbackReason: "model_mismatch" };
   if (snapshot.options.cacheRetention === "none") return { fallbackReason: "cache_disabled" };
   const source = snapshot.sourceMessages;
-  if (!source.length || source.length > messages.length ||
-      !source.every((message, i) => isDeepStrictEqual(message, messages[i]))) {
+  if (!matchesRequestSource(snapshot, messages)) {
     // Validate durable ownership against unreduced lineage, never against the
     // shortened tool/thinking payload. Unknown extension rewrites fail closed.
     return { fallbackReason: "snapshot_prefix_mismatch" };
@@ -138,28 +169,7 @@ export async function planCachedSummary(input: {
     ],
   };
   const maxTokens = template.options.maxTokens ?? input.model.maxTokens;
-  // A finite positive measurement belongs to this exact captured request:
-  // it already includes its system/tools and old images. Estimate ONLY the
-  // appended boundary delta and summary suffix in that case, not the old
-  // image allowance again. This does not change the configured context window.
-  // Without trusted usage, conservatively estimate the complete request.
-  const measuredInput = snapshot.inputTokens;
-  const hasMeasuredInput = typeof measuredInput === "number" &&
-    Number.isFinite(measuredInput) && measuredInput > 0;
-  const estimatedContext: Context = hasMeasuredInput
-    ? { messages: context.messages.slice(snapshot.context.messages.length) }
-    : context;
-  const { length, nonAscii } = imageContextJsonSize(estimatedContext);
-  const imageCount = estimatedContext.messages.reduce((count, message) => count +
-    (Array.isArray(message.content) ? message.content.filter((block) => block.type === "image").length : 0), 0);
-  // Newly appended images have no measured cost yet: keep their full byte
-  // estimate and conservative per-image allowance, including without usage.
-  const estimatedInput = (hasMeasuredInput ? measuredInput : 0) + Math.max(
-    estimateTextSizeTokens({ length, nonAscii }) + imageCount * 16_384,
-    estimatedContext.messages.reduce((total, message) => total + estimateTokens(message), 0),
-  );
-  if (!Number.isFinite(input.contextWindow) || maxTokens <= 0 ||
-      estimatedInput + maxTokens + 2_048 >= input.contextWindow) {
+  if (!requestBranchFits(snapshot, context, maxTokens, input.contextWindow)) {
     return { fallbackReason: "insufficient_capacity" };
   }
   return { plan: {

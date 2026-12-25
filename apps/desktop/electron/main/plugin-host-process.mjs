@@ -260,6 +260,10 @@ function buildApi() {
     // answers whether it went on screen, so a plugin never has to guess before
     // spending another completion.
     composer: {
+      // Private bundled integration. Main verifies the installation, grants and settings.
+      ...(pluginId === "pi.tab-prediction" ? {
+        predictNextMessage: (input) => call("composer.predictNextMessage", [input]),
+      } : {}),
       suggest: (input) => call("composer.suggest", [input ?? {}]),
       clearSuggestion: (input) => call("composer.clearSuggestion", [input ?? {}]),
     },

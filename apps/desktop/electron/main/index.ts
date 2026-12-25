@@ -408,7 +408,7 @@ const wallpaperEngine = new WallpaperEngineService(() => {
   sendToRenderer(IPC.event.pluginChanged, { reason: "wallpaper" });
 });
 const pluginServices = createPluginServices({
-  dataDir,
+  dataDir, getSidecar: () => state.sidecar,
   logger,
   getMainWindow: () => state.mainWindow,
   getHost: () => state.host,

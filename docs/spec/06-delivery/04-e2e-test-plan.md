@@ -3360,6 +3360,14 @@ on the required platform, retain its status and identify validation still needed
 - **Steps**: Verify fresh defaults are off; enable the plugin and predictions;
   complete a turn in the visible native session. Observe the empty composer,
   accept with Tab, edit and send explicitly. Repeat and dismiss with Escape.
+  Trigger rapid turns, model errors, a missing snapshot and missing grants.
+- **Sampling**: No call before fresh session-context opt-in (including upgrades
+  from the excerpt setting). The same provider receives the effective main
+  request prefix, tools and retained history beyond six messages, followed by
+  the latest answer once and prediction instructions. Verify no tool execution,
+  extra turn, transcript event or prediction content in the next user request.
+  No stale-turn, failed or missing-snapshot fallback. Verify abstention, a single
+  short normalized draft and at most three attempts per rolling minute.
 - **Expected**: In the personal assistant, a single-line suggestion keeps the
   empty editor's compact height at wide and narrow widths. Prediction and draft
   share padding and line height; accepting short or wrapped text does not resize
@@ -3368,8 +3376,12 @@ on the required platform, retain its status and identify validation still needed
   without ellipsis or horizontal clipping. The composer grows to its normal
   height limit, with the remaining text reachable by scrolling. Acceptance
   preserves the complete text and composer height and only fills the draft;
-  no send until explicit action. Typing, attachments, IME/autocomplete, new turns, expiry,
-  session/project switches and plugin disable prevent stale acceptance.
+  no send until explicit action. Stage and save an image, wait beyond the old
+  timeout, switch to a session containing text and back, then restart. Restore
+  the same prediction only after authorization, without a new model call. Tab
+  preserves the image. Typing then erasing, Escape, a new turn, deletion or
+  disabling clears it. IME/autocomplete retain priority. Ordinary plugin offers
+  still expire and are blocked by attachments.
 - **Isolation**: Ungranted or out-of-project plugins cannot read the conversation;
   reads omit tools, reasoning and attachments. A → B → A invalidates pending reads.
   Only main-window IPC can report visibility/answer; reload, crash and teardown

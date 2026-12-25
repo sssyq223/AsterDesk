@@ -1,9 +1,9 @@
-import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import type { SessionSummary } from "@asterdesk/shared";
 import { api } from "../../../../lib/api";
 import { useAppStore } from "../../../../stores/app-store";
-import { composerSuggestion, type ComposerDraftHandle } from "../plugins/suggestion-bridge";
+import { allowsReferences, composerSuggestion, type ComposerDraftHandle } from "../plugins/suggestion-bridge";
 import type { ComposerDraftController } from "./useComposerDraft";
 
 export type SuggestionSource = {
@@ -34,8 +34,11 @@ const snapshot = () => composerSuggestion.get();
  */
 const serverSnapshot = (): null => null;
 
-function reportSession(input: { sessionId: string; modelKey?: string } | null) {
-  void api.pluginComposerActiveSession(input).catch(() => {
+function reportSession(input: { sessionId: string; modelKey?: string } | null, handle?: ComposerDraftHandle) {
+  const restore = handle && composerSuggestion.hasSaved(handle);
+  void api.pluginComposerActiveSession(input && restore ? { ...input, restorePrediction: true } : input).then(reply => {
+    if (handle && restore && reply?.restorePrediction) composerSuggestion.restore(handle);
+  }).catch(() => {
     console.warn("Could not update the visible plugin composer session");
   });
 }
@@ -49,9 +52,13 @@ function visibleChat(state: ReturnType<typeof useAppStore.getState>) {
 export function useComposerSuggestion(
   source: SuggestionSource | undefined,
   blocked: boolean,
+  pasting: boolean,
 ): ComposerSuggestionView | null {
   const { t } = useTranslation();
   const visible = useAppStore(visibleChat);
+  // The plugin catalog may finish starting after the first composer mount.
+  const ready = useAppStore(state => state.plugins?.some(plugin =>
+    plugin.id === "pi.tab-prediction" && plugin.enabled && plugin.status === "ready"));
   const session = source?.session;
   const draft = source?.draft;
   const sessionId = session && session.id === visible && draft?.referenceSessionId === visible &&
@@ -61,9 +68,11 @@ export function useComposerSuggestion(
     ? session.providerId + "/" + session.modelId
     : undefined;
   const latest = useRef(source);
+  const pasteInProgress = useRef(pasting);
   const registered = useRef<ComposerDraftHandle | null>(null);
   useLayoutEffect(() => {
     latest.current = source;
+    pasteInProgress.current = pasting;
   });
 
   useLayoutEffect(() => {
@@ -74,12 +83,14 @@ export function useComposerSuggestion(
       !editor.closest('[hidden], [inert], [aria-hidden="true"]') &&
       editor.checkVisibility({ visibilityProperty: true });
     const handle: ComposerDraftHandle = {
+      modelKey,
       read() {
         const current = latest.current?.draft;
         if (!current || current.composing || current.referenceSessionId !== sessionId ||
           visibleChat(useAppStore.getState()) !== sessionId || !visibleEditor()) return null;
         return {
           sessionId,
+          pasting: pasteInProgress.current,
           // Imperative paste can update the ref before the next DOM paint.
           text: current.valueRef.current || current.readLiveDraft(),
           references: current.fileReferencesRef.current.filter((ref) => ref.sessionId === sessionId),
@@ -106,7 +117,7 @@ export function useComposerSuggestion(
       if (unregister) return;
       registered.current = handle;
       unregister = composerSuggestion.register(handle);
-      reportSession({ sessionId, ...(modelKey ? { modelKey } : {}) });
+      reportSession({ sessionId, ...(modelKey ? { modelKey } : {}) }, handle);
     };
     sync();
     document.addEventListener("visibilitychange", sync);
@@ -114,15 +125,17 @@ export function useComposerSuggestion(
       document.removeEventListener("visibilitychange", sync);
       release();
     };
-  }, [sessionId, modelKey]);
+  }, [sessionId, modelKey, ready]);
 
-  useLayoutEffect(() => {
+  // The parent restores the incoming editor in its layout effect. A child
+  // layout effect would publish the departing draft under the new session.
+  useEffect(() => {
     if (registered.current) composerSuggestion.publish(registered.current);
-  }, [draft?.value, draft?.activeFileReferences, draft?.composing]);
+  }, [draft?.value, draft?.activeFileReferences, draft?.composing, pasting]);
 
   const suggestion = useSyncExternalStore(subscribe, snapshot, serverSnapshot);
-  if (!sessionId || !draft || draft.composing || draft.value || draft.activeFileReferences.length ||
-      suggestion?.sessionId !== sessionId) return null;
+  if (!sessionId || !draft || draft.composing || draft.value || suggestion?.sessionId !== sessionId ||
+      !allowsReferences(suggestion.expiresAt, draft.activeFileReferences, pasting)) return null;
   return {
     text: suggestion.text,
     hint: t("chat.suggestionHint"),

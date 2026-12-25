@@ -48,7 +48,7 @@ function resolveHostBinary(): string {
  * directory) to `<resources>/plugins`, and a source checkout reaches the same
  * trees relatively.
  */
-function resolveBuiltinPluginsDirs(): string[] {
+export function resolveBuiltinPluginsDirs(): string[] {
   const candidates = [
     join(process.resourcesPath || "", "plugins"),
     join(__dirname, "../../resources/plugins"),

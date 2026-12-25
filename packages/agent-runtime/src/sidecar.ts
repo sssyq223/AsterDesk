@@ -625,6 +625,13 @@ async function handle(method: string, params: any, admitted?: () => void): Promi
         String(params.args ?? ""),
       );
     }
+    case "agent.predictNextMessage": {
+      const { sessionId, turnId, prompt } = params;
+      if (typeof sessionId !== "string" || !sessionId.trim() || typeof turnId !== "string" || !turnId.trim() ||
+          (prompt !== undefined && (typeof prompt !== "string" || prompt.length > 8_000)) ||
+          startingSessions.has(sessionId)) return { text: "" };
+      return runtimes.get(sessionId)?.predictNextMessage(turnId, prompt) ?? { text: "" };
+    }
     case "agent.getStatus": {
       const sessionId = String(params.sessionId);
       if (sessionId.startsWith(NATIVE_PI_SESSION_PREFIX)) {

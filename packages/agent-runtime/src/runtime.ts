@@ -229,6 +229,7 @@ import {
   openCodeEndpointFromProvider,
   withOpenCodeSessionHeaders,
 } from "./opencode-session-headers.js";
+import { NextMessagePrediction } from "./next-message-prediction.js";
 import { captureCompactionRequest, type CompactionRequestSnapshot } from "./compaction-cache.js";
 import { resolveContextImage, retainCompactionImages } from "./compaction-images.js";
 import {
@@ -1929,6 +1930,7 @@ export class DesktopAgentRuntime {
   private terminatingToolCalls = new Set<string>();
   private fullEntries: MessageEntry[];
   private activeCompaction?: ContextCompactionRecord;
+  private readonly prediction = new NextMessagePrediction();
   private lastCompactionRequest?: CompactionRequestSnapshot;
   private compactionRequestLineage?: { source: ReturnType<typeof convertToLlm>; sent: ReturnType<typeof convertToLlm> };
   private compactionEnabled: boolean;
@@ -2081,6 +2083,7 @@ export class DesktopAgentRuntime {
     this.fastMode = opts.fastMode === true;
     this.host = opts.host;
     this.hostCloseUnsubscribe = this.host.onClose?.(() => {
+      this.prediction.invalidate();
       this.assistantHistory?.clear();
       for (const wait of this.instructionWaits) wait.abort();
       this.cleanupActiveToolProgress();
@@ -2271,6 +2274,7 @@ export class DesktopAgentRuntime {
         const projected = this.assistantHistory?.project(context) ?? context;
         if (projected !== context) this.lastCompactionRequest = undefined;
         const capturedRequest = this.lastCompactionRequest;
+        this.prediction.capture(capturedRequest, hookedOptions);
         const stream = createProviderRetryStream(
           m,
           projected,
@@ -2404,6 +2408,7 @@ export class DesktopAgentRuntime {
       this.setPlanningState(planningState, details);
       return;
     }
+    this.prediction.invalidate();
     this.assistantHistory?.clear();
     this.mode = mode;
     this.activeDeferredToolNames.clear();
@@ -2684,6 +2689,7 @@ export class DesktopAgentRuntime {
   /** Apply the resolved next-turn priority switch on a reused runtime. */
   setFastMode(enabled: boolean): void {
     if (this.disposed) throw new Error("runtime disposed");
+    if (enabled !== this.fastMode) this.prediction.invalidate();
     this.fastMode = enabled;
   }
 
@@ -2835,6 +2841,7 @@ export class DesktopAgentRuntime {
       this.contextUsageIdentityRevision++;
       this.contextUsageDisplay = { contextUsageState: this.activeCompaction ? "awaiting" : "estimated" };
     }
+    this.prediction.invalidate();
     this.compactionRevision++;
     this.contextCompaction.invalidate();
     this.provider = provider;
@@ -2921,6 +2928,7 @@ export class DesktopAgentRuntime {
       modelRegistry: runtime.extensionModelRegistry(),
       getThinkingLevel: () => agentThinkingLevel(runtime.thinkingLevel),
       setThinkingLevel: (level) => {
+        runtime.prediction.invalidate();
         runtime.thinkingLevel = clampThinkingLevel(runtime.provider, level as ThinkingLevel);
       },
       isIdle: () => !runtime.agent.state.isStreaming,
@@ -7799,6 +7807,7 @@ export class DesktopAgentRuntime {
         errorCode: "AGENT_BUSY",
       });
     }
+    this.prediction.invalidate();
     try {
       const ok = await this.runCompaction("manual", false);
       if (!ok) {
@@ -8703,12 +8712,29 @@ export class DesktopAgentRuntime {
   /** Run-scoped identity, not the latest steering user or an assistant stop. */
   private imageRetentionRun?: { captureFirstUser: boolean; userId?: string };
 
+  /** A completed live turn only. Never start an Agent loop or enter the turn queue. */
+  async predictNextMessage(turnId: string, prompt?: string): Promise<{ text: string }> {
+    if (!turnId || turnId !== this.turnId || this.disposed || this.runCancelled || this.turnHadError ||
+        this.activeRun || this.agent.state.isStreaming || this.agentActivity || this.compactionInProgress ||
+        this.delegationLifecycle.settlement || this.extensionRunner?.hasHandlers("before_provider_request")) {
+      // A payload-rewriting extension may have changed the actual prefix after capture.
+      return { text: "" };
+    }
+    return this.prediction.sample({
+      sessionId: this.sessionId, provider: this.provider, models: this.models, model: this.model,
+      omitThinking: this.thinkingLevel === "omit", extensionHeaders: this.extensionProviderHeaders,
+      messages: () => this.projectMessagesForLlm(this.liveSessionContext().messages),
+      onPayload: enableParallelToolCalls, prompt,
+    });
+  }
+
   /** Track the entire run, including retry sleeps, tools and delegate waits. */
   private async trackRun(start: () => Promise<{ turnId: string }>): Promise<{ turnId: string }> {
     if (this.activeRun || this.delegationLifecycle.settlement) {
       throw Object.assign(new Error("session already has an active turn"), { errorCode: "AGENT_BUSY" });
     }
     if (this.disposed) throw new Error("runtime disposed");
+    this.prediction.invalidate();
     this.delegationLifecycle.begin();
     this.imageRetentionRun = { captureFirstUser: false };
     const run = start();
@@ -9299,6 +9325,7 @@ export class DesktopAgentRuntime {
     return { requested: true };
   }
   async abort(): Promise<void> {
+    this.prediction.invalidate();
     this.delegationLifecycle.close();
 
     this.acceptingSteering = false;
