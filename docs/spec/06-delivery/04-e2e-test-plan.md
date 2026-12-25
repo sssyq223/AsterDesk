@@ -3024,6 +3024,8 @@ on the required platform, retain its status and identify validation still needed
   then delete B; revisit the remaining sessions and the home composer if it is
   available. 6) Type in A, open Settings (or Plugins), then return to chat.
   7) Hide the app window and show it again with an unsent draft in A.
+  8) Attach an image and a file in A, then restart. Erase the restored
+  text and restart again. Repeat with failed and successful submissions.
 - **Expected**: B initially shows an empty composer, A restores its original
   unsent prompt, and the new session starts empty rather than inheriting A or
   B. Each session keeps only its own draft (including file-reference chips)
@@ -3032,7 +3034,9 @@ on the required platform, retain its status and identify validation still needed
   sessions, successful completion clears only the submitting session's draft
   and never clears the destination composer. The draft in A is still present
   after the Settings/Plugins round-trip and after the window is hidden and
-  shown (D301).
+  shown (D301). Only session text survives restart. Attachments and the
+  unassigned home draft do not. Erased or successfully submitted text stays
+  gone; a failed send restores its text unless the user entered newer input.
 - **Specs linked**: `04-ux/09-interaction-patterns.md`
 - **Acceptance**: C (session isolation and composer input)
 - **Milestone**: M2
@@ -3400,8 +3404,14 @@ on the required platform, retain its status and identify validation still needed
 - **Background**: Start A, switch to B before the answer, then repeat with the
   switch during sampling. B keeps its own draft and suggestion. Return to A
   after delivery or restart: show the saved result after authorization without
-  resampling. Repeat with a new turn, revoked project access, changed model or
-  typed-and-erased text in A: no late suggestion.
+  resampling, even after typing and erasing in A. Repeat with a new turn,
+  revoked project access or changed model: no late suggestion.
+- **Draft visibility**: Type then erase before delivery, across delivery and
+  after display. Show the same prediction only when text is empty and IME
+  composition has ended. Do not sample again or overwrite text. Repeat with
+  a late prediction behind two characters and restart: the characters return
+  first; erasing reveals the same prediction only after authorization. Clear a
+  hidden prediction with a new turn or opt-out; erasing cannot bring it back.
 - **Expected**: In the personal assistant, a single-line suggestion keeps the
   empty editor's compact height at wide and narrow widths. Prediction and draft
   share padding and line height; accepting short or wrapped text does not resize
@@ -3413,7 +3423,7 @@ on the required platform, retain its status and identify validation still needed
   no send until explicit action. Stage and save an image, wait beyond the old
   timeout, switch to a session containing text and back, then restart. Restore
   the same prediction only after authorization, without a new model call. Tab
-  preserves the image. Typing then erasing, Escape, a new turn, deletion or
+  preserves the image. Acceptance, Escape, a new turn, deletion or
   disabling clears it. IME/autocomplete retain priority. Ordinary plugin offers
   still expire and are blocked by attachments.
 - **Isolation**: Ungranted or out-of-project plugins cannot read the conversation;

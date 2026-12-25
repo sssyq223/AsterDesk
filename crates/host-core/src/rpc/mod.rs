@@ -1195,9 +1195,9 @@ fn resolve_tool_workspace(
     state: &AppState,
     session_id: &str,
 ) -> Result<Option<String>, JsonRpcError> {
-    match sessions::get_session(&state.db, session_id) {
-        Ok(Some(detail)) => {
-            if let Some(project_path) = detail.summary.project_path {
+    match sessions::get_session_summary(&state.db, session_id) {
+        Ok(Some(summary)) => {
+            if let Some(project_path) = summary.project_path {
                 return Ok(Some(project_path));
             }
             let scratch = scratch::session_dir(&state.data_dir, session_id)
@@ -1300,9 +1300,9 @@ fn requires_external_path_permission(
 /// global workspace. The active permission mode continues to govern explicit
 /// paths outside that root; `auto` therefore retains full-computer access.
 fn resolve_plan_workspace(state: &AppState, session_id: &str) -> Result<PathBuf, JsonRpcError> {
-    match sessions::get_session(&state.db, session_id) {
-        Ok(Some(detail)) => {
-            if let Some(project_path) = detail.summary.project_path {
+    match sessions::get_session_summary(&state.db, session_id) {
+        Ok(Some(summary)) => {
+            if let Some(project_path) = summary.project_path {
                 return Ok(PathBuf::from(project_path));
             }
             let scratch = scratch::session_dir(&state.data_dir, session_id)
@@ -8976,6 +8976,68 @@ mod tests {
         };
         assert!(super::write_stdout_message(&mut writer, "hello").is_ok());
         assert_eq!(writer.bytes, b"hello");
+    }
+
+    #[tokio::test]
+    async fn tool_workspace_without_transcript_allows_only_local_reads_by_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        fs::create_dir_all(&project).unwrap();
+        fs::write(project.join("note.txt"), "hello").unwrap();
+        let mut app = AppState::open(dir.path()).unwrap();
+        app.handshook = true;
+        let session = sessions::create_session(
+            &app.db,
+            None,
+            Some("agent".into()),
+            None,
+            None,
+            Some(project.to_string_lossy().into_owned()),
+        )
+        .unwrap();
+        // A directory at the transcript path makes any attempt to load history fail.
+        let path = crate::transcripts::transcript_path(app.db.data_dir(), &session.id).unwrap();
+        fs::create_dir_all(path).unwrap();
+        let state = Arc::new(Mutex::new(app));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        for (target, external) in [
+            (project.join("note.txt"), false),
+            (dir.path().join("outside.txt"), true),
+        ] {
+            let result = handle_request(
+                state.clone(),
+                "permissions.evaluate",
+                json!({"sessionId": session.id, "toolName": "Read", "args": {"path": target}}),
+                tx.clone(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(result["externalPathPermission"], external);
+        }
+        let result = handle_request(
+            state,
+            "tools.execute",
+            json!({
+                "sessionId": session.id, "toolCallId": "local-read", "toolName": "Read",
+                "args": {"path": "note.txt"}, "mode": "agent"
+            }),
+            tx,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result["ok"], true);
+    }
+
+    #[test]
+    fn plan_workspace_without_transcript_uses_the_session_scratch_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = AppState::open(dir.path()).unwrap();
+        let session = sessions::create_session(&app.db, None, None, None, None, None).unwrap();
+        let path = crate::transcripts::transcript_path(app.db.data_dir(), &session.id).unwrap();
+        fs::create_dir_all(path).unwrap();
+        let root = resolve_plan_workspace(&app, &session.id).unwrap();
+        assert_eq!(root, dir.path().join("scratch").join(&session.id));
+        assert!(root.is_dir());
     }
 
     #[test]

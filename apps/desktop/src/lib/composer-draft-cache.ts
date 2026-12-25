@@ -1,13 +1,13 @@
 import type { ComposerDraftSnapshot } from "./composer-smart-stop";
 
 /**
- * Renderer-memory composer drafts (D301).
+ * Session-scoped composer drafts (D301).
  *
  * The cache is module-scoped rather than a Composer `useRef` so a remount —
  * empty-home ↔ docked, chat ↔ Settings/Plugins, or the window hiding and
  * showing — restores the same session slot instead of starting empty.
- * Nothing here is written to disk; a full renderer reload still starts blank,
- * matching the in-memory contract in the component spec.
+ * Only plain session text survives renderer reload. The home slot, attachment
+ * references and their editor placeholders never enter local storage.
  */
 export const HOME_DRAFT_KEY = "__home__";
 
@@ -21,6 +21,45 @@ export type ComposerDraftFileInput = {
 };
 
 const cache = new Map<string, ComposerDraftSnapshot>();
+// A deleted session id is never reused. Ignore late editor cleanup and failed-send restores.
+const deletedSessions = new Set<string>();
+const STORAGE_PREFIX = "pi.desktop.composerDraft.v1:";
+const MAX_SAVED_LENGTH = 256 * 1024;
+// editor.ts reserves the BMP private-use area for file chips.
+const placeholders = /[\ue000-\uf8ff\ufffc]/gu;
+
+function validDraftText(text: string): boolean {
+  return text.length > 0 && text.length <= MAX_SAVED_LENGTH &&
+    !/(?![\t\n\r])[\p{Cc}\p{Zl}\p{Zp}]/u.test(text);
+}
+
+function withStorage<T>(key: string, action: (storage: Storage, name: string) => T): T | undefined {
+  if (!key || key === HOME_DRAFT_KEY || typeof window === "undefined") return;
+  try {
+    const storage = window.localStorage;
+    if (storage) return action(storage, STORAGE_PREFIX + key);
+  } catch {
+    // Never include draft contents, session ids or storage exception details.
+    console.warn("Composer draft storage unavailable");
+  }
+}
+
+function saveDraftText(key: string, text: string): void {
+  withStorage(key, (storage, name) => {
+    const plain = text.replace(placeholders, "");
+    if (!validDraftText(plain)) {
+      storage.removeItem(name);
+      return;
+    }
+    try {
+      storage.setItem(name, plain);
+    } catch (error) {
+      // On quota failure, keep the live draft but never restore an obsolete one.
+      storage.removeItem(name);
+      throw error;
+    }
+  });
+}
 
 export function draftKeyForSession(sessionId: string | null | undefined): string {
   return sessionId ?? HOME_DRAFT_KEY;
@@ -52,14 +91,30 @@ export function snapshotComposerDraft(
 }
 
 export function readComposerDraft(key: string): ComposerDraftSnapshot | undefined {
-  return cache.get(key);
+  if (deletedSessions.has(key)) return;
+  const live = cache.get(key);
+  if (live) return live;
+  return withStorage(key, (storage, name) => {
+    const text = storage.getItem(name);
+    if (text === null) return;
+    if (!validDraftText(text) || text.replace(placeholders, "") !== text) {
+      storage.removeItem(name);
+      return;
+    }
+    const snapshot = { text, fileReferences: [] };
+    cache.set(key, snapshot);
+    return snapshot;
+  });
 }
 
 export function writeComposerDraft(
   key: string,
   snapshot: ComposerDraftSnapshot,
 ): void {
+  if (deletedSessions.has(key)) return;
+  const changed = cache.get(key)?.text !== snapshot.text;
   cache.set(key, snapshot);
+  if (changed) saveDraftText(key, snapshot.text);
 }
 
 export function captureComposerDraft(
@@ -68,12 +123,21 @@ export function captureComposerDraft(
   fileReferences: readonly ComposerDraftFileInput[],
 ): ComposerDraftSnapshot {
   const snapshot = snapshotComposerDraft(text, fileReferences, key);
-  cache.set(key, snapshot);
+  writeComposerDraft(key, snapshot);
   return snapshot;
 }
 
 export function deleteComposerDraft(key: string): void {
   cache.delete(key);
+  withStorage(key, (storage, name) => storage.removeItem(name));
+}
+
+/** Confirmed session removal, unlike a reversible clear on submit. */
+export function forgetSessionDraft(sessionId: string): void {
+  if (!sessionId || sessionId === HOME_DRAFT_KEY) return;
+  deletedSessions.add(sessionId);
+  if (scheduledHomeAdoptSessionId === sessionId) scheduledHomeAdoptSessionId = null;
+  deleteComposerDraft(sessionId);
 }
 
 /**
@@ -100,7 +164,7 @@ export function adoptHomeDraftForSession(sessionId: string): void {
   cache.delete(HOME_DRAFT_KEY);
   if (!home) return;
   if (!home.text && home.fileReferences.length === 0) return;
-  cache.set(sessionId, {
+  writeComposerDraft(sessionId, {
     text: home.text,
     fileReferences: home.fileReferences.map((reference) => ({ ...reference })),
   });
@@ -119,6 +183,7 @@ export function flushScheduledHomeDraftAdopt(sessionId: string): void {
 }
 
 export function pruneComposerDrafts(keep: Iterable<string>): void {
+  // The sidebar can be partial. Only confirmed deletions remove saved drafts.
   const retain = new Set(keep);
   for (const key of cache.keys()) {
     if (!retain.has(key)) cache.delete(key);
@@ -128,5 +193,6 @@ export function pruneComposerDrafts(keep: Iterable<string>): void {
 /** Test-only: drop every slot so cases cannot leak into one another. */
 export function resetComposerDraftCache(): void {
   cache.clear();
+  deletedSessions.clear();
   scheduledHomeAdoptSessionId = null;
 }

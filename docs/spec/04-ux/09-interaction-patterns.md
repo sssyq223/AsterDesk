@@ -430,7 +430,10 @@ may be retained while exactly one workspace supplies the visible shell context.
   has its own draft slot. Creating a new session does not copy another slot. A
   completed send clears only the draft belonging to the session that submitted
   it, even if the user switches sessions while the request is in flight;
-  deleted sessions cannot retain drafts.
+  confirmed deletion drops the saved draft. On restart restore session text
+  only, not attachments or the unassigned home draft. A nonempty draft hides
+  any saved Tab prediction; erasing the last character reveals it once the
+  host authorizes it. Restoring or erasing text never requests a new sample.
 - Every tool call resolves `workspaceRoot` from the originating durable
   session, not from the currently selected project tab. Background completion
   refreshes the matching row without redirecting the active conversation.

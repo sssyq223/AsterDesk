@@ -89,11 +89,12 @@ export function useComposerSuggestion(
       modelKey,
       read() {
         const current = latest.current?.draft;
-        if (!current || current.composing || current.referenceSessionId !== sessionId ||
+        if (!current || current.referenceSessionId !== sessionId ||
           visibleChat(useAppStore.getState()) !== sessionId || !visibleEditor()) return null;
         return {
           sessionId,
           revision: current.editRevision.current,
+          composing: current.composing,
           pasting: pasteInProgress.current,
           // Imperative paste can update the ref before the next DOM paint.
           text: current.valueRef.current || current.readLiveDraft(),

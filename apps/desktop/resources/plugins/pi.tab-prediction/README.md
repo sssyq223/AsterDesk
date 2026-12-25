@@ -20,8 +20,10 @@ The plugin receives only suggestion text. The sample cannot run tools or change
 the conversation. Missing or stale snapshots, an abstention or a failed
 request produce no draft. Each session keeps its last suggestion locally across
 switches and restarts, without a timer. Pasting an image keeps it visible. Tab
-fills the draft without sending and preserves staged images. Typing or Escape
-dismisses it. A new turn, session deletion or disabling predictions clears it.
+fills the draft without sending and preserves staged images. Typing hides a
+suggestion, even if it arrives while you type. Erase all text to reveal it
+without another model request. Accepting, pressing Escape, starting a new
+turn, deleting the session or disabling predictions clears it.
 Leaving a chat before its reply or prediction finishes does not cancel the
 sample. Its result stays with that chat and never fills another chat's editor.
 Restoring the saved line does not make another model request.

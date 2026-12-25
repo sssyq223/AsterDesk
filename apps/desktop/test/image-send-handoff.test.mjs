@@ -83,6 +83,7 @@ function submitFixture({ running = true, paste = null, pending = false, queued =
   react: { useState: value => [value, () => {}], useRef: value => ({ current: value }) },
   '@asterdesk/shared': shared,
   '../../../../stores/app-store': { useAppStore: { getState: () => state } },
+  '../../../../lib/assistant-reply-quote': { getAssistantReplyQuote: () => null },
   '../../../../lib/composer-draft-cache': { draftKeyForSession: id => id ?? '__home__' },
   '../../../../lib/referenced-image-cache': { loadReferencedImage: (...args) => { loads.push(args); return image.promise; } },
   '../image-attachments': { isImageReference: ref => ref.kind === 'image' },

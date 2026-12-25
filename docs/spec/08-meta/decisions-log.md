@@ -3487,6 +3487,15 @@ D193, and D194.
 
 ## 2026-09-05 — Composer drafts survive remounts and window switches (D301)
 
+**2026-12-26 amendment** — Supersedes the memory-only rule below for session
+text. Retain the live snapshot in memory, but mirror plain text (up to
+262,144 UTF-16 code units) in renderer local storage under
+`pi.desktop.composerDraft.v1:<sessionId>`. Exclude the unassigned home slot,
+file/image metadata and chip placeholders. Unavailable storage or unsupported
+text falls back to memory. Clear on erase, submit or confirmed removal; restore
+on failed submit without replacing newer input. A partial session list is not
+a deletion receipt. No host transcript, plugin API or database changes.
+
 - Composer drafts stay in renderer memory per session, but the cache is now a
   module-level map rather than a `useRef` inside one Composer instance. Home
   and docked composers still remount when the empty state toggles, and
