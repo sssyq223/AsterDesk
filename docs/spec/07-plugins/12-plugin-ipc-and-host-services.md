@@ -91,6 +91,18 @@ ordinary panel and destroys both on lifecycle cleanup.
   The plugin list projects optional `uiSlots` from live ready plugins only.
 - `commandPalette/listRecent`
 
+### Composer transforms
+
+`asterdesk/plugin/composerTransform` is a shell-only invoke. Its request is
+`{ pluginId, runtimeId, sessionId, id, text, modelKey? }`; success returns
+plain text. Only a ready, granted instance contributes localized actions in
+`PluginSummary.composerTransforms`. Main checks the selected local session,
+top-level sender, project, current workspace, live instance, declaration and
+grant before dispatch and again after awaiting a reply. A reselection or
+scope change invalidates outstanding replies even if the same IDs return.
+Routing IDs never enter the callback. The session publication channel is
+shared with context cards; neither permission implies the other.
+
 ### Session context cards
 
 - `plugin/session/active` selects or clears a local session in the main window

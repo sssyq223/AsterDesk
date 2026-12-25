@@ -223,6 +223,7 @@ export type PluginCapability =
   | "panel"
   | "views"
   | "commands"
+  | "composerTransform"
   | "tools"
   | "skills"
   | "themes"
@@ -308,7 +309,17 @@ export type HostUiSlot = {
   tone?: "neutral" | "success" | "warning" | "error";
 };
 
+/** Host-resolved labels bound to the currently loaded plugin instance. */
+export type PluginComposerTransformMeta = {
+  pluginId: string;
+  id: string;
+  title: string;
+  undoTitle?: string;
+  runtimeId: string;
+};
+
 export type PluginSummary = {
+  composerTransforms?: PluginComposerTransformMeta[];
   uiSlots?: HostUiSlot[];
   /** Hint for the renderer to request host-validated cards for the active session. */
   hasContextCards?: boolean;

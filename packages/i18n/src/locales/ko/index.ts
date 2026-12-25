@@ -453,6 +453,10 @@ export const ko = {
     editQueuedPromptBusy: "대기 중인 메시지를 편집하려면 먼저 입력란을 비우세요",
     enhancePrompt: "프롬프트 개선",
     enhancingPrompt: "개선 중…",
+    transformMenu: "플러그인 초안 작업",
+    transformBusy: "{{plugin}} 플러그인으로 초안 수정 중…",
+    transformUndo: "초안 변경 취소",
+    transformFailed: "{{plugin}} 플러그인이 초안을 수정하지 못했습니다. 원문은 그대로 유지됩니다.",
     undoEnhancement: "개선 취소",
     enhancementFailed: "프롬프트 개선 실패",
     enhancementTimeout:
@@ -2297,6 +2301,7 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
     installCopyFailed: "설치 세부 정보를 복사하지 못했습니다",
     contributeGuide: "기여 방법",
     capabilities: {
+      composerTransform: "초안 작업",
       panel: "패널",
       views: "작업 패널 화면",
       commands: "명령",
@@ -2344,6 +2349,7 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
       "provider.register": "모델 목록에 프로바이더 추가",
       "desktop.control": "데스크톱 제어",
       "models.list": "인증된 모델 목록 표시",
+      "composer.transform": "초안 텍스트 수정",
       "composer.suggest": "작성기에 제안 표시",
       "session.read.all": "현재 대화 읽기",
       "session.read": "모델에 전송되는 현재 대화 읽기",
@@ -2393,6 +2399,7 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
       "desktop.control":
         "플러그인이 검토된 AsterDesk 제어 카탈로그를 호출할 수 있습니다. 파괴적 작업에는 여전히 confirm=true가 필요하며 MCP bearer token은 노출되지 않습니다.",
       "models.list": "로그인한 모델을 볼 수 있지만 키는 받지 않습니다.",
+      "composer.transform": "초안 작업을 선택할 때만 이 플러그인이 초안 텍스트와 선택한 모델의 ID(있는 경우)를 받습니다. 텍스트를 바꿀 수 있지만 이 권한으로 메시지를 보내거나 첨부 파일을 읽을 수는 없습니다.",
       "composer.suggest": "초안이 비어 있는 동안 작성기 자리 표시자에 무시할 수 있는 한 줄을 표시하도록 허용합니다. Tab을 눌러야만 초안에 들어가며, 플러그인이 대신 전송할 수 없고 입력을 시작하면 사라집니다.",
       "session.read.all": "도구 호출 외에도 현재 대화의 최근 사용자 및 어시스턴트 메시지를 읽을 수 있습니다.",
       "session.read":

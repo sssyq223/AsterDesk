@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Plugins can now offer explicit, undoable draft rewrites in local chats.
+  Granting suggestions alone does not let a plugin read the draft.
+
 - Plugins can show session-specific progress, lists and actions in native
   context cards with a separate permission. No page scripts are needed.
 

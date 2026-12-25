@@ -1,3 +1,4 @@
+import { label, record } from "./ui-label.js";
 import type { PluginLocalizedString } from "./index.js";
 
 type Label = string | PluginLocalizedString;
@@ -16,21 +17,6 @@ export type PluginUiSlot = {
 
 const invalid = "invalid contributes.uiSlots";
 const slotFields = ["id", "slot", "position", "title", "order", "command", "items", "tone"];
-const encoder = new TextEncoder();
-
-function record(value: unknown, allowed?: string[]): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value) &&
-    (!allowed || Object.keys(value).every(key => allowed.includes(key)));
-}
-
-function text(value: unknown): boolean {
-  return typeof value === "string" && value.length <= 128 && Boolean(value.trim()) &&
-    !/[\u0000-\u001f\u007f]/u.test(value) && encoder.encode(value).length <= 128;
-}
-
-function label(value: unknown): boolean {
-  return text(value) || (record(value, ["en", "zh-CN"]) && text(value.en) && text(value["zh-CN"]));
-}
 
 /** Check untrusted manifest data even when called before full manifest validation. */
 export function validateUiSlots(manifest: unknown): string | undefined {

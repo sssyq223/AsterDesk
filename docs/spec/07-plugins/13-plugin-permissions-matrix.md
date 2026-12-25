@@ -45,6 +45,7 @@ Provide a permission–capability–risk–default-policy reference table for re
 | `session.read` | high | `pi.session.getLlmContext` | Confirm at install | In-flight tool session only; compaction-aware projection (D019 / D336) |
 | `session.import` | high | `pi.session.import`, `pi.session.importBatch` | Confirm at install | Imports only into the calling plugin's declared session sources; bounded and rate-limited |
 | `session.read.all` | high | `pi.session.getActive`, visible native `pi.session.listMessages` | Confirm at enable | Only the visible conversation in the plugin project scope; up to six text excerpts of 400 characters, no arbitrary history browsing |
+| `composer.transform` | medium | `contributes.composerTransforms`, `onComposerTransform` | Confirm at enable | Receives draft text and optional model key only on an explicit click. No send, history or attachment access. |
 | `composer.suggest` | medium | `pi.composer.suggest`, `pi.composer.clearSuggestion` | Confirm at enable | Offers one dismissible suggestion; acceptance edits the draft, never sends it |
 | `session.read.own` | medium | `pi.session.list`, `pi.session.get`, `pi.session.listMessages` | Confirm at install | Reads only sessions imported by the calling plugin; no cross-plugin access |
 | `session.update.own` | medium | `pi.session.rename` | Confirm at install | Renames only the calling plugin's active imported sessions |
@@ -155,6 +156,7 @@ so "Modify the files it lists" is followed by the list.
 | `session.read` | Read the current conversation sent to the model | 读取当前发给模型的对话 |
 | `session.import` | Import bounded session history into your declared sources | 导入受限的会话历史到已声明的数据源 |
 | `session.read.all` | Read recent text in the visible conversation | 读取当前可见会话的最近正文 |
+| `composer.transform` | Rewrite a draft on request | 按需改写草稿 |
 | `composer.suggest` | Offer a Composer suggestion | 在输入框提供建议 |
 | `session.read.own` | Read sessions imported by this plugin | 读取此插件导入的会话 |
 | `session.update.own` | Rename sessions imported by this plugin | 重命名此插件导入的会话 |

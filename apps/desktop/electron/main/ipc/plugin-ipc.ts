@@ -1,3 +1,4 @@
+import { composerTransformMetadata } from "../plugin-composer-transforms";
 import { dialog } from "electron";
 import { LIVE_VOICE_PLUGIN_ID } from "../../shared/live-voice-plugin";
 import type { LiveCallService } from "../live-voice/call-service";
@@ -30,6 +31,7 @@ export type PluginIpcDependencies = {
   liveVoice: Pick<LiveCallService, "setVoicePlugin">;
   refreshTaskProgress?: () => Promise<void>;
   invalidateCardScope: (pluginId: string) => void;
+  getUpdaterLocale: () => string;
 };
 
 /** Register plugin lifecycle, settings and installation channels. */
@@ -47,6 +49,7 @@ export function registerPluginIpc({
   liveVoice,
   refreshTaskProgress,
   invalidateCardScope,
+  getUpdaterLocale,
 }: PluginIpcDependencies): void {
   let host: HostProcess | null = null;
   // A list requested before a mutation must never restore revoked microphone access.
@@ -173,7 +176,9 @@ export function registerPluginIpc({
         loaded.permissions.has("ui.contextCards") && loaded.manifest.contributes?.contextCards?.length;
       const staleScope = scopeAtStart !== scopeRevision || revision < latestScopeList;
       const scope = staleScope ? pluginScopes.get(plugin.id) ?? plugin.scope : plugin.scope;
-      return { ...plugin, scope, uiSlots, hasContextCards: hasContextCards ? true : undefined };
+      const composerTransforms = loaded?.manifest.contributes?.composerTransforms?.length
+        ? composerTransformMetadata(loaded, getUpdaterLocale()) : undefined;
+      return { ...plugin, scope, uiSlots, composerTransforms, hasContextCards: hasContextCards ? true : undefined };
     });
     return { ...result, plugins: entries };
   });

@@ -267,6 +267,35 @@ The panel does not receive the global `pi` object. It receives only
 
 ## 6. Add capabilities
 
+### Rewrite a draft on request
+
+Add these fields to a plugin manifest with a JavaScript entry:
+
+```json
+{
+  "permissions": ["composer.transform"],
+  "contributes": {
+    "composerTransforms": [
+      { "id": "trim", "title": "Trim whitespace", "undoTitle": "Restore spacing" }
+    ]
+  }
+}
+```
+
+Export this hook from the CommonJS entry module:
+
+```js
+exports.onComposerTransform = ({ id, text }) => {
+  return id === "trim" ? text.trim() : text;
+};
+```
+
+The user explicitly chooses your action in a local chat. Only then does the
+plugin receive the draft, action ID and optional model key. Return nonblank
+plain text (at most 100,000 UTF-16 code units). Never log drafts. The host
+replaces the draft only while it is current; the user can undo or send it.
+This does not subscribe to typing or enable `pi.composer.suggest`.
+
 ### Show a session context card
 
 Add these fields to a plugin manifest with a JavaScript entry point:

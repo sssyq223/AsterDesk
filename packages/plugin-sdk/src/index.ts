@@ -1,5 +1,10 @@
 import { isValidBusTopic, isValidBusTopicPattern } from "./bus-topics.js";
 import {
+  validateComposerTransforms,
+  type PluginComposerTransformContrib,
+  type PluginComposerTransformInput,
+} from "./composer-transforms.js";
+import {
   validateContextCardDeclarations,
   type PluginContextCardContrib,
   type PluginContextCardHooks,
@@ -143,6 +148,8 @@ export type PluginManifest = {
     views?: PluginViewContrib[];
     /** Host-rendered rows for the selected local session. Requires ui.contextCards. */
     contextCards?: PluginContextCardContrib[];
+    /** Explicit draft rewrites. Requires composer.transform. */
+    composerTransforms?: PluginComposerTransformContrib[];
     /** External session namespaces this plugin may import and own. */
     sessionSources?: PluginSessionSourceContrib[];
     /**
@@ -1375,6 +1382,8 @@ export type PluginHostApi = {
 export type PluginModule = PluginContextCardHooks & {
   onLoad?: () => Promise<void> | void;
   onUnload?: () => Promise<void> | void;
+  /** Return replacement text for an explicitly invoked composer action. */
+  onComposerTransform?: (input: PluginComposerTransformInput) => string | Promise<string>;
   /** Optional fixed-channel operations for an isolated plugin panel. */
   onPanelInvoke?: (channel: string, payload: unknown) => Promise<unknown> | unknown;
 };
@@ -1410,6 +1419,7 @@ export const PLUGIN_PERMISSIONS = [
   "session.read",
   "session.import",
   "composer.suggest",
+  "composer.transform",
   "session.read.all",
   "session.read.own",
   "session.update.own",
@@ -1564,6 +1574,17 @@ export function validateManifest(raw: unknown, options: {
     return { ok: false, error: contributesError };
   }
   if (
+    m.contributes?.composerTransforms?.length &&
+    (!Array.isArray(m.permissions) ||
+      m.permissions.some(p => typeof p !== "string") ||
+      !m.permissions.includes("composer.transform"))
+  ) {
+    return {
+      ok: false,
+      error: "contributes.composerTransforms requires the composer.transform permission",
+    };
+  }
+  if (
     m.contributes?.contextCards?.length &&
     !(Array.isArray(m.permissions) && m.permissions.includes("ui.contextCards"))
   ) {
@@ -1638,6 +1659,8 @@ export function validateContributions(
   if (slotsError) return slotsError;
   const cardsError = validateContextCardDeclarations(contributes.contextCards);
   if (cardsError) return cardsError;
+  const transformsError = validateComposerTransforms(contributes.composerTransforms);
+  if (transformsError) return transformsError;
   const shortcuts = contributes.globalShortcuts ?? [];
   if (!Array.isArray(shortcuts)) return "contributes.globalShortcuts must be an array";
   if (shortcuts.length > MAX_GLOBAL_SHORTCUTS_PER_PLUGIN) {
@@ -2155,6 +2178,7 @@ export function pluginThemeId(pluginId: string, themeId: string): string {
 }
 
 export { validateUiSlots, type PluginUiSlot };
+export type { PluginComposerTransformContrib, PluginComposerTransformInput };
 export * from "./context-cards.js";
 export {
   parseSkillFrontmatter,

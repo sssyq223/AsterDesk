@@ -276,6 +276,7 @@ export const IPC = {
     pluginSettingsSet: "asterdesk/plugin/settings/set",
     pluginComposerActiveSession: "asterdesk/plugin/composer/activeSession",
     pluginComposerSuggestionResult: "asterdesk/plugin/composer/suggestionResult",
+    pluginComposerTransform: "asterdesk/plugin/composerTransform",
     pluginOpenPanel: "asterdesk/plugin/openPanel",
     pluginOpenSettings: "asterdesk/plugin/openSettings",
     pluginLauncherToggle: "asterdesk/pluginLauncher/toggle",

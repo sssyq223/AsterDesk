@@ -453,6 +453,10 @@ export const tr = {
     editQueuedPromptBusy: "Bu sıradaki iletiyi düzenlemeden önce giriş alanını temizle",
     enhancePrompt: "İstemi iyileştir",
     enhancingPrompt: "İyileştiriliyor…",
+    transformMenu: "Eklenti taslak işlemleri",
+    transformBusy: "{{plugin}} taslağı düzenliyor…",
+    transformUndo: "Taslak değişikliğini geri al",
+    transformFailed: "{{plugin}} taslağı düzenleyemedi. Metniniz değişmedi.",
     undoEnhancement: "İyileştirmeyi geri al",
     enhancementFailed: "İstem iyileştirilemedi",
     enhancementTimeout:
@@ -2297,6 +2301,7 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
     installCopyFailed: "Kurulum ayrıntıları kopyalanamadı",
     contributeGuide: "Nasıl katkıda bulunulur",
     capabilities: {
+      composerTransform: "Taslak işlemleri",
       panel: "Panel",
       views: "Çalışma paneli görünümleri",
       commands: "Komutlar",
@@ -2344,6 +2349,7 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       "provider.register": "Model listesine servis ekle",
       "desktop.control": "Masaüstünü kontrol et",
       "models.list": "Kimliği doğrulanmış modelleri listele",
+      "composer.transform": "Taslak metnini düzenle",
       "composer.suggest": "Oluşturucuda öneri sun",
       "session.read.all": "Görünür konuşmayı oku",
       "session.read": "Modele gönderilen geçerli konuşmayı oku",
@@ -2393,6 +2399,7 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       "desktop.control":
         "Eklentinin incelenmiş AsterDesk denetim kataloğunu çağırmasını sağlar. Yıkıcı işlemler yine confirm=true gerektirir; MCP bearer token eklentiye verilmez.",
       "models.list": "Oturum açtığınız modelleri görebilir. Anahtar almaz.",
+      "composer.transform": "Bu eklenti yalnızca bir taslak işlemi seçtiğinizde taslak metnini ve varsa seçili modelin kimliğini alır. Metni değiştirebilir ancak bu izinle mesaj gönderemez veya ekleri okuyamaz.",
       "composer.suggest": "Taslak boşken Oluşturucu yer tutucusunda yok sayılabilir tek bir satır göstermesine izin verir. Satır yalnızca Tab ile taslağa girer, eklenti onu kendi gönderemez ve yazmaya başlayınca kaybolur.",
       "session.read.all": "Araç çağrıları dışında da görünür konuşmadaki son kullanıcı ve asistan metinlerini okuyabilir.",
       "session.read":

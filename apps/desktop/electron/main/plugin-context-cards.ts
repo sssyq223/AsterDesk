@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { parseContextCardItems, resolvePluginLocalizedString } from "@asterdesk/plugin-sdk";
 import { type ContextCardActionRequest, type ContextCardGroup } from "@asterdesk/shared";
+import { scopeVersion } from "./plugin-session-access";
 import type { PluginRuntime } from "./plugin-runtime";
 
 type SelectedSession = { id: string; projectPath: string | null; };
@@ -29,14 +30,6 @@ export const localId = (id: unknown): id is string => typeof id === "string" &&
   /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(id) && !/^(?:remote|remote-project|native-pi):/.test(id);
 const error = (errorCode: string, message: string) => Object.assign(new Error(message), { errorCode });
 const stale = () => error("NOT_FOUND", "Context card action is no longer available");
-
-// A scope change need not reload the child. Switching away and back must not
-// revive an older snapshot. Weak keys avoid retaining disposed processes.
-const scopeVersions = new WeakMap<Loaded, number>();
-const scopeVersion = (plugin: Loaded) => scopeVersions.get(plugin) ?? 0;
-export function invalidateContextCardScope(plugin: Loaded | undefined): void {
-  if (plugin) scopeVersions.set(plugin, scopeVersion(plugin) + 1);
-}
 
 function actionRequest(input: unknown): input is ContextCardActionRequest {
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;

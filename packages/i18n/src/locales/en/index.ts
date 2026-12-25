@@ -620,6 +620,10 @@ export const en = {
     editQueuedPromptBusy: "Clear the input before editing this queued message",
     enhancePrompt: "Enhance prompt",
     enhancingPrompt: "Enhancing…",
+    transformMenu: "Plugin draft actions",
+    transformBusy: "Transforming draft with {{plugin}}…",
+    transformUndo: "Undo draft change",
+    transformFailed: "{{plugin}} couldn’t transform the draft. Your text is unchanged.",
     undoEnhancement: "Undo enhancement",
     enhancementFailed: "Prompt enhancement failed",
     enhancementTimeout:
@@ -2555,6 +2559,7 @@ importConfirm: "Imported extensions run inside the agent process with the same a
     installCopyFailed: "Couldn't copy the install details",
     contributeGuide: "How to contribute",
     capabilities: {
+      composerTransform: "Draft actions",
       panel: "Panel",
       views: "Work panel views",
       commands: "Commands",
@@ -2602,6 +2607,7 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       "provider.register": "Add providers to the model list",
       "desktop.control": "Control the desktop",
       "models.list": "List authenticated models",
+      "composer.transform": "Transform draft text",
       "composer.suggest": "Offer a suggestion in the Composer",
       "session.read.all": "Read the visible conversation",
       "session.read": "Read the current conversation sent to the model",
@@ -2652,6 +2658,7 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       "desktop.control":
         "Lets the plugin invoke the reviewed AsterDesk control catalog. Destructive operations still require confirm=true; the MCP bearer token is never exposed.",
       "models.list": "Can see which models you have signed in for. It does not receive keys.",
+      "composer.transform": "Only when you choose a draft action, this plugin receives the draft text and selected model ID, if available. It can replace the text but cannot send the message or read attachments through this permission.",
       "composer.suggest":
         "Lets this plugin show one dismissible line in the Composer's placeholder while the draft is empty. The line enters the draft only when you press Tab, can never be sent by the plugin, and disappears as soon as you type.",
       "session.read.all": "Can read recent user and assistant text in the current conversation, including outside a tool call.",

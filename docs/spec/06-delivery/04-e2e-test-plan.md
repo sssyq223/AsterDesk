@@ -4222,6 +4222,19 @@ on the required platform, retain its status and identify validation still needed
 - **Milestone**: M4
 - **Status**: Draft
 
+#### UP-COMPOSER-TRANSFORMS: Explicit local draft rewrites
+
+1. Load the guide's transform with consent. Type in a local chat. No plugin
+   call occurs until the user invokes the named action. Verify only action
+   ID, text and optional model key reach the plugin, never attachments.
+2. Check editable output, no send, one-step undo and an unchanged ordinary
+   send path. Verify an empty-composer suggestion can still be accepted.
+3. Delay the callback. Edit, switch sessions, change scope or reload the
+   plugin before resolving. No stale result may replace the live draft.
+4. Reject an undeclared action, another frame, oversized input, a thrown
+   callback and invalid output. The original draft remains usable. A
+   suggestion-only plugin cannot invoke or advertise a transform.
+
 #### UP-CONTEXT-CARDS: Session-scoped plugin cards
 
 Load the example from the plugin development guide with `ui.contextCards`.

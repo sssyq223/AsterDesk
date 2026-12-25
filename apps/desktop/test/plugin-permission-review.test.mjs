@@ -38,6 +38,7 @@ const { code: ipcCode } = await transformWithEsbuild(pluginIpcSrc, "plugin-ipc.t
   loader: "ts", format: "cjs", target: "node22",
 });
 const dependencies = {
+  "../plugin-composer-transforms": await import("../electron/main/plugin-composer-transforms.ts"),
   electron: { dialog: {} },
   "@asterdesk/shared": shared,
   "../../shared/live-voice-plugin": await import("../electron/shared/live-voice-plugin.ts"),

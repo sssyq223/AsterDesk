@@ -21,6 +21,7 @@ Each ADR includes:
 | ID | Title | Status |
 |---|---|---|
 | browser-tab-audio-control | [User-owned browser tab audio control](browser-tab-audio-control.md) | Accepted |
+| plugin-composer-transform | [User-invoked composer transforms](plugin-composer-transform.md) | Accepted |
 | plugin-context-cards | [Session-scoped plugin context cards](plugin-context-cards.md) | Accepted |
 | plugin-host-ui-slots | [Host-rendered plugin controls](plugin-host-ui-slots.md) | Accepted |
 | plugin-composer-suggestion | [Permission-gated composer suggestions and visible conversation excerpts](plugin-composer-suggestion.md) | Accepted |

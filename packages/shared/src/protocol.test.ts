@@ -28,6 +28,13 @@ import {
   type ToolsOutputParams,
 } from "./index.js";
 
+describe("Plugin composer transform channel", () => {
+  it("allows an explicit draft rewrite request", () => {
+    expect(IPC.invoke.pluginComposerTransform).toBe("asterdesk/plugin/composerTransform");
+    expect(IPC_WHITELIST.has(IPC.invoke.pluginComposerTransform)).toBe(true);
+  });
+});
+
 describe("Plugin context card channels", () => {
   it("allows reads, actions, active session updates and invalidation", () => {
     const channels = [

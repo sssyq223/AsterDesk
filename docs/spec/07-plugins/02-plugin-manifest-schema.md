@@ -203,11 +203,20 @@ requires `ui.contextCards`. Each group has a unique `id` matching
   and `rowStyle`: `compact`, `collaboration`, `fileChange`, `activity`,
   `checklist` or `keyValue`. Unknown fields are rejected.
 
+### 3.5 Composer transforms
+
+`contributes.composerTransforms` is an optional array of at most 32 entries.
+A nonempty array requires `composer.transform`. Each action declares a unique
+`id` matching `[A-Za-z][A-Za-z0-9_-]{0,63}`, a `title` and optionally `undoTitle`. Labels
+are nonblank strings or `{ en, "zh-CN" }` with at most 128 UTF-8 bytes per value.
+No command, script or send hook may be supplied in the declaration.
+
 ## 4. contributes
 
 ```ts
 type PluginContributes = {
  commands?: PluginCommandContrib[];
+ composerTransforms?: PluginComposerTransformContrib[];
  contextCards?: PluginContextCardContrib[];
  uiSlots?: PluginUiSlot[];
  agentTools?: PluginAgentToolContrib[];

@@ -1,13 +1,15 @@
 import type { IpcMainInvokeEvent, WebFrameMain } from "electron";
 import { IPC } from "@asterdesk/shared";
-import { createPluginContextCards, invalidateContextCardScope, localId } from "../plugin-context-cards";
+import { runSelectedTransform } from "../plugin-composer-transforms";
+import { invalidatePluginSessionScope } from "../plugin-session-access";
+import { createPluginContextCards, localId } from "../plugin-context-cards";
 import type { PluginUiIpcDependencies } from "./plugin-ui-ipc";
 
 type Dependencies = Pick<PluginUiIpcDependencies,
   "registrar" | "plugins" | "currentWorkspacePath" | "pluginActiveInProject" | "getUpdaterLocale">;
 
 function denied(): never {
-  throw Object.assign(new Error("Context cards require the current shell frame"), { errorCode: "PERMISSION_DENIED" });
+  throw Object.assign(new Error("Session controls require the current shell frame"), { errorCode: "PERMISSION_DENIED" });
 }
 
 /** Only the shell publishes selection. Neither a read nor a plugin refresh may select a session. */
@@ -25,11 +27,14 @@ export function registerPluginContextCardsIpc({ registrar, plugins, currentWorks
     if (!frame || frame !== event.sender.mainFrame || frame.url !== event.sender.getURL()) denied();
     return frame;
   };
+  const transforms = new Map<string, AbortController>();
   let detach: (() => void) | undefined;
   function clear() {
     detach?.();
     detach = undefined;
     selected = null;
+    for (const pending of transforms.values()) pending.abort();
+    transforms.clear();
     cards.selectionChanged();
   }
   // Publication is synchronous and ordered on a single renderer IPC channel.
@@ -64,5 +69,12 @@ export function registerPluginContextCardsIpc({ registrar, plugins, currentWorks
     if (shellFrame(event) !== selection()?.frame) denied();
     await cards.act(request);
   });
-  return (pluginId: string) => invalidateContextCardScope(plugins.getLoaded(pluginId));
+  registrar.handleWithEvent(IPC.invoke.pluginComposerTransform, async (event, input: unknown) => {
+    if (shellFrame(event) !== selection()?.frame) denied();
+    return runSelectedTransform({ plugins, selection, currentWorkspacePath, pluginActiveInProject, transforms }, input);
+  });
+  return (pluginId: string) => {
+    transforms.get(pluginId)?.abort();
+    invalidatePluginSessionScope(plugins.getLoaded(pluginId));
+  };
 }

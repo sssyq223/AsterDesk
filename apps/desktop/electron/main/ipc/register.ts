@@ -450,6 +450,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     registrar, plugins, currentWorkspacePath, pluginActiveInProject, getUpdaterLocale,
   });
   registerPluginIpc({
+    getUpdaterLocale,
     invalidateCardScope,
     registrar,
     getHost,

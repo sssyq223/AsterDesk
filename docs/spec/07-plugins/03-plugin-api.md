@@ -197,6 +197,17 @@ The handle stays in the plugin process. Built-in protocol ids `openai_audio`
 and `openai_chat_audio` are reserved. HTTP plans are executed by the host with
 the bound provider key and must stay on that origin.
 
+### User-invoked composer transforms
+
+Declare `composer.transform` and `contributes.composerTransforms`. A click
+in a local chat invokes `onComposerTransform({ id, text, modelKey? })` for
+that action. Return a string or a promise of a string. Input and result must
+contain non-whitespace and be at most 100,000 UTF-16 code units. The host
+passes no attachments, transcript, project path or session ID. Text pasted
+into the draft is part of the string. The result is editable and undoable,
+never automatically sent. A failure, invalid output or a stale result leaves
+the current draft alone. `composer.suggest` remains independent.
+
 ### Session context cards
 
 Export `onContextCardItems({ id, sessionId, locale })` to return at most

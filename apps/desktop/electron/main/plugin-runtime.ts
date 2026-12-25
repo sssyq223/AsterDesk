@@ -65,6 +65,7 @@ import {
   type PluginNotificationPermission,
   type PluginServiceContrib,
   type PluginSettingContrib,
+  type PluginComposerTransformInput,
   type PluginComposerSuggestInput,
   type PluginComposerSuggestResult,
   type PluginComposerClearSuggestionInput,
@@ -586,6 +587,7 @@ const PLUGIN_SHUTDOWN_HOOK_TIMEOUT_MS = 1_500;
 const PLUGIN_DISPOSE_ALL_TIMEOUT_MS = 3_000;
 /** Command palette invocations are user-facing; fail fast. */
 const PLUGIN_COMMAND_TIMEOUT_MS = 30_000;
+const PLUGIN_COMPOSER_TRANSFORM_TIMEOUT_MS = 30_000;
 /** Kept under host-core's 120s tool budget so the plugin-side error wins. */
 const PLUGIN_TOOL_TIMEOUT_MS = 110_000;
 /** Side completions sit under the plugin tool budget (ADR 0174). */
@@ -710,7 +712,8 @@ type PendingCall = {
 type LoadedPlugin = {
   /** Identifies this load only; never sent to the plugin or persisted. */
   readonly runtimeId: string;
-  readonly cardLifetime: AbortController;
+  readonly hookLifetime: AbortController;
+  transforming?: boolean;
   manifest: PluginManifest;
   path: string;
   development: boolean;
@@ -957,6 +960,10 @@ function composerSuggestionText(value: unknown): string {
   if (typeof value !== "string") return "";
   const line = value.replace(/\s+/g, " ").trim();
   return [...line].slice(0, PLUGIN_COMPOSER_SUGGESTION_MAX_CHARS).join("").trim();
+}
+
+function validTransformText(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 100_000 && !!value.trim();
 }
 
 /** The requested lifetime, clamped into the range the SDK publishes. */
@@ -1612,13 +1619,67 @@ export class PluginRuntime {
     const payload = action
       ? { id, sessionId, locale, action: input.action, ...(input.itemId !== undefined && { itemId: input.itemId }) }
       : { id, sessionId, locale };
-    const lifetime = loaded.cardLifetime.signal;
+    const lifetime = loaded.hookLifetime.signal;
     return this.sendToChild(
       loaded,
       { t: "call", method: action ? "contextCards.action" : "contextCards.items", payload },
       action ? 3000 : 1200,
       signal ? AbortSignal.any([signal, lifetime]) : lifetime,
     );
+  }
+
+  /** A user-selected draft hook, never a panel channel or a plugin-callable host API. */
+  async runComposerTransform(
+    input: PluginComposerTransformInput & { pluginId: string; runtimeId: string },
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const { pluginId, runtimeId, id, text, modelKey } = input ?? {};
+    if (!validTransformText(text) || (modelKey !== undefined &&
+        (typeof modelKey !== "string" || modelKey.length > 512 || !modelKey.trim()))) {
+      throw apiError("INVALID_ARGUMENT", "Invalid composer transform input");
+    }
+    const loaded = this.loaded.get(pluginId);
+    if (!loaded || !runtimeId) {
+      throw apiError("PERMISSION_DENIED", "Composer transform plugin is unavailable");
+    }
+    const checkAccess = () => {
+      if (!loaded.ready || loaded.disposing || !loaded.child || this.loaded.get(pluginId) !== loaded ||
+          loaded.runtimeId !== runtimeId || loaded.manifest.id !== pluginId) {
+        throw apiError("PERMISSION_DENIED", "Composer transform plugin is unavailable");
+      }
+      this.assertPermission(loaded, "composer.transform");
+      if (!loaded.manifest.contributes?.composerTransforms?.some(entry => entry.id === id)) {
+        throw apiError("INVALID_ARGUMENT", "A declared composer transform is required");
+      }
+    };
+    checkAccess();
+    if (loaded.transforming) throw apiError("CONFLICT", "Composer transform already running");
+    const payload = { id, text, ...(modelKey !== undefined && { modelKey }) };
+    const lifetime = loaded.hookLifetime.signal;
+    loaded.transforming = true;
+    try {
+      const result = await this.sendToChild(
+        loaded,
+        { t: "call", method: "composer.transform", payload },
+        PLUGIN_COMPOSER_TRANSFORM_TIMEOUT_MS,
+        signal ? AbortSignal.any([signal, lifetime]) : lifetime,
+      );
+      checkAccess();
+      if (signal?.aborted) throw apiError("ABORTED", "Composer transform cancelled");
+      if (!validTransformText(result)) throw apiError("PLUGIN_INVALID_RESULT", "Invalid composer transform result");
+      this.services.audit?.({ pluginId, api: "composer.transform", ok: true, transformId: id, ts: Date.now() });
+      return result;
+    } catch (error) {
+      // Neither a transport error nor a plugin-provided error may echo the draft.
+      const code = (error as PluginApiError)?.code;
+      const errorCode = signal?.aborted ? "ABORTED" : code && [
+        "TIMEOUT", "PLUGIN_UNLOADED", "PLUGIN_CRASHED", "PERMISSION_DENIED", "PLUGIN_INVALID_RESULT", "CONFLICT",
+      ].includes(code) ? code : "PLUGIN_CALL_FAILED";
+      this.services.audit?.({ pluginId, api: "composer.transform", ok: false, transformId: id, errorCode, ts: Date.now() });
+      throw apiError(errorCode, "Composer transform failed");
+    } finally {
+      loaded.transforming = false;
+    }
   }
 
   getLoaded(pluginId: string): LoadedPlugin | undefined {
@@ -1870,7 +1931,7 @@ export class PluginRuntime {
 
     const loaded: LoadedPlugin = {
       runtimeId: randomUUID(),
-      cardLifetime: new AbortController(),
+      hookLifetime: new AbortController(),
       manifest,
       path: pluginPath,
       development: options.development ?? this.devPlugins.has(manifest.id),
@@ -1953,7 +2014,7 @@ export class PluginRuntime {
     const loaded = this.loaded.get(pluginId);
     if (loaded) {
       loaded.disposing = true;
-      loaded.cardLifetime.abort(apiError("PLUGIN_UNLOADED", "Plugin unloaded"));
+      loaded.hookLifetime.abort(apiError("PLUGIN_UNLOADED", "Plugin unloaded"));
       this.toolInvocations.cancelOwner(loaded, "Plugin unloaded");
       // An explicit stop ends supervision; a supervisor-driven reload keeps it.
       if (!this.restarting.has(pluginId)) this.cancelRestarts(pluginId);
@@ -2050,7 +2111,7 @@ export class PluginRuntime {
     // stopping must already be covered by the guard in `handleChildExit`.
     for (const loaded of loadedPlugins) {
       loaded.disposing = true;
-      loaded.cardLifetime.abort(apiError("PLUGIN_UNLOADED", "Application shutting down"));
+      loaded.hookLifetime.abort(apiError("PLUGIN_UNLOADED", "Application shutting down"));
       this.toolInvocations.cancelOwner(loaded, "Application shutting down");
       this.cancelRestarts(loaded.manifest.id);
     }
@@ -2377,7 +2438,8 @@ export class PluginRuntime {
     return new Promise((resolvePromise, rejectPromise) => {
       const cancelChild = (error: Error) => {
         try {
-          if (message.method === "contextCards.items" || message.method === "contextCards.action") {
+          if (message.method === "contextCards.items" || message.method === "contextCards.action" ||
+              message.method === "composer.transform") {
             // A caller's abort reason may contain private session data.
             child.postMessage({ t: "cancel", callId: id });
           } else if (typeof message.invocationId === "string") {

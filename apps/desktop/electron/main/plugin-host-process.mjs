@@ -12,10 +12,10 @@
  *   parent -> child  { t: "call", id, method, payload, invocationId? } command.run | tool.execute |
  *                                                        service.start | service.stop |
  *                                                        contextCards.items | contextCards.action |
- *                                                        lifecycle.unload
+ *                                                        composer.transform | lifecycle.unload
  *   child  -> parent { t: "call", id, api, args, invocationId? } host API request
  *   parent -> child  { t: "cancel", invocationId, reason } abort one tool invocation
- *   parent -> child  { t: "cancel", callId }             cancel a context card call
+ *   parent -> child  { t: "cancel", callId }             cancel a context card or draft hook
  *   *      -> *      { t: "res", id, ok, value } | { t: "res", id, ok: false, error: { code, message } }
  *   parent -> child  { t: "event", event, ... }           push, no reply (bus.message, host events)
  *   child  -> parent { t: "log", level, message }         diagnostics, fire and forget
@@ -555,8 +555,43 @@ async function handleCardCall(callId, items, payload) {
   }
 }
 
+// The single-argument hook cannot be interrupted. Discard late answers and
+// bound unfinished plugin work even when a user retries after a timeout.
+const MAX_UNSETTLED_TRANSFORMS = 4;
+let activeTransform;
+let unsettledTransforms = 0;
+
+async function handleComposerTransform(callId, payload) {
+  if (activeTransform || unsettledTransforms >= MAX_UNSETTLED_TRANSFORMS) {
+    throw Object.assign(new Error("Composer transform busy"), { code: "CONFLICT" });
+  }
+  activeTransform = callId;
+  unsettledTransforms++;
+  try {
+    let answer;
+    try {
+      const handler = pluginModule?.onComposerTransform;
+      if (typeof handler !== "function") throw new Error("Composer transform hook unavailable");
+      const { id, text, modelKey } = payload;
+      answer = await handler({ id, text, ...(modelKey !== undefined && { modelKey }) });
+    } catch {
+      throw new Error("Composer transform failed");
+    }
+    if (activeTransform !== callId) return null;
+    if (typeof answer !== "string" || answer.length > 100_000 || !answer.trim()) {
+      throw Object.assign(new Error("Invalid composer transform result"), { code: "PLUGIN_INVALID_RESULT" });
+    }
+    return answer;
+  } finally {
+    if (activeTransform === callId) activeTransform = undefined;
+    unsettledTransforms--;
+  }
+}
+
 async function handleParentCall(method, payload, invocationId, callId) {
   switch (method) {
+    case "composer.transform":
+      return handleComposerTransform(callId, payload);
     case "contextCards.items":
     case "contextCards.action":
       return handleCardCall(callId, method === "contextCards.items", payload);
@@ -639,6 +674,7 @@ async function handleParentCall(method, payload, invocationId, callId) {
       return { ok: true };
     }
     case "lifecycle.unload": {
+      activeTransform = undefined;
       for (const id of cardCalls.keys()) cancelCardCall(id);
       for (const id of invocations.keys()) cancelInvocation(id, "Plugin unloaded");
       // Best effort: a throwing onUnload must not block teardown.
@@ -674,7 +710,8 @@ onHostMessage((message) => {
     return;
   }
   if (message.t === "cancel") {
-    if (typeof message.callId === "string") cancelCardCall(message.callId);
+    if (typeof message.callId === "string" && message.callId === activeTransform) activeTransform = undefined;
+    else if (typeof message.callId === "string") cancelCardCall(message.callId);
     else cancelInvocation(message.invocationId, String(message.reason ?? ""));
     return;
   }

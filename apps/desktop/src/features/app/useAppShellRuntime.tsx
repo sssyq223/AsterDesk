@@ -87,14 +87,17 @@ export function useAppShellRuntime() {
   const workPanelVisible = workPanelOpen || subagentPanelOpen;
   const cardSession = useAppStore(selectContextCardSession);
   const cardProject = cardSession?.projectPath ?? null;
-  const cardsEnabled = !!cardSession && plugins.some(plugin => isContextCardPlugin(plugin, cardSession.projectPath));
+  const selectionEnabled = !!cardSession && plugins.some(plugin =>
+    isContextCardPlugin(plugin, cardSession.projectPath) ||
+    (plugin.status === "ready" && plugin.composerTransforms?.length && isActiveInProject(plugin, cardSession.projectPath))
+  );
   // Publish before the card surface's passive read; clear on switches and shell teardown.
   useLayoutEffect(() => {
-    if (!cardsEnabled || !activeSessionId) return;
-    const report = () => console.warn("Plugin context card selection unavailable");
+    if (!selectionEnabled || !activeSessionId) return;
+    const report = () => console.warn("Plugin session selection unavailable");
     void publishCardSelection({ sessionId: activeSessionId, projectPath: cardProject }).catch(report);
     return () => { void publishCardSelection(null).catch(report); };
-  }, [activeSessionId, cardProject, cardsEnabled]);
+  }, [activeSessionId, cardProject, selectionEnabled]);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);

@@ -3,22 +3,8 @@ use std::collections::HashSet;
 use anyhow::{bail, Result};
 use serde_json::{Map, Value};
 
+use super::ui_label::label;
 use super::{array_of, is_contrib_id};
-
-fn text(value: &Value) -> bool {
-    value.as_str().is_some_and(|text| {
-        !text.trim().is_empty()
-            && text.len() <= 128
-            && !text.bytes().any(|byte| byte < 32 || byte == 127)
-    })
-}
-
-fn label(value: &Value) -> bool {
-    text(value)
-        || value
-            .as_object()
-            .is_some_and(|labels| labels.len() == 2 && text(&value["en"]) && text(&value["zh-CN"]))
-}
 
 fn valid_slot(entry: &Value, commands: &HashSet<&str>) -> bool {
     let Some(fields) = entry.as_object() else {
