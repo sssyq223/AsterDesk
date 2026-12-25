@@ -1,0 +1,188 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { sanitizeThemeCss } from '../../packages/plugin-sdk/dist/theme-css.js';
+import { check } from '../../packages/plugin-devkit/dist/check.js';
+const dir = new URL('./', import.meta.url);
+const css = await readFile(new URL('themes/winter-night.css', dir), 'utf8');
+const decodedImages = [...css.matchAll(/url\("data:image\/svg\+xml,([^"]+)"\)/g)]
+  .map((match) => decodeURIComponent(match[1]));
+
+test('host installer accepts the theme directory and minimum permission', async () => {
+  const { fileURLToPath } = await import('node:url');
+  const result = await check(fileURLToPath(dir));
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(result.manifest.permissions, ['ui.theme']);
+});
+test('actual theme CSS passes the host sanitizer, including inline snowdrift and flakes', () => {
+  const result = sanitizeThemeCss(css);
+  assert.equal(result.ok, true, result.error);
+});
+test('decorative selectors are scoped, pointer-transparent, and motion-aware', () => {
+  const scope = ':root[data-plugin-theme="plugin:local.winter-glass:winter-night"]';
+  for (const line of css.split('\n')) {
+    if (line.trimStart().startsWith(':root')) assert.ok(line.trimStart().startsWith(scope));
+  }
+  assert.ok(css.includes('pointer-events: none'));
+  assert.ok(css.includes('prefers-reduced-motion: reduce'));
+  assert.ok(!css.includes('winter-glass-accumulate'));
+});
+test('snow uses dense irregular depth fields with independently paced foreground', () => {
+  assert.ok(css.includes('winter-glass-snow-depth 64s linear infinite'));
+  assert.ok(css.includes('winter-glass-snow-near 14s linear infinite'));
+  const fields = decodedImages.filter((svg) => svg.includes('data-snow-layer'));
+  assert.equal(fields.length, 3);
+  assert.deepEqual(fields.map((svg) => (svg.match(/<circle /g) || []).length), [160, 90, 18]);
+  assert.ok(fields[2].includes('data-crystal'));
+  assert.ok(css.includes('background-position: 0 1024px, 83px 2631px'));
+});
+test('composer glass mirrors the prototype and exposes the snowfield behind it', () => {
+  assert.ok(css.includes('.app-shell .chat-surface .composer-dock-docked'));
+  assert.ok(css.includes('background: transparent;'));
+  assert.ok(css.includes('backdrop-filter: blur(20px) saturate(125%)'));
+  assert.ok(css.includes('-webkit-backdrop-filter: blur(20px) saturate(125%)'));
+  assert.ok(css.includes('rgb(20 20 22 / 24%)'));
+  assert.ok(css.includes('inset 0 1px rgb(255 255 255 / 6.7%)'));
+  assert.ok(css.includes('inset 0 -1px rgb(190 223 255 / 2%)'));
+  assert.ok(css.includes('border-color: rgb(197 227 255 / 33%)'));
+  const frost = decodedImages.filter((svg) => svg.includes('data-frost'));
+  assert.equal(frost.length, 2);
+  assert.ok(frost[0].includes('data-frost="top-right"'));
+  assert.ok(frost[0].includes('<radialGradient id="tr"'));
+  assert.ok(frost[0].includes('fill="url(#tr)"'));
+  assert.ok(frost[1].includes('data-frost="bottom-left"'));
+  assert.ok(frost[1].includes('<radialGradient id="bl"'));
+  assert.ok(frost[1].includes('fill="url(#bl)"'));
+});
+test('composer snow ridge follows the irregular drift profile and accumulates', () => {
+  const scope = ':root[data-plugin-theme="plugin:local.winter-glass:winter-night"]';
+  assert.ok(!css.includes('clip-path: polygon'));
+  const snowbank = decodedImages.find((svg) => svg.includes('viewBox="0 0 600 48"'));
+  assert.ok(snowbank, 'snow ridge artwork missing');
+  assert.ok(snowbank.includes('preserveAspectRatio="none"'));
+  // White crest fading into the reference's pale-blue underside, not a flat gray bank.
+  assert.ok(snowbank.includes('stop-color="#fff"'));
+  assert.ok(snowbank.includes('stop-color="#cee0f6"'));
+  // Multi-frequency ridge: many crest segments, not the old two-hump curve.
+  assert.ok((snowbank.match(/ L\d+ /g) || []).length > 120);
+  assert.ok(css.includes('background: url("data:image/svg+xml,'));
+  assert.ok(css.includes('drop-shadow(0 2px 2px rgb(8 16 25 / 38%))'));
+  // The drift rests on the composer's top border, not 3px inside the frame.
+  const start = css.indexOf(`${scope} .composer-shell::before {`);
+  assert.notEqual(start, -1);
+  const ridge = css.slice(start, css.indexOf('}', start));
+  assert.ok(ridge.includes('bottom: 100%;'));
+  assert.ok(ridge.includes('var(--pi-context-used-ratio, 0)'));
+  assert.ok(!ridge.includes('animation:'));
+  // Local flakes fall from the transcript into the ridge (reference paint order:
+  // flakes behind the drift, both pointer-transparent).
+  const afterStart = css.indexOf(`${scope} .composer-shell::after {`);
+  assert.ok(afterStart !== -1, 'local flake overlay missing');
+  const afterRule = css.slice(afterStart, css.indexOf('}', afterStart));
+  assert.ok(afterRule.includes('z-index: 3;'));
+  assert.ok(afterRule.includes('bottom: 100%;'));
+  assert.ok(afterRule.includes('mask-image: linear-gradient(to bottom, transparent, #000 44%, #000);'));
+  assert.ok(afterRule.includes('animation: winter-glass-drift-fall 6s linear infinite;'));
+  assert.ok(css.includes('@keyframes winter-glass-drift-fall { to { background-position: 0 184px; } }'));
+});
+const browser = process.env.ASTERDESK_TEST_BROWSER ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+test('context changes resize only the snow crest and unknown usage restores the thin ridge', {
+  skip: !existsSync(browser) && 'Set ASTERDESK_TEST_BROWSER to a Chromium browser',
+}, async () => {
+  const temp = await mkdtemp(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), 'winter-usage-'));
+  try {
+    const sheet = sanitizeThemeCss(css);
+    assert.equal(sheet.ok, true);
+    const page = join(temp, 'fixture.html');
+    await writeFile(page, `<!doctype html><html data-plugin-theme="plugin:local.winter-glass:winter-night">
+      <meta charset="utf-8"><style>.composer-shell { position: relative; height: 110px; }
+      ${sheet.css}</style><div class="app-shell"><div class="composer-dock"><div class="composer-shell"></div></div></div>
+      <pre></pre><script>
+        const shell = document.querySelector('.composer-shell');
+        const values = [null, 0, .46, 1, 2, .09, -1, null].map(ratio => {
+          shell.parentElement.style.setProperty('--pi-context-used-ratio', ratio === null ? '' : String(ratio));
+          const snow = getComputedStyle(shell, '::before');
+          return [parseFloat(snow.height), snow.bottom, shell.offsetHeight, snow.animationName, snow.pointerEvents];
+        });
+        document.querySelector('pre').textContent = JSON.stringify(values);
+      </script></html>`);
+    const dom = execFileSync(browser, ['--headless=new', '--no-first-run', '--disable-gpu', '--disable-background-networking',
+      '--user-data-dir=' + join(temp, 'profile'), '--dump-dom', pathToFileURL(page).href],
+      { encoding: 'utf8', timeout: 45000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const rows = JSON.parse(dom.match(/<pre>([^<]+)<\/pre>/)?.[1] ?? '[]');
+    const expected = [9, 9, 13.14, 18, 18, 9.81, 9, 9];
+    assert.equal(rows.length, expected.length);
+    for (const [i, [height, bottom, box, animation, pointer]] of rows.entries()) {
+      assert.ok(Math.abs(height - expected[i]) < 0.02, JSON.stringify(rows));
+      assert.equal(bottom, rows[0][1]);
+      assert.equal(box, rows[0][2]);
+      assert.equal(animation, 'none');
+      assert.equal(pointer, 'none');
+    }
+    assert.ok(['100%', '110px'].includes(rows[0][1]), JSON.stringify(rows));
+  } finally {
+    await rm(temp, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
+test('winter decor dresses the real host chrome without breaking fixed menus', () => {
+  const scope = ':root[data-plugin-theme="plugin:local.winter-glass:winter-night"]';
+  // Sidebar tinted pane only: no backdrop-filter (host mounts fixed menus inside
+  // it) and no snow cap / bulbs overlaying the brand row.
+  const sidebar = css.slice(css.indexOf(`${scope} .sidebar {`), css.indexOf('/* Title bar:'));
+  assert.ok(sidebar.includes('linear-gradient(180deg, rgb(22 22 24 / 66%)'));
+  assert.ok(!sidebar.includes('backdrop-filter'));
+  assert.ok(!css.includes('.sidebar::before'));
+  // Snowball mark before the AsterDesk wordmark; host .brand is a flex row.
+  const ball = css.slice(css.indexOf(`${scope} .sidebar-header > .brand::before {`));
+  assert.ok(ball.includes('border-radius: 50%;'));
+  assert.ok(ball.includes('width: 18px;\n  height: 18px;'));
+  assert.ok(ball.includes('radial-gradient(circle at 34% 30%, #ffffff 0 18%'));
+  // Title bar and moon; no trees in the conversation background.
+  assert.ok(css.includes(`${scope} .conversation-topbar,\n${scope} .main-titlebar {`));
+  assert.ok(css.includes('radial-gradient(circle 46px at 88% 14%'));
+  assert.ok(!css.includes('data:image/svg+xml;base64,'));
+  // Selected session and visible scrollbar.
+  assert.ok(css.includes(`${scope} .thread-item.active,`));
+  assert.ok(css.includes('inset 2px 0 0 #bcdcf5'));
+  assert.ok(css.includes(`${scope} :hover::-webkit-scrollbar-thumb,`));
+  // Assistant card covers assistant-conversation bubbles and normal replies,
+  // but only once the turn has settled and collapsed to its conclusion.
+  assert.ok(css.includes(`${scope} .message-row.assistant[data-turn-settled="true"] .assistant-chat-replies > .assistant-chat-bubble,`));
+  assert.ok(css.includes('.message-row.assistant[data-turn-settled="true"] > .message-col > .message-line > .message-bubble.assistant-turn-fragment {'));
+  assert.ok(css.includes(`${scope} .message-row.assistant:not([data-turn-settled="true"]) .assistant-chat-replies > .assistant-chat-bubble,`));
+  assert.ok(css.includes('  width: auto;\n  max-width: 100%;\n  margin: 0;\n  padding: 0;'));
+  assert.ok(!css.includes('.assistant-chat-bubble::before'));
+  // Compact reply card: text sits closer to the top edge and the card hugs the
+  // process divider above it instead of adding another 8px of empty air.
+  assert.ok(css.includes('  margin-top: 0;\n  padding: 12px 18px 14px;'));
+  // Code block ice sheet and head.
+  assert.ok(css.includes(`${scope} .prose-chat .code-block {`));
+  assert.ok(css.includes(`${scope} .prose-chat .code-block .code-block-head {`));
+  // The warm bulb string above the composer is gone; nothing amber remains.
+  assert.ok(!css.includes('winter-glass-lamp-breathe'));
+  assert.ok(!css.includes('--winter-gold'));
+  assert.ok(!css.includes('238 185 90'));
+  // Reduced motion stops the local falling flakes and the far snow.
+  assert.ok(css.includes(`${scope} .composer-shell::after {\n    animation: none;`));
+});
+test('user bubble reuses the composer glass with no outline', () => {
+  const scope = ':root[data-plugin-theme="plugin:local.winter-glass:winter-night"]';
+  const selector = `${scope} .app-shell .message-row.user .message-bubble:not(:has(.message-edit))`;
+  const start = css.indexOf(selector);
+  assert.ok(start !== -1, 'user bubble rule missing');
+  const rule = css.slice(start, css.indexOf('}', start));
+  assert.ok(rule.includes('border: 0;'));
+  assert.ok(!rule.includes('border: 1px'));
+  assert.ok(rule.includes('rgb(20 20 22 / 38%)'));
+  assert.ok(rule.includes('backdrop-filter: blur(20px) saturate(125%)'));
+  assert.ok(rule.includes('-webkit-backdrop-filter: blur(20px) saturate(125%)'));
+  assert.ok(rule.includes('inset 0 1px rgb(255 255 255 / 6.7%)'));
+  assert.ok(rule.includes('inset 0 -1px rgb(190 223 255 / 2%)'));
+  assert.ok(rule.includes('color: #eef4f8;'));
+});
