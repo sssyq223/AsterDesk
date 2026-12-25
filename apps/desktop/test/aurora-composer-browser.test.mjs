@@ -78,6 +78,12 @@ try {
   for (const theme of ['dark', 'light']) {
     document.documentElement.dataset.theme = theme;
     const style = getComputedStyle(reference);
+    const titleStyle = getComputedStyle(reference.querySelector('.composer-chip-name'));
+    const editorStyle = getComputedStyle(editor);
+    for (const property of ['fontSize', 'lineHeight']) {
+      check(titleStyle[property] === editorStyle[property],
+        theme + ': session title ' + property + ' ' + titleStyle[property] + ' must match draft ' + editorStyle[property]);
+    }
     check(style.color === getComputedStyle(blue).color, theme + ': pasted session title must use link blue');
     check(style.backgroundColor === 'rgba(0, 0, 0, 0)', theme + ': pasted session title must be transparent');
     check(parseFloat(style.paddingLeft) === 0 && parseFloat(style.paddingRight) === 0,
