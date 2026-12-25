@@ -17,7 +17,7 @@ function deliveryHarness(failures=0, ack?: (params: Record<string, unknown>) => 
  return {...api,calls,handled,recover};
 }
 function recoveryHarness(transport:(method:string,params:any)=>Promise<any>){
- return new Function("transport",`
+ return new Function("transport","AsterDeskSidebar",`
  const text=value=>String(value??''),messageText=value=>typeof value==='string'?value:value?.text||value?.content||'',isInternalMessage=()=>false,sessionMessageDisplayText=()=>'',isUserQueuedPrompt=()=>false;
  let ws={readyState:1,close:()=>{}},currentSession='s',sessionSelection=1,currentView='chat',sessionLoad=null,currentSubscription='old-sub',currentSessionMeta={id:'s'},remoteContextUsage=null,oldestItemId=null,hasMoreHistory=false,queuedTurns=[],pendingInteractions=[],activeTurnId='old-turn',turnState={active:true,startedAt:1,status:'正在工作',activity:'turn'},timerHandle=null;
  let historyCursor=null,historyTurns=new Map();
@@ -31,9 +31,10 @@ function recoveryHarness(transport:(method:string,params:any)=>Promise<any>){
  ${section('const selectedSessionSync=','const eventDelivery=')}
  ${section('function applyHistoryTurns(', 'async function completeHistoryTurn(')}
  ${section('const submittedPrompts=','function updateQueuedTurn(')}
- ${section('function applySelectedSnapshot(','function projectLabelFor(')}
+ ${section('function groupTranscriptTurns(', 'function turnProcessMetrics(')}
+ ${section('function reconcileHistoryCoverage(','function projectLabelFor(')}
  return {sync:force=>reconcileSelectedSession(force),page:applyHistoryTurns,state:()=>({transcript,turnState,activeTurnId,currentSubscription,queuedTurns,historyTurns}),seed:messages=>{transcript=new Map(messages.map(message=>[message.id,message]))},upsert:upsertMessage,event:()=>{selectedSessionSync.revision++;transcript.set('live',{id:'live',role:'assistant',text:'new event'})},switchSession:()=>{currentSession='other';sessionSelection++},hide:()=>document.hidden=true};
- `)(transport);
+ `)(transport,{groupHistoryTurns});
 }
 afterEach(()=>vi.useRealTimers());
 describe('mobile event delivery recovery',()=>{
@@ -107,6 +108,21 @@ describe('mobile event delivery recovery',()=>{
   const api=recoveryHarness(async method=>{calls.push(method);return method==='session/attach'?{session:{id:'s',status:'running'},snapshot:{cursor:{epoch:'e',sequence:20},activeTurn:{id:'new-turn',status:'running',startedAt},items:[{id:'old-tool',itemType:'tool',turnId:'old-turn',status:'completed',content:{role:'tool',text:'done',toolStatus:'success'}},{id:'new-user',itemType:'user_message',turnId:'new-turn',content:{role:'user',text:'new'}}]}}:{subscriptionId:'new-sub'}});
   await api.sync(true);const state=api.state();expect(state.activeTurnId).toBe('new-turn');expect(state.turnState.startedAt).toBe(Date.parse(startedAt));expect(state.transcript.get('old-tool').toolStatus).toBe('success');expect(state.transcript.has('new-user')).toBe(true);
   expect(calls).toEqual(['session/attach','events/subscribe','events/unsubscribe']);
+ });
+ it('keeps the live alias and accounts only for the prefix covered by a recovered tail',async()=>{
+  const at=(second:number)=>new Date(second*1000).toISOString();
+  const snapshot={activeTurn:{id:'live',historyTurnId:'history',status:'running',startedAt:at(1)},
+   historyTurns:[{turnId:'history',steps:12,partialBefore:true,partialAfter:false}],hasMoreHistory:true,
+   items:[{id:'tail',itemType:'tool',turnId:'history',createdAt:at(4),content:{toolName:'Read'}}],
+   activeItems:[{id:'running',turnId:'live',itemType:'tool',status:'streaming',createdAt:at(3),content:{toolName:'Read'}}]};
+  const api=recoveryHarness(async method=>method==='session/attach'?{session:{id:'s',status:'running'},snapshot}:{subscriptionId:'new-sub'});
+  api.seed([{id:'retained',turnId:'live',role:'tool',createdAt:at(2)},{id:'next',turnId:'live',role:'tool',createdAt:at(5)}]);
+  await api.sync(true);
+  const {transcript}=api.state();
+  expect(transcript.get('retained')).toMatchObject({turnId:'live',historyTurnId:'history'});
+  expect(transcript.get('running')).toMatchObject({turnId:'live',toolStatus:'running'});
+  expect(transcript.get('running').historyTurnId).toBeUndefined();
+  expect(transcript.get('next').historyTurnId).toBeUndefined();
  });
  it('recovers a desktop queue while keeping the active turn running',async()=>{
   const queued={id:'queued',status:'queued',queuedInput:{text:'改完提交推送一版'}};

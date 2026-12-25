@@ -85,7 +85,8 @@ export async function checkMobileHistory({call,evaluate,html,directory,settle}) 
   await evaluate(`scrollRoot().dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:80}));scrollRoot().scrollBy(0,80);
     transcript.get('step-399').text+=' Tail output.'.repeat(500);renderTranscript()`);
   await settle();const moved=await anchor();await checkDisc();
-  await evaluate('releaseHistory()');await settle();
+  await evaluate(`upsertMessage({...normalizeItem(message(319)),text:'Updated before older page arrived'});releaseHistory()`);await settle();
+  assert.ok(await evaluate(`transcript.get('step-319').historyTurnId==='long-turn'&&transcript.get('step-319').text==='Updated before older page arrived'`),'overlap preserves live content and history coverage');
   assert.ok(Math.abs(await anchor()-moved)<=1,'page prepend preserves the latest user reading position');
   assert.equal(await evaluate('historyCalls.length'),1,'a page must not recursively fetch the rest of a long turn');
   assert.equal(await evaluate("$('#chat').querySelectorAll('[data-message-id^=step-]').length"),180);
@@ -191,4 +192,38 @@ export async function checkMobileHistory({call,evaluate,html,directory,settle}) 
   assert.ok(await evaluate("!currentSession&&$('#slashMenu').hidden&&!loadDraft('summary')"),'new chat does not retain the command as a draft');
   assert.equal(await evaluate('composerCalls.length'),4);
   console.log(JSON.stringify({composerCommands:true,contextCompaction:true}));
+
+  // During recovery, retained live rows can have fallen out of the new tail
+  // window. They are still in the host's whole-turn count, even without IDs
+  // linking each one to a page. Keep them readable without counting twice.
+  await evaluate(`(async()=>{
+    mobilePreferences.expandTools=false;
+    await selectSession(session);
+    const toolTime=i=>new Date(Date.parse('2026-12-23T10:00:00Z')+(i-360)*1000).toISOString();
+    const tool=i=>({id:'op-'+i,itemType:'message',turnId:'long-turn',createdAt:toolTime(i),
+      content:{id:'op-'+i,role:'tool',toolName:'Read',toolStatus:'success',turnId:'long-turn',createdAt:toolTime(i)}});
+    const snapshot={items:[tool(253)],historyTurns:[{...header,steps:254}],hasMoreHistory:true,historyCursor:'page:253'};
+    applySelectedSnapshot({session,snapshot});
+    for(let i=254;i<360;i++)upsertMessage(normalizeItem(tool(i)));
+    renderTranscript();
+    window.resumeSteps=()=>applySelectedSnapshot({session,snapshot:{...snapshot,items:[message(360)],historyTurns:[{...header,steps:360}]}},true);
+    window.addNextTool=()=>{upsertMessage(normalizeItem(tool(361)));renderTranscript()};
+    const concurrent={id:'parallel',itemType:'tool',turnId:'long-turn',status:'streaming',createdAt:toolTime(355),content:{toolName:'Read'}};
+    window.recoverParallel=()=>applySelectedSnapshot({session,snapshot:{...snapshot,
+      activeTurn:{id:'long-turn',status:'running',startedAt:toolTime(0)},
+      items:[message(360)],activeItems:[concurrent,{...concurrent,id:'stale',turnId:'old-turn'}],historyTurns:[{...header,steps:360}]}},true);
+  })()`);await settle();
+  const steps=()=>evaluate(`document.querySelector('#chat .turn-process-label').textContent`);
+  assert.match(await steps(),/360/,'new live tools extend the persisted prefix');
+  await evaluate('resumeSteps();void 0');await settle();
+  assert.ok(await evaluate("transcript.has('op-254')&&transcript.has('op-359')"),'retain off-page live rows');
+  assert.match(await steps(),/360/,'the new answer-only tail covers the old live tools');
+  await evaluate('resumeSteps();void 0');await settle();
+  assert.match(await steps(),/360/,'repeated reconciliation is idempotent');
+  await evaluate('addNextTool()');await settle();
+  assert.match(await steps(),/362/,'a later tool promotes the former answer to a step');
+  await evaluate('recoverParallel();void 0');await settle();
+  assert.match(await steps(),/363/,'a concurrent tool outside the persisted tail remains live');
+  assert.ok(await evaluate("!transcript.get('parallel').historyTurnId&&!transcript.has('stale')"));
+  console.log(JSON.stringify({recoveredStepCount:true}));
 }

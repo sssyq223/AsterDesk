@@ -696,7 +696,7 @@ function storableMessage(message){if(message?.role==='compaction')return true;re
 function isMobileThinkingActive(message){return Boolean(turnState.active&&message?.thinking&&!message.text&&(message.status==='streaming'||message.status==='running'))}
 function visibleMessage(message){return storableMessage(message)&&!(message.role==='user'&&message.status==='queued')&&(message.role==='tool'||message.text||message.thinking?.trim()||message.attachments?.length||message.status==='streaming'&&message.role==='user')}
 function messageOrderTime(message){const value=message?.createdAt;if(value===undefined||value===null)return null;const time=typeof value==='number'?value:Date.parse(value);return Number.isFinite(time)?time:null}
-function mergeTranscriptHistory(history,overlays,hasEarlierHistory,fromHistory=true){
+function mergeTranscriptHistory(history,overlays,hasEarlierHistory,fromHistory=true,runningTurnId=null){
  const ordered=[],byId=new Map();
  for(const message of history){if(!storableMessage(message))continue;if(byId.has(message.id))continue;const row={...message,...(fromHistory&&message.turnId?{historyTurnId:message.historyTurnId||message.turnId}:{})};ordered.push(row);byId.set(row.id,row)}
  const firstTime=ordered.map(messageOrderTime).find(time=>time!==null);
@@ -717,7 +717,9 @@ function mergeTranscriptHistory(history,overlays,hasEarlierHistory,fromHistory=t
   const time=messageOrderTime(message);
   // The live cache survives turns. A paged history window must not resurrect
   // completed messages from before that window at its end.
-  if(hasEarlierHistory&&firstTime!==undefined&&time!==null&&time<firstTime)continue;
+  // A still-running parallel tool can start before the oldest persisted row.
+  const running=runningTurnId&&message.turnId===runningTurnId&&message.role==='tool'&&message.toolStatus==='running';
+  if(!running&&hasEarlierHistory&&firstTime!==undefined&&time!==null&&time<firstTime)continue;
   const index=time===null?-1:ordered.findIndex(item=>{const other=messageOrderTime(item);return other!==null&&other>time});
   if(index<0)ordered.push(message);else ordered.splice(index,0,message);
   byId.set(message.id,message);
@@ -994,7 +996,10 @@ async function loadOlderHistory(expandedTurnId){
     applyHistoryTurns(result);historyCursor=result.nextCursor||null;
     const older=new Map();
     for(const item of result.items||[]){const message=normalizeItem(item);if(message&&storableMessage(message))older.set(message.id,{...message,historyTurnId:message.turnId})}
-    for(const [id,message] of transcript)older.set(id,message);
+    for(const [id,message] of transcript){
+      const historyTurnId=older.get(id)?.historyTurnId;
+      older.set(id,historyTurnId?{...message,historyTurnId}:message);
+    }
     transcript=older;
     oldestItemId=result.items?.[0]?.id||oldestItemId;
     hasMoreHistory=Boolean(result.hasMore);
@@ -1816,13 +1821,29 @@ async function loadSelectedSession(session,element,options={}){
     const retry=document.createElement('button');retry.type='button';retry.textContent='重试';retry.onclick=()=>void selectSession(session,null);chat.appendChild(retry)
   }}
 }
+// A recovered tail may be shorter than the live transcript. Retained rows
+// preceding that tail belong to its whole-turn total, not the live delta.
+// Use grouped order (including live aliases), never the phone's wall clock.
+function reconcileHistoryCoverage(restored){
+ for(const group of groupTranscriptTurns([...transcript.values()])){
+  const header=group.history;
+  if(header?.steps==null||header.partialAfter)continue;
+  const boundary=group.responses.findIndex(row=>restored.get(row.id)?.historyTurnId===header.turnId);
+  for(let i=0;i<boundary;i++){
+   const row=group.responses[i];
+   // Explicit active items can precede a persisted sibling (parallel tools).
+   if(row.historyTurnId||restored.has(row.id))continue;
+   transcript.set(row.id,{...transcript.get(row.id),historyTurnId:header.turnId});
+  }
+ }
+}
 function applySelectedSnapshot(attached,preserveHistory=false,initialMessage=null){
  currentSessionMeta=attached.session||currentSessionMeta;
  const snapshot=attached.snapshot||{},history={items:snapshot.items||[],hasMore:Boolean(snapshot.hasMoreHistory),nextCursor:snapshot.historyCursor,historyTurns:snapshot.historyTurns},activeItems=snapshot.activeItems||[];
  applyHistoryTurns(history,!preserveHistory);
  const previousTurn=activeTurnId,previousStartedAt=turnState.startedAt;
  remoteContextUsage=null;applyRemoteContextUsage(snapshot.contextUsage);
- const restored=mergeTranscriptHistory(history.items.map(normalizeItem),activeItems.map(normalizeItem),history.hasMore);
+ const restored=mergeTranscriptHistory(history.items.map(normalizeItem),activeItems.map(normalizeItem),history.hasMore,true,snapshot.activeTurn?.id);
  // A recovery snapshot is authoritative for matching IDs. Keep older pages and
  // the draft in place; stale local streaming rows must not overwrite its results.
  transcript=preserveHistory?mergeTranscriptHistory([...transcript.values()],[...restored.values()],false,false):restored;
@@ -1832,6 +1853,7 @@ function applySelectedSnapshot(attached,preserveHistory=false,initialMessage=nul
   historyTurns.set(active.historyTurnId,{...header,liveTurnId:active.id});
  }
  if(!preserveHistory){oldestItemId=history.items[0]?.id||null;hasMoreHistory=history.hasMore;historyCursor=history.nextCursor||null}
+ if(preserveHistory)reconcileHistoryCoverage(restored);
  applyQueuedTurns(snapshot.queuedTurns||[]);
  if(snapshot.activeTurn)confirmSubmittedTurn(snapshot.activeTurn);
  for(const message of restored.values())if(message.role==='user')confirmSubmittedTurn({idempotencyKey:'mobile-'+message.id,id:message.turnId,status:message.status==='queued'?'queued':'completed'});

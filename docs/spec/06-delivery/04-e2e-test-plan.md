@@ -18422,6 +18422,9 @@ This scenario requires a dedicated test provider and microphone-capable environm
 
 ### Mobile history and pull gestures
 
+- Start with 254 persisted steps, observe 106 more live tools, then recover
+  twice with an answer-only tail reporting 360 steps. Verify 360, not 466,
+  retained tool details, and that new and parallel work still counts.
 - Open a partial turn ending with only an answer. The collapsed header shows
   timing, steps and any partial-history hint, never tool categories. Expand
   to see ordered categories below the header while one older page loads.

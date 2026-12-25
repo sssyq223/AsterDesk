@@ -998,6 +998,11 @@ The host computes whole-turn steps and elapsed time from the transcript
 index, including on partial pages. Steps cover top-level tools, search
 rounds and intermediate replies. The final answer and child activity are
 excluded. Missing or ambiguous totals fall back to a loaded-only count.
+When a recovery snapshot supplies the whole-turn total, retained rows in
+that turn before its persisted tail are already covered. Keep them visible
+without adding their steps again. Active-only items and work after the tail
+still contribute live deltas. Overlapping older pages retain the live payload
+and the persisted turn identity for each matching message ID.
 The optional `toolActions` array lists distinct top-level tool categories in
 first-use order across the same whole turn, even on an answer-only page.
 Values follow `getToolAction`: `read`, `view-image`, `list`, `search`, `write`,
