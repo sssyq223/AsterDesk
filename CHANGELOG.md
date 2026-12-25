@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Mobile user messages show copied session links as tappable titles instead
+  of exposing the encoded URL.
+
 - Mobile opens active conversations without an intermediate working state
   and keeps settled turns in place while loading earlier steps. In LAN mode,
   locally queued images retain small previews across same-tab reloads.

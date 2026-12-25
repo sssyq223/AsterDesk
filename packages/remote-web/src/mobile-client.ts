@@ -901,7 +901,15 @@ function renderTranscript(previewMessage=null){
  onTurnHistory:turnId=>{if(historyTurns.get(turnId)?.partialBefore){releaseSubmittedReading();void loadOlderHistory(turnId)}},onSideAsk:openSideAskForMessage,
  readMessageChunk:readMobileMessageChunk.bind(null,currentSession),
   retryPending:providerRetryRequest?.sessionId===currentSession&&providerRetryRequest?.selection===sessionSelection,onRetryNow:requestProviderRetry,
- onSource:async id=>{try{let target=sessions.find(item=>item.id===id);if(!target){await refresh();target=sessions.find(item=>item.id===id)}if(target)await selectSession(target,null);else showToast('来源会话已删除或当前无权访问')}catch(error){showToast(error instanceof Error?error.message:String(error))}}});
+ onSource:async id=>{
+  if(id===currentSession)return;
+  const selection=sessionSelection,socket=ws,current=()=>selection===sessionSelection&&socket===ws;
+  try{
+   let target=sessions.find(item=>item.id===id);
+   if(!target){await refresh();if(!current())return;target=sessions.find(item=>item.id===id)}
+   if(target)await selectSession(target,null);else showToast('来源会话已删除或当前无权访问');
+  }catch(error){if(current())showToast(error instanceof Error?error.message:String(error))}
+ }});
  syncHeaderState();
  renderContext();if(contentChanged)scrollIfPinned(wasPinned);
  globalThis.__asterdeskMobileDiagnostics?.record('transcript-render',{sessionId:currentSession,turnId:activeTurnId,startedAt:turnState.startedAt,durationMs:Date.now()-renderStarted,count:values.length});

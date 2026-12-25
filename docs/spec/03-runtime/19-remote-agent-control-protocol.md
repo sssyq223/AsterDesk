@@ -780,6 +780,11 @@ Profile edits and archival require a registered assistant and the current
 revision of an active global entry. Archival changes status to `reference`.
 Assistant reset stays on desktop.
 
+Mobile renders valid session references in user messages as inline chat icons
+and titles using the shared session link parser. Taps select only sessions
+available on the connected host. Preserve the original message, surrounding
+text, code examples and invalid references without opening external URLs.
+
 Mobile can preview up to four recent settled first pages in connection-local
 memory while reattaching. Limit a preview to the last 50 messages and their
 associated turn headers, including live aliases. Start attachment before

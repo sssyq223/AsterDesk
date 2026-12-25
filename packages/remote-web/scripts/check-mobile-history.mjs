@@ -260,4 +260,26 @@ export async function checkMobileHistory({call,evaluate,html,directory,settle}) 
   assert.deepEqual(switchStats.first,[['busy','等待输入']],'commit only the authoritative state');
   assert.deepEqual(switchStats.kept,['long-turn']);assert.equal(switchStats.count,1);
   assert.deepEqual(switchStats.order,['attach','paint','paint'],'attach starts before preview and final snapshot');
+  const reference=await evaluate(`(async()=>{
+    const title='长会话标题 测试复制和换行 '.repeat(5).trim();
+    const url='asterdesk://session/'+session.id+'?title='+encodeURIComponent(title);
+    const raw='['+title+']('+url+')，后续正文 '+String.fromCharCode(96)+url+String.fromCharCode(96)+' [bad](asterdesk://session/bad?title=%ZZ)';
+    const source={...session,id:'reference-source'};
+    const previous=rpc;
+    rpc=async(socket,method,input={})=>{
+      if(method==='session/attach'&&input.sessionId===source.id)return {session:source,snapshot:{items:[{...message(1),content:{...message(1).content,role:'user',content:raw}}]}};
+      return previous(socket,method,input);
+    };
+    sessions=[source,session];await selectSession(source);
+    const row=$('#chat .message-user-text'),refs=row.querySelectorAll('.mobile-session-reference');
+    const before={count:refs.length,label:refs[0]?.textContent,icon:!!refs[0]?.querySelector('svg'),
+      preserved:row.textContent===title+raw.slice(raw.indexOf('，后续正文')),fits:row.scrollWidth<=row.clientWidth+1,
+      original:transcript.get('step-1')?.text===raw};
+    refs[0]?.click();return before;
+  })()`);
+  assert.equal(reference.count,1,'render the copied session as a single inline link');
+  assert.equal(reference.label,'长会话标题 测试复制和换行 '.repeat(5).trim());
+  assert.ok(reference.icon&&reference.preserved&&reference.fits&&reference.original,JSON.stringify(reference));
+  await settle();assert.equal(await evaluate('currentSession'),'history-fixture');
+  console.log(JSON.stringify({sessionReference:true}));
 }

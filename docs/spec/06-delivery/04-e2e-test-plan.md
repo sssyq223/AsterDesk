@@ -18503,6 +18503,11 @@ This scenario requires a dedicated test provider and microphone-capable environm
 
 ### Mobile history and pull gestures
 
+- Load a user message with a copied desktop session link, trailing text,
+  a code example and a malformed reference. Only the valid link becomes a
+  wrapping title with a chat icon. Tap it to open the referenced session
+  without changing the original message or launching a protocol handler.
+
 - Open a long waiting-input turn, switch away and back. Check one complete
   snapshot render, a bounded preview after the attach request and no leftover
   headers from older pages. While the next page is in flight, verify that

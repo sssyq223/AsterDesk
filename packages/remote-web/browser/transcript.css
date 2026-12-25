@@ -28,6 +28,19 @@
 :root[data-theme=dark] #chat,:root[data-theme=dark] #interactionStack {--ds-bg-sidebar:#25343f;--ds-user-message-bg:#000000;--ds-user-message-fg:#ffffff;--ds-tool-meta-ink:#afafaf}
 /* Remote document scrolling owns row visibility; shared CSS owns row geometry. */
 #chat .message-row {content-visibility:visible;contain-intrinsic-size:none}
+#chat .message-row.user .message-bubble:has(.mobile-session-reference) {
+ background:#f6f6f6;color:#252525;
+}
+#chat .message-user-text .mobile-session-reference {
+ display:inline-flex;align-items:center;gap:4px;vertical-align:middle;max-width:100%;min-width:0;min-height:0;
+ margin:0;padding:0;background:none;border:0;border-radius:0;box-shadow:none;color:#245dcc;
+ font:inherit;text-align:start;white-space:normal;overflow-wrap:anywhere;cursor:pointer;
+}
+#chat .mobile-session-reference svg {flex:none}
+#chat .mobile-session-reference span {min-width:0}
+#chat .mobile-session-reference:focus-visible {outline:2px solid currentColor;outline-offset:2px}
+:root[data-theme=dark] #chat .message-row.user .message-bubble:has(.mobile-session-reference) {background:#252b33;color:#eef2f7}
+:root[data-theme=dark] #chat .message-user-text .mobile-session-reference {color:#8fbcff}
 /* Attachment labels live inside the bubble, whose foreground may invert in dark mode. */
 #chat .message-bubble .message-attachments {margin-bottom:6px}
 #chat .message-bubble .message-attachments:empty {display:none}

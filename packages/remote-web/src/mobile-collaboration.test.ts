@@ -87,17 +87,25 @@ describe("shared mobile collaboration presentation", () => {
 
   it("shared transcript adapter navigates provenance without exposing an unavailable source", async () => {
     let props: any;const notices: string[]=[];
-    const render = new Function("AsterDeskSidebar", "showToast", `const currentSession='s',currentSessionMeta={},transcript=new Map(),turnState={},mobilePreferences={},hasMoreHistory=false,loadingHistory=false,sessions=[],models=[],chat={},refresh=async()=>{},selectSession=()=>{};
+    const navigation = { socket: {}, sessions: [] as {id: string}[], open: vi.fn() };
+    const render = new Function("AsterDeskSidebar", "showToast", "navigation", `const currentSession='s',currentSessionMeta={},transcript=new Map(),turnState={},mobilePreferences={},hasMoreHistory=false,loadingHistory=false,sessions=navigation.sessions,models=[],chat={},refresh=async()=>{await Promise.resolve();ws=navigation.socket},selectSession=navigation.open;
+      let ws=navigation.socket;
       let submittedReading=null,transcriptScrollSignature='';const transcriptContentSignature=()=>'',resetSubmittedReading=()=>{};
       const historyPaging={error:false},readMobileMessageChunk=()=>{};
       let providerRetryRequest=null;const sessionSelection=1,requestProviderRetry=()=>{},syncHeaderState=()=>{};
       const $=()=>chat,viewportNearBottom=()=>true,storableMessage=()=>true,visibleMessage=()=>true,groupTranscriptTurns=()=>[],turnProcessMetrics=()=>({}),displayMessageText=()=>'',renderMarkdown=()=>{},messageModelLabel=()=>'',formatMessageTimestamp=()=>null,toolActionLabel=()=>'',loadOlderHistory=()=>{},openSideAskForMessage=()=>{},renderContext=()=>{},scrollIfPinned=()=>{};
       ${section("function positionCompactionMessages(", "function recordCompaction(")}
-      ${section("function renderTranscript(", "function formatTokens(")};return renderTranscript`)({renderTranscript: (_: unknown,p: any)=>{props=p}},(value: string)=>notices.push(value));
+      ${section("function renderTranscript(", "function formatTokens(")};return renderTranscript`)({renderTranscript: (_: unknown,p: any)=>{props=p}},(value: string)=>notices.push(value),navigation);
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date(2026,11,23,23,59,59));
       render();await props.onSource('deleted');expect(notices).toEqual(['来源会话已删除或当前无权访问']);
+      await props.onSource('s');
+      const pending=props.onSource('late');
+      navigation.socket={};navigation.sessions.push({id:'late'});
+      await pending;
+      expect(navigation.open).not.toHaveBeenCalled();
+      expect(notices).toHaveLength(1);
       expect(props.sessionKey).toBe('s');
       expect(JSON.parse(props.renderRevision)).toEqual([new Date(2026,11,23).toDateString(),[]]);
       const beforeMidnight=props.renderRevision;

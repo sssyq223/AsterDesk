@@ -17,7 +17,7 @@ import { createTranscriptGroupSnapshots, sameTranscriptTurnProps, snapshotTransc
 import { flushSync } from "react-dom";
 import { MessageFrame, MessageImageRow, ActivityGroupView, TurnProcessView, ToolRowView, PermissionCardView, QuestionCard, SharedChatView, Button, ToolActionIcon, ProviderReconnectView, ThinkingRowView, ThinkingPreview, latestThinkingPreviewLine } from "@asterdesk/chat-ui/transcript";
 import type { AskToolQuestion, ProviderReconnectState } from "@asterdesk/shared";
-import { PROVIDER_RETRY_MAX_RETRIES } from "@asterdesk/shared";
+import { PROVIDER_RETRY_MAX_RETRIES, sessionLinkSpans } from "@asterdesk/shared";
 import { formatToolDuration, getToolAction } from "@asterdesk/chat-ui/transcript";
 import "@asterdesk/chat-ui/messages.css";
 import "@asterdesk/chat-ui/prose.css";
@@ -123,6 +123,24 @@ function Thinking({ text, streaming }: { text: string; streaming: boolean }) {
   <div className="prose-chat thinking-prose" tabIndex={0} role="region" aria-label="思考内容"><RemoteMarkdown text={text} streaming={streaming} /></div>
  </ThinkingRowView>;
 }
+function userText(text: string, open: Props['onSource']) {
+ if (!text.includes('asterdesk://session/')) return text;
+ const links = sessionLinkSpans(text);
+ if (!links.length) return text;
+ const parts: ReactNode[] = [];
+ let offset = 0;
+ for (const link of links) {
+  parts.push(text.slice(offset, link.start),
+   <button type="button" className="mobile-session-reference" key={link.start} onClick={() => open(link.sessionId)}>
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+     <path d="M21 11.5a9 9 0 0 1-9 9 9.2 9.2 0 0 1-4-.9L3 21l1.4-5a9 9 0 1 1 16.6-4.5Z" />
+    </svg><span>{link.title}</span>
+   </button>);
+  offset = link.end;
+ }
+ parts.push(text.slice(offset));
+ return parts;
+}
 function MessageView({ message, metadata, props, showMetadata = true }: { message: Message; metadata?: Message; props: Props; showMetadata?: boolean }) {
  if (message.role === 'compaction') return <div className="transcript-compaction-row" data-compaction-id={message.id} role="status"><span className="transcript-compaction-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M8 4H3v16h5M16 4h5v16h-5M9 9h6M9 14h5" /></svg></span><span className="transcript-compaction-copy transcript-compaction-label">{message.text}</span></div>;
  const user = message.role === 'user', origin = message.sessionMessage;
@@ -134,6 +152,9 @@ function MessageView({ message, metadata, props, showMetadata = true }: { messag
  const inlineAttachments = user ? attachments.filter(item => !isImage(item)) : attachments;
  const renderAttachment = ({ attachment, index }: typeof attachments[number]) => <RemoteAttachment attachment={attachment} messageId={message.id} index={index} load={props.loadAttachmentImage} key={`${attachment.id || index}:${attachment.ref || ""}`} />;
  if (!message.text?.trim() && !attachments.length && !message.displayTruncated) return null;
+ const text = props.displayText(message);
+ const body = user ? <div className="message-text message-user-text selectable">{userText(text, props.onSource)}</div>
+  : <RemoteMarkdown text={text} streaming={message.status === 'streaming'} />;
  return <MessageFrame rowProps={{ className: `message-row ${origin ? 'session-message' : message.role}${message.status === 'streaming' ? ' streaming' : ''}${message.status === 'queued' ? ' queued' : ''}${message.status === 'canceled' ? ' canceled' : ''}`, 'data-message-id': message.id, 'data-exact-time': !showMetadata ? time?.full : undefined, role: 'article', 'aria-label': origin ? 'Agent 消息' : user ? '用户消息' : '助手消息' }}
   showBubble={!!(message.text || inlineAttachments.length)}
   before={<>
@@ -142,7 +163,7 @@ function MessageView({ message, metadata, props, showMetadata = true }: { messag
   </>}
   content={<>
    {inlineAttachments.length ? <div className="message-attachments" role="list">{inlineAttachments.map(renderAttachment)}</div> : null}
-   {props.compactMessages ? <SubagentMessagePreview>{user ? <div className="message-text message-user-text selectable">{props.displayText(message)}</div> : <RemoteMarkdown text={props.displayText(message)} streaming={message.status === 'streaming'} />}</SubagentMessagePreview> : user ? <div className="message-text message-user-text selectable">{props.displayText(message)}</div> : <RemoteMarkdown text={props.displayText(message)} streaming={message.status === 'streaming'} />}
+   {props.compactMessages ? <SubagentMessagePreview>{body}</SubagentMessagePreview> : body}
    {message.displayTruncated ? <MessageDetail messageId={message.id} read={props.readMessageChunk} /> : null}
   </>}
   actions={showMetadata ? <div className="message-actions message-meta">
