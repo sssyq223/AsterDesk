@@ -66,13 +66,16 @@ it("opens a final-only history page, keeps the same summary and expanded tool th
   const [summary] = root.find("tool-activity-header");
   expect(summary.textContent).toContain("4 个步骤");
   expect(summary.textContent).toContain("用时1分7秒");
-  expect(summary.textContent).toContain("已读取文件、已运行命令");
+  expect(root.find("turn-history-actions")).toHaveLength(0);
+  expect(summary.textContent).not.toContain("已读取文件");
   expect(summary.attributes["aria-expanded"]).toBe("false");
   expect(root.textContent).toContain("Conclusion");
   expect(onTurnHistory).not.toHaveBeenCalled();
   summary.click();
   expect(onTurnHistory.mock.calls).toEqual([["history"]]);
   render([answer], { loading: true });
+  expect(summary.textContent).not.toContain("已读取文件");
+  expect(root.find("turn-history-actions")[0].textContent).toBe("已读取文件、已运行命令");
   expect(root.find("history-spinner")).toHaveLength(1);
   expect(root.find("history-header")[0].textContent).toBe("");
   render([command, answer]);
@@ -86,7 +89,10 @@ it("opens a final-only history page, keeps the same summary and expanded tool th
   expect(root.find("tool-activity-header")[0]).toBe(summary);
   expect(root.textContent).toMatch(/file\.ts.*Next.*file\.ts.*check.*passed.*Conclusion/s);
   expect(readMessageChunk).not.toHaveBeenCalled();
-  summary.click(); summary.click();
+  summary.click();
+  expect(root.find("turn-history-actions")).toHaveLength(0);
+  expect(root.textContent).toContain("Conclusion");
+  summary.click();
   expect(onTurnHistory.mock.calls).toEqual([["history"]]);
  } finally { dispose(); }
 });
@@ -108,9 +114,10 @@ it("falls back to loaded top-level categories on older hosts without inventing e
  try {
   render([{ ...command, id: "child", parentToolCallId: "task", toolName: "Read" }, command, answer], { legacy: true });
   const [summary] = root.find("tool-activity-header");
-  expect(summary.textContent).toContain("已运行命令");
+  expect(summary.textContent).not.toContain("已运行命令");
   expect(summary.textContent).not.toContain("已读取文件");
   summary.click();
+  expect(root.find("turn-history-actions")[0].textContent).toBe("已运行命令");
   expect(onTurnHistory.mock.calls).toEqual([["history"]]);
   expect(root.find("tool-row-header")).toHaveLength(1);
  } finally { dispose(); }

@@ -18401,9 +18401,10 @@ This scenario requires a dedicated test provider and microphone-capable environm
 
 ### Mobile history and pull gestures
 
-- Open a partial turn ending with only an answer. Check its full ordered tool
-  categories before any history request. Expand the process to load one older
-  page, preserving the answer, expanded state and any already visible steps.
+- Open a partial turn ending with only an answer. The collapsed header shows
+  timing, steps and any partial-history hint, never tool categories. Expand
+  to see ordered categories below the header while one older page loads.
+  Preserve the answer, expansion and visible steps. Collapse to hide tools.
 - On iOS and in the isolated browser fixture, pull slowly at the top without a
   native scroll event. The title stays fixed and a round loading indicator
   floats below it without shifting the first visible step. A second gesture

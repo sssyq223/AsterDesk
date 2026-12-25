@@ -237,14 +237,15 @@ const Turn = memo(function Turn({ group, latest, props }: { group: Group; latest
   message.role === 'tool' && !message.parentToolCallId ? [getToolAction(message.toolName)] : []) : [];
  const actionSummary = [...new Set(actions)].map(action => props.toolLabel(action, false)).join('、');
  const historyHint = partial ? <span className="turn-history-hint"> · 部分历史</span> : null;
- const label = active ? <span className="tool-activity-label turn-process-label"><Clock state={props.turnState} />{stableSteps ? <><span className="transcript-meta-separator">·</span>{loadedOnly ? '已加载 ' : ''}{stableSteps} 个步骤</> : null}{historyHint}</span> : <span className="tool-activity-label turn-process-label"><SharedChatView kind="summary" elapsed={(!partial || group.history?.durationMs != null) && measured ? '用时' + elapsed(measured) : undefined} steps={stableSteps ? `${loadedOnly ? '已加载 ' : ''}${stableSteps} 个步骤` : loadedOnly ? '已加载的步骤' : undefined} />{historyHint}
-  {actionSummary && <span className="turn-history-actions">{actionSummary}</span>}
- </span>;
+ const label = active ? <span className="tool-activity-label turn-process-label"><Clock state={props.turnState} />{stableSteps ? <><span className="transcript-meta-separator">·</span>{loadedOnly ? '已加载 ' : ''}{stableSteps} 个步骤</> : null}{historyHint}</span> : <span className="tool-activity-label turn-process-label"><SharedChatView kind="summary" elapsed={(!partial || group.history?.durationMs != null) && measured ? '用时' + elapsed(measured) : undefined} steps={stableSteps ? `${loadedOnly ? '已加载 ' : ''}${stableSteps} 个步骤` : loadedOnly ? '已加载的步骤' : undefined} />{historyHint}</span>;
  return <section className="turn-group">
   {group.request ? <MessageView message={group.request} props={props} /> : null}
   <div className="turn-response assistant-turn" data-turn-settled={!active ? 'true' : undefined}>
-   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0 || !!pageTurnId} showHeader={active || parts.length > 0 || !!measured || !!stableSteps || !!partial || !!actionSummary} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={toggleProcess} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.activity !== 'compaction' ? props.turnState.providerReconnect ? <ProviderReconnect state={props.turnState.providerReconnect} props={props} /> : props.turnState.providerWaiting && showProviderWaiting ? <ProviderWaiting since={props.turnState.providerWaiting.since} /> : props.turnState.providerWaiting ? undefined : props.turnState.status !== '正在工作' ? props.turnState.status : undefined : undefined} >
-    {processOpen ? <Parts messages={parts} props={props} active={active} individualTools={!!actionSummary} /> : null}
+   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0 || !!pageTurnId} showHeader={active || parts.length > 0 || !!measured || !!stableSteps || !!partial} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={toggleProcess} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.activity !== 'compaction' ? props.turnState.providerReconnect ? <ProviderReconnect state={props.turnState.providerReconnect} props={props} /> : props.turnState.providerWaiting && showProviderWaiting ? <ProviderWaiting since={props.turnState.providerWaiting.since} /> : props.turnState.providerWaiting ? undefined : props.turnState.status !== '正在工作' ? props.turnState.status : undefined : undefined} >
+    {processOpen ? <>
+     {actionSummary && <div className="turn-history-actions">{actionSummary}</div>}
+     <Parts messages={parts} props={props} active={active} individualTools={!!actionSummary} />
+    </> : null}
    </TurnProcessView>
    {final ? <MessageView message={final} metadata={metadata} props={props} /> : null}
   </div>

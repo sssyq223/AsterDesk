@@ -1008,8 +1008,9 @@ physical top. Loading floats below the title without reserving a row. A new
 pull may page immediately after success; retry after failure waits two seconds.
 With history exhausted, a deliberate pull at the top reconciles the current
 session without a document reload. Opening a partial settled process requests
-one page on demand, not on mount. Each action performs one `session/history` request with
-`projection: "messages"` and `limit: 100` per action. Opening a partial turn
+one page on demand, not on mount. Tool categories belong in expanded details,
+never in the duration and step-count header. Each page uses one
+`session/history` request with `projection: "messages"` and `limit: 100`. Opening a partial turn
 MUST NOT recursively hydrate its prefix. Loading/error chrome and page prepends
 preserve the currently visible message and its viewport offset, measured
 immediately before each synchronous render rather than before the network

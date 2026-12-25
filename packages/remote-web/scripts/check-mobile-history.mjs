@@ -128,9 +128,11 @@ export async function checkMobileHistory({call,evaluate,html,directory,settle}) 
   await evaluate("mobilePreferences.expandTools=false;selectSession({...session,id:'summary'})");await settle();
   const summary='#chat .turn-process > .tool-activity-header';
   assert.equal(await evaluate('historyCalls.length'),3,'answer-only turns do not prefetch');
-  assert.ok(await evaluate("$('#chat .turn-history-actions').textContent===[toolActionLabel('read',false),'\u5df2\u6267\u884c\u811a\u672c',toolActionLabel('edit',false)].join('、')"),'host actions are visible before fetching any steps');
+  assert.ok(await evaluate("!$('#chat .turn-history-actions')"),'collapsed history hides tool categories');
   await evaluate(`$('${summary}').click()`);await settle();
   assert.equal(await evaluate('historyCalls.length'),4,'expansion requests one page');
+  assert.ok(await evaluate(`!$('${summary}').querySelector('.turn-history-actions')`),'tool categories never share the metrics button');
+  assert.ok(await evaluate("$('#chat .turn-history-actions').textContent===[toolActionLabel('read',false),'\u5df2\u6267\u884c\u811a\u672c',toolActionLabel('edit',false)].join('、')"),'expanded details show host actions while the page is pending');
   await evaluate('releaseHistory()');await settle();
   assert.equal(await evaluate(`$('${summary}').getAttribute('aria-expanded')`),'true');
   assert.ok(await evaluate(`(()=>{const step=$('#chat [data-message-id="step-0"]').getBoundingClientRect();return step.bottom>$('.conversation-head').getBoundingClientRect().bottom&&step.top<$('#composer').getBoundingClientRect().top})()`),'opening a summary reveals the loaded details in the viewport');
@@ -145,6 +147,8 @@ export async function checkMobileHistory({call,evaluate,html,directory,settle}) 
   assert.ok(await evaluate("refreshes===2&&!$('#sessionRefresh').hidden"),'an edge pull refreshes an exhausted session');
   await evaluate('releaseRefresh()');await settle();
   assert.ok(await evaluate(`$('#sessionRefresh').hidden&&$('#prompt').value==='Draft'&&$('${summary}').getAttribute('aria-expanded')==='true'`));
+  await evaluate(`$('${summary}').click()`);await settle();
+  assert.ok(await evaluate("!$('#chat .turn-history-actions')"),'collapsing again hides tool categories');
   assert.equal(await evaluate('historyCalls.length'),4);
   console.log(JSON.stringify({turnExpansion:true,edgeRefresh:true}));
 }
