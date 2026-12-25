@@ -9,13 +9,13 @@ import { mergeProviderHeaders } from "./provider-headers.js";
 import { omitThinkingModel } from "./thinking-level.js";
 
 const TIMEOUT_MS = 30_000;
-const MIN_CONFIDENCE = 0.8;
 const PREDICTION_PROMPT = [
-  "Predict the next message the user is likely to type, in their own language and tone, grounded in the latest reply.",
+  "Predict the next message the user is likely to type, in their own language and tone. Write as the user, not the assistant.",
+  "Use the latest reply and the user's stated goals, sequence of steps and constraints. Preserve limits such as discussion only or no code yet.",
+  "Choose one natural, specific follow-up. If details are missing, prefer a grounded clarification or comparison over guessing the user's answers.",
   "Do not answer as the assistant, continue the task, reveal private context or call tools. Never invent facts, approvals, consent or permissions.",
-  'Return only a JSON object with exactly two fields: "suggestion" (one line of user text, at most 120 characters) and "confidence" (a number from 0 to 1).',
-  "Estimate how likely the user is to type this specific follow-up, not how helpful it might be. Score lower when multiple next steps are plausible.",
-  'If uncertain, if no follow-up is likely, or if the next step would require approval, return {"suggestion":"","confidence":0}.',
+  'Return only a JSON object with "suggestion" (one line of user text, at most 120 characters) and optionally "confidence" (0 to 1 for the predicted intent, not the exact wording).',
+  'If there is no grounded follow-up, the conversation is complete, or the next step requires approval, return {"suggestion":null}.',
 ].join("\n");
 
 function completeReply(reply: AssistantMessage, model: Model<Api>): boolean {
@@ -26,28 +26,57 @@ function completeReply(reply: AssistantMessage, model: Model<Api>): boolean {
     reply.content.some(block => block.type === "text" && block.text.trim());
 }
 
-function suggestion(reply: AssistantMessage, model: Model<Api>): string {
-  if (!completeReply(reply, model) || reply.content.some(block => block.type !== "text" && block.type !== "thinking")) return "";
+type Decision = {
+  reason: "accepted" | "abstained" | "filtered_text" | "invalid_json" |
+    "invalid_schema" | "incomplete_reply" | "stale_turn" | "turn_unavailable" |
+    "no_snapshot" | "invalid_prompt" | "provider_hook" | "model_changed" | "history_changed" |
+    "incomplete_turn" | "context_limit" | "timeout" | "cancelled" | "provider_error" | "preparation_error";
+  confidence?: number;
+  text?: string;
+};
+
+// Only correlate native UUIDs. Never log raw input, provider errors or the draft.
+function correlationId(value: string): string | null {
+  return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value) ? value.slice(0, 8) : null;
+}
+
+function report(sessionId: string, turnId: string, started: number, decision: Decision, reply?: AssistantMessage): { text: string } {
+  const stop = reply?.stopReason;
+  const diagnostic = {
+    sessionId: correlationId(sessionId), turnId: correlationId(turnId),
+    elapsedMs: Math.max(0, Date.now() - started), reason: decision.reason,
+    confidence: decision.confidence ?? null,
+    stopReason: stop && ["stop", "length", "error", "aborted", "toolUse"].includes(stop) ? stop : null,
+  };
+  process.stderr.write("[agent-runtime] tab-prediction " + JSON.stringify(diagnostic) + "\n");
+  return { text: decision.text ?? "" };
+}
+
+function suggestion(reply: AssistantMessage, model: Model<Api>): Decision {
+  if (!completeReply(reply, model) || reply.content.some(block => block.type !== "text" && block.type !== "thinking")) return { reason: "incomplete_reply" };
   const raw = reply.content.flatMap(block => block.type === "text" ? [block.text] : []).join("");
   let result: unknown;
   try {
     result = JSON.parse(raw);
   } catch {
-    return "";
+    return { reason: "invalid_json" };
   }
-  if (!result || typeof result !== "object" || !("suggestion" in result) || !("confidence" in result) ||
-      Object.keys(result).length !== 2) return "";
-  const { suggestion: draft, confidence } = result;
-  if (typeof draft !== "string" || typeof confidence !== "number" || !Number.isFinite(confidence) ||
-      confidence < MIN_CONFIDENCE || confidence > 1) return "";
-  const text = draft.trim();
+  if (!result || typeof result !== "object" || !("suggestion" in result) ||
+      (result.suggestion !== null && typeof result.suggestion !== "string") ||
+      Object.keys(result).some(key => key !== "suggestion" && key !== "confidence")) return { reason: "invalid_schema" };
+  // Confidence is diagnostic only. A missing or malformed score must never veto a draft.
+  const score = "confidence" in result ? result.confidence : undefined;
+  const confidence = typeof score === "number" && score >= 0 && score <= 1 ? score : undefined;
+  const text = result.suggestion?.trim();
+  if (!text) return { reason: "abstained", confidence };
   if (text.length > 240 || Array.from(text).length > 120 || /[\p{Cc}\p{Zl}\p{Zp}\uFFFC]/u.test(text) ||
       /<ABSTAIN>|^(?:ABSTAIN|NONE|NULL)$|^([<{]|```)|multi_tool_use\.parallel/i.test(text) ||
-      /^(?:yes|ok(?:ay)?|go ahead|proceed|approved?|i (?:approve|authorize|consent))\b|^(?:同意|批准|允许|授权)/i.test(text)) return "";
-  return text;
+      /^(?:yes|ok(?:ay)?|go ahead|proceed|approved?|i (?:approve|authorize|consent))\b|^(?:同意|批准|允许|授权)/i.test(text)) return { reason: "filtered_text", confidence };
+  return { reason: "accepted", confidence, text };
 }
 
 type PredictionInput = {
+  turnId: string;
   sessionId: string;
   provider: RuntimeProviderConfig;
   models: Models;
@@ -111,21 +140,30 @@ export class NextMessagePrediction {
     this.pending = undefined;
   }
 
+  skip(sessionId: string, turnId: string, reason: "stale_turn" | "turn_unavailable"): { text: string } {
+    return report(sessionId, turnId, Date.now(), { reason });
+  }
+
   async sample(input: PredictionInput): Promise<{ text: string }> {
-    const empty = { text: "" };
-    if (!this.candidate || (input.prompt !== undefined && (typeof input.prompt !== "string" || input.prompt.length > 8_000))) return empty;
+    const started = Date.now();
+    const skip = (reason: Decision["reason"]) => report(input.sessionId, input.turnId, started, { reason });
+    if (!this.candidate) return skip("no_snapshot");
+    if (input.prompt !== undefined && (typeof input.prompt !== "string" || input.prompt.length > 8_000)) return skip("invalid_prompt");
     const { snapshot, transport, serviceTier, check } = this.candidate;
     this.candidate = undefined;
-    if (check && !check.unchanged) return empty;
+    if (check && !check.unchanged) return skip("provider_hook");
     const controller = this.pending = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    let dispatched = false;
+    const timeout = Symbol("prediction timeout");
+    const cancelled = () => skip(controller.signal.reason === timeout ? "timeout" : "cancelled");
+    const timer = setTimeout(() => controller.abort(timeout), TIMEOUT_MS);
     try {
       const model = input.omitThinking ? omitThinkingModel(input.model) : input.model;
-      if (snapshot.identity !== modelIdentity(model) || snapshot.options.sessionId !== input.sessionId) return empty;
+      if (snapshot.identity !== modelIdentity(model) || snapshot.options.sessionId !== input.sessionId) return skip("model_changed");
       const messages = input.messages();
       const last = messages.at(-1);
-      if (messages.length !== snapshot.sourceMessages.length + 1 || !matchesRequestSource(snapshot, messages) ||
-          last?.role !== "assistant" || !completeReply(last, model)) return empty;
+      if (messages.length !== snapshot.sourceMessages.length + 1 || !matchesRequestSource(snapshot, messages)) return skip("history_changed");
+      if (last?.role !== "assistant" || !completeReply(last, model)) return skip("incomplete_turn");
 
       const custom = input.prompt?.trim();
       const text = custom ? `${PREDICTION_PROMPT}\n\nAdditional style guidance (subject to the rules above):\n${custom}` : PREDICTION_PROMPT;
@@ -134,7 +172,7 @@ export class NextMessagePrediction {
         messages: [...snapshot.context.messages, last, { role: "user", content: [{ type: "text", text }], timestamp: Date.now() }],
       });
       const maxTokens = Math.min(model.maxTokens, 512);
-      if (!requestBranchFits(snapshot, context, maxTokens, model.contextWindow)) return empty;
+      if (!requestBranchFits(snapshot, context, maxTokens, model.contextWindow)) return skip("context_limit");
 
       // Re-resolve auth via the live Models registry. Use the original prefix for
       // dynamic routing headers (the synthetic user tail is not a user action).
@@ -147,15 +185,16 @@ export class NextMessagePrediction {
       });
       if (input.extensionHeaders) options.headers = mergeProviderHeaders(options.headers, input.extensionHeaders);
       controller.signal.throwIfAborted();
+      dispatched = true;
       const request = input.omitThinking
         ? input.models.complete(model, context, options)
         : input.models.completeSimple(model, context, options);
       const reply = await waitForCompaction(request, controller.signal);
-      return controller.signal.aborted ? empty : { text: suggestion(reply, model) };
+      if (controller.signal.aborted) return cancelled();
+      return report(input.sessionId, input.turnId, started, suggestion(reply, model), reply);
     } catch {
-      // Provider errors can contain private request data. Abstain without emitting a turn error.
-      if (!controller.signal.aborted) process.stderr.write("[agent-runtime] Next-message prediction failed\n");
-      return empty;
+      if (controller.signal.aborted) return cancelled();
+      return skip(dispatched ? "provider_error" : "preparation_error");
     } finally {
       clearTimeout(timer);
       if (this.pending === controller) this.pending = undefined;

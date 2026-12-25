@@ -3362,8 +3362,12 @@ on the required platform, retain its status and identify validation still needed
   extra turn, transcript event or prediction content in the next user request.
   No stale-turn, failed or missing-snapshot fallback. Verify abstention, a single
   short normalized draft and at most three attempts per rolling minute.
-  Only the draft text should appear at 0.8. Repeat with 0.799, missing or invalid
-  scores and plain text: no suggestion, no new saved line and no retry.
+  Only the draft text should appear. Repeat with zero, missing and malformed
+  scores: the same valid text still appears. Null or blank suggestions, plain
+  text, extra fields and unsafe drafts yield no saved line. Never resample.
+- **Prediction diagnostics**: Match runtime decisions to the turn. Distinguish
+  abstention, accepted low scores, malformed drafts, cancellation and timeout. Check
+  duration, optional score and stop reason without input, draft or error content.
 - **Prediction timeout**: Accept a valid suggestion delayed for 15 seconds.
   Hold another sample for 30 seconds: cancel it, ignore any late result and
   make no retry. A new turn must still cancel the pending sample immediately.

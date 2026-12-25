@@ -90,7 +90,7 @@ describe("live next-message prediction", () => {
     expect(branch.messages.slice(0, -2)).toEqual(prefix.messages);
     expect(branch.messages.at(-2)).toEqual(reply(model, answer));
     expect(branch.messages.at(-1)).toMatchObject({ role: "user", content: [
-      { type: "text", text: expect.stringMatching(/Predict the next message[\s\S]*"confidence"[\s\S]*Prefer a question\.$/) },
+      { type: "text", text: expect.stringMatching(/Predict the next message[\s\S]*"confidence"[\s\S]*"suggestion":null[\s\S]*Prefer a question\.$/) },
     ] });
     expect(JSON.stringify(branch.messages.at(-1))).not.toContain("Summarize");
     expect(options).toMatchObject({ sessionId: "session", reasoning: "high", headers: { "X-Team": "test" },
@@ -139,6 +139,31 @@ describe("live next-message prediction", () => {
     expect(complete.mock.calls[0][0].thinkingLevelMap?.off).toBeNull();
   });
 
+  it.each([
+    [scoredReply("Private draft", 0.81), "accepted", 0.81],
+    [scoredReply("Private draft", 0.24), "accepted", 0.24],
+    [scoredReply("", 0), "abstained", 0],
+    ['{"suggestion":null}', "abstained", null],
+    ['{"suggestion":null,"confidence":0.95}', "abstained", 0.95],
+    ['{"suggestion":"Private draft"}', "accepted", null],
+    ['{"suggestion":"Private draft","confidence":"Private score"}', "accepted", null],
+    ['{"confidence":0.99}', "invalid_schema", null],
+    ["Private draft", "invalid_json", null],
+  ] as const)("records a content-free prediction decision: %s", async (raw, reason, confidence) => {
+    const { runtime, complete } = fixture();
+    await runtime.prompt("Private question", undefined, "turn");
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    complete.mockImplementationOnce(async model => reply(model, [{ type: "text", text: raw }]));
+    const result = await runtime.predictNextMessage("turn", "Private instructions");
+    expect(result).toEqual({ text: reason === "accepted" ? "Private draft" : "" });
+    const lines = stderr.mock.calls.map(([line]) => String(line)).filter(line => line.startsWith("[agent-runtime] tab-prediction "));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toMatch(/Private|threshold/);
+    expect(JSON.parse(lines[0].slice("[agent-runtime] tab-prediction ".length))).toMatchObject({
+      reason, confidence, stopReason: "stop", elapsedMs: expect.any(Number),
+    });
+  });
+
   it("accepts a late suggestion before the 30-second deadline", async () => {
     const { runtime, complete } = fixture();
     await runtime.prompt("One", undefined, "first");
@@ -156,6 +181,7 @@ describe("live next-message prediction", () => {
     const { runtime, complete } = fixture();
     await runtime.prompt("One", undefined, "first");
     if (reason === "timeout") vi.useFakeTimers();
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     let finish!: () => void;
     complete.mockImplementationOnce(model => new Promise(resolve => {
       finish = () => resolve(reply(model, [{ type: "text", text: scoredReply("Stale") }]));
@@ -178,6 +204,10 @@ describe("live next-message prediction", () => {
     }
     expect(signal?.aborted).toBe(true);
     expect(await prediction).toEqual({ text: "" });
+    const decision = stderr.mock.calls.map(([line]) => String(line)).find(line =>
+      line.startsWith("[agent-runtime] tab-prediction ") && /"reason":"(timeout|cancelled)"/.test(line));
+    expect(decision).toContain(reason === "timeout" ? '"reason":"timeout"' : '"reason":"cancelled"');
+    if (reason === "timeout") expect(decision).toContain('"elapsedMs":30000');
     finish();
     expect(await runtime.predictNextMessage("first")).toEqual({ text: "" });
     expect(complete).toHaveBeenCalledOnce();
@@ -188,6 +218,7 @@ describe("live next-message prediction", () => {
       const { runtime, complete, events, hostCalls } = fixture();
       await runtime.prompt("Hello", undefined, "turn");
       const before = [events.mock.calls.length, hostCalls.length];
+      const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
       complete.mockImplementationOnce(async model => {
         if (scenario === "rejection") throw new Error("fixture failure");
         const text = ({ empty: "  ", multiline: "A\nB", long: "x".repeat(121), uncertain: "<ABSTAIN>", approval: "I approve this" } as Record<string, string>)[scenario] ?? "Draft";
@@ -198,6 +229,10 @@ describe("live next-message prediction", () => {
         return result;
       });
       expect(await runtime.predictNextMessage("turn")).toEqual({ text: "" });
+      const log = stderr.mock.calls.map(([line]) => String(line)).join("");
+      expect(log).not.toMatch(/fixture failure|I approve this|Draft/);
+      if (scenario === "length") expect(log).toContain('"stopReason":"length"');
+      if (scenario === "rejection") expect(log).toContain('"reason":"provider_error"');
       expect(complete).toHaveBeenCalledOnce();
       expect([events.mock.calls.length, hostCalls.length]).toEqual(before);
     });
@@ -205,20 +240,24 @@ describe("live next-message prediction", () => {
   it.each([
     [scoredReply("下一步呢？", 0.8), "下一步呢？"],
     [scoredReply("Next?", 1), "Next?"],
-    [scoredReply("Next?", 0.799), ""],
-    [scoredReply("Next?", -1), ""],
-    [scoredReply("Next?", 1.01), ""],
+    [scoredReply("Next?", 0), "Next?"],
+    [scoredReply("Next?", -1), "Next?"],
+    [scoredReply("Next?", 1.01), "Next?"],
     [scoredReply("", 0), ""],
-    ['{"suggestion":"Next?"}', ""],
-    ['{"suggestion":"Next?","confidence":"0.95"}', ""],
-    ['{"suggestion":"Next?","confidence":null}', ""],
-    ['{"suggestion":"Next?","confidence":1e400}', ""],
+    ['{"suggestion":"Next?"}', "Next?"],
+    ['{"suggestion":"Next?","confidence":"0.95"}', "Next?"],
+    ['{"suggestion":"Next?","confidence":null}', "Next?"],
+    ['{"suggestion":"Next?","confidence":1e400}', "Next?"],
+    ['{"suggestion":null}', ""],
+    ['{"suggestion":"I approve this"}', ""],
+    [scoredReply("同意执行", 0.24), ""],
+    ['{"suggestion":"Next?","why":"extra"}', ""],
     ['{"suggestion":123,"confidence":1}', ""],
     ['{"suggestion":"Next?","confidence":1,"why":"extra"}', ""],
     ['{"suggestion":"Next?","confidence":1', ""],
     ["Next?", ""],
     ["null", ""],
-  ])("only returns a scored suggestion, without resampling: %s", async (raw, expected) => {
+  ])("validates the draft independently of confidence, without resampling: %s", async (raw, expected) => {
     const { runtime, complete } = fixture();
     await runtime.prompt("Hello", undefined, "turn");
     complete.mockImplementationOnce(async model => reply(model, [{ type: "text", text: raw }]));

@@ -574,8 +574,13 @@ custom instructions are appended. Provider charges may apply even with a shared
 prefix. No snapshot means no suggestion, not a fallback to excerpts. This is
 not an SDK capability. Plugins do not receive the snapshot or tool execution.
 Sampling times out after 30 seconds without retrying or publishing a late result.
-The runtime only forwards text when the same sample includes a numeric model
-confidence in [0.8, 1]. Missing or invalid scores produce no suggestion or retry.
+Each runtime decision logs short session and turn IDs, elapsed milliseconds,
+reason, valid confidence and known stop reason when available.
+Never log prompts, drafts, raw replies or provider error details for prediction.
+The sample returns a single-line suggestion or null to abstain. Empty strings
+also abstain. Optional numeric confidence in [0, 1] is diagnostic only. Low,
+missing or malformed scores never block otherwise valid text or cause a retry.
+Reject malformed drafts, unexpected fields and unsafe text regardless of score.
 A registered provider request hook that leaves the payload untouched does not
 block prediction. Skip sampling after a replacement, in-place edit, handler
 failure or unverifiable payload. Never replay hooks for the prediction.

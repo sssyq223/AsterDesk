@@ -11,13 +11,13 @@ may cost more than an excerpt; provider cache hits are not guaranteed. Legacy
 model and thinking overrides are ignored. Optional instructions are appended
 to the prediction task, never substituted for the main system prompt.
 
-The same request asks the model to score how likely you are to type that specific
-follow-up. The runtime accepts only a numeric confidence from 0.8 to 1 inclusive.
-Missing or invalid scores skip the suggestion without a retry. This is a model
-estimate, not a measured acceptance rate.
+The model can return a single follow-up or abstain with a null suggestion.
+An optional confidence score describes the predicted intent, not the exact
+wording. It is diagnostic only: low, missing or invalid scores never hide an
+otherwise valid draft. Text and safety checks still apply.
 
 The plugin receives only suggestion text. The sample cannot run tools or change
-the conversation. Missing or stale snapshots, an uncertain answer or a failed
+the conversation. Missing or stale snapshots, an abstention or a failed
 request produce no draft. Each session keeps its last suggestion locally across
 switches and restarts, without a timer. Pasting an image keeps it visible. Tab
 fills the draft without sending and preserves staged images. Typing or Escape

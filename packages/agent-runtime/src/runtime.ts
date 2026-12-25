@@ -8718,9 +8718,10 @@ export class DesktopAgentRuntime {
     if (!turnId || turnId !== this.turnId || this.disposed || this.runCancelled || this.turnHadError ||
         this.activeRun || this.agent.state.isStreaming || this.agentActivity || this.compactionInProgress ||
         this.delegationLifecycle.settlement) {
-      return { text: "" };
+      return this.prediction.skip(this.sessionId, turnId, !turnId || turnId !== this.turnId ? "stale_turn" : "turn_unavailable");
     }
     return this.prediction.sample({
+      turnId,
       sessionId: this.sessionId, provider: this.provider, models: this.models, model: this.model,
       omitThinking: this.thinkingLevel === "omit", extensionHeaders: this.extensionProviderHeaders,
       messages: () => this.projectMessagesForLlm(this.liveSessionContext().messages),
