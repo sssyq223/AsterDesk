@@ -229,7 +229,7 @@ import {
   openCodeEndpointFromProvider,
   withOpenCodeSessionHeaders,
 } from "./opencode-session-headers.js";
-import { NextMessagePrediction } from "./next-message-prediction.js";
+import { NextMessagePrediction, PredictionPayloadCheck } from "./next-message-prediction.js";
 import { captureCompactionRequest, type CompactionRequestSnapshot } from "./compaction-cache.js";
 import { resolveContextImage, retainCompactionImages } from "./compaction-images.js";
 import {
@@ -2256,8 +2256,9 @@ export class DesktopAgentRuntime {
             this.provider.headers,
           ),
         );
+        const check = this.extensionRunner?.hasHandlers("before_provider_request") ? new PredictionPayloadCheck() : undefined;
         const hookedOptions = this.instructionReview.guardRequest(
-          context, withFastModeOptions(this.withExtensionProviderHooks(requestOptions, m), m.api, this.fastMode), undefined, projectInstructionsPrompt(this.projectInstructions),
+          context, withFastModeOptions(this.withExtensionProviderHooks(requestOptions, m, check), m.api, this.fastMode), undefined, projectInstructionsPrompt(this.projectInstructions),
         );
         try {
           this.lastCompactionRequest = captureCompactionRequest(
@@ -2274,7 +2275,7 @@ export class DesktopAgentRuntime {
         const projected = this.assistantHistory?.project(context) ?? context;
         if (projected !== context) this.lastCompactionRequest = undefined;
         const capturedRequest = this.lastCompactionRequest;
-        this.prediction.capture(capturedRequest, hookedOptions);
+        this.prediction.capture(capturedRequest, hookedOptions, check);
         const stream = createProviderRetryStream(
           m,
           projected,
@@ -8716,8 +8717,7 @@ export class DesktopAgentRuntime {
   async predictNextMessage(turnId: string, prompt?: string): Promise<{ text: string }> {
     if (!turnId || turnId !== this.turnId || this.disposed || this.runCancelled || this.turnHadError ||
         this.activeRun || this.agent.state.isStreaming || this.agentActivity || this.compactionInProgress ||
-        this.delegationLifecycle.settlement || this.extensionRunner?.hasHandlers("before_provider_request")) {
-      // A payload-rewriting extension may have changed the actual prefix after capture.
+        this.delegationLifecycle.settlement) {
       return { text: "" };
     }
     return this.prediction.sample({
@@ -9153,6 +9153,7 @@ export class DesktopAgentRuntime {
   private withExtensionProviderHooks(
     options: SimpleStreamOptions,
     model: Model<any>,
+    check?: PredictionPayloadCheck,
   ): SimpleStreamOptions {
     const runner = this.extensionRunner;
     if (!runner) return options;
@@ -9164,11 +9165,14 @@ export class DesktopAgentRuntime {
       next.onPayload = async (payload, payloadModel) => {
         const base = await options.onPayload?.(payload, payloadModel);
         const current = base ?? payload;
+        const finish = check?.begin(current);
         const replaced = await runner.emit<unknown>(
           "before_provider_request",
           { type: "before_provider_request", payload: current },
           (_acc, value) => value,
+          check?.reject,
         );
+        finish?.(replaced);
         return replaced ?? base;
       };
     }

@@ -575,6 +575,9 @@ prefix. No snapshot means no suggestion, not a fallback to excerpts. This is
 not an SDK capability. Plugins do not receive the snapshot or tool execution.
 The runtime only forwards text when the same sample includes a numeric model
 confidence in [0.8, 1]. Missing or invalid scores produce no suggestion or retry.
+A registered provider request hook that leaves the payload untouched does not
+block prediction. Skip sampling after a replacement, in-place edit, handler
+failure or unverifiable payload. Never replay hooks for the prediction.
 Only this bundled predictor keeps one local line per session without a TTL.
 Switching before the reply or prediction completes does not cancel sampling
 for a turn bound to the desktop composer. Main checks the originating session,

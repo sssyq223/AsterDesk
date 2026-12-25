@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAssistantMessageEventStream, type Api, type AssistantMessage, type Context, type Model, type Models } from "@earendil-works/pi-ai";
 import { DesktopAgentRuntime } from "./runtime.js";
@@ -26,10 +29,12 @@ function scoredReply(suggestion: string, confidence = 0.92): string {
   return JSON.stringify({ suggestion, confidence });
 }
 
-function fixture(opts: { tool?: boolean; omit?: boolean; final?: Partial<AssistantMessage> } = {}) {
+function fixture(opts: { extension?: string; tool?: boolean; omit?: boolean; final?: Partial<AssistantMessage> } = {}) {
   const events = vi.fn();
   const hostCalls: string[] = [];
   const runtime = new DesktopAgentRuntime({
+    trustedExtensions: opts.extension ? [{ id: opts.extension, entry: join(opts.extension, "hook.cjs"),
+      label: "Fixture", root: opts.extension, source: "plugin" }] : [],
     sessionId: "session", mode: "agent", thinkingLevel: opts.omit ? "omit" : "high", fastMode: true,
     provider: { id: "test", name: "Test", modelId: "model", baseUrl: "https://fixture.invalid/v1", apiKey: "fixture",
       apiStyle: "responses", supportsReasoning: true, supportedThinkingLevels: ["off", "high"], headers: { "X-Team": "test" } },
@@ -44,7 +49,11 @@ function fixture(opts: { tool?: boolean; omit?: boolean; final?: Partial<Assista
     const output = createAssistantMessageEventStream();
     const tool = opts.tool && !context.messages.some(m => m.role === "toolResult");
     const message = tool ? reply(model, [call], { stopReason: "toolUse" }) : reply(model, answer, opts.final);
-    queueMicrotask(() => {
+    queueMicrotask(async () => {
+      if (opts.extension) {
+        const payload = { input: [{ role: "user", content: "original" }] };
+        await options?.onPayload?.(payload, model);
+      }
       output.push({ type: "done", reason: tool ? "toolUse" : message.stopReason === "length" ? "length" : "stop", message });
       output.end();
     });
@@ -98,6 +107,27 @@ describe("live next-message prediction", () => {
     expect(complete).toHaveBeenCalledOnce();
     await runtime.prompt("Real next turn", undefined, "turn-2");
     expect(JSON.stringify(stream.mock.calls.at(-1)?.[1].messages)).not.toMatch(/Prefer a question|What should I check next|ABSTAIN/);
+  });
+
+  it.each([
+    ["no-op", "return undefined;", true],
+    ["replacement", "return { ...payload, input: [] };", false],
+    ["in-place edit", "payload.input[0].content = 'edited';", false],
+    ["handler failure", "throw Error('fixture');", false],
+  ] as const)("checks the actual provider hook result: %s", async (_, body, eligible) => {
+    const extension = mkdtempSync(join(tmpdir(), "prediction-hook-"));
+    try {
+      writeFileSync(join(extension, "hook.cjs"),
+        'module.exports = pi => { pi.on("before_provider_request", ({ payload }) => { ' + body + ' }); };');
+      const { runtime, complete } = fixture({ extension });
+      await runtime.loadTrustedExtensions();
+      expect(runtime.getTrustedExtensionReports()).toMatchObject([{ state: "loaded", eventNames: ["before_provider_request"] }]);
+      await runtime.prompt("Hello", undefined, "turn");
+      expect(await runtime.predictNextMessage("turn")).toEqual({ text: eligible ? "What should I check next?" : "" });
+      expect(complete).toHaveBeenCalledTimes(eligible ? 1 : 0);
+    } finally {
+      rmSync(extension, { recursive: true, force: true });
+    }
   });
 
   it("retains the raw adapter path for omitted thinking", async () => {

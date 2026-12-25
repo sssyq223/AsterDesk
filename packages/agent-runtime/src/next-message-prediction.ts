@@ -1,4 +1,5 @@
 import { isContextOverflow, type Api, type AssistantMessage, type Context, type Model, type Models, type SimpleStreamOptions } from "@earendil-works/pi-ai";
+import { isDeepStrictEqual } from "node:util";
 import { cloneSnapshot } from "./clone-snapshot.js";
 import { matchesRequestSource, modelIdentity, requestBranchFits, type CompactionRequestSnapshot } from "./compaction-cache.js";
 import { compactionRequestOptions } from "./compaction-request.js";
@@ -58,15 +59,50 @@ type PredictionInput = {
   prompt?: string;
 };
 
+/** One main request, including transport retries. Keep no payload past dispatch. */
+export class PredictionPayloadCheck {
+  private observed = false;
+  private unsafe = false;
+  private pending = 0;
+
+  get unchanged(): boolean {
+    return this.observed && !this.unsafe && this.pending === 0;
+  }
+
+  readonly reject = (): void => { this.unsafe = true; };
+
+  begin(payload: unknown): ((replacement: unknown) => void) | undefined {
+    if (this.unsafe) return;
+    try {
+      const before = cloneSnapshot(payload);
+      this.pending++;
+      return replacement => {
+        this.pending--;
+        this.observed = true;
+        try {
+          // A hook can edit nested fields in place and still return undefined.
+          if (replacement !== undefined || !isDeepStrictEqual(before, payload)) this.reject();
+        } catch {
+          this.reject();
+        }
+      };
+    } catch {
+      // Exotic provider objects must not break the main request.
+      this.reject();
+      return undefined;
+    }
+  }
+}
+
 /** Single-use branch of the last real request. No Agent, transcript, retry loop or tool executor. */
 export class NextMessagePrediction {
-  private candidate?: { snapshot: CompactionRequestSnapshot } & Pick<SimpleStreamOptions, "transport" | "serviceTier">;
+  private candidate?: { snapshot: CompactionRequestSnapshot; check?: PredictionPayloadCheck } & Pick<SimpleStreamOptions, "transport" | "serviceTier">;
   private pending?: AbortController;
 
-  capture(snapshot: CompactionRequestSnapshot | undefined, options: SimpleStreamOptions): void {
+  capture(snapshot: CompactionRequestSnapshot | undefined, options: SimpleStreamOptions, check?: PredictionPayloadCheck): void {
     this.invalidate();
     // Share the existing memory-only prefix. Never retain auth, callbacks or the main request's signal.
-    if (snapshot) this.candidate = { snapshot, transport: options.transport, serviceTier: options.serviceTier };
+    if (snapshot) this.candidate = { snapshot, check, transport: options.transport, serviceTier: options.serviceTier };
   }
 
   invalidate(): void {
@@ -78,8 +114,9 @@ export class NextMessagePrediction {
   async sample(input: PredictionInput): Promise<{ text: string }> {
     const empty = { text: "" };
     if (!this.candidate || (input.prompt !== undefined && (typeof input.prompt !== "string" || input.prompt.length > 8_000))) return empty;
-    const { snapshot, transport, serviceTier } = this.candidate;
+    const { snapshot, transport, serviceTier, check } = this.candidate;
     this.candidate = undefined;
+    if (check && !check.unchanged) return empty;
     const controller = this.pending = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
