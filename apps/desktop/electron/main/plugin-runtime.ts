@@ -447,6 +447,7 @@ export type PluginHostServices = DesktopSessionScopeServices & {
   onPluginUnload?: (pluginId: string, wasLoaded: boolean) => void;
   /** Only for the shipped predictor, not a general plugin completion capability. */
   tabPredictionPath?: string;
+  predictionTarget?: import("./services/composer-suggestion").ComposerSuggestionRelay["predictionTarget"];
   predictNextMessage?: (input: { sessionId: string; turnId: string; prompt?: string }) => Promise<{ text: string }>;
   listModels?: () => Promise<PluginModelInfo[]>;
   getSessionContext?: (sessionId: string, stripToolName?: string) => Promise<PluginLlmContext>;
@@ -1860,6 +1861,11 @@ export class PluginRuntime {
     }
     for (const loaded of this.loaded.values()) {
       try {
+        // Do not consume the predictor's rate limit for workers or unbound turns.
+        if (event === "session:turnEnded" && loaded.manifest.id === "pi.tab-prediction") {
+          const turn = args[0] as { sessionId?: string; turnId?: string } | undefined;
+          if (!turn?.sessionId || !turn.turnId || !this.services.predictionTarget?.(turn.sessionId, turn.turnId)) continue;
+        }
         loaded.child?.postMessage({ t: "event", event, args });
       } catch (error) {
         // One unreachable recipient must not starve the rest of the fan-out. The
@@ -4277,17 +4283,22 @@ export class PluginRuntime {
     this.assertPermission(loaded, "composer.suggest");
   }
 
-  /** Read settings only for the same visible session throughout authorization. */
-  private async predictionSettings(loaded: LoadedPlugin, sessionId: string) {
-    const { visibleSession } = this.services;
-    const target = visibleSession?.snapshot();
+  /** Restoration needs continuous visibility. Sampling follows the bound turn instead. */
+  private async predictionSettings(loaded: LoadedPlugin, sessionId: string, turnId?: string) {
+    const { visibleSession, predictionTarget } = this.services;
+    if (!visibleSession) return;
     const id = loaded.manifest.id;
-    if (!visibleSession || !target || target.sessionId !== sessionId) return;
-    const current = () => this.loaded.get(id) === loaded && !loaded.disposing &&
-      this.services.isPluginActiveInProject?.(id) && visibleSession.snapshot() === target;
-    if (!current() || await visibleSession.getActive(id) !== target || !current()) return;
+    const lookup = () => turnId ? predictionTarget?.(sessionId, turnId) : visibleSession.snapshot();
+    const target = lookup();
+    if (!target || target.sessionId !== sessionId) return;
+    const current = () => this.loaded.get(id) === loaded && !loaded.disposing && lookup() === target &&
+      (!!turnId || this.services.isPluginActiveInProject?.(id) === true);
+    const allowed = async () => current() && (turnId
+      ? await visibleSession.allowsPrediction(target)
+      : await visibleSession.getActive(id) === target) && current();
+    if (!await allowed()) return;
     const settings = await this.hostApi(loaded).plugin.getSettings();
-    if (current() && settings.sessionPredictionsEnabled === true) return { settings, current, target, visibleSession };
+    if (current() && settings.sessionPredictionsEnabled === true) return { settings, current, allowed };
   }
 
   async canRestorePrediction(): Promise<boolean> {
@@ -4316,13 +4327,15 @@ export class PluginRuntime {
     }
     const empty = { text: "" };
     if (!predictNextMessage) return empty;
-    const access = await this.predictionSettings(loaded, sessionId);
+    const access = await this.predictionSettings(loaded, sessionId, turnId);
     if (!access?.current() || this.completeRateExceeded(id)) return empty;
-    const { settings, current, target, visibleSession } = access;
+    const { settings, allowed } = access;
     const prompt = typeof settings.predictionPrompt === "string" ? settings.predictionPrompt.trim().slice(0, 8000) : "";
     try {
       const result = await predictNextMessage({ sessionId, turnId, ...(prompt ? { prompt } : {}) });
-      if (!result?.text || !current() || await visibleSession.getActive(id) !== target || !current()) return empty;
+      this.services.audit?.({ pluginId: id, api: "composer.predictNextMessage", sessionId, ok: true,
+        outputChars: result?.text?.length ?? 0, ts: Date.now() });
+      if (!result?.text || !await allowed()) return empty;
       return { text: composerSuggestionText(result.text) };
     } catch {
       // Provider errors may include private message bodies.
@@ -4980,13 +4993,13 @@ export class PluginRuntime {
     let ttlMs: number | null = composerSuggestionTtl(raw.ttlMs);
     if (loaded.manifest.id === "pi.tab-prediction" && turnId && raw.ttlMs === undefined) {
       this.assertBundledPredictor(loaded);
-      const access = await this.predictionSettings(loaded, sessionId);
+      const access = await this.predictionSettings(loaded, sessionId, turnId);
       if (!access?.current()) return { shown: false, reason: "session-not-visible" };
       ttlMs = null;
     }
     // A plugin scoped to another project is not part of this conversation, so
     // it does not get to write into the composer the user is looking at.
-    if (!this.services.isPluginActiveInProject?.(loaded.manifest.id)) {
+    if (ttlMs !== null && !this.services.isPluginActiveInProject?.(loaded.manifest.id)) {
       return { shown: false, reason: "session-not-visible" };
     }
     if (!this.services.suggestComposer) {

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "pi.tab-prediction",
   "name": "Tab Prediction",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Suggest a follow-up in the empty composer after a reply. Press Tab to accept it as a draft.",
   "i18n": {
     "en": {
@@ -29,7 +29,7 @@
         "type": "boolean",
         "default": false,
         "title": "Use session context for predictions / 使用会话上下文预测",
-        "description": "Reuse the current model and effective context, including tool results and images. Charges may apply. / 复用当前模型和有效上下文，含工具结果和图片，可能产生费用。"
+        "description": "Reuse the current model and effective context, including tool results and images. Switching chats does not cancel sampling. Charges may apply. / 复用当前模型和有效上下文，含工具结果和图片，切换会话不会中断预测，可能产生费用。"
       },
       {
         "key": "predictionPrompt",

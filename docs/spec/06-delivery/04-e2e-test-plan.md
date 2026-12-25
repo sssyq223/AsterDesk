@@ -3354,6 +3354,11 @@ on the required platform, retain its status and identify validation still needed
   short normalized draft and at most three attempts per rolling minute.
   Only the draft text should appear at 0.8. Repeat with 0.799, missing or invalid
   scores and plain text: no suggestion, no new saved line and no retry.
+- **Background**: Start A, switch to B before the answer, then repeat with the
+  switch during sampling. B keeps its own draft and suggestion. Return to A
+  after delivery or restart: show the saved result after authorization without
+  resampling. Repeat with a new turn, revoked project access, changed model or
+  typed-and-erased text in A: no late suggestion.
 - **Expected**: In the personal assistant, a single-line suggestion keeps the
   empty editor's compact height at wide and narrow widths. Prediction and draft
   share padding and line height; accepting short or wrapped text does not resize

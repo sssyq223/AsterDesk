@@ -589,3 +589,30 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
+
+test("typing before a late background offer retires that turn, even after erasing", () => {
+  const rows = new Map();
+  const bridge = new ComposerSuggestionBridge({
+    getItem: key => rows.get(key) ?? null, setItem: (key, value) => rows.set(key, value),
+    removeItem: key => rows.delete(key),
+  });
+  const prediction = offer({ pluginId: "pi.tab-prediction", expiresAt: null });
+  const editor = makeHandle();
+  const leave = bridge.register(editor);
+  bridge.clear({ sessionId: SESSION });
+  editor.state.text = "x";
+  bridge.publish(editor);
+  editor.state.text = "";
+  bridge.publish(editor);
+  leave();
+  const other = bridge.register(makeHandle({ sessionId: "other" }));
+  assert.equal(bridge.offer(prediction).shown, false);
+  assert.equal(rows.size, 0);
+  bridge.clear({ sessionId: SESSION });
+  bridge.offer({ ...prediction, turnId: "new" });
+  assert.equal(rows.size, 1);
+  other();
+  bridge.register(editor);
+  bridge.restore(editor);
+  assert.equal(bridge.get()?.turnId, "new");
+});

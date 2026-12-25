@@ -27,6 +27,7 @@ export function registerComposerSuggestionIpc(
       owner.once("render-process-gone", reset);
     }
     visible.set(input);
+    relay.noteVisibleSession();
     if (input && typeof input === "object" && "restorePrediction" in input && input.restorePrediction === true) {
       const target = visible.snapshot();
       const allowed = await relay.canRestorePrediction?.();

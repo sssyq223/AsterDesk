@@ -1763,6 +1763,7 @@ export const api = {
             pluginId: string;
             sessionId: string;
             turnId?: string;
+            modelKey?: string;
             text: string;
             expiresAt: number | null;
           }
@@ -1777,6 +1778,7 @@ export const api = {
         pluginId?: unknown;
         sessionId?: unknown;
         turnId?: unknown;
+        modelKey?: unknown;
         text?: unknown;
         expiresAt?: unknown;
       };
@@ -1808,6 +1810,7 @@ export const api = {
         pluginId: event.pluginId,
         sessionId: event.sessionId,
         ...(typeof event.turnId === "string" && event.turnId ? { turnId: event.turnId } : {}),
+        ...(typeof event.modelKey === "string" && event.modelKey ? { modelKey: event.modelKey } : {}),
         text: event.text,
         expiresAt: event.expiresAt,
       });
