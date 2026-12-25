@@ -11,6 +11,8 @@ import type { AppState } from "../../../stores/app-store";
 import { AnchoredMenu } from "../../../components/settings/AnchoredMenu";
 import { ContextUsageInspector } from "../../../components/ContextUsageInspector";
 import { TooltipButton } from "../../../components/ui";
+import { HostUiSlots } from "../HostUiSlots";
+import { HostComposerTransforms, type TransformSource } from "./HostComposerTransforms";
 import { ComposerWorktreeChip } from "./ComposerWorktreeChip";
 import {
   IconArrowUp,
@@ -34,6 +36,7 @@ type ContextUsage = Parameters<typeof ContextUsageInspector>[0];
 
 export type ComposerToolbarProps = {
   assistantSimple?: boolean;
+  transformSource?: TransformSource;
   t: TFunction;
   mode: Mode;
   planningLive: boolean;
@@ -106,12 +109,15 @@ export function ComposerToolbar({
   submit,
   sessionMessages = [],
   workspacePath,
+  transformSource,
   assistantSimple = false,
 }: ComposerToolbarProps) {
   const platform = (window.piDesktop?.platform ?? "darwin") as ShortcutPlatform;
   const steeringShortcut = keybindingDisplayParts("Alt+Enter", platform).join("+");
   return (
     <div className="composer-toolbar">
+      {!assistantSimple && <HostUiSlots slot="composerControl" position="left" disabled={controlsBlocked} />}
+      {!assistantSimple && <HostUiSlots slot="composerControl" position="right" disabled={controlsBlocked} />}
       <div className="composer-left">
         <div className="composer-plus">
           <TooltipButton
@@ -244,6 +250,10 @@ export function ComposerToolbar({
           controlsBlocked={controlsBlocked}
           onCloseOtherMenus={() => setPermissionOpen(false)}
         /> : null}
+        {!assistantSimple && transformSource && (
+          <HostComposerTransforms source={transformSource} text={enhancementDraft}
+            blocked={controlsBlocked || pasting || enhancingPrompt} />
+        )}
         {!assistantSimple ? <TooltipButton
           type="button"
           className={`icon-btn icon-btn-square composer-enhance-btn${enhancingPrompt ? " is-loading" : ""}`}

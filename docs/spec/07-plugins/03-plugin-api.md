@@ -121,6 +121,14 @@ chrome / panel appearance, and emits `settingsChanged` to the renderer.
 
 ### themes (requires `ui.theme`)
 
+Theme CSS can consume the host-owned `--pi-context-used-ratio` custom property
+on `.composer-dock` and its descendants. The unitless value is the inspector's
+unrounded **used** fraction in [0, 1], independent of the remaining/used
+preference. Known zero is `0`; an unknown display value removes the property.
+It tracks the selected session, including confirmed changes after compaction.
+It is not a declared settings variable, a persistent value, or a plugin API
+for querying session data. See [the decision](../../adr/plugin-theme-context-usage.md).
+
 Runtime registry for the calling plugin's own themes. Works in production
 without unload/reload (ADR 0260).
 
@@ -197,9 +205,35 @@ The handle stays in the plugin process. Built-in protocol ids `openai_audio`
 and `openai_chat_audio` are reserved. HTTP plans are executed by the host with
 the bound provider key and must stay on that origin.
 
+### User-invoked composer transforms
+
+Declare `composer.transform` and `contributes.composerTransforms`. A click
+in a local chat invokes `onComposerTransform({ id, text, modelKey? })` for
+that action. Return a string or a promise of a string. Input and result must
+contain non-whitespace and be at most 100,000 UTF-16 code units. The host
+passes no attachments, transcript, project path or session ID. Text pasted
+into the draft is part of the string. The result is editable and undoable,
+never automatically sent. A failure, invalid output or a stale result leaves
+the current draft alone. `composer.suggest` remains independent.
+
+### Session context cards
+
+Export `onContextCardItems({ id, sessionId, locale })` to return at most
+100 rows (64 KiB serialized) per declared group. Each row needs a unique
+`id` matching `[A-Za-z0-9][A-Za-z0-9._:-]{0,127}` and a plain nonblank
+`title` (256 UTF-8 bytes). Optional: `detail` (1024 bytes), `value` (256
+bytes), `status` (`idle`, `running`, `completed`, `failed`), `additions`
+and `deletions` (non-negative safe integers), and an `onSelect` action token.
+Export `onContextCardAction({ id, sessionId, locale, action, itemId? })`
+for group and row clicks. Both hooks may be async. Action results are ignored.
+Use `pi.ui.refreshContextCard(id, sessionId)` after data changes; refreshes
+are coalesced and ignored outside the current selection. Do not refresh from
+inside a read. Neither hook confers tool context or session read access.
+
 ### ui
 
 ```ts
+pi.ui.refreshContextCard(id: string, sessionId: string): Promise<void>
 pi.ui.openPanel(options?: { title?: string; focus?: boolean }): Promise<void>
 pi.ui.closePanel(): Promise<void>
 pi.ui.showToast(message: string, level?: "info"|"warn"|"error"): Promise<void>

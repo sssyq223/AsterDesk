@@ -11,9 +11,11 @@
  *   parent -> child  { t: "init", id, pluginId, pluginPath, main, manifest }
  *   parent -> child  { t: "call", id, method, payload, invocationId? } command.run | tool.execute |
  *                                                        service.start | service.stop |
- *                                                        lifecycle.unload
+ *                                                        contextCards.items | contextCards.action |
+ *                                                        composer.transform | lifecycle.unload
  *   child  -> parent { t: "call", id, api, args, invocationId? } host API request
  *   parent -> child  { t: "cancel", invocationId, reason } abort one tool invocation
+ *   parent -> child  { t: "cancel", callId }             cancel a context card or draft hook
  *   *      -> *      { t: "res", id, ok, value } | { t: "res", id, ok: false, error: { code, message } }
  *   parent -> child  { t: "event", event, ... }           push, no reply (bus.message, host events)
  *   child  -> parent { t: "log", level, message }         diagnostics, fire and forget
@@ -22,6 +24,7 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { parseContextCardItems } from "@asterdesk/plugin-sdk";
 
 const parentPort = process.parentPort;
 
@@ -246,6 +249,7 @@ function buildApi() {
     ui: {
       openPanel: (options) => call("ui.openPanel", [options]),
       openSettings: () => call("ui.openSettings"),
+      refreshContextCard: (id, sessionId) => call("ui.refreshContextCard", [id, sessionId]),
       closePanel: () => call("ui.closePanel"),
       showToast: (message, level) => call("ui.showToast", [message, level]),
       notify: (input) => call("ui.notify", [input]),
@@ -518,8 +522,83 @@ async function handleInit(message) {
   return { pluginId };
 }
 
-async function handleParentCall(method, payload, invocationId) {
+// Cancellation frees a request slot immediately, but a hook ignoring its
+// signal still counts against the hard limit until the plugin settles it.
+const MAX_PENDING_CARD_HOOKS = 16;
+const MAX_UNSETTLED_CARD_HOOKS = 64;
+const cardCalls = new Map();
+let unsettledCardHooks = 0;
+
+function cancelCardCall(callId) {
+  const controller = cardCalls.get(callId);
+  if (!controller) return;
+  cardCalls.delete(callId);
+  controller.abort();
+}
+
+async function handleCardCall(callId, items, payload) {
+  if (typeof callId !== "string" || !callId || cardCalls.has(callId) ||
+      cardCalls.size >= MAX_PENDING_CARD_HOOKS || unsettledCardHooks >= MAX_UNSETTLED_CARD_HOOKS) {
+    throw new Error("Context card hook unavailable");
+  }
+  const controller = new AbortController();
+  cardCalls.set(callId, controller);
+  unsettledCardHooks++;
+  try {
+    const handler = items ? pluginModule?.onContextCardItems : pluginModule?.onContextCardAction;
+    if (typeof handler !== "function") throw new Error("Context card hook unavailable");
+    const answer = items ? await handler(payload, { signal: controller.signal }) : await handler(payload);
+    if (controller.signal.aborted) return null;
+    return items ? parseContextCardItems(answer) : null;
+  } catch {
+    // Never forward plugin errors or action return values across the card boundary.
+    throw new Error("Context card hook failed");
+  } finally {
+    unsettledCardHooks--;
+    cardCalls.delete(callId);
+  }
+}
+
+// The single-argument hook cannot be interrupted. Discard late answers and
+// bound unfinished plugin work even when a user retries after a timeout.
+const MAX_UNSETTLED_TRANSFORMS = 4;
+let activeTransform;
+let unsettledTransforms = 0;
+
+async function handleComposerTransform(callId, payload) {
+  if (activeTransform || unsettledTransforms >= MAX_UNSETTLED_TRANSFORMS) {
+    throw Object.assign(new Error("Composer transform busy"), { code: "CONFLICT" });
+  }
+  activeTransform = callId;
+  unsettledTransforms++;
+  try {
+    let answer;
+    try {
+      const handler = pluginModule?.onComposerTransform;
+      if (typeof handler !== "function") throw new Error("Composer transform hook unavailable");
+      const { id, text, modelKey } = payload;
+      answer = await handler({ id, text, ...(modelKey !== undefined && { modelKey }) });
+    } catch {
+      throw new Error("Composer transform failed");
+    }
+    if (activeTransform !== callId) return null;
+    if (typeof answer !== "string" || answer.length > 100_000 || !answer.trim()) {
+      throw Object.assign(new Error("Invalid composer transform result"), { code: "PLUGIN_INVALID_RESULT" });
+    }
+    return answer;
+  } finally {
+    if (activeTransform === callId) activeTransform = undefined;
+    unsettledTransforms--;
+  }
+}
+
+async function handleParentCall(method, payload, invocationId, callId) {
   switch (method) {
+    case "composer.transform":
+      return handleComposerTransform(callId, payload);
+    case "contextCards.items":
+    case "contextCards.action":
+      return handleCardCall(callId, method === "contextCards.items", payload);
     case "panel.invoke": {
       const invoke = pluginModule?.onPanelInvoke;
       if (typeof invoke !== "function") {
@@ -599,6 +678,8 @@ async function handleParentCall(method, payload, invocationId) {
       return { ok: true };
     }
     case "lifecycle.unload": {
+      activeTransform = undefined;
+      for (const id of cardCalls.keys()) cancelCardCall(id);
       for (const id of invocations.keys()) cancelInvocation(id, "Plugin unloaded");
       // Best effort: a throwing onUnload must not block teardown.
       try {
@@ -633,7 +714,9 @@ onHostMessage((message) => {
     return;
   }
   if (message.t === "cancel") {
-    cancelInvocation(message.invocationId, String(message.reason ?? ""));
+    if (typeof message.callId === "string" && message.callId === activeTransform) activeTransform = undefined;
+    else if (typeof message.callId === "string") cancelCardCall(message.callId);
+    else cancelInvocation(message.invocationId, String(message.reason ?? ""));
     return;
   }
   if (message.t === "init") {
@@ -653,7 +736,9 @@ onHostMessage((message) => {
     return;
   }
   if (message.t === "call") {
-    void invocationContext.run(undefined, () => handleParentCall(message.method, message.payload, message.invocationId))
+    void invocationContext.run(undefined, () =>
+      handleParentCall(message.method, message.payload, message.invocationId, message.id),
+    )
       .then((value) => send({ t: "res", id: message.id, ok: true, value: value ?? null }))
       .catch((error) =>
         send({

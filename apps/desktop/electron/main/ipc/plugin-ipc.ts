@@ -1,3 +1,4 @@
+import { composerTransformMetadata } from "../plugin-composer-transforms";
 import { dialog } from "electron";
 import { LIVE_VOICE_PLUGIN_ID } from "../../shared/live-voice-plugin";
 import type { LiveCallService } from "../live-voice/call-service";
@@ -29,6 +30,8 @@ export type PluginIpcDependencies = {
   logger: Pick<Logger, "app">;
   liveVoice: Pick<LiveCallService, "setVoicePlugin">;
   refreshTaskProgress?: () => Promise<void>;
+  invalidateCardScope: (pluginId: string) => void;
+  getUpdaterLocale: () => string;
 };
 
 /** Register plugin lifecycle, settings and installation channels. */
@@ -45,10 +48,14 @@ export function registerPluginIpc({
   logger,
   liveVoice,
   refreshTaskProgress,
+  invalidateCardScope,
+  getUpdaterLocale,
 }: PluginIpcDependencies): void {
   let host: HostProcess | null = null;
   // A list requested before a mutation must never restore revoked microphone access.
   let voiceRevision = 0;
+  let scopeRevision = 0;
+  let latestScopeList = 0;
   const updateVoice = async (id: string, row?: PluginSummary) => {
     if (id !== LIVE_VOICE_PLUGIN_ID) return;
     voiceRevision++;
@@ -132,11 +139,16 @@ export function registerPluginIpc({
     if (!host) throw new Error("host unavailable");
     const listingHost = host;
     const revision = ++voiceRevision;
+    const scopeAtStart = scopeRevision;
     const result = await listingHost.call<{ plugins: PluginSummary[] }>("plugins.list");
     if (revision === voiceRevision && listingHost === getHost()) {
       await liveVoice.setVoicePlugin(result.plugins.find((row) => row.id === LIVE_VOICE_PLUGIN_ID));
     }
-    rememberPluginScopes(result.plugins ?? []);
+    // A pending catalog read must not undo a newer project restriction.
+    if (scopeAtStart === scopeRevision && revision > latestScopeList && listingHost === getHost()) {
+      rememberPluginScopes(result.plugins ?? []);
+      latestScopeList = revision;
+    }
     const pluginsWithSettings = await Promise.all(
       (result.plugins ?? []).map(async (plugin) => {
         const extensionIds = plugins
@@ -155,7 +167,20 @@ export function registerPluginIpc({
         }
       }),
     );
-    return { ...result, plugins: pluginsWithSettings };
+    // Settings reads may outlive a reload. Only publish validated slots from
+    // the current live manifest, never from the persisted registry row.
+    const entries = pluginsWithSettings.map((plugin) => {
+      const loaded = plugin.enabled && plugin.status === "ready" ? plugins.getLoaded(plugin.id) : undefined;
+      const uiSlots = loaded?.ready && !loaded.disposing ? loaded.manifest.contributes?.uiSlots : undefined;
+      const hasContextCards = loaded?.ready && !loaded.disposing && loaded.child &&
+        loaded.permissions.has("ui.contextCards") && loaded.manifest.contributes?.contextCards?.length;
+      const staleScope = scopeAtStart !== scopeRevision || revision < latestScopeList;
+      const scope = staleScope ? pluginScopes.get(plugin.id) ?? plugin.scope : plugin.scope;
+      const composerTransforms = loaded?.manifest.contributes?.composerTransforms?.length
+        ? composerTransformMetadata(loaded, getUpdaterLocale()) : undefined;
+      return { ...plugin, scope, uiSlots, composerTransforms, hasContextCards: hasContextCards ? true : undefined };
+    });
+    return { ...result, plugins: entries };
   });
 
   handle(IPC.invoke.pluginSettingsGet, async (id: string) => {
@@ -403,6 +428,8 @@ export function registerPluginIpc({
         "plugins.setScope",
         { id: payload.id, scope: payload.scope },
       );
+      scopeRevision++;
+      invalidateCardScope(payload.id);
       // Keep the dispatch-path cache honest without waiting for the next list.
       if (res.plugin?.id && res.plugin.scope) {
         pluginScopes.set(res.plugin.id, res.plugin.scope);

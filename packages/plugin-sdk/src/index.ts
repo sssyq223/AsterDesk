@@ -1,11 +1,22 @@
 import { isValidBusTopic, isValidBusTopicPattern } from "./bus-topics.js";
 import {
+  validateComposerTransforms,
+  type PluginComposerTransformContrib,
+  type PluginComposerTransformInput,
+} from "./composer-transforms.js";
+import {
+  validateContextCardDeclarations,
+  type PluginContextCardContrib,
+  type PluginContextCardHooks,
+} from "./context-cards.js";
+import {
   parseFsPolicy,
   resolveFsAccess,
   PLUGIN_FS_MODES,
   type PluginFsPolicy,
 } from "./fs-policy.js";
 import { validateMcpServer } from "./mcp-config.js";
+import { validateUiSlots, type PluginUiSlot } from "./ui-slots.js";
 import { parseNetDomains, type PluginNetDomain } from "./net-policy.js";
 import {
   isExternalThemeAssetPath,
@@ -88,6 +99,7 @@ export type PluginManifest = {
     resizable?: boolean;
   };
   contributes?: {
+    uiSlots?: PluginUiSlot[];
     commands?: Array<{
       id: string;
       title: string;
@@ -134,6 +146,10 @@ export type PluginManifest = {
     bus?: PluginBusContrib;
     /** Surfaces the plugin docks inside the host's work panel. */
     views?: PluginViewContrib[];
+    /** Host-rendered rows for the selected local session. Requires ui.contextCards. */
+    contextCards?: PluginContextCardContrib[];
+    /** Explicit draft rewrites. Requires composer.transform. */
+    composerTransforms?: PluginComposerTransformContrib[];
     /** External session namespaces this plugin may import and own. */
     sessionSources?: PluginSessionSourceContrib[];
     /**
@@ -1124,6 +1140,8 @@ export type PluginHostApi = {
     openSettings: () => Promise<{ opened: boolean }>;
     closePanel: () => Promise<void>;
     showToast: (message: string, level?: "info" | "warn" | "error") => Promise<void>;
+    /** Invalidate one declared card for the selected local session; this does not open UI. */
+    refreshContextCard: (id: string, sessionId: string) => Promise<void>;
     notify: (input: { title: string; body?: string }) => Promise<void>;
     getNotificationPermission: () => Promise<PluginNotificationPermission>;
     requestNotificationPermission: () => Promise<PluginNotificationPermission>;
@@ -1361,9 +1379,11 @@ export type PluginHostApi = {
   };
 };
 
-export type PluginModule = {
+export type PluginModule = PluginContextCardHooks & {
   onLoad?: () => Promise<void> | void;
   onUnload?: () => Promise<void> | void;
+  /** Return replacement text for an explicitly invoked composer action. */
+  onComposerTransform?: (input: PluginComposerTransformInput) => string | Promise<string>;
   /** Optional fixed-channel operations for an isolated plugin panel. */
   onPanelInvoke?: (channel: string, payload: unknown) => Promise<unknown> | unknown;
 };
@@ -1376,6 +1396,7 @@ export const MAX_GLOBAL_SHORTCUTS_PER_PLUGIN = 8;
 export const PLUGIN_PERMISSIONS = [
   "ui.panel",
   "ui.view",
+  "ui.contextCards",
   "ui.microphone",
   "ui.theme",
   "ui.settings",
@@ -1398,6 +1419,7 @@ export const PLUGIN_PERMISSIONS = [
   "session.read",
   "session.import",
   "composer.suggest",
+  "composer.transform",
   "session.read.all",
   "session.read.own",
   "session.update.own",
@@ -1551,6 +1573,23 @@ export function validateManifest(raw: unknown, options: {
   if (contributesError) {
     return { ok: false, error: contributesError };
   }
+  if (
+    m.contributes?.composerTransforms?.length &&
+    (!Array.isArray(m.permissions) ||
+      m.permissions.some(p => typeof p !== "string") ||
+      !m.permissions.includes("composer.transform"))
+  ) {
+    return {
+      ok: false,
+      error: "contributes.composerTransforms requires the composer.transform permission",
+    };
+  }
+  if (
+    m.contributes?.contextCards?.length &&
+    !(Array.isArray(m.permissions) && m.permissions.includes("ui.contextCards"))
+  ) {
+    return { ok: false, error: "contributes.contextCards requires the ui.contextCards permission" };
+  }
   const net = m.net as { domains?: unknown } | null | undefined;
   if (net !== undefined) {
     if (!net || typeof net !== "object" || Array.isArray(net)) {
@@ -1616,6 +1655,12 @@ export function validateContributions(
     if (commandIds.has(command.id)) return `duplicate command id "${command.id}"`;
     commandIds.add(command.id);
   }
+  const slotsError = validateUiSlots({ contributes });
+  if (slotsError) return slotsError;
+  const cardsError = validateContextCardDeclarations(contributes.contextCards);
+  if (cardsError) return cardsError;
+  const transformsError = validateComposerTransforms(contributes.composerTransforms);
+  if (transformsError) return transformsError;
   const shortcuts = contributes.globalShortcuts ?? [];
   if (!Array.isArray(shortcuts)) return "contributes.globalShortcuts must be an array";
   if (shortcuts.length > MAX_GLOBAL_SHORTCUTS_PER_PLUGIN) {
@@ -2132,6 +2177,9 @@ export function pluginThemeId(pluginId: string, themeId: string): string {
   return `plugin:${pluginId}:${themeId}`;
 }
 
+export { validateUiSlots, type PluginUiSlot };
+export type { PluginComposerTransformContrib, PluginComposerTransformInput };
+export * from "./context-cards.js";
 export {
   parseSkillFrontmatter,
   skillIdFromPath,

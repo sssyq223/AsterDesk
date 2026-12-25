@@ -1,5 +1,15 @@
 # 04. E2E Test Plan
 
+### E2E-missing-terminal-idle-recovery
+
+- Deliver a completed reply and its idle status, withholding only agent_end.
+  Confirm the elapsed header stops and ordinary Send starts the next prompt
+  without steering. No success or failure is inferred from idle alone.
+- Delay the status read across a new turn and a session switch. The newer
+  clock and foreground composer must remain active. A tool-loop turn_end,
+  retry, pending permission or live delegate must not release Send.
+- Renderer integration: queue-immediate.test.mjs with controlled timers.
+
 ### E2E-personal-profile-document-versions (2026-12-22)
 
 - Use a temporary Host database, registered assistant identity and fixture-only
@@ -4253,6 +4263,51 @@ on the required platform, retain its status and identify validation still needed
 - **Acceptance**: G (plugin command appears and executes)
 - **Milestone**: M4
 - **Status**: Draft
+
+#### UP-THEME-CONTEXT: Composer occupancy for theme CSS
+
+1. Apply a theme with a composer decoration using `var(--pi-context-used-ratio, 0)`.
+   Check the fallback on a new session and an explicit zero on a known empty window.
+2. Publish 46,000 of 100,000 tokens. The dock and its descendants see 0.46;
+   the document root does not. Switch the toolbar to remaining: it shows 54%
+   without reversing the decoration.
+3. Confirm a smaller reading after compaction and verify the decoration shrinks.
+   Switch to a session without a reading: the previous fraction disappears.
+
+#### UP-COMPOSER-TRANSFORMS: Explicit local draft rewrites
+
+1. Load the guide's transform with consent. Type in a local chat. No plugin
+   call occurs until the user invokes the named action. Verify only action
+   ID, text and optional model key reach the plugin, never attachments.
+2. Check editable output, no send, one-step undo and an unchanged ordinary
+   send path. Verify an empty-composer suggestion can still be accepted.
+3. Delay the callback. Edit, switch sessions, change scope or reload the
+   plugin before resolving. No stale result may replace the live draft.
+4. Reject an undeclared action, another frame, oversized input, a thrown
+   callback and invalid output. The original draft remains usable. A
+   suggestion-only plugin cannot invoke or advertise a transform.
+
+#### UP-CONTEXT-CARDS: Session-scoped plugin cards
+
+Load the example from the plugin development guide with `ui.contextCards`.
+Open a local session, click a row and check the update. Switch sessions while
+a read is pending; confirm no old rows or clicks survive. Change project scope,
+reload or disable the plugin, and verify stale actions fail. Verify malformed
+rows do not hide healthy providers. Check narrow layout, locale and empty state.
+Remote/native sessions and subframes must not trigger provider reads.
+
+#### UP-UI-SLOTS: Host-rendered plugin controls
+
+- Use a temporary profile and a local fixture declaring a button, menu, badge
+  and text on both sides across user, assistant and composer controls. Register
+  two fixture commands and restrict the plugin to project A.
+- In A, verify ordering, localization, accessible menu selection and a single
+  invocation per click. Verify assistant controls appear only after settlement.
+  Check long labels at narrow width without losing access to Send or Stop.
+- Switch to B, disable, reload with a different target and unload. Old targets
+  must not execute. Verify that global search still invokes ordinary commands.
+  Reject duplicate IDs, reserved targets, foreign commands and unknown fields.
+  No script loads into the chat document and no draft or message is passed.
 
 #### UP-05: Plugin command ownership
 
@@ -16680,6 +16735,8 @@ model accuracy.
 
 
 ### Bounded lexical memory fallback
+
+- Run `cargo test -p host-core --locked recall_ranking`. Seed isolated daily notes for two named plugins and generic themes. Recall with a mixed CJK/English query, repeated terms and unrelated words, limit five. Both named matches must lead, with no duplicate IDs. Verify case-insensitive name lookup, stronger BM25 hits ahead of weaker ones, and lexical title matches ahead of body-only matches under equal metadata.
 
 - Ordinary and authorized assistant memory search/recall share a two-pass lexical engine: preserve nonempty all-term matches; only on zero matches retry quoted terms joined by OR. Both passes use identical authorization, scope, date and forgotten-record predicates, BM25 ordering and result caps. No unrelated recent-record substitution, semantic/vector matching, model calls, query-specific vocabulary, prompt changes or schema migration.
 - Inspect at most the first 16 whitespace-delimited input terms, strip quote characters as before, discard tokenless terms and deduplicate ASCII-case-equivalent terms. Single-term queries do not retry. Literal FTS operator words cannot inject operators. General Chinese sentence segmentation and synonym matching remain unsupported.

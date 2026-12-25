@@ -48,6 +48,7 @@ export const PERMISSION_RISK: Record<string, RiskTier> = {
   "agent.extension": "high",
   "desktop.control": "high",
   "session.read.all": "high",
+  "composer.transform": "medium",
   "composer.suggest": "medium",
   "session.read": "high",
   "browser.cdp": "high",
@@ -76,6 +77,7 @@ export const PERMISSION_RISK: Record<string, RiskTier> = {
   "ui.panel": "low",
   "ui.microphone": "medium",
   "ui.theme": "low",
+  "ui.contextCards": "low",
   notify: "low",
 };
 
@@ -84,6 +86,7 @@ export const CAPABILITY_ORDER: PluginCapability[] = [
   "panel",
   "views",
   "commands",
+  "composerTransform",
   "tools",
   "agentExtension",
   "skills",

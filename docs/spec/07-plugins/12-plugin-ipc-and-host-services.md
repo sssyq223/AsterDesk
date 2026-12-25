@@ -84,8 +84,37 @@ ordinary panel and destroys both on lifecycle cleanup.
 
 ### commandPalette domain
 - `commandPalette/search`
-- `commandPalette/execute`
+- `commandPalette/execute` keeps its single command ID form. A host-rendered
+  slot supplies a second argument `{ pluginId, slotId }`. Main checks the
+  current loaded instance, project scope, slot target and registered command
+  owner. Invalid or stale requests fail without fallback to ordinary execution.
+  The plugin list projects optional `uiSlots` from live ready plugins only.
 - `commandPalette/listRecent`
+
+### Composer transforms
+
+`asterdesk/plugin/composerTransform` is a shell-only invoke. Its request is
+`{ pluginId, runtimeId, sessionId, id, text, modelKey? }`; success returns
+plain text. Only a ready, granted instance contributes localized actions in
+`PluginSummary.composerTransforms`. Main checks the selected local session,
+top-level sender, project, current workspace, live instance, declaration and
+grant before dispatch and again after awaiting a reply. A reselection or
+scope change invalidates outstanding replies even if the same IDs return.
+Routing IDs never enter the callback. The session publication channel is
+shared with context cards; neither permission implies the other.
+
+### Session context cards
+
+- `plugin/session/active` selects or clears a local session in the main window
+  top frame. A read cannot change selection. `hasContextCards` in the catalog
+  reflects live granted providers; it is not an authorization token.
+- `plugin/contextCards/read` returns up to 32 ordered groups (256 KiB total).
+  Validate rows in both processes. Skip failed groups, abort superseded reads.
+- `plugin/contextCards/action` accepts only session, plugin and group IDs,
+  generation and an optional item ID. Resolve the action in Main; recheck
+  frame, selection, locale, load instance, grant and both project scopes.
+- `plugin/contextCards/event/changed` carries session and group identities to
+  the owning frame only. Navigation and teardown discard queued refreshes.
 
 ### market domain (implemented)
 - `market/search`

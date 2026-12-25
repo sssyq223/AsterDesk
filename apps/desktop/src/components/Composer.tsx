@@ -19,7 +19,7 @@ import {
   stripInlineComposerFileReferenceTokens,
 } from "@asterdesk/shared";
 import { useAppStore } from "../stores/app-store";
-import { latestTurnContextInspector } from "../lib/latest-turn-context";
+import { composerContextStyle, latestTurnContextInspector } from "../lib/latest-turn-context";
 import { isActivePlanExecution } from "../lib/plan-mode-state";
 import { publishComposerDockHeight } from "../lib/composer-dock-height";
 import { headAsk, queuedAskCount } from "../lib/pending-asks";
@@ -147,13 +147,7 @@ export function Composer({
         sessionCompactions,
         contextStatus,
       ),
-    [
-      liveMessages,
-      providerModels,
-      providers,
-      sessionCompactions,
-      contextStatus,
-    ],
+    [liveMessages, providerModels, providers, sessionCompactions, contextStatus],
   );
   const configureActiveSession = useAppStore((s) => s.configureActiveSession);
   const compactContext = useAppStore((s) => s.compactContext);
@@ -182,11 +176,13 @@ export function Composer({
   );
   const [permissionOpen, setPermissionOpen] = useState(false);
   const enhancementInvalidateRef = useRef<() => void>(() => {});
+  const transformInvalidateRef = useRef<(() => void) | null>(null);
   const composerShellRef = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
 
   const invalidatePromptEnhancement = () => {
     enhancementInvalidateRef.current();
+    transformInvalidateRef.current?.();
   };
 
   const draft = useComposerDraft({
@@ -206,10 +202,8 @@ export function Composer({
     draftKey,
     referenceSessionId,
     value,
-    setValue,
     valueRef,
     cursor,
-    setCursor,
     composing,
     setComposing,
     inputFocused,
@@ -219,9 +213,6 @@ export function Composer({
     fileReferencesRef,
     applyEditorDraft,
     snapshotReferences,
-    draftSnapshot,
-    clearDraftForKey,
-    restoreDraftForKey,
     persistDraft,
     commitEditorDom,
     readLiveDraft,
@@ -489,15 +480,7 @@ export function Composer({
     sendPrompt,
     steerPrompt,
     showToast,
-    draft: {
-      ref,
-      draftSnapshot,
-      clearDraftForKey,
-      restoreDraftForKey,
-      fileReferencesRef: draft.fileReferencesRef,
-      setValue,
-      setCursor,
-    },
+    draft,
   });
   enhancementInvalidateRef.current = submitController.invalidatePromptEnhancement;
   const {
@@ -507,8 +490,11 @@ export function Composer({
     clearEnhancementError,
     enhancePrompt,
     undoPromptEnhancement,
-    submit,
   } = submitController;
+  const submit: typeof submitController.submit = (mode) => {
+    transformInvalidateRef.current?.();
+    return submitController.submit(mode);
+  };
 
   const composerAc = useComposerAutocomplete({
     value,
@@ -582,6 +568,7 @@ export function Composer({
       ref={dockRef}
       className={`composer-dock composer-dock-${variant}`}
       data-composer-dock={variant}
+      style={composerContextStyle(composerContextUsage)}
     >
       <div className="composer-stack">
         <ComposerProgressRow changes={<ComposerChangesSummary compact />} />
@@ -669,7 +656,10 @@ export function Composer({
             onSubmit={(steering) => void submit(steering)}
             onInsertNewline={insertNewlineInEditor}
             onInput={handleInput}
-            onCompositionStart={() => setComposing(true)}
+            onCompositionStart={() => {
+              transformInvalidateRef.current?.();
+              setComposing(true);
+            }}
             onCompositionEnd={(event) => {
               setComposing(false);
               draft.updateCursor(editorSelectionRange(event.currentTarget).start);
@@ -681,6 +671,7 @@ export function Composer({
             }}
           />
           <ComposerToolbar
+            transformSource={{ draft, invalidateRef: transformInvalidateRef, invalidatePromptEnhancement }}
             assistantSimple={Boolean(assistant)}
             sessionMessages={liveMessages}
             workspacePath={workspacePath}

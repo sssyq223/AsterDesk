@@ -62,6 +62,9 @@ pub struct MemorySearchResult {
     pub memory: MemoryRecord,
     pub score: f64,
     pub snippet: String,
+    /// Higher is better, independent of the raw search score exposed to callers.
+    #[serde(skip)]
+    recall_relevance: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -899,7 +902,7 @@ impl Database {
             candidates.push((item, 1.0_f64));
         }
         let mut results = candidates.into_iter().map(|(item, scope_boost)| {
-            let relevance = 1.0 / (1.0 + item.score.abs());
+            let relevance = item.recall_relevance;
             let confidence = item.memory.confidence.unwrap_or(0.5);
             let recency = 1.0 / (1.0 + ((now_ms() - item.memory.updated_at).max(0) as f64 / 86_400_000.0));
             let access = 1.0 / (1.0 + ((now_ms() - item.memory.accessed_at).max(0) as f64 / 86_400_000.0));

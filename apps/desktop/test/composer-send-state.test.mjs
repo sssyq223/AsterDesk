@@ -286,7 +286,7 @@ test("mode slash prefixes send the trailing prompt and retain failed drafts", ()
   );
   assert.match(
     submit,
-    /const submittedDraft = draft\.draftSnapshot\(text\);[\s\S]*?draft\.clearDraftForKey\(submittedDraftKey\);[\s\S]*?const accepted = steering[\s\S]*?await steerPrompt\(inlineContent, submittedDraft, yieldWait\)[\s\S]*?await sendPrompt\(inlineContent, submittedDraft, undefined, immediate\);[\s\S]*?if \(!accepted\) draft\.restoreDraftForKey\(submittedDraftKey, submittedDraft\);/,
+    /const submittedDraft = draft\.draftSnapshot\(text\);[\s\S]*?draft\.clearDraftForKey\(submittedDraftKey\);[\s\S]*?const accepted = steering[\s\S]*?await steerPrompt\(outgoingContent, submittedDraft, yieldWait\)[\s\S]*?await sendPrompt\(outgoingContent, submittedDraft, undefined, immediate\);[\s\S]*?if \(!accepted\) \{\s*draft\.restoreDraftForKey\(submittedDraftKey, submittedDraft\);/,
   );
   assert.match(store, /draft\?: ComposerDraftSnapshot/);
   const sendPrompt = queueSlice.slice(
@@ -413,6 +413,7 @@ test("immediate composer draft clears at submission; duplicate shortcuts and new
     invalidatePromptEnhancement() {}, showToast() {}, t: (key) => key,
     sendPrompt: async () => { sends++; return new Promise((resolve) => { finish = resolve; }); },
     draftKeyForSession: (id) => id,
+    getAssistantReplyQuote: () => null,
     readComposerDraft: () => ({ text: "hello", fileReferences: [] }),
     useAppStore: { getState: () => ({ activeSessionId: viewing, runningSessions: {} }) },
   };

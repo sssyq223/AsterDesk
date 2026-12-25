@@ -267,6 +267,89 @@ The panel does not receive the global `pi` object. It receives only
 
 ## 6. Add capabilities
 
+### Rewrite a draft on request
+
+Add these fields to a plugin manifest with a JavaScript entry:
+
+```json
+{
+  "permissions": ["composer.transform"],
+  "contributes": {
+    "composerTransforms": [
+      { "id": "trim", "title": "Trim whitespace", "undoTitle": "Restore spacing" }
+    ]
+  }
+}
+```
+
+Export this hook from the CommonJS entry module:
+
+```js
+exports.onComposerTransform = ({ id, text }) => {
+  return id === "trim" ? text.trim() : text;
+};
+```
+
+The user explicitly chooses your action in a local chat. Only then does the
+plugin receive the draft, action ID and optional model key. Return nonblank
+plain text (at most 100,000 UTF-16 code units). Never log drafts. The host
+replaces the draft only while it is current; the user can undo or send it.
+This does not subscribe to typing or enable `pi.composer.suggest`.
+
+### Show a session context card
+
+Add these fields to a plugin manifest with a JavaScript entry point:
+
+```json
+{
+  "permissions": ["ui.contextCards"],
+  "contributes": {
+    "contextCards": [{ "id": "tasks", "title": "Tasks", "layout": "inlineList", "rowStyle": "checklist" }]
+  }
+}
+```
+
+In a CommonJS entry, keep state per session and return plain data:
+
+```js
+const done = new Set();
+exports.onContextCardItems = ({ sessionId }) => [{
+  id: "build", title: "Build", onSelect: "finish",
+  status: done.has(sessionId) ? "completed" : "running"
+}];
+exports.onContextCardAction = async ({ id, sessionId, action, itemId }) => {
+  if (action !== "finish" || itemId !== "build") return;
+  done.add(sessionId);
+  await pi.ui.refreshContextCard(id, sessionId);
+};
+```
+
+The example resets on plugin reload. The host renders text and sends the
+selected local session ID, not chat content or file access. See the
+[card API](spec/07-plugins/03-plugin-api.md#session-context-cards).
+
+### Add a host-rendered command button
+
+Declare a command and a control in the same manifest:
+
+```json
+{
+  "contributes": {
+    "commands": [{ "id": "notes.open", "title": "Open notes" }],
+    "uiSlots": [{
+      "id": "notes", "slot": "composerControl", "position": "left",
+      "title": "Notes", "command": "notes.open"
+    }]
+  }
+}
+```
+
+Register `notes.open` with `pi.commands.register` on load. The host draws the
+button and runs the command without passing the draft or conversation. No
+renderer module or new permission is needed. Keep the command available in
+global search for older hosts without slot support. For menus, localized
+labels, badges and message actions, see the [manifest rules](spec/07-plugins/02-plugin-manifest-schema.md#33-host-rendered-controls).
+
 ### 6.1 Agent tool
 
 Declare the tool and its permission:
@@ -540,6 +623,19 @@ Declare a CSS file and `ui.theme`:
 Override AsterDesk design tokens in that CSS. The host sanitizes contributed
 CSS, refuses imports and non-data URLs, caps each file at 256 KiB, and allows up
 to eight themes per plugin. The user selects the theme in Settings.
+
+To size a decorative layer by context usage, read the host's CSS variable
+inside the composer. For example, in a theme-scoped pseudo-element rule:
+
+```css
+:root[data-plugin-theme="plugin:example.winter:night"] .composer-shell::before {
+  height: calc(9px + 9px * var(--pi-context-used-ratio, 0));
+}
+```
+
+The fraction is always **used** (0 to 1), even when the toolbar shows space
+remaining. Give it a fallback for older hosts and sessions without a reading.
+No polling, plugin callback, variable declaration or additional permission is needed.
 
 ### 6.8 Work panel view
 

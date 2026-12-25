@@ -6,6 +6,18 @@
   and keeps settled turns in place while loading earlier steps. In LAN mode,
   locally queued images retain small previews across same-tab reloads.
 
+- Themes can size composer decorations using the current fraction of the
+  context window in use, without reading the conversation.
+
+- Plugins can now offer explicit, undoable draft rewrites in local chats.
+  Granting suggestions alone does not let a plugin read the draft.
+
+- Plugins can show session-specific progress, lists and actions in native
+  context cards with a separate permission. No page scripts are needed.
+
+- Plugins can add host-rendered buttons, menus, text and badges to chat
+  actions and the composer without running plugin code in the chat page.
+
 - Tab Prediction now uses the active model and its effective context, including
   tool results, instead of six short excerpts. Re-enable session-context
   predictions in plugin settings; old model and thinking overrides are ignored.

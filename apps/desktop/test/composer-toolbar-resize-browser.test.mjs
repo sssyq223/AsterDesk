@@ -30,7 +30,8 @@ test("production composer toolbar follows its own width through resize, reopen a
     const i18n = join(dir, "i18n.js");
     writeFileSync(store, `export const useAppStore = select => select(globalThis.fixtureState);
 useAppStore.getState = () => globalThis.fixtureState;`);
-    writeFileSync(api, `export const api = new Proxy({
+    writeFileSync(api, `export const invoke = () => { throw Error("No live IPC allowed"); };
+export const api = new Proxy({
   sessionWorkspaceEvidence(input) {
     globalThis.evidenceRequests.push(input);
     return Promise.resolve(structuredClone(globalThis.workspaceEvidence));
@@ -73,7 +74,7 @@ globalThis.workspaceEvidence = {
   ],
 };
 globalThis.fixtureState = {
-  activeSessionId: 'toolbar-resize', selectingSessionId: null,
+  activeSessionId: 'toolbar-resize', selectingSessionId: null, providers: [], sessions: [],
   sessionHistory: { 'toolbar-resize': { messageStart: 0, hasMoreBefore: false } },
   sessionCompactions: {}, settings: { contextUsageDisplay: 'used' },
 };

@@ -173,11 +173,52 @@ Rules:
    (`pi.app.getLocale`, `appearance:changed`); the plugin localizes itself
    (ADR 0280).
 
+### 3.3 Host-rendered controls
+
+`contributes.uiSlots` accepts up to 32 data-only controls. Each needs a unique
+`id` matching `[A-Za-z][A-Za-z0-9_-]{0,63}`, a `slot` (`userAction`,
+`assistantAction` or `composerControl`), a `position` (`left` or `right`) and a
+`title`. Titles are nonblank strings or exactly `{ en, "zh-CN" }`; each string
+is at most 128 UTF-8 bytes with no ASCII controls. Optional integer `order`
+ranges from -1000 to 1000, lower first (default 0).
+
+- No action or tone: literal text. A `tone` of `neutral`, `success`, `warning`
+  or `error` displays a badge instead.
+- `command`: a button. `items`: a menu of 1–12 pairs of `title` and `command`.
+  Targets must be the plugin's own declared commands, registered at runtime.
+  The prefixes `builtin.` and `extension:` are reserved.
+- At most one of `tone`, `command` and `items` is allowed. Reject unknown
+  fields. No renderer entry, markup interpretation or new grant is involved.
+
+### 3.4 Session context cards
+
+`contributes.contextCards` accepts at most eight groups. A nonempty list
+requires `ui.contextCards`. Each group has a unique `id` matching
+`[A-Za-z][A-Za-z0-9_-]{0,63}` and a nonblank `title` (string or exactly
+`{ en, "zh-CN" }`, 256 UTF-8 bytes each, no ASCII controls). Optional fields:
+
+- `previewCount`: integer 1–10 (default 3); `order`: integer −10000 to 10000.
+- `onAction`: action token matching the group ID syntax.
+- `layout: "inlineList"` permits `maxVisibleRows` from 3 to 8 in half steps
+  and `rowStyle`: `compact`, `collaboration`, `fileChange`, `activity`,
+  `checklist` or `keyValue`. Unknown fields are rejected.
+
+### 3.5 Composer transforms
+
+`contributes.composerTransforms` is an optional array of at most 32 entries.
+A nonempty array requires `composer.transform`. Each action declares a unique
+`id` matching `[A-Za-z][A-Za-z0-9_-]{0,63}`, a `title` and optionally `undoTitle`. Labels
+are nonblank strings or `{ en, "zh-CN" }` with at most 128 UTF-8 bytes per value.
+No command, script or send hook may be supplied in the declaration.
+
 ## 4. contributes
 
 ```ts
 type PluginContributes = {
  commands?: PluginCommandContrib[];
+ composerTransforms?: PluginComposerTransformContrib[];
+ contextCards?: PluginContextCardContrib[];
+ uiSlots?: PluginUiSlot[];
  agentTools?: PluginAgentToolContrib[];
  skills?: Array<string | PluginSkillContrib>; // relative paths, or metadata overrides
  agentExtensions?: string[]; // ExtensionAPI modules run in the agent sidecar; needs `agent.extension` (spec 16)

@@ -2,6 +2,9 @@ use super::*;
 use crate::activation::ActivationMode;
 use tempfile::tempdir;
 
+mod composer_transforms;
+mod ui_slots;
+
 /// Serializes tests that repoint `ASTERDESK_PLUGIN_MARKET_URL`.
 ///
 /// The marketplace source is process-global, so two tests pointing it at

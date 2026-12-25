@@ -140,6 +140,35 @@ export type PluginViewMeta = {
   order: number;
 };
 
+/** A validated data-only group for the current local session and read generation. */
+export type ContextCardGroup = {
+  pluginId: string;
+  id: string;
+  title: string;
+  previewCount: number;
+  layout?: "inlineList";
+  maxVisibleRows?: number;
+  rowStyle?: "compact" | "collaboration" | "fileChange" | "activity" | "checklist" | "keyValue";
+  items: {
+    id: string;
+    title: string;
+    detail?: string;
+    status?: string;
+    onSelect?: string;
+    additions?: number;
+    deletions?: number;
+    value?: string;
+  }[];
+  onAction?: string;
+  generation: string;
+};
+
+/** The host, not the caller, selects the exact action from its last successful read. */
+export type ContextCardActionRequest = Pick<ContextCardGroup, "pluginId" | "id" | "generation"> & {
+  sessionId: string;
+  itemId?: string;
+};
+
 /** A data-only scenic Settings destination rendered by the host React tree. */
 export type PluginScenicThemesDestinationMeta = {
   pluginId: string;
@@ -194,6 +223,7 @@ export type PluginCapability =
   | "panel"
   | "views"
   | "commands"
+  | "composerTransform"
   | "tools"
   | "skills"
   | "themes"
@@ -267,7 +297,32 @@ export type PluginServiceStatus = {
   updatedAt: number;
 };
 
+/** Data-only controls rendered by the host for a live plugin. */
+export type HostUiSlot = {
+  id: string;
+  slot: "userAction" | "assistantAction" | "composerControl";
+  position: "left" | "right";
+  title: string | PluginLocalizedString;
+  order?: number;
+  command?: string;
+  items?: { title: string | PluginLocalizedString; command: string }[];
+  tone?: "neutral" | "success" | "warning" | "error";
+};
+
+/** Host-resolved labels bound to the currently loaded plugin instance. */
+export type PluginComposerTransformMeta = {
+  pluginId: string;
+  id: string;
+  title: string;
+  undoTitle?: string;
+  runtimeId: string;
+};
+
 export type PluginSummary = {
+  composerTransforms?: PluginComposerTransformMeta[];
+  uiSlots?: HostUiSlot[];
+  /** Hint for the renderer to request host-validated cards for the active session. */
+  hasContextCards?: boolean;
   id: string;
   name: string;
   version: string;

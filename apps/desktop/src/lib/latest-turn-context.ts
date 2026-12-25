@@ -16,7 +16,9 @@ import {
   buildTranscriptEntries,
   type AssistantTurnEntry,
 } from "./assistant-turns";
+import type { CSSProperties } from "react";
 import {
+  contextUsageFromTokens,
   latestMessageUsage,
   resolveContextWindow,
 } from "./context-usage";
@@ -35,6 +37,19 @@ export type LatestTurnContextInspector = {
   responseGenerationTokens?: number;
   responseOutputEstimated: boolean;
 };
+
+type ContextStyle = CSSProperties & { "--pi-context-used-ratio": number };
+
+/** Omit unknown values so CSS fallbacks work. A confirmed empty window is a real zero. */
+export function composerContextStyle(
+  inspector: Pick<LatestTurnContextInspector, "contextTokens" | "contextWindow"> | undefined,
+): ContextStyle | undefined {
+  if (!inspector) return;
+  const { contextTokens, contextWindow } = inspector;
+  if (contextTokens === undefined || !Number.isFinite(contextTokens) || contextTokens < 0 ||
+      !Number.isFinite(contextWindow) || contextWindow < 1) return;
+  return { "--pi-context-used-ratio": contextUsageFromTokens(contextTokens, contextWindow).usedRatio };
+}
 
 /**
  * The composer inspector always mirrors the newest assistant turn that

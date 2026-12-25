@@ -24,6 +24,10 @@ const { registerPluginIpc } = await loadModule("../electron/main/ipc/plugin-ipc.
   "@asterdesk/plugin-devkit": {},
   "../browser-host": { BROWSER_PLUGIN_ID: "pi.browser" },
   "../plugin-runtime": {},
+  "../plugin-composer-transforms": await loadModule("../electron/main/plugin-composer-transforms.ts", {
+    "@asterdesk/plugin-sdk": await import("@asterdesk/plugin-sdk"),
+    "./plugin-session-access": await loadModule("../electron/main/plugin-session-access.ts", {}),
+  }),
   "../plugin-view-host": { PluginViewHost: class {} },
 });
 const plugin = () => ({ id: shared.TASK_PROGRESS_PLUGIN_ID, enabled: true, bundled: true, source: "builtin", permissions: [], path: "fixture/task-progress" });
@@ -68,6 +72,7 @@ test("plugin page disable, re-enable and project scope refresh the runtime befor
   } };
   const scopes = new Map();
   registerPluginIpc({
+    invalidateCardScope(id) { assert.equal(id, record.id); order.push("invalidate"); },
     registrar: { handle(channel, handler) { handlers.set(channel, handler); } },
     getHost: () => host,
     plugins: { async unload() { order.push("unload"); }, async loadFromPath() { order.push("load"); } },
@@ -87,7 +92,7 @@ test("plugin page disable, re-enable and project scope refresh the runtime befor
   order.length = 0;
   const scope = { mode: "projects", projects: ["D:/selected"] };
   await invoke(shared.IPC.invoke.pluginSetScope, { id: record.id, scope });
-  assert.deepEqual(order, ["plugins.setScope", "runtime", "renderer"]);
+  assert.deepEqual(order, ["plugins.setScope", "invalidate", "runtime", "renderer"]);
   assert.deepEqual(activations.at(-1).scope, scope);
   assert.deepEqual(scopes.get(record.id), scope);
 });
@@ -110,7 +115,8 @@ test("voice plugin activation follows catalog, scope and disable even with an ol
   } };
   registerPluginIpc({
     registrar: { handle(channel, handler) { handlers.set(channel, handler); } },
-    getHost: () => host, plugins: { getAgentExtensions: () => [], async unload() {} },
+    invalidateCardScope(id) { assert.equal(id, row.id); },
+    getHost: () => host, plugins: { getAgentExtensions: () => [], getLoaded: () => undefined, async unload() {} },
     pluginViews: { closePlugin() {} }, pluginScopes: new Map(), rememberPluginScopes() {},
     logger: { app() {} }, sendToRenderer() {},
     liveVoice: { async setVoicePlugin(plugin) { current = plugin; } },
@@ -131,4 +137,42 @@ test("voice plugin activation follows catalog, scope and disable even with an ol
   assert.equal(current, undefined);
   await invoke("pluginEnable", row.id);
   assert.equal(current.enabled, true);
+});
+
+test("a late plugin list cannot restore card access after a project scope change", async () => {
+  const handlers = new Map();
+  const scopes = new Map();
+  const row = { id: "example.tasks", enabled: true, status: "ready", scope: { mode: "global" } };
+  const scope = { mode: "projects", projects: ["D:/allowed"] };
+  const result = Promise.withResolvers();
+  const host = { call: method => method === "plugins.list" ? result.promise : Promise.resolve({ plugin: { ...row, scope } }) };
+  const loaded = {
+    ready: true, child: {}, runtimeId: "live", permissions: new Set(["ui.contextCards", "composer.transform"]),
+    manifest: { id: row.id, contributes: {
+      contextCards: [{ id: "tasks", title: "Tasks" }],
+      composerTransforms: [{ id: "trim", title: { en: "Trim", "zh-CN": "精简" } }],
+    } },
+  };
+  registerPluginIpc({
+    registrar: { handle(channel, handler) { handlers.set(channel, handler); } },
+    getUpdaterLocale: () => "zh-CN",
+    getHost: () => host, plugins: { getAgentExtensions: () => [], getLoaded: () => loaded },
+    pluginScopes: scopes, rememberPluginScopes(rows) { for (const entry of rows) scopes.set(entry.id, entry.scope); },
+    invalidateCardScope(id) { assert.equal(id, row.id); }, logger: { app() {} }, sendToRenderer() {},
+    liveVoice: { async setVoicePlugin() {} },
+  });
+  const list = handlers.get(shared.IPC.invoke.pluginList)();
+  await handlers.get(shared.IPC.invoke.pluginSetScope)({ id: row.id, scope });
+  result.resolve({ plugins: [row] });
+  const catalog = await list;
+  assert.deepEqual(scopes.get(row.id), scope);
+  assert.deepEqual(catalog.plugins[0].scope, scope);
+  assert.equal(catalog.plugins[0].hasContextCards, true);
+  assert.deepEqual(catalog.plugins[0].composerTransforms, [
+    { id: "trim", pluginId: row.id, runtimeId: "live", title: "精简" },
+  ]);
+  loaded.permissions.clear();
+  const refreshed = await handlers.get(shared.IPC.invoke.pluginList)();
+  assert.equal(refreshed.plugins[0].hasContextCards, undefined);
+  assert.equal(refreshed.plugins[0].composerTransforms, undefined);
 });

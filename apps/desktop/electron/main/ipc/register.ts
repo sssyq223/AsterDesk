@@ -17,6 +17,7 @@ import { searchMcpMarket } from "../mcp-registry-catalog";
 import { registerNotificationIpc } from "./notification-ipc";
 import { registerNotificationSoundIpc } from "./notification-sound-ipc";
 import { registerPluginIpc } from "./plugin-ipc";
+import { registerPluginContextCardsIpc } from "./plugin-context-cards-ipc";
 import { registerComposerSuggestionIpc } from "./composer-suggestion-ipc";
 import { registerPluginUiIpc } from "./plugin-ui-ipc";
 import { registerWallpaperEngineIpc } from "./wallpaper-engine-ipc";
@@ -445,7 +446,12 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     loadComposerTemplatesCached,
   });
 
+  const invalidateCardScope = registerPluginContextCardsIpc({
+    registrar, plugins, currentWorkspacePath, pluginActiveInProject, getUpdaterLocale,
+  });
   registerPluginIpc({
+    getUpdaterLocale,
+    invalidateCardScope,
     registrar,
     getHost,
     plugins,
