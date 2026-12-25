@@ -52,6 +52,11 @@ Provide a permission–capability–risk–default-policy reference table for re
 | `agent.complete` | high | `pi.agent.complete` | Confirm at install | Host-owned one-shot; spends user quota; `includeSessionContext` also needs `session.read` |
 | `speech.adapter.register` | high | `pi.speech.registerAdapter` / `unregisterAdapter` | Confirm at install | Registers a speech protocol. Handles stay in the guest; HTTP plans are executed by the host with the bound provider key and must stay on that origin. Built-in protocol ids are reserved |
 
+Host-rendered `contributes.uiSlots` requires no additional grant. The host
+renders bounded text, badges, buttons and menus; a click can invoke only a
+command of the declaring plugin. The slot passes no message, draft, selection,
+session or window usage and grants no renderer code execution.
+
 ## 2A. A permission is the switch; the manifest carries the range
 
 Two capabilities are too coarse to be answered by a name alone, so the name says

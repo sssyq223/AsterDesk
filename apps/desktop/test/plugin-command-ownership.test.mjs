@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fork } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { register } from "node:module";
+import { register, registerHooks } from "node:module";
+import { IPC, trustedExtensionCommandId } from "@asterdesk/shared";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -50,11 +51,11 @@ const pluginMain = `
   };
 `;
 
-function writePlugin(id, { commands = [], main = pluginMain } = {}) {
+function writePlugin(id, { commands = [], uiSlots, main = pluginMain } = {}) {
   const path = mkdtempSync(join(root, "plugin-"));
   writeFileSync(join(path, "manifest.json"), JSON.stringify({
     schemaVersion: 1, id, name: id, version: "0.0.1", main: "main.cjs",
-    contributes: { commands },
+    contributes: { commands, uiSlots },
   }));
   writeFileSync(join(path, "main.cjs"), main);
   return path;
@@ -105,6 +106,94 @@ async function assertRuns(runtime, owner, title, id = commandId) {
   await findCommand(runtime, id).run();
   assert.deepEqual(runtime.drainToasts(), [`${owner}:${title}`]);
 }
+
+// Import the real IPC handlers without starting Electron's native windows.
+const { registerMarketIpc } = await import("../electron/main/ipc/market-ipc.ts");
+const pluginIpc = new URL("../electron/main/ipc/plugin-ipc.ts", import.meta.url);
+const hooks = registerHooks({
+  resolve(name, context, next) {
+    if (context.parentURL === pluginIpc.href && ["electron", "../browser-host", "../plugin-view-host"].includes(name)) {
+      return { url: 'data:text/javascript,export const dialog = {}, BROWSER_PLUGIN_ID = "pi.browser", PluginViewHost = class {};', shortCircuit: true };
+    }
+    return next(name, context);
+  },
+});
+const { registerPluginIpc } = await import(pluginIpc.href).finally(() => hooks.deregister());
+
+test("slot IPC publishes live controls and dispatches only their current owner's commands", async (t) => {
+  const plugins = createRuntime(t);
+  const uiSlots = [
+    { id: "open", slot: "userAction", position: "right", title: "Open", command: "a.open" },
+    { id: "menu", slot: "composerControl", position: "left", title: "More", items: [{ title: "Save", command: "a.save" }] },
+  ];
+  const path = writePlugin(A, {
+    commands: [{ id: "a.open", title: "Open" }, { id: "a.save", title: "Save" }], uiSlots,
+  });
+  const row = { id: A, enabled: true, status: "ready", uiSlots: [{ id: "stale" }] };
+  const host = { async call(method) { assert.equal(method, "plugins.list"); return { plugins: [row] }; } };
+  const handlers = new Map();
+  const events = [];
+  let workspace = "/allowed";
+  const deps = {
+    plugins, getHost: () => host,
+    registrar: { handle: (channel, handler) => handlers.set(channel, handler) },
+    sendToRenderer: (...args) => events.push(args),
+  };
+  registerPluginIpc({ ...deps, rememberPluginScopes() {}, liveVoice: { async setVoicePlugin() {} } });
+  registerMarketIpc({
+    ...deps, optionalWorkspaceRoot: async () => workspace,
+    pluginActiveInProject: (id, root) => id === A && root === "/allowed",
+  });
+  const list = async () => (await handlers.get(IPC.invoke.pluginList)()).plugins[0].uiSlots;
+  const execute = handlers.get(IPC.invoke.commandPaletteExecute);
+  assert.equal(await list(), undefined);
+  await plugins.loadFromPath(path);
+  const slots = await list();
+  assert.deepEqual(slots, uiSlots);
+  const owner = { pluginId: A, slotId: slots[0].id };
+  assert.deepEqual(await execute(slots[0].command, owner), { ok: true, commandId: "a.open" });
+  await execute(slots[1].items[0].command, { ...owner, slotId: slots[1].id });
+  await execute("a.save");
+  assert.deepEqual(events.splice(0), ["Open", "Save", "Save"].map(title => [IPC.event.toast, { message: `${A}:${title}` }]));
+  assert.deepEqual(await execute("builtin.session.new"), { ok: true, commandId: "builtin.session.new" });
+  const extension = trustedExtensionCommandId("demo");
+  await assert.rejects(execute(extension), /inside a session/);
+  for (const invalid of [null, [], A, { pluginId: A }, { pluginId: 1, slotId: "open" }]) {
+    await assert.rejects(execute("a.open", invalid), /invalid plugin slot command/);
+  }
+  for (const id of [42, "builtin.session.new", extension]) {
+    await assert.rejects(execute(id, owner), /invalid plugin slot command/);
+  }
+  await assert.rejects(execute("a.save", owner), /unavailable/);
+  await assert.rejects(execute("a.open", { ...owner, slotId: "missing" }), /unavailable/);
+  workspace = "/other";
+  await assert.rejects(execute("a.open", owner), /unavailable/);
+  workspace = "/allowed";
+  row.enabled = false;
+  assert.equal(await list(), undefined);
+  row.enabled = true;
+  row.status = "load_error";
+  assert.equal(await list(), undefined);
+  row.status = "ready";
+  const loaded = plugins.getLoaded(A);
+  for (const key of ["ready", "disposing"]) {
+    loaded[key] = !loaded[key];
+    assert.equal(await list(), undefined);
+    await assert.rejects(execute("a.open", owner), /unavailable/);
+    loaded[key] = !loaded[key];
+  }
+  let release;
+  workspace = new Promise(resolve => { release = resolve; });
+  const pending = execute("a.open", owner);
+  await plugins.loadFromPath(path);
+  release("/allowed");
+  await assert.rejects(pending, /unavailable/);
+  await invoke(plugins, A, "unregister", { id: "a.open" });
+  await plugins.loadFromPath(writePlugin(B));
+  assert.deepEqual(await registerCommand(plugins, B, "a.open"), { ok: true });
+  await assert.rejects(execute("a.open", owner), /unavailable/);
+  assert.deepEqual(events, []);
+});
 
 test("a foreign registration cannot replace the owner's descriptor or callback", async (t) => {
   const runtime = await loadPair(t);

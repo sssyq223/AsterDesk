@@ -722,6 +722,8 @@ type LoadedPlugin = {
   child?: PluginProcessHandle;
   pending: Map<string, PendingCall>;
   nextCallId: number;
+  /** True only after initialization and contribution registration finish. */
+  ready: boolean;
   disposing: boolean;
 };
 
@@ -1841,6 +1843,7 @@ export class PluginRuntime {
       child,
       pending: new Map(),
       nextCallId: 1,
+      ready: false,
       disposing: false,
     };
     this.loaded.set(manifest.id, loaded);
@@ -1891,6 +1894,7 @@ export class PluginRuntime {
     // declared shortcut whose command was never registered is reported and
     // skipped rather than held against a command that cannot run.
     this.registerDeclaredShortcuts(loaded);
+    loaded.ready = true;
     this.services.audit?.({
       pluginId: manifest.id,
       api: "plugin.load.success",

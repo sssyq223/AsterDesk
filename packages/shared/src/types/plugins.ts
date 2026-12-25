@@ -267,7 +267,20 @@ export type PluginServiceStatus = {
   updatedAt: number;
 };
 
+/** Data-only controls rendered by the host for a live plugin. */
+export type HostUiSlot = {
+  id: string;
+  slot: "userAction" | "assistantAction" | "composerControl";
+  position: "left" | "right";
+  title: string | PluginLocalizedString;
+  order?: number;
+  command?: string;
+  items?: { title: string | PluginLocalizedString; command: string }[];
+  tone?: "neutral" | "success" | "warning" | "error";
+};
+
 export type PluginSummary = {
+  uiSlots?: HostUiSlot[];
   id: string;
   name: string;
   version: string;

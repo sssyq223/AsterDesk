@@ -267,6 +267,28 @@ The panel does not receive the global `pi` object. It receives only
 
 ## 6. Add capabilities
 
+### Add a host-rendered command button
+
+Declare a command and a control in the same manifest:
+
+```json
+{
+  "contributes": {
+    "commands": [{ "id": "notes.open", "title": "Open notes" }],
+    "uiSlots": [{
+      "id": "notes", "slot": "composerControl", "position": "left",
+      "title": "Notes", "command": "notes.open"
+    }]
+  }
+}
+```
+
+Register `notes.open` with `pi.commands.register` on load. The host draws the
+button and runs the command without passing the draft or conversation. No
+renderer module or new permission is needed. Keep the command available in
+global search for older hosts without slot support. For menus, localized
+labels, badges and message actions, see the [manifest rules](spec/07-plugins/02-plugin-manifest-schema.md#33-host-rendered-controls).
+
 ### 6.1 Agent tool
 
 Declare the tool and its permission:

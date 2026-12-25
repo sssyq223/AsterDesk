@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Plugins can add host-rendered buttons, menus, text and badges to chat
+  actions and the composer without running plugin code in the chat page.
+
 - Edit profile chapters directly from their preview with a double-click. Save
   with Enter or by clicking outside, use Shift+Enter for newlines and Esc to cancel,
   without a floating action bar or unnecessary versions for unchanged text.

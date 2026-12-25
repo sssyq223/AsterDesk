@@ -62,6 +62,7 @@ import {
   MessageMeta,
 } from "./shared";
 import { activityItemsEqual, hasRenderableActivity, ActivityGroup } from "./ActivityGroup";
+import { HostUiSlots } from "../HostUiSlots";
 import { MessageRow } from "./MessageRow";
 import { assistantTurnMenuItems } from "./menu-items";
 import {
@@ -406,13 +407,11 @@ export const AssistantTurn = memo(function AssistantTurn({
   const hasError = messages.some((message) => Boolean(message.error) || message.status === "error" || message.status === "aborted");
   const complete =
     !isActive && !hasError && Boolean(content) && Boolean(actionMessage);
+  const settledReply = complete && !messages.some((message) => message.status === "streaming");
   const metaActions = !assistant && !isActive && actionMessage ? (
     <div className="message-meta-actions">
-      <ChatTimestamp
-        value={actionMessage?.createdAt}
-        kind="assistant"
-        className="message-action-timestamp"
-      />
+      {settledReply && <HostUiSlots slot="assistantAction" position="left" />}
+      <ChatTimestamp value={actionMessage?.createdAt} kind="assistant" className="message-action-timestamp" />
       {complete ? (
         <>
           <CopyButton text={content} label={t("chat.copy")} />
@@ -462,6 +461,7 @@ export const AssistantTurn = memo(function AssistantTurn({
           </TooltipButton>
         </>
       ) : null}
+      {settledReply && <HostUiSlots slot="assistantAction" position="right" />}
     </div>
   ) : null;
   const streaming =

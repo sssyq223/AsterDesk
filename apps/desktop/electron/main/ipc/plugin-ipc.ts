@@ -155,7 +155,14 @@ export function registerPluginIpc({
         }
       }),
     );
-    return { ...result, plugins: pluginsWithSettings };
+    // Settings reads may outlive a reload. Only publish validated slots from
+    // the current live manifest, never from the persisted registry row.
+    const entries = pluginsWithSettings.map((plugin) => {
+      const loaded = plugin.enabled && plugin.status === "ready" ? plugins.getLoaded(plugin.id) : undefined;
+      const uiSlots = loaded?.ready && !loaded.disposing ? loaded.manifest.contributes?.uiSlots : undefined;
+      return { ...plugin, uiSlots };
+    });
+    return { ...result, plugins: entries };
   });
 
   handle(IPC.invoke.pluginSettingsGet, async (id: string) => {

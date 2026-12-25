@@ -28,6 +28,7 @@ import {
   IconTrash,
 } from "../../../components/icons";
 import { TooltipButton } from "../../../components/ui";
+import { HostUiSlots } from "../HostUiSlots";
 import { userMessageMenuItems } from "./menu-items";
 import { SessionMessageOrigin } from "./SessionMessageOrigin";
 import { useMessageDeleteConfirmation } from "./MessageDeleteDialog";
@@ -58,6 +59,7 @@ export const MessageRow = memo(function MessageRow({
   const assistant = useContext(AssistantPresentationContext);
   const receipt = useContext(AssistantReadReceiptContext);
   const isUser = message.role === "user";
+  const settledUser = isUser && !isRunning && !message.error && (!message.status || message.status === "complete");
   const conversationBreak = useConversationMessageSpacing(message.id);
   const isSessionMessage = Boolean(message.sessionMessage);
   const displayContent = sessionMessageDisplayText(message.content || "", message.sessionMessage, (key) => t(key));
@@ -287,6 +289,7 @@ export const MessageRow = memo(function MessageRow({
             : null
         ) : (
           <div className="message-actions">
+            {settledUser && <HostUiSlots slot="userAction" position="left" />}
             {message.sessionMessage ? <SessionMessageOrigin origin={message.sessionMessage} /> : null}
             {showRevisionPager ? (
               <div className="message-revision-pager" role="group" aria-label={t("chat.revisions")}>
@@ -362,6 +365,7 @@ export const MessageRow = memo(function MessageRow({
                 <IconTrash size={13} />
               </TooltipButton>
             ) : null}
+            {settledUser && <HostUiSlots slot="userAction" position="right" />}
           </div>
         )) : null} />{deletion.dialog}</>;
 });

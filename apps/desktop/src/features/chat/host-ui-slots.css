@@ -1,0 +1,53 @@
+.host-ui-slots {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: min(16rem, 100%);
+  gap: 4px;
+  overflow-x: auto;
+  font-size: var(--text-xs);
+  color: var(--ds-text-secondary);
+  user-select: none;
+}
+
+.host-ui-slots > :is(span, button, select) {
+  display: block;
+  flex: none;
+  min-width: 0;
+  max-width: min(10rem, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.host-ui-slots > :is(button, select) {
+  width: auto;
+  min-height: 24px;
+  height: 24px;
+  padding-block: 0;
+  font-size: inherit;
+}
+
+.host-ui-slots > :focus-visible { outline-offset: -2px; }
+
+.message-row :is(.message-meta-actions, .message-actions):has(> .host-ui-slots) {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+/* Keep the full toolbar width for built-in controls, including Send and Stop. */
+.composer-toolbar:has(> .host-ui-slots) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  row-gap: 4px;
+}
+
+.composer-toolbar > .host-ui-slots {
+  grid-row: 1;
+  grid-column: 1 / -1;
+  justify-self: start;
+  max-width: calc(50% - 2px);
+}
+
+.composer-toolbar > .host-ui-slots[data-position="right"] { justify-self: end; }
+.composer-shell.is-compact .composer-toolbar > .host-ui-slots { display: none; }

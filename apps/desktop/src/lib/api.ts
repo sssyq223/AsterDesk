@@ -1449,8 +1449,10 @@ export const api = {
       IPC.invoke.commandPaletteSearch,
       query,
     ).then(result => ({ ...result, commands: result.commands.map(localizeBuiltinCommand) })),
-  executeCommand: (commandId: string) =>
-    invoke(IPC.invoke.commandPaletteExecute, commandId),
+  executeCommand: (commandId: string, owner?: { pluginId: string; slotId: string }) =>
+    owner === undefined
+      ? invoke(IPC.invoke.commandPaletteExecute, commandId)
+      : invoke(IPC.invoke.commandPaletteExecute, commandId, owner),
   openLogs: () => invoke(IPC.invoke.logOpenFolder),
   /** Toggles the devtools console; rejects unless developer mode is on. */
   toggleDevTools: (open?: boolean) =>

@@ -11,6 +11,7 @@ import type { AppState } from "../../../stores/app-store";
 import { AnchoredMenu } from "../../../components/settings/AnchoredMenu";
 import { ContextUsageInspector } from "../../../components/ContextUsageInspector";
 import { TooltipButton } from "../../../components/ui";
+import { HostUiSlots } from "../HostUiSlots";
 import { ComposerWorktreeChip } from "./ComposerWorktreeChip";
 import {
   IconArrowUp,
@@ -112,6 +113,8 @@ export function ComposerToolbar({
   const steeringShortcut = keybindingDisplayParts("Alt+Enter", platform).join("+");
   return (
     <div className="composer-toolbar">
+      {!assistantSimple && <HostUiSlots slot="composerControl" position="left" disabled={controlsBlocked} />}
+      {!assistantSimple && <HostUiSlots slot="composerControl" position="right" disabled={controlsBlocked} />}
       <div className="composer-left">
         <div className="composer-plus">
           <TooltipButton

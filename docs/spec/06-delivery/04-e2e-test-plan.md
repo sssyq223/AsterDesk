@@ -4222,6 +4222,19 @@ on the required platform, retain its status and identify validation still needed
 - **Milestone**: M4
 - **Status**: Draft
 
+#### UP-UI-SLOTS: Host-rendered plugin controls
+
+- Use a temporary profile and a local fixture declaring a button, menu, badge
+  and text on both sides across user, assistant and composer controls. Register
+  two fixture commands and restrict the plugin to project A.
+- In A, verify ordering, localization, accessible menu selection and a single
+  invocation per click. Verify assistant controls appear only after settlement.
+  Check long labels at narrow width without losing access to Send or Stop.
+- Switch to B, disable, reload with a different target and unload. Old targets
+  must not execute. Verify that global search still invokes ordinary commands.
+  Reject duplicate IDs, reserved targets, foreign commands and unknown fields.
+  No script loads into the chat document and no draft or message is passed.
+
 #### UP-05: Plugin command ownership
 
 - **Preconditions**: Two isolated fixture plugins and a shared command ID.

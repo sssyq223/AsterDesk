@@ -6,6 +6,7 @@ import {
   type PluginFsPolicy,
 } from "./fs-policy.js";
 import { validateMcpServer } from "./mcp-config.js";
+import { validateUiSlots, type PluginUiSlot } from "./ui-slots.js";
 import { parseNetDomains, type PluginNetDomain } from "./net-policy.js";
 import {
   isExternalThemeAssetPath,
@@ -88,6 +89,7 @@ export type PluginManifest = {
     resizable?: boolean;
   };
   contributes?: {
+    uiSlots?: PluginUiSlot[];
     commands?: Array<{
       id: string;
       title: string;
@@ -1616,6 +1618,8 @@ export function validateContributions(
     if (commandIds.has(command.id)) return `duplicate command id "${command.id}"`;
     commandIds.add(command.id);
   }
+  const slotsError = validateUiSlots({ contributes });
+  if (slotsError) return slotsError;
   const shortcuts = contributes.globalShortcuts ?? [];
   if (!Array.isArray(shortcuts)) return "contributes.globalShortcuts must be an array";
   if (shortcuts.length > MAX_GLOBAL_SHORTCUTS_PER_PLUGIN) {
@@ -2132,6 +2136,7 @@ export function pluginThemeId(pluginId: string, themeId: string): string {
   return `plugin:${pluginId}:${themeId}`;
 }
 
+export { validateUiSlots, type PluginUiSlot };
 export {
   parseSkillFrontmatter,
   skillIdFromPath,

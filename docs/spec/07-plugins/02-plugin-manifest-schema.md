@@ -173,11 +173,29 @@ Rules:
    (`pi.app.getLocale`, `appearance:changed`); the plugin localizes itself
    (ADR 0280).
 
+### 3.3 Host-rendered controls
+
+`contributes.uiSlots` accepts up to 32 data-only controls. Each needs a unique
+`id` matching `[A-Za-z][A-Za-z0-9_-]{0,63}`, a `slot` (`userAction`,
+`assistantAction` or `composerControl`), a `position` (`left` or `right`) and a
+`title`. Titles are nonblank strings or exactly `{ en, "zh-CN" }`; each string
+is at most 128 UTF-8 bytes with no ASCII controls. Optional integer `order`
+ranges from -1000 to 1000, lower first (default 0).
+
+- No action or tone: literal text. A `tone` of `neutral`, `success`, `warning`
+  or `error` displays a badge instead.
+- `command`: a button. `items`: a menu of 1–12 pairs of `title` and `command`.
+  Targets must be the plugin's own declared commands, registered at runtime.
+  The prefixes `builtin.` and `extension:` are reserved.
+- At most one of `tone`, `command` and `items` is allowed. Reject unknown
+  fields. No renderer entry, markup interpretation or new grant is involved.
+
 ## 4. contributes
 
 ```ts
 type PluginContributes = {
  commands?: PluginCommandContrib[];
+ uiSlots?: PluginUiSlot[];
  agentTools?: PluginAgentToolContrib[];
  skills?: Array<string | PluginSkillContrib>; // relative paths, or metadata overrides
  agentExtensions?: string[]; // ExtensionAPI modules run in the agent sidecar; needs `agent.extension` (spec 16)

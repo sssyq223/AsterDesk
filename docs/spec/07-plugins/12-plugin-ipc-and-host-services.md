@@ -84,7 +84,11 @@ ordinary panel and destroys both on lifecycle cleanup.
 
 ### commandPalette domain
 - `commandPalette/search`
-- `commandPalette/execute`
+- `commandPalette/execute` keeps its single command ID form. A host-rendered
+  slot supplies a second argument `{ pluginId, slotId }`. Main checks the
+  current loaded instance, project scope, slot target and registered command
+  owner. Invalid or stale requests fail without fallback to ordinary execution.
+  The plugin list projects optional `uiSlots` from live ready plugins only.
 - `commandPalette/listRecent`
 
 ### market domain (implemented)

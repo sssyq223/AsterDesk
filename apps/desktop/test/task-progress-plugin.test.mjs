@@ -110,7 +110,7 @@ test("voice plugin activation follows catalog, scope and disable even with an ol
   } };
   registerPluginIpc({
     registrar: { handle(channel, handler) { handlers.set(channel, handler); } },
-    getHost: () => host, plugins: { getAgentExtensions: () => [], async unload() {} },
+    getHost: () => host, plugins: { getAgentExtensions: () => [], getLoaded: () => undefined, async unload() {} },
     pluginViews: { closePlugin() {} }, pluginScopes: new Map(), rememberPluginScopes() {},
     logger: { app() {} }, sendToRenderer() {},
     liveVoice: { async setVoicePlugin(plugin) { current = plugin; } },

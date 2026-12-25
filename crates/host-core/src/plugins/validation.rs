@@ -1,5 +1,7 @@
 use super::*;
 
+mod ui_slots;
+
 pub(crate) fn validate_contributions(root: &Path, manifest: &PluginManifest) -> Result<()> {
     let Some(contributes) = manifest.contributes.as_ref() else {
         return Ok(());
@@ -10,6 +12,8 @@ pub(crate) fn validate_contributions(root: &Path, manifest: &PluginManifest) -> 
     let Some(map) = contributes.as_object() else {
         bail!("PLUGIN_INVALID: contributes must be an object");
     };
+
+    ui_slots::validate(map)?;
 
     if let Some(settings) = map.get("settings") {
         let entries = array_of(settings, "contributes.settings")?;
