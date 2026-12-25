@@ -434,3 +434,91 @@ fn memory_management_ui_search_uses_cjk_mixed_script_and_alias_matching() {
         );
     }
 }
+
+#[test]
+fn recall_ranking_keeps_specific_plugin_matches_ahead_of_generic_terms() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = enabled_db(&dir.path().join("plugin-ranking.sqlite"));
+    let save = |title: &str, content: &str, tag: &str| {
+        db.execute_memory_tool(
+            "memory_save",
+            &json!({
+                "scope": "daily", "date": "2026-12-25", "status": "waiting",
+                "title": title, "content": content, "projectTag": tag,
+            }),
+            "pilot",
+            None,
+        )
+        .unwrap()["id"]
+            .clone()
+    };
+    let bots = save(
+        "机器人互相提醒",
+        "qq-channel and companion-bots",
+        "companion-bots",
+    );
+    let orb = save("Companion Orb", "QQ automatic replies", "companion-orb");
+    for i in 0..6 {
+        save(
+            &format!("冬夜主题插件 {i}"),
+            "Window colors and snow",
+            "desktop",
+        );
+        save(&format!("Theme {i}"), "插件", "desktop");
+    }
+    let query = "陪伴插件 大肥鱼的家 Companion Orb QQ 插件 OneBot NapCat QQ 仓库 路径 插件名称";
+    let recall = |query: &str| {
+        db.execute_memory_tool(
+            "memory_recall",
+            &json!({"query":query,"limit":5}),
+            "pilot",
+            None,
+        )
+        .unwrap()
+    };
+    let hits = recall(query);
+    let rows = hits.as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    for id in [&bots, &orb] {
+        assert!(
+            rows[..2].iter().any(|row| &row["id"] == id),
+            "{:?}",
+            rows.iter()
+                .map(|row| (&row["title"], &row["relevance"]))
+                .collect::<Vec<_>>()
+        );
+    }
+    assert_eq!(recall("Companion Orb")[0]["id"], orb);
+    assert_eq!(recall("companion orb")[0]["id"], orb);
+    assert_eq!(recall("companion-bots")[0]["id"], bots);
+}
+
+#[test]
+fn recall_ranking_preserves_bm25_order_and_lexical_field_strength() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = enabled_db(&dir.path().join("ranking.sqlite"));
+    for (title, content) in [
+        ("quasar quasar quasar", "星云亮度"),
+        ("quasar", "A longer note about the same astronomy object"),
+        ("星云观测", "Telescope alignment"),
+        ("Outside", "Unrelated orchard"),
+        ("Packing", "Unrelated travel"),
+        ("Cooking", "Unrelated kitchen"),
+    ] {
+        db.execute_memory_tool(
+            "memory_save",
+            &json!({"scope":"daily", "title":title, "content":content}),
+            "pilot",
+            None,
+        )
+        .unwrap();
+    }
+    for (query, expected) in [("quasar", "quasar quasar quasar"), ("星云", "星云观测")] {
+        let rows = db
+            .execute_memory_tool("memory_recall", &json!({"query":query}), "pilot", None)
+            .unwrap();
+        assert_eq!(rows.as_array().unwrap().len(), 2);
+        assert_eq!(rows[0]["title"], expected);
+        assert!(rows[0]["relevance"].as_f64().unwrap() > rows[1]["relevance"].as_f64().unwrap());
+    }
+}

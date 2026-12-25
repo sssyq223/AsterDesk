@@ -1,5 +1,9 @@
 use super::*;
-use std::collections::HashSet;
+use std::collections::HashMap;
+
+// Reserve the upper band for all-term hits, even when a common term has
+// almost zero IDF. Use the same coverage weight as lexical matching.
+const COVERAGE_WEIGHT: f64 = 0.70;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum QueryUnit {
@@ -339,7 +343,8 @@ fn score_record(
     // Normalize quality into (0.0, 1.0]: unit coverage dominates, field weight breaks ties.
     let coverage = matched_units as f64 / units.len() as f64;
     let avg_unit_strength = (total_score / matched_units as f64 / 2.5).clamp(0.0, 1.0);
-    let quality = (coverage * 0.70 + avg_unit_strength * 0.30).clamp(0.05, 1.0);
+    let quality =
+        (coverage * COVERAGE_WEIGHT + avg_unit_strength * (1.0 - COVERAGE_WEIGHT)).clamp(0.05, 1.0);
     Some(ScoredCandidate {
         record: record.clone(),
         matched_units,
@@ -430,9 +435,13 @@ impl Database {
             let rows = fts_stmt.query_map(
                 params![fts_query, scope, scope_key, date, limit_i64],
                 |row| {
+                    // FTS5 negates BM25: a more negative score is a stronger hit.
+                    let score: f64 = row.get(18)?;
+                    let strength = (-score).max(0.0);
                     Ok(MemorySearchResult {
                         memory: memory_from_row_at(row, 0)?,
-                        score: row.get(18)?,
+                        score,
+                        recall_relevance: strength / (1.0 + strength),
                         snippet: row.get(19)?,
                     })
                 },
@@ -441,8 +450,12 @@ impl Database {
         };
 
         // Stage 1: Exact FTS5 conjunction preserves fast ASCII search and strict AND semantics.
-        let strict_fts = run_fts(&fts_terms.join(" AND "))?;
+        let mut strict_fts = run_fts(&fts_terms.join(" AND "))?;
         if !strict_fts.is_empty() {
+            for hit in &mut strict_fts {
+                hit.recall_relevance =
+                    COVERAGE_WEIGHT + (1.0 - COVERAGE_WEIGHT) * hit.recall_relevance;
+            }
             return Ok(strict_fts);
         }
 
@@ -464,19 +477,29 @@ impl Database {
 
         // Stage 3: Relaxed partial fallback — combine FTS5 OR (when multi-term) with
         // partial lexical + bilingual alias matching over the exact same authorized set.
-        let mut merged = Vec::new();
-        let mut seen: HashSet<String> = HashSet::new();
-        if fts_terms.len() > 1 {
-            for hit in run_fts(&fts_terms.join(" OR "))? {
-                if seen.insert(hit.memory.id.clone()) {
-                    merged.push(hit);
-                }
-            }
-        }
+        let mut merged = if fts_terms.len() > 1 {
+            run_fts(&fts_terms.join(" OR "))?
+        } else {
+            Vec::new()
+        };
+        // Keep the original FTS order, score and snippet for memory_search.
+        // For recall, let lexical coverage support common words and let BM25
+        // reward distinctive terms without counting a record twice.
+        let positions: HashMap<_, _> = merged
+            .iter()
+            .enumerate()
+            .map(|(i, hit)| (hit.memory.id.clone(), i))
+            .collect();
         for hit in rank_lexical_candidates(&authorized_records, &units, false, true, limit_usize) {
-            if seen.insert(hit.memory.id.clone()) {
+            if let Some(&i) = positions.get(&hit.memory.id) {
+                let strength = &mut merged[i].recall_relevance;
+                *strength += (1.0 - *strength) * hit.recall_relevance;
+            } else {
                 merged.push(hit);
             }
+        }
+        for hit in &mut merged {
+            hit.recall_relevance *= COVERAGE_WEIGHT;
         }
         merged.truncate(limit_usize);
         Ok(merged)
@@ -678,12 +701,12 @@ fn rank_lexical_candidates(
         .into_iter()
         .take(limit)
         .map(|candidate| {
-            // Convert normalized quality (0..=1) into a BM25-compatible score so
-            // `memory_recall`'s `1 / (1 + score.abs())` stays monotonic with quality.
+            // Preserve the historical lexical search score, not a BM25 value.
             let score = -((1.0 - candidate.quality) * 2.0);
             let snippet = build_snippet(&candidate.record.content, &candidate.needle, 120);
             MemorySearchResult {
                 memory: candidate.record,
+                recall_relevance: candidate.quality,
                 score,
                 snippet,
             }
