@@ -1848,7 +1848,8 @@ async function loadSelectedSession(session,element,options={}){
   historyPaging={error:false,nextAutoAt:0};
   $('#sessionRefresh').hidden=true;
   openProjects.add(projectKeyFor(session));activeTurnId=null;turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};clearInterval(timerHandle);
-  renderProjects();
+  // Defer the hidden list's selection update until it is visible again.
+  if(currentView==='list')renderProjects();
   $('#sessionTitle').textContent=session.title||session.id;
   const chat=$('#chat');AsterDeskSidebar.clearTranscript(chat);
   scrollRoot().scrollTop=0;
@@ -2024,7 +2025,8 @@ let sidebarSnapshot=null;
 /* Flatten ordinary sessions for Messages; retain the full catalog for Assistant navigation. */
 function messageListSessions(){return sessions.filter(item=>!item.personalAssistant)}
 function flatSidebarSnapshot(){if(!sidebarSnapshot)return null;return {version:1,pinned:[],projects:[],sessions:messageListSessions().map(item=>item.id)}}
-function renderProjects(){AsterDeskSidebar.renderSidebar($('#sessions'),{snapshot:flatSidebarSnapshot(),sessions:messageListSessions(),selected:currentSession,onSelect:id=>{const session=sessions.find(item=>item.id===id);if(session)void selectSession(session,null)},onDelete:id=>{const session=sessions.find(item=>item.id===id);if(session)void deleteSession(session)}});decorateSessionRows()}
+let renderedListSelection=null;
+function renderProjects(){AsterDeskSidebar.renderSidebar($('#sessions'),{snapshot:flatSidebarSnapshot(),sessions:messageListSessions(),selected:currentSession,onSelect:id=>{const session=sessions.find(item=>item.id===id);if(session)void selectSession(session,null)},onDelete:id=>{const session=sessions.find(item=>item.id===id);if(session)void deleteSession(session)}});renderedListSelection=currentSession;decorateSessionRows()}
 function renderDisconnectedHome(){
  if(connectionReady||sessions.length)return;
  const needsPairing=connectionControl.blocked,root=$('#sessions');
@@ -2225,10 +2227,11 @@ function sessionMetaLine(session){
   return project?project+' · '+state:state}
 /* 列表仍由共享 React 侧栏渲染，这里只补数据属性，再交给 CSS 排成 Telegram 行。 */
 function decorateSessionRows(){
+  const byId=new Map(sessions.map(session=>[session.id,session]));
   let pending=0;
   for(const row of document.querySelectorAll('#sessions [data-sidebar-session-row]')){
     const id=row.dataset.sidebarSessionRow||'';
-    const session=sessions.find(item=>item.id===id);
+    const session=byId.get(id);
     const title=(row.querySelector('.thread-item-title-label')?.textContent||session?.title||'未命名会话').trim();
     row.dataset.avatar=Array.from(title)[0]||'会';
     row.dataset.tone=String(toneOf(id||title));
@@ -2387,7 +2390,10 @@ function setView(name,section='home'){
   if(name!=='chat')closeChatSheet();
   closeSwipeRow();
   if(name==='settings'){renderMobilePreferences();syncSettingsMeta()}
-  if(name==='list'){decorateSessionRows()}
+  if(name==='list'){
+    if(connectionReady&&renderedListSelection!==currentSession)renderProjects();
+    else decorateSessionRows();
+  }
   if(name==='chat')syncComposerInset()
   syncHeaderState();
   if(previous!==name)document.dispatchEvent(new Event('asterdesk:viewchange'))}

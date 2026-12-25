@@ -152,12 +152,12 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
   const query = (selector: string) => { if (!nodes.has(selector)) nodes.set(selector, new Element()); return nodes.get(selector)!; };
   query("#sideAskOverlay").hidden = true;
   return new Function("document", "$", "transport", `${presentation(source)};${normalizers};
-    const text=v=>String(v??'');let view='list',ws={},currentSession=null,currentSessionMeta=null,currentSubscription=null,pendingAttachments=[],queuedTurns=[],hasMoreHistory=false,oldestItemId=null,loadingHistory=false,activeTurnId=null,timerHandle=null,turnState={},transcript=new Map(),pendingInteractions=[];
+    const text=v=>String(v??'');let currentView='list',ws={},currentSession=null,currentSessionMeta=null,currentSubscription=null,pendingAttachments=[],queuedTurns=[],hasMoreHistory=false,oldestItemId=null,loadingHistory=false,activeTurnId=null,timerHandle=null,turnState={},transcript=new Map(),pendingInteractions=[];
     let historyCursor=null,historyTurns=new Map(),historyPaging={error:false,nextAutoAt:0,touchY:null};
     const recentHistory=new WeakMap();let transcriptScrollSignature=null;const scrollRoot=()=>({scrollBy:()=>{},scrollHeight:100}),requestAnimationFrame=callback=>callback();
     const resetSubmittedReading=()=>{},applyRemoteContextUsage=value=>{remoteContextUsage=value},renderContext=()=>{};let remoteContextUsage=null;
     ${section('function recordCompaction(', 'function startCompaction(', source)}
-    const AsterDeskSidebar={clearTranscript:()=>{}},openProjects=new Set(),openToolGroups=new Set(),toasts=[],noop=()=>{},showToast=message=>toasts.push(message),hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderProjects=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=open=>{view=open?'list':'chat'},scrollToLatest=noop,projectKeyFor=s=>s.id;
+    const AsterDeskSidebar={clearTranscript:()=>{}},openProjects=new Set(),openToolGroups=new Set(),toasts=[],noop=()=>{},showToast=message=>toasts.push(message),hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderProjects=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=open=>{currentView=open?'list':'chat'},scrollToLatest=noop,projectKeyFor=s=>s.id;
     const localStorage=new Map(),draftVersions=new Map(),DRAFT_KEY_PREFIX="test-";
     localStorage.getItem=key=>localStorage.get(key);
     localStorage.setItem=(key,value)=>localStorage.set(key,value);
@@ -175,7 +175,7 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
     ${section("function applySelectedSnapshot(", "async function reconcileSelectedSession(", source)}
     ${section("function applyHistoryTurns(", "const submittedPrompts=", source)}
     ${section("async function selectSession(", "function projectLabelFor(", source)}
-    return {selectSession,loadOlderHistory,node:$,navigate:v=>{view=v},disconnect:()=>{sessionSelection++},live:m=>upsertMessage(normalizeMessage(m)),reconnect:()=>{ws={}},state:()=>({view,remoteContextUsage,currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState,historyTurns,loadingHistory,hasMoreHistory,historyLoadError:historyPaging.error,toasts})};`)({...documentStub,documentElement:{scrollHeight:100}}, query, transport);
+    return {selectSession,loadOlderHistory,node:$,navigate:v=>{currentView=v},disconnect:()=>{sessionSelection++},live:m=>upsertMessage(normalizeMessage(m)),reconnect:()=>{ws={}},state:()=>({view:currentView,remoteContextUsage,currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState,historyTurns,loadingHistory,hasMoreHistory,historyLoadError:historyPaging.error,toasts})};`)({...documentStub,documentElement:{scrollHeight:100}}, query, transport);
 }
 
 function deferred<T = any>() {

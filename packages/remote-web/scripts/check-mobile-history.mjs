@@ -266,8 +266,17 @@ export async function checkMobileHistory({call,evaluate,html,directory,settle}) 
       }
       return select(socket,method,input);
     };
+    const previousSessions=sessions,previousSnapshot=sidebarSnapshot;
+    sessions=[session,busy];sidebarSnapshot={version:1,pinned:[],projects:[],sessions:[]};
+    setView('list');renderProjects();
+    const active=()=>$('#sessions [aria-current="page"]')?.dataset.sessionId;
+    const before=active();
+    const rows=new MutationObserver(()=>{});
+    rows.observe($('#sessions'),{subtree:true,attributes:true,attributeFilter:['aria-current','data-meta','data-avatar']});
     commits.length=0;
-    await selectSession(busy);
+    $('#sessions [data-session-id="busy"]').click();
+    const hiddenWrites=rows.takeRecords().length;rows.disconnect();
+    await sessionLoad.promise;
     const first=commits.slice();
     for(let i=0;i<200;i++)historyTurns.set('unused-'+i,{turnId:'unused-'+i});
     await selectSession(session);
@@ -277,9 +286,14 @@ export async function checkMobileHistory({call,evaluate,html,directory,settle}) 
     renderTranscript=(...args)=>{order.push('paint');return draw(...args)};
     await selectSession(busy);
     renderTranscript=draw;rpc=select;
-    return {first,kept:kept.slice(0,3),count:kept.length,order};
+    setView('list');const after=active();
+    sessions=previousSessions;sidebarSnapshot=previousSnapshot;renderProjects();setView('chat');
+    return {before,after,hiddenWrites,first,kept:kept.slice(0,3),count:kept.length,order};
   })()`);
   console.log(JSON.stringify({pagingCommits,...switchStats}));
+  assert.equal(switchStats.before,'history-fixture');
+  assert.equal(switchStats.hiddenWrites,0,'opening chat must not rewrite hidden session rows');
+  assert.equal(switchStats.after,'busy','returning to the list selects the latest session');
   assert.equal(pagingCommits,0,'the loading disc does not project the full transcript');
   assert.deepEqual(switchStats.first,[['busy','等待输入']],'commit only the authoritative state');
   assert.deepEqual(switchStats.kept,['long-turn']);assert.equal(switchStats.count,1);

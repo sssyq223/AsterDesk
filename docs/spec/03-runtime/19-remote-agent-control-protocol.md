@@ -1010,7 +1010,9 @@ session-bound physical cursor also advances across empty visible pages.
 `beforeItemId` remains available to older clients.
 
 The mobile session list keeps truncated titles visible on hover and focus
-instead of switching to the desktop scrolling label.
+instead of switching to the desktop scrolling label. Opening a chat does not
+repaint the hidden list for selection changes. Returning to the list shows
+the latest selected session.
 
 With `projection: "messages"`, the mobile Host adapter requests a 256 KiB
 history budget and 2,048-character tool previews without reconstructing

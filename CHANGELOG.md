@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Avoid repainting hidden session rows when opening a mobile chat.
 - Keep truncated titles visible when hovering or focusing the mobile session list.
 - Mobile user messages show copied session links as tappable titles instead
   of exposing the encoded URL.

@@ -18503,6 +18503,8 @@ This scenario requires a dedicated test provider and microphone-capable environm
 
 ### Mobile history and pull gestures
 
+- Tap another session, switch again and return to the list. Opening chat must
+  not rewrite hidden rows; only the latest selection is current on return.
 - Hover and focus an overflowing session title in a narrow viewport with
   motion enabled. The ellipsized label must remain visible after transitions.
 
