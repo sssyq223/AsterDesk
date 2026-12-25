@@ -294,6 +294,8 @@ pub struct HistoryTurn {
     pub steps: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_actions: Option<Vec<transcripts::ToolAction>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -2645,8 +2647,9 @@ fn strict_history_read(
             request,
             partial_before,
             partial_after,
-            steps: totals.map(|t| t.0),
-            duration_ms: totals.and_then(|t| t.1),
+            steps: totals.as_ref().map(|t| t.steps),
+            duration_ms: totals.as_ref().and_then(|t| t.duration_ms),
+            tool_actions: totals.map(|t| t.tool_actions),
         });
     }
 
@@ -10488,6 +10491,55 @@ mod tests {
     }
 
     #[test]
+    fn strict_history_reports_whole_turn_tool_actions_on_partial_pages() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let mut messages = vec![user_msg("request", "start", "2025-05-01T00:00:00Z")];
+        for (index, name) in [
+            "Bash",
+            "ReadContext",
+            "Read",
+            "Grep",
+            "private-tool",
+            "PatchEdit",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let mut tool = user_msg(&format!("tool-{index}"), "", "2025-05-01T00:00:01Z");
+            tool.role = "tool".into();
+            tool.tool_name = Some((*name).into());
+            tool.tool_args = Some(json!({"key": "private-arg"}));
+            tool.tool_result = Some(json!("private-output"));
+            if *name == "Grep" {
+                tool.parent_tool_call_id = Some("parent".into());
+            }
+            messages.push(tool);
+        }
+        let mut answer = user_msg("answer", "done", "2025-05-01T00:00:02Z");
+        answer.role = "assistant".into();
+        messages.push(answer);
+        replace_messages(&db, &session.id, &messages).unwrap();
+
+        // Even an answer-only tail and a single older row agree on the full turn.
+        for before in [None, Some(3)] {
+            let mut options = strict_options(1, Some(16 * 1024));
+            options.message_before = before;
+            let page = get_session_with_options(&db, &session.id, options)
+                .unwrap()
+                .unwrap();
+            assert_eq!(page.messages.len(), 1);
+            assert_eq!(page.message_end, before.or(Some(8)));
+            assert!(serde_json::to_vec(&page).unwrap().len() <= 16 * 1024);
+            let turn = serde_json::to_value(&page.history_turns[0]).unwrap();
+            assert_eq!(turn["steps"], 5);
+            assert_eq!(turn["durationMs"], 2000);
+            assert_eq!(turn["toolActions"], json!(["run", "read", "use", "edit"]));
+            assert!(!turn.to_string().contains("private-"));
+        }
+    }
+
+    #[test]
     fn strict_history_huge_rows_fit_the_budget_and_chunks_reconstruct_losslessly() {
         let db = test_db();
         let session = create_session(&db, None, None, None, None, None).unwrap();
@@ -10690,7 +10742,12 @@ mod tests {
                 .history_turns
                 .remove(0)
         };
-        assert_eq!(read().steps, Some(2));
+        let initial = read();
+        assert_eq!(initial.steps, Some(2));
+        assert_eq!(
+            serde_json::to_value(initial).unwrap()["toolActions"],
+            json!([])
+        );
         let mut nested = user_msg("nested", "child", "2025-05-01T00:00:02Z");
         nested.role = "tool".into();
         nested.parent_tool_call_id = Some("parent".into());
@@ -10808,6 +10865,8 @@ mod tests {
         );
         assert_eq!(page.messages.last().unwrap().id, "tool-5");
         assert_eq!(page.messages.last().unwrap().content, "newest");
+        let header = serde_json::to_value(&page.history_turns[0]).unwrap();
+        assert!(header.get("toolActions").is_none());
         assert_eq!(
             get_session_message(&db, &session.id, "tool-5")
                 .unwrap()

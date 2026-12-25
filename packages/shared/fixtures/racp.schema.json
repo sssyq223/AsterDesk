@@ -1703,6 +1703,62 @@
               "type": "integer",
               "minimum": 0
             },
+            "toolActions": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "read"
+                  },
+                  {
+                    "type": "string",
+                    "const": "view-image"
+                  },
+                  {
+                    "type": "string",
+                    "const": "list"
+                  },
+                  {
+                    "type": "string",
+                    "const": "search"
+                  },
+                  {
+                    "type": "string",
+                    "const": "write"
+                  },
+                  {
+                    "type": "string",
+                    "const": "edit"
+                  },
+                  {
+                    "type": "string",
+                    "const": "run"
+                  },
+                  {
+                    "type": "string",
+                    "const": "script"
+                  },
+                  {
+                    "type": "string",
+                    "const": "fetch"
+                  },
+                  {
+                    "type": "string",
+                    "const": "fork"
+                  },
+                  {
+                    "type": "string",
+                    "const": "delegate"
+                  },
+                  {
+                    "type": "string",
+                    "const": "use"
+                  }
+                ]
+              },
+              "uniqueItems": true
+            },
             "durationMs": {
               "type": "number",
               "minimum": 0

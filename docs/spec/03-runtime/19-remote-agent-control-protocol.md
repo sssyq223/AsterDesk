@@ -991,10 +991,24 @@ The host computes whole-turn steps and elapsed time from the transcript
 index, including on partial pages. Steps cover top-level tools, search
 rounds and intermediate replies. The final answer and child activity are
 excluded. Missing or ambiguous totals fall back to a loaded-only count.
+The optional `toolActions` array lists distinct top-level tool categories in
+first-use order across the same whole turn, even on an answer-only page.
+Values follow `getToolAction`: `read`, `view-image`, `list`, `search`, `write`,
+`edit`, `run`, `script`, `fetch`, `fork`, `delegate` or `use` (unknown tool).
+This field never includes names, arguments or output. Search rounds in assistant
+messages and intermediate replies count as steps but not tool calls. An empty
+array means no top-level tools; for older hosts or ambiguous indexes the field
+may be absent and clients can derive categories from loaded rows.
 Mobile requests older details by cursor on demand. The attach
 snapshot exposes the corresponding `historyCursor` and `historyTurns` fields.
 
-The mobile older-step control performs one `session/history` request with
+The mobile title stays outside the message scrollport. A single vertical
+pull near the start can load one older page, including when already at the
+physical top. Loading floats below the title without reserving a row. A new
+pull may page immediately after success; retry after failure waits two seconds.
+With history exhausted, a deliberate pull at the top reconciles the current
+session without a document reload. Opening a partial settled process requests
+one page on demand, not on mount. Each action performs one `session/history` request with
 `projection: "messages"` and `limit: 100` per action. Opening a partial turn
 MUST NOT recursively hydrate its prefix. Loading/error chrome and page prepends
 preserve the currently visible message and its viewport offset, measured

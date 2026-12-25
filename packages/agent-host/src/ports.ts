@@ -1,6 +1,7 @@
 import type {
   AgentPromptAttachment,
   AskToolResolution,
+  RacpHistoryTurn,
   RacpItemSummary,
   RacpPermissionMode,
   RacpPlanningState,
@@ -135,7 +136,7 @@ export interface SessionPort {
   history(
     sessionId: string,
     options: { limit: number; projection?: "messages" | "usage"; beforeItemId?: string; beforeCursor?: string },
-  ): Promise<{ items: RacpItemSummary[]; hasMore: boolean; nextCursor?: string; historyTurns?: { turnId: string; request?: unknown; partialBefore: boolean; partialAfter: boolean; steps?: number; durationMs?: number }[]; contextUsage?: { contextTokens?: number; display?: "used" | "remaining" } }>;
+  ): Promise<{ items: RacpItemSummary[]; hasMore: boolean; nextCursor?: string; historyTurns?: RacpHistoryTurn[]; contextUsage?: { contextTokens?: number; display?: "used" | "remaining" } }>;
   readMessageChunk?(sessionId: string, messageId: string, offset: number, limit: number): Promise<{ text: string; nextOffset?: number }>;
 }
 

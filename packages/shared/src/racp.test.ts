@@ -14,6 +14,7 @@ import {
   RACP_SCHEMAS,
   RACP_SHIPPED_BINDINGS,
   RacpEventEnvelopeSchema,
+  RacpHistoryTurnSchema,
   RacpInitializeResultSchema,
   RacpSessionSnapshotSchema,
   allowedDecisionsAreCoherent,
@@ -139,6 +140,17 @@ describe("RACP schemas", () => {
       generatedAt: "2026-09-10T00:00:02.000Z",
     };
     expect(Value.Check(RacpSessionSnapshotSchema, snapshot)).toBe(true);
+  });
+
+  it("accepts legacy history headers and only distinct known tool actions", () => {
+    const turn = { turnId: "t", partialBefore: true, partialAfter: false };
+    expect(Value.Check(RacpHistoryTurnSchema, turn)).toBe(true);
+    const accepts = (toolActions: unknown) => Value.Check(RacpHistoryTurnSchema, { ...turn, toolActions });
+    expect(accepts([])).toBe(true);
+    expect(accepts(["read", "view-image", "list", "search", "write", "edit", "run", "script", "fetch", "fork", "delegate", "use"])).toBe(true);
+    expect(accepts(["read", "read"])).toBe(false);
+    expect(accepts(["Bash"])).toBe(false);
+    expect(accepts([{ args: "private" }])).toBe(false);
   });
 
   it("keeps every named schema in the generated fixture bundle", () => {

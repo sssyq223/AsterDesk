@@ -269,6 +269,12 @@ export const RacpItemSummarySchema = Type.Object({
 });
 export type RacpItemSummary = Static<typeof RacpItemSummarySchema>;
 
+const HistoryToolActionSchema = Type.Union([
+  Type.Literal("read"), Type.Literal("view-image"), Type.Literal("list"), Type.Literal("search"),
+  Type.Literal("write"), Type.Literal("edit"), Type.Literal("run"), Type.Literal("script"),
+  Type.Literal("fetch"), Type.Literal("fork"), Type.Literal("delegate"), Type.Literal("use"),
+]);
+
 /** Bounded turn headers are independent of the physical message-page cursor. */
 export const RacpHistoryTurnSchema = Type.Object({
   turnId: Type.String({ minLength: 1 }),
@@ -276,6 +282,7 @@ export const RacpHistoryTurnSchema = Type.Object({
   partialBefore: Type.Boolean(),
   partialAfter: Type.Boolean(),
   steps: Type.Optional(Type.Integer({ minimum: 0 })),
+  toolActions: Type.Optional(Type.Array(HistoryToolActionSchema, { uniqueItems: true })),
   durationMs: Type.Optional(Type.Number({ minimum: 0 })),
 });
 export type RacpHistoryTurn = Static<typeof RacpHistoryTurnSchema>;

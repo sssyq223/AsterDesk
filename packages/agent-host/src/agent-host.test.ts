@@ -4,6 +4,7 @@ import type {
   AgentEventEnvelope,
   AskToolResolution,
   RacpEventEnvelope,
+  RacpHistoryTurn,
   RacpItemSummary,
   UiMessage,
 } from "@asterdesk/shared";
@@ -81,7 +82,7 @@ class FakeSessions implements SessionPort {
   async get(sessionId: string): Promise<SessionSummary | null> {
     return this.summaries.get(sessionId) ?? null;
   }
-  async history(): Promise<{ items: RacpItemSummary[]; hasMore: boolean }> {
+  async history(): ReturnType<SessionPort["history"]> {
     return { items: this.items, hasMore: false };
   }
 }
@@ -830,6 +831,16 @@ describe("AgentHost approvals and inputs", () => {
 });
 
 describe("AgentHost attach and subscribe", () => {
+  it("preserves whole-turn tool actions on attach and history pages", async () => {
+    const { host, sessions } = build();
+    const historyTurns = [{ turnId: "t", partialBefore: true, partialAfter: false, steps: 4, toolActions: ["edit", "read"] }] satisfies RacpHistoryTurn[];
+    sessions.history = async () => ({ items: [], hasMore: true, nextCursor: "older", historyTurns });
+    const attached = await host.attach(viewer, { sessionId: "s1", deferContextUsage: true });
+    expect(attached.snapshot?.historyTurns).toEqual(historyTurns);
+    const page = await host.history(viewer, { sessionId: "s1", projection: "messages" });
+    expect(page.historyTurns).toEqual(historyTurns);
+  });
+
   it("replays from a cursor or reports a resync, and paginates history", async () => {
     const { host, sessions } = build();
     sessions.items = [{ id: "old", turnId: "t0", itemType: "message", status: "completed", createdAt: "2026-09-09T00:00:00.000Z", content: {} }];
