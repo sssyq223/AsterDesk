@@ -16730,6 +16730,8 @@ model accuracy.
 
 ### Bounded lexical memory fallback
 
+- Run `cargo test -p host-core --locked recall_ranking`. Seed isolated daily notes for two named plugins and generic themes. Recall with a mixed CJK/English query, repeated terms and unrelated words, limit five. Both named matches must lead, with no duplicate IDs. Verify case-insensitive name lookup, stronger BM25 hits ahead of weaker ones, and lexical title matches ahead of body-only matches under equal metadata.
+
 - Ordinary and authorized assistant memory search/recall share a two-pass lexical engine: preserve nonempty all-term matches; only on zero matches retry quoted terms joined by OR. Both passes use identical authorization, scope, date and forgotten-record predicates, BM25 ordering and result caps. No unrelated recent-record substitution, semantic/vector matching, model calls, query-specific vocabulary, prompt changes or schema migration.
 - Inspect at most the first 16 whitespace-delimited input terms, strip quote characters as before, discard tokenless terms and deduplicate ASCII-case-equivalent terms. Single-term queries do not retry. Literal FTS operator words cannot inject operators. General Chinese sentence segmentation and synonym matching remain unsupported.
 - Automated cases cover gardening, invoices, recipes, travel and build notes; missing query words, existing conjunction priority, repeated terms, Chinese, hyphens, quotes/operator input, tokenless/unrelated queries and limits. Partial matches may include other undeleted records after forgetting one record; the forgotten ID must never reappear.

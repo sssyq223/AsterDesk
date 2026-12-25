@@ -1374,6 +1374,13 @@ ignore any unsolicited directory in the response. Workers should skip lookups
 for greetings and self-contained questions and use the tools when earlier work
 is relevant. Explicitly configured project context (ADR 0234) is independent.
 
+For ordinary workers, `memory_recall` ranks authorized hits using bounded text
+relevance before applying scope and record metadata. More negative FTS5 BM25
+values increase relevance; lexical hits use their own higher-is-better quality.
+All-term hits occupy the upper relevance band. On partial fallback, combine
+term coverage and BM25 evidence for the same record without duplicating it.
+This does not change raw `memory_search` scores, order, limits or visibility.
+
 Only the personal assistant coordinator requests the bounded directory at
 prompt time. Its own memory grant controls whether the runtime includes that
 index in the system prompt. Revocation or a failed authorization check removes
