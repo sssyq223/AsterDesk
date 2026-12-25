@@ -18507,6 +18507,8 @@ This scenario requires a dedicated test provider and microphone-capable environm
   not rewrite hidden rows; only the latest selection is current on return.
 - Hover and focus an overflowing session title in a narrow viewport with
   motion enabled. The ellipsized label must remain visible after transitions.
+- Open a long session and request deferred context usage. With a complete,
+  unique index, the counter must not reload message bodies or change the page.
 
 - Load a user message with a copied desktop session link, trailing text,
   a code example and a malformed reference. Only the valid link becomes a

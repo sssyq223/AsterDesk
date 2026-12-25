@@ -2474,13 +2474,13 @@ async fn dispatch_request(
                 None => false,
             };
             let st = state.lock().await;
+            if usage_only {
+                let tokens = sessions::read_context_tokens(&st.db, id)
+                    .map_err(|e| rpc_err(1003, e.to_string(), "SESSION_GET_FAILED"))?;
+                return Ok(json!({ "contextTokens": tokens }));
+            }
             let session = sessions::get_session_context(&st.db, id)
                 .map_err(|e| rpc_err(1003, e.to_string(), "SESSION_GET_FAILED"))?;
-            if usage_only {
-                return Ok(
-                    json!({ "contextTokens": session.as_ref().and_then(sessions::session_context_tokens) }),
-                );
-            }
             Ok(json!({ "session": session }))
         }
         "session.getMessage" => {
@@ -6221,6 +6221,80 @@ mod tests {
                 super::normalize_settings_value(settings)["allowSubagents"],
                 true
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn mobile_usage_after_strict_page_skips_message_bodies() {
+        use crate::transcripts::{transcript_path, LAYOUT_READ_IO};
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = AppState::open(dir.path()).unwrap();
+        app.handshook = true;
+        let id = sessions::create_session(&app.db, None, None, None, None, None)
+            .unwrap()
+            .id;
+        let path = transcript_path(app.db.data_dir(), &id).unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let row = |name: &str, tokens: i64, parent: &str| {
+            json!({"type":"message", "role":"assistant", "id":name,
+                "createdAt":"2026-01-01T00:00:00Z", "blocks":[{"type":"text","text":"x".repeat(65536)}],
+                "meta":{"parentToolCallId":parent,"usage":{"inputTokens":tokens,"outputTokens":2,"cacheReadTokens":3}}})
+            .to_string()
+        };
+        let mut rows = vec![
+            row("old", 9000, ""),
+            row("peak", 40, ""),
+            row("child", 99999, "child"),
+            row("last", 1, ""),
+        ];
+        let state = Arc::new(Mutex::new(app));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        for (case, expected) in [("plain", 9005), ("checkpoint", 45), ("replacement", 8)] {
+            match case {
+                "checkpoint" => rows.insert(
+                    1,
+                    json!({
+                        "type":"compaction", "id":"c", "summary":"done", "throughMessageId":"old",
+                        "tokensBefore":9005, "createdAt":"2026-01-01T00:00:00Z"
+                    })
+                    .to_string(),
+                ),
+                "replacement" => rows.push(row("peak", 3, "")),
+                _ => {}
+            }
+            fs::write(&path, format!("{}\n", rows.join("\n"))).unwrap();
+            sessions::invalidate_transcript_layout(&id);
+            let page = handle_request(
+                state.clone(),
+                "session.get",
+                json!({
+                    "id":id,"strictHistory":true,"messageLimit":1,"historyByteBudget":262144
+                }),
+                tx.clone(),
+            )
+            .await
+            .unwrap();
+            let tail = if case == "replacement" {
+                "peak"
+            } else {
+                "last"
+            };
+            assert_eq!(page["session"]["messages"][0]["id"], tail);
+            LAYOUT_READ_IO.with(|io| io.set((0, 0)));
+            let result = handle_request(
+                state.clone(),
+                "session.getContext",
+                json!({
+                    "id":id,"usageOnly":true
+                }),
+                tx.clone(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(result, json!({"contextTokens":expected}));
+            if case != "replacement" {
+                assert_eq!(LAYOUT_READ_IO.with(|io| io.get()), (0, 0));
+            }
         }
     }
 

@@ -123,19 +123,7 @@ pub struct SessionSummary {
     pub created_at: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MessageUsage {
-    pub input_tokens: i64,
-    pub output_tokens: i64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cache_read_tokens: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cache_write_tokens: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reasoning_tokens: Option<i64>,
-    pub total_tokens: i64,
-}
+pub use crate::transcripts::MessageUsage;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -514,22 +502,7 @@ pub(crate) fn record_to_ui(record: MessageRecord) -> UiMessage {
         .get("providerId")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
-    let usage = meta.get("usage").and_then(|value| {
-        let input_tokens = value.get("inputTokens").and_then(|v| v.as_i64())?;
-        let output_tokens = value.get("outputTokens").and_then(|v| v.as_i64())?;
-        let total_tokens = value
-            .get("totalTokens")
-            .and_then(|v| v.as_i64())
-            .unwrap_or(input_tokens + output_tokens);
-        Some(MessageUsage {
-            input_tokens,
-            output_tokens,
-            cache_read_tokens: value.get("cacheReadTokens").and_then(|v| v.as_i64()),
-            cache_write_tokens: value.get("cacheWriteTokens").and_then(|v| v.as_i64()),
-            reasoning_tokens: value.get("reasoningTokens").and_then(|v| v.as_i64()),
-            total_tokens,
-        })
-    });
+    let usage = MessageUsage::from_meta(&meta);
     let error = meta.get("error").cloned();
     let response_duration_ms = meta.get("responseDurationMs").and_then(|v| v.as_i64());
     let response_output_tokens = meta.get("responseOutputTokens").and_then(|v| v.as_i64());
@@ -2052,6 +2025,22 @@ pub fn get_session_context(db: &Database, id: &str) -> Result<Option<SessionDeta
     get_session_read(db, id, SessionReadOptions::default(), true)
 }
 
+/// A usage-only read normally follows a strict page. Reuse its verified index;
+/// leave ambiguous records and interrupted compaction cleanup to context restore.
+pub fn read_context_tokens(db: &Database, id: &str) -> Result<Option<i64>> {
+    if !session_exists(db, id)? {
+        return Ok(None);
+    }
+    if compaction_progress::read(db, id)?.is_none() {
+        if let Some(tokens) = session_layout(db, id)?.indexed_context_tokens() {
+            return Ok((tokens > 0).then_some(tokens));
+        }
+    }
+    Ok(get_session_context(db, id)?
+        .as_ref()
+        .and_then(session_context_tokens))
+}
+
 /// Aggregate cold context usage in the persistence owner; never ship message bodies for a counter.
 pub fn session_context_tokens(session: &SessionDetail) -> Option<i64> {
     let checkpoint = session.compactions.last().or(session.compaction.as_ref());
@@ -2072,22 +2061,7 @@ pub fn session_context_tokens(session: &SessionDetail) -> Option<i64> {
                 .is_some_and(|id| !id.is_empty())
         })
         .filter_map(|message| message.usage.as_ref())
-        .map(|usage| {
-            let occupied = [
-                usage.input_tokens,
-                usage.output_tokens,
-                usage.reasoning_tokens.unwrap_or(0),
-                usage.cache_read_tokens.unwrap_or(0),
-                usage.cache_write_tokens.unwrap_or(0),
-            ]
-            .into_iter()
-            .fold(0_i64, |total, value| total.saturating_add(value.max(0)));
-            if occupied > 0 {
-                occupied
-            } else {
-                usage.total_tokens.max(0)
-            }
-        })
+        .map(MessageUsage::occupied)
         .filter(|tokens| *tokens > 0)
         .max()
 }

@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Avoid repainting hidden session rows when opening a mobile chat.
+- Avoid repainting hidden session rows when opening a mobile chat and reuse
+  the history index for deferred context usage on long sessions.
 - Keep truncated titles visible when hovering or focusing the mobile session list.
 - Mobile user messages show copied session links as tappable titles instead
   of exposing the encoded URL.

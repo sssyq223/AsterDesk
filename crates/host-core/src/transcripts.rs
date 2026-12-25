@@ -199,8 +199,10 @@ pub struct TranscriptRead {
 }
 
 mod turn_metrics;
+mod usage;
 use turn_metrics::RowMetric;
 pub(crate) use turn_metrics::ToolAction;
+pub use usage::MessageUsage;
 
 /// Physical layout of one transcript file: the byte offset of every message and
 /// compaction line, plus the file length it was built from.

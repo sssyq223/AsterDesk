@@ -1018,7 +1018,10 @@ With `projection: "messages"`, the mobile Host adapter requests a 256 KiB
 history budget and 2,048-character tool previews without reconstructing
 context usage. With `projection: "usage"` it returns `contextUsage`, an empty
 item list and `hasMore: false` without reading a message page. This result
-leaves the caller's pagination state intact. Omitting the projection keeps
+leaves the caller's pagination state intact. The counter reuses a complete,
+current index with unique message IDs to find the peak top-level usage after
+the latest checkpoint. Ambiguous records or pending compaction cleanup fall
+back to canonical context recovery. Omitting the projection keeps
 the 512 KiB history budget and inline usage. The host never extends a page
 to complete a turn. `historyTurns` independently carries the
 opening user request and `partialBefore` / `partialAfter` flags, so the viewer

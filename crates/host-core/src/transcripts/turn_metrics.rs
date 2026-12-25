@@ -1,5 +1,5 @@
 //! Compact, payload-free facts collected while decoding the identity index.
-use super::{MessageRecord, TranscriptLayout};
+use super::{MessageRecord, MessageUsage, TranscriptLayout};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -75,6 +75,7 @@ pub(crate) struct TurnMetrics {
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct RowMetric {
     time_ms: i64,
+    context_tokens: i64,
     steps: u32,
     answer: bool,
     terminal: bool,
@@ -99,6 +100,9 @@ impl RowMetric {
         let created = timestamp(&row.created_at).unwrap_or(0);
         let mut result = Self {
             time_ms: created,
+            context_tokens: meta
+                .and_then(MessageUsage::from_meta)
+                .map_or(0, |usage| usage.occupied()),
             ..Self::default()
         };
         let mut blocks = row.blocks.as_array().into_iter().flatten();
@@ -118,11 +122,10 @@ impl RowMetric {
             return result;
         }
         if row.role != "assistant" {
-            return if row.role == "user" {
-                result
-            } else {
-                Self::default()
-            };
+            if row.role != "user" {
+                result.time_ms = 0;
+            }
+            return result;
         }
         let duration = meta
             .and_then(|m| m.get("responseDurationMs"))
@@ -161,6 +164,30 @@ impl RowMetric {
 }
 
 impl TranscriptLayout {
+    /// Zero is an indexed session with no usage; None needs canonical recovery.
+    pub(crate) fn indexed_context_tokens(&self) -> Option<i64> {
+        if !self.has_unique_complete_positions() || self.metrics.len() != self.message_count() {
+            return None;
+        }
+        let start = match self.compaction_previews.last() {
+            Some((_, checkpoint)) => {
+                self.message_positions
+                    .as_ref()?
+                    .get(&checkpoint.through_message_id)?
+                    + 1
+            }
+            None => 0,
+        };
+        Some(
+            self.metrics
+                .get(start..)?
+                .iter()
+                .map(|row| row.context_tokens)
+                .max()
+                .unwrap_or(0),
+        )
+    }
+
     /// Do not claim totals for a torn or duplicate-ID transcript. An older
     /// physical row may have been superseded outside the current window.
     pub(crate) fn turn_metrics(&self, start: usize, end: usize) -> Option<TurnMetrics> {
