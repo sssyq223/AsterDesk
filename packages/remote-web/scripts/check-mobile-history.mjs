@@ -6,6 +6,9 @@ import {pathToFileURL} from 'node:url';
 // Use the production document, selection flow and controls; replace only RPC.
 export async function checkMobileHistory({call,evaluate,html,directory,settle}) {
   const fixture = `
+    const composerCalls=[];
+    const inputDraft=value=>{const input=$('#prompt');input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}))};
+    const hit=selector=>{const element=$(selector),rect=element.getBoundingClientRect();return element.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2))};
     const historyCalls=[];let releaseHistory,rejectHistory,releaseRefresh,refreshes=0;
     const session={id:'history-fixture',title:'Bounded history',status:'idle'};
     const message=index=>({id:'step-'+index,itemType:'message',turnId:'long-turn',status:'complete',
@@ -13,6 +16,9 @@ export async function checkMobileHistory({call,evaluate,html,directory,settle}) 
     const header={turnId:'long-turn',request:{id:'request',role:'user',turnId:'long-turn',content:'Inspect a long task'},partialBefore:true,partialAfter:false,steps:399,durationMs:67000};
     const page=before=>{const first=Math.max(0,before-100);return {items:Array.from({length:before-first},(_,i)=>message(first+i)),historyTurns:[{...header,partialBefore:first>0}],hasMore:first>0,nextCursor:first?'page:'+first:undefined}};
     rpc=async(socket,method,input={})=>{
+      if(['session/compact','turn/start','session/configure','turn/interrupt'].includes(method)){
+        composerCalls.push([method,input]);return method==='session/configure'?{session:{...session,id:input.sessionId,mode:input.mode}}:{accepted:true};
+      }
       if(method==='session/attach'&&input.sessionId==='summary'){
         const answer={...message(1),turnId:'summary-turn',content:{...message(1).content,turnId:'summary-turn'}};
         const snapshot={items:[answer],hasMoreHistory:true,historyCursor:'page:1',historyTurns:[{...header,turnId:'summary-turn',request:{...header.request,turnId:'summary-turn'},toolActions:['read','script','edit']}]};
@@ -151,4 +157,38 @@ export async function checkMobileHistory({call,evaluate,html,directory,settle}) 
   assert.ok(await evaluate("!$('#chat .turn-history-actions')"),'collapsing again hides tool categories');
   assert.equal(await evaluate('historyCalls.length'),4);
   console.log(JSON.stringify({turnExpansion:true,edgeRefresh:true}));
+  await evaluate("inputDraft('/');");await settle();
+  assert.ok(await evaluate("!!$('#slashMenu')&&!$('#slashMenu').hidden"),'slash input opens the command picker');
+  assert.ok(await evaluate(`hit('#slashMenu [data-command="compact"]')`),'compact suggestion is reachable above the composer');
+  await evaluate("$('#send').click()");
+  assert.ok(await evaluate("!$('#slashMenu').hidden&&!composerCalls.length"),'sending a bare slash keeps the menu open without a turn');
+  await evaluate("inputDraft('/co')");
+  assert.equal(await evaluate("$('#slashMenu').querySelectorAll('button').length"),1);
+  await evaluate("$('#slashMenu button').click()");await settle();
+  assert.deepEqual(await evaluate('composerCalls'),[['session/compact',{sessionId:'summary'}]]);
+  assert.ok(await evaluate("$('#slashMenu').hidden&&!$('#prompt').value&&turnState.activity==='compaction'"));
+  await evaluate("$('#context').click();$('#compact').click();inputDraft('/compact');$('#send').click()");
+  assert.equal(await evaluate('composerCalls.length'),1,'no duplicate while compacting');
+  assert.equal(await evaluate("$('#prompt').value"),'/compact','busy state preserves the command');
+  await evaluate("finishCompaction({occurredAt:new Date().toISOString()},{reason:'manual',ok:true});$('#send').click()");await settle();
+  assert.equal(await evaluate('composerCalls[1][0]'),'session/compact','typed command is not a prompt');
+  await evaluate("finishCompaction({occurredAt:new Date().toISOString()},{reason:'manual',ok:true});inputDraft('Draft');startTimer(serverNow());$('#context').click()");await settle();
+  assert.ok(await evaluate("!$('#compact').disabled&&hit('#compact')"),'running task explains why compaction must wait');
+  await evaluate("$('#compact').click()");
+  assert.equal(await evaluate('composerCalls.length'),2);
+  await evaluate("finishTimer('done',serverNow());if($('#contextPanel').hidden)$('#context').click()");await settle();
+  assert.ok(await evaluate("hit('#compact')"),'idle compact control receives taps');
+  await evaluate("$('#compact').click()");await settle();
+  assert.deepEqual(await evaluate('composerCalls[2]'),['session/compact',{sessionId:'summary'}]);
+  assert.ok(await evaluate("$('#contextPanel').hidden&&$('#prompt').value==='Draft'"));
+  await evaluate("finishCompaction({occurredAt:new Date().toISOString()},{reason:'manual',ok:true});inputDraft('/plan');$('#send').click()");await settle();
+  assert.deepEqual(await evaluate('composerCalls[3]'),['session/configure',{sessionId:'summary',mode:'plan'}]);
+  await evaluate("inputDraft('/tmp/file')");
+  assert.ok(await evaluate("$('#slashMenu').hidden"),'paths do not trigger local commands');
+  await evaluate("inputDraft('/');$('#context').click()");
+  assert.ok(await evaluate("$('#slashMenu').hidden&&!$('#contextPanel').hidden"),'composer popovers do not overlap');
+  await evaluate("inputDraft('/new');$('#slashMenu button').click()");await settle();
+  assert.ok(await evaluate("!currentSession&&$('#slashMenu').hidden&&!loadDraft('summary')"),'new chat does not retain the command as a draft');
+  assert.equal(await evaluate('composerCalls.length'),4);
+  console.log(JSON.stringify({composerCommands:true,contextCompaction:true}));
 }

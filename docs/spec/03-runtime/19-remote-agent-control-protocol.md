@@ -434,6 +434,13 @@ order; an empty array clears it. Host-scope `session.changed` continues to
 invalidate the session catalogue. A queue update must not restore composer text
 or change the active turn. On reconnect, the snapshot supplies the full queue.
 
+The mobile composer offers a local picker for a leading slash. Exact
+`/compact`, `/new`, `/agent`, `/plan` and `/goal` actions are not prompts.
+Other text, including paths and unknown commands, retains normal submission.
+The context meter and `/compact` share the idle-session checkpoint action.
+During a turn or compaction, explain the busy state without interrupting,
+queuing another checkpoint or discarding the draft.
+
 The mobile composer associates each pending submission with its session and
 idempotency key. A late response must not update another selection or clear
 subsequent input/attachments. If a lost response temporarily restores a failed

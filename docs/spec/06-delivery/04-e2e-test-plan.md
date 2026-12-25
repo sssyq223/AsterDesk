@@ -18399,6 +18399,15 @@ This scenario requires a dedicated test provider and microphone-capable environm
   source sessions and plugins. Check the original empty snapshot and chat
   projection through the paired LAN WebSocket.
 
+### Mobile composer actions
+
+- Type a slash, filter to `/co`, and tap the visible compact command. Check
+  one checkpoint, no prompt, and no duplicate on a busy retry. Submit an
+  exact `/compact` when idle and verify the same route.
+- Open the context meter during a turn and again after completion. Check
+  touch hit testing, busy feedback, draft retention and an idle checkpoint.
+- Check mode selection, path input, popover dismissal and new chat handling.
+
 ### Mobile history and pull gestures
 
 - Open a partial turn ending with only an answer. The collapsed header shows
