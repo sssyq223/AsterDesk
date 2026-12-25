@@ -51,6 +51,15 @@
   --chat-tool-heading: var(--wallpaper-text-primary);
 }
 
+/* Keep ordinary sweeps on the settled text color, not bright wallpaper prose. */
+:root:not([data-theme="light"]) .app-shell:has(.app-scenic-backdrop[data-active="true"])
+  .thread-content :is(
+    .tool-activity-group.is-tool-running:not(.open):not(.has-subagents) > .tool-activity-header > .tool-activity-label,
+    .tool-row.is-tool-running:not(.open):not(.subagent-topology-node) > .tool-row-head > .tool-row-header
+  ) {
+  --chat-tool-ink: var(--chat-tool-meta-ink);
+}
+
 /* Wallpaper transcript content follows the ordinary night layout: prose and
  * status rows sit directly on the artwork. Only the composer keeps a bounded
  * readability surface. */

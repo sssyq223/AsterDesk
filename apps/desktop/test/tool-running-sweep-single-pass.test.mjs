@@ -28,6 +28,17 @@ test("the running row paints one gradient on the header that holds both spans", 
   assert.match(header, /animation:\s*tool-running-text-sweep/);
 });
 
+test("dark wallpaper uses completed ink for ordinary running sweeps only", async () => {
+  const desktop = await read("../src/styles/chat-readability.css");
+  const rule = desktop.match(/:root:not\(\[data-theme="light"\]\) \.app-shell:has\(\.app-scenic-backdrop\[data-active="true"\]\)\s+\.thread-content :is\(([^{}]+)\)\s*\{([^}]*)\}/);
+  assert.ok(rule, "dark wallpaper needs a scoped sweep ink override");
+  assert.deepEqual(rule[1].split(",").map((selector) => selector.trim()).sort(), [
+    ".tool-activity-group.is-tool-running:not(.open):not(.has-subagents) > .tool-activity-header > .tool-activity-label",
+    ".tool-row.is-tool-running:not(.open):not(.subagent-topology-node) > .tool-row-head > .tool-row-header",
+  ]);
+  assert.match(rule[2], /--chat-tool-ink:\s*var\(--chat-tool-meta-ink\);/);
+});
+
 test("the two text spans no longer carry their own sweep geometry", () => {
   // Only the transparent ink may remain on the spans; a gradient or animation
   // there would restart the sweep in a second coordinate space.

@@ -1256,6 +1256,9 @@ isolated Electron test covers this path.
 - Emulate reduced motion and forced colors in Chromium. Both must retain static
   readable text with no gradient animation. Hidden nested tool rows pause their
   paint loop. These checks require no provider request or user session.
+- With a dark wallpaper, compare a running standalone command and an ordinary
+  collapsed tool group to their completed states. Outside the moving highlight,
+  both must match completed text. Subagent cards and topology nodes stay unchanged.
 - With an isolated copy of a long session, keep the real embedded workbench open
   and run an authorized, output-free 60-second command. Switch away and back
   repeatedly while its collapsed tool row is running. Capture renderer traces
