@@ -16,7 +16,7 @@ function fixture(options: { promptTop?: number; tail?: number } = {}) {
     closest() { return null; }
   }
   const row = { dataset: { messageId: 'prompt' }, getBoundingClientRect: () => ({ top: promptTop - top }) };
-  const chat = { style: { paddingBottom: '' }, lastElementChild: { getBoundingClientRect: () => ({ bottom: tail - top }) }, querySelectorAll: () => [row] };
+  const chat = { classList:{contains:()=>true}, style: { paddingBottom: '' }, lastElementChild: { getBoundingClientRect: () => ({ bottom: tail - top }) }, querySelectorAll: () => [row] };
   const composer = { hidden: false, getBoundingClientRect: () => ({ top: 844 - composerHeight, height: composerHeight }) };
   const nodes: Record<string, unknown> = { '#chat': chat, '#composer': composer, '.conversation-head': { getBoundingClientRect: () => ({ bottom: 100 }) } };
   const window = {
@@ -25,17 +25,24 @@ function fixture(options: { promptTop?: number; tail?: number } = {}) {
     scrollBy: (_x: number, y: number) => { top = Math.max(0, top + y); },
     addEventListener: (name: string, callback: () => void) => listeners.set(name, callback),
   };
-  nodes['.conversation'] = Object.assign(root, { scrollTo: window.scrollTo, scrollBy: window.scrollBy, addEventListener: window.addEventListener });
+  nodes['.conversation-scroll'] = Object.assign(root, { scrollTo: window.scrollTo, scrollBy: window.scrollBy, addEventListener: window.addEventListener });
   const document = { documentElement: { clientHeight: 844, style: { getPropertyValue: (key: string) => properties.get(key) ?? '', setProperty: (key: string, value: string) => properties.set(key, value) } } };
   const api = new Function('$', 'document', 'window', 'getComputedStyle', 'requestAnimationFrame', 'Element', `
     let currentSession='s',hasMoreHistory=false,loadingHistory=false,historyPaging={error:false,nextAutoAt:0,touchY:null};
-    const loadOlderHistory=()=>{throw Error('Unexpected history load in tail-following fixture')};
+    let pages=0,syncs=0;const reconcileSelectedSession=async()=>{syncs++};
+    const loadOlderHistory=()=>{pages++};
     ${section('function syncComposerInset()', 'function statusLabel(')}
     ${section('let submittedReading=', 'function formatMessageTimestamp(')}
-    return {sync:syncComposerInset,scroll:scrollIfPinned,latest:scrollToLatest,near:viewportNearBottom,begin:beginSubmittedReading,
+    return {counts:()=>[pages,syncs],more:value=>hasMoreHistory=value,sync:syncComposerInset,scroll:scrollIfPinned,latest:scrollToLatest,near:viewportNearBottom,begin:beginSubmittedReading,
       release:()=>releaseSubmittedReading({target:null}),switchSession:()=>{currentSession='new';resetSubmittedReading()},state:()=>({manual:manualTranscriptScroll,following:followTranscriptBottom,reading:submittedReading,reserve:submittedReserve})};
   `)((selector: string) => nodes[selector], document, window, () => ({ paddingBottom: '0px' }), (callback: () => void) => frames.push(callback), Element);
   return {
+    touch(type:string,x:number,y:number){
+      let blocked=false;
+      const listener=listeners.get(type) as ((event:unknown)=>void)|undefined;
+      listener?.({target:null,touches:type==='touchend'?[]:[{clientX:x,clientY:y}],cancelable:true,preventDefault(){blocked=true}});
+      return blocked;
+    },
     api, chat, properties, top: () => top, gap: () => 844 - composerHeight - (tail - top),
     move: (value: number) => { top = value; listeners.get('scroll')?.(); },
     grow: (amount: number) => { tail += amount; }, resize: (height: number) => { composerHeight = height; api.sync(); },
@@ -44,6 +51,23 @@ function fixture(options: { promptTop?: number; tail?: number } = {}) {
 }
 
 describe('mobile transcript tail following uses the actual shipped runtime', () => {
+  it('handles one slow edge pull per gesture, even without scroll events', () => {
+    const {api,touch}=fixture();api.more(true);
+    touch('touchstart',10,20);touch('touchmove',90,30);touch('touchend',90,30);
+    expect(api.counts()).toEqual([0,0]);
+    for(let gesture=1;gesture<=2;gesture++){
+      touch('touchstart',10,20);
+      for(let y=21;y<70;y++)touch('touchmove',10,y);
+      expect(touch('touchmove',10,70)).toBe(true);
+      touch('touchend',10,70);expect(api.counts()).toEqual([gesture,0]);
+    }
+  });
+  it('refreshes the current session only on a deliberate pull when no older page exists', () => {
+    const {api,touch}=fixture();touch('touchstart',10,10);touch('touchmove',10,20);
+    expect(api.counts()).toEqual([0,0]);
+    touch('touchmove',10,80);touch('touchmove',10,100);touch('touchend',10,100);
+    expect(api.counts()).toEqual([0,1]);
+  });
   it('keeps following across a single update larger than the near-bottom threshold', () => {
     const f = fixture(); f.api.latest(); f.flush(); f.grow(1500); f.api.scroll(false); f.flush(); expect(f.gap()).toBe(16);
   });

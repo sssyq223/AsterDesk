@@ -10,7 +10,7 @@ function harness(mode: "lan" | "relay") {
  };
  return new Function(
   section("// These shared presentation","const PINNED_SESSIONS_KEY=") +
-  "const text=value=>value==null?'':String(value);let currentSession='s',activeTurnId='t',timerHandle=null,turnState={active:true,startedAt:1000,endedAt:0,status:'正在工作'},transcript=new Map(),hasMoreHistory=false;let clockNow=0,paints=0;const AsterDeskSidebar={updateTranscriptClock:now=>{clockNow=now}},syncHeaderState=()=>{},clearInterval=()=>{},renderTranscript=()=>paints++,renderComposerControls=()=>{},removeQueuedTurn=()=>{},applyRemoteContextUsage=()=>{},renderContext=()=>{};" +
+  "const text=value=>value==null?'':String(value);let currentSession='s',currentSessionMeta=null,activeTurnId='t',timerHandle=null,turnState={active:true,startedAt:1000,endedAt:0,status:'正在工作'},transcript=new Map(),hasMoreHistory=false;let clockNow=0,paints=0;const AsterDeskSidebar={updateTranscriptClock:now=>{clockNow=now}},syncHeaderState=()=>{},clearInterval=()=>{},renderTranscript=()=>paints++,renderComposerControls=()=>{},removeQueuedTurn=()=>{},applyRemoteContextUsage=()=>{},renderContext=()=>{};" +
   section("function messageText(","function formatElapsed(") +
   section("function formatElapsed(","let submittedReading=") +
   section("function envelopeTime(","function rpc(") +

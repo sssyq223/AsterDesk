@@ -8,7 +8,7 @@ function section(start: string, end: string) {
 }
 function harness(transport: (...args: any[]) => Promise<any>) {
  return new Function("call", `
- let currentSession='s',sessionSelection=1,activeTurnId=null,timerHandle=null,turnState={active:false,status:'',activity:''};
+ let currentSession='s',currentSessionMeta=null,sessionSelection=1,activeTurnId=null,timerHandle=null,turnState={active:false,status:'',activity:''};
  let transcript=new Map();const visibleMessage=(message)=>message&&message.status!=='queued';
  const renderTranscript=()=>{},renderComposerControls=()=>{},showToast=()=>{},clearInterval=()=>{},setInterval=()=>1,updateElapsed=()=>{};
  ${section('function envelopeTime(', 'function updateElapsed(')}

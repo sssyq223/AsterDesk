@@ -125,13 +125,19 @@ describe("bounded mobile history", () => {
     const loading = late.loadOlderHistory(); late.switch(); finish({ items: [user], hasMore: false, historyTurns: [header] }); await loading;
     expect(late.state().items).toEqual([{ id: "other" }]); expect(late.state().headers).toEqual([]);
   });
-  it("loads one page only on upward user scrolling near the top, with a cooldown", async () => {
+  it("allows the next distinct pull immediately after a successful prepend", async () => {
+    let calls=0;
+    const api=loader(async()=>({items:[],hasMore:true,nextCursor:'page-'+(++calls+1)}));
+    await api.auto(0,true);
+    await api.auto(0,true);
+    expect(calls).toBe(2);
+  });
+  it("loads one page only on upward user scrolling near the top", async () => {
     let calls=0;
     const api=loader(async()=>({items:[],hasMore:true,nextCursor:'page-'+(++calls+1)}));
     api.manual(false); await api.auto(100,true); expect(calls).toBe(0);
     api.manual(true); await api.auto(801,true); await api.auto(100,false); expect(calls).toBe(0);
     await api.auto(800,true); expect(calls).toBe(1);
-    await api.auto(0,true); expect(calls).toBe(1);
     api.advance(2001); await api.programmatic(800,true); expect(calls).toBe(1);
     await api.auto(0,true); expect(calls).toBe(2);
   });

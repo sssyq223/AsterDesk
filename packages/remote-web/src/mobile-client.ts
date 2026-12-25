@@ -112,7 +112,11 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 </style>
 <style>
 .history-load{display:block;margin:10px auto 2px;min-height:30px;padding:5px 12px;border-color:var(--line);background:var(--surface);color:var(--text);font-size:12px}.message-row.user.queued .message-text,.message-row.user.canceled .message-text{opacity:.72}.message-row.user .message-state{align-self:flex-end;margin-top:4px}.interaction-stack{display:grid;gap:7px;margin:0 0 7px}.interaction-card{border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:0 7px 24px #11111112}.interaction-card{padding:11px}.interaction-head,.interaction-meta,.interaction-actions{display:flex;align-items:center;gap:7px}.interaction-head{justify-content:space-between}.interaction-title{font-size:12px;font-weight:700}.interaction-count,.interaction-meta{color:var(--muted);font-size:10px}.interaction-copy{margin-top:7px;font-size:12px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}.interaction-meta{margin-top:7px;justify-content:space-between}.interaction-actions{margin-top:9px;justify-content:flex-end;flex-wrap:wrap}.interaction-actions button,.choice-chip{min-height:30px;padding:5px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);font-size:11px}.interaction-actions .primary{border-color:var(--button);background:var(--button);color:var(--button-text)}.interaction-actions .danger{color:var(--danger)}.approval-modes,.question-options{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.choice-chip{position:relative}.choice-chip input{position:absolute;opacity:0;pointer-events:none}.choice-chip:has(input:checked){border-color:var(--text);background:var(--surface-raised);font-weight:700}.question-block{margin-top:10px;padding-top:9px;border-top:1px solid var(--line)}.question-label{font-size:12px;font-weight:650}.question-input{margin:7px 0 0;padding:8px 9px;background:var(--surface);font-size:12px}.composer{--composer-extra:0px}.with-composer{padding-bottom:calc(var(--composer-height,154px) + 12px + env(safe-area-inset-bottom))}@media(max-width:420px){.interaction-actions button{flex:1}}
-.history-status{display:flex;justify-content:center;min-height:28px;margin:4px auto;color:var(--muted);font-size:12px}.history-status [role=status]{display:inline-flex;align-items:center;gap:7px}.history-retry{min-height:30px;padding:4px 10px;border:0;background:transparent;color:var(--muted);font:inherit}.history-spinner{width:12px;height:12px;border:1.5px solid var(--line);border-top-color:var(--muted);border-radius:50%;animation:history-spin .8s linear infinite}.history-header{display:flex;align-items:center;justify-content:center;height:48px}.history-header .history-spinner{width:16px;height:16px;border-width:1.8px}.turn-history-hint{font-size:.9em;opacity:.75}@keyframes history-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.history-spinner{animation:none}}
+.history-status{display:flex;justify-content:center;min-height:28px;margin:4px auto;color:var(--muted);font-size:12px}.history-status [role=status]{display:inline-flex;align-items:center;gap:7px}.history-retry{min-height:30px;padding:4px 10px;border:0;background:transparent;color:var(--muted);font:inherit}.history-spinner{width:12px;height:12px;border:1.5px solid var(--line);border-top-color:var(--muted);border-radius:50%;animation:history-spin .8s linear infinite}.history-header{position:sticky;top:0;z-index:3;display:grid;place-items:start center;height:0;overflow:visible;pointer-events:none}
+.history-header[role=status]:before,.history-header .history-spinner{grid-area:1/1}
+.history-header[role=status]:before{content:"";width:26px;height:26px;margin-top:6px;border-radius:50%;background:var(--surface);box-shadow:0 1px 5px #0002,0 0 0 1px var(--line)}
+.history-header .history-spinner{position:relative;width:14px;height:14px;margin-top:12px;border-width:1.8px}
+.turn-history-hint{font-size:.9em;opacity:.75}@keyframes history-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.history-spinner{animation:none}}
 </style>
 <style>
 .turn-response>.process-row{min-height:34px;margin:0 4px 4px;padding:6px 0;border:0;border-radius:0;background:transparent}.turn-response>.process-row .process-complete{color:var(--muted);font-variant-numeric:tabular-nums}.turn-response>.process-row .elapsed{font-variant-numeric:tabular-nums}.permission-control.is-full-access .permission-trigger,.permission-control.is-full-access .permission-trigger>span,.permission-control.is-full-access .permission-trigger>svg,.permission-menu .menu-option.is-full-access,.permission-menu .menu-option.is-full-access>span,.choice-chip.is-full-access,[data-mobile-pref="defaultPermission"][data-value="auto"]{color:var(--warning)!important}.markdown-table-wrap{max-width:100%;margin:9px 0 12px;border:1px solid var(--line);border-radius:9px;overflow-x:auto;-webkit-overflow-scrolling:touch}.markdown-table-wrap table{width:max-content;min-width:100%;border-collapse:collapse;font-size:12px;line-height:1.45}.markdown-table-wrap th,.markdown-table-wrap td{min-width:92px;max-width:260px;padding:8px 9px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}.markdown-table-wrap th{background:var(--surface-raised);font-weight:700}.markdown-table-wrap tr:last-child td{border-bottom:0}.markdown-table-wrap th:last-child,.markdown-table-wrap td:last-child{border-right:0}
@@ -336,17 +340,22 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 .composer-toolbar #send:disabled{background:var(--line-strong);color:var(--page);opacity:1}
 /* Only the conversation scrolls. Native focus panning owns the page, and
    messages are clipped above the composer even during manual scrolling. */
+html:has(body[data-view="chat"]),body[data-view="chat"]{overflow:hidden;overscroll-behavior-y:none}
 body[data-view="chat"] main{padding:0}
 .with-composer{padding-bottom:0}
 .conversation{position:fixed;inset:calc(8px + var(--conversation-pan,0px) + env(safe-area-inset-top)) 0 0;
-  min-height:0;width:min(100%,620px);margin-inline:auto;overflow-y:auto;overscroll-behavior-y:contain;
-  padding:0 var(--mobile-gutter,12px) max(16px,calc(var(--text-base,14px) * var(--chat-reading-leading,1.75) - 6px))}
+  min-height:0;width:min(100%,620px);margin-inline:auto;display:flex;flex-direction:column;overflow:hidden}
+.conversation .conversation-head{position:relative;flex:none;touch-action:pan-x pinch-zoom}
+.conversation-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:none;scrollbar-width:none;
+  padding-bottom:max(16px,calc(var(--text-base,14px) * var(--chat-reading-leading,1.75) - 6px))}
+.conversation-scroll::-webkit-scrollbar{display:none}
+#sessionRefresh{position:relative;flex:none}
 .with-composer .conversation{bottom:calc(var(--composer-height,72px) + var(--composer-occlusion,0px))}
 .conversation .timeline{padding-bottom:0}
 #chat>.turn-group:last-child{padding-bottom:0;margin-bottom:0}
 #chat>.turn-group:last-child>.turn-response>.message-row:last-child{padding-bottom:0}
 /* Keep transcript prose and tool rows slightly inset from the composer edge. */
-#app[data-view="chat"] .conversation{padding-inline:calc(var(--mobile-gutter,12px) + 8px)}
+#app[data-view="chat"] .conversation-head,#app[data-view="chat"] .conversation-scroll{padding-inline:calc(var(--mobile-gutter,12px) + 8px)}
 #enhance,#closeMobileSettings{display:none}
 .composer-toolbar{min-width:0}
 .composer.model-input .composer-shell{display:grid;grid-template-columns:auto minmax(0,1fr);
@@ -529,7 +538,7 @@ button.pair-setting{padding:12px 14px;border:0;border-radius:0;background:transp
       </section>
     </aside>
     <button id="drawerScrim" class="drawer-scrim" aria-label="关闭会话列表"></button>
-    <section class="conversation"><header class="conversation-head"><button id="openSessions" class="icon-button" aria-label="打开会话列表" type="button"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button><div class="conversation-heading"><strong class="session-title" id="sessionTitle">新对话</strong></div><span class="status disconnected" id="status" role="status" aria-live="polite">已断开</span><button id="headerSideAsk" class="icon-button sideask-icon-button" type="button" aria-label="Side Ask" title="Side Ask"><svg class="sideask-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.4 8.4 0 01-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.4 8.4 0 013.8-.9h.5a8.5 8.5 0 018 8v.5z"/></svg></button><button id="headerNewSession" class="icon-button" type="button" aria-label="新建会话" title="新建会话"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M13.5 5H6.8A2.8 2.8 0 004 7.8v9.4A2.8 2.8 0 006.8 20h9.4a2.8 2.8 0 002.8-2.8v-6.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M10 14l.5-3 7.7-7.7a1.4 1.4 0 012 2L12.5 13l-2.5 1z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button></header><div id="chat" class="thread-content timeline placeholder new-conversation">有什么我可以帮你的吗？</div></section>
+    <section class="conversation"><header class="conversation-head"><button id="openSessions" class="icon-button" aria-label="打开会话列表" type="button"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button><div class="conversation-heading"><strong class="session-title" id="sessionTitle">新对话</strong></div><span class="status disconnected" id="status" role="status" aria-live="polite">已断开</span><button id="headerSideAsk" class="icon-button sideask-icon-button" type="button" aria-label="Side Ask" title="Side Ask"><svg class="sideask-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.4 8.4 0 01-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.4 8.4 0 013.8-.9h.5a8.5 8.5 0 018 8v.5z"/></svg></button><button id="headerNewSession" class="icon-button" type="button" aria-label="新建会话" title="新建会话"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M13.5 5H6.8A2.8 2.8 0 004 7.8v9.4A2.8 2.8 0 006.8 20h9.4a2.8 2.8 0 002.8-2.8v-6.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M10 14l.5-3 7.7-7.7a1.4 1.4 0 012 2L12.5 13l-2.5 1z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button></header><div id="sessionRefresh" class="history-header" role="status" aria-label="正在同步会话" hidden><span class="history-spinner" aria-hidden="true"></span></div><div class="conversation-scroll"><div id="chat" class="thread-content timeline placeholder new-conversation">有什么我可以帮你的吗？</div></div></section>
   </section>
   <div id="composer" class="composer" hidden><div id="interactionStack" class="interaction-stack" hidden></div><div id="queueStack" hidden></div><div class="composer-shell"><div id="attachmentList" class="attachment-list" hidden></div><div class="composer-row"><textarea id="prompt" rows="1" placeholder="让 AsterDesk 帮你做任何事"></textarea></div><div class="composer-toolbar"><div class="toolbar-left"><button id="attach" class="icon-control" type="button" aria-label="添加附件" title="添加附件"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke-width="1.8" stroke-linecap="round"/></svg></button><input id="attachmentInput" type="file" multiple hidden><div id="permissionControl" class="menu-control permission-control"><button id="permissionTrigger" class="menu-trigger permission-trigger" type="button" aria-haspopup="listbox" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.1 8.5-7 10-3.9-1.5-7-5-7-10V6l7-3z" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 8v5" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="16.5" r=".8" fill="currentColor" stroke="none"/></svg><span id="permissionLabel">请求批准</span><svg class="menu-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 6.5L8 9.5l3-3"/></svg></button><div id="permissionMenu" class="control-menu permission-menu" role="listbox" hidden></div><select id="permission" aria-label="审批模式" hidden><option value="ask">请求批准</option><option value="accept-edits">自动编辑</option><option value="auto">完全访问</option></select></div></div><div class="toolbar-right"><button id="context" class="context-control" type="button"><span id="contextRing" class="context-ring"></span><span id="contextValue">--</span></button><button type="button" id="assistantModel" aria-haspopup="dialog" aria-controls="chatSheet"><span>模型</span><small></small></button><div id="modelThinkingControl" class="menu-control model-thinking"><button id="modelThinkingTrigger" class="menu-trigger model-trigger" type="button" aria-haspopup="menu" aria-expanded="false"><span id="modelLabel">模型</span><span class="model-dot">·</span><span id="thinkingLabel">关闭</span><svg class="menu-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 6.5L8 9.5l3-3"/></svg></button><div id="modelThinkingMenu" class="control-menu model-menu" role="menu" hidden></div><select id="model" aria-label="模型" hidden><option>模型</option></select><select id="thinking" aria-label="思考强度" hidden><option value="off">关闭</option></select></div><button id="enhance" class="icon-control" type="button" aria-label="增强提示词" title="增强提示词"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l1.2 4.1L17 9l-3.8 1.9L12 15l-1.2-4.1L7 9l3.8-1.9L12 3zM18.5 14l.7 2.3 2.3.7-2.3.7-.7 2.3-.7-2.3-2.3-.7 2.3-.7.7-2.3z" stroke-width="1.5" stroke-linejoin="round"/></svg></button><button id="send" class="icon-control" type="button" aria-label="发送" title="发送" disabled><span id="submitGlyph" aria-hidden="true"><svg class="send-glyph" viewBox="0 0 24 24" fill="none"><path d="M12 19V5M6.5 10.5L12 5l5.5 5.5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><svg class="stop-glyph" viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" rx="1.5"/></svg></span></button></div></div><div id="contextPanel" class="context-panel" hidden><div class="context-head"><strong>上下文占用</strong><span id="contextPercent">--</span></div><div class="context-meter"><i id="contextMeter"></i></div><div id="contextDetail" class="muted">等待模型用量数据</div><button id="compact" type="button">压缩上下文</button></div></div></div>
   <div id="selectionToolbar" class="selection-toolbar" role="toolbar" aria-label="选中文字操作" hidden><button id="copySelection" type="button">复制</button><button id="sideAskSelection" type="button">Side Ask</button></div>
@@ -584,7 +593,7 @@ function rememberAttachmentPreview(attachment,file){
  if(previous)URL.revokeObjectURL(previous);mobileAttachmentPreviewUrls.set(attachment.id,preview);
  while(mobileAttachmentPreviewUrls.size>24){const [key]=mobileAttachmentPreviewUrls.keys();URL.revokeObjectURL(mobileAttachmentPreviewUrls.get(key));mobileAttachmentPreviewUrls.delete(key)}}
 let historyCursor=null,historyTurns=new Map();
-let historyPaging={error:false,nextAutoAt:0,touchY:null};
+let historyPaging={error:false,nextAutoAt:0};
 const pending=new Map();
 let selectedMessageText={text:'',messageId:'',role:''},sideAskTarget=null,selectionFrame=null;
 const $=selector=>document.querySelector(selector);
@@ -728,15 +737,65 @@ function positionSubmittedReading(settle=true){
  root.scrollTo(0,target);const remaining=row.getBoundingClientRect().top-readingTop;if(remaining>1&&submittedReserve>0){submittedReserve+=remaining;chat.style.paddingBottom=(reading.basePadding+submittedReserve)+'px';root.scrollTo(0,target)}if(submittedReserve===0){submittedReading=null;scrollToLatest()}return true;
 }
 let lastTranscriptScrollTop=0;
-function releaseSubmittedReading(event){if(event.target instanceof Element&&event.target.closest('#composer,.drawer,.modal')){historyPaging.touchY=null;return}historyPaging.readingRevision=(historyPaging.readingRevision||0)+1;lastTranscriptScrollTop=scrollRoot().scrollTop;manualTranscriptScroll=true;followTranscriptBottom=false;historyPaging.inputUntil=Date.now()+1500;historyPaging.touchY=event.touches?.[0]?.clientY??null;if(event.deltaY<0)maybeLoadOlderHistory(lastTranscriptScrollTop,true)}
+function releaseSubmittedReading(event={}){
+ const paging=historyPaging;
+ paging.readingRevision=(paging.readingRevision||0)+1;
+ lastTranscriptScrollTop=scrollRoot().scrollTop;
+ manualTranscriptScroll=true;followTranscriptBottom=false;
+ paging.inputUntil=Date.now()+1500;
+ if(event.deltaY<0)maybeLoadOlderHistory(lastTranscriptScrollTop,true);
+}
+function beginHistoryPull(event){
+ const paging=historyPaging,touch=event.touches[0];
+ paging.pull=null;paging.inputUntil=0;
+ if(event.touches.length!==1||event.target?.closest?.('dialog,textarea,input,select,[contenteditable=true]'))return;
+ // A nested tool result owns its own vertical gestures.
+ for(let el=event.target;el&&el!==scrollRoot();el=el.parentElement){
+  if(el.scrollHeight>el.clientHeight+1&&/^(auto|scroll)$/.test(getComputedStyle(el).overflowY))return;
+ }
+ paging.pull={x:touch.clientX,y:touch.clientY,edge:scrollRoot().scrollTop<=0,used:loadingHistory};
+}
+async function refreshPulledSession(paging){
+ if(paging.refreshing||!currentSession)return;
+ paging.refreshing=true;
+ const disc=$('#sessionRefresh');if(disc)disc.hidden=false;
+ try{await reconcileSelectedSession(true)}finally{
+  paging.refreshing=false;
+  if(historyPaging===paging&&disc)disc.hidden=true;
+ }
+}
+function moveHistoryPull(event){
+ const paging=historyPaging,pull=paging.pull;
+ if(!pull||event.touches.length!==1){paging.pull=null;return}
+ const touch=event.touches[0],dy=touch.clientY-pull.y,dx=Math.abs(touch.clientX-pull.x);
+ if(!pull.vertical&&dx>Math.max(4,Math.abs(dy))){paging.pull=null;return}
+ const top=scrollRoot().scrollTop;
+ if(top<=0&&dy>dx&&event.cancelable)event.preventDefault();
+ if(!pull.vertical&&Math.abs(dy)<6)return;
+ if(!pull.vertical){pull.vertical=true;releaseSubmittedReading(event)}
+ paging.readingRevision++;paging.inputUntil=Date.now()+1500;
+ if(pull.used||dy<6)return;
+ if(hasMoreHistory)maybeLoadOlderHistory(top,true);
+ else if(pull.edge&&top<=0&&dy>=44){pull.used=true;void refreshPulledSession(paging)}
+}
+function endHistoryPull(){
+ if(historyPaging.pull?.used)historyPaging.inputUntil=0;
+ historyPaging.pull=null;
+}
 function maybeLoadOlderHistory(top,up){
  if(!currentSession||!hasMoreHistory||loadingHistory||!up||!manualTranscriptScroll||top>800||Date.now()>(historyPaging.inputUntil||0)||Date.now()<historyPaging.nextAutoAt||!$('#chat')?.classList.contains('timeline'))return;
+ if(historyPaging.pull?.used)return;
+ if(historyPaging.pull)historyPaging.pull.used=true;
+ historyPaging.inputUntil=0;
  return loadOlderHistory();
 }
 scrollRoot().addEventListener('scroll',()=>{const top=scrollRoot().scrollTop,previous=lastTranscriptScrollTop,down=top>previous+1;lastTranscriptScrollTop=top;maybeLoadOlderHistory(top,top<previous-1);if(manualTranscriptScroll&&down&&viewportNearBottom()){resetSubmittedReading();scrollToLatest()}},{passive:true});
-window.addEventListener('touchmove',event=>{const y=event.touches?.[0]?.clientY;if(y===undefined||historyPaging.touchY===null)return;historyPaging.readingRevision=(historyPaging.readingRevision||0)+1;historyPaging.inputUntil=Date.now()+1500;maybeLoadOlderHistory(scrollRoot().scrollTop,y>historyPaging.touchY+3);historyPaging.touchY=y},{passive:true});
-window.addEventListener('wheel',releaseSubmittedReading,{passive:true});window.addEventListener('touchstart',releaseSubmittedReading,{passive:true});
-function scrollRoot(){return $('.conversation')}
+scrollRoot().addEventListener('wheel',releaseSubmittedReading,{passive:true});
+scrollRoot().addEventListener('touchstart',beginHistoryPull,{passive:true});
+scrollRoot().addEventListener('touchmove',moveHistoryPull,{passive:false});
+scrollRoot().addEventListener('touchend',endHistoryPull,{passive:true});
+scrollRoot().addEventListener('touchcancel',endHistoryPull,{passive:true});
+function scrollRoot(){return $('.conversation-scroll')}
 function viewportNearBottom(){const chat=$('#chat'),last=chat?.lastElementChild,composer=$('#composer');if(!last)return true;const bottom=composer&&!composer.hidden?composer.getBoundingClientRect().top:window.innerHeight;return last.getBoundingClientRect().bottom-bottom<120}
 function scrollToLatest(){
  if(pendingTailFollow)return;
@@ -765,7 +824,7 @@ function formatModelDisplayName(value){const name=text(value).trim();if(!name)re
 function messageModelLabel(modelId,providerId){if(!modelId)return '';const selected=models.find(model=>model.modelId===modelId&&(!providerId||model.providerId===providerId))||models.find(model=>model.modelId===modelId);return formatModelDisplayName(selected?.label||modelId)}
 /* Tool classification and labels come from @asterdesk/chat-ui (shared with the
    desktop transcript) — do not reintroduce a local 5-bucket heuristic here. */
-function toolActionLabel(action,running){const labels={read:running?'正在读取文件':'已读取文件','view-image':running?'正在查看图片':'已查看图片',list:running?'正在列出文件':'已列出文件',search:running?'正在搜索内容':'已搜索内容',write:running?'正在写入文件':'已写入文件',edit:running?'正在编辑文件':'已编辑文件',run:running?'正在运行命令':'已运行命令',fetch:running?'正在获取内容':'已获取内容',fork:running?'正在切换分支':'已切换分支',delegate:running?'正在调用子代理':'已调用子代理',use:running?'正在调用工具':'已调用工具'};return labels[action]||labels.use}
+function toolActionLabel(action,running){const labels={read:running?'正在读取文件':'已读取文件','view-image':running?'正在查看图片':'已查看图片',list:running?'正在列出文件':'已列出文件',search:running?'正在搜索内容':'已搜索内容',write:running?'正在写入文件':'已写入文件',edit:running?'正在编辑文件':'已编辑文件',run:running?'正在运行命令':'已运行命令',script:running?'正在执行脚本':'已执行脚本',fetch:running?'正在获取内容':'已获取内容',fork:running?'正在切换分支':'已切换分支',delegate:running?'正在调用子代理':'已调用子代理',use:running?'正在调用工具':'已调用工具'};return labels[action]||labels.use}
 function groupTranscriptTurns(values){return AsterDeskSidebar.groupHistoryTurns(values,[...historyTurns.values()])}
 function turnProcessMetrics(group,active=false){const responses=group.responses||[],parts=[];let activity=[];const flush=()=>{if(activity.length){parts.push({kind:'activity',items:activity});activity=[]}};for(const message of responses){if(message.parentToolCallId||message.role==='user')continue;if(message.role==='tool'){activity.push({kind:'tool'});continue}if(message.role!=='assistant')continue;const projected={content:message.text||'',thinking:message.thinking,status:message.status,error:message.error};if(projected.thinking?.trim())activity.push({kind:'thinking',message:projected});if(!message.error)for(const round of hostedSearchRounds(message.hostedSearch))activity.push({kind:'hostedSearch'});if(projected.content.trim()||!projected.thinking?.trim()&&(message.error||message.status==='streaming'||message.status==='aborted'||message.status==='error'||message.hostedSearch)){flush();parts.push({kind:'message',message:projected})}}flush();const last=parts.at(-1),answer=last?.kind==='message'&&(last.message.content.trim()||last.message.error||last.message.status==='aborted'||last.message.status==='error')?last:null,process=answer?parts.slice(0,-1):parts;const responseStarted=Boolean(answer?.message.content.trim());const steps=countTurnProcessSteps(process,active,responseStarted,false);
  const timed=responses.filter(message=>!message.parentToolCallId&&['assistant','tool'].includes(message.role));
@@ -834,7 +893,8 @@ function renderTranscript(previewMessage=null){
  const assistantAccess=personalAssistant&&connectionReady?assistantChatAccess():undefined;
  AsterDeskSidebar.renderTranscript(chat,{sessionKey:currentSession,renderRevision:JSON.stringify([new Date().toDateString(),models.map(model=>[model.providerId,model.modelId,model.label])]),groups,personalAssistant,assistantAccess,turnState,expandTools:mobilePreferences.expandTools,showThinking:mobilePreferences.showThinking===true,hasMoreHistory,loadingHistory,historyLoadError:historyPaging.error,
  displayText:displayMessageText,modelLabel:messageModelLabel,timestamp:formatMessageTimestamp,
- loadAttachmentImage:loadMobileAttachmentImage,toolAction:AsterDeskSidebar.getToolAction,toolLabel:toolActionLabel,onHistory:()=>void loadOlderHistory(),onSideAsk:openSideAskForMessage,
+ loadAttachmentImage:loadMobileAttachmentImage,toolAction:AsterDeskSidebar.getToolAction,toolLabel:toolActionLabel,onHistory:()=>void loadOlderHistory(),
+ onTurnHistory:turnId=>{if(historyTurns.get(turnId)?.partialBefore){releaseSubmittedReading();void loadOlderHistory(turnId)}},onSideAsk:openSideAskForMessage,
  readMessageChunk:readMobileMessageChunk.bind(null,currentSession),
   retryPending:providerRetryRequest?.sessionId===currentSession&&providerRetryRequest?.selection===sessionSelection,onRetryNow:requestProviderRetry,
  onSource:async id=>{try{let target=sessions.find(item=>item.id===id);if(!target){await refresh();target=sessions.find(item=>item.id===id)}if(target)await selectSession(target,null);else showToast('来源会话已删除或当前无权访问')}catch(error){showToast(error instanceof Error?error.message:String(error))}}});
@@ -864,6 +924,7 @@ function applyHistoryTurns(page,reset=false){
   const previous=historyTurns.get(header.turnId);
   historyTurns.set(header.turnId,{
    ...header,
+   toolActions:header.partialAfter?previous?.toolActions??header.toolActions:header.toolActions,
    steps:header.partialAfter?previous?.steps??header.steps:header.steps,
    durationMs:header.partialAfter?previous?.durationMs??header.durationMs:header.durationMs,
    liveTurnId:header.liveTurnId||previous?.liveTurnId,
@@ -880,10 +941,19 @@ async function completeHistoryTurn(page,sessionId,isCurrent){
 }
 function captureHistoryReading(){
  const root=scrollRoot(),anchors=[],visibleTop=document.querySelector?.('.conversation-head')?.getBoundingClientRect().bottom||80;
+ // A repeated request header stays above inserted steps. Prefer the actual
+ // visible process row over that header when both are on screen.
+ const visibleBottom=root.getBoundingClientRect?.().bottom??Infinity;
+ const requests=[];
  for(const row of document.querySelectorAll?.('#chat [data-message-id]')||[]){
-  const rect=row.getBoundingClientRect();if(rect.bottom<=visibleTop)continue;
-  anchors.push({id:row.dataset.messageId,top:rect.top});if(anchors.length===3)break;
+  const rect=row.getBoundingClientRect();if(rect.bottom<=visibleTop||rect.height===0)continue;
+  if(rect.top>=visibleBottom)break;
+  const anchor={id:row.dataset.messageId,top:rect.top};
+  if(row.closest?.('.turn-group')&&!row.closest('.turn-response'))requests.push(anchor);
+  else anchors.push(anchor);
+  if(anchors.length===3)break;
  }
+ anchors.push(...requests);
  return {root,anchors,height:root.scrollHeight,top:root.scrollTop,input:historyPaging.readingRevision||0};
 }
 function restoreHistoryReading(reading,isCurrent){
@@ -900,12 +970,13 @@ function restoreHistoryReading(reading,isCurrent){
  restore();const top=reading.root.scrollTop;
  requestAnimationFrame(()=>{if(reading.root.scrollTop===top)restore()});
 }
-async function loadOlderHistory(){
+async function loadOlderHistory(expandedTurnId){
   if(!currentSession||!hasMoreHistory||loadingHistory)return;
   const sessionId=currentSession,selection=sessionSelection,socket=ws;
-  const paging=historyPaging;paging.error=false;paging.nextAutoAt=Date.now()+2000;
+  const paging=historyPaging;paging.error=false;paging.inputUntil=0;
+  paging.requestSocket=socket;
   const isCurrent=()=>sessionId===currentSession&&selection===sessionSelection&&socket===ws;
-  const reading=captureHistoryReading();loadingHistory=true;renderTranscript();restoreHistoryReading(reading,isCurrent);
+  const reading=captureHistoryReading(),openingInput=reading.input;loadingHistory=true;renderTranscript();restoreHistoryReading(reading,isCurrent);
   try{
     const requestedCursor=historyCursor;
     const page=await call('session/history',{sessionId,projection:'messages',...(requestedCursor?{beforeCursor:requestedCursor}:oldestItemId?{beforeItemId:oldestItemId}:{}),limit:100});
@@ -923,9 +994,19 @@ async function loadOlderHistory(){
   }catch(error){if(isCurrent())paging.error=true}
   finally{
     if(isCurrent()){
-      paging.nextAutoAt=Date.now()+2000;
+      paging.requestSocket=null;
+      paging.nextAutoAt=paging.error?Date.now()+2000:0;
       const reading=captureHistoryReading();
+      // When explicitly opening a summary, keep its request in place so the
+      // new details are visible. A subsequent gesture owns the anchor instead.
+      if(expandedTurnId&&reading.input===openingInput){
+       const requestId=historyTurns.get(expandedTurnId)?.request?.id;
+       const request=reading.anchors.find(anchor=>anchor.id===requestId);
+       if(request)reading.anchors=[request];
+      }
       loadingHistory=false;renderTranscript();restoreHistoryReading(reading,isCurrent);
+    }else if(currentSession===sessionId&&sessionSelection===selection&&historyPaging===paging&&paging.requestSocket===socket){
+      paging.requestSocket=null;loadingHistory=false;renderTranscript();
     }
   }
 }
@@ -1687,7 +1768,8 @@ async function loadSelectedSession(session,element,options={}){
   if(previousSubscription)void rpc(socket,'events/unsubscribe',{subscriptionId:previousSubscription}).catch(()=>{});
   transcript=new Map();historyTurns=new Map();historyCursor=null;historyPreviewSocket=null;
   currentSession=session.id;currentSessionMeta=session;pendingAttachments=[];queuedTurns=[];openToolGroups.clear();hasMoreHistory=false;oldestItemId=null;loadingHistory=false;renderPendingAttachments();renderQueue();
-  historyPaging={error:false,nextAutoAt:0,touchY:null};
+  historyPaging={error:false,nextAutoAt:0};
+  $('#sessionRefresh').hidden=true;
   openProjects.add(projectKeyFor(session));activeTurnId=null;turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};clearInterval(timerHandle);
   renderProjects();
   $('#sessionTitle').textContent=session.title||session.id;

@@ -32,6 +32,7 @@ let queuedTurns=[],queueBusy=false,pendingInteractions=[];
 const ws=null,resolvingInteractions=new Set();
 ${section('function renderInteractions(){','function tickInteractions(')}
 const queueSummary=turn=>turn.text,queuedTurnCopy=turn=>turn.text,bindQueueDrag=()=>{},openQueueEditor=()=>{},cancelQueuedTurn=()=>{};
+${section('function queuedTurnImages(', 'function openQueueEditor(')}
 ${section('function renderQueue()','function interactionKey(')}
 const make=(id,role,content,extra={})=>normalizeMessage({id,role,content,createdAt:new Date(turnState.startedAt).toISOString(),status:'complete',...extra});
 window.fill=(kind='tool')=>{resetSubmittedReading();followTranscriptBottom=true;turnState.active=true;transcript=new Map();

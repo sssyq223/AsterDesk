@@ -6,16 +6,27 @@ import {pathToFileURL} from 'node:url';
 // Use the production document, selection flow and controls; replace only RPC.
 export async function checkMobileHistory({call,evaluate,html,directory,settle}) {
   const fixture = `
-    const historyCalls=[];let releaseHistory,rejectHistory;
+    const historyCalls=[];let releaseHistory,rejectHistory,releaseRefresh,refreshes=0;
     const session={id:'history-fixture',title:'Bounded history',status:'idle'};
     const message=index=>({id:'step-'+index,itemType:'message',turnId:'long-turn',status:'complete',
       content:{id:'step-'+index,role:'assistant',turnId:'long-turn',content:'Step '+index+' — '+('Reading history. '.repeat(12)),createdAt:'2026-12-23T10:00:00Z'}});
     const header={turnId:'long-turn',request:{id:'request',role:'user',turnId:'long-turn',content:'Inspect a long task'},partialBefore:true,partialAfter:false,steps:399,durationMs:67000};
     const page=before=>{const first=Math.max(0,before-100);return {items:Array.from({length:before-first},(_,i)=>message(first+i)),historyTurns:[{...header,partialBefore:first>0}],hasMore:first>0,nextCursor:first?'page:'+first:undefined}};
     rpc=async(socket,method,input={})=>{
+      if(method==='session/attach'&&input.sessionId==='summary'){
+        const answer={...message(1),turnId:'summary-turn',content:{...message(1).content,turnId:'summary-turn'}};
+        const snapshot={items:[answer],hasMoreHistory:true,historyCursor:'page:1',historyTurns:[{...header,turnId:'summary-turn',request:{...header.request,turnId:'summary-turn'},toolActions:['read','script','edit']}]};
+        const result={session:{...session,id:'summary'},snapshot};
+        if(refreshes++===0)return result;
+        return new Promise(resolve=>{releaseRefresh=()=>resolve(result)});
+      }
       if(method==='session/attach')return {session,snapshot:{items:Array.from({length:80},(_,i)=>message(320+i)),hasMoreHistory:true,historyCursor:'page:320',historyTurns:[header]}};
       if(method==='events/subscribe')return {subscriptionId:'history-sub'};
       if(method==='session/history'&&input.projection==='messages'){
+        if(input.sessionId==='summary'){
+          historyCalls.push(input);
+          return new Promise(resolve=>{releaseHistory=()=>resolve({items:[{...message(0),turnId:'summary-turn',content:{...message(0).content,turnId:'summary-turn'}}],historyTurns:[{...header,turnId:'summary-turn',partialBefore:false,partialAfter:true}],hasMore:false})});
+        }
         historyCalls.push(input);return new Promise((resolve,reject)=>{releaseHistory=()=>resolve(page(Number(input.beforeCursor.split(':')[1])));rejectHistory=()=>reject(Error('offline'))});
       }
       return {};
@@ -39,21 +50,39 @@ export async function checkMobileHistory({call,evaluate,html,directory,settle}) 
   await settle();
   const anchor=()=>evaluate("$('[data-message-id=\"step-320\"]').getBoundingClientRect().top");
   const before=await anchor();
-  await evaluate("scrollRoot().dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:-1}))");
+  const headerTop=await evaluate("$('.conversation-head').getBoundingClientRect().top");
+  const pull=()=>evaluate(`(()=>{
+    const target=$('#chat');
+    function touch(type,y,x=100){const event=new Event(type,{bubbles:true,cancelable:true});
+      Object.defineProperty(event,'touches',{value:type==='touchend'?[]:[{clientX:x,clientY:y}]});
+      target.dispatchEvent(event);return event.defaultPrevented}
+    touch('touchstart',130);touch('touchmove',132,160);touch('touchend',132);
+    if(historyCalls.length)return false;
+    touch('touchstart',130);let blocked=false;
+    for(let y=131;y<=160;y++)blocked=touch('touchmove',y)||blocked;
+    touch('touchend',160);return blocked;
+  })()`);
+  assert.ok(await pull(),'slow pulls at the physical top must not drag the page');
   await settle();
   assert.equal(await evaluate('historyCalls.length'),1);
   assert.deepEqual(await evaluate('historyCalls[0]'),{sessionId:'history-fixture',projection:'messages',beforeCursor:'page:320',limit:100});
   assert.ok(Math.abs(await anchor()-before)<=1,'loading indicator preserves the reading row');
   assert.ok(await evaluate("!!document.querySelector('#chat .history-header .history-spinner')"),'the top header shows only a loading spinner');
   assert.doesNotMatch(await evaluate("$('#chat').textContent"),/加载更早步骤/);
+  const checkDisc=async()=>assert.ok(await evaluate(`(()=>{
+    const header=$('.conversation-head'),root=scrollRoot(),disc=$('#chat .history-header .history-spinner');
+    const rect=disc.getBoundingClientRect(),head=header.getBoundingClientRect();
+    return !root.contains(header)&&head.top===${headerTop}&&rect.top>=head.bottom&&rect.top<head.bottom+32&&
+      getComputedStyle(root).overscrollBehaviorY==='none'&&$('#chat .history-header').offsetHeight===0;
+  })()`),'the loading disc floats below a stationary header');
+  await checkDisc();
   await evaluate(`scrollRoot().dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:80}));scrollRoot().scrollBy(0,80);
     transcript.get('step-399').text+=' Tail output.'.repeat(500);renderTranscript()`);
-  await settle();const moved=await anchor();
+  await settle();const moved=await anchor();await checkDisc();
   await evaluate('releaseHistory()');await settle();
   assert.ok(Math.abs(await anchor()-moved)<=1,'page prepend preserves the latest user reading position');
   assert.equal(await evaluate('historyCalls.length'),1,'a page must not recursively fetch the rest of a long turn');
   assert.equal(await evaluate("$('#chat').querySelectorAll('[data-message-id^=step-]').length"),180);
-  await evaluate('new Promise(resolve=>setTimeout(resolve,2100))');
   await evaluate('scrollRoot().scrollTop=0');await settle();
   const topAnchor=()=>evaluate("$('[data-message-id=\"step-220\"]').getBoundingClientRect().top");
   const second=await topAnchor();
@@ -96,4 +125,26 @@ export async function checkMobileHistory({call,evaluate,html,directory,settle}) 
   assert.equal(await evaluate("reuseFixture.root.querySelector('.turn-process > .tool-activity-header').getAttribute('aria-expanded')"),'false','session switch resets disclosure');
   await evaluate('AsterDeskSidebar.clearTranscript(reuseFixture.root);reuseFixture.root.remove();delete window.reuseFixture');
   console.log(JSON.stringify({reuse:true,hydratedDisclosure:true,sessionReset:true}));
+  await evaluate("mobilePreferences.expandTools=false;selectSession({...session,id:'summary'})");await settle();
+  const summary='#chat .turn-process > .tool-activity-header';
+  assert.equal(await evaluate('historyCalls.length'),3,'answer-only turns do not prefetch');
+  assert.ok(await evaluate("$('#chat .turn-history-actions').textContent===[toolActionLabel('read',false),'\u5df2\u6267\u884c\u811a\u672c',toolActionLabel('edit',false)].join('、')"),'host actions are visible before fetching any steps');
+  await evaluate(`$('${summary}').click()`);await settle();
+  assert.equal(await evaluate('historyCalls.length'),4,'expansion requests one page');
+  await evaluate('releaseHistory()');await settle();
+  assert.equal(await evaluate(`$('${summary}').getAttribute('aria-expanded')`),'true');
+  assert.ok(await evaluate(`(()=>{const step=$('#chat [data-message-id="step-0"]').getBoundingClientRect();return step.bottom>$('.conversation-head').getBoundingClientRect().bottom&&step.top<$('#composer').getBoundingClientRect().top})()`),'opening a summary reveals the loaded details in the viewport');
+  await evaluate(`(()=>{
+    $('#prompt').value='Draft';scrollRoot().scrollTop=0;
+    for(const [type,y] of [['touchstart',130],['touchmove',200],['touchend',200]]){
+      const event=new Event(type,{bubbles:true,cancelable:true});
+      Object.defineProperty(event,'touches',{value:type==='touchend'?[]:[{clientX:100,clientY:y}]});
+      $('#chat').dispatchEvent(event);
+    }
+  })()`);await settle();
+  assert.ok(await evaluate("refreshes===2&&!$('#sessionRefresh').hidden"),'an edge pull refreshes an exhausted session');
+  await evaluate('releaseRefresh()');await settle();
+  assert.ok(await evaluate(`$('#sessionRefresh').hidden&&$('#prompt').value==='Draft'&&$('${summary}').getAttribute('aria-expanded')==='true'`));
+  assert.equal(await evaluate('historyCalls.length'),4);
+  console.log(JSON.stringify({turnExpansion:true,edgeRefresh:true}));
 }

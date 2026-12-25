@@ -18396,6 +18396,19 @@ This scenario requires a dedicated test provider and microphone-capable environm
   source sessions and plugins. Check the original empty snapshot and chat
   projection through the paired LAN WebSocket.
 
+### Mobile history and pull gestures
+
+- Open a partial turn ending with only an answer. Check its full ordered tool
+  categories before any history request. Expand the process to load one older
+  page, preserving the answer, expanded state and any already visible steps.
+- On iOS and in the isolated browser fixture, pull slowly at the top without a
+  native scroll event. The title stays fixed and a round loading indicator
+  floats below it without shifting the first visible step. A second gesture
+  after success can load immediately; failures retain the retry cooldown.
+- With no older page, a deliberate single-finger pull at the top refreshes
+  only the current session. Preserve drafts and ignore stale results after a
+  switch. Horizontal gestures and nested scrolling must not start a page.
+
 ### Mobile assistant and floating navigation
 
 - Build remote-web and run `node packages/remote-web/scripts/check-transcript-layout.mjs`
