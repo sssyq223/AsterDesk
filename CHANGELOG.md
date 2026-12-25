@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Themes can size composer decorations using the current fraction of the
+  context window in use, without reading the conversation.
+
 - Plugins can now offer explicit, undoable draft rewrites in local chats.
   Granting suggestions alone does not let a plugin read the draft.
 

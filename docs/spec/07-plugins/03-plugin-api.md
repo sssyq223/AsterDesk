@@ -121,6 +121,14 @@ chrome / panel appearance, and emits `settingsChanged` to the renderer.
 
 ### themes (requires `ui.theme`)
 
+Theme CSS can consume the host-owned `--pi-context-used-ratio` custom property
+on `.composer-dock` and its descendants. The unitless value is the inspector's
+unrounded **used** fraction in [0, 1], independent of the remaining/used
+preference. Known zero is `0`; an unknown display value removes the property.
+It tracks the selected session, including confirmed changes after compaction.
+It is not a declared settings variable, a persistent value, or a plugin API
+for querying session data. See [the decision](../../adr/plugin-theme-context-usage.md).
+
 Runtime registry for the calling plugin's own themes. Works in production
 without unload/reload (ADR 0260).
 

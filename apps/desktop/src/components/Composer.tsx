@@ -19,7 +19,7 @@ import {
   stripInlineComposerFileReferenceTokens,
 } from "@asterdesk/shared";
 import { useAppStore } from "../stores/app-store";
-import { latestTurnContextInspector } from "../lib/latest-turn-context";
+import { composerContextStyle, latestTurnContextInspector } from "../lib/latest-turn-context";
 import { isActivePlanExecution } from "../lib/plan-mode-state";
 import { publishComposerDockHeight } from "../lib/composer-dock-height";
 import { headAsk, queuedAskCount } from "../lib/pending-asks";
@@ -147,13 +147,7 @@ export function Composer({
         sessionCompactions,
         contextStatus,
       ),
-    [
-      liveMessages,
-      providerModels,
-      providers,
-      sessionCompactions,
-      contextStatus,
-    ],
+    [liveMessages, providerModels, providers, sessionCompactions, contextStatus],
   );
   const configureActiveSession = useAppStore((s) => s.configureActiveSession);
   const compactContext = useAppStore((s) => s.compactContext);
@@ -574,6 +568,7 @@ export function Composer({
       ref={dockRef}
       className={`composer-dock composer-dock-${variant}`}
       data-composer-dock={variant}
+      style={composerContextStyle(composerContextUsage)}
     >
       <div className="composer-stack">
         <ComposerProgressRow changes={<ComposerChangesSummary compact />} />

@@ -7,6 +7,7 @@ const require = createRequire(import.meta.url);
 const ts = require('typescript');
 const shared = await import('@asterdesk/shared');
 const asks = await import('../src/lib/pending-asks.ts');
+const turnContext = await import('../src/lib/latest-turn-context.ts');
 const permissions = await import('../src/lib/pending-permissions.ts');
 const { createAskDraftStore } = await import('../src/stores/ask-draft-store.ts');
 const { createEventsSlice } = await import('../src/stores/slices/events-slice.ts');
@@ -101,7 +102,7 @@ function harness(activeSessionId = 'assistant') {
     '../hooks/use-composer-autocomplete': { useComposerAutocomplete: () => ({}) },
     '../hooks/useContextUsageSnapshot': { useContextUsageSnapshot: noop },
     '../lib/context-usage': { resolveContextWindow: noop },
-    '../lib/latest-turn-context': { latestTurnContextInspector: noop },
+    '../lib/latest-turn-context': turnContext,
     '../lib/project-branch': { resolveProjectBranch: noop },
     '../lib/recent-projects': { loadRecentProjects: () => [] },
     '../lib/work-panel-tabs': {}, '../lib/plan-mode-state': { isActivePlanExecution: () => false },

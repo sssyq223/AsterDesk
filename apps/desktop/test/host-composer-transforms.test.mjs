@@ -15,7 +15,7 @@ const browser = process.env.ASTERDESK_TEST_BROWSER ?? "C:/Program Files (x86)/Mi
 const source = path => JSON.stringify(join(root, path).replaceAll("\\", "/"));
 const dependency = name => JSON.stringify(require.resolve(name).replaceAll("\\", "/"));
 
-test("plugin actions are explicit, text-only and reversible only on the unchanged local draft", {
+test("composer themes follow live occupancy and plugin actions require an explicit, unchanged local draft", {
   skip: !existsSync(browser) && "Set ASTERDESK_TEST_BROWSER to an installed Chromium browser",
   timeout: 90000,
 }, async () => {
@@ -98,6 +98,26 @@ async function apply(value, index) {
 }
 const attach = () => update({ composerPrefill: { sessionId: 'a', text: '  Draft\ue000! ',
   fileReferences: [{ token: '\ue000', path: 'D:/one/sub/private.txt', name: 'private.txt', kind: 'file' }] } });
+function exerciseThemeOccupancy() {
+  const key = '--pi-context-used-ratio';
+  const read = () => getComputedStyle(get('.composer-shell')).getPropertyValue(key).trim();
+  const show = contextTokens => update({ agentStatuses: { a: {
+    sessionId: 'a', modelId: 'model', isRunning: true, contextUsageState: 'actual', contextWindow: 100000, contextTokens,
+  } } });
+  const settings = state().settings;
+  check(!read(), 'unknown usage is absent');
+  show(0);
+  check(read() === '0', 'known zero survives');
+  show(46000);
+  check(read() === '0.46' && !getComputedStyle(document.documentElement).getPropertyValue(key), 'scoped usage');
+  update({ settings: { ...settings, contextUsageDisplay: 'remaining' } });
+  check(get('.context-inspector-ring-value')?.textContent === '54%' && read() === '0.46', 'remaining display does not invert theme');
+  show(9000);
+  check(read() === '0.09', 'a smaller confirmed occupancy shrinks the effect');
+  update({ sessions: [{ ...session, id: 'b' }], activeSessionId: 'b', retainedSessionIds: ['b'] });
+  check(!read(), 'a new session never inherits the last percentage');
+  update({ ...active, plugins: [], settings, agentStatuses: {} });
+}
 async function exercise() {
   await i18n.init({ lng: 'en', resources: { en: { translation: en }, 'zh-CN': { translation: zhCN } } });
   update({ ...active, ready: true, page: 'chat', plugins: [],
@@ -105,6 +125,7 @@ async function exercise() {
     sessionHistory: { a: { messageStart: 0, hasMoreBefore: false } },
     sendPrompt: async content => { sends.push(content); return true; } });
   flushSync(() => root.render(<I18nextProvider i18n={i18n}><Composer assistantPresentation={false} /></I18nextProvider>));
+  exerciseThemeOccupancy();
   check(!button(), 'no actions by default');
   for (const patch of [{ enabled: false }, { status: 'error' }, { composerTransforms: [{ ...action, pluginId: 'wrong' }] },
     { scope: { mode: 'projects', projects: ['D:/other'] } }]) {

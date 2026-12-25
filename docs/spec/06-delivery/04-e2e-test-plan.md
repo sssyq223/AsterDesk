@@ -4237,6 +4237,16 @@ on the required platform, retain its status and identify validation still needed
 - **Milestone**: M4
 - **Status**: Draft
 
+#### UP-THEME-CONTEXT: Composer occupancy for theme CSS
+
+1. Apply a theme with a composer decoration using `var(--pi-context-used-ratio, 0)`.
+   Check the fallback on a new session and an explicit zero on a known empty window.
+2. Publish 46,000 of 100,000 tokens. The dock and its descendants see 0.46;
+   the document root does not. Switch the toolbar to remaining: it shows 54%
+   without reversing the decoration.
+3. Confirm a smaller reading after compaction and verify the decoration shrinks.
+   Switch to a session without a reading: the previous fraction disappears.
+
 #### UP-COMPOSER-TRANSFORMS: Explicit local draft rewrites
 
 1. Load the guide's transform with consent. Type in a local chat. No plugin

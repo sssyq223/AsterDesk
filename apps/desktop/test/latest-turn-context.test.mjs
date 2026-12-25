@@ -6,10 +6,26 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
-const { latestTurnContextInspector } = await import(
+const { latestTurnContextInspector, composerContextStyle } = await import(
   "../src/lib/latest-turn-context.ts"
 );
 const { calculateTokenRate } = await import("../src/lib/context-usage.ts");
+
+test("the theme gets only the inspector's used fraction, never request totals or a pending estimate", () => {
+  const style = (status) => composerContextStyle(latestTurnContextInspector([], {}, [], [], {
+    isRunning: true, contextWindow: 1000, ...status,
+  }));
+  const ratio = value => ({ "--pi-context-used-ratio": value });
+  assert.equal(composerContextStyle(undefined), undefined);
+  assert.equal(composerContextStyle({ contextWindow: 0, contextTokens: 1 }), undefined);
+  assert.equal(composerContextStyle({ contextWindow: 1000, contextTokens: NaN }), undefined);
+  assert.equal(style({ contextUsageState: "estimated", contextTokens: 500 }), undefined);
+  assert.equal(style({ contextUsageState: "awaiting", contextTokens: 10 }), undefined);
+  assert.deepEqual(style({ contextUsageState: "awaiting", contextTokens: 10, contextDisplayTokens: 460 }), ratio(0.46));
+  assert.deepEqual(style({ contextUsageState: "actual", contextTokens: 125 }), ratio(0.125));
+  assert.deepEqual(style({ contextTokens: 0 }), ratio(0));
+  assert.deepEqual(style({ contextTokens: 1001 }), ratio(1));
+});
 
 const providerModels = {
   provider: [
@@ -83,6 +99,7 @@ test("latest turn inspector keeps the newest usage-bearing turn", () => {
   assert.equal(inspector?.contextWindow, 256_000);
   assert.equal(inspector?.responseDurationMs, 1000);
   assert.equal(inspector?.tools.length, 0);
+  assert.equal(composerContextStyle(inspector), undefined, "request usage alone is not occupancy");
 });
 
 test("stopped throughput uses the output estimate when provider usage reports zero output", () => {

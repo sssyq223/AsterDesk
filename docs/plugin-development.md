@@ -624,6 +624,19 @@ Override AsterDesk design tokens in that CSS. The host sanitizes contributed
 CSS, refuses imports and non-data URLs, caps each file at 256 KiB, and allows up
 to eight themes per plugin. The user selects the theme in Settings.
 
+To size a decorative layer by context usage, read the host's CSS variable
+inside the composer. For example, in a theme-scoped pseudo-element rule:
+
+```css
+:root[data-plugin-theme="plugin:example.winter:night"] .composer-shell::before {
+  height: calc(9px + 9px * var(--pi-context-used-ratio, 0));
+}
+```
+
+The fraction is always **used** (0 to 1), even when the toolbar shows space
+remaining. Give it a fallback for older hosts and sessions without a reading.
+No polling, plugin callback, variable declaration or additional permission is needed.
+
 ### 6.8 Work panel view
 
 A view is an interface docked in the app's right work panel, next to Review,

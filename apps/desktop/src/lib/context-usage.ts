@@ -141,7 +141,6 @@ export function calculateContextUsage(
   contextWindow: number,
   runtimeContextTokens?: number,
 ): ContextUsage {
-  const safeWindow = positiveTokenCount(contextWindow) || DEFAULT_CONTEXT_WINDOW;
   const hasRuntimeContext =
     typeof runtimeContextTokens === "number" &&
     Number.isFinite(runtimeContextTokens) &&
@@ -149,6 +148,12 @@ export function calculateContextUsage(
   const usedTokens = hasRuntimeContext
     ? Math.max(0, Math.round(runtimeContextTokens))
     : contextOccupancyTokens(usage);
+  return contextUsageFromTokens(usedTokens, contextWindow);
+}
+
+/** Shared geometry for the capacity ring and theme. Inputs are display tokens, not billing totals. */
+export function contextUsageFromTokens(usedTokens: number, contextWindow: number): ContextUsage {
+  const safeWindow = positiveTokenCount(contextWindow) || DEFAULT_CONTEXT_WINDOW;
   const usedRatio = Math.min(1, usedTokens / safeWindow);
   const remainingRatio = 1 - usedRatio;
   const usedPercent =
