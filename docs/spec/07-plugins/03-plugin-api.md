@@ -573,9 +573,25 @@ retained tool results and media. Legacy model/thinking overrides are ignored;
 custom instructions are appended. Provider charges may apply even with a shared
 prefix. No snapshot means no suggestion, not a fallback to excerpts. This is
 not an SDK capability. Plugins do not receive the snapshot or tool execution.
-The runtime only forwards text when the same sample includes a numeric model
-confidence in [0.8, 1]. Missing or invalid scores produce no suggestion or retry.
+Sampling times out after 30 seconds without retrying or publishing a late result.
+Each runtime decision logs short session and turn IDs, elapsed milliseconds,
+reason, valid confidence and known stop reason when available.
+Never log prompts, drafts, raw replies or provider error details for prediction.
+Restoring unchanged provider replay data must not invalidate prediction on a
+new turn. Changes to the captured history, including signatures, still block it.
+A completed milestone can lead to a grounded read-only follow-up within the
+user's constraints. Do not predict consent, or continue after an explicit stop.
+The sample returns a single-line suggestion or null to abstain. Empty strings
+also abstain. Optional numeric confidence in [0, 1] is diagnostic only. Low,
+missing or malformed scores never block otherwise valid text or cause a retry.
+Reject malformed drafts, unexpected fields and unsafe text regardless of score.
+A registered provider request hook that leaves the payload untouched does not
+block prediction. Skip sampling after a replacement, in-place edit, handler
+failure or unverifiable payload. Never replay hooks for the prediction.
 Only this bundled predictor keeps one local line per session without a TTL.
+Switching before the reply or prediction completes does not cancel sampling
+for a turn bound to the desktop composer. Main checks the originating session,
+model and project; background results are saved without changing the active slot.
 Switching sessions or restarting hides it until Main confirms access again.
 Image-only paste and save preserve it; Tab retains the images. Typed text,
 acceptance, Escape, a new turn, session deletion or disabling prediction clears

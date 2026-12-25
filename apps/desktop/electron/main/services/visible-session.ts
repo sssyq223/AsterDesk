@@ -7,6 +7,8 @@ export type VisibleSession = ReturnType<typeof createVisibleSession>;
 type Session = {
   id: string;
   projectPath?: string | null;
+  providerId?: string;
+  modelId?: string;
   messages?: UiMessage[];
 };
 
@@ -47,6 +49,19 @@ export function createVisibleSession(
       if (typeof sessionId !== "string" || !sessionId.trim() || sessionId.length > 128 ||
           (modelKey !== undefined && (typeof modelKey !== "string" || modelKey.length > 512))) throw invalid();
       current = { sessionId: sessionId.trim(), ...(typeof modelKey === "string" && modelKey ? { modelKey } : {}) };
+    },
+    // Internal metadata check for a turn bound by the main-window relay. Never
+    // return a hidden session, messages or the project path to a plugin.
+    async allowsPrediction(target: PluginActiveSession): Promise<boolean> {
+      const host = getHost();
+      if (!host) return false;
+      const { session } = await host.call<{ session?: Session | null }>("session.get", {
+        id: target.sessionId, summaryOnly: true,
+      });
+      if (getHost() !== host || session?.id !== target.sessionId ||
+          !allowed("pi.tab-prediction", session.projectPath ?? null)) return false;
+      return !target.modelKey || !session.providerId || !session.modelId ||
+        target.modelKey === session.providerId + "/" + session.modelId;
     },
     async getActive(pluginId: string) {
       const target = current;

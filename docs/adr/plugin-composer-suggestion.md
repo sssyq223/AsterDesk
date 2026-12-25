@@ -31,7 +31,7 @@ destruction reset visibility and pending offers; new turns and explicit plugin u
 clear suggestions. Request IDs bind replies to pending offers with timeouts.
 
 Ship `pi.tab-prediction` disabled, with predictions separately off by default.
-The bundled plugin requests one sample per successful visible turn, at most
+The bundled plugin requests one sample per successful composer-bound turn, at most
 three per rolling minute. Model calls may incur provider charges.
 
 ### Session-context prediction
@@ -39,11 +39,18 @@ three per rolling minute. Model calls may incur provider charges.
 A text excerpt loses tool results and changes the request prefix. Use a private
 bundled-only operation instead of expanding plugin transcript permissions or
 allowing arbitrary completions over hidden context. Main validates installation,
-grants, opt-in, project and visibility. Only the existing session worker may
+grants, opt-in, the originating project and turn identity. Only the existing session worker may
 sample the completed turn; it returns suggestion text, never its input. Reusing
 the exact model and prompt prefix favors cache reuse over model overrides.
 Since uncached samples can cost more, require fresh consent and skip when no
 safe snapshot exists. The public excerpt and composer APIs remain unchanged.
+
+A visibility check at completion discarded valid work on tab switches. Bind the
+newest desktop turn to its registered composer instead. Main checks the source
+session via summary-only reads before sampling and delivery, even when another
+project is frontmost. Never expose background session reads through the SDK.
+Only a live matching composer may show a line; otherwise save it for authorized
+restoration. This avoids retrying a potentially billable request on return.
 
 Keep the last bundled prediction as local presentation state, not a session
 message or draft. Store only its text, turn ID and optional model key per

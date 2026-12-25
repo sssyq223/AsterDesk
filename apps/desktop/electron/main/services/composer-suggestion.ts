@@ -8,8 +8,8 @@
  *
  * - The main process owns the facts it already has — which session is on screen
  *   (`pluginSession` snapshot) and which turn that session ran last — so a
- *   suggestion naming another session, or a turn that is no longer the newest,
- *   is refused here and never crosses to the window.
+ *   stale offer never crosses to the window. Only a bound bundled prediction
+ *   can reach the local cache while another session is visible.
  * - The renderer owns the composer, so whether the draft is empty and whether a
  *   composer takes input at all is its answer, sent back over an invoke. The
  *   caller waits for that answer instead of being told a guess.
@@ -19,7 +19,7 @@
  * process sees — a new turn starting, and a plugin going away.
  */
 import { randomUUID } from "node:crypto";
-import type { PluginComposerSuggestionRefusal } from "@asterdesk/plugin-sdk";
+import type { PluginActiveSession, PluginComposerSuggestionRefusal } from "@asterdesk/plugin-sdk";
 import { IPC } from "@asterdesk/shared";
 
 /** One suggestion a plugin asked the shell to show. */
@@ -45,6 +45,7 @@ export type ComposerSuggestionMessage =
   | {
       kind: "offer";
       requestId: string;
+      modelKey?: string;
       pluginId: string;
       sessionId: string;
       turnId?: string;
@@ -64,7 +65,7 @@ export type ComposerSuggestionAnswer = {
 export type ComposerSuggestionRelayDependencies = {
   sendToRenderer: (channel: string, payload: unknown) => void;
   /** The session the shell shows, read from the plugin session snapshot. */
-  getActiveSession: () => { sessionId: string } | null;
+  getActiveSession: () => PluginActiveSession | null;
   canRestorePrediction?: () => Promise<boolean>;
   /** How long the shell has to answer an offer; a slow window is no window. */
   answerTimeoutMs?: number;
@@ -112,7 +113,22 @@ export function createComposerSuggestionRelay({
   /** sessionId → the offer waiting for the shell's answer. One per session. */
   const pending = new Map<string, PendingOffer>();
   /** sessionId → the newest turn the main process heard of. */
-  const latestTurns = new Map<string, string>();
+  const latestTurns = new Map<string, { turnId: string; target?: PluginActiveSession | null }>();
+
+  // A composer may register after beginTurn (first prompt in a new session).
+  // Leaving it is harmless; changing its model permanently retires the binding.
+  const noteVisibleSession = () => {
+    const active = getActiveSession();
+    if (!active) return;
+    const turn = latestTurns.get(active.sessionId);
+    if (!turn || turn.target === null) return;
+    if (!turn.target) turn.target = active;
+    else if (turn.target.modelKey !== active.modelKey) turn.target = null;
+  };
+  const predictionTarget = (sessionId: string, turnId: string) => {
+    const turn = latestTurns.get(sessionId);
+    return turn?.turnId === turnId ? turn.target ?? undefined : undefined;
+  };
 
   const send = (message: ComposerSuggestionMessage): void => {
     try {
@@ -149,6 +165,8 @@ export function createComposerSuggestionRelay({
   };
 
   return {
+    noteVisibleSession,
+    predictionTarget,
     canRestorePrediction,
     /**
      * Offer one line to the shell and wait for its answer.
@@ -160,10 +178,12 @@ export function createComposerSuggestionRelay({
      */
     offer(offer: ComposerSuggestionOffer): Promise<ComposerSuggestionOutcome> {
       const active = getActiveSession();
-      if (!active || active.sessionId !== offer.sessionId) {
+      const target = offer.ttlMs === null && offer.pluginId === "pi.tab-prediction" && offer.turnId
+        ? predictionTarget(offer.sessionId, offer.turnId) : undefined;
+      if (offer.ttlMs === null ? !target : active?.sessionId !== offer.sessionId) {
         return Promise.resolve({ shown: false, reason: "session-not-visible" });
       }
-      const newestTurn = latestTurns.get(offer.sessionId);
+      const newestTurn = latestTurns.get(offer.sessionId)?.turnId;
       if (offer.turnId && newestTurn && newestTurn !== offer.turnId) {
         return Promise.resolve({ shown: false, reason: "stale-turn" });
       }
@@ -197,6 +217,7 @@ export function createComposerSuggestionRelay({
           pluginId: offer.pluginId,
           sessionId: offer.sessionId,
           ...(offer.turnId ? { turnId: offer.turnId } : {}),
+          ...(target?.modelKey ? { modelKey: target.modelKey } : {}),
           text: offer.text,
           expiresAt: offer.ttlMs === null ? null : now() + offer.ttlMs,
         });
@@ -226,7 +247,9 @@ export function createComposerSuggestionRelay({
       const id = sessionId.trim();
       const turn = turnId.trim();
       if (!id || !turn) return;
-      latestTurns.set(id, turn);
+      latestTurns.delete(id);
+      latestTurns.set(id, { turnId: turn });
+      noteVisibleSession();
       enforceBound(latestTurns, MAX_TRACKED_SESSIONS);
       preempt(id, "stale-turn");
       send({ kind: "clear", sessionId: id });

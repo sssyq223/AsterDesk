@@ -777,6 +777,7 @@ export function useAppShellRuntime() {
         pluginId: event.pluginId,
         sessionId: event.sessionId,
         ...(event.turnId ? { turnId: event.turnId } : {}),
+        ...(event.modelKey ? { modelKey: event.modelKey } : {}),
         text: event.text,
         expiresAt: event.expiresAt,
       });

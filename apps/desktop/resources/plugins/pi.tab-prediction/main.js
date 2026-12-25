@@ -54,26 +54,21 @@ async function onTurnEnded(event) {
   seen.add(key);
   if (seen.size > 500) seen.delete(seen.values().next().value);
   pending.delete(sessionId);
-  if (reason !== "completed") return;
+  // Main owns eligibility for the originating turn, independent of the frontmost tab.
+  if (reason !== "completed" || !takeSlot()) return;
   pending.set(sessionId, event);
   const current = () => pending.get(sessionId) === event;
-  let stage = "session read";
   try {
-    const visible = await pi.session.getActive();
-    if (!current() || visible?.sessionId !== sessionId || !takeSlot()) return;
-    stage = "prediction";
     const result = await pi.composer.predictNextMessage({ sessionId, turnId });
     const text = suggestion(result?.text);
     if (!current() || !text) return;
     await enqueue(async () => {
       if (!current()) return;
-      const latest = await pi.session.getActive();
-      if (!current() || latest?.sessionId !== sessionId || latest.modelKey !== visible.modelKey) return;
       await pi.composer.suggest({ sessionId, turnId, text });
     });
   } catch {
     // Provider and host errors can contain conversation text.
-    console.warn(`[pi.tab-prediction] ${stage} failed`);
+    console.warn("[pi.tab-prediction] prediction failed");
   } finally {
     if (current()) pending.delete(sessionId);
   }

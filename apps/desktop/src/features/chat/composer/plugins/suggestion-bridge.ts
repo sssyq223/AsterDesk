@@ -20,7 +20,7 @@ export type ComposerSuggestion = {
 };
 
 /** What the main process asks the shell to consider. */
-export type ComposerSuggestionOffer = ComposerSuggestion;
+export type ComposerSuggestionOffer = ComposerSuggestion & { readonly modelKey?: string };
 
 /** Whether the offer is on screen now. */
 export type ComposerSuggestionOutcome =
@@ -49,6 +49,9 @@ export class ComposerSuggestionBridge {
 
   private readonly cache: TabPredictionCache;
   private awaiting?: string;
+  // The relay starts each turn with a session-only clear. Remember edits until
+  // its one possible prediction arrives, even if the composer has unmounted.
+  private readonly pendingEdits = new Map<string, boolean>();
 
   constructor(storage?: Storage) {
     this.cache = new TabPredictionCache(storage);
@@ -91,8 +94,9 @@ export class ComposerSuggestionBridge {
   }
 
   publish(handle: ComposerDraftHandle): void {
-    if (this.handles.at(-1) !== handle || (!this.current && !this.awaiting)) return;
+    if (this.handles.at(-1) !== handle) return;
     const live = handle.read();
+    if (live?.text && this.pendingEdits.has(live.sessionId)) this.pendingEdits.set(live.sessionId, true);
     if (live?.text && live.sessionId === this.awaiting) {
       this.cache.clear(live.sessionId);
       this.awaiting = undefined;
@@ -118,17 +122,28 @@ export class ComposerSuggestionBridge {
   }
 
   /**
-   * Consider one offer. Only the composer taking input can answer, so a window
-   * with no composer reports `unsupported` instead of pretending.
+   * Only a live composer may claim display. A bundled offer for another
+   * session is saved without touching the visible suggestion or draft.
    */
   offer(offer: ComposerSuggestionOffer): ComposerSuggestionOutcome {
     const handle = this.handles.at(-1);
     const live = handle?.read();
+    if (offer.expiresAt === null) {
+      if (offer.pluginId !== PREDICTOR_ID || !offer.turnId) return { shown: false, reason: "unsupported" };
+      const edited = this.pendingEdits.get(offer.sessionId);
+      this.pendingEdits.delete(offer.sessionId);
+      if (edited) return { shown: false, reason: "draft-not-empty" };
+      if (live?.sessionId !== offer.sessionId) {
+        // Never borrow the visible editor's model, attachments, draft or slot.
+        this.cache.save(offer.sessionId, { text: offer.text, turnId: offer.turnId, modelKey: offer.modelKey });
+        return { shown: false, reason: "session-not-visible" };
+      }
+      if (offer.modelKey && handle?.modelKey && offer.modelKey !== handle.modelKey) {
+        return { shown: false, reason: "stale-turn" };
+      }
+    }
     if (!live) return { shown: false, reason: "unsupported" };
     if (live.sessionId !== offer.sessionId) return { shown: false, reason: "session-not-visible" };
-    if (offer.expiresAt === null && (offer.pluginId !== PREDICTOR_ID || !offer.turnId)) {
-      return { shown: false, reason: "unsupported" };
-    }
     if (live.text.length > 0 || !allowsReferences(offer.expiresAt, live.references, live.pasting)) {
       return { shown: false, reason: "draft-not-empty" };
     }
@@ -184,6 +199,16 @@ export class ComposerSuggestionBridge {
   /** A host-ordered clear: one plugin, one session, or everything. */
   clear(filter: ComposerSuggestionFilter = {}): void {
     if (!filter.pluginId || filter.pluginId === PREDICTOR_ID) {
+      if (!filter.pluginId && filter.sessionId) {
+        this.pendingEdits.delete(filter.sessionId);
+        this.pendingEdits.set(filter.sessionId, false);
+        // Match Main's bounded latest-turn registry; older turns cannot deliver.
+        if (this.pendingEdits.size > 64) {
+          const oldest = this.pendingEdits.keys().next();
+          if (!oldest.done) this.pendingEdits.delete(oldest.value);
+        }
+      } else if (filter.sessionId) this.pendingEdits.delete(filter.sessionId);
+      else this.pendingEdits.clear();
       this.cache.clear(filter.sessionId);
       if (!filter.sessionId || this.awaiting === filter.sessionId) this.awaiting = undefined;
     }

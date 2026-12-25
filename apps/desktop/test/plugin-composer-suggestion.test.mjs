@@ -376,6 +376,7 @@ test("bundled prediction: enabled setting to completed turn to real child proces
   const { runtime } = makeRuntime(t, {
     visibleSession: visible,
     tabPredictionPath: join(desktopRoot, "resources/plugins/pi.tab-prediction"),
+    predictionTarget: relay.predictionTarget,
     predictNextMessage: async (input) => {
       completions.push(input);
       return { text: "Run tests" };
@@ -421,4 +422,84 @@ test("bundled prediction: enabled setting to completed turn to real child proces
   assert.deepEqual(cleared, [], "restart preserves local predictions");
   await runtime.unload(plugin.id);
   assert.deepEqual(cleared, [plugin.id], "manual disable clears local predictions");
+});
+
+for (const timing of ["before completion", "during sampling"]) {
+  test(`bundled prediction stays with A after switching to B ${timing}`, { timeout: 7000 }, async (t) => {
+    const rows = new Map();
+    const storage = {
+      getItem: key => rows.get(key) ?? null, setItem: (key, value) => rows.set(key, value),
+      removeItem: key => rows.delete(key), key: i => [...rows.keys()][i], get length() { return rows.size; },
+    };
+    const other = { sessionId: "session-2", modelKey: "mock/other" };
+    const visible = makeVisible(() => assert.fail("no excerpt"));
+    const bridge = new ComposerSuggestionBridge(storage);
+    const handle = (item) => ({ modelKey: item.modelKey, read: () => ({ sessionId: item.sessionId, text: "", references: [] }) });
+    const leave = bridge.register(handle(target));
+    const started = Promise.withResolvers();
+    const reply = Promise.withResolvers();
+    const delivered = Promise.withResolvers();
+    const relay = createComposerSuggestionRelay({
+      getActiveSession: visible.snapshot,
+      sendToRenderer: (_, event) => {
+        if (event.kind === "clear") return bridge.clear(event);
+        const result = bridge.offer(event);
+        relay.settle({ requestId: event.requestId, ...result });
+        delivered.resolve(result);
+      },
+    });
+    const root = join(desktopRoot, "resources/plugins/pi.tab-prediction");
+    const samples = [];
+    const { runtime } = makeRuntime(t, {
+      visibleSession: visible, tabPredictionPath: root, predictionTarget: relay.predictionTarget,
+      isPluginActiveInProject: () => visible.snapshot()?.sessionId === target.sessionId,
+      suggestComposer: relay.offer,
+      predictNextMessage: async input => { samples.push(input); started.resolve(); return reply.promise; },
+    });
+    const plugin = await runtime.loadFromPath(root);
+    await runtime.setPluginSettings(plugin.id, { sessionPredictionsEnabled: true });
+    relay.noteTurnStarted(target.sessionId, "turn-A");
+    const finish = () => runtime.broadcastEvent("session:turnEnded", [{ sessionId: target.sessionId, turnId: "turn-A", reason: "completed" }]);
+    if (timing === "during sampling") { finish(); await started.promise; }
+    leave();
+    visible.set(other);
+    const exit = bridge.register(handle(other));
+    if (timing === "before completion") finish();
+    reply.resolve({ text: "Only A" });
+    assert.equal((await delivered.promise).shown, false);
+    assert.equal(bridge.get(), null);
+    assert.equal(rows.size, 1);
+    exit();
+    visible.set(target);
+    const back = new ComposerSuggestionBridge(storage);
+    const editor = handle(target);
+    back.register(editor);
+    assert.equal(back.get(), null);
+    assert.equal(await runtime.canRestorePrediction(), true);
+    back.restore(editor);
+    assert.equal(back.get()?.text, "Only A");
+    assert.equal(back.get()?.sessionId, target.sessionId);
+    assert.deepEqual(samples.map(x => x.turnId), ["turn-A"]);
+  });
+}
+
+test("background authorization rechecks the originating project, model and session existence", async () => {
+  let inScope = true;
+  let session = { id: target.sessionId, providerId: "mock", modelId: "fast", projectPath: "/source" };
+  const host = { async call(method, input) {
+    assert.equal(method, "session.get");
+    assert.deepEqual(input, { id: target.sessionId, summaryOnly: true });
+    return { session };
+  } };
+  const visible = createVisibleSession(() => host, (id, project) =>
+    inScope && id === "pi.tab-prediction" && project === "/source");
+  visible.set({ sessionId: "other" });
+  assert.equal(await visible.allowsPrediction(target), true);
+  inScope = false;
+  assert.equal(await visible.allowsPrediction(target), false);
+  inScope = true;
+  session.modelId = "different";
+  assert.equal(await visible.allowsPrediction(target), false);
+  session = null;
+  assert.equal(await visible.allowsPrediction(target), false);
 });

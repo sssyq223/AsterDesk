@@ -3379,8 +3379,29 @@ on the required platform, retain its status and identify validation still needed
   extra turn, transcript event or prediction content in the next user request.
   No stale-turn, failed or missing-snapshot fallback. Verify abstention, a single
   short normalized draft and at most three attempts per rolling minute.
-  Only the draft text should appear at 0.8. Repeat with 0.799, missing or invalid
-  scores and plain text: no suggestion, no new saved line and no retry.
+  Only the draft text should appear. Repeat with zero, missing and malformed
+  scores: the same valid text still appears. Null or blank suggestions, plain
+  text, extra fields and unsafe drafts yield no saved line. Never resample.
+- **Restored prefix**: Restart with signed provider history, retract the last
+  turn and resend it. Check that prediction reuses the restored request prefix.
+  A signature change after capture must still prevent the prediction request.
+- **Milestones**: Finish a plan with an unresolved prerequisite and a no-code
+  constraint. Check the prediction instructions allow read-only analysis, not
+  approval to implement. With an explicit stop, check a null result stays hidden.
+- **Prediction diagnostics**: Match runtime decisions to the turn. Distinguish
+  abstention, accepted low scores, malformed drafts, cancellation and timeout. Check
+  duration, optional score and stop reason without input, draft or error content.
+- **Prediction timeout**: Accept a valid suggestion delayed for 15 seconds.
+  Hold another sample for 30 seconds: cancel it, ignore any late result and
+  make no retry. A new turn must still cancel the pending sample immediately.
+- **Provider hooks**: With a no-op request hook, verify one extra prediction
+  request and no replay of the hook. With a replacement, nested in-place edit
+  or handler error, verify the main reply still completes and no sample runs.
+- **Background**: Start A, switch to B before the answer, then repeat with the
+  switch during sampling. B keeps its own draft and suggestion. Return to A
+  after delivery or restart: show the saved result after authorization without
+  resampling. Repeat with a new turn, revoked project access, changed model or
+  typed-and-erased text in A: no late suggestion.
 - **Expected**: In the personal assistant, a single-line suggestion keeps the
   empty editor's compact height at wide and narrow widths. Prediction and draft
   share padding and line height; accepting short or wrapped text does not resize

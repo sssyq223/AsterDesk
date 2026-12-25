@@ -145,3 +145,24 @@ test("quitting answers every waiting offer and forgets the turn history", async 
   // Nothing is left to answer for, so a late word from the window is ignored.
   assert.equal(relay.settle({ requestId: "gone", shown: true }), false);
 });
+
+test("background eligibility belongs only to the latest registered composer turn", async () => {
+  let active = { sessionId: SESSION, modelKey: "p/m" };
+  const relay = createComposerSuggestionRelay({ getActiveSession: () => active, sendToRenderer: () => {} });
+  relay.noteTurnStarted("hidden", "other");
+  assert.equal(relay.predictionTarget("hidden", "other"), undefined);
+  relay.noteTurnStarted(SESSION, "one");
+  active = null;
+  assert.equal(relay.predictionTarget(SESSION, "one")?.modelKey, "p/m");
+  relay.noteTurnStarted(SESSION, "two");
+  assert.equal(relay.predictionTarget(SESSION, "one"), undefined);
+  active = { sessionId: SESSION, modelKey: "p/m" };
+  relay.noteVisibleSession();
+  assert.equal(relay.predictionTarget(SESSION, "two")?.modelKey, "p/m");
+  active = { sessionId: SESSION, modelKey: "p/changed" };
+  relay.noteVisibleSession();
+  assert.equal(relay.predictionTarget(SESSION, "two"), undefined);
+  relay.noteTurnStarted(SESSION, "three");
+  relay.dispose();
+  assert.equal(relay.predictionTarget(SESSION, "three"), undefined);
+});

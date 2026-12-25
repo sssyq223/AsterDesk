@@ -552,6 +552,7 @@ export class TrustedExtensionRunner {
     event: TrustedExtensionEventName,
     payload: Record<string, unknown>,
     fold?: (acc: R | undefined, next: R) => R,
+    onHandlerError?: () => void,
   ): Promise<R | undefined> {
     if (this.disposed) return undefined;
     let acc: R | undefined;
@@ -573,6 +574,7 @@ export class TrustedExtensionRunner {
           const kind: TrustedExtensionDiagnosticKind = /exceeded \d+ms/.test(errorMessage(err))
             ? "handler_timeout"
             : "handler_error";
+          onHandlerError?.();
           this.report(extension.spec.id, kind, errorMessage(err), event, errorStack(err));
         }
       }

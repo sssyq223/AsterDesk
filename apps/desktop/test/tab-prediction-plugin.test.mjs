@@ -99,17 +99,18 @@ test("legacy overrides cannot send effective history to a different model; abste
   assert.equal(h.effects.length, 1);
 });
 
-test("invalid, aborted, failed, background, and hidden turns never read the transcript", async (t) => {
+test("invalid and failed turns skip sampling; a switched composer never redirects a prediction", async (t) => {
   const h = await load(t);
   await h.turn(" ");
   await h.turn("one", "aborted");
   await h.turn("two", "error");
+  assert.deepEqual(h.completions, []);
   h.active = { sessionId: "elsewhere" };
   await h.turn("three");
   h.active = null;
   await h.turn("four");
   assert.deepEqual(h.reads, []);
-  assert.deepEqual(h.completions, []);
+  assert.deepEqual(h.effects.map(x => [x.sessionId, x.turnId]), [["s", "three"], ["s", "four"]]);
 });
 
 test("duplicate events share one claim; at most three completions in a rolling minute", async (t) => {
@@ -137,7 +138,7 @@ test("an older host never falls back to a transcript completion", async (t) => {
   assert.deepEqual(h.effects, []);
 });
 
-for (const change of ["switch", "newer turn", "opt out and back in", "unload"]) {
+for (const change of ["newer turn", "opt out and back in", "unload"]) {
   test(`a late completion after ${change} cannot publish a stale suggestion`, async (t) => {
     const h = await load(t);
     const started = Promise.withResolvers();
@@ -148,7 +149,6 @@ for (const change of ["switch", "newer turn", "opt out and back in", "unload"]) 
     };
     const first = h.turn("one");
     await started.promise;
-    if (change === "switch") h.active = { sessionId: "other" };
     if (change === "newer turn") {
       pi.composer.predictNextMessage = async () => ({ text: "New" });
       await h.turn("two");

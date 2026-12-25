@@ -633,6 +633,7 @@ export function createPluginServices({
   const [builtinRoot] = resolveBuiltinPluginsDirs();
   plugins.setServices({
     visibleSession,
+    predictionTarget: composerSuggestion.predictionTarget,
     tabPredictionPath: builtinRoot ? join(builtinRoot, "pi.tab-prediction") : undefined,
     predictNextMessage: async (input) => {
       const sidecar = getSidecar();
@@ -643,6 +644,9 @@ export function createPluginServices({
     isPluginActiveInProject: (pluginId) =>
       isActiveInProject({ enabled: true, scope: pluginScopes.get(pluginId) }, getWorkspacePath()),
     suggestComposer: async (offer) => {
+      // Only the bundled path can emit a persistent offer. Its session and
+      // project have just been authorized by the runtime, not by the visible tab.
+      if (offer.ttlMs === null) return composerSuggestion.offer(offer);
       const owner = plugins.getLoaded(offer.pluginId);
       const target = visibleSession.snapshot();
       if (!owner || !target || target.sessionId !== offer.sessionId ||

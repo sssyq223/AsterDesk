@@ -28,6 +28,10 @@
   tool results, instead of six short excerpts. Re-enable session-context
   predictions in plugin settings; old model and thinking overrides are ignored.
   New suggestions require a model confidence score of at least 0.8.
+  An extension that leaves the model request untouched no longer suppresses
+  Tab predictions in unrelated chats.
+  Switching chats during a reply or prediction now saves the result for the
+  original chat without replacing the active chat's suggestion.
   Suggestions stay with each session across restarts and image pastes until
   you type, accept or dismiss them, start another turn or disable predictions.
 
