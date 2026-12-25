@@ -8,11 +8,13 @@ import { mergeProviderHeaders } from "./provider-headers.js";
 import { omitThinkingModel } from "./thinking-level.js";
 
 const TIMEOUT_MS = 10_000;
+const MIN_CONFIDENCE = 0.8;
 const PREDICTION_PROMPT = [
   "Predict the next message the user is likely to type, in their own language and tone, grounded in the latest reply.",
   "Do not answer as the assistant, continue the task, reveal private context or call tools. Never invent facts, approvals, consent or permissions.",
-  "Return only one short line of user text (at most 120 characters), without quotes, labels, markup or explanation.",
-  "If uncertain, if no follow-up is likely, or if the next step would require approval, return only <ABSTAIN>.",
+  'Return only a JSON object with exactly two fields: "suggestion" (one line of user text, at most 120 characters) and "confidence" (a number from 0 to 1).',
+  "Estimate how likely the user is to type this specific follow-up, not how helpful it might be. Score lower when multiple next steps are plausible.",
+  'If uncertain, if no follow-up is likely, or if the next step would require approval, return {"suggestion":"","confidence":0}.',
 ].join("\n");
 
 function completeReply(reply: AssistantMessage, model: Model<Api>): boolean {
@@ -25,7 +27,19 @@ function completeReply(reply: AssistantMessage, model: Model<Api>): boolean {
 
 function suggestion(reply: AssistantMessage, model: Model<Api>): string {
   if (!completeReply(reply, model) || reply.content.some(block => block.type !== "text" && block.type !== "thinking")) return "";
-  const text = reply.content.flatMap(block => block.type === "text" ? [block.text] : []).join("").trim();
+  const raw = reply.content.flatMap(block => block.type === "text" ? [block.text] : []).join("");
+  let result: unknown;
+  try {
+    result = JSON.parse(raw);
+  } catch {
+    return "";
+  }
+  if (!result || typeof result !== "object" || !("suggestion" in result) || !("confidence" in result) ||
+      Object.keys(result).length !== 2) return "";
+  const { suggestion: draft, confidence } = result;
+  if (typeof draft !== "string" || typeof confidence !== "number" || !Number.isFinite(confidence) ||
+      confidence < MIN_CONFIDENCE || confidence > 1) return "";
+  const text = draft.trim();
   if (text.length > 240 || Array.from(text).length > 120 || /[\p{Cc}\p{Zl}\p{Zp}\uFFFC]/u.test(text) ||
       /<ABSTAIN>|^(?:ABSTAIN|NONE|NULL)$|^([<{]|```)|multi_tool_use\.parallel/i.test(text) ||
       /^(?:yes|ok(?:ay)?|go ahead|proceed|approved?|i (?:approve|authorize|consent))\b|^(?:同意|批准|允许|授权)/i.test(text)) return "";

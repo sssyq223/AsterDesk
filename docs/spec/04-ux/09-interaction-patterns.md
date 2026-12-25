@@ -862,6 +862,10 @@ task/interactive visibility policy or durable completion-record creation.
   users must not see duplicate failure summaries for one turn. Completed turns
   do not add a success card; their existing transcript and message-scoped
   review cards remain the completion evidence.
+- A successful deletion of the latest user message retires its terminal result
+  and sidebar outcome before the previous turn is shown. Deleting older history,
+  deleting a single reply, or failing to delete must not clear the current result.
+  The fallback card uses the transcript process step count, not a tool-only total.
 - Failure copy states that the existing work remains available. No failure
   surface offers a replay affordance: there is no **Retry** button that re-sends
   the previous user message and no **Continue** action. A failed turn is

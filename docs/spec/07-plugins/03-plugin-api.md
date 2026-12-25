@@ -539,6 +539,8 @@ retained tool results and media. Legacy model/thinking overrides are ignored;
 custom instructions are appended. Provider charges may apply even with a shared
 prefix. No snapshot means no suggestion, not a fallback to excerpts. This is
 not an SDK capability. Plugins do not receive the snapshot or tool execution.
+The runtime only forwards text when the same sample includes a numeric model
+confidence in [0.8, 1]. Missing or invalid scores produce no suggestion or retry.
 Only this bundled predictor keeps one local line per session without a TTL.
 Switching sessions or restarting hides it until Main confirms access again.
 Image-only paste and save preserve it; Tab retains the images. Typed text,

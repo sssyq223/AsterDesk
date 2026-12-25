@@ -5,6 +5,7 @@
 - Tab Prediction now uses the active model and its effective context, including
   tool results, instead of six short excerpts. Re-enable session-context
   predictions in plugin settings; old model and thinking overrides are ignored.
+  New suggestions require a model confidence score of at least 0.8.
   Suggestions stay with each session across restarts and image pastes until
   you type, accept or dismiss them, start another turn or disable predictions.
 
