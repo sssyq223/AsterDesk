@@ -629,6 +629,7 @@ export function createPluginServices({
   const composerSuggestion = createComposerSuggestionRelay({
     sendToRenderer,
     getActiveSession: visibleSession.snapshot,
+    canSuggest: async (id) => pluginScopes.has(id) && !!await visibleSession.getActive(id) && pluginScopes.has(id),
     canRestorePrediction: () => plugins.canRestorePrediction(),
     log: (message, data) => logger.app("plugin", "warn", message, { data }),
   });
@@ -652,6 +653,7 @@ export function createPluginServices({
     },
     isPluginActiveInProject: (pluginId) =>
       isActiveInProject({ enabled: true, scope: pluginScopes.get(pluginId) }, getWorkspacePath()),
+    composerTargets: composerSuggestion.targets,
     suggestComposer: async (offer) => {
       const owner = plugins.getLoaded(offer.pluginId);
       const target = visibleSession.snapshot();

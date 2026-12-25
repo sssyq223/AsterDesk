@@ -270,6 +270,8 @@ function buildApi() {
         predictNextMessage: (input) => call("composer.predictNextMessage", [input]),
       } : {}),
       suggest: (input) => call("composer.suggest", [input ?? {}]),
+      getSuggestionTarget: (input) => call("composer.getSuggestionTarget", [input ?? {}]),
+      suggestCandidates: (input) => call("composer.suggestCandidates", [input ?? {}]),
       clearSuggestion: (input) => call("composer.clearSuggestion", [input ?? {}]),
     },
     workspace: {

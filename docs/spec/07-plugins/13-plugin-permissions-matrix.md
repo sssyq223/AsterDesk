@@ -47,7 +47,7 @@ Provide a permission–capability–risk–default-policy reference table for re
 | `session.observe` | medium | `session:turnStarted`, `session:userMessagePersisted` | Confirm at install | In-scope identifiers only, process only; no history, message text, or mutation rights. |
 | `session.read.all` | high | `pi.session.getActive`, visible native `pi.session.listMessages` | Confirm at enable | Only the visible conversation in the plugin project scope; up to six text excerpts of 400 characters, no arbitrary history browsing |
 | `composer.transform` | medium | `contributes.composerTransforms`, `onComposerTransform` | Confirm at enable | Receives draft text and optional model key only on an explicit click. No send, history or attachment access. |
-| `composer.suggest` | medium | `pi.composer.suggest`, `pi.composer.clearSuggestion` | Confirm at enable | Offers one dismissible suggestion; acceptance edits the draft, never sends it |
+| `composer.suggest` | medium | `pi.composer.suggest`, `getSuggestionTarget`, `suggestCandidates`, `clearSuggestion` | Confirm at enable | Check empty-editor availability and offer one line or a temporary group of up to three. No draft read or automatic send. |
 | `session.read.own` | medium | `pi.session.list`, `pi.session.get`, `pi.session.listMessages` | Confirm at install | Reads only sessions imported by the calling plugin; no cross-plugin access |
 | `session.update.own` | medium | `pi.session.rename` | Confirm at install | Renames only the calling plugin's active imported sessions |
 | `session.delete.own` | high | `pi.session.delete` | Confirm at install | Trash/purge only the calling plugin's imported sessions; rate-limited |

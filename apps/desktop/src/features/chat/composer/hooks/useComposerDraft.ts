@@ -54,6 +54,7 @@ export type ComposerDraftController = {
   value: string;
   setValue: Dispatch<SetStateAction<string>>;
   valueRef: { current: string };
+  editRevision: { current: number };
   cursor: number;
   setCursor: Dispatch<SetStateAction<number>>;
   composing: boolean;
@@ -155,6 +156,8 @@ export function useComposerDraft({
     setPlaceholderIndex((current) => (current + 1) % 3);
   }, [activeSessionId, variant]);
 
+  // Imperative edits may be undone before React commits either state.
+  const editRevision = useRef(0);
   const valueRef = useRef(value);
   valueRef.current = value;
   const fileReferencesRef = useRef(fileReferences);
@@ -327,6 +330,7 @@ export function useComposerDraft({
 
   /** Commit a native contenteditable input while preserving IME correction. */
   const handleInput = (source: string, caret: number): string => {
+    editRevision.current++;
     const nextValue =
       valueRef.current === ""
         ? rewriteIdeographicCommaTrigger(source)
@@ -358,6 +362,7 @@ export function useComposerDraft({
   const commitEditorDom = () => {
     const element = ref.current;
     if (!element) return;
+    editRevision.current++;
     const nextValue = readEditorValue(element);
     const { start } = editorSelectionRange(element);
     invalidatePromptEnhancement();
@@ -536,6 +541,7 @@ export function useComposerDraft({
     nextText = detached.text;
     nextReferences = detached.references;
     caret = detached.caret;
+    editRevision.current++;
     // A token may now refer to a different attachment even when text is equal.
     editorValueRef.current = null;
     editorReferenceMapRef.current = null;
@@ -574,6 +580,7 @@ export function useComposerDraft({
       const { token: _token, ...withoutToken } = reference;
       return withoutToken;
     });
+    editRevision.current++;
     fileReferencesRef.current = normalized;
     setFileReferences(normalized);
   };
@@ -708,6 +715,7 @@ export function useComposerDraft({
     value,
     setValue,
     valueRef,
+    editRevision,
     cursor,
     setCursor,
     composing,

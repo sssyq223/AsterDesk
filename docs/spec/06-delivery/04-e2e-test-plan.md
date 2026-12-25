@@ -4247,6 +4247,21 @@ on the required platform, retain its status and identify validation still needed
 - **Milestone**: M4
 - **Status**: Draft
 
+#### UP-COMPOSER-CANDIDATES: Temporary alternatives
+
+- Grant only `composer.suggest`. Probe the visible latest turn. A probe does
+  not replace an existing suggestion or disclose the draft. Without the grant,
+  both calls fail and the capability is unavailable.
+- Offer three lines. Cycle with arrows and buttons, check wraparound and Tab
+  into an editable draft without sending. Escape drops the group. A single
+  choice leaves history navigation alone. IME and autocomplete take priority.
+- Repeat after edits erased back to empty, paste, attachment, turn change,
+  switching away and back, expiry or unload. Late or replayed offers must not
+  appear. Verify the bundled prediction cache and image behavior separately.
+- Automation: `plugin-composer-suggestion.test.mjs` (child process),
+  `composer-suggestion-relay.test.mjs` (scope races and teardown) and
+  `composer-suggestion-state.test.mjs` (Electron editor interaction).
+
 #### UP-SESSION-OBSERVE: Scope and direct input receipts
 
 Load a process plugin with `session.observe` limited to project A. Query app

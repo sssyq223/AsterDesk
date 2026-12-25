@@ -418,6 +418,18 @@ export type PluginComposerSuggestResult =
  */
 export type PluginComposerClearSuggestionInput = { readonly sessionId?: string };
 
+/** An eligible empty editor, not access to its draft. */
+export type PluginComposerSuggestionTargetInput = {
+  readonly sessionId: string;
+  readonly turnId: string;
+};
+export type PluginComposerSuggestCandidatesInput = {
+  readonly target: string;
+  /** One to three choices; whitespace and length follow the single-line API. */
+  readonly candidates: readonly string[];
+  readonly ttlMs?: number;
+};
+
 /** Process-only, permission-filtered host signals. No transcript or project path. */
 export type PluginSessionTurnStarted = { sessionId: string; turnId: string };
 export type PluginSessionUserMessagePersisted = PluginSessionTurnStarted & { messageId: string };
@@ -1190,6 +1202,10 @@ export type PluginHostApi = {
      * a new turn, this plugin unloading, a renderer reload, or a window close.
      */
     suggest: (input: PluginComposerSuggestInput) => Promise<PluginComposerSuggestResult>;
+    /** Ask for a single-use target, valid for at most 60 seconds. */
+    getSuggestionTarget: (input: PluginComposerSuggestionTargetInput) => Promise<string | null>;
+    /** Choosing a candidate fills the editor without sending. */
+    suggestCandidates: (input: PluginComposerSuggestCandidatesInput) => Promise<PluginComposerSuggestResult>;
     /** Drop this plugin's suggestion; nothing is shown when it is already gone. */
     clearSuggestion: (input?: PluginComposerClearSuggestionInput) => Promise<{ ok: true }>;
   };

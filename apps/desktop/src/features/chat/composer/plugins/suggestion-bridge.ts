@@ -5,12 +5,17 @@ import type { ComposerFileReference } from "../model";
 
 export type ComposerDraftHandle = {
   readonly modelKey?: string;
-  read(): { sessionId: string; text: string; pasting?: boolean; references: ComposerFileReference[] } | null;
+  read(): {
+    sessionId: string;
+    text: string;
+    revision?: number;
+    pasting?: boolean;
+    references: ComposerFileReference[];
+  } | null;
   write(text: string, references: ComposerFileReference[], caret: number, focus: boolean): void;
 };
 
-/** One suggestion the shell may draw in the placeholder layer. */
-export type ComposerSuggestion = {
+type SuggestionLine = {
   readonly pluginId: string;
   readonly sessionId: string;
   readonly turnId?: string;
@@ -19,10 +24,20 @@ export type ComposerSuggestion = {
   readonly expiresAt: number | null;
 };
 
-/** What the main process asks the shell to consider. */
-export type ComposerSuggestionOffer = ComposerSuggestion;
+/** Only the selected line is drawn. Groups never enter the prediction cache. */
+export type ComposerSuggestion = SuggestionLine & {
+  readonly group?: { readonly candidates: readonly string[]; readonly index: number; readonly revision?: number };
+};
 
-/** Whether the offer is on screen now. */
+export type ComposerSuggestionOffer = SuggestionLine & {
+  readonly probeId?: string;
+  readonly candidates?: readonly string[];
+};
+
+type Probe = Required<Pick<SuggestionLine, "pluginId" | "sessionId" | "turnId">>;
+const MAX_PROBES = 64;
+
+/** A successful probe reports availability without changing the displayed line. */
 export type ComposerSuggestionOutcome =
   | { shown: true }
   | { shown: false; reason: "unsupported" | "session-not-visible" | "draft-not-empty" | "stale-turn" };
@@ -45,6 +60,7 @@ export class ComposerSuggestionBridge {
   private readonly handles: ComposerDraftHandle[] = [];
   private readonly listeners = new Set<() => void>();
   private current: ComposerSuggestion | null = null;
+  private readonly probes = new Map<string, Probe & { revision?: number }>();
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   private readonly cache: TabPredictionCache;
@@ -56,6 +72,7 @@ export class ComposerSuggestionBridge {
 
   /** Lend the bridge a composer; the returned call takes it back. */
   register(handle: ComposerDraftHandle): () => void {
+    this.probes.clear();
     this.set(null);
     this.handles.push(handle);
     const id = handle.read()?.sessionId;
@@ -66,6 +83,7 @@ export class ComposerSuggestionBridge {
       const active = index === this.handles.length - 1;
       this.handles.splice(index, 1);
       if (active) {
+        this.probes.clear();
         this.awaiting = undefined;
         this.set(null);
       }
@@ -90,9 +108,20 @@ export class ComposerSuggestionBridge {
     }
   }
 
+  /** A cancelled IME or paste may leave no committed draft to publish. */
+  interrupt(handle: ComposerDraftHandle): void {
+    if (this.handles.at(-1) !== handle) return;
+    this.probes.clear();
+    if (this.current?.group) this.set(null);
+  }
+
   publish(handle: ComposerDraftHandle): void {
-    if (this.handles.at(-1) !== handle || (!this.current && !this.awaiting)) return;
+    if (this.handles.at(-1) !== handle || (!this.current && !this.awaiting && !this.probes.size)) return;
     const live = handle.read();
+    for (const [id, probe] of this.probes) {
+      if (!live || live.sessionId !== probe.sessionId || live.revision !== probe.revision ||
+          live.text || live.pasting || live.references.length) this.probes.delete(id);
+    }
     if (live?.text && live.sessionId === this.awaiting) {
       this.cache.clear(live.sessionId);
       this.awaiting = undefined;
@@ -102,7 +131,8 @@ export class ComposerSuggestionBridge {
     if (!live || live.sessionId !== line.sessionId) {
       // IME composition can temporarily hide the input without committing text.
       if (live || line.expiresAt !== null) this.set(null);
-    } else if (live.text || !allowsReferences(line.expiresAt, live.references, live.pasting)) this.dismiss();
+    } else if (live.text || (line.group && line.group.revision !== live.revision) ||
+        !allowsReferences(line.expiresAt, live.references, live.pasting)) this.dismiss();
   }
 
   /** The suggestion on screen, or `null`. Stable between changes. */
@@ -117,15 +147,39 @@ export class ComposerSuggestionBridge {
     };
   }
 
+  probe({ requestId, pluginId, sessionId, turnId }: Probe & { requestId: string }): ComposerSuggestionOutcome {
+    const live = this.handles.at(-1)?.read();
+    if (!live || !requestId || !pluginId || !turnId) return { shown: false, reason: "unsupported" };
+    if (live.sessionId !== sessionId) return { shown: false, reason: "session-not-visible" };
+    if (live.text || live.pasting || live.references.length) return { shown: false, reason: "draft-not-empty" };
+    // Match Main's one-target-per-plugin rule before enforcing the global bound.
+    for (const [id, prior] of this.probes) {
+      if (prior.pluginId === pluginId) this.probes.delete(id);
+    }
+    if (this.probes.size >= MAX_PROBES) this.probes.delete(this.probes.keys().next().value!);
+    this.probes.set(requestId, { pluginId, sessionId, turnId, revision: live.revision });
+    return { shown: true };
+  }
+
   /**
    * Consider one offer. Only the composer taking input can answer, so a window
    * with no composer reports `unsupported` instead of pretending.
    */
   offer(offer: ComposerSuggestionOffer): ComposerSuggestionOutcome {
+    const { probeId, candidates } = offer;
+    const probe = probeId !== undefined ? this.probes.get(probeId) : undefined;
+    if (probeId !== undefined) this.probes.delete(probeId);
     const handle = this.handles.at(-1);
     const live = handle?.read();
     if (!live) return { shown: false, reason: "unsupported" };
     if (live.sessionId !== offer.sessionId) return { shown: false, reason: "session-not-visible" };
+    if (probeId !== undefined || candidates !== undefined) {
+      if (!Array.isArray(candidates) || candidates.length < 1 || candidates.length > 3 ||
+          candidates[0] !== offer.text || candidates.some(text => typeof text !== "string" || !text.trim()) ||
+          !Number.isFinite(offer.expiresAt)) return { shown: false, reason: "unsupported" };
+      if (!probe || probe.pluginId !== offer.pluginId || probe.sessionId !== offer.sessionId ||
+          probe.turnId !== offer.turnId || probe.revision !== live.revision) return { shown: false, reason: "stale-turn" };
+    }
     if (offer.expiresAt === null && (offer.pluginId !== PREDICTOR_ID || !offer.turnId)) {
       return { shown: false, reason: "unsupported" };
     }
@@ -139,7 +193,9 @@ export class ComposerSuggestionBridge {
       this.cache.save(offer.sessionId, { text: offer.text, turnId: offer.turnId, modelKey: handle?.modelKey });
     } else if (this.current?.expiresAt === null || this.awaiting) this.cache.clear(offer.sessionId);
     this.awaiting = undefined;
+    this.probes.clear();
     this.set({
+      ...(candidates ? { group: { candidates: [...candidates], index: 0, revision: live.revision } } : {}),
       pluginId: offer.pluginId,
       sessionId: offer.sessionId,
       ...(offer.turnId ? { turnId: offer.turnId } : {}),
@@ -147,6 +203,22 @@ export class ComposerSuggestionBridge {
       expiresAt: offer.expiresAt,
     });
     return { shown: true };
+  }
+
+  cycle(delta: -1 | 1): boolean {
+    const line = this.current;
+    const group = line?.group;
+    if (!line || !group || group.candidates.length < 2) return false;
+    const live = this.handles.at(-1)?.read();
+    if (!live || live.sessionId !== line.sessionId || live.text || live.pasting || live.references.length ||
+        live.revision !== group.revision || line.expiresAt === null || line.expiresAt <= now()) {
+      this.dismiss();
+      return false;
+    }
+    const count = group.candidates.length;
+    const index = (group.index + delta + count) % count;
+    this.set({ ...line, text: group.candidates[index]!, group: { ...group, index } });
+    return true;
   }
 
   /**
@@ -165,6 +237,7 @@ export class ComposerSuggestionBridge {
       !handle ||
       !draft ||
       draft.text.length > 0 ||
+      (suggestion.group && (draft.pasting || draft.references.length || draft.revision !== suggestion.group.revision)) ||
       draft.sessionId !== suggestion.sessionId
     ) {
       this.dismiss();
@@ -177,12 +250,17 @@ export class ComposerSuggestionBridge {
 
   /** Drop whatever is on screen. */
   dismiss(): void {
+    this.probes.clear();
     if (this.current?.expiresAt === null) this.cache.clear(this.current.sessionId);
     this.set(null);
   }
 
   /** A host-ordered clear: one plugin, one session, or everything. */
   clear(filter: ComposerSuggestionFilter = {}): void {
+    for (const [id, probe] of this.probes) {
+      if ((!filter.pluginId || filter.pluginId === probe.pluginId) &&
+          (!filter.sessionId || filter.sessionId === probe.sessionId)) this.probes.delete(id);
+    }
     if (!filter.pluginId || filter.pluginId === PREDICTOR_ID) {
       this.cache.clear(filter.sessionId);
       if (!filter.sessionId || this.awaiting === filter.sessionId) this.awaiting = undefined;
@@ -206,7 +284,7 @@ export class ComposerSuggestionBridge {
       const remaining = next.expiresAt - now();
       this.timer = setTimeout(
         () => {
-          if (this.current === next) this.dismiss();
+          if (this.current === next) this.set(null);
         },
         Math.max(0, remaining),
       );

@@ -553,8 +553,27 @@ pi.composer.suggest(input: {
   shown: false;
   reason: "session-not-visible" | "draft-not-empty" | "stale-turn" | "replaced" | "unsupported"
 }>
+pi.composer.getSuggestionTarget(input: { sessionId: string; turnId: string }): Promise<string | null>
+pi.composer.suggestCandidates(input: {
+  target: string; candidates: readonly string[]; ttlMs?: number
+}): Promise<PluginComposerSuggestResult>
 pi.composer.clearSuggestion(input?: { sessionId?: string }): Promise<{ ok: true }>
 ```
+
+Check `pi.app.getCapabilities().then(c => c.composerSuggestionCandidates)`
+before using candidate groups. Both calls require the effective grant. A probe
+returns an opaque target or null, never draft content. It needs a visible empty
+editor with no attachments, the latest known turn and an active project grant.
+It does not replace the displayed line. The latest target for each plugin is
+single-use and expires within 60 seconds. Recheck visibility, activation and
+turn when delivering. Typing even if erased, paste, composition, changing
+editors, plugin unload, clearing or replacing the suggestion invalidates it.
+
+Accept one to three nonblank strings. Normalize each as below, deduplicate in
+order and show one at a time. Up/Down and arrow buttons cycle multiple choices
+without extending their shared expiry. Tab takes just the selected line; Escape
+drops the entire group. The group is never persisted. Retained targets and
+regeneration are unsupported; do not advertise `composerSessionSuggestions`.
 
 For regular plugins the host folds whitespace to one line, caps text at 200 Unicode characters,
 and clamps TTL to 1,000–600,000 ms (default 120,000 ms). The visible empty

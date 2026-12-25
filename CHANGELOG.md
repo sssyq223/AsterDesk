@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Plugins with `composer.suggest` can offer up to three alternatives in an
+  empty visible composer. Switch with Up/Down or the arrow buttons, use Tab
+  to fill the draft without sending, or dismiss the group with Escape.
+
 - Process plugins can query app and network features. The optional
   `session.observe` grant adds project-scoped turn-start and direct
   user-message save notifications (IDs only).

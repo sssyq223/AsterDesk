@@ -463,6 +463,7 @@ export type PluginHostServices = DesktopSessionScopeServices & {
    * says whether it went on screen, because only it knows the draft.
    */
   suggestComposer?: (offer: ComposerSuggestionOffer) => Promise<ComposerSuggestionOutcome>;
+  composerTargets?: Pick<import("./services/composer-suggestion").ComposerSuggestionRelay["targets"], "probe" | "deliver">;
   /** `pi.composer.clearSuggestion`: drop this plugin's own line. */
   clearComposerSuggestion?: (pluginId: string, sessionId?: string) => void;
   visibleSession?: import("./services/visible-session").VisibleSession;
@@ -563,6 +564,8 @@ const HOST_API_ALLOWLIST = new Set([
   "browser.automation",
   "models.list",
   "composer.suggest",
+  "composer.getSuggestionTarget",
+  "composer.suggestCandidates",
   "composer.clearSuggestion",
   "session.getActive",
   "session.getLlmContext",
@@ -4959,6 +4962,16 @@ export class PluginRuntime {
     throw apiError("UNSUPPORTED", `host api not available: ${api}`);
   }
 
+  private candidateAccess(loaded: LoadedPlugin) {
+    this.assertPermission(loaded, "composer.suggest");
+    const targets = this.services.composerTargets;
+    if (!targets) throw apiError("UNSUPPORTED", "composer candidates are unavailable");
+    const pluginId = loaded.manifest.id;
+    const current = () => this.getLoaded(pluginId) === loaded && !loaded.disposing &&
+      loaded.permissions.has("composer.suggest") && !!this.services.isPluginActiveInProject?.(pluginId);
+    return { targets, owner: { pluginId, current } };
+  }
+
   /**
    * `pi.composer.suggest`: one line into the composer of the session the user
    * is looking at (`composer.suggest`, ADR plugin-composer-suggestion).
@@ -5056,7 +5069,10 @@ export class PluginRuntime {
       app: {
         getCapabilities: async (): Promise<import("@asterdesk/plugin-sdk").PluginAppCapabilities> => {
           const observe = loaded.permissions.has("session.observe") && !!this.services.canObserveSession;
-          return { sessionTurnStarted: observe, sessionUserMessagePersisted: observe };
+          return {
+            sessionTurnStarted: observe, sessionUserMessagePersisted: observe,
+            ...(this.services.composerTargets ? { composerSuggestionCandidates: loaded.permissions.has("composer.suggest") } : {}),
+          };
         },
         getVersion: async () => this.services.getAppVersion?.() ?? "0.2.1",
         getLocale: async () => this.services.getLocale?.() ?? "en",
@@ -5319,6 +5335,28 @@ export class PluginRuntime {
          * One dismissible line in the placeholder layer of the composer the
          * user is looking at (`composer.suggest`, ADR plugin-composer-suggestion).
          */
+        getSuggestionTarget: async (input: unknown) => {
+          const { targets, owner } = this.candidateAccess(loaded);
+          const raw = (input ?? {}) as Record<string, unknown>;
+          if (raw.retainForSession || raw.replaceRequestId !== undefined) return null;
+          const session = typeof raw.sessionId === "string" ? raw.sessionId.trim() : "";
+          const turn = typeof raw.turnId === "string" ? raw.turnId.trim() : "";
+          if (!session || !turn || session.length > MAX_SESSION_ID_CHARS || turn.length > MAX_SESSION_ID_CHARS) {
+            throw apiError("INVALID_PARAMS", "sessionId and turnId are required");
+          }
+          return targets.probe(owner, session, turn);
+        },
+        suggestCandidates: async (input: unknown) => {
+          const { targets, owner } = this.candidateAccess(loaded);
+          const { target, candidates, ttlMs } = (input ?? {}) as Record<string, unknown>;
+          if (typeof target !== "string" || !target.trim() || target.length > MAX_SESSION_ID_CHARS ||
+              !Array.isArray(candidates) || !candidates.length || candidates.length > 3) {
+            throw apiError("INVALID_PARAMS", "provide a target and one to three candidates");
+          }
+          const lines = [...new Set(candidates.map(composerSuggestionText))];
+          if (lines.some(line => !line)) throw apiError("INVALID_PARAMS", "candidate text must not be empty");
+          return targets.deliver(owner, target, lines, composerSuggestionTtl(ttlMs));
+        },
         suggest: async (input?: PluginComposerSuggestInput) =>
           this.suggestComposer(loaded, input),
         clearSuggestion: async (input?: PluginComposerClearSuggestionInput) =>

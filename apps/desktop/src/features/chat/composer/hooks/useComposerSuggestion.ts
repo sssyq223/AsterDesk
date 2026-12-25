@@ -8,7 +8,7 @@ import type { ComposerDraftController } from "./useComposerDraft";
 
 export type SuggestionSource = {
   draft: Pick<ComposerDraftController,
-    "ref" | "referenceSessionId" | "valueRef" | "readLiveDraft" | "fileReferencesRef" |
+    "ref" | "referenceSessionId" | "editRevision" | "valueRef" | "readLiveDraft" | "fileReferencesRef" |
     "applyEditorDraft" | "composing" | "activeFileReferences" | "value"
   >;
   session?: SessionSummary;
@@ -18,6 +18,9 @@ export type SuggestionSource = {
 /** What `ComposerInput` draws and does while a suggestion is on screen. */
 export type ComposerSuggestionView = {
   readonly text: string;
+  readonly index: number;
+  readonly count: number;
+  cycle(delta: -1 | 1): boolean;
   /** Screen-reader-only keyboard guidance, in the shell's language. */
   readonly hint: string;
   /** Take it: the draft becomes the text and the caret lands at its end. */
@@ -90,6 +93,7 @@ export function useComposerSuggestion(
           visibleChat(useAppStore.getState()) !== sessionId || !visibleEditor()) return null;
         return {
           sessionId,
+          revision: current.editRevision.current,
           pasting: pasteInProgress.current,
           // Imperative paste can update the ref before the next DOM paint.
           text: current.valueRef.current || current.readLiveDraft(),
@@ -120,8 +124,13 @@ export function useComposerSuggestion(
       reportSession({ sessionId, ...(modelKey ? { modelKey } : {}) }, handle);
     };
     sync();
+    const interrupt = () => composerSuggestion.interrupt(handle);
+    editor.addEventListener("compositionstart", interrupt);
+    editor.addEventListener("paste", interrupt);
     document.addEventListener("visibilitychange", sync);
     return () => {
+      editor.removeEventListener("compositionstart", interrupt);
+      editor.removeEventListener("paste", interrupt);
       document.removeEventListener("visibilitychange", sync);
       release();
     };
@@ -136,9 +145,15 @@ export function useComposerSuggestion(
   const suggestion = useSyncExternalStore(subscribe, snapshot, serverSnapshot);
   if (!sessionId || !draft || draft.composing || draft.value || suggestion?.sessionId !== sessionId ||
       !allowsReferences(suggestion.expiresAt, draft.activeFileReferences, pasting)) return null;
+  const index = suggestion.group?.index ?? 0;
+  const count = suggestion.group?.candidates.length ?? 1;
+  const hint = t("chat.suggestionHint");
   return {
     text: suggestion.text,
-    hint: t("chat.suggestionHint"),
+    index,
+    count,
+    hint: count > 1 ? `${t("askTool.candidatePosition", { current: index + 1, total: count })} ${hint}` : hint,
+    cycle: delta => composerSuggestion.get() === suggestion && composerSuggestion.cycle(delta),
     accept: () => composerSuggestion.get() === suggestion && composerSuggestion.accept(),
     dismiss: () => {
       if (composerSuggestion.get() === suggestion) composerSuggestion.dismiss();

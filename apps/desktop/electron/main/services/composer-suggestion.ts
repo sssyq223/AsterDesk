@@ -19,6 +19,7 @@
  * process sees — a new turn starting, and a plugin going away.
  */
 import { randomUUID } from "node:crypto";
+import { createComposerTargets, type ComposerProbe } from "./composer-targets";
 import type { PluginComposerSuggestionRefusal } from "@asterdesk/plugin-sdk";
 import { IPC } from "@asterdesk/shared";
 
@@ -29,6 +30,8 @@ export type ComposerSuggestionOffer = {
   turnId?: string;
   text: string;
   ttlMs: number | null;
+  probeId?: string;
+  candidates?: string[];
 };
 
 /** What became of one offer: on screen, or why not. */
@@ -42,6 +45,7 @@ export type ComposerSuggestionOutcome =
  * whatever it holds when neither is named.
  */
 export type ComposerSuggestionMessage =
+  | ComposerProbe
   | {
       kind: "offer";
       requestId: string;
@@ -51,6 +55,8 @@ export type ComposerSuggestionMessage =
       text: string;
       /** Epoch milliseconds, or null for a bundled session prediction. */
       expiresAt: number | null;
+      probeId?: string;
+      candidates?: string[];
     }
   | { kind: "clear"; pluginId?: string; sessionId?: string };
 
@@ -66,6 +72,7 @@ export type ComposerSuggestionRelayDependencies = {
   /** The session the shell shows, read from the plugin session snapshot. */
   getActiveSession: () => { sessionId: string } | null;
   canRestorePrediction?: () => Promise<boolean>;
+  canSuggest?: (pluginId: string) => Promise<boolean>;
   /** How long the shell has to answer an offer; a slow window is no window. */
   answerTimeoutMs?: number;
   now?: () => number;
@@ -105,6 +112,7 @@ export function createComposerSuggestionRelay({
   sendToRenderer,
   getActiveSession,
   canRestorePrediction,
+  canSuggest,
   answerTimeoutMs = DEFAULT_ANSWER_TIMEOUT_MS,
   now = Date.now,
   log,
@@ -148,7 +156,15 @@ export function createComposerSuggestionRelay({
     offer.settle(result);
   };
 
-  return {
+  const targets = createComposerTargets({
+    active: getActiveSession,
+    latest: (id) => latestTurns.get(id),
+    allowed: canSuggest ?? (async () => false),
+    send, now, timeoutMs: answerTimeoutMs,
+    offer: (offer): Promise<ComposerSuggestionOutcome> => relay.offer(offer),
+  });
+  const relay = {
+    targets,
     canRestorePrediction,
     /**
      * Offer one line to the shell and wait for its answer.
@@ -169,6 +185,7 @@ export function createComposerSuggestionRelay({
       }
       // The newer offer takes the session's single slot; the one still waiting
       // for an answer is told so instead of being left to time out.
+      targets.invalidate(undefined, offer.sessionId);
       preempt(offer.sessionId, "replaced");
       const requestId = randomUUID();
       return new Promise<ComposerSuggestionOutcome>((resolve) => {
@@ -198,6 +215,7 @@ export function createComposerSuggestionRelay({
           sessionId: offer.sessionId,
           ...(offer.turnId ? { turnId: offer.turnId } : {}),
           text: offer.text,
+          ...(offer.probeId && offer.candidates ? { probeId: offer.probeId, candidates: offer.candidates } : {}),
           expiresAt: offer.ttlMs === null ? null : now() + offer.ttlMs,
         });
       });
@@ -210,7 +228,7 @@ export function createComposerSuggestionRelay({
      */
     settle(reply: ComposerSuggestionAnswer): boolean {
       const offer = [...pending.values()].find((entry) => entry.requestId === reply.requestId);
-      if (!offer) return false;
+      if (!offer) return targets.settle(reply.requestId, reply.shown);
       answer(
         offer,
         reply.shown ? { shown: true } : { shown: false, reason: reply.reason ?? "unsupported" },
@@ -226,6 +244,8 @@ export function createComposerSuggestionRelay({
       const id = sessionId.trim();
       const turn = turnId.trim();
       if (!id || !turn) return;
+      targets.invalidate(undefined, id);
+      latestTurns.delete(id);
       latestTurns.set(id, turn);
       enforceBound(latestTurns, MAX_TRACKED_SESSIONS);
       preempt(id, "stale-turn");
@@ -236,6 +256,7 @@ export function createComposerSuggestionRelay({
     clearPlugin(pluginId: string): void {
       const id = pluginId.trim();
       if (!id) return;
+      targets.invalidate(id);
       for (const offer of [...pending.values()]) {
         if (offer.pluginId === id) drop(offer, "unsupported");
       }
@@ -247,6 +268,7 @@ export function createComposerSuggestionRelay({
       const id = pluginId.trim();
       if (!id) return;
       const session = sessionId?.trim() ?? "";
+      targets.invalidate(id, session);
       for (const offer of [...pending.values()]) {
         if (offer.pluginId !== id) continue;
         if (session && offer.sessionId !== session) continue;
@@ -260,6 +282,8 @@ export function createComposerSuggestionRelay({
       for (const offer of [...pending.values()]) drop(offer, "unsupported");
       pending.clear();
       latestTurns.clear();
+      targets.invalidate();
     },
   };
+  return relay;
 }
