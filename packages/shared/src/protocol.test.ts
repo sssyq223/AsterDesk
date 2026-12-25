@@ -28,6 +28,24 @@ import {
   type ToolsOutputParams,
 } from "./index.js";
 
+describe("Plugin context card channels", () => {
+  it("allows reads, actions, active session updates and invalidation", () => {
+    const channels = [
+      IPC.invoke.pluginContextCardsRead,
+      IPC.invoke.pluginContextCardAction,
+      IPC.invoke.pluginSessionActive,
+      IPC.event.pluginContextCardsChanged,
+    ];
+    expect(channels).toEqual([
+      "asterdesk/plugin/contextCards/read",
+      "asterdesk/plugin/contextCards/action",
+      "asterdesk/plugin/session/active",
+      "asterdesk/plugin/contextCards/event/changed",
+    ]);
+    for (const channel of channels) expect(IPC_WHITELIST.has(channel)).toBe(true);
+  });
+});
+
 describe("Plan protocol contracts", () => {
   it("uses protocol v11/schema v31 and exposes the plan, schedule, and shell channels", () => {
     expect(PROTOCOL_VERSION).toBe(11);

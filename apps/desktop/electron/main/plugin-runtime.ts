@@ -51,6 +51,8 @@ import {
   type ClipboardHistoryEntry,
   type PluginCompleteInput,
   type PluginCompleteResult,
+  type PluginContextCardInput,
+  type PluginContextCardActionInput,
   type PluginFsMode,
   type PluginFsPolicy,
   type PluginFsRule,
@@ -297,6 +299,7 @@ export type PluginHostServices = DesktopSessionScopeServices & {
   getWorkspacePathForSession?: (sessionId: string) => string | null;
   /** The set of `contributes.agentExtensions` modules changed (load/unload). */
   agentExtensionsChanged?: () => void;
+  refreshContextCard?: (loaded: LoadedPlugin, id: unknown, sessionId: unknown) => void;
   getLocale?: () => string;
   getAppVersion?: () => string;
   /**
@@ -705,6 +708,9 @@ type PendingCall = {
 };
 
 type LoadedPlugin = {
+  /** Identifies this load only; never sent to the plugin or persisted. */
+  readonly runtimeId: string;
+  readonly cardLifetime: AbortController;
   manifest: PluginManifest;
   path: string;
   development: boolean;
@@ -1584,6 +1590,37 @@ export class PluginRuntime {
     return { id: skill.id, name: skill.name, body: parsed.body };
   }
 
+  private assertContextCardAccess(loaded: LoadedPlugin, id: unknown): void {
+    if (!loaded.ready || loaded.disposing || !loaded.child || this.loaded.get(loaded.manifest.id) !== loaded) {
+      throw apiError("PERMISSION_DENIED", "Context card plugin is unavailable");
+    }
+    this.assertPermission(loaded, "ui.contextCards");
+    if (!loaded.manifest.contributes?.contextCards?.some(card => card.id === id)) {
+      throw apiError("INVALID_ARGUMENT", "A declared context card is required");
+    }
+  }
+
+  /** Only the card broker supplies actions. No panel channel or tool invocation travels with a card. */
+  callContextCard(
+    loaded: LoadedPlugin,
+    input: PluginContextCardInput | PluginContextCardActionInput,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    const { id, sessionId, locale } = input;
+    this.assertContextCardAccess(loaded, id);
+    const action = "action" in input;
+    const payload = action
+      ? { id, sessionId, locale, action: input.action, ...(input.itemId !== undefined && { itemId: input.itemId }) }
+      : { id, sessionId, locale };
+    const lifetime = loaded.cardLifetime.signal;
+    return this.sendToChild(
+      loaded,
+      { t: "call", method: action ? "contextCards.action" : "contextCards.items", payload },
+      action ? 3000 : 1200,
+      signal ? AbortSignal.any([signal, lifetime]) : lifetime,
+    );
+  }
+
   getLoaded(pluginId: string): LoadedPlugin | undefined {
     return this.loaded.get(pluginId);
   }
@@ -1832,6 +1869,8 @@ export class PluginRuntime {
     const child = await spawn({ pluginId: manifest.id, entry, pluginPath });
 
     const loaded: LoadedPlugin = {
+      runtimeId: randomUUID(),
+      cardLifetime: new AbortController(),
       manifest,
       path: pluginPath,
       development: options.development ?? this.devPlugins.has(manifest.id),
@@ -1914,6 +1953,7 @@ export class PluginRuntime {
     const loaded = this.loaded.get(pluginId);
     if (loaded) {
       loaded.disposing = true;
+      loaded.cardLifetime.abort(apiError("PLUGIN_UNLOADED", "Plugin unloaded"));
       this.toolInvocations.cancelOwner(loaded, "Plugin unloaded");
       // An explicit stop ends supervision; a supervisor-driven reload keeps it.
       if (!this.restarting.has(pluginId)) this.cancelRestarts(pluginId);
@@ -2010,6 +2050,7 @@ export class PluginRuntime {
     // stopping must already be covered by the guard in `handleChildExit`.
     for (const loaded of loadedPlugins) {
       loaded.disposing = true;
+      loaded.cardLifetime.abort(apiError("PLUGIN_UNLOADED", "Application shutting down"));
       this.toolInvocations.cancelOwner(loaded, "Application shutting down");
       this.cancelRestarts(loaded.manifest.id);
     }
@@ -2335,9 +2376,13 @@ export class PluginRuntime {
     const id = `h${loaded.nextCallId++}`;
     return new Promise((resolvePromise, rejectPromise) => {
       const cancelChild = (error: Error) => {
-        if (typeof message.invocationId !== "string") return;
         try {
-          child.postMessage({ t: "cancel", invocationId: message.invocationId, reason: error.message });
+          if (message.method === "contextCards.items" || message.method === "contextCards.action") {
+            // A caller's abort reason may contain private session data.
+            child.postMessage({ t: "cancel", callId: id });
+          } else if (typeof message.invocationId === "string") {
+            child.postMessage({ t: "cancel", invocationId: message.invocationId, reason: error.message });
+          }
         } catch {
           // The process may already be gone; the host still revokes the call.
         }
@@ -2434,6 +2479,10 @@ export class PluginRuntime {
   ): Promise<unknown> {
     const pluginId = loaded.manifest.id;
     switch (api) {
+      case "ui.refreshContextCard":
+        this.assertContextCardAccess(loaded, args[0]);
+        this.services.refreshContextCard?.(loaded, args[0], args[1]);
+        return null;
       case "commands.register": {
         const descriptor = (args[0] ?? {}) as {
           id?: string;

@@ -76,6 +76,7 @@ export const PERMISSION_RISK: Record<string, RiskTier> = {
   "ui.panel": "low",
   "ui.microphone": "medium",
   "ui.theme": "low",
+  "ui.contextCards": "low",
   notify: "low",
 };
 

@@ -91,6 +91,19 @@ ordinary panel and destroys both on lifecycle cleanup.
   The plugin list projects optional `uiSlots` from live ready plugins only.
 - `commandPalette/listRecent`
 
+### Session context cards
+
+- `plugin/session/active` selects or clears a local session in the main window
+  top frame. A read cannot change selection. `hasContextCards` in the catalog
+  reflects live granted providers; it is not an authorization token.
+- `plugin/contextCards/read` returns up to 32 ordered groups (256 KiB total).
+  Validate rows in both processes. Skip failed groups, abort superseded reads.
+- `plugin/contextCards/action` accepts only session, plugin and group IDs,
+  generation and an optional item ID. Resolve the action in Main; recheck
+  frame, selection, locale, load instance, grant and both project scopes.
+- `plugin/contextCards/event/changed` carries session and group identities to
+  the owning frame only. Navigation and teardown discard queued refreshes.
+
 ### market domain (implemented)
 - `market/search`
 - `market/getDetail`

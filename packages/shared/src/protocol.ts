@@ -290,10 +290,13 @@ export const IPC = {
     wallpaperClear: "asterdesk/wallpaper/clear",
     pluginServices: "asterdesk/plugin/services",
     pluginViews: "asterdesk/plugin/views",
+    pluginContextCardsRead: "asterdesk/plugin/contextCards/read",
+    pluginContextCardAction: "asterdesk/plugin/contextCards/action",
     pluginViewOpen: "asterdesk/plugin/view/open",
     pluginViewClose: "asterdesk/plugin/view/close",
     pluginViewSetBounds: "asterdesk/plugin/view/setBounds",
     pluginViewSetVisible: "asterdesk/plugin/view/setVisible",
+    pluginSessionActive: "asterdesk/plugin/session/active",
     mcpList: "asterdesk/mcp/list",
     mcpUpsert: "asterdesk/mcp/upsert",
     mcpRemove: "asterdesk/mcp/remove",
@@ -382,6 +385,7 @@ export const IPC = {
     lanRemoteDevicesChanged: "asterdesk/lanRemote/event/devicesChanged",
     pluginComposerSuggestion: "asterdesk/event/plugin/composer/suggestion",
     pluginChanged: "asterdesk/event/pluginChanged",
+    pluginContextCardsChanged: "asterdesk/plugin/contextCards/event/changed",
     /** Progress of an install or update, while it is still running. */
     pluginInstallProgress: "asterdesk/plugin/event/installProgress",
     /** Host-originated app settings mutation (e.g. plugin `app.setTheme`). */

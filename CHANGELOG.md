@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Plugins can show session-specific progress, lists and actions in native
+  context cards with a separate permission. No page scripts are needed.
+
 - Plugins can add host-rendered buttons, menus, text and badges to chat
   actions and the composer without running plugin code in the chat page.
 

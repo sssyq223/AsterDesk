@@ -140,6 +140,35 @@ export type PluginViewMeta = {
   order: number;
 };
 
+/** A validated data-only group for the current local session and read generation. */
+export type ContextCardGroup = {
+  pluginId: string;
+  id: string;
+  title: string;
+  previewCount: number;
+  layout?: "inlineList";
+  maxVisibleRows?: number;
+  rowStyle?: "compact" | "collaboration" | "fileChange" | "activity" | "checklist" | "keyValue";
+  items: {
+    id: string;
+    title: string;
+    detail?: string;
+    status?: string;
+    onSelect?: string;
+    additions?: number;
+    deletions?: number;
+    value?: string;
+  }[];
+  onAction?: string;
+  generation: string;
+};
+
+/** The host, not the caller, selects the exact action from its last successful read. */
+export type ContextCardActionRequest = Pick<ContextCardGroup, "pluginId" | "id" | "generation"> & {
+  sessionId: string;
+  itemId?: string;
+};
+
 /** A data-only scenic Settings destination rendered by the host React tree. */
 export type PluginScenicThemesDestinationMeta = {
   pluginId: string;
@@ -281,6 +310,8 @@ export type HostUiSlot = {
 
 export type PluginSummary = {
   uiSlots?: HostUiSlot[];
+  /** Hint for the renderer to request host-validated cards for the active session. */
+  hasContextCards?: boolean;
   id: string;
   name: string;
   version: string;

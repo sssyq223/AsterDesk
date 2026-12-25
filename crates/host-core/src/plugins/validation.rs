@@ -1,5 +1,6 @@
 use super::*;
 
+mod context_cards;
 mod ui_slots;
 
 pub(crate) fn validate_contributions(root: &Path, manifest: &PluginManifest) -> Result<()> {
@@ -14,6 +15,7 @@ pub(crate) fn validate_contributions(root: &Path, manifest: &PluginManifest) -> 
     };
 
     ui_slots::validate(map)?;
+    context_cards::validate(map, manifest)?;
 
     if let Some(settings) = map.get("settings") {
         let entries = array_of(settings, "contributes.settings")?;

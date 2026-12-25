@@ -267,6 +267,38 @@ The panel does not receive the global `pi` object. It receives only
 
 ## 6. Add capabilities
 
+### Show a session context card
+
+Add these fields to a plugin manifest with a JavaScript entry point:
+
+```json
+{
+  "permissions": ["ui.contextCards"],
+  "contributes": {
+    "contextCards": [{ "id": "tasks", "title": "Tasks", "layout": "inlineList", "rowStyle": "checklist" }]
+  }
+}
+```
+
+In a CommonJS entry, keep state per session and return plain data:
+
+```js
+const done = new Set();
+exports.onContextCardItems = ({ sessionId }) => [{
+  id: "build", title: "Build", onSelect: "finish",
+  status: done.has(sessionId) ? "completed" : "running"
+}];
+exports.onContextCardAction = async ({ id, sessionId, action, itemId }) => {
+  if (action !== "finish" || itemId !== "build") return;
+  done.add(sessionId);
+  await pi.ui.refreshContextCard(id, sessionId);
+};
+```
+
+The example resets on plugin reload. The host renders text and sends the
+selected local session ID, not chat content or file access. See the
+[card API](spec/07-plugins/03-plugin-api.md#session-context-cards).
+
 ### Add a host-rendered command button
 
 Declare a command and a control in the same manifest:

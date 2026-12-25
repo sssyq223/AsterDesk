@@ -4222,6 +4222,15 @@ on the required platform, retain its status and identify validation still needed
 - **Milestone**: M4
 - **Status**: Draft
 
+#### UP-CONTEXT-CARDS: Session-scoped plugin cards
+
+Load the example from the plugin development guide with `ui.contextCards`.
+Open a local session, click a row and check the update. Switch sessions while
+a read is pending; confirm no old rows or clicks survive. Change project scope,
+reload or disable the plugin, and verify stale actions fail. Verify malformed
+rows do not hide healthy providers. Check narrow layout, locale and empty state.
+Remote/native sessions and subframes must not trigger provider reads.
+
 #### UP-UI-SLOTS: Host-rendered plugin controls
 
 - Use a temporary profile and a local fixture declaring a button, menu, badge

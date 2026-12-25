@@ -1,0 +1,69 @@
+.host-context-cards {
+  min-width: 0;
+  max-height: min(184px, 22vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0 12px 6px;
+  padding: 2px 4px;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-lg);
+  background: var(--ds-bg-elevated-opaque);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.host-context-group + .host-context-group { border-top: 1px solid var(--ds-border-default); }
+.host-context-cards :is(button, ul):focus-visible { outline-offset: -2px; }
+.host-context-cards [role="status"] { padding-inline-start: 8px; }
+.host-context-heading, .host-context-heading button, .host-context-cards .host-context-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.host-context-heading button, .host-context-cards .host-context-row {
+  min-height: 28px;
+  padding: 2px 8px;
+  justify-content: start;
+  color: inherit;
+  font-size: inherit;
+}
+
+.host-context-heading button[aria-expanded] { flex: 1; font-weight: var(--font-weight-medium); color: var(--ds-text-primary); }
+.host-context-heading button[aria-expanded="false"] svg:last-child { transform: rotate(-90deg); }
+.host-context-cards svg { flex: none; }
+.host-context-cards ul { list-style: none; padding: 0; margin: 0; overflow-y: auto; }
+.host-context-cards .host-context-row {
+  width: 100%;
+  height: 34px;
+  padding-inline-start: 28px;
+  text-align: start;
+  font-weight: normal;
+  font-size: var(--text-xs-plus);
+}
+
+.host-context-text { min-width: 0; flex: 1; color: var(--ds-text-primary); line-height: 15px; }
+.host-context-text small { color: var(--ds-text-secondary); font-size: var(--text-xs); }
+.host-context-cards :is(bdi, small, .host-context-status) {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.host-context-row > :is(bdi, .host-context-status) { max-width: 26%; }
+.host-context-row > .diff-counts { display: flex; gap: 4px; font-variant-numeric: tabular-nums; }
+.host-context-check { width: 13px; height: 13px; border: 1px solid var(--ds-border-default); border-radius: 4px; }
+.host-context-cards [data-row-style="collaboration"] .host-context-status {
+  padding-inline: 5px;
+  background: var(--ds-bg-hover);
+  border-radius: var(--radius-lg);
+}
+
+@container composer-stack (max-width: 400px) {
+  .host-context-cards { margin-inline: 0; }
+  .host-context-cards .host-context-row { padding-inline-start: 8px; gap: 4px; }
+}

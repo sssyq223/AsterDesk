@@ -38,6 +38,8 @@ import { browserPluginTab } from "../../lib/work-panel-tabs";
 import { useAppStore } from "../../stores/app-store";
 import { useSidebarTransition } from "./useSidebarTransition";
 import { useTraySessions } from "./useTraySessions";
+import { isContextCardPlugin, selectContextCardSession } from "../chat/context/context-card-session";
+import { publishCardSelection } from "../../plugins/context-cards/api";
 
 const MODIFIER_ONLY_KEYS = new Set([
   "Alt",
@@ -83,6 +85,16 @@ export function useAppShellRuntime() {
   const plugins = useAppStore((s) => s.plugins);
   const projectPath = useAppStore((s) => s.workspace?.path ?? null);
   const workPanelVisible = workPanelOpen || subagentPanelOpen;
+  const cardSession = useAppStore(selectContextCardSession);
+  const cardProject = cardSession?.projectPath ?? null;
+  const cardsEnabled = !!cardSession && plugins.some(plugin => isContextCardPlugin(plugin, cardSession.projectPath));
+  // Publish before the card surface's passive read; clear on switches and shell teardown.
+  useLayoutEffect(() => {
+    if (!cardsEnabled || !activeSessionId) return;
+    const report = () => console.warn("Plugin context card selection unavailable");
+    void publishCardSelection({ sessionId: activeSessionId, projectPath: cardProject }).catch(report);
+    return () => { void publishCardSelection(null).catch(report); };
+  }, [activeSessionId, cardProject, cardsEnabled]);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);

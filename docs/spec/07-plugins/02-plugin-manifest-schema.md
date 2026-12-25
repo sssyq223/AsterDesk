@@ -190,11 +190,25 @@ ranges from -1000 to 1000, lower first (default 0).
 - At most one of `tone`, `command` and `items` is allowed. Reject unknown
   fields. No renderer entry, markup interpretation or new grant is involved.
 
+### 3.4 Session context cards
+
+`contributes.contextCards` accepts at most eight groups. A nonempty list
+requires `ui.contextCards`. Each group has a unique `id` matching
+`[A-Za-z][A-Za-z0-9_-]{0,63}` and a nonblank `title` (string or exactly
+`{ en, "zh-CN" }`, 256 UTF-8 bytes each, no ASCII controls). Optional fields:
+
+- `previewCount`: integer 1–10 (default 3); `order`: integer −10000 to 10000.
+- `onAction`: action token matching the group ID syntax.
+- `layout: "inlineList"` permits `maxVisibleRows` from 3 to 8 in half steps
+  and `rowStyle`: `compact`, `collaboration`, `fileChange`, `activity`,
+  `checklist` or `keyValue`. Unknown fields are rejected.
+
 ## 4. contributes
 
 ```ts
 type PluginContributes = {
  commands?: PluginCommandContrib[];
+ contextCards?: PluginContextCardContrib[];
  uiSlots?: PluginUiSlot[];
  agentTools?: PluginAgentToolContrib[];
  skills?: Array<string | PluginSkillContrib>; // relative paths, or metadata overrides

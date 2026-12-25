@@ -68,6 +68,7 @@ test("plugin page disable, re-enable and project scope refresh the runtime befor
   } };
   const scopes = new Map();
   registerPluginIpc({
+    invalidateCardScope(id) { assert.equal(id, record.id); order.push("invalidate"); },
     registrar: { handle(channel, handler) { handlers.set(channel, handler); } },
     getHost: () => host,
     plugins: { async unload() { order.push("unload"); }, async loadFromPath() { order.push("load"); } },
@@ -87,7 +88,7 @@ test("plugin page disable, re-enable and project scope refresh the runtime befor
   order.length = 0;
   const scope = { mode: "projects", projects: ["D:/selected"] };
   await invoke(shared.IPC.invoke.pluginSetScope, { id: record.id, scope });
-  assert.deepEqual(order, ["plugins.setScope", "runtime", "renderer"]);
+  assert.deepEqual(order, ["plugins.setScope", "invalidate", "runtime", "renderer"]);
   assert.deepEqual(activations.at(-1).scope, scope);
   assert.deepEqual(scopes.get(record.id), scope);
 });
@@ -110,6 +111,7 @@ test("voice plugin activation follows catalog, scope and disable even with an ol
   } };
   registerPluginIpc({
     registrar: { handle(channel, handler) { handlers.set(channel, handler); } },
+    invalidateCardScope(id) { assert.equal(id, row.id); },
     getHost: () => host, plugins: { getAgentExtensions: () => [], getLoaded: () => undefined, async unload() {} },
     pluginViews: { closePlugin() {} }, pluginScopes: new Map(), rememberPluginScopes() {},
     logger: { app() {} }, sendToRenderer() {},
@@ -131,4 +133,30 @@ test("voice plugin activation follows catalog, scope and disable even with an ol
   assert.equal(current, undefined);
   await invoke("pluginEnable", row.id);
   assert.equal(current.enabled, true);
+});
+
+test("a late plugin list cannot restore card access after a project scope change", async () => {
+  const handlers = new Map();
+  const scopes = new Map();
+  const row = { id: "example.tasks", enabled: true, status: "ready", scope: { mode: "global" } };
+  const scope = { mode: "projects", projects: ["D:/allowed"] };
+  const result = Promise.withResolvers();
+  const host = { call: method => method === "plugins.list" ? result.promise : Promise.resolve({ plugin: { ...row, scope } }) };
+  const loaded = { ready: true, child: {}, permissions: new Set(["ui.contextCards"]), manifest: { contributes: { contextCards: [{ id: "tasks", title: "Tasks" }] } } };
+  registerPluginIpc({
+    registrar: { handle(channel, handler) { handlers.set(channel, handler); } },
+    getHost: () => host, plugins: { getAgentExtensions: () => [], getLoaded: () => loaded },
+    pluginScopes: scopes, rememberPluginScopes(rows) { for (const entry of rows) scopes.set(entry.id, entry.scope); },
+    invalidateCardScope(id) { assert.equal(id, row.id); }, logger: { app() {} }, sendToRenderer() {},
+    liveVoice: { async setVoicePlugin() {} },
+  });
+  const list = handlers.get(shared.IPC.invoke.pluginList)();
+  await handlers.get(shared.IPC.invoke.pluginSetScope)({ id: row.id, scope });
+  result.resolve({ plugins: [row] });
+  const catalog = await list;
+  assert.deepEqual(scopes.get(row.id), scope);
+  assert.deepEqual(catalog.plugins[0].scope, scope);
+  assert.equal(catalog.plugins[0].hasContextCards, true);
+  loaded.permissions.clear();
+  assert.equal((await handlers.get(shared.IPC.invoke.pluginList)()).plugins[0].hasContextCards, undefined);
 });
