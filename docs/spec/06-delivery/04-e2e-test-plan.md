@@ -18503,6 +18503,9 @@ This scenario requires a dedicated test provider and microphone-capable environm
 
 ### Mobile history and pull gestures
 
+- Hover and focus an overflowing session title in a narrow viewport with
+  motion enabled. The ellipsized label must remain visible after transitions.
+
 - Load a user message with a copied desktop session link, trailing text,
   a code example and a malformed reference. Only the valid link becomes a
   wrapping title with a chat icon. Tap it to open the referenced session

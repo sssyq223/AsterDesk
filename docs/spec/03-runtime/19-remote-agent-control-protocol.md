@@ -1009,6 +1009,9 @@ requests SHOULD pass the previous `nextCursor` as `beforeCursor`; that opaque,
 session-bound physical cursor also advances across empty visible pages.
 `beforeItemId` remains available to older clients.
 
+The mobile session list keeps truncated titles visible on hover and focus
+instead of switching to the desktop scrolling label.
+
 With `projection: "messages"`, the mobile Host adapter requests a 256 KiB
 history budget and 2,048-character tool previews without reconstructing
 context usage. With `projection: "usage"` it returns `contextUsage`, an empty

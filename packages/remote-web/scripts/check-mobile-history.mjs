@@ -48,6 +48,30 @@ export async function checkMobileHistory({call,evaluate,html,directory,settle}) 
   await call('Page.navigate',{url:pathToFileURL(file).href});
   for(let i=0;i<80;i++){if(await evaluate('!!window.historyFixtureReady'))break;await settle()}
   assert.ok(await evaluate('!!window.historyFixtureReady'),'history fixture loaded');
+  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
+  await evaluate(`(()=>{
+    $('#pair').hidden=true;$('#app').hidden=false;sidebarSnapshot={version:1,pinned:[],projects:[],sessions:[]};
+    sessions=[{...session,title:'A long mobile session title '.repeat(6)}];setView('list');renderProjects();
+  })()`);
+  await settle();
+  const title='#sessions .thread-item-title[data-overflow="true"] .thread-item-title-label';
+  const point=await evaluate(`(()=>{const rect=$(${JSON.stringify(title)})?.getBoundingClientRect();return rect&&{x:rect.left+6,y:rect.top+6}})()`);
+  assert.ok(point,'long title overflows the mobile list');
+  await call('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+  await settle();
+  const visible=`(async()=>{const el=$(${JSON.stringify(title)});await Promise.all(el.getAnimations().map(a=>a.finished));return getComputedStyle(el).opacity})()`;
+  assert.ok(await evaluate("!!$('#sessions .thread-item:hover')"),'pointer reached the session row');
+  assert.equal(await evaluate(visible),'1','hover keeps the truncated title visible');
+  await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:0,y:0});
+  await evaluate("$('#sessions [data-session-id]').focus()");
+  await settle();
+  assert.ok(await evaluate("!!$('#sessions .thread-item:focus-within')"),'row has keyboard focus');
+  assert.equal(await evaluate(visible),'1','focus keeps the truncated title visible');
+  await evaluate('document.activeElement.blur();sidebarSnapshot=null');
+  await call('Emulation.setEmulatedMedia',{features:[]});
+  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  console.log(JSON.stringify({sessionTitleHover:true}));
   await evaluate(`(async()=>{
     $('#pair').hidden=true;$('#app').hidden=false;connectionReady=true;ws={readyState:1};sessions=[session];
     mobilePreferences.expandTools=true;await selectSession(session);

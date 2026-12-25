@@ -246,6 +246,7 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 #sessions .thread-item-copy{grid-row:1;display:block;min-width:0;overflow:hidden}
 #sessions .thread-item-title{display:block;font-size:15.5px;font-weight:700;line-height:1.3;color:var(--text)}
 /* 列表里不需要桌面端的悬停跑马灯，触摸端会粘住。 */
+#sessions .thread-item-title-label{opacity:1}
 #sessions .thread-item-title-marquee{display:none}
 #sessions .thread-item-main:after{content:attr(data-meta);grid-row:2;min-width:0;overflow:hidden;white-space:nowrap;
   text-overflow:ellipsis;font-size:12.5px;line-height:1.35;color:var(--muted)}
