@@ -503,3 +503,109 @@ test("background authorization rechecks the originating project, model and sessi
   session = null;
   assert.equal(await visible.allowsPrediction(target), false);
 });
+
+async function candidateFixture(t, permissions = ["composer.suggest"]) {
+  const state = { session: { sessionId: "s" }, revision: 0, now: Date.now(), allowed: true, draft: "" };
+  const bridge = new ComposerSuggestionBridge();
+  const release = bridge.register({
+    read: () => ({ sessionId: "s", revision: state.revision, text: state.draft, references: [], pasting: false }),
+    write: text => { state.draft = text; },
+  });
+  const frames = [];
+  const relay = createComposerSuggestionRelay({
+    getActiveSession: () => state.session,
+    now: () => state.now,
+    canSuggest: async () => state.allowed,
+    sendToRenderer(channel, frame) {
+      frames.push(frame);
+      if (frame.kind === "clear") return bridge.clear(frame);
+      const result = frame.kind === "probe" ? bridge.probe(frame) : bridge.offer(frame);
+      relay.settle({ requestId: frame.requestId, ...result });
+    },
+  });
+  relay.noteTurnStarted("s", "t");
+  const replies = new Map();
+  const { runtime } = makeRuntime(t, {
+    composerTargets: relay.targets, isPluginActiveInProject: () => true,
+    showToast: message => {
+      const { seq, result } = JSON.parse(message);
+      replies.get(seq)?.(result);
+      replies.delete(seq);
+    },
+  });
+  t.after(() => { release(); relay.dispose(); });
+  const id = "demo.candidates";
+  const dir = writePlugin({ id, permissions, main: `exports.onLoad = () => {
+    pi.events.on("session:turnEnded", async ({ seq, op, input }) => {
+      let result;
+      try {
+        result = op === "caps" ? await pi.app.getCapabilities() : { value: await pi.composer[op](input) };
+      } catch (error) { result = { code: error.code }; }
+      await pi.ui.showToast(JSON.stringify({ seq, result }));
+    });
+  };` });
+  await runtime.loadFromPath(dir);
+  let seq = 0;
+  const call = (op, input) => new Promise((resolve, reject) => {
+    const key = ++seq;
+    const timer = setTimeout(() => reject(new Error("Missing plugin reply: " + op)), 5000);
+    replies.set(key, value => { clearTimeout(timer); resolve(value); });
+    runtime.broadcastEvent("session:turnEnded", [{ seq: key, op, input }]);
+  });
+  const probe = async (input = { sessionId: "s", turnId: "t" }) => (await call("getSuggestionTarget", input)).value;
+  const offer = (target, candidates = [" First  line ", "Second", "Second"]) => call("suggestCandidates", { target, candidates });
+  return { id, state, frames, bridge, relay, call, probe, offer };
+}
+
+test("process plugin probes an empty editor and offers a single-use normalized group", async t => {
+  const f = await candidateFixture(t);
+  assert.equal((await f.call("caps")).composerSuggestionCandidates, true);
+  const token = await f.probe();
+  assert.equal(typeof token, "string");
+  assert.equal(f.bridge.get(), null);
+  assert.deepEqual(await f.offer(token), { value: { shown: true } });
+  assert.deepEqual(f.bridge.get().group.candidates, ["First line", "Second"]);
+  assert.equal(f.state.draft, "");
+  assert.equal((await f.offer(token)).value.shown, false);
+  assert.equal(f.frames.filter(frame => frame.kind === "offer").length, 1);
+  assert.equal(f.bridge.cycle(1), true);
+  assert.equal(f.bridge.accept(), true);
+  assert.equal(f.state.draft, "Second");
+  assert.equal(await f.probe(), null);
+});
+
+test("candidates reject missing permission, including the probe", async t => {
+  const f = await candidateFixture(t, []);
+  assert.equal((await f.call("caps")).composerSuggestionCandidates, false);
+  assert.equal((await f.call("getSuggestionTarget", { sessionId: "s", turnId: "t" })).code, "PERMISSION_DENIED");
+  assert.equal((await f.offer("invented")).code, "PERMISSION_DENIED");
+  assert.deepEqual(f.frames.map(frame => frame.kind), ["clear"]);
+});
+
+test("groups fail closed on changes, edits back to empty, and unsupported retention", async t => {
+  const f = await candidateFixture(t);
+  assert.equal(await f.probe({ sessionId: "s", turnId: "old" }), null);
+  assert.equal(await f.probe({ sessionId: "s", turnId: "t", retainForSession: true }), null);
+  for (const change of [() => f.state.revision++, () => { f.state.session = { sessionId: "s" }; },
+    () => { f.state.now += 60_001; }, () => { f.state.allowed = false; }, () => f.relay.clearPlugin(f.id),
+    () => f.relay.noteTurnStarted("s", "next")]) {
+    f.state.allowed = true;
+    const token = await f.probe();
+    assert.equal(typeof token, "string");
+    change();
+    assert.equal((await f.offer(token)).value.shown, false);
+    assert.equal(f.bridge.get(), null);
+  }
+});
+
+test("a target cannot be taken by another plugin or consumed twice in parallel", async t => {
+  const f = await candidateFixture(t);
+  const token = await f.probe();
+  const owner = { pluginId: "other", current: () => true };
+  assert.equal((await f.relay.targets.deliver(owner, token, ["wrong"], 5000)).shown, false);
+  for (const invalid of [[], [""], [false], ["a", "b", "c", "d"]]) {
+    assert.equal((await f.offer(token, invalid)).code, "INVALID_PARAMS");
+  }
+  const results = await Promise.all([f.offer(token), f.offer(token)]);
+  assert.equal(results.filter(r => r.value.shown).length, 1);
+});

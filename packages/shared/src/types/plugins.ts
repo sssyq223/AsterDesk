@@ -118,6 +118,10 @@ export type PluginPermissionReview = {
    */
   addedPermissions: string[];
 };
+
+/** How a contributed view's live instance is shared across conversations. */
+export type PluginViewScope = "global" | "project" | "session";
+
 /**
  * One plugin-contributed work panel view, resolved for the current window.
  *
@@ -138,6 +142,8 @@ export type PluginViewMeta = {
   pluginName: string;
   icon?: string;
   order: number;
+  /** The host resolves an omitted manifest scope to "global". */
+  scope: PluginViewScope;
 };
 
 /** A validated data-only group for the current local session and read generation. */

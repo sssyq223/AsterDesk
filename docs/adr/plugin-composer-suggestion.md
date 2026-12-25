@@ -58,12 +58,29 @@ session. Main rechecks authorization before display. Normal shutdown and cold
 startup preserve it; disabling the feature clears it. Ordinary plugin offers
 keep their bounded lifetime. No transcript or image is copied into this cache.
 
+### Temporary candidate groups
+
+A plugin may need to generate alternatives asynchronously. Checking only for
+an empty draft on arrival misses edits that were erased in the meantime.
+Instead, Main issues a single-use target after a main-window availability
+check. It binds the plugin, visible session snapshot and latest turn for at
+most 60 seconds. The renderer also binds the editor and its edit revision.
+Reserve the target before asynchronous reauthorization. Keep one target per
+plugin and at most 64; refreshing one must not crowd out other live targets.
+
+Reuse `composer.suggest` and the existing reply channel: availability is
+already observable through an ordinary offer, and a probe does not displace
+it. Do not expose draft content or create a general editor subscription.
+Groups share one slot and one expiration time, not the bundled prediction
+cache. Navigation is host-owned; no plugin code runs in the renderer.
+
 ## Consequences
 
 The SDK gains additive permissions and APIs without a database migration or
 changes to ordinary conversation execution. Prediction stays optional and can
-be removed independently of the host composer contract. This port omits
-multi-candidate suggestions, prompt transformation and partial-input completion.
+be removed independently of the host composer contract. This decision does not add
+partial-input completion, cross-session groups or regeneration. Explicit
+[prompt transforms](plugin-composer-transform.md) use a separate grant.
 
 ## Alternatives
 

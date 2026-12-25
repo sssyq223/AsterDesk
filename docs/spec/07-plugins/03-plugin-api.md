@@ -59,11 +59,17 @@ declare const pi: PiPluginHostApi;
 
 ### app
 ```ts
+pi.app.getCapabilities(): Promise<PluginAppCapabilities>
 pi.app.getVersion(): Promise<string>
 pi.app.getLocale(): Promise<string>
 pi.app.getAppearance(): Promise<PluginAppearance>
 pi.app.setTheme(themeId: "system" | "light" | "dark" | `plugin:${string}`): Promise<void>
 ```
+
+`app.getCapabilities` is a process API. `sessionTurnStarted` and
+`sessionUserMessagePersisted` report the effective `session.observe` grant
+and host support, not access to a specific project. Check for the method
+on older hosts and treat missing flags as unavailable. See section 5.
 
 `app.getAppearance` returns the appearance the host is currently showing so a
 plugin (or its panel) can mirror the app's language and color mode exactly:
@@ -547,8 +553,27 @@ pi.composer.suggest(input: {
   shown: false;
   reason: "session-not-visible" | "draft-not-empty" | "stale-turn" | "replaced" | "unsupported"
 }>
+pi.composer.getSuggestionTarget(input: { sessionId: string; turnId: string }): Promise<string | null>
+pi.composer.suggestCandidates(input: {
+  target: string; candidates: readonly string[]; ttlMs?: number
+}): Promise<PluginComposerSuggestResult>
 pi.composer.clearSuggestion(input?: { sessionId?: string }): Promise<{ ok: true }>
 ```
+
+Check `pi.app.getCapabilities().then(c => c.composerSuggestionCandidates)`
+before using candidate groups. Both calls require the effective grant. A probe
+returns an opaque target or null, never draft content. It needs a visible empty
+editor with no attachments, the latest known turn and an active project grant.
+It does not replace the displayed line. The latest target for each plugin is
+single-use and expires within 60 seconds. Recheck visibility, activation and
+turn when delivering. Typing even if erased, paste, composition, changing
+editors, plugin unload, clearing or replacing the suggestion invalidates it.
+
+Accept one to three nonblank strings. Normalize each as below, deduplicate in
+order and show one at a time. Up/Down and arrow buttons cycle multiple choices
+without extending their shared expiry. Tab takes just the selected line; Escape
+drops the entire group. The group is never persisted. Retained targets and
+regeneration are unsupported; do not advertise `composerSessionSuggestions`.
 
 For regular plugins the host folds whitespace to one line, caps text at 200 Unicode characters,
 and clamps TTL to 1,000–600,000 ms (default 120,000 ms). The visible empty
@@ -911,6 +936,7 @@ and the threat model are in [04-plugin-security.md](04-plugin-security.md) §5.1
 
 ### net
 ```ts
+pi.net.getCapabilities(): Promise<PluginNetCapabilities>
 pi.net.fetch(input: {
  url: string
  method?: string
@@ -923,6 +949,11 @@ pi.net.fetch(input: {
  maxBytes?: number
 }): Promise<{ status: number; headers: Record<string, string>; bodyText: string; bodyBase64?: string; finalUrl: string }>
 ```
+
+`net.getCapabilities` reports `fetchRedirectModes` (`follow`, `error`,
+`manual`), `binaryResponseBody` (true) and `maxResponseBodyBytes`
+(16 MiB for base64 responses). This process API makes no network request
+and neither requires nor grants `net.fetch`.
 
 Every request omits ambient Electron session credentials and bypasses the shared
 HTTP cache. Explicit Cookie or Authorization headers remain supported; session
@@ -1214,6 +1245,17 @@ that `pi.bus.subscribe` consumes (`plugin-host-process.mjs`), so an `on`
 handler sees every frame the host delivers to this plugin and nothing else.
 Delivered today:
 
+- `session:turnStarted` — `{ sessionId, turnId }` after durable turn admission,
+  including automation, continuation and approved plans. This does not mean
+  the model ran or the turn succeeded.
+- `session:userMessagePersisted` — `{ sessionId, turnId, messageId }` after a
+  new direct prompt is committed and before dispatch. The optional
+  `session.appendMessage` success field `insertedUserMessageId` is the canonical
+  ID, including collision remaps. No event for missing receipts, failed writes,
+  duplicate appends, edits, collaboration, scheduled runs or control prompts.
+  Both signals are best effort, process-only, require `session.observe` and use
+  the bound session project at delivery. Unknown scopes drop; no replay. The
+  existing `session:turnEnded` contract is unchanged.
 - `bus.message` — a bus delivery, with the `PluginBusMessage` as the single
   argument. `pi.bus.subscribe` is the normal way to receive these; `events.on`
   sees the raw stream of every subscription the plugin holds.
@@ -1267,9 +1309,8 @@ window.pluginBridge.on(event, handler)
 The same bridge serves both plugin surfaces: a detached `ui.panel` window and a
 `contributes.views` surface docked in the work panel (ADR 0104). The channel
 list, the permission gate, and the preload are identical, so one HTML entry
-works in either placement. The only differences are chrome and the view
-`location` below: a docked view has no window-control capsule and no drag band,
-and its `--pi-plugin-titlebar-height` is `0px` rather than `46px`.
+works in either placement. A docked view has no window-control capsule or drag
+band, and its `--pi-plugin-titlebar-height` is `0px` rather than `46px`.
 
 Detached panel pages using the current chrome contract declare
 `<meta name="pi-plugin-chrome" content="v2">` and use the published variable
@@ -1301,6 +1342,31 @@ draw a frame around that silhouette.
   `ui.resizable` defaults to `false` for a widget and `true` for a panel.
 - Nothing else changes: same preload, same `pluginBridge` channels, same
   permission gate, same session partition and egress policy.
+
+### Docked view instances
+
+For each plugin and view ID, `contributes.views[].scope` determines when the
+host reuses a live page, including its scroll position and unsaved form input:
+
+- `global` (default): reuse one page wherever the plugin is active.
+- `project`: share a page across conversations in the same project.
+- `session`: keep a separate page for each local conversation.
+
+For a scoped view, Electron Main resolves the local session and its project
+with `session.get` (`summaryOnly: true`). Without a session, a `project` view
+uses the current workspace. A projectless session does not inherit that
+workspace. Missing or invalid required context blocks the open instead of
+showing another page.
+
+All instances count toward one limit of four live plugin pages. The host
+evicts the least recently used hidden page first. Returning after eviction
+loads a fresh page. Moving or deleting a session discards its session pages;
+deleting a project discards both its project pages and associated session pages.
+
+[View scope](../../adr/plugin-view-scope.md) changes only in-memory page reuse.
+It does not split plugin storage, add bridge calls or permissions, or pass a
+project path or session ID to the plugin through the URL or events. Detached
+`ui.panel` windows and the built-in `pi.browser` tab lifecycle are unchanged.
 
 A docked view may also be given one subject to show. The `location` a work-panel
 tab already carries is delivered to any contributed view — not only

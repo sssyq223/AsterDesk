@@ -93,6 +93,7 @@ export type WorkspaceIpcDependencies = {
   recordPastedClipboardFiles: (files: ComposerPasteFile[]) => void;
   currentWorkspacePath: () => string | null;
   setCurrentWorkspacePath: (path: string | null) => void;
+  releasePluginProject?: (path: string) => void;
   withGitBranch: (workspace: WorkspaceRecord | null) => Promise<unknown>;
   sendToRenderer: (channel: string, payload?: unknown) => void;
   stripWinLongPrefix: (path: string) => string;
@@ -112,6 +113,7 @@ export function registerWorkspaceIpc({
   recordPastedClipboardFiles,
   currentWorkspacePath,
   setCurrentWorkspacePath,
+  releasePluginProject,
   withGitBranch,
   stripWinLongPrefix,
   sendToRenderer,
@@ -503,6 +505,7 @@ export function registerWorkspaceIpc({
       path: projectPath,
     })) as { removed?: boolean; sessionsRemoved?: number };
     const removed = Boolean(result?.removed);
+    if (removed) releasePluginProject?.(projectPath);
     const workspacePath = currentWorkspacePath();
     if (removed && workspacePath && resolve(workspacePath) === projectPath) {
       // Leaving the host bound to a deleted project would re-create it on boot.

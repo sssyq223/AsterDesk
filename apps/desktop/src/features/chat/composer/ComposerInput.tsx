@@ -1,4 +1,6 @@
 import { useLayoutEffect } from "react";
+import { useTranslation } from "react-i18next";
+import { IconArrowDown, IconArrowUp } from "../../../components/icons";
 import { installComposerDeletionGuard } from "./native-deletion";
 import type {
   ClipboardEvent,
@@ -65,7 +67,11 @@ export function ComposerInput({
   onFocus,
   onBlur,
 }: ComposerInputProps) {
+  const { t } = useTranslation();
   const suggestion = useComposerSuggestion(suggestionSource, inputBlocked, pasting);
+  const cycle = (delta: -1 | 1) => {
+    if (suggestion?.cycle(delta)) inputRef.current?.focus({ preventScroll: true });
+  };
   useLayoutEffect(() => {
     const editor = inputRef.current;
     return editor ? installComposerDeletionGuard(editor) : undefined;
@@ -163,9 +169,11 @@ export function ComposerInput({
             }
             // A completion list owns `Tab` and the first `Escape`; the plugin
             // suggestion only acts once neither claims the key.
-            if ((event.key === "Tab" || event.key === "Escape") && suggestion) {
+            if ((event.key === "Tab" || event.key === "Escape" ||
+                event.key === "ArrowUp" || event.key === "ArrowDown") && suggestion) {
               const action = composerSuggestionKeyAction(event, {
                 suggestion: true,
+                candidateCount: suggestion.count,
                 completionItems: composerAc.hasItems,
                 completionOpen: composerAc.open,
               });
@@ -173,7 +181,8 @@ export function ComposerInput({
               event.preventDefault();
               event.stopPropagation();
               if (action === "accept") suggestion.accept();
-              else suggestion.dismiss();
+              else if (action === "dismiss") suggestion.dismiss();
+              else cycle(action === "previous" ? -1 : 1);
               return;
             }
             if (
@@ -209,6 +218,19 @@ export function ComposerInput({
           {suggestion ? [suggestion.text, suggestion.hint].join(" ") : null}
         </span>
       </div>
+      {suggestion && suggestion.count > 1 && !value && (
+        <div className="composer-suggestion-controls" onMouseDown={event => event.preventDefault()}>
+          <button type="button" aria-keyshortcuts="ArrowUp" aria-label={t("askTool.previousCandidate")}
+            onClick={() => cycle(-1)}>
+            <IconArrowUp size={14} aria-hidden="true" />
+          </button>
+          <span aria-hidden="true">{suggestion.index + 1}/{suggestion.count}</span>
+          <button type="button" aria-keyshortcuts="ArrowDown" aria-label={t("askTool.nextCandidate")}
+            onClick={() => cycle(1)}>
+            <IconArrowDown size={14} aria-hidden="true" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

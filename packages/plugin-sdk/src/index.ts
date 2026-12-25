@@ -418,6 +418,40 @@ export type PluginComposerSuggestResult =
  */
 export type PluginComposerClearSuggestionInput = { readonly sessionId?: string };
 
+/** An eligible empty editor, not access to its draft. */
+export type PluginComposerSuggestionTargetInput = {
+  readonly sessionId: string;
+  readonly turnId: string;
+};
+export type PluginComposerSuggestCandidatesInput = {
+  readonly target: string;
+  /** One to three choices; whitespace and length follow the single-line API. */
+  readonly candidates: readonly string[];
+  readonly ttlMs?: number;
+};
+
+/** Process-only, permission-filtered host signals. No transcript or project path. */
+export type PluginSessionTurnStarted = { sessionId: string; turnId: string };
+export type PluginSessionUserMessagePersisted = PluginSessionTurnStarted & { messageId: string };
+export type PluginObservedSessionEvents = {
+  "session:turnStarted": PluginSessionTurnStarted;
+  "session:userMessagePersisted": PluginSessionUserMessagePersisted;
+};
+
+export type PluginAppCapabilities = {
+  sessionTurnStarted?: boolean;
+  sessionUserMessagePersisted?: boolean;
+  composerSuggestionCandidates?: boolean;
+  composerSessionSuggestions?: boolean;
+  sessionOpenActivatesWindow?: boolean;
+};
+
+export type PluginNetCapabilities = {
+  fetchRedirectModes: ("follow" | "error" | "manual")[];
+  binaryResponseBody?: true;
+  maxResponseBodyBytes?: number;
+};
+
 export type PluginActiveSession = { sessionId: string; modelKey?: string };
 /** Resolve a plugin label using the active AsterDesk locale. */
 export function resolvePluginLocalizedString(
@@ -694,6 +728,9 @@ export const PLUGIN_VIEW_ICONS = [
 
 export type PluginViewIcon = (typeof PLUGIN_VIEW_ICONS)[number];
 
+export const PLUGIN_VIEW_SCOPES = ["global", "project", "session"] as const;
+export type PluginViewScope = (typeof PLUGIN_VIEW_SCOPES)[number];
+
 /**
  * One surface the plugin docks inside the host's work panel.
  *
@@ -712,6 +749,11 @@ export type PluginViewContrib = {
   entry: string;
   /** Ascending sort key within the plugin-views menu group. Defaults to 0. */
   order?: number;
+  /**
+   * Share one live page across the app ("global", the default), within each
+   * project ("project"), or only within one conversation ("session").
+   */
+  scope?: PluginViewScope;
 };
 
 export type PluginCommand = {
@@ -1101,6 +1143,7 @@ export type PluginThemeSummary = {
 
 export type PluginHostApi = {
   app: {
+    getCapabilities: () => Promise<PluginAppCapabilities>;
     getVersion: () => Promise<string>;
     /** Active app language. Plugin-owned UI localizes from this (ADR 0280). */
     getLocale: () => Promise<string>;
@@ -1167,6 +1210,10 @@ export type PluginHostApi = {
      * a new turn, this plugin unloading, a renderer reload, or a window close.
      */
     suggest: (input: PluginComposerSuggestInput) => Promise<PluginComposerSuggestResult>;
+    /** Ask for a single-use target, valid for at most 60 seconds. */
+    getSuggestionTarget: (input: PluginComposerSuggestionTargetInput) => Promise<string | null>;
+    /** Choosing a candidate fills the editor without sending. */
+    suggestCandidates: (input: PluginComposerSuggestCandidatesInput) => Promise<PluginComposerSuggestResult>;
     /** Drop this plugin's suggestion; nothing is shown when it is already gone. */
     clearSuggestion: (input?: PluginComposerClearSuggestionInput) => Promise<{ ok: true }>;
   };
@@ -1361,6 +1408,7 @@ export type PluginHostApi = {
     cdp: (input: { method: string; params?: unknown }) => Promise<unknown>;
   };
   net: {
+    getCapabilities: () => Promise<PluginNetCapabilities>;
     fetch: (input: PluginNetFetchInput) => Promise<PluginNetFetchResult>;
     /**
      * Real-time bidirectional sockets (`net.websocket`). A connect is confined
@@ -1374,8 +1422,14 @@ export type PluginHostApi = {
     };
   };
   events: {
-    on: (event: string, handler: (...args: unknown[]) => void) => void;
-    off: (event: string, handler: (...args: unknown[]) => void) => void;
+    on: {
+      <K extends keyof PluginObservedSessionEvents>(event: K, handler: (payload: PluginObservedSessionEvents[K]) => void): void;
+      (event: string, handler: (...args: unknown[]) => void): void;
+    };
+    off: {
+      <K extends keyof PluginObservedSessionEvents>(event: K, handler: (payload: PluginObservedSessionEvents[K]) => void): void;
+      (event: string, handler: (...args: unknown[]) => void): void;
+    };
   };
 };
 
@@ -1420,6 +1474,7 @@ export const PLUGIN_PERMISSIONS = [
   "session.import",
   "composer.suggest",
   "composer.transform",
+  "session.observe",
   "session.read.all",
   "session.read.own",
   "session.update.own",
@@ -1990,6 +2045,9 @@ export function validateContributions(
     if (entryError) return entryError;
     if (view.order !== undefined && !Number.isFinite(view.order)) {
       return `view "${view.id}" order must be a number`;
+    }
+    if (view.scope !== undefined && !PLUGIN_VIEW_SCOPES.includes(view.scope)) {
+      return `view "${view.id}" scope must be one of: ${PLUGIN_VIEW_SCOPES.join(", ")}`;
     }
     // `icon` is intentionally unchecked: an unknown token degrades to a letter
     // tile, so rejecting one would break a plugin over a cosmetic detail.

@@ -16,6 +16,8 @@ use admission::RequestState;
 #[cfg(test)]
 mod admission_tests;
 #[cfg(test)]
+mod append_message_tests;
+#[cfg(test)]
 mod exec_read_tests;
 mod exec_reads;
 mod project_remove;
@@ -2716,14 +2718,15 @@ async fn dispatch_request(
                     .ok_or_else(|| rpc_err(1002, "message required", "INVALID_PARAMS"))?,
             )
             .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
-            let turn_id = params
-                .get("turnId")
-                .and_then(|v| v.as_str())
-                .map(str::to_string);
+            let turn_id = params.get("turnId").and_then(Value::as_str);
             let st = state.lock().await;
-            sessions::append_message(&st.db, session_id, &message, turn_id.as_deref())
-                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
-            Ok(json!({ "ok": true }))
+            let inserted =
+                sessions::append_message_with_receipt(&st.db, session_id, &message, turn_id)
+                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            Ok(match inserted {
+                Some(id) => json!({ "ok": true, "insertedUserMessageId": id }),
+                None => json!({ "ok": true }),
+            })
         }
         "session.saveInflightMessage" => {
             let session_id = params

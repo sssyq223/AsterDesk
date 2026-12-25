@@ -209,6 +209,26 @@ app.whenReady().then(async()=>{
  await assertPainted(agent,[100,140,33],'agent-second-url');
  check('selecting the agent tab reuses the same live guest',browserPane.getWebContents().id===agentId);
  host.disposeGuest();check('Host cleanup releases real guests',workPanelSurfaces.snapshot().guests.length===0);
+ // Real scoped pages retain independent document state in one plugin partition.
+ const scopedPage=async sessionId=>{
+   const instance='session:'+sessionId;
+   plugins.open({pluginId:'fixture',viewId:'panel',locale:'en',theme:'light',htmlPath:join(root,'fixtures','plugin.html'),netDomains:[],instance,context:{scope:'session',sessionId,projectPath:null}});
+   plugins.setVisible('fixture','panel',true,{sessionId,tabId:'one'},instance);
+   const page=plugins.views.get('fixture/panel#'+instance);
+   const guest=await page.view.ready;
+   if(!page.loaded)await new Promise(resolve=>guest.once('did-finish-load',resolve));
+   return guest;
+ };
+ const firstPage=await scopedPage('A');
+ await firstPage.executeJavaScript('document.querySelector("#field").value="private-A"');
+ const secondPage=await scopedPage('B');
+ check('session pages have independent form state',firstPage.id!==secondPage.id&&await secondPage.executeJavaScript('document.querySelector("#field").value')==='initial');
+ check('scope does not change the storage partition or entry URL',firstPage.session===secondPage.session&&new URL(secondPage.getURL()).search==='');
+ const restored=await scopedPage('A');
+ check('returning to a session restores its document',restored.id===firstPage.id&&await restored.executeJavaScript('document.querySelector("#field").value')==='private-A');
+ plugins.closeContext({sessionId:'A'});
+ check('session teardown keeps siblings alive',!plugins.has('fixture','panel','session:A')&&plugins.has('fixture','panel','session:B'));
+ plugins.dispose();
  done(0);
 }).catch(e=>{result.error=String(e.stack);done(1)});
 `;

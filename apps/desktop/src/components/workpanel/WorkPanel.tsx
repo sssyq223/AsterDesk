@@ -28,6 +28,7 @@ import {
   toolWorkPanelTab,
 } from "../../lib/work-panel-tabs";
 import { pluginViewIcon, pluginViewInitial } from "../../lib/plugin-view-icons";
+import { pluginViewPageKey } from "../../lib/plugin-view-context";
 import { useAppStore } from "../../stores/app-store";
 import type { WorkPanelTab } from "../../stores/app-store";
 import { cx } from "../ui";
@@ -842,6 +843,8 @@ export function WorkPanel({
     activeTab?.kind === "plugin"
       ? pluginViews.find((view) => view.ref === activeTab.resource)
       : undefined;
+  const scope = browserTabActive ? "global" : activePluginView?.scope;
+  const pageKey = useAppStore((s) => pluginViewPageKey(scope, activeSessionId, s));
   const activeLabel = activeTab
     ? tabLabel(
         activeTab,
@@ -1123,6 +1126,8 @@ export function WorkPanel({
                     viewId={ref.viewId}
                     title={activeLabel}
                     icon={activePluginView?.icon}
+                    scope={scope}
+                    pageKey={pageKey}
                     sessionId={activeSessionId ?? undefined}
                     tabId={activeTab.id}
                     location={activeTab.location}

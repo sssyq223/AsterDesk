@@ -3,6 +3,14 @@ import type { PluginNetFetchInput, PluginNetFetchResult } from "@asterdesk/plugi
 export type PluginFetchTransport = (url: string, init: RequestInit) => Promise<Response>;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const MAX_BINARY_BYTES = 16 * 1024 * 1024;
+
+export function pluginNetCapabilities(): import("@asterdesk/plugin-sdk").PluginNetCapabilities {
+  return {
+    fetchRedirectModes: ["follow", "error", "manual"],
+    binaryResponseBody: true,
+    maxResponseBodyBytes: MAX_BINARY_BYTES,
+  };
+}
 const PRIVATE_HEADERS = ["cookie", "cookie2", "authorization", "proxy-authorization"];
 const BODY_HEADERS = ["content-encoding", "content-language", "content-location", "content-type", "content-length", "transfer-encoding"];
 

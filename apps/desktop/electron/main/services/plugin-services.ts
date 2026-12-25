@@ -1,3 +1,5 @@
+import { sessionObservationScope } from "../plugin-session-observation";
+import type { PluginSessionUserMessagePersisted } from "@asterdesk/plugin-sdk";
 import { createVisibleSession } from "./visible-session";
 import { createComposerSuggestionRelay } from "./composer-suggestion";
 import { dialog, globalShortcut, shell, type BrowserWindow } from "electron";
@@ -627,11 +629,20 @@ export function createPluginServices({
   const composerSuggestion = createComposerSuggestionRelay({
     sendToRenderer,
     getActiveSession: visibleSession.snapshot,
+    canSuggest: async (id) => pluginScopes.has(id) && !!await visibleSession.getActive(id) && pluginScopes.has(id),
     canRestorePrediction: () => plugins.canRestorePrediction(),
     log: (message, data) => logger.app("plugin", "warn", message, { data }),
   });
   const [builtinRoot] = resolveBuiltinPluginsDirs();
+  const onTurnStarted = (sessionId: string, turnId: string) => {
+    composerSuggestion.noteTurnStarted(sessionId, turnId);
+    plugins.broadcastEvent("session:turnStarted", [{ sessionId, turnId }]);
+  };
+  const observePersistedUserMessage = (payload: PluginSessionUserMessagePersisted) => {
+    plugins.broadcastEvent("session:userMessagePersisted", [payload]);
+  };
   plugins.setServices({
+    canObserveSession: sessionObservationScope(sessionProjects, pluginScopes),
     visibleSession,
     predictionTarget: composerSuggestion.predictionTarget,
     tabPredictionPath: builtinRoot ? join(builtinRoot, "pi.tab-prediction") : undefined,
@@ -643,6 +654,7 @@ export function createPluginServices({
     },
     isPluginActiveInProject: (pluginId) =>
       isActiveInProject({ enabled: true, scope: pluginScopes.get(pluginId) }, getWorkspacePath()),
+    composerTargets: composerSuggestion.targets,
     suggestComposer: async (offer) => {
       // Only the bundled path can emit a persistent offer. Its session and
       // project have just been authorized by the runtime, not by the visible tab.
@@ -720,6 +732,8 @@ export function createPluginServices({
     pluginScopes,
     sessionProjects,
     emitBrowserState,
+    onTurnStarted,
+    observePersistedUserMessage,
     announceTurnEnded,
     pluginPanels,
     pluginViews,

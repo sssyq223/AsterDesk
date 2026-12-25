@@ -8,7 +8,7 @@
  *
  * Pure, so the ordering is tested without a DOM.
  */
-export type ComposerSuggestionKeyAction = "accept" | "dismiss";
+export type ComposerSuggestionKeyAction = "accept" | "dismiss" | "previous" | "next";
 
 export type ComposerSuggestionKeyEvent = {
   readonly key: string;
@@ -21,6 +21,7 @@ export type ComposerSuggestionKeyEvent = {
 export type ComposerSuggestionKeyState = {
   /** A suggestion is on screen. */
   readonly suggestion: boolean;
+  readonly candidateCount?: number;
   /** The completion list has items, so `Tab` belongs to it. */
   readonly completionItems: boolean;
   /** A completion list is open, so the first `Escape` closes it. */
@@ -39,6 +40,11 @@ export function composerSuggestionKeyAction(
     if (state.completionOpen) return null;
     return plain ? "dismiss" : null;
   }
-  if (event.key !== "Tab" || !plain) return null;
-  return event.shiftKey ? null : "accept";
+  if (!plain || event.shiftKey) return null;
+  if (event.key === "Tab") return "accept";
+  if (!state.completionOpen && (state.candidateCount ?? 0) > 1) {
+    if (event.key === "ArrowUp") return "previous";
+    if (event.key === "ArrowDown") return "next";
+  }
+  return null;
 }

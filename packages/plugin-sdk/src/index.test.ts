@@ -320,6 +320,28 @@ describe("validateContributions", () => {
 describe("contributes.views", () => {
   const view = { id: "changes", title: "Changes", entry: "views/changes.html" };
 
+  it("preserves explicit scopes without adding a scope to legacy views", () => {
+    const views = [
+      view,
+      ...["global", "project", "session"].map((scope) => ({ ...view, id: scope, scope })),
+    ];
+    const result = validateManifest({ ...base, permissions: ["ui.view"], contributes: { views } });
+    expect(result.ok).toBe(true);
+    expect(result.manifest?.contributes?.views).toStrictEqual(views);
+  });
+
+  it("rejects unknown and non-string view scopes", () => {
+    for (const scope of ["workspace", "", null, false, 1, {}, ["project"]]) {
+      const result = validateManifest({
+        ...base,
+        permissions: ["ui.view"],
+        contributes: { views: [{ ...view, scope }] },
+      });
+      expect(result.ok).toBe(false);
+      expect(result.error).toMatch(/view "changes" scope/);
+    }
+  });
+
   it("accepts plain and localized titles, icons, and order", () => {
     expect(
       validateContributions({
@@ -611,6 +633,7 @@ describe("PLUGIN_PERMISSIONS", () => {
       "models.list",
       "project.create",
       "composer.suggest",
+      "session.observe",
       "session.read.all",
       "session.read",
       "usage.read",

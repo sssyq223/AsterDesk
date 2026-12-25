@@ -1535,6 +1535,47 @@ fn window_appearance_requires_permission_and_a_hex_colour() {
 }
 
 #[test]
+fn view_contributions_preserve_optional_scopes() {
+    let dir = tempdir().unwrap();
+    let contributes = json!({ "views": [
+        { "id": "legacy", "title": "Legacy", "entry": "view.html" },
+        { "id": "app", "title": "App", "entry": "view.html", "scope": "global" },
+        { "id": "files", "title": "Files", "entry": "view.html", "scope": "project" },
+        { "id": "chat", "title": "Chat", "entry": "view.html", "scope": "session" }
+    ] });
+    write_plugin(
+        dir.path(),
+        capability_manifest(contributes.clone(), json!(["ui.view"])),
+        &[("view.html", "<html></html>")],
+    );
+    let loaded = PluginManager::read_manifest(dir.path()).unwrap();
+    assert_eq!(loaded.contributes, Some(contributes));
+}
+
+#[test]
+fn view_contributions_reject_invalid_scopes() {
+    let dir = tempdir().unwrap();
+    for scope in [
+        json!("workspace"),
+        json!(null),
+        json!(false),
+        json!(1),
+        json!({}),
+        json!(["project"]),
+    ] {
+        let contributes = json!({ "views": [
+            { "id": "files", "title": "Files", "entry": "view.html", "scope": scope }
+        ] });
+        write_plugin(
+            dir.path(),
+            capability_manifest(contributes, json!(["ui.view"])),
+            &[("view.html", "<html></html>")],
+        );
+        assert!(read_manifest_err(dir.path()).contains("view files scope"));
+    }
+}
+
+#[test]
 fn view_contributions_require_permission_and_an_existing_entry() {
     let dir = tempdir().unwrap();
     let view = |extra: Value| json!({ "views": [extra] });

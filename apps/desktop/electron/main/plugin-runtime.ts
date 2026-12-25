@@ -14,7 +14,8 @@ import { open as openFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { currentAgentAccent, currentAgentCursor } from "./agent-accent";
-import { fetchPluginNetwork, type PluginFetchTransport } from "./plugin-net-fetch";
+import { fetchPluginNetwork, pluginNetCapabilities, type PluginFetchTransport } from "./plugin-net-fetch";
+import { observedSessionPayload } from "./plugin-session-observation";
 import {
   busTopicAllowed,
   isDeniedFsPath,
@@ -302,6 +303,7 @@ export type PluginHostServices = DesktopSessionScopeServices & {
   agentExtensionsChanged?: () => void;
   refreshContextCard?: (loaded: LoadedPlugin, id: unknown, sessionId: unknown) => void;
   getLocale?: () => string;
+  canObserveSession?: (pluginId: string, sessionId: string) => boolean;
   getAppVersion?: () => string;
   /**
    * The appearance the host is currently showing (palette, language, active
@@ -462,6 +464,7 @@ export type PluginHostServices = DesktopSessionScopeServices & {
    * says whether it went on screen, because only it knows the draft.
    */
   suggestComposer?: (offer: ComposerSuggestionOffer) => Promise<ComposerSuggestionOutcome>;
+  composerTargets?: Pick<import("./services/composer-suggestion").ComposerSuggestionRelay["targets"], "probe" | "deliver">;
   /** `pi.composer.clearSuggestion`: drop this plugin's own line. */
   clearComposerSuggestion?: (pluginId: string, sessionId?: string) => void;
   visibleSession?: import("./services/visible-session").VisibleSession;
@@ -486,6 +489,7 @@ export type PluginHostServices = DesktopSessionScopeServices & {
 
 /** Host APIs a plugin process may reach. Anything else does not exist (spec 04 §2). */
 const HOST_API_ALLOWLIST = new Set([
+  "app.getCapabilities",
   "app.getVersion",
   "app.getLocale",
   "app.getAppearance",
@@ -527,6 +531,7 @@ const HOST_API_ALLOWLIST = new Set([
   "clipboard.writeText",
   "clipboard.getHistory",
   "shell.openExternal",
+  "net.getCapabilities",
   "net.fetch",
   "bus.publish",
   "bus.subscribe",
@@ -560,6 +565,8 @@ const HOST_API_ALLOWLIST = new Set([
   "browser.automation",
   "models.list",
   "composer.suggest",
+  "composer.getSuggestionTarget",
+  "composer.suggestCandidates",
   "composer.clearSuggestion",
   "session.getActive",
   "session.getLlmContext",
@@ -1847,11 +1854,13 @@ export class PluginRuntime {
   }
 
   /**
-   * Push a one-way host event to every loaded plugin process. Panel pages
-   * receive the same names through `pluginBridge.on`; this is the process
-   * half (spec 07 §5).
+   * Push a one-way process event. Observations are process-only and checked
+   * here so even a generic broadcast cannot bypass the grant or project gate.
    */
   broadcastEvent(event: string, args: unknown[] = []): void {
+    const observed = event === "session:turnStarted" || event === "session:userMessagePersisted";
+    const payload = observed ? observedSessionPayload(event, args[0]) : null;
+    if (observed && !payload) return;
     if (event === "session:turnEnded") {
       const payload = args[0] as { sessionId?: unknown; turnId?: unknown } | undefined;
       if (typeof payload?.sessionId === "string" && typeof payload?.turnId === "string") {
@@ -1866,7 +1875,9 @@ export class PluginRuntime {
           const turn = args[0] as { sessionId?: string; turnId?: string } | undefined;
           if (!turn?.sessionId || !turn.turnId || !this.services.predictionTarget?.(turn.sessionId, turn.turnId)) continue;
         }
-        loaded.child?.postMessage({ t: "event", event, args });
+        if (payload && (!loaded.ready || loaded.disposing || !loaded.permissions.has("session.observe") ||
+          !this.services.canObserveSession?.(loaded.manifest.id, payload.sessionId))) continue;
+        loaded.child?.postMessage({ t: "event", event, args: payload ? [payload] : args });
       } catch (error) {
         // One unreachable recipient must not starve the rest of the fan-out. The
         // event is one-way: whoever is live still receives it.
@@ -4964,6 +4975,16 @@ export class PluginRuntime {
     throw apiError("UNSUPPORTED", `host api not available: ${api}`);
   }
 
+  private candidateAccess(loaded: LoadedPlugin) {
+    this.assertPermission(loaded, "composer.suggest");
+    const targets = this.services.composerTargets;
+    if (!targets) throw apiError("UNSUPPORTED", "composer candidates are unavailable");
+    const pluginId = loaded.manifest.id;
+    const current = () => this.getLoaded(pluginId) === loaded && !loaded.disposing &&
+      loaded.permissions.has("composer.suggest") && !!this.services.isPluginActiveInProject?.(pluginId);
+    return { targets, owner: { pluginId, current } };
+  }
+
   /**
    * `pi.composer.suggest`: one line into the composer of the session the user
    * is looking at (`composer.suggest`, ADR plugin-composer-suggestion).
@@ -5059,6 +5080,13 @@ export class PluginRuntime {
 
     return {
       app: {
+        getCapabilities: async (): Promise<import("@asterdesk/plugin-sdk").PluginAppCapabilities> => {
+          const observe = loaded.permissions.has("session.observe") && !!this.services.canObserveSession;
+          return {
+            sessionTurnStarted: observe, sessionUserMessagePersisted: observe,
+            ...(this.services.composerTargets ? { composerSuggestionCandidates: loaded.permissions.has("composer.suggest") } : {}),
+          };
+        },
         getVersion: async () => this.services.getAppVersion?.() ?? "0.2.1",
         getLocale: async () => this.services.getLocale?.() ?? "en",
         getAppearance: async () =>
@@ -5320,6 +5348,28 @@ export class PluginRuntime {
          * One dismissible line in the placeholder layer of the composer the
          * user is looking at (`composer.suggest`, ADR plugin-composer-suggestion).
          */
+        getSuggestionTarget: async (input: unknown) => {
+          const { targets, owner } = this.candidateAccess(loaded);
+          const raw = (input ?? {}) as Record<string, unknown>;
+          if (raw.retainForSession || raw.replaceRequestId !== undefined) return null;
+          const session = typeof raw.sessionId === "string" ? raw.sessionId.trim() : "";
+          const turn = typeof raw.turnId === "string" ? raw.turnId.trim() : "";
+          if (!session || !turn || session.length > MAX_SESSION_ID_CHARS || turn.length > MAX_SESSION_ID_CHARS) {
+            throw apiError("INVALID_PARAMS", "sessionId and turnId are required");
+          }
+          return targets.probe(owner, session, turn);
+        },
+        suggestCandidates: async (input: unknown) => {
+          const { targets, owner } = this.candidateAccess(loaded);
+          const { target, candidates, ttlMs } = (input ?? {}) as Record<string, unknown>;
+          if (typeof target !== "string" || !target.trim() || target.length > MAX_SESSION_ID_CHARS ||
+              !Array.isArray(candidates) || !candidates.length || candidates.length > 3) {
+            throw apiError("INVALID_PARAMS", "provide a target and one to three candidates");
+          }
+          const lines = [...new Set(candidates.map(composerSuggestionText))];
+          if (lines.some(line => !line)) throw apiError("INVALID_PARAMS", "candidate text must not be empty");
+          return targets.deliver(owner, target, lines, composerSuggestionTtl(ttlMs));
+        },
         suggest: async (input?: PluginComposerSuggestInput) =>
           this.suggestComposer(loaded, input),
         clearSuggestion: async (input?: PluginComposerClearSuggestionInput) =>
@@ -5980,6 +6030,7 @@ export class PluginRuntime {
         closeOutput: async () => this.refuseAudio(loaded, "audio.closeOutput"),
       },
       net: {
+        getCapabilities: async () => pluginNetCapabilities(),
         fetch: async (input: PluginNetFetchInput) => {
           this.assertPermission(loaded, "net.fetch");
           const result = await fetchPluginNetwork(

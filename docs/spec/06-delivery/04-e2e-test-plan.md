@@ -4285,6 +4285,32 @@ on the required platform, retain its status and identify validation still needed
 - **Milestone**: M4
 - **Status**: Draft
 
+#### UP-COMPOSER-CANDIDATES: Temporary alternatives
+
+- Grant only `composer.suggest`. Probe the visible latest turn. A probe does
+  not replace an existing suggestion or disclose the draft. Without the grant,
+  both calls fail and the capability is unavailable.
+- Offer three lines. Cycle with arrows and buttons, check wraparound and Tab
+  into an editable draft without sending. Escape drops the group. A single
+  choice leaves history navigation alone. IME and autocomplete take priority.
+- Repeat after edits erased back to empty, paste, attachment, turn change,
+  switching away and back, expiry or unload. Late or replayed offers must not
+  appear. Verify the bundled prediction cache and image behavior separately.
+- Automation: `plugin-composer-suggestion.test.mjs` (child process),
+  `composer-suggestion-relay.test.mjs` (scope races and teardown) and
+  `composer-suggestion-state.test.mjs` (Electron editor interaction).
+
+#### UP-SESSION-OBSERVE: Scope and direct input receipts
+
+Load a process plugin with `session.observe` limited to project A. Query app
+and network capabilities without fetching. Send a prompt in A: receive start,
+then the canonical saved ID, no text or paths. Repeat in B and after revocation:
+no observation. The existing terminal event still arrives. Retry an existing
+row, replace history, invoke through control, run scheduled work and simulate a
+failed append: none should announce a new direct message. Test an older receipt
+without the new field and a collision remapped by persistence. Confirm no panel
+receives either signal and observer failures do not block normal dispatch.
+
 #### UP-THEME-CONTEXT: Composer occupancy for theme CSS
 
 1. Apply a theme with a composer decoration using `var(--pi-context-used-ratio, 0)`.
@@ -9795,6 +9821,43 @@ Remote/native sessions and subframes must not trigger provider reads.
   grouping, isolation parity, scope filtering, lifecycle teardown),
   `packages/plugin-sdk` and host-core manifest validation; the desktop journey
   is Draft (run only in a capable environment when this surface changes)
+
+#### E2E-PLUGIN-view-scope: Docked pages follow their declared scope
+
+- **Preconditions**: Use disposable local projects A and B with chats A1, A2
+  and B1. Enable a development plugin in both projects with `ui.view` and
+  four views: omitted scope, `global`, `project` and `session`. Each page
+  displays a fresh load marker and an input it never saves.
+- **Steps**:
+  1. For each view in turn, type in A1, then open the same view in A2, B1
+     and A1 without closing tabs. Both global variants share the input in
+     all three chats. The project view shares it only in A1 and A2. The
+     session view shows it only in A1. Check the original marker on return.
+  2. With workspace A but no session, open the project view and verify A's
+     page is reused; the session view must not open. Try a projectless chat
+     and then no workspace or session: neither opens a project page. A stale
+     session ID must not fall back to the workspace or a global page.
+  3. Start with an empty view cache. Open the global view, project A, then
+     session views A1 and A2. Revisit global, then open project B. Verify
+     only four pages remain, global retains its marker and project A reloads
+     on return as the least recently used hidden page.
+  4. Reopen the session view in A1 and type a new value. Move A1 to B and
+     confirm its session page starts fresh. Delete A1 and verify its page
+     is released. Open both scoped views in B1, delete B and
+     verify both pages are released without evicting an unrelated A page.
+  5. Check that switching contexts adds no project path or session ID to the
+     entry URL or plugin events and keeps the same plugin storage partition.
+     Verify browser tab navigation and a separately granted detached panel
+     still work. Reject manifests with `scope: "workspace"` or missing `ui.view`.
+- **Expected**: Only live page reuse changes. The plugin needs no additional
+  permission for scoped views and cannot bypass its activation scope.
+- **Specs linked**: [Manifest](../07-plugins/02-plugin-manifest-schema.md),
+  [API](../07-plugins/03-plugin-api.md#docked-view-instances),
+  [Permissions](../07-plugins/13-plugin-permissions-matrix.md),
+  [View scope ADR](../../adr/plugin-view-scope.md)
+- **Acceptance**: G (plugins), Security, Quality
+- **Milestone**: M6+
+- **Status**: Draft
 
 #### E2E-153: The vendored file manager replaces the built-in Files tool
 

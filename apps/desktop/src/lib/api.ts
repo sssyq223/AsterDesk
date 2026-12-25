@@ -1365,8 +1365,8 @@ export const api = {
     viewId: string,
     extra?: { sessionId?: string; tabId?: string; location?: string },
   ) => invoke(IPC.invoke.pluginViewOpen, { pluginId, viewId, ...extra }),
-  pluginViewClose: (pluginId: string, viewId: string, tabId?: string) =>
-    invoke(IPC.invoke.pluginViewClose, { pluginId, viewId, tabId }),
+  pluginViewClose: (pluginId: string, viewId: string, tabId?: string, sessionId?: string) =>
+    invoke(IPC.invoke.pluginViewClose, { pluginId, viewId, tabId, sessionId }),
   pluginViewSetBounds: (bounds: {
     x: number;
     y: number;
@@ -1759,6 +1759,8 @@ export const api = {
       event:
         | {
             kind: "offer";
+            probeId?: string;
+            candidates?: string[];
             requestId: string;
             pluginId: string;
             sessionId: string;
@@ -1767,6 +1769,7 @@ export const api = {
             text: string;
             expiresAt: number | null;
           }
+        | { kind: "probe"; requestId: string; pluginId: string; sessionId: string; turnId: string }
         | { kind: "clear"; pluginId?: string; sessionId?: string },
     ) => void,
   ) => {
@@ -1781,6 +1784,8 @@ export const api = {
         modelKey?: unknown;
         text?: unknown;
         expiresAt?: unknown;
+        probeId?: unknown;
+        candidates?: unknown;
       };
       if (event?.kind === "clear") {
         listener({
@@ -1795,17 +1800,34 @@ export const api = {
         return;
       }
       if (
-        event?.kind !== "offer" ||
+        (event?.kind !== "offer" && event?.kind !== "probe") ||
         typeof event.requestId !== "string" ||
         typeof event.pluginId !== "string" ||
         typeof event.sessionId !== "string" ||
-        typeof event.text !== "string" ||
-        (typeof event.expiresAt !== "number" && event.expiresAt !== null)
+        !event.requestId || !event.pluginId || !event.sessionId
       ) {
         return;
       }
+      if (event.kind === "probe") {
+        if (typeof event.turnId === "string" && event.turnId) {
+          listener({ kind: "probe", requestId: event.requestId, pluginId: event.pluginId,
+            sessionId: event.sessionId, turnId: event.turnId });
+        }
+        return;
+      }
+      if (typeof event.text !== "string" ||
+          (event.expiresAt !== null && (typeof event.expiresAt !== "number" || !Number.isFinite(event.expiresAt)))) return;
+      let group: { probeId: string; candidates: string[] } | undefined;
+      if (event.probeId !== undefined || event.candidates !== undefined) {
+        const { probeId, candidates } = event;
+        if (typeof probeId !== "string" || !probeId || typeof event.turnId !== "string" || !event.turnId ||
+            event.expiresAt === null || !Array.isArray(candidates) || !candidates.length || candidates.length > 3 ||
+            candidates[0] !== event.text || candidates.some(line => typeof line !== "string" || !line.trim())) return;
+        group = { probeId, candidates };
+      }
       listener({
         kind: "offer",
+        ...group,
         requestId: event.requestId,
         pluginId: event.pluginId,
         sessionId: event.sessionId,

@@ -12,6 +12,18 @@
   and keeps settled turns in place while loading earlier steps. In LAN mode,
   locally queued images retain small previews across same-tab reloads.
 
+- Plugins can now keep work panel inputs and scroll positions separate by
+  project or conversation. Existing views stay shared by default. This does
+  not change plugin storage or require new permissions.
+
+- Plugins with `composer.suggest` can offer up to three alternatives in an
+  empty visible composer. Switch with Up/Down or the arrow buttons, use Tab
+  to fill the draft without sending, or dismiss the group with Escape.
+
+- Process plugins can query app and network features. The optional
+  `session.observe` grant adds project-scoped turn-start and direct
+  user-message save notifications (IDs only).
+
 - Themes can size composer decorations using the current fraction of the
   context window in use, without reading the conversation.
 

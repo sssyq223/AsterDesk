@@ -762,9 +762,7 @@ export function useAppShellRuntime() {
           ...browserPluginTab(event.path ?? event.url),
         });
     });
-    // A plugin offered one line for the composer (`pi.composer.suggest`). The
-    // shell owns the composer, so it decides here and answers the main process,
-    // which is waiting on the plugin's call with that answer.
+    // Only the renderer can check live draft ownership for a probe or offer.
     const offComposerSuggestion = api.onPluginComposerSuggestion((event) => {
       if (event.kind === "clear") {
         composerSuggestion.clear({
@@ -773,14 +771,7 @@ export function useAppShellRuntime() {
         });
         return;
       }
-      const outcome = composerSuggestion.offer({
-        pluginId: event.pluginId,
-        sessionId: event.sessionId,
-        ...(event.turnId ? { turnId: event.turnId } : {}),
-        ...(event.modelKey ? { modelKey: event.modelKey } : {}),
-        text: event.text,
-        expiresAt: event.expiresAt,
-      });
+      const outcome = event.kind === "probe" ? composerSuggestion.probe(event) : composerSuggestion.offer(event);
       void api.pluginComposerSuggestionResult({
         requestId: event.requestId,
         shown: outcome.shown === true,

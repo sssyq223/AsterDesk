@@ -1,4 +1,5 @@
 import { api } from "../../lib/api";
+import { pluginViewPageKey } from "../../lib/plugin-view-context";
 import {
   activateWorkPanelTabState,
   browserPluginTab,
@@ -361,11 +362,19 @@ export function createWorkPanelSlice({
     });
   },
   closeWorkPanelTab: (tabId) => {
-    const closing = get().workPanelTabs.find((tab) => tab.id === tabId);
+    const owner = get();
+    const closing = owner.workPanelTabs.find((tab) => tab.id === tabId);
     // Only explicit tab close destroys a guest. Unmount/collapse merely hides it.
     const plugin = closing?.kind === "plugin" ? parsePluginViewRef(closing.resource) : null;
-    if (plugin) {
+    if (plugin && closing?.resource === "pi.browser/browser") {
+      // Browser tab IDs already include their session owner.
       void api.pluginViewClose(plugin.pluginId, plugin.viewId, tabId).catch(() => undefined);
+    } else if (plugin) {
+      const scope = owner.pluginViews.find(view => view.ref === closing?.resource)?.scope;
+      if (pluginViewPageKey(scope, owner.activeSessionId, owner) !== null) {
+        void api.pluginViewClose(plugin.pluginId, plugin.viewId, tabId, owner.activeSessionId)
+          .catch(() => console.warn("Failed to close plugin view"));
+      }
     }
     set((state) => {
       const sessionId = state.activeSessionId;

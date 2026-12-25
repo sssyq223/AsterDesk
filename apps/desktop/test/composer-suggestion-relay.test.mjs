@@ -166,3 +166,47 @@ test("background eligibility belongs only to the latest registered composer turn
   relay.dispose();
   assert.equal(relay.predictionTarget(SESSION, "three"), undefined);
 });
+
+test("a session switch during authorization invalidates the target even after switching back", async t => {
+  let active = { sessionId: SESSION };
+  const owner = { pluginId: "demo.suggestion", current: () => true };
+  const gate = Promise.withResolvers();
+  let checking = false;
+  const frames = [];
+  const relay = createComposerSuggestionRelay({
+    getActiveSession: () => active,
+    canSuggest: async () => checking ? gate.promise : true,
+    sendToRenderer(_, frame) {
+      frames.push(frame.kind);
+      if (frame.kind === "probe") relay.settle({ requestId: frame.requestId, shown: true });
+    },
+  });
+  t.after(() => relay.dispose());
+  relay.noteTurnStarted(SESSION, "turn");
+  const token = await relay.targets.probe(owner, SESSION, "turn");
+  assert.equal(typeof token, "string");
+  checking = true;
+  const result = relay.targets.deliver(owner, token, ["first"], 5000);
+  assert.equal((await relay.targets.deliver(owner, token, ["second"], 5000)).reason, "stale-turn");
+  active = { sessionId: "other" };
+  active = { sessionId: SESSION };
+  gate.resolve(true);
+  assert.equal((await result).shown, false);
+  assert.deepEqual(frames, ["clear", "probe"]);
+});
+
+test("disposing the relay resolves a pending probe and ignores a late renderer answer", async () => {
+  const active = { sessionId: SESSION };
+  const sent = Promise.withResolvers();
+  const relay = createComposerSuggestionRelay({
+    getActiveSession: () => active,
+    canSuggest: async () => true,
+    sendToRenderer(_, frame) { if (frame.kind === "probe") sent.resolve(frame); },
+  });
+  relay.noteTurnStarted(SESSION, "turn");
+  const pending = relay.targets.probe({ pluginId: "demo", current: () => true }, SESSION, "turn");
+  const { requestId } = await sent.promise;
+  relay.dispose();
+  assert.equal(await pending, null);
+  assert.equal(relay.settle({ requestId, shown: true }), false);
+});

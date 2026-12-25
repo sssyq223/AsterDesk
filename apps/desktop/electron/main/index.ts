@@ -872,7 +872,7 @@ const planRuntime = createPlanRuntime({
   dispatchingApprovedExecutions,
   inFlightExecutionFinishes,
   pendingExecutionFinishes,
-  onTurnStarted: pluginServices.composerSuggestion.noteTurnStarted,
+  onTurnStarted: pluginServices.onTurnStarted,
   announceTurnEnded,
   emitAgentEvent: (envelope) => state.emitAgentEvent(envelope),
   acquireSessionOperation,
@@ -1004,6 +1004,8 @@ function registerIpc() {
     hasReservation: (owner) => liveVoice.hasMicrophoneReservation(owner),
   });
   return registerIpcHandlers({
+    onTurnStarted: pluginServices.onTurnStarted,
+    observePersistedUserMessage: pluginServices.observePersistedUserMessage,
     composerSuggestion: pluginServices.composerSuggestion,
     visibleSession: pluginServices.visibleSession,
     assistantController,

@@ -1055,3 +1055,48 @@ for roadmap details.
 - [Developer experience](spec/07-plugins/10-plugin-devex.md)
 - [Permissions](spec/07-plugins/13-plugin-permissions-matrix.md)
 - [Hello reference plugin](https://github.com/sssyq223/AsterDesk/tree/main/examples/plugins/hello)
+
+## Offer alternatives in an empty composer
+
+Request `composer.suggest`. In your turn-end handler, check support and probe
+before generating alternatives. A null target means skip this turn.
+
+```js
+async function offerNextSteps({ sessionId, turnId }) {
+  const features = await pi.app.getCapabilities?.();
+  if (!features?.composerSuggestionCandidates) return;
+  const target = await pi.composer.getSuggestionTarget({ sessionId, turnId });
+  if (!target) return;
+  return pi.composer.suggestCandidates({
+    target, candidates: ["Show the changes", "Run the relevant tests"],
+  });
+}
+```
+
+A target is single-use and lasts at most 60 seconds. Submit one to three lines.
+If the result is `{ shown: false, reason }`, respect the miss; do not retry with
+`suggest` after a user edit. The user cycles choices with Up/Down or the arrow
+buttons and presses Tab to edit, not send. Escape dismisses the group. Existing
+single-line plugins need no changes.
+
+## Observe local turns without reading the transcript
+
+Declare and request `session.observe` in a process plugin. During load, feature
+check before using the signals; keep a fallback for older hosts and missed events.
+
+```js
+const features = await pi.app.getCapabilities?.();
+if (features?.sessionTurnStarted) pi.events.on("session:turnStarted", handleStart);
+if (features?.sessionUserMessagePersisted) {
+  pi.events.on("session:userMessagePersisted", handleSave);
+}
+```
+
+Use `pi.events.off` with the same functions to unsubscribe. Starts carry session
+and turn IDs; saves add the canonical message ID and exclude automated prompts,
+edits and retries. A save is not an assistant response. The grant does not give
+transcript access. Keep using the existing turn-end event for completion.
+
+`await pi.net.getCapabilities?.()` reports `fetchRedirectModes`, `binaryResponseBody`
+and `maxResponseBodyBytes` (16 MiB for binary responses). It makes no request
+and does not grant `net.fetch`. Neither probe requires extra permissions.
