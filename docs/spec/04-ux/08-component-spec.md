@@ -3258,7 +3258,10 @@ including new file paths whose parent directories do not exist yet.
   including when navigation occurs while the request is in flight, and
   deleting a session drops its slot. If the contenteditable DOM is wiped while
   the window is in the background, the next focus or visibility restore paints
-  the cached value back.
+  the cached value back. Across restarts, restore just the session's plain
+  text, including whitespace and newlines. Never reattach files or images,
+  restore chip tokens, or persist the unassigned home slot. Restoring text
+  neither submits it nor consumes the separately saved Tab prediction.
 - Text correction off (D145): composer textarea sets `spellCheck={false}`,
   `autoCorrect="off"`, and `autoCapitalize="off"` so browser/OS spelling and
   autocorrect never rewrite coding prompts

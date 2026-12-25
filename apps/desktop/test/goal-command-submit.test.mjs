@@ -55,6 +55,7 @@ function harness(text = '/goal build task', options = {}) {
     '../image-attachments': { isImageReference: () => false },
     '../../../../stores/app-store': { useAppStore: store },
     '../../../../lib/api': { api: {} },
+    '../../../../lib/assistant-reply-quote': { getAssistantReplyQuote: () => null },
     '../../../../lib/composer-draft-cache': { draftKeyForSession: (id) => id ?? 'home', readComposerDraft: () => undefined },
     '../../../../lib/commands': {
       runPaletteCommand: async (id) => { calls.push(['configure', id]); await options.configure?.(); },

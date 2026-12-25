@@ -593,9 +593,12 @@ Switching before the reply or prediction completes does not cancel sampling
 for a turn bound to the desktop composer. Main checks the originating session,
 model and project; background results are saved without changing the active slot.
 Switching sessions or restarting hides it until Main confirms access again.
-Image-only paste and save preserve it; Tab retains the images. Typed text,
-acceptance, Escape, a new turn, session deletion or disabling prediction clears
-it. It does not complete partially typed text or send messages automatically.
+Image-only paste and save preserve it; Tab retains the images. Text and IME
+composition hide the line without consuming it. Keep valid offers that arrive
+while typing, reporting them as not shown. Reveal the same prediction when
+the draft is empty and composition ends, without sampling again. Acceptance,
+Escape, a new turn, session deletion or disabling prediction clears it. It
+does not complete partially typed text or send messages automatically.
 
 When a session has an explicit project binding, `projectId` and
 `bound.workspace` report that binding, and `get().projectPath` resolves the

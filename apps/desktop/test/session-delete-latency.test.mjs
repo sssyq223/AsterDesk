@@ -7,6 +7,7 @@ import vm from 'node:vm';
 import * as shared from '@asterdesk/shared';
 import {visibleAfterSessionDeletion} from '../src/lib/session-deletion.ts';
 import {TabPredictionCache} from '../src/lib/tab-prediction-cache.ts';
+import * as drafts from '../src/lib/composer-draft-cache.ts';
 const nativeRequire=createRequire(import.meta.url);
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject}};
 function compile(path,modules) {
@@ -27,7 +28,10 @@ function fixture() {
  for(const key of records)state[key]={old:'keep until confirmed',other:'keep'};
  const runtime=Object.fromEntries(['pendingSessionConfigurations','sessionTranscriptCache','sessionHistoryCache','liveSessionTranscripts'].map(key=>[key,new Map([['old','cached'],['other','cached']])]));
  const omit=(record,id)=>Object.fromEntries(Object.entries(record).filter(([key])=>key!==id));
- const slice=compile('../src/stores/slices/project-slice.ts',{'../../lib/tab-prediction-cache':{tabPredictionCache},'../../lib/api':{api:{deleteSession:async id=>{calls.push(id);return gate.promise}}},'../../lib/composer-dock-height':{forgetComposerDockHeight:()=>{}},'../../lib/session-deletion':{visibleAfterSessionDeletion},'../../lib/session-panes':{releaseSessionPane:()=>({})},'../../lib/pending-asks':{clearSessionAsks:omit},'../../lib/pending-permissions':{clearSessionPermissions:omit}}).createProjectSlice({get:()=>state,set:update=>{state={...state,...(typeof update==='function'?update(state):update)}},runtime,manualSessionTitles:new Set(),withoutRecordKey:omit,persistCurrentSidebar(){calls.push('persist')}});
+ drafts.resetComposerDraftCache();
+ drafts.captureComposerDraft('old','unsent',[]);
+ drafts.captureComposerDraft('other','elsewhere',[]);
+ const slice=compile('../src/stores/slices/project-slice.ts',{'../../lib/composer-draft-cache':drafts,'../../lib/tab-prediction-cache':{tabPredictionCache},'../../lib/api':{api:{deleteSession:async id=>{calls.push(id);return gate.promise}}},'../../lib/composer-dock-height':{forgetComposerDockHeight:()=>{}},'../../lib/session-deletion':{visibleAfterSessionDeletion},'../../lib/session-panes':{releaseSessionPane:()=>({})},'../../lib/pending-asks':{clearSessionAsks:omit},'../../lib/pending-permissions':{clearSessionPermissions:omit}}).createProjectSlice({get:()=>state,set:update=>{state={...state,...(typeof update==='function'?update(state):update)}},runtime,manualSessionTitles:new Set(),withoutRecordKey:omit,persistCurrentSidebar(){calls.push('persist')}});
  return {gate,calls,slice,runtime,tabPredictionCache,get:()=>state,set:update=>{state={...state,...update}},visible:()=>visibleAfterSessionDeletion(state.sessions,state.sessionDeletionStates)};
 }
 
@@ -38,8 +42,12 @@ test('a blocked delete disappears immediately without discarding drafts or pins'
  assert.equal(f.get().queuedPrompts.old,'keep until confirmed');assert.equal(f.get().sessionMeta.old,'keep until confirmed');
  assert.equal(f.runtime.sessionTranscriptCache.get('old'),'cached');assert.deepEqual(f.calls,['old']);
  assert.equal(f.tabPredictionCache.read('old')?.text,'old');
+ assert.equal(drafts.readComposerDraft('old').text,'unsent');
  const duplicate=f.slice.deleteSession('old');assert.deepEqual(f.calls,['old']);
  f.gate.resolve({ok:true});await Promise.all([deletion,duplicate]);
+ drafts.captureComposerDraft('old','late unmount',[]);
+ assert.equal(drafts.readComposerDraft('old'),undefined);
+ assert.equal(drafts.readComposerDraft('other').text,'elsewhere');
  assert.equal(f.tabPredictionCache.read('old'),undefined);
  assert.equal(f.tabPredictionCache.read('other')?.text,'other');
  assert.equal(f.get().sessionDeletionStates.old,'deleted');assert.equal(f.runtime.sessionTranscriptCache.has('old'),false);
@@ -51,6 +59,7 @@ test('failed deletion restores its row after a concurrent refresh without revert
  const rejected=assert.rejects(deletion,/disk busy/);
  f.set({sessions:[{id:'other',title:'Updated while deleting'},{id:'new',title:'New'}],activeSessionId:'other',messages:['new conversation']});
  f.gate.reject(Error('disk busy'));await rejected;
+ assert.equal(drafts.readComposerDraft('old').text,'unsent');
  assert.equal(f.tabPredictionCache.read('old')?.text,'old');
  assert.deepEqual(f.visible().map(s=>s.title),['Original','Updated while deleting','New']);
  assert.equal(f.get().sessionMeta.old,'keep until confirmed');assert.equal(f.get().queuedPrompts.old,'keep until confirmed');

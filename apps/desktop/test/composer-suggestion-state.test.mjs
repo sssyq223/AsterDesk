@@ -247,12 +247,12 @@ test("bundled predictions survive time, restarts and image-only drafts until con
   assert.equal(next.offer(prediction).shown, true);
   handle.state.text = "文";
   next.publish(handle);
+  assert.equal(next.get(), null);
+  assert.equal(next.accept(), false);
+  assert.equal(rows.size, 1);
   handle.state.text = "";
   next.publish(handle);
-  next.restore(handle);
-  assert.equal(next.get(), null);
-  assert.equal(rows.size, 0);
-  next.offer(prediction);
+  assert.equal(next.get()?.text, prediction.text);
   next.dismiss();
   assert.equal(rows.size, 0);
   next.offer(prediction);
@@ -361,16 +361,37 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
     const line = () => document.querySelector(".composer-suggestion-text")?.textContent;
     const press = (key, options = {}) => flushSync(() => draft.ref.current.dispatchEvent(
       new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options })));
+    const type = text => flushSync(() => {
+      draft.ref.current.textContent = text;
+      draft.ref.current.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: text ? "insertText" : "deleteContentBackward" }));
+    });
     globalThis.fixtureDone = (async () => {
     try {
+      if (location.hash === "#cleared") {
+        show("b");
+        check(!readEditorValue(draft.ref.current) && !line() && !reports.at(-1)?.restorePrediction, "cleared draft and prediction stay gone after another restart");
+        show("a");
+        check(readEditorValue(draft.ref.current) === "failed send", "failed send survives restart");
+        app.unmount();
+        document.getElementById("results").textContent = "restored";
+        return;
+      }
       if (location.hash === "#restart") {
         show("b");
         check(reports.at(-1)?.restorePrediction && !line(), "cold start waits for authorization");
         await Promise.resolve();
         flushSync(() => {});
-        check(line() === "Look at this image", "restored after Electron process restart");
+        check(readEditorValue(draft.ref.current) === "两个" && !line() && !sends, "restore draft before exposing prediction");
+        type("");
+        check(line() === "Look at this image" && !sends, "erase after Electron restart reveals the original prediction");
         press("Escape");
         check(!line() && !localStorage.getItem("pi.desktop.tabPrediction.v1:b"), "Escape clears saved suggestion");
+        show("a");
+        check(readEditorValue(draft.ref.current) === "another draft" && !line(), "other session restored independently");
+        flushSync(() => draft.clearDraftForKey("a"));
+        check(!readEditorValue(draft.ref.current), "submitted text cleared");
+        flushSync(() => draft.restoreDraftForKey("a", { text: "failed send", fileReferences: [] }));
+        check(readEditorValue(draft.ref.current) === "failed send", "failed send restores text");
         app.unmount();
         document.getElementById("results").textContent = "restored";
         return;
@@ -489,17 +510,41 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
       check(!line() && readEditorValue(editor) === "Look at this image" && draft.activeFileReferences[0]?.path === "photo.png" && !sends, "accept preserves image");
       flushSync(() => draft.applyEditorDraft("", [], 0));
       check(predict().shown, "offer before text entry");
-      flushSync(() => draft.applyEditorDraft("文", [], 1));
-      flushSync(() => draft.applyEditorDraft("", [], 0));
-      check(!line() && !localStorage.getItem("pi.desktop.tabPrediction.v1:b"), "typed text consumes prediction");
+      type("文字");
+      check(!line() && readEditorValue(editor) === "文字" && localStorage.getItem("pi.desktop.tabPrediction.v1:b"), "typing hides without consuming");
+      type("");
+      check(line() === "Look at this image" && !readEditorValue(editor), "erasing reveals the same placeholder");
+      press("Escape");
+      check(!line() && !localStorage.getItem("pi.desktop.tabPrediction.v1:b"), "dismiss after erasing");
+      flushSync(() => slot.clear({ sessionId: "b" }));
+      type("文字"); type("");
+      check(predict().shown && line(), "erased before prediction arrived");
+      flushSync(() => slot.clear({ sessionId: "b" }));
+      type("文字");
+      check(predict().reason === "draft-not-empty" && !line(), "late offer stays hidden behind text");
+      type("");
+      check(line() === "Look at this image", "late offer appears on erase");
+      press("Tab");
+      check(readEditorValue(editor) === "Look at this image" && !sends, "take restored line without sending");
+      type("");
+      check(!line(), "accepted prediction stays consumed");
+      flushSync(() => draft.setComposing(true));
+      check(!predict().shown && !line(), "prediction waits for IME");
+      flushSync(() => draft.setComposing(false));
+      check(line() === "Look at this image", "cancelled composition reveals prediction");
+      press("Escape");
       offer(); show("b", true);
       check(!line() && reports.at(-1) === null && !offer().shown, "blocked input");
       for (const id of ["remote", "cli", null]) {
         show(id);
         check(!offer().shown && reports.at(-1) === null, "non-local or absent session");
       }
+      show("a");
+      type("another draft");
       show("b");
-      check(predict().shown, "save a new prediction before quit");
+      type("两个");
+      check(localStorage.getItem("pi.desktop.composerDraft.v1:b") === "两个", "save live input before blur or unmount");
+      check(predict().reason === "draft-not-empty" && !line(), "save a late prediction behind the draft before quit");
       Object.defineProperty(document, "hidden", { value: true });
       flushSync(() => document.dispatchEvent(new Event("visibilitychange")));
       check(!line() && !offer().shown && reports.at(-1) === null, "hidden window");
@@ -546,7 +591,7 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
       'app.whenReady().then(async () => {',
       '  const window = new BrowserWindow({ show: false, width: 1024, height: 768, webPreferences: { backgroundThrottling: false, sandbox: true, contextIsolation: true, nodeIntegration: false } });',
       '  try {',
-      '    await window.loadFile(path.join(__dirname, "test.html"), { hash: process.argv.includes("--restart-fixture") ? "restart" : "" });',
+      '    await window.loadFile(path.join(__dirname, "test.html"), { hash: process.argv.includes("--cleared") ? "cleared" : process.argv.includes("--restart-fixture") ? "restart" : "" });',
       '    await window.webContents.executeJavaScript("globalThis.fixtureDone");',
       '    const result = await window.webContents.executeJavaScript("document.querySelector(\'pre\').textContent");',
       '    console.log("SUGGESTION_FIXTURE " + JSON.stringify(result));',
@@ -560,7 +605,7 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
     const env = { ...process.env };
     delete env.ELECTRON_RUN_AS_NODE;
     // Two independent desktop processes, one isolated Chromium profile.
-    for (const args of [[main], [main, "--restart-fixture"]]) {
+    for (const args of [[main], [main, "--restart-fixture"], [main, "--restart-fixture", "--cleared"]]) {
       const child = spawn(electronBinary, args, {
         env,
         windowsHide: true,
@@ -590,7 +635,41 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
   }
 });
 
-test("typing before a late background offer retires that turn, even after erasing", () => {
+test("late predictions follow the live draft, including edits before delivery or acceptance", () => {
+  const bridge = new ComposerSuggestionBridge();
+  const editor = makeHandle();
+  bridge.register(editor);
+  const prediction = offer({ pluginId: "pi.tab-prediction", expiresAt: null });
+  const type = text => {
+    editor.state.text = text;
+    bridge.publish(editor);
+  };
+  bridge.clear({ sessionId: SESSION });
+  type("ab"); type("");
+  assert.deepEqual(bridge.offer(prediction), { shown: true });
+  editor.state.text = "before publish";
+  assert.equal(bridge.accept(), false);
+  assert.equal(editor.state.text, "before publish");
+  type("");
+  assert.equal(bridge.get()?.turnId, TURN);
+  bridge.clear({ sessionId: SESSION });
+  type("ab");
+  assert.deepEqual(bridge.offer({ ...prediction, turnId: "next" }), { shown: false, reason: "draft-not-empty" });
+  assert.equal(bridge.get(), null);
+  type(" ");
+  assert.equal(bridge.get(), null);
+  type("");
+  assert.equal(bridge.get()?.turnId, "next");
+  for (const filter of [{ sessionId: SESSION }, { pluginId: prediction.pluginId }, {}]) {
+    type("ab");
+    bridge.clear(filter);
+    type("");
+    assert.equal(bridge.get(), null, "a cleared hidden offer never returns");
+    bridge.offer(prediction);
+  }
+});
+
+test("a late background offer survives editing and waits for authorization and an empty draft", () => {
   const rows = new Map();
   const bridge = new ComposerSuggestionBridge({
     getItem: key => rows.get(key) ?? null, setItem: (key, value) => rows.set(key, value),
@@ -606,13 +685,22 @@ test("typing before a late background offer retires that turn, even after erasin
   bridge.publish(editor);
   leave();
   const other = bridge.register(makeHandle({ sessionId: "other" }));
-  assert.equal(bridge.offer(prediction).shown, false);
-  assert.equal(rows.size, 0);
-  bridge.clear({ sessionId: SESSION });
-  bridge.offer({ ...prediction, turnId: "new" });
+  assert.deepEqual(bridge.offer(prediction), { shown: false, reason: "session-not-visible" });
   assert.equal(rows.size, 1);
+  assert.equal(bridge.get(), null);
   other();
   bridge.register(editor);
+  editor.state.text = "private draft";
+  bridge.publish(editor);
+  editor.state.text = "";
+  bridge.publish(editor);
+  assert.equal(bridge.get(), null, "erasing does not bypass Main authorization");
+  editor.state.text = "private draft";
   bridge.restore(editor);
-  assert.equal(bridge.get()?.turnId, "new");
+  assert.equal(bridge.get(), null);
+  assert.equal(rows.size, 1);
+  assert.doesNotMatch([...rows.values()][0], /private draft/);
+  editor.state.text = "";
+  bridge.publish(editor);
+  assert.equal(bridge.get()?.turnId, TURN);
 });

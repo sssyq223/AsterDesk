@@ -24,16 +24,22 @@
 - Plugins can add host-rendered buttons, menus, text and badges to chat
   actions and the composer without running plugin code in the chat page.
 
+- Unsent text now survives a restart in each chat. Home drafts and attachments
+  stay in memory. Clearing the text reveals the chat's saved Tab prediction
+  once authorized, without another model request.
+
 - Tab Prediction now uses the active model and its effective context, including
   tool results, instead of six short excerpts. Re-enable session-context
   predictions in plugin settings; old model and thinking overrides are ignored.
-  New suggestions require a model confidence score of at least 0.8.
+  Confidence scores are diagnostic only and do not filter suggestions.
   An extension that leaves the model request untouched no longer suppresses
   Tab predictions in unrelated chats.
   Switching chats during a reply or prediction now saves the result for the
   original chat without replacing the active chat's suggestion.
   Suggestions stay with each session across restarts and image pastes until
-  you type, accept or dismiss them, start another turn or disable predictions.
+  you accept or dismiss them, start another turn or disable predictions.
+  Typing hides the suggestion, even if it arrives mid-edit. Erasing all text
+  reveals it without another model request.
 
 - Edit profile chapters directly from their preview with a double-click. Save
   with Enter or by clicking outside, use Shift+Enter for newlines and Esc to cancel,

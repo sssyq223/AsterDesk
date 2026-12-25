@@ -6,6 +6,7 @@ import type {
 import { api } from "../../lib/api";
 import { tabPredictionCache } from "../../lib/tab-prediction-cache";
 import { forgetComposerDockHeight } from "../../lib/composer-dock-height";
+import { forgetSessionDraft } from "../../lib/composer-draft-cache";
 import { visibleAfterSessionDeletion } from "../../lib/session-deletion";
 import {
   rememberProject,
@@ -144,6 +145,7 @@ function clearLocalSessionState(
   // The dock height cache is keyed by session; a deleted session can never own
   // the composer again, so its hint goes with the rest of its local state.
   forgetComposerDockHeight(id);
+  forgetSessionDraft(id);
   runtime.pendingSessionConfigurations.delete(id);
   runtime.sessionTranscriptCache.delete(id);
   runtime.sessionHistoryCache.delete(id);
