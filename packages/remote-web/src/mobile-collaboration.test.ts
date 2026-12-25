@@ -593,10 +593,10 @@ describe("first-request reserve eligibility and context authority", () => {
 
 describe("compact mobile queue", () => {
   it("shows attachment images without a text prefix or changing original text", () => {
-    const previews=new Map([["a1","blob:preview"]]);
+    const previews=new Map([["a1",{url:"blob:preview",session:"s"}]]);
     const message={role:"user",turnId:"q1",text:"第一行\n第二行",attachments:[{id:"a1",name:"image.png",kind:"image"},{id:"a2",name:"notes.txt",kind:"file"}]};
     const transcript=new Map([["m",message]]);
-    const code=`const transcript=arguments[0],mobileAttachmentPreviewUrls=arguments[1];${section("function queueSummary(", "function openQueueEditor(")};return {summary:queueSummary,images:queuedTurnImages}`;
+    const code=`const transcript=arguments[0],currentSession="s";${section("const submittedPrompts=", "function confirmSubmittedTurn(")};for(const [key,value] of arguments[1])mobileAttachmentPreviewUrls.set(key,value);${section("function queueSummary(", "function openQueueEditor(")};return {summary:queueSummary,images:queuedTurnImages}`;
     const {summary,images}=new Function(code)(transcript,previews);
     const turn={id:"q1",queuedInput:{text:"第一行\n第二行",attachmentNames:["image.png","notes.txt"]}};
     expect(summary(turn)).toBe("第一行 第二行");
@@ -608,7 +608,7 @@ describe("compact mobile queue", () => {
   });
   it("moves once relative to target identity and accepts Host order", async () => {
     const calls:any[]=[];
-    const api=new Function("call",`${presentation()};let queueBusy=false,currentSession='s',queuedTurns=[{id:'a'},{id:'b'},{id:'c'}];const renderQueue=()=>{},showToast=()=>{};${section("async function moveQueueTurn(","function bindQueueDrag(")};return {moveQueueTurn,get:()=>queuedTurns}`)(async(...args:any[])=>{calls.push(args);return{moved:true,queuedTurns:[{id:'c'},{id:'a'},{id:'b'}]}});
+    const api=new Function("call",`${presentation()};let queueBusy=false,currentSession='s',queuedTurns=[{id:'a'},{id:'b'},{id:'c'}];const renderQueue=()=>{},showToast=()=>{};${section("const submittedPrompts=","function updateQueuedTurn(")};${section("async function moveQueueTurn(","function bindQueueDrag(")};return {moveQueueTurn,get:()=>queuedTurns}`)(async(...args:any[])=>{calls.push(args);return{moved:true,queuedTurns:[{id:'c',status:'queued'},{id:'a',status:'queued'},{id:'b',status:'queued'}]}});
     await api.moveQueueTurn('c',0);
     expect(calls).toEqual([['turn/reorder',{turnId:'c',direction:{sessionId:'s',targetId:'a',placement:'before'}}]]);
     expect(api.get().map((turn:any)=>turn.id)).toEqual(['c','a','b']);

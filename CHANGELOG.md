@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Mobile opens active conversations without an intermediate working state
+  and keeps settled turns in place while loading earlier steps. In LAN mode,
+  locally queued images retain small previews across same-tab reloads.
+
 - Tab Prediction now uses the active model and its effective context, including
   tool results, instead of six short excerpts. Re-enable session-context
   predictions in plugin settings; old model and thinking overrides are ignored.

@@ -441,6 +441,14 @@ order; an empty array clears it. Host-scope `session.changed` continues to
 invalidate the session catalogue. A queue update must not restore composer text
 or change the active turn. On reconnect, the snapshot supplies the full queue.
 
+A LAN mobile tab may restore small, locally generated JPEG thumbnails for its
+own queued uploads after reload. Scope them to the paired host and device,
+session, and turn or pending submission key, never a filename or queue position.
+The optional, bounded session storage cache contains no original uploads,
+filenames, prompt text or credentials. Expire entries after one hour and
+retire them on confirmed removal, dispatch or pairing reset. Missing or
+unavailable previews must not delay or repeat admission or change queue order.
+
 The mobile composer offers a local picker for a leading slash. Exact
 `/compact`, `/new`, `/agent`, `/plan` and `/goal` actions are not prompts.
 Other text, including paths and unknown commands, retains normal submission.

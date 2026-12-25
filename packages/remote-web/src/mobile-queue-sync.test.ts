@@ -6,8 +6,12 @@ function section(start: string, end: string) {
  if (first < 0 || last < 0) throw Error(start);
  return source.slice(first, last);
 }
-function harness() {
- return new Function(`
+function harness(tab = new Map<string, string>(), host = 'host_1', device = 'dev_1', jpeg = 'data:image/jpeg;base64,/9j/AAAA/9k=') {
+ return new Function('tab','host','device','jpeg',`
+ const sessionStorage={getItem:key=>tab.get(key)??null,setItem:(key,value)=>tab.set(key,value),removeItem:key=>tab.delete(key)};
+ const URL={createObjectURL:file=>'blob:'+file.name,revokeObjectURL:()=>{}};
+ const Image=class { naturalWidth=800;naturalHeight=400;async decode(){if(jpeg==='undecodable')throw Error('unsupported image')} };
+ const document={createElement:()=>({getContext:()=>({drawImage(){}}),toDataURL:()=>jpeg})};
  const storage=new Map(),localStorage={getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)};
  const prompt={value:'改完提交推送一版',style:{},scrollHeight:30},button={dataset:{},setAttribute:()=>{}},$=selector=>selector==='#prompt'?prompt:button;
  const DRAFT_KEY_PREFIX='draft:',NEW_CONVERSATION_DRAFT='new',WebSocket={OPEN:1};
@@ -19,6 +23,8 @@ function harness() {
  ${section('function messageText(', 'function formatElapsed(')}
  ${section('function applyMessageEvent(', 'function applyProviderReconnect(')}
  ${section('const draftVersions=', 'function syncComposerInset(')}
+ ${section('function queueSummary(', 'function openQueueEditor(')}
+ ${section('async function cancelQueuedTurn(', 'let queueBusy=')}
  ${section('const submittedPrompts=', 'function queuedTurnCopy(')}
  ${section('function renderSubmitControl(', 'const PERMISSION_LABELS=')}
  let historyCursor=null,historyTurns=new Map();
@@ -33,9 +39,12 @@ function harness() {
  let sequence=0,resolve,reject;
  const call=()=>new Promise((done,fail)=>{resolve=done;reject=fail});
  ${section("$('#send').onclick=", "$('#attach').onclick=")}
- saveCurrentDraft();renderSubmitControl();
+ const identify=(hostId,subject)=>{queuePreviews.identify({server:{hostId},principal:{subject},token:'private-token'})};
+ identify(host,device);saveCurrentDraft();renderSubmitControl();
  return {
-  send:()=>button.onclick(),resolve:value=>resolve(value),fail:()=>reject(Error('连接已断开')),
+  identify,images:turn=>queuedTurnImages(turn),cancel:turn=>cancelQueuedTurn(turn),
+  image:(id='upload-secret')=>{const attachment={id,name:'private-name.png',mimeType:'image/png'};rememberAttachmentPreview(attachment,{type:'image/png',name:'original-private-name.png'});pendingAttachments.push(attachment)},
+  send:()=>button.onclick(),resolve:value=>resolve(value),fail:code=>reject(Object.assign(Error('连接已断开'),{code})),
   disconnect:()=>{reject(Error('连接已断开'));saveCurrentDraft();sessionSelection++},
   reconnect:snapshot=>{saveCurrentDraft();applySelectedSnapshot({session:{id:'s',status:'running'},snapshot});applyDraft(loadDraft('s'))},
   fallback:()=>handleSessionEvent({scope:'session',sessionId:currentSession,kind:'turn.queued',turnId:'late'}),
@@ -50,7 +59,7 @@ function harness() {
   switchSession:()=>{saveCurrentDraft();currentSession='other';sessionSelection++;transcript=new Map();applyDraft('other draft');saveCurrentDraft()},
   state:()=>({draft:prompt.value,saved:loadDraft('s'),other:loadDraft('other'),queue:queuedTurns,action:button.dataset.action,active:turnState.active,placements,messages:[...transcript.values()],attachments:pendingAttachments})
  };
- `)();
+ `)(tab,host,device,jpeg);
 }
 const queued = { id: 'q', status: 'queued', idempotencyKey: 'mobile-1', queuedInput: { text: '改完提交推送一版' } };
 describe('mobile live queue and send recovery', () => {
@@ -117,4 +126,104 @@ describe('mobile live queue and send recovery', () => {
   const api=harness();api.event([queued]);api.event([{id:'q',status:'queued',queuePosition:2}]);
   expect(api.state().queue[0]).toMatchObject({queuedInput:queued.queuedInput,queuePosition:2});
  });
+});
+
+const photo = { ...queued, queuedInput: { text: 'private-caption', attachmentNames: ['private-name.png'] } };
+const thumbnail = 'data:image/jpeg;base64,/9j/AAAA/9k=';
+async function sendPhoto(tab: Map<string, string>, jpeg = thumbnail) {
+ const api=harness(tab,'host_1','dev_1',jpeg);api.image();const pending=api.send();api.resolve({turn:photo});await pending;
+ return api;
+}
+describe('tab-scoped mobile queue image recovery', () => {
+ it('prefers the original blob, reconnects and reloads by turn ID after a keyless reorder', async () => {
+  const tab=new Map<string,string>(),api=await sendPhoto(tab);
+  expect(api.images(photo)[0].src).toBe('blob:original-private-name.png');
+  api.reconnect({items:[],queuedTurns:[photo]});expect(api.images(photo)[0].src).toBe('blob:original-private-name.png');
+  const fresh=harness(tab),other={...photo,id:'other',idempotencyKey:'mobile-other'};
+  fresh.reconnect({items:[],queuedTurns:[photo,other]});fresh.event([{id:'other',status:'queued'},{id:'q',status:'queued'}]);
+  expect(fresh.images({id:'q'})).toMatchObject([{src:thumbnail}]);expect(fresh.images(other)).toEqual([]);
+  expect(fresh.images({...photo,id:'different'})).toEqual([]);
+  expect(fresh.images({...photo,idempotencyKey:'mobile-other'})).toEqual([]);
+  expect(JSON.stringify([...tab])).not.toMatch(/private|blob:|upload-secret|改完提交推送一版/);
+  fresh.foreign();fresh.switchSession();expect(fresh.images(photo)).toEqual([]);
+  expect(harness(tab).images(photo)).toMatchObject([{src:thumbnail}]);
+ });
+ it('binds an acknowledgement without an echoed key even after switching sessions',async()=>{
+  const tab=new Map<string,string>(),api=harness(tab);api.image();const pending=api.send();api.switchSession();
+  api.resolve({turn:{id:'q',status:'queued'}});await pending;expect(api.images({id:'q'})).toEqual([]);
+  const restored=harness(tab);restored.reconnect({items:[],queuedTurns:[{id:'q',status:'queued'}]});
+  expect(restored.images({id:'q'})).toMatchObject([{src:thumbnail}]);
+ });
+ it('recovers by submission key after a lost response and ignores unrelated membership updates',async()=>{
+  const tab=new Map<string,string>(),api=harness(tab);api.image();const pending=api.send();api.event([]);api.disconnect();await pending;
+  const fresh=harness(tab);fresh.reconnect({items:[],queuedTurns:[photo]});expect(fresh.images({id:'q'})).toMatchObject([{src:thumbnail}]);
+  fresh.started('q');expect(tab.size).toBe(0);
+ });
+ it.each(['cancel','membership','snapshot','started'])('forgets a confirmed removal via %s',async how=>{
+  const tab=new Map<string,string>();await sendPhoto(tab);const api=harness(tab);api.reconnect({items:[],queuedTurns:[photo]});
+  expect(api.images(photo)).toHaveLength(1);
+  if(how==='cancel'){const pending=api.cancel(photo);expect(api.images(photo)).toHaveLength(1);api.resolve({canceled:true});await pending}
+  else if(how==='membership')api.event([]);else if(how==='started')api.started('q');else api.reconnect({items:[],queuedTurns:[]});
+  expect(api.images(photo)).toEqual([]);expect(tab.size).toBe(0);
+ });
+ it('clears on host or device change, including in-memory previews',async()=>{
+  const tab=new Map<string,string>(),api=await sendPhoto(tab);expect(tab.size).toBe(1);
+  expect(harness().images(photo)).toEqual([]);api.identify('host_1','dev_2');expect(api.images(photo)).toEqual([]);expect(tab.size).toBe(0);
+  await sendPhoto(tab);expect(harness(tab,'host_2').images(photo)).toEqual([]);expect(tab.size).toBe(0);
+  await sendPhoto(tab);expect(harness(tab,'host_1','pairing:secret').images(photo)).toEqual([]);expect(tab.size).toBe(0);
+ });
+ it('does not resurrect a canceled turn from a late response',async()=>{
+  const tab=new Map<string,string>(),api=harness(tab);api.image();const pending=api.send();api.queued(photo);api.event([]);api.resolve({turn:photo});await pending;
+  expect(tab.size).toBe(0);
+ });
+ it('keeps saved previews across partial recovery until the host confirms membership',async()=>{
+  const tab=new Map<string,string>(),api=await sendPhoto(tab);api.reconnect({items:[]});
+  const fresh=harness(tab);fresh.reconnect({items:[],queuedTurns:[photo]});expect(fresh.images(photo)).toMatchObject([{src:thumbnail}]);
+ });
+ it('discards unaccepted previews on explicit host rejection but never persists an ordinary running turn',async()=>{
+  const tab=new Map<string,string>(),api=harness(tab);api.image();const pending=api.send();api.fail('AGENT_BUSY');await pending;
+  expect(tab.size).toBe(0);
+  const direct=harness(tab);direct.idle();direct.image();const running=direct.send();await Promise.resolve();expect(tab.size).toBe(0);
+  direct.resolve({turn:{id:'active',status:'running'}});await running;expect(tab.size).toBe(0);
+ });
+ it('bounds image count across turns and drops expired, corrupt or non-JPEG data at reload',async()=>{
+  const tab=new Map<string,string>(),api=harness(tab);
+  for(let i=1;i<=25;i++){
+   api.image('upload-'+i);const pending=api.send();api.resolve({turn:{...photo,id:'q'+i,idempotencyKey:'mobile-'+i}});await pending;
+  }
+  const restored=harness(tab);expect(restored.images({id:'q1'})).toEqual([]);expect(restored.images({id:'q25'})).toMatchObject([{src:thumbnail}]);
+  const [[storageKey,raw]]=[...tab];expect(raw.length).toBeLessThan(224*1024);
+  const saved=JSON.parse(raw);expect(saved.images).toHaveLength(24);
+  for(const bad of ['{','x'.repeat(225*1024),JSON.stringify({...saved,images:saved.images.map((row:object)=>({...row,at:Date.now()-3600001}))}),raw.replaceAll(thumbnail,'https://invalid.example/image')]){
+   tab.set(storageKey,bad);expect(harness(tab).images({id:'q25'})).toEqual([]);expect(tab.size).toBe(0);
+  }
+ });
+ it.each(['undecodable','data:image/jpeg;base64,/9j/'+'A'.repeat(9000),'https://invalid/'])('keeps invalid encodings out of session storage',async encoding=>{
+  const tab=new Map<string,string>(),api=await sendPhoto(tab,encoding);expect(tab.size).toBe(0);
+  expect(api.state().queue).toHaveLength(1);expect(api.images(photo)[0].src).toMatch(/^blob:/);
+ });
+ it('keeps sending and displaying blobs when storage is denied or full',async()=>{
+  const tab=new Map<string,string>();tab.set=()=>{throw Error('quota')};tab.get=()=>{throw Error('denied')};tab.delete=()=>{throw Error('denied')};
+  const api=await sendPhoto(tab);expect(api.state().queue).toHaveLength(1);expect(api.images(photo)[0].src).toMatch(/^blob:/);
+  expect(tab.size).toBe(0);
+ });
+});
+
+it('does not carry a late upload or the old file input into another session',async()=>{
+ const api=new Function(`
+  let currentSession='s',sessionSelection=1,ws={},complete;
+  const currentSessionMeta={id:'s'},serverCapabilities={attachments:true},pendingAttachments=[],previews=[];
+  const input={value:'old'},$=()=>input,sha256=async()=>'digest',fetch=async()=>({ok:true});
+  const showToast=()=>{},renderPendingAttachments=()=>{},rememberAttachmentPreview=value=>previews.push(value);
+  let started;const uploading=new Promise(resolve=>started=resolve);
+  const call=async method=>{
+   if(method==='attachment/create')return {attachment:{id:'a'},uploadTarget:'fake'};
+   started();return new Promise(resolve=>complete=()=>resolve({attachment:{id:'a'}}));
+  };
+  ${section('async function uploadFiles(', 'function envelopeTime(')}
+  return {uploadFiles,uploading,input,previews,pendingAttachments,finish:()=>{currentSession='other';sessionSelection++;input.value='new';complete()}};
+ `)();
+ const pending=api.uploadFiles([{type:'image/png',name:'photo.png',size:1}]);await api.uploading;
+ expect(api.input.value).toBe('');api.finish();await pending;
+ expect(api.input.value).toBe('new');expect(api.pendingAttachments).toEqual([]);expect(api.previews).toEqual([]);
 });

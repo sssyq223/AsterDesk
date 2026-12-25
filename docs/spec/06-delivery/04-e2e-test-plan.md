@@ -18436,6 +18436,14 @@ This scenario requires a dedicated test provider and microphone-capable environm
   touch hit testing, busy feedback, draft retention and an idle checkpoint.
 - Check mode selection, path input, popover dismissal and new chat handling.
 
+### Mobile queue previews
+
+- Queue a local image while busy. Reload the paired LAN tab and verify a
+  thumbnail on the original turn, including after a metadata-only reorder
+  with another same-named file. Cancel the turn and check cache removal.
+  Repeat with storage blocked, a different pairing and an expired entry:
+  the queue must remain usable without showing unrelated images.
+
 ### Mobile history and pull gestures
 
 - Open a long waiting-input turn, switch away and back. Check one complete

@@ -2,6 +2,7 @@ import { sidebarScript, sidebarCss } from "./generated/sidebar-bundle.js";
 import { mobileDiagnosticsScript } from "./mobile-diagnostics.js";
 import { mobileHttpTransportScript } from "./mobile-http-transport.js";
 import { mobileComposerCommandsScript } from "./mobile-composer-commands.js";
+import { mobileQueuePreviewsScript } from "./mobile-queue-previews.js";
 import { mobileTimestampsScript } from "./mobile-timestamps.js";
 import { chatView, sharedChatCss, isUserQueuedPrompt, questionAnswerValues, sessionMessageDisplayText, applyMessageUpdate, countTurnProcessSteps, hostedSearchRounds, providerReconnectState, providerWaitingState, providerOutputClearsReconnect } from "@asterdesk/shared";
 // Tool classification is shared with the desktop transcript; the remote client
@@ -593,12 +594,6 @@ function loadPinnedSessions(){try{const value=JSON.parse(localStorage.getItem(PI
 function loadMobilePreferences(){const defaults={theme:globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches?'dark':'light',messageSize:'normal',expandTools:false,showThinking:false,defaultPermission:'ask'};try{const stored=JSON.parse(localStorage.getItem(MOBILE_PREFERENCES_KEY)||'{}');return {...defaults,...stored}}catch{return defaults}}
 function loadSideAskHistory(){try{const stored=JSON.parse(localStorage.getItem(SIDEASK_HISTORY_KEY)||'[]');return Array.isArray(stored)?stored.filter(item=>item&&typeof item.childId==='string').slice(0,100):[]}catch{return []}}
 let sessions=[],projects=[],models=[],pendingAttachments=[],queuedTurns=[],pendingInteractions=[],transcript=new Map(),openProjects=new Set(),openToolGroups=new Set(),openSwipeRow=null,modelMenuProviderId=null,modelMenuPage='root',pinnedSessions=loadPinnedSessions(),mobilePreferences=loadMobilePreferences(),sideAskHistory=loadSideAskHistory(),resolvingInteractions=new Set(),hasMoreHistory=false,oldestItemId=null,loadingHistory=false,turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};
-const mobileAttachmentPreviewUrls=new Map();
-function rememberAttachmentPreview(attachment,file){
- if(!attachment?.id||!(file?.type||attachment.mimeType||'').startsWith('image/'))return;
- const preview=URL.createObjectURL(file),previous=mobileAttachmentPreviewUrls.get(attachment.id);
- if(previous)URL.revokeObjectURL(previous);mobileAttachmentPreviewUrls.set(attachment.id,preview);
- while(mobileAttachmentPreviewUrls.size>24){const [key]=mobileAttachmentPreviewUrls.keys();URL.revokeObjectURL(mobileAttachmentPreviewUrls.get(key));mobileAttachmentPreviewUrls.delete(key)}}
 let historyCursor=null,historyTurns=new Map();
 let historyPaging={error:false,nextAutoAt:0};
 const pending=new Map();
@@ -1029,6 +1024,7 @@ async function loadOlderHistory(expandedTurnId){
   }
 }
 const submittedPrompts=new Map();
+${mobileQueuePreviewsScript}
 function confirmSubmittedTurn(turn){
  const submission=submittedPrompts.get(turn?.idempotencyKey);if(!submission)return;
  submission.accepted=true;submittedPrompts.delete(submission.key);
@@ -1038,14 +1034,16 @@ function confirmSubmittedTurn(turn){
   if(currentSession===submission.sessionId&&$('#prompt').value===submission.value){applyDraft('');pendingAttachments=pendingAttachments.filter(item=>!submission.attachments.includes(item));renderPendingAttachments()}
  }
 }
-function applyQueuedTurns(turns){
+function applyQueuedTurns(turns,snapshot=false){
  const previous=new Map(queuedTurns.map(turn=>[turn.id,turn]));
- queuedTurns=turns.filter(turn=>turn.status==='queued').map(turn=>({...previous.get(turn.id),...turn}));
+ queuedTurns=(turns||[]).filter(turn=>turn.status==='queued').map(turn=>({...previous.get(turn.id),...turn}));
+ if(Array.isArray(turns))queuePreviews.reconcile(currentSession,queuedTurns,snapshot);
  for(const turn of queuedTurns)confirmSubmittedTurn(turn);
  renderQueue();
 }
 function updateQueuedTurn(turn){
   if(!turn?.id)return;
+  queuePreviews.accept(currentSession,turn);
   confirmSubmittedTurn(turn);
   const index=queuedTurns.findIndex(item=>item.id===turn.id);
   if(turn.status!=='queued'){if(index>=0)queuedTurns.splice(index,1)}
@@ -1054,12 +1052,13 @@ function updateQueuedTurn(turn){
   queuedTurns.sort((a,b)=>(Number(a.queuePosition)||999)-(Number(b.queuePosition)||999));
   renderQueue();
 }
-function removeQueuedTurn(turnId){const before=queuedTurns.length;queuedTurns=queuedTurns.filter(turn=>turn.id!==turnId);if(queuedTurns.length!==before)renderQueue()}
+function removeQueuedTurn(turnId){queuePreviews.remove(currentSession,turnId);const before=queuedTurns.length;queuedTurns=queuedTurns.filter(turn=>turn.id!==turnId);if(queuedTurns.length!==before)renderQueue()}
 function queuedTurnCopy(turn){const message=[...transcript.values()].find(item=>item.role==='user'&&item.turnId===turn.id);const input=turn.queuedInput;const body=input?.text??message?.text??'';const names=input?.attachmentNames??(message?.attachments||[]).map(item=>item.name);return [body,...names.map(name=>'附件：'+name)].filter(Boolean).join('\\n')||'等待执行的消息'}
 async function sendQueuedTurnNow(turn){
   if(queueBusy)return;const sessionId=currentSession,expectedTurnId=activeTurnId||null;queueBusy=true;renderQueue();
   try{
     const result=await call('turn/send-now',{turnId:turn.id,expectedTurnId});
+    if(result.turn&&result.turn.status!=='queued')queuePreviews.remove(sessionId,turn.id);
     if(currentSession!==sessionId)return;
     if(result.turn){
       updateQueuedTurn(result.turn);
@@ -1075,14 +1074,14 @@ async function sendQueuedTurnNow(turn){
 }
 async function cancelQueuedTurn(turn){
   const sessionId=currentSession;
-  try{await call('turn/cancel',{turnId:turn.id});if(currentSession!==sessionId)return;removeQueuedTurn(turn.id);for(const [id,message] of transcript)if(message.turnId===turn.id&&message.status==='queued')transcript.delete(id);renderTranscript();showToast('已取消排队消息')}
+  try{await call('turn/cancel',{turnId:turn.id});if(currentSession!==sessionId){queuePreviews.remove(sessionId,turn.id);return}removeQueuedTurn(turn.id);for(const [id,message] of transcript)if(message.turnId===turn.id&&message.status==='queued')transcript.delete(id);renderTranscript();showToast('已取消排队消息')}
   catch(error){if(currentSession===sessionId)showToast(error instanceof Error?error.message:String(error))}
 }
 let queueBusy=false;
 function queueSummary(turn){const message=[...transcript.values()].find(item=>item.role==='user'&&item.turnId===turn.id);const input=turn.queuedInput;const body=input?.text??message?.text??'';return String(body).split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ')}
 function queuedTurnImages(turn){
  const message=[...transcript.values()].find(item=>item.role==='user'&&item.turnId===turn.id);
- return (message?.attachments||[]).map(attachment=>{const src=mobileAttachmentPreviewUrls.get(attachment.id);return src&&(attachment.kind==='image'||!!attachment.mimeType?.startsWith('image/'))?{src,name:attachment.name}:null}).filter(Boolean)}
+ return queuePreviews.images(currentSession,turn,message?.attachments)}
 function openQueueEditor(turn){
  if(queueBusy)return;const sessionId=currentSession,dialog=document.createElement('dialog');dialog.className='queue-editor';
  const title=document.createElement('h3');title.textContent='编辑消息';const input=document.createElement('textarea');input.value=turn.queuedInput?.text??[...transcript.values()].find(item=>item.turnId===turn.id&&item.role==='user')?.text??'';input.setAttribute('aria-label','编辑队列消息');
@@ -1095,7 +1094,7 @@ function openQueueEditor(turn){
 }
 async function moveQueueTurn(turnId,targetIndex){
  if(queueBusy)return;const sessionId=currentSession,turns=queuedTurns.filter(isUserQueuedPrompt),index=turns.findIndex(turn=>turn.id===turnId),target=turns[targetIndex];if(index<0||index===targetIndex||!target)return;queueBusy=true;
- try{const result=await call('turn/reorder',{turnId,direction:{sessionId,targetId:target.id,placement:index>targetIndex?'before':'after'}});if(currentSession!==sessionId)return;if(result.queuedTurns)queuedTurns=result.queuedTurns;if(!result.moved)showToast('队列已变化，当前消息无法移动到该位置')}catch(error){showToast(error instanceof Error?error.message:String(error))}finally{queueBusy=false;renderQueue()}
+ try{const result=await call('turn/reorder',{turnId,direction:{sessionId,targetId:target.id,placement:index>targetIndex?'before':'after'}});if(currentSession!==sessionId)return;if(result.queuedTurns)applyQueuedTurns(result.queuedTurns);if(!result.moved)showToast('队列已变化，当前消息无法移动到该位置')}catch(error){showToast(error instanceof Error?error.message:String(error))}finally{queueBusy=false;renderQueue()}
 }
 function bindQueueDrag(handle,card,turn){
  handle.onkeydown=event=>{if(event.key!=='ArrowUp'&&event.key!=='ArrowDown')return;event.preventDefault();const turns=queuedTurns.filter(isUserQueuedPrompt),index=turns.findIndex(item=>item.id===turn.id);void moveQueueTurn(turn.id,Math.max(0,Math.min(turns.length-1,index+(event.key==='ArrowUp'?-1:1))))};
@@ -1262,7 +1261,28 @@ async function configureSession(changes,label){
 }
 function sha256Bytes(bytes){const constants=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];const rotate=(value,bits)=>(value>>>bits)|(value<<(32-bits));const bitLength=bytes.length*8;const length=Math.ceil((bytes.length+9)/64)*64;const padded=new Uint8Array(length);padded.set(bytes);padded[bytes.length]=0x80;const view=new DataView(padded.buffer);view.setUint32(length-8,Math.floor(bitLength/0x100000000));view.setUint32(length-4,bitLength>>>0);const hash=new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);const words=new Uint32Array(64);for(let offset=0;offset<length;offset+=64){for(let index=0;index<16;index+=1)words[index]=view.getUint32(offset+index*4);for(let index=16;index<64;index+=1){const a=words[index-15],b=words[index-2];const s0=rotate(a,7)^rotate(a,18)^(a>>>3);const s1=rotate(b,17)^rotate(b,19)^(b>>>10);words[index]=(words[index-16]+s0+words[index-7]+s1)>>>0}let [a,b,c,d,e,f,g,h]=hash;for(let index=0;index<64;index+=1){const s1=rotate(e,6)^rotate(e,11)^rotate(e,25);const choice=(e&f)^(~e&g);const t1=(h+s1+choice+constants[index]+words[index])>>>0;const s0=rotate(a,2)^rotate(a,13)^rotate(a,22);const majority=(a&b)^(a&c)^(b&c);const t2=(s0+majority)>>>0;h=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0}hash[0]=(hash[0]+a)>>>0;hash[1]=(hash[1]+b)>>>0;hash[2]=(hash[2]+c)>>>0;hash[3]=(hash[3]+d)>>>0;hash[4]=(hash[4]+e)>>>0;hash[5]=(hash[5]+f)>>>0;hash[6]=(hash[6]+g)>>>0;hash[7]=(hash[7]+h)>>>0}return [...hash].map(value=>value.toString(16).padStart(8,'0')).join('')}
 async function sha256(file){const buffer=await file.arrayBuffer();if(globalThis.crypto?.subtle){const digest=await globalThis.crypto.subtle.digest('SHA-256',buffer);return [...new Uint8Array(digest)].map(value=>value.toString(16).padStart(2,'0')).join('')}return sha256Bytes(new Uint8Array(buffer))}
-async function uploadFiles(files){if(!currentSessionMeta)return showToast('请先选择会话');if(serverCapabilities.attachments!==true)return showToast('桌面端未启用附件上传');for(const file of [...files]){try{showToast('正在上传 '+file.name);const hash=await sha256(file);const created=await call('attachment/create',{sessionId:currentSessionMeta.id,name:file.name,mimeType:file.type||'application/octet-stream',sizeBytes:file.size,sha256:hash});const response=await fetch(created.uploadTarget,{method:'PUT',credentials:'same-origin',headers:{'content-type':'application/octet-stream'},body:file});if(!response.ok)throw new Error((await response.json().catch(()=>null))?.error||'附件上传失败');const completed=await call('attachment/complete',{attachmentId:created.attachment.id,sizeBytes:file.size,sha256:hash});rememberAttachmentPreview(completed.attachment,file);pendingAttachments.push(completed.attachment);renderPendingAttachments();showToast(file.name+' 已添加')}catch(error){showToast(error instanceof Error?error.message:String(error))}}$('#attachmentInput').value=''}
+async function uploadFiles(files){
+ if(!currentSessionMeta)return showToast('请先选择会话');
+ if(serverCapabilities.attachments!==true)return showToast('桌面端未启用附件上传');
+ const sessionId=currentSession,selection=sessionSelection,socket=ws;
+ const current=()=>currentSession===sessionId&&selection===sessionSelection&&socket===ws;
+ const selected=[...files];$('#attachmentInput').value='';
+ for(const file of selected){
+  if(!current())break;
+  try{
+   showToast('正在上传 '+file.name);
+   const hash=await sha256(file);if(!current())break;
+   const created=await call('attachment/create',{sessionId,name:file.name,mimeType:file.type||'application/octet-stream',sizeBytes:file.size,sha256:hash});
+   if(!current())break;
+   const response=await fetch(created.uploadTarget,{method:'PUT',credentials:'same-origin',headers:{'content-type':'application/octet-stream'},body:file});
+   if(!current())break;
+   if(!response.ok)throw new Error((await response.json().catch(()=>null))?.error||'附件上传失败');
+   const completed=await call('attachment/complete',{attachmentId:created.attachment.id,sizeBytes:file.size,sha256:hash});
+   if(!current())break;
+   rememberAttachmentPreview(completed.attachment,file);pendingAttachments.push(completed.attachment);renderPendingAttachments();showToast(file.name+' 已添加');
+  }catch(error){if(current())showToast(error instanceof Error?error.message:String(error))}
+ }
+}
 function envelopeTime(envelope){const value=Date.parse(envelope?.occurredAt);return Number.isFinite(value)?value:serverNow()}
 let serverClockOffset=0;
 function serverNow(){return Date.now()+serverClockOffset}
@@ -1449,6 +1469,7 @@ async function subscribeHost(){if(hostSubscription)return;const socket=ws,result
 async function connect(options={}){
   clearConnectionRetry();
   if(options.reauthorized){
+    connectionControl.onIdentity?.();
     connectionControl.cancel?.();
     if(ws){const previous=ws;detachMobileSocket(previous);previous.close()}
     connectionControl.generation++;connectionControl.promise=null;connectionControl.recovery=null;
@@ -1479,6 +1500,7 @@ function connectionAuthError(){return Object.assign(new Error(hasConnected?'需�
 function clearConnectionRetry(){if(reconnectTimer!==null){clearTimeout(reconnectTimer);reconnectTimer=null}}
 function setConnectionState(state){
   connectionControl.state=state;
+  if(state==='auth')connectionControl.onIdentity?.();
   if(currentView==='assistant'&&state==='ready')mountAssistantView();
   if(state==='ready'||state==='auth')connectionControl.failure='';
   const labels={connecting:hasConnected?'正在恢复':'连接中',ready:'已连接',paused:navigator.onLine===false?'网络不可用':'已暂停',unreachable:'桌面暂时不可达',auth:hasConnected?'需要重新配对':'尚未配对'};
@@ -1677,6 +1699,7 @@ async function establishMobileConnection(generation){
           const initialized=await rpc(socket,'connection/initialize',{protocolVersion:'1.0',client:{name:TRANSPORT_MODE==='relay'?'asterdesk-relay-mobile':'asterdesk-lan-mobile',version:CLIENT_VERSION},bindings:['RACP-WS'],capabilities:{eventReplay:true,approvals:true,inputRequests:true,turnQueue:true,hostEvents:true,history:true,attachments:TRANSPORT_MODE!=='relay'}});
           if(!isCurrent(socket))return;
           serverCapabilities=initialized.capabilities||{};
+          connectionControl.onIdentity?.(TRANSPORT_MODE==='lan'?initialized:null);
           await sendSocket(socket,JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'}));
           if(!isCurrent(socket))return;
           phase='恢复会话';
@@ -1881,7 +1904,7 @@ function applySelectedSnapshot(attached,preserveHistory=false,initialMessage=nul
  }
  if(!preserveHistory){oldestItemId=history.items[0]?.id||null;hasMoreHistory=history.hasMore;historyCursor=history.nextCursor||null}
  if(preserveHistory)reconcileHistoryCoverage(restored);
- applyQueuedTurns(snapshot.queuedTurns||[]);
+ applyQueuedTurns(snapshot.queuedTurns,true);
  if(snapshot.activeTurn)confirmSubmittedTurn(snapshot.activeTurn);
  for(const message of restored.values())if(message.role==='user')confirmSubmittedTurn({idempotencyKey:'mobile-'+message.id,id:message.turnId,status:message.status==='queued'?'queued':'completed'});
  pendingInteractions=pendingInteractions.filter(item=>item.request.sessionId!==currentSession);
@@ -2111,9 +2134,11 @@ $('#send').onclick=async()=>{
   upsertMessage(optimistic);applyDraft('');saveDraft(sessionId,'');
   pendingAttachments=[];renderPendingAttachments();
   const admission=call('turn/start',{sessionId,idempotencyKey:submission.key,admission:'queue',input:{text:value,messageId:optimistic.id,...(attachments.length?{attachments:attachments.map(item=>({id:item.id}))}:{})},context:{requestId:submission.key}});
+  queuePreviews.submit(submission,wasActive);
   if(!wasActive)startTimer(serverNow());else renderTranscript();
   try{
     const result=await admission;
+    queuePreviews.accept(sessionId,result.turn,submission.key);
     submission.accepted=true;submittedPrompts.delete(submission.key);
     if(!isCurrent())return;
     const turn=result.turn||{};optimistic.turnId=turn.id;optimistic.status=turn.status==='queued'?'queued':'complete';upsertMessage({...optimistic});
@@ -2125,6 +2150,8 @@ $('#send').onclick=async()=>{
     renderTranscript();
   }catch(error){
     if(submission.accepted)return;
+    submission.failed=true;
+    if(['AGENT_BUSY','INVALID_ARGUMENT','IDEMPOTENCY_CONFLICT','PAYLOAD_TOO_LARGE','FORBIDDEN','NOT_FOUND'].includes(error?.code))queuePreviews.remove(sessionId,null,submission.key);
     if(!loadDraft(sessionId)&&(!isCurrent()||!$('#prompt').value)){
       saveDraft(sessionId,value);submission.restored=true;submission.restoredVersion=draftVersions.get(sessionId);
       if(currentSession===sessionId){applyDraft(value);pendingAttachments=[...attachments,...pendingAttachments];renderPendingAttachments()}
@@ -2433,6 +2460,7 @@ function bindMobileChrome(){
 injectMobileChrome();
 bindMobileChrome();
 syncThemeSwitch();
+connectionControl.onIdentity=queuePreviews.identify;
 bindPairingDialog();setView('list');renderDisconnectedHome();void restoreDesktopConnection();
 setInterval(updateElapsed,1000);
 

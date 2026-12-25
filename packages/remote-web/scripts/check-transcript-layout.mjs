@@ -1,5 +1,6 @@
 import {checkMobileAssistant} from './check-mobile-assistant.mjs';
 import {checkMobileHistory} from './check-mobile-history.mjs';
+import {checkMobileQueuePreviews} from './check-mobile-queue-previews.mjs';
 import assert from 'node:assert/strict';
 import {existsSync,mkdtempSync,writeFileSync,readFileSync} from 'node:fs';
 import {rm} from 'node:fs/promises';
@@ -32,6 +33,7 @@ let queuedTurns=[],queueBusy=false,pendingInteractions=[];
 const ws=null,resolvingInteractions=new Set();
 ${section('function renderInteractions(){','function tickInteractions(')}
 const queueSummary=turn=>turn.text,queuedTurnCopy=turn=>turn.text,bindQueueDrag=()=>{},openQueueEditor=()=>{},cancelQueuedTurn=()=>{};
+${section('const queuePreviews=','function confirmSubmittedTurn(')}
 ${section('function queuedTurnImages(', 'function openQueueEditor(')}
 ${section('function renderQueue()','function interactionKey(')}
 const make=(id,role,content,extra={})=>normalizeMessage({id,role,content,createdAt:new Date(turnState.startedAt).toISOString(),status:'complete',...extra});
@@ -170,6 +172,8 @@ let socket,closeBrowser;try{
  assert.deepEqual(await labels(),[]);
  await checkMobileAssistant({call,evaluate,html,directory,scratch,settle});
  await checkMobileHistory({call,evaluate,html,directory,settle});
+ await checkMobileQueuePreviews({call,evaluate,html,directory,settle});
+ console.log(JSON.stringify({queuePreviews:true}));
  assert.deepEqual(errors,[]);
  console.log(JSON.stringify({passed:true,assistant:true,combinations:results.length,toolSpacing:tool,thinkingSpacing:thinking}));
 }finally{
