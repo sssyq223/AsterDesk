@@ -84,5 +84,6 @@ export * from "./remote-assistant.js";
 export * from "./turn-step-count.js";
 export * from "./session-link.js";
 export * from "./launcher-apps.js";
+export * from "./launcher-triggers.js";
 
 export * from "./fast-mode.js";

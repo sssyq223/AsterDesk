@@ -1,3 +1,4 @@
+import { resolvePluginLocalizedString } from "@asterdesk/plugin-sdk";
 import { composerTransformMetadata } from "../plugin-composer-transforms";
 import { dialog } from "electron";
 import { LIVE_VOICE_PLUGIN_ID } from "../../shared/live-voice-plugin";
@@ -178,7 +179,21 @@ export function registerPluginIpc({
       const scope = staleScope ? pluginScopes.get(plugin.id) ?? plugin.scope : plugin.scope;
       const composerTransforms = loaded?.manifest.contributes?.composerTransforms?.length
         ? composerTransformMetadata(loaded, getUpdaterLocale()) : undefined;
-      return { ...plugin, scope, uiSlots, composerTransforms, hasContextCards: hasContextCards ? true : undefined };
+      const launcherTriggers = loaded?.ready && !loaded.disposing && loaded.manifest.ui?.panel &&
+        loaded.permissions.has("ui.panel")
+        ? loaded.manifest.contributes?.launcherTriggers?.map(({ id, pattern, flags, title }) => ({
+            id, pattern, flags,
+            ...(title ? { title: resolvePluginLocalizedString(title, getUpdaterLocale(), id) } : {}),
+          }))
+        : undefined;
+      return {
+        ...plugin,
+        scope,
+        uiSlots,
+        composerTransforms,
+        hasContextCards: hasContextCards ? true : undefined,
+        launcherTriggers,
+      };
     });
     return { ...result, plugins: entries };
   });

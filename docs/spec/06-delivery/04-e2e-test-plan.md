@@ -9859,6 +9859,34 @@ Remote/native sessions and subframes must not trigger provider reads.
 - **Milestone**: M6+
 - **Status**: Draft
 
+#### E2E-PLUGIN-launcher-triggers: Open a panel with one matching query
+
+- **Preconditions**: In an isolated desktop profile, enable two `ui.panel`
+  plugins matching `#[0-9]+`. Give one two overlapping triggers with distinct
+  IDs and localized titles. Add an ordinary name match for `#42`.
+- **Steps**:
+  1. Type ` #42 ` in the global launcher. Check the first matching title in
+     each locale and ranking above the name match. Confirm IME composition
+     and dismiss. No panel opens or receives input.
+  2. Repeat and press Enter on the first plugin. In its initial page script,
+     consume twice: expect the first trigger ID with `payload: "#42"`, then
+     `null`. Click its match for `#43` with the panel open. Expect a data-free
+     `launcher:payload` signal and a separate one-shot read of `#43`.
+  3. Leave two launches unread and consume only the latest. Repeat with an
+     ordinary open, navigation or close before reading: expect no replay.
+     Check the panel URL, history and pins for absence of the query.
+  4. Try a partial match, blank input and 257 UTF-16 code units (compare a
+     matching 256). Try a stale trigger ID or a non-launcher frame. None
+     delivers input.
+- **Expected**: Only the explicitly chosen panel receives matching text once.
+- **Specs linked**: [Manifest](../07-plugins/02-plugin-manifest-schema.md),
+  [API](../07-plugins/03-plugin-api.md#launcher-triggers),
+  [Permissions](../07-plugins/13-plugin-permissions-matrix.md),
+  [Launcher trigger ADR](../../adr/plugin-launcher-triggers.md)
+- **Acceptance**: G (plugins), Security, Quality
+- **Milestone**: M6+
+- **Status**: Draft
+
 #### E2E-PLUGIN-transcript-selection: Send an excerpt to one docked view
 
 - **Preconditions**: Use two local desktop chats in project A and one in B.
@@ -10361,6 +10389,9 @@ Remote/native sessions and subframes must not trigger provider reads.
   candidate check against the packaged executable.
 
 ## 8. Traceability Matrix
+
+`E2E-PLUGIN-launcher-triggers` maps to G (panel launch), Security (sender
+and recipient isolation), and Quality (IME and one-shot delivery).
 
 `E2E-LAUNCHER-local-applications` maps to G (launcher/plugin compatibility),
 Security (sender and opaque-ID boundaries), and Quality (keyboard, persistence,

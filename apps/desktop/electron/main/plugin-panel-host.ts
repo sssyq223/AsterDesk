@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { join, resolve } from "node:path";
 import { catalogs, resolveLocale } from "@asterdesk/i18n";
 import { isNetUrlAllowed, THEME_ASSET_SCHEME } from "@asterdesk/plugin-sdk";
-import { builtinWindowBackground } from "@asterdesk/shared";
+import { builtinWindowBackground, type LauncherPayload } from "@asterdesk/shared";
 import { installWallpaperEngineProtocolForSession, WALLPAPER_SCHEME, type WallpaperEngineService } from "./wallpaper-engine";
 import { suppressLinuxFramelessSystemMenu } from "./frameless-system-menu";
 import {
@@ -51,6 +51,8 @@ export type PluginPanelOpenRequest = {
   allowMicrophone?: boolean;
   /** Adds a development-only reminder for the non-clickable drag band. */
   development?: boolean;
+  /** One-shot payload from the global launcher, never encoded into the panel URL. */
+  launcherPayload?: LauncherPayload;
 };
 
 /**
@@ -167,6 +169,7 @@ export function pluginSessionPartition(pluginId: string): string {
  */
 export class PluginPanelHost {
   private windows = new Map<string, BrowserWindow>();
+  private readonly launcherInputs = new WeakMap<Electron.WebContents, { url: string; value: LauncherPayload }>();
   private windowOwners = new Map<number, string>();
   private bridge: BridgeHandler;
   private onBlockedRequest?: PluginPanelBlockedRequest;
@@ -210,6 +213,16 @@ export class PluginPanelHost {
     if (this.handlerReady) return;
     this.handlerReady = true;
 
+    ipcMain.on("pi-plugin-panel-consume-launcher", (event) => {
+      const input = this.launcherInputs.get(event.sender);
+      if (!input || !event.senderFrame || event.senderFrame !== event.sender.mainFrame ||
+          event.senderFrame.url !== input.url) {
+        event.returnValue = null;
+        return;
+      }
+      this.launcherInputs.delete(event.sender);
+      event.returnValue = input.value;
+    });
     ipcMain.handle(
       "pi-plugin-panel-invoke",
       async (event, rawChannel: unknown, rawPayload: unknown) => {
@@ -419,11 +432,21 @@ export class PluginPanelHost {
 
   async open(request: PluginPanelOpenRequest): Promise<void> {
     const key = request.surface === "settings" ? `${request.pluginId}/settings` : request.pluginId;
+    const url = pathToFileURL(request.htmlPath).toString();
+    const input = request.surface !== "settings" && request.launcherPayload
+      ? { url, value: request.launcherPayload } : undefined;
     const existing = this.windows.get(key);
     if (existing && !existing.isDestroyed()) {
+      const contents = existing.webContents;
+      this.launcherInputs.delete(contents);
+      if (input) this.launcherInputs.set(contents, input);
       this.applyEgressPolicy(existing.webContents.session, request);
       await ensureOsMicrophone(request.allowMicrophone);
       if (existing.isDestroyed() || this.windows.get(key) !== existing) throw new Error("plugin window closed while opening");
+      if (input && this.launcherInputs.get(contents) === input && !contents.isLoadingMainFrame() &&
+          contents.getURL() === url) {
+        contents.send("pi-plugin-panel-event:launcher:payload");
+      }
       if (request.focus === false) {
         // Restoring a minimized window can activate it. Respect the user's minimize action.
         if (!existing.isMinimized() && !existing.isVisible()) existing.showInactive();
@@ -507,22 +530,37 @@ export class PluginPanelHost {
     // while the window is still alive; reading `webContents` later throws
     // "Object has been destroyed" and surfaces an uncaught main-process dialog.
     const webContentsId = win.webContents.id;
+    const contents = win.webContents;
+    let initialNavigation = true;
+    contents.on("did-start-navigation", (_event, target, inPlace, mainFrame) => {
+      if (!mainFrame || inPlace) return;
+      if (!initialNavigation || target !== url) this.launcherInputs.delete(contents);
+      initialNavigation = false;
+    });
+    contents.on("did-finish-load", () => {
+      if (this.launcherInputs.has(contents) && contents.getURL() === url) {
+        contents.send("pi-plugin-panel-event:launcher:payload");
+      }
+    });
     if (widget) this.widgetLocales.set(webContentsId, request.locale);
     win.on("closed", () => {
       this.pendingDrops.delete(webContentsId);
       this.widgetLocales.delete(webContentsId);
       this.windowOwners.delete(webContentsId);
+      this.launcherInputs.delete(contents);
       if (this.windows.get(key) === win) this.windows.delete(key);
     });
 
     this.windows.set(key, win);
     this.windowOwners.set(webContentsId, request.pluginId);
+    if (input) this.launcherInputs.set(contents, input);
     try {
-      await win.loadURL(pathToFileURL(request.htmlPath).toString());
+      await win.loadURL(url);
       if (win.isDestroyed() || this.windows.get(key) !== win) throw new Error("plugin window closed while loading");
       if (request.focus === false) win.showInactive();
       else win.show();
     } catch (error) {
+      this.launcherInputs.delete(contents);
       if (!win.isDestroyed()) win.destroy();
       throw error;
     }

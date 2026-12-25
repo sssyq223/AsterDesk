@@ -101,6 +101,11 @@ plugin, so it carries three bounds the other modes do not:
 ## 3. Permission dependencies
 
 - `ui.panel` is required to load a panel entry
+- [Launcher triggers](03-plugin-api.md#launcher-triggers) use the existing
+  `ui.panel` grant, not `keyboard.globalShortcut`. Main accepts input only
+  from the current launcher's top-level frame and rechecks the panel grant,
+  declared trigger ID and full match. Only the chosen panel can consume it.
+  No plugin gains a keystroke feed or access to other queries.
 - `ui.view` is required to contribute work panel views; it is independent of
   `ui.panel`, so a plugin may ship docked views without a detached window.
   `contributes.views[].scope` (`global`, `project` or `session`) controls live

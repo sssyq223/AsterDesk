@@ -519,6 +519,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     shellSelection,
     registrar,
     getHost,
+    getPluginLauncherWindow,
     sessionProjects,
     plugins,
     browserHost,

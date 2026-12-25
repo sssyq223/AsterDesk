@@ -1,7 +1,13 @@
-import type { WebFrameMain } from "electron";
+import type { BrowserWindow, WebFrameMain } from "electron";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { IPC, type PluginScenicThemesDestinationMeta, type PluginViewMeta } from "@asterdesk/shared";
+import {
+  IPC,
+  matchLauncherTrigger,
+  type LauncherPayload,
+  type PluginScenicThemesDestinationMeta,
+  type PluginViewMeta,
+} from "@asterdesk/shared";
 import { normalizeThemeAssetPath, pluginThemeId, resolvePluginLocalizedString, themeAssetUrl } from "@asterdesk/plugin-sdk";
 import type { BrowserHost } from "../browser-host";
 import type { HostProcess } from "../host-process";
@@ -17,9 +23,18 @@ import { PluginPanelHost } from "../plugin-panel-host";
 import type { PluginPanelTheme } from "../../shared/plugin-panel-chrome";
 import type { IpcRegistrar } from "./types";
 
+const LAUNCHER_PAYLOAD_MAX_LENGTH = 512;
+
+type PluginPanelOpenInput = string | {
+  pluginId?: unknown;
+  triggerId?: unknown;
+  payload?: unknown;
+};
+
 export type PluginUiIpcDependencies = {
   registrar: IpcRegistrar;
   getHost: () => HostProcess | null;
+  getPluginLauncherWindow: () => BrowserWindow | null;
   sessionProjects: Map<string, string | null>;
   shellSelection: () => { id: string; frame: WebFrameMain } | null;
   plugins: PluginRuntime;
@@ -36,6 +51,7 @@ export type PluginUiIpcDependencies = {
 export function registerPluginUiIpc({
   registrar,
   getHost,
+  getPluginLauncherWindow,
   sessionProjects,
   shellSelection,
   plugins,
@@ -50,13 +66,32 @@ export function registerPluginUiIpc({
   const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
     registrar.handle(channel, fn);
   };
-  handle(IPC.invoke.pluginOpenPanel, async (id: string) => {
+  registrar.handleWithEvent(IPC.invoke.pluginOpenPanel, async (event, rawRequest: PluginPanelOpenInput) => {
+    const request = typeof rawRequest === "string" ? { pluginId: rawRequest } : rawRequest;
+    const id = typeof request?.pluginId === "string" ? request.pluginId : "";
     const loaded = plugins.getLoaded(id);
     if (!loaded) throw new Error("plugin not loaded");
     const manifest = loaded.manifest;
     if (!manifest.ui?.panel) throw new Error("plugin has no panel");
     if (!(loaded.permissions.has("ui.panel"))) {
       throw new Error("PERMISSION_DENIED: ui.panel");
+    }
+    let launcherPayload: LauncherPayload | undefined;
+    const { triggerId, payload } = request;
+    if (triggerId !== undefined || payload !== undefined) {
+      const launcher = getPluginLauncherWindow();
+      if (!launcher || launcher.isDestroyed() || event.sender.id !== launcher.webContents.id ||
+          !event.senderFrame || event.senderFrame !== launcher.webContents.mainFrame) {
+        throw Object.assign(new Error("only the plugin launcher may send a launcher payload"), {
+          errorCode: "PERMISSION_DENIED",
+        });
+      }
+      const trigger = manifest.contributes?.launcherTriggers?.find((candidate) => candidate.id === triggerId);
+      if (!loaded.ready || loaded.disposing || !trigger || typeof payload !== "string" ||
+          payload.length > LAUNCHER_PAYLOAD_MAX_LENGTH || !matchLauncherTrigger(trigger, payload)) {
+        throw Object.assign(new Error("invalid or stale launcher trigger"), { errorCode: "INVALID_ARGUMENT" });
+      }
+      launcherPayload = { triggerId: trigger.id, payload: payload.trim() };
     }
     const htmlPath = resolveInsidePluginRoot(loaded.path, manifest.ui.panel);
     if (!htmlPath) throw new Error("plugin panel must stay inside the plugin");
@@ -71,6 +106,7 @@ export function registerPluginUiIpc({
       width: manifest.ui.width ?? 480,
       height: manifest.ui.height ?? 360,
       htmlPath,
+      launcherPayload,
     });
     return { ok: true };
   });

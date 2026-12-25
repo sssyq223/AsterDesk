@@ -1420,10 +1420,44 @@ Delivered today:
   receives it) — payload is `{ path: string }`, the location the host asked this
   view to show. A view created with a location already carried it in its entry
   URL; this event delivers a later one.
+- `launcher:payload` (chosen detached panel only) signals new
+  [launcher input](#launcher-triggers) without carrying the text.
 - `view:selection` (chosen docked view only) - a [transcript selection](#transcript-selections)
   sent by the user, not a location change.
 - `session:turnEnded` — the same payload as the plugin-process event in §5,
   sent when a host turn reaches a terminal state.
+
+### Launcher triggers
+
+Declare `contributes.launcherTriggers` in the [manifest](02-plugin-manifest-schema.md),
+for example `{ "id": "issue", "pattern": "#[0-9]+", "title": "Open issue" }`
+as one entry. The global launcher checks enabled, ready panels locally.
+For each plugin, the first pattern matching the entire trimmed query wins.
+Blank input and text longer than 256 UTF-16 code units never trigger a match.
+Matches rank ahead of ordinary name results. Typing or confirming IME
+composition sends nothing. Only Enter or a click on a matching row sends
+input to that panel.
+
+Call `window.pluginBridge.consumeLauncherPayload()` synchronously, even in the
+initial page script. It returns `LauncherPayload = { triggerId: string; payload: string }`
+once, then `null` until another launch. The payload is the full trimmed text,
+not a capture group. An already open panel gets a `launcher:payload` signal
+with no data. Use the same reader in both cases:
+
+```js
+function readInput() {
+  const input = window.pluginBridge.consumeLauncherPayload();
+  if (input?.triggerId === "issue") {
+    document.querySelector("#issue").textContent = input.payload;
+  }
+}
+window.pluginBridge.on("launcher:payload", readInput);
+readInput();
+```
+
+Only the latest unread input is held in memory per panel. An ordinary open,
+navigation or close clears it. The host never puts the query in the panel URL,
+launcher history or pins.
 
 ### Transcript selections
 

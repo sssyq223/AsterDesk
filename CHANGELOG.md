@@ -12,6 +12,10 @@
   and keeps settled turns in place while loading earlier steps. In LAN mode,
   locally queued images retain small previews across same-tab reloads.
 
+- Type a matching value in the global launcher to find a plugin panel, then
+  press Enter or click to open it with that text. Only the panel you choose
+  receives the text. The launcher never saves it in history or pins.
+
 - In a local desktop chat, select text in a message and right-click to send
   it to a work panel view that accepts selections. Only the view you choose
   receives the excerpt and chat ID. It gets no access to the rest of the chat.

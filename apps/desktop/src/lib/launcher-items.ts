@@ -1,8 +1,8 @@
-import type { LauncherAppEntry, PluginSummary } from "@asterdesk/shared";
+import { matchLauncherTrigger, type LauncherAppEntry, type LauncherPayload, type PluginSummary } from "@asterdesk/shared";
 import { isLaunchablePlugin, launcherSearchScore } from "./plugin-launcher-search.ts";
 
 export type LauncherItem =
-  | { kind: "plugin"; key: string; name: string; plugin: PluginSummary }
+  | { kind: "plugin"; key: string; name: string; plugin: PluginSummary; trigger?: LauncherPayload }
   | { kind: "app"; key: string; name: string; app: LauncherAppEntry };
 
 /** Namespaced keys prevent an application ID from shadowing a plugin ID. */
@@ -17,10 +17,20 @@ export function searchLauncherItems(
   recentKeys: readonly string[],
   pinnedKeys: readonly string[],
 ): LauncherItem[] {
+  const trimmedQuery = query.trim();
   const items: LauncherItem[] = [
-    ...plugins.filter(isLaunchablePlugin).map((plugin): LauncherItem => ({
-      kind: "plugin", key: launcherItemKey("plugin", plugin.id), name: plugin.name, plugin,
-    })),
+    ...plugins.filter(isLaunchablePlugin).map((plugin): LauncherItem => {
+      const trigger = plugin.launcherTriggers?.find((candidate) =>
+        matchLauncherTrigger(candidate, trimmedQuery),
+      );
+      return {
+        kind: "plugin",
+        key: launcherItemKey("plugin", plugin.id),
+        name: plugin.name,
+        plugin,
+        ...(trigger && trimmedQuery ? { trigger: { triggerId: trigger.id, payload: trimmedQuery } } : {}),
+      };
+    }),
     ...apps.map((app): LauncherItem => ({
       kind: "app", key: launcherItemKey("app", app.id), name: app.name, app,
     })),
@@ -30,7 +40,9 @@ export function searchLauncherItems(
   return items.map((item, index) => ({
     item, index,
     score: item.kind === "plugin"
-      ? launcherSearchScore(item.name, item.plugin.id, item.plugin.description ?? "", query)
+      ? item.trigger
+        ? 0
+        : launcherSearchScore(item.name, item.plugin.id, item.plugin.description ?? "", query)
       : launcherSearchScore(item.name, item.app.id, item.app.executableName ?? "", query),
   })).filter(({ score }) => Number.isFinite(score)).sort((left, right) =>
     left.score - right.score ||

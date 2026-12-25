@@ -232,7 +232,15 @@ type PluginContributes = {
   bus?: PluginBusContrib;
   views?: PluginViewContrib[];
   sessionSources?: PluginSessionSourceContrib[];
+  launcherTriggers?: PluginLauncherTriggerContrib[];
   globalShortcuts?: PluginGlobalShortcutContrib[]; // needs `keyboard.globalShortcut`
+};
+
+type PluginLauncherTriggerContrib = {
+  id: string;
+  pattern: string;
+  flags?: string;
+  title?: string | { en: string; "zh-CN": string };
 };
 
 type PluginCommandContrib = {
@@ -595,6 +603,16 @@ MVP may implement only:
    `[a-zA-Z][a-zA-Z0-9._-]{0,63}` and is unique; `command` must be declared in
    `contributes.commands`; `default`, when present, uses the same
    modifier-plus-key / F-key grammar as `shortcut` settings
+
+19. Optional `contributes.launcherTriggers` accepts up to eight entries in
+    priority order. A nonempty list requires `ui.panel` permission. Only
+    detached panels can receive [launcher input](03-plugin-api.md#launcher-triggers).
+    Each `id` must be unique within the list and match `^[A-Za-z][A-Za-z0-9_-]{0,63}$`.
+    Use a nonblank JavaScript regular expression source (no delimiters, at
+    most 200 Unicode code points). Do not quantify a group containing another
+    quantifier or alternation. Optional `flags` may contain `i`, `s`, `m` and
+    `u` at most once each. Each supplied title must be nonblank and at most
+    120 code points per label; localized titles require both languages.
 
 ## 8. Example: minimal plugin
 

@@ -15,6 +15,7 @@ import {
 // Bundled into the preload like everything else here, so the panel reads the
 // built-in window palette from the same table main and the panel host use.
 import { builtinWindowBackground } from "@asterdesk/shared/theme";
+import type { LauncherPayload } from "@asterdesk/shared";
 
 const bridge = {
   invoke: async (channel: string, payload?: Record<string, unknown>) => {
@@ -29,6 +30,8 @@ const bridge = {
     ipcRenderer.on(`pi-plugin-panel-event:${event}`, wrapped);
     return () => ipcRenderer.removeListener(`pi-plugin-panel-event:${event}`, wrapped);
   },
+  consumeLauncherPayload: (): LauncherPayload | null =>
+    ipcRenderer.sendSync("pi-plugin-panel-consume-launcher"),
   /** Resolve a real dropped File without exposing Node or Electron to the page. */
   getDroppedFilePath: (file: File): string | null => {
     try {

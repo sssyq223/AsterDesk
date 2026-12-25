@@ -30,6 +30,34 @@ async function editManifest(
 }
 
 describe("check", () => {
+  it("checks panel launcher declarations before packaging", async () => {
+    const dir = join(await tempDir(), "trigger");
+    await scaffold({ dir, template: "panel-basic" });
+    const trigger = { id: "km", pattern: "\\d+\\s*km", flags: "iu", title: "Kilometres" };
+    await editManifest(dir, (m) => {
+      m.contributes = { launcherTriggers: [trigger] };
+    });
+    const valid = await check(dir);
+    expect(valid.ok).toBe(true);
+    expect(valid.manifest?.contributes?.launcherTriggers).toEqual([trigger]);
+
+    await editManifest(dir, (m) => {
+      m.contributes.launcherTriggers[0].pattern = "((a|aa))+";
+    });
+    expect((await check(dir)).errors).toContainEqual({
+      code: "manifest.invalid",
+      message: expect.stringContaining("launcherTriggers"),
+    });
+    await editManifest(dir, (m) => {
+      m.contributes.launcherTriggers = [trigger];
+      m.permissions = [];
+    });
+    expect((await check(dir)).errors).toContainEqual({
+      code: "manifest.invalid",
+      message: expect.stringContaining("ui.panel"),
+    });
+  });
+
   it("measures the package the way pack ships it: no dist/, no credential files", async () => {
     const dir = join(await tempDir(), "sized");
     await scaffold({ dir, template: "panel-basic" });

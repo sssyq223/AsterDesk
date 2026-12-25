@@ -41,7 +41,12 @@ export function launcherSearchScore(name: string, id: string, description: strin
 }
 
 export function isLaunchablePlugin(plugin: PluginSummary): boolean {
-  return Boolean(plugin.enabled && plugin.status === "ready" && plugin.ui?.panel);
+  return Boolean(
+    plugin.enabled &&
+    plugin.status === "ready" &&
+    plugin.ui?.panel &&
+    plugin.permissions.includes("ui.panel"),
+  );
 }
 
 export function searchLaunchablePlugins(

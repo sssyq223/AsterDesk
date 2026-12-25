@@ -166,7 +166,9 @@ export function PluginLauncher() {
     try {
       if (item.kind === "plugin") {
         const plugin = item.plugin;
-        await api.openPluginPanel(plugin.id);
+        await api.openPluginPanel(item.trigger
+          ? { pluginId: plugin.id, ...item.trigger }
+          : plugin.id);
       } else {
         await api.openLauncherApp(item.app.id);
       }

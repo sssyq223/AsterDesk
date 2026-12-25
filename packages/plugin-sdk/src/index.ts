@@ -16,6 +16,7 @@ import {
   type PluginFsPolicy,
 } from "./fs-policy.js";
 import { validateMcpServer } from "./mcp-config.js";
+import { validateLauncherTriggers, type PluginLauncherTriggerContrib } from "./launcher-triggers.js";
 import { validateUiSlots, type PluginUiSlot } from "./ui-slots.js";
 import { parseNetDomains, type PluginNetDomain } from "./net-policy.js";
 import {
@@ -158,6 +159,8 @@ export type PluginManifest = {
      * host registers, conflict-checks, and releases it with the plugin.
      */
     globalShortcuts?: PluginGlobalShortcutContrib[];
+    /** Up to eight whole-input launcher patterns. Requires ui.panel. */
+    launcherTriggers?: PluginLauncherTriggerContrib[];
   };
   permissions?: string[];
   /**
@@ -1634,6 +1637,13 @@ export function validateManifest(raw: unknown, options: {
     return { ok: false, error: contributesError };
   }
   if (
+    m.contributes?.launcherTriggers?.length &&
+    (!Array.isArray(m.permissions) || m.permissions.some(p => typeof p !== "string") ||
+      !m.permissions.includes("ui.panel"))
+  ) {
+    return { ok: false, error: "contributes.launcherTriggers requires the ui.panel permission" };
+  }
+  if (
     m.contributes?.composerTransforms?.length &&
     (!Array.isArray(m.permissions) ||
       m.permissions.some(p => typeof p !== "string") ||
@@ -1721,6 +1731,8 @@ export function validateContributions(
   if (cardsError) return cardsError;
   const transformsError = validateComposerTransforms(contributes.composerTransforms);
   if (transformsError) return transformsError;
+  const triggersError = validateLauncherTriggers(contributes.launcherTriggers);
+  if (triggersError) return triggersError;
   const shortcuts = contributes.globalShortcuts ?? [];
   if (!Array.isArray(shortcuts)) return "contributes.globalShortcuts must be an array";
   if (shortcuts.length > MAX_GLOBAL_SHORTCUTS_PER_PLUGIN) {
@@ -2246,6 +2258,11 @@ export function pluginThemeId(pluginId: string, themeId: string): string {
 export { validateUiSlots, type PluginUiSlot };
 export type { PluginComposerTransformContrib, PluginComposerTransformInput };
 export * from "./context-cards.js";
+export type {
+  LauncherPayload,
+  PluginLauncherTriggerContrib,
+  PluginPanelLauncherApi,
+} from "./launcher-triggers.js";
 export {
   parseSkillFrontmatter,
   skillIdFromPath,

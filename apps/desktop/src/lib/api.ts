@@ -1341,7 +1341,8 @@ export const api = {
   /** Registry entries reveal by id; project documents pass their own path. */
   revealSubagent: (target: { id?: string; path?: string }) =>
     invoke(IPC.invoke.subagentReveal, target),
-  openPluginPanel: (id: string) => invoke(IPC.invoke.pluginOpenPanel, id),
+  openPluginPanel: (id: string | { pluginId: string; triggerId?: string; payload?: string }) =>
+    invoke(IPC.invoke.pluginOpenPanel, id),
   openPluginSettings: (id: string) => invoke<{ opened: boolean }>(IPC.invoke.pluginOpenSettings, id),
   togglePluginLauncher: () => invoke(IPC.invoke.pluginLauncherToggle),
   dismissPluginLauncher: () => invoke(IPC.invoke.pluginLauncherDismiss),

@@ -1,5 +1,6 @@
 /** Shared public types grouped by the owning application domain. */
 import type { ActivationScope } from "../activation.js";
+import type { LauncherTriggerMeta } from "../launcher-triggers.js";
 import type { TrustedExtensionDiagnostic } from "../trusted-extensions.js";
 
 /**
@@ -326,6 +327,7 @@ export type PluginComposerTransformMeta = {
 };
 
 export type PluginSummary = {
+  launcherTriggers?: LauncherTriggerMeta[];
   composerTransforms?: PluginComposerTransformMeta[];
   uiSlots?: HostUiSlot[];
   /** Hint for the renderer to request host-validated cards for the active session. */
