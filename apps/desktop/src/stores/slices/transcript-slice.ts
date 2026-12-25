@@ -352,8 +352,20 @@ export function createTranscriptSlice({
       try {
         // Resolve the deletion against durable history under the host lock.
         // Never pull image-bearing history through the renderer/control pipe.
+        const deletesLatestUser = initial.messages.findLast(message => message.role === "user")?.id === messageId;
         await api.deleteSessionMessage(sessionId, messageId);
-        set((current) => invalidateTranscriptReading(current, sessionId));
+        // Retire the deleted turn before publishing the previous transcript tail.
+        // A newer turn may already own the session while the host call resolves.
+        set((current) => {
+          const reading = invalidateTranscriptReading(current, sessionId);
+          if (!deletesLatestUser || current.runningSessions[sessionId] ||
+              current.latestTurnResults[sessionId] !== initial.latestTurnResults[sessionId]) return reading;
+          return {
+            ...reading,
+            latestTurnResults: withoutRecordKey(current.latestTurnResults, sessionId),
+            sessionOutcomes: withoutRecordKey(current.sessionOutcomes, sessionId),
+          };
+        });
         await refreshActionPage(sessionId);
         set((current) => current.activeSessionId === sessionId
           ? { error: null, errorCode: null, errorRetriable: false } : {});

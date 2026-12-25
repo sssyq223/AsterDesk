@@ -542,7 +542,7 @@ pi.composer.suggest(input: {
 pi.composer.clearSuggestion(input?: { sessionId?: string }): Promise<{ ok: true }>
 ```
 
-The host folds whitespace to one line, caps text at 200 Unicode characters,
+For regular plugins the host folds whitespace to one line, caps text at 200 Unicode characters,
 and clamps TTL to 1,000–600,000 ms (default 120,000 ms). The visible empty
 composer has one suggestion slot. Tab accepts into an editable draft without
 sending; Escape dismisses. Suggestions wrap using the editor typography and
@@ -557,11 +557,21 @@ plugin panels and internal invoke/RACP do not get those entry points.
 
 The bundled `pi.tab-prediction` plugin and its predictions setting are both
 initially disabled. Enable the plugin, review its permissions, then enable
-predictions in its generated settings. It requests at most one completion per
-successful turn and three per rolling minute, with a configurable model,
-thinking level and prompt. Excerpts are sent to that model and may incur costs.
-The feature predicts a next message in an empty composer; it does not continue
-partially typed text or send messages automatically.
+session context predictions in its generated settings. The old excerpt-only
+opt-in does not enable this setting. At most once per successful turn and three
+times per rolling minute, the bundled predictor requests a read-only sample
+from the live session. It uses the same model and effective context, including
+retained tool results and media. Legacy model/thinking overrides are ignored;
+custom instructions are appended. Provider charges may apply even with a shared
+prefix. No snapshot means no suggestion, not a fallback to excerpts. This is
+not an SDK capability. Plugins do not receive the snapshot or tool execution.
+The runtime only forwards text when the same sample includes a numeric model
+confidence in [0.8, 1]. Missing or invalid scores produce no suggestion or retry.
+Only this bundled predictor keeps one local line per session without a TTL.
+Switching sessions or restarting hides it until Main confirms access again.
+Image-only paste and save preserve it; Tab retains the images. Typed text,
+acceptance, Escape, a new turn, session deletion or disabling prediction clears
+it. It does not complete partially typed text or send messages automatically.
 
 When a session has an explicit project binding, `projectId` and
 `bound.workspace` report that binding, and `get().projectPath` resolves the

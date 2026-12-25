@@ -11,6 +11,13 @@
 - Plugins can add host-rendered buttons, menus, text and badges to chat
   actions and the composer without running plugin code in the chat page.
 
+- Tab Prediction now uses the active model and its effective context, including
+  tool results, instead of six short excerpts. Re-enable session-context
+  predictions in plugin settings; old model and thinking overrides are ignored.
+  New suggestions require a model confidence score of at least 0.8.
+  Suggestions stay with each session across restarts and image pastes until
+  you type, accept or dismiss them, start another turn or disable predictions.
+
 - Edit profile chapters directly from their preview with a double-click. Save
   with Enter or by clicking outside, use Shift+Enter for newlines and Esc to cancel,
   without a floating action bar or unnecessary versions for unchanged text.

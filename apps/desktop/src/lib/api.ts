@@ -1764,7 +1764,7 @@ export const api = {
             sessionId: string;
             turnId?: string;
             text: string;
-            expiresAt: number;
+            expiresAt: number | null;
           }
         | { kind: "clear"; pluginId?: string; sessionId?: string },
     ) => void,
@@ -1798,7 +1798,7 @@ export const api = {
         typeof event.pluginId !== "string" ||
         typeof event.sessionId !== "string" ||
         typeof event.text !== "string" ||
-        typeof event.expiresAt !== "number"
+        (typeof event.expiresAt !== "number" && event.expiresAt !== null)
       ) {
         return;
       }
@@ -1819,8 +1819,8 @@ export const api = {
     shown: boolean;
     reason?: string;
   }) => invoke<{ ok: boolean }>(IPC.invoke.pluginComposerSuggestionResult, input),
-  pluginComposerActiveSession: (input: { sessionId: string; modelKey?: string } | null) =>
-    invoke<{ ok: boolean }>(IPC.invoke.pluginComposerActiveSession, input),
+  pluginComposerActiveSession: (input: { sessionId: string; modelKey?: string; restorePrediction?: boolean } | null) =>
+    invoke<{ ok: boolean; restorePrediction?: boolean }>(IPC.invoke.pluginComposerActiveSession, input),
   onPluginLauncherShown: (listener: () => void) => {
     if (!window.piDesktop?.on) return () => undefined;
     return window.piDesktop.on(IPC.event.pluginLauncherShown, () => listener());

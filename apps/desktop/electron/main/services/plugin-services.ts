@@ -58,7 +58,8 @@ import { OAUTH_AUTH_KIND, type VendorOAuth } from "../oauth";
 import type { AgentExtensionBridge } from "../agent-extensions";
 import type { ClipboardHistory } from "../clipboard-history";
 import type { TurnEndedPayload } from "../runtime/session-coordination";
-import type { HostProcess } from "../host-process";
+import { resolveBuiltinPluginsDirs, type HostProcess } from "../host-process";
+import type { AgentSidecar } from "../agent-sidecar";
 import type { Logger } from "../logger";
 import type { PluginAppearance } from "../../shared/plugin-panel-chrome";
 import type { WallpaperEngineService } from "../wallpaper-engine";
@@ -68,6 +69,7 @@ export type PluginServicesDependencies = {
   logger: Logger;
   getMainWindow: () => BrowserWindow | null;
   getHost: () => HostProcess | null;
+  getSidecar: () => AgentSidecar | null;
   sendToRenderer: (channel: string, payload: unknown) => void;
   safeOpenExternal: (rawUrl: unknown) => Promise<void>;
   stripWinLongPrefix: (path: string) => string;
@@ -91,6 +93,7 @@ export function createPluginServices({
   logger,
   getMainWindow,
   getHost,
+  getSidecar,
   sendToRenderer,
   safeOpenExternal,
   stripWinLongPrefix,
@@ -624,10 +627,19 @@ export function createPluginServices({
   const composerSuggestion = createComposerSuggestionRelay({
     sendToRenderer,
     getActiveSession: visibleSession.snapshot,
+    canRestorePrediction: () => plugins.canRestorePrediction(),
     log: (message, data) => logger.app("plugin", "warn", message, { data }),
   });
+  const [builtinRoot] = resolveBuiltinPluginsDirs();
   plugins.setServices({
     visibleSession,
+    tabPredictionPath: builtinRoot ? join(builtinRoot, "pi.tab-prediction") : undefined,
+    predictNextMessage: async (input) => {
+      const sidecar = getSidecar();
+      if (!sidecar) return { text: "" };
+      const reply = await sidecar.call<{ text: string }>("agent.predictNextMessage", input);
+      return sidecar === getSidecar() ? reply : { text: "" };
+    },
     isPluginActiveInProject: (pluginId) =>
       isActiveInProject({ enabled: true, scope: pluginScopes.get(pluginId) }, getWorkspacePath()),
     suggestComposer: async (offer) => {
@@ -682,8 +694,9 @@ export function createPluginServices({
       endActivity: (sessionId, turnId) => browserHost.endActivity(sessionId, turnId),
       automation: (input, sessionId) => browserHost.automation(input, sessionId),
     },
-    onPluginUnload: (pluginId) => {
-      composerSuggestion.clearPlugin(pluginId);
+    onPluginUnload: (pluginId, wasLoaded) => {
+      // loadFromPath also runs unload on cold start, before a plugin exists.
+      if (wasLoaded || pluginId !== "pi.tab-prediction") composerSuggestion.clearPlugin(pluginId);
       if (pluginId === BROWSER_PLUGIN_ID) browserHost.disposeGuest();
       wallpaperEngine.unregister(pluginId);
     },

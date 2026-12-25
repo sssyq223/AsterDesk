@@ -358,6 +358,17 @@ type AgentCompactRequest = { sessionId: string };
 type AgentCompactResponse = { accepted: boolean };
 ```
 
+Internal sidecar RPC `agent.predictNextMessage` takes `{sessionId, turnId, prompt?}`
+and returns `{text}`. It samples only on the existing session worker. Abstention
+or stale/missing snapshots yield empty text. No tools execute, no turn events
+are emitted, and no renderer RPC is exposed.
+
+The main-window-only `pluginComposerActiveSession` invoke may request
+`restorePrediction: true`. Only a positive response for that same visible
+session authorizes restoring its local line. The internal offer event uses
+`expiresAt: null` only for the authorized bundled predictor; ordinary plugin
+offers retain numeric deadlines.
+
 `asterdesk/agent/compact` creates a model-context checkpoint for an idle
 session. It is available even when automatic context protection is disabled.
 Missing provider/session configuration fails through the normal `AppError`

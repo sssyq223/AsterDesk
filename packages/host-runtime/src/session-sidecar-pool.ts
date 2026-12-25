@@ -223,6 +223,8 @@ export class SessionSidecarPool {
       : method.startsWith("native.session.") && typeof input.id === "string" && input.id
         ? input.id : null;
     let worker = this.workers.get(key);
+    // A prediction only consumes a live snapshot; it cannot restore a session.
+    if (method === "agent.predictNextMessage" && (!key || !worker || worker.closing)) return { text: "" } as T;
     if (worker?.closing) {
       // A new request revokes an idle release, but waits for its reply before
       // dispatching. If the child already released its runtime it restores it.

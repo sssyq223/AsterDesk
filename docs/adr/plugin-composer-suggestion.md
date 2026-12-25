@@ -7,15 +7,14 @@
 
 PI upstream provides a plugin composer suggestion channel and an official
 next-message predictor. AsterDesk needs the same small reusable host contract,
-while prediction policy and model requests remain in an opt-in plugin.
+with an opt-in plugin triggering suggestions after completed replies.
 Previously, background plugins could read only their imported sessions; native
 LLM context was limited to an active tool invocation.
 
 ## Decision
 
 Adapt the single-suggestion channel from PI commit a6f4ba121. Keep presentation,
-visibility, turn freshness and acceptance in the host; the plugin owns prompts,
-model selection and rate limiting. Tab fills a draft and never sends it.
+visibility, turn freshness and acceptance in the host; the runtime owns prediction sampling. Tab fills a draft and never sends it.
 
 Adopt the upstream `session.read.all` permission name with a deliberately
 narrow scope: the local main-window composer registers the visible native
@@ -28,13 +27,29 @@ Imported-session permissions retain their existing ownership semantics.
 
 Visibility and suggestion answers are event-aware main-window-only IPC. They
 are absent from plugin/internal invoke maps. Reload, renderer death and window
-destruction reset visibility and pending offers; new turns and plugin disposal
+destruction reset visibility and pending offers; new turns and explicit plugin unload
 clear suggestions. Request IDs bind replies to pending offers with timeouts.
 
 Ship `pi.tab-prediction` disabled, with predictions separately off by default.
-It reads the bounded excerpt after a successful turn and uses `agent.complete`
-at most once per turn and three times per rolling minute. Settings expose the
-model, thinking level and prompt; model calls may incur provider charges.
+The bundled plugin requests one sample per successful visible turn, at most
+three per rolling minute. Model calls may incur provider charges.
+
+### Session-context prediction
+
+A text excerpt loses tool results and changes the request prefix. Use a private
+bundled-only operation instead of expanding plugin transcript permissions or
+allowing arbitrary completions over hidden context. Main validates installation,
+grants, opt-in, project and visibility. Only the existing session worker may
+sample the completed turn; it returns suggestion text, never its input. Reusing
+the exact model and prompt prefix favors cache reuse over model overrides.
+Since uncached samples can cost more, require fresh consent and skip when no
+safe snapshot exists. The public excerpt and composer APIs remain unchanged.
+
+Keep the last bundled prediction as local presentation state, not a session
+message or draft. Store only its text, turn ID and optional model key per
+session. Main rechecks authorization before display. Normal shutdown and cold
+startup preserve it; disabling the feature clears it. Ordinary plugin offers
+keep their bounded lifetime. No transcript or image is copied into this cache.
 
 ## Consequences
 

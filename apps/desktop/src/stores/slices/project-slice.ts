@@ -4,6 +4,7 @@ import type {
   SessionSummary,
 } from "@asterdesk/shared";
 import { api } from "../../lib/api";
+import { tabPredictionCache } from "../../lib/tab-prediction-cache";
 import { forgetComposerDockHeight } from "../../lib/composer-dock-height";
 import { visibleAfterSessionDeletion } from "../../lib/session-deletion";
 import {
@@ -588,6 +589,7 @@ export function createProjectSlice({
       const deletion = (async () => {
         try {
           await api.deleteSession(id);
+          tabPredictionCache.clear(id);
         } catch (error) {
           set(state => {
             const sessions = [...state.sessions];

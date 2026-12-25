@@ -28,7 +28,7 @@ export type ComposerSuggestionOffer = {
   sessionId: string;
   turnId?: string;
   text: string;
-  ttlMs: number;
+  ttlMs: number | null;
 };
 
 /** What became of one offer: on screen, or why not. */
@@ -49,8 +49,8 @@ export type ComposerSuggestionMessage =
       sessionId: string;
       turnId?: string;
       text: string;
-      /** Epoch milliseconds; the shell drops the line at this moment. */
-      expiresAt: number;
+      /** Epoch milliseconds, or null for a bundled session prediction. */
+      expiresAt: number | null;
     }
   | { kind: "clear"; pluginId?: string; sessionId?: string };
 
@@ -65,6 +65,7 @@ export type ComposerSuggestionRelayDependencies = {
   sendToRenderer: (channel: string, payload: unknown) => void;
   /** The session the shell shows, read from the plugin session snapshot. */
   getActiveSession: () => { sessionId: string } | null;
+  canRestorePrediction?: () => Promise<boolean>;
   /** How long the shell has to answer an offer; a slow window is no window. */
   answerTimeoutMs?: number;
   now?: () => number;
@@ -103,6 +104,7 @@ export type ComposerSuggestionRelay = ReturnType<typeof createComposerSuggestion
 export function createComposerSuggestionRelay({
   sendToRenderer,
   getActiveSession,
+  canRestorePrediction,
   answerTimeoutMs = DEFAULT_ANSWER_TIMEOUT_MS,
   now = Date.now,
   log,
@@ -147,6 +149,7 @@ export function createComposerSuggestionRelay({
   };
 
   return {
+    canRestorePrediction,
     /**
      * Offer one line to the shell and wait for its answer.
      *
@@ -195,7 +198,7 @@ export function createComposerSuggestionRelay({
           sessionId: offer.sessionId,
           ...(offer.turnId ? { turnId: offer.turnId } : {}),
           text: offer.text,
-          expiresAt: now() + offer.ttlMs,
+          expiresAt: offer.ttlMs === null ? null : now() + offer.ttlMs,
         });
       });
     },

@@ -1,8 +1,11 @@
 /** One line beside the draft. Only explicit acceptance may write to the editor. */
+import { PREDICTOR_ID, TabPredictionCache } from "../../../../lib/tab-prediction-cache";
+import { isImageReference } from "../image-attachments";
 import type { ComposerFileReference } from "../model";
 
 export type ComposerDraftHandle = {
-  read(): { sessionId: string; text: string; references: ComposerFileReference[] } | null;
+  readonly modelKey?: string;
+  read(): { sessionId: string; text: string; pasting?: boolean; references: ComposerFileReference[] } | null;
   write(text: string, references: ComposerFileReference[], caret: number, focus: boolean): void;
 };
 
@@ -12,8 +15,8 @@ export type ComposerSuggestion = {
   readonly sessionId: string;
   readonly turnId?: string;
   readonly text: string;
-  /** Epoch milliseconds; the line goes away at this moment. */
-  readonly expiresAt: number;
+  /** Only authenticated bundled predictions have no clock. */
+  readonly expiresAt: number | null;
 };
 
 /** What the main process asks the shell to consider. */
@@ -30,12 +33,9 @@ export type ComposerSuggestionFilter = {
   readonly sessionId?: string;
 };
 
-type Live = {
-  readonly sessionId: string;
-  readonly text: string;
-  /** References the draft holds, staged attachments included. */
-  readonly referenceCount: number;
-};
+export function allowsReferences(expiresAt: number | null, references: readonly ComposerFileReference[], pasting = false) {
+  return expiresAt === null ? references.every(isImageReference) : !pasting && !references.length;
+}
 
 function now(): number {
   return Date.now();
@@ -47,28 +47,62 @@ export class ComposerSuggestionBridge {
   private current: ComposerSuggestion | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
+  private readonly cache: TabPredictionCache;
+  private awaiting?: string;
+
+  constructor(storage?: Storage) {
+    this.cache = new TabPredictionCache(storage);
+  }
+
   /** Lend the bridge a composer; the returned call takes it back. */
   register(handle: ComposerDraftHandle): () => void {
-    this.dismiss();
+    this.set(null);
     this.handles.push(handle);
-    this.reconcile();
+    const id = handle.read()?.sessionId;
+    this.awaiting = id && this.cache.read(id) ? id : undefined;
     return () => {
       const index = this.handles.lastIndexOf(handle);
       if (index === -1) return;
-      if (index === this.handles.length - 1) this.dismiss();
+      const active = index === this.handles.length - 1;
       this.handles.splice(index, 1);
-      this.reconcile();
+      if (active) {
+        this.awaiting = undefined;
+        this.set(null);
+      }
     };
   }
 
-  /**
-   * The composer's word that its draft changed. The suggestion belongs to an
-   * empty draft of one session, so a first character, a staged attachment or a
-   * switch of session ends it here — before any render draws it again.
-   */
+  hasSaved(handle: ComposerDraftHandle): boolean {
+    return this.handles.at(-1) === handle && !!this.awaiting;
+  }
+
+  /** Called only after Main confirms the visible project, grants and opt-in. */
+  restore(handle: ComposerDraftHandle): void {
+    if (!this.hasSaved(handle) || this.current) return;
+    const live = handle.read();
+    if (!live || live.sessionId !== this.awaiting) return;
+    const row = this.cache.read(live.sessionId);
+    this.awaiting = undefined;
+    if (!row) return;
+    if (live.text || row.modelKey !== handle.modelKey) return this.cache.clear(live.sessionId);
+    if (allowsReferences(null, live.references)) {
+      this.set({ pluginId: PREDICTOR_ID, sessionId: live.sessionId, text: row.text, turnId: row.turnId, expiresAt: null });
+    }
+  }
+
   publish(handle: ComposerDraftHandle): void {
-    if (this.handles.at(-1) !== handle) return;
-    this.reconcile();
+    if (this.handles.at(-1) !== handle || (!this.current && !this.awaiting)) return;
+    const live = handle.read();
+    if (live?.text && live.sessionId === this.awaiting) {
+      this.cache.clear(live.sessionId);
+      this.awaiting = undefined;
+    }
+    const line = this.current;
+    if (!line) return;
+    if (!live || live.sessionId !== line.sessionId) {
+      // IME composition can temporarily hide the input without committing text.
+      if (live || line.expiresAt !== null) this.set(null);
+    } else if (live.text || !allowsReferences(line.expiresAt, live.references, live.pasting)) this.dismiss();
   }
 
   /** The suggestion on screen, or `null`. Stable between changes. */
@@ -88,15 +122,23 @@ export class ComposerSuggestionBridge {
    * with no composer reports `unsupported` instead of pretending.
    */
   offer(offer: ComposerSuggestionOffer): ComposerSuggestionOutcome {
-    const live = this.live();
+    const handle = this.handles.at(-1);
+    const live = handle?.read();
     if (!live) return { shown: false, reason: "unsupported" };
     if (live.sessionId !== offer.sessionId) return { shown: false, reason: "session-not-visible" };
-    if (live.text.length > 0 || live.referenceCount > 0) {
+    if (offer.expiresAt === null && (offer.pluginId !== PREDICTOR_ID || !offer.turnId)) {
+      return { shown: false, reason: "unsupported" };
+    }
+    if (live.text.length > 0 || !allowsReferences(offer.expiresAt, live.references, live.pasting)) {
       return { shown: false, reason: "draft-not-empty" };
     }
     // The main process dates the offer when the plugin made it, so an offer
     // that arrives after its own lifetime describes a moment that is over.
-    if (offer.expiresAt <= now()) return { shown: false, reason: "stale-turn" };
+    if (offer.expiresAt !== null && offer.expiresAt <= now()) return { shown: false, reason: "stale-turn" };
+    if (offer.expiresAt === null && offer.turnId) {
+      this.cache.save(offer.sessionId, { text: offer.text, turnId: offer.turnId, modelKey: handle?.modelKey });
+    } else if (this.current?.expiresAt === null || this.awaiting) this.cache.clear(offer.sessionId);
+    this.awaiting = undefined;
     this.set({
       pluginId: offer.pluginId,
       sessionId: offer.sessionId,
@@ -119,7 +161,7 @@ export class ComposerSuggestionBridge {
     const draft = handle?.read();
     if (
       !suggestion ||
-      suggestion.expiresAt <= now() ||
+      (suggestion.expiresAt !== null && suggestion.expiresAt <= now()) ||
       !handle ||
       !draft ||
       draft.text.length > 0 ||
@@ -135,16 +177,21 @@ export class ComposerSuggestionBridge {
 
   /** Drop whatever is on screen. */
   dismiss(): void {
+    if (this.current?.expiresAt === null) this.cache.clear(this.current.sessionId);
     this.set(null);
   }
 
   /** A host-ordered clear: one plugin, one session, or everything. */
   clear(filter: ComposerSuggestionFilter = {}): void {
+    if (!filter.pluginId || filter.pluginId === PREDICTOR_ID) {
+      this.cache.clear(filter.sessionId);
+      if (!filter.sessionId || this.awaiting === filter.sessionId) this.awaiting = undefined;
+    }
     const suggestion = this.current;
     if (!suggestion) return;
     if (filter.pluginId && filter.pluginId !== suggestion.pluginId) return;
     if (filter.sessionId && filter.sessionId !== suggestion.sessionId) return;
-    this.dismiss();
+    this.set(null);
   }
 
   private set(next: ComposerSuggestion | null): void {
@@ -154,7 +201,7 @@ export class ComposerSuggestionBridge {
     }
     if (this.current === next) return;
     this.current = next;
-    if (next) {
+    if (next && next.expiresAt !== null) {
       // A lifetime the shell already spent is not a suggestion any more.
       const remaining = next.expiresAt - now();
       this.timer = setTimeout(
@@ -165,37 +212,6 @@ export class ComposerSuggestionBridge {
       );
     }
     for (const listener of [...this.listeners]) listener();
-  }
-
-  /** The composer taking input and its draft, or `null`. */
-  private live(): Live | null {
-    const handle = this.handles.at(-1);
-    const draft = handle?.read() ?? null;
-    if (!handle || !draft) return null;
-    return {
-      sessionId: draft.sessionId,
-      text: draft.text,
-      referenceCount: draft.references.length,
-    };
-  }
-
-  /**
-   * End the suggestion when the composer can no longer hold it. Called on every
-   * draft change and on every registration change, so the slot never outlives
-   * the empty draft it was offered for.
-   */
-  private reconcile(): void {
-    const suggestion = this.current;
-    if (!suggestion) return;
-    const live = this.live();
-    if (
-      !live ||
-      live.sessionId !== suggestion.sessionId ||
-      live.text.length > 0 ||
-      live.referenceCount > 0
-    ) {
-      this.dismiss();
-    }
   }
 }
 

@@ -1,9 +1,27 @@
 # Tab Prediction
 
-Enable **Tab Prediction** in Plugins, open its settings, and turn on **Enable predictions**. Both switches are off by default. After a completed reply in the visible conversation, press Tab to put a suggestion into the empty composer as an editable draft. It is never sent automatically.
+Enable the bundled plugin, grant the requested permissions, then turn on **Use
+session context for predictions**. This is a new opt-in: the former excerpt
+setting does not authorize replay of the effective session context.
 
-Predictions can incur provider charges. Each request sends the system prompt and excerpts of user and assistant text from the six most recent messages, up to 400 characters each. The plugin omits tool messages and makes at most three requests per rolling minute. It stores no transcript or suggestions.
+After a successful visible turn the runtime can make one extra request to the
+same model (at most three per minute). It reuses the effective request, including
+system instructions, tools, summaries, retained images and tool results. This
+may cost more than an excerpt; provider cache hits are not guaranteed. Legacy
+model and thinking overrides are ignored. Optional instructions are appended
+to the prediction task, never substituted for the main system prompt.
 
-Use `providerId/modelId` to select a ready model. If blank or unavailable, the plugin tries the active conversation's model, then the host default, then the first ready model. This may select another provider. Auto leaves thinking to the host; a specific level uses the closest level the model supports. An empty system prompt restores the built-in instructions.
+The same request asks the model to score how likely you are to type that specific
+follow-up. The runtime accepts only a numeric confidence from 0.8 to 1 inclusive.
+Missing or invalid scores skip the suggestion without a retry. This is a model
+estimate, not a measured acceptance rate.
+
+The plugin receives only suggestion text. The sample cannot run tools or change
+the conversation. Missing or stale snapshots, an uncertain answer or a failed
+request produce no draft. Each session keeps its last suggestion locally across
+switches and restarts, without a timer. Pasting an image keeps it visible. Tab
+fills the draft without sending and preserves staged images. Typing or Escape
+dismisses it. A new turn, session deletion or disabling predictions clears it.
+Restoring the saved line does not make another model request.
 
 Adapted from PI-Desktop's `pi.official-enhancements` prediction flow under the repository's LGPL-3.0 license.
