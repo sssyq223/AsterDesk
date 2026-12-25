@@ -1293,9 +1293,8 @@ window.pluginBridge.on(event, handler)
 The same bridge serves both plugin surfaces: a detached `ui.panel` window and a
 `contributes.views` surface docked in the work panel (ADR 0104). The channel
 list, the permission gate, and the preload are identical, so one HTML entry
-works in either placement. The only differences are chrome and the view
-`location` below: a docked view has no window-control capsule and no drag band,
-and its `--pi-plugin-titlebar-height` is `0px` rather than `46px`.
+works in either placement. A docked view has no window-control capsule or drag
+band, and its `--pi-plugin-titlebar-height` is `0px` rather than `46px`.
 
 Detached panel pages using the current chrome contract declare
 `<meta name="pi-plugin-chrome" content="v2">` and use the published variable
@@ -1327,6 +1326,31 @@ draw a frame around that silhouette.
   `ui.resizable` defaults to `false` for a widget and `true` for a panel.
 - Nothing else changes: same preload, same `pluginBridge` channels, same
   permission gate, same session partition and egress policy.
+
+### Docked view instances
+
+For each plugin and view ID, `contributes.views[].scope` determines when the
+host reuses a live page, including its scroll position and unsaved form input:
+
+- `global` (default): reuse one page wherever the plugin is active.
+- `project`: share a page across conversations in the same project.
+- `session`: keep a separate page for each local conversation.
+
+For a scoped view, Electron Main resolves the local session and its project
+with `session.get` (`summaryOnly: true`). Without a session, a `project` view
+uses the current workspace. A projectless session does not inherit that
+workspace. Missing or invalid required context blocks the open instead of
+showing another page.
+
+All instances count toward one limit of four live plugin pages. The host
+evicts the least recently used hidden page first. Returning after eviction
+loads a fresh page. Moving or deleting a session discards its session pages;
+deleting a project discards both its project pages and associated session pages.
+
+[View scope](../../adr/plugin-view-scope.md) changes only in-memory page reuse.
+It does not split plugin storage, add bridge calls or permissions, or pass a
+project path or session ID to the plugin through the URL or events. Detached
+`ui.panel` windows and the built-in `pi.browser` tab lifecycle are unchanged.
 
 A docked view may also be given one subject to show. The `location` a work-panel
 tab already carries is delivered to any contributed view — not only

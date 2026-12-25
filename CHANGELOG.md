@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Plugins can now keep work panel inputs and scroll positions separate by
+  project or conversation. Existing views stay shared by default. This does
+  not change plugin storage or require new permissions.
+
 - Plugins with `composer.suggest` can offer up to three alternatives in an
   empty visible composer. Switch with Up/Down or the arrow buttons, use Tab
   to fill the draft without sending, or dismiss the group with Escape.

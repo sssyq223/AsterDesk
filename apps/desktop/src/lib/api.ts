@@ -1365,8 +1365,8 @@ export const api = {
     viewId: string,
     extra?: { sessionId?: string; tabId?: string; location?: string },
   ) => invoke(IPC.invoke.pluginViewOpen, { pluginId, viewId, ...extra }),
-  pluginViewClose: (pluginId: string, viewId: string, tabId?: string) =>
-    invoke(IPC.invoke.pluginViewClose, { pluginId, viewId, tabId }),
+  pluginViewClose: (pluginId: string, viewId: string, tabId?: string, sessionId?: string) =>
+    invoke(IPC.invoke.pluginViewClose, { pluginId, viewId, tabId, sessionId }),
   pluginViewSetBounds: (bounds: {
     x: number;
     y: number;

@@ -128,7 +128,7 @@ function ipcHarness(host){
   '../browser-host':{BROWSER_PLUGIN_ID,BROWSER_VIEW_ID},
  });
  registerPluginUiIpc({
-  registrar:{handle:(key,fn)=>handlers.set(key,fn)},
+  registrar:{handle(){},handleWithEvent:(key,fn)=>handlers.set(key,p=>fn({},p)),assertMainWindowSender(){}},
   browserHost:host,
   pluginViews:{setVisible:(...args)=>views.push(args),close:()=>{}},
  });

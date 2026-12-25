@@ -246,10 +246,13 @@ test("the view list is filtered by permission, scope, and entry existence", () =
   assert.match(body, /existsSync\(join\(loaded\.path, view\.entry\)\)/);
   // Opening re-checks everything the list checked: the renderer is not the
   // authority on what a plugin may show.
-  const open = mainSource.slice(mainSource.indexOf("IPC.invoke.pluginViewOpen"));
-  const openBody = open.slice(0, open.indexOf("\n  handle("));
-  assert.match(openBody, /PERMISSION_DENIED: ui\.view/);
-  assert.match(openBody, /pluginActiveInProject\(pluginId, currentWorkspacePath\(\)\)/);
+  const ui = readMainModuleSync("ipc/plugin-ui-ipc.ts");
+  const checks = ui.slice(ui.indexOf("async function withPage"), ui.indexOf("IPC.invoke.pluginViewOpen"));
+  const openBody = ui.slice(ui.indexOf("IPC.invoke.pluginViewOpen"), ui.indexOf("IPC.invoke.pluginViewClose"));
+  assert.match(openBody, /await withPage\(request,/);
+  assert.match(checks, /PERMISSION_DENIED: ui\.view/);
+  assert.match(checks, /pluginActiveInProject\(pluginId, currentWorkspacePath\(\)\)/);
+  assert.match(checks, /pluginActiveInProject\(pluginId, projectPath\)/);
   assert.match(openBody, /existsSync\(htmlPath\)/);
   // Opening Files (or any other view) must not rebind the browser guest.
   assert.match(

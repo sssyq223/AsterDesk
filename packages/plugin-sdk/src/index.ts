@@ -728,6 +728,9 @@ export const PLUGIN_VIEW_ICONS = [
 
 export type PluginViewIcon = (typeof PLUGIN_VIEW_ICONS)[number];
 
+export const PLUGIN_VIEW_SCOPES = ["global", "project", "session"] as const;
+export type PluginViewScope = (typeof PLUGIN_VIEW_SCOPES)[number];
+
 /**
  * One surface the plugin docks inside the host's work panel.
  *
@@ -746,6 +749,11 @@ export type PluginViewContrib = {
   entry: string;
   /** Ascending sort key within the plugin-views menu group. Defaults to 0. */
   order?: number;
+  /**
+   * Share one live page across the app ("global", the default), within each
+   * project ("project"), or only within one conversation ("session").
+   */
+  scope?: PluginViewScope;
 };
 
 export type PluginCommand = {
@@ -2037,6 +2045,9 @@ export function validateContributions(
     if (entryError) return entryError;
     if (view.order !== undefined && !Number.isFinite(view.order)) {
       return `view "${view.id}" order must be a number`;
+    }
+    if (view.scope !== undefined && !PLUGIN_VIEW_SCOPES.includes(view.scope)) {
+      return `view "${view.id}" scope must be one of: ${PLUGIN_VIEW_SCOPES.join(", ")}`;
     }
     // `icon` is intentionally unchecked: an unknown token degrades to a letter
     // tile, so rejecting one would break a plugin over a cosmetic detail.

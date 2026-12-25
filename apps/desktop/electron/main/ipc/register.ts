@@ -317,6 +317,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     acquireSessionOperation,
     stripWinLongPrefix,
     releaseBrowserSession: (sessionId, reason) => browserHost.disposeSession(sessionId, reason),
+    releasePluginSession: sessionId => releasePluginViews({ sessionId }),
     cancelQueuedCollaboration: dependencies.cancelQueuedCollaboration,
   });
   registerSettingsIpc({
@@ -391,6 +392,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     recordPastedClipboardFiles,
     currentWorkspacePath,
     setCurrentWorkspacePath,
+    releasePluginProject: projectPath => releasePluginViews({ projectPath }),
     withGitBranch,
     stripWinLongPrefix,
     sendToRenderer,
@@ -512,8 +514,10 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   });
 
 
-  registerPluginUiIpc({
+  const releasePluginViews = registerPluginUiIpc({
     registrar,
+    getHost,
+    sessionProjects,
     plugins,
     browserHost,
     pluginViews,

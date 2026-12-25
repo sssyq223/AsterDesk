@@ -9784,6 +9784,43 @@ Remote/native sessions and subframes must not trigger provider reads.
   `packages/plugin-sdk` and host-core manifest validation; the desktop journey
   is Draft (run only in a capable environment when this surface changes)
 
+#### E2E-PLUGIN-view-scope: Docked pages follow their declared scope
+
+- **Preconditions**: Use disposable local projects A and B with chats A1, A2
+  and B1. Enable a development plugin in both projects with `ui.view` and
+  four views: omitted scope, `global`, `project` and `session`. Each page
+  displays a fresh load marker and an input it never saves.
+- **Steps**:
+  1. For each view in turn, type in A1, then open the same view in A2, B1
+     and A1 without closing tabs. Both global variants share the input in
+     all three chats. The project view shares it only in A1 and A2. The
+     session view shows it only in A1. Check the original marker on return.
+  2. With workspace A but no session, open the project view and verify A's
+     page is reused; the session view must not open. Try a projectless chat
+     and then no workspace or session: neither opens a project page. A stale
+     session ID must not fall back to the workspace or a global page.
+  3. Start with an empty view cache. Open the global view, project A, then
+     session views A1 and A2. Revisit global, then open project B. Verify
+     only four pages remain, global retains its marker and project A reloads
+     on return as the least recently used hidden page.
+  4. Reopen the session view in A1 and type a new value. Move A1 to B and
+     confirm its session page starts fresh. Delete A1 and verify its page
+     is released. Open both scoped views in B1, delete B and
+     verify both pages are released without evicting an unrelated A page.
+  5. Check that switching contexts adds no project path or session ID to the
+     entry URL or plugin events and keeps the same plugin storage partition.
+     Verify browser tab navigation and a separately granted detached panel
+     still work. Reject manifests with `scope: "workspace"` or missing `ui.view`.
+- **Expected**: Only live page reuse changes. The plugin needs no additional
+  permission for scoped views and cannot bypass its activation scope.
+- **Specs linked**: [Manifest](../07-plugins/02-plugin-manifest-schema.md),
+  [API](../07-plugins/03-plugin-api.md#docked-view-instances),
+  [Permissions](../07-plugins/13-plugin-permissions-matrix.md),
+  [View scope ADR](../../adr/plugin-view-scope.md)
+- **Acceptance**: G (plugins), Security, Quality
+- **Milestone**: M6+
+- **Status**: Draft
+
 #### E2E-153: The vendored file manager replaces the built-in Files tool
 
 - **Preconditions**: A packaged build (so `resources/plugins` is copied outside

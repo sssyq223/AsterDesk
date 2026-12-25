@@ -53,6 +53,30 @@ describe("check", () => {
     expect(skipped?.message).not.toContain("dist/");
   });
 
+  it("preserves a declared view scope and reports malformed scopes before packaging", async () => {
+    const dir = join(await tempDir(), "scoped-view");
+    await scaffold({ dir, template: "panel-basic" });
+    await writeFile(join(dir, "view.html"), "<html></html>");
+    const view = { id: "files", title: "Files", entry: "view.html", scope: "project" };
+    await editManifest(dir, (m) => {
+      m.permissions = [...(m.permissions ?? []), "ui.view"];
+      m.contributes = { views: [view] };
+    });
+    const valid = await check(dir);
+    expect(valid.ok).toBe(true);
+    expect(valid.manifest?.contributes?.views).toEqual([view]);
+
+    await editManifest(dir, (m) => {
+      m.contributes.views[0].scope = null;
+    });
+    const invalid = await check(dir);
+    expect(invalid.ok).toBe(false);
+    expect(invalid.errors).toContainEqual({
+      code: "manifest.invalid",
+      message: expect.stringContaining('view "files" scope'),
+    });
+  });
+
   it("warns when manifest.icon names a file that does not exist", async () => {
     const dir = join(await tempDir(), "iconless");
     await scaffold({ dir, template: "panel-basic" });

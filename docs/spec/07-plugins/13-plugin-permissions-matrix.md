@@ -102,7 +102,11 @@ plugin, so it carries three bounds the other modes do not:
 
 - `ui.panel` is required to load a panel entry
 - `ui.view` is required to contribute work panel views; it is independent of
-  `ui.panel`, so a plugin may ship docked views without a detached window
+  `ui.panel`, so a plugin may ship docked views without a detached window.
+  `contributes.views[].scope` (`global`, `project` or `session`) controls live
+  page reuse only. It neither changes activation scope nor grants access to
+  sessions or files. All instances share the plugin's storage partition; the
+  scope adds no project path or session ID to the page URL or plugin API.
 - `agent.tool.register` is required to contribute agentTools
 - When `fs.write` is present, it is recommended to also declare `fs.read`
 - `manifest.fs.<mode>` requires the matching `fs.<mode>` permission; a scope

@@ -1,6 +1,7 @@
 import { session, shell, type BrowserWindow } from "electron";
 import { workPanelSurfaces, type WorkPanelSurface } from "./work-panel-surface";
-import type { WorkPanelGuestOwner } from "../shared/work-panel-guests";
+import { sameWorkPanelGuestOwner, type WorkPanelGuestOwner } from "../shared/work-panel-guests";
+import { pluginViewContextGone, type PluginViewContext, type RemovedViewContext } from "./plugin-view-scope";
 import { join } from "node:path";
 import { parseAllowedExternalUrl } from "./safe-open-external";
 import {
@@ -50,6 +51,8 @@ const MAX_LIVE_VIEWS = 4;
 export type PluginViewOpenRequest = {
   pluginId: string;
   viewId: string;
+  instance?: string;
+  context?: PluginViewContext;
   locale: string;
   theme: PluginPanelTheme;
   /** Absolute path to the view's HTML entry. */
@@ -81,6 +84,8 @@ export type PluginViewBounds = {
 type LiveView = {
   key: string;
   pluginId: string;
+  viewId: string;
+  context?: PluginViewContext;
   view: WorkPanelSurface;
   /** Absolute path to this view's HTML entry; its URL is rebuilt from it. */
   htmlPath: string;
@@ -96,8 +101,9 @@ type LiveView = {
   loaded: boolean;
 };
 
-export function pluginViewKey(pluginId: string, viewId: string): string {
-  return `${pluginId}/${viewId}`;
+export function pluginViewKey(pluginId: string, viewId: string, instance?: string): string {
+  const ref = `${pluginId}/${viewId}`;
+  return instance ? `${ref}#${instance}` : ref;
 }
 
 export class PluginViewHost {
@@ -152,8 +158,8 @@ export class PluginViewHost {
   }
 
   /** Whether a live web contents exists for this view. */
-  has(pluginId: string, viewId: string): boolean {
-    const entry = this.views.get(pluginViewKey(pluginId, viewId));
+  has(pluginId: string, viewId: string, instance?: string): boolean {
+    const entry = this.views.get(pluginViewKey(pluginId, viewId, instance));
     return Boolean(entry && !entry.view.destroyed);
   }
 
@@ -169,10 +175,10 @@ export class PluginViewHost {
     return null;
   }
 
-  isVisibleViewSender(senderId: number | undefined, pluginId: string, viewId: string): boolean {
+  isVisibleViewSender(senderId: number | undefined, pluginId: string, viewId: string, instance?: string): boolean {
     const entry = this.visibleKey ? this.views.get(this.visibleKey) : undefined;
     const wc = entry?.view.webContents;
-    return this.visibleKey === pluginViewKey(pluginId, viewId) &&
+    return this.visibleKey === pluginViewKey(pluginId, viewId, instance) &&
       Boolean(this.window && !this.window.isDestroyed() && entry?.view.visible &&
         wc && !wc.isDestroyed() && wc.id === senderId);
   }
@@ -188,7 +194,7 @@ export class PluginViewHost {
    * not discarded by navigation.
    */
   open(request: PluginViewOpenRequest): void {
-    const key = pluginViewKey(request.pluginId, request.viewId);
+    const key = pluginViewKey(request.pluginId, request.viewId, request.instance);
     const location = normalizeLocation(request.location);
     const existing = this.views.get(key);
     if (existing && !existing.view.destroyed) {
@@ -200,6 +206,8 @@ export class PluginViewHost {
     const entry: LiveView = {
       key,
       pluginId: request.pluginId,
+      viewId: request.viewId,
+      context: request.context,
       view,
       htmlPath: request.htmlPath,
       usedAt: ++this.clock,
@@ -266,9 +274,11 @@ export class PluginViewHost {
    * implicitly detaches whichever was attached before. That keeps a stale view
    * from lingering above the renderer when the user switches tabs quickly.
    */
-  setVisible(pluginId: string, viewId: string, visible: boolean, owner?: WorkPanelGuestOwner): void {
-    const key = pluginViewKey(pluginId, viewId);
+  setVisible(pluginId: string, viewId: string, visible: boolean, owner?: WorkPanelGuestOwner, instance?: string): void {
+    const key = pluginViewKey(pluginId, viewId, instance);
     if (!visible) {
+      // A project page can have been rebound to another chat without reopening.
+      if (instance && owner && !sameWorkPanelGuestOwner(owner, this.views.get(key)?.view.owner)) return;
       if (this.visibleKey === key) this.detachVisible();
       return;
     }
@@ -284,8 +294,20 @@ export class PluginViewHost {
     this.emitSurface();
   }
 
-  close(pluginId: string, viewId: string): void {
-    this.destroy(pluginViewKey(pluginId, viewId));
+  close(pluginId: string, viewId: string, instance?: string, owner?: WorkPanelGuestOwner): void {
+    const key = pluginViewKey(pluginId, viewId, instance);
+    // A stale close must not destroy the project page another tab is using.
+    if (instance && owner && key === this.visibleKey &&
+        !sameWorkPanelGuestOwner(owner, this.views.get(key)?.view.owner)) return;
+    this.destroy(key);
+  }
+
+  closeContext(gone: RemovedViewContext): void {
+    for (const [key, entry] of this.views) {
+      if (pluginViewContextGone(entry.context, gone)) this.destroy(key);
+      else if ("sessionId" in gone && entry.context?.scope === "project" &&
+        entry.view.owner?.sessionId === gone.sessionId && this.visibleKey === key) this.detachVisible();
+    }
   }
 
   /** Drop every view a plugin owns — disable, uninstall, reload, or crash. */
@@ -316,18 +338,14 @@ export class PluginViewHost {
 
   private emitSurface(): void {
     if (!this.onSurface) return;
-    if (!this.visibleKey) {
-      this.onSurface(null);
-      return;
-    }
-    const separator = this.visibleKey.indexOf("/");
-    if (separator <= 0) {
+    const entry = this.visibleKey ? this.views.get(this.visibleKey) : undefined;
+    if (!entry) {
       this.onSurface(null);
       return;
     }
     this.onSurface({
-      pluginId: this.visibleKey.slice(0, separator),
-      viewId: this.visibleKey.slice(separator + 1),
+      pluginId: entry.pluginId,
+      viewId: entry.viewId,
       visible: true,
       bounds: this.bounds,
     });
