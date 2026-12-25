@@ -3365,6 +3365,12 @@ on the required platform, retain its status and identify validation still needed
   Only the draft text should appear. Repeat with zero, missing and malformed
   scores: the same valid text still appears. Null or blank suggestions, plain
   text, extra fields and unsafe drafts yield no saved line. Never resample.
+- **Restored prefix**: Restart with signed provider history, retract the last
+  turn and resend it. Check that prediction reuses the restored request prefix.
+  A signature change after capture must still prevent the prediction request.
+- **Milestones**: Finish a plan with an unresolved prerequisite and a no-code
+  constraint. Check the prediction instructions allow read-only analysis, not
+  approval to implement. With an explicit stop, check a null result stays hidden.
 - **Prediction diagnostics**: Match runtime decisions to the turn. Distinguish
   abstention, accepted low scores, malformed drafts, cancellation and timeout. Check
   duration, optional score and stop reason without input, draft or error content.

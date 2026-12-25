@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAssistantMessageEventStream, type Api, type AssistantMessage, type Context, type Model, type Models } from "@earendil-works/pi-ai";
+import type { UiMessage } from "@asterdesk/shared";
 import { DesktopAgentRuntime } from "./runtime.js";
 import { usageToPi } from "./agent-messages.js";
 
@@ -29,10 +30,11 @@ function scoredReply(suggestion: string, confidence = 0.92): string {
   return JSON.stringify({ suggestion, confidence });
 }
 
-function fixture(opts: { extension?: string; tool?: boolean; omit?: boolean; final?: Partial<AssistantMessage> } = {}) {
+function fixture(opts: { history?: UiMessage[]; extension?: string; tool?: boolean; omit?: boolean; final?: Partial<AssistantMessage> } = {}) {
   const events = vi.fn();
   const hostCalls: string[] = [];
   const runtime = new DesktopAgentRuntime({
+    history: opts.history,
     trustedExtensions: opts.extension ? [{ id: opts.extension, entry: join(opts.extension, "hook.cjs"),
       label: "Fixture", root: opts.extension, source: "plugin" }] : [],
     sessionId: "session", mode: "agent", thinkingLevel: opts.omit ? "omit" : "high", fastMode: true,
@@ -69,6 +71,42 @@ function fixture(opts: { extension?: string; tool?: boolean; omit?: boolean; fin
 }
 
 describe("live next-message prediction", () => {
+  it.each([false, true])("checks restored signed history when resending a turn (changed: %s)", async (changed) => {
+    const createdAt = new Date(42).toISOString();
+    const { runtime, stream, complete } = fixture({ history: [
+      { id: "u1", role: "user", content: "Plan the migration", status: "complete", createdAt },
+      { id: "a1", role: "assistant", content: "First step", status: "complete", createdAt,
+        providerReplay: { version: 1, api: "openai-responses", providerId: "test", model: "model",
+          content: [{ type: "text", text: "First step", textSignature: "original-id" }] } },
+    ] });
+    await runtime.prompt("What comes next?", undefined, "resend");
+    const prefix = stream.mock.calls[0][1].messages;
+    const restored = prefix[1];
+    if (restored.role !== "assistant" || restored.content[0].type !== "text") throw new Error("Missing replay");
+    expect(restored.content[0].textSignature).toBe("original-id");
+    if (changed) restored.content[0].textSignature = "edited-id";
+    const result = await runtime.predictNextMessage("resend");
+    if (changed) {
+      expect(complete).not.toHaveBeenCalled();
+      expect(result.text).toBe("");
+    } else {
+      expect(result.text).toBe("What should I check next?");
+      expect(complete.mock.calls[0][1].messages.slice(0, -2)).toStrictEqual(prefix);
+    }
+  });
+
+  it("keeps a read-only follow-up available after a milestone without implying approval", async () => {
+    const { runtime, complete } = fixture();
+    await runtime.prompt("Plan the migration first. No changes yet.", undefined, "plan");
+    const draft = "Which dependencies should we check first, without making changes?";
+    complete.mockImplementationOnce(async model => reply(model, [{ type: "text", text: scoredReply(draft, 0.52) }]));
+    expect(await runtime.predictNextMessage("plan")).toEqual({ text: draft });
+    const instructions = JSON.stringify(complete.mock.calls[0][1].messages.at(-1));
+    expect(instructions).toMatch(/milestone.*read-only/i);
+    expect(instructions).toMatch(/never invent.*approvals/i);
+    expect(instructions).toMatch(/explicitly ends.*only.*approval/i);
+  });
+
   it("forks the last effective request after a real tool result and appends only the native final reply and prediction tail", async () => {
     const { runtime, stream, complete, events, hostCalls } = fixture({ tool: true });
     await runtime.prompt("List the tasks", undefined, "turn");

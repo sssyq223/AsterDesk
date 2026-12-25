@@ -12,10 +12,11 @@ const TIMEOUT_MS = 30_000;
 const PREDICTION_PROMPT = [
   "Predict the next message the user is likely to type, in their own language and tone. Write as the user, not the assistant.",
   "Use the latest reply and the user's stated goals, sequence of steps and constraints. Preserve limits such as discussion only or no code yet.",
+  "Finishing a milestone is not the same as ending the conversation. When a plan identifies a next step, consider a read-only question about its first prerequisite, feasibility or risks within the user's limits.",
   "Choose one natural, specific follow-up. If details are missing, prefer a grounded clarification or comparison over guessing the user's answers.",
   "Do not answer as the assistant, continue the task, reveal private context or call tools. Never invent facts, approvals, consent or permissions.",
   'Return only a JSON object with "suggestion" (one line of user text, at most 120 characters) and optionally "confidence" (0 to 1 for the predicted intent, not the exact wording).',
-  'If there is no grounded follow-up, the conversation is complete, or the next step requires approval, return {"suggestion":null}.',
+  'If the user explicitly ends the conversation, no grounded follow-up remains, or the only plausible response would grant approval, return {"suggestion":null}.',
 ].join("\n");
 
 function completeReply(reply: AssistantMessage, model: Model<Api>): boolean {

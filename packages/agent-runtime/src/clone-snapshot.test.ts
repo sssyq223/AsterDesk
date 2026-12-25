@@ -18,6 +18,17 @@ describe("context snapshot cloning", () => {
     expect(copy.source.image.data).toHaveLength(1398104);
   });
 
+  it("preserves null-prototype replay records and nested argument aliases for strict comparisons", () => {
+    const args = Object.assign(Object.create(null) as Record<string, string>, { path: "original" });
+    const block = Object.assign(Object.create(null) as object, { type: "toolCall", arguments: args });
+    const copy = cloneSnapshot({ block, args });
+    expect(Object.getPrototypeOf(copy.block)).toBeNull();
+    expect(Object.getPrototypeOf(copy.args)).toBeNull();
+    expect(copy.block.arguments).toBe(copy.args);
+    args.path = "changed";
+    expect(copy.args.path).toBe("original");
+  });
+
   it("preserves sparse arrays, undefined, special keys and native enumerable semantics", () => {
     const sparse = new Array(5);
     sparse[3] = undefined;

@@ -27,6 +27,9 @@ export function cloneSnapshot<T>(input: T): T {
     if (!Array.isArray(source) && prototype !== Object.prototype && prototype !== null) {
       return structuredClone(input);
     }
+    // Restored provider replay uses null-prototype records. Preserve their shape
+    // so strict request-prefix checks do not mistake a clone for a history edit.
+    if (prototype === null) Object.setPrototypeOf(target, null);
     for (const key of Object.keys(source)) {
       const descriptor = Object.getOwnPropertyDescriptor(source, key)!;
       if (!("value" in descriptor)) return structuredClone(input);
