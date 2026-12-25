@@ -119,6 +119,12 @@ history. The host announces the terminal state once per started turn through
 the `session:turnEnded` plugin event (see ADR 0252,
 `docs/adr/0252-plugin-host-turn-end-event.md`).
 
+When an identified run emits its idle snapshot but the terminal event is
+missing, the renderer verifies idle with a fresh runtime read after a grace
+period. Release the live clock and busy flags together without manufacturing
+an outcome. A new admission invalidates old checks. Neither a model turn end
+nor an elapsed timeout alone releases the session.
+
 A steering input is judged by the same identity: one that names a turn which was
 cancelled, has started finalizing, or no longer owns the session is refused as a
 turn that has ended.
