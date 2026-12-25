@@ -6,7 +6,7 @@ import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
 import { ROUTE_LOCAL, type BackendRouter } from "../remote/backend-router";
 import { registerAgentExtensionIpc } from "../agent-extensions-ipc";
-import { registerAgentIpc } from "./agent-ipc";
+import { registerAgentIpc, type AgentIpcDependencies } from "./agent-ipc";
 import { registerAppIpc } from "./app-ipc";
 import { registerLauncherAppsIpc } from "./launcher-apps-ipc";
 import { registerDiagnosticsIpc } from "./diagnostics-ipc";
@@ -47,6 +47,8 @@ import { observeNativeNotificationResolution } from "../native-notification-reso
 
 export type RegisterIpcDependencies = {
   ipcMain: IpcMain;
+  onTurnStarted: NonNullable<AgentIpcDependencies["onTurnStarted"]>;
+  observePersistedUserMessage: NonNullable<AgentIpcDependencies["observePersistedUserMessage"]>;
   composerSuggestion: import("../services/composer-suggestion").ComposerSuggestionRelay;
   visibleSession: import("../services/visible-session").VisibleSession;
   liveVoice: LiveCallService;
@@ -425,7 +427,9 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     agentExtensions,
     persistenceOutbox,
     dataDir,
-    onTurnStarted: dependencies.composerSuggestion?.noteTurnStarted,
+    onTurnStarted: dependencies.onTurnStarted,
+    observePersistedUserMessage: dependencies.observePersistedUserMessage,
+    scheduledRunsBySession,
     activeTurns,
     isTurnDispatchable,
     activeTurnUsages,

@@ -166,7 +166,8 @@ function buildApi() {
   return {
     app: {
       getVersion: () => call("app.getVersion"),
-      getLocale: () => call("app.getLocale"),
+      getCapabilities: () => call("app.getCapabilities"),
+    getLocale: () => call("app.getLocale"),
       getAppearance: () => call("app.getAppearance"),
       setTheme: (themeId) => call("app.setTheme", [themeId]),
     },
@@ -415,7 +416,8 @@ function buildApi() {
       automation: (input) => call("browser.automation", [input]),
     },
     net: {
-      fetch: (input) => call("net.fetch", [input]),
+      getCapabilities: () => call("net.getCapabilities"),
+    fetch: (input) => call("net.fetch", [input]),
       // Real-time connections (`net.websocket`). Frames arrive back as
       // `net:websocket:message` host events, so a plugin subscribes with
       // `pi.events.on` exactly as it does for any other host event.

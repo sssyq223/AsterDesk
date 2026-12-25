@@ -14,7 +14,8 @@ import { open as openFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { currentAgentAccent, currentAgentCursor } from "./agent-accent";
-import { fetchPluginNetwork, type PluginFetchTransport } from "./plugin-net-fetch";
+import { fetchPluginNetwork, pluginNetCapabilities, type PluginFetchTransport } from "./plugin-net-fetch";
+import { observedSessionPayload } from "./plugin-session-observation";
 import {
   busTopicAllowed,
   isDeniedFsPath,
@@ -302,6 +303,7 @@ export type PluginHostServices = DesktopSessionScopeServices & {
   agentExtensionsChanged?: () => void;
   refreshContextCard?: (loaded: LoadedPlugin, id: unknown, sessionId: unknown) => void;
   getLocale?: () => string;
+  canObserveSession?: (pluginId: string, sessionId: string) => boolean;
   getAppVersion?: () => string;
   /**
    * The appearance the host is currently showing (palette, language, active
@@ -485,6 +487,7 @@ export type PluginHostServices = DesktopSessionScopeServices & {
 
 /** Host APIs a plugin process may reach. Anything else does not exist (spec 04 §2). */
 const HOST_API_ALLOWLIST = new Set([
+  "app.getCapabilities",
   "app.getVersion",
   "app.getLocale",
   "app.getAppearance",
@@ -526,6 +529,7 @@ const HOST_API_ALLOWLIST = new Set([
   "clipboard.writeText",
   "clipboard.getHistory",
   "shell.openExternal",
+  "net.getCapabilities",
   "net.fetch",
   "bus.publish",
   "bus.subscribe",
@@ -1846,11 +1850,13 @@ export class PluginRuntime {
   }
 
   /**
-   * Push a one-way host event to every loaded plugin process. Panel pages
-   * receive the same names through `pluginBridge.on`; this is the process
-   * half (spec 07 §5).
+   * Push a one-way process event. Observations are process-only and checked
+   * here so even a generic broadcast cannot bypass the grant or project gate.
    */
   broadcastEvent(event: string, args: unknown[] = []): void {
+    const observed = event === "session:turnStarted" || event === "session:userMessagePersisted";
+    const payload = observed ? observedSessionPayload(event, args[0]) : null;
+    if (observed && !payload) return;
     if (event === "session:turnEnded") {
       const payload = args[0] as { sessionId?: unknown; turnId?: unknown } | undefined;
       if (typeof payload?.sessionId === "string" && typeof payload?.turnId === "string") {
@@ -1860,7 +1866,9 @@ export class PluginRuntime {
     }
     for (const loaded of this.loaded.values()) {
       try {
-        loaded.child?.postMessage({ t: "event", event, args });
+        if (payload && (!loaded.ready || loaded.disposing || !loaded.permissions.has("session.observe") ||
+          !this.services.canObserveSession?.(loaded.manifest.id, payload.sessionId))) continue;
+        loaded.child?.postMessage({ t: "event", event, args: payload ? [payload] : args });
       } catch (error) {
         // One unreachable recipient must not starve the rest of the fan-out. The
         // event is one-way: whoever is live still receives it.
@@ -5046,6 +5054,10 @@ export class PluginRuntime {
 
     return {
       app: {
+        getCapabilities: async (): Promise<import("@asterdesk/plugin-sdk").PluginAppCapabilities> => {
+          const observe = loaded.permissions.has("session.observe") && !!this.services.canObserveSession;
+          return { sessionTurnStarted: observe, sessionUserMessagePersisted: observe };
+        },
         getVersion: async () => this.services.getAppVersion?.() ?? "0.2.1",
         getLocale: async () => this.services.getLocale?.() ?? "en",
         getAppearance: async () =>
@@ -5967,6 +5979,7 @@ export class PluginRuntime {
         closeOutput: async () => this.refuseAudio(loaded, "audio.closeOutput"),
       },
       net: {
+        getCapabilities: async () => pluginNetCapabilities(),
         fetch: async (input: PluginNetFetchInput) => {
           this.assertPermission(loaded, "net.fetch");
           const result = await fetchPluginNetwork(

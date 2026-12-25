@@ -2609,6 +2609,7 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       "models.list": "List authenticated models",
       "composer.transform": "Transform draft text",
       "composer.suggest": "Offer a suggestion in the Composer",
+      "session.observe": "Observe session activity",
       "session.read.all": "Read the visible conversation",
       "session.read": "Read the current conversation sent to the model",
       "net.fetch": "Use the network",
@@ -2661,6 +2662,7 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       "composer.transform": "Only when you choose a draft action, this plugin receives the draft text and selected model ID, if available. It can replace the text but cannot send the message or read attachments through this permission.",
       "composer.suggest":
         "Lets this plugin show one dismissible line in the Composer's placeholder while the draft is empty. The line enters the draft only when you press Tab, can never be sent by the plugin, and disappears as soon as you type.",
+      "session.observe": "Receive session, turn and message IDs when a turn starts or a user message is saved. No message text.",
       "session.read.all": "Can read recent user and assistant text in the current conversation, including outside a tool call.",
       "session.read":
         "Can read the conversation the current tool call is operating on, including tool results.",

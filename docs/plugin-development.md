@@ -1055,3 +1055,25 @@ for roadmap details.
 - [Developer experience](spec/07-plugins/10-plugin-devex.md)
 - [Permissions](spec/07-plugins/13-plugin-permissions-matrix.md)
 - [Hello reference plugin](https://github.com/sssyq223/AsterDesk/tree/main/examples/plugins/hello)
+
+## Observe local turns without reading the transcript
+
+Declare and request `session.observe` in a process plugin. During load, feature
+check before using the signals; keep a fallback for older hosts and missed events.
+
+```js
+const features = await pi.app.getCapabilities?.();
+if (features?.sessionTurnStarted) pi.events.on("session:turnStarted", handleStart);
+if (features?.sessionUserMessagePersisted) {
+  pi.events.on("session:userMessagePersisted", handleSave);
+}
+```
+
+Use `pi.events.off` with the same functions to unsubscribe. Starts carry session
+and turn IDs; saves add the canonical message ID and exclude automated prompts,
+edits and retries. A save is not an assistant response. The grant does not give
+transcript access. Keep using the existing turn-end event for completion.
+
+`await pi.net.getCapabilities?.()` reports `fetchRedirectModes`, `binaryResponseBody`
+and `maxResponseBodyBytes` (16 MiB for binary responses). It makes no request
+and does not grant `net.fetch`. Neither probe requires extra permissions.

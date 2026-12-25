@@ -59,11 +59,17 @@ declare const pi: PiPluginHostApi;
 
 ### app
 ```ts
+pi.app.getCapabilities(): Promise<PluginAppCapabilities>
 pi.app.getVersion(): Promise<string>
 pi.app.getLocale(): Promise<string>
 pi.app.getAppearance(): Promise<PluginAppearance>
 pi.app.setTheme(themeId: "system" | "light" | "dark" | `plugin:${string}`): Promise<void>
 ```
+
+`app.getCapabilities` is a process API. `sessionTurnStarted` and
+`sessionUserMessagePersisted` report the effective `session.observe` grant
+and host support, not access to a specific project. Check for the method
+on older hosts and treat missing flags as unavailable. See section 5.
 
 `app.getAppearance` returns the appearance the host is currently showing so a
 plugin (or its panel) can mirror the app's language and color mode exactly:
@@ -895,6 +901,7 @@ and the threat model are in [04-plugin-security.md](04-plugin-security.md) §5.1
 
 ### net
 ```ts
+pi.net.getCapabilities(): Promise<PluginNetCapabilities>
 pi.net.fetch(input: {
  url: string
  method?: string
@@ -907,6 +914,11 @@ pi.net.fetch(input: {
  maxBytes?: number
 }): Promise<{ status: number; headers: Record<string, string>; bodyText: string; bodyBase64?: string; finalUrl: string }>
 ```
+
+`net.getCapabilities` reports `fetchRedirectModes` (`follow`, `error`,
+`manual`), `binaryResponseBody` (true) and `maxResponseBodyBytes`
+(16 MiB for base64 responses). This process API makes no network request
+and neither requires nor grants `net.fetch`.
 
 Every request omits ambient Electron session credentials and bypasses the shared
 HTTP cache. Explicit Cookie or Authorization headers remain supported; session
@@ -1198,6 +1210,17 @@ that `pi.bus.subscribe` consumes (`plugin-host-process.mjs`), so an `on`
 handler sees every frame the host delivers to this plugin and nothing else.
 Delivered today:
 
+- `session:turnStarted` — `{ sessionId, turnId }` after durable turn admission,
+  including automation, continuation and approved plans. This does not mean
+  the model ran or the turn succeeded.
+- `session:userMessagePersisted` — `{ sessionId, turnId, messageId }` after a
+  new direct prompt is committed and before dispatch. The optional
+  `session.appendMessage` success field `insertedUserMessageId` is the canonical
+  ID, including collision remaps. No event for missing receipts, failed writes,
+  duplicate appends, edits, collaboration, scheduled runs or control prompts.
+  Both signals are best effort, process-only, require `session.observe` and use
+  the bound session project at delivery. Unknown scopes drop; no replay. The
+  existing `session:turnEnded` contract is unchanged.
 - `bus.message` — a bus delivery, with the `PluginBusMessage` as the single
   argument. `pi.bus.subscribe` is the normal way to receive these; `events.on`
   sees the raw stream of every subscription the plugin holds.

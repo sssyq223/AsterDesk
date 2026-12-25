@@ -47,6 +47,7 @@ export const PERMISSION_RISK: Record<string, RiskTier> = {
   "agent.complete": "high",
   "agent.extension": "high",
   "desktop.control": "high",
+  "session.observe": "medium",
   "session.read.all": "high",
   "composer.transform": "medium",
   "composer.suggest": "medium",

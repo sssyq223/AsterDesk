@@ -18,7 +18,7 @@ const previous = [
   { id: "failure", role: "assistant", status: "error", content: "", error: { code: "UNKNOWN_ERROR" } },
 ];
 
-async function fixture(t) {
+async function fixture(t, observers = {}) {
   const dir = await mkdtemp(join(tmpdir(), "prompt-outbox-"));
   const outbox = new PersistenceOutbox(dir, () => {});
   const handlers = new Map();
@@ -30,13 +30,14 @@ async function fixture(t) {
     isAvailable: () => true,
     async call(method, input) {
       if (method === "settings.get") host.onSettings?.();
-      if (method === "settings.get" || method === "session.getMessage") return {};
+      if (method === "settings.get") return {};
+      if (method === "session.getMessage") return { message: host.prior };
       if (method === "session.get") return { session: { id: input.id } };
       if (method === "session.appendMessage") {
         await host.beforeAppend?.(input);
         history.push(input.message);
         operations.push(input.message.id);
-        return {};
+        return host.receipt ?? {};
       }
       operations.push(method);
       if (method === "session.beginTurn") return { turnId: "next" };
@@ -49,6 +50,7 @@ async function fixture(t) {
     async call(method) { operations.push(method); return { accepted: true, turnId: "next" }; },
   };
   registerAgentIpc({
+    ...observers,
     registrar: { handle: (channel, handler) => handlers.set(channel, handler) },
     getHost: () => host, getSidecar: () => sidecar, getAgentHostBridge: () => null,
     logger: { app() {} }, persistenceOutbox: outbox, dataDir: dir, activeTurns,
@@ -71,7 +73,7 @@ async function fixture(t) {
   const send = (channel = "agentPrompt", extra = {}) => handlers.get(IPC.invoke[channel])({
     sessionId: "s", messageId: promptId, content: "Continue", ...extra,
   });
-  return { host, history, operations, outbox, queue, send };
+  return { host, history, operations, outbox, queue, send, prompt: handlers.get(IPC.invoke.agentPrompt) };
 }
 
 test("continue after a failed turn keeps its work and error above the new prompt on refresh", async (t) => {
@@ -145,3 +147,77 @@ for (const [channel, extra] of [["agentPrompt", {}], ["agentContinue", {}], ["ag
     assert.equal(f.operations.at(-1), channel === "agentContinue" ? "agent.continue" : "agent.prompt");
   });
 }
+
+test("prompt publishes identifiers only for a confirmed new row, before model dispatch", async t => {
+  const f = await fixture(t, {
+    onTurnStarted: (sessionId, turnId) => f.operations.push({ sessionId, turnId }),
+    observePersistedUserMessage: payload => f.operations.push(payload),
+  });
+  f.host.receipt = { insertedUserMessageId: promptId };
+  await f.send();
+  const turn = { sessionId: "s", turnId: "next" };
+  assert.deepEqual(f.operations, ["session.beginTurn", turn, promptId, { ...turn, messageId: promptId }, "agent.prompt"]);
+});
+
+test("retries, legacy receipts, missing IDs and failed appends do not announce a save", async t => {
+  for (const scenario of ["retry", "legacy", "duplicate", "empty", "failed"]) {
+    const seen = [];
+    const f = await fixture(t, { observePersistedUserMessage: row => seen.push(row), finishTurn: async () => {} });
+    if (scenario === "retry") f.host.prior = { id: promptId, role: "user", content: "Continue" };
+    if (scenario === "duplicate") f.host.receipt = { insertedUserMessageId: null };
+    if (scenario === "empty") f.host.receipt = { insertedUserMessageId: " " };
+    if (scenario === "failed") {
+      f.host.beforeAppend = () => { throw new Error("write failed"); };
+      await assert.rejects(f.send(), /write failed/);
+      assert.ok(!f.operations.includes("agent.prompt"));
+    } else {
+      await f.send();
+      assert.equal(f.history.length, scenario === "retry" ? 0 : 1);
+    }
+    assert.deepEqual(seen, [], scenario);
+  }
+});
+
+test("a failed observer cannot turn a saved prompt into a failed dispatch", async t => {
+  const f = await fixture(t, { observePersistedUserMessage() { throw new Error("observer failed"); } });
+  f.host.receipt = { insertedUserMessageId: promptId };
+  await f.send();
+  assert.equal(f.operations.at(-1), "agent.prompt");
+});
+
+test("new direct prompts report the canonical ID, not the proposed ID", async t => {
+  const seen = [];
+  const f = await fixture(t, { observePersistedUserMessage: payload => seen.push(payload) });
+  f.host.receipt = { insertedUserMessageId: "remapped" };
+  await f.send();
+  assert.deepEqual(seen, [{ sessionId: "s", turnId: "next", messageId: "remapped" }]);
+});
+
+test("automated, scheduled and history-replacement prompts start a turn but are not new human input", async t => {
+  const { createMcpControlController } = await import("../electron/main/mcp-control.ts");
+  for (const source of ["control", "scheduled", "edit"]) {
+    const seen = [];
+    const f = await fixture(t, {
+      onTurnStarted: (_, id) => seen.push(id),
+      observePersistedUserMessage: payload => seen.push(payload),
+      scheduledRunsBySession: new Map(source === "scheduled" ? [["s", "run"]] : []),
+      cancelSessionTools: () => {},
+    });
+    f.host.receipt = { insertedUserMessageId: promptId };
+    const input = { sessionId: "s", content: "Continue", clientRunId: "user" };
+    if (source === "control") {
+      const controller = createMcpControlController({
+        channels: IPC.invoke,
+        invoke: (channel, args) => {
+          assert.equal(channel, IPC.invoke.agentPrompt);
+          return f.prompt(args[0]);
+        },
+      });
+      await controller.invoke({ operation: "agent/prompt", args: [input], confirm: true });
+    } else {
+      await f.send("agentPrompt", source === "edit" ? { truncateFromMessageId: "root" } : {});
+    }
+    assert.deepEqual(seen, ["next"], source);
+    assert.equal(f.history.length, 1);
+  }
+});

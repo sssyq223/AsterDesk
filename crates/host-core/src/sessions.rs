@@ -3308,6 +3308,16 @@ pub fn append_message(
     message: &UiMessage,
     turn_id: Option<&str>,
 ) -> Result<()> {
+    append_message_with_receipt(db, session_id, message, turn_id).map(|_| ())
+}
+
+/// Return the canonical user message ID only after a new transcript and index write.
+pub fn append_message_with_receipt(
+    db: &Database,
+    session_id: &str,
+    message: &UiMessage,
+    turn_id: Option<&str>,
+) -> Result<Option<String>> {
     let message = crate::session_collaboration::prepare_append(db, session_id, message, turn_id)?;
     let session_created = ensure_session_for_append(db, session_id)?;
     let (mut record, text) = ui_to_record(&message);
@@ -3335,7 +3345,7 @@ pub fn append_message(
             )?;
         } else {
             task_snapshot::refresh(db, session_id, &message, &record.id)?;
-            return Ok(());
+            return Ok(None);
         }
     } else {
         if let Some(owner) = message_owner(db, &record.id)? {
@@ -3344,15 +3354,15 @@ pub fn append_message(
                 record.id = namespaced_message_id(session_id, &record.id);
                 if message_indexed(db, session_id, &record.id)? {
                     task_snapshot::refresh(db, session_id, &message, &record.id)?;
-                    return Ok(());
+                    return Ok(None);
                 }
                 // Old hosts wrote JSONL then failed UNIQUE. Replaying that
                 // leftover must not append a second remapped line (D444).
                 if transcript_contains_id(db, session_id, &original_id)? {
-                    return Ok(());
+                    return Ok(None);
                 }
             } else {
-                return Ok(());
+                return Ok(None);
             }
         }
         append_record(
@@ -3363,6 +3373,9 @@ pub fn append_message(
             text.as_deref(),
             turn_id,
         )?;
+        if record.role == "user" {
+            return Ok(Some(record.id));
+        }
     }
     if message.role == "assistant" && message.status.as_deref() == Some("streaming") {
         // Even an empty reservation needs a checkpoint so a crash can settle
@@ -3383,7 +3396,7 @@ pub fn append_message(
                 },
             )?;
         }
-        return Ok(());
+        return Ok(None);
     }
     // The final assistant row supersedes any checkpoint of the same message
     // (D299). A checkpoint for a different id belongs to a newer fragment and
@@ -3395,7 +3408,7 @@ pub fn append_message(
             }
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Whether the session's index already carries `message_id`.

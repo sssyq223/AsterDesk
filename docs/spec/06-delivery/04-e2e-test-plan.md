@@ -4247,6 +4247,17 @@ on the required platform, retain its status and identify validation still needed
 - **Milestone**: M4
 - **Status**: Draft
 
+#### UP-SESSION-OBSERVE: Scope and direct input receipts
+
+Load a process plugin with `session.observe` limited to project A. Query app
+and network capabilities without fetching. Send a prompt in A: receive start,
+then the canonical saved ID, no text or paths. Repeat in B and after revocation:
+no observation. The existing terminal event still arrives. Retry an existing
+row, replace history, invoke through control, run scheduled work and simulate a
+failed append: none should announce a new direct message. Test an older receipt
+without the new field and a collision remapped by persistence. Confirm no panel
+receives either signal and observer failures do not block normal dispatch.
+
 #### UP-THEME-CONTEXT: Composer occupancy for theme CSS
 
 1. Apply a theme with a composer decoration using `var(--pi-context-used-ratio, 0)`.

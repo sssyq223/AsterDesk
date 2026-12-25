@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Process plugins can query app and network features. The optional
+  `session.observe` grant adds project-scoped turn-start and direct
+  user-message save notifications (IDs only).
+
 - Themes can size composer decorations using the current fraction of the
   context window in use, without reading the conversation.
 

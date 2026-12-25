@@ -418,6 +418,28 @@ export type PluginComposerSuggestResult =
  */
 export type PluginComposerClearSuggestionInput = { readonly sessionId?: string };
 
+/** Process-only, permission-filtered host signals. No transcript or project path. */
+export type PluginSessionTurnStarted = { sessionId: string; turnId: string };
+export type PluginSessionUserMessagePersisted = PluginSessionTurnStarted & { messageId: string };
+export type PluginObservedSessionEvents = {
+  "session:turnStarted": PluginSessionTurnStarted;
+  "session:userMessagePersisted": PluginSessionUserMessagePersisted;
+};
+
+export type PluginAppCapabilities = {
+  sessionTurnStarted?: boolean;
+  sessionUserMessagePersisted?: boolean;
+  composerSuggestionCandidates?: boolean;
+  composerSessionSuggestions?: boolean;
+  sessionOpenActivatesWindow?: boolean;
+};
+
+export type PluginNetCapabilities = {
+  fetchRedirectModes: ("follow" | "error" | "manual")[];
+  binaryResponseBody?: true;
+  maxResponseBodyBytes?: number;
+};
+
 export type PluginActiveSession = { sessionId: string; modelKey?: string };
 /** Resolve a plugin label using the active AsterDesk locale. */
 export function resolvePluginLocalizedString(
@@ -1101,6 +1123,7 @@ export type PluginThemeSummary = {
 
 export type PluginHostApi = {
   app: {
+    getCapabilities: () => Promise<PluginAppCapabilities>;
     getVersion: () => Promise<string>;
     /** Active app language. Plugin-owned UI localizes from this (ADR 0280). */
     getLocale: () => Promise<string>;
@@ -1361,6 +1384,7 @@ export type PluginHostApi = {
     cdp: (input: { method: string; params?: unknown }) => Promise<unknown>;
   };
   net: {
+    getCapabilities: () => Promise<PluginNetCapabilities>;
     fetch: (input: PluginNetFetchInput) => Promise<PluginNetFetchResult>;
     /**
      * Real-time bidirectional sockets (`net.websocket`). A connect is confined
@@ -1374,8 +1398,14 @@ export type PluginHostApi = {
     };
   };
   events: {
-    on: (event: string, handler: (...args: unknown[]) => void) => void;
-    off: (event: string, handler: (...args: unknown[]) => void) => void;
+    on: {
+      <K extends keyof PluginObservedSessionEvents>(event: K, handler: (payload: PluginObservedSessionEvents[K]) => void): void;
+      (event: string, handler: (...args: unknown[]) => void): void;
+    };
+    off: {
+      <K extends keyof PluginObservedSessionEvents>(event: K, handler: (payload: PluginObservedSessionEvents[K]) => void): void;
+      (event: string, handler: (...args: unknown[]) => void): void;
+    };
   };
 };
 
@@ -1420,6 +1450,7 @@ export const PLUGIN_PERMISSIONS = [
   "session.import",
   "composer.suggest",
   "composer.transform",
+  "session.observe",
   "session.read.all",
   "session.read.own",
   "session.update.own",

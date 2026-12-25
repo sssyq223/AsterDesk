@@ -2351,6 +2351,7 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       "models.list": "Kimliği doğrulanmış modelleri listele",
       "composer.transform": "Taslak metnini düzenle",
       "composer.suggest": "Oluşturucuda öneri sun",
+      "session.observe": "Oturum etkinliğini izle",
       "session.read.all": "Görünür konuşmayı oku",
       "session.read": "Modele gönderilen geçerli konuşmayı oku",
       "net.fetch": "Ağı kullan",
@@ -2401,6 +2402,7 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       "models.list": "Oturum açtığınız modelleri görebilir. Anahtar almaz.",
       "composer.transform": "Bu eklenti yalnızca bir taslak işlemi seçtiğinizde taslak metnini ve varsa seçili modelin kimliğini alır. Metni değiştirebilir ancak bu izinle mesaj gönderemez veya ekleri okuyamaz.",
       "composer.suggest": "Taslak boşken Oluşturucu yer tutucusunda yok sayılabilir tek bir satır göstermesine izin verir. Satır yalnızca Tab ile taslağa girer, eklenti onu kendi gönderemez ve yazmaya başlayınca kaybolur.",
+      "session.observe": "Tur başladığında veya kullanıcı mesajı kaydedildiğinde oturum, tur ve mesaj kimliklerini alır. Mesaj metni paylaşılmaz.",
       "session.read.all": "Araç çağrıları dışında da görünür konuşmadaki son kullanıcı ve asistan metinlerini okuyabilir.",
       "session.read":
         "Geçerli araç çağrısının üzerinde çalıştığı konuşmayı, araç sonuçları dahil, okuyabilir.",
