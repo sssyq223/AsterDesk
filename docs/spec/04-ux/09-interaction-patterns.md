@@ -819,6 +819,10 @@ task/interactive visibility policy or durable completion-record creation.
   forced-colors modes keep static readable text. Model waiting and thinking
   states do not inherit the tool animation.
 
+- On dark desktop wallpapers, ordinary running tool rows and collapsed tool
+  groups keep the completed text color outside the highlight. Subagent cards
+  and topology nodes retain their own styling.
+
 - Image-viewing tools (`ViewImage` / `view_image`) use a dedicated viewing action
   and the stacked-images glyph at the ordinary tool-row size and stroke weight.
   Running and completed labels distinguish "Viewing image" from "Viewed image";
