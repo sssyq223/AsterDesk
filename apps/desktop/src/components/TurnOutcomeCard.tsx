@@ -9,6 +9,7 @@ const CONTINUE_WINDOW_MS = 30 * 60 * 1000;
 type TurnOutcomeCardProps = {
   messages: UiMessage[];
   result?: AgentTurnResult;
+  stepCount: number;
 };
 
 function latestTurnMessages(messages: UiMessage[]) {
@@ -34,6 +35,7 @@ function latestUserCreatedAtMs(messages: UiMessage[]): number | undefined {
 export function TurnOutcomeCard({
   messages,
   result,
+  stepCount,
 }: TurnOutcomeCardProps) {
   const { t } = useTranslation();
   const [now, setNow] = useState(Date.now);
@@ -72,7 +74,6 @@ export function TurnOutcomeCard({
   const hasInlineError = tail.some((message) => Boolean(message.error));
   if (hasInlineError) return null;
 
-  const toolCount = tail.filter((message) => message.role === "tool").length;
   const hasVisibleTurn = tail.some(
     (message) =>
       Boolean(message.content.trim()) ||
@@ -99,9 +100,9 @@ export function TurnOutcomeCard({
           <span>{t("chat.resultFailedBody")}</span>
         </div>
       </div>
-      {toolCount > 0 ? (
+      {stepCount > 0 ? (
         <div className="turn-outcome-stats">
-          <span>{t("chat.resultSteps", { count: toolCount })}</span>
+          <span>{t("chat.resultSteps", { count: stepCount })}</span>
         </div>
       ) : null}
     </section>

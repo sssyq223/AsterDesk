@@ -239,3 +239,41 @@ test('confirmed smart-stop truncation retires reads even if navigation overtakes
  assert.equal(f.get().messages[0].id,'other-live');
  assert.equal(f.get().composerPrefill,undefined);
 });
+
+test('deleting a failed follow-up never pairs its outcome with the previous successful reply',async t=>{
+ const f=fixture();const previous=f.get().messages;
+ const failure={status:'failed',turnId:'second',finishedAt:Date.now()};
+ f.set({messages:[...previous,msg('continue'),{...msg('error','assistant'),error:{code:'MODEL_ERROR'}}],
+  latestTurnResults:{s:failure,other:failure},sessionOutcomes:{s:'failed',other:'completed'}});
+ mock(t,'deleteSessionMessage',async()=>({ok:true,deletedCount:2}));
+ mock(t,'getSession',async()=>({session:{...page.session,messages:previous}}));
+ await f.slice.deleteMessage('continue');
+ assert.deepEqual(f.get().messages,previous);
+ assert.deepEqual(f.get().latestTurnResults,{other:failure});
+ assert.deepEqual(f.get().sessionOutcomes,{other:'completed'});
+ assert.ok(!f.writes.some(s=>s.messages===previous && s.latestTurnResults.s));
+});
+
+test('deleting history or a single reply preserves the current failure',async t=>{
+ const f=fixture(),failure={status:'failed',turnId:'second',finishedAt:Date.now()};
+ const latest=[msg('continue'),msg('partial','assistant')];
+ f.set({messages:[...f.get().messages,...latest],latestTurnResults:{s:failure},sessionOutcomes:{s:'failed'}});
+ mock(t,'deleteSessionMessage',async()=>({ok:true}));
+ mock(t,'getSession',async()=>({session:{...page.session,messages:latest}}));
+ await f.slice.deleteMessage('old');assert.equal(f.get().latestTurnResults.s,failure);
+ mock(t,'getSession',async()=>({session:{...page.session,messages:latest.slice(0,1)}}));
+ await f.slice.deleteMessage('partial');assert.equal(f.get().latestTurnResults.s,failure);
+ assert.equal(f.get().sessionOutcomes.s,'failed');
+});
+
+test('a rejected deletion or a newer result during deletion keeps the applicable outcome',async t=>{
+ const f=fixture(),failure={status:'failed',turnId:'first',finishedAt:Date.now()};
+ const newer={...failure,turnId:'second'};
+ f.set({latestTurnResults:{s:failure},sessionOutcomes:{s:'failed'}});
+ mock(t,'getSession',async()=>({session:{...page.session,messages:f.get().messages}}));
+ mock(t,'deleteSessionMessage',async()=>{throw Error('busy')});
+ await f.slice.deleteMessage('old');assert.equal(f.get().latestTurnResults.s,failure);
+ api.deleteSessionMessage=async()=>{f.set({latestTurnResults:{s:newer},sessionOutcomes:{s:'completed'}})};
+ await f.slice.deleteMessage('old');assert.equal(f.get().latestTurnResults.s,newer);
+ assert.equal(f.get().sessionOutcomes.s,'completed');
+});

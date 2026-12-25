@@ -792,3 +792,24 @@ test("clicking process contents does not permanently pin the outer turn open", a
   assert.doesNotMatch(activity, /TurnProcessDetailsContext/);
   assert.match(activity, /useAutomaticDisclosure\(false, revealRequest\)/);
 });
+
+test('the fallback failure card uses process steps and yields to inline errors', async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: start + 84000 });
+  const server = await createServer({
+    root: fileURLToPath(new URL("..", import.meta.url)), configFile: false,
+    server: { middlewareMode: true, hmr: false, ws: false },
+    esbuild: { jsx: "automatic" }, appType: "custom",
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  t.after(() => server.close());
+  const { TurnOutcomeCard } = await server.ssrLoadModule("/src/components/TurnOutcomeCard.tsx");
+  const i18n = createInstance();
+  await i18n.init({ lng: "zh-CN", resources: { "zh-CN": { translation: zhCN } } });
+  const messages = [row("u", "user", "request"), row("p", "assistant", "progress"),
+    row("t", "tool", "result", { toolName: "Read", toolCallId: "call" })];
+  const result = { status: "failed", turnId: "turn", finishedAt: Date.now() };
+  const render = (rows) => renderToStaticMarkup(h(I18nextProvider, { i18n },
+    h(TurnOutcomeCard, { messages: rows, result, stepCount: 2 })));
+  assert.ok(render(messages).includes(i18n.t("chat.resultSteps", { count: 2 })));
+  assert.equal(render([...messages, row("e", "assistant", "", { error: { code: "MODEL_ERROR" } })]), "");
+});

@@ -16722,6 +16722,12 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 
 ### Message deletion and attachment editing regression (2026-10-29)
 
+- Finish a turn, fail a follow-up with an inline error, then delete the follow-up
+  user message. The completed reply retains its timing and steps without a
+  fallback failure card. Deleting older history instead preserves the current
+  failure. With progress text and a tool but no inline error, check that the
+  fallback card and process header report the same step count.
+
 - Run `node scripts/e2e-message-actions.mjs` after desktop and Host builds, with
   `ASTERDESK_HOST_BIN` selecting the matching binary. It creates only disposable
   profiles/local PNG attachments and never sends a model request.

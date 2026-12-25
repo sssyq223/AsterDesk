@@ -321,6 +321,7 @@ function TranscriptBody({
   const veilCovering = transcriptOverlayCovering;
 
   const lastEntry = tailEntry;
+  const showThinking = useAppStore(state => state.settings?.showThinking === true);
   // The live timing row owns the turn header while the assistant turn is
   // active, so it must use the same step projection as TurnProcess. Previously
   // this row rendered only elapsed time; the count appeared only after the
@@ -339,6 +340,7 @@ function TranscriptBody({
           "compact",
           transcriptRunning,
           responseStarted,
+          showThinking,
         );
       })()
     : 0;
@@ -709,6 +711,7 @@ function TranscriptBody({
             <TurnOutcomeCard
               messages={messages}
               result={latestTurnResult}
+              stepCount={runtimeStepCount}
             />
           ) : null}
           {assistant && sessionId && paneVisible && !readingWindow ? <AssistantChatTasks key={sessionId} sessionId={sessionId} hideReminderTrigger /> : null}
