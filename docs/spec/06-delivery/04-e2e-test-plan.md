@@ -3339,7 +3339,8 @@ on the required platform, retain its status and identify validation still needed
 #### E2E-COMPOSER-tab-prediction: Opt-in next-message draft
 
 - **Preconditions**: Isolated profile; bundled Tab Prediction plugin; mock model
-  returning a fixed short suggestion. No paid provider or running user instance.
+  returning `{"suggestion":"What's next?","confidence":0.8}`. No paid provider
+  or running user instance.
 - **Steps**: Verify fresh defaults are off; enable the plugin and predictions;
   complete a turn in the visible native session. Observe the empty composer,
   accept with Tab, edit and send explicitly. Repeat and dismiss with Escape.
@@ -3351,6 +3352,8 @@ on the required platform, retain its status and identify validation still needed
   extra turn, transcript event or prediction content in the next user request.
   No stale-turn, failed or missing-snapshot fallback. Verify abstention, a single
   short normalized draft and at most three attempts per rolling minute.
+  Only the draft text should appear at 0.8. Repeat with 0.799, missing or invalid
+  scores and plain text: no suggestion, no new saved line and no retry.
 - **Expected**: In the personal assistant, a single-line suggestion keeps the
   empty editor's compact height at wide and narrow widths. Prediction and draft
   share padding and line height; accepting short or wrapped text does not resize

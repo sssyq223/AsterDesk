@@ -22,6 +22,10 @@ function reply(model: Model<Api>, content: AssistantMessage["content"], override
     content, stopReason: "stop", usage: usageToPi(undefined), ...overrides };
 }
 
+function scoredReply(suggestion: string, confidence = 0.92): string {
+  return JSON.stringify({ suggestion, confidence });
+}
+
 function fixture(opts: { tool?: boolean; omit?: boolean; final?: Partial<AssistantMessage> } = {}) {
   const events = vi.fn();
   const hostCalls: string[] = [];
@@ -47,7 +51,7 @@ function fixture(opts: { tool?: boolean; omit?: boolean; final?: Partial<Assista
     return output;
   });
   const complete = vi.fn(async (model: Model<Api>, _context: Context, _options?: RequestOptions) =>
-    reply(model, [{ type: "thinking", thinking: "not a suggestion" }, { type: "text", text: "  What should I check next?  " }]));
+    reply(model, [{ type: "thinking", thinking: "not a suggestion" }, { type: "text", text: scoredReply("  What should I check next?  ") }]));
   vi.spyOn(models, "streamSimple").mockImplementation(stream);
   vi.spyOn(models, "stream").mockImplementation(stream);
   vi.spyOn(models, "completeSimple").mockImplementation(complete);
@@ -77,7 +81,7 @@ describe("live next-message prediction", () => {
     expect(branch.messages.slice(0, -2)).toEqual(prefix.messages);
     expect(branch.messages.at(-2)).toEqual(reply(model, answer));
     expect(branch.messages.at(-1)).toMatchObject({ role: "user", content: [
-      { type: "text", text: expect.stringMatching(/Predict the next message[\s\S]*<ABSTAIN>[\s\S]*Prefer a question\.$/) },
+      { type: "text", text: expect.stringMatching(/Predict the next message[\s\S]*"confidence"[\s\S]*Prefer a question\.$/) },
     ] });
     expect(JSON.stringify(branch.messages.at(-1))).not.toContain("Summarize");
     expect(options).toMatchObject({ sessionId: "session", reasoning: "high", headers: { "X-Team": "test" },
@@ -111,7 +115,7 @@ describe("live next-message prediction", () => {
     if (reason === "timeout") vi.useFakeTimers();
     let finish!: () => void;
     complete.mockImplementationOnce(model => new Promise(resolve => {
-      finish = () => resolve(reply(model, [{ type: "text", text: "Stale" }]));
+      finish = () => resolve(reply(model, [{ type: "text", text: scoredReply("Stale") }]));
     }));
     const prediction = runtime.predictNextMessage("first");
     expect(runtime.getStatus().isRunning).toBe(false);
@@ -140,7 +144,7 @@ describe("live next-message prediction", () => {
       complete.mockImplementationOnce(async model => {
         if (scenario === "rejection") throw new Error("fixture failure");
         const text = ({ empty: "  ", multiline: "A\nB", long: "x".repeat(121), uncertain: "<ABSTAIN>", approval: "I approve this" } as Record<string, string>)[scenario] ?? "Draft";
-        const result = reply(model, [{ type: "text", text }]);
+        const result = reply(model, [{ type: "text", text: scoredReply(text) }]);
         if (scenario === "tool") result.content.push(call);
         if (scenario === "mismatch") result.model = "different";
         if (scenario === "length" || scenario === "aborted" || scenario === "error" || scenario === "toolUse") result.stopReason = scenario;
@@ -150,6 +154,31 @@ describe("live next-message prediction", () => {
       expect(complete).toHaveBeenCalledOnce();
       expect([events.mock.calls.length, hostCalls.length]).toEqual(before);
     });
+
+  it.each([
+    [scoredReply("下一步呢？", 0.8), "下一步呢？"],
+    [scoredReply("Next?", 1), "Next?"],
+    [scoredReply("Next?", 0.799), ""],
+    [scoredReply("Next?", -1), ""],
+    [scoredReply("Next?", 1.01), ""],
+    [scoredReply("", 0), ""],
+    ['{"suggestion":"Next?"}', ""],
+    ['{"suggestion":"Next?","confidence":"0.95"}', ""],
+    ['{"suggestion":"Next?","confidence":null}', ""],
+    ['{"suggestion":"Next?","confidence":1e400}', ""],
+    ['{"suggestion":123,"confidence":1}', ""],
+    ['{"suggestion":"Next?","confidence":1,"why":"extra"}', ""],
+    ['{"suggestion":"Next?","confidence":1', ""],
+    ["Next?", ""],
+    ["null", ""],
+  ])("only returns a scored suggestion, without resampling: %s", async (raw, expected) => {
+    const { runtime, complete } = fixture();
+    await runtime.prompt("Hello", undefined, "turn");
+    complete.mockImplementationOnce(async model => reply(model, [{ type: "text", text: raw }]));
+    expect(await runtime.predictNextMessage("turn")).toEqual({ text: expected });
+    expect(await runtime.predictNextMessage("turn")).toEqual({ text: "" });
+    expect(complete).toHaveBeenCalledOnce();
+  });
 
   it.each(["overflow", "partial", "mismatch"])("skips sampling an ineligible main response: %s", async reason => {
     const { runtime, complete } = fixture({ final: reason === "overflow"
