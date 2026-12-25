@@ -39,6 +39,12 @@ function notification(pool: SessionSidecarPool, expected: string) {
 }
 
 describe("session process isolation over real stdio", () => {
+  it("skips prediction when no worker owns the session", async () => {
+    const { pool } = fixture();
+    const request = { sessionId: "A", turnId: "one" };
+    expect(await pool.call("agent.predictNextMessage", request)).toEqual({ text: "" });
+  });
+
   it("crash A rejects only A RPCs, B continues, and a later A prompt creates a new process without replay", async () => {
     const { pool, snapshot } = fixture();
     const exits: SessionSidecarExit[] = [];

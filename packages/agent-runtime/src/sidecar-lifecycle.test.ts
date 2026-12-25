@@ -4,6 +4,7 @@ const harness = vi.hoisted(() => ({
   receive: undefined as undefined | ((line: string) => Promise<void>),
   history: vi.fn(),
   compact: vi.fn(),
+  predict: vi.fn(),
   abort: vi.fn(),
   dispose: vi.fn(),
   idle: true,
@@ -29,6 +30,7 @@ vi.mock("./runtime.js", () => ({ DesktopAgentRuntime: class {
   setMode() {}
   loadTrustedExtensions() { return Promise.resolve(); }
   compactManually() { return harness.compact(); }
+  predictNextMessage(turnId: string, prompt?: string) { return harness.predict(turnId, prompt); }
   abort() { return harness.abort(); }
   dispose() { return harness.dispose(); }
   waitForSettlement() { return Promise.resolve(); }
@@ -76,11 +78,17 @@ describe("sidecar lifecycle admission", () => {
         return operation;
       };
       const reply = (id: string) => writes.map((line) => JSON.parse(line)).find((frame) => frame.id === id);
+      harness.predict.mockReset().mockResolvedValue({ text: "How?" });
+      await request("missing", "agent.predictNextMessage", { turnId: "turn" });
+      expect(reply("missing")?.result).toEqual({ text: "" });
+      expect(harness.history).not.toHaveBeenCalled();
       const compact = request("compact", "agent.compact", {
         provider: { id: "fixture", modelId: "fixture", authKind: "none" },
         commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
       });
       await historyStarted.promise;
+      await request("starting", "agent.predictNextMessage", { turnId: "turn" });
+      expect(reply("starting")?.result).toEqual({ text: "" });
       const cancel = request("cancel", method);
       await request("release-before", "sidecar.releaseIdleSession");
       expect(reply("release-before")).toEqual({ jsonrpc: "2.0", id: "release-before", result: { released: false } });
@@ -100,6 +108,12 @@ describe("sidecar lifecycle admission", () => {
       compaction.resolve();
       await compact;
       expect(reply("compact")).toEqual({ jsonrpc: "2.0", id: "compact", result: { accepted: true } });
+      await request("invalid", "agent.predictNextMessage", { turnId: "turn", prompt: "x".repeat(8001) });
+      expect(reply("invalid")?.result).toEqual({ text: "" });
+      expect(harness.predict).not.toHaveBeenCalled();
+      await request("predict", "agent.predictNextMessage", { turnId: "turn", prompt: "short" });
+      expect(reply("predict")?.result).toEqual({ text: method === "agent.abort" ? "How?" : "" });
+      if (method === "agent.abort") expect(harness.predict).toHaveBeenCalledWith("turn", "short");
       await request("release-after", "sidecar.releaseIdleSession");
       expect(reply("release-after")).toEqual({ jsonrpc: "2.0", id: "release-after", result: { released: true } });
     } finally {

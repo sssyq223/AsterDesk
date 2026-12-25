@@ -334,11 +334,25 @@ test("an ungranted background plugin cannot read the active conversation", async
   assert.equal(await lastToast(toasts, "reads:"), "reads:PERMISSION_DENIED,PERMISSION_DENIED");
 });
 
+test("a same-ID plugin outside bundled resources cannot request a prediction", async (t) => {
+  const { runtime, toasts } = makeRuntime(t, {
+    visibleSession: makeVisible(() => []), isPluginActiveInProject: () => true,
+    tabPredictionPath: join(desktopRoot, "resources/plugins/pi.tab-prediction"),
+    predictNextMessage: async () => assert.fail("untrusted prediction"),
+  });
+  const dir = writePlugin({
+    id: "pi.tab-prediction", permissions: ["session.read.all", "agent.complete", "composer.suggest"],
+    main: `module.exports = { async onLoad() {
+      try { await pi.composer.predictNextMessage({ sessionId: "session-1", turnId: "one" }); }
+      catch (error) { await pi.ui.showToast("prediction:" + error.code); }
+    } };`,
+  });
+  await runtime.loadFromPath(dir);
+  assert.equal(await lastToast(toasts, "prediction:"), "prediction:PERMISSION_DENIED");
+});
+
 test("bundled prediction: enabled setting to completed turn to real child process to editable draft", { timeout: 10000 }, async (t) => {
-  const visible = makeVisible(() => [
-    { id: "1", role: "user", content: "Fix the build" },
-    { id: "2", role: "assistant", content: "Fixed", thinking: "private" },
-  ]);
+  const visible = makeVisible(() => assert.fail("prediction must not read excerpts"));
   const bridge = new ComposerSuggestionBridge();
   let draft = "";
   t.after(bridge.register({
@@ -347,8 +361,11 @@ test("bundled prediction: enabled setting to completed turn to real child proces
   }));
   const shown = Promise.withResolvers();
   const completions = [];
+  const cleared = [];
+  let inScope = true;
   const relay = createComposerSuggestionRelay({
     getActiveSession: visible.snapshot,
+    canRestorePrediction: () => runtime.canRestorePrediction(),
     sendToRenderer: (_, event) => {
       if (event.kind === "clear") return bridge.clear(event);
       const result = bridge.offer(event);
@@ -358,25 +375,50 @@ test("bundled prediction: enabled setting to completed turn to real child proces
   });
   const { runtime } = makeRuntime(t, {
     visibleSession: visible,
-    listModels: async () => [{ key: target.modelKey, thinkingLevels: ["off"] }],
-    complete: async (input) => {
+    tabPredictionPath: join(desktopRoot, "resources/plugins/pi.tab-prediction"),
+    predictNextMessage: async (input) => {
       completions.push(input);
       return { text: "Run tests" };
     },
-    isPluginActiveInProject: () => true,
+    isPluginActiveInProject: () => inScope,
     suggestComposer: relay.offer,
-    clearComposerSuggestion: relay.clearSuggestion,
+    clearComposerSuggestion: (id) => { cleared.push(id); relay.clearSuggestion(id); },
+    onPluginUnload: (id, wasLoaded) => { if (wasLoaded) cleared.push(id); },
   });
   const plugin = await runtime.loadFromPath(join(desktopRoot, "resources/plugins/pi.tab-prediction"));
-  await runtime.setPluginSettings(plugin.id, { predictionsEnabled: true });
+  const sender = new EventEmitter();
+  const handlers = new Map();
+  registerComposerSuggestionIpc({
+    handleWithEvent: (channel, handler) => handlers.set(channel, handler),
+    assertMainWindowSender: event => assert.equal(event.sender, sender),
+  }, visible, relay);
+  const restore = () => handlers.get(IPC.invoke.pluginComposerActiveSession)({ sender }, { ...target, restorePrediction: true });
+  assert.deepEqual(cleared, [], "initial load is not an explicit unload");
+  assert.ok(!(await restore()).restorePrediction, "default off");
+  await runtime.setPluginSettings(plugin.id, { sessionPredictionsEnabled: true, predictionPrompt: "Keep it short" });
+  inScope = false;
+  assert.ok(!(await restore()).restorePrediction, "wrong project");
+  inScope = true;
+  const pending = restore();
+  visible.set(target);
+  assert.ok(!(await pending).restorePrediction, "stale authorization");
+  assert.equal((await restore()).restorePrediction, true);
+  assert.equal(completions.length, 0, "restore does not sample again");
   relay.noteTurnStarted(target.sessionId, "turn-1");
   runtime.broadcastEvent("session:turnEnded", [{ sessionId: target.sessionId, turnId: "turn-1", reason: "completed" }]);
   assert.deepEqual(await shown.promise, { shown: true });
   assert.equal(completions.length, 1);
-  assert.equal(completions[0].modelKey, target.modelKey);
-  assert.deepEqual(completions[0].messages, [{ role: "user", content: "User: Fix the build\nAssistant: Fixed" }]);
+  assert.deepEqual(completions[0], { sessionId: target.sessionId, turnId: "turn-1", prompt: "Keep it short" });
   assert.equal(draft, "");
+  assert.equal(bridge.get()?.expiresAt, null);
   assert.equal(bridge.accept(), true);
   assert.equal(draft, "Run tests");
   assert.equal(bridge.get(), null);
+  await runtime.disposeAll();
+  assert.deepEqual(cleared, [], "shutdown preserves local predictions");
+  assert.ok(!(await restore()).restorePrediction, "unloaded plugin");
+  await runtime.loadFromPath(join(desktopRoot, "resources/plugins/pi.tab-prediction"));
+  assert.deepEqual(cleared, [], "restart preserves local predictions");
+  await runtime.unload(plugin.id);
+  assert.deepEqual(cleared, [plugin.id], "manual disable clears local predictions");
 });

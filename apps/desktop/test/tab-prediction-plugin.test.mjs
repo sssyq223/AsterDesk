@@ -7,13 +7,11 @@ const manifest = JSON.parse(readFileSync(new URL("manifest.json", root), "utf8")
 const entry = await import(new URL(manifest.main, root));
 const defaults = Object.fromEntries(manifest.contributes.settings.map(({ key, default: value }) => [key, value]));
 
-async function load(t, initial = { predictionsEnabled: true }) {
+async function load(t, initial = { sessionPredictionsEnabled: true }) {
   const listeners = new Map();
   let settings = { ...defaults, ...initial };
   const state = {
     active: { sessionId: "s", modelKey: "p/session" },
-    items: [{ role: "assistant", content: "The change is ready." }],
-    models: [{ key: "p/fast", thinkingLevels: ["off", "high"] }, { key: "p/default", isDefault: true }, { key: "p/session" }],
     answer: { text: "Next message: “Run\n the tests”" },
     reads: [], completions: [], effects: [],
     turn: (turnId, reason = "completed") => listeners.get("session:turnEnded")({ sessionId: "s", turnId, reason }),
@@ -34,19 +32,13 @@ async function load(t, initial = { predictionsEnabled: true }) {
     },
     session: {
       getActive: async () => state.active,
-      async listMessages(input) {
-        state.reads.push(input);
-        return { items: state.items };
-      },
+      async listMessages(input) { state.reads.push(input); throw new Error("unexpected excerpt"); },
     },
-    models: { list: async () => state.models },
-    agent: {
-      async complete(input) {
+    composer: {
+      async predictNextMessage(input) {
         state.completions.push(input);
         return state.answer;
       },
-    },
-    composer: {
       async suggest(input) {
         state.effects.push(input);
         return { shown: true };
@@ -62,77 +54,49 @@ async function load(t, initial = { predictionsEnabled: true }) {
   return state;
 }
 
-test("the bundled plugin declares only generated settings and the four prediction permissions", () => {
+test("the bundled plugin declares only generated settings and the required prediction permissions", () => {
   assert.equal(manifest.id, "pi.tab-prediction");
   assert.equal(manifest.enabledByDefault, false);
-  assert.equal(defaults.predictionsEnabled, false);
+  assert.equal(defaults.sessionPredictionsEnabled, false);
   assert.deepEqual(Object.keys(manifest.contributes), ["settings"]);
   assert.equal(manifest.ui, undefined);
-  assert.deepEqual([...manifest.permissions].sort(), ["agent.complete", "composer.suggest", "models.list", "session.read.all"]);
+  assert.deepEqual([...manifest.permissions].sort(), ["agent.complete", "composer.suggest", "session.read.all"]);
   for (const locale of ["en", "zh-CN"]) {
     const { name, description, safetyNotes } = manifest.i18n[locale];
     assert.ok(name && description && safetyNotes);
   }
 });
 
-test("only explicit opt-in reads the visible tail, suggests a draft, and clears on opt-out", async (t) => {
-  const h = await load(t, {});
+test("only explicit opt-in samples a visible turn, suggests a draft, and clears on opt-out", async (t) => {
+  const h = await load(t, { predictionsEnabled: true });
   await h.turn("off");
-  await h.change({ predictionsEnabled: "true" });
+  await h.change({ sessionPredictionsEnabled: "true" });
   await h.turn("invalid");
   assert.deepEqual(h.reads, []);
   assert.deepEqual(h.completions, []);
-  await h.change({ predictionsEnabled: true });
-  h.items = [
-    { role: "assistant", content: "Fixed\n  it." },
-    { role: "tool", content: "tool data" },
-    { role: "user", content: "Check \uFFFCthis" },
-    { role: "system", content: "private instructions" },
-    { role: "assistant", content: "x".repeat(401) },
-    { role: "user", content: "Start" },
-    { role: "user", content: "outside tail" },
-  ];
+  await h.change({ sessionPredictionsEnabled: true });
   await h.turn("one");
-  assert.deepEqual(h.reads, [{ sessionId: "s", limit: 6 }]);
-  const [request] = h.completions;
-  assert.equal(request.modelKey, "p/session");
-  assert.match(request.system, /single line/);
-  assert.equal(request.thinkingLevel, undefined);
-  assert.ok(!request.includeSessionContext);
-  assert.deepEqual(request.messages, [{
-    role: "user", content: `User: Start\nAssistant: ${"x".repeat(400)}\nUser: Check this\nAssistant: Fixed it.`,
-  }]);
-  assert.deepEqual(h.effects, [{ sessionId: "s", turnId: "one", text: "Run the tests", ttlMs: 120_000 }]);
-  await h.change({ predictionsEnabled: false });
+  assert.deepEqual(h.reads, []);
+  assert.deepEqual(h.completions, [{ sessionId: "s", turnId: "one" }]);
+  assert.deepEqual(h.effects, [{ sessionId: "s", turnId: "one", text: "Run the tests" }]);
+  await h.change({ sessionPredictionsEnabled: false });
   await h.turn("two");
   assert.equal(h.effects.at(-1), "clear");
-  assert.equal(h.reads.length, 1);
+  assert.equal(h.completions.length, 1);
 });
 
-test("pinned model, supported thinking level, bounded custom prompt and Unicode output", async (t) => {
+test("legacy overrides cannot send effective history to a different model; abstention stays empty", async (t) => {
   const h = await load(t, {
-    predictionsEnabled: true, predictionModelKey: " p/fast ", predictionThinkingLevel: "xhigh",
-    predictionPrompt: "a".repeat(8001),
+    sessionPredictionsEnabled: true, predictionModelKey: "other/provider", predictionThinkingLevel: "xhigh",
+    predictionPrompt: "ignored by the child",
   });
   h.answer = { text: `建议：「${"𠮷".repeat(121)}」` };
   await h.turn("one");
-  assert.equal(h.completions[0].modelKey, "p/fast");
-  assert.equal(h.completions[0].thinkingLevel, "high");
-  assert.equal(h.completions[0].system, "a".repeat(8000));
+  assert.deepEqual(h.completions, [{ sessionId: "s", turnId: "one" }]);
   assert.equal(h.effects[0].text, "𠮷".repeat(120));
-  h.answer = { text: "  \n" };
+  h.answer = { text: " " };
   await h.turn("empty");
   assert.equal(h.effects.length, 1);
-});
-
-test("an unavailable pin falls back through the session, host default, and first ready model", async (t) => {
-  const h = await load(t, { predictionsEnabled: true, predictionModelKey: "gone/model" });
-  await h.turn("one");
-  h.active = { sessionId: "s" };
-  await h.turn("two");
-  h.models = [{ key: "invalid" }, { key: "p/fast" }];
-  await h.turn("three");
-  assert.deepEqual(h.completions.map((input) => input.modelKey), ["p/session", "p/default", "p/fast"]);
 });
 
 test("invalid, aborted, failed, background, and hidden turns never read the transcript", async (t) => {
@@ -145,12 +109,6 @@ test("invalid, aborted, failed, background, and hidden turns never read the tran
   h.active = null;
   await h.turn("four");
   assert.deepEqual(h.reads, []);
-  h.active = { sessionId: "s" };
-  h.items = [{ role: "tool", content: "tool data" }];
-  await h.turn("five");
-  h.items = [{ role: "user", content: "Hello" }];
-  h.models = [];
-  await h.turn("six");
   assert.deepEqual(h.completions, []);
 });
 
@@ -171,14 +129,12 @@ test("duplicate events share one claim; at most three completions in a rolling m
   assert.equal(h.effects.at(-1).turnId, "five");
 });
 
-test("a session change during model lookup prevents sending any excerpt", async (t) => {
+test("an older host never falls back to a transcript completion", async (t) => {
   const h = await load(t);
-  pi.models.list = async () => {
-    h.active = null;
-    return h.models;
-  };
+  delete pi.composer.predictNextMessage;
   await h.turn("one");
-  assert.deepEqual(h.completions, []);
+  assert.deepEqual(h.reads, []);
+  assert.deepEqual(h.effects, []);
 });
 
 for (const change of ["switch", "newer turn", "opt out and back in", "unload"]) {
@@ -186,7 +142,7 @@ for (const change of ["switch", "newer turn", "opt out and back in", "unload"]) 
     const h = await load(t);
     const started = Promise.withResolvers();
     const response = Promise.withResolvers();
-    pi.agent.complete = () => {
+    pi.composer.predictNextMessage = () => {
       started.resolve();
       return response.promise;
     };
@@ -194,12 +150,12 @@ for (const change of ["switch", "newer turn", "opt out and back in", "unload"]) 
     await started.promise;
     if (change === "switch") h.active = { sessionId: "other" };
     if (change === "newer turn") {
-      pi.agent.complete = async () => ({ text: "New" });
+      pi.composer.predictNextMessage = async () => ({ text: "New" });
       await h.turn("two");
     }
     if (change === "opt out and back in") {
-      await h.change({ predictionsEnabled: false });
-      await h.change({ predictionsEnabled: true });
+      await h.change({ sessionPredictionsEnabled: false });
+      await h.change({ sessionPredictionsEnabled: true });
     }
     if (change === "unload") await entry.onUnload();
     response.resolve({ text: "Stale" });
@@ -209,7 +165,7 @@ for (const change of ["switch", "newer turn", "opt out and back in", "unload"]) 
   });
 }
 
-test("unload removes listeners and clears after an already dispatched suggestion", async (t) => {
+test("unload drains a dispatched suggestion without erasing it on app shutdown", async (t) => {
   const h = await load(t);
   const started = Promise.withResolvers();
   const finish = Promise.withResolvers();
@@ -224,13 +180,13 @@ test("unload removes listeners and clears after an already dispatched suggestion
   assert.equal(h.listeners.size, 0);
   finish.resolve();
   await Promise.all([turn, unloading]);
-  assert.deepEqual(h.effects, ["shown", "clear"]);
+  assert.deepEqual(h.effects, ["shown"]);
 });
 
 test("a provider error stays private and does not block a later turn", async (t) => {
   const h = await load(t);
   const warn = t.mock.method(console, "warn", () => {});
-  t.mock.method(pi.agent, "complete", async () => { throw new Error("private input"); }, { times: 1 });
+  t.mock.method(pi.composer, "predictNextMessage", async () => { throw new Error("private input"); }, { times: 1 });
   await h.turn("one");
   await h.turn("two");
   assert.equal(warn.mock.callCount(), 1);

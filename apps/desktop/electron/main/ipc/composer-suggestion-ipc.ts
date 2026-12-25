@@ -27,6 +27,11 @@ export function registerComposerSuggestionIpc(
       owner.once("render-process-gone", reset);
     }
     visible.set(input);
+    if (input && typeof input === "object" && "restorePrediction" in input && input.restorePrediction === true) {
+      const target = visible.snapshot();
+      const allowed = await relay.canRestorePrediction?.();
+      return { ok: true, restorePrediction: !!allowed && !!target && visible.snapshot() === target && owner === event.sender };
+    }
     return { ok: true };
   });
   registrar.handleWithEvent(IPC.invoke.pluginComposerSuggestionResult, async (event, input: unknown) => {

@@ -2,64 +2,41 @@
   "schemaVersion": 1,
   "id": "pi.tab-prediction",
   "name": "Tab Prediction",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Suggest a follow-up in the empty composer after a reply. Press Tab to accept it as a draft.",
   "i18n": {
     "en": {
       "name": "Tab Prediction",
       "description": "Suggest a follow-up in the empty composer after a reply. Press Tab to accept it as a draft.",
-      "safetyNotes": "Off by default. Predictions send excerpts from up to six recent messages in the active session to a configured model and may incur provider charges."
+      "safetyNotes": "Off by default. Prediction reuses the current model and its effective context, including tool results. Provider charges may apply."
     },
     "zh-CN": {
       "name": "Tab 预测",
       "description": "回复结束后，在空输入框中显示下一条消息建议。按 Tab 将建议填入草稿。",
-      "safetyNotes": "默认关闭。开启后会将当前会话最近最多六条消息的片段发送给已配置的模型，可能产生费用。"
+      "safetyNotes": "默认关闭。预测会复用当前模型和会话有效上下文（含工具结果），可能产生费用。"
     }
   },
   "author": "AsterDesk",
   "main": "main.js",
   "enabledByDefault": false,
   "activationEvents": ["onStartup"],
-  "permissions": ["session.read.all", "models.list", "agent.complete", "composer.suggest"],
+  "permissions": ["session.read.all", "agent.complete", "composer.suggest"],
   "engines": { "piDesktop": ">=0.18.0" },
   "contributes": {
     "settings": [
       {
-        "key": "predictionsEnabled",
+        "key": "sessionPredictionsEnabled",
         "type": "boolean",
         "default": false,
-        "title": "Enable predictions / 开启预测",
-        "description": "Send up to six recent message excerpts to the model. Charges may apply. / 向模型发送最近最多六条消息的片段，可能产生费用。"
-      },
-      {
-        "key": "predictionModelKey",
-        "type": "string",
-        "default": "",
-        "title": "Prediction model / 预测模型",
-        "description": "providerId/modelId. If blank or unavailable, use the session model, then the default or first ready model. / 留空或不可用时，依次使用会话模型、默认模型或首个可用模型。"
-      },
-      {
-        "key": "predictionThinkingLevel",
-        "type": "select",
-        "default": "auto",
-        "title": "Thinking level / 思考强度",
-        "enum": [
-          { "label": "Auto / 自动", "value": "auto" },
-          { "label": "Off / 关闭", "value": "off" },
-          { "label": "Minimal / 最低", "value": "minimal" },
-          { "label": "Low / 低", "value": "low" },
-          { "label": "Medium / 中", "value": "medium" },
-          { "label": "High / 高", "value": "high" },
-          { "label": "Extra high / 极高", "value": "xhigh" },
-          { "label": "Maximum / 最高", "value": "max" }
-        ]
+        "title": "Use session context for predictions / 使用会话上下文预测",
+        "description": "Reuse the current model and effective context, including tool results and images. Charges may apply. / 复用当前模型和有效上下文，含工具结果和图片，可能产生费用。"
       },
       {
         "key": "predictionPrompt",
         "type": "string",
         "default": "",
-        "title": "System prompt / 系统提示词",
-        "description": "Leave blank to use the built-in prompt. Limit: 8,000 characters. / 留空使用内置提示词，最多 8,000 个字符。"
+        "title": "Prediction instructions / 预测指令",
+        "description": "Added at the end, not as the system prompt. Leave blank for defaults. / 追加在上下文末尾，不替换系统提示词。留空使用默认指令，最多 8,000 个字符。"
       }
     ]
   }

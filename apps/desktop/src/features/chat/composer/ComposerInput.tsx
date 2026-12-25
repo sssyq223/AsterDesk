@@ -65,7 +65,7 @@ export function ComposerInput({
   onFocus,
   onBlur,
 }: ComposerInputProps) {
-  const suggestion = useComposerSuggestion(suggestionSource, inputBlocked || pasting);
+  const suggestion = useComposerSuggestion(suggestionSource, inputBlocked, pasting);
   useLayoutEffect(() => {
     const editor = inputRef.current;
     return editor ? installComposerDeletionGuard(editor) : undefined;

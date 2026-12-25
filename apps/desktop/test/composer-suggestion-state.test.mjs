@@ -205,6 +205,69 @@ test("a newer suggestion takes the slot, and the old one expires on its own cloc
   assert.equal(bridge.get(), null, "a suggestion ends when its lifetime does");
 });
 
+test("bundled predictions survive time, restarts and image-only drafts until consumed", (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
+  const rows = new Map();
+  const storage = {
+    getItem: key => rows.get(key) ?? null,
+    setItem: (key, value) => rows.set(key, value),
+    removeItem: key => rows.delete(key),
+    key: index => [...rows.keys()][index],
+    get length() { return rows.size; },
+  };
+  const prediction = offer({ pluginId: "pi.tab-prediction", expiresAt: null });
+  const image = { id: "img", kind: "image", path: "private.png" };
+  const handle = makeHandle({ references: [image] });
+  handle.modelKey = "provider/model";
+  const first = new ComposerSuggestionBridge(storage);
+  const leave = first.register(handle);
+  assert.deepEqual(first.offer(prediction), { shown: true });
+  t.mock.timers.tick(86400000);
+  assert.equal(first.get()?.text, prediction.text);
+  assert.equal(rows.size, 1);
+  assert.doesNotMatch([...rows.values()][0], /private.png/);
+  leave();
+  assert.equal(first.get(), null);
+  const next = new ComposerSuggestionBridge(storage);
+  const other = makeHandle({ sessionId: "other" });
+  const exit = next.register(other);
+  next.restore(handle);
+  next.restore(other);
+  assert.equal(next.get(), null);
+  exit();
+  next.register(handle);
+  next.restore(handle);
+  assert.equal(next.get()?.text, prediction.text);
+  next.publish(handle);
+  assert.equal(next.accept(), true);
+  assert.deepEqual(handle.state.references, [image]);
+  assert.equal(handle.state.text, prediction.text);
+  assert.equal(rows.size, 0);
+  handle.state.text = "";
+  assert.equal(next.offer(prediction).shown, true);
+  handle.state.text = "文";
+  next.publish(handle);
+  handle.state.text = "";
+  next.publish(handle);
+  next.restore(handle);
+  assert.equal(next.get(), null);
+  assert.equal(rows.size, 0);
+  next.offer(prediction);
+  next.dismiss();
+  assert.equal(rows.size, 0);
+  next.offer(prediction);
+  const back = next.register(other);
+  next.clear({ sessionId: SESSION });
+  back();
+  next.restore(handle);
+  assert.equal(next.get(), null);
+  assert.equal(rows.size, 0);
+  next.offer(prediction);
+  next.clear({ pluginId: prediction.pluginId });
+  assert.equal(rows.size, 0);
+  assert.equal(next.offer({ ...prediction, pluginId: "other" }).shown, false);
+});
+
 test("listeners see every change of the slot", () => {
   const bridge = new ComposerSuggestionBridge();
   bridge.register(makeHandle());
@@ -277,13 +340,14 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
     const reports = globalThis.reports = [];
     let draft, sends = 0, completions = 0;
     const ac = { open: false, hasItems: false, close() { this.open = this.hasItems = false; } };
+    let pasting = false;
     function Fixture({ id, blocked }) {
       draft = useComposerDraft({ variant: "docked", activeSessionId: id, workspacePath: "", sessions,
         composerPrefill: null, clearComposerPrefill: noop, invalidatePromptEnhancement: noop,
         t: key => key, inputBlocked: blocked });
       const session = sessions.find(s => s.id === id);
       return <ComposerInput inputRef={draft.ref} value={draft.value} placeholderText="Compose"
-        suggestionSource={{ draft, session, invalidatePromptEnhancement: noop }} inputBlocked={blocked}
+        suggestionSource={{ draft, session, invalidatePromptEnhancement: noop }} inputBlocked={blocked} pasting={pasting}
         composerAc={ac} onAcceptCompletion={() => completions++} onSubmit={() => sends++}
         onInput={draft.handleInput} onCompositionStart={() => draft.setComposing(true)}
         onCompositionEnd={() => draft.setComposing(false)} />;
@@ -297,7 +361,20 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
     const line = () => document.querySelector(".composer-suggestion-text")?.textContent;
     const press = (key, options = {}) => flushSync(() => draft.ref.current.dispatchEvent(
       new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options })));
+    globalThis.fixtureDone = (async () => {
     try {
+      if (location.hash === "#restart") {
+        show("b");
+        check(reports.at(-1)?.restorePrediction && !line(), "cold start waits for authorization");
+        await Promise.resolve();
+        flushSync(() => {});
+        check(line() === "Look at this image", "restored after Electron process restart");
+        press("Escape");
+        check(!line() && !localStorage.getItem("pi.desktop.tabPrediction.v1:b"), "Escape clears saved suggestion");
+        app.unmount();
+        document.getElementById("results").textContent = "restored";
+        return;
+      }
       show("a");
       const editor = draft.ref.current;
       editor.focus();
@@ -388,13 +465,41 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
       flushSync(() => draft.setFileReferences([{ id: "ref", sessionId: "b", name: "notes", path: "notes" }]));
       check(!line() && offer().reason === "draft-not-empty", "attachment clears and blocks");
       flushSync(() => draft.setFileReferences([]));
+      const predict = () => flushSync(() => slot.offer({ sessionId: "b", turnId: "t", pluginId: "pi.tab-prediction", text: "Look at this image", expiresAt: null }));
+      offer();
+      pasting = true;
+      show("b");
+      check(!line() && !offer().shown, "ordinary suggestions are blocked during paste");
+      check(predict().shown && line(), "persistent prediction");
+      const photo = { id: "photo", kind: "image", sessionId: "b", name: "photo", path: "pending://clipboard/1" };
+      flushSync(() => draft.replaceFileReferences([photo]));
+      check(line() === "Look at this image", "prediction stays during image paste");
+      pasting = false;
+      flushSync(() => draft.replaceFileReferences([{ ...photo, path: "photo.png" }]));
+      check(line() && predict().shown, "prediction stays after image save");
+      check(localStorage.getItem("pi.desktop.tabPrediction.v1:b"), "saved before unmount");
+      show("a");
+      check(readEditorValue(editor) === "Continue", "outgoing editor contains another session's text");
+      show("b");
+      check(reports.at(-1)?.restorePrediction && !line(), "request authorization before display");
+      await Promise.resolve();
+      flushSync(() => {});
+      check(line() === "Look at this image", "remount restores only after host authorization");
+      press("Tab");
+      check(!line() && readEditorValue(editor) === "Look at this image" && draft.activeFileReferences[0]?.path === "photo.png" && !sends, "accept preserves image");
+      flushSync(() => draft.applyEditorDraft("", [], 0));
+      check(predict().shown, "offer before text entry");
+      flushSync(() => draft.applyEditorDraft("文", [], 1));
+      flushSync(() => draft.applyEditorDraft("", [], 0));
+      check(!line() && !localStorage.getItem("pi.desktop.tabPrediction.v1:b"), "typed text consumes prediction");
       offer(); show("b", true);
       check(!line() && reports.at(-1) === null && !offer().shown, "blocked input");
       for (const id of ["remote", "cli", null]) {
         show(id);
         check(!offer().shown && reports.at(-1) === null, "non-local or absent session");
       }
-      show("b"); offer();
+      show("b");
+      check(predict().shown, "save a new prediction before quit");
       Object.defineProperty(document, "hidden", { value: true });
       flushSync(() => document.dispatchEvent(new Event("visibilitychange")));
       check(!line() && !offer().shown && reports.at(-1) === null, "hidden window");
@@ -403,6 +508,7 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
     } catch (error) {
       document.getElementById("results").textContent = String(error);
     }
+    })();
   `;
   const bundle = await build({
     configFile: false, root: desktop, logLevel: "silent", esbuild: { jsx: "automatic" },
@@ -415,7 +521,7 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
       load(id) {
         if (id === entry) return fixture;
         if (id === "\0store") return "export const useAppStore = select => select(globalThis.chat); useAppStore.getState = () => globalThis.chat;";
-        if (id === "\0api") return "export const api = { async pluginComposerActiveSession(input) { globalThis.reports.push(input); } };";
+        if (id === "\0api") return "export const api = { async pluginComposerActiveSession(input) { globalThis.reports.push(input); return { ok:true, restorePrediction:true }; } };";
       },
     }],
     define: { "process.env.NODE_ENV": JSON.stringify("development") },
@@ -440,7 +546,8 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
       'app.whenReady().then(async () => {',
       '  const window = new BrowserWindow({ show: false, width: 1024, height: 768, webPreferences: { backgroundThrottling: false, sandbox: true, contextIsolation: true, nodeIntegration: false } });',
       '  try {',
-      '    await window.loadFile(path.join(__dirname, "test.html"));',
+      '    await window.loadFile(path.join(__dirname, "test.html"), { hash: process.argv.includes("--restart-fixture") ? "restart" : "" });',
+      '    await window.webContents.executeJavaScript("globalThis.fixtureDone");',
       '    const result = await window.webContents.executeJavaScript("document.querySelector(\'pre\').textContent");',
       '    console.log("SUGGESTION_FIXTURE " + JSON.stringify(result));',
       '    app.quit();',
@@ -452,29 +559,32 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
     ].join("\n"));
     const env = { ...process.env };
     delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(electronBinary, [main], {
-      env,
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let output = "";
-    for (const stream of [child.stdout, child.stderr]) {
-      stream.on("data", (data) => { output += String(data); });
-    }
-    const timeout = setTimeout(() => child.kill("SIGKILL"), 60000);
-    let code;
-    try {
-      code = await new Promise((resolve, reject) => {
-        child.once("error", reject);
-        child.once("close", resolve);
+    // Two independent desktop processes, one isolated Chromium profile.
+    for (const args of [[main], [main, "--restart-fixture"]]) {
+      const child = spawn(electronBinary, args, {
+        env,
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"],
       });
-    } finally {
-      clearTimeout(timeout);
+      let output = "";
+      for (const stream of [child.stdout, child.stderr]) {
+        stream.on("data", (data) => { output += String(data); });
+      }
+      const timeout = setTimeout(() => child.kill("SIGKILL"), 60000);
+      let code;
+      try {
+        code = await new Promise((resolve, reject) => {
+          child.once("error", reject);
+          child.once("close", resolve);
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
+      const resultLine = output.split(/\r?\n/).find((line) => line.startsWith("SUGGESTION_FIXTURE "));
+      assert.ok(resultLine, "renderer returned no fixture result (exit=" + code + "): " + output.slice(-2000));
+      assert.equal(code, 0, output.slice(-6000));
+      assert.equal(JSON.parse(resultLine.slice("SUGGESTION_FIXTURE ".length)), args.includes("--restart-fixture") ? "restored" : "passed", output.slice(-6000));
     }
-    const resultLine = output.split(/\r?\n/).find((line) => line.startsWith("SUGGESTION_FIXTURE "));
-    assert.ok(resultLine, "renderer returned no fixture result (exit=" + code + "): " + output.slice(-2000));
-    assert.equal(code, 0, output.slice(-6000));
-    assert.equal(JSON.parse(resultLine.slice("SUGGESTION_FIXTURE ".length)), "passed", output.slice(-6000));
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }

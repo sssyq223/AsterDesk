@@ -6,6 +6,7 @@ import ts from 'typescript';
 import vm from 'node:vm';
 import * as shared from '@asterdesk/shared';
 import {visibleAfterSessionDeletion} from '../src/lib/session-deletion.ts';
+import {TabPredictionCache} from '../src/lib/tab-prediction-cache.ts';
 const nativeRequire=createRequire(import.meta.url);
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject}};
 function compile(path,modules) {
@@ -16,13 +17,18 @@ function compile(path,modules) {
 }
 function fixture() {
  const gate=deferred(),calls=[];
+ const rows=new Map();
+ const tabPredictionCache=new TabPredictionCache({
+  getItem:key=>rows.get(key)??null,setItem:(key,value)=>rows.set(key,value),removeItem:key=>rows.delete(key),
+ });
+ for(const id of ['old','other']) tabPredictionCache.save(id,{turnId:'turn',text:id});
  const records=['runningSessions','agentStatuses','sessionOutcomes','queuedPrompts','workPanelContexts','pendingPermissions','pendingAsks','latestTurnResults','planningStates','pendingPlans','planCheckpoints','sessionCompactions','sessionHistory','sessionMeta'];
  let state={sessions:[{id:'old',title:'Original'},{id:'other',title:'Other'}],sessionDeletionStates:{},page:'chat',activeSessionId:'old',messages:['draft transcript'],navStack:[{page:'chat',sessionId:'old'}],navIndex:0,resetWorkPanelContext(){calls.push('reset')},refreshSessions(){throw Error('unnecessary refresh')}};
  for(const key of records)state[key]={old:'keep until confirmed',other:'keep'};
  const runtime=Object.fromEntries(['pendingSessionConfigurations','sessionTranscriptCache','sessionHistoryCache','liveSessionTranscripts'].map(key=>[key,new Map([['old','cached'],['other','cached']])]));
  const omit=(record,id)=>Object.fromEntries(Object.entries(record).filter(([key])=>key!==id));
- const slice=compile('../src/stores/slices/project-slice.ts',{'../../lib/api':{api:{deleteSession:async id=>{calls.push(id);return gate.promise}}},'../../lib/composer-dock-height':{forgetComposerDockHeight:()=>{}},'../../lib/session-deletion':{visibleAfterSessionDeletion},'../../lib/session-panes':{releaseSessionPane:()=>({})},'../../lib/pending-asks':{clearSessionAsks:omit},'../../lib/pending-permissions':{clearSessionPermissions:omit}}).createProjectSlice({get:()=>state,set:update=>{state={...state,...(typeof update==='function'?update(state):update)}},runtime,manualSessionTitles:new Set(),withoutRecordKey:omit,persistCurrentSidebar(){calls.push('persist')}});
- return {gate,calls,slice,runtime,get:()=>state,set:update=>{state={...state,...update}},visible:()=>visibleAfterSessionDeletion(state.sessions,state.sessionDeletionStates)};
+ const slice=compile('../src/stores/slices/project-slice.ts',{'../../lib/tab-prediction-cache':{tabPredictionCache},'../../lib/api':{api:{deleteSession:async id=>{calls.push(id);return gate.promise}}},'../../lib/composer-dock-height':{forgetComposerDockHeight:()=>{}},'../../lib/session-deletion':{visibleAfterSessionDeletion},'../../lib/session-panes':{releaseSessionPane:()=>({})},'../../lib/pending-asks':{clearSessionAsks:omit},'../../lib/pending-permissions':{clearSessionPermissions:omit}}).createProjectSlice({get:()=>state,set:update=>{state={...state,...(typeof update==='function'?update(state):update)}},runtime,manualSessionTitles:new Set(),withoutRecordKey:omit,persistCurrentSidebar(){calls.push('persist')}});
+ return {gate,calls,slice,runtime,tabPredictionCache,get:()=>state,set:update=>{state={...state,...update}},visible:()=>visibleAfterSessionDeletion(state.sessions,state.sessionDeletionStates)};
 }
 
 test('a blocked delete disappears immediately without discarding drafts or pins',async()=>{
@@ -31,8 +37,11 @@ test('a blocked delete disappears immediately without discarding drafts or pins'
  assert.equal(f.get().activeSessionId,'old');assert.deepEqual(f.get().messages,['draft transcript']);
  assert.equal(f.get().queuedPrompts.old,'keep until confirmed');assert.equal(f.get().sessionMeta.old,'keep until confirmed');
  assert.equal(f.runtime.sessionTranscriptCache.get('old'),'cached');assert.deepEqual(f.calls,['old']);
+ assert.equal(f.tabPredictionCache.read('old')?.text,'old');
  const duplicate=f.slice.deleteSession('old');assert.deepEqual(f.calls,['old']);
  f.gate.resolve({ok:true});await Promise.all([deletion,duplicate]);
+ assert.equal(f.tabPredictionCache.read('old'),undefined);
+ assert.equal(f.tabPredictionCache.read('other')?.text,'other');
  assert.equal(f.get().sessionDeletionStates.old,'deleted');assert.equal(f.runtime.sessionTranscriptCache.has('old'),false);
  assert.equal(f.get().queuedPrompts.other,'keep');assert.deepEqual(f.calls,['old','reset','persist']);
 });
@@ -42,6 +51,7 @@ test('failed deletion restores its row after a concurrent refresh without revert
  const rejected=assert.rejects(deletion,/disk busy/);
  f.set({sessions:[{id:'other',title:'Updated while deleting'},{id:'new',title:'New'}],activeSessionId:'other',messages:['new conversation']});
  f.gate.reject(Error('disk busy'));await rejected;
+ assert.equal(f.tabPredictionCache.read('old')?.text,'old');
  assert.deepEqual(f.visible().map(s=>s.title),['Original','Updated while deleting','New']);
  assert.equal(f.get().sessionMeta.old,'keep until confirmed');assert.equal(f.get().queuedPrompts.old,'keep until confirmed');
  assert.equal(f.get().activeSessionId,'other');assert.deepEqual(f.get().messages,['new conversation']);
