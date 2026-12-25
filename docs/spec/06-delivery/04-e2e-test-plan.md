@@ -18340,8 +18340,9 @@ and busy rejection retains the slash draft without another host request.
   canonical links survive draft/copy/send, without scratch-file writes.
   In the default themes, verify pasted composer references and both transcript
   links retain their chat icon and use link blue without a pill. Composer
-  references retain their remove action. Transcript links underline on hover
-  and keyboard focus. Repeated
+  titles match the surrounding draft's font size and line height, and the
+  remove action stays visible. Transcript links underline on hover and
+  keyboard focus. Repeated
   references remove independently. Missing/stale targets never replace the
   current conversation. Host-core uses its current data root, shows the resolved
   transcript in the external-path permission card and reads only the bounded

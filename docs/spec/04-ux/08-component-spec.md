@@ -1924,7 +1924,8 @@ Single message render — either user (plaintext) or assistant (markdown streami
    matches nothing opens nothing and reports itself; the OS default application
    is no longer what this click does.
   By default, composer and transcript session references show a chat icon
-  and a blue title on a transparent background. The composer retains its
+  and a blue title on a transparent background. In the composer, the title
+  matches the surrounding draft's font size and line height. It retains its
   remove action and canonical Markdown source. Hover and keyboard focus
   underline transcript links.
   In the local Aurora Scenic theme, session references in the composer and
