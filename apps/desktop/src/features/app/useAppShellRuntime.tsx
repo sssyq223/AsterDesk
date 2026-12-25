@@ -87,10 +87,11 @@ export function useAppShellRuntime() {
   const workPanelVisible = workPanelOpen || subagentPanelOpen;
   const cardSession = useAppStore(selectContextCardSession);
   const cardProject = cardSession?.projectPath ?? null;
-  const selectionEnabled = !!cardSession && plugins.some(plugin =>
+  const hasSelectionView = useAppStore(s => s.pluginViews.some(view => view.acceptsTranscriptSelection === true));
+  const selectionEnabled = !!cardSession && (hasSelectionView || plugins.some(plugin =>
     isContextCardPlugin(plugin, cardSession.projectPath) ||
     (plugin.status === "ready" && plugin.composerTransforms?.length && isActiveInProject(plugin, cardSession.projectPath))
-  );
+  ));
   // Publish before the card surface's passive read; clear on switches and shell teardown.
   useLayoutEffect(() => {
     if (!selectionEnabled || !activeSessionId) return;

@@ -77,6 +77,34 @@ describe("check", () => {
     });
   });
 
+  it("checks transcript selection opt-in under the existing ui.view permission", async () => {
+    const dir = join(await tempDir(), "selection-view");
+    await scaffold({ dir, template: "panel-basic" });
+    await writeFile(join(dir, "view.html"), "<html></html>");
+    const view = { id: "notes", title: "Notes", entry: "view.html", acceptsTranscriptSelection: true };
+    await editManifest(dir, (m) => {
+      m.contributes = { views: [view] };
+    });
+    expect((await check(dir)).errors).toContainEqual(expect.objectContaining({ code: "permission.views-missing" }));
+
+    await editManifest(dir, (m) => {
+      m.permissions = [...(m.permissions ?? []), "ui.view"];
+    });
+    const valid = await check(dir);
+    expect(valid.ok).toBe(true);
+    expect(valid.manifest?.contributes?.views).toStrictEqual([view]);
+
+    await editManifest(dir, (m) => {
+      m.contributes.views[0].acceptsTranscriptSelection = null;
+    });
+    const invalid = await check(dir);
+    expect(invalid.ok).toBe(false);
+    expect(invalid.errors).toContainEqual({
+      code: "manifest.invalid",
+      message: expect.stringContaining('view "notes" acceptsTranscriptSelection must be a boolean'),
+    });
+  });
+
   it("warns when manifest.icon names a file that does not exist", async () => {
     const dir = join(await tempDir(), "iconless");
     await scaffold({ dir, template: "panel-basic" });

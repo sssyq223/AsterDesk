@@ -1,3 +1,4 @@
+import type { WebFrameMain } from "electron";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { IPC, type PluginScenicThemesDestinationMeta, type PluginViewMeta } from "@asterdesk/shared";
@@ -20,6 +21,7 @@ export type PluginUiIpcDependencies = {
   registrar: IpcRegistrar;
   getHost: () => HostProcess | null;
   sessionProjects: Map<string, string | null>;
+  shellSelection: () => { id: string; frame: WebFrameMain } | null;
   plugins: PluginRuntime;
   browserHost: BrowserHost;
   pluginViews: PluginViewHost;
@@ -35,6 +37,7 @@ export function registerPluginUiIpc({
   registrar,
   getHost,
   sessionProjects,
+  shellSelection,
   plugins,
   browserHost,
   pluginViews,
@@ -102,6 +105,8 @@ export function registerPluginUiIpc({
           viewId: view.id,
           ref: pluginViewKey(pluginId, view.id),
           scope: pluginId === BROWSER_PLUGIN_ID && view.id === BROWSER_VIEW_ID ? "global" : pluginViewScope(view),
+          ...(view.acceptsTranscriptSelection === true && !(pluginId === BROWSER_PLUGIN_ID && view.id === BROWSER_VIEW_ID)
+            ? { acceptsTranscriptSelection: true } : {}),
           title: resolvePluginLocalizedString(view.title, getUpdaterLocale(), view.id),
           pluginName: loaded.manifest.name,
           icon: view.icon,
@@ -189,10 +194,10 @@ export function registerPluginUiIpc({
 
 
   // Surface control is local to the main window, never an internal or remote invoke.
-  function handleView<T>(channel: string, fn: (input: T) => Promise<unknown>) {
+  function handleView<T>(channel: string, fn: (input: T, frame: WebFrameMain | null) => Promise<unknown>) {
     registrar.handleWithEvent(channel, async (event, input) => {
       registrar.assertMainWindowSender(event);
-      return fn(input);
+      return fn(input, event.senderFrame);
     });
   }
 
@@ -225,7 +230,9 @@ export function registerPluginUiIpc({
   async function withPage(
     request: Target,
     show: boolean,
-    use: (page: PluginViewInstance, loaded: NonNullable<ReturnType<PluginRuntime["getLoaded"]>>, entry: string) => void,
+    use: (page: PluginViewInstance, loaded: NonNullable<ReturnType<PluginRuntime["getLoaded"]>>, entry: string,
+      projectPath: string | null) => void,
+    excerpt = false,
   ) {
     const { pluginId, viewId, sessionId } = request;
     const loaded = plugins.getLoaded(pluginId);
@@ -236,7 +243,8 @@ export function registerPluginUiIpc({
     const scope = pluginId === BROWSER_PLUGIN_ID && viewId === BROWSER_VIEW_ID ? "global" : pluginViewScope(view);
     const workspace = currentWorkspacePath();
     let projectPath = workspace;
-    if (scope !== "global" && sessionId) {
+    // Global pages also need a host-verified local source when receiving chat text.
+    if ((scope !== "global" || excerpt) && sessionId) {
       if (!isLocalViewSession(sessionId)) throw new Error("INVALID_ARGUMENT: view needs a local conversation");
       const host = getHost();
       if (!host) throw new Error("host unavailable");
@@ -271,19 +279,36 @@ export function registerPluginUiIpc({
     const page = resolvePluginViewInstance(scope, { sessionId, projectPath });
     if ("error" in page) throw new Error(page.error);
     if (!pluginActiveInProject(pluginId, currentWorkspacePath()) ||
-        (scope !== "global" && !pluginActiveInProject(pluginId, projectPath))) {
+        ((scope !== "global" || excerpt) && !pluginActiveInProject(pluginId, projectPath))) {
       throw new Error("plugin is not active in this project");
     }
     if (scope !== "global" && sessionId) sessionProjects.set(sessionId, projectPath);
-    use(page, loaded, view.entry);
+    use(page, loaded, view.entry, projectPath);
   }
 
-  handleView(IPC.invoke.pluginViewOpen, async (payload: Partial<Target> & { location?: string }) => {
+  handleView(IPC.invoke.pluginViewOpen, async (payload: Partial<Target> & { location?: string; selection?: unknown }, frame) => {
     const request = target(payload);
     const { pluginId, viewId, sessionId, tabId } = request;
     const location = String(payload?.location ?? "").trim();
     const isBrowserView = pluginId === BROWSER_PLUGIN_ID && viewId === BROWSER_VIEW_ID;
-    await withPage(request, false, (page, loaded, entry) => {
+    const text = payload?.selection;
+    const source = text === undefined ? null : shellSelection();
+    const workspace = currentWorkspacePath();
+    const host = getHost();
+    const unavailable = () => new Error("INVALID_ARGUMENT: transcript selection is unavailable for this view");
+    if (text !== undefined && (
+      typeof text !== "string" || !text.trim() || Buffer.byteLength(text) >= 64 * 1024 ||
+      isBrowserView || location || !isLocalViewSession(sessionId) || payload.sessionId !== sessionId ||
+      !source || source.frame !== frame || source.id !== sessionId ||
+      !plugins.getLoaded(pluginId)?.manifest.contributes?.views?.some(v => v.id === viewId && v.acceptsTranscriptSelection === true)
+    )) throw unavailable();
+    let opened = false;
+    await withPage(request, false, (page, loaded, entry, projectPath) => {
+      const current = () => shellSelection() === source && getHost() === host && workspace === currentWorkspacePath() &&
+        plugins.getLoaded(pluginId) === loaded && !loaded.disposing && loaded.permissions.has("ui.view") &&
+        loaded.manifest.contributes?.views?.some(v => v.id === viewId && v.acceptsTranscriptSelection === true) === true &&
+        pluginActiveInProject(pluginId, workspace) && pluginActiveInProject(pluginId, projectPath);
+      if (text !== undefined && !current()) throw unavailable();
       const htmlPath = join(loaded.path, entry);
       if (!existsSync(htmlPath)) throw new Error("view entry missing");
       if (isBrowserView && sessionId && location) {
@@ -300,8 +325,11 @@ export function registerPluginUiIpc({
         netDomains: loaded.manifest.net?.domains?.map((domain) => String(domain)),
         // Browser history belongs to the tab, not the shared chrome page.
         ...(isBrowserView || !location ? {} : { location }),
+        ...(text === undefined ? {} : { selection: { sessionId, text, current, projectPath } }),
       });
-    });
+      opened = true;
+    }, text !== undefined);
+    if (text !== undefined && !opened) throw unavailable();
     return { ok: true };
   });
 

@@ -6,14 +6,16 @@ import { createPluginContextCards, localId } from "../plugin-context-cards";
 import type { PluginUiIpcDependencies } from "./plugin-ui-ipc";
 
 type Dependencies = Pick<PluginUiIpcDependencies,
-  "registrar" | "plugins" | "currentWorkspacePath" | "pluginActiveInProject" | "getUpdaterLocale">;
+  "registrar" | "plugins" | "currentWorkspacePath" | "pluginActiveInProject" | "getUpdaterLocale"> & {
+  clearViewSelections: () => void;
+};
 
 function denied(): never {
   throw Object.assign(new Error("Session controls require the current shell frame"), { errorCode: "PERMISSION_DENIED" });
 }
 
 /** Only the shell publishes selection. Neither a read nor a plugin refresh may select a session. */
-export function registerPluginContextCardsIpc({ registrar, plugins, currentWorkspacePath, pluginActiveInProject, getUpdaterLocale }: Dependencies) {
+export function registerPluginContextCardsIpc({ registrar, plugins, currentWorkspacePath, pluginActiveInProject, getUpdaterLocale, clearViewSelections }: Dependencies) {
   let selected: { id: string; projectPath: string | null; frame: WebFrameMain; live: () => boolean } | null = null;
   const selection = () => selected?.live() ? selected : null;
   const cards = createPluginContextCards({
@@ -33,6 +35,7 @@ export function registerPluginContextCardsIpc({ registrar, plugins, currentWorks
     detach?.();
     detach = undefined;
     selected = null;
+    clearViewSelections();
     for (const pending of transforms.values()) pending.abort();
     transforms.clear();
     cards.selectionChanged();
@@ -73,8 +76,11 @@ export function registerPluginContextCardsIpc({ registrar, plugins, currentWorks
     if (shellFrame(event) !== selection()?.frame) denied();
     return runSelectedTransform({ plugins, selection, currentWorkspacePath, pluginActiveInProject, transforms }, input);
   });
-  return (pluginId: string) => {
-    transforms.get(pluginId)?.abort();
-    invalidatePluginSessionScope(plugins.getLoaded(pluginId));
+  return {
+    shellSelection: selection,
+    invalidateCardScope(pluginId: string) {
+      transforms.get(pluginId)?.abort();
+      invalidatePluginSessionScope(plugins.getLoaded(pluginId));
+    },
   };
 }

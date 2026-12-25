@@ -1,3 +1,4 @@
+import type { PluginViewSelection } from "@asterdesk/plugin-sdk";
 import { session, shell, type BrowserWindow } from "electron";
 import { workPanelSurfaces, type WorkPanelSurface } from "./work-panel-surface";
 import { sameWorkPanelGuestOwner, type WorkPanelGuestOwner } from "../shared/work-panel-guests";
@@ -72,6 +73,8 @@ export type PluginViewOpenRequest = {
    * instead and never receives this.
    */
   location?: string;
+  /** Main-only delivery guards; never serialize these into the guest URL. */
+  selection?: PluginViewSelection & { current: () => boolean; projectPath: string | null };
 };
 
 export type PluginViewBounds = {
@@ -99,6 +102,7 @@ type LiveView = {
   location: string | null;
   /** False until the first document finished loading. */
   loaded: boolean;
+  selection?: PluginViewOpenRequest["selection"];
 };
 
 export function pluginViewKey(pluginId: string, viewId: string, instance?: string): string {
@@ -200,6 +204,10 @@ export class PluginViewHost {
     if (existing && !existing.view.destroyed) {
       existing.usedAt = ++this.clock;
       this.deliverLocation(existing, location);
+      if (request.selection) {
+        existing.selection = request.selection;
+        this.deliverSelection(existing);
+      }
       return;
     }
     const view = this.createView(request);
@@ -208,6 +216,7 @@ export class PluginViewHost {
       pluginId: request.pluginId,
       viewId: request.viewId,
       context: request.context,
+      selection: request.selection,
       view,
       htmlPath: request.htmlPath,
       usedAt: ++this.clock,
@@ -216,7 +225,10 @@ export class PluginViewHost {
     };
     this.views.set(key, entry);
     void view.ready.then((wc) => {
-      wc.once("did-finish-load", () => { entry.loaded = true; });
+      wc.once("did-finish-load", () => {
+        entry.loaded = true;
+        this.deliverSelection(entry);
+      });
     }).catch(() => {});
     this.load(entry);
     this.evictBeyondLimit();
@@ -247,12 +259,30 @@ export class PluginViewHost {
     });
   }
 
+  clearSelections(): void {
+    for (const entry of this.views.values()) entry.selection = undefined;
+  }
+
+  private deliverSelection(entry: LiveView): void {
+    if (!entry.loaded || !entry.selection) return;
+    const { sessionId, text, current } = entry.selection;
+    entry.selection = undefined;
+    const wc = entry.view.webContents;
+    if (this.views.get(entry.key) !== entry || !wc || wc.isDestroyed() || !current()) return;
+    // A guest may have navigated away from the declared entry since it was opened.
+    if (wc.getURL().split(/[?#]/, 1)[0] !== viewEntryUrl(entry.htmlPath, null)) return;
+    wc.send("pi-plugin-panel-event:view:selection", { sessionId, text });
+  }
+
   private load(entry: LiveView): void {
     const target = viewEntryUrl(entry.htmlPath, entry.location);
     void entry.view.ready.then(async wc => {
       if (entry.view.destroyed || target !== viewEntryUrl(entry.htmlPath, entry.location)) return;
       await wc.loadURL(target);
-    }).catch(() => { /* A closed/evicted pending view cannot reload itself. */ });
+    }).catch(() => {
+      // A superseded load must not drop the replacement page's excerpt.
+      if (target === viewEntryUrl(entry.htmlPath, entry.location)) entry.selection = undefined;
+    });
   }
 
   setBounds(bounds: PluginViewBounds): void {
@@ -304,6 +334,8 @@ export class PluginViewHost {
 
   closeContext(gone: RemovedViewContext): void {
     for (const [key, entry] of this.views) {
+      if (entry.selection && pluginViewContextGone({ scope: "session", sessionId: entry.selection.sessionId,
+        projectPath: entry.selection.projectPath }, gone)) entry.selection = undefined;
       if (pluginViewContextGone(entry.context, gone)) this.destroy(key);
       else if ("sessionId" in gone && entry.context?.scope === "project" &&
         entry.view.owner?.sessionId === gone.sessionId && this.visibleKey === key) this.detachVisible();
@@ -325,6 +357,7 @@ export class PluginViewHost {
     const entry = this.views.get(key);
     if (!entry) return;
     if (this.visibleKey === key) this.detachVisible();
+    entry.selection = undefined;
     this.views.delete(key);
     entry.view.destroy();
   }

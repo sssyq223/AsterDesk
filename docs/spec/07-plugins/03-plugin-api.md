@@ -1407,7 +1407,7 @@ process. The host-supported channels include `skill.list`, `skill.read`,
 ### Panel events (host -> panel)
 
 `window.pluginBridge.on(event, handler)` receives host-pushed events. The host
-sends the same events to detached panel windows and to docked work-panel views.
+sends events to both detached windows and docked views unless noted below.
 Delivered today:
 
 - `appearance:changed` — payload is the `PluginAppearance` above, sent whenever
@@ -1420,8 +1420,38 @@ Delivered today:
   receives it) — payload is `{ path: string }`, the location the host asked this
   view to show. A view created with a location already carried it in its entry
   URL; this event delivers a later one.
+- `view:selection` (chosen docked view only) - a [transcript selection](#transcript-selections)
+  sent by the user, not a location change.
 - `session:turnEnded` — the same payload as the plugin-process event in §5,
   sent when a host turn reaches a terminal state.
+
+### Transcript selections
+
+Set `acceptsTranscriptSelection: true` on a `contributes.views[]` entry to
+let users send an excerpt to that view. In the current local desktop chat,
+the user must select nonblank text within a single message, right-click and
+choose the view by its localized title and icon. The selection must be under
+64 KiB (65,536 bytes) in UTF-8. Selecting text, opening the menu or opening
+the view normally sends nothing.
+
+The host opens or focuses the [usual view instance](#docked-view-instances)
+for its `global`, `project` or `session` scope. Only that page receives
+`view:selection`, with one argument of SDK type
+`PluginViewSelection = { sessionId: string; text: string }`. Register the
+listener during page initialization. Treat the excerpt as plain text:
+
+```js
+window.pluginBridge.on("view:selection", ({ text }) => {
+  document.querySelector("#excerpt").textContent = text;
+});
+```
+
+While the page loads, the host keeps only the latest pending selection in
+memory. Switching away discards it, even if the same page is reused later.
+After load the host rechecks the active session, `ui.view` grant and project
+activation before sending the event once. It drops stale or unauthorized
+selections. Neither field goes into `location`, `piViewOpen` or the page URL.
+The host never persists the selection or replays it on reload.
 
 ## 7. Call auditing
 

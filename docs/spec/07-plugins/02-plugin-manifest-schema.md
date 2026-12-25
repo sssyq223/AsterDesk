@@ -276,6 +276,7 @@ type PluginViewContrib = {
  entry: string; // relative path to the view's HTML entry
   order?: number; // ascending sort key in the plugin-views menu group, default 0
   scope?: PluginViewScope; // live page reuse only; defaults to "global"
+  acceptsTranscriptSelection?: boolean; // default false; opt into the message context menu
 };
 
 type PluginSessionSourceContrib = {
@@ -584,6 +585,10 @@ MVP may implement only:
     `project` or `session`. Reject other values, including `null`. This selects
     [which live page to reuse](03-plugin-api.md#docked-view-instances), not
     where the plugin is active. Every scope still requires `ui.view`.
+    Optional `contributes.views[].acceptsTranscriptSelection` must be a boolean.
+    Reject `null`, strings and other non-booleans. Only `true` offers this view
+    as a [transcript selection target](03-plugin-api.md#transcript-selections);
+    omission and `false` leave it out. This does not change `scope`.
 
 18. `contributes.globalShortcuts` allows at most 8 entries and needs
    `keyboard.globalShortcut`. Each `id` matches

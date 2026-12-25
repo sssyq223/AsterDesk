@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { register } from "node:module";
 import { resolve } from "node:path";
@@ -31,8 +32,11 @@ function fixture() {
   const workPanelSurfaces = {
     setWindow() {},
     create() {
-      const wc = { id: surfaces.length + 1, isDestroyed: () => surface.destroyed, setWindowOpenHandler() {},
-        once() {}, async loadURL(url) { surface.url = url; } };
+      const wc = Object.assign(new EventEmitter(), {
+        id: surfaces.length + 1, isDestroyed: () => surface.destroyed, setWindowOpenHandler() {},
+        sent: [], send(...args) { this.sent.push(args); }, getURL: () => surface.url,
+        async loadURL(url) { surface.url = url; },
+      });
       const surface = { webContents: wc, ready: Promise.resolve(wc), destroyed: false, visible: false,
         setVisible(value) { this.visible = value; }, setBounds() {}, destroy() { this.destroyed = true; } };
       surfaces.push(surface);
@@ -73,12 +77,13 @@ function fixture() {
     if (method === "workspace.clear") return {};
     assert.fail(method);
   } };
-  const main = {}, registrar = {
+  const main = { senderFrame: {} }, registrar = {
     handle: (name, fn) => handlers.set(name, fn),
     handleWithEvent: (name, fn) => handlers.set(name, (payload, event = main) => fn(event, payload)),
     assertMainWindowSender(event) { if (event !== main) throw new Error("wrong sender"); },
   };
   const deps = {
+    source: { id: "a", frame: main.senderFrame }, shellSelection: () => deps.source,
     registrar, pluginViews, getHost: () => host, getSidecar: () => null, sessionProjects,
     plugins: { listLoaded: () => [loaded], getLoaded: () => loaded },
     getUpdaterLocale: () => "en", getPluginPanelTheme: () => "light", pluginActiveInProject: (_, path) => path !== "denied",
@@ -99,6 +104,80 @@ function fixture() {
 }
 
 const p = resolve(here, "one"), q = resolve(here, "two");
+
+function selectionFixture(viewId = "global") {
+  const f = fixture();
+  f.sessions.set("a", { id: "a", projectPath: p });
+  const view = f.loaded.manifest.contributes.views.find(v => v.id === viewId);
+  view.acceptsTranscriptSelection = true;
+  const send = (selection, extra = {}) => f.call("pluginViewOpen", {
+    pluginId: "demo", sessionId: "a", viewId, selection, ...extra,
+  });
+  return { ...f, send, view };
+}
+
+test("only an opted-in view receives the most recent excerpt once, never in a location", async () => {
+  for (const scope of ["global", "project", "session"]) {
+    const f = selectionFixture(scope);
+    const catalog = await f.call("pluginViews");
+    assert.deepEqual(catalog.filter(v => v.acceptsTranscriptSelection).map(v => v.viewId), [scope]);
+    await f.send("first");
+    const wc = f.surfaces[0].webContents;
+    const text = "  selected\ntext  ";
+    await f.send(text);
+    await f.open(scope, "a");
+    assert.deepEqual(wc.sent, []);
+    assert.equal(new URL(wc.getURL()).search, "");
+    wc.emit("did-finish-load");
+    wc.emit("did-finish-load");
+    assert.deepEqual(wc.sent, [["pi-plugin-panel-event:view:selection", { sessionId: "a", text }]]);
+    await f.send("x".repeat(65535));
+    assert.equal(wc.sent.length, 2);
+    f.surfaces[0].url = "https://example.invalid/elsewhere";
+    await f.send("private");
+    assert.equal(wc.sent.length, 2);
+  }
+});
+
+test("a selection requires the opted-in view, frame, local summary, size and project activation", async () => {
+  const f = selectionFixture();
+  for (const value of [null, false, {}, "   ", "x".repeat(65536), "\u4e2d".repeat(21846)]) {
+    await assert.rejects(f.send(value), /selection/);
+  }
+  for (const extra of [{ viewId: "project" }, { sessionId: "b" }, { location: "unrelated" }]) {
+    await assert.rejects(f.send("private", extra), /selection/);
+  }
+  for (const session of [{ id: "a", source: "native-pi" }, { id: "a", projectPath: "denied" }, null]) {
+    f.sessions.set("a", session);
+    await assert.rejects(f.send("private"), /local conversation|not active/);
+  }
+  f.deps.source = { id: "a", frame: {} };
+  await assert.rejects(f.send("private"), /selection/);
+  assert.equal(f.surfaces.length, 0);
+});
+
+test("session replacement during the host read cancels selection even when the same chat returns", async () => {
+  const f = selectionFixture();
+  const pending = f.send("private");
+  f.deps.source = { ...f.deps.source };
+  await assert.rejects(pending, /selection/);
+  assert.equal(f.surfaces.length, 0);
+});
+
+test("pending global excerpts expire independently of page reuse", async () => {
+  for (const cancel of [f => { f.deps.source = null; }, f => f.pluginViews.clearSelections(),
+    f => f.loaded.permissions.clear(), f => { f.view.acceptsTranscriptSelection = false; },
+    f => { f.deps.workspace = "denied"; }, f => f.pluginViews.closeContext({ sessionId: "a" }),
+    f => f.pluginViews.closeContext({ projectPath: p }), f => f.pluginViews.dispose()]) {
+    const f = selectionFixture();
+    await f.send("private");
+    cancel(f);
+    const wc = f.surfaces[0].webContents;
+    wc.emit("did-finish-load");
+    assert.deepEqual(wc.sent, []);
+  }
+});
+
 test("the catalog stays stable; global is one page and scoped pages use host summaries, not renderer paths", async () => {
   const f = fixture();
   const catalog = await f.call("pluginViews");

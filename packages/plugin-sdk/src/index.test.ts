@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   pluginMcpToolKey,
   pluginSkillId,
@@ -12,6 +12,7 @@ import {
   PLUGIN_PERMISSIONS,
   PLUGIN_VIEW_ICONS,
   type PluginProviderContrib,
+  type PluginViewSelection,
 } from "./index.js";
 
 const base = { schemaVersion: 1, id: "demo.x", name: "X", version: "0.1.0", main: "main.js" };
@@ -339,6 +340,30 @@ describe("contributes.views", () => {
       });
       expect(result.ok).toBe(false);
       expect(result.error).toMatch(/view "changes" scope/);
+    }
+  });
+
+  it("preserves optional transcript selection flags without changing legacy views", () => {
+    expectTypeOf<PluginViewSelection>().toEqualTypeOf<{ sessionId: string; text: string }>();
+    const views = [
+      view,
+      { ...view, id: "notes", scope: "session", acceptsTranscriptSelection: true },
+      { ...view, id: "files", acceptsTranscriptSelection: false },
+    ];
+    const result = validateManifest({ ...base, permissions: ["ui.view"], contributes: { views } });
+    expect(result.ok).toBe(true);
+    expect(result.manifest?.contributes?.views).toStrictEqual(views);
+  });
+
+  it("rejects non-boolean transcript selection flags", () => {
+    for (const acceptsTranscriptSelection of [null, "true", 1, {}, [true]]) {
+      const result = validateManifest({
+        ...base,
+        permissions: ["ui.view"],
+        contributes: { views: [{ ...view, acceptsTranscriptSelection }] },
+      });
+      expect(result.ok).toBe(false);
+      expect(result.error).toMatch(/view "changes" acceptsTranscriptSelection must be a boolean/);
     }
   });
 

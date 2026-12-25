@@ -13,7 +13,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const modulePath = path => JSON.stringify(path.replaceAll('\\', '/'));
 
 // Real transcript rows and context menu in isolated Electron with clipboard and URL IO captured.
-test('right-click Copy uses the current selection in real transcript rows', {
+test('right-click Copy and plugin actions use the current selection in real transcript rows', {
   timeout: 120000,
 }, async () => {
   const dir = mkdtempSync(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), 'transcript-selection-copy-'));
@@ -24,6 +24,8 @@ import {createRoot} from ${modulePath(require.resolve('react-dom/client'))};
 import {flushSync} from ${modulePath(require.resolve('react-dom'))};
 import {createInstance} from ${modulePath(require.resolve('i18next'))};
 import {I18nextProvider} from ${modulePath(require.resolve('react-i18next'))};
+import {ToolDetailSessionContext} from ${modulePath(join(root,'src/lib/tool-detail-session-context.ts'))};
+import {useAppStore} from ${modulePath(join(root,'src/stores/app-store.ts'))};
 import {MessageRow} from ${modulePath(join(root,'src/features/chat/transcript/MessageRow.tsx'))};
 import {AssistantTurn} from ${modulePath(join(root,'src/features/chat/transcript/AssistantTurn.tsx'))};
 import {TranscriptMenuProvider} from ${modulePath(join(root,'src/features/chat/transcript/TranscriptMenu.tsx'))};
@@ -32,13 +34,24 @@ const checks=[];
 const check=(ok,label)=>{if(!ok)throw Error(label);checks.push(label)};
 const frame=()=>new Promise(requestAnimationFrame);
 const root=createRoot(document.getElementById('root'));
-let copied, message;
+let copied, message, sessionId='local';
+const view={pluginId:'reader',viewId:'lookup',ref:'reader/lookup',title:'Look up',scope:'project',icon:'search',acceptsTranscriptSelection:true};
+const session={id:sessionId,source:'desktop',projectPath:'/project'};
+const views=[view,{...view,viewId:'other',ref:'reader/other',acceptsTranscriptSelection:'true'}];
+const {getState,setState}=useAppStore;
+const pluginItem=()=>document.querySelector('[data-context-menu-item="plugin-selection:reader/lookup"]');
+const calls=[];
+let finish;
+window.piDesktop={invoke:(channel,payload)=>{
+ calls.push({channel,payload});
+ return new Promise(resolve=>{finish=resolve});
+}};
 Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{copied=text}}});
 const i18n=createInstance();
-const render=()=>flushSync(()=>root.render(<I18nextProvider i18n={i18n}><TranscriptMenuProvider>
+const render=()=>flushSync(()=>root.render(<I18nextProvider i18n={i18n}><ToolDetailSessionContext.Provider value={sessionId}><TranscriptMenuProvider sessionId={sessionId}>
  {message.role==='assistant' ? <AssistantTurn entry={{kind:'assistant-turn',id:message.id,parts:[{kind:'message',message}]}} isActive={false}/>
  : <MessageRow message={message} isRunning={false}/>}
- </TranscriptMenuProvider></I18nextProvider>));
+ </TranscriptMenuProvider></ToolDetailSessionContext.Provider></I18nextProvider>));
 const select=(el,start=0,end=el.textContent.length)=>{
  const range=document.createRange();
  const boundary=offset=>{const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let node;
@@ -46,20 +59,50 @@ const select=(el,start=0,end=el.textContent.length)=>{
  range.setStart(...boundary(start));range.setEnd(...boundary(end));
  const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
 };
-const open=async el=>{el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:50,clientY:50,button:2,buttons:2,detail:1}));await frame();await frame();check(!!document.querySelector('[data-context-menu-item="copy"]'),'copy menu opened');};
-const copy=async()=>{document.querySelector('[data-context-menu-item="copy"]').click();await frame();};
+const open=el=>{flushSync(()=>el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:50,clientY:50,button:2,buttons:2,detail:1})));check(!!document.querySelector('[data-context-menu-item="copy"]'),'copy menu opened');};
+const copy=()=>flushSync(()=>document.querySelector('[data-context-menu-item="copy"]').click());
 window.resultPromise=(async()=>{
- await i18n.init({lng:'en',resources:{en:{translation:{chat:{copy:'Copy',copied:'Copied'}}}}});
+ await i18n.init({lng:'en',resources:{en:{translation:{chat:{copy:'Copy',copied:'Copied'},panel:{pluginView:{failed:'View unavailable'}}}}}});
+ setState({ready:true,page:'chat',retainedSessionIds:[sessionId],activeSessionId:sessionId,sessions:[session],pluginViews:views});
  const path='C:\\Users\\LENOVO\\.asterdesk\\scratch\\97827c88-4744-4651-aefe-7102b7d9a7e3\\shots\\';
  message={id:'assistant-copy',role:'assistant',content:'Screenshots in '+String.fromCharCode(96)+path+String.fromCharCode(96)+' in five directories.',createdAt:'2026-11-14T01:34:36Z',status:'complete'};
  render();await frame();await frame();
  const code=document.querySelector('.prose-chat code');check(!!code,'real Markdown inline code rendered');
- select(code);await open(code);getSelection().removeAllRanges();await copy();
+ select(code);await open(code);
+ check(pluginItem()?.textContent==='Look up' && !!pluginItem().querySelector('svg'),'opted-in view title and icon');
+ check(document.querySelectorAll('[data-context-menu-item^="plugin-selection:"]').length===1,'only strict opt-in');
+ getSelection().removeAllRanges();await copy();
  check(copied===path,'only the selected Windows path survives menu focus');
- getSelection().removeAllRanges();await open(code);await copy();
+ getSelection().removeAllRanges();await open(code);check(!pluginItem(),'no retained selection action');await copy();
  check(copied===message.content,'cleared selection copies whole answer, never stale SideAsk excerpt');
  const other=document.createElement('p');other.textContent='unrelated sentence';document.body.append(other);select(other);
- await open(code);await copy();check(copied===message.content,'selection outside this message is ignored');other.remove();
+ await open(code);check(!pluginItem(),'outside selection cannot be shared');await copy();check(copied===message.content,'selection outside this message is ignored');other.remove();
+ const openCode=()=>{
+  const current=document.querySelector('.prose-chat code');
+  select(current);open(current);
+ };
+ const notOffered=async (state,label)=>{
+  setState(state);await openCode();check(!pluginItem(),label);await copy();
+  setState({activeSessionId:sessionId,selectingSessionId:undefined,sessions:[session],workspace:null,retainedSessionIds:[sessionId]});
+ };
+ await notOffered({activeSessionId:'other'},'old pane cannot share into current session');
+ await notOffered({retainedSessionIds:['other']},'retained pane mismatch blocks action');
+ await notOffered({workspace:{path:'/unrelated'}},'workspace transition blocks action');
+ await notOffered({sessions:[{...session,sideAskParent:'other'}]},'side chat cannot share');
+ await notOffered({selectingSessionId:'other'},'session transition blocks action');
+ await notOffered({sessions:[{...session,source:'imported'}]},'non-desktop session blocked');
+ await notOffered({sessions:[{...session,projectPath:null}],workspace:{path:'/unrelated'}},'temporary chat never uses workspace for project view');
+ await openCode();setState({activeSessionId:'other'});pluginItem().click();
+ check(calls.length===0,'session switch before click prevents IPC');
+ setState({activeSessionId:sessionId});await openCode();setState({pluginViews:[]});pluginItem().click();
+ check(calls.length===0,'removed view cannot receive selection');
+ setState({pluginViews:views});await openCode();pluginItem().click();
+ check(calls.length===1 && !getState().workPanelOpen,'no eager panel');
+ setState({activeSessionId:'other'});finish({ok:true});await frame();
+ check(!getState().workPanelOpen && !getState().workPanelContexts.local,'late success does not open a tab');
+ setState({activeSessionId:sessionId});await openCode();pluginItem().click();
+ finish({ok:false,error:{message:'private plugin error'}});await frame();
+ check(!getState().workPanelOpen && getState().toasts.some(t=>t.variant==='error' && t.message==='View unavailable'),'localized error without opening panel');
  message={...message,id:'user-copy',role:'user',content:'  selected line\n'+('long passage '.repeat(130))+'  '};
  render();await frame();await frame();
  const body=document.querySelector('.message-user-text > div');check(!!body,'real user text rendered');
@@ -68,6 +111,22 @@ window.resultPromise=(async()=>{
  check(copied===selected && copied.startsWith('  ') && copied.endsWith('  '),'multiline copy preserves whitespace and full length');
  select(body,2,10);await open(body);select(body,12,18);await copy();
  check(copied==='selected','selection is captured at menu opening, not action click');
+ select(body,0,2);await open(body);check(!pluginItem(),'whitespace cannot be shared');await copy();
+ const beforeCopy=copied,beforeDraft=getState().composerPrefill;
+ select(body);await open(body);getSelection().removeAllRanges();pluginItem().click();
+ const {channel,payload}=calls.at(-1);
+ check(channel==='asterdesk/plugin/view/open' && Object.keys(payload).sort().join(',')==='pluginId,selection,sessionId,viewId'
+  && payload.pluginId===view.pluginId && payload.viewId===view.viewId && payload.sessionId===sessionId && payload.selection===selected,
+  'only exact untrimmed selection and identifiers sent');
+ finish({ok:true});await frame();
+ check(getState().workPanelOpen && getState().activeWorkPanelTabId==='plugin:reader/lookup','success opens the requested tab');
+ check(copied===beforeCopy && getState().composerPrefill===beforeDraft,'plugin action never copies or prefills');
+ // Exercise Chromium's UTF-8 boundary without parsing a 64 KiB URL candidate.
+ const limit=document.createElement('span');
+ limit.textContent='\u00e9 \u00e9'.repeat(13107)+'a';body.append(limit);
+ select(limit,0,limit.textContent.length-1);await open(limit);check(!!pluginItem(),'65535 UTF-8 bytes accepted');await copy();
+ select(limit);await open(limit);check(!pluginItem(),'65536 UTF-8 bytes rejected');await copy();
+ check(copied===limit.textContent,'plugin limit never truncates Copy');limit.remove();
  const url='https://example.org/project';
  const opened=[];
  window.piDesktop={invoke:async (_channel,{url})=>{opened.push(url);return {ok:true}}};

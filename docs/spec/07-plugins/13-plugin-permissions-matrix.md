@@ -107,6 +107,11 @@ plugin, so it carries three bounds the other modes do not:
   page reuse only. It neither changes activation scope nor grants access to
   sessions or files. All instances share the plugin's storage partition; the
   scope adds no project path or session ID to the page URL or plugin API.
+- `acceptsTranscriptSelection: true` requires the same `ui.view` grant and
+  activation in the current project. Only an explicit choice in the local
+  desktop message menu sends the selected text and session ID to that view.
+  This grants no selection or session reader, session or composer write access,
+  or `renderer.extension`. See [transcript selections](03-plugin-api.md#transcript-selections).
 - `agent.tool.register` is required to contribute agentTools
 - When `fs.write` is present, it is recommended to also declare `fs.read`
 - `manifest.fs.<mode>` requires the matching `fs.<mode>` permission; a scope

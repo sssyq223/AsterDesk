@@ -127,7 +127,7 @@ export const ChatTranscript = memo(function ChatTranscript(
   return (
     <AssistantPresentationContext.Provider value={assistant}>
     <ToolDetailSessionContext.Provider value={props.sessionId}>
-    <TranscriptMenuProvider>
+    <TranscriptMenuProvider sessionId={props.paneVisible === false ? undefined : props.sessionId}>
       <AssistantTimeProvider messages={visibleMessages} conversation={!assistant}>
         {assistant ? <TranscriptBody {...props} currentProgressTaskId={latestProgressTaskId} messages={visibleMessages} historyPageHead={props.messages[0]?.id} /> : <TranscriptBody {...props} currentProgressTaskId={latestProgressTaskId} />}
       </AssistantTimeProvider>

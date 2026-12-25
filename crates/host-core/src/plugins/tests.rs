@@ -1576,6 +1576,48 @@ fn view_contributions_reject_invalid_scopes() {
 }
 
 #[test]
+fn view_contributions_preserve_optional_transcript_selection() {
+    let dir = tempdir().unwrap();
+    let contributes = json!({ "views": [
+        { "id": "legacy", "title": "Legacy", "entry": "view.html" },
+        { "id": "notes", "title": "Notes", "entry": "view.html", "scope": "session",
+          "acceptsTranscriptSelection": true },
+        { "id": "files", "title": "Files", "entry": "view.html", "acceptsTranscriptSelection": false }
+    ] });
+    write_plugin(
+        dir.path(),
+        capability_manifest(contributes.clone(), json!(["ui.view"])),
+        &[("view.html", "<html></html>")],
+    );
+    let loaded = PluginManager::read_manifest(dir.path()).unwrap();
+    let serialized = serde_json::to_value(loaded).unwrap();
+    assert_eq!(serialized["contributes"], contributes);
+}
+
+#[test]
+fn view_contributions_reject_non_boolean_transcript_selection() {
+    let dir = tempdir().unwrap();
+    for flag in [
+        json!(null),
+        json!("true"),
+        json!(1),
+        json!({}),
+        json!([true]),
+    ] {
+        let contributes = json!({ "views": [{
+            "id": "notes", "title": "Notes", "entry": "view.html", "acceptsTranscriptSelection": flag
+        }] });
+        write_plugin(
+            dir.path(),
+            capability_manifest(contributes, json!(["ui.view"])),
+            &[("view.html", "<html></html>")],
+        );
+        assert!(read_manifest_err(dir.path())
+            .contains("view notes acceptsTranscriptSelection must be a boolean"));
+    }
+}
+
+#[test]
 fn view_contributions_require_permission_and_an_existing_entry() {
     let dir = tempdir().unwrap();
     let view = |extra: Value| json!({ "views": [extra] });

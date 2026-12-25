@@ -34,7 +34,7 @@ test("the pointer-anchored menu portals, measures, and closes without trapping f
 });
 
 test("the transcript owns one menu and each speaking row can open it", () => {
-  assert.match(transcriptSource, /<TranscriptMenuProvider>/);
+  assert.match(transcriptSource, /<TranscriptMenuProvider\s+sessionId=\{/);
   assert.match(transcriptSource, /onContextMenu=\{onContextMenu\}/);
   assert.match(transcriptSource, /conversationMenuItems\(/);
   assert.match(messageRowSource, /<MessageFrame[\s\S]*?rowProps=\{\{[\s\S]*?\bonContextMenu,/);

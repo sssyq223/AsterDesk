@@ -142,6 +142,7 @@ export type PluginViewMeta = {
   pluginName: string;
   icon?: string;
   order: number;
+  acceptsTranscriptSelection?: boolean;
   /** The host resolves an omitted manifest scope to "global". */
   scope: PluginViewScope;
 };

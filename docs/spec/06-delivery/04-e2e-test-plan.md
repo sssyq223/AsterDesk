@@ -9859,6 +9859,39 @@ Remote/native sessions and subframes must not trigger provider reads.
 - **Milestone**: M6+
 - **Status**: Draft
 
+#### E2E-PLUGIN-transcript-selection: Send an excerpt to one docked view
+
+- **Preconditions**: Use two local desktop chats in project A and one in B.
+  Enable a test plugin only in A with just `ui.view`. Give two views distinct
+  localized titles and icons and set `acceptsTranscriptSelection: true` on
+  both. Each page displays its received events without saving them.
+- **Steps**:
+  1. In A, select part of a message and right-click. Check both titles and
+     icons. Dismiss the menu: nothing arrives. Choose one view on the next
+     attempt. It opens with one `view:selection` containing exactly the active
+     `sessionId` and selected `text`. The other view receives nothing.
+  2. Repeat on an already loaded page. Check that the selection never appears
+     in the URL or saved tab state. Reload and reopen without a new selection:
+     no replay. Confirm normal location handling still works.
+  3. Hold the page load, send two different excerpts to that view, then finish
+     loading. Only the second arrives, once. Repeat with a chat switch away
+     and back, a view switch, revocation of `ui.view` or loss of activation
+     before load completes. Each must discard the pending excerpt. Repeat
+     across `global`, `project` and `session` scopes with normal page reuse.
+  4. Try empty, whitespace-only, cross-message and composer selections, a
+     remote chat, project B and views with the flag omitted or false. None
+     should offer a target for that selection. Reject non-boolean flags.
+     With multibyte text, accept 65,535 UTF-8 bytes but reject 65,536 or more.
+- **Expected**: Only the chosen, still-authorized page receives the excerpt.
+  No transcript read permission or renderer extension is needed.
+- **Specs linked**: [Manifest](../07-plugins/02-plugin-manifest-schema.md),
+  [API](../07-plugins/03-plugin-api.md#transcript-selections),
+  [Permissions](../07-plugins/13-plugin-permissions-matrix.md),
+  [Selection ADR](../../adr/plugin-transcript-selection-views.md)
+- **Acceptance**: G (plugins), Security, Quality
+- **Milestone**: M6+
+- **Status**: Draft
+
 #### E2E-153: The vendored file manager replaces the built-in Files tool
 
 - **Preconditions**: A packaged build (so `resources/plugins` is copied outside

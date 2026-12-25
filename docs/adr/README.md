@@ -20,6 +20,7 @@ Each ADR includes:
 
 | ID | Title | Status |
 |---|---|---|
+| plugin-transcript-selection-views | [Docked views can accept transcript selections](plugin-transcript-selection-views.md) | Accepted |
 | plugin-view-scope | [Scope live plugin views by project or session](plugin-view-scope.md) | Accepted |
 | browser-tab-audio-control | [User-owned browser tab audio control](browser-tab-audio-control.md) | Accepted |
 | plugin-session-observation | [Process-only session observations](plugin-session-observation.md) | Accepted |

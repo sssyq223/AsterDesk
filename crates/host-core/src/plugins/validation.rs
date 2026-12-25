@@ -461,6 +461,10 @@ pub(crate) fn validate_contributions(root: &Path, manifest: &PluginManifest) -> 
             if !has_title {
                 bail!("PLUGIN_INVALID: view {id} requires a title");
             }
+            let accepts_selection = obj.get("acceptsTranscriptSelection");
+            if accepts_selection.is_some_and(|value| !value.is_boolean()) {
+                bail!("PLUGIN_INVALID: view {id} acceptsTranscriptSelection must be a boolean");
+            }
             if obj.get("scope").is_some_and(|scope| {
                 !matches!(scope.as_str(), Some("global" | "project" | "session"))
             }) {

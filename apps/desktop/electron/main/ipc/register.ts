@@ -452,7 +452,8 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     loadComposerTemplatesCached,
   });
 
-  const invalidateCardScope = registerPluginContextCardsIpc({
+  const { invalidateCardScope, shellSelection } = registerPluginContextCardsIpc({
+    clearViewSelections: () => pluginViews.clearSelections(),
     registrar, plugins, currentWorkspacePath, pluginActiveInProject, getUpdaterLocale,
   });
   registerPluginIpc({
@@ -515,6 +516,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
 
 
   const releasePluginViews = registerPluginUiIpc({
+    shellSelection,
     registrar,
     getHost,
     sessionProjects,

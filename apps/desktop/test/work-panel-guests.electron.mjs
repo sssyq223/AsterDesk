@@ -15,7 +15,10 @@ for(const dir of ['main','preload','fixtures'])mkdirSync(join(root,dir));
 const source=rel=>JSON.stringify(join(desktop,rel).replaceAll('\\','/'));
 const fixture=`<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#e5f0fc;font:18px sans-serif}header{height:45px;background:#c7defa}section{height:1400px;background:linear-gradient(#e5f0fc,#bedcff)}</style><header>Live page · 中文 <b id="ticks"></b></header><input id="field" value="initial"><button id="hit">Click guest</button><section>Retained state</section><script>window.ticks=0;window.hits=0;setInterval(()=>document.querySelector('#ticks').textContent=++ticks,30);document.querySelector('#hit').onclick=()=>hits++</script>`;
 const motionCss=readFileSync(join(desktop,'src/styles/work-panel.css'),'utf8');
-writeFileSync(join(root,'fixtures','page.html'),fixture);writeFileSync(join(root,'fixtures','plugin.html'),fixture);
+writeFileSync(join(root,'fixtures','page.html'),fixture);writeFileSync(join(root,'fixtures','plugin.html'),fixture + `<script>
+window.excerpts=[];
+window.received=new Promise(resolve=>window.pluginBridge.on('view:selection',data=>{window.excerpts.push(data);resolve(data)}));
+</script>`);
 writeFileSync(join(root,'host.html'),`<!doctype html><meta charset="utf-8"><style>body{margin:0;background:white;font:18px sans-serif}#dialog{position:fixed;left:250px;top:220px;width:300px;height:150px;background:#b52c40;color:white;padding:20px;border-radius:12px;z-index:30}#toast{position:fixed;left:40px;top:120px;background:#154873;color:white;z-index:1200;padding:10px}button{font:18px sans-serif}</style><style>${motionCss}</style><h3>Production guest host integration</h3><div id="dialog">DOM dialog above live browser<br><button id="overlay">Click overlay</button></div><div id="toast">Toast above both guests</div><script>window.overlayClicks=0;document.querySelector('#overlay').onclick=()=>overlayClicks++</script><script src="renderer.js"></script><script>GuestTest.startWorkPanelGuestHost();GuestTest.startWorkPanelGuestHost()</script>`);
 const main=`
 import {app,BrowserWindow} from 'electron';
@@ -210,22 +213,29 @@ app.whenReady().then(async()=>{
  check('selecting the agent tab reuses the same live guest',browserPane.getWebContents().id===agentId);
  host.disposeGuest();check('Host cleanup releases real guests',workPanelSurfaces.snapshot().guests.length===0);
  // Real scoped pages retain independent document state in one plugin partition.
- const scopedPage=async sessionId=>{
+ const scopedPage=async (sessionId,text)=>{
    const instance='session:'+sessionId;
-   plugins.open({pluginId:'fixture',viewId:'panel',locale:'en',theme:'light',htmlPath:join(root,'fixtures','plugin.html'),netDomains:[],instance,context:{scope:'session',sessionId,projectPath:null}});
+   plugins.open({pluginId:'fixture',viewId:'panel',locale:'en',theme:'light',htmlPath:join(root,'fixtures','plugin.html'),netDomains:[],instance,context:{scope:'session',sessionId,projectPath:null},
+     selection:text ? {sessionId,text,current:()=>true,projectPath:null} : undefined});
    plugins.setVisible('fixture','panel',true,{sessionId,tabId:'one'},instance);
    const page=plugins.views.get('fixture/panel#'+instance);
    const guest=await page.view.ready;
    if(!page.loaded)await new Promise(resolve=>guest.once('did-finish-load',resolve));
    return guest;
  };
- const firstPage=await scopedPage('A');
+ const firstPage=await scopedPage('A','only this excerpt');
+ const excerpt=await firstPage.executeJavaScript('window.received');
+ check('only selected text and session cross the preload',excerpt.sessionId==='A'&&excerpt.text==='only this excerpt'&&Object.keys(excerpt).length===2);
+ check('selection is absent from the entry URL',new URL(firstPage.getURL()).search==='');
  await firstPage.executeJavaScript('document.querySelector("#field").value="private-A"');
  const secondPage=await scopedPage('B');
  check('session pages have independent form state',firstPage.id!==secondPage.id&&await secondPage.executeJavaScript('document.querySelector("#field").value')==='initial');
  check('scope does not change the storage partition or entry URL',firstPage.session===secondPage.session&&new URL(secondPage.getURL()).search==='');
  const restored=await scopedPage('A');
+ check('selection stays in the chosen page without replay',await restored.executeJavaScript('window.excerpts.length')===1&&await secondPage.executeJavaScript('window.excerpts.length')===0);
  check('returning to a session restores its document',restored.id===firstPage.id&&await restored.executeJavaScript('document.querySelector("#field").value')==='private-A');
+ await firstPage.loadURL(firstPage.getURL());
+ check('reloading the page does not replay the excerpt',await firstPage.executeJavaScript('window.excerpts.length')===0);
  plugins.closeContext({sessionId:'A'});
  check('session teardown keeps siblings alive',!plugins.has('fixture','panel','session:A')&&plugins.has('fixture','panel','session:B'));
  plugins.dispose();
