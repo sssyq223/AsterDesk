@@ -21,7 +21,7 @@ function fixture(optimisticIds = new Set()) {
     queuedPrompts: { s1: [{ id: "q1", sessionId: "s1", content: "selected", draft, createdAt: 1 }] },
     runningSessions: { s1: true }, sessions: [{ id: "s1" }], messages: [], showToast(message) { toasts.push(message); },
   };
-  const slice = createQueueSlice({
+  const deps = {
     get: () => state,
     set: (update) => { state = { ...state, ...(typeof update === "function" ? update(state) : update) }; },
     runtime: {
@@ -38,11 +38,12 @@ function fixture(optimisticIds = new Set()) {
     promptAttachmentsFromDraft: (refs) => refs,
     messageErrorFromUnknown: (error) => ({ code: error.code ?? "INTERNAL_ERROR", message: error.message ?? String(error), retriable: false }),
     assistantErrorMessage: (error) => ({ id: "error", role: "assistant", content: error.message }),
-  });
+  };
+  const slice = createQueueSlice(deps);
   state = { ...state, ...slice };
   api.listQueuedPrompts = async () => { throw new Error("refresh unavailable"); };
   api.abort = api.stop = async () => { assert.fail("immediate must never stop or abort"); };
-  return { get: () => state, slice, draft, toasts, transcriptOps };
+  return { get: () => state, slice, draft, toasts, transcriptOps, deps };
 }
 
 test("selected non-head row appears optimistically, echoes dedupe by ID, duplicate clicks coalesce", async () => {
@@ -891,3 +892,120 @@ for (const mode of ["send", "queue", "steer", "immediate"]) {
     } finally { Object.assign(api, original); }
   });
 }
+
+const { createEventsSlice } = await import("../src/stores/slices/events-slice.ts");
+const flush = () => new Promise(resolve => setImmediate(resolve));
+
+function idleRecoveryFixture(t) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { get, slice, draft, deps } = fixture();
+  Object.assign(get(), { queuedPrompts: {}, sessionOutcomes: {}, latestTurnResults: {},
+    pendingPermissions: {}, pendingAsks: {}, planCheckpoints: {},
+    refreshSessions: async () => {}, refreshQueuedPrompts: async () => {} });
+  const events = createEventsSlice({ ...deps, flushPendingSessionConfiguration: async () => {} });
+  Object.assign(get(), events);
+  let ts = 0;
+  const emit = (event, turnId = "old") => events.handleAgentEvent({ sessionId: "s1", turnId, ts: ++ts, event });
+  const idle = { sessionId: "s1", isRunning: false, contextTokens: 120, turnStartedAt: 1 };
+  const status = { ...idle, currentTurnId: "old" };
+  const read = t.mock.method(api, "getStatus", async () => ({ status }));
+  emit({ type: "agent_start" });
+  emit({ type: "status", status: { ...status, isRunning: true } });
+  const advance = async () => { t.mock.timers.tick(5000); await flush(); };
+  return { get, slice, draft, emit, idle, status, read, advance };
+}
+
+test("lost agent_end: confirmed idle stops the live clock and ordinary Send starts a fresh prompt", async t => {
+  const { get, slice, draft, emit, idle, advance } = idleRecoveryFixture(t);
+  emit({ type: "turn_end" });
+  emit({ type: "status", status: idle });
+  assert.equal(get().isRunning, true, "allow terminal delivery first");
+  await advance();
+  assert.equal(get().isRunning, false);
+  assert.equal(get().runningSessions.s1, false);
+  assert.equal(get().agentStatuses.s1.turnStartedAt, undefined);
+  assert.equal(get().agentStatuses.s1.contextTokens, 120);
+  assert.equal(get().latestTurnResults.s1, undefined, "do not invent success");
+  const prompts = [];
+  t.mock.method(api, "prompt", async request => { prompts.push(request); return { accepted: true, turnId: "next" }; });
+  t.mock.method(api, "queuePrompt", async () => assert.fail("not a follow-up"));
+  assert.equal(await slice.sendPrompt("next", draft), true);
+  assert.equal(prompts[0].content, "next");
+});
+
+test("normal terminal cancels the idle check and tool-loop turn_end alone never releases Send", async t => {
+  const { get, emit, idle, read, advance } = idleRecoveryFixture(t);
+  emit({ type: "turn_end" });
+  await advance();
+  assert.equal(get().isRunning, true);
+  emit({ type: "status", status: idle });
+  emit({ type: "agent_end", messageIds: [] });
+  await advance();
+  assert.equal(read.mock.callCount(), 0);
+  assert.equal(get().latestTurnResults.s1.status, "completed");
+  assert.equal(get().isRunning, false);
+});
+
+test("a stale idle read cannot clear the next turn or its active clock", async t => {
+  const { get, emit, idle, read, advance } = idleRecoveryFixture(t);
+  let resolve;
+  read.mock.mockImplementation(() => new Promise(done => { resolve = done; }));
+  emit({ type: "status", status: idle });
+  await advance();
+  emit({ type: "agent_start" }, "next");
+  emit({ type: "status", status: { ...idle, isRunning: true, currentTurnId: "next" } }, "next");
+  resolve({ status: idle });
+  await flush();
+  assert.equal(get().isRunning, true);
+  assert.equal(get().runningSessions.s1, true);
+  assert.equal(get().agentStatuses.s1.currentTurnId, "next");
+});
+
+test("an idle snapshot needs confirmation for the same run and must respect pending work", async t => {
+  const { get, emit, idle, status, read, advance } = idleRecoveryFixture(t);
+  for (const extra of [{ isRunning: true }, { currentTurnId: "other" }, { runningSubagents: 1 },
+    { pendingToolConfirmations: 1 }, { activity: { phase: "retrying" } }]) {
+    read.mock.mockImplementation(async () => ({ status: { ...status, ...extra } }));
+    emit({ type: "status", status: { ...idle } });
+    await advance();
+    assert.equal(get().isRunning, true);
+  }
+});
+
+test("background idle recovery retries a failed read and leaves the current session alone", async t => {
+  const { get, emit, idle, read, advance } = idleRecoveryFixture(t);
+  read.mock.mockImplementationOnce(async () => { throw new Error("temporary disconnect"); });
+  emit({ type: "status", status: idle });
+  get().activeSessionId = "other";
+  get().runningSessions.other = true;
+  await advance();
+  assert.equal(get().runningSessions.s1, true);
+  await advance();
+  assert.equal(read.mock.callCount(), 2);
+  assert.equal(get().runningSessions.s1, false);
+  assert.equal(get().runningSessions.other, true);
+  assert.equal(get().isRunning, true);
+});
+
+test("real terminal wins after idle recovery; stale status cannot remount the clock", async t => {
+  const { get, emit, idle, status, advance } = idleRecoveryFixture(t);
+  emit({ type: "status", status: idle });
+  await advance();
+  emit({ type: "status", status: { ...status, isRunning: true } });
+  assert.equal(get().agentStatuses.s1.currentTurnId, undefined);
+  emit({ type: "agent_end", messageIds: [] });
+  assert.equal(get().latestTurnResults.s1.turnId, "old");
+  assert.equal(get().latestTurnResults.s1.status, "completed");
+});
+
+test("late terminal cannot release a fresh optimistic send awaiting its first event", async t => {
+  const { get, emit, idle, slice, advance } = idleRecoveryFixture(t);
+  emit({ type: "status", status: idle });
+  await advance();
+  t.mock.method(api, "prompt", async () => ({ accepted: true, turnId: "next" }));
+  assert.equal(await slice.sendPrompt("next"), true);
+  emit({ type: "agent_end", messageIds: [] });
+  assert.equal(get().runningSessions.s1, true);
+  assert.equal(get().isRunning, true);
+  assert.equal(get().latestTurnResults.s1, undefined);
+});

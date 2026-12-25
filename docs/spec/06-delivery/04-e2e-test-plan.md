@@ -1,5 +1,15 @@
 # 04. E2E Test Plan
 
+### E2E-missing-terminal-idle-recovery
+
+- Deliver a completed reply and its idle status, withholding only agent_end.
+  Confirm the elapsed header stops and ordinary Send starts the next prompt
+  without steering. No success or failure is inferred from idle alone.
+- Delay the status read across a new turn and a session switch. The newer
+  clock and foreground composer must remain active. A tool-loop turn_end,
+  retry, pending permission or live delegate must not release Send.
+- Renderer integration: queue-immediate.test.mjs with controlled timers.
+
 ### E2E-personal-profile-document-versions (2026-12-22)
 
 - Use a temporary Host database, registered assistant identity and fixture-only

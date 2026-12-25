@@ -17,12 +17,10 @@ import {
 } from "@asterdesk/shared";
 import { createFrameBatcher } from "../../lib/frame-batcher";
 import {
-  clearSessionAsks,
   enqueueAsk,
   removeAskForToolCall,
 } from "../../lib/pending-asks";
 import {
-  clearSessionPermissions,
   enqueuePermission,
   removePermissionForToolCall,
 } from "../../lib/pending-permissions";
@@ -37,6 +35,7 @@ import { isKnownAssistantSessionId } from "../../lib/assistant-presentation";
 import type { AppState } from "../app-state";
 import type { SessionRuntime } from "../runtime/session-runtime";
 import { releaseManualCompaction } from "../runtime/manual-compaction";
+import { createIdleTurnRecovery, releaseTurnState } from "../runtime/idle-turn-recovery";
 import type { StoreAccess } from "./types";
 
 export type EventsSliceDependencies = StoreAccess & {
@@ -95,6 +94,13 @@ export function createEventsSlice({
   const latestEventTurnIds = new Map<string, string>();
   const settledEventTurnIds = new Map<string, string>();
   const latestStatusTimes = new Map<string, number>();
+  const idleRecovery = createIdleTurnRecovery(get, (sessionId, turnId) => {
+    settledEventTurnIds.set(sessionId, turnId);
+    runtime.submittedComposerDrafts.delete(sessionId);
+    set(state => releaseTurnState(state, sessionId));
+    void flushPendingSessionConfiguration(sessionId);
+    void get().refreshQueuedPrompts(sessionId);
+  });
   // A checkpoint is one visible transaction. The runtime publishes its new
   // generation status just before `compaction_end`; hold that frame so the
   // percentage and transcript divider commit together instead of painting an
@@ -248,7 +254,13 @@ export function createEventsSlice({
       // after the terminal event. Only a status that advances the durable
       // context generation crosses that boundary; ordinary late status frames
       // from a settled request remain filtered.
+      // Recovery releases busy UI, not a result. Accept the real outcome until
+      // the next optimistic admission, even before its turn ID is available.
+      const lateOutcome = !terminal && incomingTurnId === settledTurnId &&
+        !get().runningSessions[envelope.sessionId] &&
+        (event.type === "agent_end" || event.type === "error");
       const allowAfterSettlement =
+        lateOutcome ||
         event.type === "user_message_persisted" ||
         event.type === "compaction_end" ||
         backgroundCompactionStart ||
@@ -262,6 +274,9 @@ export function createEventsSlice({
           (settledTurnId && incomingTurnId === settledTurnId))
       ) {
         return;
+      }
+      if (startsTurn || manualCompactionStart || event.type === "error" || event.type === "agent_end") {
+        idleRecovery.cancel(envelope.sessionId);
       }
       if (startsTurn && manualRequest) {
         set(state => releaseManualCompaction(state, envelope.sessionId, "interrupted"));
@@ -421,6 +436,10 @@ export function createEventsSlice({
             },
           };
         });
+        if (incomingTurnId && incomingTurnId === latestTurnId && !settledTurnId &&
+            (latestStatusTime === undefined || envelope.ts >= latestStatusTime)) {
+          idleRecovery.observe(envelope.sessionId, incomingTurnId);
+        }
       }
       if (event.type === "compaction_end") {
         const pendingStatus = pendingCompactionStatuses.get(envelope.sessionId);
@@ -517,42 +536,7 @@ export function createEventsSlice({
         void get().refreshQueuedPrompts(envelope.sessionId);
       } else if (event.type === "agent_end" || event.type === "error") {
         set((state) => ({
-          runningSessions: {
-            ...state.runningSessions,
-            [envelope.sessionId]: false,
-          },
-          // `agent_end` is preceded by a settled runtime status containing the
-          // durable context estimate. Retain it while idle so the composer
-          // does not fall back to a different provider-usage number between a
-          // prepared background checkpoint and its eventual installation.
-          // A terminal provider edge does not invalidate the durable context
-          // ledger. Keeping it prevents the composer from falling back to a
-          // request-local usage snapshot and jumping from e.g. 94% to 24%.
-          agentStatuses: state.agentStatuses[envelope.sessionId]
-            ? {
-                ...state.agentStatuses,
-                [envelope.sessionId]: {
-                  ...state.agentStatuses[envelope.sessionId],
-                  isRunning: false,
-                  // A terminal error/agent_end owns the end of this turn.
-                  // Do not leave its identity in the live status: the
-                  // transcript uses currentTurnId as a reconnect anchor, and
-                  // retaining it after settlement keeps the runtime lane (and
-                  // its elapsed clock) mounted forever after retry exhaustion.
-                  currentTurnId: undefined,
-                  turnStartedAt: undefined,
-                  activity: undefined,
-                },
-              }
-            : state.agentStatuses,
-          pendingPermissions: clearSessionPermissions(
-            state.pendingPermissions,
-            envelope.sessionId,
-          ),
-          pendingAsks: clearSessionAsks(
-            state.pendingAsks,
-            envelope.sessionId,
-          ),
+          ...releaseTurnState(state, envelope.sessionId),
           latestTurnResults:
             event.type === "error" && event.error.code === "TURN_ABORTED"
               ? {
@@ -763,7 +747,6 @@ export function createEventsSlice({
           }
           break;
         case "agent_end":
-          set({ isRunning: false });
           void get().refreshSessions();
           void triggerAutoTitleSummarization(envelope.sessionId);
           break;
@@ -978,7 +961,6 @@ export function createEventsSlice({
                     : message,
               );
             return {
-              isRunning: false,
               error: null,
               errorCode: null,
               errorRetriable: null,
