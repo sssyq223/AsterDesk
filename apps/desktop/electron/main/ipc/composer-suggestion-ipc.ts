@@ -38,11 +38,17 @@ export function registerComposerSuggestionIpc(
   registrar.handleWithEvent(IPC.invoke.pluginComposerSuggestionResult, async (event, input: unknown) => {
     registrar.assertMainWindowSender(event);
     if (event.sender !== owner || !input || typeof input !== "object") return { ok: false };
-    const { requestId, shown, reason } = input as Record<string, unknown>;
+    const { requestId, shown, reason, retained, action, sessionId } = input as Record<string, unknown>;
     if (typeof requestId !== "string" || !requestId || requestId.length > 128 || typeof shown !== "boolean") {
       return { ok: false };
     }
+    if (action !== undefined) {
+      if (action !== "regenerate" || shown || retained !== undefined || typeof sessionId !== "string" ||
+          !sessionId.trim() || sessionId.length > 128) return { ok: false };
+      return { ok: await relay.regenerate(sessionId, requestId) };
+    }
+    if (retained !== undefined && typeof retained !== "boolean") return { ok: false };
     const refusal = PLUGIN_COMPOSER_SUGGESTION_REFUSALS.find((item) => item === reason);
-    return { ok: relay.settle({ requestId, shown, ...(refusal ? { reason: refusal } : {}) }) };
+    return { ok: relay.settle({ requestId, shown, retained, ...(refusal ? { reason: refusal } : {}) }) };
   });
 }

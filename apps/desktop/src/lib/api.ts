@@ -1,3 +1,4 @@
+import { composerSuggestionMessage, type ComposerSuggestionMessage } from "./composer-suggestion-message";
 import { localizeBuiltinCommand } from "./builtin-command-label";
 import type {
   LauncherAppEntry,
@@ -1755,96 +1756,17 @@ export const api = {
    * only the renderer knows whether the draft can take it. A malformed message
    * is ignored — nothing here decides whether a plugin's suggestion is valid.
    */
-  onPluginComposerSuggestion: (
-    listener: (
-      event:
-        | {
-            kind: "offer";
-            probeId?: string;
-            candidates?: string[];
-            requestId: string;
-            pluginId: string;
-            sessionId: string;
-            turnId?: string;
-            modelKey?: string;
-            text: string;
-            expiresAt: number | null;
-          }
-        | { kind: "probe"; requestId: string; pluginId: string; sessionId: string; turnId: string }
-        | { kind: "clear"; pluginId?: string; sessionId?: string },
-    ) => void,
-  ) => {
+  onPluginComposerSuggestion: (listener: (event: ComposerSuggestionMessage) => void) => {
     if (!window.piDesktop?.on) return () => undefined;
     return window.piDesktop.on(IPC.event.pluginComposerSuggestion, (payload) => {
-      const event = payload as {
-        kind?: unknown;
-        requestId?: unknown;
-        pluginId?: unknown;
-        sessionId?: unknown;
-        turnId?: unknown;
-        modelKey?: unknown;
-        text?: unknown;
-        expiresAt?: unknown;
-        probeId?: unknown;
-        candidates?: unknown;
-      };
-      if (event?.kind === "clear") {
-        listener({
-          kind: "clear",
-          ...(typeof event.pluginId === "string" && event.pluginId
-            ? { pluginId: event.pluginId }
-            : {}),
-          ...(typeof event.sessionId === "string" && event.sessionId
-            ? { sessionId: event.sessionId }
-            : {}),
-        });
-        return;
-      }
-      if (
-        (event?.kind !== "offer" && event?.kind !== "probe") ||
-        typeof event.requestId !== "string" ||
-        typeof event.pluginId !== "string" ||
-        typeof event.sessionId !== "string" ||
-        !event.requestId || !event.pluginId || !event.sessionId
-      ) {
-        return;
-      }
-      if (event.kind === "probe") {
-        if (typeof event.turnId === "string" && event.turnId) {
-          listener({ kind: "probe", requestId: event.requestId, pluginId: event.pluginId,
-            sessionId: event.sessionId, turnId: event.turnId });
-        }
-        return;
-      }
-      if (typeof event.text !== "string" ||
-          (event.expiresAt !== null && (typeof event.expiresAt !== "number" || !Number.isFinite(event.expiresAt)))) return;
-      let group: { probeId: string; candidates: string[] } | undefined;
-      if (event.probeId !== undefined || event.candidates !== undefined) {
-        const { probeId, candidates } = event;
-        if (typeof probeId !== "string" || !probeId || typeof event.turnId !== "string" || !event.turnId ||
-            event.expiresAt === null || !Array.isArray(candidates) || !candidates.length || candidates.length > 3 ||
-            candidates[0] !== event.text || candidates.some(line => typeof line !== "string" || !line.trim())) return;
-        group = { probeId, candidates };
-      }
-      listener({
-        kind: "offer",
-        ...group,
-        requestId: event.requestId,
-        pluginId: event.pluginId,
-        sessionId: event.sessionId,
-        ...(typeof event.turnId === "string" && event.turnId ? { turnId: event.turnId } : {}),
-        ...(typeof event.modelKey === "string" && event.modelKey ? { modelKey: event.modelKey } : {}),
-        text: event.text,
-        expiresAt: event.expiresAt,
-      });
+      const event = composerSuggestionMessage(payload);
+      if (event) listener(event);
     });
   },
-  /** The shell's answer to one composer suggestion the main process is waiting on. */
-  pluginComposerSuggestionResult: (input: {
-    requestId: string;
-    shown: boolean;
-    reason?: string;
-  }) => invoke<{ ok: boolean }>(IPC.invoke.pluginComposerSuggestionResult, input),
+  pluginComposerSuggestionResult: (input:
+    | { requestId: string; shown: boolean; reason?: string; retained?: boolean }
+    | { requestId: string; shown: false; action: "regenerate"; sessionId: string }
+  ) => invoke<{ ok: boolean }>(IPC.invoke.pluginComposerSuggestionResult, input),
   pluginComposerActiveSession: (input: { sessionId: string; modelKey?: string; restorePrediction?: boolean } | null) =>
     invoke<{ ok: boolean; restorePrediction?: boolean }>(IPC.invoke.pluginComposerActiveSession, input),
   onPluginLauncherShown: (listener: () => void) => {

@@ -562,6 +562,7 @@ export const zhCN = {
     emptyTitleTemporary: "临时聊点什么？",
     placeholder: "让 AsterDesk 帮你做任何事",
     placeholderHome: "随便问问",
+    suggestionAccept: "接受建议",
     suggestionHint: "Tab 接受 · Esc 忽略",
     placeholderHint: "输入 / 使用命令 · @ 引用文件",
     placeholderHomeHint: "输入 / 使用命令 · @ 引用文件",

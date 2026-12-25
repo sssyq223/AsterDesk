@@ -577,12 +577,13 @@ test("process plugin probes an empty editor and offers a single-use normalized g
 test("candidates reject missing permission, including the probe", async t => {
   const f = await candidateFixture(t, []);
   assert.equal((await f.call("caps")).composerSuggestionCandidates, false);
+  assert.equal((await f.call("caps")).composerSessionSuggestions, false);
   assert.equal((await f.call("getSuggestionTarget", { sessionId: "s", turnId: "t" })).code, "PERMISSION_DENIED");
   assert.equal((await f.offer("invented")).code, "PERMISSION_DENIED");
   assert.deepEqual(f.frames.map(frame => frame.kind), ["clear"]);
 });
 
-test("groups fail closed on changes, edits back to empty, and unsupported retention", async t => {
+test("groups fail closed on changes, edits back to empty, and unavailable retention service", async t => {
   const f = await candidateFixture(t);
   assert.equal(await f.probe({ sessionId: "s", turnId: "old" }), null);
   assert.equal(await f.probe({ sessionId: "s", turnId: "t", retainForSession: true }), null);
@@ -606,6 +607,132 @@ test("a target cannot be taken by another plugin or consumed twice in parallel",
   for (const invalid of [[], [""], [false], ["a", "b", "c", "d"]]) {
     assert.equal((await f.offer(token, invalid)).code, "INVALID_PARAMS");
   }
+  for (const controls of [null, [], { navigate: "yes" }, { regenerate: 1 }]) {
+    const result = await f.call("suggestCandidates", { target: token, candidates: ["Valid"], controls });
+    assert.equal(result.code, "INVALID_PARAMS");
+  }
   const results = await Promise.all([f.offer(token), f.offer(token)]);
   assert.equal(results.filter(r => r.value.shown).length, 1);
+});
+
+test("retained candidates cross the process and main-window IPC; only the offering child can regenerate", { timeout: 10000 }, async t => {
+  const visible = makeVisible(() => assert.fail("no draft or transcript reads"));
+  const sender = new EventEmitter();
+  const handlers = new Map();
+  const frames = [];
+  const offered = Promise.withResolvers();
+  const refreshed = Promise.withResolvers();
+  const bridge = new ComposerSuggestionBridge();
+  const editor = {
+    sessionId: target.sessionId,
+    read: () => ({ sessionId: target.sessionId, draftKey: "private", revision: 3, text: "", references: [] }),
+    write: () => assert.fail("regeneration must never write the draft"),
+  };
+  const leave = bridge.register(editor);
+  t.after(() => bridge.dispose());
+  const relay = createComposerSuggestionRelay({
+    getActiveSession: visible.snapshot,
+    bindRetained: visible.bindSuggestion,
+    sendToRenderer(_, frame) {
+      frames.push(frame);
+      if (frame.kind === "clear") return bridge.clear(frame);
+      const result = frame.kind === "probe" ? bridge.probe(frame) : bridge.offer(frame);
+      void reply({ requestId: frame.requestId, ...result });
+    },
+  });
+  t.after(() => relay.dispose());
+  registerComposerSuggestionIpc({
+    handleWithEvent: (channel, handler) => handlers.set(channel, handler),
+    assertMainWindowSender: event => assert.equal(event.sender, sender),
+  }, visible, relay);
+  const report = input => handlers.get(IPC.invoke.pluginComposerActiveSession)({ sender }, input);
+  const reply = input => handlers.get(IPC.invoke.pluginComposerSuggestionResult)({ sender }, input);
+  const { runtime } = makeRuntime(t, {
+    composerTargets: relay.targets,
+    clearComposerSuggestion: relay.clearSuggestion,
+    onPluginUnload: id => relay.clearPlugin(id),
+    isPluginActiveInProject: () => visible.snapshot()?.sessionId === target.sessionId,
+    showToast(message) {
+      if (message === "switch") {
+        leave();
+        void report({ sessionId: "elsewhere" });
+      }
+      else if (message.startsWith("offered:")) offered.resolve(JSON.parse(message.slice(8)));
+      else refreshed.resolve(JSON.parse(message));
+    },
+  });
+  await report(target);
+  relay.noteTurnStarted(target.sessionId, "turn");
+  const plugin = writePlugin({ id: "demo.retained", permissions: ["composer.suggest"], main: `
+    exports.onLoad = async () => {
+      const probe = { sessionId: "session-1", turnId: "turn", retainForSession: true };
+      pi.events.on("composer:suggestionRegenerate", async event => {
+        const target = await pi.composer.getSuggestionTarget({ ...probe, replaceRequestId: event.requestId });
+        const result = await pi.composer.suggestCandidates({ target, candidates: ["Refreshed"] });
+        await pi.ui.showToast(JSON.stringify({ event, result }));
+      });
+      const caps = await pi.app.getCapabilities();
+      const target = await pi.composer.getSuggestionTarget(probe);
+      if (!target) return pi.ui.showToast("offered:null");
+      await pi.ui.showToast("switch");
+      const controls = { navigate: true, regenerate: true, other: "ignore" };
+      const result = await pi.composer.suggestCandidates({ target, candidates: ["First", "Second"], controls });
+      await pi.ui.showToast("offered:" + JSON.stringify({ supported: caps.composerSessionSuggestions, result }));
+    };` });
+  await runtime.loadFromPath(plugin);
+  assert.deepEqual(await offered.promise, { supported: true, result: { shown: false, reason: "session-not-visible" } });
+  const group = frames.at(-1);
+  assert.equal(bridge.get(), null);
+  assert.equal(group.retainForSession, true);
+  assert.equal(frames.some(frame => "draftKey" in frame || "revision" in frame || "projectPath" in frame), false);
+  assert.deepEqual(group.controls, { navigate: true, regenerate: true });
+  assert.equal(group.probeId, frames.at(-2).requestId);
+  assert.equal(Number.isFinite(group.expiresAt), true);
+  const action = { action: "regenerate", requestId: group.requestId, shown: false, sessionId: target.sessionId };
+  assert.deepEqual(await reply(action), { ok: false });
+  bridge.register(editor);
+  await report(target);
+  assert.equal(bridge.get()?.text, "First");
+  assert.deepEqual(await reply({ ...action, shown: true }), { ok: false });
+  assert.deepEqual(await reply({ ...action, sessionId: "elsewhere" }), { ok: false });
+  assert.deepEqual(await reply(action), { ok: true });
+  assert.deepEqual(await refreshed.promise, {
+    event: { sessionId: target.sessionId, turnId: "turn", requestId: group.requestId }, result: { shown: true },
+  });
+  assert.equal(frames.at(-2).replaceRequestId, group.requestId);
+  assert.deepEqual(frames.at(-1).candidates, ["Refreshed"]);
+  assert.equal(bridge.get()?.text, "Refreshed");
+  assert.deepEqual(await reply(action), { ok: false });
+  assert.deepEqual(await reply({ ...action, requestId: frames.at(-1).requestId }), { ok: false });
+  await runtime.unload("demo.retained");
+  assert.equal(bridge.get(), null);
+});
+
+test("retained authorization ties summary-only reads to the original project, session, host and current scope", async () => {
+  let session = { id: target.sessionId, projectPath: "/original" };
+  let grant = true;
+  let host = { async call(method, input) {
+    assert.equal(method, "session.get");
+    assert.deepEqual(input, { id: target.sessionId, summaryOnly: true });
+    return { session };
+  } };
+  const visible = createVisibleSession(() => host, id => id === "demo" && grant);
+  visible.set(target);
+  const first = visible.snapshot();
+  const recheck = await visible.bindSuggestion("demo", first);
+  visible.set({ sessionId: "other" });
+  assert.equal(await visible.bindSuggestion("demo", first), null);
+  assert.equal(await recheck(), true);
+  grant = false;
+  assert.equal(await recheck(), false);
+  grant = true;
+  session.projectPath = "/moved";
+  assert.equal(await recheck(), false);
+  session = { id: "wrong", projectPath: "/original" };
+  assert.equal(await recheck(), false);
+  session = null;
+  assert.equal(await recheck(), false);
+  session = { id: target.sessionId, projectPath: "/original" };
+  host = { ...host };
+  assert.equal(await recheck(), false);
 });

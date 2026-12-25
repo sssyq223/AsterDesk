@@ -391,6 +391,7 @@ export const es = {
     "emptyTitleTemporary": "¿Qué te gustaría explorar temporalmente?",
     "placeholder": "Pídale ayuda a AsterDesk con cualquier cosa",
     "placeholderHome": "Pregunte cualquier cosa",
+    "suggestionAccept": "Aceptar sugerencia",
     "suggestionHint": "Tab aceptar · Esc descartar",
     "placeholderHint": "Escriba / para comandos · @ para archivos",
     "placeholderHomeHint": "Escriba / para comandos · @ para archivos",

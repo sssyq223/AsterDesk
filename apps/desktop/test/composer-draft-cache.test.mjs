@@ -223,12 +223,14 @@ test("composer handles home drafts, deleted sessions, and async sends by key", (
 
 test("queue edit prefill waits for newer typing/attachments and applies only to its session", () => {
   const body = draftHook.match(/useEffect\(\(\) => \{\s*(if \(!composerPrefill[\s\S]*?)\n  \}, \[activeSessionId, composerPrefill/)[1];
-  const apply = new Function("composerPrefill", "activeSessionId", "readLiveDraft", "activeFileReferences", "setValue", "setFileReferences", "clearComposerPrefill", "requestAnimationFrame", "createFileReferenceFromSnapshot", body);
+  const apply = new Function("composerPrefill", "activeSessionId", "readLiveDraft", "activeFileReferences", "setValue", "setFileReferences", "clearComposerPrefill", "requestAnimationFrame", "createFileReferenceFromSnapshot", "markEdited", body);
+  let invalidated = false;
   const queued = { sessionId: "s1", text: "queued draft", fileReferences: [{ path: "x.png" }], onlyWhenEmpty: true };
   let text = "new typing", refs = [], pending = queued;
   const run = (session = "s1") => apply(pending, session, () => text, refs,
     (value) => { text = value; }, (update) => { refs = update(refs); },
-    () => { pending = null; }, () => {}, (reference, sessionId) => ({ ...reference, sessionId }));
+    () => { pending = null; }, () => {}, (reference, sessionId) => ({ ...reference, sessionId }),
+    () => { invalidated = true; });
   run();
   assert.equal(text, "new typing");
   assert.equal(pending, queued);
@@ -239,7 +241,9 @@ test("queue edit prefill waits for newer typing/attachments and applies only to 
   refs = [];
   run("s2");
   assert.equal(pending, queued);
+  assert.equal(invalidated, false, "deferred prefill keeps the draft owner");
   run();
+  assert.equal(invalidated, true, "applying prefill invalidates old suggestion targets");
   assert.equal(pending, null);
   assert.equal(text, "queued draft");
   assert.deepEqual(refs, [{ path: "x.png", sessionId: "s1" }]);

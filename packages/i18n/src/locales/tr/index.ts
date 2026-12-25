@@ -400,6 +400,7 @@ export const tr = {
     emptyTitleTemporary: "Geçici olarak neyi keşfetmek istersiniz?",
     placeholder: "AsterDesk’tan herhangi bir konuda yardım isteyin",
     placeholderHome: "Bir şey sorun",
+    suggestionAccept: "Öneriyi kabul et",
     suggestionHint: "Tab kabul · Esc yoksay",
     placeholderHint: "Komutlar için / · dosyalar için @ yazın",
     placeholderHomeHint: "Komutlar için / · dosyalar için @ yazın",

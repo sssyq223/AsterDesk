@@ -210,3 +210,113 @@ test("disposing the relay resolves a pending probe and ignores a late renderer a
   assert.equal(await pending, null);
   assert.equal(relay.settle({ requestId, shown: true }), false);
 });
+
+function retainedFixture(t) {
+  const state = { active: { sessionId: SESSION }, now: 500, current: true, empty: true,
+    allowed: async () => true, accepted: true };
+  const events = [];
+  const frames = [];
+  const owner = { pluginId: "demo", runtimeId: "live", current: () => state.current, regenerate: event => { events.push(event); return true; } };
+  const relay = createComposerSuggestionRelay({
+    getActiveSession: () => state.active,
+    now: () => state.now,
+    bindRetained: async () => () => state.allowed(),
+    sendToRenderer(_, frame) {
+      frames.push(frame);
+      if (frame.kind === "probe") relay.settle({ requestId: frame.requestId, shown: state.empty });
+      if (frame.kind === "offer") relay.settle({ requestId: frame.requestId, shown: false, retained: state.accepted,
+        reason: state.accepted ? "session-not-visible" : "draft-not-empty" });
+    },
+  });
+  t.after(() => relay.dispose());
+  relay.noteTurnStarted(SESSION, "turn");
+  const probe = (session = SESSION, replaceRequestId, caller = owner) =>
+    relay.targets.probe(caller, session, "turn", { retainForSession: true, replaceRequestId });
+  const deliver = token => relay.targets.deliver(owner, token, ["First"], 5000, { regenerate: true });
+  return { state, relay, frames, events, owner, probe, deliver };
+}
+
+test("retained issuance needs the visible empty session, delivery is bounded and clears are scoped", async t => {
+  const { state, relay, frames, probe, deliver } = retainedFixture(t);
+  state.empty = false;
+  assert.equal(await probe(), null);
+  state.empty = true;
+  const first = await probe();
+  state.active = { sessionId: "other" };
+  relay.noteTurnStarted("other", "turn");
+  assert.equal(await probe(), null);
+  const second = await probe("other");
+  assert.equal(typeof second, "string");
+  relay.clearSuggestion("demo", "other");
+  assert.equal((await deliver(second)).reason, "stale-turn");
+  state.now += 59_999;
+  assert.deepEqual(await deliver(first), { shown: false, reason: "session-not-visible" });
+  assert.equal(frames.at(-1).expiresAt, state.now + 1);
+  assert.equal((await deliver(first)).reason, "stale-turn");
+  state.active = { sessionId: SESSION };
+  const expired = await probe();
+  assert.equal(typeof expired, "string");
+  state.now += 60_000;
+  await deliver(expired);
+  assert.equal(frames.filter(f => f.kind === "offer").length, 1);
+});
+
+test("only successful replacement retires the original owner; regeneration rechecks authority and turn", async t => {
+  const { state, relay, frames, events, owner, probe, deliver } = retainedFixture(t);
+  await deliver(await probe());
+  const { requestId } = frames.at(-1);
+  state.now += 100_000;
+  assert.equal(await probe(SESSION, requestId, { ...owner, pluginId: "wrong" }), null);
+  assert.equal(await probe(SESSION, "stale"), null);
+  state.accepted = false;
+  await deliver(await probe(SESSION, requestId));
+  assert.equal(await relay.regenerate(SESSION, requestId), true);
+  assert.deepEqual(events, [{ requestId, sessionId: SESSION, turnId: "turn" }]);
+  state.allowed = async () => false;
+  assert.equal(await relay.regenerate(SESSION, requestId), false);
+  state.allowed = async () => true;
+  state.accepted = true;
+  await deliver(await probe(SESSION, requestId));
+  const replacement = frames.at(-1).requestId;
+  assert.notEqual(replacement, requestId);
+  assert.equal(await relay.regenerate(SESSION, requestId), false);
+  const gate = Promise.withResolvers();
+  state.allowed = () => gate.promise;
+  const action = relay.regenerate(SESSION, replacement);
+  relay.noteTurnStarted(SESSION, "new");
+  gate.resolve(true);
+  assert.equal(await action, false);
+  assert.equal(events.length, 1);
+});
+
+test("neither a stale process nor a same-ID replacement can claim the other instance's target", async t => {
+  const { state, relay, frames, owner, probe, deliver } = retainedFixture(t);
+  const token = await probe();
+  const stale = { ...owner, runtimeId: "old", current: () => false };
+  assert.equal((await relay.targets.deliver(stale, token, ["Wrong"], 5000)).shown, false);
+  await deliver(token);
+  const requestId = frames.at(-1).requestId;
+  assert.equal(frames.at(-1).text, "First");
+  assert.equal(await probe(SESSION, requestId, { ...owner, runtimeId: "replacement" }), null);
+  state.current = false;
+  assert.equal(await relay.regenerate(SESSION, requestId), false);
+  assert.equal(await probe(SESSION, requestId, { ...owner, current: () => true }), null);
+});
+
+test("retained delivery reserves once and cannot outlive a clear, unload, turn, grant, replacement or reload", async t => {
+  for (const invalidate of [f => f.relay.clearSuggestion("demo"), f => f.relay.clearPlugin("demo"),
+    f => f.relay.noteTurnStarted(SESSION, "later"), f => { f.state.current = false; },
+    f => f.relay.dispose(), f => { f.state.now += 60_000; }]) {
+    const f = retainedFixture(t);
+    const token = await f.probe();
+    assert.equal(typeof token, "string");
+    const gate = Promise.withResolvers();
+    f.state.allowed = () => gate.promise;
+    const pending = f.deliver(token);
+    assert.equal((await f.deliver(token)).reason, "stale-turn");
+    invalidate(f);
+    gate.resolve(true);
+    assert.equal((await pending).shown, false);
+    assert.equal(f.frames.some(frame => frame.kind === "offer"), false);
+  }
+});

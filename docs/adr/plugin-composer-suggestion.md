@@ -78,8 +78,9 @@ cache. Navigation is host-owned; no plugin code runs in the renderer.
 
 The SDK gains additive permissions and APIs without a database migration or
 changes to ordinary conversation execution. Prediction stays optional and can
-be removed independently of the host composer contract. This decision does not add
-partial-input completion, cross-session groups or regeneration. Explicit
+be removed independently of the host composer contract. Temporary targets
+remain visibility-bound. [Session-retained suggestions](plugin-retained-composer-suggestions.md)
+add opt-in retention and refresh, not partial-input completion. Explicit
 [prompt transforms](plugin-composer-transform.md) use a separate grant.
 
 ## Alternatives

@@ -84,6 +84,13 @@ export function useAppShellRuntime() {
   const refreshPluginThemes = useAppStore((s) => s.refreshPluginThemes);
   const plugins = useAppStore((s) => s.plugins);
   const projectPath = useAppStore((s) => s.workspace?.path ?? null);
+  useLayoutEffect(() => {
+    const unsubscribe = useAppStore.subscribe((next, prev) => composerSuggestion.syncOwners(next, prev));
+    return () => {
+      unsubscribe();
+      composerSuggestion.clearRetained();
+    };
+  }, []);
   const workPanelVisible = workPanelOpen || subagentPanelOpen;
   const cardSession = useAppStore(selectContextCardSession);
   const cardProject = cardSession?.projectPath ?? null;
@@ -776,6 +783,7 @@ export function useAppShellRuntime() {
       void api.pluginComposerSuggestionResult({
         requestId: event.requestId,
         shown: outcome.shown === true,
+        ...("retained" in outcome && outcome.retained === true ? { retained: true } : {}),
         ...(outcome.shown ? {} : { reason: outcome.reason }),
       });
     });
@@ -784,6 +792,7 @@ export function useAppShellRuntime() {
       if (status.ok) {
         setBackendDown(null);
         if (status.restarted) {
+          composerSuggestion.clearRetained();
           showToast(t("status.restored"), { variant: "success" });
           void useAppStore.getState().refreshPlanCheckpoints();
         }

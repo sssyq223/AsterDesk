@@ -567,6 +567,7 @@ export const en = {
     emptyTitleTemporary: "What would you like to explore temporarily?",
     placeholder: "Ask AsterDesk to help with anything",
     placeholderHome: "Ask anything",
+    suggestionAccept: "Accept suggestion",
     suggestionHint: "Tab to accept · Esc to ignore",
     placeholderHint: "Type / for commands · @ for files",
     placeholderHomeHint: "Type / for commands · @ for files",

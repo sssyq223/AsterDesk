@@ -542,6 +542,28 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
       check(probe("visible") && group("visible") && probe("away"), "visible owner");
       show("b"); show("a");
       check(!line() && !group("away"), "switch away and back drops both group and probe");
+      const retained = { sessionId: "a", pluginId: "demo", turnId: "t", retainForSession: true };
+      const target = requestId => slot.probe({ ...retained, requestId }).shown;
+      const deliver = probeId => flushSync(() => slot.offer({ ...retained, probeId, requestId: "group-" + probeId,
+        candidates: ["First", "Second"], text: "First", expiresAt: Date.now() + 60000 }));
+      check(target("late"), "empty draft issues a retained target");
+      show("b"); type("other draft");
+      check(deliver("late").retained && !line() && readEditorValue(editor) === "other draft", "inactive delivery leaves draft alone");
+      show("a");
+      check(line() === "First" && !readEditorValue(editor), "restore against incoming editor, not departing draft");
+      press("ArrowDown"); show("b"); type(""); show("a");
+      check(line() === "Second", "other editor's changes preserve the selected candidate");
+      press("Tab");
+      check(!line() && readEditorValue(editor) === "Second" && !sends, "consume restored candidate into draft only");
+      type(""); show("b"); show("a");
+      check(!line() && target("erased"), "acceptance is final");
+      flushSync(() => { draft.applyEditorDraft("x", [], 1); draft.applyEditorDraft("", [], 0); });
+      show("b");
+      check(!deliver("erased").retained, "batched edit and erase invalidates even after switching away");
+      show("a");
+      check(target("clear") && deliver("clear").shown, "install before inactive clear");
+      show("b"); flushSync(() => draft.clearDraftForKey("a")); show("a");
+      check(!line(), "inactive clear invalidates the retained group");
       editor.focus();
       const stage = document.querySelector(".composer-input-stage");
       const wrap = document.querySelector(".composer-input-wrap");

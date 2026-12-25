@@ -27,6 +27,9 @@
 - Plugins with `composer.suggest` can offer up to three alternatives in an
   empty visible composer. Switch with Up/Down or the arrow buttons, use Tab
   to fill the draft without sending, or dismiss the group with Escape.
+- Plugins can keep the selected suggestion when you switch chats in the same
+  project and offer navigation and refresh buttons without extra permissions.
+  These suggestions stay in memory for up to 64 chats and clear on reload.
 
 - Process plugins can query app and network features. The optional
   `session.observe` grant adds project-scoped turn-start and direct

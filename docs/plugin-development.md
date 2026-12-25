@@ -1079,6 +1079,13 @@ If the result is `{ shown: false, reason }`, respect the miss; do not retry with
 buttons and presses Tab to edit, not send. Escape dismisses the group. Existing
 single-line plugins need no changes.
 
+To keep the selected choice when the user switches sessions, check
+`features?.composerSessionSuggestions` and set `retainForSession: true` on
+`getSuggestionTarget`. If delivery reports `session-not-visible`, do not
+resubmit on return. The shell can also show navigation and refresh controls
+without another grant. See [session-retained suggestions](spec/07-plugins/03-plugin-api.md#session-retained-suggestions)
+for the refresh handler and replacement rules.
+
 ## Observe local turns without reading the transcript
 
 Declare and request `session.observe` in a process plugin. During load, feature

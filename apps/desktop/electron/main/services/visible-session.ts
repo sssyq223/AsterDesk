@@ -39,7 +39,26 @@ export function createVisibleSession(
     return session;
   }
 
+  // Capture the originating host and project only after a visible, authorized
+  // read. Later checks may run off-screen, but can only request that summary.
+  async function bindSuggestion(pluginId: string, target: PluginActiveSession) {
+    const host = getHost();
+    if (!host || current !== target) return null;
+    const original = await read(pluginId, target, false);
+    if (!original || current !== target || getHost() !== host) return null;
+    const project = original.projectPath ?? null;
+    return async () => {
+      if (getHost() !== host) return false;
+      const { session } = await host.call<{ session?: Session | null }>("session.get", {
+        id: target.sessionId, summaryOnly: true,
+      });
+      return getHost() === host && session?.id === target.sessionId &&
+        (session.projectPath ?? null) === project && allowed(pluginId, project);
+    };
+  }
+
   return {
+    bindSuggestion,
     snapshot: () => current,
     set(input: unknown) {
       current = null;

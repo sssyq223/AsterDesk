@@ -5,6 +5,7 @@ import { isActiveInProject, type HostUiSlot, type PluginSummary } from "@asterde
 import { Badge, Button, Select } from "../../components/ui";
 import { api } from "../../lib/api";
 import { useAppStore } from "../../stores/app-store";
+import { ComposerLeftSlot } from "./composer/plugins/SuggestionControls";
 import "./host-ui-slots.css";
 
 type Outlet = Pick<HostUiSlot, "slot" | "position"> & { disabled?: boolean };
@@ -90,10 +91,9 @@ function HostControl({ control, disabled }: { control: Control; disabled?: boole
 
 export const HostUiSlots = memo(function HostUiSlots({ slot, position, disabled }: Outlet) {
   const controls = useAppStore((state) => controlsFor(state.plugins, state.workspace?.path, slot + ":" + position));
-  if (!controls) return null;
-  return (
-    <div className="host-ui-slots" data-slot={slot} data-position={position}>
-      {controls.map((control) => <HostControl key={control.key} control={control} disabled={disabled} />)}
-    </div>
-  );
+  const items = controls?.map(control => <HostControl key={control.key} control={control} disabled={disabled} />);
+  if (slot === "composerControl" && position === "left") {
+    return <ComposerLeftSlot disabled={disabled}>{items}</ComposerLeftSlot>;
+  }
+  return items ? <div className="host-ui-slots" data-slot={slot} data-position={position}>{items}</div> : null;
 });

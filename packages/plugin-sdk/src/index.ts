@@ -416,8 +416,8 @@ export type PluginComposerSuggestResult =
   | { readonly shown: false; readonly reason: PluginComposerSuggestionRefusal };
 
 /**
- * `pi.composer.clearSuggestion`: drop this plugin's suggestion. `sessionId`
- * defaults to the session the user is looking at.
+ * `pi.composer.clearSuggestion`: drop this plugin's offers and pending targets.
+ * Omit `sessionId` to clear all sessions owned by this plugin.
  */
 export type PluginComposerClearSuggestionInput = { readonly sessionId?: string };
 
@@ -425,12 +425,25 @@ export type PluginComposerClearSuggestionInput = { readonly sessionId?: string }
 export type PluginComposerSuggestionTargetInput = {
   readonly sessionId: string;
   readonly turnId: string;
+  /** Opt in only when composerSessionSuggestions is available. */
+  readonly retainForSession?: boolean;
+  /** Only replace the group named by composer:suggestionRegenerate. */
+  readonly replaceRequestId?: string;
 };
 export type PluginComposerSuggestCandidatesInput = {
   readonly target: string;
   /** One to three choices; whitespace and length follow the single-line API. */
   readonly candidates: readonly string[];
+  /** Optional host controls for retained groups. Neither action sends a message. */
+  readonly controls?: { readonly navigate?: boolean; readonly regenerate?: boolean };
+  /** For retained groups this limits delivery, not display time. */
   readonly ttlMs?: number;
+};
+
+export type PluginComposerSuggestionRegenerate = {
+  readonly sessionId: string;
+  readonly turnId: string;
+  readonly requestId: string;
 };
 
 /** Process-only, permission-filtered host signals. No transcript or project path. */
@@ -1432,10 +1445,12 @@ export type PluginHostApi = {
   events: {
     on: {
       <K extends keyof PluginObservedSessionEvents>(event: K, handler: (payload: PluginObservedSessionEvents[K]) => void): void;
+      (event: "composer:suggestionRegenerate", handler: (payload: PluginComposerSuggestionRegenerate) => void): void;
       (event: string, handler: (...args: unknown[]) => void): void;
     };
     off: {
       <K extends keyof PluginObservedSessionEvents>(event: K, handler: (payload: PluginObservedSessionEvents[K]) => void): void;
+      (event: "composer:suggestionRegenerate", handler: (payload: PluginComposerSuggestionRegenerate) => void): void;
       (event: string, handler: (...args: unknown[]) => void): void;
     };
   };

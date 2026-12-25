@@ -68,6 +68,7 @@ import {
   type PluginSettingContrib,
   type PluginComposerTransformInput,
   type PluginComposerSuggestInput,
+  type PluginComposerSuggestionRegenerate,
   type PluginComposerSuggestResult,
   type PluginComposerClearSuggestionInput,
   PLUGIN_COMPOSER_SUGGESTION_MAX_CHARS,
@@ -464,7 +465,7 @@ export type PluginHostServices = DesktopSessionScopeServices & {
    * says whether it went on screen, because only it knows the draft.
    */
   suggestComposer?: (offer: ComposerSuggestionOffer) => Promise<ComposerSuggestionOutcome>;
-  composerTargets?: Pick<import("./services/composer-suggestion").ComposerSuggestionRelay["targets"], "probe" | "deliver">;
+  composerTargets?: Pick<import("./services/composer-suggestion").ComposerSuggestionRelay["targets"], "probe" | "deliver" | "supportsRetention">;
   /** `pi.composer.clearSuggestion`: drop this plugin's own line. */
   clearComposerSuggestion?: (pluginId: string, sessionId?: string) => void;
   visibleSession?: import("./services/visible-session").VisibleSession;
@@ -1858,6 +1859,8 @@ export class PluginRuntime {
    * here so even a generic broadcast cannot bypass the grant or project gate.
    */
   broadcastEvent(event: string, args: unknown[] = []): void {
+    // Regeneration is a private reply to the child that supplied the group.
+    if (event === "composer:suggestionRegenerate") return;
     const observed = event === "session:turnStarted" || event === "session:userMessagePersisted";
     const payload = observed ? observedSessionPayload(event, args[0]) : null;
     if (observed && !payload) return;
@@ -4980,9 +4983,16 @@ export class PluginRuntime {
     const targets = this.services.composerTargets;
     if (!targets) throw apiError("UNSUPPORTED", "composer candidates are unavailable");
     const pluginId = loaded.manifest.id;
-    const current = () => this.getLoaded(pluginId) === loaded && !loaded.disposing &&
-      loaded.permissions.has("composer.suggest") && !!this.services.isPluginActiveInProject?.(pluginId);
-    return { targets, owner: { pluginId, current } };
+    // Only a bound retained delivery can use the original session's project
+    // instead of the selected workspace. Its scope is re-read by the relay.
+    const current = (background = false) => this.getLoaded(pluginId) === loaded && !loaded.disposing &&
+      loaded.permissions.has("composer.suggest") && (background || !!this.services.isPluginActiveInProject?.(pluginId));
+    const regenerate = (event: PluginComposerSuggestionRegenerate) => {
+      if (!current() || !loaded.ready || !loaded.child) return false;
+      loaded.child.postMessage({ t: "event", event: "composer:suggestionRegenerate", args: [event] });
+      return true;
+    };
+    return { targets, owner: { pluginId, runtimeId: loaded.runtimeId, current, regenerate } };
   }
 
   /**
@@ -5084,7 +5094,10 @@ export class PluginRuntime {
           const observe = loaded.permissions.has("session.observe") && !!this.services.canObserveSession;
           return {
             sessionTurnStarted: observe, sessionUserMessagePersisted: observe,
-            ...(this.services.composerTargets ? { composerSuggestionCandidates: loaded.permissions.has("composer.suggest") } : {}),
+            ...(this.services.composerTargets ? {
+              composerSuggestionCandidates: loaded.permissions.has("composer.suggest"),
+              composerSessionSuggestions: loaded.permissions.has("composer.suggest") && this.services.composerTargets.supportsRetention,
+            } : {}),
           };
         },
         getVersion: async () => this.services.getAppVersion?.() ?? "0.2.1",
@@ -5351,24 +5364,41 @@ export class PluginRuntime {
         getSuggestionTarget: async (input: unknown) => {
           const { targets, owner } = this.candidateAccess(loaded);
           const raw = (input ?? {}) as Record<string, unknown>;
-          if (raw.retainForSession || raw.replaceRequestId !== undefined) return null;
+          const { retainForSession, replaceRequestId } = raw;
+          if (retainForSession !== undefined && typeof retainForSession !== "boolean") {
+            throw apiError("INVALID_PARAMS", "retainForSession must be boolean");
+          }
+          if (replaceRequestId !== undefined && (!retainForSession || typeof replaceRequestId !== "string" ||
+              !replaceRequestId.trim() || replaceRequestId.length > MAX_SESSION_ID_CHARS)) return null;
           const session = typeof raw.sessionId === "string" ? raw.sessionId.trim() : "";
           const turn = typeof raw.turnId === "string" ? raw.turnId.trim() : "";
           if (!session || !turn || session.length > MAX_SESSION_ID_CHARS || turn.length > MAX_SESSION_ID_CHARS) {
             throw apiError("INVALID_PARAMS", "sessionId and turnId are required");
           }
-          return targets.probe(owner, session, turn);
+          return targets.probe(owner, session, turn, { retainForSession, replaceRequestId });
         },
         suggestCandidates: async (input: unknown) => {
           const { targets, owner } = this.candidateAccess(loaded);
-          const { target, candidates, ttlMs } = (input ?? {}) as Record<string, unknown>;
+          const { target, candidates, ttlMs, controls } = (input ?? {}) as Record<string, unknown>;
           if (typeof target !== "string" || !target.trim() || target.length > MAX_SESSION_ID_CHARS ||
               !Array.isArray(candidates) || !candidates.length || candidates.length > 3) {
             throw apiError("INVALID_PARAMS", "provide a target and one to three candidates");
           }
           const lines = [...new Set(candidates.map(composerSuggestionText))];
           if (lines.some(line => !line)) throw apiError("INVALID_PARAMS", "candidate text must not be empty");
-          return targets.deliver(owner, target, lines, composerSuggestionTtl(ttlMs));
+          let actions;
+          if (controls !== undefined) {
+            if (!controls || typeof controls !== "object" || Array.isArray(controls)) {
+              throw apiError("INVALID_PARAMS", "controls must be an object");
+            }
+            const { navigate, regenerate } = controls as Record<string, unknown>;
+            if ((navigate !== undefined && typeof navigate !== "boolean") ||
+                (regenerate !== undefined && typeof regenerate !== "boolean")) {
+              throw apiError("INVALID_PARAMS", "control flags must be boolean");
+            }
+            actions = { navigate: navigate === true, regenerate: regenerate === true };
+          }
+          return targets.deliver(owner, target, lines, composerSuggestionTtl(ttlMs), actions);
         },
         suggest: async (input?: PluginComposerSuggestInput) =>
           this.suggestComposer(loaded, input),

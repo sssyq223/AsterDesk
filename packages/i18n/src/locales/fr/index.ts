@@ -391,6 +391,7 @@ export const fr = {
     "emptyTitleTemporary": "Qu'aimeriez-vous explorer temporairement ?",
     "placeholder": "Demandez à AsterDesk de vous aider pour tout",
     "placeholderHome": "Demandez n'importe quoi",
+    "suggestionAccept": "Accepter la suggestion",
     "suggestionHint": "Tab accepter · Échap ignorer",
     "placeholderHint": "Tapez / pour les commandes · @ pour les fichiers",
     "placeholderHomeHint": "Tapez / pour les commandes · @ pour les fichiers",

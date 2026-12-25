@@ -400,6 +400,7 @@ export const ko = {
     emptyTitleTemporary: "무엇을 임시로 탐색해 볼까요?",
     placeholder: "AsterDesk에 무엇이든 도움을 요청하세요",
     placeholderHome: "무엇이든 물어보세요",
+    suggestionAccept: "제안 수락",
     suggestionHint: "Tab 수락 · Esc 무시",
     placeholderHint: "명령은 / · 파일은 @ 입력",
     placeholderHomeHint: "명령은 / · 파일은 @ 입력",

@@ -4310,6 +4310,33 @@ on the required platform, retain its status and identify validation still needed
   `composer-suggestion-relay.test.mjs` (scope races and teardown) and
   `composer-suggestion-state.test.mjs` (Electron editor interaction).
 
+#### UP-COMPOSER-RETAINED: Session return and owner-only refresh
+
+- With only `composer.suggest`, check `composerSessionSuggestions`. Without
+  the grant the capability is false and probes are denied. Probe session A's
+  latest turn with `retainForSession: true`. A hidden or nonempty editor
+  cannot issue a target. Switch to B in the same project before delivery.
+- Deliver three choices to A within 60 seconds. Expect `shown: false` with
+  `reason: "session-not-visible"` and no change in B. Return to A without
+  another request. Select the second choice, switch away and return after
+  `ttlMs`: the selection survives. Replayed or expired targets fail.
+- With both flags omitted, expect no extra shell controls. Test `navigate`
+  and `regenerate` independently and together in the left `composerControl`
+  slot without `renderer.extension`. Check previous/accept/next for multiple
+  choices, accept alone for one, and refresh only when requested. Accept
+  fills the editable draft without sending.
+- Refresh sends `composer:suggestionRegenerate` to the owner alone with
+  `{ sessionId, turnId, requestId }`. Probe with `retainForSession: true`
+  and `replaceRequestId: requestId`. A stale ID returns null. Failed refresh
+  preserves the original group; successful delivery replaces it. Dismiss or
+  edit and erase during generation: a late replacement cannot revive it.
+- Verify `clearSuggestion({ sessionId })` clears only that session and
+  `clearSuggestion()` clears all the caller's offers and pending targets,
+  leaving other plugins alone. Check invalidation on project change, new
+  turn, acceptance, Escape, disable and reload. Deliver to 65 sessions:
+  at most 64 restore. Restart restores none of these groups; the separate
+  bundled Tab prediction cache still follows its own rules.
+
 #### UP-SESSION-OBSERVE: Scope and direct input receipts
 
 Load a process plugin with `session.observe` limited to project A. Query app

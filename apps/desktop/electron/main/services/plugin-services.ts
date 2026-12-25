@@ -630,6 +630,12 @@ export function createPluginServices({
     sendToRenderer,
     getActiveSession: visibleSession.snapshot,
     canSuggest: async (id) => pluginScopes.has(id) && !!await visibleSession.getActive(id) && pluginScopes.has(id),
+    bindRetained: async (id, target) => {
+      if (!pluginScopes.has(id)) return null;
+      const check = await visibleSession.bindSuggestion(id, target);
+      if (!check || !pluginScopes.has(id)) return null;
+      return async () => pluginScopes.has(id) && await check() && pluginScopes.has(id);
+    },
     canRestorePrediction: () => plugins.canRestorePrediction(),
     log: (message, data) => logger.app("plugin", "warn", message, { data }),
   });

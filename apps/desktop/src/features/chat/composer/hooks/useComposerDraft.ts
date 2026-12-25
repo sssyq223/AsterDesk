@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -39,6 +40,7 @@ import {
   type ComposerFileReference,
 } from "../editor";
 import type { ComposerPrefill } from "../model";
+import { composerSuggestion } from "../plugins/suggestion-bridge";
 import { useComposerImagePreview, type ComposerImagePreviewController } from "./useComposerImagePreview";
 
 import { detachImageTokens, isImageReference } from "../image-attachments";
@@ -157,7 +159,23 @@ export function useComposerDraft({
   }, [activeSessionId, variant]);
 
   // Imperative edits may be undone before React commits either state.
-  const editRevision = useRef(0);
+  // A remounted editor resumes its own pending target's revision, never the
+  // departing editor's. Only real edits advance it, not restoration on switch.
+  const editRevision = useRef(composerSuggestion.draftRevision(referenceSessionId));
+  const markEdited = useCallback((key = draftKeyRef.current) => {
+    if (key === draftKeyRef.current) editRevision.current++;
+    if (key !== HOME_DRAFT_KEY) composerSuggestion.draftEdited(draftOwnerSessionId(key));
+  }, []);
+  // External setters (for example, prompt enhancement and undo) are edits too.
+  // Keep the raw React setters private for the owner-restoration path below.
+  const editValue = useCallback<ComposerDraftController["setValue"]>(next => {
+    markEdited();
+    setValue(next);
+  }, [markEdited]);
+  const editReferences = useCallback<ComposerDraftController["setFileReferences"]>(next => {
+    markEdited();
+    setFileReferences(next);
+  }, [markEdited]);
   const valueRef = useRef(value);
   valueRef.current = value;
   const fileReferencesRef = useRef(fileReferences);
@@ -236,6 +254,7 @@ export function useComposerDraft({
         reference.token ? [[reference.token, reference] as const] : [],
       ));
       draftKeyRef.current = draftKey;
+      editRevision.current = composerSuggestion.draftRevision(referenceSessionId);
       composingRef.current = false;
       setComposing(false);
       pendingEditorCaretRef.current = detached.caret;
@@ -320,6 +339,7 @@ export function useComposerDraft({
     invalidatePromptEnhancement();
     // Leave the DOM value stale so the layout effect removes the chip.
     pendingEditorCaretRef.current = index;
+    markEdited();
     setValue(next);
     setCursor(index);
     setFileReferences((current) =>
@@ -330,7 +350,7 @@ export function useComposerDraft({
 
   /** Commit a native contenteditable input while preserving IME correction. */
   const handleInput = (source: string, caret: number): string => {
-    editRevision.current++;
+    markEdited();
     const nextValue =
       valueRef.current === ""
         ? rewriteIdeographicCommaTrigger(source)
@@ -362,7 +382,7 @@ export function useComposerDraft({
   const commitEditorDom = () => {
     const element = ref.current;
     if (!element) return;
-    editRevision.current++;
+    markEdited();
     const nextValue = readEditorValue(element);
     const { start } = editorSelectionRange(element);
     invalidatePromptEnhancement();
@@ -495,6 +515,7 @@ export function useComposerDraft({
     // the user typed/attached something during that IO instead of losing either draft.
     const liveDraft = readLiveDraft();
     if (composerPrefill.onlyWhenEmpty && (liveDraft.trim() || activeFileReferences.length)) return;
+    markEdited();
     if (composerPrefill.appendIfNonEmpty && liveDraft.trim()) {
       setValue(`${liveDraft.trimEnd()}\n${composerPrefill.text}`);
     } else {
@@ -521,6 +542,7 @@ export function useComposerDraft({
 
   useEffect(() => {
     if (!prefill?.text) return;
+    markEdited();
     setValue(prefill.text);
     setFileReferences([]);
     requestAnimationFrame(() => {
@@ -542,7 +564,7 @@ export function useComposerDraft({
     nextText = detached.text;
     nextReferences = detached.references;
     caret = detached.caret;
-    editRevision.current++;
+    markEdited();
     // A token may now refer to a different attachment even when text is equal.
     editorValueRef.current = null;
     editorReferenceMapRef.current = null;
@@ -581,7 +603,7 @@ export function useComposerDraft({
       const { token: _token, ...withoutToken } = reference;
       return withoutToken;
     });
-    editRevision.current++;
+    markEdited();
     fileReferencesRef.current = normalized;
     setFileReferences(normalized);
   };
@@ -648,6 +670,7 @@ export function useComposerDraft({
 
   const clearDraftForKey = (key: string) => {
     invalidatePromptEnhancement();
+    markEdited(key);
     deleteComposerDraft(key);
     const currentKey = draftKeyForSession(useAppStore.getState().activeSessionId);
     if (currentKey !== key) return;
@@ -667,12 +690,16 @@ export function useComposerDraft({
     const currentKey = draftKeyForSession(currentActiveSessionId);
     if (currentKey !== key) {
       const cached = readComposerDraft(key);
-      if (!cached?.text && !cached?.fileReferences.length) writeComposerDraft(key, snapshot);
+      if (!cached?.text && !cached?.fileReferences.length) {
+        markEdited(key);
+        writeComposerDraft(key, snapshot);
+      }
       return;
     }
     if (valueRef.current.trim()) return;
     if (fileReferencesRef.current.some((reference) => reference.sessionId === (currentActiveSessionId ?? ""))) return;
     const sessionId = currentActiveSessionId ?? "";
+    markEdited(key);
     setValue(snapshot.text);
     setFileReferences((current) => [
       ...current.filter((fileReference) => fileReference.sessionId !== sessionId),
@@ -707,6 +734,7 @@ export function useComposerDraft({
     removeImage: (id) => {
       if (inputBlocked) return;
       invalidatePromptEnhancement();
+      markEdited();
       setFileReferences((current) => current.filter((reference) => reference.id !== id));
       ref.current?.focus();
     },
@@ -714,7 +742,7 @@ export function useComposerDraft({
     draftKey,
     referenceSessionId,
     value,
-    setValue,
+    setValue: editValue,
     valueRef,
     editRevision,
     cursor,
@@ -725,7 +753,7 @@ export function useComposerDraft({
     setInputFocused,
     placeholderIndex,
     fileReferences,
-    setFileReferences,
+    setFileReferences: editReferences,
     activeFileReferences,
     referenceByToken,
     fileReferencesRef,

@@ -29,6 +29,7 @@ Each ADR includes:
 | plugin-composer-transform | [User-invoked composer transforms](plugin-composer-transform.md) | Accepted |
 | plugin-context-cards | [Session-scoped plugin context cards](plugin-context-cards.md) | Accepted |
 | plugin-host-ui-slots | [Host-rendered plugin controls](plugin-host-ui-slots.md) | Accepted |
+| plugin-retained-composer-suggestions | [Retain opt-in composer suggestions in the renderer](plugin-retained-composer-suggestions.md) | Accepted |
 | plugin-composer-suggestion | [Permission-gated composer suggestions and visible conversation excerpts](plugin-composer-suggestion.md) | Accepted |
 | plugin-http-binary-bodies | [Opt-in binary plugin HTTP bodies](plugin-http-binary-bodies.md) | Accepted |
 | plugin-http-credential-isolation | [Plugin HTTP credential isolation](plugin-http-credential-isolation.md) | Accepted |

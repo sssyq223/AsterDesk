@@ -270,6 +270,9 @@ function buildApi() {
         predictNextMessage: (input) => call("composer.predictNextMessage", [input]),
       } : {}),
       suggest: (input) => call("composer.suggest", [input ?? {}]),
+      // Forward retention, replacement and controls as data. Main validates
+      // the target and sends composer:suggestionRegenerate via pi.events only
+      // to this child; no editor state is kept in the plugin process.
       getSuggestionTarget: (input) => call("composer.getSuggestionTarget", [input ?? {}]),
       suggestCandidates: (input) => call("composer.suggestCandidates", [input ?? {}]),
       clearSuggestion: (input) => call("composer.clearSuggestion", [input ?? {}]),

@@ -567,6 +567,7 @@ export const zhTW = {
     emptyTitleTemporary: "臨時聊點什麼？",
     placeholder: "讓 AsterDesk 幫你做任何事",
     placeholderHome: "隨便問問",
+    suggestionAccept: "接受建議",
     suggestionHint: "Tab 接受 · Esc 忽略",
     placeholderHint: "輸入 / 使用命令 · @ 引用檔案",
     placeholderHomeHint: "輸入 / 使用命令 · @ 引用檔案",

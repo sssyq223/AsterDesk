@@ -8,8 +8,8 @@
  *
  * - The main process owns the facts it already has — which session is on screen
  *   (`pluginSession` snapshot) and which turn that session ran last — so a
- *   stale offer never crosses to the window. Only a bound bundled prediction
- *   can reach the local cache while another session is visible.
+ *   stale offer never crosses to the window. Only a bound bundled prediction or an
+ *   explicitly retained target can deliver to an inactive session.
  * - The renderer owns the composer, so whether the draft is empty and whether a
  *   composer takes input at all is its answer, sent back over an invoke. The
  *   caller waits for that answer instead of being told a guess.
@@ -20,7 +20,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { PluginActiveSession, PluginComposerSuggestionRefusal } from "@asterdesk/plugin-sdk";
-import { createComposerTargets, type ComposerProbe } from "./composer-targets";
+import { createComposerTargets, type BindRetained, type ComposerProbe, type RetainedDelivery } from "./composer-targets";
 import { IPC } from "@asterdesk/shared";
 
 /** One suggestion a plugin asked the shell to show. */
@@ -58,6 +58,8 @@ export type ComposerSuggestionMessage =
       expiresAt: number | null;
       probeId?: string;
       candidates?: string[];
+      retainForSession?: boolean;
+      controls?: RetainedDelivery["controls"];
     }
   | { kind: "clear"; pluginId?: string; sessionId?: string };
 
@@ -65,6 +67,7 @@ export type ComposerSuggestionMessage =
 export type ComposerSuggestionAnswer = {
   requestId: string;
   shown: boolean;
+  retained?: boolean;
   reason?: PluginComposerSuggestionRefusal;
 };
 
@@ -73,6 +76,7 @@ export type ComposerSuggestionRelayDependencies = {
   /** The session the shell shows, read from the plugin session snapshot. */
   getActiveSession: () => PluginActiveSession | null;
   canRestorePrediction?: () => Promise<boolean>;
+  bindRetained?: BindRetained;
   canSuggest?: (pluginId: string) => Promise<boolean>;
   /** How long the shell has to answer an offer; a slow window is no window. */
   answerTimeoutMs?: number;
@@ -95,6 +99,7 @@ type PendingOffer = {
   requestId: string;
   pluginId: string;
   sessionId: string;
+  retained?: RetainedDelivery;
   settle: (outcome: ComposerSuggestionOutcome) => void;
   timer: ReturnType<typeof setTimeout>;
 };
@@ -114,6 +119,7 @@ export function createComposerSuggestionRelay({
   getActiveSession,
   canRestorePrediction,
   canSuggest,
+  bindRetained,
   answerTimeoutMs = DEFAULT_ANSWER_TIMEOUT_MS,
   now = Date.now,
   log,
@@ -174,13 +180,15 @@ export function createComposerSuggestionRelay({
 
   const targets = createComposerTargets({
     active: getActiveSession,
+    bindRetained,
     latest: (id) => latestTurns.get(id)?.turnId,
     allowed: canSuggest ?? (async () => false),
     send, now, timeoutMs: answerTimeoutMs,
-    offer: (offer): Promise<ComposerSuggestionOutcome> => relay.offer(offer),
+    offer: (offer, retained): Promise<ComposerSuggestionOutcome> => relay.offer(offer, retained),
   });
   const relay = {
     targets,
+    regenerate: targets.regenerate,
     noteVisibleSession,
     predictionTarget,
     canRestorePrediction,
@@ -192,11 +200,11 @@ export function createComposerSuggestionRelay({
      * moment that is over, so it is refused here instead of arriving late in a
      * composer that belongs to the newer turn.
      */
-    offer(offer: ComposerSuggestionOffer): Promise<ComposerSuggestionOutcome> {
+    offer(offer: ComposerSuggestionOffer, retained?: RetainedDelivery): Promise<ComposerSuggestionOutcome> {
       const active = getActiveSession();
       const target = offer.ttlMs === null && offer.pluginId === "pi.tab-prediction" && offer.turnId
         ? predictionTarget(offer.sessionId, offer.turnId) : undefined;
-      if (offer.ttlMs === null ? !target : active?.sessionId !== offer.sessionId) {
+      if (offer.ttlMs === null ? !target : !retained && active?.sessionId !== offer.sessionId) {
         return Promise.resolve({ shown: false, reason: "session-not-visible" });
       }
       const newestTurn = latestTurns.get(offer.sessionId)?.turnId;
@@ -205,7 +213,7 @@ export function createComposerSuggestionRelay({
       }
       // The newer offer takes the session's single slot; the one still waiting
       // for an answer is told so instead of being left to time out.
-      targets.invalidate(undefined, offer.sessionId);
+      targets.invalidateProbes(undefined, offer.sessionId);
       preempt(offer.sessionId, "replaced");
       const requestId = randomUUID();
       return new Promise<ComposerSuggestionOutcome>((resolve) => {
@@ -226,6 +234,7 @@ export function createComposerSuggestionRelay({
           pluginId: offer.pluginId,
           sessionId: offer.sessionId,
           settle,
+          retained,
           timer,
         });
         send({
@@ -237,7 +246,9 @@ export function createComposerSuggestionRelay({
           ...(target?.modelKey ? { modelKey: target.modelKey } : {}),
           text: offer.text,
           ...(offer.probeId && offer.candidates ? { probeId: offer.probeId, candidates: offer.candidates } : {}),
-          expiresAt: offer.ttlMs === null ? null : now() + offer.ttlMs,
+          ...(retained && { retainForSession: true }),
+          ...(retained?.controls && { controls: retained.controls }),
+          expiresAt: offer.ttlMs === null ? null : Math.min(now() + offer.ttlMs, retained?.deadline ?? Infinity),
         });
       });
     },
@@ -250,9 +261,13 @@ export function createComposerSuggestionRelay({
     settle(reply: ComposerSuggestionAnswer): boolean {
       const offer = [...pending.values()].find((entry) => entry.requestId === reply.requestId);
       if (!offer) return targets.settle(reply.requestId, reply.shown);
+      const retained = offer.retained && reply.retained;
+      if (reply.shown || retained) {
+        targets.accepted(offer.sessionId, offer.requestId, offer.retained);
+      }
       answer(
         offer,
-        reply.shown ? { shown: true } : { shown: false, reason: reply.reason ?? "unsupported" },
+        reply.shown ? { shown: true } : { shown: false, reason: retained ? "session-not-visible" : reply.reason ?? "unsupported" },
       );
       return true;
     },

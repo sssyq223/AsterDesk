@@ -553,9 +553,12 @@ pi.composer.suggest(input: {
   shown: false;
   reason: "session-not-visible" | "draft-not-empty" | "stale-turn" | "replaced" | "unsupported"
 }>
-pi.composer.getSuggestionTarget(input: { sessionId: string; turnId: string }): Promise<string | null>
+pi.composer.getSuggestionTarget(input: {
+  sessionId: string; turnId: string; retainForSession?: boolean; replaceRequestId?: string
+}): Promise<string | null>
 pi.composer.suggestCandidates(input: {
   target: string; candidates: readonly string[]; ttlMs?: number
+  controls?: { navigate?: boolean; regenerate?: boolean }
 }): Promise<PluginComposerSuggestResult>
 pi.composer.clearSuggestion(input?: { sessionId?: string }): Promise<{ ok: true }>
 ```
@@ -565,15 +568,16 @@ before using candidate groups. Both calls require the effective grant. A probe
 returns an opaque target or null, never draft content. It needs a visible empty
 editor with no attachments, the latest known turn and an active project grant.
 It does not replace the displayed line. The latest target for each plugin is
-single-use and expires within 60 seconds. Recheck visibility, activation and
-turn when delivering. Typing even if erased, paste, composition, changing
-editors, plugin unload, clearing or replacing the suggestion invalidates it.
+single-use and expires within 60 seconds. The host rechecks authorization
+and turn at delivery. By default, the same editor must still be visible.
+Typing (even if erased), paste, composition, plugin unload, clearing or
+replacing the suggestion invalidates the target.
 
 Accept one to three nonblank strings. Normalize each as below, deduplicate in
 order and show one at a time. Up/Down and arrow buttons cycle multiple choices
-without extending their shared expiry. Tab takes just the selected line; Escape
-drops the entire group. The group is never persisted. Retained targets and
-regeneration are unsupported; do not advertise `composerSessionSuggestions`.
+without extending a temporary group's shared expiry. Tab takes just the
+selected line; Escape drops the entire group. Neither temporary nor retained
+groups are persisted.
 
 For regular plugins the host folds whitespace to one line, caps text at 200 Unicode characters,
 and clamps TTL to 1,000–600,000 ms (default 120,000 ms). The visible empty
@@ -584,9 +588,57 @@ within its normal height limit; overflow remains scrollable. The personal
 assistant shares its compact single-line minimum, padding, and height behavior
 between predictions and editable drafts. Keyboard guidance
 is retained for screen readers. Autocomplete and IME retain priority. Typing,
-attachments, session switches, new turns, expiry and plugin unload clear it.
+attachments, session switches, new turns, expiry and plugin unload clear
+ordinary suggestions.
 Only main-window IPC may register the visible composer or settle an offer;
 plugin panels and internal invoke/RACP do not get those entry points.
+
+#### Session-retained suggestions
+
+With `composer.suggest`, check `composerSessionSuggestions` before opting in
+at the probe, not at delivery. If absent or false, use ordinary groups when
+supported. For example, register the refresh handler once at plugin load and
+call `offer({ sessionId, turnId })` after a turn:
+
+```js
+async function offer({ sessionId, turnId, requestId }) {
+  const target = await pi.composer.getSuggestionTarget({
+    sessionId, turnId, retainForSession: true, replaceRequestId: requestId,
+  });
+  if (!target) return;
+  const candidates = await writeFollowUps(sessionId);
+  if (candidates.length) return pi.composer.suggestCandidates({
+    target, candidates, controls: { navigate: true, regenerate: true },
+  });
+}
+if ((await pi.app.getCapabilities?.())?.composerSessionSuggestions) {
+  pi.events.on("composer:suggestionRegenerate", offer);
+}
+```
+
+Only a visible, empty composer can issue this single-use target. Switching
+sessions within the same project does not cancel it. Deliver within 60 seconds
+of issuance. `ttlMs` limits delivery, not how long the renderer keeps a group.
+An inactive delivery returns `{ shown: false, reason: "session-not-visible" }`
+without touching the visible composer. Do not retry on activation. Returning
+to an eligible session restores the group and selected index.
+
+The renderer keeps groups for at most 64 sessions in memory only. A project
+or draft change, new turn, acceptance, dismissal, clear, plugin disable or
+unload, or reload invalidates the affected group. `clearSuggestion({ sessionId })`
+clears the caller's offers and pending targets for that session;
+`clearSuggestion()` clears them across all sessions for that plugin only.
+
+Both `controls` flags default to false. The shell renders the requested
+buttons in the left `composerControl` slot without a `renderer.extension`
+grant. `navigate` requests previous, accept and next (accept alone for one
+candidate). `regenerate` independently requests refresh. Only the offering
+plugin receives `composer:suggestionRegenerate` with `{ sessionId, turnId,
+requestId }`. Before generating, probe again with `retainForSession: true`
+and `replaceRequestId: requestId`. A stale ID yields `null`. Only successful
+delivery replaces the group; a failed refresh leaves it usable.
+
+#### Bundled Tab prediction
 
 The bundled `pi.tab-prediction` plugin and its predictions setting are both
 initially disabled. Enable the plugin, review its permissions, then enable
@@ -613,7 +665,7 @@ Reject malformed drafts, unexpected fields and unsafe text regardless of score.
 A registered provider request hook that leaves the payload untouched does not
 block prediction. Skip sampling after a replacement, in-place edit, handler
 failure or unverifiable payload. Never replay hooks for the prediction.
-Only this bundled predictor keeps one local line per session without a TTL.
+Only this bundled predictor persists one local line per session without a TTL.
 Switching before the reply or prediction completes does not cancel sampling
 for a turn bound to the desktop composer. Main checks the originating session,
 model and project; background results are saved without changing the active slot.
