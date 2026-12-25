@@ -35,7 +35,7 @@ type Props = {
  timestamp(value?: string): {dateTime: string; short: string; full: string} | null;
  loadAttachmentImage?(messageId: string, index: number): Promise<string>;
  readMessageChunk?(messageId: string, offset: number): Promise<{ text: string; nextOffset?: number }>;
- onSource(id: string): void; onSideAsk(id: string): void; onHistory(): void;
+ onSource(id: string): void; onSideAsk(id: string): void; onHistory(): void; onTurnHistory?(turnId: string): void;
  retryPending?: boolean; onRetryNow?: () => void;
  toolAction(name?: string): string; toolLabel(action: string, running: boolean): string;
 };
@@ -50,6 +50,7 @@ function createTranscriptInputs() {
   onSource: (id: string) => current.onSource(id),
   onSideAsk: (id: string) => current.onSideAsk(id),
   onHistory: () => current.onHistory(),
+  onTurnHistory: (turnId: string) => current.onTurnHistory?.(turnId),
   onRetryNow: () => current.onRetryNow?.(),
   loadAttachmentImage: (id: string, index: number) => current.loadAttachmentImage?.(id, index) ?? Promise.reject(new Error("Attachment reader unavailable")),
   readMessageChunk: (id: string, offset: number) => current.readMessageChunk?.(id, offset) ?? Promise.reject(new Error("Message reader unavailable")),
@@ -58,6 +59,7 @@ function createTranscriptInputs() {
   current = props;
   turnState = snapshotTranscriptValue(props.turnState, turnState);
   return { ...props, ...callbacks, groups: groups(props.groups, props.sessionKey), turnState,
+   onTurnHistory: props.onTurnHistory ? callbacks.onTurnHistory : undefined,
    onRetryNow: props.onRetryNow ? callbacks.onRetryNow : undefined,
    loadAttachmentImage: props.loadAttachmentImage ? callbacks.loadAttachmentImage : undefined,
    readMessageChunk: props.readMessageChunk ? callbacks.readMessageChunk : undefined };
@@ -183,14 +185,16 @@ function Activity({ items, liveThought, props, messages, active, live }: { items
   {!showThinking && preview ? <div className="tool-activity-thinking-inline" role="note">{preview}</div> : null}
  </ActivityGroupView>;
 }
-function Parts({ messages, props, active }: { messages: Message[]; props: Props; active: boolean }) {
- const parts = projectMobileActivityParts(messages, active);
+function Parts({ messages, props, active, individualTools }: { messages: Message[]; props: Props; active: boolean; individualTools?: boolean }) {
+ const parts = projectMobileActivityParts(messages, active, individualTools);
  return <>{parts.map((part, index) => part.kind === 'activity'
   ? <div className="turn-process-step" key={'activity-' + part.items[0].message.id}><Activity items={part.items} liveThought={part.liveThought} props={props} messages={messages} active={active} live={active && index === parts.length - 1} /></div>
-  : <div className="turn-process-step" key={part.message.id}><MessageView message={part.message} props={props} showMetadata={part.message.role === 'user'} /></div>)}</>;
+  : <div className="turn-process-step" key={part.message.id}>{part.kind === 'tool'
+    ? <ToolDetails message={part.message} props={props} />
+    : <MessageView message={part.message} props={props} showMetadata={part.message.role === 'user'} />}</div>)}</>;
 }
 const Turn = memo(function Turn({ group, latest, props }: { group: Group; latest: boolean; props: Props }) {
- const [open, setOpen] = useState(props.expandTools);
+ const [open, setOpen] = useState<boolean>();
  const active = latest && props.turnState.active && !props.turnState.standaloneCompaction;
  const observedSteps = useRef(0);
  if (active) observedSteps.current = Math.max(observedSteps.current, group.metrics.steps);
@@ -199,12 +203,22 @@ const Turn = memo(function Turn({ group, latest, props }: { group: Group; latest
  const concluded = !group.history?.partialAfter && !active && (!latest || props.turnState.standaloneCompaction || props.turnState.status === '已完成' || !props.turnState.status);
  let finalIndex = -1;
  if (concluded) for (let i = group.responses.length - 1; i >= 0; i--) if (!group.responses[i].parentToolCallId && group.responses[i].role === 'assistant' && group.responses[i].text) { finalIndex = i; break; }
+ const history = active ? undefined : group.history;
  // A later timeline record must stay after the reply it follows.
- if (finalIndex >= 0 && group.responses.slice(finalIndex + 1).some(message => message.role === 'compaction')) finalIndex = -1;
- const processOpen = active || finalIndex < 0 || open;
+ if (finalIndex >= 0 && group.responses.slice(finalIndex + 1).some(message => message.role === 'compaction' ||
+  (history && !message.parentToolCallId && (message.role === 'tool' || message.role === 'user')))) finalIndex = -1;
  const final = finalIndex >= 0 ? group.responses[finalIndex] : undefined;
  const parts = group.responses.flatMap((message, i) => i !== finalIndex ? [message]
   : message.thinking?.trim() ? [{...message, text:'', attachments:[]}] : []);
+ const pageTurnId = history?.partialBefore && props.hasMoreHistory && props.onTurnHistory ? history.turnId : undefined;
+ // A page containing only the answer has nothing to auto-expand. Leave the
+ // first tap available to request the missing steps even with expandTools on.
+ const defaultOpen = pageTurnId ? props.expandTools && parts.length > 0 : finalIndex < 0 || props.expandTools;
+ const processOpen = active || (open ?? defaultOpen);
+ function toggleProcess() {
+  setOpen(!processOpen);
+  if (!processOpen && pageTurnId && !props.loadingHistory) props.onTurnHistory?.(pageTurnId);
+ }
  const metadata = [...group.responses].reverse().find(m => !m.parentToolCallId && (m.modelId || m.providerId));
  const measured = latest && !props.turnState.standaloneCompaction && props.turnState.endedAt ? props.turnState.endedAt - props.turnState.startedAt : group.history?.durationMs ?? group.metrics.durationMs;
  // Match desktop waiting-row ownership: tool activity and streamed replies already
@@ -218,13 +232,19 @@ const Turn = memo(function Turn({ group, latest, props }: { group: Group; latest
  const showProviderWaiting = !toolActivity && !answering && !waitingReplaced;
  const partial = group.history?.partialBefore || group.history?.partialAfter;
  const loadedOnly = partial && group.history?.steps == null;
+ // An empty host list is authoritative. Older hosts only expose loaded tools.
+ const actions = history ? history.toolActions ?? parts.flatMap(message =>
+  message.role === 'tool' && !message.parentToolCallId ? [getToolAction(message.toolName)] : []) : [];
+ const actionSummary = [...new Set(actions)].map(action => props.toolLabel(action, false)).join('、');
  const historyHint = partial ? <span className="turn-history-hint"> · 部分历史</span> : null;
- const label = active ? <span className="tool-activity-label turn-process-label"><Clock state={props.turnState} />{stableSteps ? <><span className="transcript-meta-separator">·</span>{loadedOnly ? '已加载 ' : ''}{stableSteps} 个步骤</> : null}{historyHint}</span> : <span className="tool-activity-label turn-process-label"><SharedChatView kind="summary" elapsed={(!partial || group.history?.durationMs != null) && measured ? '用时' + elapsed(measured) : undefined} steps={stableSteps ? `${loadedOnly ? '已加载 ' : ''}${stableSteps} 个步骤` : loadedOnly ? '已加载的步骤' : undefined} />{historyHint}</span>;
+ const label = active ? <span className="tool-activity-label turn-process-label"><Clock state={props.turnState} />{stableSteps ? <><span className="transcript-meta-separator">·</span>{loadedOnly ? '已加载 ' : ''}{stableSteps} 个步骤</> : null}{historyHint}</span> : <span className="tool-activity-label turn-process-label"><SharedChatView kind="summary" elapsed={(!partial || group.history?.durationMs != null) && measured ? '用时' + elapsed(measured) : undefined} steps={stableSteps ? `${loadedOnly ? '已加载 ' : ''}${stableSteps} 个步骤` : loadedOnly ? '已加载的步骤' : undefined} />{historyHint}
+  {actionSummary && <span className="turn-history-actions">{actionSummary}</span>}
+ </span>;
  return <section className="turn-group">
   {group.request ? <MessageView message={group.request} props={props} /> : null}
   <div className="turn-response assistant-turn" data-turn-settled={!active ? 'true' : undefined}>
-   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0} showHeader={active || parts.length > 0 || !!measured || !!stableSteps || !!partial} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={() => setOpen(!open)} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.activity !== 'compaction' ? props.turnState.providerReconnect ? <ProviderReconnect state={props.turnState.providerReconnect} props={props} /> : props.turnState.providerWaiting && showProviderWaiting ? <ProviderWaiting since={props.turnState.providerWaiting.since} /> : props.turnState.providerWaiting ? undefined : props.turnState.status !== '正在工作' ? props.turnState.status : undefined : undefined} >
-    {processOpen ? <Parts messages={parts} props={props} active={active} /> : null}
+   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0 || !!pageTurnId} showHeader={active || parts.length > 0 || !!measured || !!stableSteps || !!partial || !!actionSummary} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={toggleProcess} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.activity !== 'compaction' ? props.turnState.providerReconnect ? <ProviderReconnect state={props.turnState.providerReconnect} props={props} /> : props.turnState.providerWaiting && showProviderWaiting ? <ProviderWaiting since={props.turnState.providerWaiting.since} /> : props.turnState.providerWaiting ? undefined : props.turnState.status !== '正在工作' ? props.turnState.status : undefined : undefined} >
+    {processOpen ? <Parts messages={parts} props={props} active={active} individualTools={!!actionSummary} /> : null}
    </TurnProcessView>
    {final ? <MessageView message={final} metadata={metadata} props={props} /> : null}
   </div>

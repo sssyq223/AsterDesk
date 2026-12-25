@@ -1,5 +1,5 @@
 export type HistoryMessage = { id: string; role: string; turnId?: string; historyTurnId?: string; status?: string; steering?: boolean; parentToolCallId?: string; toolCallId?: string };
-export type HistoryTurn<M> = { turnId: string; liveTurnId?: string; request?: M; partialBefore: boolean; partialAfter: boolean; steps?: number; durationMs?: number };
+export type HistoryTurn<M> = { turnId: string; liveTurnId?: string; request?: M; partialBefore: boolean; partialAfter: boolean; steps?: number; durationMs?: number; toolActions?: string[] };
 export type HistoryGroup<M> = { turnId?: string; request: M | null; responses: M[]; history?: HistoryTurn<M> };
 
 /** A transport page may begin inside a turn. Its header never becomes a page item. */

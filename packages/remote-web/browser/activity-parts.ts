@@ -4,9 +4,9 @@ export type ActivityMessage = { id: string; role: string; text?: string; thinkin
 export type MobileActivityItem<T> = { kind: "tool" | "thinking"; message: T };
 export type MobileActivityPart<T> =
  | { kind: "activity"; items: MobileActivityItem<T>[]; liveThought?: T }
- | { kind: "message"; message: T };
+ | { kind: "message" | "tool"; message: T };
 
-export function projectMobileActivityParts<T extends ActivityMessage>(messages: readonly T[], active: boolean): MobileActivityPart<T>[] {
+export function projectMobileActivityParts<T extends ActivityMessage>(messages: readonly T[], active: boolean, individualTools = false): MobileActivityPart<T>[] {
  const parts: MobileActivityPart<T>[] = [];
  let items: MobileActivityItem<T>[] = [];
  const flush = () => { if (items.length) { parts.push({kind:"activity",items}); items=[]; } };
@@ -14,6 +14,11 @@ export function projectMobileActivityParts<T extends ActivityMessage>(messages: 
   if (message.parentToolCallId) continue;
   if (message.role === "compaction") { flush(); parts.push({kind:"message",message}); continue; }
   if (message.role === "tool") {
+   // A settled history summary already owns the disclosure. Key each tool by
+   // its own message, not the first tool of a batch that can grow backwards.
+   if (individualTools && !isDelegationStartTool(message.toolName)) {
+    flush(); parts.push({kind:"tool",message}); continue;
+   }
    const previous = items.at(-1);
    // Parent workspace work and a delegate fan-out have distinct disclosures.
    if (previous?.kind === "tool" && isDelegationStartTool(previous.message.toolName) !== isDelegationStartTool(message.toolName)) flush();

@@ -41,6 +41,8 @@
 #chat .transcript-runtime-phase:empty {display:none}
 #chat .transcript-runtime-phase {font-size:13px;color:var(--muted)}
 #chat .turn-process-label .transcript-meta-separator {margin-inline:.2em}
+#chat .turn-process > .tool-activity-header:has(.turn-history-actions) {height:auto}
+#chat .turn-history-actions {display:block;white-space:normal;overflow-wrap:anywhere}
 #interactionStack .permission-card,#interactionStack .asktool-card {margin:0;width:100%;max-height:min(60dvh,580px);overflow:auto;background:var(--surface);border:1px solid var(--line);box-shadow:0 6px 24px #0000000a}
 #interactionStack .chat-action.chat-action-primary:not(:where(.asktool-card-compact *)) {background:var(--button);color:var(--button-text);padding:7px 13px;min-height:34px;border-radius:10px;font-size:13px}
 #interactionStack .asktool-option:not(:where(.asktool-card-compact *)) {display:flex;width:100%;padding:8px 12px;min-height:36px;border-radius:12px;background:var(--ds-bg-sidebar);text-align:left}
