@@ -3192,7 +3192,7 @@ pub fn configure_session_with_fast_mode(
     if changed == 0 {
         return Ok(None);
     }
-    Ok(get_session(db, id)?.map(|detail| detail.summary))
+    get_session_summary(db, id)
 }
 
 pub fn delete_session(db: &Database, id: &str) -> Result<bool> {
@@ -5280,6 +5280,12 @@ mod tests {
         assert_eq!(summary.title, session.title);
         assert!(get_session_summary(&db, "missing").unwrap().is_none());
         assert!(get_session(&db, &session.id).is_err());
+
+        // Switching models must not load history just to return the updated summary.
+        let switched = configure_session(&db, &session.id, "agent", None, Some("model-2"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(switched.model_id.as_deref(), Some("model-2"));
         std::fs::remove_dir(path).unwrap();
     }
 
