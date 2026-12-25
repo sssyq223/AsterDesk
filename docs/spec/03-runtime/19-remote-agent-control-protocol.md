@@ -773,7 +773,12 @@ revision of an active global entry. Archival changes status to `reference`.
 Assistant reset stays on desktop.
 
 Mobile can preview up to four recent settled first pages in connection-local
-memory while reattaching. Only the new snapshot and subscription establish
+memory while reattaching. Limit a preview to the last 50 messages and their
+associated turn headers, including live aliases. Start attachment before
+painting the cached preview. Apply active timing and waiting state together
+without an intermediate working render. In ordinary conversations, showing
+the loading disc must not reproject the transcript or move the visible row.
+Only the new snapshot and subscription establish
 active state, pending interactions and replay position.
 
 Request:

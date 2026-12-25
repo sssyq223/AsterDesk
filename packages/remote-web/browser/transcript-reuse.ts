@@ -57,7 +57,7 @@ export function createTranscriptGroupSnapshots() {
  };
 }
 
-/** Exclude only data already represented by the group/latest turn inputs. */
+/** Page status affects only the disclosure of a turn with a missing prefix. */
 export function sameTranscriptTurnProps<P extends { groups: TranscriptGroup[]; turnState: object }>(
  before: { group: TranscriptGroup; latest: boolean; props: P },
  after: { group: TranscriptGroup; latest: boolean; props: P },
@@ -66,5 +66,9 @@ export function sameTranscriptTurnProps<P extends { groups: TranscriptGroup[]; t
  if (after.latest && before.props.turnState !== after.props.turnState) return false;
  const keys = Object.keys(before.props) as (keyof P)[];
  if (keys.length !== Object.keys(after.props).length) return false;
- return keys.every(key => key === "groups" || key === "turnState" || Object.is(before.props[key], after.props[key]));
+ return keys.every(key => {
+  if (key === "groups" || key === "turnState" || key === "historyLoadError") return true;
+  if ((key === "loadingHistory" || key === "hasMoreHistory") && !after.group.history?.partialBefore) return true;
+  return Object.is(before.props[key], after.props[key]);
+ });
 }

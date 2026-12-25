@@ -900,7 +900,7 @@ function renderTranscript(previewMessage=null){
   metrics:personalAssistant?{steps:0,durationMs:0}:mobileGroupMetrics(group,turnState.active&&index===grouped.length-1)
  }));
  const assistantAccess=personalAssistant&&connectionReady?assistantChatAccess():undefined;
- AsterDeskSidebar.renderTranscript(chat,{sessionKey:currentSession,renderRevision:JSON.stringify([new Date().toDateString(),models.map(model=>[model.providerId,model.modelId,model.label])]),groups,personalAssistant,assistantAccess,turnState,expandTools:mobilePreferences.expandTools,showThinking:mobilePreferences.showThinking===true,hasMoreHistory,loadingHistory,historyLoadError:historyPaging.error,
+ historyPaging.showLoading=AsterDeskSidebar.renderTranscript(chat,{sessionKey:currentSession,renderRevision:JSON.stringify([new Date().toDateString(),models.map(model=>[model.providerId,model.modelId,model.label])]),groups,personalAssistant,assistantAccess,turnState,expandTools:mobilePreferences.expandTools,showThinking:mobilePreferences.showThinking===true,hasMoreHistory,loadingHistory,historyLoadError:historyPaging.error,
  displayText:displayMessageText,modelLabel:messageModelLabel,timestamp:formatMessageTimestamp,
  loadAttachmentImage:loadMobileAttachmentImage,toolAction:AsterDeskSidebar.getToolAction,toolLabel:toolActionLabel,onHistory:()=>void loadOlderHistory(),
  onTurnHistory:turnId=>{if(historyTurns.get(turnId)?.partialBefore){releaseSubmittedReading();void loadOlderHistory(turnId)}},onSideAsk:openSideAskForMessage,
@@ -985,7 +985,13 @@ async function loadOlderHistory(expandedTurnId){
   const paging=historyPaging;paging.error=false;paging.inputUntil=0;
   paging.requestSocket=socket;
   const isCurrent=()=>sessionId===currentSession&&selection===sessionSelection&&socket===ws;
-  const reading=captureHistoryReading(),openingInput=reading.input;loadingHistory=true;renderTranscript();restoreHistoryReading(reading,isCurrent);
+  const openingInput=paging.readingRevision||0;
+  loadingHistory=true;
+  if(paging.showLoading)paging.showLoading();
+  else{
+    // The assistant loading row occupies real space and needs an anchor.
+    const reading=captureHistoryReading();renderTranscript();restoreHistoryReading(reading,isCurrent);
+  }
   try{
     const requestedCursor=historyCursor;
     const page=await call('session/history',{sessionId,projection:'messages',...(requestedCursor?{beforeCursor:requestedCursor}:oldestItemId?{beforeItemId:oldestItemId}:{}),limit:100});
@@ -1262,7 +1268,9 @@ let serverClockOffset=0;
 function serverNow(){return Date.now()+serverClockOffset}
 function applyServerTime(pong,sentAt,receivedAt){const server=Date.parse(pong?.serverTime);if(!Number.isFinite(server)||!Number.isFinite(sentAt)||!Number.isFinite(receivedAt))return;serverClockOffset=server-(sentAt+receivedAt)/2}
 function updateElapsed(){AsterDeskSidebar.updateTranscriptClock(serverNow());syncHeaderState()}
-function startTimer(startedAt,status='正在工作',activity='turn'){globalThis.__asterdeskMobileDiagnostics?.record('timer-start',{sessionId:currentSession,turnId:activeTurnId,previousStartedAt:turnState.startedAt,startedAt:startedAt||serverNow(),phase:activity});turnState={active:true,startedAt:startedAt||serverNow(),endedAt:0,visibleEndedAt:0,standaloneCompaction:activity==='compaction'&&!activeTurnId,status,activity};clearInterval(timerHandle);renderTranscript();renderComposerControls()}
+function startTimer(startedAt,status='正在工作',activity='turn',render=true){globalThis.__asterdeskMobileDiagnostics?.record('timer-start',{sessionId:currentSession,turnId:activeTurnId,previousStartedAt:turnState.startedAt,startedAt:startedAt||serverNow(),phase:activity});turnState={active:true,startedAt:startedAt||serverNow(),endedAt:0,visibleEndedAt:0,standaloneCompaction:activity==='compaction'&&!activeTurnId,status,activity};clearInterval(timerHandle);
+ if(render){renderTranscript();renderComposerControls()}
+}
 function finishTimer(label,endedAt,activity=turnState.activity||'turn'){globalThis.__asterdeskMobileDiagnostics?.record('timer-finish',{sessionId:currentSession,turnId:activeTurnId,startedAt:turnState.startedAt,endedAt:turnState.visibleEndedAt||endedAt||serverNow(),phase:activity});turnState.providerReconnect=undefined;turnState.providerWaiting=undefined;turnState.active=false;turnState.endedAt=turnState.visibleEndedAt||endedAt||serverNow();turnState.status=label;turnState.activity=activity;if(activity!=='compaction')activeTurnId=null;clearInterval(timerHandle);renderTranscript();renderComposerControls();if(currentSessionMeta?.id)void flushPendingSessionConfiguration(currentSessionMeta.id)}
 function positionCompactionMessages(messages){
  const ids=new Set(messages.filter(message=>message.role!=='compaction').map(message=>message.id)),boundaries=new Map();
@@ -1762,10 +1770,35 @@ function rememberViewedHistory(socket){
  if(!socket||!currentSession||!transcript.size)return;
  let cache=recentHistory.get(socket);
  if(!cache){cache=new Map();recentHistory.set(socket,cache)}
- const messages=[...transcript.values()].slice(-HISTORY_PREVIEW_LIMIT).map(message=>({...message}));
+ const messages=[];
+ let skip=transcript.size-HISTORY_PREVIEW_LIMIT;
+ for(const message of transcript.values())if(skip--<=0)messages.push({...message});
+ const ids=new Set(messages.map(message=>message.id)),turns=new Set();
+ for(const message of messages){
+  if(message.turnId)turns.add(message.turnId);
+  if(message.historyTurnId)turns.add(message.historyTurnId);
+ }
+ const headers=[];
+ for(const header of historyTurns.values()){
+  if(turns.has(header.turnId)||turns.has(header.liveTurnId)||ids.has(header.request?.id))
+   headers.push({...header,request:header.request?{...header.request}:undefined});
+ }
  cache.delete(currentSession);
- cache.set(currentSession,{assistant:currentSessionMeta?.personalAssistant,messages,hasMore:hasMoreHistory||transcript.size>HISTORY_PREVIEW_LIMIT,historyTurns:[...historyTurns.values()].map(header=>({...header,request:header.request?{...header.request}:undefined}))});
+ cache.set(currentSession,{assistant:currentSessionMeta?.personalAssistant,messages,hasMore:hasMoreHistory||transcript.size>HISTORY_PREVIEW_LIMIT,historyTurns:headers});
  if(cache.size>4)cache.delete(cache.keys().next().value);
+}
+// Start the network request first, but keep the preview synchronous and
+// observe both failures even if rendering throws before the reply arrives.
+async function paintSelectionPreview(session,socket,options,chat){
+  const preview=recentHistory.get(socket)?.get(session.id);
+  if(options.initialMessage){upsertMessage(options.initialMessage);renderTranscript()}
+  else if(preview&&preview.assistant===session.personalAssistant){
+    historyTurns=new Map((preview.historyTurns||[]).filter(header=>header?.turnId).map(header=>[header.turnId,{...header,request:header.request?{...header.request}:undefined}]));
+    transcript=mergeTranscriptHistory(preview.messages||[],[],Boolean(preview.hasMore));
+    historyPreviewSocket=socket;renderTranscript();scrollToLatest();
+    globalThis.__asterdeskMobileDiagnostics?.record('history-preview',{sessionId:session.id});
+  }
+  else{chat.className='thread-content timeline placeholder';chat.textContent='正在加载历史对话…'}
 }
 async function loadSelectedSession(session,element,options={}){
   const loadStarted=Date.now();globalThis.__asterdeskMobileDiagnostics?.record('load-start',{sessionId:session.id});
@@ -1792,18 +1825,12 @@ async function loadSelectedSession(session,element,options={}){
   applyDraft(loadDraft(session.id));
   pendingInteractions=pendingInteractions.filter(item=>item.request.sessionId!==session.id);
   renderInteractions();
-  const preview=recentHistory.get(socket)?.get(session.id);
-  if(options.initialMessage){upsertMessage(options.initialMessage);renderTranscript()}
-  else if(preview&&preview.assistant===session.personalAssistant){
-    historyTurns=new Map((preview.historyTurns||[]).filter(header=>header?.turnId).map(header=>[header.turnId,{...header,request:header.request?{...header.request}:undefined}]));
-    transcript=mergeTranscriptHistory(preview.messages||[],[],Boolean(preview.hasMore));
-    historyPreviewSocket=socket;renderTranscript();scrollToLatest();
-    globalThis.__asterdeskMobileDiagnostics?.record('history-preview',{sessionId:session.id});
-  }
-  else{chat.className='thread-content timeline placeholder';chat.textContent='正在加载历史对话…'}
   $('#composer').hidden=true;
   try{
-    const attached=await rpc(socket,'session/attach',{sessionId:session.id,includeSnapshot:true,deferContextUsage:true});
+    const [attached]=await Promise.all([
+      rpc(socket,'session/attach',{sessionId:session.id,includeSnapshot:true,deferContextUsage:true}),
+      paintSelectionPreview(session,socket,options,chat),
+    ]);
     globalThis.__asterdeskMobileDiagnostics?.record('attach-end',{sessionId:session.id,durationMs:Date.now()-loadStarted,outcome:isCurrent()?'current':'stale'});
     if(!isCurrent())return;
     historyPreviewSocket=socket;const {snapshot}=applySelectedSnapshot(attached,false,options.initialMessage);
@@ -1866,7 +1893,7 @@ function applySelectedSnapshot(attached,preserveHistory=false,initialMessage=nul
  if((active&&['running','waiting_approval','waiting_input'].includes(active.status))||attached.session?.status==='running'||foregroundItems.length){
   const startedAt=Date.parse(active?.startedAt)||Math.min(...foregroundItems.map(item=>Date.parse(item.createdAt)).filter(Number.isFinite));
   if(activeCompaction)recordCompaction({occurredAt:activeCompaction.createdAt,turnId:activeCompaction.turnId,sequence:activeCompaction.id},activeCompaction.content);
-  startTimer(Number.isFinite(startedAt)?startedAt:previousTurn===activeTurnId&&previousStartedAt?previousStartedAt:Date.now(),activeCompaction?'正在压缩上下文…':'正在工作',activeCompaction?'compaction':'turn');
+  startTimer(Number.isFinite(startedAt)?startedAt:previousTurn===activeTurnId&&previousStartedAt?previousStartedAt:Date.now(),activeCompaction?'正在压缩上下文…':'正在工作',activeCompaction?'compaction':'turn',false);
   if(activeCompaction)turnState.compactionStartedAt=Date.parse(activeCompaction.createdAt)||turnState.startedAt;
   turnState.providerReconnect=snapshot.providerReconnect;turnState.providerWaiting=snapshot.providerWaiting;
   if(turnState.providerReconnect||turnState.providerWaiting)turnState.visibleEndedAt=0;

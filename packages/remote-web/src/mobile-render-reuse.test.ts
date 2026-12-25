@@ -168,9 +168,23 @@ describe("public mobile transcript rendering", () => {
   expect(html.indexOf('data-message-id="answer-old"')).toBeLessThan(html.indexOf('data-message-id="request-live"'));
  });
 
+ it('keeps 100 unchanged turns memoized during paging and refreshes the partial disclosure guard', () => {
+  const element = root(), input = props(Array.from({ length: 101 }, (_, i) => group(String(i))));
+  input.groups[0].history = { turnId: '0', partialBefore: true, partialAfter: false };
+  input.onTurnHistory = vi.fn();
+  renderTranscript(element, input);
+  let prior = turns(element);
+  for (const state of [{ loadingHistory: true }, { loadingHistory: false, historyLoadError: true }, { hasMoreHistory: false }]) {
+   renderTranscript(element, { ...input, ...state });
+   const next = turns(element);
+   expect(next.flatMap((turn, i) => sameTranscriptTurnProps(prior[i].props, turn.props) ? [] : [i])).toEqual([0]);
+   prior = next;
+  }
+ });
+
  it.each<Partial<Props>>([
-  { expandTools: true }, { showThinking: true }, { hasMoreHistory: false }, { loadingHistory: true },
-  { historyLoadError: true }, { compactMessages: true }, { retryPending: true }, { renderRevision: 1 },
+  { expandTools: true }, { showThinking: true },
+  { compactMessages: true }, { retryPending: true }, { renderRevision: 1 },
   { displayText: message => `Updated ${message.text}` }, { modelLabel: () => "Updated model" },
   { timestamp: () => ({ dateTime: "2026-12-23", short: "Updated time", full: "Updated timestamp" }) },
   { readMessageChunk: undefined }, { loadAttachmentImage: undefined }, { onRetryNow: undefined },

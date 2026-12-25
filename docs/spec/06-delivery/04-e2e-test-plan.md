@@ -18438,6 +18438,10 @@ This scenario requires a dedicated test provider and microphone-capable environm
 
 ### Mobile history and pull gestures
 
+- Open a long waiting-input turn, switch away and back. Check one complete
+  snapshot render, a bounded preview after the attach request and no leftover
+  headers from older pages. While the next page is in flight, verify that
+  the ordinary loading disc does not cause a full transcript render.
 - Start with 254 persisted steps, observe 106 more live tools, then recover
   twice with an answer-only tail reporting 360 steps. Verify 360, not 466,
   retained tool details, and that new and parallel work still counts.

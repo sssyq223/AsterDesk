@@ -37,6 +37,9 @@ export async function checkMobileHistory({call,evaluate,html,directory,settle}) 
       }
       return {};
     };
+    const originalRender=renderTranscript;
+    const commits=[];
+    renderTranscript=(...args)=>{commits.push([currentSession,turnState.status]);return originalRender(...args)};
     window.historyFixtureReady=true;
   `;
   const file=join(directory,'history.html');
@@ -68,9 +71,11 @@ export async function checkMobileHistory({call,evaluate,html,directory,settle}) 
     for(let y=131;y<=160;y++)blocked=touch('touchmove',y)||blocked;
     touch('touchend',160);return blocked;
   })()`);
+  await evaluate('commits.length=0');
   assert.ok(await pull(),'slow pulls at the physical top must not drag the page');
   await settle();
   assert.equal(await evaluate('historyCalls.length'),1);
+  const pagingCommits=await evaluate('commits.length');
   assert.deepEqual(await evaluate('historyCalls[0]'),{sessionId:'history-fixture',projection:'messages',beforeCursor:'page:320',limit:100});
   assert.ok(Math.abs(await anchor()-before)<=1,'loading indicator preserves the reading row');
   assert.ok(await evaluate("!!document.querySelector('#chat .history-header .history-spinner')"),'the top header shows only a loading spinner');
@@ -226,4 +231,33 @@ export async function checkMobileHistory({call,evaluate,html,directory,settle}) 
   assert.match(await steps(),/363/,'a concurrent tool outside the persisted tail remains live');
   assert.ok(await evaluate("!transcript.get('parallel').historyTurnId&&!transcript.has('stale')"));
   console.log(JSON.stringify({recoveredStepCount:true}));
+  const switchStats=await evaluate(`(async()=>{
+    const busy={...session,id:'busy',status:'running'};
+    const select=rpc;const order=[];
+    rpc=async(socket,method,input={})=>{
+      if(method==='session/attach'&&input.sessionId===busy.id){
+        order.push('attach');
+        return {session:busy,snapshot:{activeTurn:{id:'long-turn',status:'waiting_input',startedAt:'2026-12-23T10:00:00Z'},
+          items:Array.from({length:80},(_,i)=>message(i)),historyTurns:[header]}};
+      }
+      return select(socket,method,input);
+    };
+    commits.length=0;
+    await selectSession(busy);
+    const first=commits.slice();
+    for(let i=0;i<200;i++)historyTurns.set('unused-'+i,{turnId:'unused-'+i});
+    await selectSession(session);
+    const kept=recentHistory.get(ws).get(busy.id).historyTurns.map(t=>t.turnId);
+    order.length=0;
+    const draw=renderTranscript;
+    renderTranscript=(...args)=>{order.push('paint');return draw(...args)};
+    await selectSession(busy);
+    renderTranscript=draw;rpc=select;
+    return {first,kept:kept.slice(0,3),count:kept.length,order};
+  })()`);
+  console.log(JSON.stringify({pagingCommits,...switchStats}));
+  assert.equal(pagingCommits,0,'the loading disc does not project the full transcript');
+  assert.deepEqual(switchStats.first,[['busy','等待输入']],'commit only the authoritative state');
+  assert.deepEqual(switchStats.kept,['long-turn']);assert.equal(switchStats.count,1);
+  assert.deepEqual(switchStats.order,['attach','paint','paint'],'attach starts before preview and final snapshot');
 }
