@@ -55,14 +55,17 @@ describe("mobile session order", () => {
 
   it.each(["lan", "relay"] as const)("uses the stable sorter in the %s catalog refresh while retaining live activity", async mode => {
     const script = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1", mode }).match(/<script>([\s\S]*)<\/script>/)![1];
+    const previews = script.slice(script.indexOf("const recentHistory="), script.indexOf("const eventDelivery="));
     const refresh = script.slice(script.indexOf("async function refresh(){"), script.indexOf("async function createSession(){"));
     const order = new SessionOrder();
-    const run = new Function("AsterDeskSidebar", `let sessions=[],projects=[],models=[],ws={},catalogRefreshSequence=0,activityVersion=0,activityUpdates=new Map(),appearanceSnapshot,sidebarSnapshot,currentSession=null;let records=[];const applyAppearanceTokens=()=>{},renderProjectSelect=()=>{},renderProjects=()=>{},renderComposerControls=()=>{};const call=async method=>method==='session/list'?{sessions:records}:{projects:[],models:[]};${refresh};return {async refresh(next){records=next;await refresh();return sessions}};`)({ orderSessions: (records: Parameters<SessionOrder["sort"]>[0]) => order.sort(records) });
+    const run = new Function("AsterDeskSidebar", `let sessions=[],projects=[],models=[],ws={},catalogRefreshSequence=0,activityVersion=0,activityUpdates=new Map(),appearanceSnapshot,sidebarSnapshot,currentSession=null;let records=[];const applyAppearanceTokens=()=>{},renderProjectSelect=()=>{},renderProjects=()=>{},renderComposerControls=()=>{};const call=async method=>method==='session/list'?{sessions:records}:{projects:[],models:[]};${previews};${refresh};const cache=new Map();recentHistory.set(ws,cache);return {cache,async refresh(next){records=next;await refresh();return sessions}};`)({ orderSessions: (records: Parameters<SessionOrder["sort"]>[0]) => order.sort(records) });
     const a = session("a", 1), b = session("b", 2);
     expect(ids(await run.refresh([a, b]))).toEqual(["b", "a"]);
+    run.cache.set("a", {}); run.cache.set("removed", {});
     const updated = await run.refresh([{ ...a, updatedAt: at(9), activity: { kind: "assistant", text: "new preview" } }, b]);
     expect(ids(updated)).toEqual(["b", "a"]);
     expect(updated[1].activity.text).toBe("new preview");
+    expect([...run.cache.keys()]).toEqual(["a"]);
     expect(ids(await run.refresh([{ ...a, lastTurnStartedAt: at(10) }, b]))).toEqual(["a", "b"]);
   });
 });

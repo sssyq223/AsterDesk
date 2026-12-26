@@ -140,6 +140,7 @@ export function connectionHarness(options: { mode?: "lan" | "relay"; view?: stri
     let rpcId=1,ws=null,reconnectTimer=null,connectionReady=false,hasConnected=connected,pairingBusy=false;
     let currentView=view,currentSession='s',currentSessionMeta={id:'s'},sessionSelection=0,hostSubscription=null,currentSubscription=null;
     let serverCapabilities={},relayPair={pairId:'pair'},relayKey={},pendingAttachments=[{id:'file'}],pendingInteractions=[{id:'approval'}];
+    const recentHistory=new WeakMap();let historyPreviewSocket=null;
     const pending=new Map(),eventDelivery={timer:null,subscriptions:new Map(),cursors:new Map(),count:0};
     const loadRelayPair=()=>relayPair,relayAesKey=async()=>({}),b64ToBytes=()=>[],decryptRelayFrame=async frame=>frame;
     const setStatus=(label)=>{query('#status').textContent=label},renderDisconnectedHome=()=>{};

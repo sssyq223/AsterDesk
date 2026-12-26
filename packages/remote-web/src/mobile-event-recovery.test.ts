@@ -7,7 +7,7 @@ function section(start:string,end:string){const a=source.indexOf(start),b=source
 function deliveryHarness(failures=0, ack?: (params: Record<string, unknown>) => Promise<unknown>, failureCode?: number){
  const calls:any[]=[],handled:any[]=[],recover=vi.fn();
  const api=new Function("calls","handled","recover","failures","ack","failureCode",`
- let ws={readyState:1},currentSubscription='session-sub',hostSubscription='host-sub';const WebSocket={OPEN:1};
+ let ws={readyState:1},currentSession=null,currentSubscription='session-sub',hostSubscription='host-sub';const WebSocket={OPEN:1};
  const rpc=async(socket,method,params)=>{calls.push({method,params});if(method==='events/ack'&&failures-->0)throw Object.assign(Error('ack unavailable'),{code:failureCode});return ack?ack(params):{}},subscribeHost=async()=>{calls.push({method:'host-resubscribe'})};
  const reconcileSelectedSession=recover,handleSessionEvent=event=>handled.push(event);
  ${section('const recentHistory=','function handleSessionEvent(')}
@@ -62,9 +62,15 @@ describe('mobile event delivery recovery',()=>{
    expect(warn).toHaveBeenCalled();
   }finally{warn.mockRestore()}
  });
- it('invalidates only the preview affected by a session update',()=>{
+ it.each(['session.activity','session.changed','item.delta','turn.started','turn.completed'])('keeps previews during %s',kind=>{
   const api=deliveryHarness();
-  api.receive({method:'session/event',params:{scope:'session',sessionId:'s',kind:'item.delta'}});
+  api.receive({method:'session/event',params:{scope:kind.startsWith('session.')?'host':'session',sessionId:'s',kind}});
+  expect([...api.cache.keys()]).toEqual(['s','other']);
+  expect(api.handled).toHaveLength(1);
+ });
+ it.each(['session.archived','session.deleted','session.created'])('discards only the affected preview on %s',kind=>{
+  const api=deliveryHarness();
+  api.receive({method:'session/event',params:{scope:'session',sessionId:'s',kind}});
   expect([...api.cache.keys()]).toEqual(['other']);
  });
  it('acknowledges over 1000 durable events in batches for both streams',async()=>{
