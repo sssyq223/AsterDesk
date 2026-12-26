@@ -48,7 +48,8 @@ safe snapshot exists. The public excerpt and composer APIs remain unchanged.
 A visibility check at completion discarded valid work on tab switches. Bind the
 newest desktop turn to its registered composer instead. Main checks the source
 session via summary-only reads before sampling and delivery, even when another
-project is frontmost. Never expose background session reads through the SDK.
+project is frontmost. The suggestion and excerpt grants never authorize background reads.
+[Full history](plugin-session-history.md) requires separate consent.
 Only a live matching composer may show a line; otherwise save it for authorized
 restoration. This avoids retrying a potentially billable request on return.
 

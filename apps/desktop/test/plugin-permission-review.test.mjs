@@ -14,6 +14,9 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { transformWithEsbuild } from "vite";
 import * as shared from "@asterdesk/shared";
+import * as sdk from "@asterdesk/plugin-sdk";
+import { catalogs } from "@asterdesk/i18n";
+import { PERMISSION_RISK } from "../src/features/plugins/model.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = join(here, "..");
@@ -41,6 +44,7 @@ const dependencies = {
   "../plugin-composer-transforms": await import("../electron/main/plugin-composer-transforms.ts"),
   electron: { dialog: {} },
   "@asterdesk/shared": shared,
+  "@asterdesk/plugin-sdk": sdk,
   "../../shared/live-voice-plugin": await import("../electron/shared/live-voice-plugin.ts"),
   "@asterdesk/plugin-devkit": {},
   "../browser-host": { BROWSER_PLUGIN_ID: "pi.browser" },
@@ -56,8 +60,8 @@ new Function("require", "module", "exports", ipcCode)((name) => {
 function legacyPluginFixture(t) {
   const path = mkdtempSync(join(tmpdir(), "asterdesk-plugin-identity-"));
   const legacyId = "legacy-plugin";
-  const writeManifest = (id) => writeFileSync(join(path, "manifest.json"), JSON.stringify({
-    schemaVersion: 1, id, name: "Legacy Plugin", version: "1.0.0", main: "main.js",
+  const writeManifest = (id, permissions = []) => writeFileSync(join(path, "manifest.json"), JSON.stringify({
+    schemaVersion: 1, id, name: "Legacy Plugin", version: "1.0.0", main: "main.js", permissions,
   }));
   writeManifest(legacyId);
   writeFileSync(join(path, "main.js"), "module.exports = {};");
@@ -94,6 +98,32 @@ function legacyPluginFixture(t) {
   });
   return { runtime, row, reloads, writeManifest, invoke: (key, arg) => handlers.get(shared.IPC.invoke[key])(arg) };
 }
+
+const historyGrants = ["session.read.history", "session.update.all", "session.delete.all"];
+
+test("history grants have high-risk labels and explanations distinct from visible excerpts", () => {
+  for (const key of historyGrants) {
+    assert.ok(sdk.PLUGIN_PERMISSIONS.includes(key));
+    assert.equal(PERMISSION_RISK[key], "high");
+    for (const [locale, { plugins }] of Object.entries(catalogs)) {
+      for (const copy of [plugins.permissions, plugins.permissionHelp]) {
+        assert.ok(copy[key]?.trim(), locale + " " + key);
+        assert.notEqual(copy[key], copy["session.read.all"]);
+      }
+    }
+  }
+});
+
+test("enabling a legacy plugin with new history declarations keeps the prior grants until review", async (t) => {
+  const { runtime, row, writeManifest, invoke } = legacyPluginFixture(t);
+  row.permissions = ["session.read.all", "session.read.own", "session.update.own", "session.delete.own"];
+  writeManifest(row.id, [...row.permissions, ...historyGrants]);
+  await invoke("pluginEnable", row.id);
+  assert.deepEqual(runtime.getLoaded(row.id).permissions, new Set(row.permissions));
+  const { review } = await invoke("pluginReload", row.id);
+  assert.deepEqual(new Set(review.addedPermissions), new Set(historyGrants));
+  assert.deepEqual(runtime.getLoaded(row.id).permissions, new Set(row.permissions));
+});
 
 test("a registered legacy development plugin activates and reloads with its exact identity", async (t) => {
   const { runtime, row, reloads, writeManifest, invoke } = legacyPluginFixture(t);
@@ -166,9 +196,8 @@ test("the template scaffold writes files and then asks the same question", () =>
 
 test("an approved load registers the folder with exactly what was accepted", () => {
   const loader = slice(pluginIpcSrc, "const loadDevPlugin = async (", "/** A development plugin folder as a review");
-  // Registry row first (it rewrites the declaration), then the load, then the
-  // watch whose ceiling is the approval.
-  assert.match(loader, /host\.call<\{ plugin: any \}>\("plugins\.loadDev", \{ path \}\)/);
+  // The persisted row and the hot reload watcher must use the same approval.
+  assert.match(loader, /"plugins\.loadDev", \{ path, grantedPermissions \}/);
   assert.match(loader, /await plugins\.loadFromPath\(path, grantedPermissions, \{ development: true, legacyRegisteredId \}\)/);
   assert.match(loader, /if \(loaded\.plugin\?\.id\) plugins\.watchDevPlugin\(loaded\.plugin\.id\)/);
   assert.ok(

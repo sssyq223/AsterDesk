@@ -604,6 +604,16 @@ export type MemoryCandidate = {
   updatedAt: number;
   resolvedAt?: number;
 };
+
+export type SessionsChangedEvent = {
+  reason?: string;
+  pluginId?: string;
+  sessionId?: string;
+  projectPath?: string | null;
+  selectSessionId?: string;
+  sessionArchive?: { sessionId: string; archived: boolean };
+};
+
 export const api = {
   onAssistantReminderDelivered: (listener: (value: { sessionId: string; message: import("@asterdesk/shared").UiMessage }) => void) => window.piDesktop?.on(IPC.event.assistantReminderDelivered, value => listener(value as { sessionId: string; message: import("@asterdesk/shared").UiMessage })) ?? (() => undefined),
   onAssistantTasksChanged: (listener: () => void) => window.piDesktop?.on(IPC.event.assistantTasksChanged, () => listener()) ?? (() => undefined),
@@ -1692,25 +1702,10 @@ export const api = {
   /** Close and drop a paired host by its stable routing key. */
   removeRemoteHost: (hostKey: string) =>
     invoke<{ ok: true }>(IPC.invoke.remoteHostRemove, { hostKey }),
-  onSessionsChanged: (
-    listener: (event: {
-      reason?: string;
-      pluginId?: string;
-      projectPath?: string | null;
-      selectSessionId?: string;
-      sessionArchive?: { sessionId: string; archived: boolean };
-    }) => void,
-  ) => {
+  onSessionsChanged: (listener: (event: SessionsChangedEvent) => void) => {
     if (!window.piDesktop?.on) return () => undefined;
     return window.piDesktop.on(IPC.event.sessionsChanged, (payload) =>
-      listener(
-        (payload ?? {}) as {
-          reason?: string;
-          pluginId?: string;
-          projectPath?: string | null;
-          selectSessionId?: string;
-        },
-      ),
+      listener((payload ?? {}) as SessionsChangedEvent),
     );
   },
   onNotificationActivated: (

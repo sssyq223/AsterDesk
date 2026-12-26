@@ -6,6 +6,7 @@ import { useAppStore } from "../../stores/app-store";
 import {
   RISK_LABEL_KEYS,
   RISK_TIERS,
+  SESSION_HISTORY_RISK,
   TEMPLATE_IDS,
   permissionLabel,
   permissionRisk,
@@ -40,7 +41,12 @@ export function PluginDialogs({
     <>
     {pendingReview ? (
         <div className="plugins-modal-backdrop" role="presentation">
-          <div
+          <form
+            key={JSON.stringify([pendingReview.id, pendingReview.version, pendingReview.permissions])}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void confirmReview();
+            }}
             className="plugins-modal"
             role="dialog"
             aria-modal="true"
@@ -77,25 +83,30 @@ export function PluginDialogs({
             </div>
 
             <div className="plugins-modal-actions">
-              <Button variant="secondary" onClick={() => setPendingReview(null)}>
+              <Button type="button" variant="secondary" onClick={() => setPendingReview(null)}>
                 {t("plugins.cancel")}
               </Button>
               <Button
                 variant="primary"
                 disabled={busyId === pendingReview.id}
-                onClick={() => void confirmReview()}
+                type="submit"
               >
                 {busyId === pendingReview.id
                   ? t("plugins.devReviewLoading")
                   : t("plugins.devReviewAccept")}
               </Button>
             </div>
-          </div>
+          </form>
         </div>
     ) : null}
     {pendingInstall ? (
         <div className="plugins-modal-backdrop" role="presentation">
-          <div
+          <form
+            key={JSON.stringify([pendingInstall.id, pendingInstall.version, pendingInstall.permissions])}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void confirmInstall();
+            }}
             className="plugins-modal"
             role="dialog"
             aria-modal="true"
@@ -143,20 +154,20 @@ export function PluginDialogs({
             </div>
 
             <div className="plugins-modal-actions">
-              <Button variant="secondary" onClick={() => setPendingInstall(null)}>
+              <Button type="button" variant="secondary" onClick={() => setPendingInstall(null)}>
                 {t("plugins.cancel")}
               </Button>
               <Button
                 variant="primary"
                 disabled={busyId === pendingInstall.id}
-                onClick={() => void confirmInstall()}
+                type="submit"
               >
                 {busyId === pendingInstall.id
                   ? t("plugins.installing")
                   : t("plugins.acceptInstall")}
               </Button>
             </div>
-          </div>
+          </form>
         </div>
     ) : null}
       {installJob ? (
@@ -299,6 +310,9 @@ function PermissionGroups({
             <ul className="plugins-perm-list is-plain">
               {scoped.map((permission) => (
                 <li key={permission}>
+                  {Object.hasOwn(SESSION_HISTORY_RISK, permission) ? (
+                    <input type="checkbox" required aria-label={permissionLabel(permission, t)} />
+                  ) : null}
                   <span className="plugins-perm-copy">
                     <strong>
                       {permissionLabel(permission, t)}

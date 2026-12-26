@@ -45,6 +45,9 @@ Provide a permission–capability–risk–default-policy reference table for re
 | `session.read` | high | `pi.session.getLlmContext` | Confirm at install | In-flight tool session only; compaction-aware projection (D019 / D336) |
 | `session.import` | high | `pi.session.import`, `pi.session.importBatch` | Confirm at install | Imports only into the calling plugin's declared session sources; bounded and rate-limited |
 | `session.observe` | medium | `session:turnStarted`, `session:userMessagePersisted` | Confirm at install | In-scope identifiers only, process only; no history, message text, or mutation rights. |
+| `session.read.history` | high | `pi.session.list`, `get`, `listMessages` | Explicit consent + global activation | Read full paginated desktop and plugin-imported history across projects; not `getActive` |
+| `session.update.all` | high | `pi.session.rename`, `appendMessage`, `replaceMessages` | Explicit consent + global activation | Rename, append or replace the entire transcript, including other plugins' imports |
+| `session.delete.all` | high | `pi.session.delete`, `deleteMessage`, `truncateFrom` | Explicit consent + global activation | Trash or purge a session, remove messages and replies, or discard a suffix |
 | `session.read.all` | high | `pi.session.getActive`, visible native `pi.session.listMessages` | Confirm at enable | Only the visible conversation in the plugin project scope; up to six text excerpts of 400 characters, no arbitrary history browsing |
 | `composer.transform` | medium | `contributes.composerTransforms`, `onComposerTransform` | Confirm at enable | Receives draft text and optional model key only on an explicit click. No send, history or attachment access. |
 | `composer.suggest` | medium | `pi.composer.suggest`, `getSuggestionTarget`, `suggestCandidates`, `clearSuggestion`, `composer:suggestionRegenerate` | Confirm at enable | Probe a visible empty editor and offer one line or up to three choices. [Session retention](03-plugin-api.md#session-retained-suggestions), shell controls and owner-only refresh need no additional grant. No draft read or automatic send. |
@@ -99,6 +102,11 @@ plugin, so it carries three bounds the other modes do not:
    `recursive: false` bounds one call and not a `glob` plus a loop.
 
 ## 3. Permission dependencies
+
+- [History, update and deletion](03-plugin-api.md#session-history-and-edits) are
+  independent. None implies another or grants visible-session discovery. Neither
+  a manifest declaration nor project-only activation suffices. Private, assistant
+  and native CLI sessions remain excluded even with all three grants.
 
 - `ui.panel` is required to load a panel entry
 - [Launcher triggers](03-plugin-api.md#launcher-triggers) use the existing
@@ -171,6 +179,9 @@ so "Modify the files it lists" is followed by the list.
 | `session.read` | Read the current conversation sent to the model | 读取当前发给模型的对话 |
 | `session.import` | Import bounded session history into your declared sources | 导入受限的会话历史到已声明的数据源 |
 | `session.observe` | Observe session activity | 监听会话活动 |
+| `session.read.history` | Read all conversation history | |
+| `session.update.all` | Edit any conversation | |
+| `session.delete.all` | Delete conversations and messages | |
 | `session.read.all` | Read recent text in the visible conversation | 读取当前可见会话的最近正文 |
 | `composer.transform` | Rewrite a draft on request | 按需改写草稿 |
 | `composer.suggest` | Offer a Composer suggestion | 在输入框提供建议 |

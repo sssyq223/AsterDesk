@@ -300,8 +300,8 @@ Namespace: `pi.plugin.*`
 - `pi.session.list()` / `get()` / `listMessages()` // `session.read.own`; plugin-imported sessions
 - `pi.session.getActive()` / visible native `listMessages()` // `session.read.all`; bounded excerpts only
 - `pi.composer.suggest()` / `clearSuggestion()` // `composer.suggest`; drafts only
-- `pi.session.rename()` // `session.update.own`
-- `pi.session.delete()` // `session.delete.own`
+- `pi.session.rename()` / `delete()` // `session.update.own` / `session.delete.own` for the caller's imports
+- [Session history and edits](03-plugin-api.md#session-history-and-edits) // independent `session.read.history`, `session.update.all` and `session.delete.all` grants for desktop and imported sessions; explicit consent and global activation required
 - `pi.usage.listTurns()` // `usage.read`; read-only completed-turn facts, no message bodies
 - `pi.agent.complete(input)` // `agent.complete`; host-owned one-shot
 

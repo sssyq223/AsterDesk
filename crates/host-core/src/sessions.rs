@@ -3920,14 +3920,36 @@ pub fn smart_stop(db: &Database, session_id: &str, request: &SmartStopRequest) -
     Ok(())
 }
 pub fn replace_messages(db: &Database, session_id: &str, messages: &[UiMessage]) -> Result<()> {
+    rewrite_messages(db, session_id, messages, true)
+}
+
+/// A plugin supplies a whole new text history. Even a reused anchor id does
+/// not establish that the compacted prefix still describes that history.
+pub(crate) fn replace_plugin_history(
+    db: &Database,
+    session_id: &str,
+    messages: &[UiMessage],
+) -> Result<()> {
+    rewrite_messages(db, session_id, messages, false)
+}
+
+fn rewrite_messages(
+    db: &Database,
+    session_id: &str,
+    messages: &[UiMessage],
+    retain_checkpoints: bool,
+) -> Result<()> {
     let session_created = session_created_at(db, session_id)?;
     crate::session_collaboration::validate_replacement(db, session_id, messages)?;
     let (records, texts) = records_and_texts(messages);
-    let compactions: Vec<CompactionRecord> =
+    let compactions: Vec<CompactionRecord> = if retain_checkpoints {
         transcripts::read_compactions(db.data_dir(), session_id)?
             .into_iter()
             .filter(|record| compaction_valid_for_records(record, &records))
-            .collect();
+            .collect()
+    } else {
+        Vec::new()
+    };
     invalidate_transcript_layout(session_id);
     transcripts::write_transcript_with_compactions(
         db.data_dir(),
@@ -3936,11 +3958,6 @@ pub fn replace_messages(db: &Database, session_id: &str, messages: &[UiMessage])
         &records,
         &compactions,
     )?;
-    if compaction_progress::read(db, session_id)?
-        .is_some_and(|p| !records.iter().any(|r| r.id == p.through_message_id))
-    {
-        compaction_progress::clear(db, session_id)?;
-    }
     let conn = db.conn();
     // A rewrite reseats every index row, so the turn each surviving message was
     // produced in has to be carried across it. Dropping it here cost the whole
@@ -3961,6 +3978,12 @@ pub fn replace_messages(db: &Database, session_id: &str, messages: &[UiMessage])
         }
     }
     let tx = conn.unchecked_transaction()?;
+    if !retain_checkpoints
+        || compaction_progress::read(db, session_id)?
+            .is_some_and(|p| !records.iter().any(|r| r.id == p.through_message_id))
+    {
+        compaction_progress::clear(db, session_id)?;
+    }
     tx.prepare_cached("DELETE FROM messages WHERE session_id = ?1")?
         .execute(params![session_id])?;
     for (seq, record) in records.iter().enumerate() {

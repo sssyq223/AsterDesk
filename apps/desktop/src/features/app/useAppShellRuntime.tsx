@@ -36,6 +36,7 @@ import {
 } from "../../lib/work-panel-resize";
 import { browserPluginTab } from "../../lib/work-panel-tabs";
 import { useAppStore } from "../../stores/app-store";
+import { refreshPluginSessionChange } from "../../stores/runtime/plugin-session-refresh";
 import { useSidebarTransition } from "./useSidebarTransition";
 import { useTraySessions } from "./useTraySessions";
 import { isContextCardPlugin, selectContextCardSession } from "../chat/context/context-card-session";
@@ -854,6 +855,14 @@ export function useAppShellRuntime() {
     });
     const offSessionsChanged = api.onSessionsChanged((event) => {
       const store = useAppStore.getState();
+      const refresh = refreshPluginSessionChange(event, store, composerSuggestion);
+      if (refresh) {
+        void refresh.catch((error) => showToast(
+          error instanceof Error ? error.message : String(error),
+          { variant: "error" },
+        ));
+        return;
+      }
       if (event.sessionArchive) {
         const { sessionId, archived } = event.sessionArchive;
         if (archived) store.archiveSession(sessionId);

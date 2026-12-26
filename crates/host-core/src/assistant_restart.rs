@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use crate::{db::Database, sessions, state::AppState, transcripts};
 
 const RECEIPTS: &str = "assistant.restart.receipts.v1";
-const RETIRED: &str = "assistant.restart.retired.v1";
+pub(crate) const RETIRED: &str = "assistant.restart.retired.v1";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -40,29 +40,6 @@ fn identities(db: &Database) -> Result<Vec<String>> {
         .collect::<rusqlite::Result<_>>()?)
 }
 
-fn require_idle(st: &AppState, id: &str) -> Result<()> {
-    // beginTurn persists running before runtime execution: this covers admitted
-    // turns as well as streaming ones. Queue and collaboration are separate authorities.
-    let busy: bool = st.db.conn().query_row(
-        "SELECT EXISTS(SELECT 1 FROM turns WHERE session_id=?1 AND status IN ('running','queued','admitted'))
-         OR EXISTS(SELECT 1 FROM turn_queue WHERE session_id=?1)
-         OR EXISTS(SELECT 1 FROM plan_approvals WHERE session_id=?1 AND (status='pending' OR execution_state IN ('queued','running')))
-         OR EXISTS(SELECT 1 FROM session_collaboration_messages
-                   WHERE (source_session_id=?1 OR target_session_id=?1) AND status IN ('queued','running'))",
-        [id], |row| row.get(0),
-    )?;
-    if busy
-        || !st.permissions.pending_requests(Some(id)).is_empty()
-        || st
-            .active_bash_cancellations
-            .keys()
-            .any(|(session, _)| session == id)
-    {
-        return Err(anyhow!("AGENT_BUSY: assistant has outstanding work"));
-    }
-    Ok(())
-}
-
 /// Only the trusted desktop RPC dispatch calls this; no plugin/model operation.
 pub fn restart(st: &mut AppState, input: Value) -> Result<Value> {
     let request: Request =
@@ -85,7 +62,9 @@ pub fn restart(st: &mut AppState, input: Value) -> Result<Value> {
     let tx = st.db.conn().unchecked_transaction()?;
     let retired = identities(&st.db)?;
     for id in &retired {
-        require_idle(st, id)?;
+        if st.session_has_outstanding_work(id)? {
+            return Err(anyhow!("AGENT_BUSY: assistant has outstanding work"));
+        }
     }
     let fresh = sessions::create_session_with_options(
         &st.db,

@@ -1086,6 +1086,33 @@ resubmit on return. The shell can also show navigation and refresh controls
 without another grant. See [session-retained suggestions](spec/07-plugins/03-plugin-api.md#session-retained-suggestions)
 for the refresh handler and replacement rules.
 
+## Read or edit a conversation
+
+Use `session.read.own` for your imports. For the visible native conversation,
+`session.read.all` provides `getActive()` and up to six recent text excerpts of
+400 characters each. It does **not** let you browse history.
+
+For a history browser, request only `session.read.history` and run in the plugin
+process. List eligible desktop conversations and plugin imports across projects,
+then use the ID the user picked, not the current window's selection:
+
+```js
+const page = await pi.session.list({ limit: 25 });
+// In your selection handler, given a sessionId from page.items:
+async function readPage(sessionId, cursor) {
+  return pi.session.listMessages({ sessionId, cursor, order: "asc", limit: 100 });
+}
+```
+
+Follow `nextCursor` on each list. Check `contentTruncated` before using text.
+For an editor, request `session.update.all` for rename, append or full replacement;
+request `session.delete.all` for trash, purge, message removal or truncation.
+Each grant requires explicit approval and global activation. None implies the
+others. Never replace history from one page of results. Wait for the turn and
+pending saves to finish, even for append. The shell refreshes automatically;
+no renderer script or custom refresh event is needed. See the
+[method signatures and limits](spec/07-plugins/03-plugin-api.md#session-history-and-edits).
+
 ## Observe local turns without reading the transcript
 
 Declare and request `session.observe` in a process plugin. During load, feature

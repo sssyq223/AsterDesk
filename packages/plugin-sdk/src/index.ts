@@ -18,6 +18,16 @@ import {
 import { validateMcpServer } from "./mcp-config.js";
 import { validateLauncherTriggers, type PluginLauncherTriggerContrib } from "./launcher-triggers.js";
 import { validateUiSlots, type PluginUiSlot } from "./ui-slots.js";
+import type {
+  PluginSessionAppendResult,
+  PluginSessionDeleteMessageResult,
+  PluginSessionGetResult,
+  PluginSessionListResult,
+  PluginSessionMessageInput,
+  PluginSessionMessageListResult,
+  PluginSessionReplaceResult,
+  PluginSessionTruncateResult,
+} from "./session-history.js";
 import { parseNetDomains, type PluginNetDomain } from "./net-policy.js";
 import {
   isExternalThemeAssetPath,
@@ -260,44 +270,6 @@ export type PluginProjectRecord = {
   name: string;
 };
 
-export type PluginSessionListItem = {
-  sessionId: string;
-  title: string;
-  source: string;
-  externalId: string;
-  projectId: number | null;
-  messageCount: number;
-  originKind: "imported" | "created";
-  bound: { workspace: boolean; model: boolean };
-  createdAt: string;
-  updatedAt: string;
-};
-
-export type PluginSessionListResult = {
-  items: PluginSessionListItem[];
-  nextCursor?: string;
-};
-
-export type PluginSessionGetResult = {
-  sessionId: string;
-  title: string;
-  source: string;
-  externalId: string;
-  originKind: "imported" | "created";
-  projectId: number | null;
-  projectPath: string | null;
-  modelId: string | null;
-  providerId: string | null;
-  history: {
-    projectPath: string | null;
-    modelId: string | null;
-    providerId: string | null;
-  };
-  messageCount: number;
-  createdAt: string;
-  updatedAt: string;
-};
-
 /**
  * One completed turn as a flat fact row (`usage.read`). The host serves raw
  * counters — per-turn tokens and identifiers only; no message body ever
@@ -328,27 +300,6 @@ export type PluginUsageTurn = {
 export type PluginUsageTurnPage = {
   turns: PluginUsageTurn[];
   nextCursor: string | null;
-};
-
-export type PluginSessionMessageResult = {
-  id: string;
-  role: "user" | "assistant" | "tool";
-  content: string;
-  contentTruncated?: boolean;
-  createdAt: string;
-  origin: "external" | "native";
-  tool?: {
-    name: string;
-    callId: string;
-    status: "success" | "error";
-    args?: unknown;
-    result?: unknown;
-  };
-};
-
-export type PluginSessionMessageListResult = {
-  items: PluginSessionMessageResult[];
-  nextCursor?: string;
 };
 
 /**
@@ -1328,9 +1279,12 @@ export type PluginHostApi = {
   models: {
     list: () => Promise<PluginModelInfo[]>;
   };
+  /** Global activation and separate approval are required for each cross-session history grant. */
   session: {
+    /** Only session.read.all exposes the visible session; history grants do not imply it. */
     getActive: () => Promise<PluginActiveSession | null>;
     getLlmContext: () => Promise<PluginLlmContext>;
+    /** List and get own imports (session.read.own) or all sessions (session.read.history). */
     list: (input?: {
       limit?: number;
       cursor?: string;
@@ -1338,6 +1292,7 @@ export type PluginHostApi = {
       updatedAfter?: string;
     }) => Promise<PluginSessionListResult>;
     get: (input: { sessionId: string }) => Promise<PluginSessionGetResult>;
+    /** History or own imports as above; session.read.all alone returns only visible excerpts. */
     listMessages: (input: {
       sessionId: string;
       limit?: number;
@@ -1347,11 +1302,34 @@ export type PluginHostApi = {
     }) => Promise<PluginSessionMessageListResult>;
     import: (input: PluginSessionImportInput) => Promise<PluginSessionImportResult>;
     importBatch: (input: PluginSessionBatchImportInput) => Promise<PluginSessionBatchImportResult>;
+    /** Requires session.update.own for own imports or session.update.all for any session. */
     rename: (input: { sessionId: string; title: string }) => Promise<{ updated: boolean }>;
+    /** Requires session.delete.own for own imports or session.delete.all for any session. */
     delete: (input: {
       sessionId: string;
       mode?: "trash" | "purge";
     }) => Promise<{ deleted: boolean }>;
+    /** Requires session.update.all. */
+    appendMessage: (input: {
+      sessionId: string;
+      message: PluginSessionMessageInput;
+    }) => Promise<PluginSessionAppendResult>;
+    /** Replace the entire transcript. Requires session.update.all. */
+    replaceMessages: (input: {
+      sessionId: string;
+      messages: PluginSessionMessageInput[];
+    }) => Promise<PluginSessionReplaceResult>;
+    /** Requires session.delete.all. Deleting a user prompt also removes its replies. */
+    deleteMessage: (input: {
+      sessionId: string;
+      messageId: string;
+    }) => Promise<PluginSessionDeleteMessageResult>;
+    /** Keep the prefix before fromMessageId or the first keepCount messages. Requires session.delete.all. */
+    truncateFrom: (input: {
+      sessionId: string;
+      fromMessageId?: string;
+      keepCount?: number;
+    }) => Promise<PluginSessionTruncateResult>;
   };
   /**
    * Read-only completed-turn facts served by the host (`usage.read`). Flat
@@ -1499,6 +1477,9 @@ export const PLUGIN_PERMISSIONS = [
   "composer.transform",
   "session.observe",
   "session.read.all",
+  "session.read.history",
+  "session.update.all",
+  "session.delete.all",
   "session.read.own",
   "session.update.own",
   "session.delete.own",
@@ -2271,6 +2252,7 @@ export function pluginThemeId(pluginId: string, themeId: string): string {
 }
 
 export { validateUiSlots, type PluginUiSlot };
+export type * from "./session-history.js";
 export type { PluginComposerTransformContrib, PluginComposerTransformInput };
 export * from "./context-cards.js";
 export type {

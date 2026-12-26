@@ -606,8 +606,11 @@ to later refresh and inference; the vendor picker does not collect them.
   project path is normalized and upserted into `projects` before the session
   references it; returns `{ imported, skipped }`
 
-Plugin-owned session methods are additive to protocol v11 and are called only by
-Electron main after plugin permission and manifest-source checks:
+Plugin session methods are additive to protocol v11. Electron main supplies
+`pluginId` and derives `scope` from grants, not plugin arguments. Host-core
+accepts `own` (default) or `all`, rejects other values with `INVALID_PARAMS`,
+and never widens scope. Only the [matching explicit grant](../07-plugins/03-plugin-api.md#session-history-and-edits)
+with global activation permits `all`. Imports still require declared sources.
 
 - `plugin.session.import` — import one host-owned session with an idempotency
   key `(pluginId, source, externalId)`; the host generates ids and binds to a
@@ -615,16 +618,22 @@ Electron main after plugin permission and manifest-source checks:
   `projects.create`; the historical `projectPath` remains metadata
 - `plugin.session.importBatch` — bounded `skip` or all-or-nothing `fail` batch
 - `plugin.session.list` / `plugin.session.get` / `plugin.session.listMessages` —
-  read only the calling plugin's active imported sessions
-- `plugin.session.rename` — rename an owned active imported session
+  read the caller's live imports (`own`) or eligible desktop and plugin-imported
+  sessions across projects (`all`); private, assistant and native CLI sessions
+  are out of scope
+- `plugin.session.rename` — rename a live session in scope
 - `plugin.session.delete` — `trash` hides and retains the transcript; `purge`
   removes it and permits re-import
+- `plugin.session.appendMessage`, `plugin.session.replaceMessages`,
+  `plugin.session.deleteMessage` and `plugin.session.truncateFrom` require `all`.
+  Refuse active or settling turns even for append; transcript edits and session
+  deletion also require settled persistence.
 - `plugin.usage.listTurns` — keyset page of completed-turn facts (identifiers
   and token counters, never a message body) for non-deleted sessions. Gated
   in Electron main by `usage.read`. Additive; no protocol version bump.
 - Successful plugin session mutations cause Electron main to emit one
-  `sessionsChanged` renderer event; the renderer refreshes the session list,
-  and plugins do not emit this UI synchronization event.
+  `sessionsChanged` renderer event with an optional `sessionId` for targeted
+  refresh. Plugins do not emit this UI synchronization event.
 
 Host-internal session collaboration methods are additive to protocol v11.
 Electron main checks the plugin permission and active Agent tool invocation
@@ -674,7 +683,8 @@ origin, and a client-supplied `session_message` is stripped (D597).
 The host rejects unknown roles, non-RFC3339 or non-monotonic timestamps, and
 oversized/deep payloads. Tool values are sanitized for host-reserved keys. The
 per-plugin rolling limits are 10 single imports, 5 batch imports, and 20
-deletes per 60 seconds. P2/P3 methods are not present in protocol v11.
+session deletes per 60 seconds. The four message edits share a separate
+60-call budget per plugin per 60 seconds.
 
 ### Stats
 
@@ -788,10 +798,14 @@ or permission-mode field grants access. Protocol version remains unchanged.
 
 ### Plugins
 - `plugins.list`
-- `plugins.loadDev`
-- `plugins.installFromPath`
-- `plugins.installFromPackage` — install a `.piplug` archive after checksum
-  verification
+- `plugins.loadDev` — registration accepts `grantedPermissions` from the same
+  approval used by the development runtime. Manifest-only registration cannot
+  grant full session history, cross-session edits or deletes.
+- `plugins.installFromPath` / `plugins.installFromPackage` — `reviewOnly: true`
+  reads `{ review: { id, version, permissions, shasum? } }` without installing.
+  After explicit review, high-risk session grants require `grantedPermissions`,
+  `expectedPluginId`, `expectedVersion` and, for `.piplug`, `expectedShasum`
+  matching the reviewed archive. Reject mismatches before replacement.
 - `plugins.enable`
 - `plugins.disable`
 - `plugins.uninstall`

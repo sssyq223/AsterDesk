@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Globally enabled plugins can now request separate approval to read conversation
+  history, edit titles and messages, or delete conversations and messages across
+  projects. Existing permissions stay unchanged. Edits wait for idle sessions;
+  the open conversation refreshes automatically.
+
 - Avoid repainting hidden session rows when opening a mobile chat and reuse
   the history index for deferred context usage on long sessions.
 - Keep truncated titles visible when hovering or focusing the mobile session list.

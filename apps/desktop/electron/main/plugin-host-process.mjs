@@ -336,13 +336,17 @@ function buildApi() {
     session: {
       getActive: () => call("session.getActive"),
       getLlmContext: () => call("session.getLlmContext"),
-      list: (input) => call("session.list", [input ?? {}]),
+      list: (input = {}) => call("session.list", [input]),
       get: (input) => call("session.get", [input ?? {}]),
       listMessages: (input) => call("session.listMessages", [input ?? {}]),
       import: (input) => call("session.import", [input ?? {}]),
       importBatch: (input) => call("session.importBatch", [input ?? {}]),
       rename: (input) => call("session.rename", [input ?? {}]),
       delete: (input) => call("session.delete", [input ?? {}]),
+      appendMessage: (input) => call("session.appendMessage", [input]),
+      replaceMessages: (input) => call("session.replaceMessages", [input]),
+      deleteMessage: (input) => call("session.deleteMessage", [input]),
+      truncateFrom: (input) => call("session.truncateFrom", [input]),
     },
     // Read-only usage facts (`usage.read`). The main-process dispatch owns
     // the permission check and parameter bounds; the host returns per-turn

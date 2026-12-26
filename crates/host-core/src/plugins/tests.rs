@@ -381,7 +381,7 @@ fn package_path_traversal_rejected() {
                 marketplace: None,
                 expected_shasum: None,
                 auto_update: false,
-                granted_permissions: None,
+                ..Default::default()
             },
         )
         .unwrap_err()
@@ -674,6 +674,108 @@ fn read_manifest_err(root: &Path) -> String {
     PluginManager::read_manifest(root)
         .expect_err("manifest should be rejected")
         .to_string()
+}
+
+#[test]
+fn plugin_session_high_risk_permissions_require_separate_explicit_grants() {
+    for permission in [
+        "session.read.history",
+        "session.update.all",
+        "session.delete.all",
+    ] {
+        let dir = tempdir().unwrap();
+        let mut manager = identity_manager(dir.path());
+        let root = dir.path().join("package");
+        write_plugin(
+            &root,
+            capability_manifest(json!({}), json!([permission])),
+            &[],
+        );
+        for granted_permissions in [
+            None,
+            Some(vec![
+                "session.read.all".into(),
+                "session.update.own".into(),
+                "session.delete.own".into(),
+            ]),
+        ] {
+            let denied = manager
+                .install_from_path(
+                    &root.to_string_lossy(),
+                    InstallOptions {
+                        granted_permissions,
+                        ..Default::default()
+                    },
+                )
+                .unwrap_err();
+            assert!(denied.to_string().starts_with("PLUGIN_PERMISSION_DENIED"));
+            assert!(manager.get("demo.caps").is_none());
+        }
+        let installed = manager
+            .install_from_path(
+                &root.to_string_lossy(),
+                InstallOptions {
+                    expected_plugin_id: Some("demo.caps".into()),
+                    expected_version: Some("0.1.0".into()),
+                    granted_permissions: Some(vec![permission.into()]),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(installed.plugin.permissions, [permission]);
+    }
+}
+
+#[test]
+fn plugin_session_review_preserves_legacy_installs_and_marketplace_grants() {
+    let dir = tempdir().unwrap();
+    let mut manager = identity_manager(dir.path());
+    let root = dir.path().join("source");
+    let path = root.to_str().unwrap();
+    let legacy = capability_manifest(json!({}), json!(["session.read.own"]));
+    write_plugin(&root, legacy, &[]);
+    assert_eq!(
+        manager.load_dev(path).unwrap().permissions,
+        ["session.read.own"]
+    );
+    let installed = manager
+        .install_from_path(path, InstallOptions::default())
+        .unwrap();
+    assert_eq!(installed.plugin.permissions, ["session.read.own"]);
+    let high = capability_manifest(json!({}), json!(["session.update.all"]));
+    write_plugin(&root, high, &[]);
+    let approved = InstallOptions {
+        source: "marketplace".into(),
+        granted_permissions: Some(vec![
+            "session.update.all".into(),
+            "session.delete.all".into(),
+        ]),
+        ..Default::default()
+    };
+    let installed = manager.install_from_path(path, approved).unwrap();
+    assert_eq!(installed.plugin.permissions, ["session.update.all"]);
+}
+
+#[test]
+fn plugin_session_review_validates_contributions_inside_the_archive() {
+    let dir = tempdir().unwrap();
+    let manager = identity_manager(dir.path());
+    let path = dir.path().join("fixture.piplug");
+    let manifest = capability_manifest(json!({"skills":["skill.md"]}), json!([])).to_string();
+    let mut files = vec![
+        ("manifest.json", manifest.as_bytes()),
+        ("main.js", &b"// script"[..]),
+    ];
+    fs::write(&path, make_zip(&files)).unwrap();
+    assert!(manager
+        .review_install(&path)
+        .unwrap_err()
+        .to_string()
+        .contains("skill file missing"));
+    files.push(("skill.md", b"# Skill"));
+    fs::write(&path, make_zip(&files)).unwrap();
+    assert_eq!(manager.review_install(&path).unwrap()["id"], "demo.caps");
+    assert!(manager.get("demo.caps").is_none());
 }
 
 fn identity_manager(data: &Path) -> PluginManager {

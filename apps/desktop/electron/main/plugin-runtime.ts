@@ -15,6 +15,9 @@ import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { currentAgentAccent, currentAgentCursor } from "./agent-accent";
 import { fetchPluginNetwork, pluginNetCapabilities, type PluginFetchTransport } from "./plugin-net-fetch";
+import { explicitSessionGrants, isSessionHistoryApi, PluginSessionHistoryAccess } from "./plugin-session-history-access";
+import type { SessionWrite } from "./services/plugin-session-writes";
+import { sessionPayload } from "./plugin-session-validation";
 import { observedSessionPayload } from "./plugin-session-observation";
 import {
   busTopicAllowed,
@@ -470,14 +473,19 @@ export type PluginHostServices = DesktopSessionScopeServices & {
   clearComposerSuggestion?: (pluginId: string, sessionId?: string) => void;
   visibleSession?: import("./services/visible-session").VisibleSession;
   isPluginActiveInProject?: (pluginId: string) => boolean;
+  isPluginGloballyActive?: (pluginId: string) => boolean;
   session?: {
     list: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
     get: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
     listMessages: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
     import: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
     importBatch: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
-    rename: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
-    delete: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
+    rename: SessionWrite;
+    delete: SessionWrite;
+    appendMessage?: SessionWrite;
+    replaceMessages?: SessionWrite;
+    deleteMessage?: SessionWrite;
+    truncateFrom?: SessionWrite;
   };
   project?: {
     create: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
@@ -578,6 +586,10 @@ const HOST_API_ALLOWLIST = new Set([
   "session.importBatch",
   "session.rename",
   "session.delete",
+  "session.appendMessage",
+  "session.replaceMessages",
+  "session.deleteMessage",
+  "session.truncateFrom",
   "usage.listTurns",
   "agent.complete",
   "keyboard.registerGlobalShortcut",
@@ -847,22 +859,10 @@ function normalizePlanSafeActions(
   return cleaned;
 }
 
-const PLUGIN_SESSION_MAX_PAYLOAD_BYTES = 32 * 1024 * 1024;
 const PLUGIN_SESSION_MAX_CONTENT_BYTES = 512 * 1024;
 const PLUGIN_SESSION_MAX_TOOL_VALUE_BYTES = 256 * 1024;
-const PLUGIN_SESSION_MAX_JSON_DEPTH = 8;
 const PLUGIN_SESSION_RFC3339 =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
-
-function pluginSessionJsonDepth(value: unknown): number {
-  if (Array.isArray(value)) {
-    return 1 + Math.max(0, ...value.map(pluginSessionJsonDepth));
-  }
-  if (value && typeof value === "object") {
-    return 1 + Math.max(0, ...Object.values(value).map(pluginSessionJsonDepth));
-  }
-  return 1;
-}
 
 function pluginSessionJsonBytes(value: unknown): number {
   try {
@@ -873,18 +873,8 @@ function pluginSessionJsonBytes(value: unknown): number {
   }
 }
 
-function validatePluginSessionPayload(input: unknown, kind: "import" | "batch" | "other"): void {
-  if (!input || typeof input !== "object" || Array.isArray(input)) {
-    throw apiError("INVALID_PARAMS", "session input must be an object");
-  }
-  if (pluginSessionJsonBytes(input) > PLUGIN_SESSION_MAX_PAYLOAD_BYTES) {
-    throw apiError("LIMIT_EXCEEDED", "session payload exceeds 32 MiB");
-  }
-  if (pluginSessionJsonDepth(input) > PLUGIN_SESSION_MAX_JSON_DEPTH) {
-    throw apiError("LIMIT_EXCEEDED", "session JSON depth exceeds 8");
-  }
-  if (kind === "other") return;
-  const value = input as Record<string, unknown>;
+function normalizePluginSessionInput(input: unknown, kind: "import" | "batch"): Record<string, unknown> {
+  const value = sessionPayload(input);
   const entries = kind === "batch" ? value.sessions : [value];
   if (!Array.isArray(entries)) throw apiError("INVALID_PARAMS", "sessions must be an array");
   if (kind === "batch" && entries.length > 100) {
@@ -948,14 +938,7 @@ function validatePluginSessionPayload(input: unknown, kind: "import" | "batch" |
       }
     }
   }
-}
-
-function normalizePluginSessionInput(
-  input: unknown,
-  kind: "import" | "batch" | "other",
-): Record<string, unknown> {
-  validatePluginSessionPayload(input, kind);
-  return { ...(input as Record<string, unknown>) };
+  return value;
 }
 
 /** Longest session or turn id a plugin may name, matching the host's own bound. */
@@ -1374,6 +1357,7 @@ export class PluginRuntime {
   private busSubscriptions = new Map<string, BusSubscription>();
   private busRate = new Map<string, { windowStart: number; count: number }>();
   private readonly toolInvocations = new PluginToolInvocations();
+  private readonly sessionHistory = new PluginSessionHistoryAccess();
   private completeRate = new Map<string, { windowStart: number; count: number }>();
   /**
    * File accesses the user allowed for the rest of the run, keyed
@@ -1938,10 +1922,10 @@ export class PluginRuntime {
     // A grant list is the user's answer and it is final: re-adding everything
     // the manifest declares would quietly undo `plugins.revokePermissions` on
     // the next load. Only a load with no recorded answer falls back to the
-    // declaration.
+    // declaration, except for history access which always requires explicit approval.
     const granted =
       grantedPermissions === undefined
-        ? declared
+        ? new Set([...declared].filter((perm) => !explicitSessionGrants.has(perm)))
         : new Set(
             resolveFsAccess({ permissions: grantedPermissions }).permissions.filter(
               (perm) => declared.has(perm),
@@ -2563,6 +2547,12 @@ export class PluginRuntime {
     args: unknown[],
   ): Promise<unknown> {
     const pluginId = loaded.manifest.id;
+    if (isSessionHistoryApi(api)) {
+      this.toolInvocations.current(loaded);
+      return this.sessionHistory.invoke(loaded, this.services, api, args[0],
+        () => this.loaded.get(pluginId) === loaded && !loaded.disposing,
+        (source) => this.sessionSource(loaded, source), pluginCallErrorCode);
+    }
     switch (api) {
       case "ui.refreshContextCard":
         this.assertContextCardAccess(loaded, args[0]);
@@ -2970,55 +2960,6 @@ export class PluginRuntime {
           throw apiError("UNSUPPORTED", "host api not available: project.create");
         }
         return this.services.project.create(loaded.manifest.id, { path: path.trim() });
-      }
-      case "session.list": {
-        this.assertPermission(loaded, "session.read.own");
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        if (input.source !== undefined) this.sessionSource(loaded, input.source);
-        if (!this.services.session?.list) {
-          throw apiError("UNSUPPORTED", "host api not available: session.list");
-        }
-        return this.services.session.list(loaded.manifest.id, input);
-      }
-      case "session.get": {
-        this.assertPermission(loaded, "session.read.own");
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        if (!this.services.session?.get) {
-          throw apiError("UNSUPPORTED", "host api not available: session.get");
-        }
-        return this.services.session.get(loaded.manifest.id, input);
-      }
-      case "session.listMessages": {
-        if (loaded.permissions.has("session.read.all")) {
-          const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-          const reader = this.services.visibleSession;
-          if (!reader) throw apiError("UNSUPPORTED", "visible session unavailable");
-          if (input.sessionId === reader.snapshot()?.sessionId || !loaded.permissions.has("session.read.own")) {
-            return reader.listMessages(pluginId, input);
-          }
-        }
-        this.assertPermission(loaded, "session.read.own");
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        if (!this.services.session?.listMessages) {
-          throw apiError("UNSUPPORTED", "host api not available: session.listMessages");
-        }
-        return this.services.session.listMessages(loaded.manifest.id, input);
-      }
-      case "session.rename": {
-        this.assertPermission(loaded, "session.update.own");
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        if (!this.services.session?.rename) {
-          throw apiError("UNSUPPORTED", "host api not available: session.rename");
-        }
-        return this.services.session.rename(loaded.manifest.id, input);
-      }
-      case "session.delete": {
-        this.assertPermission(loaded, "session.delete.own");
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        if (!this.services.session?.delete) {
-          throw apiError("UNSUPPORTED", "host api not available: session.delete");
-        }
-        return this.services.session.delete(loaded.manifest.id, input);
       }
       case "usage.listTurns": {
         // Read-only completed-turn facts (spec 07-plugins/03 §usage): flat

@@ -4286,6 +4286,8 @@ a deletion receipt. No host transcript, plugin API or database changes.
   v11 remains unchanged. Trash preserves the transcript for owner-only purge.
   P2/P3 create, message mutation, binding, batch-delete, and tag APIs remain
   deferred. See ADR 0200 and E2E-214/E2E-215.
+- Amendment (2026-12-26): [separate session grants](../../adr/plugin-session-history.md)
+  lift the ownership restriction for approved operations and add message edits.
 
 ## 2026-09-09 — Explicit plugin project ids and host-owned session refresh (D368)
 

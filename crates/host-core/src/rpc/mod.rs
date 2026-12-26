@@ -20,6 +20,10 @@ mod append_message_tests;
 #[cfg(test)]
 mod exec_read_tests;
 mod exec_reads;
+#[cfg(test)]
+mod plugin_install_tests;
+#[cfg(test)]
+mod plugin_session_tests;
 mod project_remove;
 #[cfg(test)]
 mod project_remove_tests;
@@ -601,7 +605,8 @@ fn plugin_session_rpc_err(error: impl ToString) -> JsonRpcError {
     let rpc_code = match code.as_str() {
         "INVALID_PARAMS" | "LIMIT_EXCEEDED" => 1002,
         "NOT_FOUND" => 1007,
-        "CONFLICT" => 1008,
+        "PERMISSION_DENIED" => 1003,
+        "CONFLICT" | "TURN_RUNNING" => 1008,
         "RATE_LIMITED" => 1006,
         _ => 1000,
     };
@@ -1511,6 +1516,19 @@ async fn execute_plugin_tool(
             }
         }
     }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalPluginInstall {
+    path: String,
+    #[serde(default)]
+    review_only: bool,
+    enable: Option<bool>,
+    granted_permissions: Option<Vec<String>>,
+    expected_plugin_id: Option<String>,
+    expected_version: Option<String>,
+    expected_shasum: Option<String>,
 }
 
 fn plugin_err(err: impl ToString) -> JsonRpcError {
@@ -3041,49 +3059,64 @@ async fn dispatch_request(
                 .map_err(plugin_session_rpc_err)?;
             Ok(result)
         }
-        "plugin.session.list" => {
+        "plugin.session.list"
+        | "plugin.session.get"
+        | "plugin.session.listMessages"
+        | "plugin.session.rename"
+        | "plugin.session.delete"
+        | "plugin.session.appendMessage"
+        | "plugin.session.replaceMessages"
+        | "plugin.session.deleteMessage"
+        | "plugin.session.truncateFrom" => {
             let plugin_id = params
                 .get("pluginId")
                 .and_then(Value::as_str)
-                .ok_or_else(|| rpc_err(1002, "pluginId required", "INVALID_PARAMS"))?;
-            let st = state.lock().await;
-            plugin_sessions::list(&st.db, plugin_id, &params).map_err(plugin_session_rpc_err)
-        }
-        "plugin.session.get" => {
-            let plugin_id = params
-                .get("pluginId")
-                .and_then(Value::as_str)
-                .ok_or_else(|| rpc_err(1002, "pluginId required", "INVALID_PARAMS"))?;
-            let st = state.lock().await;
-            plugin_sessions::get(&st.db, plugin_id, &params).map_err(plugin_session_rpc_err)
-        }
-        "plugin.session.listMessages" => {
-            let plugin_id = params
-                .get("pluginId")
-                .and_then(Value::as_str)
-                .ok_or_else(|| rpc_err(1002, "pluginId required", "INVALID_PARAMS"))?;
-            let st = state.lock().await;
-            plugin_sessions::list_messages(&st.db, plugin_id, &params)
-                .map_err(plugin_session_rpc_err)
-        }
-        "plugin.session.rename" => {
-            let plugin_id = params
-                .get("pluginId")
-                .and_then(Value::as_str)
-                .ok_or_else(|| rpc_err(1002, "pluginId required", "INVALID_PARAMS"))?;
-            let st = state.lock().await;
-            plugin_sessions::rename(&st.db, plugin_id, &params).map_err(plugin_session_rpc_err)
-        }
-        "plugin.session.delete" => {
-            let plugin_id = params
-                .get("pluginId")
-                .and_then(Value::as_str)
+                .filter(|id| !id.trim().is_empty() && id.trim() == *id)
                 .ok_or_else(|| rpc_err(1002, "pluginId required", "INVALID_PARAMS"))?;
             let mut st = state.lock().await;
-            if !st.allow_plugin_delete(plugin_id) {
-                return Err(rpc_err(1006, "plugin delete rate exceeded", "RATE_LIMITED"));
+            match method {
+                "plugin.session.list" => plugin_sessions::list(&st.db, plugin_id, &params),
+                "plugin.session.get" => plugin_sessions::get(&st.db, plugin_id, &params),
+                "plugin.session.listMessages" => {
+                    plugin_sessions::list_messages(&st.db, plugin_id, &params)
+                }
+                "plugin.session.rename" => plugin_sessions::rename(&st, plugin_id, &params),
+                "plugin.session.delete" => {
+                    if !st.allow_plugin_delete(plugin_id) {
+                        return Err(rpc_err(1006, "plugin delete rate exceeded", "RATE_LIMITED"));
+                    }
+                    let result = plugin_sessions::delete(&st, plugin_id, &params)
+                        .map_err(plugin_session_rpc_err)?;
+                    if params["mode"] == "purge" {
+                        if let Some(id) = params["sessionId"].as_str() {
+                            drop_session_side_data(&st, id);
+                            st.session_grants.remove(id);
+                        }
+                    }
+                    return Ok(result);
+                }
+                _ if !st.allow_plugin_message_edit(plugin_id) => {
+                    return Err(rpc_err(
+                        1006,
+                        "plugin message edit rate exceeded",
+                        "RATE_LIMITED",
+                    ));
+                }
+                "plugin.session.appendMessage" => {
+                    plugin_sessions::append_message(&st, plugin_id, &params)
+                }
+                "plugin.session.replaceMessages" => {
+                    plugin_sessions::replace_messages(&st, plugin_id, &params)
+                }
+                "plugin.session.deleteMessage" => {
+                    plugin_sessions::delete_message(&st, plugin_id, &params)
+                }
+                "plugin.session.truncateFrom" => {
+                    plugin_sessions::truncate_from(&st, plugin_id, &params)
+                }
+                _ => return Err(rpc_err(1002, "unknown session method", "INVALID_PARAMS")),
             }
-            plugin_sessions::delete(&st.db, plugin_id, &params).map_err(plugin_session_rpc_err)
+            .map_err(plugin_session_rpc_err)
         }
 
         // Plugin usage is a read-only facts domain: a keyset page of completed
@@ -5500,15 +5533,23 @@ async fn dispatch_request(
                 .get("path")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| rpc_err(1002, "path required", "INVALID_PARAMS"))?;
+            let granted = params
+                .get("grantedPermissions")
+                .map(|value| {
+                    serde_json::from_value::<Vec<String>>(value.clone()).map_err(|_| {
+                        rpc_err(
+                            1002,
+                            "grantedPermissions must be a string array",
+                            "INVALID_PARAMS",
+                        )
+                    })
+                })
+                .transpose()?;
             let mut st = state.lock().await;
-            let plugin = st.plugins.load_dev(path).map_err(|e| {
-                let msg = e.to_string();
-                if msg.contains("PLUGIN_INVALID") {
-                    rpc_err(1009, msg, "PLUGIN_INVALID")
-                } else {
-                    rpc_err(1010, msg, "PLUGIN_LOAD_FAILED")
-                }
-            })?;
+            let plugin = st
+                .plugins
+                .load_dev_with_grants(path, granted.as_deref())
+                .map_err(plugin_err)?;
             // A development plugin owns its declared provider rows the same way
             // an installed one does.
             if let Err(error) =
@@ -5590,68 +5631,36 @@ async fn dispatch_request(
                 "permissions": plugin.map(|p| p.permissions).unwrap_or_default()
             }))
         }
-        "plugins.installFromPath" => {
-            let path = params
-                .get("path")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| rpc_err(1002, "path required", "INVALID_PARAMS"))?;
-            let enable = params
-                .get("enable")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(true);
-            let granted = params
-                .get("grantedPermissions")
-                .cloned()
-                .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok());
-            let mut st = state.lock().await;
-            let result = st
-                .plugins
-                .install_from_path(
-                    path,
-                    crate::plugins::InstallOptions {
-                        source: "installed".into(),
-                        enable,
-                        marketplace: None,
-                        expected_shasum: None,
-                        auto_update: false,
-                        granted_permissions: granted,
-                    },
+        "plugins.installFromPath" | "plugins.installFromPackage" => {
+            let request: LocalPluginInstall = serde_json::from_value(params).map_err(|_| {
+                rpc_err(
+                    1002,
+                    "invalid local plugin install request",
+                    "INVALID_PARAMS",
                 )
-                .map_err(plugin_err)?;
-            Ok(json!({ "result": result }))
-        }
-        "plugins.installFromPackage" => {
-            let path = params
-                .get("path")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| rpc_err(1002, "path required", "INVALID_PARAMS"))?;
-            let enable = params
-                .get("enable")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(true);
-            let granted = params
-                .get("grantedPermissions")
-                .cloned()
-                .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok());
-            let expected_shasum = params
-                .get("expectedShasum")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string());
+            })?;
             let mut st = state.lock().await;
-            let result = st
-                .plugins
-                .install_from_package(
-                    path,
-                    crate::plugins::InstallOptions {
-                        source: "installed".into(),
-                        enable,
-                        marketplace: None,
-                        expected_shasum,
-                        auto_update: false,
-                        granted_permissions: granted,
-                    },
-                )
-                .map_err(plugin_err)?;
+            if request.review_only {
+                let review = st
+                    .plugins
+                    .review_install(Path::new(&request.path))
+                    .map_err(plugin_err)?;
+                return Ok(json!({ "review": review }));
+            }
+            let options = crate::plugins::InstallOptions {
+                enable: request.enable.unwrap_or(true),
+                granted_permissions: request.granted_permissions,
+                expected_plugin_id: request.expected_plugin_id,
+                expected_version: request.expected_version,
+                expected_shasum: request.expected_shasum,
+                ..Default::default()
+            };
+            let result = if method == "plugins.installFromPackage" {
+                st.plugins.install_from_package(&request.path, options)
+            } else {
+                st.plugins.install_from_path(&request.path, options)
+            }
+            .map_err(plugin_err)?;
             Ok(json!({ "result": result }))
         }
         "plugins.grantPermissions" => {

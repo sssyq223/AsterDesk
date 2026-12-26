@@ -10472,6 +10472,7 @@ errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.m
 | F — Persistence (import visibility) | E2E-257 |
 | G — Plugins (import visibility) | E2E-257 |
 | Quality (import visibility) | E2E-257 |
+| C / F / G / Security — Plugin session history and edits | E2E-262 |
 | G — Plugins (Session Orchestrator) | E2E-PLUGIN-session-orchestrator-real-workers |
 | Security (Session Orchestrator) | E2E-PLUGIN-session-orchestrator-real-workers |
 | Quality (Session Orchestrator) | E2E-PLUGIN-session-orchestrator-real-workers |
@@ -10516,6 +10517,7 @@ errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.m
 | M5 (Skill residency) | E2E-254 |
 | M6 | E2E-104, E2E-105, E2E-106, E2E-107, E2E-108, E2E-109, E2E-110, E2E-111, E2E-112, E2E-113, E2E-114, E2E-115, E2E-116, E2E-117, E2E-118, E2E-119, E2E-120, E2E-103, E2E-172 |
 | M6+ | E2E-121, E2E-122, E2E-148, E2E-150, E2E-151, E2E-154, E2E-155, E2E-158, E2E-159, E2E-160, E2E-161, E2E-162, E2E-163, E2E-166, E2E-168, E2E-173, E2E-174, E2E-176, E2E-179, E2E-196a, E2E-196b, E2E-196c, E2E-198, E2E-199, E2E-200, E2E-202, E2E-203, E2E-205, E2E-209, E2E-210, E2E-212, E2E-213, E2E-214, E2E-215, E2E-216, E2E-217, E2E-218, E2E-259, E2E-219, E2E-257, E2E-SUBAGENT-settlement-updates-before-parent-poll, E2E-PLUGIN-fs-root-follows-the-calling-session, E2E-SUBAGENT-resume-a-settled-delegation |
+| M6+ (Plugin session history and edits) | E2E-262 |
 | M6+ (Session Orchestrator) | E2E-PLUGIN-session-orchestrator-real-workers |
 | M6+ (Selected model order) | E2E-MODEL-selected-order-persists |
 | M6+ (Session list responsiveness) | E2E-SESSION-list-refresh-keeps-desktop-responsive |
@@ -14169,6 +14171,39 @@ are withdrawn with ADR 0165.
 - **Acceptance**: C (sessions), Security, Quality
 - **Milestone**: M6+
 - **Status**: Unit/source-contract-covered; full UI journey Draft (run only in a capable environment when this surface changes)
+
+#### E2E-262: Independently authorize plugin history, updates and deletion
+
+- **Preconditions**: Use an isolated profile, a disposable process plugin and a
+  simulated provider. Seed two projects, a desktop chat with more than six long
+  messages, imports by two plugins, and private, assistant and native CLI fixtures.
+- **Steps**:
+  1. Try each new grant declared but unapproved, then approved with only project
+     activation. Pass forged `scope` and `pluginId`. Repeat with legacy grants.
+  2. Activate globally with only `session.read.history`. Page `list`, `get` a
+     desktop chat and another plugin's import, then page `listMessages`. Try
+     protected IDs, `getActive` and writes. Revoke global activation mid-read.
+  3. With only `session.update.all` and known IDs, rename, append and replace
+     the visible idle transcript with two prompt/reply pairs. Switch chats
+     during refresh. Try reads and deletion.
+  4. With only `session.delete.all`, remove the first prompt twice, truncate
+     from the last reply, then trash and purge the session. Try reads and append.
+  5. Repeat writes against active and settling turns, including append. Hold
+     persistence open and attempt transcript edits and whole-session deletion.
+     Release the save, reopen the app and inspect history and search results.
+- **Expected**: Neither declaration nor project activation authorizes broad
+  access. Spoofing cannot widen `.own`. `session.read.all` alone keeps `getActive`
+  and six visible native excerpts of at most 400 characters. Only the approved
+  verb works across both projects and imports. Protected sessions and stale
+  reads never return data. Replacement reports four messages; deletes report
+  two then zero; truncation keeps one and discards one. The existing
+  `sessionsChanged` event refreshes the targeted chat and sidebar without stealing
+  focus. Failed writes change nothing; successful changes survive restart.
+- **Specs linked**: [Plugin API](../07-plugins/03-plugin-api.md#session-history-and-edits),
+  [permissions](../07-plugins/13-plugin-permissions-matrix.md), [ADR](../../adr/plugin-session-history.md)
+- **Acceptance**: C (conversation), F (persistence), G (plugins), Security
+- **Milestone**: M6+
+- **Status**: Draft
 
 #### E2E-217: Windows host starts on a clean x64-emulated ARM64 install
 

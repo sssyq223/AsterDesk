@@ -182,6 +182,24 @@ describe("check", () => {
     });
   });
 
+  it("reports independent high-risk history grants and never mistakes getActive for history", async () => {
+    const dir = join(await tempDir(), "history");
+    await scaffold({ dir, template: "panel-basic" });
+    const grants = ["session.read.history", "session.update.all", "session.delete.all"];
+    await editManifest(dir, (m) => {
+      m.permissions = [...(m.permissions ?? []), ...grants];
+    });
+    await writeFile(join(dir, "main.js"), "pi.session.getActive(); pi.session.appendMessage(); pi.session.truncateFrom();");
+    const result = await check(dir);
+    expect(result.ok).toBe(true);
+    const risks = result.warnings.find((w) => w.code === "permission.high-risk");
+    for (const grant of grants) expect(risks?.message).toContain(grant);
+    const unused = result.warnings.filter((w) => w.code === "permission.unused").map((w) => w.message).join(" ");
+    expect(unused).toContain("session.read.history");
+    expect(unused).not.toContain("session.update.all");
+    expect(unused).not.toContain("session.delete.all");
+  });
+
   it("treats background audio and websocket access as high risk", () => {
     for (const permission of [
       "net.fetch",

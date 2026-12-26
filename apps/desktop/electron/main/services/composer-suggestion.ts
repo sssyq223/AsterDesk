@@ -289,6 +289,13 @@ export function createComposerSuggestionRelay({
       send({ kind: "clear", sessionId: id });
     },
 
+    /** An edit replaces the history that pending probes and predictions were based on. */
+    invalidateSession(sessionId: string): void {
+      targets.invalidate(undefined, sessionId);
+      latestTurns.delete(sessionId);
+      preempt(sessionId, "stale-turn");
+      send({ kind: "clear", sessionId });
+    },
     /** The plugin stopped (unloaded, disabled, crashed, revoked): its line goes. */
     clearPlugin(pluginId: string): void {
       const id = pluginId.trim();

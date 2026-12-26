@@ -11,6 +11,8 @@ import {
   MAX_GLOBAL_SHORTCUTS_PER_PLUGIN,
   PLUGIN_PERMISSIONS,
   PLUGIN_VIEW_ICONS,
+  type PluginHostApi,
+  type PluginSessionMessageInput,
   type PluginProviderContrib,
   type PluginViewSelection,
 } from "./index.js";
@@ -642,6 +644,42 @@ describe("contributes.globalShortcuts", () => {
   });
 });
 
+describe("session history", () => {
+  it.each(["session.read.history", "session.update.all", "session.delete.all"])(
+    "accepts %s without adding companion permissions", (permission) => {
+      const result = validateManifest({ ...base, permissions: [permission] });
+      expect(result.manifest?.permissions).toEqual([permission]);
+    },
+  );
+
+  it("keeps imports and visible excerpts distinct from desktop transcript edits", () => {
+    type Session = PluginHostApi["session"];
+    type Item = Awaited<ReturnType<Session["list"]>>["items"][number];
+    type Detail = Awaited<ReturnType<Session["get"]>>;
+    type Message = Awaited<ReturnType<Session["listMessages"]>>["items"][number];
+    expectTypeOf<Item["externalId"]>().toEqualTypeOf<string | null>();
+    expectTypeOf<Detail["externalId"]>().toEqualTypeOf<string | null>();
+    expectTypeOf<Detail["bound"]>().toEqualTypeOf<Item["bound"]>();
+    expectTypeOf<Parameters<Session["import"]>[0]["externalId"]>().toEqualTypeOf<string>();
+    expectTypeOf<Message["origin"]>().toEqualTypeOf<"external" | "desktop" | "native">();
+    expectTypeOf<PluginSessionMessageInput["role"]>().toEqualTypeOf<"user" | "assistant">();
+    expectTypeOf<Extract<keyof PluginSessionMessageInput, `tool${string}`>>().toBeNever();
+    expectTypeOf<Session["appendMessage"]>().toEqualTypeOf<
+      (input: { sessionId: string; message: PluginSessionMessageInput }) => Promise<{ messageId: string }>
+    >();
+    expectTypeOf<Session["replaceMessages"]>().toEqualTypeOf<
+      (input: { sessionId: string; messages: PluginSessionMessageInput[] }) => Promise<{ messageCount: number }>
+    >();
+    expectTypeOf<Session["deleteMessage"]>().toEqualTypeOf<
+      (input: { sessionId: string; messageId: string }) => Promise<{ deleted: boolean; deletedCount: number }>
+    >();
+    expectTypeOf<Session["truncateFrom"]>().toEqualTypeOf<
+      (input: { sessionId: string; fromMessageId?: string; keepCount?: number }) =>
+        Promise<{ keptCount: number; discardedCount: number }>
+    >();
+  });
+});
+
 describe("PLUGIN_PERMISSIONS", () => {
   it("declares the capability permissions and stays unique", () => {
     for (const permission of [
@@ -660,6 +698,9 @@ describe("PLUGIN_PERMISSIONS", () => {
       "composer.suggest",
       "session.observe",
       "session.read.all",
+      "session.read.history",
+      "session.update.all",
+      "session.delete.all",
       "session.read",
       "usage.read",
       "fs.read",

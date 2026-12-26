@@ -167,6 +167,30 @@ pub(super) fn zip_manifest(
     Ok((root.into(), parse_manifest(raw)?))
 }
 
+/// Review a package without extracting it or probing relative entries on disk.
+pub(super) fn validate_zip_manifest(
+    entries: &[ZipEntry<'_>],
+    root: &Path,
+    manifest: &PluginManifest,
+    ignore_case: bool,
+) -> Result<()> {
+    let key = |path: &Path| {
+        let mut path = path.to_path_buf();
+        if ignore_case {
+            path.as_mut_os_str().make_ascii_lowercase();
+        }
+        path
+    };
+    let files: std::collections::HashSet<_> = entries
+        .iter()
+        .filter(|entry| !entry.is_dir)
+        .map(|entry| key(&entry.path))
+        .collect();
+    let exists = |path: &Path| files.contains(&key(path));
+    PluginManager::validate_manifest(manifest, |entry| Ok(exists(&safe_join(root, entry)?)))?;
+    super::validation::validate_contributions_with(root, manifest, exists)
+}
+
 pub(super) fn extract_zip_entries(entries: &[ZipEntry<'_>], dest: &Path) -> Result<()> {
     fs::create_dir_all(dest)?;
     for entry in entries {

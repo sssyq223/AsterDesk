@@ -1,5 +1,7 @@
 import { join } from "node:path";
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from "electron";
+import { dialog } from "electron";
+import { createLocalPluginInstaller } from "../services/plugin-local-install";
 import { err, ErrorCodes, IPC, ok, type Result } from "@asterdesk/shared";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import type { AgentSidecar } from "../agent-sidecar";
@@ -46,6 +48,7 @@ import { readTaskProgressActivation } from "../task-progress-plugin";
 import { observeNativeNotificationResolution } from "../native-notification-resolution";
 
 export type RegisterIpcDependencies = {
+  bindSessionViewRelease: (release: (sessionId: string) => void) => void;
   ipcMain: IpcMain;
   onTurnStarted: NonNullable<AgentIpcDependencies["onTurnStarted"]>;
   observePersistedUserMessage: NonNullable<AgentIpcDependencies["observePersistedUserMessage"]>;
@@ -457,6 +460,10 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     registrar, plugins, currentWorkspacePath, pluginActiveInProject, getUpdaterLocale,
   });
   registerPluginIpc({
+    installLocal: createLocalPluginInstaller(getHost, getUpdaterLocale, options => {
+      const parent = getMainWindow();
+      return parent && !parent.isDestroyed() ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
+    }),
     getUpdaterLocale,
     invalidateCardScope,
     registrar,
@@ -530,6 +537,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getUpdaterLocale,
     getPluginPanelTheme,
   });
+  dependencies.bindSessionViewRelease(sessionId => releasePluginViews({ sessionId }));
   registerWallpaperEngineIpc({ registrar, service: wallpaperEngine });
 
   registerSpeechIpc({ registrar, speech });

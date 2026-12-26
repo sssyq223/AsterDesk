@@ -901,10 +901,13 @@ Main sends two events:
   native system notification. Renderer follows its existing session-selection
   path, including project activation for a project-bound session.
 
-Plugin-owned session mutations additionally emit
-`asterdesk/session/event/changed` after a successful write. The renderer
-handles this host-owned event by calling its existing `refreshSessions()` path;
-plugins never send a sidebar event and a skipped import does not emit one.
+Plugin session mutations use the existing `sessionsChanged` event
+(`asterdesk/session/event/changed`). An optional `sessionId` identifies the
+affected conversation. In addition to `refreshSessions()`, the renderer
+invalidates that transcript on message edits, reloads it if still visible and
+idle, and drops deleted sessions. It must not switch focus or apply stale
+reads. Without the id, refresh the catalog only. Plugins never send this event;
+skipped imports do not emit it.
 
 Calls to the renderer store's `refreshSessions()` action have at most one
 session-list request in flight per store instance. Calls arriving while that

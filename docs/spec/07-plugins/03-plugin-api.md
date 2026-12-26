@@ -467,8 +467,11 @@ pre-checkpoint history. Combined content is capped at 200k characters.
 
 ### plugin-owned sessions (P0/P1; requires the matching permission)
 
-Plugins may import and manage only sessions whose origin belongs to that same
-plugin. The source must be declared in `manifest.contributes.sessionSources`;
+`session.import` imports into the caller's own namespace. The `.own` grants
+limit each operation to sessions imported by that plugin: `session.read.own`
+for `list`, `get` and `listMessages`, `session.update.own` for `rename`, and
+`session.delete.own` for `delete`. No `.own` grant permits message edits.
+Import sources must be declared in `manifest.contributes.sessionSources`;
 the host supplies the localized source label and generates the durable session
 and message ids. Imported sessions never bind a workspace, provider, or model;
 they bind a project only when the caller supplies an existing `projectId`. The
@@ -527,8 +530,84 @@ pi.session.delete(input: {
 Import is idempotent on `(pluginId, source, externalId)`. `skip` batches
 continue per item; `fail` batches validate and commit atomically. `trash` hides
 the session while retaining its transcript and origin; `purge` removes both and
-allows a later re-import. Imported-session reads, rename, and delete are ownership-scoped, and
-undeclared sources fail with `PERMISSION_DENIED`.
+allows a later re-import. Undeclared import sources fail with `PERMISSION_DENIED`.
+Import limits per plugin are 10 single calls and 5 batch calls per minute,
+100 sessions per batch and 2,000 messages per session. Tool values are capped
+at 256 KiB; reserved `__pi*` and `piDesktop.*` keys are scrubbed.
+
+### Session history and edits
+
+[Stage 7](../../adr/plugin-session-history.md) adds three independent high-risk
+grants to the process API. Each requires explicit user consent **and** global
+plugin activation, not just a manifest declaration or project activation.
+
+| Grant | `pi.session` methods |
+|---|---|
+| `session.read.history` | `list`, `get`, `listMessages` using the signatures above |
+| `session.update.all` | `rename`, `appendMessage`, `replaceMessages` |
+| `session.delete.all` | `delete` (default `trash`, optional permanent `purge`), `deleteMessage`, `truncateFrom` |
+
+Each covers eligible desktop sessions and all plugins' imports across projects.
+Private, assistant and native CLI sessions are excluded. Trashed sessions are
+hidden except for purge. An out-of-scope session is `NOT_FOUND`. Only the broker
+chooses `pluginId` and scope per call. The broader grant takes precedence for
+its own methods only. Otherwise separately granted `.own` and visible access
+still apply; absent authorization returns `PERMISSION_DENIED`. Losing global
+activation invalidates pending history reads. None of these grants includes
+`getActive`, `getLlmContext`, import or another grant.
+
+`list` and `listMessages` return `{ items, nextCursor? }`. Pass the cursor back
+until absent. History pages hold up to 200 sessions or 500 messages. Message
+content defaults to 64,000 characters (maximum 512,000); check `contentTruncated`.
+Desktop sessions have `originKind: "created"`, `source: "desktop"`, `externalId: null`
+and message `origin: "desktop"`. Imports have `originKind: "imported"`, their
+source and external ID, and message `origin: "external"`. History reports actual
+`bound.model`, `projectId` and `bound.workspace`; `get` includes current `modelId`,
+`providerId` and `projectPath` separately from original import `history`.
+
+```ts
+type PluginSessionMessageInput = {
+  id?: string
+  role: "user" | "assistant"
+  content: string
+  createdAt: string // RFC3339, oldest first within a write
+  modelId?: string
+  providerId?: string
+}
+
+pi.session.appendMessage(input: {
+  sessionId: string; message: PluginSessionMessageInput
+}): Promise<{ messageId: string }>
+pi.session.replaceMessages(input: {
+  sessionId: string; messages: PluginSessionMessageInput[]
+}): Promise<{ messageCount: number }>
+pi.session.deleteMessage(input: {
+  sessionId: string; messageId: string
+}): Promise<{ deleted: boolean; deletedCount: number }>
+pi.session.truncateFrom(input: {
+  sessionId: string; fromMessageId?: string; keepCount?: number
+}): Promise<{ keptCount: number; discardedCount: number }>
+```
+
+- The upstream input shape includes tool fields, but live edits accept only
+  user/assistant text and optional ID, model and provider identifiers. Tool
+  rows and control metadata are rejected, not silently dropped. Omit `id` to
+  generate one. An exact append retry with the same ID is a no-op; a conflicting
+  ID fails with `CONFLICT`.
+- `replaceMessages` replaces the **entire** transcript with up to 2,000 rows.
+  An empty array clears it. Never use a partial history page as a replacement.
+- Deleting a user prompt removes its replies too. A missing message returns
+  `{ deleted: false, deletedCount: 0 }`. For truncation, supply exactly one of
+  `fromMessageId` (discard that row and everything after) or `keepCount` (retain
+  that many leading messages, possibly zero).
+- Active or settling turns block writes (`TURN_RUNNING`), including append.
+  Transcript edits and session deletion also require settled persistence.
+  All four message writes share 60 calls per minute per plugin; session deletion
+  is limited to 20. Messages are capped at 512 KiB, payloads at 32 MiB and
+  JSON depth at eight. No session creation, rebinding, batch delete or tags.
+- After a successful mutation, Electron main emits the existing `sessionsChanged`
+  event. Its optional `sessionId` lets the shell refresh the affected transcript
+  alongside the session list without switching projects. Plugins never emit it.
 
 ### Visible conversation and composer suggestions
 
@@ -536,7 +615,7 @@ Permission `session.read.all` adds `pi.session.getActive(): Promise<{ sessionId:
 The name follows PI upstream; this release grants only the native conversation
 registered by the local main-window composer, within the plugin's project scope.
 It does not grant session enumeration or arbitrary `session.get` access.
-`listMessages` for that visible session accepts a limit of 1–6 (default six),
+`listMessages` under this grant alone accepts a limit of 1–6 (default six),
 `order` (default descending), and a positive `contentLimit` capped at 400
 Unicode characters. It scans at most the latest 32 transcript records and returns
 only completed user/assistant text. It excludes tool results, reasoning,
@@ -676,26 +755,6 @@ while typing, reporting them as not shown. Reveal the same prediction when
 the draft is empty and composition ends, without sampling again. Acceptance,
 Escape, a new turn, session deletion or disabling prediction clears it. It
 does not complete partially typed text or send messages automatically.
-
-When a session has an explicit project binding, `projectId` and
-`bound.workspace` report that binding, and `get().projectPath` resolves the
-bound project's current path. The original import `projectPath` remains in
-`get().history`.
-
-After a successful import, rename, or delete, Electron main emits one
-host-owned `sessionsChanged` event for the affected mutation. The renderer
-refreshes its authoritative session list and the Projects page refreshes its
-durable project index from that list. Plugins do not emit or coordinate this
-event themselves. A project created through this API is not automatically
-opened as a sidebar tab, preserving the existing closed-project behavior.
-
-The host enforces a 2,000-message/session, 100-session/batch, 512 KiB/message,
-256 KiB/tool-value, 32 MiB/payload, and JSON-depth-8 limit. Import is limited
-to 10 calls/minute plus 5 batch calls/minute per plugin; delete is limited to
-20 calls/minute. Tool `__pi*` and `piDesktop.*` object keys are removed before
-storage. P2/P3 operations (session create, message mutation, arbitrary re-binding,
-provider/model binding, batch delete, and tags) are intentionally not part of
-this contract.
 
 ### usage (requires `usage.read`)
 

@@ -222,6 +222,7 @@ export type AppState = {
   errorRetriable?: boolean | null;
   bootstrap: () => Promise<void>;
   refreshSessions: (options?: RefreshSessionsOptions) => Promise<void>;
+  refreshSessionTranscript: (id: string) => Promise<void>;
   prefetchSession: (id: string) => Promise<void>;
   navigateTranscript: (target: Omit<TranscriptSearchTarget, "requestId">) => Promise<void>;
   loadTranscriptPage: (sessionId: string, direction: "before" | "after") => Promise<void>;
@@ -343,6 +344,7 @@ export type AppState = {
   /** Move an idle session into an already-known project, preserving history. */
   moveSessionProject: (id: string, projectPath: string) => Promise<boolean>;
   deleteSession: (id: string) => Promise<void>;
+  forgetDeletedSession: (id: string) => void;
   forgetRetiredAssistantSessions: (ids: string[]) => void;
   setSessionSort: (sort: SessionSort) => void;
   setSessionArchiveVisibility: (show: boolean) => void;
