@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import test from "node:test";
@@ -34,6 +34,11 @@ const browser =
 
 const modulePath = (value) => JSON.stringify(value.replaceAll("\\", "/"));
 
+const pluginRoot = resolve(root, 'resources/plugins/pi.wallpaper-engine');
+const manifest = JSON.parse(readFileSync(join(pluginRoot, 'manifest.json'), 'utf8'));
+const theme = manifest.contributes.themes.find(item => item.id === 'glass');
+assert.ok(manifest.permissions.includes('ui.theme') && theme.base === 'dark');
+const wallpaperSheet = readFileSync(join(pluginRoot, theme.path), 'utf8');
 const ENTRY = `
 import ${modulePath(resolve(root, "src/styles/globals.css"))};
 
@@ -75,7 +80,7 @@ try {
   shell.innerHTML =
     '<div class="app-scenic-backdrop" data-active="true"></div>' +
     '<aside class="sidebar"></aside>' +
-    '<div class="composer-shell"></div>';
+    '<div class="main-pane"><div class="chat-surface"><div class="composer-dock"><div class="composer-shell"></div></div></div></div>';
   document.body.appendChild(shell);
 
   const sidebar = shell.querySelector(".sidebar");
@@ -93,6 +98,43 @@ try {
       composerL: oklchLightness(getComputedStyle(composer).backgroundColor),
     });
   }
+  const backdrop = shell.querySelector('.app-scenic-backdrop');
+  const colors = () => [sidebar, composer].map(node => getComputedStyle(node).backgroundColor);
+  const alpha = color => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 1, 1);
+    return ctx.getImageData(0, 0, 1, 1).data[3] / 255;
+  };
+  const stock = colors().join();
+  backdrop.dataset.active = 'false';
+  const inactive = colors().join();
+  document.documentElement.dataset.pluginTheme = 'plugin:${manifest.id}:${theme.id}';
+  if (colors().join() !== inactive) throw new Error('Inactive wallpaper changed the UI');
+  backdrop.dataset.active = 'true';
+  const [nav, input] = colors().map(alpha);
+  if (Math.abs(nav - 0.24) > 0.01 || nav !== input || colors()[0] !== colors()[1]) {
+    throw new Error('Unexpected Wallpaper Glass opacity: ' + [nav, input]);
+  }
+  for (const node of [sidebar, composer]) {
+    const style = getComputedStyle(node);
+    if (style.backdropFilter !== 'blur(0px)' || style.backgroundImage !== 'none') {
+      throw new Error('Wallpaper details must remain sharp');
+    }
+  }
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty('--wp-sidebar-transparency', '100');
+  rootStyle.setProperty('--wp-sidebar-blur', '6px');
+  rootStyle.setProperty('--wp-composer-transparency', '20');
+  rootStyle.setProperty('--wp-composer-blur', '15px');
+  const [nextNav, nextInput] = colors().map(alpha);
+  if (nextNav !== 0 || Math.abs(nextInput - 0.8) > 0.01 ||
+      getComputedStyle(sidebar).backdropFilter !== 'blur(6px)' ||
+      getComputedStyle(composer).backdropFilter !== 'blur(15px)') {
+    throw new Error('Independent live glass adjustments failed');
+  }
+  delete document.documentElement.dataset.pluginTheme;
+  if (colors().join() !== stock) throw new Error('Stock wallpaper colors did not return');
 } catch (error) {
   rows.push({ error: String(error) });
 }
@@ -123,7 +165,7 @@ test("wallpaper glass keeps its material look over a near-black artwork", async 
     const page = join(dir, "test.html");
     writeFileSync(
       page,
-      `<!doctype html><html data-theme="dark"><head><meta charset="utf-8">\n<style>${styles}</style></head><body><div id="results"></div>\n<script>${script.replaceAll("</script", "<\\/script")}</script></body></html>`,
+      `<!doctype html><html data-theme="dark"><head><meta charset="utf-8">\n<style>${styles}\n${wallpaperSheet}</style></head><body><div id="results"></div>\n<script>${script.replaceAll("</script", "<\\/script")}</script></body></html>`,
     );
 
     const dom = execFileSync(
@@ -157,7 +199,7 @@ test("wallpaper glass keeps its material look over a near-black artwork", async 
         .replaceAll("&lt;", "<")
         .replaceAll("&amp;", "&"),
     );
-    assert.equal(measured.error, undefined, `render failed: ${measured.error}`);
+    assert.equal(measured.find(row => row.error)?.error, undefined);
     assert.equal(measured.length, 4, "every sample must produce a measurement");
 
     for (const row of measured) {
@@ -197,4 +239,44 @@ test("wallpaper glass keeps its material look over a near-black artwork", async 
 test("the wallpaper stylesheet under test exists", () => {
   const globals = resolve(root, "src/styles/globals.css");
   assert.ok(existsSync(globals), `expected ${globals.split(sep).join("/")} to exist`);
+});
+
+
+test('panel sliders coalesce edits and reset independent glass values', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wallpaper-panel-'));
+  try {
+    const page = join(dir, 'panel.html');
+    const defaults = Object.fromEntries(theme.variables.map(v => [v.name, v.default]));
+    const catalog = readFileSync(join(pluginRoot, 'renderer/catalog.mjs')).toString('base64');
+    const panel = readFileSync(join(pluginRoot, 'renderer/index.html'), 'utf8')
+      .replace('./catalog.mjs', 'data:text/javascript;base64,' + catalog)
+      .replace('<script type="module">', `<script>
+        const defaults = ${JSON.stringify(defaults)};
+        const saves = [];
+        window.pluginBridge = { on() {}, async invoke(key, value) {
+          if (key === 'wallpapers.getGlass') return { glass: defaults, defaults };
+          if (key === 'wallpapers.setGlass') saves.push(Object.values(value).join(','));
+          return key === 'wallpapers.list' ? [] : {};
+        }};
+        window.addEventListener('load', () => {
+          document.querySelector('#glass summary').click();
+          const sliders = [...document.querySelectorAll('#glass input')];
+          sliders.forEach((el, i) => {
+            el.value = [55,7,82,12][i];
+            el.dispatchEvent(new Event('input'));
+          });
+          sliders[3].dispatchEvent(new Event('change'));
+          document.querySelector('#glass-reset').click();
+          queueMicrotask(() => document.body.dataset.saves = saves.join('|'));
+        });
+      </script><script type="module">`);
+    writeFileSync(page, panel);
+    const dom = execFileSync(browser, ['--headless=new', '--disable-gpu', '--no-first-run',
+      '--disable-background-networking', '--user-data-dir=' + join(dir, 'profile'),
+      '--virtual-time-budget=4000', '--dump-dom', pathToFileURL(page).href],
+      { encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
+    assert.equal(dom.match(/<body[^>]*data-saves="([^"]+)"/)?.[1], '55,7,82,12|76,0,76,0');
+  } finally {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  }
 });

@@ -10385,6 +10385,12 @@ Remote/native sessions and subframes must not trigger provider reads.
 - **Preconditions:** A built desktop with the bundled Wallpaper Engine plugin,
   an isolated profile, and local image/video Workshop fixtures with portrait,
   landscape, and long-title entries. No Steam or network access is required.
+- Upload one local image and confirm immediate selection. Import a folder,
+  select a different imported image and restart. Confirm the selection survives.
+  Temporarily remove its fixture, rescan, restore it and verify selection returns.
+- Select Wallpaper Glass. Adjust sidebar and composer blur and transparency
+  independently, restart and check persistence. Reset to 76% transparency and
+  zero blur, then switch themes and confirm the overrides disappear.
 - **Steps:** Open the plugin panel in light theme, verify the All, Scene, Video,
   Image, and Web category counts, filter the catalog, resize it through one-,
   two-, and three-column widths, and confirm one-line and two-line cards remain

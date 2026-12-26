@@ -51,7 +51,7 @@
     h1 { font-size: 18px; margin: 0 0 14px; }
     #status { color: var(--muted); margin-bottom: 12px; }
     #path { color: var(--path); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 10px; }
-    #actions { display: flex; gap: 8px; margin-bottom: 14px; }
+    #actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
     #actions button { width: auto; display: inline-block; padding: 7px 10px; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 7px; cursor: pointer; }
     #actions button:hover { border-color: var(--accent); background: var(--surface-hover); }
     #fit-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; color: var(--muted); }
@@ -75,6 +75,14 @@
     .wallpaper-title { display: -webkit-box; min-width: 0; min-height: 2.7em; overflow: hidden; line-height: 1.35; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
     .kind { position: absolute; bottom: 7px; left: 7px; max-width: calc(100% - 14px); overflow: hidden; border: 1px solid rgb(255 255 255 / 18%); border-radius: 999px; background: rgb(5 10 20 / 72%); padding: 2px 7px; color: #ffffff; font-size: 11px; line-height: 1.35; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; backdrop-filter: blur(6px); }
     .empty { color: var(--muted); padding: 20px 0; }
+      #glass { margin: 0 0 12px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; }
+    #glass summary { cursor: pointer; font-weight: 600; }
+    #glass-controls { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(245px,100%),1fr)); gap: 10px 22px; margin: 12px 0; }
+    #glass label { display: grid; grid-template-columns: auto minmax(50px,1fr) 42px; gap: 8px; align-items: center; }
+    #glass input { width: 100%; margin: 0; accent-color: var(--accent); }
+    #glass output { text-align: right; font-variant-numeric: tabular-nums; }
+    .glass-footer { display: flex; justify-content: space-between; align-items: center; color: var(--muted); }
+    #glass-reset { white-space: nowrap; }
   </style>
 </head>
 <body>
@@ -82,12 +90,21 @@
   <div id="path">未选择路径</div>
   <div id="actions">
     <button id="choose" type="button">选择 Steam / Wallpaper Engine 路径</button>
+    <button id="upload" type="button">上传图片</button>
+    <input id="upload-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" multiple hidden />
+    <button id="import-folder" type="button">导入图片文件夹</button>
     <button id="refresh" type="button">刷新</button>
   </div>
   <div id="fit-row">
     <span>画面适配</span>
     <div id="fit-controls" role="group" aria-label="画面适配方式"></div>
   </div>
+  <details id="glass">
+    <summary>Wallpaper Glass &#183; &#36879;&#26126;&#24230;&#19982;&#27169;&#31946;</summary>
+    <p>仅在已启用壁纸并选择「个性化 → 主题 → Wallpaper Glass」时生效，普通深色主题不生效。</p>
+    <div id="glass-controls"></div>
+    <div class="glass-footer"><span id="glass-note" role="status"></span><button type="button" id="glass-reset" disabled>&#24674;&#22797;&#40664;&#35748;</button></div>
+  </details>
   <div id="filters" role="toolbar" aria-label="壁纸分类"></div>
   <div id="status">正在读取…</div>
   <div id="items"></div>
@@ -100,6 +117,72 @@
     const filters = document.getElementById("filters");
     const items = document.getElementById("items");
     const bridge = window.pluginBridge;
+    async function setupGlass() {
+      const note = document.getElementById('glass-note');
+      const reset = document.getElementById('glass-reset');
+      const hint = '透明度越高，背景越透明';
+      try {
+        const { glass: saved, defaults } = await bridge.invoke('wallpapers.getGlass');
+        const glass = { ...saved };
+        const controls = [];
+        let timer, saving = false, dirty = false;
+        async function flush() {
+          clearTimeout(timer);
+          timer = undefined;
+          if (saving || !dirty) return;
+          saving = true;
+          dirty = false;
+          try {
+            await bridge.invoke('wallpapers.setGlass', { ...glass });
+            note.textContent = '已保存 · ' + hint;
+          } catch (error) {
+            note.textContent = '调节失败: ' + (error.message || error);
+          } finally {
+            saving = false;
+            if (dirty) void flush();
+          }
+        }
+        for (const part of ['sidebar', 'composer']) {
+          for (const effect of ['transparency', 'blur']) {
+            const key = '--wp-' + part + '-' + effect;
+            const blur = effect === 'blur';
+            const label = document.createElement('label');
+            label.textContent = (part === 'sidebar' ? '侧栏' : '输入框') + (blur ? '模糊' : '透明度');
+            const input = document.createElement('input');
+            input.type = 'range';
+            input.min = '0';
+            input.max = blur ? '30' : '100';
+            const output = document.createElement('output');
+            const render = () => {
+              input.value = glass[key];
+              output.value = glass[key] + (blur ? 'px' : '%');
+            };
+            controls.push(render);
+            render();
+            input.oninput = () => {
+              glass[key] = input.valueAsNumber;
+              render();
+              dirty = true;
+              timer ??= setTimeout(flush, 110);
+            };
+            input.onchange = flush;
+            label.append(input, output);
+            document.getElementById('glass-controls').append(label);
+          }
+        }
+        reset.disabled = false;
+        reset.onclick = () => {
+          Object.assign(glass, defaults);
+          controls.forEach(render => render());
+          dirty = true;
+          void flush();
+        };
+        note.textContent = hint;
+      } catch (error) {
+        note.textContent = String(error.message || error);
+      }
+    }
+    void setupGlass();
     let catalogEntries = [];
     let activeKind = "all";
     let activeFit = "contain";
@@ -168,14 +251,14 @@
       const entries = filterWallpapers(catalogEntries, activeKind);
       status.textContent = catalogEntries.length
         ? activeKind === "all" ? `共 ${catalogEntries.length} 个壁纸` : `${wallpaperKindLabels[activeKind]}：${entries.length} 个`
-        : "未找到支持的 Workshop 壁纸";
+        : "未找到壁纸";
       renderFilters();
       renderFitControls();
       items.replaceChildren();
       if (!catalogEntries.length) {
         const empty = document.createElement("div");
         empty.className = "empty";
-        empty.textContent = "请选择 Steam 根目录、Wallpaper Engine 安装目录，或 Workshop 文件夹。";
+        empty.textContent = "请选择 Steam / Wallpaper Engine 路径，上传图片，或导入图片文件夹。";
         items.append(empty);
         return;
       }
@@ -208,7 +291,14 @@
         text.append(title);
         button.append(preview, text);
         button.addEventListener("click", async () => {
-          await bridge.invoke("wallpapers.select", { id: entry.id });
+          try {
+            await bridge.invoke("wallpapers.chooseItem", { id: entry.id });
+          } catch (error) {
+            await load();
+            status.textContent = String(error.message || error);
+            return;
+          }
+          for (const item of catalogEntries) item.selected = item.id === entry.id;
           document.querySelectorAll(".wallpaper").forEach((node) => node.setAttribute("aria-pressed", "false"));
           button.setAttribute("aria-pressed", "true");
         });
@@ -219,6 +309,47 @@
       status.textContent = "请选择文件夹…";
       try { await bridge.invoke("wallpapers.choosePath"); await load(); }
       catch (error) { status.textContent = `选择路径失败: ${error.message || error}`; }
+    });
+    const uploadInput = document.getElementById("upload-input");
+    function readFileDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error || new Error("read failed"));
+        reader.readAsDataURL(file);
+      });
+    }
+    document.getElementById("upload").addEventListener("click", () => uploadInput.click());
+    uploadInput.addEventListener("change", async () => {
+      const files = [...(uploadInput.files || [])];
+      uploadInput.value = "";
+      if (!files.length) return;
+      status.textContent = `正在上传 ${files.length} 张图片…`;
+      let done = 0;
+      try {
+        for (const file of files) {
+          const data = await readFileDataUrl(file);
+          await bridge.invoke("wallpapers.importImage", { name: file.name, data });
+          done++;
+        }
+        await load();
+        status.textContent = `已导入 ${done} 张图片`;
+      } catch (error) {
+        await load();
+        status.textContent = `上传失败: ${error.message || error}`;
+      }
+    });
+    document.getElementById("import-folder").addEventListener("click", async () => {
+      status.textContent = "请选择图片文件夹…";
+      try {
+        const result = await bridge.invoke("wallpapers.importFolder");
+        await load();
+        if (result?.cancelled) return;
+        status.textContent = `已导入 ${result.count} 张图片` + (result.skipped ? `，跳过 ${result.skipped} 个文件` : "");
+      } catch (error) {
+        await load();
+        status.textContent = `导入文件夹失败: ${error.message || error}`;
+      }
     });
     document.getElementById("refresh").addEventListener("click", async () => {
       try { await bridge.invoke("wallpapers.refresh"); await load(); }

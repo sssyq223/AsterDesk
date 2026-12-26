@@ -303,7 +303,6 @@ test("persists fit choices and applies them to the registered catalog", () => {
   const service = require("node:fs").readFileSync(new URL("../electron/main/wallpaper-engine.ts", import.meta.url), "utf8");
   assert.match(main, /WALLPAPER_FITS = new Set\(\["cover", "contain", "center", "stretch"\]\)/);
   assert.match(main, /register\(result\.entries\.map\(\(entry\) => \(\{ \.\.\.entry, fit: wallpaperFit \}\)\)\)/);
-  assert.match(main, /pi\.plugin\.setSettings\(\{ wallpaperFit \}\)/);
   assert.match(service, /const fit = input\.fit \?\? "contain"/);
   assert.match(service, /kind:\s*input\.kind,[\s\S]*?fit,/);
 });
@@ -411,4 +410,143 @@ test("ships disabled so a wallpaper cannot turn itself on at first launch", () =
     ),
   );
   assert.equal(manifest.enabledByDefault, false);
+});
+
+test('panel selection survives plugin restart and temporary removal', async (t) => {
+  const { base, workshop } = await fixture();
+  const entry = require.resolve('../resources/plugins/pi.wallpaper-engine/main.cjs');
+  const settings = { steamPath: base };
+  let applied;
+  let active;
+  t.after(async () => {
+    delete globalThis.pi;
+    delete require.cache[entry];
+    await rm(base, { recursive: true, force: true });
+  });
+  globalThis.pi = {
+    plugin: { getSettings: () => settings, setSettings: patch => {
+      applied = undefined;
+      Object.assign(settings, patch);
+    }, getDataPath: async () => join(base, 'plugin-data') },
+    themes: { setVariables(name, values) {
+      assert.equal(name, 'glass');
+      applied = { ...values };
+    } },
+    commands: { register() {}, unregister() {} },
+    wallpapers: {
+      register(items) {
+        if (!items.some(item => item.id === active)) active = items[0]?.id;
+        return items.map(item => ({ id: 'pi.wallpaper-engine:' + item.id, selected: item.id === active }));
+      },
+      select(id) { active = id; },
+      clear() { active = undefined; },
+    },
+  };
+  const plugin = require(entry);
+  await plugin.onLoad();
+  const { defaults } = await plugin.onPanelInvoke('wallpapers.getGlass');
+  const custom = { ...defaults, '--wp-sidebar-transparency': 100, '--wp-composer-blur': 14 };
+  await plugin.onPanelInvoke('wallpapers.setGlass', custom);
+  assert.deepEqual(applied, custom);
+  await assert.rejects(plugin.onPanelInvoke('wallpapers.setGlass', { ...custom, '--wp-sidebar-blur': 31 }));
+  assert.deepEqual(settings.glass, custom);
+  const save = pi.plugin.setSettings;
+  pi.plugin.setSettings = () => { throw new Error('write failed'); };
+  await assert.rejects(plugin.onPanelInvoke('wallpapers.setGlass', defaults), /write failed/);
+  pi.plugin.setSettings = save;
+  assert.deepEqual((await plugin.onPanelInvoke('wallpapers.getGlass')).glass, custom);
+  const id = active === '200' ? '100' : '200';
+  await plugin.onPanelInvoke('wallpapers.chooseItem', { id: 'pi.wallpaper-engine:' + id });
+  assert.equal(active, id);
+  await assert.rejects(plugin.onPanelInvoke('wallpapers.chooseItem', { id: 'other:' + id }));
+  await plugin.onPanelInvoke('wallpapers.setFit', { fit: 'center' });
+  assert.equal(settings.wallpaperFit, 'center');
+  assert.deepEqual(applied, custom);
+  await plugin.onUnload();
+  delete require.cache[entry];
+  const reopened = require(entry);
+  applied = undefined;
+  await reopened.onLoad();
+  assert.deepEqual(applied, custom);
+  await reopened.onPanelInvoke('wallpapers.setGlass', defaults);
+  assert.deepEqual(applied, defaults);
+  assert.equal(active, id);
+  assert.equal(settings.wallpaperFit, 'center');
+  await rm(join(workshop, id), { recursive: true });
+  await reopened.onPanelInvoke('wallpapers.refresh');
+  assert.ok(active && active !== id);
+  assert.equal(settings.selectedWallpaperId, id);
+  await reopened.onUnload();
+});
+
+test('imports uploaded images and image folders without changing host wallpaper roots', async (t) => {
+  const { base } = await fixture();
+  const entry = require.resolve('../resources/plugins/pi.wallpaper-engine/main.cjs');
+  const dataDir = join(base, 'plugin-data');
+  const pictures = join(base, 'pictures');
+  await mkdir(pictures, { recursive: true });
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+  const png2 = Buffer.concat([png, Buffer.from([1])]);
+  const jpeg = Buffer.from('ffd8ffe000104a464946', 'hex');
+  await writeFile(join(pictures, 'landscape.png'), png2);
+  await writeFile(join(pictures, 'portrait.jpg'), jpeg);
+  await writeFile(join(pictures, 'notes.txt'), 'ignore me');
+  const settings = { steamPath: base };
+  let active;
+  let registered = [];
+  t.after(async () => {
+    delete globalThis.pi;
+    delete require.cache[entry];
+    await rm(base, { recursive: true, force: true });
+  });
+  globalThis.pi = {
+    plugin: {
+      getSettings: () => settings,
+      setSettings: patch => { Object.assign(settings, patch); },
+      getDataPath: async () => dataDir,
+    },
+    themes: { setVariables() {} },
+    commands: { register() {}, unregister() {} },
+    fs: { requestDirectory: async () => ({ path: pictures, name: 'pictures' }) },
+    wallpapers: {
+      register(items) {
+        registered = items;
+        if (!items.some(item => item.id === active)) active = items[0]?.id;
+        return items.map(item => ({ id: 'pi.wallpaper-engine:' + item.id, selected: item.id === active }));
+      },
+      select(id) { active = id; },
+      clear() { active = undefined; },
+    },
+  };
+  const plugin = require(entry);
+  await plugin.onLoad();
+  const uploaded = await plugin.onPanelInvoke('wallpapers.importImage', {
+    name: 'My Photo.png',
+    data: 'data:image/png;base64,' + png.toString('base64'),
+  });
+  assert.match(uploaded.id, /^import-[0-9a-f]{12}$/);
+  assert.equal(active, uploaded.id);
+  assert.equal(settings.selectedWallpaperId, uploaded.id);
+  const importedRoot = join(dataDir, 'imported', 'steamapps', 'workshop', 'content', '431960');
+  const project = JSON.parse(require('node:fs').readFileSync(join(importedRoot, uploaded.id, 'project.json'), 'utf8'));
+  assert.equal(project.title, 'My Photo');
+  assert.equal(project.type, 'image');
+  assert.ok(require('node:fs').existsSync(join(importedRoot, uploaded.id, project.file)));
+  assert.match(importedRoot.replaceAll('\\', '/'), /\/steamapps\/workshop\/content\/431960$/);
+
+  const folder = await plugin.onPanelInvoke('wallpapers.importFolder');
+  assert.equal(folder.count, 2);
+  assert.equal(folder.skipped, 0);
+  assert.equal(registered.filter(item => item.id.startsWith('import-')).length, 3);
+  await assert.rejects(
+    plugin.onPanelInvoke('wallpapers.importImage', { name: 'bad.png', data: Buffer.from('not image').toString('base64') }),
+    /invalid image data/,
+  );
+  await plugin.onUnload();
+  delete require.cache[entry];
+  const reopened = require(entry);
+  await reopened.onLoad();
+  assert.equal(active, uploaded.id);
+  assert.ok(registered.some(item => item.id === uploaded.id));
+  await reopened.onUnload();
 });
