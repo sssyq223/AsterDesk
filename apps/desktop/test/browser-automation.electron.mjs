@@ -32,13 +32,18 @@ async function uid(cdp,wc,label){const s=await cdp.snapshot(wc);const entry=[...
  await cdp.snapshot(a);await other.snapshot(b);
  const presence=new BrowserActivity();
  assert.equal(await a.executeJavaScript('!!document.getElementById("__asterdesk_ai_pointer")'),false);
- await presence.run({sessionId:'A',signal:new AbortController().signal},async()=>{
+ const cursorContext={sessionId:'A',turnId:'cursor',signal:new AbortController().signal};
+ await presence.run(cursorContext,async()=>{
    presence.touch(a.id,active=>cdp.setAgentActive(a,active));
    await cdp.automation(a,{action:'wait',selector:'#__asterdesk_ai_pointer'});
  });
+ assert.equal(await a.executeJavaScript('!!document.getElementById("__asterdesk_ai_pointer")'),true);
+ await presence.run(cursorContext,async()=>{presence.touch(a.id,active=>cdp.setAgentActive(a,active));await cdp.automation(a,{action:'mouse',gesture:'move',x:55,y:55});});
+ assert.equal(await a.executeJavaScript('!!document.getElementById("__asterdesk_ai_pointer")'),true);
+ presence.clear('A','cursor');
  await cdp.automation(a,{action:'wait',selector:'#__asterdesk_ai_pointer',state:'hidden'});
  assert.equal(cdp.isAttached(a),true);
- log('idle debugger has no AI cursor; activity completion removes it without disconnecting');
+ log('AI cursor stays between calls and clears at turn end without disconnecting');
  assert.equal((await cdp.automation(a,{action:'capabilities'})).inputMode,'native-background');
  const before=await b.executeJavaScript('({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,touch:navigator.maxTouchPoints,ua:navigator.userAgent})');
  const base=await a.executeJavaScript('({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,touch:navigator.maxTouchPoints,ua:navigator.userAgent})');

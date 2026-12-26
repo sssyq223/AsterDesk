@@ -1088,6 +1088,13 @@ storage, target, and network-interception methods fail with
 `PERMISSION_DENIED`. Session identity for agent calls comes from the in-flight
 `plugins.execute` `sessionId`, not from plugin arguments (D333 / ADR 0170).
 
+The AI-control tab indicator and page cursor start on trusted browser work and
+remain across calls in the same identified Agent turn, including recoverable
+script errors. The matching turn end or stop clears them; closing the page or
+host also releases them. Standalone calls without a turn id remain call-scoped.
+Retained visibility grants no input authority and does not imply that the
+pointer is moving. Debugger connection and REPL retention alone show no badge.
+
 Browser automation must preserve the user's keyboard focus, including when
 the agent's own page is visible beside the composer. `fill` writes directly
 to the resolved element and dispatches input/change without calling DOM focus.

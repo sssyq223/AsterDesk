@@ -33,13 +33,16 @@ input capabilities. Mutations may request a `waitFor` postcondition. A failed
 postcondition reports `actionDispatched:true`; neither the host nor plugin retries
 the mutation. Conditions run against the same retained target with a deadline.
 
-Visible AI presence follows trusted in-flight browser API calls, not retained
-debugger connectivity. The legacy `agentConnected` field carries this activity
-state without a protocol rename. Host-owned scopes count overlapping operations,
-clear on success/failure/abort and exact-turn cleanup, and prevent late work from
-re-enabling presence. The debugger, page, snapshot handles and viewport remain
-available between calls. Model prose and unrelated tools do not keep the badge
-or page cursor visible.
+Visible AI presence starts with trusted browser work and lasts until its owning
+Agent turn ends, not until the individual API call returns. The legacy
+`agentConnected` field carries this state without a protocol rename. Keep the
+page cursor and badge stable between calls and recoverable script errors. An
+operation guard still expires on every return, error or cancellation: retaining
+presence never retains permission. Exact-turn end/stop clears presence without
+clearing a newer owner; page destruction and host disposal release it as well.
+Calls without a trusted turn id keep call-scoped presence. Debugger connectivity,
+snapshot handles and viewport are independent. A retained REPL, idle debugger
+or ordinary page load alone never creates presence.
 
 Foreground/native-background pointer and keyboard input retain the existing
 admission checks. Electron guest focus can disagree with the embedder's active

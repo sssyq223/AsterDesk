@@ -614,7 +614,8 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   outside the viewport and no effects on the second page. Interrupt a drag
   after a trusted press and verify release without activating the button.
 - From `apps/desktop`, run `node test/browser-automation.electron.mjs` for a real embedded webview
-  beside a focused draft input with fixture pane admission. Check untrusted
+  beside a focused draft input with fixture pane admission. Check cursor presence
+  across calls, exact-turn cleanup without debugger detach, and untrusted
   move/click/drag/wheel, cursor cleanup, release on cancellation, unchanged
   focus and draft. Run `browser-session-isolation.test.mjs` for production
   Host/Pane wiring with simulated Electron focus disagreement, blocked and
@@ -18535,13 +18536,20 @@ an explicit isolated investigation, not an always-running product feature.
   browser-session-isolation.test.mjs. Hold a real host call pending and verify
   presence on its owner tab, then cancel or end its exact turn. The badge clears
   immediately and a late response cannot restore it. Successful/error calls
-  clear presence without discarding the debugger or the last snapshot handles.
+  retain presence across calls in that turn. Finishing an individual tool's signal
+  must not clear completed-call presence. Turn cleanup preserves the debugger and
+  last snapshot handles; closing a tab, session or host releases retained owners.
 - Interleave two calls to the same target and calls in different sessions.
   Releasing one owner cannot clear another active call; an old turn's cleanup
   cannot clear a newer turn. Calls outside a trusted invocation show no badge.
 - browser-automation.electron.mjs verifies actual injected cursor absence on
-  idle attach, visibility during activity and removal after completion while
-  the debugger stays attached. Full packaged model-turn acceptance is separate.
+  idle attach, visibility between same-turn calls and removal at exact-turn end
+  while the debugger stays attached. Full packaged model-turn acceptance is separate.
+- With deferred guest attachment, repeat the same chrome selection during initial
+  navigation. The original request loads once and succeeds. Repeat across delayed
+  grant refresh, real navigation failure and genuine newer navigation: no restore
+  replay, stale file grant, retry or wrong-target load is allowed. Idle restoration
+  still works when there is neither a loaded page nor a current navigation.
 
 ### Shared remote transcript rendering (2026-11-20)
 

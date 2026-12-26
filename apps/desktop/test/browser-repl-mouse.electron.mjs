@@ -138,13 +138,13 @@ async function exercise(tab, other, tool, isActive) {
     const result = await run(code);
     assert.equal(result.details.status, 'completed', result.content[0].text);
     assert.deepEqual(result.details.calls.map(c => [c.action, c.status]), [['mouse', 'ok']]);
-    await until(tab, idle);
+    await until(tab, "!!document.querySelector('#__asterdesk_ai_pointer')");
     return result.content[0].text;
   }
   const capabilities = await run('await tab.capabilities();');
   assert.equal(capabilities.details.status, 'completed', capabilities.content[0].text);
   assert.match(capabilities.content[0].text, /native-background/);
-  await until(tab, idle);
+  await until(tab, "!!document.querySelector('#__asterdesk_ai_pointer')");
   const takeEvents = () => tab.executeJavaScript('events.splice(0)');
   await cell(`let x = 180; const y = 150; const click = (offset => () => tab.mouse.click(x + offset, y))(10);
               await tab.mouse.move(x, y);`);
@@ -154,7 +154,7 @@ async function exercise(tab, other, tool, isActive) {
   const clicks = (await takeEvents()).filter(e => e.type === 'click');
   assert.equal(clicks.length, 1);
   assert.deepEqual([clicks[0].trusted, clicks[0].target, clicks[0].x, clicks[0].y], [true, 'BUTTON', 200, 150]);
-  console.log('PASS retained variables and closure, trusted move and click, live cursor/ripple and cleanup');
+  console.log('PASS retained variables and closure, trusted move and click, live cursor/ripple and between-cell presence');
 
   await cell('await tab.mouse.drag(100, 260, 420, 260, 8);');
   const drag = await takeEvents();
@@ -176,7 +176,7 @@ async function exercise(tab, other, tool, isActive) {
   assert.equal(rejected.details.status, 'failed', rejected.content[0].text);
   assert.equal(rejected.details.calls[0]?.status, 'error');
   assert.match(rejected.content[0].text, /bounds|viewport|outside/i);
-  await until(tab, idle);
+  await until(tab, "!!document.querySelector('#__asterdesk_ai_pointer')");
   assert.deepEqual((await takeEvents()).filter(e => e.type !== 'mousemove'), []);
   assert.deepEqual(await other.executeJavaScript('({events, scrollY, sawCursor})'), { events: [], scrollY: 0, sawCursor: false });
   console.log('PASS trusted wheel and real scrolling, viewport rejection, inactive page isolation');
@@ -213,7 +213,7 @@ async function electronMain() {
           assert.equal(definition.name, 'Browser');
           browser = {
             name: BROWSER_PLUGIN_TOOL_NAME, parameters: definition.schema, description: definition.description,
-            execute: (id, args, signal) => activity.run({ sessionId: 'A', turnId: id, signal }, async () => {
+            execute: (id, args, signal) => activity.run({ sessionId: 'A', turnId: 'repl', signal }, async () => {
               const value = await definition.execute(args);
               return { content: [{ type: 'text', text: JSON.stringify(value) }], details: {} };
             }),
@@ -239,6 +239,10 @@ async function electronMain() {
       before: async () => undefined, after: async () => undefined,
     });
     await exercise(tab, other, tool, () => active);
+    activity.clear('A', 'repl');
+    await until(tab, idle);
+    assert.equal(active, false);
+    assert.equal(cdp.isAttached(tab), true);
     // Abort after Chromium receives the press, not after an arbitrary timeout.
     await tab.executeJavaScript(`scrollTo(0, 0); events.length = 0; document.querySelector('button').textContent = 'Ready';`);
     await until(tab, 'scrollY === 0');
