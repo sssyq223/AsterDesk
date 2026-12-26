@@ -8,7 +8,7 @@ const output = new URL("dist-bundle/", root);
 await mkdir(output, { recursive: true });
 await build({
   absWorkingDir: fileURLToPath(root),
-  entryPoints: { sidecar: "src/sidecar.ts", "exec-worker": "scripts/exec-worker.mjs" },
+  entryPoints: { sidecar: "src/sidecar.ts", "exec-worker": "scripts/exec-worker.mjs", "browser-repl-worker": "scripts/browser-repl-worker.mjs" },
   outdir: fileURLToPath(output),
   bundle: true,
   platform: "node",

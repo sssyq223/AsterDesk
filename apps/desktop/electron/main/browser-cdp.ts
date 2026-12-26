@@ -170,15 +170,27 @@ export class BrowserCdp {
       pointer: foreground || native, keyboard: foreground || native, syntheticClick };
   }
 
-  async automation(wc: WebContents, input: unknown): Promise<unknown> {
+  private navigation = 0;
+  private mouseBusy = false;
+
+  async automation(wc: WebContents, input: unknown, guard?: () => void): Promise<unknown> {
+    guard?.();
+    const navigation = this.navigation;
     const args = parseBrowserAutomation(input);
     await this.attach(wc);
     return this.automationController.run(wc, args, {
       attached: target => this.isAttached(target), capabilities: target => this.capabilities(target),
       send: (target, method, params) => this.send(target, method, params),
       hover: (target, uid) => this.hover(target, uid),
+      mouse: (target, gesture, check) => this.mouse(target, gesture, () => {
+        guard?.();
+        check();
+        if (navigation !== this.navigation) throw browserError("UNAVAILABLE", "Browser navigated during gesture");
+      }),
     });
   }
+  private static readonly POINTER_TRANSITION = "left .18s cubic-bezier(.34,1.4,.64,1),top .18s cubic-bezier(.34,1.4,.64,1)";
+
   /** Keyframes shared by the presence cursor, injected once per document. */
   private static readonly POINTER_STYLE = [
     "@keyframes __asterdesk_ai_click_ripple{0%{transform:scale(.4);opacity:.85}70%{transform:scale(1.6);opacity:.35}100%{transform:scale(2.2);opacity:0}}",
@@ -236,6 +248,7 @@ export class BrowserCdp {
     // A retained debugger is idle infrastructure, not visible agent activity.
     if (this.activeGuest === wc) void this.installPointer(wc);
     this.onGuestNavigate = () => {
+      this.navigation++;
       this.uids.clear();
       this.labels.clear();
       if (this.attachedGuest === wc && this.activeGuest === wc) void this.installPointer(wc);
@@ -376,6 +389,10 @@ export class BrowserCdp {
     }
   }
 
+  private assertInputMode(wc: WebContents, mode: "foreground" | "native-background"): void {
+    if (this.inputMode(wc) !== mode) throw new Error("Browser input target changed before dispatch");
+  }
+
   async send(wc: WebContents, method: string, params?: unknown): Promise<unknown> {
     if (!isAllowedCdpMethod(method)) {
       throw Object.assign(new Error(`CDP method not allowed: ${method}`), {
@@ -383,10 +400,7 @@ export class BrowserCdp {
       });
     }
     await this.attach(wc);
-    if (method.startsWith("Input.")) {
-      const mode = await this.prepareInput(wc);
-      if (this.inputMode(wc) !== mode) throw new Error("Browser input target changed before dispatch");
-    }
+    if (method.startsWith("Input.")) this.assertInputMode(wc, await this.prepareInput(wc));
     // Bringing a background page forward is not an input capability.
     if (method === "Page.bringToFront") this.assertInputFocus(wc);
     return wc.debugger.sendCommand(
@@ -545,6 +559,78 @@ export class BrowserCdp {
     } finally { if (this.isAttached(wc)) await wc.debugger.sendCommand("Runtime.releaseObject", { objectId }); }
   }
 
+  private async mouse(
+    wc: WebContents,
+    input: Extract<ReturnType<typeof parseBrowserAutomation>, { action: "mouse" }>,
+    check: () => void,
+  ): Promise<unknown> {
+    check();
+    if (this.mouseBusy) throw browserError("UNAVAILABLE", "A mouse gesture is already active");
+    this.mouseBusy = true;
+    const attachment = this.onGuestNavigate;
+    const navigation = this.navigation;
+    let pressed = false;
+    let { x, y } = input;
+    try {
+      const metrics = await wc.debugger.sendCommand("Page.getLayoutMetrics") as {
+        cssVisualViewport?: { clientWidth: number; clientHeight: number };
+      };
+      check();
+      const viewport = metrics.cssVisualViewport;
+      const inside = (px: number, py: number) => viewport && px < viewport.clientWidth && py < viewport.clientHeight;
+      if (!inside(x, y) || (input.gesture === "drag" && !inside(input.toX, input.toY))) {
+        throw browserError("INVALID_ARGUMENT", "Mouse coordinates outside the current viewport");
+      }
+      const dispatch = async (type: string, buttons: number, extra: Record<string, number> = {}) => {
+        check();
+        const mode = await this.prepareInput(wc);
+        check();
+        this.assertInputMode(wc, mode);
+        const edge = type === "mousePressed" || type === "mouseReleased";
+        if (type === "mousePressed") pressed = true;
+        await wc.debugger.sendCommand("Input.dispatchMouseEvent", {
+          type, x, y, buttons, button: edge || buttons ? "left" : "none", pointerType: "mouse",
+          ...(edge ? { clickCount: 1 } : {}), ...extra,
+        });
+        if (type === "mouseReleased") pressed = false;
+      };
+      await dispatch("mouseMoved", 0);
+      check();
+      await this.movePointer(wc, x, y, input.gesture === "click" ? "press" : "move");
+      if (input.gesture === "scroll") {
+        await dispatch("mouseWheel", 0, { deltaX: input.deltaX, deltaY: input.deltaY });
+      } else if (input.gesture === "click" || input.gesture === "drag") {
+        await dispatch("mousePressed", 1);
+        if (input.gesture === "drag") {
+          for (let i = 1; i <= input.steps; i++) {
+            // Pace held moves at approximately one frame; do not animate ahead of the input.
+            await new Promise(resolve => setTimeout(resolve, 16));
+            x = input.x + (input.toX - input.x) * i / input.steps;
+            y = input.y + (input.toY - input.y) * i / input.steps;
+            await dispatch("mouseMoved", 1);
+            check();
+            await this.movePointer(wc, x, y, "move");
+          }
+        }
+        await dispatch("mouseReleased", 0);
+      }
+      // Short activities otherwise remove the marker before Chromium paints it.
+      if (this.activeGuest === wc && input.gesture !== "drag") await new Promise(resolve => setTimeout(resolve, 120));
+      return { gesture: input.gesture, x, y, dispatched: true };
+    } finally {
+      try {
+        // Release off the page on interruption, never reattach or target another document.
+        if (pressed && attachment === this.onGuestNavigate && navigation === this.navigation && this.isAttached(wc)) {
+          await wc.debugger.sendCommand("Input.dispatchMouseEvent", {
+            type: "mouseReleased", x: -1, y: -1, button: "left", buttons: 0, clickCount: 0, pointerType: "mouse",
+          });
+        }
+      } finally {
+        this.mouseBusy = false;
+      }
+    }
+  }
+
   private async hover(wc: WebContents, uid: string): Promise<unknown> {
     const backendNodeId = this.requireUid(uid);
     await this.prepareInput(wc);
@@ -586,7 +672,7 @@ export class BrowserCdp {
         // Parked off-screen so it does not flash at 0,0 before the first move.
         cursor.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;"
           + "left:-9999px;top:-9999px;width:${size}px;height:${size}px;transform-origin:0 0;"
-          + "transition:left .18s cubic-bezier(.34,1.4,.64,1),top .18s cubic-bezier(.34,1.4,.64,1);";
+          + "transition:${BrowserCdp.POINTER_TRANSITION};";
         // A real cursor silhouette, so the user reads it as a mouse rather than
         // a highlight ring: an arrow body plus a click ripple at its tip.
         const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -647,6 +733,7 @@ export class BrowserCdp {
     wc: WebContents,
     x: number,
     y: number,
+    feedback: "element" | "move" | "press" = "element",
   ): Promise<void> {
     if (this.activeGuest !== wc) return;
     const left = Math.max(0, Math.round(Number(x) || 0));
@@ -654,8 +741,10 @@ export class BrowserCdp {
     const expression = `(() => {
       ${this.pointerBootstrap()}
       const cursor = ensurePointer();
+      cursor.style.transition = ${JSON.stringify(feedback === "element" ? BrowserCdp.POINTER_TRANSITION : "none")};
       cursor.style.left = "${left}px";
       cursor.style.top = "${top}px";
+      if (${feedback === "move"}) return;
       cursor.style.animation = "none";
       void cursor.offsetWidth;
       cursor.style.animation = "__asterdesk_ai_cursor_press .32s ease-out";

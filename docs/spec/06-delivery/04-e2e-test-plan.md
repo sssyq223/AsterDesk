@@ -541,6 +541,81 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   restart and sidecar reverse-RPC tests. Packaged acceptance additionally uses
   the built runtime and Host with an isolated local provider fixture.
 
+### E2E-BROWSER-REPL: persistent browser orchestration
+
+- **Preconditions**: Isolated root `DesktopAgentRuntime` in Agent mode, enabled
+  `plugin_pi_browser_Browser`, real QuickJS worker/WASM and runtime wiring.
+  Mock only provider and native Host boundaries; use synthetic page results,
+  deterministic clocks and explicit action barriers, not a running Desktop.
+- **Steps**: Ask to inspect a page and complete dependent browser steps. The
+  fixture provider first discovers BrowserREPL through ToolSearch, then runs
+  `let page = await tab.snapshot(); function inspect(){return tab.snapshot()};
+  text(page);`. On a subsequent prompt, reuse `page`, `inspect` and a captured
+  closure, await a fill/click/wait sequence and return the last expression.
+  Verify console output and current snapshot UIDs. Reset and inspect again.
+- **Expected**: Discovery is on demand, state survives between calls/prompts in
+  the owning runtime only, and output reaches the model. Top-level await works;
+  top-level return and duplicate lexical declarations fail. Reset removes JS
+  bindings without closing or navigating the browser. Ordinary script errors
+  preserve existing bindings. Read-only exec remains unchanged.
+- **Boundary regression**: Exercise every frozen `tab` method with existing
+  Browser arguments. Require sequential dispatch, argument preparation and
+  validation, before/after hooks, current Host permission/session/turn context
+  and cancellation. Deny an action and revoke availability during an awaited
+  hook: no denied/stale dispatch. Reject target/session/turn overrides and
+  Node/fs/import/direct-network/timer/other-tool access. A retained closure
+  must use the next invocation's authorization, never a captured grant.
+  Disabled Browser, Plan/Goal, coordinator and delegates (including inherit)
+  must neither discover nor execute BrowserREPL.
+- **Lifecycle and budgets**: Stop an active/retained cell; exit Agent mode;
+  dispose/replace the runtime; expire its deadline and ten-minute idle clock;
+  finish with unawaited work; trigger heap/output/result limits. Require pending
+  actions cancelled/drained, JS state cleared, no late output in a new call and
+  browser tabs retained. Retained workers prevent hibernation until cleanup.
+  Cover 64 MiB heap, 32,768 source characters, 60/120-second deadlines, 32
+  actions, eight pending serialized calls, 65,536 text characters / 256 items,
+  131,072-character action results/returns and four workers per process. An
+  already dispatched mutation remains dispatched after failure: no rollback
+  and no automatic retry; the result directs inspection before continuation.
+- **Specs linked**: [Tools and permissions, BrowserREPL](../03-runtime/03-tools-and-permissions.md#23-persistent-browser-only-javascript-browserrepl),
+  [runtime README](../../../packages/agent-runtime/README.md#browserrepl),
+  [bounded browser ADR](../../adr/browser-bounded-automation.md).
+- **Acceptance**: C (dependent user path), E (existing permissions), Security
+  (session/capability isolation), Quality (retention, bounds and cleanup).
+- **Milestone**: maintenance. **Status**: Offline path passed on Windows,
+  Node 25.4.0, 2026-12-26 (uncommitted worktree based on `a6c6a95fd`).
+  Real QuickJS/WASM with fixture provider and Browser host: 95 runtime,
+  hibernation and read-only exec tests passed. All 9 standalone packaging
+  and routing tests passed. Committed candidate and native UI not run.
+  Reproduce from the repository root:
+
+  ```sh
+  pnpm --filter @asterdesk/shared build
+  pnpm --filter @asterdesk/agent-runtime build
+  pnpm --filter @asterdesk/agent-runtime typecheck
+  pnpm --filter @asterdesk/agent-runtime exec vitest run src/browser-repl src/runtime-hibernation.test.ts src/exec/runtime-exec.test.ts
+  node packages/agent-runtime/scripts/bundle.mjs
+  cd apps/desktop
+  node --test test/browser-tool-session-routing.test.mjs test/agent-runtime-bundle-package.test.mjs
+  ```
+
+  These offline checks do not start the Desktop application or a real provider.
+
+### E2E-BrowserREPL-mouse: isolated Chromium pointer gestures
+
+- Run `node apps/desktop/test/browser-repl-mouse.electron.mjs` from the workspace
+  root with Electron installed. Use a temporary profile and two sandboxed
+  offscreen local pages so live cursor frames are captured without showing a
+  window. The test uses the real QuickJS worker, Browser tool, plugin and CDP
+  driver with fixture transport and session binding, not a production provider.
+- Retain a variable and closure across cells, move and click a real button,
+  capture its changed label with the visible cursor and ripple, then check
+  removal. Assert trusted held moves and release, wheel scrolling, rejection
+  outside the viewport and no effects on the second page. Interrupt a drag
+  after a trusted press and verify release without activating the button.
+- Passed on Windows, Electron 43.6.0, 2026-12-27, uncommitted worktree based
+  on `a6c6a95fd`. This is not a committed candidate or full Desktop UI run.
+
 ### E2E-EXEC-read-orchestration: bounded parallel reads through exec
 
 - **Preconditions**: An isolated root Agent session, fixture provider and Host
@@ -10453,6 +10528,7 @@ errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.m
 | C / F — Ordered continuation and draft recovery | E2E-261 |
 | C / E / F — Readable session handoff, permissions and draft recovery | E2E-SESSION-REFERENCE |
 | C / E / Security / Quality — Read-only exec | E2E-EXEC-read-orchestration |
+| C / E / Security / Quality — Persistent browser-only scripts | E2E-BROWSER-REPL |
 | C / D / E / Security — Image reads follow Host permissions | E2E-VIEW-IMAGE-host-authorization |
 | C / Quality — Completed user guidance density | E2E-CHAT-completed-guidance-density |
 | Plugin capture correctness / coordinate integrity | E2E-CUA-WGC |

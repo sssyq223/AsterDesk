@@ -78,8 +78,11 @@ test("agent-runtime bundler produces a standalone ESM package", async (t) => {
         'export const value = "bundled-local-import";\n',
       );
     }
-    await writeFile(join(fixtureRoot, "src/sidecar.ts"), fixtureEntry("sidecar"));
+    await copyFile(new URL("src/browser-repl/sandbox.ts", runtimeRoot), join(fixtureRoot, "src/sandbox.ts"));
+    await writeFile(join(fixtureRoot, "src/sidecar.ts"),
+      fixtureEntry("sidecar") + 'export { BrowserReplSandbox } from "./sandbox.js";\n');
     await writeFile(join(fixtureRoot, "scripts/exec-worker.mjs"), fixtureEntry("exec-worker"));
+    await copyFile(new URL("scripts/browser-repl-worker.mjs", runtimeRoot), join(fixtureRoot, "scripts/browser-repl-worker.mjs"));
     execFileSync(process.execPath, [scriptPath], {
       cwd: fixtureRoot,
       stdio: ["ignore", "pipe", "pipe"],
@@ -94,6 +97,28 @@ test("agent-runtime bundler produces a standalone ESM package", async (t) => {
     await t.test("writes the ESM package marker beside the entries", async () => {
       const written = JSON.parse(await readFile(join(installed, "package.json"), "utf8"));
       assert.equal(written.type, "module");
+    });
+
+    await t.test("browser REPL uses its packaged supervisor, worker and adjacent WASM", async () => {
+      const { BrowserReplSandbox } = await import(pathToFileURL(join(installed, "sidecar.js")).href);
+      const sandbox = new BrowserReplSandbox();
+      const actions = [];
+      const call = async ({ action }) => {
+        actions.push(action);
+        return { ok: true, action };
+      };
+      try {
+        const first = await sandbox.run({ code: "let n = 4; text(await tab.snapshot());", timeoutMs: 5000, call });
+        assert.equal(first.ok, true, first.error);
+        assert.deepEqual(first.output, ['{"ok":true,"action":"snapshot"}']);
+        const second = await sandbox.run({ code: "text(++n); n;", timeoutMs: 5000, call });
+        assert.equal(second.ok, true, second.error);
+        assert.deepEqual(second.output, ["5"]);
+        assert.equal(second.value, 5);
+        assert.deepEqual(actions, ["snapshot"]);
+      } finally {
+        await sandbox.dispose();
+      }
     });
 
     await t.test("both bundled entries execute as ESM without workspace dependencies", () => {

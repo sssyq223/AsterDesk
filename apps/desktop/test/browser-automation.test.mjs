@@ -121,3 +121,13 @@ test('Browser tool verifies click in one call and does not repeat it on wait fai
   assert.equal(failed.ok,false);assert.equal(failed.actionDispatched,true);assert.equal(f.clicks(),2);
   assert.match(failed.recovery,/Inspect/);assert.equal(failed.tree,'updated tree');
 });
+
+test('mouse gestures require finite viewport coordinates and bounded deltas and steps', () => {
+  const point = {action: 'mouse', gesture: 'move', x: 0, y: 12};
+  assert.deepEqual(parseBrowserAutomation(point), point);
+  for (const invalid of [{x: -1}, {x: NaN}, {y: Infinity}, {x: '1'}, {gesture: 'down'},
+    {gesture: 'scroll', deltaY: 0}, {gesture: 'scroll', deltaY: -10001},
+    {gesture: 'drag', toX: 2}, {gesture: 'drag', toX: 1, toY: 2, steps: 33}]) {
+    assert.throws(() => parseBrowserAutomation({...point, ...invalid}), {code: 'INVALID_ARGUMENT'});
+  }
+});

@@ -72,6 +72,7 @@ request whenever the skill catalog is non-empty (D404, ADR 0230). The runtime
 also registers capabilities without sending their full schemas up front:
 
 - `BrowserPreview`
+- `BrowserREPL` (root Desktop Agent only, while the Browser plugin is enabled)
 - `PluginCheck`, `PluginScaffold`, and `PluginPack`
 - plugin-declared agent tools
 
@@ -144,6 +145,67 @@ expand it independently for arguments and timestamps.
 Opening and copying these details never re-executes tools.
 See the repository guide `packages/agent-runtime/README.md` and
 [the ADR](../../adr/read-only-exec-orchestration.md).
+
+### 2.3 Persistent browser-only JavaScript: BrowserREPL
+
+`BrowserREPL` is discoverable only through `ToolSearch` on the root
+`DesktopAgentRuntime` in Agent mode with enabled `plugin_pi_browser_Browser`.
+It is absent from delegates (including `tools: inherit`), the personal-assistant
+coordinator, Plan and Goal. Read-only `exec` remains unchanged and cannot call
+Browser or BrowserREPL.
+
+`BrowserREPL({ code, action: "run", timeoutMs?, title? })` evaluates a global
+script, not a function body, in a persistent QuickJS/WASM worker owned by that
+conversation runtime. `action` defaults to `run`. Top-level await is supported;
+top-level return is not. Bindings, functions and closures survive subsequent
+calls, as does the frozen `tab` browser proxy. Use the last expression,
+`text(value)` or `console.log(value)` for text output. Reassign existing bindings
+or reset instead of redeclaring the same top-level `let`/`const`.
+
+The proxy exposes `navigate`, `snapshot`, `click`, `fill`, `evaluate`,
+`console`, `capabilities`, `wait`, `hover`, `press`, `viewport` and `cdp`.
+The frozen `tab.mouse` namespace additionally exposes `move(x,y)`, `click(x,y)`,
+`drag(x,y,toX,toY,steps=8)` and `scroll(x,y,deltaY,deltaX=0)`. Each counts as one
+Browser action. Validate the original gesture as well as the action after
+serialization. The host applies the [automation bounds](../07-plugins/03-plugin-api.md#browser-requires-browsercdp)
+and never holds a mouse button across calls.
+
+Other methods accept the existing Browser argument objects and return structured
+Browser results; this is not a Playwright page. Snapshot UIDs keep their existing
+lifetime. Screenshots and other Browser actions remain on the Browser tool.
+There are no Node, filesystem, import, direct network, timer or other tool APIs
+in the VM. Browser navigation/evaluation retains the existing browser boundary.
+
+Every nested action is serialized through the existing Browser argument
+preparation/validation, before/after extension hooks, Host permissions, session,
+turn and cancellation path. Recheck eligibility after awaited hooks. Scripts
+cannot choose another target, session or turn. Retained functions and `tab`
+never retain an approval or invocation capability: each call uses its current
+trusted context. Existing CDP allowlists, local-file authorization and browser
+input/capability checks remain authoritative.
+
+| Resource | BrowserREPL bound |
+|---|---|
+| Worker heap / source | 64 MiB / 32,768 source characters |
+| Invocation deadline | 60 seconds default, 120 seconds maximum |
+| Browser actions | 32 per script; at most eight pending, executed sequentially |
+| Text output | 65,536 characters / 256 items |
+| Action result / script return | 131,072 serialized characters each |
+| Retained workers | Four per runtime process |
+| Idle retention | Ten minutes; a retained worker blocks runtime hibernation |
+
+`BrowserREPL({ action: "reset" })` accepts no code and clears JavaScript state
+only; it never closes browser tabs. Ordinary script errors retain the heap.
+Stop, leaving Agent mode, runtime disposal/replacement, deadline expiry,
+unawaited work and resource-limit failures cancel/drain pending actions and
+discard JavaScript state. Idle expiry also discards it. State is in-memory only,
+not restored after runtime replacement. All browser calls must be awaited.
+Actions already dispatched are not rolled back, and no automatic retry occurs;
+inspect the page before deciding how to continue after an interruption.
+
+This reuses the existing browser boundary without a public IPC or architecture
+change. See [bounded browser automation](../../adr/browser-bounded-automation.md)
+and [runtime usage](../../../packages/agent-runtime/README.md#browserrepl).
 
 ### Local HTML preview authorization
 
@@ -734,9 +796,9 @@ A document may opt into the parent session's live tool catalog with
 `tools: inherit` or `tools: [inherit, Bash]` (ADR 0246 / D415). At `Task` spawn
 the runtime unions `toolCatalog` keys (including deferred plugin/MCP tools)
 with any assignable extras, then drops `Task` / `TaskWait` / `TaskList` /
-`TaskStop`, `EnterPlanMode` / `EnterGoalMode`, `asktool`, `new_context`, and
-`ToolSearch`. Builtins do not opt in. `inherit` is visible in the Markdown and
-in Settings; host-core keeps the token so an inherit-only document still
+`TaskStop`, `EnterPlanMode` / `EnterGoalMode`, `asktool`, `new_context`,
+`ToolSearch`, and `BrowserREPL`. Builtins do not opt in. `inherit` is visible in
+Markdown and Settings; host-core keeps the token so an inherit-only document still
 loads. Plugin tools, `Skill`, and MCP tools are therefore available to a
 delegate only through this opt-in, never by putting those names on the
 assignable whitelist.

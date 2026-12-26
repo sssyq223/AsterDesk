@@ -16,6 +16,7 @@ const ACTIONS = [
   "cdp",
   "capabilities",
   "wait",
+  "mouse",
   "hover",
   "press",
   "viewport",
@@ -63,7 +64,7 @@ export async function onLoad() {
   await pi.agent.registerTool({
     name: "Browser",
     description:
-      "Built-in browser: open URLs, search web, read pages, click/fill. First choice for web tasks (avoid shell scraping). Control this conversation's browser tab. Start with navigate (or snapshot if already on a page); use its current uids for click/fill/hover and capabilities to check input support. Click and fill return a fresh accessibility snapshot by default. Add waitFor to verify an expected selector, visible text or exact URL in the same call; actionDispatched means the action happened even if verification failed: inspect before retrying. Use wait for delayed page changes, press for supported keys (current page focus; fill does not focus), viewport for precise dimensions/DPR/mobile/touch or reset:true to restore panel size. Viewport does not change the user agent. Background webview supports synthetic click/fill but no hover, key events or raw Input; do not retry those or bringToFront after a capability error. Native background input preserves foreground focus. Session targets stay independent of the visible panel. Use evaluate/allowlisted cdp only when dedicated actions do not suffice; screenshot and console are available. Use BrowserPreview for workspace HTML live reload. Include a short title in the user's language describing the intended step, without private input or unverified success claims.",
+      "Built-in browser: open URLs, search web, read pages, click/fill. First choice for web tasks (avoid shell scraping). Control this conversation's browser tab. Start with navigate (or snapshot if already on a page); use its current uids for click/fill/hover and capabilities to check input support. Click and fill return a fresh accessibility snapshot by default. Add waitFor to verify an expected selector, visible text or exact URL in the same call; actionDispatched means the action happened even if verification failed: inspect before retrying. Use wait for delayed page changes, press for supported keys (current page focus; fill does not focus), viewport for precise dimensions/DPR/mobile/touch or reset:true to restore panel size. Viewport does not change the user agent. Background webview supports synthetic click/fill but no hover, key events or raw Input; do not retry those or bringToFront after a capability error. Native background input preserves foreground focus. Session targets stay independent of the visible panel. Use evaluate/allowlisted cdp only when dedicated actions do not suffice; screenshot and console are available. Use BrowserPreview for workspace HTML live reload. For canvas or coordinate input, use mouse with viewport CSS pixels: move, click, drag or wheel. Include a short title in the user's language describing the intended step, without private input or unverified success claims.",
     risk: "medium",
     planSafeActions: PLAN_SAFE_ACTIONS,
     schema: {
@@ -94,6 +95,14 @@ export async function onLoad() {
           description: "JavaScript for action=evaluate.",
         },
         method: { type: "string", description: "Allowlisted CDP method for action=cdp." },
+        gesture: { type: "string", enum: ["move", "click", "drag", "scroll"], description: "For mouse: viewport CSS pixels. Left button. Prefer snapshot UIDs when available." },
+        x: { type: "number", minimum: 0 },
+        y: { type: "number", minimum: 0 },
+        toX: { type: "number", minimum: 0 },
+        toY: { type: "number", minimum: 0 },
+        steps: { type: "integer", minimum: 1, maximum: 32, description: "Drag interpolation steps (default 8)." },
+        deltaX: { type: "number", minimum: -10000, maximum: 10000 },
+        deltaY: { type: "number", minimum: -10000, maximum: 10000, description: "Wheel pixels; positive scrolls down." },
         params: {
           type: "object",
           description: "CDP parameters for action=cdp.",
@@ -162,6 +171,7 @@ export async function onLoad() {
           });
         }
         case "capabilities":
+        case "mouse":
         case "viewport":
         case "wait":
           return withPage({ ok: true, action, result: await pi.browser.automation({ ...args, action }) });
