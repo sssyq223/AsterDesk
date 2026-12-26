@@ -78,6 +78,12 @@ export function createHostRuntime({
     // Notifications from a previous host generation must never reach the
     // current plugin/renderer bridge after a restart.
     if (runtimeState.host !== h) return;
+    if (method === "sessionArtifacts.changed") {
+      void plugins.announceArtifactsChanged(params).catch(() => {
+        logger.app("plugin", "warn", "Session artifact notification failed");
+      });
+      return;
+    }
     // An install reports itself, so the dialog that shows it can follow the
     // phases, the mirror being tried and the bytes that have arrived. Nothing
     // here decides anything: the request's own answer is still the outcome.

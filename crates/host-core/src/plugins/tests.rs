@@ -680,6 +680,8 @@ fn read_manifest_err(root: &Path) -> String {
 fn plugin_session_high_risk_permissions_require_separate_explicit_grants() {
     for permission in [
         "session.autoTitle",
+        "session.artifacts.read",
+        "session.artifacts.preview",
         "projects.read",
         "session.read.history",
         "session.update.all",
@@ -754,6 +756,8 @@ fn plugin_session_review_preserves_legacy_installs_and_marketplace_grants() {
             "session.delete.all".into(),
             "projects.read".into(),
             "session.autoTitle".into(),
+            "session.artifacts.read".into(),
+            "session.artifacts.preview".into(),
         ]),
         ..Default::default()
     };
@@ -796,6 +800,20 @@ fn plugin_session_auto_title_legacy_rows_need_separate_approval() {
         "session.autoTitle",
         "sessionAutoTitleApproved",
         "projects.read",
+    );
+}
+
+#[test]
+fn plugin_session_artifact_legacy_rows_need_separate_approval() {
+    assert_legacy_grant_needs_approval(
+        "session.artifacts.read",
+        "sessionArtifactsReadApproved",
+        "session.artifacts.preview",
+    );
+    assert_legacy_grant_needs_approval(
+        "session.artifacts.preview",
+        "sessionArtifactsPreviewApproved",
+        "session.artifacts.read",
     );
 }
 
@@ -843,6 +861,12 @@ fn plugin_projects_read_update_requires_individual_review() {
 #[test]
 fn plugin_session_auto_title_update_requires_individual_review() {
     assert_update_requires_individual_review("session.autoTitle");
+}
+
+#[test]
+fn plugin_session_artifacts_updates_require_individual_review() {
+    assert_update_requires_individual_review("session.artifacts.read");
+    assert_update_requires_individual_review("session.artifacts.preview");
 }
 
 fn assert_update_requires_individual_review(permission: &str) {

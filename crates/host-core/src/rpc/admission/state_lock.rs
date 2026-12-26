@@ -69,6 +69,11 @@ impl<T> DerefMut for StateGuard<'_, T> {
 }
 
 impl<T> RequestState<T> {
+    /// Artifact jobs can outlive the originating request. Never retain its
+    /// admission guard while waiting for a background command to settle.
+    pub(in crate::rpc) fn artifact_state(&self) -> &Arc<Mutex<T>> {
+        &self.state
+    }
     pub(in crate::rpc) async fn lock(&self) -> StateGuard<'_, T> {
         let tracking = Tracking(self.request.as_ref());
         tracking.update(Some(Phase::Waiting(Instant::now())));

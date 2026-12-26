@@ -18,6 +18,15 @@ describe("shell guidance follows the delegate's actual tools", () => {
     expect(commandShellGuidance(shell)).toContain("Bash action wait/status/stop with taskId");
     expect(commandShellToolDescription(shell)).toContain("action wait/status/stop");
   });
+  it.each([
+    ["powershell", "$env:PI_OUTPUT_DIR"], ["cmd", "%PI_OUTPUT_DIR%"], ["posix", "$PI_OUTPUT_DIR"],
+  ] as const)("distinguishes script deliverables from scratch for %s", (dialect, output) => {
+    const prompt = commandShellGuidance({ ...shell, dialect });
+    expect(prompt).toContain(output);
+    expect(prompt).toContain("only requested deliverables");
+    expect(prompt).toContain("present: true");
+    expect(commandShellGuidance({ ...shell, dialect }, undefined, new Set(["Bash"]))).not.toContain("present: true");
+  });
   it.each([false, true])("matches resolved Process availability: %s", (hasProcess) => {
     const tools = new Set(hasProcess ? ["Bash", "Process"] : ["Bash"]);
     const prompt = commandShellGuidance(shell, "C:/scratch", tools);

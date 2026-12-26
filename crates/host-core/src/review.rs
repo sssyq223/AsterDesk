@@ -506,7 +506,13 @@ pub fn change_line_stats(before: Option<&[u8]>, after: Option<&[u8]>) -> Value {
     serde_json::json!({ "version": 1, "complete": true, "additions": additions, "deletions": deletions })
 }
 
+#[cfg(test)]
 pub fn finalize_change(pending: &PendingChange) -> Result<ReviewChange> {
+    finalize_with_artifact(pending).map(|(change, _)| change)
+}
+
+type Postimage = Option<(PathBuf, String)>;
+pub(crate) fn finalize_with_artifact(pending: &PendingChange) -> Result<(ReviewChange, Postimage)> {
     let after_exists = pending.resolved.is_file();
     let after_hash = if after_exists {
         Some(hash_file(&pending.resolved)?)
@@ -547,21 +553,28 @@ pub fn finalize_change(pending: &PendingChange) -> Result<ReviewChange> {
         state: ReviewChangeState::Active,
     };
     write_meta(&metadata_path(&pending.snapshot_dir), &meta)?;
-    Ok(ReviewChange {
-        version: 1,
-        snapshot_id: pending.snapshot_id.clone(),
-        message_id: pending.message_id.clone(),
-        path: pending.path.clone(),
-        operation: pending.operation,
-        status,
-        state: ReviewChangeState::Active,
-        additions,
-        deletions,
-        hunks,
-        binary,
-        truncated,
-        reversible,
-    })
+    let postimage = meta
+        .after_hash
+        .filter(|hash| Some(hash) != meta.before_hash.as_ref())
+        .map(|hash| (pending.resolved.clone(), hash));
+    Ok((
+        ReviewChange {
+            version: 1,
+            snapshot_id: pending.snapshot_id.clone(),
+            message_id: pending.message_id.clone(),
+            path: pending.path.clone(),
+            operation: pending.operation,
+            status,
+            state: ReviewChangeState::Active,
+            additions,
+            deletions,
+            hunks,
+            binary,
+            truncated,
+            reversible,
+        },
+        postimage,
+    ))
 }
 
 fn restore_before(target: &Path, before: &Path) -> Result<()> {

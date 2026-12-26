@@ -206,6 +206,27 @@ describe("check", () => {
       expect(warnings.some(w => w.code === "permission.unused")).toBe(method === "rename");
     }
   });
+  it("distinguishes artifact discovery from access to snapshot contents", async () => {
+    const dir = join(await tempDir(), "artifacts");
+    await scaffold({ dir, template: "panel-basic" });
+    const grants = ["session.artifacts.read", "session.artifacts.preview"];
+    await editManifest(dir, m => { m.permissions = [...(m.permissions ?? []), ...grants]; });
+    const unused = async (source: string) => {
+      await writeFile(join(dir, "main.js"), source);
+      const result = await check(dir);
+      expect(result.ok).toBe(true);
+      const risks = result.warnings.find(w => w.code === "permission.high-risk");
+      for (const grant of grants) expect(risks?.message).toContain(grant);
+      return grants.filter(grant => result.warnings.some(w =>
+        w.code === "permission.unused" && w.message.startsWith(`permission "${grant}"`)));
+    };
+    expect(await unused("pi.session.getActive();")).toEqual(grants);
+    expect(await unused('pi.events.on("session:artifactsChanged", refresh);')).toEqual([grants[1]]);
+    for (const method of ["list", "reveal", "preview", "saveAs"]) {
+      const warnings = await unused(`pi.session.artifacts?.${method}(input);`);
+      expect(warnings).toEqual(method === "list" || method === "reveal" ? [grants[1]] : []);
+    }
+  });
   it("reports independent high-risk history grants and never mistakes getActive for history", async () => {
     const dir = join(await tempDir(), "history");
     await scaffold({ dir, template: "panel-basic" });

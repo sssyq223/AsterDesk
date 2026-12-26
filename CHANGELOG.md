@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Local conversations retain versions of tool writes and explicitly delivered
+  files. Plugins need new approvals to list or locate them, and an additional
+  grant to preview or save a copy. Schema v35 backs up v34 before migration.
 - Plugins can request `session.autoTitle` to name new local conversations in
   their activation scope using up to 1,000 characters of the first prompt and
   500 of the first reply. Existing and manually saved titles are protected.

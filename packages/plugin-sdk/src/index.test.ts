@@ -12,6 +12,8 @@ import {
   PLUGIN_PERMISSIONS,
   PLUGIN_VIEW_ICONS,
   type PluginHostApi,
+  type PluginSessionArtifacts,
+  type PluginArtifactVersion,
   type PluginSessionMessageInput,
   type PluginProviderContrib,
   type PluginViewSelection,
@@ -664,6 +666,21 @@ it("allows bounded title context and compare-and-set without history or rename",
     (input: { sessionId: string; expectedTitle: string; title: string }) => Promise<{ updated: boolean }>
   >();
 });
+describe("selected session artifacts", () => {
+  it.each(["session.artifacts.read", "session.artifacts.preview"])("does not imply other grants for %s", permission => {
+    const result = validateManifest({ ...base, permissions: [permission] });
+    expect(result.manifest?.permissions).toEqual([permission]);
+  });
+
+  it("requires a selection assertion and opaque version IDs, not paths", () => {
+    expectTypeOf<PluginHostApi["session"]["artifacts"]>().toEqualTypeOf<PluginSessionArtifacts | undefined>();
+    type Page = Awaited<ReturnType<PluginSessionArtifacts["list"]>>;
+    expectTypeOf<Page["items"]>().toEqualTypeOf<PluginArtifactVersion[]>();
+    expectTypeOf<Parameters<PluginSessionArtifacts["list"]>[0]["expectedSessionId"]>().toEqualTypeOf<string>();
+    type Version = Parameters<PluginSessionArtifacts["preview" | "saveAs" | "reveal"]>[0];
+    expectTypeOf<keyof Version>().toEqualTypeOf<"expectedSessionId" | "versionId">();
+  });
+});
 
 describe("session history", () => {
   it.each(["session.read.history", "session.update.all", "session.delete.all"])(
@@ -720,6 +737,8 @@ describe("PLUGIN_PERMISSIONS", () => {
       "composer.suggest",
       "session.observe",
       "session.autoTitle",
+      "session.artifacts.read",
+      "session.artifacts.preview",
       "session.read.all",
       "session.read.history",
       "session.update.all",

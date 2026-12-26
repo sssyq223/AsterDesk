@@ -287,6 +287,36 @@ hold `project.create` when it supplies a project id. Omitting `projectId` keeps
 the imported session unbound; `projectPath` remains historical source metadata
 and never creates a project by itself.
 
+### Session artifacts
+
+`pi.session.artifacts` is optional. A plugin process or authorized docked
+view may use these methods for the **selected local desktop** session in
+its activation scope. Detached windows, remote and imported sessions are
+excluded. `expectedSessionId` asserts the selection; it cannot look up a
+conversation. `session.getActive()` still needs `session.read.all`. Views
+also need `ui.view` and a matching live main frame. Neither new high-risk
+grant is implicit on upgrade.
+
+- `list({ expectedSessionId, recentTurns?, beforeRevision?, limit? })` needs
+  `session.artifacts.read`. Returns `{ items, turnCount, nextBeforeRevision }`
+  newest first. Limit is 1-200 (default 100), recent turns 1-1000, and the
+  positive revision cursor is exclusive. Empty user rounds count. Each item
+  contains `versionId`, `revision`, `turnId` (originating user message ID),
+  `turnNumber`, `source` (`native`, `managed-output`, `declared`), `path`,
+  `outcome` (`completed`, `failed`, `stopped`), `createdAt`, `size` and
+  `unavailable` (`null` or `tooLarge`). Managed paths are output-relative.
+- All other calls take `{ expectedSessionId, versionId }`. `reveal` requires
+  read and locates the original if still present, even for large files.
+  Success returns `{ revealed: true }`. It does not restore an old version.
+- `preview` and `saveAs` require **both** read and `session.artifacts.preview`.
+  Preview returns `{ base64 }` up to 2 MiB. Save As returns `{ saved }` using
+  a host picker; cancellation means `false`. No plugin destination or overwrite.
+  Unavailable results use `{ unavailable }`: `notFound`, `tooLarge`,
+  `missingOrChanged`, `previewLimit`, `exists` or `saveFailed`, as applicable.
+- `session:artifactsChanged` carries only `{ sessionId, revision }` to eligible
+  readers. Refresh the list; discard pending results on selection change.
+  A stale selection or revoked access is an error, not an empty list.
+
 ### Automatic session titles
 
 Only plugin processes with explicit high-risk `session.autoTitle` approval may

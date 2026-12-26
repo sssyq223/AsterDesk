@@ -1302,6 +1302,8 @@ export type PluginHostApi = {
   session: {
     /** Only session.read.all exposes the visible session; history grants do not imply it. */
     getActive: () => Promise<PluginActiveSession | null>;
+    /** Selected local session only. Neither artifact grant authorizes getActive. */
+    artifacts?: import("./session-artifacts.js").PluginSessionArtifacts;
     getLlmContext: () => Promise<PluginLlmContext>;
     /** Process only; requires session.autoTitle, not history access. */
     getAutoTitleContext?: (input: { sessionId: string }) => Promise<PluginAutoTitleContext | null>;
@@ -1447,11 +1449,13 @@ export type PluginHostApi = {
     on: {
       <K extends keyof PluginObservedSessionEvents>(event: K, handler: (payload: PluginObservedSessionEvents[K]) => void): void;
       (event: "composer:suggestionRegenerate", handler: (payload: PluginComposerSuggestionRegenerate) => void): void;
+      (event: "session:artifactsChanged", handler: (payload: import("./session-artifacts.js").PluginArtifactsChanged) => void): void;
       (event: string, handler: (...args: unknown[]) => void): void;
     };
     off: {
       <K extends keyof PluginObservedSessionEvents>(event: K, handler: (payload: PluginObservedSessionEvents[K]) => void): void;
       (event: "composer:suggestionRegenerate", handler: (payload: PluginComposerSuggestionRegenerate) => void): void;
+      (event: "session:artifactsChanged", handler: (payload: import("./session-artifacts.js").PluginArtifactsChanged) => void): void;
       (event: string, handler: (...args: unknown[]) => void): void;
     };
   };
@@ -1501,6 +1505,8 @@ export const PLUGIN_PERMISSIONS = [
   "composer.transform",
   "session.observe",
   "session.autoTitle",
+  "session.artifacts.read",
+  "session.artifacts.preview",
   "session.read.all",
   "session.read.history",
   "session.update.all",
@@ -2278,6 +2284,7 @@ export function pluginThemeId(pluginId: string, themeId: string): string {
 
 export { validateUiSlots, type PluginUiSlot };
 export type * from "./session-history.js";
+export type * from "./session-artifacts.js";
 export type { PluginComposerTransformContrib, PluginComposerTransformInput };
 export * from "./context-cards.js";
 export type {

@@ -18,6 +18,7 @@ import { fetchPluginNetwork, pluginNetCapabilities, type PluginFetchTransport } 
 import { isSessionHistoryApi, PluginSessionHistoryAccess } from "./plugin-session-history-access";
 import { explicitPluginGrants } from "./plugin-explicit-grants";
 import { scopeVersion } from "./plugin-session-access";
+import { announceArtifactsChanged, artifactChannels, artifactEvent, invokeArtifact, type ArtifactDependencies } from "./services/plugin-session-artifacts";
 import type { SessionWrite } from "./services/plugin-session-writes";
 import { autoTitleInput } from "./plugin-session-validation";
 import type { createPluginAutoTitle } from "./services/plugin-auto-title";
@@ -478,6 +479,7 @@ export type PluginHostServices = DesktopSessionScopeServices & {
   /** `pi.composer.clearSuggestion`: drop this plugin's own line. */
   clearComposerSuggestion?: (pluginId: string, sessionId?: string) => void;
   visibleSession?: import("./services/visible-session").VisibleSession;
+  artifacts?: ArtifactDependencies;
   isPluginActiveInProject?: (pluginId: string) => boolean;
   isPluginGloballyActive?: (pluginId: string) => boolean;
   autoTitle?: ReturnType<typeof createPluginAutoTitle>;
@@ -586,6 +588,7 @@ const HOST_API_ALLOWLIST = new Set([
   "composer.suggestCandidates",
   "composer.clearSuggestion",
   "session.getActive",
+  ...artifactChannels,
   "session.getAutoTitleContext",
   "session.setAutoTitle",
   "session.getLlmContext",
@@ -1842,6 +1845,10 @@ export class PluginRuntime {
     return [...this.loaded.values()];
   }
 
+  announceArtifactsChanged(input: unknown): Promise<void> {
+    return announceArtifactsChanged(this, this.services, input);
+  }
+
   drainToasts(): string[] {
     const t = this.toasts.map((x) => x.message);
     this.toasts = [];
@@ -1854,7 +1861,7 @@ export class PluginRuntime {
    */
   broadcastEvent(event: string, args: unknown[] = []): void {
     // Regeneration is a private reply to the child that supplied the group.
-    if (event === "composer:suggestionRegenerate") return;
+    if (event === "composer:suggestionRegenerate" || event === artifactEvent) return;
     const observed = event === "session:turnStarted" || event === "session:userMessagePersisted";
     const payload = observed ? observedSessionPayload(event, args[0]) : null;
     if (observed && !payload) return;
@@ -2241,6 +2248,9 @@ export class PluginRuntime {
   ): Promise<unknown> {
     const loaded = this.loaded.get(pluginId);
     if (!loaded) throw apiError("NOT_FOUND", `plugin not loaded: ${pluginId}`);
+    if (artifactChannels.includes(channel) || channel === "session.getActive") {
+      return invokeArtifact(this, this.services, loaded, channel, payload, () => this.toolInvocations.current(loaded), context ?? {});
+    }
     if (PANEL_SKILL_CHANNELS.has(channel)) {
       return this.sendToChild(
         loaded,
@@ -2559,6 +2569,9 @@ export class PluginRuntime {
     args: unknown[],
   ): Promise<unknown> {
     const pluginId = loaded.manifest.id;
+    if (artifactChannels.includes(api)) {
+      return invokeArtifact(this, this.services, loaded, api, args[0], () => this.toolInvocations.current(loaded));
+    }
     if (isSessionHistoryApi(api)) {
       this.toolInvocations.current(loaded);
       return this.sessionHistory.invoke(loaded, this.services, api, args[0],

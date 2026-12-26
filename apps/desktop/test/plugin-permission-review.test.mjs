@@ -99,7 +99,8 @@ function legacyPluginFixture(t) {
   return { runtime, row, reloads, writeManifest, invoke: (key, arg) => handlers.get(shared.IPC.invoke[key])(arg) };
 }
 
-const explicitGrants = ["session.read.history", "session.update.all", "session.delete.all", "projects.read", "session.autoTitle"];
+const explicitGrants = ["session.read.history", "session.update.all", "session.delete.all", "projects.read", "session.autoTitle",
+  "session.artifacts.read", "session.artifacts.preview"];
 
 test("explicit grants have high-risk labels and explanations distinct from visible excerpts", () => {
   for (const key of explicitGrants) {
@@ -110,6 +111,14 @@ test("explicit grants have high-risk labels and explanations distinct from visib
         assert.ok(copy[key]?.trim(), locale + " " + key);
         assert.notEqual(copy[key], copy["session.read.all"]);
       }
+    }
+  }
+});
+
+test("artifact path and snapshot consent have distinct explanations in each locale", () => {
+  for (const [locale, { plugins }] of Object.entries(catalogs)) {
+    for (const copy of [plugins.permissions, plugins.permissionHelp]) {
+      assert.notEqual(copy["session.artifacts.read"], copy["session.artifacts.preview"], locale);
     }
   }
 });

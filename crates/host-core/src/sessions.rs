@@ -13,6 +13,7 @@ use crate::transcripts::{self, CompactionRecord, MessageRecord, RevisionRecord};
 
 pub mod compaction_progress;
 mod provider_replay;
+pub(crate) mod rounds;
 mod task_snapshot;
 pub(crate) mod titles;
 
@@ -1312,8 +1313,8 @@ pub(crate) fn insert_index_row(
     let mut stmt = conn.prepare_cached(
         "INSERT INTO messages (
             id, session_id, turn_id, seq, role, tool_name, is_error, text, created_at,
-            title_visible
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            title_visible, user_round
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
     )?;
     stmt.execute(params![
         record.id,
@@ -1326,6 +1327,7 @@ pub(crate) fn insert_index_row(
         text,
         ts_to_ms(&record.created_at),
         titles::visible_text(record),
+        rounds::is_user_round(record),
     ])?;
     Ok(())
 }
@@ -3838,6 +3840,7 @@ fn drop_message_index_rows(
         )?;
     }
     tx.commit()?;
+    crate::session_artifacts::prune_after_rewrite(db, session_id);
     Ok(())
 }
 
@@ -3982,6 +3985,7 @@ fn rewrite_messages(
     tx.prepare_cached("UPDATE sessions SET last_seq = ?1, updated_at = ?2 WHERE id = ?3")?
         .execute(params![records.len() as i64, now_ms(), session_id])?;
     tx.commit()?;
+    crate::session_artifacts::prune_after_rewrite(db, session_id);
     Ok(())
 }
 
@@ -4678,6 +4682,7 @@ pub fn activate_message_revision(
     tx.prepare_cached("UPDATE sessions SET last_seq = ?1, updated_at = ?2 WHERE id = ?3")?
         .execute(params![records.len() as i64, now_ms(), session_id])?;
     tx.commit()?;
+    crate::session_artifacts::prune_after_rewrite(db, session_id);
     Ok(combined)
 }
 

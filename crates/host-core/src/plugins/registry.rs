@@ -1,6 +1,7 @@
 use super::manifest::{validate_plugin_id, StorageIdentity};
 use super::permissions::{
-    requires_explicit_grant, PROJECTS_READ, SESSION_AUTO_TITLE,
+    requires_explicit_grant, PROJECTS_READ, SESSION_ARTIFACTS_PREVIEW, SESSION_ARTIFACTS_READ,
+    SESSION_AUTO_TITLE,
 };
 use super::*;
 use std::collections::BTreeSet;
@@ -63,6 +64,10 @@ struct RegistryRow<T> {
     projects_read_approved: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     session_auto_title_approved: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    session_artifacts_read_approved: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    session_artifacts_preview_approved: bool,
 }
 
 pub struct PluginManager {
@@ -395,6 +400,8 @@ impl PluginManager {
                 row.plugin.permissions.retain(|p| match p.as_str() {
                     PROJECTS_READ => row.projects_read_approved,
                     SESSION_AUTO_TITLE => row.session_auto_title_approved,
+                    SESSION_ARTIFACTS_READ => row.session_artifacts_read_approved,
+                    SESSION_ARTIFACTS_PREVIEW => row.session_artifacts_preview_approved,
                     _ => true,
                 });
                 row.plugin
@@ -432,6 +439,14 @@ impl PluginManager {
                     .permissions
                     .iter()
                     .any(|p| p == SESSION_AUTO_TITLE),
+                session_artifacts_read_approved: plugin
+                    .permissions
+                    .iter()
+                    .any(|p| p == SESSION_ARTIFACTS_READ),
+                session_artifacts_preview_approved: plugin
+                    .permissions
+                    .iter()
+                    .any(|p| p == SESSION_ARTIFACTS_PREVIEW),
             })
             .collect();
         fs::write(path, serde_json::to_string_pretty(&rows)?)?;

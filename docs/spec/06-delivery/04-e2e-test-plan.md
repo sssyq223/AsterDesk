@@ -14172,6 +14172,20 @@ are withdrawn with ADR 0165.
 - **Milestone**: M6+
 - **Status**: Unit/source-contract-covered; full UI journey Draft (run only in a capable environment when this surface changes)
 
+#### E2E-plugin-session-artifacts: Deliver, switch, inspect and save
+
+- **Setup**: Isolated local host, two conversations, scoped process plugin
+  and docked view. Grant selection discovery and artifact read only.
+- **Steps**: Write and edit a file. Deliver a binary with `PI_OUTPUT_DIR`,
+  leaving a draft in scratch. Change the original and switch away and back
+  during a request. Approve preview, then preview and save the older version.
+  Try an existing destination. Trash, restore and permanently remove the session.
+- **Expect**: No scratch draft or foreign versions. No bytes before both
+  approvals. Stale requests fail. Saved bytes match the snapshot; existing
+  files survive. Trash hides data, restore preserves it, purge retires it.
+- **Coverage**: Host-core `session_artifacts` tests and desktop
+  `plugin-session-artifacts.test.mjs` with `ASTERDESK_PROFILE_TEST_HOST`.
+
 #### E2E-plugin-auto-title: First-turn naming without overwriting user choices
 
 - **Setup**: Use an isolated profile with a pre-upgrade placeholder, two projects

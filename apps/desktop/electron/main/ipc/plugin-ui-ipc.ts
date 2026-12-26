@@ -352,6 +352,7 @@ export function registerPluginUiIpc({
       }
       if (isBrowserView && (sessionId || tabId)) browserHost.setChromeSession(sessionId, tabId);
       pluginViews.open({
+        runtimeId: loaded.runtimeId,
         pluginId,
         viewId,
         ...page,

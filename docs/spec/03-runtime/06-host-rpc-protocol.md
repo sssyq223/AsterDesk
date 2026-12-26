@@ -620,6 +620,20 @@ to later refresh and inference; the vendor picker does not collect them.
   or null. Writes also take `expectedTitle` and `title`, recheck eligibility
   atomically and return `{ updated }` without touching activity order.
 
+Host-only artifact RPCs require a visible local `sessionId`. Electron verifies
+selection, activation and grants before dispatch and rechecks before returning.
+`sessionArtifacts.list` accepts optional `recentTurns`, `limit`, `beforeRevision`.
+`sessionArtifacts.preview`, `.name`, `.target` and `.saveCopy` take `versionId`;
+only `.saveCopy` accepts `destination`, an absolute native-picker result.
+`.name` and `.target` are internal steps, not path APIs exposed to plugins.
+`sessionArtifacts.changed` sends `{ sessionId, revision }` after commit.
+See [plugin results](../07-plugins/03-plugin-api.md#session-artifacts).
+
+`tools.execute` can register an authorized file with `Read` and `present: true`
+instead of returning its text. Ordinary reads are unchanged. Capturing shell
+executions receive `PI_OUTPUT_DIR` distinct from `PI_SCRATCH_DIR`. Only place
+requested deliverables there, not inputs, drafts or credentials.
+
 Plugin session methods are additive to protocol v11. Electron main supplies
 `pluginId` and derives `scope` from grants, not plugin arguments. Host-core
 accepts `own` (default) or `all`, rejects other values with `INVALID_PARAMS`,

@@ -39,6 +39,8 @@ export type RiskTier = "high" | "medium" | "low";
 export const EXPLICIT_GRANT_RISK = {
   "projects.read": "high",
   "session.autoTitle": "high",
+  "session.artifacts.read": "high",
+  "session.artifacts.preview": "high",
   "session.read.history": "high",
   "session.update.all": "high",
   "session.delete.all": "high",

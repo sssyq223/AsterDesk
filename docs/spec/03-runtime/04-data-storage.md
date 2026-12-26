@@ -1,4 +1,4 @@
-# 04. Data Storage (Schema v34)
+# 04. Data Storage (Schema v35)
 
 ## 0. Ownership decision
 
@@ -1690,11 +1690,28 @@ note. An untouched version-1 task ledger is not rewritten until its next write,
 so restart recovery can still match its backup digest. Readers validate without
 rewriting restart backups. This does not change the SQLite schema.
 
+### Session artifact storage
+
+The native v34 to v35 transaction adds `messages.user_round` (legacy user
+rows indexed lazily), `session_artifact_versions` (revision ledger) and
+`session_artifact_objects` (per-session digest index) after a backup. Preview
+v29/v30 retain their stamps. Older native builds that reject v35 require a
+compatible pre-upgrade backup, not a manual version change.
+
+`session-artifacts/<sessionId>/` holds immutable objects and per-execution
+outputs. Files above 16 MiB retain metadata only in the ledger. There is no
+total quota. Managed capture is bounded to 256 files, 2,048 entries and depth
+12 per execution. The host does not scan the workspace for deliverables.
+Missing user rounds are pruned after transcript rewrites. Soft deletion hides
+versions until restoration; permanent deletion cascades records and retires
+the directory. Startup reconciliation removes orphaned data without following
+links. See the [decision](../../adr/session-artifacts.md).
+
 ### Team preview compatibility in the assistant build
 
-The assistant creates v34 databases and retains the existing migrations through
+The assistant creates v35 databases and retains the existing migrations through
 v28, followed by v31 cascade indexes, v32 profile sections, v33 profile document
-versions, and v34 session title provenance. It can read and write
+versions, v34 session title provenance and v35 artifacts. It can read and write
 shared records in the additive team preview layouts v29 and v30. It checks
 team tables, member columns, the source-turn index and
 required shared columns before boot maintenance. An unknown higher version or

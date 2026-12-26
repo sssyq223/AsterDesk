@@ -2,6 +2,8 @@ use super::*;
 
 pub(super) const PROJECTS_READ: &str = "projects.read";
 pub(super) const SESSION_AUTO_TITLE: &str = "session.autoTitle";
+pub(super) const SESSION_ARTIFACTS_READ: &str = "session.artifacts.read";
+pub(super) const SESSION_ARTIFACTS_PREVIEW: &str = "session.artifacts.preview";
 
 /// Never infer these grants from a legacy manifest, a bulk update or another permission.
 pub(super) fn requires_explicit_grant(permission: &str) -> bool {
@@ -9,6 +11,8 @@ pub(super) fn requires_explicit_grant(permission: &str) -> bool {
         permission,
         PROJECTS_READ
             | SESSION_AUTO_TITLE
+            | SESSION_ARTIFACTS_READ
+            | SESSION_ARTIFACTS_PREVIEW
             | "session.read.history"
             | "session.update.all"
             | "session.delete.all"

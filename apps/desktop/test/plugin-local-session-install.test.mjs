@@ -8,7 +8,8 @@ import { HostProcess } from "@asterdesk/host-runtime";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { createLocalPluginInstaller } = await import("../electron/main/services/plugin-local-install.ts");
-const grants = ["session.read.history", "session.update.all", "session.delete.all", "projects.read", "session.autoTitle"];
+const grants = ["session.read.history", "session.update.all", "session.delete.all", "projects.read", "session.autoTitle",
+  "session.artifacts.read", "session.artifacts.preview"];
 const identity = { id: "demo.history", version: "1.0.0" };
 const archive = "plugins.installFromPackage";
 const directory = "plugins.installFromPath";
@@ -76,6 +77,22 @@ test("declining automatic titles after approving project discovery still cancels
     return { response: 0 };
   });
   assert.equal(await install(directory, "demo"), null);
+});
+
+test("declining snapshot content after accepting artifact paths cancels installation", async () => {
+  const permissions = ["session.artifacts.read", "session.artifacts.preview"];
+  const host = { async call(_, body) {
+    assert.equal(body.reviewOnly, true);
+    return { review: { ...identity, permissions } };
+  } };
+  const prompts = [];
+  const install = createLocalPluginInstaller(() => host, () => "en", async options => {
+    prompts.push(options.detail);
+    return { response: prompts.length === 1 ? 1 : 0 };
+  });
+  assert.equal(await install(directory, "demo"), null);
+  assert.match(prompts[0], /paths.*session\.artifacts\.read/s);
+  assert.match(prompts[1], /contents.*save.*session\.artifacts\.preview/s);
 });
 
 test("legacy grants do not imply history; a host change invalidates even an approved review", async () => {

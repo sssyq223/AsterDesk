@@ -30,6 +30,7 @@ mod project_remove;
 #[cfg(test)]
 mod project_remove_tests;
 mod request_budget;
+mod session_artifacts_rpc;
 mod session_links;
 mod session_titles;
 mod sidebar_preferences;
@@ -73,7 +74,7 @@ struct JsonRpcResponse {
 }
 
 #[derive(Debug, Serialize)]
-struct JsonRpcError {
+pub(crate) struct JsonRpcError {
     code: i64,
     message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -869,6 +870,7 @@ fn permission_parent_param(params: &Value) -> Result<Option<String>, JsonRpcErro
 /// exactly the same side data as deleting one session.
 fn drop_session_side_data(st: &AppState, id: &str) {
     st.scratch_cleanup.remove_session_dir(id);
+    st.scratch_cleanup.remove_artifacts(id);
     review::remove_session(&st.data_dir, id);
     st.hashline.drop_session(id);
 }
@@ -1332,7 +1334,7 @@ fn resolve_plan_workspace_if_available(
 }
 
 /// Push one notification line to the caller's stream.
-fn send_notification(tx: &mpsc::UnboundedSender<String>, method: &str, params: Value) {
+pub(crate) fn send_notification(tx: &mpsc::UnboundedSender<String>, method: &str, params: Value) {
     let note = JsonRpcNotification {
         jsonrpc: "2.0",
         method: method.to_string(),
@@ -1704,7 +1706,7 @@ fn parse_capability_target(
 }
 
 #[cfg(test)]
-async fn handle_request(
+pub(crate) async fn handle_request(
     state: Arc<Mutex<AppState>>,
     method: &str,
     params: Value,
@@ -3446,6 +3448,9 @@ async fn dispatch_request(
             Ok(history)
         }
 
+        method if method.starts_with("sessionArtifacts.") => {
+            session_artifacts_rpc::handle(&state, method, params).await
+        }
         "artifacts.list" => {
             let session_id = params.get("sessionId").and_then(|v| v.as_str());
             let limit = params.get("limit").and_then(|v| v.as_i64()).unwrap_or(200);
@@ -5177,6 +5182,10 @@ async fn dispatch_request(
                     session_id: p.session_id.as_str(),
                     store: &hashline_store,
                 };
+                let capture = || {
+                    if sessions::is_contract_mode(&durable_mode) { return None; }
+                    crate::session_artifacts::Capture::bind(state.artifact_state(), &data_dir, &p, &tx)
+                };
                 let mut bash_options = None;
                 if shell_start {
                     let (shell_id, cancellation) = {
@@ -5222,6 +5231,7 @@ async fn dispatch_request(
                         (effective.id.clone(), cancellation_receiver.clone())
                     };
                     bash_options = Some(tools::BashExecutionOptions {
+                        artifact_capture: capture(),
                         session_id: p.session_id.clone(),
                         tool_call_id: p.tool_call_id.clone(),
                         command_shell_id: shell_id,
@@ -5287,7 +5297,8 @@ async fn dispatch_request(
                             allow_external_paths: external_path_permission,
                             hashline: Some(hashline_ctx),
                             file_control: tools::is_native_file(&p.tool_name).then(|| tools::FileControl {
-                                data_dir,
+                                capture: if matches!(p.tool_name.as_str(), "Write" | "Edit") || p.args["present"] == true {capture()} else {None},
+                                data_dir: data_dir.clone(),
                                 tool_call_id: p.tool_call_id.clone(),
                                 cancellation: cancellation_receiver.clone(),
                                 scope: exec_scope.clone(),

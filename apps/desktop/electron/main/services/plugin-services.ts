@@ -658,6 +658,16 @@ export function createPluginServices({
     plugins.broadcastEvent("session:userMessagePersisted", [payload]);
   };
   plugins.setServices({
+    artifacts: {
+      getHost, getWorkspacePath, scopes: pluginScopes, views: pluginViews,
+      reveal: path => shell.showItemInFolder(stripWinLongPrefix(path)),
+      chooseCopy: async defaultPath => {
+        const window = getMainWindow();
+        if (!window || window.isDestroyed()) return undefined;
+        const result = await dialog.showSaveDialog(window, { defaultPath });
+        return result.canceled ? undefined : result.filePath;
+      },
+    },
     autoTitle: createPluginAutoTitle({
       ...sessionWrites, getHost, scopes: pluginScopes,
       notify: event => sendToRenderer(IPC.event.sessionsChanged, event),

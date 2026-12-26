@@ -50,6 +50,7 @@ export { PLUGIN_VIEW_LOCATION_EVENT, PLUGIN_VIEW_LOCATION_PARAM, viewEntryUrl };
 const MAX_LIVE_VIEWS = 4;
 
 export type PluginViewOpenRequest = {
+  runtimeId?: string;
   pluginId: string;
   viewId: string;
   instance?: string;
@@ -85,6 +86,7 @@ export type PluginViewBounds = {
 };
 
 type LiveView = {
+  runtimeId?: string;
   key: string;
   pluginId: string;
   viewId: string;
@@ -141,11 +143,11 @@ export class PluginViewHost {
    * are broadcast separately by `PluginPanelHost`; both surfaces share the
    * preload channel `pi-plugin-panel-event:<event>`.
    */
-  broadcast(event: string, payload: unknown): void {
+  broadcast(event: string, payload: unknown, accepts?: (senderId: number) => boolean): void {
     const channel = `pi-plugin-panel-event:${event}`;
     for (const entry of this.views.values()) {
       const wc = entry.view.webContents;
-      if (!wc || wc.isDestroyed()) continue;
+      if (!wc || wc.isDestroyed() || (accepts && !accepts(wc.id))) continue;
       try {
         wc.send(channel, payload);
       } catch {
@@ -177,6 +179,19 @@ export class PluginViewHost {
       if (wc && !wc.isDestroyed() && wc.id === senderId) return entry.pluginId;
     }
     return null;
+  }
+
+  /** Never route a selected-session response to a panel, another instance or an unrelated cached page. */
+  matchesSessionSender(senderId: number | undefined, pluginId: string, runtimeId: string, sessionId: string, project?: string | null): boolean {
+    for (const entry of this.views.values()) {
+      const wc = entry.view.webContents;
+      if (!wc || wc.isDestroyed() || wc.id !== senderId || entry.pluginId !== pluginId || entry.runtimeId !== runtimeId) continue;
+      const context = entry.context;
+      if (!context || (entry.view.owner?.sessionId && entry.view.owner.sessionId !== sessionId)) return false;
+      return context.scope === "global" || ((context.scope !== "session" || context.sessionId === sessionId) &&
+        (project === undefined || context.projectPath === project));
+    }
+    return false;
   }
 
   isVisibleViewSender(senderId: number | undefined, pluginId: string, viewId: string, instance?: string): boolean {
@@ -212,6 +227,7 @@ export class PluginViewHost {
     }
     const view = this.createView(request);
     const entry: LiveView = {
+      runtimeId: request.runtimeId,
       key,
       pluginId: request.pluginId,
       viewId: request.viewId,

@@ -20,6 +20,7 @@ Each ADR includes:
 
 | ID | Title | Status |
 |---|---|---|
+| session-artifacts | [Keep versioned deliverables local to a session](session-artifacts.md) | Accepted |
 | plugin-auto-title | [Authorize bounded first-turn titles separately from session editing](plugin-auto-title.md) | Accepted |
 | plugin-project-list | [Scope plugin project discovery to explicitly approved roots](plugin-project-list.md) | Accepted |
 | plugin-session-history | [Independent grants for plugin session history and edits](plugin-session-history.md) | Accepted |

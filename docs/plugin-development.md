@@ -1086,6 +1086,27 @@ resubmit on return. The shell can also show navigation and refresh controls
 without another grant. See [session-retained suggestions](spec/07-plugins/03-plugin-api.md#session-retained-suggestions)
 for the refresh handler and replacement rules.
 
+## Inspect a delivered file
+
+Request `session.read.all` for selection discovery and `session.artifacts.read`
+for metadata. Add `session.artifacts.preview` only for bytes or Save As.
+
+```ts
+async function latestDelivery() {
+  const artifacts = pi.session.artifacts;
+  if (!artifacts) return;
+  const active = await pi.session.getActive();
+  if (!active) return;
+  const expectedSessionId = active.sessionId;
+  const { items } = await artifacts.list({ expectedSessionId, limit: 1 });
+  return items[0];
+}
+```
+
+On `session:artifactsChanged`, refresh rather than caching a path. Discard
+stale results. For [preview and export](spec/07-plugins/03-plugin-api.md#session-artifacts)
+pass the same selection and version ID, never a filesystem destination.
+
 ## Name a new conversation
 
 Declare `session.autoTitle` and request explicit approval. In your plugin

@@ -18,6 +18,7 @@ use tokio::sync::{mpsc, watch};
 
 use crate::workspace::{resolve_tool_path_with_external, simple_canonicalize, ToolRoot};
 
+mod bash_launch;
 mod grep_rg;
 mod native_file;
 pub use native_file::{is_native_file, FileControl};
@@ -27,6 +28,7 @@ pub mod process;
 pub mod shell;
 pub mod view_image;
 
+use bash_launch::tool_bash;
 pub use hashline::{HashlineContext, HashlineStore};
 
 /// Ceiling on what the streaming capture retains per stream.
@@ -791,7 +793,6 @@ fn spill_output(scratch: Option<&Path>, label: &str, text: &str) -> Option<PathB
     }
 }
 
-#[derive(Debug)]
 pub struct BashExecutionOptions {
     pub session_id: String,
     pub tool_call_id: String,
@@ -799,6 +800,7 @@ pub struct BashExecutionOptions {
     pub timeout_ms: Option<u64>,
     pub cancellation: Option<watch::Receiver<bool>>,
     pub output_tx: Option<mpsc::UnboundedSender<String>>,
+    pub(crate) artifact_capture: Option<crate::session_artifacts::Capture>,
 }
 
 impl BashExecutionOptions {
@@ -810,6 +812,7 @@ impl BashExecutionOptions {
             timeout_ms,
             cancellation: None,
             output_tx: None,
+            artifact_capture: None,
         }
     }
 }
@@ -2479,6 +2482,7 @@ async fn wait_for_cancellation(receiver: &mut Option<watch::Receiver<bool>>) -> 
 }
 
 struct SpawnedToolRunner {
+    artifact_capture: Option<crate::session_artifacts::Capture>,
     pid: u32,
     ownership: ProcessOwnership,
     control: Option<ChildStdin>,
@@ -2489,6 +2493,7 @@ struct SpawnedToolRunner {
 
 async fn spawn_tool_runner(
     config: &ToolRunnerStartConfig,
+    output_dir: Option<&str>,
 ) -> Result<SpawnedToolRunner, (String, String)> {
     #[cfg(not(test))]
     let config_frame =
@@ -2522,6 +2527,14 @@ async fn spawn_tool_runner(
         if let Some(path) = config.env_path.as_deref() {
             command.env("PATH", path);
         }
+    }
+
+    // The hidden runner passes its environment through to the selected shell.
+    // Never inherit a host or parent session's output directory.
+    if let Some(directory) = output_dir {
+        command.env("PI_OUTPUT_DIR", directory);
+    } else {
+        command.env_remove("PI_OUTPUT_DIR");
     }
 
     #[cfg(not(test))]
@@ -2587,6 +2600,7 @@ async fn spawn_tool_runner(
     let stderr = child.stderr.take();
     let wait_task = tokio::spawn(async move { child.wait().await });
     Ok(SpawnedToolRunner {
+        artifact_capture: None,
         pid,
         ownership,
         control,
@@ -2678,44 +2692,12 @@ enum BashStop {
     LifecycleFailed(String),
 }
 
-async fn tool_bash(
-    workspace: Option<&Path>,
+async fn run_foreground_bash(
+    runner: SpawnedToolRunner,
     scratch: Option<&Path>,
-    args: &Value,
     options: BashExecutionOptions,
+    timeout_ms: u64,
 ) -> Result<Value, (String, String)> {
-    let timeout_ms = options.timeout_ms.unwrap_or(DEFAULT_BASH_TIMEOUT_MS);
-    validate_bash_timeout_ms(timeout_ms)?;
-    let root = require_workspace(workspace)?;
-    let command = args
-        .get("command")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| ("INVALID_ARGUMENT".into(), "command required".into()))?;
-
-    let resolved = shell::resolve_shell(&options.command_shell_id)
-        .map_err(|message| ("SHELL_NOT_FOUND".to_string(), message))?;
-    let invocation = shell::build_invocation_for_platform(
-        shell::current_platform(),
-        &options.command_shell_id,
-        resolved.program,
-        command,
-    )
-    .map_err(|message| {
-        let code = if message.contains("NUL") || message.contains("too long") {
-            "INVALID_ARGUMENT"
-        } else {
-            "SHELL_NOT_FOUND"
-        };
-        (code.into(), message)
-    })?;
-
-    let config = ToolRunnerStartConfig {
-        program: invocation.program,
-        args: invocation.args,
-        workspace: root.to_path_buf(),
-        scratch_dir: scratch.map(Path::to_path_buf),
-        env_path: shell::user_login_path().map(str::to_string),
-    };
     let SpawnedToolRunner {
         pid,
         mut ownership,
@@ -2723,7 +2705,8 @@ async fn tool_bash(
         stdout,
         stderr,
         mut wait_task,
-    } = spawn_tool_runner(&config).await?;
+        artifact_capture: _,
+    } = runner;
 
     // Drain both pipes in small chunks while the child is running. Waiting for
     // the process first can deadlock once a command exceeds the OS pipe size.
@@ -2901,6 +2884,7 @@ pub fn builtin_tool_defs() -> Value {
                 "type": "object",
                 "properties": {
                     "path": { "type": "string", "description": "Existing regular file only; workspace-relative, an explicit absolute path subject to permissions, or an asterdesk://session/<id> reference URL" },
+                    "present": { "type": "boolean", "description": "Instead of returning text, register this authorized local deliverable (including binary files) in session artifacts. Use only for a requested deliverable outside PI_OUTPUT_DIR created by a command, never for inputs or credentials." },
                     "offset": { "type": "integer", "description": "0-based line to start at (default 0)", "minimum": 0 },
                     "limit": { "type": "integer", "description": format!("Lines to read (default {}, max {})", DEFAULT_READ_LINES, BUDGET_READ.max_lines), "minimum": 1 }
                 },
@@ -4669,6 +4653,11 @@ mod tests {
         let read = by_name("Read");
         assert!(read["parameters"]["properties"]["offset"].is_object());
         assert!(read["parameters"]["properties"]["limit"].is_object());
+        assert_eq!(
+            read["parameters"]["properties"]["present"]["type"],
+            "boolean"
+        );
+        assert_eq!(read["parameters"]["required"], json!(["path"]));
         let grep = by_name("Grep");
         for param in ["path", "include", "outputMode", "headLimit", "literal"] {
             assert!(
@@ -4907,6 +4896,7 @@ mod tests {
                 timeout_ms: Some(15_000),
                 cancellation: None,
                 output_tx: None,
+                artifact_capture: None,
             }),
         )
         .await;
@@ -5018,6 +5008,7 @@ mod tests {
             timeout_ms: None,
             cancellation: None,
             output_tx: Some(tx),
+            artifact_capture: None,
         };
         let mut notifier = OutputNotifier::new(&options);
         for _ in 0..(MAX_OUTPUT_NOTIFICATIONS + 100) {
@@ -5043,6 +5034,7 @@ mod tests {
             timeout_ms: Some(5_000),
             cancellation: None,
             output_tx: None,
+            artifact_capture: None,
         };
 
         let output = execute_tool_with_options(

@@ -1,5 +1,6 @@
 //! Host-owned background commands. No arbitrary PID operations or cross-session access.
 use super::*;
+use crate::session_artifacts::Outcome;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
@@ -173,7 +174,7 @@ impl ProcessRegistry {
         args: &Value,
         options: Option<BashExecutionOptions>,
     ) -> Result<Value, (String, String)> {
-        let options =
+        let mut options =
             options.ok_or_else(|| error("INVALID_ARGUMENT", "Validated command shell required"))?;
         let command = args["command"]
             .as_str()
@@ -271,29 +272,35 @@ impl ProcessRegistry {
             let err = tokio::fs::File::create(log_dir.join("stderr.log"))
                 .await
                 .map_err(|e| error("TOOL_FAILED", e.to_string()))?;
-            let cancelled = || {
-                *stop_rx.borrow() || options.cancellation.as_ref().is_some_and(|rx| *rx.borrow())
-            };
-            if cancelled() {
+            if *stop_rx.borrow() || options.cancellation.as_ref().is_some_and(|rx| *rx.borrow()) {
                 return Err(error("TOOL_ABORTED", "Process start cancelled"));
             }
-            let mut runner = spawn_tool_runner(&ToolRunnerStartConfig {
+            let config = ToolRunnerStartConfig {
                 program: invocation.program,
                 args: invocation.args,
                 workspace: root.to_path_buf(),
                 scratch_dir: Some(scratch.to_path_buf()),
                 env_path: shell::user_login_path().map(str::to_string),
-            })
-            .await?;
-            if cancelled() {
-                kill_and_reap(
+            };
+            let mut runner =
+                bash_launch::spawn_bash_runner(&config, &mut options, Some(&stop_rx)).await?;
+            if *stop_rx.borrow() || options.cancellation.as_ref().is_some_and(|rx| *rx.borrow()) {
+                let result = kill_and_reap(
                     runner.pid,
                     &mut runner.ownership,
                     &mut runner.control,
                     &mut runner.wait_task,
                 )
-                .await
-                .map_err(|e| error("TOOL_FAILED", e))?;
+                .await;
+                if let Some(capture) = runner.artifact_capture {
+                    let outcome = if result.is_ok() {
+                        Outcome::Stopped
+                    } else {
+                        Outcome::Failed
+                    };
+                    capture.finish(Some(id.clone()), outcome).await;
+                }
+                result.map_err(|e| error("TOOL_FAILED", e))?;
                 return Err(error("TOOL_ABORTED", "Process start cancelled"));
             }
             status_tx.send_modify(|state| {
@@ -386,16 +393,16 @@ impl ProcessRegistry {
         for log in &mut logs {
             let _ = log.file.flush().await;
         }
+        let (terminal, outcome) = match (failure.is_some(), stopped, exit_code) {
+            (false, true, _) => ("stopped", Outcome::Stopped),
+            (false, false, Some(0)) => ("exited", Outcome::Completed),
+            _ => ("failed", Outcome::Failed),
+        };
+        if let Some(capture) = runner.artifact_capture {
+            capture.finish(Some(id), outcome).await;
+        }
         status.send_modify(|s| {
-            s["status"] = json!(if failure.is_some() {
-                "failed"
-            } else if stopped {
-                "stopped"
-            } else if exit_code == Some(0) {
-                "exited"
-            } else {
-                "failed"
-            });
+            s["status"] = json!(terminal);
             s["exitCode"] = json!(exit_code);
             s["completedAt"] = json!(chrono::Utc::now().to_rfc3339());
             if let Some(error) = failure {

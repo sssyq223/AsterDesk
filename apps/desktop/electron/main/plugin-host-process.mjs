@@ -338,6 +338,8 @@ function buildApi() {
     },
     session: {
       getActive: () => call("session.getActive"),
+      artifacts: Object.fromEntries(["list", "preview", "reveal", "saveAs"].map(method =>
+        [method, input => call(`session.artifacts.${method}`, [input])])),
       getAutoTitleContext: (input) => call("session.getAutoTitleContext", [input ?? {}]),
       setAutoTitle: (input) => call("session.setAutoTitle", [input ?? {}]),
       getLlmContext: () => call("session.getLlmContext"),

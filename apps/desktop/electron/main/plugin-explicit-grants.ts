@@ -5,4 +5,6 @@ export const explicitPluginGrants: ReadonlySet<string> = new Set([
   "session.delete.all",
   "projects.read",
   "session.autoTitle",
+  "session.artifacts.read",
+  "session.artifacts.preview",
 ]);
