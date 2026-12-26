@@ -86,6 +86,15 @@ describe("on-demand browser and desktop tool routing guidance", () => {
     expect(prompt).toContain("prefer Slipwing over Computer Use");
   });
 
+  it("routes stateful browser tasks only when BrowserREPL is available", () => {
+    const guidance = onDemandToolRoutingGuidance(new Set(["plugin_pi_browser_Browser", "BrowserREPL"]));
+    expect(guidance).toContain("ToolSearch");
+    expect(guidance).toContain("BrowserREPL");
+    expect(guidance).toContain("tab.mouse");
+    expect(guidance).toContain("single-step");
+    expect(onDemandToolRoutingGuidance(new Set(["plugin_pi_browser_Browser"]))).not.toContain("BrowserREPL");
+  });
+
   it("emits scoped guidance when only built-in Browser and Slipwing are present", () => {
     const prompt = onDemandToolRoutingGuidance(new Set([
       "plugin_pi_browser_Browser",

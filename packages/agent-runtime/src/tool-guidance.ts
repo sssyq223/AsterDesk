@@ -104,6 +104,11 @@ export function onDemandToolRoutingGuidance(deferredToolNames: ReadonlySet<strin
         ? "Web routing: prefer plugin_pi_browser_Browser first for web search, opening URLs, reading rendered pages, and ordinary web browsing instead of shell/curl web scraping. Use Playwright for project E2E or CI-reproducible tests, network interception, file downloads, complex hover/keyboard flows, or as a browser fallback when plugin_pi_browser_Browser cannot reliably read or click a noisy/complex page."
         : "Web routing: prefer plugin_pi_browser_Browser for web search, opening URLs, reading rendered pages, and ordinary web browsing instead of shell/curl web scraping.",
     );
+    if (deferredToolNames.has("BrowserREPL")) {
+      parts.push(
+        "Browser workflow: for multi-step actions that depend on previous results, loops, retained tab/variables/functions, or coordinate mouse and a visible pointer, use ToolSearch to activate BrowserREPL and use tab.mouse for pointer gestures. Choose it proactively from the task; do not require the user to name a tool. Keep single-step search, open, read and screenshot on Browser. BrowserREPL uses the same host browser and permissions, not desktop automation.",
+      );
+    }
   } else if (hasPlaywright) {
     parts.push(
       "Web routing: use Playwright to browse and interact with web pages instead of shell/curl web scraping.",

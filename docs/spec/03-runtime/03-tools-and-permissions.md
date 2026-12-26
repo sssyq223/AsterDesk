@@ -148,6 +148,13 @@ See the repository guide `packages/agent-runtime/README.md` and
 
 ### 2.3 Persistent browser-only JavaScript: BrowserREPL
 
+Discovery previews and browser routing guidance recommend BrowserREPL for
+multi-step workflows, dependent results, loops, retained state and coordinate
+pointer gestures. Agents discover it through ToolSearch without requiring users
+to name a tool. Keep single-step search, open, read and screenshot on Browser.
+Routing guidance recommends REPL only when available; it does not change
+registration, permissions or desktop-automation boundaries.
+
 `BrowserREPL` is discoverable only through `ToolSearch` on the root
 `DesktopAgentRuntime` in Agent mode with enabled `plugin_pi_browser_Browser`.
 It is absent from delegates (including `tools: inherit`), the personal-assistant

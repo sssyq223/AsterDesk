@@ -20,6 +20,10 @@
   chats group under their creator. Selecting a chat reveals its page and
   parents, and collapsed families surface failures and permission requests.
 
+- Improve Browser and BrowserREPL discovery hints for proactive selection of
+  retained multi-step workflows and coordinate mouse operations while keeping
+  single-step browsing on Browser.
+
 - Keep the browser AI-control indicator and page cursor stable between browser
   calls in the same Agent turn; clear them at turn end, stop or page close
   without retaining input authority. Repeated browser-tab presentation no longer
