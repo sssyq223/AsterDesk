@@ -41,6 +41,41 @@ type Props = {
 };
 const roots = new Map<HTMLElement, Root>();
 const transcriptInputs = new Map<HTMLElement, { sessionKey?: string; prepare: ReturnType<typeof createTranscriptInputs> }>();
+
+// The chat element survives clearTranscript on navigation. Retain only IDs and
+// the provisional thinking count, not message snapshots or a turn-wide maximum.
+const thinkingSteps = new WeakMap<HTMLElement, Map<string, { turn: string; reply: string; steps: number }>>();
+const maxThinkingSessions = 10;
+function keepThinkingStep(element: HTMLElement, props: Props): Props {
+ const { sessionKey, turnState, groups } = props;
+ if (!sessionKey || props.personalAssistant || turnState.standaloneCompaction) return props;
+ let sessions = thinkingSteps.get(element);
+ // A selection preview has no status yet. A completed attach has a status
+ // but no end timestamp. Only the former may borrow a step without consuming it.
+ const preview = !turnState.active && !turnState.status && !turnState.endedAt;
+ const previous = sessions?.get(sessionKey);
+ if (!preview) sessions?.delete(sessionKey);
+ if (!turnState.active && !(preview && previous)) return props;
+ const group = groups.at(-1);
+ const turn = group?.history?.liveTurnId || group?.turnId;
+ if (!group || !turn) return props;
+ let index = group.responses.length - 1;
+ while (group.responses[index]?.parentToolCallId) index--;
+ const reply = group.responses[index];
+ if (reply?.role !== 'assistant' || !reply.id || reply.status !== 'streaming') return props;
+ const steps = Math.max(group.history?.steps ?? 0, group.metrics.steps);
+ const thinking = !reply.text?.trim() && !!reply.thinking?.trim();
+ const carry = previous?.turn === turn && previous.reply === reply.id && previous.steps === steps + 1 &&
+  (!!reply.text?.trim() || (preview && thinking));
+ if (turnState.active && (thinking || carry)) {
+  if (!sessions) thinkingSteps.set(element, sessions = new Map());
+  sessions.set(sessionKey, carry ? previous : { turn, reply: reply.id, steps });
+  if (sessions.size > maxThinkingSessions) sessions.delete(sessions.keys().next().value!);
+ }
+ if (!carry) return props;
+ const latest = { ...group, metrics: { ...group.metrics, steps: previous.steps } };
+ return { ...props, groups: [...groups.slice(0, -1), latest] };
+}
 function createTranscriptInputs() {
  let current: Props;
  let turnState: TurnState | undefined;
@@ -217,9 +252,7 @@ function Parts({ messages, props, active, individualTools, projected }: { messag
 const Turn = memo(function Turn({ group, latest, props }: { group: Group; latest: boolean; props: Props }) {
  const [open, setOpen] = useState<boolean>();
  const active = latest && props.turnState.active && !props.turnState.standaloneCompaction;
- const observedSteps = useRef(0);
- if (active) observedSteps.current = Math.max(observedSteps.current, group.metrics.steps);
- const stableSteps = Math.max(group.history?.steps ?? 0, group.metrics.steps, observedSteps.current);
+ const stableSteps = Math.max(group.history?.steps ?? 0, group.metrics.steps);
  // Only a successfully completed turn can promote its last reply to a conclusion.
  const concluded = !group.history?.partialAfter && !active && (!latest || props.turnState.standaloneCompaction || props.turnState.status === '已完成' || !props.turnState.status);
  let finalIndex = -1;
@@ -407,7 +440,7 @@ export function renderTranscript(element: HTMLElement, props: Props) {
   inputs = { sessionKey: props.sessionKey, prepare: createTranscriptInputs() };
   transcriptInputs.set(element, inputs);
  }
- props = inputs.prepare(props);
+ props = inputs.prepare(keepThinkingStep(element, props));
  updateTranscriptClock(Date.now());
  const body = props.personalAssistant ? <AssistantConversation key={props.assistantAccess?.selection} props={props} /> : !props.groups.length && !props.turnState.active ? <div className="empty">当前会话还没有可显示的历史消息。</div> : (props.groups.length ? props.groups : [{request:null,responses:[],metrics:{steps:0,durationMs:0}}]).map((group, i) => <Turn key={transcriptGroupKey(group)} group={group} latest={i === props.groups.length - 1 || !props.groups.length} props={props} />);
  // Reuse the exact React children for the zero-height loading indicator. The

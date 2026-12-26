@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+<<<<<<< HEAD
 - Browser coordinate gestures now travel smoothly from the previous visible
   cursor position before clicking or scrolling, with input and cursor movement
   paced together. Interrupted travel stops before pressing; held drags retain
@@ -48,6 +49,9 @@
   existing Browser permissions; reset clears JavaScript without closing tabs.
   Stop, timeout and runtime cleanup discard state, not already dispatched actions.
 
+- Fixed the mobile step count dropping by one when returning to a streaming
+  reply after a session switch or reconnect. Completed turns show their final
+  count instead of retaining a temporary thinking step.
 - Plugins may request the independent high-risk `agent.modelContext` permission
   to contribute bounded, marked untrusted context to managed desktop turns.
   Hooks receive identifiers only; retries reuse a revocation-aware snapshot and

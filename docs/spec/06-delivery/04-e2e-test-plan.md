@@ -305,6 +305,16 @@ Retain mute sender validation, background iframe rejection and stale navigation
 coverage. Lower-level tests also cover SDK/RPC routing, Browser tool actions,
 REPL retained state and cancellation, and renderer directory session isolation.
 
+### E2E-mobile-recovery-step-continuity (2026-12-26)
+
+Run `pnpm --filter @asterdesk/remote-web test` for snapshot and cursor recovery.
+Resume the same streaming reply across a missed delta, without restarting the
+turn clock or duplicating text. Build `@asterdesk/remote-web`, then run
+`node packages/remote-web/scripts/check-transcript-layout.mjs`. With 23 prior
+steps, observe 24 during thinking, 24 after text begins and after switching
+away and back, then 25 after a tool starts. Check the inactive preview and
+live-to-history mapping, session, turn and reply isolation, bounded eviction,
+and final totals even when a completed snapshot has no end timestamp.
 ### E2E-mobile-terminal-process-parity (2026-12-12)
 
 Run `pnpm --filter @asterdesk/remote-web test` and the desktop Node harness for
