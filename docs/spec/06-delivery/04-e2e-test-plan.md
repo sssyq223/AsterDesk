@@ -613,8 +613,14 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   removal. Assert trusted held moves and release, wheel scrolling, rejection
   outside the viewport and no effects on the second page. Interrupt a drag
   after a trusted press and verify release without activating the button.
-- Passed on Windows, Electron 43.6.0, 2026-12-27, uncommitted worktree based
-  on `a6c6a95fd`. This is not a committed candidate or full Desktop UI run.
+- From `apps/desktop`, run `node test/browser-automation.electron.mjs` for a real embedded webview
+  beside a focused draft input with fixture pane admission. Check untrusted
+  move/click/drag/wheel, cursor cleanup, release on cancellation, unchanged
+  focus and draft. Run `browser-session-isolation.test.mjs` for production
+  Host/Pane wiring with simulated Electron focus disagreement, blocked and
+  revoked targets, inter-session isolation, bring-to-front rejection, and no raw
+  input fallback. Check nested smooth scrolling consumes only the inner target.
+  Neither fixture drives a full Desktop conversation with a live provider.
 
 ### E2E-EXEC-read-orchestration: bounded parallel reads through exec
 

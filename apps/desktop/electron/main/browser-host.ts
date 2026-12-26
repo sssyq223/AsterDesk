@@ -612,7 +612,8 @@ export class BrowserHost {
       cdp = new BrowserCdp((guest, connected) => this.pane.setAgentConnected(guest.id, connected),
         () => this.pane.isInputTarget(wc.id),
         () => this.pane.isBackgroundInputTarget(wc.id),
-        () => this.pane.isBackgroundDomClickTarget(wc.id));
+        () => this.pane.isBackgroundDomClickTarget(wc.id),
+        () => this.pane.isBackgroundDomGestureTarget(wc.id));
       this.controllers.set(wc.id, cdp);
       const owned = cdp;
       wc.once("destroyed", () => {

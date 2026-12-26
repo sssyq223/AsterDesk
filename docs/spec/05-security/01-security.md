@@ -34,11 +34,15 @@ Required (all **implemented**):
   and selects only its own preload/arguments. Policy and sender mapping precede
   target navigation. Attachment times out after 15 seconds; close, crash and
   owner replacement invalidate it. Remote pages have no plugin preload.
-  Browser CDP `Input.*` commands must focus the visible owning DOM webview
-  matched by its WebContents id, then focus/verify the guest WebContents before
+  For DOM guests, Browser CDP `Input.*` commands must verify existing focus on
+  the visible owning webview by WebContents id and verify guest focus before
   dispatch. DOM field focus or WebContents focus alone is insufficient: Electron
   may route text to the embedder's active editor. Hidden/unfocusable/destroyed
   targets fail with `BROWSER_INPUT_FOCUS_FAILED`, never fallback to host input.
+  Coordinate gestures may instead use untrusted DOM events in an owned, live
+  webview without stealing host focus. Verify ownership, guest identity and
+  host eligibility at dispatch. Distinguish retained background pages from
+  visibly blocked pages. Never retry partial native gestures as synthetic.
   The DOM host also blocks pointer/CDP input while the dock is animating or
   exiting: a clipped, moving target must not receive stale-coordinate input.
   Local clipping can only restrict main-issued guest visibility, not authorize

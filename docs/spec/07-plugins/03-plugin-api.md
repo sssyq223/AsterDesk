@@ -1022,14 +1022,18 @@ The additive `pi.browser.automation(input): Promise<unknown>` API accepts:
 
 - `{ action: "capabilities" }`: current input mode, pointer/keyboard support,
   synthetic click support, supported keys and target-local viewport settings.
+  `pointer` and `keyboard` indicate native dispatch. `syntheticPointer` indicates
+  untrusted coordinate gestures, independently of UID `syntheticClick`.
 - `{ action: "mouse", gesture, x, y }`: move or click (`"move"`, `"click"`),
   drag (`"drag"`, required `toX` and `toY`, optional `steps` integer 1-32, default 8),
   or wheel (`"scroll"`, required `deltaY`, optional `deltaX` default 0, each within
   +/-10000 pixels, not both zero). Coordinates are finite CSS pixels inside
-  the current viewport; positive Y is down. Requires admitted pointer input.
+  the current viewport; positive Y is down. Requires `pointer` or `syntheticPointer`.
   A left-button gesture is one operation, not separate down/up calls. The
   activity cursor follows the gesture; only clicks pulse. Returns the gesture,
-  final x/y and `dispatched: true`, not proof of page outcome. On interruption,
+  final x/y, `mode` (`foreground` or `native-background` with `trusted: true`,
+  or `synthetic-background` with `trusted: false`) and `dispatched: true`, not
+  proof of page outcome. On interruption,
   the host attempts release off-page on the original attached document only.
   Document listeners may still observe a release or click outside the viewport.
 - `{ action: "hover", uid }`: hover the latest snapshot element using admitted
@@ -1090,7 +1094,9 @@ to the resolved element and dispatches input/change without calling DOM focus.
 Foreground protocol input is allowed only when the owner window and guest
 already have user focus; visibility alone grants no focus capability. Owned
 native guests without focus use target-local emulation. Owned webviews without
-focus use supported synthetic DOM clicks and targeted fill, while raw keyboard
+focus support targeted fill, synthetic activation and eligible DOM mouse gestures.
+Synthetic gestures do not guarantee CSS hover, native drag/drop, text selection
+or acceptance by pages requiring trusted events. Dedicated hover, raw keyboard
 input and bring-to-front fail with `BROWSER_INPUT_FOCUS_FAILED`. Never restore
 focus after an operation by stealing it back from a newer user selection.
 

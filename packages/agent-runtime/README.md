@@ -92,6 +92,10 @@ await tab.mouse.scroll(300, 320, 240); // deltaY, optional deltaX; positive Y sc
 ```
 
 Each gesture uses one Browser action and the current page's input capability.
+Check `await tab.capabilities()`: `pointer` means native input; `syntheticPointer`
+allows target-local DOM gestures without taking keyboard focus. Inspect the
+returned `mode` and `trusted`. Synthetic events cannot guarantee CSS hover,
+native dragging or activation on sites that require trusted input.
 There is no persistent button state or system pointer control. Recheck the page
 before continuing after an interruption; dispatched events cannot be undone.
 

@@ -67,6 +67,7 @@ function fixture() {
   const mutate = target => onMutation([{ type: "attributes", target }]);
   return {
     publish(guests) { changed({ revision: ++revision, guests }); },
+    exit() { panel.dataset.exiting = 'true'; mutate(panel); },
     hide() { const previous = panel; panel = null; mutate(previous); },
     show(owning = owner()) { panel = new Element("panel"); mark(owning); mutate(panel); },
     switchTo(owning) { mark(owning); mutate(panel); },
@@ -80,6 +81,16 @@ function fixture() {
     unmanaged() { managed = false; },
   };
 }
+
+test("a blocked visible guest is distinct from a retained background page", () => {
+  const f = fixture(); f.publish([page(), page("page-B", owner("B"))]);
+  f.exit();
+  assert.equal(f.guest("page-A").dataset.inputBlocked, "true");
+  assert.equal(f.guest("page-A").dataset.backgroundGuest, "false");
+  assert.equal(f.guest("page-B").dataset.backgroundGuest, "true");
+  f.hide();
+  assert.equal(f.guest("page-A").dataset.backgroundGuest, "true");
+});
 
 const hidden = element => {
   assert.equal(element.style.opacity, "0");

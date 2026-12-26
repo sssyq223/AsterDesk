@@ -102,7 +102,9 @@ export type BrowserAutomation = ReturnType<typeof parseBrowserAutomation>;
 type Viewport = Extract<BrowserAutomation, { action: "viewport"; reset: false }>;
 export interface BrowserAutomationDriver {
   attached(wc: WebContents): boolean;
-  capabilities(wc: WebContents): { inputMode: string; pointer: boolean; keyboard: boolean; syntheticClick: boolean };
+  capabilities(wc: WebContents): Promise<{
+    inputMode: string; pointer: boolean; keyboard: boolean; syntheticClick: boolean; syntheticPointer: boolean;
+  }>;
   send(wc: WebContents, method: string, params: Record<string, unknown>): Promise<unknown>;
   hover(wc: WebContents, uid: string): Promise<unknown>;
   mouse(wc: WebContents, input: Extract<BrowserAutomation, { action: "mouse" }>, check: () => void): Promise<unknown>;
@@ -128,11 +130,14 @@ export class BrowserAutomationController {
       if (wc.isDestroyed() || !driver.attached(wc) || generation !== this.generation) throw browserError("UNAVAILABLE", "Browser automation target was closed or detached");
     };
     check();
-    if (input.action === "capabilities") return {
-      ...driver.capabilities(wc), viewport: this.viewport, viewportKnown: this.viewportKnown, viewportEmulation: true,
-      userAgentEmulation: false, waitConditions: ["selector", "text", "url"],
-      keys: Object.keys(KEYS),
-    };
+    if (input.action === "capabilities") {
+      const capabilities = await driver.capabilities(wc);
+      check();
+      return {
+        ...capabilities, viewport: this.viewport, viewportKnown: this.viewportKnown, viewportEmulation: true,
+        userAgentEmulation: false, waitConditions: ["selector", "text", "url"], keys: Object.keys(KEYS),
+      };
+    }
     if (input.action === "mouse") return driver.mouse(wc, input, check);
     if (input.action === "hover") return driver.hover(wc, input.uid);
     if (input.action === "press") {
