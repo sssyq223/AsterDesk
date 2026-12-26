@@ -541,9 +541,11 @@ export class BrowserHost {
 
   private async rebindLocation(key: string, sessionId: string | undefined, refresh: boolean): Promise<void> {
     const restore = ++this.restoreSequence;
-    const hasPage = this.pane.hasPage();
+    // A request owns its guest before attachment. Capture that ownership across
+    // grant refresh too: settling or failing during the lookup must not replay it.
+    const occupied = this.pane.hasPage() || this.pane.hasPendingNavigation();
     const location = this.locations.get(key);
-    if (!refresh && (hasPage || !location)) return;
+    if (!refresh && (occupied || !location)) return;
     const generation = this.guestGeneration;
     const sequence = this.chromeNavigationSequence;
     const version = this.sessionVersions.get(sessionId ?? "");
@@ -556,7 +558,7 @@ export class BrowserHost {
     } catch (error) {
       if (!current()) return;
       roots = [];
-      if (hasPage) {
+      if (occupied) {
         this.pane.updateFileRoots(roots);
         this.started = this.pane.hasPage();
         this.applyGuest();
@@ -566,7 +568,7 @@ export class BrowserHost {
       this.reportNavigationError(error, "file-root-lookup");
     }
     if (!current()) return;
-    if (hasPage) {
+    if (occupied) {
       this.pane.updateFileRoots(roots);
       this.started = this.pane.hasPage();
     } else if (location) {
@@ -618,6 +620,7 @@ export class BrowserHost {
       const owned = cdp;
       wc.once("destroyed", () => {
         owned.detach();
+        this.activity.forget(wc.id);
         this.controllers.delete(wc.id);
       });
     }

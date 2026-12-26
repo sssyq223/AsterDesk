@@ -12,7 +12,7 @@ import * as appearanceColors from '@asterdesk/shared/appearance-colors';
 import * as shared from '@asterdesk/shared';
 
 const nativeRequire = createRequire(import.meta.url);
-function fixture(modules = {}) {
+function fixture(modules = {}, deferGuestReady = false) {
   let id = 0;
   let beforeRequest;
   const opened = [], openedPaths = [], visibility = [];
@@ -59,7 +59,9 @@ function fixture(modules = {}) {
   const createdSurfaces = [];
   const surfaces = { setWindow() {}, create() {
     const wc = new Contents();
-    const surface = { native: { webContents: wc }, webContents: wc, ready: Promise.resolve(wc), get destroyed() { return wc.destroyed; },
+    let releaseReady;
+    const ready = deferGuestReady ? new Promise(resolve => { releaseReady = () => resolve(wc); }) : Promise.resolve(wc);
+    const surface = { native: { webContents: wc }, webContents: wc, ready, releaseReady, get destroyed() { return wc.destroyed; },
       setBounds(bounds) { this.bounds = bounds; }, setVisible(visible) { this.visible = visible; visibility.push([wc.id, visible]); }, destroy() { wc.close(); } };
     createdSurfaces.push(surface);
     return surface;
@@ -98,14 +100,19 @@ const local = 'http://127.0.0.1:5173/';
 const linux = 'https://linux.do/';
 const tab = (session, url) => `session:${session}:plugin:pi.browser/browser${url ? ':' + encodeURIComponent(url) : ''}`;
 
-test('browser presence ends after the call and retains snapshot handles and the connection', async () => {
-  const f=fixture();const a=await agentPage(f,'A',local);const signal=new AbortController().signal;
+test('browser presence spans calls in one turn while snapshot handles and the connection survive cleanup', async () => {
+  const f=fixture();const a=await agentPage(f,'A',local);const controller=new AbortController();const signal=controller.signal;
   const snapshot=await f.host.withActivity({sessionId:'A',turnId:'t1',signal},()=>f.host.snapshot('A'));
-  assert.ok(f.states.some(s=>s.agentConnected===true));
+  const active=f.states.findIndex(s=>s.agentConnected===true);assert.ok(active>=0);
+  assert.equal(f.states.at(-1).agentConnected,true);
+  controller.abort(Error('tool finished'));
+  assert.equal(f.states.at(-1).agentConnected,true);
+  assert.equal(a.debugger.isAttached(),true);
+  await f.host.withActivity({sessionId:'A',turnId:'t1',signal:new AbortController().signal},()=>f.host.click(uidOf(snapshot),'A'));
+  assert.equal(f.states.slice(active).some(s=>s.agentConnected===false),false);
+  f.host.endActivity('A','t1');
   assert.equal(f.states.at(-1).agentConnected,false);
   assert.equal(a.debugger.isAttached(),true);
-  await f.host.withActivity({sessionId:'A',turnId:'t1',signal},()=>f.host.click(uidOf(snapshot),'A'));
-  assert.equal(f.states.at(-1).agentConnected,false);
   assert.equal(a.detaches,0);
 });
 
@@ -159,6 +166,126 @@ test('browser host publishes the selected session and tab on new and adopted sur
   assert.equal(replacement.owner.sessionId, 'A');
   assert.equal(replacement.owner.tabId, tab('A', local));
 });
+
+for (const announce of [false, true]) {
+  test(`repeated chrome selection preserves ${announce ? 'agent' : 'manual'} navigation waiting for guest readiness`, async t => {
+    const f = fixture({}, true);
+    t.after(() => f.host.disposeGuest());
+    const key = tab('A', linux);
+    f.host.setChromeSession('A', key);
+    const loading = f.host.navigate({ url: linux }, announce ? 'A' : undefined, announce);
+    // Drain authorization, leaving only the explicitly deferred guest attachment.
+    await eventually();
+    const surface = f.createdSurfaces[0];
+    assert.ok(surface);
+    assert.equal(surface.webContents.loads, 0);
+    f.host.rememberLocation('A', announce ? linux : local, key);
+    f.host.setChromeSession('A', key); // Adopt the pending agent guest, if any.
+    f.host.setChromeSession('A', key); // Independent open/show notifications repeat selection.
+    await eventually();
+    surface.releaseReady();
+    assert.equal((await loading).url, linux);
+    await eventually();
+    assert.equal(f.pane.getState().url, linux);
+    assert.equal(surface.webContents.loads, 1);
+    assert.equal(f.createdSurfaces.length, 1);
+    assert.deepEqual(f.restoreErrors, []);
+  });
+}
+
+test('repeated chrome selection does not mask a real deferred navigation failure or retry it', async t => {
+  const f = fixture({}, true);
+  t.after(() => f.host.disposeGuest());
+  const key = tab('A');
+  f.host.setChromeSession('A', key);
+  const loading = f.host.navigate({ url: linux }, undefined, false);
+  const rejected = assert.rejects(loading, error => {
+    assert.equal(error.code, 'BROWSER_NAVIGATION_FAILED');
+    assert.match(error.message, /fixture connection failure/);
+    return true;
+  });
+  await eventually();
+  const surface = f.createdSurfaces[0];
+  let attempts = 0;
+  surface.webContents.loadURL = async () => { attempts++; throw new Error('fixture connection failure'); };
+  f.host.setChromeSession('A', key);
+  await eventually();
+  surface.releaseReady();
+  await rejected;
+  assert.equal(attempts, 1);
+  assert.throws(() => f.pane.assertNavigationReady(key), /fixture connection failure/);
+  assert.deepEqual(f.restoreErrors, []);
+});
+
+for (const outcome of ['success', 'failure', 'root-failure']) {
+  test(`a delayed grant refresh preserves navigation ownership after ${outcome}`, async t => {
+    const f = fixture({}, true);
+    t.after(() => f.host.disposeGuest());
+    const key = tab('A');
+    const roots = [{ path: process.env.PI_SCRATCH_DIR }];
+    f.setRoot(async () => roots);
+    f.host.setChromeSession('A', key);
+    const loading = f.host.navigate({ url: linux }, undefined, false);
+    const settled = outcome === 'success' ? loading : assert.rejects(loading, /fixture connection failure/);
+    await eventually();
+    const surface = f.createdSurfaces[0];
+    const originalLoad = surface.webContents.loadURL.bind(surface.webContents);
+    let attempts = 0;
+    surface.webContents.loadURL = async url => {
+      attempts++;
+      if (outcome !== 'success') throw new Error('fixture connection failure');
+      return originalLoad(url);
+    };
+    let releaseRoots, rejectRoots;
+    f.setRoot(() => new Promise((resolve, reject) => { releaseRoots = resolve; rejectRoots = reject; }));
+    f.host.rememberLocation('A', local, key);
+    f.host.setChromeSession('A', key);
+    assert.equal(typeof releaseRoots, 'function', 'retained file grants still require refresh');
+    surface.releaseReady();
+    await settled; // The navigation settles before the independent grant refresh.
+    const failure = outcome === 'success' ? undefined : f.pane.entries.get(key).failedNavigation.error;
+    const rootError = new Error('fixture root refresh failure');
+    if (outcome === 'root-failure') rejectRoots(rootError);
+    else releaseRoots(roots);
+    await eventually();
+    assert.equal(attempts, 1, 'grant refresh must not restore over or retry the owned request');
+    if (outcome === 'success') assert.equal(f.pane.getState().url, linux);
+    else assert.throws(() => f.pane.assertNavigationReady(key), error => error === failure);
+    assert.deepEqual(f.restoreErrors, outcome === 'root-failure' ? [rootError] : []);
+  });
+}
+
+for (const close of [false, true]) {
+  test(`a ${close ? 'closed session' : 'newer request'} still cancels navigation waiting for guest readiness`, async t => {
+    const f = fixture({}, true);
+    t.after(() => f.host.disposeGuest());
+    const key = tab('A');
+    f.host.setChromeSession('A', key);
+    const older = f.host.navigate({ url: local }, undefined, false);
+    const rejected = assert.rejects(older, /superseded|closed/i);
+    await eventually();
+    const surface = f.createdSurfaces[0];
+    let newer;
+    if (close) f.host.disposeSession('A');
+    else {
+      newer = f.host.navigate({ url: linux }, undefined, false);
+      await eventually();
+      f.host.setChromeSession('A', key);
+      await eventually();
+    }
+    surface.releaseReady();
+    await rejected;
+    if (close) {
+      assert.equal(surface.webContents.loads, 0);
+      assert.equal(f.pane.getState(), null);
+    } else {
+      assert.equal((await newer).url, linux);
+      assert.equal(surface.webContents.loads, 1);
+      f.pane.assertNavigationReady(key);
+    }
+    assert.deepEqual(f.restoreErrors, []);
+  });
+}
 
 test('A local page and B Linux DO remain independent across repeated switches', async () => {
   const f = fixture();
@@ -1145,4 +1272,23 @@ test('mute survives guest replacement but tab and session disposal clear it', as
   await f.host.navigate({ url: local }, undefined, false);
   assert.equal(f.pane.getState().audioMuted, false);
   f.pane.dispose();
+});
+
+test('closing a page, session or host releases retained turn presence without revival', async () => {
+ for(const dispose of ['tab','session','host']) {
+  const f=fixture();const a=await agentPage(f,'A',local);const context={sessionId:'A',turnId:'t1',signal:new AbortController().signal};
+  await f.host.withActivity(context,()=>f.host.snapshot('A'));
+  assert.equal(f.states.at(-1).agentConnected,true);
+  if(dispose==='tab') f.host.disposeTab(tab('A',local));
+  else if(dispose==='session') f.host.disposeSession('A');
+  else f.host.disposeGuest();
+  assert.equal(a.isDestroyed(),true);
+  const afterClose=f.states.length;f.host.endActivity('A','t1');
+  assert.equal(f.states.slice(afterClose).some(state=>state.agentConnected===true),false);
+  const replacement=await agentPage(f,'A',local);
+  await f.host.withActivity({...context,turnId:'t2'},()=>f.host.snapshot('A'));
+  assert.notEqual(replacement.id,a.id);assert.equal(f.states.at(-1).agentConnected,true);
+  f.host.endActivity('A','t1');assert.equal(f.states.at(-1).agentConnected,true);
+  f.host.endActivity('A','t2');assert.equal(f.states.at(-1).agentConnected,false);
+ }
 });

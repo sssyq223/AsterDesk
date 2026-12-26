@@ -50,7 +50,7 @@ test('DOM raw input requires the matching focused host webview and rechecks afte
   const wc=guest(21),cdp=new BrowserCdp(),sent=[];
   wc.isFocused=()=>true;
   wc.debugger.sendCommand=async method=>{sent.push(method);return {};};
-  wc.hostWebContents={isDestroyed:()=>false,executeJavaScript:async()=>hostFocused};
+  wc.hostWebContents={isDestroyed:()=>false,executeJavaScript:async()=>hostFocused?'focused':'background'};
   if(hostFocused)await cdp.send(wc,'Input.insertText',{text:'guest'});
   else await assert.rejects(cdp.send(wc,'Input.insertText',{text:'guest'}),{code:'BROWSER_INPUT_FOCUS_FAILED'});
   assert.equal(sent.includes('Input.insertText'),hostFocused);
@@ -59,7 +59,7 @@ test('DOM raw input requires the matching focused host webview and rechecks afte
  let focused=true;
  wc.isFocused=()=>focused;
  wc.debugger.sendCommand=async method=>{sent.push(method);return {};};
- wc.hostWebContents={isDestroyed:()=>false,executeJavaScript:async()=>{focused=false;return true;}};
+ wc.hostWebContents={isDestroyed:()=>false,executeJavaScript:async()=>{focused=false;return 'focused';}};
  await assert.rejects(cdp.send(wc,'Input.insertText',{text:'stale'}),{code:'BROWSER_INPUT_FOCUS_FAILED'});
  assert.equal(sent.includes('Input.insertText'),false);
 });

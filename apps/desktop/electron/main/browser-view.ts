@@ -214,6 +214,13 @@ export class BrowserPane {
     return Boolean(wc && !wc.isDestroyed() && wc.getURL() && !wc.getURL().startsWith(GUEST_BOOTSTRAP_PREFIX));
   }
 
+  /** A current request owns this guest even before its attachment document is ready. */
+  hasPendingNavigation(tabKey = this.activeKey): boolean {
+    const entry = this.entries.get(tabKey);
+    return Boolean(entry && !entry.view.destroyed && !entry.failedNavigation &&
+      entry.navigation?.pending && entry.navigation.sequence === entry.navigationSequence);
+  }
+
   /** The tab id the renderer can match; a pending guest has no name yet. */
   private reportedTabId(key = this.activeKey): string | undefined {
     if (key === DEFAULT_TAB_KEY || key.startsWith(PENDING_PREFIX)) return undefined;
@@ -334,7 +341,7 @@ export class BrowserPane {
   /** Revoke grants synchronously, before a retained guest can be reattached. */
   suspendFileRoots(tabKey = this.activeKey, preservePendingNavigation = false): boolean {
     const entry = this.entries.get(tabKey);
-    if (!entry || (preservePendingNavigation && entry.navigation?.pending)) return false;
+    if (!entry || (preservePendingNavigation && this.hasPendingNavigation(tabKey))) return false;
     const wc = entry.view.webContents;
     const url = wc && !wc.isDestroyed() ? wc.getURL() : "";
     if (!entry.fileRoots.length && !entry.fileRootsSuspended && !entry.hasFileHistory && !/^file:/i.test(url)) return false;

@@ -17,7 +17,10 @@ test('overlapping operations retain presence until the final owner finishes',asy
  const first=activity.run(context,async()=>{activity.touch(1,changed);await a.promise;});
  const second=activity.run(context,async()=>{activity.touch(1,changed);await b.promise;});
  assert.deepEqual(events,[true]);a.resolve();await first;assert.deepEqual(events,[true]);
- b.resolve();await second;assert.deepEqual(events,[true,false]);
+ b.resolve();await second;assert.deepEqual(events,[true]);
+ await activity.run(context,async()=>activity.touch(1,changed));
+ assert.deepEqual(events,[true]);
+ activity.clear('A','turn');assert.deepEqual(events,[true,false]);
 });
 test('errors, abort, and turn cleanup cannot clear another session or a newer turn',async()=>{
  const activity=new BrowserActivity(),events=[],a=deferred(),b=deferred(),controller=new AbortController();
@@ -26,7 +29,8 @@ test('errors, abort, and turn cleanup cannot clear another session or a newer tu
  activity.clear('B','old');assert.deepEqual(events,[['A',true],['B',true]]);
  controller.abort();assert.deepEqual(events.at(-1),['A',false]);a.resolve();await first;
  assert.equal(events.some(([name])=>name==='late'),false);
- b.resolve();await assert.rejects(second,/fixture failure/);assert.deepEqual(events.at(-1),['B',false]);
+ b.resolve();await assert.rejects(second,/fixture failure/);assert.deepEqual(events.at(-1),['A',false]);
+ activity.clear('B','new');assert.deepEqual(events.at(-1),['B',false]);
 });
 test('a gesture guard stays bound to its original scope after nested or replacement activity',async()=>{
  const activity=new BrowserActivity(),controller=new AbortController();let outerGuard,innerGuard;
@@ -72,4 +76,42 @@ test('production child-call broker scopes browser presence to the trusted invoca
  bridge.handleChildMessage(loaded,{t:'call',id:'rpc',invocationId:invocation.id,api:'browser.evaluate',args:[{sessionId:'forged'}]});
  await started.promise;assert.deepEqual(events,[true]);bridge.toolInvocations.finish(invocation);
  assert.deepEqual(events,[true,false]);assert.equal((await response.promise).ok,false);pending.resolve();
+});
+
+test('failed cells retain only turn presence while completed guards expire',async()=>{
+ const activity=new BrowserActivity(),events=[],context={sessionId:'A',turnId:'turn',signal:new AbortController().signal};let guard;
+ await assert.rejects(activity.run(context,async()=>{activity.touch(1,on=>events.push(on));guard=activity.guard();throw Error('cell failed');}),/cell failed/);
+ assert.deepEqual(events,[true]);assert.throws(guard,/Browser activity ended/);
+ activity.clear('A','turn');assert.deepEqual(events,[true,false]);
+});
+test('unscoped work does not retain presence and forgotten pages do not revive',async()=>{
+ const activity=new BrowserActivity(),events=[];
+ await activity.run({sessionId:'A',signal:new AbortController().signal},async()=>activity.touch(1,on=>events.push(on)));
+ assert.deepEqual(events,[true,false]);
+ await activity.run({sessionId:'A',turnId:'turn',signal:new AbortController().signal},async()=>{activity.touch(1,on=>events.push(on));activity.forget(1);activity.touch(1,on=>events.push(['late',on]));});
+ activity.clear('A','turn');assert.deepEqual(events,[true,false,true]);
+});
+
+test('completed tool signal revocation does not clear retained turn or authorize old work',async()=>{
+ const activity=new BrowserActivity(),events=[],controller=new AbortController();let guard;
+ await activity.run({sessionId:'A',turnId:'turn',signal:controller.signal},async()=>{activity.touch(1,on=>events.push(on));guard=activity.guard();});
+ controller.abort(Error('tool invocation finished'));assert.deepEqual(events,[true]);assert.throws(guard);
+ await activity.run({sessionId:'A',turnId:'turn',signal:new AbortController().signal},async()=>activity.touch(1,on=>events.push(on)));
+ assert.deepEqual(events,[true]);activity.clear('A','turn');assert.deepEqual(events,[true,false]);
+});
+test('old turn cleanup preserves a newer owner of the same page',async()=>{
+ const activity=new BrowserActivity(),events=[];
+ for(const turnId of ['old','new']) await activity.run({sessionId:'A',turnId,signal:new AbortController().signal},async()=>activity.touch(1,on=>events.push(on)));
+ activity.clear('A','old');assert.deepEqual(events,[true]);activity.clear('A','new');assert.deepEqual(events,[true,false]);
+});
+
+test('aborting one same-turn call leaves its sibling guard and presence alive',async()=>{
+ const activity=new BrowserActivity(),events=[],a=deferred(),b=deferred(),cancel=new AbortController();let firstGuard,secondGuard;
+ const first=activity.run({sessionId:'A',turnId:'turn',signal:cancel.signal},async()=>{activity.touch(1,on=>events.push(on));firstGuard=activity.guard();await a.promise;});
+ const second=activity.run({sessionId:'A',turnId:'turn',signal:new AbortController().signal},async()=>{activity.touch(1,on=>events.push(on));secondGuard=activity.guard();await b.promise;});
+ try {
+  cancel.abort();assert.throws(firstGuard);assert.doesNotThrow(secondGuard);assert.deepEqual(events,[true]);
+  a.resolve();await first;assert.doesNotThrow(secondGuard);b.resolve();await second;
+  assert.deepEqual(events,[true]);activity.clear('A','turn');assert.deepEqual(events,[true,false]);assert.throws(secondGuard,/Browser activity ended/);
+ } finally {a.resolve();b.resolve();await Promise.all([first,second]);activity.clear();}
 });

@@ -20,6 +20,11 @@
   chats group under their creator. Selecting a chat reveals its page and
   parents, and collapsed families surface failures and permission requests.
 
+- Keep the browser AI-control indicator and page cursor stable between browser
+  calls in the same Agent turn; clear them at turn end, stop or page close
+  without retaining input authority. Repeated browser-tab presentation no longer
+  supersedes the first navigation while its guest is attaching.
+
 - Browser and BrowserREPL support viewport move, click, drag and wheel gestures
   with a visible in-page cursor, without moving the system pointer. When the
   composer owns focus, eligible webviews use explicitly untrusted DOM gestures
