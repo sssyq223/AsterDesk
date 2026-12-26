@@ -659,7 +659,7 @@ export const api = {
       ...result,
       sessions: result.sessions.map(normalizeSession),
     })),
-  createSession: (input?: Partial<SessionSummary>) =>
+  createSession: (input?: Partial<SessionSummary> & { defaultTitle?: boolean }) =>
     invoke<{ session: SessionSummary }>(IPC.invoke.sessionCreate, input ?? {}).then(
       (result) => ({ ...result, session: normalizeSession(result.session) }),
     ),
@@ -714,13 +714,15 @@ export const api = {
   }) => invoke<SessionWorkspaceEvidence>(IPC.invoke.sessionWorkspaceEvidence, input),
   renameSession: (id: string, title: string) =>
     invoke<{ ok: boolean }>(IPC.invoke.sessionRename, id, title),
+  applyAutomaticTitle: (id: string, title: string, expectedTitle: string, source: "fallback" | "generated") =>
+    invoke<{ ok: boolean }>(IPC.invoke.sessionRename, id, title, { source, expectedTitle }),
   moveSessionProject: (sessionId: string, projectPath: string) =>
     invoke<{ session: SessionSummary }>(IPC.invoke.sessionMoveProject, {
       sessionId,
       projectPath,
     }).then((result) => ({ ...result, session: normalizeSession(result.session) })),
   summarizeSessionTitle: (req: SessionSummarizeTitleRequest) =>
-    invoke<SessionSummarizeTitleResponse>(IPC.invoke.sessionSummarizeTitle, req),
+    invoke<SessionSummarizeTitleResponse>(IPC.invoke.sessionSummarizeTitle, req, { automatic: true }),
   configureSession: (
     id: string,
     config: Pick<SessionSummary, "mode"> &

@@ -32,6 +32,7 @@ export type AgentIpcDependencies = {
   dataDir: string;
   scheduledRunsBySession?: ReadonlyMap<string, string>;
   observePersistedUserMessage?: (input: PluginSessionUserMessagePersisted) => void;
+  pluginHandlesTitle?: (projectPath: string | null) => boolean;
   onTurnStarted?: (sessionId: string, turnId: string) => void;
   activeTurns: Map<string, string>;
   /** Whether the named turn can still start or steer host work. */
@@ -99,6 +100,7 @@ export function registerAgentIpc({
   dataDir,
   scheduledRunsBySession,
   observePersistedUserMessage,
+  pluginHandlesTitle,
   onTurnStarted,
   activeTurns,
   isTurnDispatchable,
@@ -231,7 +233,7 @@ export function registerAgentIpc({
     return { enhancedDraft };
   });
 
-  handle(IPC.invoke.sessionSummarizeTitle, async (req: SessionSummarizeTitleRequest) => {
+  handle(IPC.invoke.sessionSummarizeTitle, async (req: SessionSummarizeTitleRequest, options?: { automatic?: boolean }) => {
     if (!host) throw new Error("backend unavailable");
     const sessionId = typeof req?.sessionId === "string" ? req.sessionId.trim() : "";
     const userPrompt = typeof req?.userPrompt === "string" ? req.userPrompt.trim() : "";
@@ -246,6 +248,8 @@ export function registerAgentIpc({
         errorCode: ErrorCodes.NOT_FOUND,
       });
     }
+    // Explicit summary requests keep working; only the automatic model call yields to a plugin.
+    if (options?.automatic === true && pluginHandlesTitle?.(session.projectPath ?? null)) return { title: "" };
     const settings = await host.call<any>("settings.get");
     const launch = await resolveAgentRuntimeLaunch(
       `title-summary:${sessionId}`,

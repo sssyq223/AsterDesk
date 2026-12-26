@@ -651,6 +651,20 @@ it("keeps projects.read independent of creation and filesystem grants", () => {
   expectTypeOf<Project["projectId"]>().toEqualTypeOf<string>();
   expectTypeOf<Project["roots"][number]>().toEqualTypeOf<{ path: string; name: string; primary: boolean }>();
 });
+
+it("allows bounded title context and compare-and-set without history or rename", () => {
+  const result = validateManifest({ ...base, permissions: ["session.autoTitle"] });
+  expect(result.manifest?.permissions).toEqual(["session.autoTitle"]);
+  type Session = PluginHostApi["session"];
+  type Context = Awaited<ReturnType<NonNullable<Session["getAutoTitleContext"]>>>;
+  expectTypeOf<Context>().toEqualTypeOf<{
+    sessionId: string; expectedTitle: string; userPrompt: string; assistantReply?: string; modelKey?: string;
+  } | null>();
+  expectTypeOf<NonNullable<Session["setAutoTitle"]>>().toEqualTypeOf<
+    (input: { sessionId: string; expectedTitle: string; title: string }) => Promise<{ updated: boolean }>
+  >();
+});
+
 describe("session history", () => {
   it.each(["session.read.history", "session.update.all", "session.delete.all"])(
     "accepts %s without adding companion permissions", (permission) => {
@@ -705,6 +719,7 @@ describe("PLUGIN_PERMISSIONS", () => {
       "projects.read",
       "composer.suggest",
       "session.observe",
+      "session.autoTitle",
       "session.read.all",
       "session.read.history",
       "session.update.all",

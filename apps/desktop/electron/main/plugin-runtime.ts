@@ -19,6 +19,8 @@ import { isSessionHistoryApi, PluginSessionHistoryAccess } from "./plugin-sessio
 import { explicitPluginGrants } from "./plugin-explicit-grants";
 import { scopeVersion } from "./plugin-session-access";
 import type { SessionWrite } from "./services/plugin-session-writes";
+import { autoTitleInput } from "./plugin-session-validation";
+import type { createPluginAutoTitle } from "./services/plugin-auto-title";
 import { sessionPayload } from "./plugin-session-validation";
 import { observedSessionPayload } from "./plugin-session-observation";
 import {
@@ -478,6 +480,7 @@ export type PluginHostServices = DesktopSessionScopeServices & {
   visibleSession?: import("./services/visible-session").VisibleSession;
   isPluginActiveInProject?: (pluginId: string) => boolean;
   isPluginGloballyActive?: (pluginId: string) => boolean;
+  autoTitle?: ReturnType<typeof createPluginAutoTitle>;
   session?: {
     list: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
     get: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
@@ -583,6 +586,8 @@ const HOST_API_ALLOWLIST = new Set([
   "composer.suggestCandidates",
   "composer.clearSuggestion",
   "session.getActive",
+  "session.getAutoTitleContext",
+  "session.setAutoTitle",
   "session.getLlmContext",
   "session.list",
   "session.get",
@@ -2916,6 +2921,29 @@ export class PluginRuntime {
           ts: Date.now(),
         });
         return models;
+      }
+      case "session.getAutoTitleContext":
+      case "session.setAutoTitle": {
+        this.assertPermission(loaded, "session.autoTitle");
+        const revision = scopeVersion(loaded);
+        const authorize = () => {
+          if (this.loaded.get(pluginId) !== loaded || loaded.disposing || !loaded.child ||
+              !loaded.permissions.has("session.autoTitle") || scopeVersion(loaded) !== revision) {
+            throw apiError("PERMISSION_DENIED", "Session auto-title grant changed");
+          }
+        };
+        let ok = false;
+        try {
+          authorize();
+          if (!this.services.autoTitle) throw apiError("UNSUPPORTED", "Session auto-title unavailable");
+          const write = api === "session.setAutoTitle";
+          const result = await this.services.autoTitle(pluginId, autoTitleInput(args[0], write), authorize);
+          if (!write) authorize();
+          ok = true;
+          return result;
+        } finally {
+          this.services.audit?.({ pluginId, api, ok, ts: Date.now() });
+        }
       }
       case "session.getActive": {
         this.assertPermission(loaded, "session.read.all");

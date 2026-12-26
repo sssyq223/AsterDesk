@@ -66,7 +66,8 @@ test("host title validation is bounded and does not change activity ordering", (
   assert.match(hostSource, /MAX_SESSION_TITLE_CHARS: usize = 80/);
   assert.match(hostSource, /let title = title\.trim\(\)/);
   assert.match(hostSource, /title\.chars\(\)\.count\(\) > MAX_SESSION_TITLE_CHARS/);
-  assert.match(hostSource, /UPDATE sessions SET title = \?1 WHERE id = \?2/);
-  assert.doesNotMatch(hostSource, /UPDATE sessions SET title = \?1, updated_at = \?2 WHERE id = \?3/);
+  const rename = hostSource.match(/pub fn rename_session\([\s\S]*?\n\}/)?.[0] ?? "";
+  assert.match(rename, /title_source = 'manual'/);
+  assert.doesNotMatch(rename, /updated_at/);
   assert.match(hostSource, /rename_session_normalizes_title_without_touching_activity/);
 });

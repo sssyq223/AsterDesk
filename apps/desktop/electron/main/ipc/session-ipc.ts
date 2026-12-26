@@ -460,13 +460,24 @@ export function registerSessionIpc({
       return await host.call("session.archive", input);
     } finally { release(); }
   });
-  handle(IPC.invoke.sessionRename, async (id: string, title: string) => {
+  handle(IPC.invoke.sessionRename, async (id: string, title: string, automatic?: unknown) => {
     if (id.startsWith("native-pi:")) {
       throw Object.assign(new Error("Native Pi session rename is not supported"), {
         errorCode: ErrorCodes.INVALID_ARGUMENT,
       });
     }
     if (!host) throw new Error("host unavailable");
+    if (automatic !== undefined) {
+      if (!automatic || typeof automatic !== "object" || Array.isArray(automatic)) throw new Error("Invalid automatic title");
+      const source = Reflect.get(automatic, "source");
+      const expectedTitle = Reflect.get(automatic, "expectedTitle");
+      if ((source !== "generated" && source !== "fallback") || typeof expectedTitle !== "string") {
+        throw new Error("Invalid automatic title source or expectation");
+      }
+      return host.call(source === "fallback" ? "session.deriveTitle" : "session.applyGeneratedTitle", {
+        id, title, expectedTitle,
+      });
+    }
     return host.call("session.rename", { id, title });
   });
   handle(

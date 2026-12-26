@@ -12,6 +12,7 @@ export function refreshPluginSessionChange(
 ): Promise<void> | undefined {
   switch (reason) {
     case "plugin.session.rename":
+    case "plugin.session.setAutoTitle":
       return store.refreshSessions();
     case "plugin.session.appendMessage":
     case "plugin.session.replaceMessages":

@@ -15,10 +15,12 @@ export function promptFallbackSessionTitle(
   userPrompt: string,
   emptyTitle: string,
 ): string {
-  return (
-    userPrompt.trim().replace(/\s+/g, " ").slice(0, SESSION_TITLE_FALLBACK_LENGTH) ||
-    emptyTitle
-  );
+  const prefix: string[] = [];
+  for (const character of userPrompt.trim().replace(/\s+/g, " ")) {
+    prefix.push(character);
+    if (prefix.length === SESSION_TITLE_FALLBACK_LENGTH) break;
+  }
+  return prefix.join("").trimEnd() || emptyTitle;
 }
 
 export function isDefaultSessionTitle(title?: string | null): boolean {
@@ -100,8 +102,8 @@ export function createSessionTitleRuntime({
       });
       const nextTitle = result?.title?.trim();
       if (nextTitle && !manualSessionTitles.has(sessionId)) {
-        await api.renameSession(sessionId, nextTitle);
-        summarizedSessionIds.add(sessionId);
+        const applied = await api.applyAutomaticTitle(sessionId, nextTitle, session.title, "generated");
+        if (applied.ok) summarizedSessionIds.add(sessionId);
         await get().refreshSessions();
       }
     } catch {

@@ -195,6 +195,17 @@ describe("check", () => {
     expect(used).toContain("permission.high-risk");
     expect(used).not.toContain("permission.unused");
   });
+  it("recognizes both auto-title methods independently of general rename", async () => {
+    const dir = join(await tempDir(), "auto-title");
+    await scaffold({ dir, template: "panel-basic" });
+    await editManifest(dir, m => { m.permissions = [...(m.permissions ?? []), "session.autoTitle"]; });
+    for (const method of ["getAutoTitleContext", "setAutoTitle", "rename"]) {
+      await writeFile(join(dir, "main.js"), `pi.session.${method}({});`);
+      const warnings = (await check(dir)).warnings.filter(w => w.message.includes("session.autoTitle"));
+      expect(warnings.some(w => w.code === "permission.high-risk")).toBe(true);
+      expect(warnings.some(w => w.code === "permission.unused")).toBe(method === "rename");
+    }
+  });
   it("reports independent high-risk history grants and never mistakes getActive for history", async () => {
     const dir = join(await tempDir(), "history");
     await scaffold({ dir, template: "panel-basic" });

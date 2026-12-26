@@ -14172,6 +14172,21 @@ are withdrawn with ADR 0165.
 - **Milestone**: M6+
 - **Status**: Unit/source-contract-covered; full UI journey Draft (run only in a capable environment when this surface changes)
 
+#### E2E-plugin-auto-title: First-turn naming without overwriting user choices
+
+- **Setup**: Use an isolated profile with a pre-upgrade placeholder, two projects
+  and a process plugin requesting only `session.autoTitle`.
+- **Steps**: Deny, then approve for one project. Send a new prompt with an
+  attachment, a tool row and a reply. Read and apply the title after settlement.
+  Repeat after a same-text manual rename, a move, revocation and restart.
+- **Expected**: Only the eligible session yields the bounded prompt/reply. No
+  tool, attachment or later text, duplicate built-in request or remote rename.
+  One generated write refreshes the sidebar without touching the draft or order.
+  Old and manually named sessions remain protected, even after restart.
+- **Coverage**: `plugin-session-api.test.mjs`, `session-auto-title.test.mjs`,
+  `plugin-session-renderer-refresh.test.mjs`, `remote-backend.test.mjs`, Host
+  migration and RPC tests. See [automatic titles](../07-plugins/03-plugin-api.md#automatic-session-titles).
+
 #### E2E-plugin-project-list: Scoped project discovery
 
 - **Setup**: In an isolated profile, create two projects. Add an out-of-scope

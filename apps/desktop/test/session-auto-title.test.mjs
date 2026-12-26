@@ -2,6 +2,13 @@ import { readAppSource, readStoreSource, readMainSource } from "./helpers/source
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { register } from "node:module";
+import { IPC } from "@asterdesk/shared";
+
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+const { registerAgentIpc } = await import("../electron/main/ipc/agent-ipc.ts");
+const { hasTitlePlugin } = await import("../electron/main/services/plugin-auto-title.ts");
+const { promptFallbackSessionTitle } = await import("../src/stores/runtime/session-title-runtime.ts");
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 const [store, sidebarPreferences, api, app, main, protocol, runtime] = await Promise.all([
@@ -49,4 +56,40 @@ test("automatic title generation starts after prompt admission and retries after
   assert.match(app, /api\.onNotificationChanged\(\(notification\) => \{[\s\S]*?receiveNotification\(notification\)/);
   assert.match(main, /kind\?: "task" \| "interactive"/);
   assert.match(main, /shouldShowNativeNotification\(/);
+});
+
+test("automatic summary yields only to a ready, approved process in the session project", async () => {
+  const handlers = new Map();
+  const permissions = new Set(["session.autoTitle"]);
+  const plugin = { manifest: { id: "demo.title" }, ready: true, child: {}, permissions };
+  const scopes = new Map([[plugin.manifest.id, { mode: "projects", projects: ["/inside"] }]]);
+  let projectPath = "/inside";
+  const host = { async call(method) {
+    if (method === "session.get") return { session: { id: "s", projectPath } };
+    assert.equal(method, "settings.get");
+    throw new Error("built-in path reached"); // Stop before resolving or calling any provider.
+  } };
+  registerAgentIpc({
+    registrar: { handle: (key, fn) => handlers.set(key, fn) },
+    getHost: () => host, getSidecar: () => null, getAgentHostBridge: () => null,
+    pluginHandlesTitle: path => hasTitlePlugin({ listLoaded: () => [plugin] }, scopes, path),
+  });
+  const summarize = handlers.get(IPC.invoke.sessionSummarizeTitle);
+  const req = { sessionId: "s", userPrompt: "prompt" };
+  const automatic = () => summarize(req, { automatic: true });
+  assert.deepEqual(await automatic(), { title: "" });
+  await assert.rejects(summarize(req), /built-in path reached/);
+  projectPath = "/outside";
+  await assert.rejects(automatic(), /built-in path reached/);
+  projectPath = "/inside";
+  plugin.ready = false;
+  await assert.rejects(automatic(), /built-in path reached/);
+  plugin.ready = true;
+  permissions.clear();
+  await assert.rejects(automatic(), /built-in path reached/);
+});
+
+test("prompt fallback keeps the last Unicode scalar intact for the host CAS", () => {
+  const title = "a".repeat(47) + "🌙";
+  assert.equal(promptFallbackSessionTitle(title + " extra", "New task"), title);
 });

@@ -1,5 +1,7 @@
 use super::manifest::{validate_plugin_id, StorageIdentity};
-use super::permissions::{requires_explicit_grant, PROJECTS_READ};
+use super::permissions::{
+    requires_explicit_grant, PROJECTS_READ, SESSION_AUTO_TITLE,
+};
 use super::*;
 use std::collections::BTreeSet;
 
@@ -51,7 +53,7 @@ fn bundled_plugin_paths(dirs: &[PathBuf]) -> Option<Vec<PathBuf>> {
 }
 
 // Legacy hosts persisted unknown permission strings from unreviewed manifests.
-// Keep proof of project-list consent in the registry only, off the public RPC row.
+// Keep separate consent markers in the registry only, off the public RPC row.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RegistryRow<T> {
@@ -59,6 +61,8 @@ struct RegistryRow<T> {
     plugin: T,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     projects_read_approved: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    session_auto_title_approved: bool,
 }
 
 pub struct PluginManager {
@@ -388,9 +392,11 @@ impl PluginManager {
         self.runtime = rows
             .into_iter()
             .map(|mut row| {
-                if !row.projects_read_approved {
-                    row.plugin.permissions.retain(|p| p != PROJECTS_READ);
-                }
+                row.plugin.permissions.retain(|p| match p.as_str() {
+                    PROJECTS_READ => row.projects_read_approved,
+                    SESSION_AUTO_TITLE => row.session_auto_title_approved,
+                    _ => true,
+                });
                 row.plugin
             })
             .collect();
@@ -422,6 +428,10 @@ impl PluginManager {
             .map(|plugin| RegistryRow {
                 plugin,
                 projects_read_approved: plugin.permissions.iter().any(|p| p == PROJECTS_READ),
+                session_auto_title_approved: plugin
+                    .permissions
+                    .iter()
+                    .any(|p| p == SESSION_AUTO_TITLE),
             })
             .collect();
         fs::write(path, serde_json::to_string_pretty(&rows)?)?;

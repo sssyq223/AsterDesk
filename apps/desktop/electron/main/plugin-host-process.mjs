@@ -338,6 +338,8 @@ function buildApi() {
     },
     session: {
       getActive: () => call("session.getActive"),
+      getAutoTitleContext: (input) => call("session.getAutoTitleContext", [input ?? {}]),
+      setAutoTitle: (input) => call("session.setAutoTitle", [input ?? {}]),
       getLlmContext: () => call("session.getLlmContext"),
       list: (input = {}) => call("session.list", [input]),
       get: (input) => call("session.get", [input ?? {}]),

@@ -287,6 +287,37 @@ hold `project.create` when it supplies a project id. Omitting `projectId` keeps
 the imported session unbound; `projectPath` remains historical source metadata
 and never creates a project by itself.
 
+### Automatic session titles
+
+Only plugin processes with explicit high-risk `session.autoTitle` approval may
+use these methods. Existing declarations, session history, observation and
+editing grants do not confer it. It grants neither history nor model access;
+`agent.complete` is separate. No panel channel is exposed.
+
+- `pi.session.getAutoTitleContext({ sessionId })` returns `null` or
+  `{ sessionId, expectedTitle, userPrompt, assistantReply?, modelKey? }`.
+  Only a new, in-scope local Desktop session with a default title and a
+  nonempty first human prompt qualifies. Its current fallback may already be
+  the start of the prompt. Legacy, explicitly named, generated, imported,
+  forked, private, hidden, deleted and remote sessions do not qualify.
+  The host returns at most 1,000 Unicode code points of that first prompt
+  and 500 of the first visible assistant reply before another user message.
+  It never substitutes a later prompt. Attachments, tools, reasoning, delegated
+  and collaboration content are excluded. `modelKey` is `providerId/modelId`.
+- `pi.session.setAutoTitle({ sessionId, expectedTitle, title })` takes a
+  nonblank single line of 1–80 Unicode code points. Pass `expectedTitle`
+  unchanged. A manual rename (even to the same text), a different current
+  title, a previous generation or an ineligible session returns
+  `{ updated: false }`. Success returns `{ updated: true }` and refreshes the
+  catalog without changing activity order, the transcript or the draft.
+
+Use the existing `session:turnEnded` notification. Busy sessions reject with
+`TURN_RUNNING`; pending unsaved data can cause `CONFLICT`. Missing or revoked
+authorization fails with `PERMISSION_DENIED`. The host suppresses automatic
+built-in model requests while a ready, approved plugin covers the project.
+If it does not provide a title, the deterministic fallback remains. See the
+[title decision](../../adr/plugin-auto-title.md).
+
 ### Project discovery
 
 `await pi.projects.list()` and the `projects.list` panel bridge channel require

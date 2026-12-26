@@ -18,6 +18,8 @@ mod admission_tests;
 #[cfg(test)]
 mod append_message_tests;
 #[cfg(test)]
+mod auto_title_tests;
+#[cfg(test)]
 mod exec_read_tests;
 mod exec_reads;
 #[cfg(test)]
@@ -29,6 +31,7 @@ mod project_remove;
 mod project_remove_tests;
 mod request_budget;
 mod session_links;
+mod session_titles;
 mod sidebar_preferences;
 #[cfg(test)]
 mod view_image_tests;
@@ -2376,6 +2379,8 @@ async fn dispatch_request(
             let fast_mode = fast_mode_param(&params)?.unwrap_or(false);
             let thinking_level = thinking_level_param(&params)?;
             let permission_parent = permission_parent_param(&params)?;
+            let default_title =
+                session_titles::default_title(&params)? && permission_parent.is_none();
             let st = state.lock().await;
             let permission_mode = if let Some(parent_id) = permission_parent {
                 Some(
@@ -2386,7 +2391,7 @@ async fn dispatch_request(
             } else {
                 None
             };
-            let session = sessions::create_session_with_options(
+            let session = sessions::create_session_with_title_source(
                 &st.db,
                 sessions::SessionCreateOptions {
                     title: params
@@ -2413,6 +2418,7 @@ async fn dispatch_request(
                     permission_mode,
                     fast_mode,
                 },
+                default_title,
             )
             .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "session": session }))
@@ -2707,6 +2713,10 @@ async fn dispatch_request(
         "session.archive" => {
             let st = state.lock().await;
             sidebar_preferences::archive_session(&st.db, &params)
+        }
+        "session.deriveTitle" | "session.applyGeneratedTitle" => {
+            let st = state.lock().await;
+            session_titles::apply(&st.db, method, &params)
         }
         "session.rename" => {
             let id = params
@@ -3062,6 +3072,8 @@ async fn dispatch_request(
         "plugin.session.list"
         | "plugin.session.get"
         | "plugin.session.listMessages"
+        | "plugin.session.autoTitleContext"
+        | "plugin.session.setAutoTitle"
         | "plugin.session.rename"
         | "plugin.session.delete"
         | "plugin.session.appendMessage"
@@ -3079,6 +3091,9 @@ async fn dispatch_request(
                 "plugin.session.get" => plugin_sessions::get(&st.db, plugin_id, &params),
                 "plugin.session.listMessages" => {
                     plugin_sessions::list_messages(&st.db, plugin_id, &params)
+                }
+                "plugin.session.autoTitleContext" | "plugin.session.setAutoTitle" => {
+                    session_titles::plugin(&st.db, method, &params)
                 }
                 "plugin.session.rename" => plugin_sessions::rename(&st, plugin_id, &params),
                 "plugin.session.delete" => {

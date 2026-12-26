@@ -477,7 +477,7 @@ fn profile_document_v32_migration_is_additive_backed_up_and_idempotent() {
             db.conn
                 .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            33
+            crate::db::SCHEMA_VERSION
         );
         assert_eq!(
             db.conn

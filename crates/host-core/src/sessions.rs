@@ -14,6 +14,7 @@ use crate::transcripts::{self, CompactionRecord, MessageRecord, RevisionRecord};
 pub mod compaction_progress;
 mod provider_replay;
 mod task_snapshot;
+pub(crate) mod titles;
 
 pub const MODES: [&str; 3] = ["plan", "goal", "agent"];
 
@@ -321,13 +322,6 @@ pub struct SearchHit {
     pub role: String,
     pub snippet: String,
     pub created_at: String,
-}
-
-fn is_default_title(title: &str) -> bool {
-    matches!(
-        title.trim(),
-        "" | "New task" | "New chat" | "新建任务" | "新对话"
-    )
 }
 
 // ---- UiMessage ⇄ transcript record mapping -----------------------------------
@@ -1317,8 +1311,9 @@ pub(crate) fn insert_index_row(
 ) -> Result<()> {
     let mut stmt = conn.prepare_cached(
         "INSERT INTO messages (
-            id, session_id, turn_id, seq, role, tool_name, is_error, text, created_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            id, session_id, turn_id, seq, role, tool_name, is_error, text, created_at,
+            title_visible
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
     )?;
     stmt.execute(params![
         record.id,
@@ -1330,6 +1325,7 @@ pub(crate) fn insert_index_row(
         record.is_error,
         text,
         ts_to_ms(&record.created_at),
+        titles::visible_text(record),
     ])?;
     Ok(())
 }
@@ -1540,30 +1536,6 @@ pub(crate) fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Sess
 
 // ---- sessions ---------------------------------------------------------------
 
-fn first_user_title(db: &Database, session_id: &str) -> Result<Option<String>> {
-    let mut stmt = db.conn().prepare_cached(
-        "SELECT text FROM messages
-         WHERE session_id = ?1 AND role = 'user' AND text IS NOT NULL
-         ORDER BY seq ASC LIMIT 1",
-    )?;
-    let content: Option<String> = stmt
-        .query_row(params![session_id], |row| row.get(0))
-        .optional()?;
-    Ok(content.and_then(|c| {
-        let t = c.trim().replace('\n', " ");
-        let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-        if t.is_empty() {
-            None
-        } else {
-            let mut out = t.chars().take(48).collect::<String>();
-            if t.chars().count() > 48 {
-                out.push('…');
-            }
-            Some(out)
-        }
-    }))
-}
-
 pub fn list_sessions(db: &Database) -> Result<Vec<SessionSummary>> {
     let sql = format!("{SUMMARY_SELECT} ORDER BY s.updated_at DESC");
     let mut stmt = db.conn().prepare_cached(&sql)?;
@@ -1571,13 +1543,7 @@ pub fn list_sessions(db: &Database) -> Result<Vec<SessionSummary>> {
     let mut out = Vec::new();
     for row in rows {
         let mut session = row?;
-        if is_default_title(&session.title) {
-            if let Some(title) = first_user_title(db, &session.id)? {
-                // Persist so Recents stays stable across restarts.
-                let _ = rename_session(db, &session.id, &title);
-                session.title = title;
-            }
-        }
+        titles::derive_on_list(db, &mut session)?;
         out.push(session);
     }
     Ok(out)
@@ -1705,6 +1671,15 @@ pub fn create_session_with_options(
     db: &Database,
     options: SessionCreateOptions,
 ) -> Result<SessionSummary> {
+    let default_title = options.title.is_none();
+    create_session_with_title_source(db, options, default_title)
+}
+
+pub(crate) fn create_session_with_title_source(
+    db: &Database,
+    options: SessionCreateOptions,
+    default_title: bool,
+) -> Result<SessionSummary> {
     let SessionCreateOptions {
         title,
         mode,
@@ -1738,8 +1713,8 @@ pub fn create_session_with_options(
         .prepare_cached(
             "INSERT INTO sessions (
                 id, title, project_id, provider_id, model_id, mode, thinking_level,
-                permission_mode, fast_mode, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?10, ?9, ?9)",
+                permission_mode, fast_mode, created_at, updated_at, title_source
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?10, ?9, ?9, ?11)",
         )?
         .execute(params![
             id,
@@ -1751,7 +1726,8 @@ pub fn create_session_with_options(
             thinking_level,
             permission_mode,
             now,
-            fast_mode
+            fast_mode,
+            if default_title { "default" } else { "manual" }
         ])?;
     Ok(SessionSummary {
         personal_assistant: false,
@@ -3227,7 +3203,7 @@ pub fn rename_session(db: &Database, id: &str, title: &str) -> Result<bool> {
     let title = normalize_session_title(title)?;
     let n = db
         .conn()
-        .prepare_cached("UPDATE sessions SET title = ?1 WHERE id = ?2")?
+        .prepare_cached("UPDATE sessions SET title = ?1, title_source = 'manual' WHERE id = ?2")?
         .execute(params![title, id])?;
     Ok(n > 0)
 }
@@ -3317,8 +3293,15 @@ pub fn append_message_with_receipt(
                 ));
             }
             db.conn().execute(
-                "UPDATE messages SET text = ?3, is_error = ?4 WHERE session_id = ?1 AND id = ?2",
-                params![session_id, record.id, text, record.is_error],
+                "UPDATE messages SET text = ?3, is_error = ?4, title_visible = ?5
+                 WHERE session_id = ?1 AND id = ?2",
+                params![
+                    session_id,
+                    record.id,
+                    text,
+                    record.is_error,
+                    titles::visible_text(&record)
+                ],
             )?;
         } else {
             task_snapshot::refresh(db, session_id, &message, &record.id)?;

@@ -468,6 +468,118 @@ async function sessionPlugin(t, permissions, commands, services = {}, grants = p
 const denied = "PERMISSION_DENIED";
 const globalSession = { isPluginGloballyActive: (id) => id === "demo.history" };
 
+const { createPluginAutoTitle, hasTitlePlugin } = await import("../electron/main/services/plugin-auto-title.ts");
+const { invalidatePluginSessionScope } = await import("../electron/main/plugin-session-access.ts");
+const titleGrant = "session.autoTitle";
+const titleCalls = [["getAutoTitleContext", { sessionId }], ["setAutoTitle", { sessionId, expectedTitle: "Old", title: "New" }]];
+
+test("only reviewed auto-title grants reach the process APIs; panels and general history are independent", async t => {
+  for (const [permissions, grants] of [[[titleGrant], null], [historyGrants, historyGrants], [[titleGrant], []]]) {
+    const plugin = await sessionPlugin(t, permissions, { title: titleCalls }, { autoTitle: assert.fail }, grants);
+    assert.deepEqual(await plugin.run("title"), [denied, denied]);
+  }
+  const inputs = [];
+  const valid = { sessionId, expectedTitle: " old ", title: "🌙".repeat(80), pluginId: "fake", projectPath: "/fake", scope: "all" };
+  const plugin = await sessionPlugin(t, [titleGrant], {
+    try: [["getAutoTitleContext", valid], ["setAutoTitle", valid], ["getActive"], ["rename", valid], ["list"]],
+    bad: [["getAutoTitleContext", {}], ...[" ", "a\nb", "🌙".repeat(81)].map(title => ["setAutoTitle", { ...valid, title }])],
+  }, { autoTitle: async (caller, input) => { inputs.push([caller, input]); return null; } });
+  assert.deepEqual(await plugin.run("try"), ["ok", "ok", denied, denied, denied]);
+  assert.deepEqual(await plugin.run("bad"), ["INVALID_PARAMS", "INVALID_PARAMS", "INVALID_PARAMS", "LIMIT_EXCEEDED"]);
+  assert.deepEqual(inputs, [[plugin.id, { sessionId }], [plugin.id, { sessionId, expectedTitle: valid.expectedTitle, title: valid.title }]]);
+  assert.ok(!JSON.stringify(plugin.audit).includes(valid.title));
+  for (const [method, args] of titleCalls) {
+    await assert.rejects(plugin.runtime.invokePanelBridge(plugin.id, `session.${method}`, args), { code: "UNSUPPORTED" });
+  }
+});
+
+test("auto-title broker drops stale first-turn text and rechecks grants after waiting for the lock", async t => {
+  const scopes = new Map([["demo.history", { mode: "projects", projects: ["/inside"] }]]);
+  let path = "/outside", busy = false, pending = 0, released = 0, onLock, onRead;
+  const calls = [];
+  const host = { async call(method, args) {
+    if (method === "session.get") return { session: { id: args.id, projectPath: path } };
+    calls.push(method);
+    assert.equal(args.projectPath, "/inside/child");
+    onRead?.();
+    return { sessionId, expectedTitle: "Old", userPrompt: "private" };
+  } };
+  const autoTitle = createPluginAutoTitle({ getHost: () => host, scopes, busy: () => busy,
+    acquire: async () => { onLock?.(); return () => released++; }, notify: assert.fail,
+    outbox: { assertRecoveryReady: async () => {}, size: () => pending, flush: async () => {} },
+  });
+  const { runtime, id, run } = await sessionPlugin(t, [titleGrant], { read: titleCalls.slice(0, 1), write: titleCalls.slice(1) }, { autoTitle });
+  assert.equal(hasTitlePlugin(runtime, scopes, path), false);
+  assert.deepEqual(await run("read"), ["ok"]);
+  assert.deepEqual(await run("write"), ["ok"]);
+  assert.deepEqual(calls, []);
+  path = "/inside/child";
+  assert.equal(hasTitlePlugin(runtime, scopes, path), true);
+  busy = true;
+  assert.deepEqual(await run("write"), ["TURN_RUNNING"]);
+  busy = false;
+  pending = 1;
+  assert.deepEqual(await run("write"), ["CONFLICT"]);
+  pending = 0;
+  const loaded = runtime.getLoaded(id);
+  onRead = () => invalidatePluginSessionScope(loaded);
+  assert.deepEqual(await run("read"), [denied]);
+  onLock = () => loaded.permissions.delete(titleGrant);
+  assert.deepEqual(await run("write"), [denied]);
+  assert.deepEqual(calls, ["plugin.session.autoTitleContext"]);
+  assert.equal(released, 5);
+  assert.equal(hasTitlePlugin(runtime, scopes, path), false);
+});
+
+test("real plugin names a new local session once; a same-text manual rename wins", {
+  skip: !process.env.ASTERDESK_PROFILE_TEST_HOST,
+}, async t => {
+  const { createSessionCoordination } = await import("../electron/main/runtime/session-coordination.ts");
+  const dataDir = mkdtempSync(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), "plugin-title-"));
+  const host = new HostProcess({ binaryPath: process.env.ASTERDESK_PROFILE_TEST_HOST, dataDir, onStderr() {} });
+  t.after(async () => { await host.dispose(); await rm(dataDir, { recursive: true, force: true }); });
+  await host.handshake();
+  const pluginId = "demo.title";
+  const scopes = new Map([[pluginId, { mode: "global", projects: [] }]]);
+  const create = async () => {
+    const { session } = await host.call("session.create", { title: "新建任务", defaultTitle: true });
+    const id = session.id;
+    assert.equal((await host.call("session.deriveTitle", { id, expectedTitle: session.title, title: "First" })).ok, true);
+    for (const [n, role, content] of [[1, "user", "First"], [2, "assistant", "Answer"], [3, "user", "Later"]]) {
+      await host.call("session.appendMessage", { sessionId: id, message: { ...message, id: `${id}-${n}`, role, content, status: "complete" } });
+    }
+    return id;
+  };
+  const first = await create(), second = await create();
+  const changes = [];
+  const lock = createSessionCoordination({ activeTurns: new Map(), getMainWindow: () => null, getViewingSessionId: () => null });
+  const autoTitle = createPluginAutoTitle({ getHost: () => host, scopes,
+    acquire: lock.acquireSessionOperation, busy: lock.isSessionBusy, notify: event => changes.push(event),
+    outbox: { assertRecoveryReady: async () => {}, size: () => 0 } });
+  const runtime = new PluginRuntime({ hostEntry: hostProcessEntry, spawnProcess: forkPluginProcess, autoTitle });
+  const dir = writePlugin({ id: pluginId, permissions: [titleGrant], main: `module.exports = { async onLoad() {
+    for (const sessionId of ${JSON.stringify([first, second])}) {
+      await pi.commands.register({ id: sessionId, title: "Title", run: async () => {
+        const context = await pi.session.getAutoTitleContext({ sessionId });
+        const result = await pi.session.setAutoTitle({ sessionId, expectedTitle: "First", title: "Generated" });
+        await pi.ui.showToast(JSON.stringify([context, result]));
+      } });
+    }
+  } };` });
+  t.after(async () => { await runtime.unload(pluginId); await rm(dir, { recursive: true, force: true }); });
+  await runtime.loadFromPath(dir, [titleGrant]);
+  const name = async id => { await runCommand(runtime, id); return JSON.parse(runtime.drainToasts().at(-1)); };
+  const [context, result] = await name(first);
+  assert.deepEqual([context.sessionId, context.expectedTitle, context.userPrompt, context.assistantReply], [first, "First", "First", "Answer"]);
+  assert.equal(result.updated, true);
+  assert.deepEqual(await name(first), [null, { updated: false }]);
+  await host.call("session.rename", { id: second, title: "First" });
+  assert.deepEqual(await name(second), [null, { updated: false }]);
+  assert.equal((await host.call("session.get", { id: first })).session.title, "Generated");
+  assert.equal((await host.call("session.get", { id: second })).session.title, "First");
+  assert.deepEqual(changes, [{ reason: "plugin.session.setAutoTitle", pluginId, sessionId: first }]);
+});
+
 test("plugin process edits a real desktop transcript through the broker and host-core", {
   skip: !process.env.ASTERDESK_PROFILE_TEST_HOST,
 }, async t => {

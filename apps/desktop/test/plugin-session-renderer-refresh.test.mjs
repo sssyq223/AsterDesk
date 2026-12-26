@@ -76,6 +76,9 @@ test("rename and unaddressed changes only update the catalog; imports and other 
   host.sessions = [{ ...host.sessions[0], title: "renamed" }];
   await change("rename");
   assert.equal(get().sessions[0].title, "renamed");
+  host.sessions = [{ ...host.sessions[0], title: "automatic" }];
+  await change("setAutoTitle");
+  assert.equal(get().sessions[0].title, "automatic");
   await refreshPluginSessionChange({ reason: "plugin.session.delete" }, get(), bridge);
   await change("deleteMessage", " ");
   for (const reason of ["plugin.session.import", "plugin.session.importBatch", "session.collaboration", "other"]) {

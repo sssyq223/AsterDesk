@@ -270,6 +270,14 @@ export type PluginProjectRecord = {
   name: string;
 };
 
+/** Bounded first-turn text for a new, default-titled local desktop session. */
+export type PluginAutoTitleContext = {
+  sessionId: string;
+  expectedTitle: string;
+  userPrompt: string;
+  assistantReply?: string;
+  modelKey?: string;
+};
 /** A durable project row. Its decimal ID is not the workspace group ID. */
 export type PluginProjectInfo = {
   projectId: string;
@@ -1295,6 +1303,10 @@ export type PluginHostApi = {
     /** Only session.read.all exposes the visible session; history grants do not imply it. */
     getActive: () => Promise<PluginActiveSession | null>;
     getLlmContext: () => Promise<PluginLlmContext>;
+    /** Process only; requires session.autoTitle, not history access. */
+    getAutoTitleContext?: (input: { sessionId: string }) => Promise<PluginAutoTitleContext | null>;
+    /** A manual rename or a competing generator wins over a stale result. */
+    setAutoTitle?: (input: { sessionId: string; expectedTitle: string; title: string }) => Promise<{ updated: boolean }>;
     /** List and get own imports (session.read.own) or all sessions (session.read.history). */
     list: (input?: {
       limit?: number;
@@ -1488,6 +1500,7 @@ export const PLUGIN_PERMISSIONS = [
   "composer.suggest",
   "composer.transform",
   "session.observe",
+  "session.autoTitle",
   "session.read.all",
   "session.read.history",
   "session.update.all",

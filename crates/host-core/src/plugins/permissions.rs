@@ -1,12 +1,17 @@
 use super::*;
 
 pub(super) const PROJECTS_READ: &str = "projects.read";
+pub(super) const SESSION_AUTO_TITLE: &str = "session.autoTitle";
 
 /// Never infer these grants from a legacy manifest, a bulk update or another permission.
 pub(super) fn requires_explicit_grant(permission: &str) -> bool {
     matches!(
         permission,
-        PROJECTS_READ | "session.read.history" | "session.update.all" | "session.delete.all"
+        PROJECTS_READ
+            | SESSION_AUTO_TITLE
+            | "session.read.history"
+            | "session.update.all"
+            | "session.delete.all"
     )
 }
 

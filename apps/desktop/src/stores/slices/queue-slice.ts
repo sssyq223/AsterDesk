@@ -1062,13 +1062,13 @@ export function createQueueSlice({
         let fallbackTitlePromise: Promise<void> | undefined;
         try {
           const current = get().sessions.find((session) => session.id === sessionId);
-          if (isDefaultSessionTitle(current?.title)) {
+          if (current && isDefaultSessionTitle(current.title) && !get().sessionMeta[sessionId]?.manualTitle) {
             const nextTitle = promptFallbackSessionTitle(
               content,
               untitledTaskTitle(),
             );
             fallbackTitlePromise = api
-              .renameSession(sessionId, nextTitle)
+              .applyAutomaticTitle(sessionId, nextTitle, current.title, "fallback")
               .then(() => get().refreshSessions())
               .catch(() => {
                 // Non-fatal title fallback.

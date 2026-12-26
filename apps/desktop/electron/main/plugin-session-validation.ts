@@ -48,6 +48,15 @@ function identifier(value: unknown, field: string, limit = 128): string {
   return id;
 }
 
+export function autoTitleInput(raw: unknown, write: boolean) {
+  const input = sessionPayload(raw);
+  const sessionId = identifier(input.sessionId, "sessionId");
+  if (!write) return { sessionId };
+  const expectedTitle = text(input.expectedTitle, "expectedTitle", 80);
+  const title = text(input.title, "title", 80);
+  if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(title)) reject("title must be a single line");
+  return { sessionId, expectedTitle, title: title.trim() };
+}
 function timestamp(value: unknown): number {
   if (typeof value !== "string" || !/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value)) {
     reject("timestamp must be RFC3339");

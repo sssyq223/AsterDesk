@@ -38,6 +38,7 @@ export type RiskTier = "high" | "medium" | "low";
 /** Each of these grants needs its own acknowledgment in every review. */
 export const EXPLICIT_GRANT_RISK = {
   "projects.read": "high",
+  "session.autoTitle": "high",
   "session.read.history": "high",
   "session.update.all": "high",
   "session.delete.all": "high",

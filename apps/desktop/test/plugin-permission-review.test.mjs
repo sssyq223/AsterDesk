@@ -99,9 +99,9 @@ function legacyPluginFixture(t) {
   return { runtime, row, reloads, writeManifest, invoke: (key, arg) => handlers.get(shared.IPC.invoke[key])(arg) };
 }
 
-const explicitGrants = ["session.read.history", "session.update.all", "session.delete.all", "projects.read"];
+const explicitGrants = ["session.read.history", "session.update.all", "session.delete.all", "projects.read", "session.autoTitle"];
 
-test("project and history grants have high-risk labels and explanations distinct from visible excerpts", () => {
+test("explicit grants have high-risk labels and explanations distinct from visible excerpts", () => {
   for (const key of explicitGrants) {
     assert.ok(sdk.PLUGIN_PERMISSIONS.includes(key));
     assert.equal(PERMISSION_RISK[key], "high");
@@ -114,7 +114,15 @@ test("project and history grants have high-risk labels and explanations distinct
   }
 });
 
-test("enabling a legacy plugin with new project and history declarations keeps the prior grants until review", async (t) => {
+test("auto-title review names both excerpt limits in every locale", () => {
+  for (const [locale, { plugins }] of Object.entries(catalogs)) {
+    const help = plugins.permissionHelp["session.autoTitle"];
+    assert.match(help, /1000/, locale);
+    assert.match(help, /500/, locale);
+  }
+});
+
+test("enabling a legacy plugin with new explicit declarations keeps the prior grants until review", async (t) => {
   const { runtime, row, writeManifest, invoke } = legacyPluginFixture(t);
   row.permissions = ["project.create", "session.read.all", "session.read.own", "session.update.own", "session.delete.own"];
   writeManifest(row.id, [...row.permissions, ...explicitGrants]);

@@ -8,7 +8,7 @@ import { HostProcess } from "@asterdesk/host-runtime";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { createLocalPluginInstaller } = await import("../electron/main/services/plugin-local-install.ts");
-const grants = ["session.read.history", "session.update.all", "session.delete.all", "projects.read"];
+const grants = ["session.read.history", "session.update.all", "session.delete.all", "projects.read", "session.autoTitle"];
 const identity = { id: "demo.history", version: "1.0.0" };
 const archive = "plugins.installFromPackage";
 const directory = "plugins.installFromPath";
@@ -57,6 +57,22 @@ test("declining project listing alone prevents a local folder install", async ()
   const install = createLocalPluginInstaller(() => host, () => "en", async options => {
     assert.match(options.detail, /projects\.read/);
     assert.match(options.detail, /paths/);
+    return { response: 0 };
+  });
+  assert.equal(await install(directory, "demo"), null);
+});
+
+test("declining automatic titles after approving project discovery still cancels the install", async () => {
+  const host = { async call(_, body) {
+    assert.equal(body.reviewOnly, true);
+    return { review: { ...identity, permissions: ["projects.read", "session.autoTitle"] } };
+  } };
+  const install = createLocalPluginInstaller(() => host, () => "en", async options => {
+    if (options.detail.includes("projects.read")) return { response: 1 };
+    assert.match(options.detail, /session\.autoTitle/);
+    assert.match(options.detail, /1000.*500/);
+    assert.match(options.detail, /manual/i);
+    assert.match(options.detail, /separate permission/i);
     return { response: 0 };
   });
   assert.equal(await install(directory, "demo"), null);

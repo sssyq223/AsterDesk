@@ -1086,6 +1086,31 @@ resubmit on return. The shell can also show navigation and refresh controls
 without another grant. See [session-retained suggestions](spec/07-plugins/03-plugin-api.md#session-retained-suggestions)
 for the refresh handler and replacement rules.
 
+## Name a new conversation
+
+Declare `session.autoTitle` and request explicit approval. In your plugin
+process, handle `session:turnEnded` and use the session ID from the event:
+
+```ts
+async function nameSession(sessionId: string) {
+  if (!pi.session?.getAutoTitleContext || !pi.session.setAutoTitle) return;
+  const context = await pi.session.getAutoTitleContext({ sessionId });
+  if (!context) return;
+  const title = Array.from(context.userPrompt.trim().replace(/\s+/gu, " "))
+    .slice(0, 60).join("");
+  if (!title) return;
+  const { updated } = await pi.session.setAutoTitle({
+    sessionId, expectedTitle: context.expectedTitle, title,
+  });
+  if (!updated) return; // Never retry with an unconditional rename.
+}
+```
+
+Handle errors at the event boundary and avoid logging the excerpt. A live
+approved plugin takes over automatic naming in its activation scope. The
+example uses no model; calling a model requires `agent.complete` separately.
+See [automatic titles](spec/07-plugins/03-plugin-api.md#automatic-session-titles).
+
 ## Build a project picker
 
 Declare `projects.read` and ask for explicit approval. Use `pi.projects?.list()`

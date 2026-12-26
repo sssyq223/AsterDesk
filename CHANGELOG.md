@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Plugins can request `session.autoTitle` to name new local conversations in
+  their activation scope using up to 1,000 characters of the first prompt and
+  500 of the first reply. Existing and manually saved titles are protected.
+  Schema v34 preserves old names and creates a backup before upgrading v33.
 - Plugins can request `projects.read` to list project names, IDs and folder
   paths within their activation scope without opening a workspace. Existing
   permissions do not grant access to the project list.

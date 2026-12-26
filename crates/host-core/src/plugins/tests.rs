@@ -679,6 +679,7 @@ fn read_manifest_err(root: &Path) -> String {
 #[test]
 fn plugin_session_high_risk_permissions_require_separate_explicit_grants() {
     for permission in [
+        "session.autoTitle",
         "projects.read",
         "session.read.history",
         "session.update.all",
@@ -752,6 +753,7 @@ fn plugin_session_review_preserves_legacy_installs_and_marketplace_grants() {
             "session.update.all".into(),
             "session.delete.all".into(),
             "projects.read".into(),
+            "session.autoTitle".into(),
         ]),
         ..Default::default()
     };
@@ -789,7 +791,61 @@ fn plugin_projects_read_requires_review_even_for_legacy_registry_entries() {
 }
 
 #[test]
+fn plugin_session_auto_title_legacy_rows_need_separate_approval() {
+    assert_legacy_grant_needs_approval(
+        "session.autoTitle",
+        "sessionAutoTitleApproved",
+        "projects.read",
+    );
+}
+
+fn assert_legacy_grant_needs_approval(permission: &str, marker: &str, approved: &str) {
+    let dir = tempdir().unwrap();
+    let mut mgr = identity_manager(dir.path());
+    let source = dir.path().join("source");
+    let path = source.to_str().unwrap();
+    let prior = vec!["session.update.all".into(), approved.into()];
+    let mut grants = prior.clone();
+    grants.push(permission.into());
+    write_plugin(&source, capability_manifest(json!({}), json!(grants)), &[]);
+    mgr.load_dev_with_grants(path, Some(&grants)).unwrap();
+    // A previous host could store the unknown string alongside another valid approval.
+    let mut rows: Value = serde_json::from_slice(&fs::read(mgr.registry_path()).unwrap()).unwrap();
+    let row = rows
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|row| row["id"] == "demo.caps")
+        .unwrap();
+    assert_eq!(
+        row.as_object_mut().unwrap().remove(marker),
+        Some(json!(true))
+    );
+    fs::write(mgr.registry_path(), serde_json::to_vec(&rows).unwrap()).unwrap();
+    mgr.reload_from_disk().unwrap();
+    assert_eq!(mgr.get("demo.caps").unwrap().permissions, prior);
+    assert!(mgr.load_dev_with_grants(path, Some(&prior)).is_err());
+    mgr.grant_permissions("demo.caps", vec![permission.into()])
+        .unwrap();
+    mgr.reload_from_disk().unwrap();
+    assert_eq!(mgr.get("demo.caps").unwrap().permissions, grants);
+    mgr.revoke_permissions("demo.caps", vec![permission.into()])
+        .unwrap();
+    mgr.reload_from_disk().unwrap();
+    assert_eq!(mgr.get("demo.caps").unwrap().permissions, prior);
+}
+
+#[test]
 fn plugin_projects_read_update_requires_individual_review() {
+    assert_update_requires_individual_review("projects.read");
+}
+
+#[test]
+fn plugin_session_auto_title_update_requires_individual_review() {
+    assert_update_requires_individual_review("session.autoTitle");
+}
+
+fn assert_update_requires_individual_review(permission: &str) {
     let _guard = lock_market_env();
     let dir = tempdir().unwrap();
     let mut mgr = identity_manager(&dir.path().join("host"));
@@ -806,29 +862,26 @@ fn plugin_projects_read_update_requires_individual_review() {
     .unwrap();
     let package = dir.path().join("update.piplug");
     let mut manifest = identity_manifest(id, "2.0.0");
-    manifest["permissions"] = json!(["projects.read"]);
+    manifest["permissions"] = json!([permission]);
     let bytes = make_zip(&[
         ("manifest.json", manifest.to_string().as_bytes()),
         ("main.js", b"// code"),
     ]);
     fs::write(&package, &bytes).unwrap();
     let mut entry = identity_market_entry(id, &package, &bytes);
-    entry.versions[0].permissions = vec!["projects.read".into()];
+    entry.versions[0].permissions = vec![permission.into()];
     use_identity_catalog(&mut mgr, vec![entry]);
     for only_auto in [true, false] {
         assert!(mgr.apply_updates(only_auto).unwrap().is_empty());
         let row = mgr.get(id).unwrap();
         assert_eq!(row.version, "1.0.0");
-        assert_eq!(
-            row.update_available.unwrap().permission_diff,
-            ["projects.read"]
-        );
+        assert_eq!(row.update_available.unwrap().permission_diff, [permission]);
     }
     let approved = mgr
-        .install_from_market(id, None, true, true, Some(vec!["projects.read".into()]))
+        .install_from_market(id, None, true, true, Some(vec![permission.into()]))
         .unwrap();
     assert_eq!(approved.plugin.version, "2.0.0");
-    assert_eq!(approved.plugin.permissions, ["projects.read"]);
+    assert_eq!(approved.plugin.permissions, [permission]);
 }
 
 #[test]

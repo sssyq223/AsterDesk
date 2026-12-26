@@ -605,6 +605,20 @@ to later refresh and inference; the vendor picker does not collect them.
 - `session.import` — atomically imports one converted session; a non-empty
   project path is normalized and upserted into `projects` before the session
   references it; returns `{ imported, skipped }`
+- `session.create` accepts optional `defaultTitle: boolean`. Omitted titles or
+  marked localized placeholders on new local sessions can receive automatic
+  titles; explicit names are protected. `session.rename` always marks a manual
+  choice, even if the text is unchanged.
+- `session.deriveTitle` and `session.applyGeneratedTitle` take
+  `{ id, title, expectedTitle }` and return `{ ok }`. Only default-source
+  titles matching the exact expectation can change. Derivation requires a
+  placeholder and retains eligibility; generation consumes it.
+- `plugin.session.autoTitleContext` and `plugin.session.setAutoTitle` are
+  separate from the history scopes below. Main supplies `pluginId`, `sessionId`
+  and a required nullable `projectPath` after checking `session.autoTitle`.
+  Host-core verifies the binding and returns the [bounded context](../07-plugins/03-plugin-api.md#automatic-session-titles)
+  or null. Writes also take `expectedTitle` and `title`, recheck eligibility
+  atomically and return `{ updated }` without touching activity order.
 
 Plugin session methods are additive to protocol v11. Electron main supplies
 `pluginId` and derives `scope` from grants, not plugin arguments. Host-core
@@ -800,7 +814,7 @@ or permission-mode field grants access. Protocol version remains unchanged.
 - `plugins.list`
 - `plugins.loadDev` — registration accepts `grantedPermissions` from the same
   approval used by the development runtime. Manifest-only registration cannot
-  grant full session history, cross-session edits, deletes or `projects.read`.
+  grant full history, cross-session edits, deletes, `session.autoTitle` or `projects.read`.
 - `plugins.installFromPath` / `plugins.installFromPackage` — `reviewOnly: true`
   reads `{ review: { id, version, permissions, shasum? } }` without installing.
   After explicit review, high-risk session grants and `projects.read` require

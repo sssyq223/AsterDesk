@@ -32,7 +32,7 @@ pub fn rename(st: &AppState, plugin_id: &str, input: &Value) -> Result<Value> {
     require_visible(&st.db, plugin_id, scope, id, false)?;
     require_idle(st, id)?;
     tx.execute(
-        "UPDATE sessions SET title=?1 WHERE id=?2 AND deleted_at IS NULL",
+        "UPDATE sessions SET title=?1, title_source='manual' WHERE id=?2 AND deleted_at IS NULL",
         params![title, id],
     )?;
     tx.commit()?;

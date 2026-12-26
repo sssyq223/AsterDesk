@@ -414,6 +414,7 @@ type PluginPermission =
  | "ui.microphone"
  | "project.create"
  | "projects.read"
+ | "session.autoTitle"
  | "session.import"
  | "session.read.all"
  | "session.read.history"

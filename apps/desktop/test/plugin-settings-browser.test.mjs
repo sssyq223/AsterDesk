@@ -89,7 +89,7 @@ async function open(id){
   await open('none');check(!!sheet(),'unavailable custom page falls back to generated form');
   button('plugins.cancel').click();
   const reviews=createRoot(document.body.appendChild(document.createElement('div')));
-  const explicit=['session.read.history','session.update.all','session.delete.all','projects.read'];
+  const explicit=['session.read.history','session.update.all','session.delete.all','projects.read','session.autoTitle'];
   const permissions=['project.create','session.read.all','session.read.own',...explicit];
   const accepted=[];
   const review=(kind,id)=>{
@@ -102,7 +102,7 @@ async function open(id){
   for(const kind of ['reload','install']){
     const boxes=review(kind,kind);
     check(boxes.length===explicit.length&&boxes.every((box,i)=>!box.checked&&box.ariaLabel==='plugins.permissions.'+explicit[i]),
-      kind+' prompts independently for the project list and each history grant');
+      kind+' prompts independently for auto-titles, the project list and each history grant');
     const accept=button(kind==='reload'?'plugins.devReviewAccept':'plugins.acceptInstall');
     const before=accepted.length;
     for(const box of boxes){accept.click();box.click()}
