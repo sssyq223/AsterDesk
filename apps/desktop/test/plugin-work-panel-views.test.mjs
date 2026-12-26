@@ -272,9 +272,10 @@ test("opening a different project refreshes the scope-filtered view list", () =>
 });
 
 test("host panel events reach docked views as well as detached windows", () => {
-  assert.match(viewHostSource, /broadcast\(event: string, payload: unknown\)/);
+  const broadcast = mainSource.match(/function broadcastPluginPanelEvent\b[^{}]*\{([^{}]*)\}/)?.[1] ?? "";
+  assert.match(broadcast, /pluginPanels\.broadcast\(event, payload\)/);
+  assert.match(broadcast, /pluginViews\.broadcast\(event, payload\)/);
   assert.match(viewHostSource, /pi-plugin-panel-event:\$\{event\}/);
-  assert.match(mainSource, /function broadcastPluginPanelEvent/);
   assert.match(mainSource, /broadcastPluginPanelEvent\("appearance:changed"/);
   assert.match(mainSource, /broadcastPluginPanelEvent\("workspace:changed"/);
   assert.match(mainSource, /plugins\.broadcastEvent\("workspace:changed"/);
