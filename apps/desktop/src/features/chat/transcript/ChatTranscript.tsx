@@ -10,7 +10,6 @@ import { composerDropItems, hasComposerFileDrag } from "../../../lib/composer-dr
 import { useAssistantExecution } from "./AssistantExecution";
 import { AssistantReadReceiptContext } from "./AssistantReadReceipt";
 import { AssistantTimeProvider } from "./AssistantTimeMarker";
-import { PendingWriteRows } from "./ToolRow";
 import {
   Fragment,
   memo,
@@ -470,6 +469,7 @@ function TranscriptBody({
             ? "running"
             : latestTurnResult?.status === "failed" ? "failed" : "settled"}
           count={runtimeStepCount}
+          liveWriteSessionId={!hasAssistantTail && transcriptRunning ? sessionId : undefined}
         />
       </div>
       <div
@@ -698,9 +698,6 @@ function TranscriptBody({
               </div>
             </div>
           )) : null}
-          {sessionId && paneVisible && transcriptRunning && !readingWindow && !pendingPermission && !askPending && !approvalPending ? (
-            <PendingWriteRows key={sessionId} sessionId={sessionId} />
-          ) : null}
           {hasMoreAfter ? (
             <button
               type="button"

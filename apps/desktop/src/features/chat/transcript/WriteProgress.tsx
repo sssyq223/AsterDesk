@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Trans } from "react-i18next";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Trans, useTranslation } from "react-i18next";
+import type { UiMessage } from "@asterdesk/shared";
 import { useAppStore } from "../../../stores/app-store";
+import { fileNameOf } from "../../../lib/file-kind";
 
 /** Rows in each digit strip, so a wrap-around can roll forward and snap back. */
 const STRIP_ROWS = 20;
@@ -11,6 +13,55 @@ const BRIGHT_MS = 520;
 
 type Slot = { position: number };
 
+/** Tool names whose streamed arguments produce write progress. */
+export function isWriteProgressTool(toolName: string | undefined): boolean {
+  return toolName === "Write" || toolName === "Edit" || toolName === "PatchEdit";
+}
+
+/** A running write call owns the live progress summary until it finishes. */
+export function isRunningWriteMessage(message: UiMessage): boolean {
+  return message.toolStatus === "running" && isWriteProgressTool(message.toolName);
+}
+
+function writeToolPath(args: unknown): string | undefined {
+  if (!args || typeof args !== "object") return undefined;
+  const value = "path" in args ? args.path : "file_path" in args ? args.file_path : undefined;
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+/** The first pending write row for a session; its object stays stable until the label changes. */
+export function usePendingWrite(sessionId: string | null | undefined): UiMessage | undefined {
+  const progress = useAppStore((state) => state.getWriteProgress());
+  const subscribe = useCallback(
+    (notify: () => void) => (sessionId ? progress.subscribe(sessionId, notify) : () => {}),
+    [progress, sessionId],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => (sessionId ? progress.getPending(sessionId)?.[0] : undefined),
+    () => undefined,
+  );
+}
+
+/** One call's frozen/live preview; the store returns the same event object until it changes. */
+export function useWritePreview(
+  sessionId: string | null | undefined,
+  toolCallId: string | undefined,
+) {
+  const progress = useAppStore((state) => state.getWriteProgress());
+  const subscribe = useCallback(
+    (notify: () => void) => (
+      sessionId && toolCallId ? progress.subscribe(sessionId, notify, toolCallId) : () => {}
+    ),
+    [progress, sessionId, toolCallId],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => (sessionId && toolCallId ? progress.getSnapshot(sessionId, toolCallId) : undefined),
+    () => undefined,
+  );
+}
+
 /**
  * The running tool whose live write progress belongs in a summary row.
  * Returns the first preview the session reports for a pending call.
@@ -18,22 +69,17 @@ type Slot = { position: number };
 export function useLiveWriteProgress(
   sessionId: string | null | undefined,
 ): { toolCallId: string; path?: string } | undefined {
-  const progress = useAppStore((state) => state.getWriteProgress());
-  const read = useCallback(() => {
-    if (!sessionId) return undefined;
-    const pending = progress.getPending(sessionId);
-    const toolCallId = pending?.[0]?.toolCallId;
-    if (!toolCallId) return undefined;
-    const preview = progress.getSnapshot(sessionId, toolCallId);
-    if (!preview?.path) return undefined;
-    return { toolCallId, path: preview.path };
-  }, [progress, sessionId]);
-  const subscribe = useCallback(
-    (notify: () => void) => (sessionId ? progress.subscribe(sessionId, notify) : () => {}),
-    [progress, sessionId],
+  const pending = usePendingWrite(sessionId);
+  const preview = useWritePreview(sessionId, pending?.toolCallId);
+  const toolCallId = pending?.toolCallId;
+  const path = preview?.path;
+  return useMemo(
+    () => (toolCallId && path ? { toolCallId, path } : undefined),
+    [toolCallId, path],
   );
-  return useSyncExternalStore(subscribe, read, () => undefined);
 }
+
+export { writeToolPath as writeProgressPath };
 
 /** Digits that roll vertically in place: one strip per decimal place. */
 function RollingCount({ lines }: { lines: number }) {
@@ -123,23 +169,42 @@ export function WriteProgress({
   sessionId: string;
   toolCallId: string;
 }) {
-  const progress = useAppStore((state) => state.getWriteProgress());
-  const subscribe = useCallback(
-    (notify: () => void) => progress.subscribe(sessionId, notify, toolCallId),
-    [progress, sessionId, toolCallId],
-  );
-  const preview = useSyncExternalStore(
-    subscribe,
-    () => progress.getSnapshot(sessionId, toolCallId),
-    () => undefined,
-  );
+  const preview = useWritePreview(sessionId, toolCallId);
   if (!preview) return null;
+  return <WriteProgressLines lines={preview.lines} />;
+}
+
+function WriteProgressLines({ lines }: { lines: number }) {
   return (
     <span className="write-progress-total" aria-live="off">
       <Trans
         i18nKey="chat.generatedLines"
-        components={{ counter: <RollingCount lines={preview.lines} /> }}
+        components={{ counter: <RollingCount lines={lines} /> }}
       />
     </span>
+  );
+}
+
+/**
+ * Live write title and rolling line count for an existing summary row.
+ * Callers choose the label class so the row keeps its normal tool ink.
+ */
+export function LiveWriteStatus({
+  lines,
+  path,
+  labelClassName = "tool-activity-label chat-tool-label running",
+}: {
+  lines: number;
+  path: string;
+  labelClassName?: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <span className={labelClassName}>
+        {t("chat.toolWritingFile", { file: fileNameOf(path) })}
+      </span>
+      <WriteProgressLines lines={lines} />
+    </>
   );
 }

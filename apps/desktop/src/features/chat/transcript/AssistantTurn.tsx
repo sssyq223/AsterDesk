@@ -611,6 +611,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   const activePart = isActive
     ? [...process].reverse().find((part) => part.kind === "activity")
     : undefined;
+  const activeActivityVisible = Boolean(activePart && hasRenderableActivity(activePart.items));
 
   const renderPart = (part: AssistantTurnPart) =>
     part.kind === "compaction" ? (
@@ -738,7 +739,8 @@ export const AssistantTurn = memo(function AssistantTurn({
               thinkingDisplayMode={thinkingDisplayMode} responseStarted={responseStarted} showThinking={showThinking}
               stepCountOverride={stableStepCount}
               showHeader={!isActive || !hideProcessHeader}
-              hasTaskProgressHistory={hasTaskProgressHistory} processPhase={processPhase}>
+              hasTaskProgressHistory={hasTaskProgressHistory} processPhase={processPhase}
+              liveWriteSessionId={activeActivityVisible ? undefined : decisionSessionId}>
               {(open) => <>{process.map((part, index) => {
                 const key = part.kind === "message"
                   ? part.message.id

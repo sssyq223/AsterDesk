@@ -84,6 +84,14 @@ import { TranscriptSearchContext } from "../../../lib/transcript-search-context"
 import { useAppStore } from "../../../stores/app-store";
 import { HostedSearchRow } from "./HostedSearchRow";
 import { ThinkingPreview, latestThinkingPreviewLine } from "./ThinkingPreview";
+import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
+import {
+  isRunningWriteMessage,
+  LiveWriteStatus,
+  usePendingWrite,
+  useWritePreview,
+  writeProgressPath,
+} from "./WriteProgress";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -576,6 +584,24 @@ export const ActivityGroup = memo(function ActivityGroup({
     (item) => item.kind === "tool" && isToolRunning(item.message),
   );
   const liveLatestTool = runningTools[0] ?? latestTool;
+  const paneSessionId = useContext(ToolDetailSessionContext);
+  const detailSessionId = useAppStore((state) =>
+    paneSessionId === null ? state.activeSessionId : paneSessionId,
+  );
+  // Only the active tool group of the running turn owns the live write ticker.
+  const liveWriteSessionId =
+    isActive && turnActive && !hasSubagentTopology ? detailSessionId : undefined;
+  const pendingWrite = usePendingWrite(liveWriteSessionId);
+  const runningWrite = liveWriteSessionId
+    ? runningTools.find((item) => isRunningWriteMessage(item.message))
+    : undefined;
+  const writeCall = pendingWrite ?? runningWrite?.message;
+  const liveWritePreview = useWritePreview(liveWriteSessionId, writeCall?.toolCallId);
+  const liveWritePath = liveWritePreview?.path ??
+    (writeCall ? writeProgressPath(writeCall.toolArgs) : undefined);
+  const liveWrite = liveWriteSessionId && writeCall && liveWritePreview && liveWritePath
+    ? { lines: liveWritePreview.lines, path: liveWritePath }
+    : undefined;
   const onlyThinking = items.every((item) => item.kind === "thinking");
   // Do not use the merged thinking item for the live label. Providers can emit
   // adjacent thinking messages; showing the accumulated text makes two
@@ -663,7 +689,7 @@ export const ActivityGroup = memo(function ActivityGroup({
   ) : (
     <IconSparkles size={14} />
   );
-  const hideThinkingHeaderIcon = live && !currentToolRunning && lastItem?.kind === "thinking";
+  const hideThinkingHeaderIcon = !liveWrite && live && !currentToolRunning && lastItem?.kind === "thinking";
 
   useEffect(() => {
     if (wasActiveRef.current && !live) setFinishedAt(Date.now());
@@ -768,7 +794,7 @@ export const ActivityGroup = memo(function ActivityGroup({
       );
     });
   };
-  return <ActivityGroupView className={`tool-activity-group ${hasSubagentTopology ? "has-subagents" : ""} ${open ? "open" : ""} ${live ? "active" : ""}${currentToolRunning ? " is-tool-running" : ""}${runtimeActivity ? ` phase-${runtimeActivity.phase}` : ""}`}
+  return <ActivityGroupView className={`tool-activity-group ${hasSubagentTopology ? "has-subagents" : ""} ${open ? "open" : ""} ${live ? "active" : ""}${currentToolRunning || liveWrite ? " is-tool-running" : ""}${runtimeActivity ? ` phase-${runtimeActivity.phase}` : ""}`}
     open={open} titleRef={titleRef} detailsId={detailsId} onToggle={toggleDisclosure}
     header={<>
             <span className={`tool-activity-icon${hasMixedToolActions ? " mixed" : ""}${
@@ -776,7 +802,9 @@ export const ActivityGroup = memo(function ActivityGroup({
             }`} aria-hidden>
               {headerIcon}
             </span>
-            {live && !currentToolRunning && lastItem?.kind === "thinking" ? (
+            {liveWrite ? (
+              <LiveWriteStatus lines={liveWrite.lines} path={liveWrite.path} />
+            ) : live && !currentToolRunning && lastItem?.kind === "thinking" ? (
               <span className="tool-activity-label running"><ThinkingPreview source={headerLabel} /></span>
             ) : <SharedChatView kind="activity" label={headerLabel} running={currentToolRunning || hostedSearchIsLive || topologyLive} />}
             {hasSubagentTopology ? (

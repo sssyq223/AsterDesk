@@ -55,18 +55,23 @@
 
 .tool-row.open .tool-row-head .tool-row-head-copy { display: inline-flex; }
 
+.write-progress-total,
 .tool-row-header .write-progress-total {
   flex: none;
   margin-inline-start: auto;
   font: inherit;
+  font-size: inherit;
+  font-weight: var(--font-weight-normal);
+  line-height: inherit;
   white-space: nowrap;
-  color: var(--ds-text-muted);
+  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink));
+  font-variant-numeric: tabular-nums;
 }
 
 .write-progress-count {
   display: inline-flex;
   align-items: flex-start;
-  color: var(--ds-text-secondary);
+  color: inherit;
   font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-normal);
 }
@@ -109,5 +114,5 @@
 
 @keyframes write-progress-brighten {
   0% { color: #f3f6fa; }
-  100% { color: var(--ds-text-secondary); }
+  100% { color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink)); }
 }

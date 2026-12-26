@@ -11,7 +11,6 @@ import {
   useLayoutEffect,
   useMemo,
   useState,
-  useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { subagentDisplayName } from "../../../lib/subagent-display";
@@ -21,8 +20,6 @@ import type { UiMessage } from "@asterdesk/shared";
 import { useOpenPreviewTarget } from "../../../hooks/use-preview-target";
 import { useToolMessageDetail } from "../../../hooks/use-tool-message-detail";
 import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
-import { WriteProgress } from "./WriteProgress";
-import { fileNameOf } from "../../../lib/file-kind";
 import { useFollowScroll } from "../../../hooks/use-follow-scroll";
 import { getToolPreviewTarget } from "../../../lib/chat-links";
 import {
@@ -148,13 +145,6 @@ function toolRowPropsEqual(
   );
 }
 
-/** Tool execution has not started yet, so these rows have no transcript message. */
-export function PendingWriteRows({ sessionId }: { sessionId: string }) {
-  const progress = useAppStore(state => state.getWriteProgress());
-  const subscribe = useCallback((notify: () => void) => progress.subscribe(sessionId, notify), [progress, sessionId]);
-  const rows = useSyncExternalStore(subscribe, () => progress.getPending(sessionId), () => undefined);
-  return rows?.map(message => <ToolRow key={message.toolCallId} message={message} />) ?? null;
-}
 export const ToolRow = memo(function ToolRow({
   message,
   delegate,
@@ -348,7 +338,6 @@ export const ToolRow = memo(function ToolRow({
       ? `${browserTarget} · ${browserSite}`
       : browserTarget
     : browserSite;
-  const liveWriteLabel = liveWrite && argSummary ? t("chat.toolWritingFile", { file: fileNameOf(argSummary) }) : "";
   const summary = browserTitle ? "" : memoryDisplay ? memoryDisplay.summary : lifecycle
     ? rosterSummary
     : browserAction
@@ -541,9 +530,9 @@ export const ToolRow = memo(function ToolRow({
               {memoryDisplay ? <Fingerprint size={15} aria-hidden /> : <ToolActionIcon tool={message} />}
             </span>
             <span
-              className={`tool-row-name${browserTitle || liveWriteLabel ? " has-purpose" : ""} ${status === "running" && action !== "run" ? "running" : ""}`}
+              className={`tool-row-name${browserTitle ? " has-purpose" : ""} ${status === "running" && action !== "run" ? "running" : ""}`}
             >
-              {delegateCallFailed ? t("chat.subagentCallFailed") : queryWithRoster ? queryLabel : liveWriteLabel ? liveWriteLabel : lifecycle
+              {delegateCallFailed ? t("chat.subagentCallFailed") : queryWithRoster ? queryLabel : lifecycle
                 ? t(
                     (status === "running"
                       ? LIFECYCLE_RUNNING_KEYS
@@ -561,7 +550,7 @@ export const ToolRow = memo(function ToolRow({
                 {agentName}
               </span>
             ) : null}
-            {summary && !queryWithRoster && !liveWriteLabel ? (
+            {summary && !queryWithRoster ? (
               <span
                 className={`tool-row-summary${previewTarget ? " linked" : ""}`}
                 title={
@@ -589,7 +578,7 @@ export const ToolRow = memo(function ToolRow({
                 {caret}
               </span>
             ) : null}
-            {runHead ? null : status === "running" && !liveWriteLabel ? (
+            {runHead ? null : status === "running" ? (
               <span className="tool-spinner" aria-label={t("chat.running")} />
             ) : status === "error" ? (
               <span
@@ -610,9 +599,6 @@ export const ToolRow = memo(function ToolRow({
             {/* Results own the content-column edge; the disclosure now stays
                 directly after the textual summary and before right-side stats. */}
             {resultHead ? <ToolChips chips={chips} /> : null}
-            {liveWrite && detailSessionId && message.toolCallId ? (
-              <WriteProgress sessionId={detailSessionId} toolCallId={message.toolCallId} />
-            ) : null}
             {changeCounts && (changeCounts.additions > 0 || changeCounts.deletions > 0) ? (
               <span
                 className="tool-row-diff-counts diff-counts"

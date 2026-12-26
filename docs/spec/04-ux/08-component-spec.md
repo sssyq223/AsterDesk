@@ -2351,6 +2351,12 @@ seconds when non-zero) from one hour onward. Zero-value units are omitted, so
   transcript after completion. Historical groups remain
   collapsed; the latest active group opens automatically and returns to a
   collapsed state when it settles unless the user has interacted with it.
+- Streaming writes already report `write_progress` before tool execution starts.
+  The live summary replaces the label in the existing active tool-group or turn
+  summary header with `chat.toolWritingFile` and `chat.generatedLines`, never as
+  a separate transcript row or a duplicate detail-row progress. The filename is
+  clamped; the rolling line counter keeps the summary font, normal weight, and
+  normal tool-summary ink. Only changed digits briefly brighten.
 - Tool-call details remain collapsed by default while the group is open. The
   latest thinking row opens automatically while it streams and closes when the
   turn settles unless the user has interacted with it.
