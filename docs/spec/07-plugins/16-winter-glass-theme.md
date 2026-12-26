@@ -38,3 +38,4 @@ three moving snow layers, frosted corners, glass messages and composer
 crest. The crest grows from 9 to 18 CSS pixels with the used context
 percentage. Reduced motion freezes the snow. The mobile client bundles
 the artwork and never fetches plugin files at runtime.
+The translucent mobile drawer shows the snowfield only. The mounted transcript and composer stay hidden outside chat.

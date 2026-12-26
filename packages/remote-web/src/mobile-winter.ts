@@ -11,6 +11,10 @@ export const winterStyles = String.raw`
   --mobile-user-bubble: transparent;
 }
 :root[data-glass="winter"] #main { isolation: isolate; }
+/* Keep the mounted chat's scroll geometry without painting it through the drawer. */
+:root[data-glass="winter"] body:is([data-view="list"],[data-view="assistant"],[data-view="settings"]) :is(.conversation,#composer) {
+  visibility: hidden;
+}
 :root[data-glass="winter"] #app #sessionDrawer { background: rgb(11 11 12 / 70%); }
 :root[data-glass="winter"] #composer { padding-top: 18px; }
 :root[data-glass="winter"] #predictionBar {

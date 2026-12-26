@@ -293,6 +293,18 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
     assert.deepEqual(await evaluate('[document.documentElement.dataset.theme,document.documentElement.dataset.glass||null]'),[base,glass]);
     if(glass)await screenshot(choice);
     if(choice==='winter'){
+      const chatVisibility=()=>evaluate("['#chat','#prompt'].map(id=>getComputedStyle($(id)).visibility)");
+      await act("$('#openSessions').click()");
+      for(const view of ['list','assistant','settings']){
+        await act(`$('[data-goto=${view}]').click()`);
+        assert.equal(await evaluate('currentView'),view);
+        assert.deepEqual(await chatVisibility(),['hidden','hidden'],view);
+        await screenshot('snow-'+view);
+      }
+      await act("setView('assistant');setView('chat')");
+      assert.deepEqual(await chatVisibility(),['visible','visible']);
+    }
+    if(choice==='winter'){
       const snowfall=()=>evaluate("document.getAnimations().filter(a=>a.animationName?.startsWith('winter-glass-')).length");
       assert.equal(await snowfall(),0);
       await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});

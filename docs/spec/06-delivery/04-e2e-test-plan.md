@@ -18947,3 +18947,4 @@ and turn changes in the RACP and desktop relay tests.
 In Winter Glass, check that the three snow animations stop under reduced
 motion and resume under normal motion. Tap the center of the suggestion
 using a touch event and verify the text remains editable in the composer.
+Leave a Winter Glass chat and visit Messages, Assistant and Settings. Verify that neither chat text nor the composer is visible through the drawer, then return and verify both are visible.
