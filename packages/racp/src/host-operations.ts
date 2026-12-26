@@ -115,6 +115,7 @@ export type RacpHostOperations = {
   assistant?: import("@asterdesk/shared").RemoteAssistantAccess;
   sidebar?: { get(): Promise<import("@asterdesk/shared").SidebarSnapshot | null> };
   sessions: RacpSessionCatalog;
+  mobilePrediction?: (sessionId: string, turnId: string) => Promise<string | null | undefined>;
   projects: RacpProjectCatalog;
   models?: RacpModelCatalog;
   /** Read-only appearance echo so the phone paints bubbles with the desktop palette. */

@@ -1164,7 +1164,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: "app-file", privileges: { standa
 registerApplicationStartup({
   isolatedProfile: !singleInstanceRequired,
   hasSingleInstanceLock,
-  state: startupState,
+  state: startupState, mobilePrediction: pluginServices.composerSuggestion.mobilePrediction,
   dataDir,
   logger,
   updater,

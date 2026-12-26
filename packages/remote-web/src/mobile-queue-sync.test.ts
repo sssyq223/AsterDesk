@@ -8,6 +8,7 @@ function section(start: string, end: string) {
 }
 function harness(tab = new Map<string, string>(), host = 'host_1', device = 'dev_1', jpeg = 'data:image/jpeg;base64,/9j/AAAA/9k=') {
  return new Function('tab','host','device','jpeg',`
+    const clearPrediction=()=>{},requestPrediction=()=>{};
  const sessionStorage={getItem:key=>tab.get(key)??null,setItem:(key,value)=>tab.set(key,value),removeItem:key=>tab.delete(key)};
  const URL={createObjectURL:file=>'blob:'+file.name,revokeObjectURL:()=>{}};
  const Image=class { naturalWidth=800;naturalHeight=400;async decode(){if(jpeg==='undecodable')throw Error('unsupported image')} };

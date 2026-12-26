@@ -96,6 +96,7 @@ describe("mobile client profiles", () => {
     expect(query("#contextRing").style["--context-percent"]).toBe("55%");
     expect(query("#contextPercent").textContent).toBe("55%");
     expect(query("#contextMeter").style.width).toBe("55%");
+    expect(query("#composer").style["--pi-context-used-ratio"]).toBe("0.45");
   });
 
   it("keeps the sheet triggers interactive while a turn is running", () => {

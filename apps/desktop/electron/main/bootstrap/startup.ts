@@ -77,6 +77,7 @@ export type StartupDependencies = {
   hasSingleInstanceLock: boolean;
   isolatedProfile: boolean;
   state: StartupState;
+  mobilePrediction?: (sessionId: string, turnId: string) => Promise<string | null | undefined>;
   dataDir: string;
   logger: Logger;
   updater: AppUpdaterController;
@@ -241,6 +242,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       }
     });
     state.agentHostBridge = createAgentHostBridge({
+      mobilePrediction: deps.mobilePrediction,
       invoke: invokeIpc,
       channels: IPC.invoke,
       assistantController: deps.assistantController,

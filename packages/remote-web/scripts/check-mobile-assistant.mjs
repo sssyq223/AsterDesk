@@ -33,6 +33,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
         if(input.action==='cancelReminder')snapshot.reminders[0].state='cancelled';
         return {};
       }
+      if(method==='session/get'&&input.predictionTurnId)return {prediction:'Continue <test>'};
       if(method==='session/get'||method==='session/attach')return {session:input.sessionId==='w'?worker:primary,snapshot:{items:[]}};
       if(method==='events/subscribe')return {subscriptionId:'test'};
       return {};
@@ -286,6 +287,38 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   }
   await press('开始对话');
   assert.ok(await evaluate("currentView==='chat'&&currentSessionMeta.personalAssistant"));
+  for(const [choice,base,glass] of [['aurora','light','aurora'],['winter','dark','winter'],['desktop','dark','winter'],['light','light',null]]){
+    await act(`appearanceSnapshot={theme:'plugin:local.winter-glass:winter-night'};
+      $('#settingsTheme').value='${choice}';$('#settingsTheme').dispatchEvent(new Event('change'))`);
+    assert.deepEqual(await evaluate('[document.documentElement.dataset.theme,document.documentElement.dataset.glass||null]'),[base,glass]);
+    if(glass)await screenshot(choice);
+    if(choice==='winter'){
+      const snowfall=()=>evaluate("document.getAnimations().filter(a=>a.animationName?.startsWith('winter-glass-')).length");
+      assert.equal(await snowfall(),0);
+      await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+      await settle();
+      assert.equal(await snowfall(),3);
+      await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+      await settle();
+      assert.equal(await snowfall(),0);
+    }
+  }
+  for(const action of ['click','Tab','Escape']){
+    await act(`$('#prompt').value='';activeTurnId='test';handleSessionEvent({kind:'turn.completed',turnId:'test',sessionId:currentSession})`);
+    for(let i=0;i<80&&await evaluate("$('#predictionBar').hidden");i++)await settle();
+    assert.ok(await evaluate("$('#predictionBar').getBoundingClientRect().bottom<=$('.composer-shell').getBoundingClientRect().top"));
+    assert.equal(await evaluate("$('#takePrediction').textContent"),'Continue <test>');
+    if(action==='click'){
+      await call('Emulation.setTouchEmulationEnabled',{enabled:true});
+      const point=await evaluate("(()=>{const r=$('#takePrediction').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()");
+      await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+      await call('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      await settle();
+      await call('Emulation.setTouchEmulationEnabled',{enabled:false});
+    }else await act(`$('#prompt').dispatchEvent(new KeyboardEvent('keydown',{key:'${action}'}))`);
+    assert.equal(await evaluate("$('#prompt').value"),action==='Escape'?'':'Continue <test>');
+    assert.ok(await evaluate("$('#predictionBar').hidden"));
+  }
   await act("$('#openSessions').click()");
   await act('detachMobileSocket(ws)');
   assert.match(await evaluate("$('#mobileAssistant').innerText"),/前往设置/);

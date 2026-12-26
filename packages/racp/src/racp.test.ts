@@ -11,6 +11,19 @@ function envelope(sessionId: string, turnId: string, event: AgentEventEnvelope["
 const context = (requestId: string, idempotencyKey?: string) => ({ requestId, ...(idempotencyKey ? { idempotencyKey } : {}) });
 
 describe("RACP-WS handshake and authentication", () => {
+  it("only shares requested predictions with paired controllers", async () => {
+    const h = await harness({ operations: { mobilePrediction: async (id, turn) =>
+      id === "s1" && turn === "t" ? "continue" : undefined } });
+    const owner = (await h.connect(OWNER_TOKEN)).client;
+    const viewer = (await h.connect(VIEWER_TOKEN)).client;
+    const params = { sessionId: "s1", predictionTurnId: "t" };
+    expect(await owner.request("session/get", params)).toHaveProperty("prediction", "continue");
+    expect(await viewer.request("session/get", params)).not.toHaveProperty("prediction");
+    expect(await owner.request("session/get", { sessionId: "s1" })).not.toHaveProperty("prediction");
+    await owner.close();
+    await viewer.close();
+  });
+
   it("negotiates protocol, capabilities, limits, and the Host identity", async () => {
     const h = await harness();
     const { client } = await h.connect(OWNER_TOKEN);

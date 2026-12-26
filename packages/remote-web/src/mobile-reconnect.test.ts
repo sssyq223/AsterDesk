@@ -4,7 +4,7 @@ import { mobileClientHtml } from "./mobile-client.js";
 function harness(mode: 'lan' | 'relay') {
  const script=mobileClientHtml({appVersion:'test',subprotocol:'racp',mode}).match(/<script>([\s\S]*)<\/script>/)![1];
  const section=(a:string,b:string)=>{const first=script.indexOf(a),last=script.indexOf(b,first+a.length);expect(first).toBeGreaterThanOrEqual(0);expect(last).toBeGreaterThan(first);return script.slice(first,last)};
- return new Function(section('const providerReconnectState=','const applyMessageUpdate=')+
+ return new Function("const clearPrediction=()=>{},requestPrediction=()=>{};" +section('const providerReconnectState=','const applyMessageUpdate=')+
   "let currentSession='s',currentSessionMeta=null,activeTurnId='t',timerHandle=null,turnState={active:true,startedAt:1,visibleEndedAt:10,status:'正在工作'};let paints=0;const transcript=new Map();const clearInterval=()=>{},renderTranscript=()=>paints++,renderComposerControls=()=>{},removeQueuedTurn=()=>{},applyRemoteContextUsage=()=>{},renderContext=()=>{},trackVisibleTurnBoundary=()=>{},applyMessageEvent=()=>{},envelopeTime=e=>Date.parse(e.occurredAt);"+
   section('function finishTimer(', 'function startCompaction(')+section('function applyProviderReconnect(', 'function rpc(')+
   ';return {handle:handleSessionEvent,state:()=>turnState,paints:()=>paints};')();

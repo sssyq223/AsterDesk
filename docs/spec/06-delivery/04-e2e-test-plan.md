@@ -18934,3 +18934,16 @@ model boundary. It verifies explicit authorization, frozen hook output,
 non-persistence and revocation without reactivation in the same turn. The
 separate sidecar-pool contract gate verifies cross-session/control/native
 rejection. No paid model or running user Desktop is used by these gates.
+
+### Mobile composer and glass themes
+
+Run `node packages/remote-web/scripts/check-transcript-layout.mjs` after
+building remote-web. In the paired browser fixture, switch between Aurora,
+Winter Glass, desktop follow and light. Complete a turn with an empty draft,
+accept literal suggestion text by touch and Tab, and dismiss with Escape.
+Check that a late response cannot overwrite an edit. Verify viewer exclusion
+and turn changes in the RACP and desktop relay tests.
+
+In Winter Glass, check that the three snow animations stop under reduced
+motion and resume under normal motion. Tap the center of the suggestion
+using a touch event and verify the text remains editable in the composer.

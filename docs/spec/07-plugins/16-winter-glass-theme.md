@@ -30,3 +30,11 @@ The optional `local.winter-glass` plugin contributes the dark `winter-night` the
 7. Switch to a built-in theme, disable, and uninstall the plugin. Decorations and styles disappear; the draft remains intact.
 
 Automated checks: manifest/devkit acceptance, actual stylesheet sanitization, scoped selectors, reduced-motion declaration, accumulation bounds, glass layer declarations, transparent dock band, corner frost gradients, snow drift profile, local flake overlay, decor selectors against real host class names, and the borderless user-bubble glass in `theme.test.mjs`. Real Desktop lifecycle/visual acceptance remains manual and was not run during initial delivery.
+
+## Mobile companion
+
+The local Winter Glass preset mirrors the night palette, moon halo,
+three moving snow layers, frosted corners, glass messages and composer
+crest. The crest grows from 9 to 18 CSS pixels with the used context
+percentage. Reduced motion freezes the snow. The mobile client bundles
+the artwork and never fetches plugin files at runtime.
