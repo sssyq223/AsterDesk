@@ -1039,6 +1039,13 @@ that turn before its persisted tail are already covered. Keep them visible
 without adding their steps again. Active-only items and work after the tail
 still contribute live deltas. Overlapping older pages retain the live payload
 and the persisted turn identity for each matching message ID.
+Mobile may retain one previously displayed thinking step when the same
+streaming reply starts emitting text and the count drops by exactly one.
+Scope this display-only adjustment to the session, live turn and reply, even
+across selection previews and recovery snapshots. Retain at most ten session
+entries per transcript element, with no message content. A new tool, reply or
+turn uses its own count. A settled turn always uses the final metrics; this
+adjustment never changes the snapshot, timer or persisted totals.
 The optional `toolActions` array lists distinct top-level tool categories in
 first-use order across the same whole turn, even on an answer-only page.
 Values follow `getToolAction`: `read`, `view-image`, `list`, `search`, `write`,

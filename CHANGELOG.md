@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed the mobile step count dropping by one when returning to a streaming
+  reply after a session switch or reconnect. Completed turns show their final
+  count instead of retaining a temporary thinking step.
 - Plugins may request the independent high-risk `agent.modelContext` permission
   to contribute bounded, marked untrusted context to managed desktop turns.
   Hooks receive identifiers only; retries reuse a revocation-aware snapshot and
