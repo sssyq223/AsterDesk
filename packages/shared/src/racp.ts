@@ -783,6 +783,7 @@ export function racpKindForAgentEvent(
     case "turn_start":
     case "turn_end":
     case "status":
+    case "write_progress":
       return { kind: "turn.activity", durable: false };
     case "message_start":
       return { kind: "item.started", durable: true, itemType: "message" };
@@ -824,6 +825,7 @@ export const LOCAL_AGENT_EVENT_TYPES: readonly AgentEvent["type"][] = [
   "message_update",
   "message_end",
   "user_message_persisted",
+  "write_progress",
   "tool_start",
   "tool_update",
   "tool_end",

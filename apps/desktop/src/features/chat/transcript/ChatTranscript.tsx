@@ -10,6 +10,7 @@ import { composerDropItems, hasComposerFileDrag } from "../../../lib/composer-dr
 import { useAssistantExecution } from "./AssistantExecution";
 import { AssistantReadReceiptContext } from "./AssistantReadReceipt";
 import { AssistantTimeProvider } from "./AssistantTimeMarker";
+import { WriteProgress } from "./WriteProgress";
 import {
   Fragment,
   memo,
@@ -697,6 +698,9 @@ function TranscriptBody({
               </div>
             </div>
           )) : null}
+          {sessionId && paneVisible && transcriptRunning && !readingWindow && !pendingPermission && !askPending && !approvalPending ? (
+            <WriteProgress key={sessionId} sessionId={sessionId} />
+          ) : null}
           {hasMoreAfter ? (
             <button
               type="button"

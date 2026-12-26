@@ -271,6 +271,8 @@ export class AgentHost {
    * the turn as aborted or stopped, so `agent_end` becomes `turn.interrupted`.
    */
   ingest(envelope: AgentEventEnvelope, meta: { interrupted?: boolean } = {}): void {
+    // Local generation previews never enter remote activity, replay or snapshots.
+    if (envelope.event.type === "write_progress") return;
     const state = this.state(envelope.sessionId);
     const event = envelope.event;
     const adoptsDispatch =

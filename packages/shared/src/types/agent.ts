@@ -259,6 +259,14 @@ export type AgentEvent =
     }
   | { type: "message_end"; message: UiMessage; precedingAssistant?: UiMessage; replacesMessageId?: string }
   | { type: "user_message_persisted"; optimisticMessageId: string; message: UiMessage }
+  /** Ephemeral model output progress, never an execution or a recorded diff. */
+  | {
+      type: "write_progress";
+      messageId: string;
+      toolName: "Write" | "Edit" | "PatchEdit";
+      path?: string;
+      lines: number;
+    }
   | { type: "tool_start"; toolCallId: string; toolName: string; args: unknown }
   | { type: "tool_update"; toolCallId: string; partialResult?: unknown }
   | {

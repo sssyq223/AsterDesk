@@ -444,6 +444,13 @@ type ReviewChange = {
 
 ## 4d. Mutation ordering and edit recovery
 
+While the main assistant streams decoded arguments, Desktop may receive a
+local `write_progress` event at most once per 200 ms per generation. It carries
+only the assistant message ID, tool name, optional bounded path and generated
+line count. Count `Write.content`, `Edit.ops` addition rows and `PatchEdit`
+replacement/insertion bodies independently per call, never expected text.
+Missing argument deltas mean no preview. This event neither starts a tool nor
+changes permissions, model context, remote events or persisted history.
 `Write` and `Edit` are serialized within each session. Read/search tools may
 continue in parallel, and different sessions may mutate different roots
 concurrently, but a session never has two in-flight mutations. The host holds

@@ -828,6 +828,7 @@ export const en = {
     toolOutput: "Output",
     toolBlockContent: "File content",
     toolBlockWritten: "Written content",
+    generatedLines: "Lines generated: <counter/>",
     toolBlockCommand: "Command",
     toolBlockStdout: "Output",
     toolBlockStderr: "Errors",

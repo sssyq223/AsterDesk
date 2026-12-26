@@ -389,6 +389,7 @@ export type AppState = {
   acknowledgeVisibleAssistantReports: () => Promise<void>;
   restorePendingPlan: (sessionId: string) => Promise<PendingPlanRefreshResult>;
   refreshPlanCheckpoints: () => Promise<void>;
+  getWriteProgress: () => ReturnType<typeof import("./runtime/write-progress").createWriteProgress>;
   handleAgentEvent: (envelope: AgentEventEnvelope) => void;
   handlePlansChanged: (event: PlanningStateEvent) => void;
   setPage: (page: AppState["page"], opts?: { record?: boolean }) => void;

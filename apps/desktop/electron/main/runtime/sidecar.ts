@@ -200,6 +200,11 @@ export function createSidecarRuntime({
     if (method === "agent.event") {
       const envelope = params as AgentEventEnvelope;
       const event = envelope.event;
+      // Generation is a desktop-only preview, not a tool start or a Host event.
+      if (event.type === "write_progress") {
+        sendToRenderer(IPC.event.agentMessage, envelope);
+        return;
+      }
       if (event.type === "tool_start") {
         activeToolCalls.set(toolKey(envelope.sessionId, event.toolCallId), {
           sessionId: envelope.sessionId,

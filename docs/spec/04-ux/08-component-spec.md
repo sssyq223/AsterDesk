@@ -995,6 +995,11 @@ reading surface of the workstation.
 
 ### Turn process and thinking display
 
+A live Desktop write preview at the transcript tail shows the file name when
+available and a generated-line counter. Only the number rolls upward (150 ms),
+with no animation under reduced motion. Never render partial source or compute
+a diff here. Clear the preview on retry, cancellation, message completion or
+execution; only a successful tool result supplies actual additions/deletions.
 Folded browser activity uses the same localized operation names as individual
 tool rows, including running and completed screenshot, navigation, snapshot,
 click, fill, script, console and protocol operations. A recognized browser call

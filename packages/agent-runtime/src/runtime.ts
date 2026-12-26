@@ -153,6 +153,7 @@ import {
   type SubagentPermission,
 } from "@asterdesk/shared";
 import { createStreamCoalescer, type StreamCoalescer } from "./stream-coalescer.js";
+import { WriteProgress } from "./write-progress.js";
 import type { RuntimeHost } from "./host-client.js";
 import { classifyAgentError } from "./agent-errors.js";
 import {
@@ -1726,6 +1727,7 @@ export class DesktopAgentRuntime {
   private planningState: PlanningState;
   private pendingPlanId?: string;
   private currentAssistant?: UiMessage;
+  private writeProgress?: WriteProgress;
   private contextUsageDisplay: ContextUsageDisplay = { contextUsageState: "estimated" };
   private usageRequestGeneration = 0;
   private usageRequestMessageId?: string;
@@ -7925,6 +7927,7 @@ export class DesktopAgentRuntime {
             modelId: this.provider.modelId,
             providerId: this.provider.id,
           };
+          this.writeProgress = this.runCancelled ? undefined : new WriteProgress(this.currentAssistant.id);
           if (retryingAssistant) {
             // Keep one visible assistant bubble across the bounded retry. The
             // failed partial response is replaced instead of leaving a
@@ -7944,6 +7947,10 @@ export class DesktopAgentRuntime {
       case "message_update": {
         if (this.currentAssistant && event.message.role === "assistant") {
           this.applyHostedSearch(event.message);
+          if (event.assistantMessageEvent && this.writeProgress) {
+            const progress = this.writeProgress.update(event.assistantMessageEvent);
+            if (progress) this.emit(progress);
+          }
           const content = assistantContent((event.message as any).content);
           const previousText = this.currentAssistant.content;
           const previousThinking = this.currentAssistant.thinking ?? "";
@@ -8015,6 +8022,7 @@ export class DesktopAgentRuntime {
           break;
         }
         if (this.currentAssistant && event.message.role === "assistant") {
+          this.writeProgress = undefined;
           this.usageRequestMessageId = undefined;
           const assistantId = this.currentAssistant.id;
           const content = assistantContent((event.message as any).content);
@@ -8555,6 +8563,7 @@ export class DesktopAgentRuntime {
         this.emitTurnEnd();
         break;
       case "agent_end":
+        this.writeProgress = undefined;
         // Input admitted after pi's last queue poll still belongs to this turn.
         // Continue after the current run settles; never wake the follow-up FIFO.
         if (this.pendingSteering.size && this.acceptingSteering && !this.runCancelled && !this.turnHadError) break;
@@ -9336,6 +9345,7 @@ export class DesktopAgentRuntime {
     this.acceptingSteering = false;
     this.gracefulStopRequested = false;
     this.runCancelled = true;
+    this.writeProgress = undefined;
     this.assistantHistory?.clear();
     this.compactionRevision++;
     this.contextCompaction.invalidate();

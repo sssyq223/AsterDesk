@@ -5,6 +5,8 @@
 - Desktop script rows summarize tool counts and fold individual call details.
   Shell rows open directly on output; copy the original command from the header.
   Other desktop tool rows put results first and fold supplemental details and inputs.
+- Desktop shows a rolling line count while the assistant drafts file writes and
+  edits. Successful tools still show the actual additions and deletions.
 - Avoid repainting hidden session rows when opening a mobile chat and reuse
   the history index for deferred context usage on long sessions.
 - Keep truncated titles visible when hovering or focusing the mobile session list.

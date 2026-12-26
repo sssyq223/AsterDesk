@@ -660,6 +660,7 @@ export const tr = {
     toolOutput: "Çıktı",
     toolBlockContent: "Dosya içeriği",
     toolBlockWritten: "Yazılan içerik",
+    generatedLines: "Üretilen satır: <counter/>",
     toolBlockCommand: "Komut",
     toolBlockStdout: "Çıktı",
     toolBlockStderr: "Hatalar",

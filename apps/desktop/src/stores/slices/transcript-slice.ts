@@ -460,6 +460,7 @@ export function createTranscriptSlice({
         submittedDraft?.resolveAbort?.(false);
         return; // A newer queued turn already owns this session.
       }
+      get().getWriteProgress?.().clear(sessionId);
       const stoppedAtMs = Date.now();
       const stoppedRows = (rows: UiMessage[]) => rows.map((message) => {
         if (message.role === "assistant" && message.status === "streaming") {

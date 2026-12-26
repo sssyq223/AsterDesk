@@ -651,6 +651,7 @@ export const es = {
     "toolOutput": "Salida",
     "toolBlockContent": "Archivo contenido",
     "toolBlockWritten": "Contenido escrito",
+    "generatedLines": "Líneas generadas: <counter/>",
     "toolBlockCommand": "Comando",
     "toolBlockStdout": "Salida",
     "toolBlockStderr": "Errores",

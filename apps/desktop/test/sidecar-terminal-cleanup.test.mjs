@@ -33,7 +33,7 @@ function fixture() {
     refreshSessions: async () => {}, refreshQueuedPrompts: async () => {} };
   const events = createEventsSlice({ get: () => state,
     set: update => { state = { ...state, ...(typeof update === "function" ? update(state) : update) }; },
-    runtime: { submittedComposerDrafts: new Map(), cacheBackgroundTranscriptEvent() {} },
+    runtime: { submittedComposerDrafts: new Map(), liveSessionTranscripts: new Set(), cacheBackgroundTranscriptEvent() {} },
     withoutRecordKey: (record, key) => { const next = { ...record }; delete next[key]; return next; },
     flushPendingSessionConfiguration: async () => {}, triggerAutoTitleSummarization: async () => {} });
   const activeTurns = new Map();
@@ -71,6 +71,7 @@ function fixture() {
   sidecarRuntime = createSidecarRuntime({ runtimeState, activeTurns, steeringReplies: new Set(),
     logger: { app() {}, flushChild() {} }, sendToRenderer,
     persistAgentEvent: envelope => {
+      assert.notEqual(envelope.event.type, "write_progress", "previews must bypass persistence");
       if (["agent_end", "error"].includes(envelope.event.type) && !coordination.isStaleTerminalEvent(envelope)) {
         settlements.push(plans.finishTurn(envelope.sessionId, envelope.event.type === "error" ? "error" : "completed",
           envelope.event.error?.code, { turnId: envelope.turnId, terminalEventReceived: true }));
@@ -96,10 +97,36 @@ function fixture() {
   const crash = (extra = {}) => transport.exit({ code: 1, signal: null, intentional: false, stderrTail: "", ...extra });
   const drain = async () => { await setImmediate(); await Promise.all(settlements); await setImmediate(); };
   return { state: () => state, activeTurns, coordination, runtimeState, transport, start, crash, drain,
+    progress: events.getWriteProgress(),
     writes, terminals, announcements, restarts, bridge, finishTurn: plans.finishTurn,
     blockAbort: () => (abortGate = deferred()), blockEnd: () => (endGate = deferred()) };
 }
 
+test("background write previews respect message, retry, turn and sidecar boundaries", async () => {
+  const f = fixture(); f.start();
+  const send = (event, turnId = "old") => f.transport.notify("agent.event", { sessionId: "s", turnId, ts: 10, event });
+  const message = { id: "m", role: "assistant", content: "", status: "streaming" };
+  const preview = { type: "write_progress", messageId: "m", toolName: "PatchEdit", lines: 5 };
+  const snapshot = () => f.progress.getSnapshot("s");
+  send({ type: "message_start", message });
+  const before = f.state();
+  send(preview);
+  assert.equal(snapshot()?.lines, 5);
+  assert.equal(f.state(), before);
+  send({ ...preview, lines: 10 }, "stale");
+  send({ ...preview, messageId: "another", lines: 15 });
+  assert.equal(snapshot()?.lines, 5);
+  send({ type: "status", status: { isRunning: true, currentTurnId: "old", activity: { phase: "retrying", since: 10 } } });
+  send(preview);
+  assert.equal(snapshot(), undefined);
+  send({ type: "message_update", message });
+  send({ ...preview, lines: 1 });
+  assert.equal(snapshot()?.lines, 1);
+  f.crash(); await f.drain();
+  assert.equal(snapshot(), undefined);
+  send(preview);
+  assert.equal(snapshot(), undefined);
+});
 test("sidecar exit clears only matching renderer retry/running/identity and reports failure", async () => {
   const f = fixture(); f.start();
   f.state().agentStatuses.other = { isRunning: true, currentTurnId: "unaffected", activity: { phase: "retrying" } };

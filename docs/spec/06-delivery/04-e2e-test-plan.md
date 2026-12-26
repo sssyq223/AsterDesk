@@ -1284,6 +1284,11 @@ isolated Electron test covers this path.
 - Emulate reduced motion and forced colors in Chromium. Both must retain static
   readable text with no gradient animation. Hidden nested tool rows pause their
   paint loop. These checks require no provider request or user session.
+- Stream a large Write, Edit or PatchEdit in a fixture session. Verify that only
+  generated lines roll (at most five updates per second), reduced motion swaps
+  counts immediately, and switching sessions never leaks the preview. Retry or
+  stop mid-stream and check that late deltas do not restore it. On success,
+  verify the actual diff replaces generation progress and replay has no preview.
 - With a dark wallpaper, compare a running standalone command and an ordinary
   collapsed tool group to their completed states. Outside the moving highlight,
   both must match completed text. Subagent cards and topology nodes stay unchanged.

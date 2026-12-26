@@ -265,6 +265,8 @@ describe("AgentHost ingest", () => {
     host.ingest(envelope("s1", "rt_1", { type: "turn_start" }));
     host.ingest(envelope("s1", "rt_1", { type: "message_start", message: message("m1", "") }));
     host.ingest(envelope("s1", "rt_1", { type: "message_update", message: message("m1", "Hel"), deltaText: "Hel" }));
+    // This local-only preview must leave the expected remote event sequence unchanged.
+    host.ingest(envelope("s1", "rt_1", { type: "write_progress", messageId: "m1", toolName: "Write", lines: 30 }));
     host.ingest(envelope("s1", "rt_1", { type: "message_end", message: message("m1", "Hello", "complete") }));
     host.ingest(envelope("s1", "rt_1", { type: "tool_start", toolCallId: "c1", toolName: "Read", args: { path: "a" } }));
     host.ingest(envelope("s1", "rt_1", { type: "tool_update", toolCallId: "c1", partialResult: "..." }));

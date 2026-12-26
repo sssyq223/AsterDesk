@@ -660,6 +660,7 @@ export const ko = {
     toolOutput: "출력",
     toolBlockContent: "파일 내용",
     toolBlockWritten: "작성된 내용",
+    generatedLines: "<counter/>줄 생성됨",
     toolBlockCommand: "명령",
     toolBlockStdout: "출력",
     toolBlockStderr: "오류",

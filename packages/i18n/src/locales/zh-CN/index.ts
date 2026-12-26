@@ -822,6 +822,7 @@ export const zhCN = {
     toolOutput: "输出",
     toolBlockContent: "文件内容",
     toolBlockWritten: "写入内容",
+    generatedLines: "已生成 <counter/> 行",
     toolBlockCommand: "命令",
     toolBlockStdout: "输出",
     toolBlockStderr: "错误输出",

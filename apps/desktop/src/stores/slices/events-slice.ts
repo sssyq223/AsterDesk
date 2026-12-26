@@ -35,6 +35,7 @@ import { isKnownAssistantSessionId } from "../../lib/assistant-presentation";
 import type { AppState } from "../app-state";
 import type { SessionRuntime } from "../runtime/session-runtime";
 import { releaseManualCompaction } from "../runtime/manual-compaction";
+import { createWriteProgress } from "../runtime/write-progress";
 import { createIdleTurnRecovery, releaseTurnState } from "../runtime/idle-turn-recovery";
 import type { StoreAccess } from "./types";
 
@@ -85,7 +86,7 @@ export function createEventsSlice({
   withCompactionMark,
 }: EventsSliceDependencies): Pick<
   AppState,
-  "handlePlansChanged" | "handleAgentEvent"
+  "handlePlansChanged" | "handleAgentEvent" | "getWriteProgress"
 > {
   let flushingStreamUpdates = false;
   // A failed request can still deliver late transport frames after a newer
@@ -94,8 +95,10 @@ export function createEventsSlice({
   const latestEventTurnIds = new Map<string, string>();
   const settledEventTurnIds = new Map<string, string>();
   const latestStatusTimes = new Map<string, number>();
+  const writeProgress = createWriteProgress();
   const idleRecovery = createIdleTurnRecovery(get, (sessionId, turnId) => {
     settledEventTurnIds.set(sessionId, turnId);
+    writeProgress.clear(sessionId);
     runtime.submittedComposerDrafts.delete(sessionId);
     set(state => releaseTurnState(state, sessionId));
     void flushPendingSessionConfiguration(sessionId);
@@ -136,6 +139,7 @@ export function createEventsSlice({
     );
 
   return {
+    getWriteProgress: () => writeProgress,
     handlePlansChanged: (event) => {
       if (!event?.sessionId) return;
       runtime.nextPlanSyncGeneration(event.sessionId);
@@ -275,6 +279,9 @@ export function createEventsSlice({
       ) {
         return;
       }
+      // Observe original events once, after the stale-turn gate, before frame batching.
+      if (!flushingStreamUpdates && event.type !== "status") writeProgress.observe(envelope);
+      if (event.type === "write_progress") return;
       if (startsTurn || manualCompactionStart || event.type === "error" || event.type === "agent_end") {
         idleRecovery.cancel(envelope.sessionId);
       }
@@ -385,6 +392,7 @@ export function createEventsSlice({
         const latestStatusTime = latestStatusTimes.get(envelope.sessionId);
         if (latestStatusTime !== undefined && envelope.ts < latestStatusTime && !advancesContextGeneration) return;
         latestStatusTimes.set(envelope.sessionId, Math.max(latestStatusTime ?? 0, envelope.ts));
+        writeProgress.observe(envelope);
         set((state) => {
           const previous = state.agentStatuses[envelope.sessionId];
           const incomingGeneration = event.status.contextGeneration ?? 0;

@@ -826,6 +826,7 @@ export const zhTW = {
     toolOutput: "輸出",
     toolBlockContent: "檔案內容",
     toolBlockWritten: "寫入內容",
+    generatedLines: "已產生 <counter/> 行",
     toolBlockCommand: "命令",
     toolBlockStdout: "輸出",
     toolBlockStderr: "錯誤輸出",
