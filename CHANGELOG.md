@@ -20,6 +20,13 @@
   chats group under their creator. Selecting a chat reveals its page and
   parents, and collapsed families surface failures and permission requests.
 
+- Browser and BrowserREPL support viewport move, click, drag and wheel gestures
+  with a visible in-page cursor, without moving the system pointer.
+- Root desktop Agent conversations can discover BrowserREPL for dependent browser
+  steps with persistent JavaScript bindings and functions. Each action keeps
+  existing Browser permissions; reset clears JavaScript without closing tabs.
+  Stop, timeout and runtime cleanup discard state, not already dispatched actions.
+
 - Plugins may request the independent high-risk `agent.modelContext` permission
   to contribute bounded, marked untrusted context to managed desktop turns.
   Hooks receive identifiers only; retries reuse a revocation-aware snapshot and

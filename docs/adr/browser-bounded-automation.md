@@ -16,8 +16,14 @@ succeeded. A separate external browser loses the retained session's page state.
 ## Decision
 
 Add `pi.browser.automation` under the existing `browser.cdp` permission. Its
-validated action union covers capabilities, condition waits, hover, named keys
-and device metrics. Keep existing methods and their default behavior compatible.
+validated action union covers capabilities, condition waits, hover, named keys,
+viewport mouse gestures and device metrics. Keep existing methods and their default behavior compatible.
+
+Use one bounded gesture per automation call instead of exposing a button held
+between REPL cells. This keeps pointer feedback and cancellation in the same
+activity scope, at the cost of excluding arbitrary multi-button sequences.
+The renderer and the OS pointer are not input drivers. The host checks the
+current guest and input mode at dispatch and never retries a failed gesture.
 The trusted invocation selects the target; payloads cannot select a session.
 Keep the raw CDP allowlist closed. The host owns bounded emulation commands,
 rollback and cleanup instead of granting general access to Emulation.

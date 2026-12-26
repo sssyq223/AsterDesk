@@ -414,6 +414,8 @@ import { EXEC_TOOL_NAME, EXEC_READ_TOOL_NAMES } from "./exec/limits.js";
 import { EXEC_GUIDANCE } from "./exec/tool.js";
 import { ExecPermissions } from "./exec/permissions.js";
 import { createSessionExecTool } from "./exec/session.js";
+import { BrowserReplSandbox } from "./browser-repl/sandbox.js";
+import { BROWSER_PLUGIN_TOOL_NAME, BROWSER_REPL_TOOL_NAME, createBrowserReplTool } from "./browser-repl/tool.js";
 /** Stands in for a persisted tool row that never recorded a result. */
 const MISSING_TOOL_RESULT_PLACEHOLDER = "[no tool result recorded]";
 
@@ -1724,6 +1726,7 @@ export class DesktopAgentRuntime {
   private turnId?: string;
   private hostTurnId?: string;
   private disposed = false;
+  private readonly browserRepl = new BrowserReplSandbox();
   readonly sessionId: string;
   private mode: Mode;
   private readonly behaviorMode: AgentBehaviorMode;
@@ -2457,6 +2460,7 @@ export class DesktopAgentRuntime {
     this.prediction.invalidate();
     this.assistantHistory?.clear();
     this.mode = mode;
+    if (mode !== "agent") void this.browserRepl.cancel().catch((error: unknown) => console.error("Browser REPL cleanup failed", error));
     this.activeDeferredToolNames.clear();
     this.rebuildToolCatalog();
     this.restoreDeferredToolsFromContext();
@@ -4243,6 +4247,18 @@ export class DesktopAgentRuntime {
         onFailure: (callId) => { this.failedHostToolCalls.add(callId); },
       });
       catalog.set(EXEC_TOOL_NAME, execTool);
+      if (catalog.has(BROWSER_PLUGIN_TOOL_NAME)) {
+        catalog.set(BROWSER_REPL_TOOL_NAME, createBrowserReplTool({
+          sandbox: this.browserRepl,
+          browser: () => this.toolCatalog.get(BROWSER_PLUGIN_TOOL_NAME),
+          allowed: () => this.mode === "agent" && !this.assistantCoordinator && !this.disposed && !this.runCancelled,
+          context: () => ({ systemPrompt: this.agent.state.systemPrompt, messages: this.agent.state.messages, tools: this.activeTools() }),
+          model: () => this.model,
+          before: (context) => this.beforeToolCall(context),
+          after: (context) => this.afterToolCall(context),
+          onFailure: (callId) => { this.failedHostToolCalls.add(callId); },
+        }));
+      }
     }
     this.toolCatalog = catalog;
     this.deferredToolNames = new Set(
@@ -9373,9 +9389,8 @@ export class DesktopAgentRuntime {
     if (this.compactionInProgress) this.compactionAborted = true;
     this.compactionAbort?.abort();
     if (!this.disposed) this.settleHeldRunEnd();
-    await retirement;
+    await Promise.all([retirement, this.browserRepl.cancel()]);
   }
-
   private emitTurnEnd(): void {
     this.turnEndHeldForDelegates = false;
     const subagentUsage = this.turnSubagentUsage;
@@ -9428,7 +9443,7 @@ export class DesktopAgentRuntime {
 
   /** Release only state that can be reconstructed from durable session history. */
   canHibernate(): boolean {
-    return !this.disposed && !this.activeRun && !this.agent.state.isStreaming &&
+    return !this.disposed && !this.browserRepl.retained && !this.activeRun && !this.agent.state.isStreaming &&
       !this.agentActivity && !this.compactionInProgress && !this.compactionAbort &&
       // A completed background result is still an uninstalled checkpoint.
       !this.backgroundCompaction && !this.pendingModelCompaction && !this.pendingOverflow &&
@@ -9514,6 +9529,7 @@ export class DesktopAgentRuntime {
     const runner = this.extensionRunner;
     this.extensionRunner = undefined;
     await retirement;
+    await this.browserRepl.dispose();
     if (runner) await runner.dispose().catch(() => undefined);
     this.streamSink.dispose();
     this.delegationWaitTargets = undefined;

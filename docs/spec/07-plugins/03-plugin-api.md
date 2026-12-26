@@ -1022,6 +1022,16 @@ The additive `pi.browser.automation(input): Promise<unknown>` API accepts:
 
 - `{ action: "capabilities" }`: current input mode, pointer/keyboard support,
   synthetic click support, supported keys and target-local viewport settings.
+- `{ action: "mouse", gesture, x, y }`: move or click (`"move"`, `"click"`),
+  drag (`"drag"`, required `toX` and `toY`, optional `steps` integer 1-32, default 8),
+  or wheel (`"scroll"`, required `deltaY`, optional `deltaX` default 0, each within
+  +/-10000 pixels, not both zero). Coordinates are finite CSS pixels inside
+  the current viewport; positive Y is down. Requires admitted pointer input.
+  A left-button gesture is one operation, not separate down/up calls. The
+  activity cursor follows the gesture; only clicks pulse. Returns the gesture,
+  final x/y and `dispatched: true`, not proof of page outcome. On interruption,
+  the host attempts release off-page on the original attached document only.
+  Document listeners may still observe a release or click outside the viewport.
 - `{ action: "hover", uid }`: hover the latest snapshot element using admitted
   pointer input; unavailable for background webviews.
 - `{ action: "press", key, shift? }`: paired key events to the existing active

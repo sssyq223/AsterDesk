@@ -56,6 +56,69 @@ even if an older client sent Allow session. Full access skips approval for this
 and later scripts. The approval card explains this scope. Path and ignore checks
 still apply. The transcript expands to show source, output and per-read metadata.
 
+## BrowserREPL
+
+`BrowserREPL` is an on-demand `ToolSearch` capability for the root
+`DesktopAgentRuntime` in Agent mode only, with `plugin_pi_browser_Browser`
+enabled. Delegates (even `tools: inherit`), the assistant coordinator, Plan and
+Goal never receive it. It does not change read-only `exec`.
+
+Call `BrowserREPL({ code: "..." })` (optional `action: "run"`, `timeoutMs` and
+`title`). Each conversation runtime retains its own QuickJS/WASM worker and
+frozen `tab` proxy, bindings, functions and closures between calls. Scripts
+support top-level await and last-expression results, not top-level return.
+For example, run these as two separate calls:
+
+```js
+let page = await tab.snapshot();
+function inspect() { return tab.snapshot(); }
+text(page);
+```
+
+```js
+page = await inspect();
+console.log(page);
+page;
+```
+
+Prefer snapshot UIDs. For canvas or other coordinate input, use the frozen
+`tab.mouse` helper in viewport CSS pixels (not screenshot device pixels):
+
+```js
+await tab.mouse.move(180, 150);
+await tab.mouse.click(200, 150);
+await tab.mouse.drag(100, 260, 420, 260); // optional fifth argument: 1-32 steps, default 8
+await tab.mouse.scroll(300, 320, 240); // deltaY, optional deltaX; positive Y scrolls down
+```
+
+Each gesture uses one Browser action and the current page's input capability.
+There is no persistent button state or system pointer control. Recheck the page
+before continuing after an interruption; dispatched events cannot be undone.
+
+Use existing Browser argument objects with `tab.navigate`, `snapshot`, `click`,
+`fill`, `evaluate`, `console`, `capabilities`, `wait`, `hover`, `press`, `viewport`
+and `cdp`. Results are structured Browser results, not Playwright objects.
+Await every action; even concurrently created calls execute sequentially through
+Browser preparation/validation, extension hooks, Host permissions and the current
+session/turn/cancellation context. Scripts cannot override the target, session
+or turn. Retained state never retains approval. No Node, filesystem, imports,
+direct networking, timers or other tools are available in the VM.
+
+`BrowserREPL({ action: "reset" })` clears JavaScript only, never browser tabs.
+Ordinary script errors preserve state; duplicate top-level `let`/`const` needs
+reassignment or reset. Stop, mode exit, runtime disposal/replacement, timeout,
+unawaited work or resource failures discard state. Ten idle minutes expire it;
+while retained, the worker prevents runtime hibernation. Already dispatched
+actions are not rolled back or automatically retried: inspect before continuing.
+
+Limits: 64 MiB heap, 32,768 source characters, 60-second default / 120-second
+maximum deadline, 32 browser actions, eight pending (serialized), 65,536 text
+characters / 256 output items, 131,072 serialized characters per action result
+or script return, and four retained workers per process. Full permission and
+lifecycle contract: [tools spec](../../docs/spec/03-runtime/03-tools-and-permissions.md#23-persistent-browser-only-javascript-browserrepl).
+Offline worker/runtime acceptance and command placeholders are recorded in
+[E2E-BROWSER-REPL](../../docs/spec/06-delivery/04-e2e-test-plan.md#e2e-browser-repl-persistent-browser-orchestration).
+
 ## Assistant provider replay
 
 Finished assistant rows may carry versioned `providerReplay` metadata with the

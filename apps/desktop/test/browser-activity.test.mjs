@@ -28,6 +28,26 @@ test('errors, abort, and turn cleanup cannot clear another session or a newer tu
  assert.equal(events.some(([name])=>name==='late'),false);
  b.resolve();await assert.rejects(second,/fixture failure/);assert.deepEqual(events.at(-1),['B',false]);
 });
+test('a gesture guard stays bound to its original scope after nested or replacement activity',async()=>{
+ const activity=new BrowserActivity(),controller=new AbortController();let outerGuard,innerGuard;
+ const outer=activity.run({sessionId:'A',turnId:'one',signal:controller.signal},async()=>{
+  outerGuard=activity.guard();
+  await activity.run({sessionId:'A',turnId:'two',signal:new AbortController().signal},async()=>{
+   innerGuard=activity.guard();
+   assert.doesNotThrow(outerGuard);
+   controller.abort(new Error('stop gesture'));
+   assert.throws(outerGuard,/stop gesture/);
+   assert.doesNotThrow(innerGuard);
+  });
+  assert.throws(innerGuard,/Browser activity ended/);
+  assert.throws(outerGuard,/stop gesture/);
+ });
+ await outer;
+ await activity.run({sessionId:'A',turnId:'replacement',signal:new AbortController().signal},async()=>{
+  assert.throws(outerGuard,/stop gesture/);
+  assert.doesNotThrow(()=>activity.guard());
+ });
+});
 test('already cancelled operations never start and idle connections have no activity scope',async()=>{
  const activity=new BrowserActivity();activity.touch(1,()=>assert.fail('idle marker'));
  await assert.rejects(activity.run({sessionId:'A',signal:AbortSignal.abort()},async()=>assert.fail('cancelled call ran')));

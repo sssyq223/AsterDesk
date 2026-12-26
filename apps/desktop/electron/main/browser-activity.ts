@@ -29,6 +29,15 @@ export class BrowserActivity {
     finally { scope.end(); }
   }
 
+  /** Capture the original operation; a later scope cannot revive a stopped gesture. */
+  guard(): () => void {
+    const scope = this.context.getStore();
+    return () => {
+      scope?.signal.throwIfAborted();
+      if (scope?.ended) throw new Error("Browser activity ended");
+    };
+  }
+
   touch(id: number, changed: (active: boolean) => void): void {
     const scope = this.context.getStore();
     if (!scope || scope.ended || scope.guests.has(id)) return;

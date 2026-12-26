@@ -425,7 +425,7 @@ export class BrowserHost {
 
   async automation(input: unknown, sessionId?: string): Promise<unknown> {
     const wc = this.requireWebContents(sessionId);
-    return this.controller(wc).automation(wc, input);
+    return this.controller(wc).automation(wc, input, this.activity.guard());
   }
 
   /** Validate the tool's local input before it announces a renderer tab.
