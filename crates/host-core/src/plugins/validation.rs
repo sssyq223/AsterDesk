@@ -25,6 +25,14 @@ pub(super) fn validate_contributions_with(
         bail!("PLUGIN_INVALID: contributes must be an object");
     };
 
+    if let Some(model_context) = map.get("modelContext") {
+        if model_context.as_bool().is_none() {
+            bail!("PLUGIN_INVALID: contributes.modelContext must be a boolean");
+        }
+        if model_context.as_bool() == Some(true) {
+            require_permission(manifest, "agent.modelContext", "contributes.modelContext")?;
+        }
+    }
     ui_slots::validate(map)?;
     context_cards::validate(map, manifest)?;
     composer_transforms::validate(map, manifest)?;

@@ -610,8 +610,32 @@ async function handleComposerTransform(callId, payload) {
   }
 }
 
+// Separate admission and cancellation from context-card hooks.
+const modelContextControllers = new Map();
+let unsettledModelContext = 0;
+async function handleModelContext(callId, payload) {
+  const handler = pluginModule?.onModelContext;
+  if (typeof callId !== "string" || typeof handler !== "function") return null;
+  if (modelContextControllers.size >= 8 || unsettledModelContext >= 16) return null;
+  const controller = new AbortController();
+  modelContextControllers.set(callId, controller);
+  unsettledModelContext++;
+  try {
+    const answer = await handler(payload, {signal: controller.signal});
+    if (controller.signal.aborted || !modelContextControllers.has(callId) || !answer ||
+        typeof answer !== "object" || Array.isArray(answer) || Object.keys(answer).length !== 1 ||
+        typeof answer.text !== "string" || Buffer.byteLength(answer.text, "utf8") > 4096) return null;
+    return {text: answer.text};
+  } finally {
+    modelContextControllers.delete(callId);
+    unsettledModelContext--;
+  }
+}
+
 async function handleParentCall(method, payload, invocationId, callId) {
   switch (method) {
+    case "modelContext":
+      return handleModelContext(callId, payload);
     case "composer.transform":
       return handleComposerTransform(callId, payload);
     case "contextCards.items":
@@ -733,7 +757,11 @@ onHostMessage((message) => {
   }
   if (message.t === "cancel") {
     if (typeof message.callId === "string" && message.callId === activeTransform) activeTransform = undefined;
-    else if (typeof message.callId === "string") cancelCardCall(message.callId);
+    else if (typeof message.callId === "string") {
+      modelContextControllers.get(message.callId)?.abort();
+      modelContextControllers.delete(message.callId);
+      cancelCardCall(message.callId);
+    }
     else cancelInvocation(message.invocationId, String(message.reason ?? ""));
     return;
   }

@@ -2347,6 +2347,7 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
       "agent.tool.register": "에이전트 도구 추가",
       "agent.prompt.inject": "에이전트 지침 조정",
       "agent.complete": "모델로 일회성 완성 실행",
+      "agent.modelContext": "모델 요청에 컨텍스트 추가",
       "agent.extension": "에이전트 안에서 코드 실행",
       "provider.register": "모델 목록에 프로바이더 추가",
       "desktop.control": "데스크톱 제어",
@@ -2403,6 +2404,7 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
       "agent.prompt.inject": "AI 에이전트에 전송되는 지침을 변경할 수 있습니다.",
       "agent.complete":
         "모델 할당량을 사용해 일회성 완성을 실행할 수 있습니다. 플러그인은 API 키를 받지 않습니다.",
+      "agent.modelContext": "관리되는 각 턴에서 모델이 보는 최신 메시지 사본에 짧은 신뢰할 수 없는 텍스트를 추가할 수 있습니다. 세션, 턴 및 선택적 모델 식별자만 받으며 대화, 초안, 파일 또는 시스템 지시문은 받지 않습니다. 각 훅은 250 ms 및 4,096 UTF-8 바이트로 제한됩니다.",
       "agent.extension": "ExtensionAPI 모듈을 에이전트 프로세스 안에서 에이전트 자체 도구와 같은 권한으로 실행합니다. 신뢰하는 코드만 켜세요.",
       "provider.register":
         "이 플러그인이 정의한 프로바이더를 설정의 프로바이더 목록에 추가합니다. 플러그인은 엔드포인트와 모델을 제공하며, API 키는 AsterDesk에 남습니다.",

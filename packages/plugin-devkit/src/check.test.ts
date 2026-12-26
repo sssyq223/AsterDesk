@@ -245,6 +245,27 @@ describe("check", () => {
     expect(unused).not.toContain("session.delete.all");
   });
 
+  it("treats agent.modelContext as an independent high-risk grant", async () => {
+    expect(HIGH_RISK_PERMISSIONS).toContain("agent.modelContext");
+    const dir = join(await tempDir(), "model-context");
+    await scaffold({ dir, template: "panel-basic" });
+    await editManifest(dir, (m) => {
+      m.permissions = [...(m.permissions ?? []), "agent.modelContext"];
+      m.contributes = { ...(m.contributes ?? {}), modelContext: true };
+    });
+    const unused = await check(dir);
+    expect(unused.warnings.find((w) => w.code === "permission.high-risk")?.message).toContain(
+      "agent.modelContext",
+    );
+    expect(unused.warnings.some((w) => w.code === "permission.unused" && w.message.includes("agent.modelContext"))).toBe(true);
+
+    await writeFile(join(dir, "main.js"), "export function onModelContext(input, { signal }) {}\n");
+    const used = await check(dir);
+    expect(used.warnings.find((w) => w.code === "permission.high-risk")?.message).toContain(
+      "agent.modelContext",
+    );
+    expect(used.warnings.some((w) => w.code === "permission.unused" && w.message.includes("agent.modelContext"))).toBe(false);
+  });
   it("treats background audio and websocket access as high risk", () => {
     for (const permission of [
       "net.fetch",

@@ -250,3 +250,13 @@ visible workspace for a panel call (ADR 0266).
    interrupted past 50 removals in a rolling minute
 8. A plugin declaring only the legacy `fs.*.workspace` names loses write and
    delete reach, and the Plugins page says so
+
+### Per-turn model context
+
+| Permission | Risk | API surface | Approval |
+| --- | --- | --- | --- |
+| `agent.modelContext` | high | `contributes.modelContext` + process `onModelContext` | Explicit install/development/update approval, never inherited |
+
+Only identifiers and optional model metadata enter the hook. Text is bounded,
+marked untrusted, scoped to one managed desktop turn and rechecked on each
+request. No history, draft, project path, system prompt or subagent is exposed.

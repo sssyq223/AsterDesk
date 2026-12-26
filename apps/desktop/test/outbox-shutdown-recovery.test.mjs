@@ -68,6 +68,7 @@ async function fixture(t, { blocked = false, active = false, renameFailure = fal
     userMcp: disposal("userMcp.dispose", "disposeAll"), mcpOAuth: disposal("oauth.dispose", "disposeAll"),
     wallpaperEngine: disposal("wallpaper.dispose", "dispose"), browserPane: disposal("browser.dispose", "dispose"),
     pluginViews: disposal("views.dispose", "dispose"),
+    pluginModelContext: disposal("modelContext.dispose", "dispose"),
     updater: { dispose() { calls.push("updater.dispose"); }, isInstallingUpdate: () => false },
     logger: { app: (...row) => logs.push(row) }, confirmQuitDialog: async () => true,
   });
@@ -75,7 +76,7 @@ async function fixture(t, { blocked = false, active = false, renameFailure = fal
     quit: () => handlers.get("before-quit")({ preventDefault() { calls.push("quit.prevent"); } }),
   };
 }
-const cleanup = ["host.dispose", "mcp.stop", "panels.close", "updater.dispose", "plugins.dispose", "wallpaper.dispose", "userMcp.dispose", "oauth.dispose", "browser.dispose", "views.dispose", "inflight.dispose", "sidecar.dispose", "app.quit"];
+const cleanup = ["host.dispose", "mcp.stop", "panels.close", "updater.dispose", "modelContext.dispose", "plugins.dispose", "wallpaper.dispose", "userMcp.dispose", "oauth.dispose", "browser.dispose", "views.dispose", "inflight.dispose", "sidecar.dispose", "app.quit"];
 
 for (const active of [false, true]) {
   test(`real shutdown completes cleanup in order with recovery blocked and ${active ? "running" : "no running"} turns`, async (t) => {

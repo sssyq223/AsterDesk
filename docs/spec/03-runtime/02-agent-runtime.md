@@ -2291,3 +2291,23 @@ Finalization is idempotent per session/checkpoint, including replay after manual
 edits. Every new major regenerates all chapters from eligible records; manual
 prose remains intact in earlier versions, never pinned over future extraction.
 See [ADR 0307](../../adr/0307-personal-profile-document-versions.md).
+
+### Per-request plugin context isolation
+
+For explicitly enabled managed local desktop sessions, each actual provider
+request (including transport retries and tool continuations) reads the Main-owned
+per-turn snapshot through `plugins.modelContext.read`. The sidecar is bound to
+its own session. Context collection is limited to eight process plugins with
+250 ms and 4,096 UTF-8 bytes each; failed or unavailable reads add nothing.
+
+Only a temporary copy of the last user message receives identity-marked,
+JSON-quoted untrusted reference text. Oversized supplemental context is dropped
+rather than forcing a request over the model window. System prompts, durable
+history and emitted transcript events are unchanged. The host freezes the first
+result and rechecks authority on every request; revoked entries cannot revive.
+
+Prediction caching is invalidated when providers are active, so it cannot bypass
+revocation checks. Without providers, ordinary prediction remains available.
+Assistant coordination, delegated runtimes, standalone completions, native Pi
+and compaction use their existing paths without plugin context. This release
+does not persist or replay context across turns.

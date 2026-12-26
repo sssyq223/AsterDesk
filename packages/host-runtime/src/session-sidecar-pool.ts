@@ -77,6 +77,9 @@ export class SessionSidecarPool {
   setProjectInstructionResolver(resolve: ProjectInstructionResolver): void {
     this.bind("instructions", (s) => s.setProjectInstructionResolver(resolve));
   }
+  setPluginModelContextReader(read: (params: Record<string, unknown>) => Promise<unknown>): void {
+    this.bind("model-context", s => s.setPluginModelContextReader(read));
+  }
   setSystemProxyResolver(resolve: (url: string) => Promise<string>): void {
     this.bind("system-proxy", (s) => s.setSystemProxyResolver(resolve));
   }

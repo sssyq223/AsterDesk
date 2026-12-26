@@ -2347,6 +2347,7 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       "agent.tool.register": "Ajan için araç ekle",
       "agent.prompt.inject": "Ajan yönergelerini ayarla",
       "agent.complete": "Modellerinizle tek seferlik tamamlatma çalıştır",
+      "agent.modelContext": "Model isteklerine bağlam ekle",
       "agent.extension": "Ajanın içinde kod çalıştır",
       "provider.register": "Model listesine servis ekle",
       "desktop.control": "Masaüstünü kontrol et",
@@ -2403,6 +2404,7 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       "agent.prompt.inject": "AI ajanına gönderilen yönergeleri değiştirebilir.",
       "agent.complete":
         "Model kotanızı tek seferlik bir tamamlatma için harcayabilir. Eklenti API anahtarlarınızı almaz.",
+      "agent.modelContext": "Yönetilen her turda modelin gördüğü son mesaj kopyasına kısa, güvenilmez metin ekleyebilir. Yalnızca oturum, tur ve isteğe bağlı model kimliklerini alır; konuşmaları, taslakları, dosyaları veya sistem yönergelerini almaz. Her kanca 250 ms ve 4.096 UTF-8 bayt ile sınırlıdır.",
       "agent.extension": "ExtensionAPI modüllerini ajan sürecinde, ajanın kendi araçlarıyla aynı erişimle çalıştırır. Yalnızca güvendiğiniz kodu etkinleştirin.",
       "provider.register":
         "Bu eklentinin tanımladığı servisleri Ayarlar’daki servis listesine ekler. Uç noktayı ve modelleri eklenti sağlar; API anahtarınız AsterDesk’ta kalır.",

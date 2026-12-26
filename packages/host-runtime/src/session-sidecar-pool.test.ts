@@ -484,3 +484,25 @@ describe("task progress activation across session workers", () => {
     expect(restored.activation).toEqual({ enabled: true });
   });
 });
+
+
+it("reads plugin context only for the bound managed session, never control or native sessions", async () => {
+  const { pool, snapshot } = fixture();
+  const reader = vi.fn(async () => ({ contributions: [{pluginId: "local.test", text: "private context"}], hasProviders: true }));
+  await snapshot("A");
+  pool.setPluginModelContextReader(reader);
+  const proxy = (worker: string | undefined, target: string) => pool.call<{result?: unknown; error?: unknown}>("test.proxy", {
+    ...(worker ? { sessionId: worker } : {}), request: { method: "plugins.modelContext.read", params: {sessionId: target, turnId: "turn"} },
+  });
+  for (const worker of ["A", "B"]) {
+    await snapshot(worker);
+    expect(await proxy(worker, worker)).toMatchObject({ result: {contributions:[{pluginId:"local.test",text:"private context"}]} });
+    expect((await proxy(worker, "other")).error).toBeDefined();
+  }
+  await snapshot();
+  expect((await proxy(undefined, "A")).error).toBeDefined();
+  await snapshot("native-pi:1");
+  expect((await proxy("native-pi:1", "native-pi:1")).error).toBeDefined();
+  expect(reader).toHaveBeenCalledTimes(2);
+  pool.dispose();
+});

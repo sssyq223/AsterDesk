@@ -78,6 +78,7 @@ const HOST_PROXY_ALLOWED = new Set([
   "plans.abort",
   "project.instructions.resolve",
   "project.instructions.cancel",
+  "plugins.modelContext.read",
   "provider.resolveAuth",
   "network.resolveProxy",
   "provider.resolveSubagentModel",
@@ -173,6 +174,7 @@ export class AgentSidecar {
   private projectInstructionRoots = new Map<string, { projectPath?: string }>();
   private instructionRequests = new Map<string, Map<string | symbol, AbortController>>();
   private systemProxyResolver?: (url: string) => Promise<string>;
+  private pluginModelContextReader?: (params: Record<string, unknown>) => Promise<unknown>;
   private vendorAuthResolver: VendorAuthResolver | null = null;
   private trustedExtensionBridge: TrustedExtensionSidecarBridge | null = null;
   // Vendor-account rows this session was launched with. The sidecar can only
@@ -324,6 +326,10 @@ export class AgentSidecar {
 
   setLocalTool(name: string, handler: LocalToolHandler): void {
     this.localTools.set(name, handler);
+  }
+
+  setPluginModelContextReader(read: (params: Record<string, unknown>) => Promise<unknown>): void {
+    this.pluginModelContextReader = read;
   }
 
   setProjectInstructionResolver(resolver: ProjectInstructionResolver): void {
@@ -573,6 +579,15 @@ export class AgentSidecar {
               code: -32000, data: { errorCode: "PERMISSION_DENIED" },
             });
           }
+        }
+        if (method === "plugins.modelContext.read") {
+          if (!this.pluginModelContextReader || typeof this.sessionId !== "string" ||
+              !this.sessionId || this.sessionId.startsWith("native-pi:") || params.sessionId !== this.sessionId) {
+            throw Object.assign(new Error("Model context requires a bound local session"), { code: -32602 });
+          }
+          const result = await this.pluginModelContextReader(params);
+          this.writeToChild(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\n");
+          return;
         }
         if (method === "project.instructions.cancel") {
           if (typeof params.sessionId !== "string" || typeof params.requestId !== "string") {

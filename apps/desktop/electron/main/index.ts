@@ -408,6 +408,7 @@ const wallpaperEngine = new WallpaperEngineService(() => {
   sendToRenderer(IPC.event.pluginChanged, { reason: "wallpaper" });
 });
 const pluginServices = createPluginServices({
+  isTurnDispatchable: (id, turn) => activeTurns.get(id) === turn && !state.quitting,
   sessionWrites: { outbox: persistenceOutbox, acquire: id => acquireSessionOperation(id), busy: id => isSessionBusy(id) },
   dataDir, getSidecar: () => state.sidecar,
   logger,
@@ -916,6 +917,7 @@ const eventPersistence = createEventPersistence({
 const { persistAgentEvent } = eventPersistence;
 
 const sidecarRuntime = createSidecarRuntime({
+  readPluginModelContext: pluginServices.readPluginModelContext,
   speech,
   assistantReminder: (sessionId, toolCallId, args) => assistantController.reminder(sessionId, toolCallId, args),
   assistantManagementStatus: (sessionId, lookup) => assistantController.managementStatus(sessionId, lookup),
@@ -1223,6 +1225,7 @@ registerShutdownHandlers({
   mcpOAuth,
   browserPane,
   composerSuggestion: pluginServices.composerSuggestion,
+  pluginModelContext: pluginServices.pluginModelContext,
   pluginViews,
   updater,
   logger,

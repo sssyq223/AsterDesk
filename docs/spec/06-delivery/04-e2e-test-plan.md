@@ -18894,3 +18894,31 @@ This scenario requires a dedicated test provider and microphone-capable environm
 - Automated coverage: sidebar-session-selection.test.mjs, assistant-controller.test.mjs
   and assistant-restart-controller.test.mjs. All fixtures are isolated and use
   synthetic Host/model edges rather than the user's running instance or paid APIs.
+
+### Plugin per-turn model context
+
+- Load a real process plugin declaring `modelContext: true`, without its grant:
+  no hook is called. Grant only `agent.modelContext` and send a managed turn:
+  the first provider request contains the marked text; durable history does not.
+- Hook inputs contain only session ID, turn ID and optional model key. No draft,
+  message text, paths, system prompt or implicit observation grant is supplied.
+- Concurrent first requests invoke each plugin once. Tool steps, retries and
+  model changes reuse the frozen value. Eight-plugin, 250 ms and 4,096-byte
+  limits ignore invalid, failed and late results without failing the turn.
+- Revoke permission, change scope, unload or replace the process during the turn:
+  later requests exclude its text, including after re-enabling. A subsequent
+  turn may collect anew. Stopping a turn aborts pending reads.
+- A sidecar cannot read another session's snapshot. Control workers, native Pi,
+  standalone completions, compaction and subagents never receive contributions.
+
+Lower-level gates: desktop `plugin-model-context.test.mjs`, host-runtime
+`session-sidecar-pool.test.ts` and agent-runtime model-context request tests.
+
+### Process-to-model context user path gate
+
+`apps/desktop/test/plugin-model-context-flow.test.mjs` loads a real isolated
+process, uses a managed runtime public prompt, and observes the mocked external
+model boundary. It verifies explicit authorization, frozen hook output,
+non-persistence and revocation without reactivation in the same turn. The
+separate sidecar-pool contract gate verifies cross-session/control/native
+rejection. No paid model or running user Desktop is used by these gates.

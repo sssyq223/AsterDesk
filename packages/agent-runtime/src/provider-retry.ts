@@ -395,7 +395,7 @@ function setupErrorMessage(
 
 type StreamFactory = (
   options: SimpleStreamOptions,
-) => AssistantMessageEventStream;
+) => AssistantMessageEventStream | Promise<AssistantMessageEventStream>;
 
 /**
  * pi-ai returns setup failures as an error event rather than throwing. This
@@ -427,11 +427,12 @@ export function createProviderRetryStream(
       requestAttempt += 1;
       const attemptAbort = new AbortController();
       const attemptSignal = combineAbortSignals(options.signal, attemptAbort.signal);
-      const rawInner = createStream({
+      const prepared = createStream({
         ...(limitRepairTried ? withoutDerivedOutputLimit(options) : options),
         maxRetries: 0,
         signal: attemptSignal,
       });
+      const rawInner = prepared instanceof Promise ? await prepared : prepared;
       const inner = withStreamIdleTimeout(
         rawInner,
         model,

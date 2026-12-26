@@ -26,6 +26,7 @@ import type { FinishTurn } from "./plans";
 
 export type SidecarRuntimeDependencies = {
   speech: SpeechService;
+  readPluginModelContext: (params: Record<string, unknown>) => Promise<unknown>;
   assistantReminder?: (sessionId: string, toolCallId: string, args: unknown) => Promise<unknown>;
   assistantManagementStatus?: (sessionId: string, lookup?: unknown) => Promise<unknown>;
   assistantProposeTask: (sessionId: string, toolCallId: string, args: any) => Promise<unknown>;
@@ -67,6 +68,7 @@ export type SidecarRuntimeDependencies = {
 
 export function createSidecarRuntime({
   speech,
+  readPluginModelContext,
   assistantReminder,
   assistantManagementStatus,
   assistantProposeTask,
@@ -620,6 +622,8 @@ export function createSidecarRuntime({
       sendToRenderer(IPC.event.pluginChanged,{ reason: "scaffold" });
     },
   });
+  s.setPluginModelContextReader(params => runtimeState.sidecar === s && !isQuitting()
+      ? readPluginModelContext(params) : Promise.resolve({ contributions: [], hasProviders: true }));
   s.setSystemProxyResolver(resolveSystemProxy);
   runtimeState.sidecar = s;
   if (runtimeState.host) s.setHost(runtimeState.host);

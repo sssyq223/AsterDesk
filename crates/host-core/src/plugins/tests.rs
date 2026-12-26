@@ -679,6 +679,7 @@ fn read_manifest_err(root: &Path) -> String {
 #[test]
 fn plugin_session_high_risk_permissions_require_separate_explicit_grants() {
     for permission in [
+        "agent.modelContext",
         "session.autoTitle",
         "session.artifacts.read",
         "session.artifacts.preview",
@@ -755,6 +756,7 @@ fn plugin_session_review_preserves_legacy_installs_and_marketplace_grants() {
             "session.update.all".into(),
             "session.delete.all".into(),
             "projects.read".into(),
+            "agent.modelContext".into(),
             "session.autoTitle".into(),
             "session.artifacts.read".into(),
             "session.artifacts.preview".into(),
@@ -799,6 +801,15 @@ fn plugin_session_auto_title_legacy_rows_need_separate_approval() {
     assert_legacy_grant_needs_approval(
         "session.autoTitle",
         "sessionAutoTitleApproved",
+        "projects.read",
+    );
+}
+
+#[test]
+fn plugin_model_context_legacy_rows_need_separate_approval() {
+    assert_legacy_grant_needs_approval(
+        "agent.modelContext",
+        "agentModelContextApproved",
         "projects.read",
     );
 }
@@ -864,11 +875,66 @@ fn plugin_session_auto_title_update_requires_individual_review() {
 }
 
 #[test]
+fn plugin_model_context_update_requires_individual_review() {
+    assert_update_requires_individual_review("agent.modelContext");
+}
+
+#[test]
 fn plugin_session_artifacts_updates_require_individual_review() {
     assert_update_requires_individual_review("session.artifacts.read");
     assert_update_requires_individual_review("session.artifacts.preview");
 }
 
+#[test]
+fn plugin_model_context_manifest_contribution_requires_explicit_grant() {
+    let dir = tempdir().unwrap();
+    let mut manager = identity_manager(dir.path());
+    let root = dir.path().join("package");
+    write_plugin(
+        &root,
+        capability_manifest(
+            json!({ "modelContext": true }),
+            json!(["agent.modelContext"]),
+        ),
+        &[],
+    );
+    let denied = manager
+        .install_from_path(&root.to_string_lossy(), InstallOptions::default())
+        .unwrap_err();
+    assert!(denied.to_string().starts_with("PLUGIN_PERMISSION_DENIED"));
+    let approved = manager
+        .install_from_path(
+            &root.to_string_lossy(),
+            InstallOptions {
+                expected_plugin_id: Some("demo.caps".into()),
+                expected_version: Some("0.1.0".into()),
+                granted_permissions: Some(vec!["agent.modelContext".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(approved.plugin.permissions, ["agent.modelContext"]);
+}
+
+#[test]
+fn plugin_model_context_contribution_rejects_wrong_types_and_missing_grant() {
+    for (contributes, permissions) in [
+        (json!("true"), json!(["agent.modelContext"])),
+        (
+            json!({ "modelContext": "true" }),
+            json!(["agent.modelContext"]),
+        ),
+        (json!({ "modelContext": 1 }), json!(["agent.modelContext"])),
+        (json!({ "modelContext": true }), json!([])),
+        (json!({ "modelContext": true }), json!(["projects.read"])),
+    ] {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("package");
+        write_plugin(&root, capability_manifest(contributes, permissions), &[]);
+        let err = read_manifest_err(&root);
+        assert!(err.starts_with("PLUGIN_INVALID"), "unexpected: {err}");
+    }
+}
 fn assert_update_requires_individual_review(permission: &str) {
     let _guard = lock_market_env();
     let dir = tempdir().unwrap();

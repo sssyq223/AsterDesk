@@ -2605,6 +2605,7 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       "agent.tool.register": "Add tools for the agent",
       "agent.prompt.inject": "Adjust agent instructions",
       "agent.complete": "Run a one-shot completion with your models",
+      "agent.modelContext": "Contribute context to model requests",
       "agent.extension": "Run code inside the agent",
       "provider.register": "Add providers to the model list",
       "desktop.control": "Control the desktop",
@@ -2662,6 +2663,7 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       "agent.prompt.inject": "Can change instructions sent to the AI agent.",
       "agent.complete":
         "Can spend your model quota on a one-shot completion. The plugin never receives your API keys.",
+      "agent.modelContext": "Can add short untrusted text to the model's copy of your latest message in each managed turn. Receives only session, turn and optional model identifiers; never your conversation, draft, files or system instructions. Each hook is capped at 250 ms and 4,096 UTF-8 bytes.",
       "agent.extension": "Runs ExtensionAPI modules inside the agent process with the same access as the agent's own tools. Enable only code you trust.",
       "provider.register":
         "Adds the providers this plugin defines to Settings' provider list. The plugin supplies the endpoint and models; your API key stays in AsterDesk.",

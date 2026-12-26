@@ -1,5 +1,6 @@
 use super::*;
 
+pub(super) const AGENT_MODEL_CONTEXT: &str = "agent.modelContext";
 pub(super) const PROJECTS_READ: &str = "projects.read";
 pub(super) const SESSION_AUTO_TITLE: &str = "session.autoTitle";
 pub(super) const SESSION_ARTIFACTS_READ: &str = "session.artifacts.read";
@@ -9,7 +10,8 @@ pub(super) const SESSION_ARTIFACTS_PREVIEW: &str = "session.artifacts.preview";
 pub(super) fn requires_explicit_grant(permission: &str) -> bool {
     matches!(
         permission,
-        PROJECTS_READ
+        AGENT_MODEL_CONTEXT
+            | PROJECTS_READ
             | SESSION_AUTO_TITLE
             | SESSION_ARTIFACTS_READ
             | SESSION_ARTIFACTS_PREVIEW

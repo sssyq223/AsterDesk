@@ -1790,3 +1790,29 @@ Contain letterboxes with the dominant perimeter color sampled from the current
 preview, falling back to the active theme surface; it does not add blurred
 duplicate side imagery. Card titles reserve two lines even when the title uses
 one, so every card in a grid row has the same height.
+
+### Per-turn model context (`agent.modelContext`)
+
+With `contributes.modelContext: true` and explicit `agent.modelContext` consent,
+an enabled in-scope process plugin may export:
+
+```ts
+export async function onModelContext(
+  input: { sessionId: string; turnId: string; projectId?: string; modelKey?: string },
+  context: { signal: AbortSignal },
+): Promise<{ text: string } | void> { /* bounded, low-trust supplemental text */ }
+```
+
+The first real model request captures at most eight eligible plugins, sorted by
+ID. Each has 250 ms and 4,096 UTF-8 bytes; empty, malformed, failed and late
+answers are ignored. Project IDs are currently omitted. Hooks receive no
+messages, draft or paths. Later steps, retries and model changes reuse the same
+accepted texts, filtering revoked permission/process/activation generations on
+every request. A removed entry cannot reappear in the same turn.
+
+Marked untrusted blocks are added only to the model-side copy of the current
+turn's latest user message. History, system instructions, UI and subagents do
+not change. Standalone `agent.complete`, native Pi, assistant coordination and
+compaction requests are excluded. This permission does not imply transcript
+access, `session.observe`, `agent.complete`, or any other grant. No cross-turn
+session-context window is implemented by this interface.

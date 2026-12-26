@@ -1,4 +1,5 @@
 import { sessionObservationScope } from "../plugin-session-observation";
+import { createPluginModelContext } from "../runtime/plugin-model-context";
 import type { PluginSessionUserMessagePersisted } from "@asterdesk/plugin-sdk";
 import { createVisibleSession } from "./visible-session";
 import { createPluginProjectLister } from "./plugin-projects";
@@ -71,6 +72,7 @@ import type { WallpaperEngineService } from "../wallpaper-engine";
 
 export type PluginServicesDependencies = {
   sessionWrites: SessionWriteCoordination;
+  isTurnDispatchable: (sessionId: string, turnId: string) => boolean;
   dataDir: string;
   logger: Logger;
   getMainWindow: () => BrowserWindow | null;
@@ -96,6 +98,7 @@ export type PluginServicesDependencies = {
 
 export function createPluginServices({
   sessionWrites,
+  isTurnDispatchable,
   dataDir,
   logger,
   getMainWindow,
@@ -361,6 +364,7 @@ export function createPluginServices({
         invalidate(sessionId, deleted) {
           composerSuggestion.invalidateSession(sessionId);
           if (!deleted) return;
+          modelContext.release(sessionId);
           sessionProjects.delete(sessionId);
           if (visibleSession.snapshot()?.sessionId === sessionId) visibleSession.set(null);
           releaseViews(sessionId);
@@ -537,6 +541,13 @@ export function createPluginServices({
    * can hold sessions on different projects, so this cannot be a single value.
    */
   const sessionProjects = new Map<string, string | null>();
+  const modelContext = createPluginModelContext({
+    isDispatchable: isTurnDispatchable,
+    projectFor: id => sessionProjects.get(id),
+    inProject: (id, project) => !!pluginScopes.get(id) && isActiveInProject({ enabled: true, scope: pluginScopes.get(id) }, project),
+    providers: inScope => plugins.modelContextProviders(inScope),
+    onFailure: pluginId => logger.app("plugin", "warn", "Plugin model context unavailable", { pluginId }),
+  });
   const emitBrowserState = (state: BrowserState) => {
     sendToRenderer(IPC.event.browserState, state);
     // Renderer stores all named tab states, but the singleton plugin chrome
@@ -556,6 +567,7 @@ export function createPluginServices({
    * guarantee for a plugin that is loading, crashed or unloaded right now.
    */
   const announceTurnEnded = (payload: TurnEndedPayload): void => {
+    modelContext.end(payload.sessionId, payload.turnId);
     try {
       plugins.broadcastEvent("session:turnEnded", [payload]);
     } catch (error) {
@@ -651,6 +663,7 @@ export function createPluginServices({
   });
   const [builtinRoot] = resolveBuiltinPluginsDirs();
   const onTurnStarted = (sessionId: string, turnId: string) => {
+    modelContext.end(sessionId);
     composerSuggestion.noteTurnStarted(sessionId, turnId);
     plugins.broadcastEvent("session:turnStarted", [{ sessionId, turnId }]);
   };
@@ -757,6 +770,8 @@ export function createPluginServices({
     logger,
   });
   return {
+    readPluginModelContext: modelContext.read,
+    pluginModelContext: { dispose: modelContext.dispose },
     bindSessionViewRelease(release: (sessionId: string) => void) { releaseViews = release; },
     visibleSession,
     composerSuggestion,

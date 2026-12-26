@@ -100,6 +100,7 @@ function testRuntimeIdentity(sessionId: string) {
 }
 
 type RuntimeParams = {
+  pluginModelContextEnabled?: boolean;
   sessionId: string;
   mode?: Mode;
   behaviorMode?: AgentBehaviorMode;
@@ -231,6 +232,7 @@ async function runtimeFor(
     });
   }
   const reusable = existing?.matches({
+    pluginModelContextEnabled: params.pluginModelContextEnabled,
     mode,
     behaviorMode: params.behaviorMode,
     provider,
@@ -293,6 +295,7 @@ async function runtimeFor(
     }
   }
   const runtime = new DesktopAgentRuntime({
+    pluginModelContextEnabled: params.pluginModelContextEnabled,
     host: hostProxy.forSession(sessionId),
     assistantCoordinator: params.assistantCoordinator === true,
     assistantHistoryRecall: params.assistantCoordinator === true && params.assistantHistoryRecall === true,

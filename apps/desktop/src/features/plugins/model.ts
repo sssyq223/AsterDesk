@@ -55,6 +55,7 @@ export const PERMISSION_RISK: Record<string, RiskTier> = {
   "fs.delete.workspace": "high",
   "agent.prompt.inject": "high",
   "agent.tool.register": "high",
+  "agent.modelContext": "high",
   "agent.complete": "high",
   "agent.extension": "high",
   "desktop.control": "high",

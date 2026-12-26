@@ -218,6 +218,7 @@ type PluginContributes = {
  commands?: PluginCommandContrib[];
  composerTransforms?: PluginComposerTransformContrib[];
  contextCards?: PluginContextCardContrib[];
+ modelContext?: boolean;
  uiSlots?: PluginUiSlot[];
  agentTools?: PluginAgentToolContrib[];
  skills?: Array<string | PluginSkillContrib>; // relative paths, or metadata overrides
@@ -417,6 +418,7 @@ type PluginPermission =
  | "session.artifacts.read"
  | "session.artifacts.preview"
  | "session.autoTitle"
+ | "agent.modelContext"
  | "session.import"
  | "session.read.all"
  | "session.read.history"
@@ -727,3 +729,12 @@ never passed through (D018).
 - A future `schemaVersion: 2` needs a migrator
 - The host should reject a too-high major version
 - Unknown optional fields may be ignored; unknown required permissions must fail
+
+### Per-turn model-context contribution
+
+`contributes.modelContext?: boolean` opts an isolated process plugin into the
+`onModelContext` hook. `true` requires an explicitly granted
+`agent.modelContext` permission; a wrong field type is invalid. The permission
+is high risk and is never inferred for older plugins or accepted silently by a
+local install, development load, or update. The declaration alone grants no
+access. See [the API](03-plugin-api.md#per-turn-model-context-agentmodelcontext).

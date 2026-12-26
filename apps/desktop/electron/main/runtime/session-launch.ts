@@ -688,6 +688,8 @@ export function createSessionLaunchRuntime({
       sidecarParams: {
         assistantCoordinator,
         assistantHistoryRecall: assistantCoordinator,
+        pluginModelContextEnabled: !!overrides.turnId && !assistantCoordinator &&
+          !sessionId.startsWith("native-pi:") && !session.source,
         assistantPersona: assistantCoordinator ? settings.assistantPersona : undefined,
         assistantTimeAwareness: assistantCoordinator && settings.assistantTimeAwareness === true,
         sessionId,

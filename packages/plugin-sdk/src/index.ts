@@ -171,6 +171,11 @@ export type PluginManifest = {
     globalShortcuts?: PluginGlobalShortcutContrib[];
     /** Up to eight whole-input launcher patterns. Requires ui.panel. */
     launcherTriggers?: PluginLauncherTriggerContrib[];
+    /**
+     * Process-only per-turn model context hook (`agent.modelContext`).
+     * `true` requires an explicit `agent.modelContext` grant.
+     */
+    modelContext?: boolean;
   };
   permissions?: string[];
   /**
@@ -1494,6 +1499,7 @@ export const PLUGIN_PERMISSIONS = [
   "agent.prompt.inject",
   "agent.complete",
   "agent.extension",
+  "agent.modelContext",
   "provider.register",
   "desktop.control",
   "models.list",
@@ -1533,6 +1539,23 @@ export const PLUGIN_PERMISSIONS = [
   "keyboard.globalShortcut",
   "net.websocket",
 ] as const;
+
+/**
+ * Process-only per-turn model context input (`agent.modelContext`).
+ * Identifiers only: never messages, drafts, system prompts or project paths.
+ */
+export type PluginModelContextInput = {
+  sessionId: string;
+  turnId: string;
+  projectId?: string;
+  modelKey?: string;
+};
+
+/** Process hook contract; renderer plugin APIs are never available here. */
+export type PluginModelContextHook = (
+  input: PluginModelContextInput,
+  context: { signal: AbortSignal },
+) => Promise<{ text: string } | void>;
 
 export type PluginPermission = (typeof PLUGIN_PERMISSIONS)[number];
 
@@ -1687,6 +1710,21 @@ export function validateManifest(raw: unknown, options: {
   ) {
     return { ok: false, error: "contributes.contextCards requires the ui.contextCards permission" };
   }
+  if (
+    m.contributes?.modelContext !== undefined &&
+    typeof m.contributes.modelContext !== "boolean"
+  ) {
+    return { ok: false, error: "contributes.modelContext must be a boolean" };
+  }
+  if (
+    m.contributes?.modelContext === true &&
+    !(Array.isArray(m.permissions) && m.permissions.includes("agent.modelContext"))
+  ) {
+    return {
+      ok: false,
+      error: "contributes.modelContext requires the agent.modelContext permission",
+    };
+  }
   const net = m.net as { domains?: unknown } | null | undefined;
   if (net !== undefined) {
     if (!net || typeof net !== "object" || Array.isArray(net)) {
@@ -1734,6 +1772,9 @@ export function validateContributions(
     return "manifest.contributes must be an object";
   }
 
+  if (contributes.modelContext !== undefined && typeof contributes.modelContext !== "boolean") {
+    return "contributes.modelContext must be a boolean";
+  }
   const settings = contributes.settings ?? [];
   const settingKeys = new Set<string>();
   const commands = contributes.commands ?? [];

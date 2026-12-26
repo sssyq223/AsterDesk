@@ -1,3 +1,4 @@
+import { pluginModelContext } from "./plugin-model-context.js";
 import { AssistantHistory } from "./assistant-history.js";
 import { AssistantToolBudget } from "./assistant-tool-budget.js";
 import { withFastModeOptions } from "./fast-mode.js";
@@ -1087,6 +1088,8 @@ export type PluginToolDef = {
 };
 
 export type AgentRuntimeOptions = {
+  /** Main-owned per-turn context, never inherited by delegates. */
+  pluginModelContextEnabled?: boolean;
   host: RuntimeHost;
   sessionId: string;
   mode: Mode;
@@ -1158,6 +1161,7 @@ export type AgentRuntimeOptions = {
 };
 
 export type RuntimeMatchConfig = {
+  pluginModelContextEnabled?: boolean;
   assistantCoordinator?: boolean;
   assistantHistoryRecall?: boolean;
   assistantPersona?: string;
@@ -1708,6 +1712,8 @@ function estimateVisibleResponseOutputTokens(
 export class DesktopAgentRuntime {
   private agent: Agent;
   private models: Models;
+  private readonly pluginModelContextEnabled: boolean;
+  private pluginModelContextActive = false;
   private model: Model<Api>;
   private turnId?: string;
   private hostTurnId?: string;
@@ -2095,6 +2101,7 @@ export class DesktopAgentRuntime {
     this.pluginTools = opts.pluginTools ?? [];
     this.taskProgressEnabled = opts.taskProgressEnabled === true;
     this.assistantCoordinator = opts.assistantCoordinator === true;
+    this.pluginModelContextEnabled = opts.pluginModelContextEnabled === true && !this.assistantCoordinator && !opts.sessionId.startsWith("native-pi:");
     if (this.assistantCoordinator) this.assistantToolBudget = new AssistantToolBudget();
     if (this.assistantCoordinator && opts.assistantHistoryRecall === true) this.assistantHistory = new AssistantHistory();
     this.pluginSkills = this.assistantCoordinator ? [] : opts.pluginSkills ?? [];
@@ -2282,10 +2289,21 @@ export class DesktopAgentRuntime {
           m,
           projected,
           hookedOptions,
-          (retryOptions) =>
-            this.thinkingLevel === "omit"
-              ? this.models.stream(omitThinkingModel(m), projected, retryOptions)
-              : this.models.streamSimple(m, projected, retryOptions),
+          (retryOptions) => {
+            const start = (input: typeof projected) => {
+              retryOptions.signal?.throwIfAborted();
+              return this.thinkingLevel === "omit"
+                ? this.models.stream(omitThinkingModel(m), input, retryOptions)
+                : this.models.streamSimple(m, input, retryOptions);
+            };
+            const turnId = this.turnId;
+            if (!this.pluginModelContextEnabled || !turnId) return start(projected);
+            return pluginModelContext(this.host, {sessionId: this.sessionId, turnId,
+              modelKey: `${this.provider.id}/${m.id}`}, projected, m, retryOptions.signal, active => {
+                this.pluginModelContextActive = active;
+                if (active) this.prediction.invalidate();
+              }).then(start);
+          },
           {
             toolCallIdentity: this.toolCallIdentity,
             claim: (error, phase) => this.claimProviderRetry(error, phase),
@@ -2698,6 +2716,7 @@ export class DesktopAgentRuntime {
 
   /** True when this runtime can be reused for a prompt with the given config. */
   matches(config: RuntimeMatchConfig): boolean {
+    if (this.pluginModelContextEnabled !== (config.pluginModelContextEnabled === true && config.assistantCoordinator !== true && !this.sessionId.startsWith("native-pi:"))) return false;
     if (this.taskProgressEnabled !== (config.taskProgressEnabled === true)) return false;
     if (this.assistantCoordinator !== (config.assistantCoordinator === true)) return false;
     if (this.assistantCoordinator && !!this.assistantHistory !== (config.assistantHistoryRecall === true)) return false;
@@ -8724,6 +8743,7 @@ export class DesktopAgentRuntime {
 
   /** A completed live turn only. Never start an Agent loop or enter the turn queue. */
   async predictNextMessage(turnId: string, prompt?: string): Promise<{ text: string }> {
+    if (this.pluginModelContextActive) return this.prediction.skip(this.sessionId, turnId, "turn_unavailable");
     if (!turnId || turnId !== this.turnId || this.disposed || this.runCancelled || this.turnHadError ||
         this.activeRun || this.agent.state.isStreaming || this.agentActivity || this.compactionInProgress ||
         this.delegationLifecycle.settlement) {

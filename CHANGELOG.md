@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Plugins may request the independent high-risk `agent.modelContext` permission
+  to contribute bounded, marked untrusted context to managed desktop turns.
+  Hooks receive identifiers only; retries reuse a revocation-aware snapshot and
+  no contribution is written to chat history or supplied to subagents.
+
 - Desktop script rows summarize tool counts and fold individual call details.
   Shell rows open directly on output; copy the original command from the header.
   Other desktop tool rows put results first and fold supplemental details and inputs.

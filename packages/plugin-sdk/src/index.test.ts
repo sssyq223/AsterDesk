@@ -736,6 +736,7 @@ describe("PLUGIN_PERMISSIONS", () => {
       "projects.read",
       "composer.suggest",
       "session.observe",
+      "agent.modelContext",
       "session.autoTitle",
       "session.artifacts.read",
       "session.artifacts.preview",
@@ -767,6 +768,36 @@ describe("PLUGIN_PERMISSIONS", () => {
   });
 });
 
+describe("contributes.modelContext", () => {
+  it("accepts true with an explicit agent.modelContext grant and false without one", () => {
+    const granted = validateManifest({
+      ...base,
+      permissions: ["agent.modelContext"],
+      contributes: { modelContext: true },
+    });
+    expect(granted.ok).toBe(true);
+    expect(granted.manifest?.contributes?.modelContext).toBe(true);
+    const declined = validateManifest({ ...base, contributes: { modelContext: false } });
+    expect(declined.ok).toBe(true);
+    expect(declined.manifest?.contributes?.modelContext).toBe(false);
+    expect(validateManifest({ ...base, permissions: ["session.observe"] }).ok).toBe(true);
+  });
+
+  it("rejects wrong types and a declaration without the explicit permission", () => {
+    for (const manifest of [
+      { ...base, contributes: { modelContext: "true" } },
+      { ...base, contributes: { modelContext: 1 } },
+      { ...base, contributes: { modelContext: true } },
+      { ...base, permissions: ["session.observe"], contributes: { modelContext: true } },
+      { ...base, permissions: ["agent.complete"], contributes: { modelContext: true } },
+    ]) {
+      expect(validateManifest(manifest).ok).toBe(false);
+    }
+    expect(validateContributions({ modelContext: "true" } as unknown as { modelContext: boolean })).toBe(
+      "contributes.modelContext must be a boolean",
+    );
+  });
+});
 describe("validateManifest net.domains", () => {
   it("accepts an omitted or well-formed allowlist", () => {
     expect(validateManifest(base).ok).toBe(true);

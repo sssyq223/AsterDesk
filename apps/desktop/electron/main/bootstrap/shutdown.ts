@@ -52,6 +52,7 @@ export type ShutdownDependencies = {
   wallpaperEngine: Pick<WallpaperEngineService, "dispose">;
   browserPane: Pick<BrowserPane, "dispose">;
   composerSuggestion?: { dispose(): void };
+  pluginModelContext?: { dispose(): void };
   pluginViews: Pick<PluginViewHost, "dispose">;
   updater: Pick<AppUpdaterController, "dispose" | "isInstallingUpdate">;
   logger: Pick<Logger, "app">;
@@ -79,6 +80,7 @@ export function registerShutdownHandlers({
   mcpOAuth,
   browserPane,
   composerSuggestion,
+  pluginModelContext,
   pluginViews,
   wallpaperEngine,
   updater,
@@ -202,6 +204,7 @@ export function registerShutdownHandlers({
       // to kill: an unannounced exit is indistinguishable from a crash, and would
       // end every quit in error logs, toasts, and restarts into a closing app.
       composerSuggestion?.dispose();
+      pluginModelContext?.dispose();
       const pluginShutdown = plugins.disposeAll();
       wallpaperEngine.dispose();
       userMcp.disposeAll();

@@ -18,6 +18,7 @@ import { fetchPluginNetwork, pluginNetCapabilities, type PluginFetchTransport } 
 import { isSessionHistoryApi, PluginSessionHistoryAccess } from "./plugin-session-history-access";
 import { explicitPluginGrants } from "./plugin-explicit-grants";
 import { scopeVersion } from "./plugin-session-access";
+import { modelContextProviders } from "./runtime/context-providers";
 import { announceArtifactsChanged, artifactChannels, artifactEvent, invokeArtifact, type ArtifactDependencies } from "./services/plugin-session-artifacts";
 import type { SessionWrite } from "./services/plugin-session-writes";
 import { autoTitleInput } from "./plugin-session-validation";
@@ -1606,6 +1607,12 @@ export class PluginRuntime {
     return { id: skill.id, name: skill.name, body: parsed.body };
   }
 
+  modelContextProviders(inScope: (pluginId: string) => boolean) {
+    return modelContextProviders(this.loaded.values(), id => this.loaded.get(id), inScope, (owner, input, signal) =>
+      this.sendToChild(owner, { t: "call", method: "modelContext", payload: input }, 250,
+        AbortSignal.any([signal, owner.hookLifetime.signal])));
+  }
+
   private assertContextCardAccess(loaded: LoadedPlugin, id: unknown): void {
     if (!loaded.ready || loaded.disposing || !loaded.child || this.loaded.get(loaded.manifest.id) !== loaded) {
       throw apiError("PERMISSION_DENIED", "Context card plugin is unavailable");
@@ -2468,7 +2475,7 @@ export class PluginRuntime {
       const cancelChild = (error: Error) => {
         try {
           if (message.method === "contextCards.items" || message.method === "contextCards.action" ||
-              message.method === "composer.transform") {
+              message.method === "composer.transform" || message.method === "modelContext") {
             // A caller's abort reason may contain private session data.
             child.postMessage({ t: "cancel", callId: id });
           } else if (typeof message.invocationId === "string") {

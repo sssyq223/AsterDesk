@@ -1,7 +1,7 @@
 use super::manifest::{validate_plugin_id, StorageIdentity};
 use super::permissions::{
-    requires_explicit_grant, PROJECTS_READ, SESSION_ARTIFACTS_PREVIEW, SESSION_ARTIFACTS_READ,
-    SESSION_AUTO_TITLE,
+    requires_explicit_grant, AGENT_MODEL_CONTEXT, PROJECTS_READ, SESSION_ARTIFACTS_PREVIEW,
+    SESSION_ARTIFACTS_READ, SESSION_AUTO_TITLE,
 };
 use super::*;
 use std::collections::BTreeSet;
@@ -60,6 +60,8 @@ fn bundled_plugin_paths(dirs: &[PathBuf]) -> Option<Vec<PathBuf>> {
 struct RegistryRow<T> {
     #[serde(flatten)]
     plugin: T,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    agent_model_context_approved: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     projects_read_approved: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -398,6 +400,7 @@ impl PluginManager {
             .into_iter()
             .map(|mut row| {
                 row.plugin.permissions.retain(|p| match p.as_str() {
+                    AGENT_MODEL_CONTEXT => row.agent_model_context_approved,
                     PROJECTS_READ => row.projects_read_approved,
                     SESSION_AUTO_TITLE => row.session_auto_title_approved,
                     SESSION_ARTIFACTS_READ => row.session_artifacts_read_approved,
@@ -434,6 +437,10 @@ impl PluginManager {
             .iter()
             .map(|plugin| RegistryRow {
                 plugin,
+                agent_model_context_approved: plugin
+                    .permissions
+                    .iter()
+                    .any(|p| p == AGENT_MODEL_CONTEXT),
                 projects_read_approved: plugin.permissions.iter().any(|p| p == PROJECTS_READ),
                 session_auto_title_approved: plugin
                     .permissions

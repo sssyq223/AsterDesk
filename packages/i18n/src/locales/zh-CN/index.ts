@@ -2585,6 +2585,7 @@ sklm: {
       "agent.tool.register": "为智能体添加工具",
       "agent.prompt.inject": "调整智能体指令",
       "agent.complete": "用你的模型发起一次补全",
+      "agent.modelContext": "为模型请求补充上下文",
       "agent.extension": "在 agent 内运行代码",
       "provider.register": "将服务添加到模型列表",
       "desktop.control": "控制桌面操作",
@@ -2635,6 +2636,7 @@ sklm: {
       "agent.tool.register": "允许 AI 调用此插件提供的额外工具。",
       "agent.prompt.inject": "可能修改发送给智能体的指令。",
       "agent.complete": "会消耗你的模型额度发起一次补全。插件拿不到 API 密钥。",
+      "agent.modelContext": "可在每次受管回合中向模型所见的最新消息副本追加简短的低信任文本。仅接收会话、回合与可选模型标识，不接收对话内容、草稿、文件或系统指令。每个钩子限 250 毫秒与 4,096 UTF-8 字节。",
       "agent.extension": "在 agent 进程内运行 ExtensionAPI 模块，拥有与 agent 自身工具相同的权限。只启用你信任的代码。",
       "provider.register": "把此插件定义的服务添加到设置的服务列表。接口地址和模型由插件提供，API 密钥则留在 AsterDesk 中。",
       "desktop.control":
