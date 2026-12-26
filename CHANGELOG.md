@@ -6,6 +6,10 @@
   enabled. Tap a suggestion or press Tab to fill the draft. Use Settings →
   Appearance to choose Aurora, Winter Glass or follow the desktop theme.
 
+- Wallpaper Engine remembers the selected wallpaper and imports local images
+  and folders. The optional Wallpaper Glass theme adds separate transparency
+  and blur controls for the sidebar and composer and requires `ui.theme`.
+
 - Plugins may request the independent high-risk `agent.modelContext` permission
   to contribute bounded, marked untrusted context to managed desktop turns.
   Hooks receive identifiers only; retries reuse a revocation-aware snapshot and

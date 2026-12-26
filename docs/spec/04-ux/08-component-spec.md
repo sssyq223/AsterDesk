@@ -4502,3 +4502,7 @@ selection. Worker/unknown IDs never become assistant destinations. Keep the
 navigation-intent and restart fences, snapshot unread IDs before opening, and
 acknowledge reports only after successful transcript load. New arrivals remain
 unread; switching elsewhere during open prevents late navigation or acknowledgement.
+
+### Wallpaper Engine selection and Wallpaper Glass
+
+Choose a non-first Workshop item, switch filters, change fit and restart. The same item must remain selected. An unavailable item falls back without losing its preference. Upload a local image and import an image folder; verify both appear in the same catalog, upload selects immediately, folder images remain selectable, and imported entries survive a restart. Select Wallpaper Glass with an active wallpaper. Verify the sidebar and composer default to the same 24% dark tint without blur. Adjust their transparency and blur independently, verify live changes, restart to check persistence and reset to defaults. Disabling the wallpaper or switching themes restores the stock surfaces.

@@ -94,7 +94,7 @@ try {
     check(reference.querySelector('.composer-chip-remove').getBoundingClientRect().width > 0,
       theme + ': pasted session title must retain its remove action');
   }
-  document.documentElement.dataset.pluginTheme = 'plugin:local.aurora-scenic:aurora';
+  document.documentElement.dataset.pluginTheme = 'plugin:local.glass-themes:aurora';
   for (const width of [460, 320]) {
     document.querySelector('.composer-shell').style.width = width + 'px';
     for (const node of [reference, anchor]) {
@@ -128,7 +128,7 @@ try {
   // A loaded but unselected plugin stylesheet must leave the default theme intact.
   delete document.documentElement.dataset.pluginTheme;
   check(JSON.stringify(before) === JSON.stringify(baseline()), 'switching away must restore the original presentation');
-  document.documentElement.dataset.pluginTheme = 'plugin:local.aurora-scenic:aurora';
+  document.documentElement.dataset.pluginTheme = 'plugin:local.glass-themes:aurora';
   flushSync(() => remove.click());
   check(!document.querySelector('.composer-image-attachment'), 'removing the image must update the attachment strip');
   check(readEditorValue(editor) === 'Continue ' + source, 'removing the image must retain the text draft');
@@ -151,7 +151,7 @@ try {
     const script = output.find(item => item.type === "chunk").code;
     const styles = output.find(item => item.type === "asset" && item.fileName.endsWith(".css"))?.source;
     assert.equal(typeof styles, "string");
-    const theme = readFileSync(join(root, "../../plugins/aurora-scenic-theme/themes/aurora.css"), "utf8");
+    const theme = readFileSync(join(root, "../../plugins/glass-themes/themes/aurora.css"), "utf8");
     const page = join(dir, "test.html");
     writeFileSync(page, `<!doctype html><html data-theme="light"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'">
