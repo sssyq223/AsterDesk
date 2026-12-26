@@ -116,6 +116,7 @@ test("full queue gives only localized limit and restores the entire composer dra
     if (id.endsWith("/image-attachments")) return { isImageReference: (reference) => reference.kind === "image" };
     if (id.endsWith("/referenced-image-cache")) return { loadReferencedImage: async () => null };
     if (id.endsWith("/stores/app-store")) return { useAppStore: { getState: f.get } };
+    if (id.endsWith("/assistant-reply-quote")) return { getAssistantReplyQuote: () => null };
     if (id.endsWith("/composer-draft-cache")) return { draftKeyForSession: (id) => id ?? "__home__" };
     return {}; // Unused enhancement/slash-command imports.
   }, exports);

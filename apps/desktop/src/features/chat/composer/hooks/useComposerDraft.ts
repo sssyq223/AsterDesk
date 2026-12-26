@@ -395,8 +395,9 @@ export function useComposerDraft({
   };
 
   useEffect(() => {
+    if (draftKeyRef.current !== draftKey || composingRef.current) return;
     captureComposerDraft(draftKey, valueRef.current, fileReferencesRef.current);
-  }, [draftKey, fileReferences, referenceSessionId]);
+  }, [draftKey, value, fileReferences, composing]);
 
   useEffect(() => {
     pruneComposerDrafts([

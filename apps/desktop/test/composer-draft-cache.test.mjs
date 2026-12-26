@@ -12,6 +12,7 @@ import {
   deleteComposerDraft,
   draftKeyForSession,
   flushScheduledHomeDraftAdopt,
+  forgetSessionDraft,
   scheduleHomeDraftAdopt,
   draftOwnerSessionId,
   pruneComposerDrafts,
@@ -26,6 +27,86 @@ const draftHook = await readComposerModule("hooks/useComposerDraft.ts");
 
 test.afterEach(() => {
   resetComposerDraftCache();
+});
+
+function mockDraftStorage(t) {
+  const rows = new Map();
+  const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const localStorage = {
+    getItem: key => rows.get(key) ?? null,
+    setItem: (key, value) => rows.set(key, value),
+    removeItem: key => rows.delete(key),
+  };
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage } });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "window", original);
+    else delete globalThis.window;
+  });
+  return { rows, localStorage };
+}
+
+test("only session text survives reload; home, chips and attachment metadata stay in memory", t => {
+  const { rows } = mockDraftStorage(t);
+  captureComposerDraft(HOME_DRAFT_KEY, "private home", []);
+  captureComposerDraft("a", "  first\n\t中文😀\ue001\ufffc ", [
+    { sessionId: "a", name: "private.png", path: "local/path", kind: "image", token: "\ue001" },
+  ]);
+  captureComposerDraft("b", "second", []);
+  assert.equal(rows.size, 2);
+  assert.equal(readComposerDraft("a").fileReferences.length, 1);
+  assert.doesNotMatch([...rows.values()].join(""), /private|local\/path|\ue001|\ufffc/);
+  pruneComposerDrafts(["b"]);
+  resetComposerDraftCache();
+  assert.deepEqual(readComposerDraft("a"), { text: "  first\n\t中文😀 ", fileReferences: [] });
+  assert.equal(readComposerDraft(HOME_DRAFT_KEY), undefined);
+  captureComposerDraft("a", "", []);
+  resetComposerDraftCache();
+  assert.equal(readComposerDraft("a"), undefined);
+  assert.equal(readComposerDraft("b").text, "second");
+  deleteComposerDraft("b");
+  assert.equal(rows.size, 0);
+});
+
+test("home adoption, failed sends and storage failure preserve the right draft", t => {
+  const { rows, localStorage } = mockDraftStorage(t);
+  captureComposerDraft(HOME_DRAFT_KEY, "new session", []);
+  adoptHomeDraftForSession("a");
+  resetComposerDraftCache();
+  assert.equal(readComposerDraft("a")?.text, "new session");
+  deleteComposerDraft("a");
+  writeComposerDraft("a", { text: "send failed", fileReferences: [] });
+  resetComposerDraftCache();
+  assert.equal(readComposerDraft("a")?.text, "send failed");
+  const warn = t.mock.method(console, "warn", () => {});
+  localStorage.setItem = () => { throw new Error("private storage failure"); };
+  captureComposerDraft("a", "new private text", []);
+  assert.equal(readComposerDraft("a").text, "new private text");
+  assert.equal(rows.size, 0, "stale text must not reappear");
+  assert.doesNotMatch(JSON.stringify(warn.mock.calls.map(call => call.arguments)), /private/);
+});
+
+test("confirmed deletion clears saved text and rejects late unmounts and failed-send restores", t => {
+  const { rows } = mockDraftStorage(t);
+  captureComposerDraft("a", "before deletion", []);
+  assert.equal(rows.size, 1);
+  forgetSessionDraft("a");
+  captureComposerDraft("a", "unmount", []);
+  writeComposerDraft("a", { text: "late send failure", fileReferences: [] });
+  resetComposerDraftCache();
+  assert.equal(readComposerDraft("a"), undefined);
+  assert.equal(rows.size, 0);
+});
+
+test("invalid and oversized saved text never enters the editor", t => {
+  const { rows } = mockDraftStorage(t);
+  captureComposerDraft("a", "text", []);
+  const [key] = rows.keys();
+  for (const text of ["a\u0000", "bad\ue001", "\ufffc", "\u2028", "x".repeat(300000)]) {
+    resetComposerDraftCache();
+    rows.set(key, text);
+    assert.equal(readComposerDraft("a"), undefined);
+    assert.equal(rows.size, 0);
+  }
 });
 
 test("draft keys isolate the home slot from a session id", () => {
