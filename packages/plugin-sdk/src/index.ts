@@ -270,6 +270,13 @@ export type PluginProjectRecord = {
   name: string;
 };
 
+/** A durable project row. Its decimal ID is not the workspace group ID. */
+export type PluginProjectInfo = {
+  projectId: string;
+  name: string;
+  primaryPath: string;
+  roots: Array<{ path: string; name: string; primary: boolean }>;
+};
 /**
  * One completed turn as a flat fact row (`usage.read`). The host serves raw
  * counters — per-turn tokens and identifiers only; no message body ever
@@ -1167,6 +1174,10 @@ export type PluginHostApi = {
   project: {
     create: (input: { path: string }) => Promise<PluginProjectRecord>;
   };
+  /** Optional on older hosts. Requires projects.read; never opens a workspace. */
+  projects?: {
+    list: () => Promise<PluginProjectInfo[]>;
+  };
   /**
    * The session's input box (`composer.suggest`). A plugin gets one
    * dismissible line into the placeholder layer of a session whose draft is
@@ -1471,6 +1482,7 @@ export const PLUGIN_PERMISSIONS = [
   "desktop.control",
   "models.list",
   "project.create",
+  "projects.read",
   "session.read",
   "session.import",
   "composer.suggest",

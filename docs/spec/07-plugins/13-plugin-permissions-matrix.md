@@ -42,6 +42,7 @@ Provide a permission–capability–risk–default-policy reference table for re
 | `keyboard.globalShortcut` | medium | `pi.keyboard.registerGlobalShortcut`, `unregisterGlobalShortcut`, `listGlobalShortcuts`; `contributes.globalShortcuts` | Confirm at install | Host owns Electron `globalShortcut`; a shortcut only runs the plugin's own command; conflicts are refused (`SHORTCUT_CONFLICT` / `SHORTCUT_UNAVAILABLE` / `INVALID_ACCELERATOR` / `LIMIT_EXCEEDED`, max 8 per plugin); released on unload/disable/crash |
 | `models.list` | medium | `pi.models.list` | Confirm at install | Ready provider/model rows only; no secrets |
 | `project.create` | high | `pi.project.create` and explicit `projectId` on session import | Confirm at install | Creates or reuses a durable project row without activating the workspace; imported sessions remain unbound unless the id is supplied |
+| `projects.read` | high | `pi.projects.list()` and `projects.list` panel channel | Explicit consent | Only in-scope project names, IDs and root paths; no filesystem access, activation, creation or session rights |
 | `session.read` | high | `pi.session.getLlmContext` | Confirm at install | In-flight tool session only; compaction-aware projection (D019 / D336) |
 | `session.import` | high | `pi.session.import`, `pi.session.importBatch` | Confirm at install | Imports only into the calling plugin's declared session sources; bounded and rate-limited |
 | `session.observe` | medium | `session:turnStarted`, `session:userMessagePersisted` | Confirm at install | In-scope identifiers only, process only; no history, message text, or mutation rights. |
@@ -176,6 +177,7 @@ so "Modify the files it lists" is followed by the list.
 | `bus.subscribe` | Receive messages from other plugins | 接收其他插件的消息 |
 | `browser.cdp` | Control the work-panel browser | 控制工作面板浏览器 |
 | `models.list` | List authenticated models | 列出已登录的模型 |
+| `projects.read` | List in-scope projects and folder paths | |
 | `session.read` | Read the current conversation sent to the model | 读取当前发给模型的对话 |
 | `session.import` | Import bounded session history into your declared sources | 导入受限的会话历史到已声明的数据源 |
 | `session.observe` | Observe session activity | 监听会话活动 |

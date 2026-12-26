@@ -14172,6 +14172,18 @@ are withdrawn with ADR 0165.
 - **Milestone**: M6+
 - **Status**: Unit/source-contract-covered; full UI journey Draft (run only in a capable environment when this surface changes)
 
+#### E2E-plugin-project-list: Scoped project discovery
+
+- **Setup**: In an isolated profile, create two projects. Add an out-of-scope
+  secondary root to the first. Keep the workspace closed.
+- **Steps**: Deny `projects.read` to a test plugin and verify denial in its
+  process and panel. Approve it for the first project only, restart, and list
+  again. Broaden to global activation; change scope during a pending read.
+- **Expected**: No unauthorized project or secondary path, no stale results,
+  no workspace switch. The primary root is first and the project ID matches
+  the durable row, not the group. Revoking access survives restart.
+- **Coverage**: `plugin-project-list.test.mjs`, `plugin-local-session-install.test.mjs`,
+  `plugin-settings-browser.test.mjs` and Host registry tests. See [project discovery](../07-plugins/03-plugin-api.md#project-discovery).
 #### E2E-262: Independently authorize plugin history, updates and deletion
 
 - **Preconditions**: Use an isolated profile, a disposable process plugin and a

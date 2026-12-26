@@ -20,6 +20,7 @@ Each ADR includes:
 
 | ID | Title | Status |
 |---|---|---|
+| plugin-project-list | [Scope plugin project discovery to explicitly approved roots](plugin-project-list.md) | Accepted |
 | plugin-session-history | [Independent grants for plugin session history and edits](plugin-session-history.md) | Accepted |
 | plugin-launcher-triggers | [One-shot input for plugin panels from the global launcher](plugin-launcher-triggers.md) | Accepted |
 | plugin-transcript-selection-views | [Docked views can accept transcript selections](plugin-transcript-selection-views.md) | Accepted |

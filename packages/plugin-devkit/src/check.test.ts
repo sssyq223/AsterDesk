@@ -182,6 +182,19 @@ describe("check", () => {
     });
   });
 
+  it("flags project discovery separately from project creation", async () => {
+    const dir = join(await tempDir(), "projects");
+    await scaffold({ dir, template: "panel-basic" });
+    await editManifest(dir, m => { m.permissions = [...(m.permissions ?? []), "projects.read"]; });
+    const warnings = async (source: string) => {
+      await writeFile(join(dir, "main.js"), source);
+      return (await check(dir)).warnings.filter(w => w.message.includes("projects.read")).map(w => w.code);
+    };
+    expect(await warnings("pi.project.create({path: '/x'});")).toContain("permission.unused");
+    const used = await warnings("pi.projects.list();");
+    expect(used).toContain("permission.high-risk");
+    expect(used).not.toContain("permission.unused");
+  });
   it("reports independent high-risk history grants and never mistakes getActive for history", async () => {
     const dir = join(await tempDir(), "history");
     await scaffold({ dir, template: "panel-basic" });

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Plugins can request `projects.read` to list project names, IDs and folder
+  paths within their activation scope without opening a workspace. Existing
+  permissions do not grant access to the project list.
 - Globally enabled plugins can now request separate approval to read conversation
   history, edit titles and messages, or delete conversations and messages across
   projects. Existing permissions stay unchanged. Edits wait for idle sessions;

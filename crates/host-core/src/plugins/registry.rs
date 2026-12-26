@@ -1,5 +1,5 @@
-use super::install::high_risk_session;
 use super::manifest::{validate_plugin_id, StorageIdentity};
+use super::permissions::{requires_explicit_grant, PROJECTS_READ};
 use super::*;
 use std::collections::BTreeSet;
 
@@ -48,6 +48,17 @@ fn bundled_plugin_paths(dirs: &[PathBuf]) -> Option<Vec<PathBuf>> {
     // subsequent launches, independent of directory iteration order.
     entries.sort();
     Some(entries)
+}
+
+// Legacy hosts persisted unknown permission strings from unreviewed manifests.
+// Keep proof of project-list consent in the registry only, off the public RPC row.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RegistryRow<T> {
+    #[serde(flatten)]
+    plugin: T,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    projects_read_approved: bool,
 }
 
 pub struct PluginManager {
@@ -198,7 +209,7 @@ impl PluginManager {
                         .permissions
                         .iter()
                         .filter(|p| {
-                            !high_risk_session(p)
+                            !requires_explicit_grant(p)
                                 || previous.is_some_and(|old| {
                                     old.source == "builtin" && old.permissions.contains(p)
                                 })
@@ -373,7 +384,16 @@ impl PluginManager {
             return Ok(());
         }
         let raw = fs::read_to_string(path)?;
-        self.runtime = serde_json::from_str(&raw).unwrap_or_default();
+        let rows: Vec<RegistryRow<PluginSummary>> = serde_json::from_str(&raw).unwrap_or_default();
+        self.runtime = rows
+            .into_iter()
+            .map(|mut row| {
+                if !row.projects_read_approved {
+                    row.plugin.permissions.retain(|p| p != PROJECTS_READ);
+                }
+                row.plugin
+            })
+            .collect();
         for plugin in &mut self.runtime {
             let Some(plugin_path) = plugin.path.as_deref() else {
                 continue;
@@ -396,7 +416,15 @@ impl PluginManager {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::write(path, serde_json::to_string_pretty(&self.runtime)?)?;
+        let rows: Vec<_> = self
+            .runtime
+            .iter()
+            .map(|plugin| RegistryRow {
+                plugin,
+                projects_read_approved: plugin.permissions.iter().any(|p| p == PROJECTS_READ),
+            })
+            .collect();
+        fs::write(path, serde_json::to_string_pretty(&rows)?)?;
         Ok(())
     }
 
@@ -425,7 +453,9 @@ impl PluginManager {
         let manifest = Self::read_manifest(&path)?;
         self.ensure_plugin_identity_available(&manifest.id)?;
         for permission in &manifest.permissions {
-            if high_risk_session(permission) && !granted.is_some_and(|g| g.contains(permission)) {
+            if requires_explicit_grant(permission)
+                && !granted.is_some_and(|g| g.contains(permission))
+            {
                 bail!("PLUGIN_PERMISSION_DENIED: missing grant for {permission}");
             }
         }

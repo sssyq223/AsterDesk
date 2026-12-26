@@ -15,7 +15,9 @@ import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { currentAgentAccent, currentAgentCursor } from "./agent-accent";
 import { fetchPluginNetwork, pluginNetCapabilities, type PluginFetchTransport } from "./plugin-net-fetch";
-import { explicitSessionGrants, isSessionHistoryApi, PluginSessionHistoryAccess } from "./plugin-session-history-access";
+import { isSessionHistoryApi, PluginSessionHistoryAccess } from "./plugin-session-history-access";
+import { explicitPluginGrants } from "./plugin-explicit-grants";
+import { scopeVersion } from "./plugin-session-access";
 import type { SessionWrite } from "./services/plugin-session-writes";
 import { sessionPayload } from "./plugin-session-validation";
 import { observedSessionPayload } from "./plugin-session-observation";
@@ -63,6 +65,7 @@ import {
   type PluginLlmContext,
   type PluginManifest,
   type PluginModelInfo,
+  type PluginProjectInfo,
   type PluginNetFetchInput,
   type PluginNativeNotificationInput,
   type PluginNativeNotificationResult,
@@ -297,6 +300,7 @@ export type PluginHostServices = DesktopSessionScopeServices & {
    * it. Additive: `workspace.get` falls back to `getWorkspacePath` alone.
    */
   getWorkspaceInfo?: () => PluginWorkspaceInfo | null;
+  listProjects?: (pluginId: string) => Promise<PluginProjectInfo[]>;
   /**
    * The project the tool session behind this call belongs to, when the host
    * tracks one. Additive: an fs call falls back to `getWorkspacePath` -- the
@@ -525,6 +529,7 @@ const HOST_API_ALLOWLIST = new Set([
   "desktop.listOperations",
   "desktop.invoke",
   "workspace.get",
+  "projects.list",
   "fs.readText",
   "fs.stat",
   "fs.readRange",
@@ -1922,10 +1927,10 @@ export class PluginRuntime {
     // A grant list is the user's answer and it is final: re-adding everything
     // the manifest declares would quietly undo `plugins.revokePermissions` on
     // the next load. Only a load with no recorded answer falls back to the
-    // declaration, except for history access which always requires explicit approval.
+    // declaration, except for grants which always require explicit approval.
     const granted =
       grantedPermissions === undefined
-        ? new Set([...declared].filter((perm) => !explicitSessionGrants.has(perm)))
+        ? new Set([...declared].filter((perm) => !explicitPluginGrants.has(perm)))
         : new Set(
             resolveFsAccess({ permissions: grantedPermissions }).permissions.filter(
               (perm) => declared.has(perm),
@@ -2365,6 +2370,8 @@ export class PluginRuntime {
         return { ok: true };
       case "workspace.get":
         return api.workspace.get();
+      case "projects.list":
+        return api.projects.list();
       case "models.list":
         this.assertPermission(loaded, "models.list");
         return this.dispatchHostCall(loaded, "models.list", []);
@@ -5345,6 +5352,17 @@ export class PluginRuntime {
           this.suggestComposer(loaded, input),
         clearSuggestion: async (input?: PluginComposerClearSuggestionInput) =>
           this.clearComposerSuggestion(loaded, input),
+      },
+      projects: {
+        list: async () => {
+          this.assertPermission(loaded, "projects.read");
+          const version = scopeVersion(loaded);
+          const current = () => this.loaded.get(pluginId) === loaded && !loaded.disposing && scopeVersion(loaded) === version;
+          if (!current()) return [];
+          const result = await this.services.listProjects?.(pluginId);
+          this.assertPermission(loaded, "projects.read");
+          return current() ? result ?? [] : [];
+        },
       },
       workspace: {
         get: async () => {

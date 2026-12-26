@@ -1,6 +1,7 @@
 import { sessionObservationScope } from "../plugin-session-observation";
 import type { PluginSessionUserMessagePersisted } from "@asterdesk/plugin-sdk";
 import { createVisibleSession } from "./visible-session";
+import { createPluginProjectLister } from "./plugin-projects";
 import { createComposerSuggestionRelay } from "./composer-suggestion";
 import { createPluginSessionWrites, type SessionWriteCoordination } from "./plugin-session-writes";
 import { dialog, globalShortcut, shell, type BrowserWindow } from "electron";
@@ -656,6 +657,8 @@ export function createPluginServices({
     plugins.broadcastEvent("session:userMessagePersisted", [payload]);
   };
   plugins.setServices({
+    listProjects: createPluginProjectLister(getHost, pluginScopes, method =>
+      logger.app("plugin", "warn", "Plugin project metadata unavailable", { data: { method } })),
     isPluginGloballyActive: pluginId => pluginScopes.get(pluginId)?.mode === "global",
     canObserveSession: sessionObservationScope(sessionProjects, pluginScopes),
     visibleSession,

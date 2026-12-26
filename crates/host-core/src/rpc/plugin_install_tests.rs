@@ -20,7 +20,7 @@ fn fixture(path: &Path) -> Value {
     let manifest = json!({
         "schemaVersion":1, "id":"review.example", "version":"1.2.3", "name":"Review",
         "main":"main.js", "permissions":["session.read.all", "session.read.history",
-            "session.update.all", "session.delete.all"]
+            "session.update.all", "session.delete.all", "projects.read"]
     });
     fs::create_dir_all(path).unwrap();
     fs::write(path.join("manifest.json"), manifest.to_string()).unwrap();
@@ -40,6 +40,8 @@ async fn plugin_session_dev_permissions_survive_restart_without_widening_scope()
     for input in [
         json!({"path":path}),
         json!({"path":path,"grantedPermissions":["session.read.history"]}),
+        json!({"path":path,"grantedPermissions":["session.read.history","session.update.all","session.delete.all"]}),
+        json!({"path":path,"grantedPermissions":["projects.read"]}),
     ] {
         let err = call(&state, load, input).await.unwrap_err();
         assert_eq!(err.data.unwrap()["errorCode"], "PLUGIN_PERMISSION_DENIED");

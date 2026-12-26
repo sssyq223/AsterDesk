@@ -6,7 +6,7 @@ import { useAppStore } from "../../stores/app-store";
 import {
   RISK_LABEL_KEYS,
   RISK_TIERS,
-  SESSION_HISTORY_RISK,
+  EXPLICIT_GRANT_RISK,
   TEMPLATE_IDS,
   permissionLabel,
   permissionRisk,
@@ -310,7 +310,7 @@ function PermissionGroups({
             <ul className="plugins-perm-list is-plain">
               {scoped.map((permission) => (
                 <li key={permission}>
-                  {Object.hasOwn(SESSION_HISTORY_RISK, permission) ? (
+                  {Object.hasOwn(EXPLICIT_GRANT_RISK, permission) ? (
                     <input type="checkbox" required aria-label={permissionLabel(permission, t)} />
                   ) : null}
                   <span className="plugins-perm-copy">

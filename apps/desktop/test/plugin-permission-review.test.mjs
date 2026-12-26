@@ -99,10 +99,10 @@ function legacyPluginFixture(t) {
   return { runtime, row, reloads, writeManifest, invoke: (key, arg) => handlers.get(shared.IPC.invoke[key])(arg) };
 }
 
-const historyGrants = ["session.read.history", "session.update.all", "session.delete.all"];
+const explicitGrants = ["session.read.history", "session.update.all", "session.delete.all", "projects.read"];
 
-test("history grants have high-risk labels and explanations distinct from visible excerpts", () => {
-  for (const key of historyGrants) {
+test("project and history grants have high-risk labels and explanations distinct from visible excerpts", () => {
+  for (const key of explicitGrants) {
     assert.ok(sdk.PLUGIN_PERMISSIONS.includes(key));
     assert.equal(PERMISSION_RISK[key], "high");
     for (const [locale, { plugins }] of Object.entries(catalogs)) {
@@ -114,14 +114,14 @@ test("history grants have high-risk labels and explanations distinct from visibl
   }
 });
 
-test("enabling a legacy plugin with new history declarations keeps the prior grants until review", async (t) => {
+test("enabling a legacy plugin with new project and history declarations keeps the prior grants until review", async (t) => {
   const { runtime, row, writeManifest, invoke } = legacyPluginFixture(t);
-  row.permissions = ["session.read.all", "session.read.own", "session.update.own", "session.delete.own"];
-  writeManifest(row.id, [...row.permissions, ...historyGrants]);
+  row.permissions = ["project.create", "session.read.all", "session.read.own", "session.update.own", "session.delete.own"];
+  writeManifest(row.id, [...row.permissions, ...explicitGrants]);
   await invoke("pluginEnable", row.id);
   assert.deepEqual(runtime.getLoaded(row.id).permissions, new Set(row.permissions));
   const { review } = await invoke("pluginReload", row.id);
-  assert.deepEqual(new Set(review.addedPermissions), new Set(historyGrants));
+  assert.deepEqual(new Set(review.addedPermissions), new Set(explicitGrants));
   assert.deepEqual(runtime.getLoaded(row.id).permissions, new Set(row.permissions));
 });
 

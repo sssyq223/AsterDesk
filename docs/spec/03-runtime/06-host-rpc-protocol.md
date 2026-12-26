@@ -800,10 +800,11 @@ or permission-mode field grants access. Protocol version remains unchanged.
 - `plugins.list`
 - `plugins.loadDev` — registration accepts `grantedPermissions` from the same
   approval used by the development runtime. Manifest-only registration cannot
-  grant full session history, cross-session edits or deletes.
+  grant full session history, cross-session edits, deletes or `projects.read`.
 - `plugins.installFromPath` / `plugins.installFromPackage` — `reviewOnly: true`
   reads `{ review: { id, version, permissions, shasum? } }` without installing.
-  After explicit review, high-risk session grants require `grantedPermissions`,
+  After explicit review, high-risk session grants and `projects.read` require
+  `grantedPermissions`,
   `expectedPluginId`, `expectedVersion` and, for `.piplug`, `expectedShasum`
   matching the reviewed archive. Reject mismatches before replacement.
 - `plugins.enable`

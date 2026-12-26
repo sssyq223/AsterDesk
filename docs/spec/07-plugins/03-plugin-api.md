@@ -287,6 +287,30 @@ hold `project.create` when it supplies a project id. Omitting `projectId` keeps
 the imported session unbound; `projectPath` remains historical source metadata
 and never creates a project by itself.
 
+### Project discovery
+
+`await pi.projects.list()` and the `projects.list` panel bridge channel require
+explicit `projects.read` consent. Older hosts may lack `pi.projects` entirely.
+No arguments select a project, caller or activation scope. Missing permission
+returns `PERMISSION_DENIED`; an unavailable catalog or unknown scope returns `[]`.
+
+```ts
+type PluginProjectInfo = {
+  projectId: string; // decimal projects.id, not the workspace group ID
+  name: string;
+  primaryPath: string;
+  roots: Array<{ path: string; name: string; primary: boolean }>;
+};
+```
+
+Results contain one entry per in-scope durable project, most recently opened
+first, then ascending numeric ID. Pinning does not change this order. Only a
+group's primary row uses its display name and ordered extra roots. Each root
+must also match the activation scope. The primary root is always first. If
+lookup of groups fails the host returns single roots. Remote identities remain
+opaque. Discard results when activation changes or the host is replaced.
+Discovery neither switches the workspace nor authorizes creation, imports,
+file access or history. See the [decision](../../adr/plugin-project-list.md).
 ### workspace / fs
 ```ts
 pi.workspace.get(): Promise<{

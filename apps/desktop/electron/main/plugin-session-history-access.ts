@@ -6,7 +6,6 @@ type Loaded = NonNullable<ReturnType<PluginRuntime["getLoaded"]>>;
 const read = "session.read.history";
 const update = "session.update.all";
 const remove = "session.delete.all";
-export const explicitSessionGrants = new Set([read, update, remove]);
 
 // No message mutation has an ownership-only equivalent. In particular,
 // session.read.all is a visible excerpt permission, never a history grant.

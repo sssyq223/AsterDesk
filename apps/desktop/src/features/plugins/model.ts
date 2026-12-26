@@ -35,8 +35,9 @@ export type TemplateId = (typeof TEMPLATE_IDS)[number];
 
 export type RiskTier = "high" | "medium" | "low";
 
-/** Each global history grant needs its own acknowledgment, unlike visible excerpts and own imports. */
-export const SESSION_HISTORY_RISK = {
+/** Each of these grants needs its own acknowledgment in every review. */
+export const EXPLICIT_GRANT_RISK = {
+  "projects.read": "high",
   "session.read.history": "high",
   "session.update.all": "high",
   "session.delete.all": "high",
@@ -56,7 +57,7 @@ export const PERMISSION_RISK: Record<string, RiskTier> = {
   "desktop.control": "high",
   "session.observe": "medium",
   "session.read.all": "high",
-  ...SESSION_HISTORY_RISK,
+  ...EXPLICIT_GRANT_RISK,
   "composer.transform": "medium",
   "composer.suggest": "medium",
   "session.read": "high",

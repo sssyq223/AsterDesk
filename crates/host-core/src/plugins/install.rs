@@ -2,17 +2,8 @@ use super::install_preflight::{
     archive_paths_ignore_case, extract_zip_entries, zip_entries, zip_manifest,
 };
 use super::manifest::read_package_manifest;
+use super::permissions::requires_explicit_grant;
 use super::*;
-
-// The legacy installer falls back to granting manifest permissions. The new
-// high-risk session grants must never be inferred from that fallback, a bulk
-// update, or a previously granted visible-session/own permission.
-pub(super) fn high_risk_session(permission: &str) -> bool {
-    matches!(
-        permission,
-        "session.read.history" | "session.update.all" | "session.delete.all"
-    )
-}
 
 fn read_archive(source: &Path) -> Result<Vec<u8>> {
     if !source.is_file() {
@@ -30,9 +21,12 @@ fn read_archive(source: &Path) -> Result<Vec<u8>> {
 
 impl InstallOptions {
     fn checked_grants(&self, manifest: &PluginManifest, archive: bool) -> Result<Vec<String>> {
-        let high = manifest.permissions.iter().any(|p| high_risk_session(p));
-        if high && self.granted_permissions.is_none() {
-            bail!("PLUGIN_PERMISSION_DENIED: session history and editing require explicit grants");
+        let explicit = manifest
+            .permissions
+            .iter()
+            .find(|p| requires_explicit_grant(p));
+        if let (Some(permission), None) = (explicit, &self.granted_permissions) {
+            bail!("PLUGIN_PERMISSION_DENIED: {permission} requires an explicit grant");
         }
         let mut granted = self
             .granted_permissions
@@ -44,12 +38,14 @@ impl InstallOptions {
             }
         }
         if self.source != "marketplace" {
-            if high
+            if explicit.is_some()
                 && (self.expected_plugin_id.is_none()
                     || self.expected_version.is_none()
                     || (archive && self.expected_shasum.is_none()))
             {
-                bail!("PLUGIN_PERMISSION_DENIED: local session grants require a matching package review");
+                bail!(
+                    "PLUGIN_PERMISSION_DENIED: explicit grants require a matching package review"
+                );
             }
             if self
                 .expected_plugin_id
@@ -64,9 +60,9 @@ impl InstallOptions {
                 bail!("PLUGIN_INTEGRITY: package changed after review");
             }
         }
-        // A stale approval must never register a session capability that the
+        // A stale approval must never register a capability that the
         // staged version no longer requests.
-        granted.retain(|p| !high_risk_session(p) || manifest.permissions.contains(p));
+        granted.retain(|p| !requires_explicit_grant(p) || manifest.permissions.contains(p));
         Ok(granted)
     }
 }
@@ -361,9 +357,12 @@ impl PluginManager {
                 if only_auto && !p.auto_update.unwrap_or(false) {
                     return None;
                 }
-                // Auto-update refuses silent permission expansion.
+                // Even a manual bulk update cannot approve an explicit grant.
                 if (only_auto && !update.permission_diff.is_empty())
-                    || update.permission_diff.iter().any(|p| high_risk_session(p))
+                    || update
+                        .permission_diff
+                        .iter()
+                        .any(|p| requires_explicit_grant(p))
                 {
                     return None;
                 }

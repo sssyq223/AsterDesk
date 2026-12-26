@@ -13,7 +13,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const browser = process.env.ASTERDESK_TEST_BROWSER ?? "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const modulePath = value => JSON.stringify(value.replaceAll("\\", "/"));
 
-test("plugin settings and session permission reviews use the actual dialogs", {
+test("plugin settings and project/session permission reviews use the actual dialogs", {
   skip: !existsSync(browser), timeout: 60000,
 }, async () => {
   const scratch = resolve(process.env.PI_SCRATCH_DIR ?? tmpdir());
@@ -89,11 +89,11 @@ async function open(id){
   await open('none');check(!!sheet(),'unavailable custom page falls back to generated form');
   button('plugins.cancel').click();
   const reviews=createRoot(document.body.appendChild(document.createElement('div')));
-  const history=['session.read.history','session.update.all','session.delete.all'];
-  const permissions=['session.read.all','session.read.own',...history];
+  const explicit=['session.read.history','session.update.all','session.delete.all','projects.read'];
+  const permissions=['project.create','session.read.all','session.read.own',...explicit];
   const accepted=[];
   const review=(kind,id)=>{
-    const request={kind,id,name:id,permissions,addedPermissions:history,newPermissions:history};
+    const request={kind,id,name:id,permissions,addedPermissions:explicit,newPermissions:explicit};
     const props=kind==='reload'?{pendingReview:request,confirmReview:()=>accepted.push(id)}:
       {pendingInstall:request,confirmInstall:()=>accepted.push(id)};
     flushSync(()=>reviews.render(<PluginDialogs t={t} {...props}/>));
@@ -101,8 +101,8 @@ async function open(id){
   };
   for(const kind of ['reload','install']){
     const boxes=review(kind,kind);
-    check(boxes.length===3&&boxes.every((box,i)=>!box.checked&&box.ariaLabel==='plugins.permissions.'+history[i]),
-      kind+' prompts independently for all three history grants only');
+    check(boxes.length===explicit.length&&boxes.every((box,i)=>!box.checked&&box.ariaLabel==='plugins.permissions.'+explicit[i]),
+      kind+' prompts independently for the project list and each history grant');
     const accept=button(kind==='reload'?'plugins.devReviewAccept':'plugins.acceptInstall');
     const before=accepted.length;
     for(const box of boxes){accept.click();box.click()}

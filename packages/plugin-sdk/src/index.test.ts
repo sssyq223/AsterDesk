@@ -644,6 +644,13 @@ describe("contributes.globalShortcuts", () => {
   });
 });
 
+it("keeps projects.read independent of creation and filesystem grants", () => {
+  const result = validateManifest({ ...base, permissions: ["projects.read"] });
+  expect(result.manifest?.permissions).toEqual(["projects.read"]);
+  type Project = Awaited<ReturnType<NonNullable<PluginHostApi["projects"]>["list"]>>[number];
+  expectTypeOf<Project["projectId"]>().toEqualTypeOf<string>();
+  expectTypeOf<Project["roots"][number]>().toEqualTypeOf<{ path: string; name: string; primary: boolean }>();
+});
 describe("session history", () => {
   it.each(["session.read.history", "session.update.all", "session.delete.all"])(
     "accepts %s without adding companion permissions", (permission) => {
@@ -695,6 +702,7 @@ describe("PLUGIN_PERMISSIONS", () => {
       "agent.complete",
       "models.list",
       "project.create",
+      "projects.read",
       "composer.suggest",
       "session.observe",
       "session.read.all",

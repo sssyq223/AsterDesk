@@ -8,7 +8,7 @@ import { HostProcess } from "@asterdesk/host-runtime";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { createLocalPluginInstaller } = await import("../electron/main/services/plugin-local-install.ts");
-const grants = ["session.read.history", "session.update.all", "session.delete.all"];
+const grants = ["session.read.history", "session.update.all", "session.delete.all", "projects.read"];
 const identity = { id: "demo.history", version: "1.0.0" };
 const archive = "plugins.installFromPackage";
 const directory = "plugins.installFromPath";
@@ -31,10 +31,10 @@ test("a canceled grant aborts the entire local install; approved archives pin id
   assert.equal(await install(archive, path), null);
   assert.equal(prompts.length, 2);
   assert.deepEqual(requests, [{ method: archive, body: { path, reviewOnly: true } }]);
-  count = 3;
+  count = grants.length;
   prompts.length = 0;
   assert.deepEqual(await install(archive, path), { result: { plugin: identity } });
-  assert.equal(prompts.length, 3);
+  assert.equal(prompts.length, grants.length);
   for (const [i, options] of prompts.entries()) {
     assert.equal(options.defaultId, 0);
     assert.equal(options.cancelId, 0);
@@ -46,6 +46,20 @@ test("a canceled grant aborts the entire local install; approved archives pin id
     path, enable: true, expectedPluginId: identity.id, expectedVersion: identity.version,
     grantedPermissions: permissions, expectedShasum: shasum,
   } });
+});
+
+test("declining project listing alone prevents a local folder install", async () => {
+  const host = { async call(method, body) {
+    assert.equal(method, directory);
+    assert.equal(body.reviewOnly, true);
+    return { review: { ...identity, permissions: ["project.create", "projects.read"] } };
+  } };
+  const install = createLocalPluginInstaller(() => host, () => "en", async options => {
+    assert.match(options.detail, /projects\.read/);
+    assert.match(options.detail, /paths/);
+    return { response: 0 };
+  });
+  assert.equal(await install(directory, "demo"), null);
 });
 
 test("legacy grants do not imply history; a host change invalidates even an approved review", async () => {

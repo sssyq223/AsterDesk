@@ -1086,6 +1086,14 @@ resubmit on return. The shell can also show navigation and refresh controls
 without another grant. See [session-retained suggestions](spec/07-plugins/03-plugin-api.md#session-retained-suggestions)
 for the refresh handler and replacement rules.
 
+## Build a project picker
+
+Declare `projects.read` and ask for explicit approval. Use `pi.projects?.list()`
+in a plugin process or invoke `projects.list` from a panel. Handle an absent
+API, `PERMISSION_DENIED`, and an empty catalog separately. Show `name` and
+`primaryPath`; use `projectId` as the stable string key, not a group ID. Only
+roots in the plugin's activation scope are returned. Listing a path does not
+let you open the project or read its files. See [project discovery](spec/07-plugins/03-plugin-api.md#project-discovery).
 ## Read or edit a conversation
 
 Use `session.read.own` for your imports. For the visible native conversation,

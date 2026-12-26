@@ -413,6 +413,7 @@ type PluginPermission =
  | "desktop.control"
  | "ui.microphone"
  | "project.create"
+ | "projects.read"
  | "session.import"
  | "session.read.all"
  | "session.read.history"

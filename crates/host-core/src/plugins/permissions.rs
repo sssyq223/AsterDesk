@@ -1,5 +1,15 @@
 use super::*;
 
+pub(super) const PROJECTS_READ: &str = "projects.read";
+
+/// Never infer these grants from a legacy manifest, a bulk update or another permission.
+pub(super) fn requires_explicit_grant(permission: &str) -> bool {
+    matches!(
+        permission,
+        PROJECTS_READ | "session.read.history" | "session.update.all" | "session.delete.all"
+    )
+}
+
 pub(crate) fn derive_settings(manifest: &PluginManifest) -> Vec<PluginSettingDefinition> {
     let Some(entries) = manifest
         .contributes
