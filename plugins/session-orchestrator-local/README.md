@@ -222,6 +222,13 @@ in this projection. Answer status questions briefly; do not poll or broadcast
 on every retry. Receipt-scoped desktop task cards use the same projection.
 
 
+## 0.7.2-asterdesk.7 — native sidebar grouping
+
+On supporting hosts, the enabled plugin opts in to grouping worker sessions
+under their parent in the sidebar. The host renders the hierarchy without
+sending session data to the plugin. Disabling the plugin leaves sessions
+intact. SessionTask and the requested permissions are unchanged.
+
 ## 0.7.2-asterdesk.6 — align the distributed source snapshot
 
 The previously distributed 0.7.2-asterdesk.5 archive predates the repository's

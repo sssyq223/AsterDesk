@@ -30,6 +30,18 @@ async function editManifest(
 }
 
 describe("check", () => {
+  it("checks the session collaboration sidebar opt-in before packaging", async () => {
+    const dir = join(await tempDir(), "sidebar");
+    await scaffold({ dir, template: "skill-pack" });
+    await editManifest(dir, (m) => { m.contributes.sessionCollaborationSidebar = true; });
+    expect((await check(dir)).ok).toBe(true);
+    await editManifest(dir, (m) => { m.contributes.sessionCollaborationSidebar = false; });
+    expect((await check(dir)).errors).toContainEqual({
+      code: "manifest.invalid",
+      message: expect.stringContaining("sessionCollaborationSidebar"),
+    });
+  });
+
   it("checks panel launcher declarations before packaging", async () => {
     const dir = join(await tempDir(), "trigger");
     await scaffold({ dir, template: "panel-basic" });

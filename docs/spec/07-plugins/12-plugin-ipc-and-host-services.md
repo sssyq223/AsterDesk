@@ -103,6 +103,16 @@ scope change invalidates outstanding replies even if the same IDs return.
 Routing IDs never enter the callback. The session publication channel is
 shared with context cards; neither permission implies the other.
 
+### Collaboration sidebar visibility
+
+Main derives `PluginSummary.sessionCollaborationSidebar` from the currently
+loaded manifest, never from saved summary flags. Only an enabled, ready,
+non-disposing runtime with the declaration contributes. If the plugin requests
+`desktop.control`, that grant must still be effective. The renderer checks
+activation scope for each project; only global activation covers path-less
+chats. If no contribution applies, histories remain flat and paged. The
+sidebar link query is not a plugin method and does not replace task summaries.
+
 ### Session context cards
 
 - `plugin/session/active` selects or clears a local session in the main window

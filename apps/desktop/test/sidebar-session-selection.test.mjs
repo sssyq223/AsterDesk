@@ -61,7 +61,7 @@ function fixture(assistantIds = []) {
     agentStatuses: {}, sessionCompactions: {}, sessionTurnTimings: {},
     transcriptViews: {}, pendingForkSessionIds: {},
     pendingPermissions: { old: [{ id: "permission" }] }, pendingAsks: {},
-    sessionOutcomes: {}, sessionMeta: {}, projectMeta: {}, projectCollapsed: {}, pendingForkSessionIds: {},
+    plugins: [], sessionOutcomes: {}, sessionMeta: {}, projectMeta: {}, projectCollapsed: {}, pendingForkSessionIds: {},
     notifications: [], unreadNotificationCount: 0,
     sessionView: { sort: "updated", showArchived: false }, projectSort: "manual",
     openProjects: [], openProjectPaths: [], activeProjectPath: null, workspace: null,
@@ -157,6 +157,7 @@ function fixture(assistantIds = []) {
   };
   state.showToast = (text, options) => toasts.push({ text, ...options });
   const { Sidebar } = load(resolve(src, "components/Sidebar.tsx"));
+  const { SidebarFamilies } = load(resolve(src, "features/sessions/SidebarFamilies.tsx"));
   const nodes = () => {
     hookIndex = 0;
     const found = [];
@@ -164,7 +165,7 @@ function fixture(assistantIds = []) {
       if (Array.isArray(node)) return node.forEach(walk);
       if (!React.isValidElement(node)) return;
       found.push(node);
-      walk(node.props.children);
+      walk(node.type === SidebarFamilies ? SidebarFamilies(node.props) : node.props.children);
     };
     walk(Sidebar({ width: 250, onWidthChange: noop, onToggle: noop }));
     return found;
@@ -203,6 +204,14 @@ const clickEvent = (control = false) => ({
   preventDefault: noop, stopPropagation: noop,
 });
 
+function expandProjects(f) {
+  // These tests start with expanded folders. Clicking an inactive folder
+  // would itself request a workspace switch before the session click.
+  for (const path of f.get().openProjectPaths) f.get().setProjectCollapsed(path, false);
+  const section = f.nodes().find(node => node.props["aria-controls"] === "sidebar-projects-content");
+  if (!section.props["aria-expanded"]) section.props.onClick();
+}
+
 test("opening Projects stops at folders until the user expands a project", () => {
   const f = fixture();
   f.set({
@@ -222,6 +231,7 @@ test("opening Projects stops at folders until the user expands a project", () =>
   assert.equal(body().props["aria-hidden"], true);
   assert.equal(body().props.inert, true);
   assert.ok(f.row("standalone"), "standalone history remains separate");
+  assert.equal(f.row("project-chat"), undefined);
 
   title().props.onClick();
   assert.equal(title().props["aria-expanded"], true);
@@ -335,6 +345,7 @@ test("cross-project selection preserves panes and ignores an old project hover r
   f.set({ sessions: [summary("old", "D:/old"), summary("a", "D:/fixture-a")],
     activeProjectPath: "D:/old", workspace: { path: "D:/old", name: "old" },
     openProjectPaths: ["D:/old", "D:/fixture-a"] });
+  expandProjects(f);
   const refreshing = f.get().refreshProject("D:/old");
   f.main("a").props.onClick(clickEvent());
   assert.equal(f.get().selectingSessionId, "a");
@@ -369,6 +380,7 @@ test("rapid cross-project clicks reveal B without waiting for workspace alignmen
   const projectA = f.project("D:/a"), projectB = f.project("D:/b");
   f.set({ sessions: [summary("old"), summary("a", "D:/a"), summary("b", "D:/b")],
     openProjectPaths: ["D:/a", "D:/b"] });
+  expandProjects(f);
   f.main("a").props.onClick(clickEvent());
   await flush();
   f.main("b").props.onClick(clickEvent());
@@ -393,6 +405,7 @@ test("rapid cross-project clicks reveal B without waiting for workspace alignmen
 test("background workspace failure does not discard the selected conversation", async () => {
   const f = fixture(), a = f.request("a"), project = f.project("D:/a");
   f.set({ sessions: [summary("old"), summary("a", "D:/a")], openProjectPaths: ["D:/a"] });
+  expandProjects(f);
   f.main("a").props.onClick(clickEvent());
   a.resolve(detail("a"));
   await flush();

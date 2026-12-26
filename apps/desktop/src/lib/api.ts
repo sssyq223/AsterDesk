@@ -689,6 +689,8 @@ export const api = {
     })),
   getSessionMessage: (sessionId: string, messageId: string) =>
     invoke<{ message: UiMessage | null }>(IPC.invoke.sessionGetMessage, { id: sessionId, messageId }),
+  getSessionCollaborationLinks: (sessionIds: string[]) =>
+    invoke<{ links: { sessionId: string; creatorSessionId: string }[] }>(IPC.invoke.sessionCollaborationLinks, { sessionIds }),
   getSessionCollaboration: (sessionId: string, messageId?: string) =>
     invoke<SessionCollaborationSummary>(IPC.invoke.sessionCollaboration, { sessionId, ...(messageId ? { messageId } : {}) }),
   cancelQueuedCollaborationMessage: (sessionId: string, messageId: string) =>

@@ -219,6 +219,7 @@ type PluginContributes = {
  composerTransforms?: PluginComposerTransformContrib[];
  contextCards?: PluginContextCardContrib[];
  modelContext?: boolean;
+ sessionCollaborationSidebar?: true;
  uiSlots?: PluginUiSlot[];
  agentTools?: PluginAgentToolContrib[];
  skills?: Array<string | PluginSkillContrib>; // relative paths, or metadata overrides
@@ -729,6 +730,13 @@ never passed through (D018).
 - A future `schemaVersion: 2` needs a migrator
 - The host should reject a too-high major version
 - Unknown optional fields may be ignored; unknown required permissions must fail
+
+### Native collaboration sidebar
+
+`contributes.sessionCollaborationSidebar` accepts only the literal `true`.
+Omit it to opt out; `false`, `null` and other values are invalid. The host
+renders the tree. No plugin callback, renderer code, new grant or access to
+session data is implied. Existing manifests without the field stay valid.
 
 ### Per-turn model-context contribution
 

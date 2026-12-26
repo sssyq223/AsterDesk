@@ -1,5 +1,6 @@
 use super::*;
 
+mod links;
 mod pause_outcomes;
 #[path = "project_path_tests.rs"]
 mod project_path_tests;

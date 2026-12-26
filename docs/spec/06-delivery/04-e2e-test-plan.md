@@ -18898,6 +18898,24 @@ This scenario requires a dedicated test provider and microphone-capable environm
   and assistant-restart-controller.test.mjs. All fixtures are isolated and use
   synthetic Host/model edges rather than the user's running instance or paid APIs.
 
+### Native collaboration sidebar
+
+1. Enable an in-scope ready contributor. Include an old creation link outside
+   the most recent 100 exchanges and a creator in another 500-ID batch. Check
+   that existing workers group without opening chat transcripts or summaries.
+2. Check ten roots per project and standalone page, expand a nested group and
+   load another page. Check failure and permission counts. Fold the group and
+   refresh activity: it stays folded. Reordering alone issues no new link read.
+3. Select an off-page worker in a folded project. Check its section, project,
+   page and ancestors open and it scrolls into view. Pin then unpin it and
+   check that only one row exists and its menu regains focus. Switch quickly
+   between chats; the last selection wins. Reorder projects and drag a worker
+   to another project; it must no longer nest under the old creator.
+4. Archive and restore a creator. Check its eligible child becomes independent
+   then groups again. Verify remote, native, pinned and archived endpoints do
+   not group. Disable the plugin or narrow its scope: affected lists flatten
+   without losing rows. Reject malformed batches and ignore stale responses.
+
 ### Plugin per-turn model context
 
 - Load a real process plugin declaring `modelContext: true`, without its grant:
