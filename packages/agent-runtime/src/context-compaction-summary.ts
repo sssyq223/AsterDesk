@@ -1,5 +1,6 @@
 import type { AssistantProfileContext } from "./assistant-profile-context.js";
-import { BACKGROUND_CONTEXT, compact, withAbortSignal, type AgentMessage } from "@earendil-works/pi-agent-core";
+import { compact } from "./pi-runtime-compaction-summary.js";
+import { type AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Api, Model, Models, Usage } from "@earendil-works/pi-ai";
 import { toJsonValue } from "./agent-messages.js";
 import { stripCompactionMemoryEnvelope } from "./memory-compaction.js";
@@ -148,7 +149,7 @@ export async function generateCompactionText(
     // pi's classifier decides what is transient; the waits honour `signal`.
     COMPACTION_SUMMARY_RETRY_POLICY,
     undefined,
-    withAbortSignal(signal, BACKGROUND_CONTEXT),
+    signal,
   );
   if (result.ok && binding.assistantCoordinator) {
     result.value.summary = stripCompactionMemoryEnvelope(result.value.summary);

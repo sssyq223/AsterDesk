@@ -1,11 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { convertToLlm, estimateTokens } from "@earendil-works/pi-agent-core";
-import type {
-  AgentMessage,
-  CompactionEntry,
-  MessageEntry,
-} from "@earendil-works/pi-agent-core";
+import { convertToLlm } from "./pi-runtime-messages.js";
+import { estimateTokens } from "./pi-runtime-estimates.js";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { CompactionEntry, MessageEntry } from "./pi-runtime-types.js";
 import {
   buildSessionContext,
   retainedUserHistoryToMessages,

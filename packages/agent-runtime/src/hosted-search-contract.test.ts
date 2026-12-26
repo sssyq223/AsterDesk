@@ -5,7 +5,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 /**
  * Contract tests for the pi-ai hosted web search patch.
  *
- * The patch (patches/@earendil-works__pi-ai@0.85.1.patch) teaches the
+ * The patch (patches/@earendil-works__pi-ai@1.10.0.patch) teaches the
  * anthropic-messages and openai-responses adapters to attach the provider
  * hosted web search tool when the model record opts in, to extract the search
  * blocks and citations from the stream, and to replay the search items on
@@ -326,7 +326,7 @@ describe("pi-ai hosted web search: streaming progress events", () => {
 
 describe("pi-agent-core hosted web search forwarding", () => {
   it("forwards hosted_search_update as message_update", async () => {
-    // Locks the agent-loop patch (patches/@earendil-works__pi-agent-core@0.85.1.patch):
+    // Locks the agent-loop patch (patches/@earendil-works__pi-agent-core@1.10.0.patch):
     // without it the loop's switch drops the event and search rounds render only
     // after the whole turn finishes.
     const { agentLoop } = await import("@earendil-works/pi-agent-core");
@@ -374,7 +374,7 @@ describe("pi-agent-core hosted web search forwarding", () => {
     const emitted: AnyRecord[] = [];
     const agentStream = agentLoop(
       [{ role: "user", content: "search please", timestamp: Date.now() }],
-      { systemPrompt: "", messages: [], tools: [] },
+      { messages: [], tools: [] },
       {
         model: {
           id: "gpt-test",

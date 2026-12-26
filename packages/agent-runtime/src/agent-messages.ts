@@ -5,11 +5,8 @@
  * shape, so the conversions live here instead of being duplicated per loop.
  */
 
-import type {
-  AgentMessage,
-  JsonValue,
-} from "@earendil-works/pi-agent-core";
-import type { Usage } from "@earendil-works/pi-ai";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { JsonObject, JsonValue, Usage } from "@earendil-works/pi-ai";
 import type { MessageUsage } from "@asterdesk/shared";
 
 export function nowIso(): string {
@@ -42,6 +39,12 @@ export function toJsonValue(value: unknown): JsonValue | undefined {
   } catch {
     return undefined;
   }
+}
+
+export function toolArguments(value: unknown): JsonObject {
+  const json = toJsonValue(value);
+  if (json && typeof json === "object" && !Array.isArray(json) && isRecord(json)) return json;
+  return {};
 }
 
 export function usageFromPi(

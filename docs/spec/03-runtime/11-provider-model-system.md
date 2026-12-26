@@ -437,7 +437,7 @@ same vendor key.
 
 ### Anthropic token endpoint rate limits
 
-The pinned pi-ai 0.85.1 patch gives Anthropic authorization-code exchange and
+The pinned pi-ai 1.10.0 patch gives Anthropic authorization-code exchange and
 refresh a shared, bounded token-request policy: retry only an explicit HTTP
 429, at most three total requests. Wait at least 1 s then 2 s, or longer when
 `Retry-After` gives delta seconds or an HTTP date. A server delay beyond the
@@ -678,18 +678,13 @@ model-level pin the provider-wide style applies unchanged.
 
 This is the **universal escape hatch** guaranteeing market coverage beyond native integrations.
 
-### 16.1 Responses stream termination (pi-ai patch)
+### 16.1 Responses stream termination
 
 The OpenAI Responses adapter must treat `response.completed` (and
 `response.incomplete`) as the end of the stream: after finalizing the
 response, it stops consuming the stream instead of awaiting the server's
-TCP FIN. Upstream pi-ai keeps iterating until the server closes the
-connection, which hangs the turn behind reverse proxies that hold the idle
-connection open. Until the fix ships upstream, `patches/` carries a pnpm
-patch on `@earendil-works/pi-ai@0.85.1` that breaks the event loop on the
-terminal event (the OpenAI SDK aborts the underlying request when the
-consumer stops iterating). Drop the patch once a pi-ai release includes the
-fix.
+TCP FIN. The 1.10.0 adapter terminates on those events upstream.
+Keep the open-connection regression test when updating the SDK.
 
 ### 16.2 Hosted-search replay token estimation (pi-ai patch)
 

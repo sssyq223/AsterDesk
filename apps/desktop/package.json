@@ -44,7 +44,7 @@
     "@asterdesk/remote-web": "workspace:*",
     "@asterdesk/shared": "workspace:*",
     "@asterdesk/voice-runtime": "workspace:*",
-    "@earendil-works/pi-ai": "0.85.1",
+    "@earendil-works/pi-ai": "1.10.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.2.18",

@@ -1,4 +1,7 @@
-import { estimateTokens, prepareCompaction, type AgentMessage, type Entry, type CompactionEntry, type CompactionPreparation, type CompactionSettings } from "@earendil-works/pi-agent-core";
+import { estimateTokens } from "./pi-runtime-estimates.js";
+import { prepareCompaction } from "./pi-runtime-compaction-plan.js";
+import { type AgentMessage } from "@earendil-works/pi-agent-core";
+import { type Entry, type CompactionEntry, type CompactionPreparation, type CompactionSettings } from "./pi-runtime-types.js";
 import { isRecord } from "./agent-messages.js";
 import { replayRetainedUserMessages, selectRecentTail, selectRetainedUserMessages } from "./compaction-tail.js";
 import { retainedUserMessageBudget, type ContextBudget } from "./context-compaction-policy.js";

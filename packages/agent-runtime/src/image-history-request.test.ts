@@ -1,3 +1,4 @@
+import { normalizeContext } from "@earendil-works/pi-ai";
 import { expect, it, vi } from "vitest";
 import type { Agent } from "@earendil-works/pi-agent-core";
 import type { UiMessage } from "@asterdesk/shared";
@@ -33,10 +34,10 @@ it("restores identical provider requests from old and compact image display text
     try {
       const agent = (runtime as unknown as { agent: Agent }).agent;
       expect(agent.state.messages.find(m => m.role === "toolResult")?.content).toContainEqual(result.content[1]);
-      const stream = await agent.streamFunction(agent.state.model, {
+      const stream = await agent.streamFunction(agent.state.model, normalizeContext({
         systemPrompt: agent.state.systemPrompt, messages: agent.state.messages as never,
         tools: agent.state.tools,
-      }, { fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
+      }), { fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
         requests.push(JSON.parse(String(init?.body)));
         return new Response("fixture captured request", { status: 400 });
       } });

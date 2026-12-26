@@ -91,16 +91,16 @@ describe("provider replay public runtime lifecycle", () => {
     drive(first.agent, (context, turn) => {
       requests.push(structuredClone(context.messages));
       return turn === 1
-        ? [{ type: "toolCall", id: "new-search", name: "ToolSearch", arguments: { query: "TaskList" } }]
+        ? [{ type: "toolCall", id: "new-search", name: "ToolSearch", arguments: { query: "BrowserPreview" } }]
         : [{ type: "text", text: "continued" }];
     });
     await first.runtime.prompt("Continue", undefined, "new-turn");
     await first.runtime.waitForSettlement();
     expect(requests[0].find((m) => m.role === "assistant")?.content).toEqual(history[0].providerReplay?.content);
     if (name === "signed") {
-      expect(requests[0][1]).toMatchObject({ role: "toolResult", toolCallId: "task-list", isError: true });
+      expect(requests[0].filter((m) => m.role !== "system")[1]).toMatchObject({ role: "toolResult", toolCallId: "task-list", isError: true });
     }
-    expect(requests[1].at(-1)).toMatchObject({ role: "toolResult", toolCallId: "new-search", isError: false });
+    expect(requests[1].at(-1)).toMatchObject({ role: "toolResult", toolCallId: "new-search", isError: false, addedToolNames: ["BrowserPreview"] });
     const restarted = fixture(JSON.parse(JSON.stringify([...first.rows.values()])), false, binding);
     let restored: typeof requests[number] = [];
     drive(restarted.agent, (context) => {

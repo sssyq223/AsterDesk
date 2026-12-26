@@ -248,7 +248,16 @@ export function guardNativePiSessionManager(
   lease: NativePiSessionLease,
   onMessage: (message: object, entryId: string) => void = () => undefined,
 ): void {
+  const appendUsage = manager.appendUsage.bind(manager);
+  manager.appendUsage = (...args) => {
+    lease.assertUnchanged();
+    const parentId = manager.getLeafId();
+    const entry = appendUsage(...args);
+    lease.acceptOwnAppend(entry.id, parentId);
+    return entry;
+  };
   const names = [
+    "appendContextEdit",
     "appendMessage",
     "appendThinkingLevelChange",
     "appendModelChange",

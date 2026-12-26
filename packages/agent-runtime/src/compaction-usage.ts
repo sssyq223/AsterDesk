@@ -1,4 +1,5 @@
-import type { AgentMessage, Entry } from "@earendil-works/pi-agent-core";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { Entry } from "./pi-runtime-types.js";
 import type { AgentStatus } from "@asterdesk/shared";
 
 export type ContextUsageDisplay = Pick<AgentStatus, "contextUsageState" | "contextDisplayTokens">;

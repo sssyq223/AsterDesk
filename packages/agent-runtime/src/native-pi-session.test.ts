@@ -1,3 +1,4 @@
+import { getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -140,6 +141,28 @@ describe("NativePiSessionService", () => {
     expect(sessions[0].readOnlyReason).toBe("missing-trailing-newline");
     expect(sessions[0].capabilities?.canPrompt).toBe(false);
     expect(readFileSync(f.file, "utf8")).toBe(f.text);
+  });
+
+  it("tracks usage and context edits under the same append lease and rejects foreign changes", () => {
+    const f = fixture();
+    const manager = SessionManager.open(f.file);
+    const lease = acquireNativePiSessionLease(f.file);
+    try {
+      guardNativePiSessionManager(manager, lease);
+      const usage = manager.appendUsage("retry", "test-provider", "test-model", response().usage);
+      expect(manager.getLeafId()).toBe(usage.id);
+      manager.appendContextEdit("branch", null);
+      lease.assertUnchanged();
+      const owned = readFileSync(f.file, "utf8");
+      expect(owned.startsWith(f.text)).toBe(true);
+      const foreign = owned + JSON.stringify({ type: "custom", id: "foreign", parentId: manager.getLeafId() }) + "\n";
+      writeFileSync(f.file, foreign);
+      expect(() => manager.appendContextEdit("u1", null)).toThrow(/changed/i);
+      expect(() => manager.appendUsage("retry", "test-provider", "test-model", response().usage)).toThrow(/changed/i);
+      expect(readFileSync(f.file, "utf8")).toBe(foreign);
+    } finally {
+      lease.release();
+    }
   });
 
   it("appends through SessionManager and refuses a stale concurrent writer", () => {
@@ -288,7 +311,7 @@ describe("native continuation review regressions", () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     vi.spyOn(ModelRuntime.prototype, "streamSimple").mockImplementation((_model, context) => {
-      requestTools.push(context.tools ?? []);
+      requestTools.push(getCurrentTools(context.messages));
       calls++;
       if (calls === 1) return fauxStream(response("error"));
       const stream = createAssistantMessageEventStream();
@@ -358,7 +381,7 @@ describe("native continuation review regressions", () => {
     }`);
     const requests: { systemPrompt?: string; tools: unknown[]; messages: unknown }[] = [];
     vi.spyOn(ModelRuntime.prototype, "streamSimple").mockImplementation((_model, context) => {
-      requests.push({ systemPrompt: context.systemPrompt, tools: context.tools ?? [], messages: context.messages });
+      requests.push({ systemPrompt: getCurrentSystemPrompt(context.messages), tools: getCurrentTools(context.messages), messages: context.messages });
       return fauxStream();
     });
     const service = new NativePiSessionService(f);
@@ -554,8 +577,8 @@ describe("native fork children", () => {
       expect(after.match(/fixture reply/g)).toHaveLength(1);
       const reopened = SessionManager.open(childPath);
       const branch = reopened.getBranch().filter((entry) => entry.type === "message");
-      expect(branch.map((entry) => entry.message.role)).toEqual(["user", "user", "assistant"]);
-      expect(new Set(branch.map((entry) => entry.id)).size).toBe(3);
+      expect(branch.map((entry) => entry.message.role)).toEqual(["user", "system", "user", "assistant"]);
+      expect(new Set(branch.map((entry) => entry.id)).size).toBe(4);
       expect(reopened.getSessionId()).toBe(childId);
       expect(readFileSync(f.file, "utf8")).toBe(parentBytes);
     } finally { service.disposeAll(); }
@@ -1094,7 +1117,7 @@ describe("independent native ownership, identity and tool regressions", () => {
   it("sends zero native tools to the model", async () => {
     const f = await configuredFixture();
     const requests: unknown[] = [];
-    vi.spyOn(ModelRuntime.prototype, "streamSimple").mockImplementation((_model, context) => { requests.push(context.tools ?? []); return fauxStream(); });
+    vi.spyOn(ModelRuntime.prototype, "streamSimple").mockImplementation((_model, context) => { requests.push(getCurrentTools(context.messages)); return fauxStream(); });
     const service = new NativePiSessionService(f);
     try {
       const [summary] = await service.list();

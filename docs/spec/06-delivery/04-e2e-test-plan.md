@@ -6114,7 +6114,7 @@ Remote/native sessions and subframes must not trigger provider reads.
   runnable with the generic text-only, non-reasoning shape; pi-ai supplies only
   the selected wire adapter, OAuth flow, and account model availability. A
   ChatGPT Plus/Pro or GitHub Copilot account lists `gpt-6-astra` from the
-  pinned pi-ai 0.85.1 catalog; models.dev then supplies its published metadata.
+  pinned pi-ai 1.10.0 catalog; models.dev then supplies its published metadata.
 - **Specs linked**: `02-architecture/02-tech-stack.md`,
   `03-runtime/11-provider-model-system.md`,
   `03-runtime/13-model-catalog-and-selection.md`, ADR 0134
@@ -12955,7 +12955,7 @@ This test plan spec is accepted when:
   catalog does not publish. OpenAI Codex's `openai-codex` adapter key resolves
   the matching `openai` models.dev record, so `gpt-6-astra` is not shown with
   generic 128,000 / 8,192 / no-reasoning defaults. The authenticated ChatGPT
-  list itself comes from the pinned pi-ai catalog (0.85.1 includes
+  list itself comes from the pinned pi-ai catalog (1.10.0 includes
   `gpt-6-astra`); models.dev cannot add a missing OAuth ID. A model with no published
   record keeps its explicit levels and starts with all choices available for
   manual opt-in. The account's default model stays the head binding.
@@ -18954,3 +18954,18 @@ In Winter Glass, check that the three snow animations stop under reduced
 motion and resume under normal motion. Tap the center of the suggestion
 using a touch event and verify the text remains editable in the composer.
 Leave a Winter Glass chat and visit Messages, Assistant and Settings. Verify that neither chat text nor the composer is visible through the drawer, then return and verify both are visible.
+
+### Pi 1.10 runtime compatibility
+
+Use the offline fixtures in `packages/agent-runtime/test/fixtures/pi-0.85.1`.
+Continue signed and search histories, activate a deferred tool, restart and
+verify the original call/result pairing and the active tool set. Resume a
+child and reopen a compacted conversation with its archived image. Check
+that a native retry settles once, usage and context edits only append,
+and a competing writer prevents subsequent appends. Verify both directions
+of the isolated profile rehearsal in the fixture README before release.
+
+Check OAuth vendor selection including Meta, OpenAI and OpenAI Codex.
+Choose browser login for Anthropic in the loopback test and verify the
+bounded 429 retry and cancellation paths. Check both OpenRouter image
+adapters and the chat fallback with synthetic credentials.

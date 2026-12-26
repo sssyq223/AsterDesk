@@ -504,7 +504,7 @@ The complete visible transcript and the model context are separate views of
 the same session. A durable checkpoint summarizes older model context while
 the renderer continues to show every original user, assistant, and tool row.
 
-AsterDesk reuses pi-agent-core's `convertToLlm`, `estimateContextTokens`,
+AsterDesk owns the runtime implementations of `convertToLlm`, `estimateContextTokens`,
 `prepareCompaction`, and `compact` primitives, and applies the same session
 context projection pi used to export as `buildSessionContext` (slice from the
 newest compaction, then `compactionSummary` before the retained tail). pi 0.85
@@ -1463,7 +1463,7 @@ schemas do not. The catalog is bounded so a plugin with many tools cannot
 recreate the original prompt bloat.
 The model calls `ToolSearch` with an exact name or a short capability query.
 The sidecar activates up to four matches, returns their names through
-pi-agent-core's `addedToolNames`, and rebuilds the next-turn context with those
+the patched agent loop's `addedToolNames`, and rebuilds the next-turn context with those
 schemas. Providers with native deferred-tool search receive the definitions at
 that load point; other providers receive the active definitions normally.
 

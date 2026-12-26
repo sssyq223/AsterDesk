@@ -1,5 +1,8 @@
+import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
+import { requestMessages } from "./agent-transcript.js";
 /** Shared asynchronous checkpoint preparation and safe provider-boundary decisions. */
-import type { AgentContext, AgentLoopTurnUpdate, AgentMessage, Entry, PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
+import type { AgentContext, AgentLoopTurnUpdate, AgentMessage, PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
+import type { Entry } from "./pi-runtime-types.js";
 import type { ContextCompactionReason, ContextCompactionRecord, ContextCompactionFallback } from "@asterdesk/shared";
 import { cloneSnapshot } from "./clone-snapshot.js";
 import type { CompactionRequestSnapshot } from "./compaction-cache.js";
@@ -445,7 +448,7 @@ export class ContextCompactionController {
     if (!reminder) return context;
     return {
       ...context,
-      systemPrompt: `${context.systemPrompt}\n\n${reminder}`,
+      messages: requestMessages(context, `${getCurrentSystemPrompt(context.messages)}\n\n${reminder}`),
     };
   }
 

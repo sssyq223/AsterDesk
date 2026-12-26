@@ -1,4 +1,6 @@
-import { convertToLlm, type AgentMessage, type MessageEntry } from "@earendil-works/pi-agent-core";
+import { convertToLlm } from "./pi-runtime-messages.js";
+import { type AgentMessage } from "@earendil-works/pi-agent-core";
+import { type MessageEntry } from "./pi-runtime-types.js";
 import type { Api, AssistantMessage, Context, Model, Models } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import { captureCompactionRequest } from "./compaction-cache.js";

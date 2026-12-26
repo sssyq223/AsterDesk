@@ -9,8 +9,9 @@ import {
   type UiMessage,
   type TaskProgressSnapshot,
 } from "@asterdesk/shared";
-import type { AgentTool, MessageEntry } from "@earendil-works/pi-agent-core";
-import { Type } from "@earendil-works/pi-ai";
+import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { MessageEntry } from "./pi-runtime-types.js";
+import { Type } from "typebox";
 
 export { TASK_PROGRESS_TOOL_NAME } from "@asterdesk/shared";
 

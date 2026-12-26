@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Agent, type MessageEntry, type PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
+import { Agent, type PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
+import { type MessageEntry } from "./pi-runtime-types.js";
 import type { ContextCompactionRecord, UiMessage } from "@asterdesk/shared";
 import { DesktopAgentRuntime } from "./runtime.js";
 import { SubagentContext } from "./subagent-context.js";

@@ -2,9 +2,10 @@ import { SubagentContext } from "./subagent-context.js";
 import { delegateEntry, delegateEntryId } from "./delegate-context.js";
 import { ToolCallIdentity } from "./tool-call-identity.js";
 import { compactionEnabled, resolveCompactionStrategy, CONTEXT_COMPACTION_TOOL_NAME, CONTEXT_COMPACTION_TOOL_DESCRIPTION, CONTEXT_COMPACTION_TOOL_REPLY, type CompactionStrategy } from "./context-compaction-policy.js";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import type { ContextCompactionRecord } from "@asterdesk/shared";
-import type { MessageEntry, PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
+import type { MessageEntry } from "./pi-runtime-types.js";
+import type { PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
 /**
  * Subagents: bounded delegate agent loops spawned by the `Task` tool (ADR 0062).
  *
@@ -30,13 +31,13 @@ import { randomUUID } from "node:crypto";
 import { DELEGATION_ROUTING_PROMPT } from "./assistant-prompt.js";
 import {
   Agent,
-  convertToLlm,
   type AfterToolCallContext,
   type AfterToolCallResult,
   type AgentEvent,
   type AgentMessage,
   type AgentTool,
 } from "@earendil-works/pi-agent-core";
+import { convertToLlm } from "./pi-runtime-messages.js";
 import type { Api, AssistantMessage, Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import {
   addUsage,

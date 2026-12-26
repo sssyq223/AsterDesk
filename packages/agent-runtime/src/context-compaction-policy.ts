@@ -1,4 +1,5 @@
-import { estimateContextTokens, type AgentMessage } from "@earendil-works/pi-agent-core";
+import { estimateContextTokens } from "./pi-runtime-estimates.js";
+import { type AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ContextCompactionSettings } from "@asterdesk/shared";
 import { DEFAULT_CONTEXT_WINDOW } from "./provider-binding.js";
 import { estimateDurableContextTokens } from "./request-context-reduction.js";

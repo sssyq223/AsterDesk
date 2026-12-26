@@ -20,10 +20,8 @@
  * a cycle with it.
  */
 
-import {
-  estimateTokens,
-  type AgentMessage,
-} from "@earendil-works/pi-agent-core";
+import { estimateTokens } from "./pi-runtime-estimates.js";
+import { type AgentMessage } from "@earendil-works/pi-agent-core";
 import { isRecord, truncateMessageText } from "./agent-messages.js";
 
 /**

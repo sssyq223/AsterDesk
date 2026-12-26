@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Agent, AgentMessage, AgentTool, MessageEntry } from "@earendil-works/pi-agent-core";
+import type { Agent, AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
+import type { MessageEntry } from "./pi-runtime-types.js";
 import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
 import type { AgentEventEnvelope, ContextCompactionRecord, UiMessage } from "@asterdesk/shared";
 import { DesktopAgentRuntime, type DelegationRecord } from "./runtime.js";

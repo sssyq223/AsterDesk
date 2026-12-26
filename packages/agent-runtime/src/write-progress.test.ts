@@ -1,3 +1,4 @@
+import { toolArguments } from "./agent-messages.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAssistantMessageEventStream, parseStreamingJson, type AssistantMessage } from "@earendil-works/pi-ai";
 import type { AgentEvent } from "@asterdesk/shared";
@@ -12,7 +13,7 @@ function message(content: AssistantMessage["content"]): AssistantMessage {
 
 function delta(name: string, args: Record<string, unknown>, contentIndex = 0, id = "call", chunk = "") {
   const partial = message([]);
-  partial.content[contentIndex] = { type: "toolCall", id, name, arguments: args };
+  partial.content[contentIndex] = { type: "toolCall", id, name, arguments: toolArguments(args) };
   return { type: "toolcall_delta" as const, contentIndex, partial, delta: chunk };
 }
 
@@ -22,10 +23,13 @@ describe("decoded tool argument progress", () => {
     const events = [];
     const body = "sensitive\n".repeat(5001);
     for (let tick = 0; tick <= 5000; tick++) {
-      const result = progress.update(delta("Write", {
-        path: "file.ts", content: body.slice(0, (tick + 1) * 10),
-        toJSON() { throw new Error("arguments must not cross the progress boundary"); },
-      }), tick);
+      const event = delta("Write", { path: "file.ts", content: body.slice(0, (tick + 1) * 10) });
+      const block = event.partial.content[0];
+      if (block.type !== "toolCall") throw new Error("Expected a tool call");
+      Object.defineProperty(block.arguments, "toJSON", {
+        value() { throw new Error("arguments must not cross the progress boundary"); },
+      });
+      const result = progress.update(event, tick);
       if (result) events.push(result);
     }
     expect(events).toEqual(Array.from({ length: 26 }, (_, i) => ({

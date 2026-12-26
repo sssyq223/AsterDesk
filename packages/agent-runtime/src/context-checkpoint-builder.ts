@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { convertToLlm, type AgentMessage, type Entry } from "@earendil-works/pi-agent-core";
+import { convertToLlm } from "./pi-runtime-messages.js";
+import { type AgentMessage } from "@earendil-works/pi-agent-core";
+import { type Entry } from "./pi-runtime-types.js";
 import type { Context, SimpleStreamOptions, Usage } from "@earendil-works/pi-ai";
 import type { ContextCompactionRecord, SubagentThinkingLevel } from "@asterdesk/shared";
 import { cloneSnapshot } from "./clone-snapshot.js";

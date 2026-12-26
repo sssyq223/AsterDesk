@@ -3,6 +3,21 @@
 Node sidecar and agent execution. Host operations remain owned by Rust
 host-core and cross the existing `host.proxy` / `tools.execute` boundary.
 
+## Pi 1.10 kernel
+
+The agent loop receives system instructions and tool declarations in a
+leading system message. Runtime history and cached request lineage exclude
+that generated prefix. The provider request keeps it. The runtime owns the
+entry projection, compaction planning and summary rendering removed from
+the public agent-core API. Window selection retains the 0.85.1 heuristic.
+
+The local message, compaction and template modules adapt PI-Desktop
+agent-runtime at c727cbef3e075de65ab85aabdc3d0e6610fe43d4. The AsterDesk
+patches preserve search events, tool activation, provider replay, token
+retries, service tier forwarding and the GPT-6.1 Sol fallback window.
+Run the [frozen fixture suite](test/fixtures/pi-0.85.1/README.md) on each
+kernel update. Do not regenerate old fixtures with the candidate SDK.
+
 ## Read-only exec
 
 `exec` accepts `{ code: string }`, an async JavaScript function body in a

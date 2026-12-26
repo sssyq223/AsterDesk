@@ -1,3 +1,4 @@
+import { normalizeContext } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import type { AssistantMessage, Context } from "@earendil-works/pi-ai";
 import { estimateContextTokens, estimateMessageTokens } from "@earendil-works/pi-ai/utils/estimate";
@@ -24,7 +25,7 @@ describe("hosted search token estimation at the provider boundary", () => {
   it.each(searchBlocks)("counts $phase without treating it as a function call", (block) => {
     const message = assistant([block]);
     const before = JSON.stringify(message);
-    expect(estimateMessageTokens(message)).toBe(Math.ceil(JSON.stringify(block).length / 4));
+    expect(estimateMessageTokens(message)).toBe(Math.ceil(JSON.stringify(block).length / 3.5));
     expect(JSON.stringify(message)).toBe(before);
   });
 
@@ -33,13 +34,13 @@ describe("hosted search token estimation at the provider boundary", () => {
     expect(estimateMessageTokens(assistant([
       { type: "text", text: "answer" }, { type: "thinking", thinking: "reason" },
       { type: "toolCall", id: "call_1", name: "Read", arguments: args },
-    ]))).toBe(Math.ceil((6 + 6 + 4 + JSON.stringify(args).length) / 4));
+    ]))).toBe(Math.ceil((6 + 6 + 4 + JSON.stringify(args).length) / 3.5));
   });
 
   it("counts other extension blocks and images without inventing tool names", () => {
     const extension = { type: "providerExtension", wire: { result: "fixture" } };
-    expect(estimateMessageTokens(assistant([extension]))).toBe(Math.ceil(JSON.stringify(extension).length / 4));
-    expect(estimateMessageTokens(assistant([{ type: "image", mimeType: "image/png", data: "fixture" }]))).toBe(1200);
+    expect(estimateMessageTokens(assistant([extension]))).toBe(Math.ceil(JSON.stringify(extension).length / 3.5));
+    expect(estimateMessageTokens(assistant([{ type: "image", mimeType: "image/png", data: "fixture" }]))).toBe(Math.ceil(4800 / 3.5));
   });
 
   it("can estimate retained search after compaction invalidates old usage", () => {
@@ -48,7 +49,7 @@ describe("hosted search token estimation at the provider boundary", () => {
       assistant([searchBlocks[0], { type: "text", text: "Search findings" }]),
       { role: "user", content: "Continue", timestamp: 31 },
     ] };
-    const estimate = estimateContextTokens(context);
+    const estimate = estimateContextTokens(normalizeContext(context));
     expect(estimate.lastUsageIndex).toBeNull();
     expect(estimate.tokens).toBeGreaterThan(0);
     expect(Number.isFinite(estimate.tokens)).toBe(true);

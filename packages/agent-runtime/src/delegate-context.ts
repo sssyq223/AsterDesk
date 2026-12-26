@@ -1,4 +1,5 @@
-import type { AgentMessage, MessageEntry } from "@earendil-works/pi-agent-core";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { MessageEntry } from "./pi-runtime-types.js";
 import type { ContextCompactionRecord } from "@asterdesk/shared";
 import { checkpointGeneration } from "@asterdesk/shared";
 import { isRecord } from "./agent-messages.js";

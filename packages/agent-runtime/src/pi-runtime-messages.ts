@@ -1,0 +1,224 @@
+// Adapted from PI-Desktop agent-runtime (pi-runtime-messages.ts), LGPL-3.0.
+import type { Message } from "@earendil-works/pi-ai";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+
+export type CompactionSummaryMessage = {
+  role: "compactionSummary";
+  summary: string;
+  resumeActiveTurn?: true;
+  tokensBefore: number;
+  timestamp: number;
+};
+
+export type BranchSummaryMessage = {
+  role: "branchSummary";
+  summary: string;
+  fromId: string | null;
+  timestamp: number;
+};
+
+type BashExecutionMessage = {
+  role: "bashExecution";
+  command: string;
+  output: string;
+  exitCode?: number;
+  cancelled: boolean;
+  truncated: boolean;
+  fullOutputPath?: string;
+  timestamp: number;
+  excludeFromContext?: boolean;
+};
+
+declare module "@earendil-works/pi-agent-core" {
+  interface CustomAgentMessages {
+    custom: CustomMessage;
+    compactionSummary: CompactionSummaryMessage;
+    branchSummary: BranchSummaryMessage;
+    bashExecution: BashExecutionMessage;
+  }
+}
+
+export type CustomMessage = {
+  customType: string;
+  display: boolean;
+  details?: unknown;
+  role: "custom";
+  content: import("@earendil-works/pi-ai").UserMessage["content"];
+  timestamp: number;
+};
+
+export const COMPACTION_SUMMARY_PREFIX =
+  "The conversation history before this point was compacted into the following summary:\n\n<summary>\n";
+const ACTIVE_TURN_SUMMARY_PREFIX =
+  "This harness-generated checkpoint is newer than the original request above. " +
+  "That request defines the goal, not the current state. Continue from the first unchecked step below; " +
+  "do not restart completed work. Follow any newer user message that comes after this checkpoint.\n\n<summary>\n";
+export const COMPACTION_SUMMARY_SUFFIX = "\n</summary>";
+export const BRANCH_SUMMARY_PREFIX =
+  "The following is a summary of a branch that this conversation came back from:\n\n<summary>\n";
+export const BRANCH_SUMMARY_SUFFIX = "</summary>";
+
+function normalizeTimestamp(timestamp: string | number): number {
+  return typeof timestamp === "number" ? timestamp : new Date(timestamp).getTime();
+}
+
+export function createCompactionSummaryMessage(
+  summary: string,
+  tokensBefore: number,
+  timestamp: string | number,
+  resumeActiveTurn = false,
+): CompactionSummaryMessage {
+  return {
+    role: "compactionSummary",
+    summary,
+    ...(resumeActiveTurn ? { resumeActiveTurn: true } : {}),
+    tokensBefore,
+    timestamp: normalizeTimestamp(timestamp),
+  };
+}
+
+export function createBranchSummaryMessage(
+  summary: string,
+  fromId: string | null,
+  timestamp: string | number,
+): BranchSummaryMessage {
+  return {
+    role: "branchSummary",
+    summary,
+    fromId,
+    timestamp: normalizeTimestamp(timestamp),
+  };
+}
+
+function bashExecutionToText(message: BashExecutionMessage): string {
+  let text = `Ran \`${message.command}\`\n`;
+  if (message.output) text += `\`\`\`\n${message.output}\n\`\`\``;
+  else text += "(no output)";
+  if (message.cancelled) text += "\n\n(command cancelled)";
+  else if (message.exitCode !== undefined && message.exitCode !== 0) {
+    text += `\n\nCommand exited with code ${message.exitCode}`;
+  }
+  if (message.truncated && message.fullOutputPath) {
+    text += `\n\n[Output truncated. Full output: ${message.fullOutputPath}]`;
+  }
+  return text;
+}
+
+/** Convert desktop-only transcript rows into provider messages. */
+export function convertToLlm(messages: AgentMessage[]): Message[] {
+  const converted: Message[] = [];
+  for (const runtimeMessage of messages) {
+    switch (runtimeMessage.role) {
+      case "bashExecution":
+        if (runtimeMessage.excludeFromContext) continue;
+        converted.push({
+          role: "user",
+          content: [{ type: "text", text: bashExecutionToText(runtimeMessage) }],
+          timestamp: runtimeMessage.timestamp,
+        });
+        break;
+      case "custom":
+        converted.push({
+          role: "user",
+          content: typeof runtimeMessage.content === "string"
+            ? [{ type: "text", text: runtimeMessage.content }]
+            : runtimeMessage.content,
+          timestamp: runtimeMessage.timestamp,
+        });
+        break;
+      case "branchSummary":
+        converted.push({
+          role: "user",
+          content: [{
+            type: "text",
+            text: `${BRANCH_SUMMARY_PREFIX}${runtimeMessage.summary}${BRANCH_SUMMARY_SUFFIX}`,
+          }],
+          timestamp: runtimeMessage.timestamp,
+        });
+        break;
+      case "compactionSummary": {
+        const prefix = "resumeActiveTurn" in runtimeMessage && runtimeMessage.resumeActiveTurn
+          ? ACTIVE_TURN_SUMMARY_PREFIX : COMPACTION_SUMMARY_PREFIX;
+        converted.push({
+          role: "user",
+          content: [{
+            type: "text",
+            text: `${prefix}${runtimeMessage.summary}${COMPACTION_SUMMARY_SUFFIX}`,
+          }],
+          timestamp: runtimeMessage.timestamp,
+        });
+        break;
+      }
+      case "system":
+      case "user":
+      case "assistant":
+      case "toolResult":
+        converted.push(runtimeMessage);
+        break;
+      default:
+        break;
+    }
+  }
+  return converted;
+}
+
+/** Match pi-ai's `contentText` projection while accepting hosted-search blocks. */
+export function textFromContent(content: unknown, separator = "\n"): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.flatMap((block: unknown) => {
+    if (!block || typeof block !== "object") return [];
+    if (Reflect.get(block, "type") !== "text") return [];
+    const text = Reflect.get(block, "text");
+    return typeof text === "string" ? [text] : [];
+  }).join(separator);
+}
+
+function safeJsonStringify(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? "undefined";
+  } catch {
+    return "[unserializable]";
+  }
+}
+
+function truncateForSummary(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  return `${text.slice(0, maxChars)}\n\n[... ${text.length - maxChars} more characters truncated]`;
+}
+
+/** Stable plain-text representation used for summary request sizing and input. */
+export function serializeConversation(messages: Message[]): string {
+  const parts: string[] = [];
+  for (const message of messages) {
+    if (message.role === "user") {
+      const content = textFromContent(message.content, "");
+      if (content) parts.push(`[User]: ${content}`);
+      continue;
+    }
+    if (message.role === "assistant") {
+      const thinking: string[] = [];
+      const toolCalls: string[] = [];
+      for (const block of message.content) {
+        if (block.type === "thinking") thinking.push(block.thinking);
+        else if (block.type === "toolCall") {
+          const args = Object.entries(block.arguments)
+            .map(([key, value]) => `${key}=${safeJsonStringify(value)}`)
+            .join(", ");
+          toolCalls.push(`${block.name}(${args})`);
+        }
+      }
+      if (thinking.length) parts.push(`[Assistant thinking]: ${thinking.join("\n")}`);
+      if (message.content.some((block) => block.type === "text")) {
+        parts.push(`[Assistant]: ${textFromContent(message.content)}`);
+      }
+      if (toolCalls.length) parts.push(`[Assistant tool calls]: ${toolCalls.join("; ")}`);
+      continue;
+    }
+    if (message.role === "toolResult") {
+      const content = textFromContent(message.content, "");
+      if (content) parts.push(`[Tool result]: ${truncateForSummary(content, 2_000)}`);
+    }
+  }
+  return parts.join("\n\n");
+}

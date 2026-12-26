@@ -1,3 +1,4 @@
+import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import type { Agent, AgentTool } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
@@ -15,7 +16,7 @@ function installPayloadTransport(models: { streamSimple: NonNullable<Agent["stre
       const outer = createAssistantMessageEventStream();
       void (async () => {
         try {
-          await options?.onPayload?.({ messages: [{ role: "system", content: context.systemPrompt }, ...context.messages] }, model);
+          await options?.onPayload?.({ messages: context.messages }, model);
           for await (const event of await transport(model, context, { ...options, onPayload: undefined })) outer.push(event);
         } catch (error) {
           const message = await response([], "stop").result();
@@ -99,7 +100,7 @@ describe("instruction visibility before mutations", () => {
     const args = { path: "/external/repo/new.ts", content: "exact content\n" };
     const prompts: string[] = [];
     internal.models.streamSimple = (_model, context) => {
-      prompts.push(context.systemPrompt ?? "");
+      prompts.push(getCurrentSystemPrompt(context.messages) ?? "");
       return prompts.length <= 2
         ? response([{ type: "toolCall", id: `write-${prompts.length}`, name: "Write", arguments: args }], "toolUse")
         : response([{ type: "text", text: "done" }], "stop");

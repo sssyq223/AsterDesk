@@ -1,3 +1,4 @@
+import { replaceHistory, replacePrompt } from "./agent-transcript.js";
 import { pluginModelContext } from "./plugin-model-context.js";
 import { AssistantHistory } from "./assistant-history.js";
 import { AssistantToolBudget } from "./assistant-tool-budget.js";
@@ -48,8 +49,6 @@ import {
 } from "./delegation-message.js";
 import {
   Agent,
-  convertToLlm,
-  estimateTokens,
   type AgentContext,
   type AgentEvent,
   type AgentLoopTurnUpdate,
@@ -58,21 +57,20 @@ import {
   type AgentToolResult,
   type AfterToolCallContext,
   type AfterToolCallResult,
-  type CompactionPreparation,
   type BeforeToolCallContext,
   type BeforeToolCallResult,
-  type Entry,
-  type MessageEntry,
   type PrepareNextTurnContext,
 } from "@earendil-works/pi-agent-core";
+import { convertToLlm } from "./pi-runtime-messages.js";
+import { estimateTokens } from "./pi-runtime-estimates.js";
+import { type CompactionPreparation, type Entry, type MessageEntry } from "./pi-runtime-types.js";
+import { Type } from "typebox";
 import {
   isContextOverflow,
-  Type,
   type Api,
   type AssistantMessage,
   type AssistantImages,
   type ImageContent,
-  type ImagesModel,
   type Model,
   type Models,
   type SimpleStreamOptions,
@@ -80,7 +78,8 @@ import {
   type Usage,
   type UserMessage,
 } from "@earendil-works/pi-ai";
-import { generateImages, getImageModel } from "@earendil-works/pi-ai/compat";
+import { openRouterImageModel } from "./openrouter-image-model.js";
+import { generateImages } from "@earendil-works/pi-ai/compat";
 import {
   DEFAULT_COMMAND_TIMEOUT_MS,
   DEFAULT_RPC_TIMEOUT_MS,
@@ -163,6 +162,7 @@ import {
   nowIso,
   timestampMs,
   toJsonValue,
+  toolArguments,
   usageFromPi,
   usageToPi,
 } from "./agent-messages.js";
@@ -1638,7 +1638,7 @@ function toolResultFromUi(
     toolName: m.toolName ?? "",
     content: blocks,
     ...(isRecord(raw) && raw.details !== undefined
-      ? { details: raw.details }
+      ? { details: toJsonValue(raw.details) }
       : {}),
     ...(addedToolNames.length > 0 ? { addedToolNames } : {}),
     isError:
@@ -1667,7 +1667,7 @@ function estimateToolTokenUsage(
         type: "toolCall" as const,
         id: toolCallId,
         name: toolName,
-        arguments: isRecord(args) ? args : { value: args },
+        arguments: toolArguments(isRecord(args) ? args : { value: args }),
       },
     ],
     api: model.api,
@@ -2371,28 +2371,28 @@ export class DesktopAgentRuntime {
       steeringMode: "all",
       // Explicit graceful Stop finishes at the next assistant/tool boundary.
       // Queuing and immediate steering never set this flag.
-      shouldStopAfterTurn: async (turn) => {
+      finishTurn: async (turn) => {
         // Every cancelled tool turn is terminal. Re-entering the loop would
         // synthesize another aborted assistant/turn_end after this boundary.
-        if (this.runCancelled || this.disposed) return true;
+        if (this.runCancelled || this.disposed) return { action: "end" };
         if (this.gracefulStopRequested) {
           this.pendingAssistantDispatch = undefined;
           // The current atomic tool turn has finished. Stop the owned children
           // now and close the run before report delivery can continue the parent.
           // abort joins children only, so this callback never waits on itself.
           await this.abort();
-          return true;
+          return { action: "end" };
         }
         const dispatch = this.pendingAssistantDispatch;
         this.pendingAssistantDispatch = undefined;
         // The result is already retained. Yield before another model request;
         // the durable collaboration notification resumes final reporting.
         // Mixed tool turns and queued input must continue normally.
-        return Boolean(dispatch && this.assistantCoordinator && !this.runCancelled &&
+        return (dispatch && this.assistantCoordinator && !this.runCancelled &&
           turn.toolResults.length === 1 &&
           turn.toolResults[0].toolName === "plugin_pi_session_orchestrator_SessionTask" &&
           !turn.toolResults[0].isError && this.pendingSteering.size === 0 &&
-          !this.agent.hasQueuedMessages());
+          !this.agent.hasQueuedMessages()) ? { action: "end" } : undefined;
       },
     });
 
@@ -2435,7 +2435,7 @@ export class DesktopAgentRuntime {
     this.activeDeferredToolNames.clear();
     this.rebuildToolCatalog();
     this.restoreDeferredToolsFromContext();
-    this.agent.state.systemPrompt = this.composeSystemPrompt();
+    replacePrompt(this.agent.state, this.composeSystemPrompt());
     this.agent.state.tools = this.activeTools();
     this.setPlanningState(planningState, details);
   }
@@ -2454,10 +2454,10 @@ export class DesktopAgentRuntime {
     this.rebuildToolCatalog();
     this.agent.state.tools = this.activeTools();
     const composed = this.composeSystemPrompt();
-    this.agent.state.systemPrompt = transient
+    replacePrompt(this.agent.state, transient
       ? withTaskProgressContext(livePrompt, this.fullEntries,
           this.activeTools().some(tool => tool.name === TASK_PROGRESS_TOOL_NAME), this.transcriptHistory, this.activeCompaction)
-      : composed;
+      : composed);
   }
 
   private composeSystemPrompt(): string {
@@ -2512,7 +2512,7 @@ export class DesktopAgentRuntime {
       this.resumablePromptStale = true;
       return;
     }
-    this.agent.state.systemPrompt = this.composeSystemPrompt();
+    replacePrompt(this.agent.state, this.composeSystemPrompt());
   }
 
   /** Apply a resume-context refresh that a transient prompt variant deferred. */
@@ -3953,20 +3953,9 @@ export class DesktopAgentRuntime {
               signal,
             )
           : await (async () => {
-              const knownImageModel =
-                getImageModel("openrouter", imageModelId as never) ??
-                getImageModel("openrouter", DEFAULT_IMAGE_MODEL_ID as never);
-              const imageModel = {
-                ...(knownImageModel ?? this.model),
-                id: imageModelId,
-                api: "openrouter-images" as const,
-                provider: "openrouter",
-                output: knownImageModel?.output ?? ["image", "text"],
-                baseUrl:
-                  auth?.auth.baseUrl ??
-                  this.provider.baseUrl ??
-                  this.model.baseUrl,
-              } as ImagesModel<"openrouter-images">;
+              const imageModel = openRouterImageModel(
+                imageModelId, this.model, auth?.auth.baseUrl ?? this.provider.baseUrl ?? this.model.baseUrl,
+              );
               return generateImages(
                 imageModel,
                 { input: [{ type: "text", text: prompt }] },
@@ -6432,7 +6421,7 @@ export class DesktopAgentRuntime {
 
   private applyProjectInstructions(resolved: ProjectInstructions | undefined): void {
     this.projectInstructions = resolved;
-    this.agent.state.systemPrompt = this.composeSystemPrompt();
+    replacePrompt(this.agent.state, this.composeSystemPrompt());
   }
 
   /**
@@ -6742,7 +6731,7 @@ export class DesktopAgentRuntime {
       throw new Error("Cannot retry a provider stream without its failed assistant message");
     }
     messages.pop();
-    this.agent.state.messages = messages;
+    replaceHistory(this.agent.state, messages);
 
     // Keep the current visible assistant bubble alive across the retry. The
     // failed response was intentionally not ended in `handleAgentEvent`, so a
@@ -6804,11 +6793,11 @@ export class DesktopAgentRuntime {
     // and this one carries nothing worth resending anyway.
     const messages = [...this.agent.state.messages];
     if (messages.at(-1)?.role === "assistant") messages.pop();
-    this.agent.state.messages = messages;
+    replaceHistory(this.agent.state, messages);
 
     const promptBefore = this.agent.state.systemPrompt;
     const promptWithNudge = `${promptBefore}\n\n${SILENT_TURN_NUDGE}`;
-    this.agent.state.systemPrompt = promptWithNudge;
+    replacePrompt(this.agent.state, promptWithNudge);
     this.silentTurnRerunInProgress = true;
     this.requestStartedAt = Date.now();
     this.setAgentActivity({ phase: "recovering", since: Date.now() });
@@ -6818,7 +6807,7 @@ export class DesktopAgentRuntime {
       await this.waitForIdleAndSteering();
     } finally {
       if (this.agent.state.systemPrompt === promptWithNudge) {
-        this.agent.state.systemPrompt = promptBefore;
+        replacePrompt(this.agent.state, promptBefore);
       }
       this.applyPendingResumablePrompt();
       this.silentTurnRerunInProgress = false;
@@ -6856,7 +6845,7 @@ export class DesktopAgentRuntime {
         this.overflowRecoveryAttempted = true;
         const messages = [...this.agent.state.messages];
         if (messages.at(-1)?.role === "assistant") messages.pop();
-        this.agent.state.messages = messages;
+        replaceHistory(this.agent.state, messages);
         const compacted = await this.runCompaction(
           "overflow",
           true,
@@ -6917,12 +6906,12 @@ export class DesktopAgentRuntime {
     // bubble, so it must not be sent back as model context.
     const messages = [...this.agent.state.messages];
     if (messages.at(-1)?.role === "assistant") messages.pop();
-    this.agent.state.messages = messages;
+    replaceHistory(this.agent.state, messages);
 
     const promptBefore = this.agent.state.systemPrompt;
     const nudge = this.assistantCoordinator && !this.autonomousExecution ? ASSISTANT_PROMISE_TURN_NUDGE : PROGRESS_TURN_NUDGE;
     const promptWithNudge = `${promptBefore}\n\n${nudge}`;
-    this.agent.state.systemPrompt = promptWithNudge;
+    replacePrompt(this.agent.state, promptWithNudge);
     this.progressTurnRerunInProgress = true;
     this.requestStartedAt = Date.now();
     this.setAgentActivity({ phase: "recovering", since: Date.now() });
@@ -6933,7 +6922,7 @@ export class DesktopAgentRuntime {
       await this.waitForIdleAndSteering();
     } finally {
       if (this.agent.state.systemPrompt === promptWithNudge) {
-        this.agent.state.systemPrompt = promptBefore;
+        replacePrompt(this.agent.state, promptBefore);
       }
       this.applyPendingResumablePrompt();
       this.progressTurnRerunInProgress = false;
@@ -6952,10 +6941,10 @@ export class DesktopAgentRuntime {
     this.suppressGoalRunEnd = false;
     const messages = [...this.agent.state.messages];
     if (messages.at(-1)?.role === "assistant") messages.pop();
-    this.agent.state.messages = messages;
+    replaceHistory(this.agent.state, messages);
     const promptBefore = this.agent.state.systemPrompt;
     const promptWithNudge = `${promptBefore}\n\n${GOAL_CONTINUATION_NUDGE}`;
-    this.agent.state.systemPrompt = promptWithNudge;
+    replacePrompt(this.agent.state, promptWithNudge);
     this.goalContinuationInProgress = true;
     this.requestStartedAt = Date.now();
     this.setAgentActivity({ phase: "recovering", since: Date.now() });
@@ -6965,7 +6954,7 @@ export class DesktopAgentRuntime {
       await this.waitForIdleAndSteering();
     } finally {
       if (this.agent.state.systemPrompt === promptWithNudge) {
-        this.agent.state.systemPrompt = promptBefore;
+        replacePrompt(this.agent.state, promptBefore);
       }
       this.applyPendingResumablePrompt();
       this.goalContinuationInProgress = false;
@@ -7139,11 +7128,10 @@ export class DesktopAgentRuntime {
     this.requestContextDiagnostics = reduction.diagnostics;
     const messages = reduction.messages;
     const tools = this.activeTools();
-    this.agent.state.messages = messages;
     this.agent.state.tools = tools;
+    replaceHistory(this.agent.state, messages);
     return {
-      systemPrompt: this.agent.state.systemPrompt,
-      messages,
+      messages: this.agent.state.messages.slice(),
       tools,
     };
   }
@@ -7171,7 +7159,7 @@ export class DesktopAgentRuntime {
 
   /**
    * Shape the next in-run assistant turn. pi 0.84.4+ calls this only after
-   * `shouldStopAfterTurn` and queued-message checks decide the loop will start
+   * `finishTurn` and queued-message checks decide the loop will start
    * another assistant turn, including between a tool batch and the follow-up
    * model request. A new user prompt compacts separately in `prompt()` via
    * `automaticCompactionNeeded`, because that first turn does not go through
@@ -7660,7 +7648,7 @@ export class DesktopAgentRuntime {
     // resetting its `claim_*` flags when the context window turns over.
     this.contextReminderClaimed = false;
     this.contextFallbackReminderClaimed = false;
-    this.agent.state.messages = this.liveSessionContext().messages;
+    replaceHistory(this.agent.state, this.liveSessionContext().messages);
     // Replace any pre-checkpoint occupancy snapshot before the renderer sees
     // the compaction mark. Without this status edge, the composer can briefly
     // alternate between the old durable estimate and the summary request's
@@ -8411,7 +8399,7 @@ export class DesktopAgentRuntime {
             // anything else should that order ever change.
             const messages = this.agent.state.messages;
             if (messages.at(-1) === event.message) {
-              this.agent.state.messages = messages.slice(0, -1);
+              replaceHistory(this.agent.state, messages.slice(0, -1));
             }
           } else if (!failed && !aborted && !emptyResponse && !respondedWithoutReceipt) {
             this.appendLiveEntry(assistantId, event.message);
@@ -8724,7 +8712,7 @@ export class DesktopAgentRuntime {
     const userMessageId = this.pendingUserMessageId || randomUUID();
     this.pendingUserMessageId = undefined;
     this.appendLiveEntry(userMessageId, incomingUserMessage);
-    this.agent.state.messages = this.liveSessionContext().messages;
+    replaceHistory(this.agent.state, this.liveSessionContext().messages);
   }
 
   private failBeforeProviderRequest(
@@ -8804,7 +8792,7 @@ export class DesktopAgentRuntime {
       if (!nextTurnId) throw new Error("continuation turn id required");
       const messages = [...this.agent.state.messages];
       while (messages.at(-1)?.role === "assistant") messages.pop();
-      this.agent.state.messages = messages;
+      replaceHistory(this.agent.state, messages);
       this.hostTurnId = nextTurnId;
       this.turnId = nextTurnId;
       this.acceptingSteering = true;
@@ -8926,7 +8914,7 @@ export class DesktopAgentRuntime {
     };
     if (this.imageRetentionRun) this.imageRetentionRun.captureFirstUser = true;
     this.appendLiveEntry(internalId, internalMessage);
-    this.agent.state.messages = this.liveSessionContext().messages;
+    replaceHistory(this.agent.state, this.liveSessionContext().messages);
     this.setAgentActivity({ phase: "waiting-model", since: Date.now() });
     await this.agent.continue();
     await this.waitForIdleAndSteering();
@@ -8966,7 +8954,7 @@ export class DesktopAgentRuntime {
       this.rebuildToolCatalog();
       this.agent.state.tools = this.activeTools();
     }
-    this.agent.state.systemPrompt = this.composeSystemPrompt();
+    replacePrompt(this.agent.state, this.composeSystemPrompt());
   }
 
   private async promptInternal(
@@ -8982,7 +8970,7 @@ export class DesktopAgentRuntime {
       throw Object.assign(new Error("turn aborted before it started"), { errorCode: "TURN_ABORTED" });
     }
     // Refresh time and unfinished task progress at each new user prompt.
-    this.agent.state.systemPrompt = this.composeSystemPrompt();
+    replacePrompt(this.agent.state, this.composeSystemPrompt());
     this.assertNotRunning();
     const modelInput = typeof input !== "string" && input.sessionMessage
       ? { ...input, text: formatSessionMessage(input.text, input.sessionMessage), sessionMessage: undefined }
@@ -9107,8 +9095,7 @@ export class DesktopAgentRuntime {
       // fresh prompt. A failed stream may still be present in pi's in-memory
       // message list; the normalized partial response in `fullEntries` is the
       // continuation-safe representation the next request should receive.
-      this.agent.state.messages =
-        reducedPromptMessages ?? this.rebuiltAgentContext().messages;
+      replaceHistory(this.agent.state, reducedPromptMessages ?? this.rebuiltAgentContext().messages);
       await this.extensionBeforeAgentStart(modelInput);
       if (this.runCancelled) throw turnAbortedError("Turn aborted before provider request");
       if (typeof modelInput === "string") {
@@ -9171,8 +9158,7 @@ export class DesktopAgentRuntime {
       },
       (acc, next) => ({ ...(acc ?? {}), ...next }),
     );
-    this.agent.state.systemPrompt =
-      typeof result?.systemPrompt === "string" ? result.systemPrompt : base;
+    replacePrompt(this.agent.state, typeof result?.systemPrompt === "string" ? result.systemPrompt : base);
   }
 
   /**
@@ -9294,7 +9280,7 @@ export class DesktopAgentRuntime {
   private retainPendingSteering(): void {
     this.agent.clearSteeringQueue();
     for (const [message, id] of this.pendingSteering) {
-      if (!this.agent.state.messages.includes(message)) this.agent.state.messages = [...this.agent.state.messages, message];
+      if (!this.agent.state.messages.includes(message)) replaceHistory(this.agent.state, [...this.agent.state.messages, message]);
       this.appendLiveEntry(id, message);
     }
     this.pendingSteering.clear();
@@ -9701,9 +9687,7 @@ function restoredHistoryEntries(
           type: "toolCall",
           id: m.toolCallId,
           name: m.toolName,
-          arguments: isRecord(m.toolArgs)
-            ? (m.toolArgs as Record<string, unknown>)
-            : {},
+          arguments: toolArguments(m.toolArgs),
         });
         toolCarrier.stopReason = "toolUse";
         append(

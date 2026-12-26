@@ -1,10 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  convertToLlm,
-  createCompactionSummaryMessage,
-  type Agent,
-  type AgentMessage,
-} from "@earendil-works/pi-agent-core";
+import { convertToLlm, createCompactionSummaryMessage } from "./pi-runtime-messages.js";
+import { type Agent, type AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Message } from "@earendil-works/pi-ai";
 import type { UiMessage } from "@asterdesk/shared";
 import { formatMessageTimestamp, stampUserMessagesForLlm } from "./message-timestamps.js";
@@ -150,17 +146,17 @@ describe("message timestamps for LLM projection", () => {
       const agent = (runtime as unknown as {
         agent: Agent & { convertToLlm: (messages: AgentMessage[]) => Message[] | Promise<Message[]> };
       }).agent;
-      expect(agent.state.messages[0]).toMatchObject({
+      expect(agent.state.messages.find(m => m.role === "user")).toMatchObject({
         role: "user",
         content: "准备怎么解决后台点击抢鼠标的问题？",
       });
       const projected = await agent.convertToLlm(agent.state.messages);
-      expect(projected[0]).toMatchObject({
+      expect(projected.find(m => m.role === "user")).toMatchObject({
         role: "user",
         content: `${expectedStamp}\n准备怎么解决后台点击抢鼠标的问题？`,
       });
       // Agent state remains unmutated after projection.
-      expect(agent.state.messages[0]).toMatchObject({
+      expect(agent.state.messages.find(m => m.role === "user")).toMatchObject({
         role: "user",
         content: "准备怎么解决后台点击抢鼠标的问题？",
       });

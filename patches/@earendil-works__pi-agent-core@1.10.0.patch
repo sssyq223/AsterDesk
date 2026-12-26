@@ -1,0 +1,38 @@
+diff --git a/dist/agent-loop.js b/dist/agent-loop.js
+index cf5c4200c557dc8aac150c0903e21f64e24ccea1..3518456311cf06845e707eb4c8c54c5ca5871e4b 100644
+--- a/dist/agent-loop.js
++++ b/dist/agent-loop.js
+@@ -300,6 +300,12 @@ async function streamAssistantResponse(context, config, signal, emit, streamFunc
+             case "toolcall_start":
+             case "toolcall_delta":
+             case "toolcall_end":
++            // Hosted web search (AsterDesk): the pi-ai adapters push
++            // `hosted_search_update` when a provider-side search block starts
++            // or completes. Forward it like any other progress event so the
++            // application renders each search round as it happens instead of
++            // only learning about searches from the final message.
++            case "hosted_search_update":
+                 if (partialMessage) {
+                     partialMessage = event.partial;
+                     context.messages[context.messages.length - 1] = partialMessage;
+@@ -661,6 +667,7 @@ function createToolResultMessage(finalized) {
+         // Untyped tools (JS extensions) can return results without content; normalize
+         // so the null never enters session history or provider payloads.
+         content: finalized.result.content ?? [],
++        ...(finalized.result.addedToolNames?.length ? { addedToolNames: finalized.result.addedToolNames } : {}),
+         details: finalized.result.details,
+         usage: finalized.result.usage,
+         isError: finalized.isError,
+diff --git a/dist/types.d.ts b/dist/types.d.ts
+index 755596931fb25f42b9921af432a39e2bbd9dabb6..0493cef830ba77510267c54826218ab227efd34b 100644
+--- a/dist/types.d.ts
++++ b/dist/types.d.ts
+@@ -377,6 +377,8 @@ export interface AgentToolResult<T = JsonValue | undefined> {
+      * to the model; `content` remains the model-facing result.
+      */
+     structuredContent?: JsonValue;
++    /** AsterDesk ToolSearch activation markers. */
++    addedToolNames?: string[];
+     /** Usage from the final tool execution itself, if available. Not used for main LLM context accounting. */
+     usage?: Usage;
+     /**
