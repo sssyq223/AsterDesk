@@ -307,8 +307,8 @@ export class BrowserPane {
     return false;
   }
 
-  /** Synthetic activation only; this never grants raw Input to DOM guests. */
-  isBackgroundDomClickTarget(guestId: number): boolean {
+  /** A live DOM guest owned by this pane window; never a native surface or another window. */
+  private isOwnedDomGuest(guestId: number): boolean {
     const owner = this.window;
     if (!owner || owner.isDestroyed() || owner.webContents.isDestroyed()) return false;
     for (const [key, entry] of this.entries) {
@@ -316,9 +316,19 @@ export class BrowserPane {
       if (wc?.id !== guestId) continue;
       this.assertNavigationReady(key);
       return !entry.view.native && !entry.view.destroyed && this.getWebContents(key) === wc &&
-        wc.hostWebContents === owner.webContents && !this.isInputTarget(guestId);
+        wc.hostWebContents === owner.webContents;
     }
     return false;
+  }
+
+  /** Synthetic activation only; this never grants raw Input to DOM guests. */
+  isBackgroundDomClickTarget(guestId: number): boolean {
+    return this.isOwnedDomGuest(guestId) && !this.isInputTarget(guestId);
+  }
+
+  /** Target-local synthetic DOM pointer input for an owned live DOM guest; no focus or raw Input. */
+  isBackgroundDomGestureTarget(guestId: number): boolean {
+    return this.isOwnedDomGuest(guestId);
   }
 
   /** Revoke grants synchronously, before a retained guest can be reattached. */

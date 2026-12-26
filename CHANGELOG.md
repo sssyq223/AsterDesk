@@ -21,7 +21,9 @@
   parents, and collapsed families surface failures and permission requests.
 
 - Browser and BrowserREPL support viewport move, click, drag and wheel gestures
-  with a visible in-page cursor, without moving the system pointer.
+  with a visible in-page cursor, without moving the system pointer. When the
+  composer owns focus, eligible webviews use explicitly untrusted DOM gestures
+  instead of redirecting native input or interrupting typing.
 - Root desktop Agent conversations can discover BrowserREPL for dependent browser
   steps with persistent JavaScript bindings and functions. Each action keeps
   existing Browser permissions; reset clears JavaScript without closing tabs.

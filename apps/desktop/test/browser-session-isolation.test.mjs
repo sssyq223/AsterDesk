@@ -488,7 +488,7 @@ test('visible native browser input does not claim focus from the composer', asyn
 
 test('visible webview beside the composer uses DOM activation and refuses raw keyboard input', async () => {
   const f = fixture(); const a = await agentPage(f, 'A', local);
-  const owner = {isDestroyed:()=>false};
+  const owner = {isDestroyed:()=>false, executeJavaScript:async () => 'background'};
   f.pane.setWindow({isDestroyed:()=>false,isFocused:()=>true,webContents:owner});
   [...f.pane.entries.values()].find(e=>e.view.webContents===a).view.native=null;
   a.hostWebContents=owner; f.pane.setVisible(true);
@@ -506,6 +506,80 @@ test('visible webview beside the composer uses DOM activation and refuses raw ke
     await assert.rejects(f.host.cdpCommand(method,{},'A'),{code:'BROWSER_INPUT_FOCUS_FAILED'});
   }
   assert.ok(!a.calls.some(c=>c.method.startsWith('Input.') || c.method.startsWith('Emulation.')));
+});
+
+async function domPointerFixture() {
+  const f = fixture();
+  const b = await agentPage(f, 'B', linux);
+  const a = await agentPage(f, 'A', local);
+  const guest = { tagName: 'WEBVIEW', dataset: {}, getWebContentsId: () => a.id };
+  const document = { activeElement: { tagName: 'INPUT' }, querySelectorAll: () => [guest] };
+  const owner = { isDestroyed: () => false, executeJavaScript: async code => vm.runInNewContext(code, { document }) };
+  f.pane.setWindow({isDestroyed:()=>false,isFocused:()=>true,webContents:owner});
+  f.pane.setVisible(true);
+  f.createdSurfaces.find(v => v.webContents === a).native = null;
+  a.hostWebContents = owner;
+  a.isFocused = () => true; // Electron reports focus while the host composer owns it.
+  const original = a.debugger.sendCommand;
+  a.debugger.sendCommand = async (method, params) => {
+    const result = await original(method, params);
+    if (method === 'Page.getLayoutMetrics') return { cssVisualViewport: {clientWidth: 720, clientHeight: 480} };
+    return result;
+  };
+  const click = () => f.host.automation({action:'mouse', gesture:'click', x:150, y:130}, 'A');
+  const caps = () => f.host.automation({action:'capabilities'}, 'A');
+  return { f, a, b, guest, document, owner, click, caps };
+}
+
+test('host composer overrides guest focus for both capabilities and coordinate input', async () => {
+  const { f, a, b, guest, click, caps } = await domPointerFixture();
+  assert.equal(f.pane.isInputTarget(a.id), true);
+  for (const c of [await caps(), (await f.host.snapshot('A')).capabilities]) {
+    assert.equal(c.inputMode, 'synthetic-background');
+    assert.equal(c.syntheticPointer, true);
+    assert.equal(c.pointer, false); assert.equal(c.keyboard, false);
+  }
+  assert.equal((await click()).trusted, false);
+  await assert.rejects(f.host.cdpCommand('Input.insertText', {text:'no'}, 'A'), {code:'BROWSER_INPUT_FOCUS_FAILED'});
+  await assert.rejects(f.host.cdpCommand('Page.bringToFront', {}, 'A'), {code:'BROWSER_INPUT_FOCUS_FAILED'});
+  f.host.setChromeSession('B', tab('B', linux));
+  guest.dataset = {inputBlocked:'true', backgroundGuest:'true'};
+  assert.equal((await click()).mode, 'synthetic-background');
+  assert.ok(a.calls.some(c => c.method === 'Runtime.evaluate' && c.params.expression.includes('elementFromPoint')));
+  assert.ok(!a.calls.some(c => c.method.startsWith('Input.') || c.method.startsWith('Emulation.') || c.method === 'Page.bringToFront'));
+  assert.equal(a.focuses + b.focuses, 0);
+  assert.ok(!b.calls.some(c => c.method === 'Runtime.evaluate' || c.method.startsWith('Input.')));
+});
+
+test('visible blocked, unverifiable and revoked webviews never receive fallback input', async () => {
+  const { a, guest, owner, click, caps } = await domPointerFixture();
+  guest.dataset.inputBlocked = 'true';
+  assert.equal((await caps()).inputMode, 'unavailable');
+  await assert.rejects(click(), {code:'BROWSER_INPUT_FOCUS_FAILED'});
+  owner.executeJavaScript = async () => { throw Error('renderer unavailable'); };
+  await assert.rejects(click(), {code:'BROWSER_INPUT_FOCUS_FAILED'});
+  owner.executeJavaScript = async () => { a.hostWebContents = null; return 'background'; };
+  await assert.rejects(click());
+  assert.ok(!a.calls.some(c => c.method === 'Runtime.evaluate' || c.method.startsWith('Input.')));
+  assert.equal(a.focuses, 0);
+});
+
+test('user-focused webview gets clean native click parameters and never downgrades mid-gesture', async () => {
+  const { a, guest, document, click, caps } = await domPointerFixture();
+  document.activeElement = guest;
+  assert.equal((await caps()).inputMode, 'foreground');
+  assert.equal((await click()).trusted, true);
+  const raw = a.calls.filter(c => c.method === 'Input.dispatchMouseEvent');
+  assert.deepEqual(raw.map(c => c.params.type), ['mouseMoved','mousePressed','mouseReleased']);
+  assert.equal(raw[2].params.clickCount, 1);
+  assert.ok(!('click' in raw[2].params));
+  const original = a.debugger.sendCommand;
+  a.debugger.sendCommand = async (method, params) => {
+    if (method === 'Input.dispatchMouseEvent') document.activeElement = null;
+    return original(method, params);
+  };
+  await assert.rejects(click(), {code:'BROWSER_INPUT_FOCUS_FAILED'});
+  assert.ok(!a.calls.some(c => c.method === 'Runtime.evaluate'));
 });
 
 test('foreground browser input uses existing user focus and stops when that focus moves', async () => {

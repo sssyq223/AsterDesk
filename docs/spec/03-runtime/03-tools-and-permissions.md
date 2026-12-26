@@ -168,7 +168,10 @@ The frozen `tab.mouse` namespace additionally exposes `move(x,y)`, `click(x,y)`,
 `drag(x,y,toX,toY,steps=8)` and `scroll(x,y,deltaY,deltaX=0)`. Each counts as one
 Browser action. Validate the original gesture as well as the action after
 serialization. The host applies the [automation bounds](../07-plugins/03-plugin-api.md#browser-requires-browsercdp)
-and never holds a mouse button across calls.
+and never holds a mouse button across calls. Check `pointer` for native or
+`syntheticPointer` for target-local DOM gestures. In `synthetic-background`
+mode the result reports `trusted: false`; DOM dispatch is not evidence of page
+activation and grants no additional keyboard or raw CDP privileges.
 
 Other methods accept the existing Browser argument objects and return structured
 Browser results; this is not a Playwright page. Snapshot UIDs keep their existing

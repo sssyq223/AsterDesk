@@ -42,8 +42,13 @@ available between calls. Model prose and unrelated tools do not keep the badge
 or page cursor visible.
 
 Foreground/native-background pointer and keyboard input retain the existing
-admission checks. Background webviews retain synthetic activation and DOM fill;
-they do not gain hover, raw keyboard input, or permission to steal focus.
+admission checks. Electron guest focus can disagree with the embedder's active
+editor. Check host focus for capability reports and input; do not use raw CDP
+as a fallback. In addition to synthetic activation and DOM fill, an eligible
+background webview can receive untrusted coordinate gestures scoped to its DOM.
+This trades native hover, drag defaults and user activation for preserving the
+user's focus. Pin the dispatch route before the first event; never downgrade
+and replay a partial gesture. Dedicated hover and raw keyboard stay gated.
 Fill validates editable controls and uses native value setters with DOM events.
 
 Viewport emulation is per live debugger target, supports CSS dimensions, DPR,
