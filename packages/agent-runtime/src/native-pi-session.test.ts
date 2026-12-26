@@ -49,6 +49,37 @@ function fixture(options: { newline?: boolean } = {}) {
 }
 
 describe("NativePiSessionService", () => {
+
+  it("reopens the Pi 0.85.1 AgentSession output and only appends to its active branch", async () => {
+    const f = fixture();
+    const source = readFileSync(new URL("../test/fixtures/pi-0.85.1/native.jsonl", import.meta.url), "utf8");
+    const before = source.replace('"PROJECT_ROOT"', () => JSON.stringify(f.project));
+    writeFileSync(f.file, before);
+    const service = new NativePiSessionService({ agentDir: f.agentDir, sessionRoot: f.sessionRoot });
+    try {
+      const [summary] = await service.list();
+      const prior = ["hello", "active branch", "desktop prompt", "fixture response"];
+      expect(service.detail(summary.id)?.messages.map((m) => m.content)).toEqual(prior);
+      expect(readFileSync(f.file, "utf8")).toBe(before);
+      const lease = acquireNativePiSessionLease(f.file);
+      try {
+        const manager = SessionManager.open(f.file);
+        guardNativePiSessionManager(manager, lease);
+        manager.appendMessage({ role: "user", content: "resume", timestamp: 1798305741000 });
+      } finally {
+        lease.release();
+      }
+      const after = readFileSync(f.file, "utf8");
+      expect(after.startsWith(before)).toBe(true);
+      expect(JSON.parse(after.slice(before.length))).toMatchObject({ parentId: "d3140f2f" });
+      await service.list();
+      expect(service.detail(summary.id)?.messages.map((m) => m.content)).toEqual([...prior, "resume"]);
+      expect(readFileSync(f.file, "utf8")).toBe(after);
+    } finally {
+      service.disposeAll();
+    }
+  });
+
   it("lists and projects a native v3 tree without changing its bytes", async () => {
     const f = fixture();
     const service = new NativePiSessionService({ agentDir: f.agentDir, sessionRoot: f.sessionRoot });

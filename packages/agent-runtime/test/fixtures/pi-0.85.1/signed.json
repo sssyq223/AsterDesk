@@ -1,0 +1,77 @@
+[
+  {
+    "id": "f031f133-f1c0-4fa6-951b-d3bad98291e1",
+    "role": "assistant",
+    "content": "beforeafter",
+    "thinking": "plan",
+    "createdAt": "2026-12-26T17:22:21.903Z",
+    "status": "complete",
+    "modelId": "parent",
+    "providerId": "fixture",
+    "responseDurationMs": 1,
+    "providerReplay": {
+      "version": 1,
+      "providerId": "fixture",
+      "api": "openai-completions",
+      "model": "parent",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "plan",
+          "thinkingSignature": "genuine"
+        },
+        {
+          "type": "text",
+          "text": "before",
+          "textSignature": "text-id"
+        },
+        {
+          "type": "toolCall",
+          "id": "task-list",
+          "name": "TaskList",
+          "arguments": {},
+          "thoughtSignature": "call-sig"
+        },
+        {
+          "type": "thinking",
+          "thinking": "",
+          "thinkingSignature": "encrypted",
+          "redacted": true
+        },
+        {
+          "type": "text",
+          "text": "after"
+        }
+      ]
+    }
+  },
+  {
+    "id": "task-list",
+    "role": "tool",
+    "content": "",
+    "createdAt": "1970-01-01T00:00:00.001Z",
+    "toolCallId": "task-list",
+    "toolName": "TaskList",
+    "toolArgs": {},
+    "toolResult": {
+      "content": [
+        {
+          "type": "text",
+          "text": "Tool TaskList not found"
+        }
+      ],
+      "details": {}
+    },
+    "toolStatus": "error"
+  },
+  {
+    "id": "7c8aee3f-90ed-4a46-ba59-659bb3d5b605",
+    "role": "assistant",
+    "content": "done",
+    "createdAt": "2026-12-26T17:22:21.908Z",
+    "status": "complete",
+    "modelId": "parent",
+    "providerId": "fixture",
+    "responseDurationMs": 0
+  }
+]

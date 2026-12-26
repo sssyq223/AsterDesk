@@ -1,0 +1,110 @@
+[
+  {
+    "id": "f4fd383f-3380-441e-91ba-b25868e571ac",
+    "role": "assistant",
+    "content": "",
+    "createdAt": "2026-12-26T17:25:04.841Z",
+    "status": "complete",
+    "modelId": "parent",
+    "providerId": "fixture",
+    "responseDurationMs": 1
+  },
+  {
+    "id": "task",
+    "role": "tool",
+    "content": "{\"content\":[{\"type\":\"text\",\"text\":\"Delegation 7b202d27-98c3-4b37-acce-ff24c72db9b2: completed.\"}],\"details\":{\"delegationId\":\"7b202d27-98c3-4b37-acce-ff24c72db9b2\",\"agent\":\"explorer\",\"modelId\":\"child\",\"providerId\":\"fixture\",\"thinkingLevel\":\"off\",\"status\":\"completed\",\"startedAt\":1798305904852,\"turns\":1,\"toolCalls\":0,\"completedAt\":1798305905017}}",
+    "createdAt": "2026-12-26T17:25:04.843Z",
+    "toolCallId": "task",
+    "toolName": "Task",
+    "toolArgs": {
+      "agent": "explorer",
+      "task": "Explore once"
+    },
+    "toolStatus": "success",
+    "toolResult": {
+      "content": [
+        {
+          "type": "text",
+          "text": "Delegation 7b202d27-98c3-4b37-acce-ff24c72db9b2: completed."
+        }
+      ],
+      "details": {
+        "delegationId": "7b202d27-98c3-4b37-acce-ff24c72db9b2",
+        "agent": "explorer",
+        "modelId": "child",
+        "providerId": "fixture",
+        "thinkingLevel": "off",
+        "status": "completed",
+        "startedAt": 1798305904852,
+        "turns": 1,
+        "toolCalls": 0,
+        "completedAt": 1798305905017
+      }
+    },
+    "toolCompletedAt": "2026-12-26T17:25:04.861Z",
+    "toolDurationMs": 18,
+    "toolUsage": {
+      "argumentTokens": 12,
+      "resultTokens": 56,
+      "totalTokens": 68,
+      "estimated": true
+    },
+    "status": "complete",
+    "isError": false
+  },
+  {
+    "id": "47f0ca41-1a0d-4f1d-a32c-d937b082238d",
+    "role": "assistant",
+    "content": "parent done",
+    "createdAt": "2026-12-26T17:25:04.990Z",
+    "status": "complete",
+    "modelId": "parent",
+    "providerId": "fixture",
+    "responseDurationMs": 0
+  },
+  {
+    "id": "7fcbb34c-f413-4777-b3a1-f0f9320fdf35",
+    "role": "assistant",
+    "content": "child answer",
+    "createdAt": "2026-12-26T17:25:05.011Z",
+    "status": "complete",
+    "modelId": "child",
+    "providerId": "fixture",
+    "parentToolCallId": "task",
+    "agentName": "explorer",
+    "thinking": "child thinking",
+    "usage": {
+      "inputTokens": 1,
+      "outputTokens": 2,
+      "reasoningTokens": 0,
+      "totalTokens": 3
+    },
+    "providerReplay": {
+      "version": 1,
+      "providerId": "fixture",
+      "api": "openai-completions",
+      "model": "child",
+      "content": [
+        {
+          "type": "text",
+          "text": "child answer"
+        },
+        {
+          "type": "thinking",
+          "thinking": "child thinking",
+          "thinkingSignature": "reasoning_content"
+        }
+      ]
+    }
+  },
+  {
+    "id": "b8cd7c75-3a6a-430d-a0a0-8c56977e7893",
+    "role": "assistant",
+    "content": "parent done",
+    "createdAt": "2026-12-26T17:25:05.020Z",
+    "status": "complete",
+    "modelId": "parent",
+    "providerId": "fixture",
+    "responseDurationMs": 0
+  }
+]
