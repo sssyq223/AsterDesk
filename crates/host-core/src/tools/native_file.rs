@@ -11,6 +11,7 @@ pub fn is_native_file(name: &str) -> bool {
 }
 
 pub struct FileControl {
+    pub(crate) capture: Option<crate::session_artifacts::Capture>,
     pub data_dir: std::path::PathBuf,
     pub tool_call_id: String,
     pub cancellation: Option<watch::Receiver<bool>>,
@@ -94,9 +95,19 @@ pub(super) async fn execute(
             };
             if let Some(pending) = pending {
                 if let Ok(Value::Object(content)) = &mut result {
-                    match review::finalize_change(&pending)
-                        .and_then(|change| Ok(serde_json::to_value(change)?))
-                    {
+                    match review::finalize_with_artifact(&pending).and_then(
+                        |(change, postimage)| {
+                            if let (Some(capture), Some((path, digest))) = (
+                                control.as_ref().and_then(|ctrl| ctrl.capture.as_ref()),
+                                postimage,
+                            ) {
+                                if capture.native(&path, &digest).is_err() {
+                                    tracing::warn!("native session artifact unavailable");
+                                }
+                            }
+                            Ok(serde_json::to_value(change)?)
+                        },
+                    ) {
                         Ok(change) => {
                             content.insert("review".into(), change);
                         }
@@ -110,6 +121,25 @@ pub(super) async fn execute(
                 }
             }
             return result;
+        }
+        if name == "Read" && args["present"] == true {
+            let unavailable =
+                || hashline::ToolError::new("ARTIFACT_UNAVAILABLE", "Cannot present this file");
+            let capture = control
+                .as_ref()
+                .and_then(|ctrl| ctrl.capture.as_ref())
+                .ok_or_else(unavailable)?;
+            let input = args["path"].as_str().ok_or_else(unavailable)?;
+            let (path, _) = crate::workspace::resolve_tool_path_with_external(
+                workspace.ok_or_else(unavailable)?,
+                scratch,
+                input,
+                external,
+            )
+            .map_err(|_| unavailable())?;
+            check_cancelled(&cancelled)?;
+            capture.declare(&path).map_err(|_| unavailable())?;
+            return Ok(serde_json::json!({"presented":true,"path":input}));
         }
         let result = match name.as_str() {
             "Read" => tool_read(workspace, scratch, &args, external, hashline.as_ref()),

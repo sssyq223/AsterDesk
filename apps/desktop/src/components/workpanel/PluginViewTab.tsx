@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { PluginViewScope } from "@asterdesk/shared";
 import { api } from "../../lib/api";
 import { pluginViewIcon } from "../../lib/plugin-view-icons";
 import { IconPlug } from "../icons";
@@ -55,6 +56,8 @@ export function PluginViewTab({
   title,
   icon,
   blocked = false,
+  scope = "global",
+  pageKey,
   sessionId,
   tabId,
   location,
@@ -64,6 +67,8 @@ export function PluginViewTab({
   title: string;
   icon?: string;
   blocked?: boolean;
+  scope?: PluginViewScope;
+  pageKey: string | null;
   sessionId?: string;
   tabId?: string;
   location?: string;
@@ -71,52 +76,82 @@ export function PluginViewTab({
   const { t } = useTranslation();
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const [failed, setFailed] = useState(false);
+  // A successful reload creates a new surface even when the page key is unchanged.
+  const [opened, setOpened] = useState<{ page: string } | undefined>(undefined);
+  const unavailable = pageKey === null;
+  // Rebind the DOM guest owner even when two chats share a project page.
+  // Global views (including browser chrome) retain their existing reopen behavior.
+  const page = scope === "global" ? sessionId : pageKey;
+  const ready = !unavailable && !failed && (scope === "global" || opened?.page === pageKey);
+  const sharedPage = useRef<string | null>(null);
   const latestLocationRef = useRef(location);
   latestLocationRef.current = location;
   // Browser URL changes already happened in the guest; do not reopen chrome.
   const openLocationKey = pluginId === "pi.browser" && viewId === "browser" ? undefined : location;
 
+  // Only a completed open can be reused. A pending request still belongs to
+  // the previous conversation and may fail if that conversation disappears.
+  const sharedKey = scope === "project" && !unavailable
+    ? JSON.stringify([pluginId, viewId, page, tabId, openLocationKey]) : null;
+
   // Create the view, and re-create it whenever the plugin's lifecycle changed
   // underneath us: a crash, a development reload, or a re-enable all destroy
   // the previous web contents while this tab stays open.
   useEffect(() => {
-    let current = true;
+    if (unavailable) {
+      sharedPage.current = null;
+      return;
+    }
+    let generation = 0;
     const open = () => {
+      const request = ++generation;
+      sharedPage.current = null;
       const location = latestLocationRef.current;
+      if (scope !== "global") setOpened(undefined);
       void api.pluginViewOpen(pluginId, viewId, { sessionId, tabId, location }).then(
         () => {
-          if (current) setFailed(false);
+          if (generation !== request) return;
+          sharedPage.current = sharedKey;
+          setFailed(false);
+          if (scope !== "global" && page) setOpened({ page });
         },
         () => {
-          if (current) setFailed(true);
+          if (generation === request) setFailed(true);
         },
       );
     };
-    open();
+    if (!sharedKey || sharedPage.current !== sharedKey) open();
     const off = api.onPluginChanged((event) => {
       if (event?.pluginId && event.pluginId !== pluginId) return;
       open();
     });
     return () => {
-      current = false;
+      generation++;
       off();
       // A resource/session switch or collapse is not a permanent tab close.
       // Guest eviction is bounded by BrowserPane's LRU; explicit close owns disposal.
     };
-  }, [pluginId, viewId, sessionId, tabId, openLocationKey]);
+  }, [pluginId, viewId, scope, page, unavailable, sessionId, tabId, openLocationKey, sharedKey]);
 
   useEffect(() => {
     const surface = surfaceRef.current;
-    if (!surface || failed) return;
-    void api.pluginViewSetVisible(pluginId, viewId, !blocked, sessionId, tabId);
+    if (!surface || !ready) return;
+    let current = true;
+    void api.pluginViewSetVisible(pluginId, viewId, !blocked, sessionId, tabId).catch(() => {
+      if (!current) return;
+      sharedPage.current = null;
+      setFailed(true);
+    });
     return () => {
-      void api.pluginViewSetVisible(pluginId, viewId, false, sessionId, tabId);
+      current = false;
+      void api.pluginViewSetVisible(pluginId, viewId, false, sessionId, tabId)
+        .catch(() => console.warn("Failed to hide plugin view"));
     };
-  }, [pluginId, viewId, blocked, failed, sessionId, tabId]);
+  }, [pluginId, viewId, blocked, ready, sessionId, tabId, opened]);
 
   useEffect(() => {
     const surface = surfaceRef.current;
-    if (!surface || failed) return;
+    if (!surface || failed || unavailable) return;
     let frame = 0;
     const report = () => {
       cancelAnimationFrame(frame);
@@ -163,15 +198,17 @@ export function PluginViewTab({
       window.removeEventListener("resize", report);
       cancelAnimationFrame(frame);
     };
-  }, [pluginId, viewId, failed]);
+  }, [pluginId, viewId, failed, unavailable]);
 
-  if (failed) {
+  if (failed || unavailable) {
     return (
       <div className="work-plugin-view">
         <WorkTabEmpty
           icon={pluginViewIcon(icon) ?? IconPlug}
           title={title}
-          body={t("panel.pluginView.failed")}
+          body={unavailable
+            ? t(scope === "project" ? "settings.selectProjectFirst" : "errors.noActiveSession")
+            : t("panel.pluginView.failed")}
         />
       </div>
     );

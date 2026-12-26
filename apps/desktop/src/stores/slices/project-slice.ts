@@ -241,6 +241,7 @@ export function createProjectSlice({
   | "renameSession"
   | "moveSessionProject"
   | "deleteSession"
+  | "forgetDeletedSession"
   | "forgetRetiredAssistantSessions"
   | "setSessionSort"
   | "setSessionArchiveVisibility"
@@ -567,6 +568,22 @@ export function createProjectSlice({
       return true;
     },
 
+    // A host deletion receipt is final; do not issue another delete or navigate.
+    forgetDeletedSession: (id) => {
+      const state = get();
+      if (!id || state.sessionDeletionStates[id] === "deleted") return;
+      runtime.forgetDeletedSession(id);
+      clearLocalSessionState(
+        { get, set, runtime, manualSessionTitles, withoutRecordKey }, id,
+      );
+      set(current => ({
+        sessionDeletionStates: { ...current.sessionDeletionStates, [id]: "deleted" },
+        ...(state.activeSessionId === id && !current.activeSessionId ? clearSessionPanes() : {}),
+        ...(current.composerPrefill?.sessionId === id ? { composerPrefill: null } : {}),
+      }));
+      persistCurrentSidebar(get);
+    },
+
     // Only called with the dedicated restart receipt; never invoke ordinary deletion.
     forgetRetiredAssistantSessions: (ids) => {
       for (const id of ids) {
@@ -594,6 +611,7 @@ export function createProjectSlice({
           tabPredictionCache.clear(id);
         } catch (error) {
           set(state => {
+            if (state.sessionDeletionStates[id] === "deleted") return {};
             const sessions = [...state.sessions];
             // A concurrent list refresh may have filtered the pending row.
             // Restore only this summary, never a snapshot of unrelated state.

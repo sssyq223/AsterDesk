@@ -2,9 +2,102 @@ use super::install_preflight::{
     archive_paths_ignore_case, extract_zip_entries, zip_entries, zip_manifest,
 };
 use super::manifest::read_package_manifest;
+use super::permissions::requires_explicit_grant;
 use super::*;
 
+fn read_archive(source: &Path) -> Result<Vec<u8>> {
+    if !source.is_file() {
+        bail!("PLUGIN_INVALID: package must be a regular file");
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(source)?
+        .take(MAX_PACKAGE_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_PACKAGE_BYTES {
+        bail!("PLUGIN_INVALID: package exceeds 50MB limit");
+    }
+    Ok(bytes)
+}
+
+impl InstallOptions {
+    fn checked_grants(&self, manifest: &PluginManifest, archive: bool) -> Result<Vec<String>> {
+        let explicit = manifest
+            .permissions
+            .iter()
+            .find(|p| requires_explicit_grant(p));
+        if let (Some(permission), None) = (explicit, &self.granted_permissions) {
+            bail!("PLUGIN_PERMISSION_DENIED: {permission} requires an explicit grant");
+        }
+        let mut granted = self
+            .granted_permissions
+            .clone()
+            .unwrap_or_else(|| manifest.permissions.clone());
+        for required in &manifest.permissions {
+            if !granted.contains(required) {
+                bail!("PLUGIN_PERMISSION_DENIED: missing grant for {required}");
+            }
+        }
+        if self.source != "marketplace" {
+            if explicit.is_some()
+                && (self.expected_plugin_id.is_none()
+                    || self.expected_version.is_none()
+                    || (archive && self.expected_shasum.is_none()))
+            {
+                bail!(
+                    "PLUGIN_PERMISSION_DENIED: explicit grants require a matching package review"
+                );
+            }
+            if self
+                .expected_plugin_id
+                .as_ref()
+                .is_some_and(|id| id != &manifest.id)
+                || self
+                    .expected_version
+                    .as_ref()
+                    .is_some_and(|version| version != &manifest.version)
+                || (!archive && self.expected_shasum.is_some())
+            {
+                bail!("PLUGIN_INTEGRITY: package changed after review");
+            }
+        }
+        // A stale approval must never register a capability that the
+        // staged version no longer requests.
+        granted.retain(|p| !requires_explicit_grant(p) || manifest.permissions.contains(p));
+        Ok(granted)
+    }
+}
+
 impl PluginManager {
+    pub fn review_install(&self, source: &Path) -> Result<Value> {
+        let (manifest, shasum) = if source.is_dir() {
+            let manifest = read_package_manifest(source)?;
+            self.ensure_plugin_identity_available(&manifest.id)?;
+            Self::validate_manifest(&manifest, |entry| Ok(safe_join(source, entry)?.is_file()))?;
+            validate_contributions(source, &manifest)?;
+            (manifest, None)
+        } else {
+            let bytes = read_archive(source)?;
+            let entries = zip_entries(&bytes)?;
+            let ignore_case = archive_paths_ignore_case(&self.download_cache_dir());
+            let (root, manifest) = zip_manifest(&entries, ignore_case)?;
+            self.ensure_plugin_identity_available(&manifest.id)?;
+            super::install_preflight::validate_zip_manifest(
+                &entries,
+                &root,
+                &manifest,
+                ignore_case,
+            )?;
+            (manifest, Some(sha256_hex(&bytes)))
+        };
+        let mut review = json!({
+            "id": manifest.id, "version": manifest.version, "permissions": manifest.permissions,
+        });
+        if let Some(hash) = shasum {
+            review["shasum"] = Value::String(hash);
+        }
+        Ok(review)
+    }
+
     pub fn install_from_path(
         &mut self,
         source_path: &str,
@@ -24,11 +117,7 @@ impl PluginManager {
             self.ensure_plugin_identity_available(&id)?;
             (None, id)
         } else {
-            bytes =
-                fs::read(&source).with_context(|| format!("read package {}", source.display()))?;
-            if bytes.len() as u64 > MAX_PACKAGE_BYTES {
-                bail!("PLUGIN_INVALID: package exceeds 50MB limit");
-            }
+            bytes = read_archive(&source)?;
             if let Some(expected) = &opts.expected_shasum {
                 if !sha256_hex(&bytes).eq_ignore_ascii_case(expected) {
                     bail!("PLUGIN_INTEGRITY: checksum mismatch");
@@ -41,6 +130,7 @@ impl PluginManager {
             (Some((entries, root)), manifest.id)
         };
 
+        let is_archive = archive.is_some();
         let stage = staging_parent.join(format!("stage-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&stage)?;
         let cleanup_stage = stage.clone();
@@ -74,6 +164,8 @@ impl PluginManager {
                 &manifest.permissions,
             );
 
+            let granted = opts.checked_grants(&manifest, is_archive)?;
+
             if upgraded {
                 if let Some(prev) = &existing {
                     if let Some(prev_path) = prev.path.as_ref() {
@@ -101,16 +193,6 @@ impl PluginManager {
             fs::create_dir_all(self.data_dir_for(&manifest.id))?;
 
             let now = Utc::now().to_rfc3339();
-            let granted = opts
-                .granted_permissions
-                .clone()
-                .unwrap_or_else(|| manifest.permissions.clone());
-            for required in &manifest.permissions {
-                if !granted.iter().any(|g| g == required) {
-                    bail!("PLUGIN_PERMISSION_DENIED: missing grant for {required}");
-                }
-            }
-
             let summary = PluginSummary {
                 id: manifest.id.clone(),
                 name: manifest.name.clone(),
@@ -243,6 +325,8 @@ impl PluginManager {
                 source: "marketplace".into(),
                 enable,
                 marketplace: Some(marketplace),
+                expected_plugin_id: None,
+                expected_version: None,
                 expected_shasum: Some(shasum),
                 auto_update,
                 granted_permissions,
@@ -273,8 +357,13 @@ impl PluginManager {
                 if only_auto && !p.auto_update.unwrap_or(false) {
                     return None;
                 }
-                // Auto-update refuses silent permission expansion.
-                if only_auto && !update.permission_diff.is_empty() {
+                // Even a manual bulk update cannot approve an explicit grant.
+                if (only_auto && !update.permission_diff.is_empty())
+                    || update
+                        .permission_diff
+                        .iter()
+                        .any(|p| requires_explicit_grant(p))
+                {
                     return None;
                 }
                 Some((

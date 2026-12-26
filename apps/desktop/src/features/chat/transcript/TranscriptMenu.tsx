@@ -17,6 +17,8 @@ import {
   createContext,
   useCallback,
   useContext,
+  useLayoutEffect,
+  useRef,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
@@ -24,11 +26,17 @@ import { useTranslation } from "react-i18next";
 import {
   ContextMenu,
   useContextMenu,
+  type ContextMenuItem,
   type ContextMenuRequest,
 } from "../../../components/ContextMenu";
 import { useAppStore } from "../../../stores/app-store";
 import { copyTextAndImageDataUrlToClipboard, copyTextAndImageToClipboard } from "../../../lib/copy-image-to-clipboard";
 import { api } from "../../../lib/api";
+import { IconPlug } from "../../../components/icons";
+import { pluginViewPageKey } from "../../../lib/plugin-view-context";
+import { selectContextCardSession } from "../context/context-card-session";
+import { pluginViewIcon } from "../../../lib/plugin-view-icons";
+import { pluginWorkPanelTab } from "../../../lib/work-panel-tabs";
 
 export type OpenTranscriptMenu = (
   event: ReactMouseEvent<HTMLElement>,
@@ -45,9 +53,66 @@ export function useTranscriptMenu(): OpenTranscriptMenu {
   return useContext(TranscriptMenuContext);
 }
 
-export function TranscriptMenuProvider({ children }: { children: ReactNode }) {
+function selectionSessionKey(sessionId: string) {
+  const state = useAppStore.getState();
+  if (selectContextCardSession(state)?.id !== sessionId) return null;
+  // Even a global view needs a local desktop session for this explicit handoff.
+  return pluginViewPageKey("session", sessionId, state);
+}
+
+function selectionMenuItems(
+  sessionId: string,
+  selection: string,
+  isCurrentPane: () => boolean,
+  failureMessage: string,
+): ContextMenuItem[] {
+  const state = useAppStore.getState();
+  if (!state.pluginViews.length || selection.length >= 64 * 1024 || !selection.trim()
+    || new TextEncoder().encode(selection).byteLength >= 64 * 1024) return [];
+  const sessionKey = selectionSessionKey(sessionId);
+  if (!sessionKey) return [];
+  const views = state.pluginViews.filter(view => view.acceptsTranscriptSelection === true
+    && pluginViewPageKey(view.scope, sessionId, state) !== null);
+  return views.map((view, index) => {
+    const { pluginId, viewId } = view;
+    const Icon = pluginViewIcon(view.icon) ?? IconPlug;
+    const isCurrent = () => isCurrentPane() && selectionSessionKey(sessionId) === sessionKey
+      && useAppStore.getState().pluginViews.some(candidate => candidate.pluginId === pluginId
+        && candidate.viewId === viewId && candidate.scope === view.scope
+        && candidate.acceptsTranscriptSelection === true);
+    return {
+      id: `plugin-selection:${view.ref}`,
+      label: view.title,
+      icon: <Icon size={14} />,
+      separatorBefore: index === 0,
+      onSelect: () => {
+        if (!isCurrent()) return;
+        void api.pluginViewOpen(pluginId, viewId, { sessionId, selection }).then(
+          () => {
+            if (!isCurrent()) return;
+            useAppStore.getState().openWorkPanelTabForSession(sessionId, pluginWorkPanelTab(pluginId, viewId));
+          },
+          () => {
+            if (isCurrentPane() && selectionSessionKey(sessionId) === sessionKey) {
+              useAppStore.getState().showToast(failureMessage, { variant: "error" });
+            }
+          },
+        );
+      },
+    };
+  });
+}
+
+export function TranscriptMenuProvider({ children, sessionId }: { children: ReactNode; sessionId?: string }) {
+  const { t } = useTranslation();
   const { contextMenu, openContextMenu, closeContextMenu } = useContextMenu();
   const { copyText } = useChatTextActions();
+  // A retained pane can leave the screen and return while an open is pending.
+  const paneGeneration = useRef(0);
+  useLayoutEffect(() => {
+    closeContextMenu();
+    return () => { paneGeneration.current++; };
+  }, [sessionId, closeContextMenu]);
   const openSelectionAwareMenu = useCallback<OpenTranscriptMenu>((event, request) => {
     // Snapshot the live selection before opening/focusing the menu. SideAsk's
     // retained excerpt is intentionally not used: Copy must never reuse an old
@@ -57,13 +122,25 @@ export function TranscriptMenuProvider({ children }: { children: ReactNode }) {
     const selected = selection && !selection.isCollapsed && selection.rangeCount > 0
       && root.contains(selection.anchorNode) && root.contains(selection.focusNode)
       ? selection.toString() : "";
-    openContextMenu(event, selected ? {
-      ...request,
-      items: request.items.map(item => item.id === "copy"
-        ? { ...item, onSelect: () => { void copyText(selected); } }
-        : item),
-    } : request);
-  }, [copyText, openContextMenu]);
+    if (!selected || !selection) {
+      openContextMenu(event, request);
+      return;
+    }
+    const items = request.items.map(item => item.id === "copy"
+      ? { ...item, onSelect: () => { void copyText(selected); } }
+      : item);
+    // Copy may span a turn. A plugin may receive only one message's body,
+    // never an adjacent attachment, edit field, tool output or action label.
+    const body = event.target instanceof Element
+      ? event.target.closest(".message-bubble > .prose-chat, .message-bubble .message-user-text") : null;
+    if (sessionId && body && root.contains(body) && selection.rangeCount === 1
+      && body.contains(selection.anchorNode) && body.contains(selection.focusNode)) {
+      const generation = paneGeneration.current;
+      items.push(...selectionMenuItems(sessionId, selected, () => paneGeneration.current === generation,
+        t("panel.pluginView.failed")));
+    }
+    openContextMenu(event, { ...request, items });
+  }, [copyText, openContextMenu, sessionId, t]);
   return (
     <TranscriptMenuContext.Provider value={openSelectionAwareMenu}>
       {children}

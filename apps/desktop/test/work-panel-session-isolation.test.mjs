@@ -43,8 +43,10 @@ function load(source,mocks){const exports={};const code=ts.transpileModule(sourc
 test('native IPC ignores stale hides and closes without closing the current chrome',async()=>{
  const handlers=new Map(),calls=[];let owner={sessionId:'B',tabId:'tab-B'};
  const browserHost={hasChromeOwner:()=>owner.sessionId!==null||owner.tabId!==null,ownsChromeSession:(s,t)=>s===owner.sessionId&&t===owner.tabId,isChromeTab:t=>t===owner.tabId,disposeTab:t=>calls.push(['dispose',t]),setChromeSession:(s,t)=>{owner={sessionId:s,tabId:t};}};
- const {registerPluginUiIpc}=load(read('../electron/main/ipc/plugin-ui-ipc.ts'),{'@asterdesk/shared':{IPC},'../browser-host':{BROWSER_PLUGIN_ID:'pi.browser',BROWSER_VIEW_ID:'browser'}});
- registerPluginUiIpc({registrar:{handle:(key,fn)=>handlers.set(key,fn)},browserHost,pluginViews:{setVisible:(...a)=>calls.push(['visible',...a]),close:(...a)=>calls.push(['close',...a])}});
+ const {registerPluginUiIpc}=load(read('../electron/main/ipc/plugin-ui-ipc.ts'),{'@asterdesk/shared':{IPC},'../plugin-view-scope':await import('../electron/main/plugin-view-scope.ts'),'../browser-host':{BROWSER_PLUGIN_ID:'pi.browser',BROWSER_VIEW_ID:'browser'}});
+ const loaded={permissions:new Set(['ui.view']),manifest:{contributes:{views:[{id:'browser'},{id:'panel'}]}}};
+ registerPluginUiIpc({registrar:{handle(){},handleWithEvent:(key,fn)=>handlers.set(key,p=>fn({},p)),assertMainWindowSender(){}},
+  plugins:{getLoaded:()=>loaded},pluginActiveInProject:()=>true,currentWorkspacePath:()=>null,browserHost,pluginViews:{setVisible:(...a)=>calls.push(['visible',...a]),close:(...a)=>calls.push(['close',...a])}});
  await handlers.get(IPC.invoke.pluginViewSetVisible)({pluginId:'pi.browser',viewId:'browser',sessionId:'A',tabId:'tab-A',visible:false});
  await handlers.get(IPC.invoke.pluginViewClose)({pluginId:'pi.browser',viewId:'browser',tabId:'tab-A'});
  assert.deepEqual(calls,[['dispose','tab-A']]);

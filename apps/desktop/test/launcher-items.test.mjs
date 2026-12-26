@@ -4,7 +4,7 @@ import { searchLauncherItems } from "../src/lib/launcher-items.ts";
 
 const plugin = (id, name, extra = {}) => ({
   id, name, version: "1.0.0", enabled: true, source: "installed", status: "ready",
-  permissions: [], ui: { panel: { entry: "panel.html" } }, ...extra,
+  permissions: ["ui.panel"], ui: { panel: { entry: "panel.html" } }, ...extra,
 });
 const app = (id, name, executableName) => ({ id, name, source: "start-menu", executableName });
 const panels = [plugin("shared", "画布"), plugin("disabled", "禁止", { enabled: false })];

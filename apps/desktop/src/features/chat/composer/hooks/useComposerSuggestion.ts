@@ -2,13 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react"
 import { useTranslation } from "react-i18next";
 import type { SessionSummary } from "@asterdesk/shared";
 import { api } from "../../../../lib/api";
+import { normalizeProjectPath } from "../../../../lib/sidebar-session-groups";
 import { useAppStore } from "../../../../stores/app-store";
 import { allowsReferences, composerSuggestion, type ComposerDraftHandle } from "../plugins/suggestion-bridge";
 import type { ComposerDraftController } from "./useComposerDraft";
 
 export type SuggestionSource = {
   draft: Pick<ComposerDraftController,
-    "ref" | "referenceSessionId" | "valueRef" | "readLiveDraft" | "fileReferencesRef" |
+    "ref" | "draftKey" | "referenceSessionId" | "editRevision" | "valueRef" | "readLiveDraft" | "fileReferencesRef" |
     "applyEditorDraft" | "composing" | "activeFileReferences" | "value"
   >;
   session?: SessionSummary;
@@ -18,6 +19,10 @@ export type SuggestionSource = {
 /** What `ComposerInput` draws and does while a suggestion is on screen. */
 export type ComposerSuggestionView = {
   readonly text: string;
+  readonly index: number;
+  readonly count: number;
+  readonly retained: boolean;
+  cycle(delta: -1 | 1): boolean;
   /** Screen-reader-only keyboard guidance, in the shell's language. */
   readonly hint: string;
   /** Take it: the draft becomes the text and the caret lands at its end. */
@@ -60,6 +65,8 @@ export function useComposerSuggestion(
   const ready = useAppStore(state => state.plugins?.some(plugin =>
     plugin.id === "pi.tab-prediction" && plugin.enabled && plugin.status === "ready"));
   const session = source?.session;
+  const activeProjectPath = useAppStore(s => s.activeProjectPath);
+  const projectPath = normalizeProjectPath(session?.projectPath ?? activeProjectPath) ?? undefined;
   const draft = source?.draft;
   const sessionId = session && session.id === visible && draft?.referenceSessionId === visible &&
     (session.source ?? "desktop") === "desktop" && session.capabilities?.canPrompt !== false &&
@@ -75,7 +82,9 @@ export function useComposerSuggestion(
     pasteInProgress.current = pasting;
   });
 
-  useLayoutEffect(() => {
+  // Register after the parent layout effect has painted the incoming owner.
+  // Otherwise its retained group would be checked against the departing DOM.
+  useEffect(() => {
     if (!sessionId) return;
     const editor = latest.current?.draft.ref.current;
     if (!editor) return;
@@ -83,6 +92,7 @@ export function useComposerSuggestion(
       !editor.closest('[hidden], [inert], [aria-hidden="true"]') &&
       editor.checkVisibility({ visibilityProperty: true });
     const handle: ComposerDraftHandle = {
+      sessionId,
       modelKey,
       read() {
         const current = latest.current?.draft;
@@ -90,6 +100,9 @@ export function useComposerSuggestion(
           visibleChat(useAppStore.getState()) !== sessionId || !visibleEditor()) return null;
         return {
           sessionId,
+          draftKey: current.draftKey,
+          projectPath,
+          revision: current.editRevision.current,
           composing: current.composing,
           pasting: pasteInProgress.current,
           // Imperative paste can update the ref before the next DOM paint.
@@ -121,12 +134,17 @@ export function useComposerSuggestion(
       reportSession({ sessionId, ...(modelKey ? { modelKey } : {}) }, handle);
     };
     sync();
+    const interrupt = () => composerSuggestion.interrupt(handle);
+    editor.addEventListener("compositionstart", interrupt);
+    editor.addEventListener("paste", interrupt);
     document.addEventListener("visibilitychange", sync);
     return () => {
+      editor.removeEventListener("compositionstart", interrupt);
+      editor.removeEventListener("paste", interrupt);
       document.removeEventListener("visibilitychange", sync);
       release();
     };
-  }, [sessionId, modelKey, ready]);
+  }, [sessionId, projectPath, modelKey, ready]);
 
   // The parent restores the incoming editor in its layout effect. A child
   // layout effect would publish the departing draft under the new session.
@@ -137,9 +155,16 @@ export function useComposerSuggestion(
   const suggestion = useSyncExternalStore(subscribe, snapshot, serverSnapshot);
   if (!sessionId || !draft || draft.composing || draft.value || suggestion?.sessionId !== sessionId ||
       !allowsReferences(suggestion.expiresAt, draft.activeFileReferences, pasting)) return null;
+  const index = suggestion.group?.index ?? 0;
+  const count = suggestion.group?.candidates.length ?? 1;
+  const hint = t("chat.suggestionHint");
   return {
     text: suggestion.text,
-    hint: t("chat.suggestionHint"),
+    retained: !!suggestion.requestId,
+    index,
+    count,
+    hint: count > 1 ? `${t("askTool.candidatePosition", { current: index + 1, total: count })} ${hint}` : hint,
+    cycle: delta => composerSuggestion.get() === suggestion && composerSuggestion.cycle(delta),
     accept: () => composerSuggestion.get() === suggestion && composerSuggestion.accept(),
     dismiss: () => {
       if (composerSuggestion.get() === suggestion) composerSuggestion.dismiss();

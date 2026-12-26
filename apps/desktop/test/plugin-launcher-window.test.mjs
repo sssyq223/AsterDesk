@@ -55,7 +55,7 @@ test("launcher renderer supports keyboard selection and has no window controls",
   assert.match(launcher, /event\.key === "ArrowDown" \|\| event\.key === "ArrowUp"/);
   assert.match(launcher, /event\.key === "Enter"/);
   assert.match(launcher, /event\.key === "Escape"/);
-  assert.match(launcher, /api\.openPluginPanel\(plugin\.id\)/);
+  assert.match(launcher, /api\.openPluginPanel\(item\.trigger[\s\S]*plugin\.id/);
   assert.match(launcher, /loadPromiseRef/);
   assert.match(launcher, /inputRef\.current\?\.focus\(\)/);
   assert.doesNotMatch(launcher, /requestAnimationFrame\(\(\) => inputRef/);

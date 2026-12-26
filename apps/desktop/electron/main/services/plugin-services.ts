@@ -1,5 +1,10 @@
+import { sessionObservationScope } from "../plugin-session-observation";
+import type { PluginSessionUserMessagePersisted } from "@asterdesk/plugin-sdk";
 import { createVisibleSession } from "./visible-session";
+import { createPluginProjectLister } from "./plugin-projects";
+import { createPluginAutoTitle } from "./plugin-auto-title";
 import { createComposerSuggestionRelay } from "./composer-suggestion";
+import { createPluginSessionWrites, type SessionWriteCoordination } from "./plugin-session-writes";
 import { dialog, globalShortcut, shell, type BrowserWindow } from "electron";
 import { join } from "node:path";
 import { isSameBrowserPath } from "../browser-file-target";
@@ -65,6 +70,7 @@ import type { PluginAppearance } from "../../shared/plugin-panel-chrome";
 import type { WallpaperEngineService } from "../wallpaper-engine";
 
 export type PluginServicesDependencies = {
+  sessionWrites: SessionWriteCoordination;
   dataDir: string;
   logger: Logger;
   getMainWindow: () => BrowserWindow | null;
@@ -89,6 +95,7 @@ export type PluginServicesDependencies = {
 };
 
 export function createPluginServices({
+  sessionWrites,
   dataDir,
   logger,
   getMainWindow,
@@ -146,15 +153,8 @@ export function createPluginServices({
       (method === "plugin.session.import" &&
         (result as { imported?: unknown })?.imported === true) ||
       (method === "plugin.session.importBatch" &&
-        Number((result as { imported?: unknown })?.imported ?? 0) > 0) ||
-      (method === "plugin.session.rename" &&
-        (result as { updated?: unknown })?.updated === true) ||
-      (method === "plugin.session.delete" &&
-        (result as { deleted?: unknown })?.deleted === true);
+        Number((result as { imported?: unknown })?.imported ?? 0) > 0);
     if (changed) {
-      if (method === "plugin.session.delete" && typeof input.sessionId === "string") {
-        browserHost.disposeSession(input.sessionId);
-      }
       sendToRenderer(IPC.event.sessionsChanged, { reason: method, pluginId });
     }
     return result;
@@ -213,6 +213,7 @@ export function createPluginServices({
   const pluginSockets = new PluginWebSocketRegistry({
     onEvent: (pluginId, event) => plugins.deliverSocketEvent(pluginId, event),
   });
+  let releaseViews = (sessionId: string) => pluginViews.closeContext({ sessionId });
   const plugins: PluginRuntime = new PluginRuntime({
     pluginShortcuts,
     pluginSockets,
@@ -353,8 +354,19 @@ export function createPluginServices({
       import: (pluginId, input) => callPluginSessionHost("plugin.session.import", pluginId, input),
       importBatch: (pluginId, input) =>
         callPluginSessionHost("plugin.session.importBatch", pluginId, input),
-      rename: (pluginId, input) => callPluginSessionHost("plugin.session.rename", pluginId, input),
-      delete: (pluginId, input) => callPluginSessionHost("plugin.session.delete", pluginId, input),
+      ...createPluginSessionWrites({
+        ...sessionWrites, getHost, getSidecar,
+        notify: event => sendToRenderer(IPC.event.sessionsChanged, event),
+        cleanupFailed: sessionId => logger.app("session", "warn", "Plugin session context cleanup failed", { sessionId }),
+        invalidate(sessionId, deleted) {
+          composerSuggestion.invalidateSession(sessionId);
+          if (!deleted) return;
+          sessionProjects.delete(sessionId);
+          if (visibleSession.snapshot()?.sessionId === sessionId) visibleSession.set(null);
+          releaseViews(sessionId);
+          browserHost.disposeSession(sessionId);
+        },
+      }),
     },
     project: {
       create: (pluginId, input) => callPluginProjectHost(pluginId, input),
@@ -627,11 +639,43 @@ export function createPluginServices({
   const composerSuggestion = createComposerSuggestionRelay({
     sendToRenderer,
     getActiveSession: visibleSession.snapshot,
+    canSuggest: async (id) => pluginScopes.has(id) && !!await visibleSession.getActive(id) && pluginScopes.has(id),
+    bindRetained: async (id, target) => {
+      if (!pluginScopes.has(id)) return null;
+      const check = await visibleSession.bindSuggestion(id, target);
+      if (!check || !pluginScopes.has(id)) return null;
+      return async () => pluginScopes.has(id) && await check() && pluginScopes.has(id);
+    },
     canRestorePrediction: () => plugins.canRestorePrediction(),
     log: (message, data) => logger.app("plugin", "warn", message, { data }),
   });
   const [builtinRoot] = resolveBuiltinPluginsDirs();
+  const onTurnStarted = (sessionId: string, turnId: string) => {
+    composerSuggestion.noteTurnStarted(sessionId, turnId);
+    plugins.broadcastEvent("session:turnStarted", [{ sessionId, turnId }]);
+  };
+  const observePersistedUserMessage = (payload: PluginSessionUserMessagePersisted) => {
+    plugins.broadcastEvent("session:userMessagePersisted", [payload]);
+  };
   plugins.setServices({
+    artifacts: {
+      getHost, getWorkspacePath, scopes: pluginScopes, views: pluginViews,
+      reveal: path => shell.showItemInFolder(stripWinLongPrefix(path)),
+      chooseCopy: async defaultPath => {
+        const window = getMainWindow();
+        if (!window || window.isDestroyed()) return undefined;
+        const result = await dialog.showSaveDialog(window, { defaultPath });
+        return result.canceled ? undefined : result.filePath;
+      },
+    },
+    autoTitle: createPluginAutoTitle({
+      ...sessionWrites, getHost, scopes: pluginScopes,
+      notify: event => sendToRenderer(IPC.event.sessionsChanged, event),
+    }),
+    listProjects: createPluginProjectLister(getHost, pluginScopes, method =>
+      logger.app("plugin", "warn", "Plugin project metadata unavailable", { data: { method } })),
+    isPluginGloballyActive: pluginId => pluginScopes.get(pluginId)?.mode === "global",
+    canObserveSession: sessionObservationScope(sessionProjects, pluginScopes),
     visibleSession,
     predictionTarget: composerSuggestion.predictionTarget,
     tabPredictionPath: builtinRoot ? join(builtinRoot, "pi.tab-prediction") : undefined,
@@ -643,6 +687,7 @@ export function createPluginServices({
     },
     isPluginActiveInProject: (pluginId) =>
       isActiveInProject({ enabled: true, scope: pluginScopes.get(pluginId) }, getWorkspacePath()),
+    composerTargets: composerSuggestion.targets,
     suggestComposer: async (offer) => {
       // Only the bundled path can emit a persistent offer. Its session and
       // project have just been authorized by the runtime, not by the visible tab.
@@ -712,6 +757,7 @@ export function createPluginServices({
     logger,
   });
   return {
+    bindSessionViewRelease(release: (sessionId: string) => void) { releaseViews = release; },
     visibleSession,
     composerSuggestion,
     plugins,
@@ -720,6 +766,8 @@ export function createPluginServices({
     pluginScopes,
     sessionProjects,
     emitBrowserState,
+    onTurnStarted,
+    observePersistedUserMessage,
     announceTurnEnded,
     pluginPanels,
     pluginViews,

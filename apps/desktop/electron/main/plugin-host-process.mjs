@@ -166,7 +166,8 @@ function buildApi() {
   return {
     app: {
       getVersion: () => call("app.getVersion"),
-      getLocale: () => call("app.getLocale"),
+      getCapabilities: () => call("app.getCapabilities"),
+    getLocale: () => call("app.getLocale"),
       getAppearance: () => call("app.getAppearance"),
       setTheme: (themeId) => call("app.setTheme", [themeId]),
     },
@@ -260,6 +261,9 @@ function buildApi() {
     project: {
       create: (input) => call("project.create", [input ?? {}]),
     },
+    projects: {
+      list: () => call("projects.list"),
+    },
     // One line into the session's composer placeholder (ADR plugin-composer-suggestion). The shell
     // answers whether it went on screen, so a plugin never has to guess before
     // spending another completion.
@@ -269,6 +273,11 @@ function buildApi() {
         predictNextMessage: (input) => call("composer.predictNextMessage", [input]),
       } : {}),
       suggest: (input) => call("composer.suggest", [input ?? {}]),
+      // Forward retention, replacement and controls as data. Main validates
+      // the target and sends composer:suggestionRegenerate via pi.events only
+      // to this child; no editor state is kept in the plugin process.
+      getSuggestionTarget: (input) => call("composer.getSuggestionTarget", [input ?? {}]),
+      suggestCandidates: (input) => call("composer.suggestCandidates", [input ?? {}]),
       clearSuggestion: (input) => call("composer.clearSuggestion", [input ?? {}]),
     },
     workspace: {
@@ -329,14 +338,22 @@ function buildApi() {
     },
     session: {
       getActive: () => call("session.getActive"),
+      artifacts: Object.fromEntries(["list", "preview", "reveal", "saveAs"].map(method =>
+        [method, input => call(`session.artifacts.${method}`, [input])])),
+      getAutoTitleContext: (input) => call("session.getAutoTitleContext", [input ?? {}]),
+      setAutoTitle: (input) => call("session.setAutoTitle", [input ?? {}]),
       getLlmContext: () => call("session.getLlmContext"),
-      list: (input) => call("session.list", [input ?? {}]),
+      list: (input = {}) => call("session.list", [input]),
       get: (input) => call("session.get", [input ?? {}]),
       listMessages: (input) => call("session.listMessages", [input ?? {}]),
       import: (input) => call("session.import", [input ?? {}]),
       importBatch: (input) => call("session.importBatch", [input ?? {}]),
       rename: (input) => call("session.rename", [input ?? {}]),
       delete: (input) => call("session.delete", [input ?? {}]),
+      appendMessage: (input) => call("session.appendMessage", [input]),
+      replaceMessages: (input) => call("session.replaceMessages", [input]),
+      deleteMessage: (input) => call("session.deleteMessage", [input]),
+      truncateFrom: (input) => call("session.truncateFrom", [input]),
     },
     // Read-only usage facts (`usage.read`). The main-process dispatch owns
     // the permission check and parameter bounds; the host returns per-turn
@@ -415,7 +432,8 @@ function buildApi() {
       automation: (input) => call("browser.automation", [input]),
     },
     net: {
-      fetch: (input) => call("net.fetch", [input]),
+      getCapabilities: () => call("net.getCapabilities"),
+    fetch: (input) => call("net.fetch", [input]),
       // Real-time connections (`net.websocket`). Frames arrive back as
       // `net:websocket:message` host events, so a plugin subscribes with
       // `pi.events.on` exactly as it does for any other host event.

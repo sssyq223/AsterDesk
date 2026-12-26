@@ -3,6 +3,9 @@
 - Status: Accepted
 - Date: 2026-09-09
 - Decision: D367
+- Amended by [plugin session history and edits](plugin-session-history.md): the
+  ownership limit still governs `.own`; separate grants now allow broader
+  access and the previously deferred message operations.
 
 ## Context
 

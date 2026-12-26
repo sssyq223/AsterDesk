@@ -2,10 +2,19 @@ use super::*;
 
 mod composer_transforms;
 mod context_cards;
+mod launcher_triggers;
 mod ui_label;
 mod ui_slots;
 
 pub(crate) fn validate_contributions(root: &Path, manifest: &PluginManifest) -> Result<()> {
+    validate_contributions_with(root, manifest, Path::exists)
+}
+
+pub(super) fn validate_contributions_with(
+    root: &Path,
+    manifest: &PluginManifest,
+    exists: impl Fn(&Path) -> bool,
+) -> Result<()> {
     let Some(contributes) = manifest.contributes.as_ref() else {
         return Ok(());
     };
@@ -19,6 +28,7 @@ pub(crate) fn validate_contributions(root: &Path, manifest: &PluginManifest) -> 
     ui_slots::validate(map)?;
     context_cards::validate(map, manifest)?;
     composer_transforms::validate(map, manifest)?;
+    launcher_triggers::validate(map, manifest)?;
 
     if let Some(settings) = map.get("settings") {
         let entries = array_of(settings, "contributes.settings")?;
@@ -190,7 +200,7 @@ pub(crate) fn validate_contributions(root: &Path, manifest: &PluginManifest) -> 
                 _ => bail!("PLUGIN_INVALID: contributes.skills entry must be a string or object"),
             };
             let resolved = safe_join(root, path)?;
-            if !resolved.exists() {
+            if !exists(&resolved) {
                 bail!("PLUGIN_INVALID: skill file missing: {path}");
             }
         }
@@ -218,7 +228,7 @@ pub(crate) fn validate_contributions(root: &Path, manifest: &PluginManifest) -> 
                 );
             }
             let resolved = safe_join(root, path)?;
-            if !resolved.exists() {
+            if !exists(&resolved) {
                 bail!("PLUGIN_INVALID: agent extension file missing: {path}");
             }
         }
@@ -352,7 +362,7 @@ pub(crate) fn validate_contributions(root: &Path, manifest: &PluginManifest) -> 
                 bail!("PLUGIN_INVALID: theme {id} path must be a .css file");
             }
             let resolved = safe_join(root, path)?;
-            if !resolved.exists() {
+            if !exists(&resolved) {
                 bail!("PLUGIN_INVALID: theme css missing: {path}");
             }
             match obj.get("base").and_then(Value::as_str) {
@@ -461,13 +471,22 @@ pub(crate) fn validate_contributions(root: &Path, manifest: &PluginManifest) -> 
             if !has_title {
                 bail!("PLUGIN_INVALID: view {id} requires a title");
             }
+            let accepts_selection = obj.get("acceptsTranscriptSelection");
+            if accepts_selection.is_some_and(|value| !value.is_boolean()) {
+                bail!("PLUGIN_INVALID: view {id} acceptsTranscriptSelection must be a boolean");
+            }
+            if obj.get("scope").is_some_and(|scope| {
+                !matches!(scope.as_str(), Some("global" | "project" | "session"))
+            }) {
+                bail!("PLUGIN_INVALID: view {id} scope must be global, project or session");
+            }
             let entry_path = obj
                 .get("entry")
                 .and_then(Value::as_str)
                 .filter(|entry| !entry.trim().is_empty())
                 .ok_or_else(|| anyhow!("PLUGIN_INVALID: view {id} requires an entry"))?;
             let resolved = safe_join(root, entry_path)?;
-            if !resolved.exists() {
+            if !exists(&resolved) {
                 bail!("PLUGIN_INVALID: view entry missing: {entry_path}");
             }
         }
@@ -505,7 +524,7 @@ pub(crate) fn validate_contributions(root: &Path, manifest: &PluginManifest) -> 
                         })?;
                     if command.contains('/') || command.contains('\\') {
                         let resolved = safe_join(root, command)?;
-                        if !resolved.exists() {
+                        if !exists(&resolved) {
                             bail!("PLUGIN_INVALID: mcp server {id} command missing: {command}");
                         }
                     } else if !command

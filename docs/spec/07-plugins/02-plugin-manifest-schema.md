@@ -232,7 +232,15 @@ type PluginContributes = {
   bus?: PluginBusContrib;
   views?: PluginViewContrib[];
   sessionSources?: PluginSessionSourceContrib[];
+  launcherTriggers?: PluginLauncherTriggerContrib[];
   globalShortcuts?: PluginGlobalShortcutContrib[]; // needs `keyboard.globalShortcut`
+};
+
+type PluginLauncherTriggerContrib = {
+  id: string;
+  pattern: string;
+  flags?: string;
+  title?: string | { en: string; "zh-CN": string };
 };
 
 type PluginCommandContrib = {
@@ -267,12 +275,16 @@ type PluginSettingContrib = {
  secret?: boolean;
 };
 
+type PluginViewScope = "global" | "project" | "session";
+
 type PluginViewContrib = {
  id: string; // ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$, unique within the plugin
  title: string | { en: string; "zh-CN": string };
  icon?: string; // token from the host icon set; unknown tokens draw a letter tile
  entry: string; // relative path to the view's HTML entry
   order?: number; // ascending sort key in the plugin-views menu group, default 0
+  scope?: PluginViewScope; // live page reuse only; defaults to "global"
+  acceptsTranscriptSelection?: boolean; // default false; opt into the message context menu
 };
 
 type PluginSessionSourceContrib = {
@@ -401,8 +413,15 @@ type PluginPermission =
  | "desktop.control"
  | "ui.microphone"
  | "project.create"
+ | "projects.read"
+ | "session.artifacts.read"
+ | "session.artifacts.preview"
+ | "session.autoTitle"
  | "session.import"
  | "session.read.all"
+ | "session.read.history"
+ | "session.update.all"
+ | "session.delete.all"
  | "composer.suggest"
  | "session.read.own"
  | "session.update.own"
@@ -576,13 +595,31 @@ MVP may implement only:
 16. `views[].title` is required and, when localized, must carry both `en` and
     `zh-CN`. `views[].icon` is **not** validated against the token list: an
     unknown token degrades to a letter tile, so refusing one would break a
-    plugin over a cosmetic detail. The packaging check warns about it instead
+    plugin over a cosmetic detail. The packaging check warns about it instead.
+    Optional `contributes.views[].scope` must be exactly `global` (the default),
+    `project` or `session`. Reject other values, including `null`. This selects
+    [which live page to reuse](03-plugin-api.md#docked-view-instances), not
+    where the plugin is active. Every scope still requires `ui.view`.
+    Optional `contributes.views[].acceptsTranscriptSelection` must be a boolean.
+    Reject `null`, strings and other non-booleans. Only `true` offers this view
+    as a [transcript selection target](03-plugin-api.md#transcript-selections);
+    omission and `false` leave it out. This does not change `scope`.
 
 18. `contributes.globalShortcuts` allows at most 8 entries and needs
    `keyboard.globalShortcut`. Each `id` matches
    `[a-zA-Z][a-zA-Z0-9._-]{0,63}` and is unique; `command` must be declared in
    `contributes.commands`; `default`, when present, uses the same
    modifier-plus-key / F-key grammar as `shortcut` settings
+
+19. Optional `contributes.launcherTriggers` accepts up to eight entries in
+    priority order. A nonempty list requires `ui.panel` permission. Only
+    detached panels can receive [launcher input](03-plugin-api.md#launcher-triggers).
+    Each `id` must be unique within the list and match `^[A-Za-z][A-Za-z0-9_-]{0,63}$`.
+    Use a nonblank JavaScript regular expression source (no delimiters, at
+    most 200 Unicode code points). Do not quantify a group containing another
+    quantifier or alternation. Optional `flags` may contain `i`, `s`, `m` and
+    `u` at most once each. Each supplied title must be nonblank and at most
+    120 code points per label; localized titles require both languages.
 
 ## 8. Example: minimal plugin
 

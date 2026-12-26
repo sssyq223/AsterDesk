@@ -7,6 +7,21 @@
   Other desktop tool rows put results first and fold supplemental details and inputs.
 - Desktop shows a rolling line count while the assistant drafts file writes and
   edits. Successful tools still show the actual additions and deletions.
+- Local conversations retain versions of tool writes and explicitly delivered
+  files. Plugins need new approvals to list or locate them, and an additional
+  grant to preview or save a copy. Schema v35 backs up v34 before migration.
+- Plugins can request `session.autoTitle` to name new local conversations in
+  their activation scope using up to 1,000 characters of the first prompt and
+  500 of the first reply. Existing and manually saved titles are protected.
+  Schema v34 preserves old names and creates a backup before upgrading v33.
+- Plugins can request `projects.read` to list project names, IDs and folder
+  paths within their activation scope without opening a workspace. Existing
+  permissions do not grant access to the project list.
+- Globally enabled plugins can now request separate approval to read conversation
+  history, edit titles and messages, or delete conversations and messages across
+  projects. Existing permissions stay unchanged. Edits wait for idle sessions;
+  the open conversation refreshes automatically.
+
 - Avoid repainting hidden session rows when opening a mobile chat and reuse
   the history index for deferred context usage on long sessions.
 - Keep truncated titles visible when hovering or focusing the mobile session list.
@@ -16,6 +31,29 @@
 - Mobile opens active conversations without an intermediate working state
   and keeps settled turns in place while loading earlier steps. In LAN mode,
   locally queued images retain small previews across same-tab reloads.
+
+- Type a matching value in the global launcher to find a plugin panel, then
+  press Enter or click to open it with that text. Only the panel you choose
+  receives the text. The launcher never saves it in history or pins.
+
+- In a local desktop chat, select text in a message and right-click to send
+  it to a work panel view that accepts selections. Only the view you choose
+  receives the excerpt and chat ID. It gets no access to the rest of the chat.
+
+- Plugins can now keep work panel inputs and scroll positions separate by
+  project or conversation. Existing views stay shared by default. This does
+  not change plugin storage or require new permissions.
+
+- Plugins with `composer.suggest` can offer up to three alternatives in an
+  empty visible composer. Switch with Up/Down or the arrow buttons, use Tab
+  to fill the draft without sending, or dismiss the group with Escape.
+- Plugins can keep the selected suggestion when you switch chats in the same
+  project and offer navigation and refresh buttons without extra permissions.
+  These suggestions stay in memory for up to 64 chats and clear on reload.
+
+- Process plugins can query app and network features. The optional
+  `session.observe` grant adds project-scoped turn-start and direct
+  user-message save notifications (IDs only).
 
 - Themes can size composer decorations using the current fraction of the
   context window in use, without reading the conversation.

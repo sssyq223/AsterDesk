@@ -35,6 +35,17 @@ export type TemplateId = (typeof TEMPLATE_IDS)[number];
 
 export type RiskTier = "high" | "medium" | "low";
 
+/** Each of these grants needs its own acknowledgment in every review. */
+export const EXPLICIT_GRANT_RISK = {
+  "projects.read": "high",
+  "session.autoTitle": "high",
+  "session.artifacts.read": "high",
+  "session.artifacts.preview": "high",
+  "session.read.history": "high",
+  "session.update.all": "high",
+  "session.delete.all": "high",
+} as const;
+
 /** Mirrors the risk column of docs/spec/07-plugins/13-plugin-permissions-matrix.md. */
 export const PERMISSION_RISK: Record<string, RiskTier> = {
   "net.fetch": "high",
@@ -47,7 +58,9 @@ export const PERMISSION_RISK: Record<string, RiskTier> = {
   "agent.complete": "high",
   "agent.extension": "high",
   "desktop.control": "high",
+  "session.observe": "medium",
   "session.read.all": "high",
+  ...EXPLICIT_GRANT_RISK,
   "composer.transform": "medium",
   "composer.suggest": "medium",
   "session.read": "high",

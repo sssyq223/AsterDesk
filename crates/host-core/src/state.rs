@@ -22,6 +22,7 @@ const PLUGIN_IMPORT_RATE_WINDOW: Duration = Duration::from_secs(60);
 const PLUGIN_IMPORT_RATE_LIMIT: usize = 10;
 const PLUGIN_BATCH_IMPORT_RATE_LIMIT: usize = 5;
 const PLUGIN_DELETE_RATE_LIMIT: usize = 20;
+const PLUGIN_MESSAGE_RATE_LIMIT: usize = 60;
 
 pub struct AppState {
     pub data_dir: std::path::PathBuf,
@@ -53,6 +54,7 @@ pub struct AppState {
     pub plugin_import_rates: HashMap<String, Vec<Instant>>,
     pub plugin_batch_import_rates: HashMap<String, Vec<Instant>>,
     pub plugin_delete_rates: HashMap<String, Vec<Instant>>,
+    plugin_message_rates: HashMap<String, Vec<Instant>>,
     pub tool_budget: ToolBudget,
     /// (session_id, tool_call_id) -> cancellation signal for an active tool
     /// invocation. The signal is removed by the execution owner in all outcomes.
@@ -138,6 +140,7 @@ impl AppState {
             plugin_import_rates: HashMap::new(),
             plugin_batch_import_rates: HashMap::new(),
             plugin_delete_rates: HashMap::new(),
+            plugin_message_rates: HashMap::new(),
             tool_budget: ToolBudget::new(),
             active_bash_cancellations: HashMap::new(),
             pending_permissions: HashMap::new(),
@@ -183,6 +186,33 @@ impl AppState {
             &mut self.plugin_delete_rates,
             plugin_id,
             PLUGIN_DELETE_RATE_LIMIT,
+        )
+    }
+
+    pub(crate) fn session_has_outstanding_work(&self, id: &str) -> Result<bool> {
+        // beginTurn persists running before runtime execution: this covers admitted
+        // turns as well as streaming ones. Queue and collaboration are separate authorities.
+        let busy: bool = self.db.conn().query_row(
+            "SELECT EXISTS(SELECT 1 FROM turns WHERE session_id=?1 AND status IN ('running','queued','admitted'))
+             OR EXISTS(SELECT 1 FROM turn_queue WHERE session_id=?1)
+             OR EXISTS(SELECT 1 FROM plan_approvals WHERE session_id=?1 AND (status='pending' OR execution_state IN ('queued','running')))
+             OR EXISTS(SELECT 1 FROM session_collaboration_messages
+                       WHERE (source_session_id=?1 OR target_session_id=?1) AND status IN ('queued','running'))",
+            [id], |row| row.get(0),
+        )?;
+        Ok(busy
+            || !self.permissions.pending_requests(Some(id)).is_empty()
+            || self
+                .active_bash_cancellations
+                .keys()
+                .any(|(session, _)| session == id))
+    }
+
+    pub fn allow_plugin_message_edit(&mut self, plugin_id: &str) -> bool {
+        Self::rate_allowed(
+            &mut self.plugin_message_rates,
+            plugin_id,
+            PLUGIN_MESSAGE_RATE_LIMIT,
         )
     }
 
@@ -364,5 +394,8 @@ mod tests {
         assert!(!state.allow_plugin_import("plugin.one", true));
         assert!((0..20).all(|_| state.allow_plugin_delete("plugin.one")));
         assert!(!state.allow_plugin_delete("plugin.one"));
+        assert!((0..60).all(|_| state.allow_plugin_message_edit("plugin.one")));
+        assert!(!state.allow_plugin_message_edit("plugin.one"));
+        assert!(state.allow_plugin_message_edit("plugin.two"));
     }
 }

@@ -1,6 +1,8 @@
+import { isAutomationRequest } from "../runtime/user-message-provenance";
 import { createContextStatusReader } from "../runtime/context-status";
 import { assertPromptAdmission, awaitPreviousTurnWrites } from "../runtime/prompt-admission";
 import { IPC, ErrorCodes, compactionRecordId, isGlobalPermissionMode, isRpcTimeoutError, type AgentEventEnvelope, type AgentPromptRequest, type AgentSteerRequest, type UiMessage, type AgentQueuePushRequest, type AgentStopRequest, type AskToolResolution, type GlobalPermissionMode, type MessageUsage, type PlanExecutionFinishStatus, type PlanResolutionResult, type PlanResolveRequest, type PromptEnhancementRequest, type SessionSummarizeTitleRequest, canonicalThinkingLevel, type ThinkingLevel } from "@asterdesk/shared";
+import type { PluginSessionUserMessagePersisted } from "@asterdesk/plugin-sdk";
 import type { FinishTurn } from "../runtime/plans";
 import { expandSlashInvocation, enhancePromptDraft, summarizeSessionTitle, visionFromModelConfig, type ComposerTemplate, type RuntimeProviderConfig } from "@asterdesk/agent-runtime";
 import { OAUTH_AUTH_KIND, type VendorOAuth } from "../oauth";
@@ -28,6 +30,9 @@ export type AgentIpcDependencies = {
   cancelSessionTools: (sessionId: string, reason?: string) => void;
   persistenceOutbox: PersistenceOutbox;
   dataDir: string;
+  scheduledRunsBySession?: ReadonlyMap<string, string>;
+  observePersistedUserMessage?: (input: PluginSessionUserMessagePersisted) => void;
+  pluginHandlesTitle?: (projectPath: string | null) => boolean;
   onTurnStarted?: (sessionId: string, turnId: string) => void;
   activeTurns: Map<string, string>;
   /** Whether the named turn can still start or steer host work. */
@@ -93,6 +98,9 @@ export function registerAgentIpc({
   cancelSessionTools,
   persistenceOutbox,
   dataDir,
+  scheduledRunsBySession,
+  observePersistedUserMessage,
+  pluginHandlesTitle,
   onTurnStarted,
   activeTurns,
   isTurnDispatchable,
@@ -225,7 +233,7 @@ export function registerAgentIpc({
     return { enhancedDraft };
   });
 
-  handle(IPC.invoke.sessionSummarizeTitle, async (req: SessionSummarizeTitleRequest) => {
+  handle(IPC.invoke.sessionSummarizeTitle, async (req: SessionSummarizeTitleRequest, options?: { automatic?: boolean }) => {
     if (!host) throw new Error("backend unavailable");
     const sessionId = typeof req?.sessionId === "string" ? req.sessionId.trim() : "";
     const userPrompt = typeof req?.userPrompt === "string" ? req.userPrompt.trim() : "";
@@ -240,6 +248,8 @@ export function registerAgentIpc({
         errorCode: ErrorCodes.NOT_FOUND,
       });
     }
+    // Explicit summary requests keep working; only the automatic model call yields to a plugin.
+    if (options?.automatic === true && pluginHandlesTitle?.(session.projectPath ?? null)) return { title: "" };
     const settings = await host.call<any>("settings.get");
     const launch = await resolveAgentRuntimeLaunch(
       `title-summary:${sessionId}`,
@@ -426,6 +436,8 @@ export function registerAgentIpc({
       await awaitPreviousTurnWrites(persistenceOutbox, req.sessionId, getHost);
     }
     const sessionMessage = await resolveSessionMessageInput(host, req);
+    const directInput = !sessionMessage && !replacingHistory && !isAutomationRequest(req)
+      && !scheduledRunsBySession?.has(req.sessionId);
     // Install the renderer's prompt-time snapshot before any asynchronous
     // setup. This closes the gap where a fast completion could beat the
     // effect that reports the active chat session. Missing or mismatched
@@ -687,11 +699,21 @@ export function registerAgentIpc({
     };
     if (!existingUserMessage) {
       try {
-        await host.call("session.appendMessage", {
+        const receipt = await host.call<{ insertedUserMessageId?: string | null }>("session.appendMessage", {
           sessionId: req.sessionId,
           message: userMessage,
           turnId: durableTurnId,
         });
+        // Only the committed ID is authoritative: storage may remap a colliding ID.
+        if (directInput && typeof receipt?.insertedUserMessageId === "string" && receipt.insertedUserMessageId.trim()) {
+          try {
+            observePersistedUserMessage?.({
+              sessionId: req.sessionId, turnId: durableTurnId, messageId: receipt.insertedUserMessageId,
+            });
+          } catch {
+            logger.app("plugin", "warn", "User message observation failed");
+          }
+        }
       } catch (error) {
         await finishTurn(
           req.sessionId,

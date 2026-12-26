@@ -17,7 +17,7 @@ use std::time::{Duration, SystemTime};
 
 const MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
-fn safe_session_id(id: &str) -> bool {
+pub(crate) fn safe_session_id(id: &str) -> bool {
     let upper = id.to_ascii_uppercase();
     !id.is_empty()
         && id

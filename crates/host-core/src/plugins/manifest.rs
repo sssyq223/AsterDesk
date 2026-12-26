@@ -158,25 +158,31 @@ impl StorageIdentity {
 impl PluginManager {
     pub(crate) fn read_manifest(path: &Path) -> Result<PluginManifest> {
         let manifest = read_manifest_file(path)?;
+        Self::validate_manifest(&manifest, |entry| Ok(path.join(entry).exists()))?;
+        validate_contributions(path, &manifest)?;
+        Ok(manifest)
+    }
+
+    pub(super) fn validate_manifest(
+        manifest: &PluginManifest,
+        exists: impl Fn(&str) -> Result<bool>,
+    ) -> Result<()> {
         if manifest.id.trim().is_empty() || manifest.main.trim().is_empty() {
             bail!("PLUGIN_INVALID: id/main required");
         }
         if manifest.name.trim().is_empty() || manifest.version.trim().is_empty() {
             bail!("PLUGIN_INVALID: name/version required");
         }
-        let main_path = path.join(&manifest.main);
-        if !main_path.exists() {
+        if !exists(&manifest.main)? {
             bail!("PLUGIN_LOAD_FAILED: main entry missing");
         }
         if let Some(ui) = &manifest.ui {
             if let Some(panel) = &ui.panel {
-                let panel_path = path.join(panel);
-                if !panel_path.exists() {
+                if !exists(panel)? {
                     bail!("PLUGIN_INVALID: ui.panel missing");
                 }
             }
         }
-        validate_contributions(path, &manifest)?;
         if let Some(id) = manifest
             .ui
             .as_ref()
@@ -202,6 +208,6 @@ impl PluginManager {
                 bail!("PLUGIN_INVALID: ui.settingsView requires ui.view");
             }
         }
-        Ok(manifest)
+        Ok(())
     }
 }

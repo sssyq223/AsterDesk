@@ -14,7 +14,16 @@ import { open as openFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { currentAgentAccent, currentAgentCursor } from "./agent-accent";
-import { fetchPluginNetwork, type PluginFetchTransport } from "./plugin-net-fetch";
+import { fetchPluginNetwork, pluginNetCapabilities, type PluginFetchTransport } from "./plugin-net-fetch";
+import { isSessionHistoryApi, PluginSessionHistoryAccess } from "./plugin-session-history-access";
+import { explicitPluginGrants } from "./plugin-explicit-grants";
+import { scopeVersion } from "./plugin-session-access";
+import { announceArtifactsChanged, artifactChannels, artifactEvent, invokeArtifact, type ArtifactDependencies } from "./services/plugin-session-artifacts";
+import type { SessionWrite } from "./services/plugin-session-writes";
+import { autoTitleInput } from "./plugin-session-validation";
+import type { createPluginAutoTitle } from "./services/plugin-auto-title";
+import { sessionPayload } from "./plugin-session-validation";
+import { observedSessionPayload } from "./plugin-session-observation";
 import {
   busTopicAllowed,
   isDeniedFsPath,
@@ -59,6 +68,7 @@ import {
   type PluginLlmContext,
   type PluginManifest,
   type PluginModelInfo,
+  type PluginProjectInfo,
   type PluginNetFetchInput,
   type PluginNativeNotificationInput,
   type PluginNativeNotificationResult,
@@ -67,6 +77,7 @@ import {
   type PluginSettingContrib,
   type PluginComposerTransformInput,
   type PluginComposerSuggestInput,
+  type PluginComposerSuggestionRegenerate,
   type PluginComposerSuggestResult,
   type PluginComposerClearSuggestionInput,
   PLUGIN_COMPOSER_SUGGESTION_MAX_CHARS,
@@ -292,6 +303,7 @@ export type PluginHostServices = DesktopSessionScopeServices & {
    * it. Additive: `workspace.get` falls back to `getWorkspacePath` alone.
    */
   getWorkspaceInfo?: () => PluginWorkspaceInfo | null;
+  listProjects?: (pluginId: string) => Promise<PluginProjectInfo[]>;
   /**
    * The project the tool session behind this call belongs to, when the host
    * tracks one. Additive: an fs call falls back to `getWorkspacePath` -- the
@@ -302,6 +314,7 @@ export type PluginHostServices = DesktopSessionScopeServices & {
   agentExtensionsChanged?: () => void;
   refreshContextCard?: (loaded: LoadedPlugin, id: unknown, sessionId: unknown) => void;
   getLocale?: () => string;
+  canObserveSession?: (pluginId: string, sessionId: string) => boolean;
   getAppVersion?: () => string;
   /**
    * The appearance the host is currently showing (palette, language, active
@@ -462,18 +475,26 @@ export type PluginHostServices = DesktopSessionScopeServices & {
    * says whether it went on screen, because only it knows the draft.
    */
   suggestComposer?: (offer: ComposerSuggestionOffer) => Promise<ComposerSuggestionOutcome>;
+  composerTargets?: Pick<import("./services/composer-suggestion").ComposerSuggestionRelay["targets"], "probe" | "deliver" | "supportsRetention">;
   /** `pi.composer.clearSuggestion`: drop this plugin's own line. */
   clearComposerSuggestion?: (pluginId: string, sessionId?: string) => void;
   visibleSession?: import("./services/visible-session").VisibleSession;
+  artifacts?: ArtifactDependencies;
   isPluginActiveInProject?: (pluginId: string) => boolean;
+  isPluginGloballyActive?: (pluginId: string) => boolean;
+  autoTitle?: ReturnType<typeof createPluginAutoTitle>;
   session?: {
     list: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
     get: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
     listMessages: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
     import: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
     importBatch: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
-    rename: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
-    delete: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
+    rename: SessionWrite;
+    delete: SessionWrite;
+    appendMessage?: SessionWrite;
+    replaceMessages?: SessionWrite;
+    deleteMessage?: SessionWrite;
+    truncateFrom?: SessionWrite;
   };
   project?: {
     create: (pluginId: string, input: Record<string, unknown>) => Promise<unknown>;
@@ -486,6 +507,7 @@ export type PluginHostServices = DesktopSessionScopeServices & {
 
 /** Host APIs a plugin process may reach. Anything else does not exist (spec 04 §2). */
 const HOST_API_ALLOWLIST = new Set([
+  "app.getCapabilities",
   "app.getVersion",
   "app.getLocale",
   "app.getAppearance",
@@ -512,6 +534,7 @@ const HOST_API_ALLOWLIST = new Set([
   "desktop.listOperations",
   "desktop.invoke",
   "workspace.get",
+  "projects.list",
   "fs.readText",
   "fs.stat",
   "fs.readRange",
@@ -527,6 +550,7 @@ const HOST_API_ALLOWLIST = new Set([
   "clipboard.writeText",
   "clipboard.getHistory",
   "shell.openExternal",
+  "net.getCapabilities",
   "net.fetch",
   "bus.publish",
   "bus.subscribe",
@@ -560,8 +584,13 @@ const HOST_API_ALLOWLIST = new Set([
   "browser.automation",
   "models.list",
   "composer.suggest",
+  "composer.getSuggestionTarget",
+  "composer.suggestCandidates",
   "composer.clearSuggestion",
   "session.getActive",
+  ...artifactChannels,
+  "session.getAutoTitleContext",
+  "session.setAutoTitle",
   "session.getLlmContext",
   "session.list",
   "session.get",
@@ -570,6 +599,10 @@ const HOST_API_ALLOWLIST = new Set([
   "session.importBatch",
   "session.rename",
   "session.delete",
+  "session.appendMessage",
+  "session.replaceMessages",
+  "session.deleteMessage",
+  "session.truncateFrom",
   "usage.listTurns",
   "agent.complete",
   "keyboard.registerGlobalShortcut",
@@ -839,22 +872,10 @@ function normalizePlanSafeActions(
   return cleaned;
 }
 
-const PLUGIN_SESSION_MAX_PAYLOAD_BYTES = 32 * 1024 * 1024;
 const PLUGIN_SESSION_MAX_CONTENT_BYTES = 512 * 1024;
 const PLUGIN_SESSION_MAX_TOOL_VALUE_BYTES = 256 * 1024;
-const PLUGIN_SESSION_MAX_JSON_DEPTH = 8;
 const PLUGIN_SESSION_RFC3339 =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
-
-function pluginSessionJsonDepth(value: unknown): number {
-  if (Array.isArray(value)) {
-    return 1 + Math.max(0, ...value.map(pluginSessionJsonDepth));
-  }
-  if (value && typeof value === "object") {
-    return 1 + Math.max(0, ...Object.values(value).map(pluginSessionJsonDepth));
-  }
-  return 1;
-}
 
 function pluginSessionJsonBytes(value: unknown): number {
   try {
@@ -865,18 +886,8 @@ function pluginSessionJsonBytes(value: unknown): number {
   }
 }
 
-function validatePluginSessionPayload(input: unknown, kind: "import" | "batch" | "other"): void {
-  if (!input || typeof input !== "object" || Array.isArray(input)) {
-    throw apiError("INVALID_PARAMS", "session input must be an object");
-  }
-  if (pluginSessionJsonBytes(input) > PLUGIN_SESSION_MAX_PAYLOAD_BYTES) {
-    throw apiError("LIMIT_EXCEEDED", "session payload exceeds 32 MiB");
-  }
-  if (pluginSessionJsonDepth(input) > PLUGIN_SESSION_MAX_JSON_DEPTH) {
-    throw apiError("LIMIT_EXCEEDED", "session JSON depth exceeds 8");
-  }
-  if (kind === "other") return;
-  const value = input as Record<string, unknown>;
+function normalizePluginSessionInput(input: unknown, kind: "import" | "batch"): Record<string, unknown> {
+  const value = sessionPayload(input);
   const entries = kind === "batch" ? value.sessions : [value];
   if (!Array.isArray(entries)) throw apiError("INVALID_PARAMS", "sessions must be an array");
   if (kind === "batch" && entries.length > 100) {
@@ -940,14 +951,7 @@ function validatePluginSessionPayload(input: unknown, kind: "import" | "batch" |
       }
     }
   }
-}
-
-function normalizePluginSessionInput(
-  input: unknown,
-  kind: "import" | "batch" | "other",
-): Record<string, unknown> {
-  validatePluginSessionPayload(input, kind);
-  return { ...(input as Record<string, unknown>) };
+  return value;
 }
 
 /** Longest session or turn id a plugin may name, matching the host's own bound. */
@@ -1366,6 +1370,7 @@ export class PluginRuntime {
   private busSubscriptions = new Map<string, BusSubscription>();
   private busRate = new Map<string, { windowStart: number; count: number }>();
   private readonly toolInvocations = new PluginToolInvocations();
+  private readonly sessionHistory = new PluginSessionHistoryAccess();
   private completeRate = new Map<string, { windowStart: number; count: number }>();
   /**
    * File accesses the user allowed for the rest of the run, keyed
@@ -1840,6 +1845,10 @@ export class PluginRuntime {
     return [...this.loaded.values()];
   }
 
+  announceArtifactsChanged(input: unknown): Promise<void> {
+    return announceArtifactsChanged(this, this.services, input);
+  }
+
   drainToasts(): string[] {
     const t = this.toasts.map((x) => x.message);
     this.toasts = [];
@@ -1847,11 +1856,15 @@ export class PluginRuntime {
   }
 
   /**
-   * Push a one-way host event to every loaded plugin process. Panel pages
-   * receive the same names through `pluginBridge.on`; this is the process
-   * half (spec 07 §5).
+   * Push a one-way process event. Observations are process-only and checked
+   * here so even a generic broadcast cannot bypass the grant or project gate.
    */
   broadcastEvent(event: string, args: unknown[] = []): void {
+    // Regeneration is a private reply to the child that supplied the group.
+    if (event === "composer:suggestionRegenerate" || event === artifactEvent) return;
+    const observed = event === "session:turnStarted" || event === "session:userMessagePersisted";
+    const payload = observed ? observedSessionPayload(event, args[0]) : null;
+    if (observed && !payload) return;
     if (event === "session:turnEnded") {
       const payload = args[0] as { sessionId?: unknown; turnId?: unknown } | undefined;
       if (typeof payload?.sessionId === "string" && typeof payload?.turnId === "string") {
@@ -1866,7 +1879,9 @@ export class PluginRuntime {
           const turn = args[0] as { sessionId?: string; turnId?: string } | undefined;
           if (!turn?.sessionId || !turn.turnId || !this.services.predictionTarget?.(turn.sessionId, turn.turnId)) continue;
         }
-        loaded.child?.postMessage({ t: "event", event, args });
+        if (payload && (!loaded.ready || loaded.disposing || !loaded.permissions.has("session.observe") ||
+          !this.services.canObserveSession?.(loaded.manifest.id, payload.sessionId))) continue;
+        loaded.child?.postMessage({ t: "event", event, args: payload ? [payload] : args });
       } catch (error) {
         // One unreachable recipient must not starve the rest of the fan-out. The
         // event is one-way: whoever is live still receives it.
@@ -1924,10 +1939,10 @@ export class PluginRuntime {
     // A grant list is the user's answer and it is final: re-adding everything
     // the manifest declares would quietly undo `plugins.revokePermissions` on
     // the next load. Only a load with no recorded answer falls back to the
-    // declaration.
+    // declaration, except for grants which always require explicit approval.
     const granted =
       grantedPermissions === undefined
-        ? declared
+        ? new Set([...declared].filter((perm) => !explicitPluginGrants.has(perm)))
         : new Set(
             resolveFsAccess({ permissions: grantedPermissions }).permissions.filter(
               (perm) => declared.has(perm),
@@ -2233,6 +2248,9 @@ export class PluginRuntime {
   ): Promise<unknown> {
     const loaded = this.loaded.get(pluginId);
     if (!loaded) throw apiError("NOT_FOUND", `plugin not loaded: ${pluginId}`);
+    if (artifactChannels.includes(channel) || channel === "session.getActive") {
+      return invokeArtifact(this, this.services, loaded, channel, payload, () => this.toolInvocations.current(loaded), context ?? {});
+    }
     if (PANEL_SKILL_CHANNELS.has(channel)) {
       return this.sendToChild(
         loaded,
@@ -2367,6 +2385,8 @@ export class PluginRuntime {
         return { ok: true };
       case "workspace.get":
         return api.workspace.get();
+      case "projects.list":
+        return api.projects.list();
       case "models.list":
         this.assertPermission(loaded, "models.list");
         return this.dispatchHostCall(loaded, "models.list", []);
@@ -2549,6 +2569,15 @@ export class PluginRuntime {
     args: unknown[],
   ): Promise<unknown> {
     const pluginId = loaded.manifest.id;
+    if (artifactChannels.includes(api)) {
+      return invokeArtifact(this, this.services, loaded, api, args[0], () => this.toolInvocations.current(loaded));
+    }
+    if (isSessionHistoryApi(api)) {
+      this.toolInvocations.current(loaded);
+      return this.sessionHistory.invoke(loaded, this.services, api, args[0],
+        () => this.loaded.get(pluginId) === loaded && !loaded.disposing,
+        (source) => this.sessionSource(loaded, source), pluginCallErrorCode);
+    }
     switch (api) {
       case "ui.refreshContextCard":
         this.assertContextCardAccess(loaded, args[0]);
@@ -2906,6 +2935,29 @@ export class PluginRuntime {
         });
         return models;
       }
+      case "session.getAutoTitleContext":
+      case "session.setAutoTitle": {
+        this.assertPermission(loaded, "session.autoTitle");
+        const revision = scopeVersion(loaded);
+        const authorize = () => {
+          if (this.loaded.get(pluginId) !== loaded || loaded.disposing || !loaded.child ||
+              !loaded.permissions.has("session.autoTitle") || scopeVersion(loaded) !== revision) {
+            throw apiError("PERMISSION_DENIED", "Session auto-title grant changed");
+          }
+        };
+        let ok = false;
+        try {
+          authorize();
+          if (!this.services.autoTitle) throw apiError("UNSUPPORTED", "Session auto-title unavailable");
+          const write = api === "session.setAutoTitle";
+          const result = await this.services.autoTitle(pluginId, autoTitleInput(args[0], write), authorize);
+          if (!write) authorize();
+          ok = true;
+          return result;
+        } finally {
+          this.services.audit?.({ pluginId, api, ok, ts: Date.now() });
+        }
+      }
       case "session.getActive": {
         this.assertPermission(loaded, "session.read.all");
         return this.services.visibleSession?.getActive(pluginId) ?? null;
@@ -2956,55 +3008,6 @@ export class PluginRuntime {
           throw apiError("UNSUPPORTED", "host api not available: project.create");
         }
         return this.services.project.create(loaded.manifest.id, { path: path.trim() });
-      }
-      case "session.list": {
-        this.assertPermission(loaded, "session.read.own");
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        if (input.source !== undefined) this.sessionSource(loaded, input.source);
-        if (!this.services.session?.list) {
-          throw apiError("UNSUPPORTED", "host api not available: session.list");
-        }
-        return this.services.session.list(loaded.manifest.id, input);
-      }
-      case "session.get": {
-        this.assertPermission(loaded, "session.read.own");
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        if (!this.services.session?.get) {
-          throw apiError("UNSUPPORTED", "host api not available: session.get");
-        }
-        return this.services.session.get(loaded.manifest.id, input);
-      }
-      case "session.listMessages": {
-        if (loaded.permissions.has("session.read.all")) {
-          const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-          const reader = this.services.visibleSession;
-          if (!reader) throw apiError("UNSUPPORTED", "visible session unavailable");
-          if (input.sessionId === reader.snapshot()?.sessionId || !loaded.permissions.has("session.read.own")) {
-            return reader.listMessages(pluginId, input);
-          }
-        }
-        this.assertPermission(loaded, "session.read.own");
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        if (!this.services.session?.listMessages) {
-          throw apiError("UNSUPPORTED", "host api not available: session.listMessages");
-        }
-        return this.services.session.listMessages(loaded.manifest.id, input);
-      }
-      case "session.rename": {
-        this.assertPermission(loaded, "session.update.own");
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        if (!this.services.session?.rename) {
-          throw apiError("UNSUPPORTED", "host api not available: session.rename");
-        }
-        return this.services.session.rename(loaded.manifest.id, input);
-      }
-      case "session.delete": {
-        this.assertPermission(loaded, "session.delete.own");
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        if (!this.services.session?.delete) {
-          throw apiError("UNSUPPORTED", "host api not available: session.delete");
-        }
-        return this.services.session.delete(loaded.manifest.id, input);
       }
       case "usage.listTurns": {
         // Read-only completed-turn facts (spec 07-plugins/03 §usage): flat
@@ -4964,6 +4967,23 @@ export class PluginRuntime {
     throw apiError("UNSUPPORTED", `host api not available: ${api}`);
   }
 
+  private candidateAccess(loaded: LoadedPlugin) {
+    this.assertPermission(loaded, "composer.suggest");
+    const targets = this.services.composerTargets;
+    if (!targets) throw apiError("UNSUPPORTED", "composer candidates are unavailable");
+    const pluginId = loaded.manifest.id;
+    // Only a bound retained delivery can use the original session's project
+    // instead of the selected workspace. Its scope is re-read by the relay.
+    const current = (background = false) => this.getLoaded(pluginId) === loaded && !loaded.disposing &&
+      loaded.permissions.has("composer.suggest") && (background || !!this.services.isPluginActiveInProject?.(pluginId));
+    const regenerate = (event: PluginComposerSuggestionRegenerate) => {
+      if (!current() || !loaded.ready || !loaded.child) return false;
+      loaded.child.postMessage({ t: "event", event: "composer:suggestionRegenerate", args: [event] });
+      return true;
+    };
+    return { targets, owner: { pluginId, runtimeId: loaded.runtimeId, current, regenerate } };
+  }
+
   /**
    * `pi.composer.suggest`: one line into the composer of the session the user
    * is looking at (`composer.suggest`, ADR plugin-composer-suggestion).
@@ -5059,6 +5079,16 @@ export class PluginRuntime {
 
     return {
       app: {
+        getCapabilities: async (): Promise<import("@asterdesk/plugin-sdk").PluginAppCapabilities> => {
+          const observe = loaded.permissions.has("session.observe") && !!this.services.canObserveSession;
+          return {
+            sessionTurnStarted: observe, sessionUserMessagePersisted: observe,
+            ...(this.services.composerTargets ? {
+              composerSuggestionCandidates: loaded.permissions.has("composer.suggest"),
+              composerSessionSuggestions: loaded.permissions.has("composer.suggest") && this.services.composerTargets.supportsRetention,
+            } : {}),
+          };
+        },
         getVersion: async () => this.services.getAppVersion?.() ?? "0.2.1",
         getLocale: async () => this.services.getLocale?.() ?? "en",
         getAppearance: async () =>
@@ -5320,10 +5350,60 @@ export class PluginRuntime {
          * One dismissible line in the placeholder layer of the composer the
          * user is looking at (`composer.suggest`, ADR plugin-composer-suggestion).
          */
+        getSuggestionTarget: async (input: unknown) => {
+          const { targets, owner } = this.candidateAccess(loaded);
+          const raw = (input ?? {}) as Record<string, unknown>;
+          const { retainForSession, replaceRequestId } = raw;
+          if (retainForSession !== undefined && typeof retainForSession !== "boolean") {
+            throw apiError("INVALID_PARAMS", "retainForSession must be boolean");
+          }
+          if (replaceRequestId !== undefined && (!retainForSession || typeof replaceRequestId !== "string" ||
+              !replaceRequestId.trim() || replaceRequestId.length > MAX_SESSION_ID_CHARS)) return null;
+          const session = typeof raw.sessionId === "string" ? raw.sessionId.trim() : "";
+          const turn = typeof raw.turnId === "string" ? raw.turnId.trim() : "";
+          if (!session || !turn || session.length > MAX_SESSION_ID_CHARS || turn.length > MAX_SESSION_ID_CHARS) {
+            throw apiError("INVALID_PARAMS", "sessionId and turnId are required");
+          }
+          return targets.probe(owner, session, turn, { retainForSession, replaceRequestId });
+        },
+        suggestCandidates: async (input: unknown) => {
+          const { targets, owner } = this.candidateAccess(loaded);
+          const { target, candidates, ttlMs, controls } = (input ?? {}) as Record<string, unknown>;
+          if (typeof target !== "string" || !target.trim() || target.length > MAX_SESSION_ID_CHARS ||
+              !Array.isArray(candidates) || !candidates.length || candidates.length > 3) {
+            throw apiError("INVALID_PARAMS", "provide a target and one to three candidates");
+          }
+          const lines = [...new Set(candidates.map(composerSuggestionText))];
+          if (lines.some(line => !line)) throw apiError("INVALID_PARAMS", "candidate text must not be empty");
+          let actions;
+          if (controls !== undefined) {
+            if (!controls || typeof controls !== "object" || Array.isArray(controls)) {
+              throw apiError("INVALID_PARAMS", "controls must be an object");
+            }
+            const { navigate, regenerate } = controls as Record<string, unknown>;
+            if ((navigate !== undefined && typeof navigate !== "boolean") ||
+                (regenerate !== undefined && typeof regenerate !== "boolean")) {
+              throw apiError("INVALID_PARAMS", "control flags must be boolean");
+            }
+            actions = { navigate: navigate === true, regenerate: regenerate === true };
+          }
+          return targets.deliver(owner, target, lines, composerSuggestionTtl(ttlMs), actions);
+        },
         suggest: async (input?: PluginComposerSuggestInput) =>
           this.suggestComposer(loaded, input),
         clearSuggestion: async (input?: PluginComposerClearSuggestionInput) =>
           this.clearComposerSuggestion(loaded, input),
+      },
+      projects: {
+        list: async () => {
+          this.assertPermission(loaded, "projects.read");
+          const version = scopeVersion(loaded);
+          const current = () => this.loaded.get(pluginId) === loaded && !loaded.disposing && scopeVersion(loaded) === version;
+          if (!current()) return [];
+          const result = await this.services.listProjects?.(pluginId);
+          this.assertPermission(loaded, "projects.read");
+          return current() ? result ?? [] : [];
+        },
       },
       workspace: {
         get: async () => {
@@ -5980,6 +6060,7 @@ export class PluginRuntime {
         closeOutput: async () => this.refuseAudio(loaded, "audio.closeOutput"),
       },
       net: {
+        getCapabilities: async () => pluginNetCapabilities(),
         fetch: async (input: PluginNetFetchInput) => {
           this.assertPermission(loaded, "net.fetch");
           const result = await fetchPluginNetwork(

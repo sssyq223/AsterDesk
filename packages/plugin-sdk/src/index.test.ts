@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   pluginMcpToolKey,
   pluginSkillId,
@@ -11,7 +11,12 @@ import {
   MAX_GLOBAL_SHORTCUTS_PER_PLUGIN,
   PLUGIN_PERMISSIONS,
   PLUGIN_VIEW_ICONS,
+  type PluginHostApi,
+  type PluginSessionArtifacts,
+  type PluginArtifactVersion,
+  type PluginSessionMessageInput,
   type PluginProviderContrib,
+  type PluginViewSelection,
 } from "./index.js";
 
 const base = { schemaVersion: 1, id: "demo.x", name: "X", version: "0.1.0", main: "main.js" };
@@ -320,6 +325,52 @@ describe("validateContributions", () => {
 describe("contributes.views", () => {
   const view = { id: "changes", title: "Changes", entry: "views/changes.html" };
 
+  it("preserves explicit scopes without adding a scope to legacy views", () => {
+    const views = [
+      view,
+      ...["global", "project", "session"].map((scope) => ({ ...view, id: scope, scope })),
+    ];
+    const result = validateManifest({ ...base, permissions: ["ui.view"], contributes: { views } });
+    expect(result.ok).toBe(true);
+    expect(result.manifest?.contributes?.views).toStrictEqual(views);
+  });
+
+  it("rejects unknown and non-string view scopes", () => {
+    for (const scope of ["workspace", "", null, false, 1, {}, ["project"]]) {
+      const result = validateManifest({
+        ...base,
+        permissions: ["ui.view"],
+        contributes: { views: [{ ...view, scope }] },
+      });
+      expect(result.ok).toBe(false);
+      expect(result.error).toMatch(/view "changes" scope/);
+    }
+  });
+
+  it("preserves optional transcript selection flags without changing legacy views", () => {
+    expectTypeOf<PluginViewSelection>().toEqualTypeOf<{ sessionId: string; text: string }>();
+    const views = [
+      view,
+      { ...view, id: "notes", scope: "session", acceptsTranscriptSelection: true },
+      { ...view, id: "files", acceptsTranscriptSelection: false },
+    ];
+    const result = validateManifest({ ...base, permissions: ["ui.view"], contributes: { views } });
+    expect(result.ok).toBe(true);
+    expect(result.manifest?.contributes?.views).toStrictEqual(views);
+  });
+
+  it("rejects non-boolean transcript selection flags", () => {
+    for (const acceptsTranscriptSelection of [null, "true", 1, {}, [true]]) {
+      const result = validateManifest({
+        ...base,
+        permissions: ["ui.view"],
+        contributes: { views: [{ ...view, acceptsTranscriptSelection }] },
+      });
+      expect(result.ok).toBe(false);
+      expect(result.error).toMatch(/view "changes" acceptsTranscriptSelection must be a boolean/);
+    }
+  });
+
   it("accepts plain and localized titles, icons, and order", () => {
     expect(
       validateContributions({
@@ -595,6 +646,78 @@ describe("contributes.globalShortcuts", () => {
   });
 });
 
+it("keeps projects.read independent of creation and filesystem grants", () => {
+  const result = validateManifest({ ...base, permissions: ["projects.read"] });
+  expect(result.manifest?.permissions).toEqual(["projects.read"]);
+  type Project = Awaited<ReturnType<NonNullable<PluginHostApi["projects"]>["list"]>>[number];
+  expectTypeOf<Project["projectId"]>().toEqualTypeOf<string>();
+  expectTypeOf<Project["roots"][number]>().toEqualTypeOf<{ path: string; name: string; primary: boolean }>();
+});
+
+it("allows bounded title context and compare-and-set without history or rename", () => {
+  const result = validateManifest({ ...base, permissions: ["session.autoTitle"] });
+  expect(result.manifest?.permissions).toEqual(["session.autoTitle"]);
+  type Session = PluginHostApi["session"];
+  type Context = Awaited<ReturnType<NonNullable<Session["getAutoTitleContext"]>>>;
+  expectTypeOf<Context>().toEqualTypeOf<{
+    sessionId: string; expectedTitle: string; userPrompt: string; assistantReply?: string; modelKey?: string;
+  } | null>();
+  expectTypeOf<NonNullable<Session["setAutoTitle"]>>().toEqualTypeOf<
+    (input: { sessionId: string; expectedTitle: string; title: string }) => Promise<{ updated: boolean }>
+  >();
+});
+describe("selected session artifacts", () => {
+  it.each(["session.artifacts.read", "session.artifacts.preview"])("does not imply other grants for %s", permission => {
+    const result = validateManifest({ ...base, permissions: [permission] });
+    expect(result.manifest?.permissions).toEqual([permission]);
+  });
+
+  it("requires a selection assertion and opaque version IDs, not paths", () => {
+    expectTypeOf<PluginHostApi["session"]["artifacts"]>().toEqualTypeOf<PluginSessionArtifacts | undefined>();
+    type Page = Awaited<ReturnType<PluginSessionArtifacts["list"]>>;
+    expectTypeOf<Page["items"]>().toEqualTypeOf<PluginArtifactVersion[]>();
+    expectTypeOf<Parameters<PluginSessionArtifacts["list"]>[0]["expectedSessionId"]>().toEqualTypeOf<string>();
+    type Version = Parameters<PluginSessionArtifacts["preview" | "saveAs" | "reveal"]>[0];
+    expectTypeOf<keyof Version>().toEqualTypeOf<"expectedSessionId" | "versionId">();
+  });
+});
+
+describe("session history", () => {
+  it.each(["session.read.history", "session.update.all", "session.delete.all"])(
+    "accepts %s without adding companion permissions", (permission) => {
+      const result = validateManifest({ ...base, permissions: [permission] });
+      expect(result.manifest?.permissions).toEqual([permission]);
+    },
+  );
+
+  it("keeps imports and visible excerpts distinct from desktop transcript edits", () => {
+    type Session = PluginHostApi["session"];
+    type Item = Awaited<ReturnType<Session["list"]>>["items"][number];
+    type Detail = Awaited<ReturnType<Session["get"]>>;
+    type Message = Awaited<ReturnType<Session["listMessages"]>>["items"][number];
+    expectTypeOf<Item["externalId"]>().toEqualTypeOf<string | null>();
+    expectTypeOf<Detail["externalId"]>().toEqualTypeOf<string | null>();
+    expectTypeOf<Detail["bound"]>().toEqualTypeOf<Item["bound"]>();
+    expectTypeOf<Parameters<Session["import"]>[0]["externalId"]>().toEqualTypeOf<string>();
+    expectTypeOf<Message["origin"]>().toEqualTypeOf<"external" | "desktop" | "native">();
+    expectTypeOf<PluginSessionMessageInput["role"]>().toEqualTypeOf<"user" | "assistant">();
+    expectTypeOf<Extract<keyof PluginSessionMessageInput, `tool${string}`>>().toBeNever();
+    expectTypeOf<Session["appendMessage"]>().toEqualTypeOf<
+      (input: { sessionId: string; message: PluginSessionMessageInput }) => Promise<{ messageId: string }>
+    >();
+    expectTypeOf<Session["replaceMessages"]>().toEqualTypeOf<
+      (input: { sessionId: string; messages: PluginSessionMessageInput[] }) => Promise<{ messageCount: number }>
+    >();
+    expectTypeOf<Session["deleteMessage"]>().toEqualTypeOf<
+      (input: { sessionId: string; messageId: string }) => Promise<{ deleted: boolean; deletedCount: number }>
+    >();
+    expectTypeOf<Session["truncateFrom"]>().toEqualTypeOf<
+      (input: { sessionId: string; fromMessageId?: string; keepCount?: number }) =>
+        Promise<{ keptCount: number; discardedCount: number }>
+    >();
+  });
+});
+
 describe("PLUGIN_PERMISSIONS", () => {
   it("declares the capability permissions and stays unique", () => {
     for (const permission of [
@@ -610,8 +733,16 @@ describe("PLUGIN_PERMISSIONS", () => {
       "agent.complete",
       "models.list",
       "project.create",
+      "projects.read",
       "composer.suggest",
+      "session.observe",
+      "session.autoTitle",
+      "session.artifacts.read",
+      "session.artifacts.preview",
       "session.read.all",
+      "session.read.history",
+      "session.update.all",
+      "session.delete.all",
       "session.read",
       "usage.read",
       "fs.read",

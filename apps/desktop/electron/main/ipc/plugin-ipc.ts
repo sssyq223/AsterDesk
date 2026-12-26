@@ -1,3 +1,4 @@
+import { resolvePluginLocalizedString } from "@asterdesk/plugin-sdk";
 import { composerTransformMetadata } from "../plugin-composer-transforms";
 import { dialog } from "electron";
 import { LIVE_VOICE_PLUGIN_ID } from "../../shared/live-voice-plugin";
@@ -18,6 +19,7 @@ import { PluginViewHost } from "../plugin-view-host";
 import type { IpcRegistrar } from "./types";
 
 export type PluginIpcDependencies = {
+  installLocal: ReturnType<typeof import("../services/plugin-local-install").createLocalPluginInstaller>;
   registrar: IpcRegistrar;
   getHost: () => HostProcess | null;
   plugins: PluginRuntime;
@@ -36,6 +38,7 @@ export type PluginIpcDependencies = {
 
 /** Register plugin lifecycle, settings and installation channels. */
 export function registerPluginIpc({
+  installLocal,
   registrar,
   getHost,
   plugins,
@@ -72,9 +75,8 @@ export function registerPluginIpc({
    * Register a development plugin folder, load it with the permissions the user
    * just approved, and arm the watcher whose ceiling is that approval.
    *
-   * `plugins.loadDev` rewrites the registry row from the manifest, so the row
-   * always states the current declaration; `loadFromPath` filters the approval
-   * through that declaration, so an answer can never exceed the request.
+   * Pass the same approval to the registry and runtime: a subsequent restart
+   * must not infer high-risk session access from a manifest declaration.
    */
   const loadDevPlugin = async (
     path: string,
@@ -84,7 +86,7 @@ export function registerPluginIpc({
   ) => {
     if (!host) throw new Error("host unavailable");
     if (legacyRegisteredId !== undefined) readDevPluginDeclaration(path, legacyRegisteredId);
-    const loaded = await host.call<{ plugin: any }>("plugins.loadDev", { path });
+    const loaded = await host.call<{ plugin: PluginSummary }>("plugins.loadDev", { path, grantedPermissions });
     await plugins.loadFromPath(path, grantedPermissions, { development: true, legacyRegisteredId });
     if (loaded.plugin?.id) plugins.watchDevPlugin(loaded.plugin.id);
     for (const toast of plugins.drainToasts()) {
@@ -178,7 +180,21 @@ export function registerPluginIpc({
       const scope = staleScope ? pluginScopes.get(plugin.id) ?? plugin.scope : plugin.scope;
       const composerTransforms = loaded?.manifest.contributes?.composerTransforms?.length
         ? composerTransformMetadata(loaded, getUpdaterLocale()) : undefined;
-      return { ...plugin, scope, uiSlots, composerTransforms, hasContextCards: hasContextCards ? true : undefined };
+      const launcherTriggers = loaded?.ready && !loaded.disposing && loaded.manifest.ui?.panel &&
+        loaded.permissions.has("ui.panel")
+        ? loaded.manifest.contributes?.launcherTriggers?.map(({ id, pattern, flags, title }) => ({
+            id, pattern, flags,
+            ...(title ? { title: resolvePluginLocalizedString(title, getUpdaterLocale(), id) } : {}),
+          }))
+        : undefined;
+      return {
+        ...plugin,
+        scope,
+        uiSlots,
+        composerTransforms,
+        hasContextCards: hasContextCards ? true : undefined,
+        launcherTriggers,
+      };
     });
     return { ...result, plugins: entries };
   });
@@ -318,10 +334,8 @@ export function registerPluginIpc({
       return { canceled: true };
     }
     const path = result.filePaths[0];
-    const installed = await host.call<{ result: any }>("plugins.installFromPath", {
-      path,
-      enable: true,
-    });
+    const installed = await installLocal("plugins.installFromPath", path);
+    if (!installed) return { canceled: true };
     if (installed.result?.plugin?.enabled && installed.result?.plugin?.path) {
       await plugins.loadFromPath(
         installed.result.plugin.path,
@@ -350,10 +364,8 @@ export function registerPluginIpc({
       return { canceled: true };
     }
     const path = result.filePaths[0];
-    const installed = await host.call<{ result: any }>("plugins.installFromPackage", {
-      path,
-      enable: true,
-    });
+    const installed = await installLocal("plugins.installFromPackage", path);
+    if (!installed) return { canceled: true };
     if (installed.result?.plugin?.enabled && installed.result?.plugin?.path) {
       await plugins.loadFromPath(
         installed.result.plugin.path,

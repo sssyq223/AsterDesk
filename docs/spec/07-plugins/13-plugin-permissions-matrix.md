@@ -42,11 +42,19 @@ Provide a permission–capability–risk–default-policy reference table for re
 | `keyboard.globalShortcut` | medium | `pi.keyboard.registerGlobalShortcut`, `unregisterGlobalShortcut`, `listGlobalShortcuts`; `contributes.globalShortcuts` | Confirm at install | Host owns Electron `globalShortcut`; a shortcut only runs the plugin's own command; conflicts are refused (`SHORTCUT_CONFLICT` / `SHORTCUT_UNAVAILABLE` / `INVALID_ACCELERATOR` / `LIMIT_EXCEEDED`, max 8 per plugin); released on unload/disable/crash |
 | `models.list` | medium | `pi.models.list` | Confirm at install | Ready provider/model rows only; no secrets |
 | `project.create` | high | `pi.project.create` and explicit `projectId` on session import | Confirm at install | Creates or reuses a durable project row without activating the workspace; imported sessions remain unbound unless the id is supplied |
+| `projects.read` | high | `pi.projects.list()` and `projects.list` panel channel | Explicit consent | Only in-scope project names, IDs and root paths; no filesystem access, activation, creation or session rights |
+| `session.artifacts.read` | high | `pi.session.artifacts.list`, `reveal`, `session:artifactsChanged` | Explicit consent | Selected local desktop session only; metadata and original file location, not contents or selection discovery |
+| `session.artifacts.preview` | high | `pi.session.artifacts.preview`, `saveAs` | Explicit consent | Also requires `session.artifacts.read`; immutable bytes or a native Save As dialog; never overwrite |
+| `session.autoTitle` | high | `pi.session.getAutoTitleContext`, `setAutoTitle` | Explicit consent | In-scope new local default titles only; first prompt/reply limited to 1,000/500 characters. A separate `agent.complete` grant permits model use |
 | `session.read` | high | `pi.session.getLlmContext` | Confirm at install | In-flight tool session only; compaction-aware projection (D019 / D336) |
 | `session.import` | high | `pi.session.import`, `pi.session.importBatch` | Confirm at install | Imports only into the calling plugin's declared session sources; bounded and rate-limited |
+| `session.observe` | medium | `session:turnStarted`, `session:userMessagePersisted` | Confirm at install | In-scope identifiers only, process only; no history, message text, or mutation rights. |
+| `session.read.history` | high | `pi.session.list`, `get`, `listMessages` | Explicit consent + global activation | Read full paginated desktop and plugin-imported history across projects; not `getActive` |
+| `session.update.all` | high | `pi.session.rename`, `appendMessage`, `replaceMessages` | Explicit consent + global activation | Rename, append or replace the entire transcript, including other plugins' imports |
+| `session.delete.all` | high | `pi.session.delete`, `deleteMessage`, `truncateFrom` | Explicit consent + global activation | Trash or purge a session, remove messages and replies, or discard a suffix |
 | `session.read.all` | high | `pi.session.getActive`, visible native `pi.session.listMessages` | Confirm at enable | Only the visible conversation in the plugin project scope; up to six text excerpts of 400 characters, no arbitrary history browsing |
 | `composer.transform` | medium | `contributes.composerTransforms`, `onComposerTransform` | Confirm at enable | Receives draft text and optional model key only on an explicit click. No send, history or attachment access. |
-| `composer.suggest` | medium | `pi.composer.suggest`, `pi.composer.clearSuggestion` | Confirm at enable | Offers one dismissible suggestion; acceptance edits the draft, never sends it |
+| `composer.suggest` | medium | `pi.composer.suggest`, `getSuggestionTarget`, `suggestCandidates`, `clearSuggestion`, `composer:suggestionRegenerate` | Confirm at enable | Probe a visible empty editor and offer one line or up to three choices. [Session retention](03-plugin-api.md#session-retained-suggestions), shell controls and owner-only refresh need no additional grant. No draft read or automatic send. |
 | `session.read.own` | medium | `pi.session.list`, `pi.session.get`, `pi.session.listMessages` | Confirm at install | Reads only sessions imported by the calling plugin; no cross-plugin access |
 | `session.update.own` | medium | `pi.session.rename` | Confirm at install | Renames only the calling plugin's active imported sessions |
 | `session.delete.own` | high | `pi.session.delete` | Confirm at install | Trash/purge only the calling plugin's imported sessions; rate-limited |
@@ -99,9 +107,28 @@ plugin, so it carries three bounds the other modes do not:
 
 ## 3. Permission dependencies
 
+- [History, update and deletion](03-plugin-api.md#session-history-and-edits) are
+  independent. None implies another or grants visible-session discovery. Neither
+  a manifest declaration nor project-only activation suffices. Private, assistant
+  and native CLI sessions remain excluded even with all three grants.
+
 - `ui.panel` is required to load a panel entry
+- [Launcher triggers](03-plugin-api.md#launcher-triggers) use the existing
+  `ui.panel` grant, not `keyboard.globalShortcut`. Main accepts input only
+  from the current launcher's top-level frame and rechecks the panel grant,
+  declared trigger ID and full match. Only the chosen panel can consume it.
+  No plugin gains a keystroke feed or access to other queries.
 - `ui.view` is required to contribute work panel views; it is independent of
-  `ui.panel`, so a plugin may ship docked views without a detached window
+  `ui.panel`, so a plugin may ship docked views without a detached window.
+  `contributes.views[].scope` (`global`, `project` or `session`) controls live
+  page reuse only. It neither changes activation scope nor grants access to
+  sessions or files. All instances share the plugin's storage partition; the
+  scope adds no project path or session ID to the page URL or plugin API.
+- `acceptsTranscriptSelection: true` requires the same `ui.view` grant and
+  activation in the current project. Only an explicit choice in the local
+  desktop message menu sends the selected text and session ID to that view.
+  This grants no selection or session reader, session or composer write access,
+  or `renderer.extension`. See [transcript selections](03-plugin-api.md#transcript-selections).
 - `agent.tool.register` is required to contribute agentTools
 - When `fs.write` is present, it is recommended to also declare `fs.read`
 - `manifest.fs.<mode>` requires the matching `fs.<mode>` permission; a scope
@@ -153,8 +180,16 @@ so "Modify the files it lists" is followed by the list.
 | `bus.subscribe` | Receive messages from other plugins | 接收其他插件的消息 |
 | `browser.cdp` | Control the work-panel browser | 控制工作面板浏览器 |
 | `models.list` | List authenticated models | 列出已登录的模型 |
+| `projects.read` | List in-scope projects and folder paths | |
+| `session.artifacts.read` | List and locate files delivered in the selected conversation | |
+| `session.artifacts.preview` | Preview or save copies of delivered files | |
+| `session.autoTitle` | Name new conversations from bounded first-turn text | |
 | `session.read` | Read the current conversation sent to the model | 读取当前发给模型的对话 |
 | `session.import` | Import bounded session history into your declared sources | 导入受限的会话历史到已声明的数据源 |
+| `session.observe` | Observe session activity | 监听会话活动 |
+| `session.read.history` | Read all conversation history | |
+| `session.update.all` | Edit any conversation | |
+| `session.delete.all` | Delete conversations and messages | |
 | `session.read.all` | Read recent text in the visible conversation | 读取当前可见会话的最近正文 |
 | `composer.transform` | Rewrite a draft on request | 按需改写草稿 |
 | `composer.suggest` | Offer a Composer suggestion | 在输入框提供建议 |

@@ -114,7 +114,31 @@ impl Cleanup {
     ) -> io::Result<()> {
         let source = session_dir(&self.data_dir, id).ok_or_else(super::unsafe_path)?;
         let name = source.file_name().ok_or_else(super::unsafe_path)?;
-        let source_parent = Directory::open(&base_dir(&self.data_dir))?;
+        self.quarantine_child(&base_dir(&self.data_dir), name, before_rename)
+    }
+
+    pub(crate) fn remove_artifacts(&self, id: &str) {
+        if !super::safe_session_id(id) || self.stopping.load(Ordering::Acquire) {
+            return;
+        }
+        if let Err(error) = self.quarantine_child(
+            &self.data_dir.join("session-artifacts"),
+            OsStr::new(id),
+            || {},
+        ) {
+            if error.kind() != io::ErrorKind::NotFound {
+                warn("artifact quarantine", &error);
+            }
+        }
+    }
+
+    fn quarantine_child(
+        &self,
+        base: &Path,
+        name: &OsStr,
+        before_rename: impl FnOnce(),
+    ) -> io::Result<()> {
+        let source_parent = Directory::open(base)?;
         source_parent.check_entry(name)?;
         let target_parent = Directory::create(&pending_dir(&self.data_dir))?;
         let target = format!("{}.pending", uuid::Uuid::new_v4());

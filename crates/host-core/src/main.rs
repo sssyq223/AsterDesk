@@ -21,6 +21,7 @@ mod rpc;
 mod scheduled;
 mod scratch;
 mod secrets;
+mod session_artifacts;
 mod session_collaboration;
 mod session_search;
 mod sessions;
@@ -31,6 +32,8 @@ mod transcripts;
 mod turn_queue;
 mod user_skills;
 mod user_subagents;
+#[cfg(windows)]
+mod windows_relative;
 mod workspace;
 
 use std::sync::Arc;
@@ -99,6 +102,7 @@ async fn main() -> anyhow::Result<()> {
         if let Ok(live) = st.db.live_session_ids() {
             scratch::sweep(&st.scratch_cleanup, &live);
             review::sweep(&data_dir, &live);
+            session_artifacts::sweep(&st);
         }
     }
     let result = rpc::serve(state.clone()).await;

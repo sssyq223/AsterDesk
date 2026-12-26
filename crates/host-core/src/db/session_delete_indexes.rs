@@ -32,7 +32,7 @@ pub(super) fn migrate(conn: &Connection, path: &Path, version: i64) -> Result<()
     if version == 28 {
         // Keep the legacy index migration at v31 so the subsequent profile
         // section migration can add the v32 column for upgraded databases.
-        tx.pragma_update(None, "user_version", SCHEMA_VERSION - 1)?;
+        tx.pragma_update(None, "user_version", 31)?;
     }
     tx.commit().with_context(|| {
         format!(

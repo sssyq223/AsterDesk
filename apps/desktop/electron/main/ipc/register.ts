@@ -1,12 +1,15 @@
 import { join } from "node:path";
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from "electron";
+import { dialog } from "electron";
+import { createLocalPluginInstaller } from "../services/plugin-local-install";
+import { hasTitlePlugin } from "../services/plugin-auto-title";
 import { err, ErrorCodes, IPC, ok, type Result } from "@asterdesk/shared";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
 import { ROUTE_LOCAL, type BackendRouter } from "../remote/backend-router";
 import { registerAgentExtensionIpc } from "../agent-extensions-ipc";
-import { registerAgentIpc } from "./agent-ipc";
+import { registerAgentIpc, type AgentIpcDependencies } from "./agent-ipc";
 import { registerAppIpc } from "./app-ipc";
 import { registerLauncherAppsIpc } from "./launcher-apps-ipc";
 import { registerDiagnosticsIpc } from "./diagnostics-ipc";
@@ -46,7 +49,10 @@ import { readTaskProgressActivation } from "../task-progress-plugin";
 import { observeNativeNotificationResolution } from "../native-notification-resolution";
 
 export type RegisterIpcDependencies = {
+  bindSessionViewRelease: (release: (sessionId: string) => void) => void;
   ipcMain: IpcMain;
+  onTurnStarted: NonNullable<AgentIpcDependencies["onTurnStarted"]>;
+  observePersistedUserMessage: NonNullable<AgentIpcDependencies["observePersistedUserMessage"]>;
   composerSuggestion: import("../services/composer-suggestion").ComposerSuggestionRelay;
   visibleSession: import("../services/visible-session").VisibleSession;
   liveVoice: LiveCallService;
@@ -315,6 +321,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     acquireSessionOperation,
     stripWinLongPrefix,
     releaseBrowserSession: (sessionId, reason) => browserHost.disposeSession(sessionId, reason),
+    releasePluginSession: sessionId => releasePluginViews({ sessionId }),
     cancelQueuedCollaboration: dependencies.cancelQueuedCollaboration,
   });
   registerSettingsIpc({
@@ -389,6 +396,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     recordPastedClipboardFiles,
     currentWorkspacePath,
     setCurrentWorkspacePath,
+    releasePluginProject: projectPath => releasePluginViews({ projectPath }),
     withGitBranch,
     stripWinLongPrefix,
     sendToRenderer,
@@ -425,7 +433,10 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     agentExtensions,
     persistenceOutbox,
     dataDir,
-    onTurnStarted: dependencies.composerSuggestion?.noteTurnStarted,
+    onTurnStarted: dependencies.onTurnStarted,
+    observePersistedUserMessage: dependencies.observePersistedUserMessage,
+    pluginHandlesTitle: path => hasTitlePlugin(plugins, pluginScopes, path),
+    scheduledRunsBySession,
     activeTurns,
     isTurnDispatchable,
     activeTurnUsages,
@@ -446,10 +457,15 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     loadComposerTemplatesCached,
   });
 
-  const invalidateCardScope = registerPluginContextCardsIpc({
+  const { invalidateCardScope, shellSelection } = registerPluginContextCardsIpc({
+    clearViewSelections: () => pluginViews.clearSelections(),
     registrar, plugins, currentWorkspacePath, pluginActiveInProject, getUpdaterLocale,
   });
   registerPluginIpc({
+    installLocal: createLocalPluginInstaller(getHost, getUpdaterLocale, options => {
+      const parent = getMainWindow();
+      return parent && !parent.isDestroyed() ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
+    }),
     getUpdaterLocale,
     invalidateCardScope,
     registrar,
@@ -508,8 +524,12 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   });
 
 
-  registerPluginUiIpc({
+  const releasePluginViews = registerPluginUiIpc({
+    shellSelection,
     registrar,
+    getHost,
+    getPluginLauncherWindow,
+    sessionProjects,
     plugins,
     browserHost,
     pluginViews,
@@ -519,6 +539,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getUpdaterLocale,
     getPluginPanelTheme,
   });
+  dependencies.bindSessionViewRelease(sessionId => releasePluginViews({ sessionId }));
   registerWallpaperEngineIpc({ registrar, service: wallpaperEngine });
 
   registerSpeechIpc({ registrar, speech });

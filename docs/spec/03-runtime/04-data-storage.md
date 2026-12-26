@@ -1,4 +1,4 @@
-# 04. Data Storage (Schema v31)
+# 04. Data Storage (Schema v35)
 
 ## 0. Ownership decision
 
@@ -429,6 +429,8 @@ bounded display list, not relational data.
 CREATE TABLE sessions (
   id          TEXT PRIMARY KEY,
   title       TEXT NOT NULL DEFAULT '',
+  title_source TEXT NOT NULL DEFAULT 'legacy'
+               CHECK (title_source IN ('legacy', 'default', 'manual', 'generated')),
   project_id  INTEGER REFERENCES projects(id) ON DELETE SET NULL,
   provider_id TEXT,                            -- loose ref, see below
   model_id    TEXT,
@@ -489,6 +491,20 @@ CREATE INDEX idx_session_import_origins_plugin
   rename does not update `updated_at`, so changing a label cannot reorder
   recent activity; transcript rows, message count, and session state remain
   unchanged.
+- Only new, ordinary local Desktop sessions with an omitted title or an
+  explicitly marked localized placeholder (`defaultTitle: true`) start as
+  `default`. Explicit names and opt-outs (`defaultTitle: false`) are protected.
+  Both rename paths set `manual` even on a same-text save. First-prompt
+  fallback retains `default`; the first accepted summary sets `generated`.
+  Automatic writes compare the exact current title and require `default`,
+  never changing `updated_at`. Listing cannot rename a protected session.
+- The title plugin requires a matching nullable project path at read and write
+  time and a nonempty first human prompt. The host exposes at most 1,000
+  characters of that prompt and 500 of the first visible assistant reply
+  before the next user, plus the session ID, expected title and optional model
+  key. Only the plain text index is queried; `title_visible` is populated at
+  indexing time to exclude delegated, collaborative, hidden and error content.
+  Imported, forked, private, nonlocal, hidden and deleted sessions are excluded.
 - Import binds every non-empty normalized `projectPath` to `project_id`;
   path-less imports remain `NULL`. Re-importing a deterministic session id
   creates neither another session nor another project row.
@@ -781,6 +797,7 @@ CREATE TABLE messages (
   tool_name    TEXT,                            -- promoted for tool rows (filters, audit joins)
   is_error     INTEGER NOT NULL DEFAULT 0,
   text         TEXT,                            -- extracted plain text (search/preview); NULL for tool rows
+  title_visible INTEGER NOT NULL DEFAULT 0,     -- root human/assistant plain text eligible for title projection
   created_at   INTEGER NOT NULL,
   UNIQUE (session_id, seq)
 );
@@ -1673,10 +1690,28 @@ note. An untouched version-1 task ledger is not rewritten until its next write,
 so restart recovery can still match its backup digest. Readers validate without
 rewriting restart backups. This does not change the SQLite schema.
 
+### Session artifact storage
+
+The native v34 to v35 transaction adds `messages.user_round` (legacy user
+rows indexed lazily), `session_artifact_versions` (revision ledger) and
+`session_artifact_objects` (per-session digest index) after a backup. Preview
+v29/v30 retain their stamps. Older native builds that reject v35 require a
+compatible pre-upgrade backup, not a manual version change.
+
+`session-artifacts/<sessionId>/` holds immutable objects and per-execution
+outputs. Files above 16 MiB retain metadata only in the ledger. There is no
+total quota. Managed capture is bounded to 256 files, 2,048 entries and depth
+12 per execution. The host does not scan the workspace for deliverables.
+Missing user rounds are pruned after transcript rewrites. Soft deletion hides
+versions until restoration; permanent deletion cascades records and retires
+the directory. Startup reconciliation removes orphaned data without following
+links. See the [decision](../../adr/session-artifacts.md).
+
 ### Team preview compatibility in the assistant build
 
-The assistant creates v31 databases and retains the existing migrations through
-v28, followed by the v28 to v31 cascade-index migration. It can read and write
+The assistant creates v35 databases and retains the existing migrations through
+v28, followed by v31 cascade indexes, v32 profile sections, v33 profile document
+versions, v34 session title provenance and v35 artifacts. It can read and write
 shared records in the additive team preview layouts v29 and v30. It checks
 team tables, member columns, the source-turn index and
 required shared columns before boot maintenance. An unknown higher version or
@@ -1690,10 +1725,15 @@ sessions' messages for each deleted turn's `ON DELETE SET NULL` action. No
 rows, foreign-key actions, transcript formats or RPC contracts change.
 Existing v28 databases receive a verified readable backup before transactional
 index creation and version advancement. Failure rolls back the indexes and
-version. Known v29/v30 previews receive only these shared indexes, with a
-backup when needed; their version stamps, team tables and protection remain
-intact. Reopening a preview with all three indexes does no migration work.
-Older builds that do not recognize v31 refuse upgraded native databases;
+version. Known v29/v30 previews receive shared additions when missing, with
+backups and without changing preview stamps, team tables or protection.
+
+The transactional v33 to v34 migration backs up the database before adding
+`sessions.title_source` and `messages.title_visible`. All existing titles,
+including placeholders, remain untouched and become `legacy`. Existing
+message index rows default to invisible for this projection. No transcript
+backfill, activity timestamp change or historical title inference is needed.
+Older builds that do not recognize v34 refuse upgraded native databases;
 the pre-upgrade backup remains available for recovery.
 
 Connection-local projections exclude team leaders and preview-created workers

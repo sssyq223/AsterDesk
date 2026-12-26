@@ -277,6 +277,7 @@ host-core. They do not change the loopback-only rule above.
 | Malicious web content in renderer | no Node, sandbox, navigation lock, CSP |
 | Prompt-injected destructive tool use | host-owned durable mode policy, permission confirmation, path boundary, secret isolation |
 | Dependency poisoning | lockfiles, few deps, native-module review |
+| Unauthorized plugin history access or edits | [Independent grants](../../adr/plugin-session-history.md), explicit consent and global activation, broker-derived identity and scope, host-side session and idle checks |
 | Malicious local plugin | declared permissions, no secret access, process isolation tracked post-MVP (ADR 0008) |
 | Skill market SSRF via user source URL | public-HTTPS classifier + DNS + per-hop redirect checks in main; renderer CSP forbids the fetch (ADR 0243) |
 

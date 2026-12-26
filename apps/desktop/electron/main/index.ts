@@ -408,6 +408,7 @@ const wallpaperEngine = new WallpaperEngineService(() => {
   sendToRenderer(IPC.event.pluginChanged, { reason: "wallpaper" });
 });
 const pluginServices = createPluginServices({
+  sessionWrites: { outbox: persistenceOutbox, acquire: id => acquireSessionOperation(id), busy: id => isSessionBusy(id) },
   dataDir, getSidecar: () => state.sidecar,
   logger,
   getMainWindow: () => state.mainWindow,
@@ -872,7 +873,7 @@ const planRuntime = createPlanRuntime({
   dispatchingApprovedExecutions,
   inFlightExecutionFinishes,
   pendingExecutionFinishes,
-  onTurnStarted: pluginServices.composerSuggestion.noteTurnStarted,
+  onTurnStarted: pluginServices.onTurnStarted,
   announceTurnEnded,
   emitAgentEvent: (envelope) => state.emitAgentEvent(envelope),
   acquireSessionOperation,
@@ -1004,6 +1005,9 @@ function registerIpc() {
     hasReservation: (owner) => liveVoice.hasMicrophoneReservation(owner),
   });
   return registerIpcHandlers({
+    bindSessionViewRelease: pluginServices.bindSessionViewRelease,
+    onTurnStarted: pluginServices.onTurnStarted,
+    observePersistedUserMessage: pluginServices.observePersistedUserMessage,
     composerSuggestion: pluginServices.composerSuggestion,
     visibleSession: pluginServices.visibleSession,
     assistantController,

@@ -16,7 +16,18 @@ import {
   type PluginFsPolicy,
 } from "./fs-policy.js";
 import { validateMcpServer } from "./mcp-config.js";
+import { validateLauncherTriggers, type PluginLauncherTriggerContrib } from "./launcher-triggers.js";
 import { validateUiSlots, type PluginUiSlot } from "./ui-slots.js";
+import type {
+  PluginSessionAppendResult,
+  PluginSessionDeleteMessageResult,
+  PluginSessionGetResult,
+  PluginSessionListResult,
+  PluginSessionMessageInput,
+  PluginSessionMessageListResult,
+  PluginSessionReplaceResult,
+  PluginSessionTruncateResult,
+} from "./session-history.js";
 import { parseNetDomains, type PluginNetDomain } from "./net-policy.js";
 import {
   isExternalThemeAssetPath,
@@ -158,6 +169,8 @@ export type PluginManifest = {
      * host registers, conflict-checks, and releases it with the plugin.
      */
     globalShortcuts?: PluginGlobalShortcutContrib[];
+    /** Up to eight whole-input launcher patterns. Requires ui.panel. */
+    launcherTriggers?: PluginLauncherTriggerContrib[];
   };
   permissions?: string[];
   /**
@@ -257,44 +270,21 @@ export type PluginProjectRecord = {
   name: string;
 };
 
-export type PluginSessionListItem = {
+/** Bounded first-turn text for a new, default-titled local desktop session. */
+export type PluginAutoTitleContext = {
   sessionId: string;
-  title: string;
-  source: string;
-  externalId: string;
-  projectId: number | null;
-  messageCount: number;
-  originKind: "imported" | "created";
-  bound: { workspace: boolean; model: boolean };
-  createdAt: string;
-  updatedAt: string;
+  expectedTitle: string;
+  userPrompt: string;
+  assistantReply?: string;
+  modelKey?: string;
 };
-
-export type PluginSessionListResult = {
-  items: PluginSessionListItem[];
-  nextCursor?: string;
+/** A durable project row. Its decimal ID is not the workspace group ID. */
+export type PluginProjectInfo = {
+  projectId: string;
+  name: string;
+  primaryPath: string;
+  roots: Array<{ path: string; name: string; primary: boolean }>;
 };
-
-export type PluginSessionGetResult = {
-  sessionId: string;
-  title: string;
-  source: string;
-  externalId: string;
-  originKind: "imported" | "created";
-  projectId: number | null;
-  projectPath: string | null;
-  modelId: string | null;
-  providerId: string | null;
-  history: {
-    projectPath: string | null;
-    modelId: string | null;
-    providerId: string | null;
-  };
-  messageCount: number;
-  createdAt: string;
-  updatedAt: string;
-};
-
 /**
  * One completed turn as a flat fact row (`usage.read`). The host serves raw
  * counters — per-turn tokens and identifiers only; no message body ever
@@ -325,27 +315,6 @@ export type PluginUsageTurn = {
 export type PluginUsageTurnPage = {
   turns: PluginUsageTurn[];
   nextCursor: string | null;
-};
-
-export type PluginSessionMessageResult = {
-  id: string;
-  role: "user" | "assistant" | "tool";
-  content: string;
-  contentTruncated?: boolean;
-  createdAt: string;
-  origin: "external" | "native";
-  tool?: {
-    name: string;
-    callId: string;
-    status: "success" | "error";
-    args?: unknown;
-    result?: unknown;
-  };
-};
-
-export type PluginSessionMessageListResult = {
-  items: PluginSessionMessageResult[];
-  nextCursor?: string;
 };
 
 /**
@@ -413,10 +382,57 @@ export type PluginComposerSuggestResult =
   | { readonly shown: false; readonly reason: PluginComposerSuggestionRefusal };
 
 /**
- * `pi.composer.clearSuggestion`: drop this plugin's suggestion. `sessionId`
- * defaults to the session the user is looking at.
+ * `pi.composer.clearSuggestion`: drop this plugin's offers and pending targets.
+ * Omit `sessionId` to clear all sessions owned by this plugin.
  */
 export type PluginComposerClearSuggestionInput = { readonly sessionId?: string };
+
+/** An eligible empty editor, not access to its draft. */
+export type PluginComposerSuggestionTargetInput = {
+  readonly sessionId: string;
+  readonly turnId: string;
+  /** Opt in only when composerSessionSuggestions is available. */
+  readonly retainForSession?: boolean;
+  /** Only replace the group named by composer:suggestionRegenerate. */
+  readonly replaceRequestId?: string;
+};
+export type PluginComposerSuggestCandidatesInput = {
+  readonly target: string;
+  /** One to three choices; whitespace and length follow the single-line API. */
+  readonly candidates: readonly string[];
+  /** Optional host controls for retained groups. Neither action sends a message. */
+  readonly controls?: { readonly navigate?: boolean; readonly regenerate?: boolean };
+  /** For retained groups this limits delivery, not display time. */
+  readonly ttlMs?: number;
+};
+
+export type PluginComposerSuggestionRegenerate = {
+  readonly sessionId: string;
+  readonly turnId: string;
+  readonly requestId: string;
+};
+
+/** Process-only, permission-filtered host signals. No transcript or project path. */
+export type PluginSessionTurnStarted = { sessionId: string; turnId: string };
+export type PluginSessionUserMessagePersisted = PluginSessionTurnStarted & { messageId: string };
+export type PluginObservedSessionEvents = {
+  "session:turnStarted": PluginSessionTurnStarted;
+  "session:userMessagePersisted": PluginSessionUserMessagePersisted;
+};
+
+export type PluginAppCapabilities = {
+  sessionTurnStarted?: boolean;
+  sessionUserMessagePersisted?: boolean;
+  composerSuggestionCandidates?: boolean;
+  composerSessionSuggestions?: boolean;
+  sessionOpenActivatesWindow?: boolean;
+};
+
+export type PluginNetCapabilities = {
+  fetchRedirectModes: ("follow" | "error" | "manual")[];
+  binaryResponseBody?: true;
+  maxResponseBodyBytes?: number;
+};
 
 export type PluginActiveSession = { sessionId: string; modelKey?: string };
 /** Resolve a plugin label using the active AsterDesk locale. */
@@ -694,6 +710,12 @@ export const PLUGIN_VIEW_ICONS = [
 
 export type PluginViewIcon = (typeof PLUGIN_VIEW_ICONS)[number];
 
+export const PLUGIN_VIEW_SCOPES = ["global", "project", "session"] as const;
+export type PluginViewScope = (typeof PLUGIN_VIEW_SCOPES)[number];
+
+/** User-selected transcript text sent to a single docked view. */
+export type PluginViewSelection = { sessionId: string; text: string };
+
 /**
  * One surface the plugin docks inside the host's work panel.
  *
@@ -702,6 +724,8 @@ export type PluginViewIcon = (typeof PLUGIN_VIEW_ICONS)[number];
  * plugin can ship "Changes" and "History" as two independent entries.
  */
 export type PluginViewContrib = {
+  /** Also offer this view in the context menu for selected transcript text. */
+  acceptsTranscriptSelection?: boolean;
   /** Plugin-local view id; `<pluginId>/<id>` addresses it globally. */
   id: string;
   /** Menu label. Localized objects are resolved against the host locale. */
@@ -712,6 +736,11 @@ export type PluginViewContrib = {
   entry: string;
   /** Ascending sort key within the plugin-views menu group. Defaults to 0. */
   order?: number;
+  /**
+   * Share one live page across the app ("global", the default), within each
+   * project ("project"), or only within one conversation ("session").
+   */
+  scope?: PluginViewScope;
 };
 
 export type PluginCommand = {
@@ -1101,6 +1130,7 @@ export type PluginThemeSummary = {
 
 export type PluginHostApi = {
   app: {
+    getCapabilities: () => Promise<PluginAppCapabilities>;
     getVersion: () => Promise<string>;
     /** Active app language. Plugin-owned UI localizes from this (ADR 0280). */
     getLocale: () => Promise<string>;
@@ -1152,6 +1182,10 @@ export type PluginHostApi = {
   project: {
     create: (input: { path: string }) => Promise<PluginProjectRecord>;
   };
+  /** Optional on older hosts. Requires projects.read; never opens a workspace. */
+  projects?: {
+    list: () => Promise<PluginProjectInfo[]>;
+  };
   /**
    * The session's input box (`composer.suggest`). A plugin gets one
    * dismissible line into the placeholder layer of a session whose draft is
@@ -1167,6 +1201,10 @@ export type PluginHostApi = {
      * a new turn, this plugin unloading, a renderer reload, or a window close.
      */
     suggest: (input: PluginComposerSuggestInput) => Promise<PluginComposerSuggestResult>;
+    /** Ask for a single-use target, valid for at most 60 seconds. */
+    getSuggestionTarget: (input: PluginComposerSuggestionTargetInput) => Promise<string | null>;
+    /** Choosing a candidate fills the editor without sending. */
+    suggestCandidates: (input: PluginComposerSuggestCandidatesInput) => Promise<PluginComposerSuggestResult>;
     /** Drop this plugin's suggestion; nothing is shown when it is already gone. */
     clearSuggestion: (input?: PluginComposerClearSuggestionInput) => Promise<{ ok: true }>;
   };
@@ -1260,9 +1298,18 @@ export type PluginHostApi = {
   models: {
     list: () => Promise<PluginModelInfo[]>;
   };
+  /** Global activation and separate approval are required for each cross-session history grant. */
   session: {
+    /** Only session.read.all exposes the visible session; history grants do not imply it. */
     getActive: () => Promise<PluginActiveSession | null>;
+    /** Selected local session only. Neither artifact grant authorizes getActive. */
+    artifacts?: import("./session-artifacts.js").PluginSessionArtifacts;
     getLlmContext: () => Promise<PluginLlmContext>;
+    /** Process only; requires session.autoTitle, not history access. */
+    getAutoTitleContext?: (input: { sessionId: string }) => Promise<PluginAutoTitleContext | null>;
+    /** A manual rename or a competing generator wins over a stale result. */
+    setAutoTitle?: (input: { sessionId: string; expectedTitle: string; title: string }) => Promise<{ updated: boolean }>;
+    /** List and get own imports (session.read.own) or all sessions (session.read.history). */
     list: (input?: {
       limit?: number;
       cursor?: string;
@@ -1270,6 +1317,7 @@ export type PluginHostApi = {
       updatedAfter?: string;
     }) => Promise<PluginSessionListResult>;
     get: (input: { sessionId: string }) => Promise<PluginSessionGetResult>;
+    /** History or own imports as above; session.read.all alone returns only visible excerpts. */
     listMessages: (input: {
       sessionId: string;
       limit?: number;
@@ -1279,11 +1327,34 @@ export type PluginHostApi = {
     }) => Promise<PluginSessionMessageListResult>;
     import: (input: PluginSessionImportInput) => Promise<PluginSessionImportResult>;
     importBatch: (input: PluginSessionBatchImportInput) => Promise<PluginSessionBatchImportResult>;
+    /** Requires session.update.own for own imports or session.update.all for any session. */
     rename: (input: { sessionId: string; title: string }) => Promise<{ updated: boolean }>;
+    /** Requires session.delete.own for own imports or session.delete.all for any session. */
     delete: (input: {
       sessionId: string;
       mode?: "trash" | "purge";
     }) => Promise<{ deleted: boolean }>;
+    /** Requires session.update.all. */
+    appendMessage: (input: {
+      sessionId: string;
+      message: PluginSessionMessageInput;
+    }) => Promise<PluginSessionAppendResult>;
+    /** Replace the entire transcript. Requires session.update.all. */
+    replaceMessages: (input: {
+      sessionId: string;
+      messages: PluginSessionMessageInput[];
+    }) => Promise<PluginSessionReplaceResult>;
+    /** Requires session.delete.all. Deleting a user prompt also removes its replies. */
+    deleteMessage: (input: {
+      sessionId: string;
+      messageId: string;
+    }) => Promise<PluginSessionDeleteMessageResult>;
+    /** Keep the prefix before fromMessageId or the first keepCount messages. Requires session.delete.all. */
+    truncateFrom: (input: {
+      sessionId: string;
+      fromMessageId?: string;
+      keepCount?: number;
+    }) => Promise<PluginSessionTruncateResult>;
   };
   /**
    * Read-only completed-turn facts served by the host (`usage.read`). Flat
@@ -1361,6 +1432,7 @@ export type PluginHostApi = {
     cdp: (input: { method: string; params?: unknown }) => Promise<unknown>;
   };
   net: {
+    getCapabilities: () => Promise<PluginNetCapabilities>;
     fetch: (input: PluginNetFetchInput) => Promise<PluginNetFetchResult>;
     /**
      * Real-time bidirectional sockets (`net.websocket`). A connect is confined
@@ -1374,8 +1446,18 @@ export type PluginHostApi = {
     };
   };
   events: {
-    on: (event: string, handler: (...args: unknown[]) => void) => void;
-    off: (event: string, handler: (...args: unknown[]) => void) => void;
+    on: {
+      <K extends keyof PluginObservedSessionEvents>(event: K, handler: (payload: PluginObservedSessionEvents[K]) => void): void;
+      (event: "composer:suggestionRegenerate", handler: (payload: PluginComposerSuggestionRegenerate) => void): void;
+      (event: "session:artifactsChanged", handler: (payload: import("./session-artifacts.js").PluginArtifactsChanged) => void): void;
+      (event: string, handler: (...args: unknown[]) => void): void;
+    };
+    off: {
+      <K extends keyof PluginObservedSessionEvents>(event: K, handler: (payload: PluginObservedSessionEvents[K]) => void): void;
+      (event: "composer:suggestionRegenerate", handler: (payload: PluginComposerSuggestionRegenerate) => void): void;
+      (event: "session:artifactsChanged", handler: (payload: import("./session-artifacts.js").PluginArtifactsChanged) => void): void;
+      (event: string, handler: (...args: unknown[]) => void): void;
+    };
   };
 };
 
@@ -1416,11 +1498,19 @@ export const PLUGIN_PERMISSIONS = [
   "desktop.control",
   "models.list",
   "project.create",
+  "projects.read",
   "session.read",
   "session.import",
   "composer.suggest",
   "composer.transform",
+  "session.observe",
+  "session.autoTitle",
+  "session.artifacts.read",
+  "session.artifacts.preview",
   "session.read.all",
+  "session.read.history",
+  "session.update.all",
+  "session.delete.all",
   "session.read.own",
   "session.update.own",
   "session.delete.own",
@@ -1574,6 +1664,13 @@ export function validateManifest(raw: unknown, options: {
     return { ok: false, error: contributesError };
   }
   if (
+    m.contributes?.launcherTriggers?.length &&
+    (!Array.isArray(m.permissions) || m.permissions.some(p => typeof p !== "string") ||
+      !m.permissions.includes("ui.panel"))
+  ) {
+    return { ok: false, error: "contributes.launcherTriggers requires the ui.panel permission" };
+  }
+  if (
     m.contributes?.composerTransforms?.length &&
     (!Array.isArray(m.permissions) ||
       m.permissions.some(p => typeof p !== "string") ||
@@ -1661,6 +1758,8 @@ export function validateContributions(
   if (cardsError) return cardsError;
   const transformsError = validateComposerTransforms(contributes.composerTransforms);
   if (transformsError) return transformsError;
+  const triggersError = validateLauncherTriggers(contributes.launcherTriggers);
+  if (triggersError) return triggersError;
   const shortcuts = contributes.globalShortcuts ?? [];
   if (!Array.isArray(shortcuts)) return "contributes.globalShortcuts must be an array";
   if (shortcuts.length > MAX_GLOBAL_SHORTCUTS_PER_PLUGIN) {
@@ -1991,6 +2090,12 @@ export function validateContributions(
     if (view.order !== undefined && !Number.isFinite(view.order)) {
       return `view "${view.id}" order must be a number`;
     }
+    if (view.acceptsTranscriptSelection !== undefined && typeof view.acceptsTranscriptSelection !== "boolean") {
+      return `view "${view.id}" acceptsTranscriptSelection must be a boolean`;
+    }
+    if (view.scope !== undefined && !PLUGIN_VIEW_SCOPES.includes(view.scope)) {
+      return `view "${view.id}" scope must be one of: ${PLUGIN_VIEW_SCOPES.join(", ")}`;
+    }
     // `icon` is intentionally unchecked: an unknown token degrades to a letter
     // tile, so rejecting one would break a plugin over a cosmetic detail.
   }
@@ -2178,8 +2283,15 @@ export function pluginThemeId(pluginId: string, themeId: string): string {
 }
 
 export { validateUiSlots, type PluginUiSlot };
+export type * from "./session-history.js";
+export type * from "./session-artifacts.js";
 export type { PluginComposerTransformContrib, PluginComposerTransformInput };
 export * from "./context-cards.js";
+export type {
+  LauncherPayload,
+  PluginLauncherTriggerContrib,
+  PluginPanelLauncherApi,
+} from "./launcher-triggers.js";
 export {
   parseSkillFrontmatter,
   skillIdFromPath,

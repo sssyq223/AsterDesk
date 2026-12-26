@@ -38,7 +38,8 @@ function setup(t, runtime) {
       return state.invoke(input, signal);
     },
   };
-  const invalidate = registerPluginContextCardsIpc({
+  const { invalidateCardScope: invalidate, shellSelection } = registerPluginContextCardsIpc({
+    clearViewSelections() { state.clears = (state.clears ?? 0) + 1; },
     registrar: {
       handleWithEvent(channel, handler) { assert.ok(channel && !handlers.has(channel)); handlers.set(channel, handler); },
       assertMainWindowSender(e) { assert.equal(e.sender, sender); },
@@ -52,8 +53,22 @@ function setup(t, runtime) {
     on(channel, fn) { events.on(channel, fn); return () => events.off(channel, fn); },
   } };
   t.after(() => { sender.emit("destroyed"); globalThis.window = old; });
-  return { state, calls, sender, event, invoke, invalidate };
+  return { state, calls, sender, event, invoke, invalidate, shellSelection };
 }
+
+test("a shell selection is frame-bound and expires on navigation or reselecting the same chat", async t => {
+  const { state, sender, event, invoke, shellSelection } = setup(t);
+  const select = () => invoke(IPC.invoke.pluginSessionActive, { sessionId: "a", projectPath: null });
+  await select();
+  const first = shellSelection();
+  assert.equal(first.frame, event.senderFrame);
+  await select();
+  assert.notEqual(shellSelection(), first);
+  const before = state.clears;
+  sender.emit("did-navigate");
+  assert.equal(shellSelection(), null);
+  assert.equal(state.clears, before + 1);
+});
 
 test("shell publishes a local session; main chooses group and item actions, never the renderer", async t => {
   const { calls, invoke, event, sender } = setup(t);

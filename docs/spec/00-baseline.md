@@ -99,8 +99,9 @@
 > through ADR 0203 / D370 (catalog and bind tightened by D372). Protocol v11 remains unchanged; schema v16 adds the host-owned session collaboration ledger
 > (D409 / ADR 0239) on top of schema v15. Schema v15 adds the Host-owned turn queue
 > (D386 / ADR 0213) on top of schema v14, which added the
-> plugin origin sidecar and soft-delete marker. Session mutation, arbitrary
-> re-binding, provider/model binding, batch-delete, and tag operations remain
+> plugin origin sidecar and soft-delete marker. A later amendment adds
+> [independently granted session history and edits](../adr/plugin-session-history.md).
+> Arbitrary re-binding, provider/model binding, batch-delete, and tag operations remain
 > deferred; an explicit `projectId` is the limited project-binding exception
 > for imported sessions. The local control plane is loopback-only and does not
 > reopen the deferred remote Gateway / WebUI scope. ADR 0205 / D373 defines the

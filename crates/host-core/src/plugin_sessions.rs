@@ -1,9 +1,4 @@
-//! Host-owned P0/P1 session API for plugins.
-//!
-//! This module deliberately does not reuse the renderer's session RPCs. Every
-//! query is scoped by the `(plugin_id, source_id, external_id)` origin sidecar,
-//! and imported sessions do not acquire project/provider bindings unless an
-//! explicit host-created project id is supplied.
+//! Host-owned plugin import, scoped history and idle transcript editing.
 
 use anyhow::{anyhow, Result};
 use chrono::DateTime;
@@ -763,409 +758,11 @@ fn history_from_json(raw: Option<String>) -> Value {
         .unwrap_or_else(|| json!({ "projectPath": null, "modelId": null, "providerId": null }))
 }
 
-struct SessionViewParams {
-    session_id: String,
-    title: String,
-    source: String,
-    external_id: String,
-    project_id: Option<i64>,
-    message_count: i64,
-    created_at: i64,
-    updated_at: i64,
-}
+mod access;
+mod edit;
 
-type OwnedSessionRow = (
-    String,
-    String,
-    String,
-    i64,
-    i64,
-    i64,
-    Option<i64>,
-    Option<String>,
-);
-
-fn session_view(params: SessionViewParams) -> Value {
-    let SessionViewParams {
-        session_id,
-        title,
-        source,
-        external_id,
-        project_id,
-        message_count,
-        created_at,
-        updated_at,
-    } = params;
-    json!({
-        "sessionId": session_id,
-        "title": title,
-        "source": source,
-        "externalId": external_id,
-        "projectId": project_id,
-        "messageCount": message_count,
-        "originKind": "imported",
-        "bound": { "workspace": project_id.is_some(), "model": false },
-        "createdAt": ms_to_ts(created_at),
-        "updatedAt": ms_to_ts(updated_at),
-    })
-}
-
-pub fn list(db: &Database, plugin_id: &str, params_value: &Value) -> Result<Value> {
-    validate_payload(params_value)?;
-    let page_limit = match params_value.get("limit") {
-        None => DEFAULT_LIST_LIMIT,
-        Some(value) => value
-            .as_u64()
-            .ok_or_else(|| invalid("limit must be a number"))?
-            .try_into()
-            .map_err(|_| limit("limit is too large"))?,
-    };
-    if page_limit == 0 || page_limit > MAX_LIST_LIMIT {
-        return Err(limit(format!("limit must be 1..{MAX_LIST_LIMIT}")));
-    }
-    let offset = cursor_offset(params_value.get("cursor"))?;
-    let source = params_value
-        .get("source")
-        .map(|value| {
-            value
-                .as_str()
-                .ok_or_else(|| invalid("source must be a string"))
-                .and_then(validate_source)
-        })
-        .transpose()?;
-    let updated_after = params_value
-        .get("updatedAfter")
-        .and_then(Value::as_str)
-        .map(|value| strict_timestamp(value, "updatedAfter").map(|(_, ms)| ms))
-        .transpose()?;
-    let mut sql = String::from(
-        "SELECT s.id, s.title, s.source, oi.external_id, s.project_id, s.last_seq,
-                s.created_at, s.updated_at
-         FROM sessions s
-         JOIN session_import_origins oi ON oi.session_id = s.id
-         WHERE oi.plugin_id = ?1 AND s.deleted_at IS NULL",
-    );
-    if source.is_some() {
-        sql.push_str(" AND oi.source_id = ?2");
-    }
-    if updated_after.is_some() {
-        sql.push_str(if source.is_some() {
-            " AND s.updated_at > ?3"
-        } else {
-            " AND s.updated_at > ?2"
-        });
-    }
-    sql.push_str(if source.is_some() && updated_after.is_some() {
-        " ORDER BY s.updated_at DESC, s.id DESC LIMIT ?4 OFFSET ?5"
-    } else if source.is_some() || updated_after.is_some() {
-        " ORDER BY s.updated_at DESC, s.id DESC LIMIT ?3 OFFSET ?4"
-    } else {
-        " ORDER BY s.updated_at DESC, s.id DESC LIMIT ?2 OFFSET ?3"
-    });
-    let mut stmt = db.conn().prepare(&sql)?;
-    let mut rows = match (source, updated_after) {
-        (Some(source), Some(updated_after)) => stmt.query(params![
-            plugin_id,
-            source,
-            updated_after,
-            page_limit as i64,
-            offset as i64
-        ])?,
-        (Some(source), None) => {
-            stmt.query(params![plugin_id, source, page_limit as i64, offset as i64])?
-        }
-        (None, Some(updated_after)) => stmt.query(params![
-            plugin_id,
-            updated_after,
-            page_limit as i64,
-            offset as i64
-        ])?,
-        (None, None) => stmt.query(params![plugin_id, page_limit as i64, offset as i64])?,
-    };
-    let mut items = Vec::new();
-    while let Some(row) = rows.next()? {
-        items.push(session_view(SessionViewParams {
-            session_id: row.get(0)?,
-            title: row.get(1)?,
-            source: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
-            external_id: row.get(3)?,
-            project_id: row.get(4)?,
-            message_count: row.get(5)?,
-            created_at: row.get(6)?,
-            updated_at: row.get(7)?,
-        }));
-    }
-    let next_cursor = (items.len() == page_limit).then(|| (offset + items.len()).to_string());
-    let mut response = Map::new();
-    response.insert("items".into(), Value::Array(items));
-    if let Some(cursor) = next_cursor {
-        response.insert("nextCursor".into(), Value::String(cursor));
-    }
-    Ok(Value::Object(response))
-}
-
-fn own_session_row(
-    db: &Database,
-    plugin_id: &str,
-    session_id: &str,
-) -> Result<Option<OwnedSessionRow>> {
-    Ok(db
-        .conn()
-        .prepare_cached(
-            "SELECT s.title, s.source, oi.external_id, s.last_seq,
-                    s.created_at, s.updated_at, s.project_id, oi.origin_json
-             FROM sessions s
-             JOIN session_import_origins oi ON oi.session_id = s.id
-             WHERE oi.plugin_id = ?1 AND s.id = ?2 AND s.deleted_at IS NULL",
-        )?
-        .query_row(params![plugin_id, session_id], |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get(3)?,
-                row.get(4)?,
-                row.get(5)?,
-                row.get(6)?,
-                row.get(7)?,
-            ))
-        })
-        .optional()?)
-}
-
-fn owns_session(db: &Database, plugin_id: &str, session_id: &str) -> Result<bool> {
-    Ok(db
-        .conn()
-        .prepare_cached(
-            "SELECT EXISTS(
-                SELECT 1 FROM sessions s
-                JOIN session_import_origins oi ON oi.session_id = s.id
-                WHERE oi.plugin_id = ?1 AND s.id = ?2
-            )",
-        )?
-        .query_row(params![plugin_id, session_id], |row| row.get(0))?)
-}
-
-pub fn get(db: &Database, plugin_id: &str, params_value: &Value) -> Result<Value> {
-    validate_payload(params_value)?;
-    let session_id = required_text(
-        params_value
-            .get("sessionId")
-            .and_then(Value::as_str)
-            .unwrap_or_default(),
-        "sessionId",
-        128,
-    )?;
-    let Some((
-        title,
-        source,
-        external_id,
-        message_count,
-        created_at,
-        updated_at,
-        project_id,
-        origin_json,
-    )) = own_session_row(db, plugin_id, &session_id)?
-    else {
-        return Err(not_found("session not found"));
-    };
-    let project_path = project_id
-        .map(|id| db.project_path(id))
-        .transpose()?
-        .flatten();
-    let history = history_from_json(origin_json);
-    Ok(json!({
-        "sessionId": session_id,
-        "title": title,
-        "source": source,
-        "externalId": external_id,
-        "originKind": "imported",
-        "projectId": project_id,
-        "projectPath": project_path,
-        "modelId": Value::Null,
-        "providerId": Value::Null,
-        "bound": { "workspace": project_id.is_some(), "model": false },
-        "history": history,
-        "messageCount": message_count,
-        "createdAt": ms_to_ts(created_at),
-        "updatedAt": ms_to_ts(updated_at),
-    }))
-}
-
-fn truncate_chars(value: &str, limit: usize) -> (String, bool) {
-    let mut chars = value.chars();
-    let truncated = chars.clone().nth(limit).is_some();
-    let result = chars.by_ref().take(limit).collect::<String>();
-    (result, truncated)
-}
-
-fn plugin_message(record: MessageRecord, content_limit: usize) -> Value {
-    let message = sessions::record_to_ui(record);
-    let (content, content_truncated) = truncate_chars(&message.content, content_limit);
-    let mut result = json!({
-        "id": message.id,
-        "role": message.role,
-        "content": content,
-        "createdAt": message.created_at,
-        "origin": "external",
-    });
-    if content_truncated {
-        result["contentTruncated"] = Value::Bool(true);
-    }
-    if message.role == "tool" {
-        result["tool"] = json!({
-            "name": message.tool_name,
-            "callId": message.tool_call_id,
-            "status": message.tool_status,
-            "args": message.tool_args,
-            "result": message.tool_result,
-        });
-    }
-    result
-}
-
-pub fn list_messages(db: &Database, plugin_id: &str, params_value: &Value) -> Result<Value> {
-    validate_payload(params_value)?;
-    let session_id = required_text(
-        params_value
-            .get("sessionId")
-            .and_then(Value::as_str)
-            .unwrap_or_default(),
-        "sessionId",
-        128,
-    )?;
-    if own_session_row(db, plugin_id, &session_id)?.is_none() {
-        return Err(not_found("session not found"));
-    }
-    let page_limit = match params_value.get("limit") {
-        None => DEFAULT_MESSAGE_LIMIT,
-        Some(value) => value
-            .as_u64()
-            .ok_or_else(|| invalid("limit must be a number"))?
-            .try_into()
-            .map_err(|_| limit("limit is too large"))?,
-    };
-    if page_limit == 0 || page_limit > MAX_MESSAGE_LIMIT {
-        return Err(limit(format!("limit must be 1..{MAX_MESSAGE_LIMIT}")));
-    }
-    let content_limit = match params_value.get("contentLimit") {
-        None => DEFAULT_CONTENT_LIMIT,
-        Some(value) => value
-            .as_u64()
-            .ok_or_else(|| invalid("contentLimit must be a number"))?
-            .try_into()
-            .map_err(|_| limit("contentLimit is too large"))?,
-    };
-    if content_limit == 0 || content_limit > MAX_CONTENT_LIMIT {
-        return Err(limit(format!(
-            "contentLimit must be 1..{MAX_CONTENT_LIMIT}"
-        )));
-    }
-    let order = params_value
-        .get("order")
-        .and_then(Value::as_str)
-        .unwrap_or("asc");
-    if !matches!(order, "asc" | "desc") {
-        return Err(invalid("order must be asc or desc"));
-    }
-    let offset = cursor_offset(params_value.get("cursor"))?;
-    let mut records = transcripts::read_transcript(db.data_dir(), &session_id)?;
-    if order == "desc" {
-        records.reverse();
-    }
-    let end = offset.saturating_add(page_limit).min(records.len());
-    let items = if offset >= records.len() {
-        Vec::new()
-    } else {
-        records[offset..end]
-            .iter()
-            .cloned()
-            .map(|record| plugin_message(record, content_limit))
-            .collect::<Vec<_>>()
-    };
-    let next_cursor = (end < records.len()).then(|| end.to_string());
-    let mut response = Map::new();
-    response.insert("items".into(), Value::Array(items));
-    if let Some(cursor) = next_cursor {
-        response.insert("nextCursor".into(), Value::String(cursor));
-    }
-    Ok(Value::Object(response))
-}
-
-pub fn rename(db: &Database, plugin_id: &str, params_value: &Value) -> Result<Value> {
-    validate_payload(params_value)?;
-    let session_id = required_text(
-        params_value
-            .get("sessionId")
-            .and_then(Value::as_str)
-            .unwrap_or_default(),
-        "sessionId",
-        128,
-    )?;
-    let title = required_text(
-        params_value
-            .get("title")
-            .and_then(Value::as_str)
-            .unwrap_or_default(),
-        "title",
-        MAX_TITLE_CHARS,
-    )?;
-    if own_session_row(db, plugin_id, &session_id)?.is_none() {
-        return Err(not_found("session not found"));
-    }
-    db.conn().execute(
-        "UPDATE sessions SET title = ?1 WHERE id = ?2 AND deleted_at IS NULL",
-        params![title, session_id],
-    )?;
-    Ok(json!({ "updated": true }))
-}
-
-pub fn delete(db: &Database, plugin_id: &str, params_value: &Value) -> Result<Value> {
-    validate_payload(params_value)?;
-    let session_id = required_text(
-        params_value
-            .get("sessionId")
-            .and_then(Value::as_str)
-            .unwrap_or_default(),
-        "sessionId",
-        128,
-    )?;
-    let mode = params_value
-        .get("mode")
-        .and_then(Value::as_str)
-        .unwrap_or("trash");
-    if !matches!(mode, "trash" | "purge") {
-        return Err(invalid("mode must be trash or purge"));
-    }
-    if !owns_session(db, plugin_id, &session_id)? {
-        return Err(not_found("session not found"));
-    }
-    if mode == "purge" {
-        let changed = db.conn().execute(
-            "DELETE FROM sessions WHERE id = ?1 AND EXISTS (
-                SELECT 1 FROM session_import_origins
-                WHERE session_id = ?1 AND plugin_id = ?2
-             )",
-            params![session_id, plugin_id],
-        )?;
-        if changed == 0 {
-            return Err(not_found("session not found"));
-        }
-        sessions::invalidate_transcript_layout(&session_id);
-        transcripts::remove_session_files(db.data_dir(), &session_id);
-    } else {
-        db.conn().execute(
-            "UPDATE sessions SET deleted_at = ?1
-             WHERE id = ?2 AND EXISTS (
-                SELECT 1 FROM session_import_origins
-                WHERE session_id = ?2 AND plugin_id = ?3
-             )",
-            params![now_ms(), session_id, plugin_id],
-        )?;
-    }
-    Ok(json!({ "deleted": true }))
-}
-
+pub use access::{get, list, list_messages};
+pub use edit::{append_message, delete, delete_message, rename, replace_messages, truncate_from};
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1323,54 +920,58 @@ mod tests {
 
     #[test]
     fn ownership_filters_other_plugins_and_purge_allows_reimport() {
-        let (_dir, db) = db();
+        let dir = tempdir().unwrap();
+        let st = crate::state::AppState::open(dir.path()).unwrap();
+        let db = &st.db;
         let mut input = item("same", "2026-01-01T00:00:01Z");
         input["source"] = json!("legacy");
-        let id = import(&db, "plugin.one", &input).unwrap()["sessionId"]
+        let id = import(db, "plugin.one", &input).unwrap()["sessionId"]
             .as_str()
             .unwrap()
             .to_string();
-        assert!(get(&db, "plugin.two", &json!({ "sessionId": id })).is_err());
+        assert!(get(db, "plugin.two", &json!({ "sessionId": id })).is_err());
         assert!(delete(
-            &db,
+            &st,
             "plugin.one",
             &json!({ "sessionId": id, "mode": "purge" })
         )
         .is_ok());
-        let reimported = import(&db, "plugin.one", &input).unwrap();
+        let reimported = import(db, "plugin.one", &input).unwrap();
         assert_eq!(reimported["imported"], true);
         assert_ne!(reimported["sessionId"], id);
     }
 
     #[test]
     fn list_rename_trash_and_purge_follow_plugin_ownership() {
-        let (_dir, db) = db();
+        let dir = tempdir().unwrap();
+        let st = crate::state::AppState::open(dir.path()).unwrap();
+        let db = &st.db;
         let mut input = item("lifecycle", "2026-01-01T00:00:01Z");
         input["source"] = json!("legacy");
-        let id = import(&db, "plugin.one", &input).unwrap()["sessionId"]
+        let id = import(db, "plugin.one", &input).unwrap()["sessionId"]
             .as_str()
             .unwrap()
             .to_string();
 
-        let listed = list(&db, "plugin.one", &json!({ "source": "legacy" })).unwrap();
+        let listed = list(db, "plugin.one", &json!({ "source": "legacy" })).unwrap();
         assert_eq!(listed["items"].as_array().unwrap().len(), 1);
         assert_eq!(
-            list(&db, "plugin.two", &json!({})).unwrap()["items"],
+            list(db, "plugin.two", &json!({})).unwrap()["items"],
             json!([])
         );
 
         rename(
-            &db,
+            &st,
             "plugin.one",
             &json!({ "sessionId": id, "title": "Renamed" }),
         )
         .unwrap();
         assert_eq!(
-            get(&db, "plugin.one", &json!({ "sessionId": id })).unwrap()["title"],
+            get(db, "plugin.one", &json!({ "sessionId": id })).unwrap()["title"],
             "Renamed"
         );
         assert!(rename(
-            &db,
+            &st,
             "plugin.two",
             &json!({ "sessionId": id, "title": "Nope" }),
         )
@@ -1379,24 +980,24 @@ mod tests {
         .starts_with("NOT_FOUND"));
 
         delete(
-            &db,
+            &st,
             "plugin.one",
             &json!({ "sessionId": id, "mode": "trash" }),
         )
         .unwrap();
-        assert!(list(&db, "plugin.one", &json!({})).unwrap()["items"]
+        assert!(list(db, "plugin.one", &json!({})).unwrap()["items"]
             .as_array()
             .unwrap()
             .is_empty());
-        assert!(get(&db, "plugin.one", &json!({ "sessionId": id })).is_err());
+        assert!(get(db, "plugin.one", &json!({ "sessionId": id })).is_err());
 
         delete(
-            &db,
+            &st,
             "plugin.one",
             &json!({ "sessionId": id, "mode": "purge" }),
         )
         .unwrap();
-        let reimported = import(&db, "plugin.one", &input).unwrap();
+        let reimported = import(db, "plugin.one", &input).unwrap();
         assert_eq!(reimported["imported"], true);
         assert_ne!(reimported["sessionId"], id);
     }

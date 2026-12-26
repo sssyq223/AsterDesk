@@ -1,8 +1,20 @@
+import type { BrowserWindow, WebFrameMain } from "electron";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { IPC, type PluginScenicThemesDestinationMeta, type PluginViewMeta } from "@asterdesk/shared";
+import {
+  IPC,
+  matchLauncherTrigger,
+  type LauncherPayload,
+  type PluginScenicThemesDestinationMeta,
+  type PluginViewMeta,
+} from "@asterdesk/shared";
 import { normalizeThemeAssetPath, pluginThemeId, resolvePluginLocalizedString, themeAssetUrl } from "@asterdesk/plugin-sdk";
 import type { BrowserHost } from "../browser-host";
+import type { HostProcess } from "../host-process";
+import {
+  isLocalViewSession, pluginViewContextGone, pluginViewScope, resolvePluginViewInstance,
+  type PluginViewInstance, type RemovedViewContext,
+} from "../plugin-view-scope";
 import { BROWSER_PLUGIN_ID, BROWSER_VIEW_ID } from "../browser-host";
 import type { PluginRuntime } from "../plugin-runtime";
 import { resolveInsidePlugin as resolveInsidePluginRoot } from "../plugin-runtime";
@@ -11,8 +23,20 @@ import { PluginPanelHost } from "../plugin-panel-host";
 import type { PluginPanelTheme } from "../../shared/plugin-panel-chrome";
 import type { IpcRegistrar } from "./types";
 
+const LAUNCHER_PAYLOAD_MAX_LENGTH = 512;
+
+type PluginPanelOpenInput = string | {
+  pluginId?: unknown;
+  triggerId?: unknown;
+  payload?: unknown;
+};
+
 export type PluginUiIpcDependencies = {
   registrar: IpcRegistrar;
+  getHost: () => HostProcess | null;
+  getPluginLauncherWindow: () => BrowserWindow | null;
+  sessionProjects: Map<string, string | null>;
+  shellSelection: () => { id: string; frame: WebFrameMain } | null;
   plugins: PluginRuntime;
   browserHost: BrowserHost;
   pluginViews: PluginViewHost;
@@ -26,6 +50,10 @@ export type PluginUiIpcDependencies = {
 /** Register plugin panels, work-panel views, themes and services. */
 export function registerPluginUiIpc({
   registrar,
+  getHost,
+  getPluginLauncherWindow,
+  sessionProjects,
+  shellSelection,
   plugins,
   browserHost,
   pluginViews,
@@ -34,17 +62,36 @@ export function registerPluginUiIpc({
   currentWorkspacePath,
   getUpdaterLocale,
   getPluginPanelTheme,
-}: PluginUiIpcDependencies): void {
+}: PluginUiIpcDependencies) {
   const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
     registrar.handle(channel, fn);
   };
-  handle(IPC.invoke.pluginOpenPanel, async (id: string) => {
+  registrar.handleWithEvent(IPC.invoke.pluginOpenPanel, async (event, rawRequest: PluginPanelOpenInput) => {
+    const request = typeof rawRequest === "string" ? { pluginId: rawRequest } : rawRequest;
+    const id = typeof request?.pluginId === "string" ? request.pluginId : "";
     const loaded = plugins.getLoaded(id);
     if (!loaded) throw new Error("plugin not loaded");
     const manifest = loaded.manifest;
     if (!manifest.ui?.panel) throw new Error("plugin has no panel");
     if (!(loaded.permissions.has("ui.panel"))) {
       throw new Error("PERMISSION_DENIED: ui.panel");
+    }
+    let launcherPayload: LauncherPayload | undefined;
+    const { triggerId, payload } = request;
+    if (triggerId !== undefined || payload !== undefined) {
+      const launcher = getPluginLauncherWindow();
+      if (!launcher || launcher.isDestroyed() || event.sender.id !== launcher.webContents.id ||
+          !event.senderFrame || event.senderFrame !== launcher.webContents.mainFrame) {
+        throw Object.assign(new Error("only the plugin launcher may send a launcher payload"), {
+          errorCode: "PERMISSION_DENIED",
+        });
+      }
+      const trigger = manifest.contributes?.launcherTriggers?.find((candidate) => candidate.id === triggerId);
+      if (!loaded.ready || loaded.disposing || !trigger || typeof payload !== "string" ||
+          payload.length > LAUNCHER_PAYLOAD_MAX_LENGTH || !matchLauncherTrigger(trigger, payload)) {
+        throw Object.assign(new Error("invalid or stale launcher trigger"), { errorCode: "INVALID_ARGUMENT" });
+      }
+      launcherPayload = { triggerId: trigger.id, payload: payload.trim() };
     }
     const htmlPath = resolveInsidePluginRoot(loaded.path, manifest.ui.panel);
     if (!htmlPath) throw new Error("plugin panel must stay inside the plugin");
@@ -59,6 +106,7 @@ export function registerPluginUiIpc({
       width: manifest.ui.width ?? 480,
       height: manifest.ui.height ?? 360,
       htmlPath,
+      launcherPayload,
     });
     return { ok: true };
   });
@@ -92,6 +140,9 @@ export function registerPluginUiIpc({
           pluginId,
           viewId: view.id,
           ref: pluginViewKey(pluginId, view.id),
+          scope: pluginId === BROWSER_PLUGIN_ID && view.id === BROWSER_VIEW_ID ? "global" : pluginViewScope(view),
+          ...(view.acceptsTranscriptSelection === true && !(pluginId === BROWSER_PLUGIN_ID && view.id === BROWSER_VIEW_ID)
+            ? { acceptsTranscriptSelection: true } : {}),
           title: resolvePluginLocalizedString(view.title, getUpdaterLocale(), view.id),
           pluginName: loaded.manifest.name,
           icon: view.icon,
@@ -178,72 +229,163 @@ export function registerPluginUiIpc({
   });
 
 
-  handle(
-    IPC.invoke.pluginViewOpen,
-    async (payload: {
-      pluginId?: string;
-      viewId?: string;
-      sessionId?: string;
-      tabId?: string;
-      location?: string;
-    }) => {
-      const pluginId = String(payload?.pluginId ?? "");
-      const viewId = String(payload?.viewId ?? "");
-      const sessionId = String(payload?.sessionId ?? "").trim();
-      const tabId = String(payload?.tabId ?? "").trim();
-      const location = String(payload?.location ?? "").trim();
-      const isBrowserView = pluginId === BROWSER_PLUGIN_ID && viewId === BROWSER_VIEW_ID;
+  // Surface control is local to the main window, never an internal or remote invoke.
+  function handleView<T>(channel: string, fn: (input: T, frame: WebFrameMain | null) => Promise<unknown>) {
+    registrar.handleWithEvent(channel, async (event, input) => {
+      registrar.assertMainWindowSender(event);
+      return fn(input, event.senderFrame);
+    });
+  }
+
+  type Target = { pluginId: string; viewId: string; sessionId: string; tabId: string };
+  const target = (input: Partial<Target>): Target => ({
+    pluginId: String(input?.pluginId ?? ""),
+    viewId: String(input?.viewId ?? ""),
+    sessionId: String(input?.sessionId ?? "").trim(),
+    tabId: String(input?.tabId ?? "").trim(),
+  });
+  const pending = new Set<Target & { show: boolean; removedProjects: string[] }>();
+  function cancelPending(request: Target, close: boolean) {
+    for (const read of pending) {
+      if ((close || read.show) && read.pluginId === request.pluginId && read.viewId === request.viewId &&
+          read.sessionId === request.sessionId && read.tabId === request.tabId) pending.delete(read);
+    }
+  }
+
+  // A hide/close must not wait on the host or follow a different active workspace.
+  // Only a successful summary lookup can bind a cold session to a project.
+  function existingPage({ pluginId, viewId, sessionId }: Target) {
+    const view = plugins.getLoaded(pluginId)?.manifest.contributes?.views?.find(v => v.id === viewId);
+    if (!view) return null;
+    const page = resolvePluginViewInstance(pluginViewScope(view), {
+      sessionId, projectPath: sessionId ? sessionProjects.get(sessionId) : currentWorkspacePath(),
+    });
+    return "error" in page ? null : page;
+  }
+
+  async function withPage(
+    request: Target,
+    show: boolean,
+    use: (page: PluginViewInstance, loaded: NonNullable<ReturnType<PluginRuntime["getLoaded"]>>, entry: string,
+      projectPath: string | null) => void,
+    excerpt = false,
+  ) {
+    const { pluginId, viewId, sessionId } = request;
+    const loaded = plugins.getLoaded(pluginId);
+    if (!loaded) throw new Error("plugin not loaded");
+    if (!loaded.permissions.has("ui.view")) throw new Error("PERMISSION_DENIED: ui.view");
+    const view = loaded.manifest.contributes?.views?.find(v => v.id === viewId);
+    if (!view) throw new Error("plugin has no such view");
+    const scope = pluginId === BROWSER_PLUGIN_ID && viewId === BROWSER_VIEW_ID ? "global" : pluginViewScope(view);
+    const workspace = currentWorkspacePath();
+    let projectPath = workspace;
+    // Global pages also need a host-verified local source when receiving chat text.
+    if ((scope !== "global" || excerpt) && sessionId) {
+      if (!isLocalViewSession(sessionId)) throw new Error("INVALID_ARGUMENT: view needs a local conversation");
+      const host = getHost();
+      if (!host) throw new Error("host unavailable");
+      // Only the latest navigation for a tab may deliver its location. Two
+      // chats can address the same project page while summaries are in flight.
+      if (!show) {
+        for (const read of pending) {
+          if (!read.show && read.pluginId === pluginId && read.viewId === viewId &&
+              read.tabId === request.tabId && (scope === "project" || read.sessionId === sessionId)) {
+            pending.delete(read);
+          }
+        }
+      }
+      const read = { ...request, show, removedProjects: [] as string[] };
+      pending.add(read);
+      try {
+        const { session } = await host.call<{
+          session?: { id: string; source?: string; projectPath?: string | null } | null;
+        }>("session.get", { id: sessionId, summaryOnly: true });
+        if (!pending.has(read)) return;
+        if (host !== getHost() || workspace !== currentWorkspacePath() || plugins.getLoaded(pluginId) !== loaded ||
+            loaded.disposing || !loaded.permissions.has("ui.view")) throw new Error("view context changed");
+        if (session?.id !== sessionId || (session.source ?? "desktop") !== "desktop") {
+          throw new Error("INVALID_ARGUMENT: view needs a local conversation");
+        }
+        projectPath = session.projectPath?.trim() || null;
+        if (read.removedProjects.some(path => pluginViewContextGone({ scope: "session", sessionId, projectPath }, { projectPath: path }))) return;
+      } finally {
+        pending.delete(read);
+      }
+    }
+    const page = resolvePluginViewInstance(scope, { sessionId, projectPath });
+    if ("error" in page) throw new Error(page.error);
+    if (!pluginActiveInProject(pluginId, currentWorkspacePath()) ||
+        ((scope !== "global" || excerpt) && !pluginActiveInProject(pluginId, projectPath))) {
+      throw new Error("plugin is not active in this project");
+    }
+    if (scope !== "global" && sessionId) sessionProjects.set(sessionId, projectPath);
+    use(page, loaded, view.entry, projectPath);
+  }
+
+  handleView(IPC.invoke.pluginViewOpen, async (payload: Partial<Target> & { location?: string; selection?: unknown }, frame) => {
+    const request = target(payload);
+    const { pluginId, viewId, sessionId, tabId } = request;
+    const location = String(payload?.location ?? "").trim();
+    const isBrowserView = pluginId === BROWSER_PLUGIN_ID && viewId === BROWSER_VIEW_ID;
+    const text = payload?.selection;
+    const source = text === undefined ? null : shellSelection();
+    const workspace = currentWorkspacePath();
+    const host = getHost();
+    const unavailable = () => new Error("INVALID_ARGUMENT: transcript selection is unavailable for this view");
+    if (text !== undefined && (
+      typeof text !== "string" || !text.trim() || Buffer.byteLength(text) >= 64 * 1024 ||
+      isBrowserView || location || !isLocalViewSession(sessionId) || payload.sessionId !== sessionId ||
+      !source || source.frame !== frame || source.id !== sessionId ||
+      !plugins.getLoaded(pluginId)?.manifest.contributes?.views?.some(v => v.id === viewId && v.acceptsTranscriptSelection === true)
+    )) throw unavailable();
+    let opened = false;
+    await withPage(request, false, (page, loaded, entry, projectPath) => {
+      const current = () => shellSelection() === source && getHost() === host && workspace === currentWorkspacePath() &&
+        plugins.getLoaded(pluginId) === loaded && !loaded.disposing && loaded.permissions.has("ui.view") &&
+        loaded.manifest.contributes?.views?.some(v => v.id === viewId && v.acceptsTranscriptSelection === true) === true &&
+        pluginActiveInProject(pluginId, workspace) && pluginActiveInProject(pluginId, projectPath);
+      if (text !== undefined && !current()) throw unavailable();
+      const htmlPath = join(loaded.path, entry);
+      if (!existsSync(htmlPath)) throw new Error("view entry missing");
       if (isBrowserView && sessionId && location) {
         browserHost.rememberLocation(sessionId, location, tabId || undefined);
       }
       if (isBrowserView && (sessionId || tabId)) browserHost.setChromeSession(sessionId, tabId);
-      const loaded = plugins.getLoaded(pluginId);
-      if (!loaded) throw new Error("plugin not loaded");
-      if (!loaded.permissions.has("ui.view")) {
-        throw new Error("PERMISSION_DENIED: ui.view");
-      }
-      if (!pluginActiveInProject(pluginId, currentWorkspacePath())) {
-        throw new Error("plugin is not active in this project");
-      }
-      const view = (loaded.manifest.contributes?.views ?? []).find(
-        (candidate) => candidate?.id === viewId,
-      );
-      if (!view) throw new Error("plugin has no such view");
-      const htmlPath = join(loaded.path, view.entry);
-      if (!existsSync(htmlPath)) throw new Error("view entry missing");
       pluginViews.open({
+        runtimeId: loaded.runtimeId,
         pluginId,
         viewId,
+        ...page,
         locale: getUpdaterLocale(),
         theme: getPluginPanelTheme(),
         htmlPath,
         netDomains: loaded.manifest.net?.domains?.map((domain) => String(domain)),
-        // The browser view owns an address bar and its own history, so its
-        // location keeps going through `browserHost`; every other contributed
-        // view receives the opener's subject untouched (D320 follow-up).
+        // Browser history belongs to the tab, not the shared chrome page.
         ...(isBrowserView || !location ? {} : { location }),
+        ...(text === undefined ? {} : { selection: { sessionId, text, current, projectPath } }),
       });
-      // setChromeSession restores an existing guest without navigating again.
-      // Its rebindLocation also loads the remembered URL for a new/evicted guest.
-      return { ok: true };
-    },
-  );
+      opened = true;
+    }, text !== undefined);
+    if (text !== undefined && !opened) throw unavailable();
+    return { ok: true };
+  });
 
-  handle(
-    IPC.invoke.pluginViewClose,
-    async (payload: { pluginId?: string; viewId?: string; tabId?: string }) => {
-      const pluginId = String(payload?.pluginId ?? "");
-      const viewId = String(payload?.viewId ?? "");
-      const tabId = String(payload?.tabId ?? "").trim();
-      const browser = pluginId === BROWSER_PLUGIN_ID && viewId === BROWSER_VIEW_ID;
-      // An old tab close may arrive after another session acquired the shared chrome.
-      if (!browser || !tabId || browserHost.isChromeTab(tabId)) pluginViews.close(pluginId, viewId);
-      if (browser && tabId) browserHost.disposeTab(tabId);
-      return { ok: true };
-    },
-  );
+  handleView(IPC.invoke.pluginViewClose, async (payload: Partial<Target>) => {
+    const request = target(payload);
+    const { pluginId, viewId, tabId } = request;
+    const browser = pluginId === BROWSER_PLUGIN_ID && viewId === BROWSER_VIEW_ID;
+    // A stale tab can release its own guest, never the current shared chrome.
+    if (browser && (!tabId || browserHost.isChromeTab(tabId))) pluginViews.close(pluginId, viewId);
+    if (browser && tabId) browserHost.disposeTab(tabId);
+    if (!browser) {
+      cancelPending(request, true);
+      const page = existingPage(request);
+      if (page) pluginViews.close(pluginId, viewId, page.instance, { sessionId: request.sessionId || null, tabId });
+    }
+    return { ok: true };
+  });
 
-  handle(
+  handleView(
     IPC.invoke.pluginViewSetBounds,
     async (payload: { x: number; y: number; width: number; height: number }) => {
       pluginViews.setBounds(payload ?? { x: 0, y: 0, width: 0, height: 0 });
@@ -251,49 +393,32 @@ export function registerPluginUiIpc({
     },
   );
 
-  handle(
-    IPC.invoke.pluginViewSetVisible,
-    async (payload: {
-      pluginId?: string;
-      viewId?: string;
-      visible?: boolean;
-      sessionId?: string;
-      tabId?: string;
-    }) => {
-      const pluginId = String(payload?.pluginId ?? "");
-      const viewId = String(payload?.viewId ?? "");
-      const sessionId = String(payload?.sessionId ?? "").trim();
-      const tabId = String(payload?.tabId ?? "").trim();
-      if (
-        payload?.visible === true &&
-        sessionId &&
-        pluginId === BROWSER_PLUGIN_ID &&
-        viewId === BROWSER_VIEW_ID
-      ) {
-        browserHost.setChromeSession(sessionId, tabId);
+  handleView(IPC.invoke.pluginViewSetVisible, async (payload: Partial<Target> & { visible?: boolean }) => {
+    const request = target(payload);
+    const { pluginId, viewId, sessionId, tabId } = request;
+    const browser = pluginId === BROWSER_PLUGIN_ID && viewId === BROWSER_VIEW_ID;
+    const owner = { sessionId: sessionId || null, tabId };
+    if (payload?.visible === true) {
+      // A slow show may not take the surface back after a newer show or hide.
+      for (const read of pending) if (read.show) pending.delete(read);
+      await withPage(request, true, page => {
+        if (browser && sessionId) browserHost.setChromeSession(sessionId, tabId);
+        if (page.instance) pluginViews.setVisible(pluginId, viewId, true, owner, page.instance);
+        else pluginViews.setVisible(pluginId, viewId, true, tabId ? owner : undefined);
+      });
+    } else if (browser) {
+      // With no owner left, the chrome still needs to come down.
+      if (!(sessionId || tabId) || !browserHost.hasChromeOwner() || browserHost.ownsChromeSession(sessionId, tabId)) {
+        pluginViews.setVisible(pluginId, viewId, false);
       }
-      // A hide only protects a tab that still owns the shared chrome. When
-      // nothing owns it the surface has to come down, otherwise a view that
-      // outlived its surface keeps the guest painted over whatever the panel
-      // shows next.
-      if (
-        payload?.visible !== true &&
-        pluginId === BROWSER_PLUGIN_ID &&
-        viewId === BROWSER_VIEW_ID &&
-        (sessionId || tabId) &&
-        browserHost.hasChromeOwner() &&
-        !browserHost.ownsChromeSession(sessionId, tabId)
-      ) {
-        return { ok: true };
-      }
-      if (payload?.visible === true && tabId) {
-        pluginViews.setVisible(pluginId, viewId, true, { sessionId: sessionId || null, tabId });
-      } else {
-        pluginViews.setVisible(pluginId, viewId, payload?.visible === true);
-      }
-      return { ok: true };
-    },
-  );
+    } else {
+      cancelPending(request, false);
+      const page = existingPage(request);
+      if (page?.instance) pluginViews.setVisible(pluginId, viewId, false, owner, page.instance);
+      else if (page) pluginViews.setVisible(pluginId, viewId, false);
+    }
+    return { ok: true };
+  });
 
   // Plugin themes: the renderer needs the sanitized CSS itself, so this
   // channel returns the payload rather than only the catalog.
@@ -307,4 +432,12 @@ export function registerPluginUiIpc({
 
   // Resident service supervision state; refreshed on the pluginChanged event.
   handle(IPC.invoke.pluginServices, async () => plugins.getServiceStates());
+
+  return (gone: RemovedViewContext) => {
+    for (const read of pending) {
+      if ("projectPath" in gone) read.removedProjects.push(gone.projectPath);
+      else if (read.sessionId === gone.sessionId) pending.delete(read);
+    }
+    pluginViews.closeContext(gone);
+  };
 }

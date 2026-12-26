@@ -109,6 +109,7 @@ export type SessionIpcDependencies = {
   enrichSession: (session: any, providers: any, defaults: any) => any;
   acquireSessionOperation: (sessionId: string) => Promise<() => void>;
   stripWinLongPrefix: (path: string) => string;
+  releasePluginSession?: (sessionId: string) => void;
   releaseBrowserSession?: (sessionId: string, reason?: "project-move") => void;
   cancelQueuedCollaboration?: (sessionId: string, messageId: string) => Promise<{ sessionId: string; messageId: string; cancelled: boolean }>;
 };
@@ -128,6 +129,7 @@ export function registerSessionIpc({
   acquireSessionOperation,
   stripWinLongPrefix,
   releaseBrowserSession,
+  releasePluginSession,
   cancelQueuedCollaboration,
 }: SessionIpcDependencies): void {
   let host: HostProcess | null = null;
@@ -423,6 +425,7 @@ export function registerSessionIpc({
       await persistenceOutbox.assertRecoveryReady();
       const res = await host.call("session.delete", { id });
       finishStage(); stage = "browser";
+      releasePluginSession?.(id);
       releaseBrowserSession?.(id);
       finishStage(); stage = "outbox";
       await persistenceOutbox.dropSession(id);
@@ -457,13 +460,24 @@ export function registerSessionIpc({
       return await host.call("session.archive", input);
     } finally { release(); }
   });
-  handle(IPC.invoke.sessionRename, async (id: string, title: string) => {
+  handle(IPC.invoke.sessionRename, async (id: string, title: string, automatic?: unknown) => {
     if (id.startsWith("native-pi:")) {
       throw Object.assign(new Error("Native Pi session rename is not supported"), {
         errorCode: ErrorCodes.INVALID_ARGUMENT,
       });
     }
     if (!host) throw new Error("host unavailable");
+    if (automatic !== undefined) {
+      if (!automatic || typeof automatic !== "object" || Array.isArray(automatic)) throw new Error("Invalid automatic title");
+      const source = Reflect.get(automatic, "source");
+      const expectedTitle = Reflect.get(automatic, "expectedTitle");
+      if ((source !== "generated" && source !== "fallback") || typeof expectedTitle !== "string") {
+        throw new Error("Invalid automatic title source or expectation");
+      }
+      return host.call(source === "fallback" ? "session.deriveTitle" : "session.applyGeneratedTitle", {
+        id, title, expectedTitle,
+      });
+    }
     return host.call("session.rename", { id, title });
   });
   handle(
@@ -507,6 +521,7 @@ export function registerSessionIpc({
       const movedProjectPath = result.session.projectPath?.trim() || null;
       sessionProjects.set(sessionId, movedProjectPath);
       // The retained browser tab may not rebind when only its project changes.
+      releasePluginSession?.(sessionId);
       releaseBrowserSession?.(sessionId, "project-move");
       // The live pi-agent caches the project instruction root and vendor auth
       // bindings. Drop it after a successful move so the next turn is rebuilt

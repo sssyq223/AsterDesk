@@ -13,7 +13,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const browser = process.env.ASTERDESK_TEST_BROWSER ?? "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const modulePath = value => JSON.stringify(value.replaceAll("\\", "/"));
 
-test("plugin card Settings routes custom, ordinary, disabled and failed pages through actual UI", {
+test("plugin settings and project/session permission reviews use the actual dialogs", {
   skip: !existsSync(browser), timeout: 60000,
 }, async () => {
   const scratch = resolve(process.env.PI_SCRATCH_DIR ?? tmpdir());
@@ -25,6 +25,8 @@ test("plugin card Settings routes custom, ordinary, disabled and failed pages th
     writeFileSync(entry, `
 import React, {useState} from ${modulePath(require.resolve("react"))};
 import {createRoot} from ${modulePath(require.resolve("react-dom/client"))};
+import {flushSync} from ${modulePath(require.resolve("react-dom"))};
+import {PluginDialogs} from ${modulePath(join(root, "src/features/plugins/PluginDialogs.tsx"))};
 import {InstalledPluginsPanel} from ${modulePath(join(root, "src/features/plugins/InstalledPluginsPanel.tsx"))};
 import {PluginSettingsSheet} from ${modulePath(join(root, "src/components/plugins/PluginSettingsSheet.tsx"))};
 ` + String.raw`
@@ -85,6 +87,31 @@ async function open(id){
   await open('failure');check(!!sheet()&&errors.includes('Fixture launch failed'),'failed custom launch reports error and opens fallback form');
   button('plugins.cancel').click();await wait();
   await open('none');check(!!sheet(),'unavailable custom page falls back to generated form');
+  button('plugins.cancel').click();
+  const reviews=createRoot(document.body.appendChild(document.createElement('div')));
+  const explicit=['session.read.history','session.update.all','session.delete.all','projects.read','session.autoTitle',
+    'session.artifacts.read','session.artifacts.preview'];
+  const permissions=['project.create','session.read.all','session.read.own',...explicit];
+  const accepted=[];
+  const review=(kind,id)=>{
+    const request={kind,id,name:id,permissions,addedPermissions:explicit,newPermissions:explicit};
+    const props=kind==='reload'?{pendingReview:request,confirmReview:()=>accepted.push(id)}:
+      {pendingInstall:request,confirmInstall:()=>accepted.push(id)};
+    flushSync(()=>reviews.render(<PluginDialogs t={t} {...props}/>));
+    return [...document.querySelectorAll('.plugins-risk-group.risk-high input[type=checkbox]')];
+  };
+  for(const kind of ['reload','install']){
+    const boxes=review(kind,kind);
+    check(boxes.length===explicit.length&&boxes.every((box,i)=>!box.checked&&box.ariaLabel==='plugins.permissions.'+explicit[i]),
+      kind+' prompts independently for artifact paths, snapshots, auto-titles, the project list and each history grant');
+    const accept=button(kind==='reload'?'plugins.devReviewAccept':'plugins.acceptInstall');
+    const before=accepted.length;
+    for(const box of boxes){accept.click();box.click()}
+    check(accepted.length===before,kind+' cannot grant unchecked permissions');
+    accept.click();
+    check(accepted.length===before+1&&accepted.at(-1)===kind,kind+' accepts the reviewed permissions');
+    check(review(kind,'other').every(box=>!box.checked),kind+' does not carry approval to another plugin');
+  }
   document.getElementById('results').textContent=JSON.stringify({checks});
 })().catch(error=>{document.getElementById('results').textContent=JSON.stringify({checks,error:error.stack})});
 `);
@@ -108,7 +135,7 @@ async function open(id){
     assert.ok(raw, "browser settings results missing: " + dom.slice(-1500));
     const report = JSON.parse(raw.replaceAll("&quot;", '"').replaceAll("&amp;", "&").replaceAll("&gt;", ">").replaceAll("&lt;", "<"));
     assert.equal(report.error, undefined, JSON.stringify(report));
-    assert.equal(report.checks.length, 8);
+    assert.equal(report.checks.length, 16);
   } finally {
     assert.ok(resolve(dir).startsWith(scratch + sep));
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

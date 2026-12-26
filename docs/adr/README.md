@@ -20,11 +20,20 @@ Each ADR includes:
 
 | ID | Title | Status |
 |---|---|---|
+| session-artifacts | [Keep versioned deliverables local to a session](session-artifacts.md) | Accepted |
+| plugin-auto-title | [Authorize bounded first-turn titles separately from session editing](plugin-auto-title.md) | Accepted |
+| plugin-project-list | [Scope plugin project discovery to explicitly approved roots](plugin-project-list.md) | Accepted |
+| plugin-session-history | [Independent grants for plugin session history and edits](plugin-session-history.md) | Accepted |
+| plugin-launcher-triggers | [One-shot input for plugin panels from the global launcher](plugin-launcher-triggers.md) | Accepted |
+| plugin-transcript-selection-views | [Docked views can accept transcript selections](plugin-transcript-selection-views.md) | Accepted |
+| plugin-view-scope | [Scope live plugin views by project or session](plugin-view-scope.md) | Accepted |
 | browser-tab-audio-control | [User-owned browser tab audio control](browser-tab-audio-control.md) | Accepted |
+| plugin-session-observation | [Process-only session observations](plugin-session-observation.md) | Accepted |
 | plugin-theme-context-usage | [Composer occupancy for theme CSS](plugin-theme-context-usage.md) | Accepted |
 | plugin-composer-transform | [User-invoked composer transforms](plugin-composer-transform.md) | Accepted |
 | plugin-context-cards | [Session-scoped plugin context cards](plugin-context-cards.md) | Accepted |
 | plugin-host-ui-slots | [Host-rendered plugin controls](plugin-host-ui-slots.md) | Accepted |
+| plugin-retained-composer-suggestions | [Retain opt-in composer suggestions in the renderer](plugin-retained-composer-suggestions.md) | Accepted |
 | plugin-composer-suggestion | [Permission-gated composer suggestions and visible conversation excerpts](plugin-composer-suggestion.md) | Accepted |
 | plugin-http-binary-bodies | [Opt-in binary plugin HTTP bodies](plugin-http-binary-bodies.md) | Accepted |
 | plugin-http-credential-isolation | [Plugin HTTP credential isolation](plugin-http-credential-isolation.md) | Accepted |

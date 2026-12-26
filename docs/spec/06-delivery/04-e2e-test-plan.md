@@ -4301,6 +4301,59 @@ on the required platform, retain its status and identify validation still needed
 - **Milestone**: M4
 - **Status**: Draft
 
+#### UP-COMPOSER-CANDIDATES: Temporary alternatives
+
+- Grant only `composer.suggest`. Probe the visible latest turn. A probe does
+  not replace an existing suggestion or disclose the draft. Without the grant,
+  both calls fail and the capability is unavailable.
+- Offer three lines. Cycle with arrows and buttons, check wraparound and Tab
+  into an editable draft without sending. Escape drops the group. A single
+  choice leaves history navigation alone. IME and autocomplete take priority.
+- Repeat after edits erased back to empty, paste, attachment, turn change,
+  switching away and back, expiry or unload. Late or replayed offers must not
+  appear. Verify the bundled prediction cache and image behavior separately.
+- Automation: `plugin-composer-suggestion.test.mjs` (child process),
+  `composer-suggestion-relay.test.mjs` (scope races and teardown) and
+  `composer-suggestion-state.test.mjs` (Electron editor interaction).
+
+#### UP-COMPOSER-RETAINED: Session return and owner-only refresh
+
+- With only `composer.suggest`, check `composerSessionSuggestions`. Without
+  the grant the capability is false and probes are denied. Probe session A's
+  latest turn with `retainForSession: true`. A hidden or nonempty editor
+  cannot issue a target. Switch to B in the same project before delivery.
+- Deliver three choices to A within 60 seconds. Expect `shown: false` with
+  `reason: "session-not-visible"` and no change in B. Return to A without
+  another request. Select the second choice, switch away and return after
+  `ttlMs`: the selection survives. Replayed or expired targets fail.
+- With both flags omitted, expect no extra shell controls. Test `navigate`
+  and `regenerate` independently and together in the left `composerControl`
+  slot without `renderer.extension`. Check previous/accept/next for multiple
+  choices, accept alone for one, and refresh only when requested. Accept
+  fills the editable draft without sending.
+- Refresh sends `composer:suggestionRegenerate` to the owner alone with
+  `{ sessionId, turnId, requestId }`. Probe with `retainForSession: true`
+  and `replaceRequestId: requestId`. A stale ID returns null. Failed refresh
+  preserves the original group; successful delivery replaces it. Dismiss or
+  edit and erase during generation: a late replacement cannot revive it.
+- Verify `clearSuggestion({ sessionId })` clears only that session and
+  `clearSuggestion()` clears all the caller's offers and pending targets,
+  leaving other plugins alone. Check invalidation on project change, new
+  turn, acceptance, Escape, disable and reload. Deliver to 65 sessions:
+  at most 64 restore. Restart restores none of these groups; the separate
+  bundled Tab prediction cache still follows its own rules.
+
+#### UP-SESSION-OBSERVE: Scope and direct input receipts
+
+Load a process plugin with `session.observe` limited to project A. Query app
+and network capabilities without fetching. Send a prompt in A: receive start,
+then the canonical saved ID, no text or paths. Repeat in B and after revocation:
+no observation. The existing terminal event still arrives. Retry an existing
+row, replace history, invoke through control, run scheduled work and simulate a
+failed append: none should announce a new direct message. Test an older receipt
+without the new field and a collision remapped by persistence. Confirm no panel
+receives either signal and observer failures do not block normal dispatch.
+
 #### UP-THEME-CONTEXT: Composer occupancy for theme CSS
 
 1. Apply a theme with a composer decoration using `var(--pi-context-used-ratio, 0)`.
@@ -9817,6 +9870,104 @@ Remote/native sessions and subframes must not trigger provider reads.
   `packages/plugin-sdk` and host-core manifest validation; the desktop journey
   is Draft (run only in a capable environment when this surface changes)
 
+#### E2E-PLUGIN-view-scope: Docked pages follow their declared scope
+
+- **Preconditions**: Use disposable local projects A and B with chats A1, A2
+  and B1. Enable a development plugin in both projects with `ui.view` and
+  four views: omitted scope, `global`, `project` and `session`. Each page
+  displays a fresh load marker and an input it never saves.
+- **Steps**:
+  1. For each view in turn, type in A1, then open the same view in A2, B1
+     and A1 without closing tabs. Both global variants share the input in
+     all three chats. The project view shares it only in A1 and A2. The
+     session view shows it only in A1. Check the original marker on return.
+  2. With workspace A but no session, open the project view and verify A's
+     page is reused; the session view must not open. Try a projectless chat
+     and then no workspace or session: neither opens a project page. A stale
+     session ID must not fall back to the workspace or a global page.
+  3. Start with an empty view cache. Open the global view, project A, then
+     session views A1 and A2. Revisit global, then open project B. Verify
+     only four pages remain, global retains its marker and project A reloads
+     on return as the least recently used hidden page.
+  4. Reopen the session view in A1 and type a new value. Move A1 to B and
+     confirm its session page starts fresh. Delete A1 and verify its page
+     is released. Open both scoped views in B1, delete B and
+     verify both pages are released without evicting an unrelated A page.
+  5. Check that switching contexts adds no project path or session ID to the
+     entry URL or plugin events and keeps the same plugin storage partition.
+     Verify browser tab navigation and a separately granted detached panel
+     still work. Reject manifests with `scope: "workspace"` or missing `ui.view`.
+- **Expected**: Only live page reuse changes. The plugin needs no additional
+  permission for scoped views and cannot bypass its activation scope.
+- **Specs linked**: [Manifest](../07-plugins/02-plugin-manifest-schema.md),
+  [API](../07-plugins/03-plugin-api.md#docked-view-instances),
+  [Permissions](../07-plugins/13-plugin-permissions-matrix.md),
+  [View scope ADR](../../adr/plugin-view-scope.md)
+- **Acceptance**: G (plugins), Security, Quality
+- **Milestone**: M6+
+- **Status**: Draft
+
+#### E2E-PLUGIN-launcher-triggers: Open a panel with one matching query
+
+- **Preconditions**: In an isolated desktop profile, enable two `ui.panel`
+  plugins matching `#[0-9]+`. Give one two overlapping triggers with distinct
+  IDs and localized titles. Add an ordinary name match for `#42`.
+- **Steps**:
+  1. Type ` #42 ` in the global launcher. Check the first matching title in
+     each locale and ranking above the name match. Confirm IME composition
+     and dismiss. No panel opens or receives input.
+  2. Repeat and press Enter on the first plugin. In its initial page script,
+     consume twice: expect the first trigger ID with `payload: "#42"`, then
+     `null`. Click its match for `#43` with the panel open. Expect a data-free
+     `launcher:payload` signal and a separate one-shot read of `#43`.
+  3. Leave two launches unread and consume only the latest. Repeat with an
+     ordinary open, navigation or close before reading: expect no replay.
+     Check the panel URL, history and pins for absence of the query.
+  4. Try a partial match, blank input and 257 UTF-16 code units (compare a
+     matching 256). Try a stale trigger ID or a non-launcher frame. None
+     delivers input.
+- **Expected**: Only the explicitly chosen panel receives matching text once.
+- **Specs linked**: [Manifest](../07-plugins/02-plugin-manifest-schema.md),
+  [API](../07-plugins/03-plugin-api.md#launcher-triggers),
+  [Permissions](../07-plugins/13-plugin-permissions-matrix.md),
+  [Launcher trigger ADR](../../adr/plugin-launcher-triggers.md)
+- **Acceptance**: G (plugins), Security, Quality
+- **Milestone**: M6+
+- **Status**: Draft
+
+#### E2E-PLUGIN-transcript-selection: Send an excerpt to one docked view
+
+- **Preconditions**: Use two local desktop chats in project A and one in B.
+  Enable a test plugin only in A with just `ui.view`. Give two views distinct
+  localized titles and icons and set `acceptsTranscriptSelection: true` on
+  both. Each page displays its received events without saving them.
+- **Steps**:
+  1. In A, select part of a message and right-click. Check both titles and
+     icons. Dismiss the menu: nothing arrives. Choose one view on the next
+     attempt. It opens with one `view:selection` containing exactly the active
+     `sessionId` and selected `text`. The other view receives nothing.
+  2. Repeat on an already loaded page. Check that the selection never appears
+     in the URL or saved tab state. Reload and reopen without a new selection:
+     no replay. Confirm normal location handling still works.
+  3. Hold the page load, send two different excerpts to that view, then finish
+     loading. Only the second arrives, once. Repeat with a chat switch away
+     and back, a view switch, revocation of `ui.view` or loss of activation
+     before load completes. Each must discard the pending excerpt. Repeat
+     across `global`, `project` and `session` scopes with normal page reuse.
+  4. Try empty, whitespace-only, cross-message and composer selections, a
+     remote chat, project B and views with the flag omitted or false. None
+     should offer a target for that selection. Reject non-boolean flags.
+     With multibyte text, accept 65,535 UTF-8 bytes but reject 65,536 or more.
+- **Expected**: Only the chosen, still-authorized page receives the excerpt.
+  No transcript read permission or renderer extension is needed.
+- **Specs linked**: [Manifest](../07-plugins/02-plugin-manifest-schema.md),
+  [API](../07-plugins/03-plugin-api.md#transcript-selections),
+  [Permissions](../07-plugins/13-plugin-permissions-matrix.md),
+  [Selection ADR](../../adr/plugin-transcript-selection-views.md)
+- **Acceptance**: G (plugins), Security, Quality
+- **Milestone**: M6+
+- **Status**: Draft
+
 #### E2E-153: The vendored file manager replaces the built-in Files tool
 
 - **Preconditions**: A packaged build (so `resources/plugins` is copied outside
@@ -10287,6 +10438,9 @@ Remote/native sessions and subframes must not trigger provider reads.
 
 ## 8. Traceability Matrix
 
+`E2E-PLUGIN-launcher-triggers` maps to G (panel launch), Security (sender
+and recipient isolation), and Quality (IME and one-shot delivery).
+
 `E2E-LAUNCHER-local-applications` maps to G (launcher/plugin compatibility),
 Security (sender and opaque-ID boundaries), and Quality (keyboard, persistence,
 errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.mjs`.
@@ -10329,6 +10483,7 @@ errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.m
 | F — Persistence (import visibility) | E2E-257 |
 | G — Plugins (import visibility) | E2E-257 |
 | Quality (import visibility) | E2E-257 |
+| C / F / G / Security — Plugin session history and edits | E2E-262 |
 | G — Plugins (Session Orchestrator) | E2E-PLUGIN-session-orchestrator-real-workers |
 | Security (Session Orchestrator) | E2E-PLUGIN-session-orchestrator-real-workers |
 | Quality (Session Orchestrator) | E2E-PLUGIN-session-orchestrator-real-workers |
@@ -10373,6 +10528,7 @@ errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.m
 | M5 (Skill residency) | E2E-254 |
 | M6 | E2E-104, E2E-105, E2E-106, E2E-107, E2E-108, E2E-109, E2E-110, E2E-111, E2E-112, E2E-113, E2E-114, E2E-115, E2E-116, E2E-117, E2E-118, E2E-119, E2E-120, E2E-103, E2E-172 |
 | M6+ | E2E-121, E2E-122, E2E-148, E2E-150, E2E-151, E2E-154, E2E-155, E2E-158, E2E-159, E2E-160, E2E-161, E2E-162, E2E-163, E2E-166, E2E-168, E2E-173, E2E-174, E2E-176, E2E-179, E2E-196a, E2E-196b, E2E-196c, E2E-198, E2E-199, E2E-200, E2E-202, E2E-203, E2E-205, E2E-209, E2E-210, E2E-212, E2E-213, E2E-214, E2E-215, E2E-216, E2E-217, E2E-218, E2E-259, E2E-219, E2E-257, E2E-SUBAGENT-settlement-updates-before-parent-poll, E2E-PLUGIN-fs-root-follows-the-calling-session, E2E-SUBAGENT-resume-a-settled-delegation |
+| M6+ (Plugin session history and edits) | E2E-262 |
 | M6+ (Session Orchestrator) | E2E-PLUGIN-session-orchestrator-real-workers |
 | M6+ (Selected model order) | E2E-MODEL-selected-order-persists |
 | M6+ (Session list responsiveness) | E2E-SESSION-list-refresh-keeps-desktop-responsive |
@@ -14026,6 +14182,80 @@ are withdrawn with ADR 0165.
 - **Acceptance**: C (sessions), Security, Quality
 - **Milestone**: M6+
 - **Status**: Unit/source-contract-covered; full UI journey Draft (run only in a capable environment when this surface changes)
+
+#### E2E-plugin-session-artifacts: Deliver, switch, inspect and save
+
+- **Setup**: Isolated local host, two conversations, scoped process plugin
+  and docked view. Grant selection discovery and artifact read only.
+- **Steps**: Write and edit a file. Deliver a binary with `PI_OUTPUT_DIR`,
+  leaving a draft in scratch. Change the original and switch away and back
+  during a request. Approve preview, then preview and save the older version.
+  Try an existing destination. Trash, restore and permanently remove the session.
+- **Expect**: No scratch draft or foreign versions. No bytes before both
+  approvals. Stale requests fail. Saved bytes match the snapshot; existing
+  files survive. Trash hides data, restore preserves it, purge retires it.
+- **Coverage**: Host-core `session_artifacts` tests and desktop
+  `plugin-session-artifacts.test.mjs` with `ASTERDESK_PROFILE_TEST_HOST`.
+
+#### E2E-plugin-auto-title: First-turn naming without overwriting user choices
+
+- **Setup**: Use an isolated profile with a pre-upgrade placeholder, two projects
+  and a process plugin requesting only `session.autoTitle`.
+- **Steps**: Deny, then approve for one project. Send a new prompt with an
+  attachment, a tool row and a reply. Read and apply the title after settlement.
+  Repeat after a same-text manual rename, a move, revocation and restart.
+- **Expected**: Only the eligible session yields the bounded prompt/reply. No
+  tool, attachment or later text, duplicate built-in request or remote rename.
+  One generated write refreshes the sidebar without touching the draft or order.
+  Old and manually named sessions remain protected, even after restart.
+- **Coverage**: `plugin-session-api.test.mjs`, `session-auto-title.test.mjs`,
+  `plugin-session-renderer-refresh.test.mjs`, `remote-backend.test.mjs`, Host
+  migration and RPC tests. See [automatic titles](../07-plugins/03-plugin-api.md#automatic-session-titles).
+
+#### E2E-plugin-project-list: Scoped project discovery
+
+- **Setup**: In an isolated profile, create two projects. Add an out-of-scope
+  secondary root to the first. Keep the workspace closed.
+- **Steps**: Deny `projects.read` to a test plugin and verify denial in its
+  process and panel. Approve it for the first project only, restart, and list
+  again. Broaden to global activation; change scope during a pending read.
+- **Expected**: No unauthorized project or secondary path, no stale results,
+  no workspace switch. The primary root is first and the project ID matches
+  the durable row, not the group. Revoking access survives restart.
+- **Coverage**: `plugin-project-list.test.mjs`, `plugin-local-session-install.test.mjs`,
+  `plugin-settings-browser.test.mjs` and Host registry tests. See [project discovery](../07-plugins/03-plugin-api.md#project-discovery).
+#### E2E-262: Independently authorize plugin history, updates and deletion
+
+- **Preconditions**: Use an isolated profile, a disposable process plugin and a
+  simulated provider. Seed two projects, a desktop chat with more than six long
+  messages, imports by two plugins, and private, assistant and native CLI fixtures.
+- **Steps**:
+  1. Try each new grant declared but unapproved, then approved with only project
+     activation. Pass forged `scope` and `pluginId`. Repeat with legacy grants.
+  2. Activate globally with only `session.read.history`. Page `list`, `get` a
+     desktop chat and another plugin's import, then page `listMessages`. Try
+     protected IDs, `getActive` and writes. Revoke global activation mid-read.
+  3. With only `session.update.all` and known IDs, rename, append and replace
+     the visible idle transcript with two prompt/reply pairs. Switch chats
+     during refresh. Try reads and deletion.
+  4. With only `session.delete.all`, remove the first prompt twice, truncate
+     from the last reply, then trash and purge the session. Try reads and append.
+  5. Repeat writes against active and settling turns, including append. Hold
+     persistence open and attempt transcript edits and whole-session deletion.
+     Release the save, reopen the app and inspect history and search results.
+- **Expected**: Neither declaration nor project activation authorizes broad
+  access. Spoofing cannot widen `.own`. `session.read.all` alone keeps `getActive`
+  and six visible native excerpts of at most 400 characters. Only the approved
+  verb works across both projects and imports. Protected sessions and stale
+  reads never return data. Replacement reports four messages; deletes report
+  two then zero; truncation keeps one and discards one. The existing
+  `sessionsChanged` event refreshes the targeted chat and sidebar without stealing
+  focus. Failed writes change nothing; successful changes survive restart.
+- **Specs linked**: [Plugin API](../07-plugins/03-plugin-api.md#session-history-and-edits),
+  [permissions](../07-plugins/13-plugin-permissions-matrix.md), [ADR](../../adr/plugin-session-history.md)
+- **Acceptance**: C (conversation), F (persistence), G (plugins), Security
+- **Milestone**: M6+
+- **Status**: Draft
 
 #### E2E-217: Windows host starts on a clean x64-emulated ARM64 install
 

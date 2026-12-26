@@ -3,6 +3,7 @@ use crate::activation::ActivationMode;
 use tempfile::tempdir;
 
 mod composer_transforms;
+mod launcher_triggers;
 mod ui_slots;
 
 /// Serializes tests that repoint `ASTERDESK_PLUGIN_MARKET_URL`.
@@ -380,7 +381,7 @@ fn package_path_traversal_rejected() {
                 marketplace: None,
                 expected_shasum: None,
                 auto_update: false,
-                granted_permissions: None,
+                ..Default::default()
             },
         )
         .unwrap_err()
@@ -673,6 +674,260 @@ fn read_manifest_err(root: &Path) -> String {
     PluginManager::read_manifest(root)
         .expect_err("manifest should be rejected")
         .to_string()
+}
+
+#[test]
+fn plugin_session_high_risk_permissions_require_separate_explicit_grants() {
+    for permission in [
+        "session.autoTitle",
+        "session.artifacts.read",
+        "session.artifacts.preview",
+        "projects.read",
+        "session.read.history",
+        "session.update.all",
+        "session.delete.all",
+    ] {
+        let dir = tempdir().unwrap();
+        let mut manager = identity_manager(dir.path());
+        let root = dir.path().join("package");
+        write_plugin(
+            &root,
+            capability_manifest(json!({}), json!([permission])),
+            &[],
+        );
+        for granted_permissions in [
+            None,
+            Some(vec![
+                "project.create".into(),
+                "session.read.all".into(),
+                "session.update.own".into(),
+                "session.delete.own".into(),
+            ]),
+        ] {
+            let denied = manager
+                .install_from_path(
+                    &root.to_string_lossy(),
+                    InstallOptions {
+                        granted_permissions,
+                        ..Default::default()
+                    },
+                )
+                .unwrap_err();
+            assert!(denied.to_string().starts_with("PLUGIN_PERMISSION_DENIED"));
+            assert!(manager.get("demo.caps").is_none());
+        }
+        let installed = manager
+            .install_from_path(
+                &root.to_string_lossy(),
+                InstallOptions {
+                    expected_plugin_id: Some("demo.caps".into()),
+                    expected_version: Some("0.1.0".into()),
+                    granted_permissions: Some(vec![permission.into()]),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(installed.plugin.permissions, [permission]);
+    }
+}
+
+#[test]
+fn plugin_session_review_preserves_legacy_installs_and_marketplace_grants() {
+    let dir = tempdir().unwrap();
+    let mut manager = identity_manager(dir.path());
+    let root = dir.path().join("source");
+    let path = root.to_str().unwrap();
+    let legacy = capability_manifest(json!({}), json!(["session.read.own"]));
+    write_plugin(&root, legacy, &[]);
+    assert_eq!(
+        manager.load_dev(path).unwrap().permissions,
+        ["session.read.own"]
+    );
+    let installed = manager
+        .install_from_path(path, InstallOptions::default())
+        .unwrap();
+    assert_eq!(installed.plugin.permissions, ["session.read.own"]);
+    let high = capability_manifest(json!({}), json!(["session.update.all"]));
+    write_plugin(&root, high, &[]);
+    let approved = InstallOptions {
+        source: "marketplace".into(),
+        granted_permissions: Some(vec![
+            "session.update.all".into(),
+            "session.delete.all".into(),
+            "projects.read".into(),
+            "session.autoTitle".into(),
+            "session.artifacts.read".into(),
+            "session.artifacts.preview".into(),
+        ]),
+        ..Default::default()
+    };
+    let installed = manager.install_from_path(path, approved).unwrap();
+    assert_eq!(installed.plugin.permissions, ["session.update.all"]);
+}
+
+#[test]
+fn plugin_projects_read_requires_review_even_for_legacy_registry_entries() {
+    let dir = tempdir().unwrap();
+    let mut mgr = identity_manager(dir.path());
+    let root = dir.path().join("source");
+    let path = root.to_str().unwrap();
+    let grants = vec!["session.read.history".into(), "projects.read".into()];
+    write_plugin(&root, capability_manifest(json!({}), json!(grants)), &[]);
+    let row = mgr.load_dev_with_grants(path, Some(&grants)).unwrap();
+    // Earlier hosts copied arbitrary permission strings from the manifest.
+    fs::write(mgr.registry_path(), serde_json::to_vec(&[row]).unwrap()).unwrap();
+    mgr.reload_from_disk().unwrap();
+    let legacy = mgr.get("demo.caps").unwrap();
+    assert_eq!(legacy.permissions, ["session.read.history"]);
+    assert!(mgr
+        .load_dev_with_grants(path, Some(&legacy.permissions))
+        .is_err());
+    mgr.load_dev_with_grants(path, Some(&grants)).unwrap();
+    mgr.reload_from_disk().unwrap();
+    assert_eq!(mgr.get("demo.caps").unwrap().permissions, grants);
+    mgr.revoke_permissions("demo.caps", vec!["projects.read".into()])
+        .unwrap();
+    mgr.reload_from_disk().unwrap();
+    assert_eq!(
+        mgr.get("demo.caps").unwrap().permissions,
+        legacy.permissions
+    );
+}
+
+#[test]
+fn plugin_session_auto_title_legacy_rows_need_separate_approval() {
+    assert_legacy_grant_needs_approval(
+        "session.autoTitle",
+        "sessionAutoTitleApproved",
+        "projects.read",
+    );
+}
+
+#[test]
+fn plugin_session_artifact_legacy_rows_need_separate_approval() {
+    assert_legacy_grant_needs_approval(
+        "session.artifacts.read",
+        "sessionArtifactsReadApproved",
+        "session.artifacts.preview",
+    );
+    assert_legacy_grant_needs_approval(
+        "session.artifacts.preview",
+        "sessionArtifactsPreviewApproved",
+        "session.artifacts.read",
+    );
+}
+
+fn assert_legacy_grant_needs_approval(permission: &str, marker: &str, approved: &str) {
+    let dir = tempdir().unwrap();
+    let mut mgr = identity_manager(dir.path());
+    let source = dir.path().join("source");
+    let path = source.to_str().unwrap();
+    let prior = vec!["session.update.all".into(), approved.into()];
+    let mut grants = prior.clone();
+    grants.push(permission.into());
+    write_plugin(&source, capability_manifest(json!({}), json!(grants)), &[]);
+    mgr.load_dev_with_grants(path, Some(&grants)).unwrap();
+    // A previous host could store the unknown string alongside another valid approval.
+    let mut rows: Value = serde_json::from_slice(&fs::read(mgr.registry_path()).unwrap()).unwrap();
+    let row = rows
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|row| row["id"] == "demo.caps")
+        .unwrap();
+    assert_eq!(
+        row.as_object_mut().unwrap().remove(marker),
+        Some(json!(true))
+    );
+    fs::write(mgr.registry_path(), serde_json::to_vec(&rows).unwrap()).unwrap();
+    mgr.reload_from_disk().unwrap();
+    assert_eq!(mgr.get("demo.caps").unwrap().permissions, prior);
+    assert!(mgr.load_dev_with_grants(path, Some(&prior)).is_err());
+    mgr.grant_permissions("demo.caps", vec![permission.into()])
+        .unwrap();
+    mgr.reload_from_disk().unwrap();
+    assert_eq!(mgr.get("demo.caps").unwrap().permissions, grants);
+    mgr.revoke_permissions("demo.caps", vec![permission.into()])
+        .unwrap();
+    mgr.reload_from_disk().unwrap();
+    assert_eq!(mgr.get("demo.caps").unwrap().permissions, prior);
+}
+
+#[test]
+fn plugin_projects_read_update_requires_individual_review() {
+    assert_update_requires_individual_review("projects.read");
+}
+
+#[test]
+fn plugin_session_auto_title_update_requires_individual_review() {
+    assert_update_requires_individual_review("session.autoTitle");
+}
+
+#[test]
+fn plugin_session_artifacts_updates_require_individual_review() {
+    assert_update_requires_individual_review("session.artifacts.read");
+    assert_update_requires_individual_review("session.artifacts.preview");
+}
+
+fn assert_update_requires_individual_review(permission: &str) {
+    let _guard = lock_market_env();
+    let dir = tempdir().unwrap();
+    let mut mgr = identity_manager(&dir.path().join("host"));
+    let source = dir.path().join("source");
+    let id = "demo.caps";
+    write_plugin(&source, identity_manifest(id, "1.0.0"), &[]);
+    mgr.install_from_path(
+        source.to_str().unwrap(),
+        InstallOptions {
+            auto_update: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let package = dir.path().join("update.piplug");
+    let mut manifest = identity_manifest(id, "2.0.0");
+    manifest["permissions"] = json!([permission]);
+    let bytes = make_zip(&[
+        ("manifest.json", manifest.to_string().as_bytes()),
+        ("main.js", b"// code"),
+    ]);
+    fs::write(&package, &bytes).unwrap();
+    let mut entry = identity_market_entry(id, &package, &bytes);
+    entry.versions[0].permissions = vec![permission.into()];
+    use_identity_catalog(&mut mgr, vec![entry]);
+    for only_auto in [true, false] {
+        assert!(mgr.apply_updates(only_auto).unwrap().is_empty());
+        let row = mgr.get(id).unwrap();
+        assert_eq!(row.version, "1.0.0");
+        assert_eq!(row.update_available.unwrap().permission_diff, [permission]);
+    }
+    let approved = mgr
+        .install_from_market(id, None, true, true, Some(vec![permission.into()]))
+        .unwrap();
+    assert_eq!(approved.plugin.version, "2.0.0");
+    assert_eq!(approved.plugin.permissions, [permission]);
+}
+
+#[test]
+fn plugin_session_review_validates_contributions_inside_the_archive() {
+    let dir = tempdir().unwrap();
+    let manager = identity_manager(dir.path());
+    let path = dir.path().join("fixture.piplug");
+    let manifest = capability_manifest(json!({"skills":["skill.md"]}), json!([])).to_string();
+    let mut files = vec![
+        ("manifest.json", manifest.as_bytes()),
+        ("main.js", &b"// script"[..]),
+    ];
+    fs::write(&path, make_zip(&files)).unwrap();
+    assert!(manager
+        .review_install(&path)
+        .unwrap_err()
+        .to_string()
+        .contains("skill file missing"));
+    files.push(("skill.md", b"# Skill"));
+    fs::write(&path, make_zip(&files)).unwrap();
+    assert_eq!(manager.review_install(&path).unwrap()["id"], "demo.caps");
+    assert!(manager.get("demo.caps").is_none());
 }
 
 fn identity_manager(data: &Path) -> PluginManager {
@@ -1532,6 +1787,89 @@ fn window_appearance_requires_permission_and_a_hex_colour() {
         &[],
     );
     assert!(PluginManager::read_manifest(&ok).is_ok());
+}
+
+#[test]
+fn view_contributions_preserve_optional_scopes() {
+    let dir = tempdir().unwrap();
+    let contributes = json!({ "views": [
+        { "id": "legacy", "title": "Legacy", "entry": "view.html" },
+        { "id": "app", "title": "App", "entry": "view.html", "scope": "global" },
+        { "id": "files", "title": "Files", "entry": "view.html", "scope": "project" },
+        { "id": "chat", "title": "Chat", "entry": "view.html", "scope": "session" }
+    ] });
+    write_plugin(
+        dir.path(),
+        capability_manifest(contributes.clone(), json!(["ui.view"])),
+        &[("view.html", "<html></html>")],
+    );
+    let loaded = PluginManager::read_manifest(dir.path()).unwrap();
+    assert_eq!(loaded.contributes, Some(contributes));
+}
+
+#[test]
+fn view_contributions_reject_invalid_scopes() {
+    let dir = tempdir().unwrap();
+    for scope in [
+        json!("workspace"),
+        json!(null),
+        json!(false),
+        json!(1),
+        json!({}),
+        json!(["project"]),
+    ] {
+        let contributes = json!({ "views": [
+            { "id": "files", "title": "Files", "entry": "view.html", "scope": scope }
+        ] });
+        write_plugin(
+            dir.path(),
+            capability_manifest(contributes, json!(["ui.view"])),
+            &[("view.html", "<html></html>")],
+        );
+        assert!(read_manifest_err(dir.path()).contains("view files scope"));
+    }
+}
+
+#[test]
+fn view_contributions_preserve_optional_transcript_selection() {
+    let dir = tempdir().unwrap();
+    let contributes = json!({ "views": [
+        { "id": "legacy", "title": "Legacy", "entry": "view.html" },
+        { "id": "notes", "title": "Notes", "entry": "view.html", "scope": "session",
+          "acceptsTranscriptSelection": true },
+        { "id": "files", "title": "Files", "entry": "view.html", "acceptsTranscriptSelection": false }
+    ] });
+    write_plugin(
+        dir.path(),
+        capability_manifest(contributes.clone(), json!(["ui.view"])),
+        &[("view.html", "<html></html>")],
+    );
+    let loaded = PluginManager::read_manifest(dir.path()).unwrap();
+    let serialized = serde_json::to_value(loaded).unwrap();
+    assert_eq!(serialized["contributes"], contributes);
+}
+
+#[test]
+fn view_contributions_reject_non_boolean_transcript_selection() {
+    let dir = tempdir().unwrap();
+    for flag in [
+        json!(null),
+        json!("true"),
+        json!(1),
+        json!({}),
+        json!([true]),
+    ] {
+        let contributes = json!({ "views": [{
+            "id": "notes", "title": "Notes", "entry": "view.html", "acceptsTranscriptSelection": flag
+        }] });
+        write_plugin(
+            dir.path(),
+            capability_manifest(contributes, json!(["ui.view"])),
+            &[("view.html", "<html></html>")],
+        );
+        assert!(read_manifest_err(dir.path())
+            .contains("view notes acceptsTranscriptSelection must be a boolean"));
+    }
 }
 
 #[test]

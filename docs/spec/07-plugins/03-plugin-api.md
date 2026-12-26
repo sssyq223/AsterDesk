@@ -59,11 +59,17 @@ declare const pi: PiPluginHostApi;
 
 ### app
 ```ts
+pi.app.getCapabilities(): Promise<PluginAppCapabilities>
 pi.app.getVersion(): Promise<string>
 pi.app.getLocale(): Promise<string>
 pi.app.getAppearance(): Promise<PluginAppearance>
 pi.app.setTheme(themeId: "system" | "light" | "dark" | `plugin:${string}`): Promise<void>
 ```
+
+`app.getCapabilities` is a process API. `sessionTurnStarted` and
+`sessionUserMessagePersisted` report the effective `session.observe` grant
+and host support, not access to a specific project. Check for the method
+on older hosts and treat missing flags as unavailable. See section 5.
 
 `app.getAppearance` returns the appearance the host is currently showing so a
 plugin (or its panel) can mirror the app's language and color mode exactly:
@@ -281,6 +287,91 @@ hold `project.create` when it supplies a project id. Omitting `projectId` keeps
 the imported session unbound; `projectPath` remains historical source metadata
 and never creates a project by itself.
 
+### Session artifacts
+
+`pi.session.artifacts` is optional. A plugin process or authorized docked
+view may use these methods for the **selected local desktop** session in
+its activation scope. Detached windows, remote and imported sessions are
+excluded. `expectedSessionId` asserts the selection; it cannot look up a
+conversation. `session.getActive()` still needs `session.read.all`. Views
+also need `ui.view` and a matching live main frame. Neither new high-risk
+grant is implicit on upgrade.
+
+- `list({ expectedSessionId, recentTurns?, beforeRevision?, limit? })` needs
+  `session.artifacts.read`. Returns `{ items, turnCount, nextBeforeRevision }`
+  newest first. Limit is 1-200 (default 100), recent turns 1-1000, and the
+  positive revision cursor is exclusive. Empty user rounds count. Each item
+  contains `versionId`, `revision`, `turnId` (originating user message ID),
+  `turnNumber`, `source` (`native`, `managed-output`, `declared`), `path`,
+  `outcome` (`completed`, `failed`, `stopped`), `createdAt`, `size` and
+  `unavailable` (`null` or `tooLarge`). Managed paths are output-relative.
+- All other calls take `{ expectedSessionId, versionId }`. `reveal` requires
+  read and locates the original if still present, even for large files.
+  Success returns `{ revealed: true }`. It does not restore an old version.
+- `preview` and `saveAs` require **both** read and `session.artifacts.preview`.
+  Preview returns `{ base64 }` up to 2 MiB. Save As returns `{ saved }` using
+  a host picker; cancellation means `false`. No plugin destination or overwrite.
+  Unavailable results use `{ unavailable }`: `notFound`, `tooLarge`,
+  `missingOrChanged`, `previewLimit`, `exists` or `saveFailed`, as applicable.
+- `session:artifactsChanged` carries only `{ sessionId, revision }` to eligible
+  readers. Refresh the list; discard pending results on selection change.
+  A stale selection or revoked access is an error, not an empty list.
+
+### Automatic session titles
+
+Only plugin processes with explicit high-risk `session.autoTitle` approval may
+use these methods. Existing declarations, session history, observation and
+editing grants do not confer it. It grants neither history nor model access;
+`agent.complete` is separate. No panel channel is exposed.
+
+- `pi.session.getAutoTitleContext({ sessionId })` returns `null` or
+  `{ sessionId, expectedTitle, userPrompt, assistantReply?, modelKey? }`.
+  Only a new, in-scope local Desktop session with a default title and a
+  nonempty first human prompt qualifies. Its current fallback may already be
+  the start of the prompt. Legacy, explicitly named, generated, imported,
+  forked, private, hidden, deleted and remote sessions do not qualify.
+  The host returns at most 1,000 Unicode code points of that first prompt
+  and 500 of the first visible assistant reply before another user message.
+  It never substitutes a later prompt. Attachments, tools, reasoning, delegated
+  and collaboration content are excluded. `modelKey` is `providerId/modelId`.
+- `pi.session.setAutoTitle({ sessionId, expectedTitle, title })` takes a
+  nonblank single line of 1–80 Unicode code points. Pass `expectedTitle`
+  unchanged. A manual rename (even to the same text), a different current
+  title, a previous generation or an ineligible session returns
+  `{ updated: false }`. Success returns `{ updated: true }` and refreshes the
+  catalog without changing activity order, the transcript or the draft.
+
+Use the existing `session:turnEnded` notification. Busy sessions reject with
+`TURN_RUNNING`; pending unsaved data can cause `CONFLICT`. Missing or revoked
+authorization fails with `PERMISSION_DENIED`. The host suppresses automatic
+built-in model requests while a ready, approved plugin covers the project.
+If it does not provide a title, the deterministic fallback remains. See the
+[title decision](../../adr/plugin-auto-title.md).
+
+### Project discovery
+
+`await pi.projects.list()` and the `projects.list` panel bridge channel require
+explicit `projects.read` consent. Older hosts may lack `pi.projects` entirely.
+No arguments select a project, caller or activation scope. Missing permission
+returns `PERMISSION_DENIED`; an unavailable catalog or unknown scope returns `[]`.
+
+```ts
+type PluginProjectInfo = {
+  projectId: string; // decimal projects.id, not the workspace group ID
+  name: string;
+  primaryPath: string;
+  roots: Array<{ path: string; name: string; primary: boolean }>;
+};
+```
+
+Results contain one entry per in-scope durable project, most recently opened
+first, then ascending numeric ID. Pinning does not change this order. Only a
+group's primary row uses its display name and ordered extra roots. Each root
+must also match the activation scope. The primary root is always first. If
+lookup of groups fails the host returns single roots. Remote identities remain
+opaque. Discard results when activation changes or the host is replaced.
+Discovery neither switches the workspace nor authorizes creation, imports,
+file access or history. See the [decision](../../adr/plugin-project-list.md).
 ### workspace / fs
 ```ts
 pi.workspace.get(): Promise<{
@@ -461,8 +552,11 @@ pre-checkpoint history. Combined content is capped at 200k characters.
 
 ### plugin-owned sessions (P0/P1; requires the matching permission)
 
-Plugins may import and manage only sessions whose origin belongs to that same
-plugin. The source must be declared in `manifest.contributes.sessionSources`;
+`session.import` imports into the caller's own namespace. The `.own` grants
+limit each operation to sessions imported by that plugin: `session.read.own`
+for `list`, `get` and `listMessages`, `session.update.own` for `rename`, and
+`session.delete.own` for `delete`. No `.own` grant permits message edits.
+Import sources must be declared in `manifest.contributes.sessionSources`;
 the host supplies the localized source label and generates the durable session
 and message ids. Imported sessions never bind a workspace, provider, or model;
 they bind a project only when the caller supplies an existing `projectId`. The
@@ -521,8 +615,84 @@ pi.session.delete(input: {
 Import is idempotent on `(pluginId, source, externalId)`. `skip` batches
 continue per item; `fail` batches validate and commit atomically. `trash` hides
 the session while retaining its transcript and origin; `purge` removes both and
-allows a later re-import. Imported-session reads, rename, and delete are ownership-scoped, and
-undeclared sources fail with `PERMISSION_DENIED`.
+allows a later re-import. Undeclared import sources fail with `PERMISSION_DENIED`.
+Import limits per plugin are 10 single calls and 5 batch calls per minute,
+100 sessions per batch and 2,000 messages per session. Tool values are capped
+at 256 KiB; reserved `__pi*` and `piDesktop.*` keys are scrubbed.
+
+### Session history and edits
+
+[Stage 7](../../adr/plugin-session-history.md) adds three independent high-risk
+grants to the process API. Each requires explicit user consent **and** global
+plugin activation, not just a manifest declaration or project activation.
+
+| Grant | `pi.session` methods |
+|---|---|
+| `session.read.history` | `list`, `get`, `listMessages` using the signatures above |
+| `session.update.all` | `rename`, `appendMessage`, `replaceMessages` |
+| `session.delete.all` | `delete` (default `trash`, optional permanent `purge`), `deleteMessage`, `truncateFrom` |
+
+Each covers eligible desktop sessions and all plugins' imports across projects.
+Private, assistant and native CLI sessions are excluded. Trashed sessions are
+hidden except for purge. An out-of-scope session is `NOT_FOUND`. Only the broker
+chooses `pluginId` and scope per call. The broader grant takes precedence for
+its own methods only. Otherwise separately granted `.own` and visible access
+still apply; absent authorization returns `PERMISSION_DENIED`. Losing global
+activation invalidates pending history reads. None of these grants includes
+`getActive`, `getLlmContext`, import or another grant.
+
+`list` and `listMessages` return `{ items, nextCursor? }`. Pass the cursor back
+until absent. History pages hold up to 200 sessions or 500 messages. Message
+content defaults to 64,000 characters (maximum 512,000); check `contentTruncated`.
+Desktop sessions have `originKind: "created"`, `source: "desktop"`, `externalId: null`
+and message `origin: "desktop"`. Imports have `originKind: "imported"`, their
+source and external ID, and message `origin: "external"`. History reports actual
+`bound.model`, `projectId` and `bound.workspace`; `get` includes current `modelId`,
+`providerId` and `projectPath` separately from original import `history`.
+
+```ts
+type PluginSessionMessageInput = {
+  id?: string
+  role: "user" | "assistant"
+  content: string
+  createdAt: string // RFC3339, oldest first within a write
+  modelId?: string
+  providerId?: string
+}
+
+pi.session.appendMessage(input: {
+  sessionId: string; message: PluginSessionMessageInput
+}): Promise<{ messageId: string }>
+pi.session.replaceMessages(input: {
+  sessionId: string; messages: PluginSessionMessageInput[]
+}): Promise<{ messageCount: number }>
+pi.session.deleteMessage(input: {
+  sessionId: string; messageId: string
+}): Promise<{ deleted: boolean; deletedCount: number }>
+pi.session.truncateFrom(input: {
+  sessionId: string; fromMessageId?: string; keepCount?: number
+}): Promise<{ keptCount: number; discardedCount: number }>
+```
+
+- The upstream input shape includes tool fields, but live edits accept only
+  user/assistant text and optional ID, model and provider identifiers. Tool
+  rows and control metadata are rejected, not silently dropped. Omit `id` to
+  generate one. An exact append retry with the same ID is a no-op; a conflicting
+  ID fails with `CONFLICT`.
+- `replaceMessages` replaces the **entire** transcript with up to 2,000 rows.
+  An empty array clears it. Never use a partial history page as a replacement.
+- Deleting a user prompt removes its replies too. A missing message returns
+  `{ deleted: false, deletedCount: 0 }`. For truncation, supply exactly one of
+  `fromMessageId` (discard that row and everything after) or `keepCount` (retain
+  that many leading messages, possibly zero).
+- Active or settling turns block writes (`TURN_RUNNING`), including append.
+  Transcript edits and session deletion also require settled persistence.
+  All four message writes share 60 calls per minute per plugin; session deletion
+  is limited to 20. Messages are capped at 512 KiB, payloads at 32 MiB and
+  JSON depth at eight. No session creation, rebinding, batch delete or tags.
+- After a successful mutation, Electron main emits the existing `sessionsChanged`
+  event. Its optional `sessionId` lets the shell refresh the affected transcript
+  alongside the session list without switching projects. Plugins never emit it.
 
 ### Visible conversation and composer suggestions
 
@@ -530,7 +700,7 @@ Permission `session.read.all` adds `pi.session.getActive(): Promise<{ sessionId:
 The name follows PI upstream; this release grants only the native conversation
 registered by the local main-window composer, within the plugin's project scope.
 It does not grant session enumeration or arbitrary `session.get` access.
-`listMessages` for that visible session accepts a limit of 1–6 (default six),
+`listMessages` under this grant alone accepts a limit of 1–6 (default six),
 `order` (default descending), and a positive `contentLimit` capped at 400
 Unicode characters. It scans at most the latest 32 transcript records and returns
 only completed user/assistant text. It excludes tool results, reasoning,
@@ -547,8 +717,31 @@ pi.composer.suggest(input: {
   shown: false;
   reason: "session-not-visible" | "draft-not-empty" | "stale-turn" | "replaced" | "unsupported"
 }>
+pi.composer.getSuggestionTarget(input: {
+  sessionId: string; turnId: string; retainForSession?: boolean; replaceRequestId?: string
+}): Promise<string | null>
+pi.composer.suggestCandidates(input: {
+  target: string; candidates: readonly string[]; ttlMs?: number
+  controls?: { navigate?: boolean; regenerate?: boolean }
+}): Promise<PluginComposerSuggestResult>
 pi.composer.clearSuggestion(input?: { sessionId?: string }): Promise<{ ok: true }>
 ```
+
+Check `pi.app.getCapabilities().then(c => c.composerSuggestionCandidates)`
+before using candidate groups. Both calls require the effective grant. A probe
+returns an opaque target or null, never draft content. It needs a visible empty
+editor with no attachments, the latest known turn and an active project grant.
+It does not replace the displayed line. The latest target for each plugin is
+single-use and expires within 60 seconds. The host rechecks authorization
+and turn at delivery. By default, the same editor must still be visible.
+Typing (even if erased), paste, composition, plugin unload, clearing or
+replacing the suggestion invalidates the target.
+
+Accept one to three nonblank strings. Normalize each as below, deduplicate in
+order and show one at a time. Up/Down and arrow buttons cycle multiple choices
+without extending a temporary group's shared expiry. Tab takes just the
+selected line; Escape drops the entire group. Neither temporary nor retained
+groups are persisted.
 
 For regular plugins the host folds whitespace to one line, caps text at 200 Unicode characters,
 and clamps TTL to 1,000–600,000 ms (default 120,000 ms). The visible empty
@@ -559,9 +752,57 @@ within its normal height limit; overflow remains scrollable. The personal
 assistant shares its compact single-line minimum, padding, and height behavior
 between predictions and editable drafts. Keyboard guidance
 is retained for screen readers. Autocomplete and IME retain priority. Typing,
-attachments, session switches, new turns, expiry and plugin unload clear it.
+attachments, session switches, new turns, expiry and plugin unload clear
+ordinary suggestions.
 Only main-window IPC may register the visible composer or settle an offer;
 plugin panels and internal invoke/RACP do not get those entry points.
+
+#### Session-retained suggestions
+
+With `composer.suggest`, check `composerSessionSuggestions` before opting in
+at the probe, not at delivery. If absent or false, use ordinary groups when
+supported. For example, register the refresh handler once at plugin load and
+call `offer({ sessionId, turnId })` after a turn:
+
+```js
+async function offer({ sessionId, turnId, requestId }) {
+  const target = await pi.composer.getSuggestionTarget({
+    sessionId, turnId, retainForSession: true, replaceRequestId: requestId,
+  });
+  if (!target) return;
+  const candidates = await writeFollowUps(sessionId);
+  if (candidates.length) return pi.composer.suggestCandidates({
+    target, candidates, controls: { navigate: true, regenerate: true },
+  });
+}
+if ((await pi.app.getCapabilities?.())?.composerSessionSuggestions) {
+  pi.events.on("composer:suggestionRegenerate", offer);
+}
+```
+
+Only a visible, empty composer can issue this single-use target. Switching
+sessions within the same project does not cancel it. Deliver within 60 seconds
+of issuance. `ttlMs` limits delivery, not how long the renderer keeps a group.
+An inactive delivery returns `{ shown: false, reason: "session-not-visible" }`
+without touching the visible composer. Do not retry on activation. Returning
+to an eligible session restores the group and selected index.
+
+The renderer keeps groups for at most 64 sessions in memory only. A project
+or draft change, new turn, acceptance, dismissal, clear, plugin disable or
+unload, or reload invalidates the affected group. `clearSuggestion({ sessionId })`
+clears the caller's offers and pending targets for that session;
+`clearSuggestion()` clears them across all sessions for that plugin only.
+
+Both `controls` flags default to false. The shell renders the requested
+buttons in the left `composerControl` slot without a `renderer.extension`
+grant. `navigate` requests previous, accept and next (accept alone for one
+candidate). `regenerate` independently requests refresh. Only the offering
+plugin receives `composer:suggestionRegenerate` with `{ sessionId, turnId,
+requestId }`. Before generating, probe again with `retainForSession: true`
+and `replaceRequestId: requestId`. A stale ID yields `null`. Only successful
+delivery replaces the group; a failed refresh leaves it usable.
+
+#### Bundled Tab prediction
 
 The bundled `pi.tab-prediction` plugin and its predictions setting are both
 initially disabled. Enable the plugin, review its permissions, then enable
@@ -588,7 +829,7 @@ Reject malformed drafts, unexpected fields and unsafe text regardless of score.
 A registered provider request hook that leaves the payload untouched does not
 block prediction. Skip sampling after a replacement, in-place edit, handler
 failure or unverifiable payload. Never replay hooks for the prediction.
-Only this bundled predictor keeps one local line per session without a TTL.
+Only this bundled predictor persists one local line per session without a TTL.
 Switching before the reply or prediction completes does not cancel sampling
 for a turn bound to the desktop composer. Main checks the originating session,
 model and project; background results are saved without changing the active slot.
@@ -599,26 +840,6 @@ while typing, reporting them as not shown. Reveal the same prediction when
 the draft is empty and composition ends, without sampling again. Acceptance,
 Escape, a new turn, session deletion or disabling prediction clears it. It
 does not complete partially typed text or send messages automatically.
-
-When a session has an explicit project binding, `projectId` and
-`bound.workspace` report that binding, and `get().projectPath` resolves the
-bound project's current path. The original import `projectPath` remains in
-`get().history`.
-
-After a successful import, rename, or delete, Electron main emits one
-host-owned `sessionsChanged` event for the affected mutation. The renderer
-refreshes its authoritative session list and the Projects page refreshes its
-durable project index from that list. Plugins do not emit or coordinate this
-event themselves. A project created through this API is not automatically
-opened as a sidebar tab, preserving the existing closed-project behavior.
-
-The host enforces a 2,000-message/session, 100-session/batch, 512 KiB/message,
-256 KiB/tool-value, 32 MiB/payload, and JSON-depth-8 limit. Import is limited
-to 10 calls/minute plus 5 batch calls/minute per plugin; delete is limited to
-20 calls/minute. Tool `__pi*` and `piDesktop.*` object keys are removed before
-storage. P2/P3 operations (session create, message mutation, arbitrary re-binding,
-provider/model binding, batch delete, and tags) are intentionally not part of
-this contract.
 
 ### usage (requires `usage.read`)
 
@@ -914,6 +1135,7 @@ and the threat model are in [04-plugin-security.md](04-plugin-security.md) §5.1
 
 ### net
 ```ts
+pi.net.getCapabilities(): Promise<PluginNetCapabilities>
 pi.net.fetch(input: {
  url: string
  method?: string
@@ -926,6 +1148,11 @@ pi.net.fetch(input: {
  maxBytes?: number
 }): Promise<{ status: number; headers: Record<string, string>; bodyText: string; bodyBase64?: string; finalUrl: string }>
 ```
+
+`net.getCapabilities` reports `fetchRedirectModes` (`follow`, `error`,
+`manual`), `binaryResponseBody` (true) and `maxResponseBodyBytes`
+(16 MiB for base64 responses). This process API makes no network request
+and neither requires nor grants `net.fetch`.
 
 Every request omits ambient Electron session credentials and bypasses the shared
 HTTP cache. Explicit Cookie or Authorization headers remain supported; session
@@ -1217,6 +1444,17 @@ that `pi.bus.subscribe` consumes (`plugin-host-process.mjs`), so an `on`
 handler sees every frame the host delivers to this plugin and nothing else.
 Delivered today:
 
+- `session:turnStarted` — `{ sessionId, turnId }` after durable turn admission,
+  including automation, continuation and approved plans. This does not mean
+  the model ran or the turn succeeded.
+- `session:userMessagePersisted` — `{ sessionId, turnId, messageId }` after a
+  new direct prompt is committed and before dispatch. The optional
+  `session.appendMessage` success field `insertedUserMessageId` is the canonical
+  ID, including collision remaps. No event for missing receipts, failed writes,
+  duplicate appends, edits, collaboration, scheduled runs or control prompts.
+  Both signals are best effort, process-only, require `session.observe` and use
+  the bound session project at delivery. Unknown scopes drop; no replay. The
+  existing `session:turnEnded` contract is unchanged.
 - `bus.message` — a bus delivery, with the `PluginBusMessage` as the single
   argument. `pi.bus.subscribe` is the normal way to receive these; `events.on`
   sees the raw stream of every subscription the plugin holds.
@@ -1270,9 +1508,8 @@ window.pluginBridge.on(event, handler)
 The same bridge serves both plugin surfaces: a detached `ui.panel` window and a
 `contributes.views` surface docked in the work panel (ADR 0104). The channel
 list, the permission gate, and the preload are identical, so one HTML entry
-works in either placement. The only differences are chrome and the view
-`location` below: a docked view has no window-control capsule and no drag band,
-and its `--pi-plugin-titlebar-height` is `0px` rather than `46px`.
+works in either placement. A docked view has no window-control capsule or drag
+band, and its `--pi-plugin-titlebar-height` is `0px` rather than `46px`.
 
 Detached panel pages using the current chrome contract declare
 `<meta name="pi-plugin-chrome" content="v2">` and use the published variable
@@ -1304,6 +1541,31 @@ draw a frame around that silhouette.
   `ui.resizable` defaults to `false` for a widget and `true` for a panel.
 - Nothing else changes: same preload, same `pluginBridge` channels, same
   permission gate, same session partition and egress policy.
+
+### Docked view instances
+
+For each plugin and view ID, `contributes.views[].scope` determines when the
+host reuses a live page, including its scroll position and unsaved form input:
+
+- `global` (default): reuse one page wherever the plugin is active.
+- `project`: share a page across conversations in the same project.
+- `session`: keep a separate page for each local conversation.
+
+For a scoped view, Electron Main resolves the local session and its project
+with `session.get` (`summaryOnly: true`). Without a session, a `project` view
+uses the current workspace. A projectless session does not inherit that
+workspace. Missing or invalid required context blocks the open instead of
+showing another page.
+
+All instances count toward one limit of four live plugin pages. The host
+evicts the least recently used hidden page first. Returning after eviction
+loads a fresh page. Moving or deleting a session discards its session pages;
+deleting a project discards both its project pages and associated session pages.
+
+[View scope](../../adr/plugin-view-scope.md) changes only in-memory page reuse.
+It does not split plugin storage, add bridge calls or permissions, or pass a
+project path or session ID to the plugin through the URL or events. Detached
+`ui.panel` windows and the built-in `pi.browser` tab lifecycle are unchanged.
 
 A docked view may also be given one subject to show. The `location` a work-panel
 tab already carries is delivered to any contributed view — not only
@@ -1344,7 +1606,7 @@ process. The host-supported channels include `skill.list`, `skill.read`,
 ### Panel events (host -> panel)
 
 `window.pluginBridge.on(event, handler)` receives host-pushed events. The host
-sends the same events to detached panel windows and to docked work-panel views.
+sends events to both detached windows and docked views unless noted below.
 Delivered today:
 
 - `appearance:changed` — payload is the `PluginAppearance` above, sent whenever
@@ -1357,8 +1619,72 @@ Delivered today:
   receives it) — payload is `{ path: string }`, the location the host asked this
   view to show. A view created with a location already carried it in its entry
   URL; this event delivers a later one.
+- `launcher:payload` (chosen detached panel only) signals new
+  [launcher input](#launcher-triggers) without carrying the text.
+- `view:selection` (chosen docked view only) - a [transcript selection](#transcript-selections)
+  sent by the user, not a location change.
 - `session:turnEnded` — the same payload as the plugin-process event in §5,
   sent when a host turn reaches a terminal state.
+
+### Launcher triggers
+
+Declare `contributes.launcherTriggers` in the [manifest](02-plugin-manifest-schema.md),
+for example `{ "id": "issue", "pattern": "#[0-9]+", "title": "Open issue" }`
+as one entry. The global launcher checks enabled, ready panels locally.
+For each plugin, the first pattern matching the entire trimmed query wins.
+Blank input and text longer than 256 UTF-16 code units never trigger a match.
+Matches rank ahead of ordinary name results. Typing or confirming IME
+composition sends nothing. Only Enter or a click on a matching row sends
+input to that panel.
+
+Call `window.pluginBridge.consumeLauncherPayload()` synchronously, even in the
+initial page script. It returns `LauncherPayload = { triggerId: string; payload: string }`
+once, then `null` until another launch. The payload is the full trimmed text,
+not a capture group. An already open panel gets a `launcher:payload` signal
+with no data. Use the same reader in both cases:
+
+```js
+function readInput() {
+  const input = window.pluginBridge.consumeLauncherPayload();
+  if (input?.triggerId === "issue") {
+    document.querySelector("#issue").textContent = input.payload;
+  }
+}
+window.pluginBridge.on("launcher:payload", readInput);
+readInput();
+```
+
+Only the latest unread input is held in memory per panel. An ordinary open,
+navigation or close clears it. The host never puts the query in the panel URL,
+launcher history or pins.
+
+### Transcript selections
+
+Set `acceptsTranscriptSelection: true` on a `contributes.views[]` entry to
+let users send an excerpt to that view. In the current local desktop chat,
+the user must select nonblank text within a single message, right-click and
+choose the view by its localized title and icon. The selection must be under
+64 KiB (65,536 bytes) in UTF-8. Selecting text, opening the menu or opening
+the view normally sends nothing.
+
+The host opens or focuses the [usual view instance](#docked-view-instances)
+for its `global`, `project` or `session` scope. Only that page receives
+`view:selection`, with one argument of SDK type
+`PluginViewSelection = { sessionId: string; text: string }`. Register the
+listener during page initialization. Treat the excerpt as plain text:
+
+```js
+window.pluginBridge.on("view:selection", ({ text }) => {
+  document.querySelector("#excerpt").textContent = text;
+});
+```
+
+While the page loads, the host keeps only the latest pending selection in
+memory. Switching away discards it, even if the same page is reused later.
+After load the host rechecks the active session, `ui.view` grant and project
+activation before sending the event once. It drops stale or unauthorized
+selections. Neither field goes into `location`, `piViewOpen` or the page URL.
+The host never persists the selection or replays it on reload.
 
 ## 7. Call auditing
 

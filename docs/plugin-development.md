@@ -1055,3 +1055,136 @@ for roadmap details.
 - [Developer experience](spec/07-plugins/10-plugin-devex.md)
 - [Permissions](spec/07-plugins/13-plugin-permissions-matrix.md)
 - [Hello reference plugin](https://github.com/sssyq223/AsterDesk/tree/main/examples/plugins/hello)
+
+## Offer alternatives in an empty composer
+
+Request `composer.suggest`. In your turn-end handler, check support and probe
+before generating alternatives. A null target means skip this turn.
+
+```js
+async function offerNextSteps({ sessionId, turnId }) {
+  const features = await pi.app.getCapabilities?.();
+  if (!features?.composerSuggestionCandidates) return;
+  const target = await pi.composer.getSuggestionTarget({ sessionId, turnId });
+  if (!target) return;
+  return pi.composer.suggestCandidates({
+    target, candidates: ["Show the changes", "Run the relevant tests"],
+  });
+}
+```
+
+A target is single-use and lasts at most 60 seconds. Submit one to three lines.
+If the result is `{ shown: false, reason }`, respect the miss; do not retry with
+`suggest` after a user edit. The user cycles choices with Up/Down or the arrow
+buttons and presses Tab to edit, not send. Escape dismisses the group. Existing
+single-line plugins need no changes.
+
+To keep the selected choice when the user switches sessions, check
+`features?.composerSessionSuggestions` and set `retainForSession: true` on
+`getSuggestionTarget`. If delivery reports `session-not-visible`, do not
+resubmit on return. The shell can also show navigation and refresh controls
+without another grant. See [session-retained suggestions](spec/07-plugins/03-plugin-api.md#session-retained-suggestions)
+for the refresh handler and replacement rules.
+
+## Inspect a delivered file
+
+Request `session.read.all` for selection discovery and `session.artifacts.read`
+for metadata. Add `session.artifacts.preview` only for bytes or Save As.
+
+```ts
+async function latestDelivery() {
+  const artifacts = pi.session.artifacts;
+  if (!artifacts) return;
+  const active = await pi.session.getActive();
+  if (!active) return;
+  const expectedSessionId = active.sessionId;
+  const { items } = await artifacts.list({ expectedSessionId, limit: 1 });
+  return items[0];
+}
+```
+
+On `session:artifactsChanged`, refresh rather than caching a path. Discard
+stale results. For [preview and export](spec/07-plugins/03-plugin-api.md#session-artifacts)
+pass the same selection and version ID, never a filesystem destination.
+
+## Name a new conversation
+
+Declare `session.autoTitle` and request explicit approval. In your plugin
+process, handle `session:turnEnded` and use the session ID from the event:
+
+```ts
+async function nameSession(sessionId: string) {
+  if (!pi.session?.getAutoTitleContext || !pi.session.setAutoTitle) return;
+  const context = await pi.session.getAutoTitleContext({ sessionId });
+  if (!context) return;
+  const title = Array.from(context.userPrompt.trim().replace(/\s+/gu, " "))
+    .slice(0, 60).join("");
+  if (!title) return;
+  const { updated } = await pi.session.setAutoTitle({
+    sessionId, expectedTitle: context.expectedTitle, title,
+  });
+  if (!updated) return; // Never retry with an unconditional rename.
+}
+```
+
+Handle errors at the event boundary and avoid logging the excerpt. A live
+approved plugin takes over automatic naming in its activation scope. The
+example uses no model; calling a model requires `agent.complete` separately.
+See [automatic titles](spec/07-plugins/03-plugin-api.md#automatic-session-titles).
+
+## Build a project picker
+
+Declare `projects.read` and ask for explicit approval. Use `pi.projects?.list()`
+in a plugin process or invoke `projects.list` from a panel. Handle an absent
+API, `PERMISSION_DENIED`, and an empty catalog separately. Show `name` and
+`primaryPath`; use `projectId` as the stable string key, not a group ID. Only
+roots in the plugin's activation scope are returned. Listing a path does not
+let you open the project or read its files. See [project discovery](spec/07-plugins/03-plugin-api.md#project-discovery).
+## Read or edit a conversation
+
+Use `session.read.own` for your imports. For the visible native conversation,
+`session.read.all` provides `getActive()` and up to six recent text excerpts of
+400 characters each. It does **not** let you browse history.
+
+For a history browser, request only `session.read.history` and run in the plugin
+process. List eligible desktop conversations and plugin imports across projects,
+then use the ID the user picked, not the current window's selection:
+
+```js
+const page = await pi.session.list({ limit: 25 });
+// In your selection handler, given a sessionId from page.items:
+async function readPage(sessionId, cursor) {
+  return pi.session.listMessages({ sessionId, cursor, order: "asc", limit: 100 });
+}
+```
+
+Follow `nextCursor` on each list. Check `contentTruncated` before using text.
+For an editor, request `session.update.all` for rename, append or full replacement;
+request `session.delete.all` for trash, purge, message removal or truncation.
+Each grant requires explicit approval and global activation. None implies the
+others. Never replace history from one page of results. Wait for the turn and
+pending saves to finish, even for append. The shell refreshes automatically;
+no renderer script or custom refresh event is needed. See the
+[method signatures and limits](spec/07-plugins/03-plugin-api.md#session-history-and-edits).
+
+## Observe local turns without reading the transcript
+
+Declare and request `session.observe` in a process plugin. During load, feature
+check before using the signals; keep a fallback for older hosts and missed events.
+
+```js
+const features = await pi.app.getCapabilities?.();
+if (features?.sessionTurnStarted) pi.events.on("session:turnStarted", handleStart);
+if (features?.sessionUserMessagePersisted) {
+  pi.events.on("session:userMessagePersisted", handleSave);
+}
+```
+
+Use `pi.events.off` with the same functions to unsubscribe. Starts carry session
+and turn IDs; saves add the canonical message ID and exclude automated prompts,
+edits and retries. A save is not an assistant response. The grant does not give
+transcript access. Keep using the existing turn-end event for completion.
+
+`await pi.net.getCapabilities?.()` reports `fetchRedirectModes`, `binaryResponseBody`
+and `maxResponseBodyBytes` (16 MiB for binary responses). It makes no request
+and does not grant `net.fetch`. Neither probe requires extra permissions.

@@ -64,6 +64,7 @@ test("prompt IPC persists original session text, skips slash expansion and binds
   const calls = [];
   const events = [];
   const sidecarCalls = [];
+  const observed = [];
   const host = {
     async call(method, params) {
       calls.push({ method, params });
@@ -71,7 +72,7 @@ test("prompt IPC persists original session text, skips slash expansion and binds
       if (method === "settings.get") return {};
       if (method === "session.get") return { session: { id: "target", messages: [] } };
       if (method === "session.beginTurn") return { turnId: "turn-1" };
-      if (method === "session.appendMessage") return {};
+      if (method === "session.appendMessage") return { insertedUserMessageId: params.message.id };
       assert.fail(`unexpected RPC ${method}`);
     },
   };
@@ -84,6 +85,8 @@ test("prompt IPC persists original session text, skips slash expansion and binds
       async call(method, params) { sidecarCalls.push({ method, params }); return { accepted: true, turnId: "turn-1" }; },
     }),
     getAgentHostBridge: () => null,
+    onTurnStarted: (sessionId, turnId) => observed.push({ sessionId, turnId }),
+    observePersistedUserMessage: payload => observed.push(payload),
     logger: { app() {} }, vendorOAuth: {}, agentExtensions: {}, cancelSessionTools() {},
     persistenceOutbox: { drainSession: async () => true }, dataDir: "/unused-for-no-attachments",
     activeTurns: new Map(), activeTurnUsages: new Map(), approvedExecutionIdsBySession: new Map(), claimedExecutionSessions: new Map(),
@@ -108,5 +111,6 @@ test("prompt IPC persists original session text, skips slash expansion and binds
   assert.equal(sidecarCalls[0].params.content, message.content);
   assert.deepEqual(sidecarCalls[0].params.sessionMessage, origin);
   assert.equal(events.length, 2);
+  assert.deepEqual(observed, [{ sessionId: "target", turnId: "turn-1" }]);
   assert.equal(released, true);
 });

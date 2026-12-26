@@ -1,3 +1,4 @@
+import { composerSuggestionMessage, type ComposerSuggestionMessage } from "./composer-suggestion-message";
 import { localizeBuiltinCommand } from "./builtin-command-label";
 import type {
   LauncherAppEntry,
@@ -603,6 +604,16 @@ export type MemoryCandidate = {
   updatedAt: number;
   resolvedAt?: number;
 };
+
+export type SessionsChangedEvent = {
+  reason?: string;
+  pluginId?: string;
+  sessionId?: string;
+  projectPath?: string | null;
+  selectSessionId?: string;
+  sessionArchive?: { sessionId: string; archived: boolean };
+};
+
 export const api = {
   onAssistantReminderDelivered: (listener: (value: { sessionId: string; message: import("@asterdesk/shared").UiMessage }) => void) => window.piDesktop?.on(IPC.event.assistantReminderDelivered, value => listener(value as { sessionId: string; message: import("@asterdesk/shared").UiMessage })) ?? (() => undefined),
   onAssistantTasksChanged: (listener: () => void) => window.piDesktop?.on(IPC.event.assistantTasksChanged, () => listener()) ?? (() => undefined),
@@ -648,7 +659,7 @@ export const api = {
       ...result,
       sessions: result.sessions.map(normalizeSession),
     })),
-  createSession: (input?: Partial<SessionSummary>) =>
+  createSession: (input?: Partial<SessionSummary> & { defaultTitle?: boolean }) =>
     invoke<{ session: SessionSummary }>(IPC.invoke.sessionCreate, input ?? {}).then(
       (result) => ({ ...result, session: normalizeSession(result.session) }),
     ),
@@ -703,13 +714,15 @@ export const api = {
   }) => invoke<SessionWorkspaceEvidence>(IPC.invoke.sessionWorkspaceEvidence, input),
   renameSession: (id: string, title: string) =>
     invoke<{ ok: boolean }>(IPC.invoke.sessionRename, id, title),
+  applyAutomaticTitle: (id: string, title: string, expectedTitle: string, source: "fallback" | "generated") =>
+    invoke<{ ok: boolean }>(IPC.invoke.sessionRename, id, title, { source, expectedTitle }),
   moveSessionProject: (sessionId: string, projectPath: string) =>
     invoke<{ session: SessionSummary }>(IPC.invoke.sessionMoveProject, {
       sessionId,
       projectPath,
     }).then((result) => ({ ...result, session: normalizeSession(result.session) })),
   summarizeSessionTitle: (req: SessionSummarizeTitleRequest) =>
-    invoke<SessionSummarizeTitleResponse>(IPC.invoke.sessionSummarizeTitle, req),
+    invoke<SessionSummarizeTitleResponse>(IPC.invoke.sessionSummarizeTitle, req, { automatic: true }),
   configureSession: (
     id: string,
     config: Pick<SessionSummary, "mode"> &
@@ -1341,7 +1354,8 @@ export const api = {
   /** Registry entries reveal by id; project documents pass their own path. */
   revealSubagent: (target: { id?: string; path?: string }) =>
     invoke(IPC.invoke.subagentReveal, target),
-  openPluginPanel: (id: string) => invoke(IPC.invoke.pluginOpenPanel, id),
+  openPluginPanel: (id: string | { pluginId: string; triggerId?: string; payload?: string }) =>
+    invoke(IPC.invoke.pluginOpenPanel, id),
   openPluginSettings: (id: string) => invoke<{ opened: boolean }>(IPC.invoke.pluginOpenSettings, id),
   togglePluginLauncher: () => invoke(IPC.invoke.pluginLauncherToggle),
   dismissPluginLauncher: () => invoke(IPC.invoke.pluginLauncherDismiss),
@@ -1363,10 +1377,10 @@ export const api = {
   pluginViewOpen: (
     pluginId: string,
     viewId: string,
-    extra?: { sessionId?: string; tabId?: string; location?: string },
+    extra?: { sessionId?: string; tabId?: string; location?: string; selection?: string },
   ) => invoke(IPC.invoke.pluginViewOpen, { pluginId, viewId, ...extra }),
-  pluginViewClose: (pluginId: string, viewId: string, tabId?: string) =>
-    invoke(IPC.invoke.pluginViewClose, { pluginId, viewId, tabId }),
+  pluginViewClose: (pluginId: string, viewId: string, tabId?: string, sessionId?: string) =>
+    invoke(IPC.invoke.pluginViewClose, { pluginId, viewId, tabId, sessionId }),
   pluginViewSetBounds: (bounds: {
     x: number;
     y: number;
@@ -1690,25 +1704,10 @@ export const api = {
   /** Close and drop a paired host by its stable routing key. */
   removeRemoteHost: (hostKey: string) =>
     invoke<{ ok: true }>(IPC.invoke.remoteHostRemove, { hostKey }),
-  onSessionsChanged: (
-    listener: (event: {
-      reason?: string;
-      pluginId?: string;
-      projectPath?: string | null;
-      selectSessionId?: string;
-      sessionArchive?: { sessionId: string; archived: boolean };
-    }) => void,
-  ) => {
+  onSessionsChanged: (listener: (event: SessionsChangedEvent) => void) => {
     if (!window.piDesktop?.on) return () => undefined;
     return window.piDesktop.on(IPC.event.sessionsChanged, (payload) =>
-      listener(
-        (payload ?? {}) as {
-          reason?: string;
-          pluginId?: string;
-          projectPath?: string | null;
-          selectSessionId?: string;
-        },
-      ),
+      listener((payload ?? {}) as SessionsChangedEvent),
     );
   },
   onNotificationActivated: (
@@ -1754,74 +1753,17 @@ export const api = {
    * only the renderer knows whether the draft can take it. A malformed message
    * is ignored — nothing here decides whether a plugin's suggestion is valid.
    */
-  onPluginComposerSuggestion: (
-    listener: (
-      event:
-        | {
-            kind: "offer";
-            requestId: string;
-            pluginId: string;
-            sessionId: string;
-            turnId?: string;
-            modelKey?: string;
-            text: string;
-            expiresAt: number | null;
-          }
-        | { kind: "clear"; pluginId?: string; sessionId?: string },
-    ) => void,
-  ) => {
+  onPluginComposerSuggestion: (listener: (event: ComposerSuggestionMessage) => void) => {
     if (!window.piDesktop?.on) return () => undefined;
     return window.piDesktop.on(IPC.event.pluginComposerSuggestion, (payload) => {
-      const event = payload as {
-        kind?: unknown;
-        requestId?: unknown;
-        pluginId?: unknown;
-        sessionId?: unknown;
-        turnId?: unknown;
-        modelKey?: unknown;
-        text?: unknown;
-        expiresAt?: unknown;
-      };
-      if (event?.kind === "clear") {
-        listener({
-          kind: "clear",
-          ...(typeof event.pluginId === "string" && event.pluginId
-            ? { pluginId: event.pluginId }
-            : {}),
-          ...(typeof event.sessionId === "string" && event.sessionId
-            ? { sessionId: event.sessionId }
-            : {}),
-        });
-        return;
-      }
-      if (
-        event?.kind !== "offer" ||
-        typeof event.requestId !== "string" ||
-        typeof event.pluginId !== "string" ||
-        typeof event.sessionId !== "string" ||
-        typeof event.text !== "string" ||
-        (typeof event.expiresAt !== "number" && event.expiresAt !== null)
-      ) {
-        return;
-      }
-      listener({
-        kind: "offer",
-        requestId: event.requestId,
-        pluginId: event.pluginId,
-        sessionId: event.sessionId,
-        ...(typeof event.turnId === "string" && event.turnId ? { turnId: event.turnId } : {}),
-        ...(typeof event.modelKey === "string" && event.modelKey ? { modelKey: event.modelKey } : {}),
-        text: event.text,
-        expiresAt: event.expiresAt,
-      });
+      const event = composerSuggestionMessage(payload);
+      if (event) listener(event);
     });
   },
-  /** The shell's answer to one composer suggestion the main process is waiting on. */
-  pluginComposerSuggestionResult: (input: {
-    requestId: string;
-    shown: boolean;
-    reason?: string;
-  }) => invoke<{ ok: boolean }>(IPC.invoke.pluginComposerSuggestionResult, input),
+  pluginComposerSuggestionResult: (input:
+    | { requestId: string; shown: boolean; reason?: string; retained?: boolean }
+    | { requestId: string; shown: false; action: "regenerate"; sessionId: string }
+  ) => invoke<{ ok: boolean }>(IPC.invoke.pluginComposerSuggestionResult, input),
   pluginComposerActiveSession: (input: { sessionId: string; modelKey?: string; restorePrediction?: boolean } | null) =>
     invoke<{ ok: boolean; restorePrediction?: boolean }>(IPC.invoke.pluginComposerActiveSession, input),
   onPluginLauncherShown: (listener: () => void) => {

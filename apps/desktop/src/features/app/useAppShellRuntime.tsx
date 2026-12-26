@@ -36,6 +36,7 @@ import {
 } from "../../lib/work-panel-resize";
 import { browserPluginTab } from "../../lib/work-panel-tabs";
 import { useAppStore } from "../../stores/app-store";
+import { refreshPluginSessionChange } from "../../stores/runtime/plugin-session-refresh";
 import { useSidebarTransition } from "./useSidebarTransition";
 import { useTraySessions } from "./useTraySessions";
 import { isContextCardPlugin, selectContextCardSession } from "../chat/context/context-card-session";
@@ -84,13 +85,21 @@ export function useAppShellRuntime() {
   const refreshPluginThemes = useAppStore((s) => s.refreshPluginThemes);
   const plugins = useAppStore((s) => s.plugins);
   const projectPath = useAppStore((s) => s.workspace?.path ?? null);
+  useLayoutEffect(() => {
+    const unsubscribe = useAppStore.subscribe((next, prev) => composerSuggestion.syncOwners(next, prev));
+    return () => {
+      unsubscribe();
+      composerSuggestion.clearRetained();
+    };
+  }, []);
   const workPanelVisible = workPanelOpen || subagentPanelOpen;
   const cardSession = useAppStore(selectContextCardSession);
   const cardProject = cardSession?.projectPath ?? null;
-  const selectionEnabled = !!cardSession && plugins.some(plugin =>
+  const hasSelectionView = useAppStore(s => s.pluginViews.some(view => view.acceptsTranscriptSelection === true));
+  const selectionEnabled = !!cardSession && (hasSelectionView || plugins.some(plugin =>
     isContextCardPlugin(plugin, cardSession.projectPath) ||
     (plugin.status === "ready" && plugin.composerTransforms?.length && isActiveInProject(plugin, cardSession.projectPath))
-  );
+  ));
   // Publish before the card surface's passive read; clear on switches and shell teardown.
   useLayoutEffect(() => {
     if (!selectionEnabled || !activeSessionId) return;
@@ -762,9 +771,7 @@ export function useAppShellRuntime() {
           ...browserPluginTab(event.path ?? event.url),
         });
     });
-    // A plugin offered one line for the composer (`pi.composer.suggest`). The
-    // shell owns the composer, so it decides here and answers the main process,
-    // which is waiting on the plugin's call with that answer.
+    // Only the renderer can check live draft ownership for a probe or offer.
     const offComposerSuggestion = api.onPluginComposerSuggestion((event) => {
       if (event.kind === "clear") {
         composerSuggestion.clear({
@@ -773,17 +780,11 @@ export function useAppShellRuntime() {
         });
         return;
       }
-      const outcome = composerSuggestion.offer({
-        pluginId: event.pluginId,
-        sessionId: event.sessionId,
-        ...(event.turnId ? { turnId: event.turnId } : {}),
-        ...(event.modelKey ? { modelKey: event.modelKey } : {}),
-        text: event.text,
-        expiresAt: event.expiresAt,
-      });
+      const outcome = event.kind === "probe" ? composerSuggestion.probe(event) : composerSuggestion.offer(event);
       void api.pluginComposerSuggestionResult({
         requestId: event.requestId,
         shown: outcome.shown === true,
+        ...("retained" in outcome && outcome.retained === true ? { retained: true } : {}),
         ...(outcome.shown ? {} : { reason: outcome.reason }),
       });
     });
@@ -792,6 +793,7 @@ export function useAppShellRuntime() {
       if (status.ok) {
         setBackendDown(null);
         if (status.restarted) {
+          composerSuggestion.clearRetained();
           showToast(t("status.restored"), { variant: "success" });
           void useAppStore.getState().refreshPlanCheckpoints();
         }
@@ -853,6 +855,14 @@ export function useAppShellRuntime() {
     });
     const offSessionsChanged = api.onSessionsChanged((event) => {
       const store = useAppStore.getState();
+      const refresh = refreshPluginSessionChange(event, store, composerSuggestion);
+      if (refresh) {
+        void refresh.catch((error) => showToast(
+          error instanceof Error ? error.message : String(error),
+          { variant: "error" },
+        ));
+        return;
+      }
       if (event.sessionArchive) {
         const { sessionId, archived } = event.sessionArchive;
         if (archived) store.archiveSession(sessionId);

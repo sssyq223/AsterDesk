@@ -13,7 +13,9 @@ use crate::transcripts::{self, CompactionRecord, MessageRecord, RevisionRecord};
 
 pub mod compaction_progress;
 mod provider_replay;
+pub(crate) mod rounds;
 mod task_snapshot;
+pub(crate) mod titles;
 
 pub const MODES: [&str; 3] = ["plan", "goal", "agent"];
 
@@ -321,13 +323,6 @@ pub struct SearchHit {
     pub role: String,
     pub snippet: String,
     pub created_at: String,
-}
-
-fn is_default_title(title: &str) -> bool {
-    matches!(
-        title.trim(),
-        "" | "New task" | "New chat" | "新建任务" | "新对话"
-    )
 }
 
 // ---- UiMessage ⇄ transcript record mapping -----------------------------------
@@ -1317,8 +1312,9 @@ pub(crate) fn insert_index_row(
 ) -> Result<()> {
     let mut stmt = conn.prepare_cached(
         "INSERT INTO messages (
-            id, session_id, turn_id, seq, role, tool_name, is_error, text, created_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            id, session_id, turn_id, seq, role, tool_name, is_error, text, created_at,
+            title_visible, user_round
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
     )?;
     stmt.execute(params![
         record.id,
@@ -1330,6 +1326,8 @@ pub(crate) fn insert_index_row(
         record.is_error,
         text,
         ts_to_ms(&record.created_at),
+        titles::visible_text(record),
+        rounds::is_user_round(record),
     ])?;
     Ok(())
 }
@@ -1540,30 +1538,6 @@ pub(crate) fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Sess
 
 // ---- sessions ---------------------------------------------------------------
 
-fn first_user_title(db: &Database, session_id: &str) -> Result<Option<String>> {
-    let mut stmt = db.conn().prepare_cached(
-        "SELECT text FROM messages
-         WHERE session_id = ?1 AND role = 'user' AND text IS NOT NULL
-         ORDER BY seq ASC LIMIT 1",
-    )?;
-    let content: Option<String> = stmt
-        .query_row(params![session_id], |row| row.get(0))
-        .optional()?;
-    Ok(content.and_then(|c| {
-        let t = c.trim().replace('\n', " ");
-        let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-        if t.is_empty() {
-            None
-        } else {
-            let mut out = t.chars().take(48).collect::<String>();
-            if t.chars().count() > 48 {
-                out.push('…');
-            }
-            Some(out)
-        }
-    }))
-}
-
 pub fn list_sessions(db: &Database) -> Result<Vec<SessionSummary>> {
     let sql = format!("{SUMMARY_SELECT} ORDER BY s.updated_at DESC");
     let mut stmt = db.conn().prepare_cached(&sql)?;
@@ -1571,13 +1545,7 @@ pub fn list_sessions(db: &Database) -> Result<Vec<SessionSummary>> {
     let mut out = Vec::new();
     for row in rows {
         let mut session = row?;
-        if is_default_title(&session.title) {
-            if let Some(title) = first_user_title(db, &session.id)? {
-                // Persist so Recents stays stable across restarts.
-                let _ = rename_session(db, &session.id, &title);
-                session.title = title;
-            }
-        }
+        titles::derive_on_list(db, &mut session)?;
         out.push(session);
     }
     Ok(out)
@@ -1705,6 +1673,15 @@ pub fn create_session_with_options(
     db: &Database,
     options: SessionCreateOptions,
 ) -> Result<SessionSummary> {
+    let default_title = options.title.is_none();
+    create_session_with_title_source(db, options, default_title)
+}
+
+pub(crate) fn create_session_with_title_source(
+    db: &Database,
+    options: SessionCreateOptions,
+    default_title: bool,
+) -> Result<SessionSummary> {
     let SessionCreateOptions {
         title,
         mode,
@@ -1738,8 +1715,8 @@ pub fn create_session_with_options(
         .prepare_cached(
             "INSERT INTO sessions (
                 id, title, project_id, provider_id, model_id, mode, thinking_level,
-                permission_mode, fast_mode, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?10, ?9, ?9)",
+                permission_mode, fast_mode, created_at, updated_at, title_source
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?10, ?9, ?9, ?11)",
         )?
         .execute(params![
             id,
@@ -1751,7 +1728,8 @@ pub fn create_session_with_options(
             thinking_level,
             permission_mode,
             now,
-            fast_mode
+            fast_mode,
+            if default_title { "default" } else { "manual" }
         ])?;
     Ok(SessionSummary {
         personal_assistant: false,
@@ -3227,7 +3205,7 @@ pub fn rename_session(db: &Database, id: &str, title: &str) -> Result<bool> {
     let title = normalize_session_title(title)?;
     let n = db
         .conn()
-        .prepare_cached("UPDATE sessions SET title = ?1 WHERE id = ?2")?
+        .prepare_cached("UPDATE sessions SET title = ?1, title_source = 'manual' WHERE id = ?2")?
         .execute(params![title, id])?;
     Ok(n > 0)
 }
@@ -3285,6 +3263,16 @@ pub fn append_message(
     message: &UiMessage,
     turn_id: Option<&str>,
 ) -> Result<()> {
+    append_message_with_receipt(db, session_id, message, turn_id).map(|_| ())
+}
+
+/// Return the canonical user message ID only after a new transcript and index write.
+pub fn append_message_with_receipt(
+    db: &Database,
+    session_id: &str,
+    message: &UiMessage,
+    turn_id: Option<&str>,
+) -> Result<Option<String>> {
     let message = crate::session_collaboration::prepare_append(db, session_id, message, turn_id)?;
     let session_created = ensure_session_for_append(db, session_id)?;
     let (mut record, text) = ui_to_record(&message);
@@ -3307,12 +3295,19 @@ pub fn append_message(
                 ));
             }
             db.conn().execute(
-                "UPDATE messages SET text = ?3, is_error = ?4 WHERE session_id = ?1 AND id = ?2",
-                params![session_id, record.id, text, record.is_error],
+                "UPDATE messages SET text = ?3, is_error = ?4, title_visible = ?5
+                 WHERE session_id = ?1 AND id = ?2",
+                params![
+                    session_id,
+                    record.id,
+                    text,
+                    record.is_error,
+                    titles::visible_text(&record)
+                ],
             )?;
         } else {
             task_snapshot::refresh(db, session_id, &message, &record.id)?;
-            return Ok(());
+            return Ok(None);
         }
     } else {
         if let Some(owner) = message_owner(db, &record.id)? {
@@ -3321,15 +3316,15 @@ pub fn append_message(
                 record.id = namespaced_message_id(session_id, &record.id);
                 if message_indexed(db, session_id, &record.id)? {
                     task_snapshot::refresh(db, session_id, &message, &record.id)?;
-                    return Ok(());
+                    return Ok(None);
                 }
                 // Old hosts wrote JSONL then failed UNIQUE. Replaying that
                 // leftover must not append a second remapped line (D444).
                 if transcript_contains_id(db, session_id, &original_id)? {
-                    return Ok(());
+                    return Ok(None);
                 }
             } else {
-                return Ok(());
+                return Ok(None);
             }
         }
         append_record(
@@ -3340,6 +3335,9 @@ pub fn append_message(
             text.as_deref(),
             turn_id,
         )?;
+        if record.role == "user" {
+            return Ok(Some(record.id));
+        }
     }
     if message.role == "assistant" && message.status.as_deref() == Some("streaming") {
         // Even an empty reservation needs a checkpoint so a crash can settle
@@ -3360,7 +3358,7 @@ pub fn append_message(
                 },
             )?;
         }
-        return Ok(());
+        return Ok(None);
     }
     // The final assistant row supersedes any checkpoint of the same message
     // (D299). A checkpoint for a different id belongs to a newer fragment and
@@ -3372,7 +3370,7 @@ pub fn append_message(
             }
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Whether the session's index already carries `message_id`.
@@ -3842,6 +3840,7 @@ fn drop_message_index_rows(
         )?;
     }
     tx.commit()?;
+    crate::session_artifacts::prune_after_rewrite(db, session_id);
     Ok(())
 }
 
@@ -3907,14 +3906,36 @@ pub fn smart_stop(db: &Database, session_id: &str, request: &SmartStopRequest) -
     Ok(())
 }
 pub fn replace_messages(db: &Database, session_id: &str, messages: &[UiMessage]) -> Result<()> {
+    rewrite_messages(db, session_id, messages, true)
+}
+
+/// A plugin supplies a whole new text history. Even a reused anchor id does
+/// not establish that the compacted prefix still describes that history.
+pub(crate) fn replace_plugin_history(
+    db: &Database,
+    session_id: &str,
+    messages: &[UiMessage],
+) -> Result<()> {
+    rewrite_messages(db, session_id, messages, false)
+}
+
+fn rewrite_messages(
+    db: &Database,
+    session_id: &str,
+    messages: &[UiMessage],
+    retain_checkpoints: bool,
+) -> Result<()> {
     let session_created = session_created_at(db, session_id)?;
     crate::session_collaboration::validate_replacement(db, session_id, messages)?;
     let (records, texts) = records_and_texts(messages);
-    let compactions: Vec<CompactionRecord> =
+    let compactions: Vec<CompactionRecord> = if retain_checkpoints {
         transcripts::read_compactions(db.data_dir(), session_id)?
             .into_iter()
             .filter(|record| compaction_valid_for_records(record, &records))
-            .collect();
+            .collect()
+    } else {
+        Vec::new()
+    };
     invalidate_transcript_layout(session_id);
     transcripts::write_transcript_with_compactions(
         db.data_dir(),
@@ -3923,11 +3944,6 @@ pub fn replace_messages(db: &Database, session_id: &str, messages: &[UiMessage])
         &records,
         &compactions,
     )?;
-    if compaction_progress::read(db, session_id)?
-        .is_some_and(|p| !records.iter().any(|r| r.id == p.through_message_id))
-    {
-        compaction_progress::clear(db, session_id)?;
-    }
     let conn = db.conn();
     // A rewrite reseats every index row, so the turn each surviving message was
     // produced in has to be carried across it. Dropping it here cost the whole
@@ -3948,6 +3964,12 @@ pub fn replace_messages(db: &Database, session_id: &str, messages: &[UiMessage])
         }
     }
     let tx = conn.unchecked_transaction()?;
+    if !retain_checkpoints
+        || compaction_progress::read(db, session_id)?
+            .is_some_and(|p| !records.iter().any(|r| r.id == p.through_message_id))
+    {
+        compaction_progress::clear(db, session_id)?;
+    }
     tx.prepare_cached("DELETE FROM messages WHERE session_id = ?1")?
         .execute(params![session_id])?;
     for (seq, record) in records.iter().enumerate() {
@@ -3963,6 +3985,7 @@ pub fn replace_messages(db: &Database, session_id: &str, messages: &[UiMessage])
     tx.prepare_cached("UPDATE sessions SET last_seq = ?1, updated_at = ?2 WHERE id = ?3")?
         .execute(params![records.len() as i64, now_ms(), session_id])?;
     tx.commit()?;
+    crate::session_artifacts::prune_after_rewrite(db, session_id);
     Ok(())
 }
 
@@ -4659,6 +4682,7 @@ pub fn activate_message_revision(
     tx.prepare_cached("UPDATE sessions SET last_seq = ?1, updated_at = ?2 WHERE id = ?3")?
         .execute(params![records.len() as i64, now_ms(), session_id])?;
     tx.commit()?;
+    crate::session_artifacts::prune_after_rewrite(db, session_id);
     Ok(combined)
 }
 

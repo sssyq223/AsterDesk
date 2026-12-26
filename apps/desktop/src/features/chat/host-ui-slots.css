@@ -51,3 +51,10 @@
 
 .composer-toolbar > .host-ui-slots[data-position="right"] { justify-self: end; }
 .composer-shell.is-compact .composer-toolbar > .host-ui-slots { display: none; }
+
+/* Keep the inline arrows in compact mode, where toolbar slots are hidden. */
+.composer-shell:not(.is-compact):has(.host-ui-slots [data-navigate="true"]) .composer-suggestion-controls:not([data-navigate]) {
+  display: none;
+}
+.host-ui-slots > .composer-suggestion-controls { flex: none; }
+.host-ui-slots .composer-suggestion-controls button:disabled { cursor: default; opacity: 0.5; }

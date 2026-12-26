@@ -65,6 +65,7 @@ import {
   type SessionRuntime,
 } from "../runtime/session-runtime";
 import type { StoreAccess } from "./types";
+import { refreshSessionTranscript } from "../runtime/plugin-session-refresh";
 import { switchWorkPanelSession } from "./work-panel-slice";
 
 export type SessionSliceDependencies = StoreAccess & {
@@ -124,6 +125,7 @@ export function createSessionSlice({
 }: SessionSliceDependencies): Pick<
   AppState,
   | "refreshSessions"
+  | "refreshSessionTranscript"
   | "restorePendingPlan"
   | "refreshPlanCheckpoints"
   | "prefetchSession"
@@ -281,6 +283,10 @@ export function createSessionSlice({
       }
     },
 
+    refreshSessionTranscript: (id) => refreshSessionTranscript(
+      { get, set, runtime, withoutRecordKey, rememberSessionCompactions }, id,
+    ),
+
     restorePendingPlan: async (sessionId) => {
       if (!sessionId) return "unavailable";
       const generation = runtime.nextPlanSyncGeneration(sessionId);
@@ -367,7 +373,7 @@ export function createSessionSlice({
     },
 
     prefetchSession: async (id) => {
-      if (!id || runtime.sessionTranscriptCache.has(id)) return;
+      if (!id || get().sessionDeletionStates?.[id] === "deleted" || runtime.sessionTranscriptCache.has(id)) return;
       const detail = await runtime.loadSessionDetail(id, {
         conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,
         contentLimit: 64 * 1024,
@@ -379,10 +385,14 @@ export function createSessionSlice({
       // the detail round-trip that follows it. Otherwise the reveal paints the
       // messages and the compaction rows drop in one frame later, pushing every
       // visible row up by their height.
-      rememberSessionCompactions(id, detail.session);
+      if (!detail.superseded) rememberSessionCompactions(id, detail.session);
     },
 
     selectSession: async (id, opts) => {
+      if (get().sessionDeletionStates?.[id] === "deleted") {
+        if (opts?.requireExisting) throw new Error(i18n.t("sessionCollaboration.sessionMissing"));
+        return;
+      }
       const intent = opts?.navigationIntent ?? runtime.beginNavigationIntent();
       const selection = runtime.beginSessionSelection(id, intent);
       const stateAtStart = get();
@@ -583,7 +593,7 @@ export function createSessionSlice({
           );
         } else {
           detail = await detailPromise;
-          if (!runtime.navigationIntentIsCurrent(intent)) return;
+          if (!runtime.navigationIntentIsCurrent(intent) || detail.superseded) return;
           if (!contextSource && detail.session?.id === id) {
             const loaded = detail.session;
             // Publish only list metadata: detail can contain base64 message bodies,

@@ -390,6 +390,17 @@ test("sessionRename / sessionDelete forward positional args", async () => {
   assert.deepEqual(client.calls[1].params, { sessionId: HOST_SESSION_ID });
 });
 
+test("conditional local titles never become unconditional remote renames", async () => {
+  const { backend, client } = makeBackend({ "session/rename": () => ({ ok: true }) });
+  for (const source of ["fallback", "generated"]) {
+    const result = await backend.invoke(IPC.invoke.sessionRename, [
+      REMOTE_SESSION_ID, "Generated", { source, expectedTitle: "Old" },
+    ]);
+    assert.deepEqual(result, { ok: false });
+  }
+  assert.equal(client.calls.length, 0);
+});
+
 test("toolResolvePermission decodes the encoded requestId back to the host approval id", async () => {
   const requestId = makeRemoteApprovalRequestId(REMOTE_SESSION_ID, "approval-77");
   const { backend, client } = makeBackend({

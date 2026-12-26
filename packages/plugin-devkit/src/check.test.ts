@@ -30,6 +30,34 @@ async function editManifest(
 }
 
 describe("check", () => {
+  it("checks panel launcher declarations before packaging", async () => {
+    const dir = join(await tempDir(), "trigger");
+    await scaffold({ dir, template: "panel-basic" });
+    const trigger = { id: "km", pattern: "\\d+\\s*km", flags: "iu", title: "Kilometres" };
+    await editManifest(dir, (m) => {
+      m.contributes = { launcherTriggers: [trigger] };
+    });
+    const valid = await check(dir);
+    expect(valid.ok).toBe(true);
+    expect(valid.manifest?.contributes?.launcherTriggers).toEqual([trigger]);
+
+    await editManifest(dir, (m) => {
+      m.contributes.launcherTriggers[0].pattern = "((a|aa))+";
+    });
+    expect((await check(dir)).errors).toContainEqual({
+      code: "manifest.invalid",
+      message: expect.stringContaining("launcherTriggers"),
+    });
+    await editManifest(dir, (m) => {
+      m.contributes.launcherTriggers = [trigger];
+      m.permissions = [];
+    });
+    expect((await check(dir)).errors).toContainEqual({
+      code: "manifest.invalid",
+      message: expect.stringContaining("ui.panel"),
+    });
+  });
+
   it("measures the package the way pack ships it: no dist/, no credential files", async () => {
     const dir = join(await tempDir(), "sized");
     await scaffold({ dir, template: "panel-basic" });
@@ -51,6 +79,58 @@ describe("check", () => {
     expect(skipped?.message).toContain("server.pem");
     expect(skipped?.message).toContain(".npmrc");
     expect(skipped?.message).not.toContain("dist/");
+  });
+
+  it("preserves a declared view scope and reports malformed scopes before packaging", async () => {
+    const dir = join(await tempDir(), "scoped-view");
+    await scaffold({ dir, template: "panel-basic" });
+    await writeFile(join(dir, "view.html"), "<html></html>");
+    const view = { id: "files", title: "Files", entry: "view.html", scope: "project" };
+    await editManifest(dir, (m) => {
+      m.permissions = [...(m.permissions ?? []), "ui.view"];
+      m.contributes = { views: [view] };
+    });
+    const valid = await check(dir);
+    expect(valid.ok).toBe(true);
+    expect(valid.manifest?.contributes?.views).toEqual([view]);
+
+    await editManifest(dir, (m) => {
+      m.contributes.views[0].scope = null;
+    });
+    const invalid = await check(dir);
+    expect(invalid.ok).toBe(false);
+    expect(invalid.errors).toContainEqual({
+      code: "manifest.invalid",
+      message: expect.stringContaining('view "files" scope'),
+    });
+  });
+
+  it("checks transcript selection opt-in under the existing ui.view permission", async () => {
+    const dir = join(await tempDir(), "selection-view");
+    await scaffold({ dir, template: "panel-basic" });
+    await writeFile(join(dir, "view.html"), "<html></html>");
+    const view = { id: "notes", title: "Notes", entry: "view.html", acceptsTranscriptSelection: true };
+    await editManifest(dir, (m) => {
+      m.contributes = { views: [view] };
+    });
+    expect((await check(dir)).errors).toContainEqual(expect.objectContaining({ code: "permission.views-missing" }));
+
+    await editManifest(dir, (m) => {
+      m.permissions = [...(m.permissions ?? []), "ui.view"];
+    });
+    const valid = await check(dir);
+    expect(valid.ok).toBe(true);
+    expect(valid.manifest?.contributes?.views).toStrictEqual([view]);
+
+    await editManifest(dir, (m) => {
+      m.contributes.views[0].acceptsTranscriptSelection = null;
+    });
+    const invalid = await check(dir);
+    expect(invalid.ok).toBe(false);
+    expect(invalid.errors).toContainEqual({
+      code: "manifest.invalid",
+      message: expect.stringContaining('view "notes" acceptsTranscriptSelection must be a boolean'),
+    });
   });
 
   it("warns when manifest.icon names a file that does not exist", async () => {
@@ -100,6 +180,69 @@ describe("check", () => {
       code: "manifest.invalid-id",
       message: expect.stringContaining("manifest.id"),
     });
+  });
+
+  it("flags project discovery separately from project creation", async () => {
+    const dir = join(await tempDir(), "projects");
+    await scaffold({ dir, template: "panel-basic" });
+    await editManifest(dir, m => { m.permissions = [...(m.permissions ?? []), "projects.read"]; });
+    const warnings = async (source: string) => {
+      await writeFile(join(dir, "main.js"), source);
+      return (await check(dir)).warnings.filter(w => w.message.includes("projects.read")).map(w => w.code);
+    };
+    expect(await warnings("pi.project.create({path: '/x'});")).toContain("permission.unused");
+    const used = await warnings("pi.projects.list();");
+    expect(used).toContain("permission.high-risk");
+    expect(used).not.toContain("permission.unused");
+  });
+  it("recognizes both auto-title methods independently of general rename", async () => {
+    const dir = join(await tempDir(), "auto-title");
+    await scaffold({ dir, template: "panel-basic" });
+    await editManifest(dir, m => { m.permissions = [...(m.permissions ?? []), "session.autoTitle"]; });
+    for (const method of ["getAutoTitleContext", "setAutoTitle", "rename"]) {
+      await writeFile(join(dir, "main.js"), `pi.session.${method}({});`);
+      const warnings = (await check(dir)).warnings.filter(w => w.message.includes("session.autoTitle"));
+      expect(warnings.some(w => w.code === "permission.high-risk")).toBe(true);
+      expect(warnings.some(w => w.code === "permission.unused")).toBe(method === "rename");
+    }
+  });
+  it("distinguishes artifact discovery from access to snapshot contents", async () => {
+    const dir = join(await tempDir(), "artifacts");
+    await scaffold({ dir, template: "panel-basic" });
+    const grants = ["session.artifacts.read", "session.artifacts.preview"];
+    await editManifest(dir, m => { m.permissions = [...(m.permissions ?? []), ...grants]; });
+    const unused = async (source: string) => {
+      await writeFile(join(dir, "main.js"), source);
+      const result = await check(dir);
+      expect(result.ok).toBe(true);
+      const risks = result.warnings.find(w => w.code === "permission.high-risk");
+      for (const grant of grants) expect(risks?.message).toContain(grant);
+      return grants.filter(grant => result.warnings.some(w =>
+        w.code === "permission.unused" && w.message.startsWith(`permission "${grant}"`)));
+    };
+    expect(await unused("pi.session.getActive();")).toEqual(grants);
+    expect(await unused('pi.events.on("session:artifactsChanged", refresh);')).toEqual([grants[1]]);
+    for (const method of ["list", "reveal", "preview", "saveAs"]) {
+      const warnings = await unused(`pi.session.artifacts?.${method}(input);`);
+      expect(warnings).toEqual(method === "list" || method === "reveal" ? [grants[1]] : []);
+    }
+  });
+  it("reports independent high-risk history grants and never mistakes getActive for history", async () => {
+    const dir = join(await tempDir(), "history");
+    await scaffold({ dir, template: "panel-basic" });
+    const grants = ["session.read.history", "session.update.all", "session.delete.all"];
+    await editManifest(dir, (m) => {
+      m.permissions = [...(m.permissions ?? []), ...grants];
+    });
+    await writeFile(join(dir, "main.js"), "pi.session.getActive(); pi.session.appendMessage(); pi.session.truncateFrom();");
+    const result = await check(dir);
+    expect(result.ok).toBe(true);
+    const risks = result.warnings.find((w) => w.code === "permission.high-risk");
+    for (const grant of grants) expect(risks?.message).toContain(grant);
+    const unused = result.warnings.filter((w) => w.code === "permission.unused").map((w) => w.message).join(" ");
+    expect(unused).toContain("session.read.history");
+    expect(unused).not.toContain("session.update.all");
+    expect(unused).not.toContain("session.delete.all");
   });
 
   it("treats background audio and websocket access as high risk", () => {

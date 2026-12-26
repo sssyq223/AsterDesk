@@ -1,4 +1,8 @@
 use super::manifest::{validate_plugin_id, StorageIdentity};
+use super::permissions::{
+    requires_explicit_grant, PROJECTS_READ, SESSION_ARTIFACTS_PREVIEW, SESSION_ARTIFACTS_READ,
+    SESSION_AUTO_TITLE,
+};
 use super::*;
 use std::collections::BTreeSet;
 
@@ -47,6 +51,23 @@ fn bundled_plugin_paths(dirs: &[PathBuf]) -> Option<Vec<PathBuf>> {
     // subsequent launches, independent of directory iteration order.
     entries.sort();
     Some(entries)
+}
+
+// Legacy hosts persisted unknown permission strings from unreviewed manifests.
+// Keep separate consent markers in the registry only, off the public RPC row.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RegistryRow<T> {
+    #[serde(flatten)]
+    plugin: T,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    projects_read_approved: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    session_auto_title_approved: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    session_artifacts_read_approved: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    session_artifacts_preview_approved: bool,
 }
 
 pub struct PluginManager {
@@ -191,7 +212,19 @@ impl PluginManager {
                         "disabled".into()
                     },
                     error_message: None,
-                    permissions: manifest.permissions.clone(),
+                    // Shipping a declaration is not a user grant. Carry forward
+                    // only permissions already granted to this bundled plugin.
+                    permissions: manifest
+                        .permissions
+                        .iter()
+                        .filter(|p| {
+                            !requires_explicit_grant(p)
+                                || previous.is_some_and(|old| {
+                                    old.source == "builtin" && old.permissions.contains(p)
+                                })
+                        })
+                        .cloned()
+                        .collect(),
                     path: Some(path.to_string_lossy().to_string()),
                     capabilities: derive_capabilities(&manifest),
                     description: manifest.description.clone(),
@@ -360,7 +393,20 @@ impl PluginManager {
             return Ok(());
         }
         let raw = fs::read_to_string(path)?;
-        self.runtime = serde_json::from_str(&raw).unwrap_or_default();
+        let rows: Vec<RegistryRow<PluginSummary>> = serde_json::from_str(&raw).unwrap_or_default();
+        self.runtime = rows
+            .into_iter()
+            .map(|mut row| {
+                row.plugin.permissions.retain(|p| match p.as_str() {
+                    PROJECTS_READ => row.projects_read_approved,
+                    SESSION_AUTO_TITLE => row.session_auto_title_approved,
+                    SESSION_ARTIFACTS_READ => row.session_artifacts_read_approved,
+                    SESSION_ARTIFACTS_PREVIEW => row.session_artifacts_preview_approved,
+                    _ => true,
+                });
+                row.plugin
+            })
+            .collect();
         for plugin in &mut self.runtime {
             let Some(plugin_path) = plugin.path.as_deref() else {
                 continue;
@@ -383,7 +429,27 @@ impl PluginManager {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::write(path, serde_json::to_string_pretty(&self.runtime)?)?;
+        let rows: Vec<_> = self
+            .runtime
+            .iter()
+            .map(|plugin| RegistryRow {
+                plugin,
+                projects_read_approved: plugin.permissions.iter().any(|p| p == PROJECTS_READ),
+                session_auto_title_approved: plugin
+                    .permissions
+                    .iter()
+                    .any(|p| p == SESSION_AUTO_TITLE),
+                session_artifacts_read_approved: plugin
+                    .permissions
+                    .iter()
+                    .any(|p| p == SESSION_ARTIFACTS_READ),
+                session_artifacts_preview_approved: plugin
+                    .permissions
+                    .iter()
+                    .any(|p| p == SESSION_ARTIFACTS_PREVIEW),
+            })
+            .collect();
+        fs::write(path, serde_json::to_string_pretty(&rows)?)?;
         Ok(())
     }
 
@@ -398,17 +464,33 @@ impl PluginManager {
         Ok(response)
     }
 
+    #[cfg(test)]
     pub fn load_dev(&mut self, plugin_path: &str) -> Result<PluginSummary> {
+        self.load_dev_with_grants(plugin_path, None)
+    }
+
+    pub fn load_dev_with_grants(
+        &mut self,
+        plugin_path: &str,
+        granted: Option<&[String]>,
+    ) -> Result<PluginSummary> {
         let path = PathBuf::from(plugin_path);
         let manifest = Self::read_manifest(&path)?;
         self.ensure_plugin_identity_available(&manifest.id)?;
+        for permission in &manifest.permissions {
+            if requires_explicit_grant(permission)
+                && !granted.is_some_and(|g| g.contains(permission))
+            {
+                bail!("PLUGIN_PERMISSION_DENIED: missing grant for {permission}");
+            }
+        }
         let now = Utc::now().to_rfc3339();
         let summary = PluginSummary {
             id: manifest.id.clone(),
             name: manifest.name.clone(),
             version: manifest.version.clone(),
             enabled: true,
-            scope: ActivationScope::default(),
+            scope: self.get(&manifest.id).map(|p| p.scope).unwrap_or_default(),
             source: "dev".into(),
             bundled: false,
             status: "ready".into(),

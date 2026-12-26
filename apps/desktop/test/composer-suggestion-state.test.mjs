@@ -40,6 +40,7 @@ function makeHandle({
         draftKey: this.state.sessionId || "home",
         sessionId: this.state.sessionId,
         text: this.state.text,
+        pasting: this.state.pasting,
         references: this.state.references,
       };
     },
@@ -72,6 +73,104 @@ function offer(overrides = {}) {
     ...overrides,
   };
 }
+
+const probe = (requestId, overrides = {}) => ({
+  requestId, pluginId: "demo.suggestion", sessionId: SESSION, turnId: TURN, ...overrides,
+});
+const group = (probeId, overrides = {}) => offer({
+  probeId, text: "First", candidates: ["First", "Second", "Third"], ...overrides,
+});
+
+test("a plugin refreshing its target cannot evict another plugin's live probe", () => {
+  const bridge = new ComposerSuggestionBridge();
+  const release = bridge.register(makeHandle());
+  try {
+    bridge.probe(probe("first", { pluginId: "first" }));
+    for (let i = 0; i < 64; i++) bridge.probe(probe(String(i)));
+    assert.equal(bridge.offer(group("first", { pluginId: "first" })).shown, true);
+  } finally {
+    release();
+  }
+});
+
+test("bounded probes coexist, respect clear filters and never replace the displayed line", () => {
+  const bridge = new ComposerSuggestionBridge();
+  assert.equal(bridge.probe(probe("none")).shown, false);
+  const handle = makeHandle();
+  bridge.register(handle);
+  bridge.offer(offer());
+  const current = bridge.get();
+  assert.equal(bridge.probe(probe("wrong", { sessionId: "other" })).reason, "session-not-visible");
+  for (let i = 0; i < 100; i++) assert.equal(bridge.probe(probe(String(i))).shown, true);
+  assert.equal(bridge.offer(group("0")).shown, false);
+  assert.equal(bridge.probe(probe("other", { pluginId: "other" })).shown, true);
+  bridge.clear({ pluginId: "other" });
+  assert.equal(bridge.offer(group("other", { pluginId: "other" })).shown, false);
+  assert.equal(bridge.get(), current);
+  assert.equal(bridge.offer(group("99")).shown, true);
+  assert.equal(bridge.offer(group("98")).shown, false, "a successful offer invalidates older probes");
+  assert.equal(bridge.offer(group("99")).shown, false, "no replay");
+  assert.equal(bridge.get().text, "First");
+  bridge.dismiss();
+});
+
+test("candidate groups require one matching probe, a finite lifetime and one to three valid lines", () => {
+  const bridge = new ComposerSuggestionBridge();
+  bridge.register(makeHandle());
+  assert.equal(bridge.offer(group(undefined)).shown, false);
+  for (const invalid of [{ pluginId: "other" }, { sessionId: "other" }, { turnId: "other" },
+    { turnId: undefined }, { candidates: undefined }, { candidates: [] }, { candidates: ["Other"] },
+    { candidates: ["First", " "] }, { candidates: ["First", "2", "3", "4"] }, { expiresAt: null },
+    { expiresAt: Date.now() - 1 }]) {
+    assert.equal(bridge.probe(probe("p")).shown, true);
+    assert.equal(bridge.offer(group("p", invalid)).shown, false);
+    assert.equal(bridge.offer(group("p")).shown, false, "a failed offer consumes its probe");
+  }
+  assert.equal(bridge.get(), null);
+});
+
+test("edits, attachments, paste, ownership changes and user actions invalidate a pending probe", () => {
+  const bridge = new ComposerSuggestionBridge();
+  const handle = makeHandle();
+  let unregister = bridge.register(handle);
+  for (const change of [{ text: "x" }, { references: [{ kind: "image" }] }, { pasting: true }]) {
+    assert.equal(bridge.probe(probe("p")).shown, true);
+    Object.assign(handle.state, change);
+    bridge.publish(handle);
+    assert.equal(bridge.probe(probe("blocked")).reason, "draft-not-empty");
+    Object.assign(handle.state, { text: "", references: [], pasting: false });
+    bridge.publish(handle);
+    assert.equal(bridge.offer(group("p")).shown, false);
+  }
+  for (const invalidate of [() => bridge.clear({ sessionId: SESSION }), () => bridge.offer(offer()),
+    () => bridge.dismiss(), () => bridge.accept(), () => { unregister(); unregister = bridge.register(handle); }]) {
+    bridge.offer(offer());
+    assert.equal(bridge.probe(probe("p")).shown, true);
+    invalidate();
+    handle.state.text = "";
+    assert.equal(bridge.offer(group("p")).shown, false);
+  }
+  unregister();
+});
+
+test("cycling preserves the initial deadline and a last-moment attachment blocks group acceptance", t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
+  const bridge = new ComposerSuggestionBridge();
+  const handle = makeHandle();
+  bridge.register(handle);
+  bridge.probe(probe("p"));
+  bridge.offer(group("p", { expiresAt: 1020 }));
+  t.mock.timers.tick(15);
+  assert.equal(bridge.cycle(-1), true);
+  assert.equal(bridge.get().text, "Third");
+  t.mock.timers.tick(5);
+  assert.equal(bridge.get(), null);
+  bridge.probe(probe("q"));
+  assert.equal(bridge.offer(group("q", { candidates: ["First", "Second"] })).shown, true);
+  handle.state.references = [{ kind: "image" }];
+  assert.equal(bridge.accept(), false);
+  assert.equal(handle.state.text, "");
+});
 
 test("an offer shows only in the empty draft of the session it names", () => {
   const bridge = new ComposerSuggestionBridge();
@@ -402,6 +501,70 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
       check(reports.at(-1)?.modelKey === "demo/group/model", "active model key");
       check(offer().shown && line() === "Continue" && !readEditorValue(editor), "placeholder only");
       check(!document.querySelector(".composer-suggestion-hint"), "no visible keyboard hint");
+      const probe = requestId => slot.probe({ requestId, sessionId: "a", pluginId: "demo", turnId: "t" }).shown;
+      const group = (probeId, candidates = ["One", "Two", "Three"]) => flushSync(() => slot.offer({
+        probeId, sessionId: "a", pluginId: "demo", turnId: "t", candidates, text: candidates[0], expiresAt: Date.now() + 60000,
+      })).shown;
+      const controls = () => document.querySelector(".composer-suggestion-controls");
+      check(press("ArrowUp") && !controls(), "single suggestion leaves history alone");
+      check(probe("start") && line() === "Continue" && group("start"), "probe does not displace current line");
+      check(line() === "One" && controls().textContent === "1/3", "first candidate");
+      press("ArrowDown", { isComposing: true });
+      press("ArrowUp", { shiftKey: true });
+      Object.assign(ac, { open: true, hasItems: true, items: [1, 2], highlight: 0, setHighlight(i) { this.highlight = i; } });
+      press("ArrowDown"); press("Escape");
+      check(ac.highlight === 1 && line() === "One", "IME, selection and autocomplete keep priority");
+      check(!press("ArrowUp") && line() === "Three" && !press("ArrowDown") && line() === "One", "wrap both ways");
+      const click = key => flushSync(() => controls().querySelector('[aria-keyshortcuts="' + key + '"]').click());
+      editor.blur();
+      click("ArrowUp");
+      check(line() === "Three" && document.activeElement === editor, "previous button returns focus for Tab");
+      click("ArrowDown"); click("ArrowDown");
+      check(line() === "Two" && !readEditorValue(editor) && !sends && controls().textContent === "2/3", "cycle without writing");
+      press("Tab");
+      check(!controls() && !line() && readEditorValue(editor) === "Two" && editorSelectionRange(editor).start === 3 &&
+        document.activeElement === editor && !sends, "Tab accepts only the selected candidate");
+      flushSync(() => draft.applyEditorDraft("", [], 0));
+      check(probe("single") && group("single", ["Solo"]) && !controls() && press("ArrowDown"), "one candidate leaves history alone");
+      press("Escape");
+      check(!line() && !readEditorValue(editor) && !sends, "Escape discards candidate");
+      check(probe("edit"), "empty before edit");
+      flushSync(() => { draft.applyEditorDraft("x", [], 1); draft.applyEditorDraft("", [], 0); });
+      check(!group("edit"), "batched edit and erase still invalidate the probe");
+      check(probe("paste"), "empty before paste");
+      flushSync(() => editor.dispatchEvent(new ClipboardEvent("paste", { bubbles: true })));
+      check(!group("paste"), "cancelled paste invalidates the probe");
+      check(probe("ime"), "empty before IME");
+      flushSync(() => draft.setComposing(true));
+      check(!probe("blocked"), "IME blocks probing");
+      flushSync(() => draft.setComposing(false));
+      check(!group("ime"), "cancelled IME invalidates the probe");
+      check(probe("visible") && group("visible") && probe("away"), "visible owner");
+      show("b"); show("a");
+      check(!line() && !group("away"), "switch away and back drops both group and probe");
+      const retained = { sessionId: "a", pluginId: "demo", turnId: "t", retainForSession: true };
+      const target = requestId => slot.probe({ ...retained, requestId }).shown;
+      const deliver = probeId => flushSync(() => slot.offer({ ...retained, probeId, requestId: "group-" + probeId,
+        candidates: ["First", "Second"], text: "First", expiresAt: Date.now() + 60000 }));
+      check(target("late"), "empty draft issues a retained target");
+      show("b"); type("other draft");
+      check(deliver("late").retained && !line() && readEditorValue(editor) === "other draft", "inactive delivery leaves draft alone");
+      show("a");
+      check(line() === "First" && !readEditorValue(editor), "restore against incoming editor, not departing draft");
+      press("ArrowDown"); show("b"); type(""); show("a");
+      check(line() === "Second", "other editor's changes preserve the selected candidate");
+      press("Tab");
+      check(!line() && readEditorValue(editor) === "Second" && !sends, "consume restored candidate into draft only");
+      type(""); show("b"); show("a");
+      check(!line() && target("erased"), "acceptance is final");
+      flushSync(() => { draft.applyEditorDraft("x", [], 1); draft.applyEditorDraft("", [], 0); });
+      show("b");
+      check(!deliver("erased").retained, "batched edit and erase invalidates even after switching away");
+      show("a");
+      check(target("clear") && deliver("clear").shown, "install before inactive clear");
+      show("b"); flushSync(() => draft.clearDraftForKey("a")); show("a");
+      check(!line(), "inactive clear invalidates the retained group");
+      editor.focus();
       const stage = document.querySelector(".composer-input-stage");
       const wrap = document.querySelector(".composer-input-wrap");
       const longText = "那到底问题出在哪？是 anima-base-v1.0 这个模型文件损坏了，还是加载器与显存的设置不匹配？请分别说明检查步骤和解决方法。".repeat(2);

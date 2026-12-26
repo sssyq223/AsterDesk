@@ -76,6 +76,9 @@ export type SessionRuntime = {
     window?: SessionHistoryWindow,
   ) => void;
   syncTranscriptProjection: (state: AppState, previous: AppState) => void;
+  /** Revoke reads and snapshots predating an authoritative transcript change. */
+  invalidateSessionTranscript: (id: string) => () => boolean;
+  forgetDeletedSession: (id: string) => void;
   /** Permanently retire an assistant identity for this renderer lifetime. */
   forgetRetiredAssistant: (id: string) => void;
   loadSessionDetail: (
@@ -144,11 +147,15 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
   const planSyncGenerations = new Map<string, number>();
   // Workspace alignment can remain queued after transcript loading settles.
   // Retain the navigation kind independently of the pending/loading indicator.
-  let sessionSelectionIntent: number | null = null;
+  let lastSessionSelection: SessionSelection | null = null;
 
-  function forgetRetiredAssistant(id: string): void {
-    retiredAssistantIds.add(id);
-    sessionReadGenerations.set(id, (sessionReadGenerations.get(id) ?? 0) + 1);
+  // A switch can try to save the visible frame while its replacement is pending.
+  const obsoleteFrames = new WeakMap<UiMessage[], string>();
+  function invalidateSessionTranscript(id: string): () => boolean {
+    const generation = (sessionReadGenerations.get(id) ?? 0) + 1;
+    sessionReadGenerations.set(id, generation);
+    const state = get();
+    if (state.activeSessionId === id) obsoleteFrames.set(state.messages, id);
     displayedDetailRequests.delete(id);
     for (const key of sessionDetailLoads.keys()) {
       if (JSON.parse(key)[0] === id) sessionDetailLoads.delete(key);
@@ -156,6 +163,12 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
     sessionTranscriptCache.delete(id);
     sessionHistoryCache.delete(id);
     liveSessionTranscripts.delete(id);
+    return () => sessionReadGenerations.get(id) === generation;
+  }
+
+  function forgetRetiredAssistant(id: string): void {
+    retiredAssistantIds.add(id);
+    invalidateSessionTranscript(id);
   }
 
   function cacheSessionTranscript(
@@ -163,7 +176,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
     messages: UiMessage[],
     window?: SessionHistoryWindow,
   ): void {
-    if (retiredAssistantIds.has(id)) return;
+    if (retiredAssistantIds.has(id) || obsoleteFrames.get(messages) === id) return;
     const normalized = dedupeSessionMessages(messages);
     const previousWindow = sessionHistoryCache.get(id);
     const previousMessages = sessionTranscriptCache.get(id);
@@ -233,8 +246,9 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
       : sessionTranscriptCache.get(id) ?? atStart.retainedTranscripts?.[id] ?? [];
     const request = api.getSession(id, options).then((detail) => {
       // A forgotten prefetch must not publish its result or revive a retired cache.
-      if (retiredAssistantIds.has(id) || (sessionReadGenerations.get(id) ?? 0) !== generation ||
-          sessionDetailLoads.get(requestKey) !== request) return { session: null };
+      if (retiredAssistantIds.has(id)) return { session: null };
+      if ((sessionReadGenerations.get(id) ?? 0) !== generation ||
+          sessionDetailLoads.get(requestKey) !== request) return { session: null, superseded: true };
       if (detail.session && options?.messageBefore === undefined && displayedDetailRequests.get(id) === requestKey) {
         const state = get();
         const current = state.activeSessionId === id ? state.messages
@@ -529,6 +543,19 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
     liveSessionTranscripts,
     sessionHistoryCache,
     syncTranscriptProjection,
+    invalidateSessionTranscript,
+    forgetDeletedSession: (id) => {
+      // Workspace alignment may still be awaiting the host after selection settles.
+      // Only revoke the deleted session's intent, never a newer navigation.
+      if (lastSessionSelection?.id === id && navigationIntents.isCurrent(lastSessionSelection.intent)) {
+        navigationIntents.begin();
+      }
+      invalidateSessionTranscript(id);
+      planSyncGenerations.delete(id);
+      optimisticUserMessageIdsBySession.delete(id);
+      submittedComposerDrafts.get(id)?.resolveAbort?.(false);
+      submittedComposerDrafts.delete(id);
+    },
     forgetRetiredAssistant,
     submittedComposerDrafts,
     pendingSessionConfigurations,
@@ -572,7 +599,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
     beginSessionSelection: (id, intent) => {
       const selection = { id, intent };
       pendingSessionSelection = selection;
-      sessionSelectionIntent = intent;
+      lastSessionSelection = selection;
       return selection;
     },
     isCurrentSessionSelection: (selection) =>
@@ -583,7 +610,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
       if (pendingSessionSelection === selection) pendingSessionSelection = null;
     },
     isSessionSelectionForIntent: (intent) =>
-      sessionSelectionIntent === intent && navigationIntents.isCurrent(intent),
+      lastSessionSelection?.intent === intent && navigationIntents.isCurrent(intent),
     recordToolStart,
     getToolStart: (toolCallId) => toolStartsByCallId.get(toolCallId),
     removeToolStart: (toolCallId) => toolStartsByCallId.delete(toolCallId),

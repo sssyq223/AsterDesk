@@ -293,6 +293,8 @@ export function createRemoteBackend(options: RemoteBackendOptions): RemoteBacken
         return { session: detail };
       }
       case IPC.invoke.sessionRename: {
+        // RACP rename has no title-source or expected-title guard.
+        if (args[2] !== undefined) return { ok: false };
         const title = args[1] as string;
         await client.request("session/rename", { sessionId: hostIdFor(args), title });
         return { ok: true };
