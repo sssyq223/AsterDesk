@@ -603,6 +603,12 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
 
 ### E2E-BrowserREPL-mouse: isolated Chromium pointer gestures
 
+- Discovery previews retain multi-step and coordinate-mouse selection hints after
+  truncation. With REPL available, routing guidance recommends proactive ToolSearch
+  discovery for stateful workflows while keeping single-step browsing on Browser.
+  Without REPL, no unavailable capability is recommended. Validate the real runtime
+  prompt, ToolSearch activation and subsequent retained-state browser calls.
+
 - Run `node apps/desktop/test/browser-repl-mouse.electron.mjs` from the workspace
   root with Electron installed. Use a temporary profile and two sandboxed
   offscreen local pages so live cursor frames are captured without showing a

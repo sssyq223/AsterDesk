@@ -25,6 +25,18 @@ function compile(source) {
 
 // Execute the actual host API handlers and actual service wiring, rather than a
 // duplicated forwarding implementation or a regex assertion on source text.
+test('Browser discovery preview routes multi-step work to BrowserREPL without replacing single actions', async () => {
+  const defs=[];
+  const source=readFileSync(new URL('../resources/plugins/pi.browser/main.js',import.meta.url),'utf8');
+  const load=new Function('pi',source.replaceAll('export async function','async function')+';return onLoad;');
+  await load({agent:{registerTool:def=>defs.push(def)}})();
+  const description=defs.find(def=>def.name==='Browser').description;
+  assert.match(description.slice(0,180),/ToolSearch/);
+  assert.match(description.slice(0,180),/BrowserREPL/);
+  assert.match(description,/single-step/);
+  assert.match(description,/tab\.mouse/);
+});
+
 test('every browser handler forwards trusted async tool context through production service wiring', async () => {
   const runtime = parse('electron/main/plugin-runtime.ts');
   const cls = runtime.statements.find(n => ts.isClassDeclaration(n) && n.name?.text === 'PluginRuntime');

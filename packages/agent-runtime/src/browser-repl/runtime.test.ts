@@ -53,6 +53,10 @@ describe("BrowserREPL real runtime and worker user path", () => {
     const f = fixture();
     expect(f.agent.state.tools.map(tool => tool.name)).not.toContain(BROWSER_REPL_TOOL_NAME);
     expect(f.agent.state.systemPrompt).toContain(BROWSER_REPL_TOOL_NAME);
+    const catalogLine = f.agent.state.systemPrompt.split("\n").find(line => line.startsWith("- BrowserREPL:"));
+    expect(catalogLine).toContain("multi-step");
+    expect(catalogLine).toContain("coordinate mouse");
+    expect(f.agent.state.systemPrompt).toContain("tab.mouse");
     const steps = [
       { name: "ToolSearch", args: { query: BROWSER_REPL_TOOL_NAME } },
       { name: BROWSER_REPL_TOOL_NAME, args: { code: 'const page = tab; let n = 0; function read(){ n++; return page.snapshot(); } const first = await read(); if (first.ready) { for (const value of ["one", "two"]) await page.fill({uid:first.uid,text:value}); } text(n);' } },
