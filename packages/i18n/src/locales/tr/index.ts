@@ -738,6 +738,7 @@ export const tr = {
     toolListing: "Listeleniyor",
     toolSearching: "Aranıyor",
     toolWriting: "Yazılıyor",
+    toolWritingFile: "{{file}} yazılıyor",
     toolEditing: "Düzenleniyor",
     toolRunning: "Çalışıyor",
     toolFetching: "Alınıyor",

@@ -66,24 +66,31 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
  const before = useAppStore.getState();
  send(progress);
  const writeHeader = row().querySelector('.tool-row-header');
- const label = writeHeader.querySelector('.tool-row-summary');
+ const label = writeHeader.querySelector('.tool-row-name');
  const count = writeHeader.querySelector('.write-progress-total');
- check(label.textContent.includes('aaa') && count.textContent.includes('已生成 99 行') && writeHeader.scrollWidth <= writeHeader.clientWidth + 1, 'long path stays bounded beside live count');
+ const digits = () => Array.from(row().querySelectorAll('.write-progress-count .odo-slot')).map(slot => {
+   const match = /translateY\((-?[\d.]+)em\)/.exec(slot.querySelector('.odo-strip').style.transform);
+   return String(Math.round(-(match ? parseFloat(match[1]) : 0) / 1.3) % 10);
+ }).join('');
+ check(label.textContent.startsWith('正在写入') && label.textContent.includes('aaa') && label.textContent.endsWith(' 文件'), 'live write label names the file in the tool summary row');
+ check(!writeHeader.querySelector('.tool-row-summary') && !writeHeader.querySelector('.tool-spinner'), 'live write row hides the long path and the spinner');
+ check(count.textContent.startsWith('已生成') && count.textContent.trim().endsWith('行') && digits() === '99', 'live count renders the current generated lines');
  check(getComputedStyle(label).fontSize === getComputedStyle(count).fontSize && getComputedStyle(label).fontFamily === getComputedStyle(count).fontFamily, 'counter inherits the tool summary font');
- check(writeHeader.getBoundingClientRect().right - count.getBoundingClientRect().right < 12 && label.getBoundingClientRect().right <= count.getBoundingClientRect().left, 'counter occupies the right edge of the tool header');
+ check(getComputedStyle(count).fontWeight === '400', 'counter keeps the normal weight');
+ check(writeHeader.scrollWidth <= writeHeader.clientWidth + 1 && writeHeader.getBoundingClientRect().right - count.getBoundingClientRect().right < 12 && label.getBoundingClientRect().right <= count.getBoundingClientRect().left, 'long filename stays bounded beside the counter at the right edge');
  send({...progress,lines:100});
- const digit = row().querySelector('.write-progress-digit');
- check(useAppStore.getState() === before && label === row().querySelector('.tool-row-summary'), 'tick preserves store and file label');
- check(digit.textContent === '100' && digit.dataset.previous === '99' && getComputedStyle(digit).animationName === (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'none' : 'write-progress-roll'), 'counter rolls across digit widths unless motion is reduced');
+ await tick();
+ check(useAppStore.getState() === before && label === row().querySelector('.tool-row-name'), 'tick preserves store and file label');
+ check(digits() === '100' && row().querySelector('.write-progress-count').classList.contains('is-bright'), 'count rolls per digit and brightens after a change');
  preview('other'); check(!row().textContent, 'different session has no preview');
- preview('fixture'); check(row().textContent.includes('100'), 'returning restores current count');
+ preview('fixture'); check(digits() === '100', 'returning restores current count');
  send({type:'message_end',message:{...assistant,status:'complete'}});
  send({...progress,lines:101});
- check(row().querySelector('.write-progress-digit')?.textContent === '100', 'message completion freezes the last count');
+ check(digits() === '100', 'message completion freezes the last count');
  const running = {...base,toolName:'Write',toolCallId:'write1',toolStatus:'running',status:'streaming',toolArgs:{path}};
  send({type:'tool_start',toolName:'Write',toolCallId:'write1',args:{path}});
  preview('fixture',running);
- check(row().querySelectorAll('.tool-row-header').length === 1 && row().querySelector('.write-progress-digit')?.textContent === '100', 'execution takes over the count without a duplicate row');
+ check(row().querySelectorAll('.tool-row-header').length === 1 && row().querySelectorAll('.write-progress-total').length === 1 && digits() === '100', 'execution takes over the count without a duplicate row');
  const result = {details:{changeStats:{additions:3,deletions:2}}};
  send({type:'tool_end',toolName:'Write',toolCallId:'write1',result,isError:false});
  preview('fixture',{...running,status:'complete',toolStatus:'success',toolResult:result});
@@ -209,7 +216,7 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
     assert.ok(raw, "browser fixture did not complete");
     const result = JSON.parse(raw.replaceAll("&quot;", '"').replaceAll("&amp;", "&").replaceAll("&gt;", ">").replaceAll("&lt;", "<"));
     assert.equal(result.error, undefined, JSON.stringify(result));
-    assert.equal(result.checks.length, 52);
+    assert.equal(result.checks.length, 55);
   } finally {
     rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   }

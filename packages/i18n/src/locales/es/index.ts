@@ -729,6 +729,7 @@ export const es = {
     "toolListing": "Listado",
     "toolSearching": "Búsqueda",
     "toolWriting": "Escritura",
+    "toolWritingFile": "Escribiendo {{file}}",
     "toolEditing": "Edición",
     "toolRunning": "Ejecución",
     "toolFetching": "Obtención",

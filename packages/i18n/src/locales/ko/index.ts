@@ -738,6 +738,7 @@ export const ko = {
     toolListing: "목록 확인 중",
     toolSearching: "검색 중",
     toolWriting: "작성 중",
+    toolWritingFile: "{{file}} 쓰는 중",
     toolEditing: "편집 중",
     toolRunning: "실행 중",
     toolFetching: "가져오는 중",

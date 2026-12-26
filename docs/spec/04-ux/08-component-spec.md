@@ -995,11 +995,15 @@ reading surface of the workstation.
 
 ### Turn process and thinking display
 
-While Desktop receives write arguments, show the generated-line counter at
-the right edge of the collapsed tool header in the summary font, never on a
-separate line. Keep the file name when available. Only the number rolls upward
-(150 ms), with no animation under reduced motion. Never render partial source
-or compute a diff during generation. Freeze the count on successful message
+While Desktop receives write arguments, the running write row names the file in
+its collapsed summary header (`正在写入 <file> 文件`) and shows the
+generated-line counter at the right edge in the normal-weight summary font,
+never on a separate line. Each digit rolls upward in its own strip (280 ms); a
+finished roll only brightens the digits, which settle back to the secondary
+ink. The row keeps its usual running text sweep as the only ambient effect: no
+spinner and no extra sweep. The full path stays in the row tooltip. With
+reduced motion the strips snap without rolling. Never render partial source or
+compute a diff during generation. Freeze the count on successful message
 completion and hand it to the matching execution row by tool call ID without
 duplicating the row. Clear progress on retry, cancellation or tool completion;
 only a successful tool result supplies actual additions/deletions.

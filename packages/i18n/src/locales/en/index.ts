@@ -909,6 +909,7 @@ export const en = {
     toolListing: "Listing",
     toolSearching: "Searching",
     toolWriting: "Writing",
+    toolWritingFile: "Writing {{file}}",
     toolEditing: "Editing",
     toolRunning: "Running",
     toolFetching: "Fetching",

@@ -903,6 +903,7 @@ export const zhCN = {
     toolListing: "正在列出文件",
     toolSearching: "正在搜索内容",
     toolWriting: "正在写入文件",
+    toolWritingFile: "正在写入 {{file}} 文件",
     toolEditing: "正在编辑文件",
     toolRunning: "正在运行命令",
     toolFetching: "正在获取",

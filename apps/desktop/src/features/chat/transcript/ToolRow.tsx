@@ -22,6 +22,7 @@ import { useOpenPreviewTarget } from "../../../hooks/use-preview-target";
 import { useToolMessageDetail } from "../../../hooks/use-tool-message-detail";
 import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
 import { WriteProgress } from "./WriteProgress";
+import { fileNameOf } from "../../../lib/file-kind";
 import { useFollowScroll } from "../../../hooks/use-follow-scroll";
 import { getToolPreviewTarget } from "../../../lib/chat-links";
 import {
@@ -347,6 +348,7 @@ export const ToolRow = memo(function ToolRow({
       ? `${browserTarget} · ${browserSite}`
       : browserTarget
     : browserSite;
+  const liveWriteLabel = liveWrite && argSummary ? t("chat.toolWritingFile", { file: fileNameOf(argSummary) }) : "";
   const summary = browserTitle ? "" : memoryDisplay ? memoryDisplay.summary : lifecycle
     ? rosterSummary
     : browserAction
@@ -539,9 +541,9 @@ export const ToolRow = memo(function ToolRow({
               {memoryDisplay ? <Fingerprint size={15} aria-hidden /> : <ToolActionIcon tool={message} />}
             </span>
             <span
-              className={`tool-row-name${browserTitle ? " has-purpose" : ""} ${status === "running" && action !== "run" ? "running" : ""}`}
+              className={`tool-row-name${browserTitle || liveWriteLabel ? " has-purpose" : ""} ${status === "running" && action !== "run" ? "running" : ""}`}
             >
-              {delegateCallFailed ? t("chat.subagentCallFailed") : queryWithRoster ? queryLabel : lifecycle
+              {delegateCallFailed ? t("chat.subagentCallFailed") : queryWithRoster ? queryLabel : liveWriteLabel ? liveWriteLabel : lifecycle
                 ? t(
                     (status === "running"
                       ? LIFECYCLE_RUNNING_KEYS
@@ -559,7 +561,7 @@ export const ToolRow = memo(function ToolRow({
                 {agentName}
               </span>
             ) : null}
-            {summary && !queryWithRoster ? (
+            {summary && !queryWithRoster && !liveWriteLabel ? (
               <span
                 className={`tool-row-summary${previewTarget ? " linked" : ""}`}
                 title={
@@ -587,7 +589,7 @@ export const ToolRow = memo(function ToolRow({
                 {caret}
               </span>
             ) : null}
-            {runHead ? null : status === "running" ? (
+            {runHead ? null : status === "running" && !liveWriteLabel ? (
               <span className="tool-spinner" aria-label={t("chat.running")} />
             ) : status === "error" ? (
               <span

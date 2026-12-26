@@ -904,6 +904,7 @@ export const zhTW = {
     toolListing: "正在列出",
     toolSearching: "正在搜尋",
     toolWriting: "正在寫入",
+    toolWritingFile: "正在寫入 {{file}} 檔案",
     toolEditing: "正在編輯",
     toolRunning: "正在執行",
     toolFetching: "正在獲取",
