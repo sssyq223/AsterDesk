@@ -15,6 +15,7 @@ const {
   runOutcome,
   toolResultChips,
   toolResultPayload,
+  transcriptToolSummary,
 } = await import("../src/lib/tool-presentation.ts");
 
 /** A host tool result as pi-ai delivers it: structured details plus text echo. */
@@ -27,6 +28,23 @@ function envelope(details) {
 
 const roles = (blocks) => blocks.map((block) => block.role);
 
+test("transcript previews avoid JSON and distinguish answers from structured echoes", () => {
+  const toolArgs = { filters: { key: "hidden" }, tags: ["red", "blue"] };
+  const message = { toolName: "plugin_lookup", toolArgs, toolResult: envelope({ city: "London" }) };
+  assert.equal(transcriptToolSummary(message), "Lookup");
+  const options = { transcript: true, hideSummaryArg: true };
+  const result = buildToolPresentation(message, options);
+  assert.deepEqual(roles(result), ["details", "input", "input"]);
+  assert.equal(result[0].rows[0].value, "London");
+  assert.equal(result[2].kind, "files");
+  assert.deepEqual(roles(buildToolPresentation({ toolName: message.toolName, toolArgs })), ["input", "files"]);
+  const answer = { ...message, toolResult: { ...message.toolResult, content: [{ type: "text", text: "Weather forecast" }] } };
+  assert.deepEqual(roles(buildToolPresentation(answer, options)), ["output", "details", "input", "input"]);
+  assert.equal(buildToolPresentation(answer, options)[0].text, "Weather forecast");
+  assert.equal(transcriptToolSummary({ toolName: "exec", toolArgs: { code: "return 42;" },
+    toolResult: { details: { calls: [{ name: "Read" }, { name: "Read" }] } } }), "Read × 2");
+});
+
 test("exec exposes JavaScript, actual text output and nested read outcomes", () => {
   const code = 'text(await tools.Grep({pattern:"TODO",path:"src"}));';
   const calls = [{ id: "exec/read/1", name: "Grep", status: "ok", arguments: { path: "src", pattern: "TODO" }, durationMs: 135, startedAt: "2026-12-06T11:12:07.775Z", completedAt: "2026-12-06T11:12:07.909Z" }];
@@ -38,7 +56,8 @@ test("exec exposes JavaScript, actual text output and nested read outcomes", () 
   assert.deepEqual(blocks.find(block => block.kind === "exec-calls")?.calls, calls);
   const compact = buildToolPresentation(message, { hideSummaryArg: true });
   assert.ok(!compact.some(block => block.role === "input"));
-  assert.ok(compact.some(block => block.kind === "exec-calls"));
+  assert.deepEqual(roles(compact), ["details", "output"]);
+  assert.deepEqual(roles(blocks), ["input", "details", "output"]);
 });
 const byRole = (blocks, role) => blocks.find((block) => block.role === role);
 

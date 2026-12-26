@@ -10,13 +10,47 @@
   overflow-wrap: anywhere;
 }
 
-.exec-call-item + .exec-call-item {
-  margin-top: 12px;
+.tool-secondary > summary {
+  width: fit-content;
+  padding: 3px 4px;
+  cursor: pointer;
+  color: var(--ds-text-muted);
+  font-size: var(--font-size-xs);
+  border-radius: var(--radius-xs);
 }
+
+.tool-secondary > summary:hover { background: var(--ds-bg-hover); }
+.tool-secondary > summary:focus-visible { outline: 1px solid currentColor; }
 
 .exec-call-head {
   display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: var(--radius-xs);
+  white-space: nowrap;
+  cursor: pointer;
 }
+
+.exec-call-head::before {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(-45deg);
+}
+
+.exec-call-item details[open] > summary::before { transform: rotate(45deg); }
+.exec-call-head:hover { background: var(--ds-bg-hover); }
+.exec-call-head:focus-visible { outline: 1px solid currentColor; outline-offset: -1px; }
+.exec-call-target {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ds-text-muted);
+}
+
+.tool-row.open .tool-row-head .tool-row-head-copy { display: inline-flex; }

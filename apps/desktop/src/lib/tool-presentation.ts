@@ -2,7 +2,11 @@ import type { UiMessage } from "@asterdesk/shared";
 import {
   delegationLifecycleKind,
   getBrowserToolAction,
+  getProcessToolAction,
+  getSessionTaskAction,
+  getToolDisplayName,
   getToolAction,
+  getToolSummary,
   getToolSummaryKey,
   type ToolAction,
 } from "./tool-display";
@@ -83,6 +87,35 @@ export type ExecCallDisplay = {
   error?: string;
 };
 
+/** Summarize bounded metadata without formatting arguments or opening a detail reader. */
+export function execCallSummary(message: ToolPresentationMessage): string {
+  const calls = asRecord(toolResultPayload(message))?.calls;
+  if (!Array.isArray(calls)) return "";
+  const counts = new Map<string, number>();
+  for (const entry of calls.slice(0, 32)) {
+    const name = asRecord(entry)?.name;
+    if (typeof name === "string" && name) counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return Array.from(counts, ([name, count]) => name + " × " + count).join(" · ");
+}
+
+/** Avoid the shared JSON fallback for unknown tool arguments in transcript heads. */
+export function transcriptToolSummary(message: ToolPresentationMessage): string {
+  const { toolName, toolArgs } = message;
+  const action = getToolAction(toolName);
+  if (action === "script") {
+    const calls = execCallSummary(message);
+    if (calls) return calls;
+  }
+  if (getToolSummaryKey(toolName, toolArgs) || getBrowserToolAction(toolName, toolArgs) ||
+      getProcessToolAction(toolName, toolArgs) || getSessionTaskAction(toolName, toolArgs)) {
+    return getToolSummary(toolName, toolArgs);
+  }
+  if (action !== "use") return "";
+  const label = stringAt(asRecord(toolArgs), "title", "description", "name", "action");
+  return label?.trim().replace(/\s+/g, " ").slice(0, 140) || getToolDisplayName(toolName);
+}
+
 type BlockBase = {
   role: ToolBlockRole;
   /** Raw key for generic payload entries; overrides the role heading. */
@@ -112,6 +145,8 @@ export type ToolBlock =
 export type ToolPresentationOptions = {
   /** Drop the argument the collapsed row already shows as its summary. */
   hideSummaryArg?: boolean;
+  /** Keep secondary inputs available behind the transcript disclosure. */
+  transcript?: boolean;
   /**
    * Drop a delegate's report from a `Task` body. The transcript nests the
    * delegate's own rows under the call, and its last answer row already is the
@@ -618,7 +653,6 @@ function resultBlocks(
       if (source !== null && !options.hideSummaryArg) blocks.push(codeBlock("input", source, "javascript"));
       const envelope = asRecord(message.toolResult);
       const output = envelope ? envelopeText(envelope) : typeof message.toolResult === "string" ? message.toolResult : message.content;
-      if (output) blocks.push(codeBlock("output", output));
       if (Array.isArray(details?.calls)) {
         const calls: ExecCallDisplay[] = details.calls.slice(0, 32).flatMap((value) => {
           const call = asRecord(value);
@@ -635,6 +669,7 @@ function resultBlocks(
         });
         if (calls.length) blocks.push({ kind: "exec-calls", role: "details", calls, hidden: Math.max(0, details.calls.length - 32) });
       }
+      if (output) blocks.push(codeBlock("output", output));
       mapped = true;
       break;
     }
@@ -776,6 +811,16 @@ function resultBlocks(
   return [];
 }
 
+function isResultEcho(text: string, payload: unknown): boolean {
+  if (!text.startsWith("{") && !text.startsWith("[")) return false;
+  try {
+    return JSON.stringify(JSON.parse(text)) === JSON.stringify(payload);
+  } catch {
+    // A plain-text answer may also start with a bracket.
+    return false;
+  }
+}
+
 /**
  * Build the expanded body of a tool row. Called only while the row is open —
  * the work here is proportional to the payload, not to the render frequency.
@@ -788,6 +833,15 @@ export function buildToolPresentation(
   const args = asRecord(message.toolArgs);
   const payload = toolResultPayload(message);
   const blocks = resultBlocks(action, message, args, payload, options);
+  if (options.transcript && action === "use") {
+    const envelope = asRecord(message.toolResult);
+    const text = envelope && envelope.details != null ? envelopeText(envelope) : null;
+    // An echoed result is not a second answer. Keep its readable fields visible.
+    if (text?.trim() && !blocks.some(block => "text" in block && block.text === text) &&
+        !isResultEcho(text.trim(), payload)) {
+      blocks.unshift(codeBlock("output", text));
+    }
+  }
   if (!args) return blocks;
 
   // Arguments are worth showing when the result blocks did not already carry
@@ -811,7 +865,8 @@ export function buildToolPresentation(
       action === "view-image" ||
       action === "fork" ||
       action === "fetch");
-  if (!wantArgs) return blocks;
+  const secondaryArgs = options.transcript && (action === "read" || action === "list" || action === "search");
+  if (!wantArgs && !secondaryArgs) return blocks;
   const summaryKey = options.hideSummaryArg
     ? getToolSummaryKey(message.toolName, args)
     : null;
@@ -819,5 +874,11 @@ export function buildToolPresentation(
     Object.entries(args).filter(([key]) => key !== summaryKey),
   );
   if (Object.keys(remaining).length === 0) return blocks;
-  return [...blocks, ...recordBlocks(remaining, "input")];
+  const inputs = recordBlocks(remaining, "input");
+  // File and match lists retain their renderers, but arrays supplied as arguments
+  // belong in the transcript input disclosure, not among the returned results.
+  if (options.transcript) {
+    for (const input of inputs) input.role = "input";
+  }
+  return [...blocks, ...inputs];
 }

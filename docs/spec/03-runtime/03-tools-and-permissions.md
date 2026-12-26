@@ -137,8 +137,10 @@ status, bounded arguments, start/end timestamps and elapsed milliseconds
 (including queueing, hooks and permission waits). Caught failures remain
 visible in details and textual summaries. No persisted-data migration is needed;
 the new Host RPC methods and optional execScope field are additive.
-The transcript row is labeled as a script, previews code, and expands to show
-the full source, text output and nested arguments, statuses and timings.
+The desktop script row summarizes nested calls by tool and count, falling back
+to a code preview when metadata is unavailable. Expand for source, individual
+call rows and final output. Each call shows its target, status and duration;
+expand it independently for arguments and timestamps.
 Opening and copying these details never re-executes tools.
 See the repository guide `packages/agent-runtime/README.md` and
 [the ADR](../../adr/read-only-exec-orchestration.md).

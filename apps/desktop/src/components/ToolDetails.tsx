@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { HighlightedCode, useCopy } from "./Markdown";
 import { LargeTextPreview } from "./LargeTextPreview";
@@ -77,20 +78,26 @@ function blockCopyText(block: ToolBlock): string {
   }
 }
 
-function BlockHead({ label, copy }: { label: string; copy: string }) {
+export function ToolCopyButton({ label, copy, head = false }: { label: string; copy: string; head?: boolean }) {
   const { copied, copy: run } = useCopy();
   const { t } = useTranslation();
   return (
+    <TooltipButton
+      className={cx(head ? "tool-row-head-copy" : "tool-row-copy", copied && "copied")}
+      tooltip={copied ? t("chat.copied") : t("chat.copy")}
+      ariaLabel={t("chat.copy") + " " + label}
+      onClick={() => run(copy)}
+    >
+      {copied ? <IconCheck size={12} /> : <IconCopy size={12} />}
+    </TooltipButton>
+  );
+}
+
+function BlockHead({ label, copy }: { label: string; copy: string }) {
+  return (
     <div className="tool-row-section-head">
       <span>{label}</span>
-      <TooltipButton
-        className={cx("tool-row-copy", copied && "copied")}
-        tooltip={copied ? t("chat.copied") : t("chat.copy")}
-        ariaLabel={`${t("chat.copy")} ${label}`}
-        onClick={() => run(copy)}
-      >
-        {copied ? <IconCheck size={12} /> : <IconCopy size={12} />}
-      </TooltipButton>
+      <ToolCopyButton label={label} copy={copy} />
     </div>
   );
 }
@@ -247,16 +254,43 @@ function BlockBody({ block, streaming }: { block: ToolBlock; streaming: boolean 
   }
 }
 
+/** Native disclosures preserve keyboard behavior. Heavy previews mount only on demand. */
+function SecondaryBlocks({ blocks, label }: { blocks: ToolBlock[]; label: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="tool-secondary" onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary>{label}</summary>
+      {open ? <ToolDetailBlocks blocks={blocks} /> : null}
+    </details>
+  );
+}
+
 export function ToolDetailBlocks({
   blocks,
+  compact = false,
   plain = false,
   streaming = false,
 }: {
   blocks: ToolBlock[];
+  compact?: boolean;
   plain?: boolean;
   streaming?: boolean;
 }) {
   const { t } = useTranslation();
+  if (compact) {
+    const inputs = blocks.filter(block => block.role === "input");
+    const results = blocks.filter(block => block.role !== "input");
+    const hasBody = results.some(block => !["details", "error", "notice"].includes(block.role));
+    const metadata = hasBody ? results.filter(block => block.role === "details") : [];
+    const primary = metadata.length ? results.filter(block => block.role !== "details") : results;
+    return (
+      <>
+        <ToolDetailBlocks blocks={primary} streaming={streaming} />
+        {metadata.length > 0 ? <SecondaryBlocks key="details" blocks={metadata} label={t("chat.toolBlockDetails")} /> : null}
+        {inputs.length > 0 ? <SecondaryBlocks key="input" blocks={inputs} label={t("chat.toolInput")} /> : null}
+      </>
+    );
+  }
   return (
     <>
       {blocks.map((block, index) => {

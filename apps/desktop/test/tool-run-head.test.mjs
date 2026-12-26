@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 /*
  * A run row keeps an ellipsized command and outcome beside the caret.
- * Expanded details retain the full command, output, and their copy affordances.
+ * Copy preserves the full command; the body only shows output.
  */
 
 const transcript = await readTranscriptSource();
@@ -51,14 +51,12 @@ test("run and script rows outside the topology share the three-control head", ()
   assert.match(styles, /\.tool-row-head\.is-run \{[^}]*display: flex/);
 });
 
-test("collapsed run heads leave command copying to expanded details", () => {
-  assert.doesNotMatch(transcript, /ToolCommandCopy/);
-  assert.match(transcript, /runHead && command \? \(/);
-  assert.match(details, /className=\{cx\("tool-row-copy"/);
-  assert.match(details, /onClick=\{\(\) => run\(copy\)\}/);
+test("a command copy button is not offered for truncated previews", () => {
+  assert.match(transcript, /command && !detailMessage.displayTruncated/);
+  assert.match(transcript, /<ToolCopyButton head .*copy=\{command\}/);
 });
 
-test("the caret remains the only secondary control in the collapsed head", () => {
+test("the caret remains a pointer-only disclosure beside the command copy button", () => {
   assert.match(transcript, /className="tool-row-caret is-toggle"/);
   assert.match(transcript, /aria-hidden="true"\r?\n\s+tabIndex=\{-1\}/);
   // Its reveal rule followed it out of the header.
@@ -101,7 +99,7 @@ test("failed run status stays at the far right after exit-code chips", () => {
 });
 
 test("shell output stays unframed while script details retain their headings", () => {
-  assert.match(transcript, /<ToolDetailBlocks blocks=\{blocks\} plain=\{runHead && action !== "script"\} streaming=\{status === "running" && !failed\} \/>/);
+  assert.match(transcript, /<ToolDetailBlocks\s+[^>]*plain=\{runHead && action !== "script"\}\s+streaming=\{status === "running" && !failed\}/);
   // No heading, no frame — but the channel keeps a name, so stderr is not told
   // apart by its tint alone.
   assert.match(details, /plain \? \(\s*\/\/[\s\S]*?<span className="sr-only">\{label\}<\/span>/);
@@ -156,8 +154,6 @@ test("long run commands shrink through the prose column without clipping control
   }
   assert.match(rule(".tool-row-content"), /max-width: 100%;/);
   assert.match(rule(".tool-row-content"), /overflow: auto;/);
-  assert.match(transcript, /runHead\s*\?\s*command\s*:\s*argSummary/);
-  assert.match(transcript, /runHead && command \? \(\s*<ToolDetailBlocks blocks=\{\[\{\s*kind: "code", role: action === "script" \? "input" : "command", text: command, lang: action === "script" \? "javascript" : "bash", highlight: false,/);
 });
 
 test("real running Bash/PowerShell markup preserves long commands and fixed controls", async () => {

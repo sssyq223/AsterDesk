@@ -403,7 +403,7 @@ test("real embedded activity and ToolDetailBlocks keep the DOM targeted by the w
     const rowSource = await readFile(new URL("../src/features/chat/transcript/ToolRow.tsx", import.meta.url), "utf8");
     const viewSource = await readFile(new URL("../../../packages/chat-ui/src/transcript.tsx", import.meta.url), "utf8");
     assert.match(viewSource, /details \? <div className="tool-row-body" id=\{detailsId\}>\{details\}<\/div> : null/);
-    assert.match(rowSource, /<ToolRowView[\s\S]*?details=\{inlineOpen &&[\s\S]*?<ToolDetailBlocks blocks=\{blocks\} plain=\{runHead && action !== "script"\} streaming=\{status === "running" && !failed\} \/> : null\}/);
+    assert.match(rowSource, /<ToolRowView[\s\S]*?details=\{inlineOpen &&[\s\S]*?<ToolDetailBlocks\s+[^>]*blocks=\{blocks\}[^>]*plain=\{runHead && action !== "script"\}[^>]*\/>/);
     // Nested delegates render the same row component, hence the same local
     // width contract; no copy of the outer prose width enters their props.
     const subagentSource = await readFile(new URL("../src/features/chat/transcript/SubagentTranscript.tsx", import.meta.url), "utf8");

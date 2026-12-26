@@ -35,11 +35,11 @@ import {
   getBrowserToolSite,
   getBrowserToolTarget,
   getToolDisplayName,
-  getToolSummary,
   getToolSummaryValue,
 } from "../../../lib/tool-display";
 import {
   buildToolPresentation,
+  transcriptToolSummary,
   hasToolDetails,
   runOutcome,
   toolResultChips,
@@ -62,7 +62,7 @@ import {
 } from "../../../lib/subagent-topology";
 import { useAppStore } from "../../../stores/app-store";
 import { changeLineCountsFromMessage, reviewChangeFromMessage } from "../../../lib/workspace-review";
-import { ToolChips, ToolDetailBlocks } from "../../../components/ToolDetails";
+import { ToolChips, ToolCopyButton, ToolDetailBlocks } from "../../../components/ToolDetails";
 import {
   IconArrowDown,
   IconBot,
@@ -223,12 +223,12 @@ export const ToolRow = memo(function ToolRow({
     ? getToolSummaryKey(message.toolName, message.toolArgs) === "agent"
       ? subagentDisplayName(getToolSummaryValue(message.toolName, message.toolArgs), t)
       : getToolSummaryValue(message.toolName, message.toolArgs)
-    : getToolSummary(message.toolName, message.toolArgs);
+    : transcriptToolSummary(action === "script" ? detailMessage : message);
   const previewTarget = PREVIEWABLE_ACTIONS.has(action)
     ? getToolPreviewTarget(message.toolArgs, root)
     : null;
   // A run head ellipsizes the command to the prose column. Keep the original
-  // for copying and expanded details, including whitespace and long tokens.
+  // for copying, including whitespace and long tokens.
   const runHead = (action === "run" || action === "script") && variant !== "topology";
   const resultHead = action === "read" || action === "search" || action === "list" || action === "write" || action === "edit";
   const reviewChange =
@@ -275,7 +275,8 @@ export const ToolRow = memo(function ToolRow({
   const blocks =
     variant !== "topology" && open && hasDetails
       ? buildToolPresentation(detailMessage, {
-          hideSummaryArg: true,
+          hideSummaryArg: action !== "script",
+          transcript: true,
           ...(nestedReport ? { hideDelegateReport: true } : {}),
         })
       : null;
@@ -346,9 +347,7 @@ export const ToolRow = memo(function ToolRow({
       ? browserSummary ||
         getBrowserToolResultSummary(browserAction, message.toolResult) ||
         browserTargetSummary
-      : runHead
-        ? command
-        : argSummary;
+      : runHead && action !== "script" ? command : argSummary;
   const statusLabel = creating
     ? t("chat.subagentCreating")
     : outcome
@@ -426,7 +425,8 @@ export const ToolRow = memo(function ToolRow({
         : run === "denied" || (!run && status === "denied")
           ? "is-denied"
           : "is-done";
-  const statusDisplayLabel = duration || statusLabel;
+  const statusDisplayLabel = duration && (failed || status === "denied")
+    ? [statusLabel, duration].join(" · ") : duration || statusLabel;
   const caret = hasDetails ? <IconChevronRight size={12} /> : null;
 
   return <ToolRowView
@@ -589,10 +589,10 @@ export const ToolRow = memo(function ToolRow({
                 aria-label={t("chat.toolFailed")}
               >
                 <IconCircleAlert size={13} />
-                {t("chat.toolFailed")}
+                {statusDisplayLabel}
               </span>
             ) : status === "denied" ? (
-              <span className="tool-row-status">{t("chat.toolDenied")}</span>
+              <span className="tool-row-status">{statusDisplayLabel}</span>
             ) : null}
             {runHead && statusLabel ? null : (
               <span className="sr-only" role="status" aria-live="polite">
@@ -613,6 +613,9 @@ export const ToolRow = memo(function ToolRow({
               </span>
             ) : null}
           </button>
+          {action === "run" && command && !detailMessage.displayTruncated ? (
+            <ToolCopyButton head label={t("chat.toolBlockCommand")} copy={command} />
+          ) : null}
           {runHead && caret ? (
             // Redundant for the keyboard — the header itself is the disclosure —
             // so it is a pointer target only and stays out of the reading order.
@@ -656,12 +659,18 @@ export const ToolRow = memo(function ToolRow({
             <p>{detail.error}</p>
             <button type="button" onClick={detail.retry}>{t("search.retry")}</button>
           </div> : null}
-          {runHead && command ? (
-            <ToolDetailBlocks blocks={[{
-              kind: "code", role: action === "script" ? "input" : "command", text: command, lang: action === "script" ? "javascript" : "bash", highlight: false,
-            }]} />
+          {action === "run" && !blocks?.length && !detail.busy && !detail.error ? (
+            <span className="text-muted">{statusLabel}</span>
           ) : null}
-          {blocks ? <ToolDetailBlocks blocks={blocks} plain={runHead && action !== "script"} streaming={status === "running" && !failed} /> : null}
+          {blocks ? (
+            <ToolDetailBlocks
+              key={message.id}
+              blocks={blocks}
+              compact={!runHead && !lifecycle}
+              plain={runHead && action !== "script"}
+              streaming={status === "running" && !failed}
+            />
+          ) : null}
     </> : undefined}>
       {generatedImages.length > 0 ? (
         <div className="message-attachments tool-generated-images" role="list" aria-label="Generated images">

@@ -15,6 +15,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { subagentDisplayName } from "../../../lib/subagent-display";
+import { transcriptToolSummary } from "../../../lib/tool-presentation";
 import { getToolSummaryKey } from "../../../lib/tool-display";
 import type {
   AgentActivity,
@@ -144,7 +145,7 @@ export function activityItemDetail(item: ActivityItem, t?: Translate): string {
   }
   return getToolAction(item.message.toolName) === "run"
     ? getToolSummaryValue(item.message.toolName, item.message.toolArgs)
-    : getToolSummary(item.message.toolName, item.message.toolArgs);
+    : transcriptToolSummary(item.message);
 }
 
 /** Empty provider thinking deltas should not create a visible disclosure group. */

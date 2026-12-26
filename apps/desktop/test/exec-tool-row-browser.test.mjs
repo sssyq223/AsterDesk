@@ -43,7 +43,8 @@ const call = {id:'script/read/1',name:'Grep',status:'ok',arguments:{pattern:'nee
  startedAt:'2026-12-06T01:00:00.000Z',completedAt:'2026-12-06T01:00:00.012Z',durationMs:12};
 const base = {id:'script',role:'tool',content:'',status:'complete',createdAt:call.startedAt,
  toolName:'exec',toolCallId:'script',toolStatus:'success',toolArgs:{code},
- toolResult:{content:[{type:'text',text:'fixture output'}],details:{status:'completed',calls:[call]}}};
+ toolResult:{content:[{type:'text',text:'fixture output'}],details:{status:'completed',calls:[call,
+   {...call,id:'script/read/2',name:'Read',arguments:{path:'src/App.tsx',offset:36,limit:11}}]}}};
 const row = () => document.getElementById('row');
 const header = () => row().querySelector('button[aria-expanded]');
 const renderRow = message => flushSync(() => rowRoot.render(<I18nextProvider i18n={i18n}><ToolRow message={message}/></I18nextProvider>));
@@ -54,26 +55,75 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
  useAppStore.setState({activeSessionId:'fixture',resolvePermission:async (...args) => {decisions.push(args);}});
  renderRow(base); await tick();
  check(header().getAttribute('aria-expanded') === 'false', 'script starts collapsed');
- check(header().textContent.includes(code), 'collapsed row previews code');
+ check(header().textContent.includes('Grep × 1 · Read × 1') && !header().textContent.includes(code), 'collapsed row summarizes calls instead of JavaScript');
  check(!header().textContent.includes('命令'), 'script has its own action label');
  flushSync(() => header().click()); await tick();
  check(header().getAttribute('aria-expanded') === 'true', 'click opens script details');
  check(row().textContent.includes(code) && row().textContent.includes('fixture output'), 'source and output are visible');
  const details = row().querySelector('.exec-call-list');
- check(details?.textContent.includes('Grep') && details.textContent.includes('needle'), 'nested name and arguments are visible');
- check(details.textContent.includes('成功') && details.textContent.includes('12 毫秒'), 'nested outcome and duration are visible');
- check(details.textContent.includes(call.startedAt) && details.textContent.includes(call.completedAt), 'start and end times are visible');
+ const [first,second] = details.querySelectorAll('details');
+ check(first && second && !first.open && !second.open && !details.innerText.includes(call.startedAt), 'metadata starts folded');
+ check(details.innerText.includes('needle') && details.innerText.includes('App.tsx') && details.innerText.includes('37–47'), 'targets distinguish calls and read ranges');
+ check(details.innerText.includes('成功') && details.innerText.includes('12 毫秒'), 'nested outcome and duration are visible');
+ check(row().textContent.indexOf(code) < row().textContent.indexOf('12 毫秒') && row().textContent.indexOf('12 毫秒') < row().textContent.indexOf('fixture output'), 'source precedes calls and script output');
+ first.querySelector('summary').click(); await tick();
+ check(first.open && !second.open && first.innerText.includes(call.startedAt) && first.innerText.includes(call.completedAt) && first.innerText.includes('"pattern"'), 'one call opens with full metadata');
+ first.querySelector('summary').click(); await tick();
+ check(!first.open && !second.open, 'call can close independently');
  for (const button of row().querySelectorAll('.tool-row-copy')) { flushSync(() => button.click()); await tick(); }
  check(copied.includes(code) && copied.includes('fixture output'), 'copy retains full source and output');
  check(copied.some(text => text.includes('"arguments"') && text.includes('needle') && text.includes('durationMs')), 'call copy retains structured metadata');
  flushSync(() => header().click()); await tick();
  check(header().getAttribute('aria-expanded') === 'false', 'click collapses details');
  flushSync(() => header().click()); await tick();
- check(row().querySelector('.exec-call-list').textContent.includes('needle'), 'reopening retains nested details');
+ check(row().querySelector('.exec-call-head').textContent.includes('needle'), 'reopening retains nested summaries');
  renderRow({...base,toolStatus:'error',toolResult:{content:[{type:'text',text:'cancelled output'}],details:{status:'failed',calls:[
   {...call,status:'error',error:'permission denied'},{...call,id:'script/read/2',status:'cancelled'},
  ]}}}); await tick();
  check(row().textContent.includes('permission denied') && row().textContent.includes('已取消'), 'failed and cancelled reads stay visible');
+ const command = 'echo first\necho second';
+ const shell = { ...base, id:'shell',toolName:'Bash',toolCallId:'shell',toolArgs:{command},toolDurationMs:1010,
+   toolResult:{details:{stdout:'hello',stderr:'warning',exitCode:1}} };
+ renderRow(shell); await tick();
+ if (header().getAttribute('aria-expanded') === 'true') flushSync(() => header().click());
+ const commandCopy = () => row().querySelector('.tool-row-head-copy');
+ check(header().textContent.includes(command) && !!commandCopy(), 'command and copy stay in the head');
+ flushSync(() => commandCopy().click()); await tick();
+ check(copied.includes(command) && header().getAttribute('aria-expanded') === 'false', 'copy preserves line breaks without opening the row');
+ flushSync(() => header().click()); await tick();
+ const body = () => row().querySelector('.tool-row-body');
+ check(body().textContent.includes('hello') && body().textContent.includes('warning') && !body().textContent.includes(command), 'shell body shows both channels without a second command');
+ check(getComputedStyle(commandCopy()).display !== 'none' && row().querySelector('.tool-row-state.is-error').textContent.includes('失败'), 'expanded copy and failure remain visible with duration');
+ renderRow({...shell,toolResult:{details:{stdout:'',stderr:'',exitCode:0}}}); await tick();
+ check(!body().textContent.includes(command) && !body().textContent.includes('hello') && body().textContent.trim(), 'silent commands do not repeat arguments or show stale output');
+ const showTool = async (toolName,toolArgs,toolResult,toolStatus='success') => {
+   renderRow({...base,id:toolName,toolCallId:toolName,toolName,toolArgs,toolResult,toolStatus,toolDurationMs:1500}); await tick();
+   if (header().getAttribute('aria-expanded') !== 'true') flushSync(() => header().click());
+   await tick();
+ };
+ const folded = () => Array.from(body().querySelectorAll('details.tool-secondary'));
+ await showTool('Read',{path:'src/file.ts',offset:15,limit:3},{details:{content:'file sample'}});
+ check(body().textContent.includes('file sample') && folded().length === 1 && !body().textContent.includes('offset'), 'read shows content and folds range');
+ folded()[0].querySelector('summary').click(); await tick();
+ check(body().textContent.includes('offset') && body().textContent.includes('15'), 'range is available on demand');
+ await showTool('mcp_lookup',{filters:{key:'input-value'}},{content:[{type:'text',text:'human answer'}],details:{trace:'trace-value'}});
+ check(!header().textContent.includes('filters') && !header().textContent.includes('input-value'), 'no JSON preview');
+ const [metadata,input] = folded();
+ check(metadata && input && !metadata.open && !input.open && body().textContent.includes('human answer') && !body().textContent.includes('trace-value'), 'MCP answer precedes collapsed metadata and input');
+ input.querySelector('summary').click(); await tick();
+ check(input.textContent.includes('input-value') && !metadata.open, 'input opens without metadata');
+ flushSync(() => input.querySelector('.tool-row-copy').click()); await tick();
+ check(copied.some(value=>value.includes('input-value')), 'copy folded input');
+ metadata.querySelector('summary').click(); await tick();
+ check(metadata.textContent.includes('trace-value') && input.open, 'open both independently');
+ await showTool('plugin_lookup',{filters:'alpha'},{details:{city:'Example City'}});
+ check(body().textContent.includes('Example City') && folded().length===1, 'structured result stays visible without body text');
+ for (const status of ['error','denied']) {
+   await showTool('plugin_'+status,{filters:'alpha'},{details:{error:'example failure'}},status);
+   check(body().textContent.includes('example failure') && !body().textContent.includes('alpha') && header().querySelector('.tool-row-status').textContent.includes('2s'), status+' stays visible with duration');
+ }
+ await showTool('Task',{agent:'explorer',task:'long request'},{content:[{type:'text',text:'task answer'}],details:{turns:3}});
+ check(body().textContent.includes('task answer') && !body().textContent.includes('long request') && folded().length===2, 'task report precedes brief and counters');
  const permission = {sessionId:'fixture',requestId:'approval',toolCallId:'script',toolName:'exec',
   argsPreview:{code},risk:'high',reason:'Host reason',receivedAt:Date.now()};
  const renderPermission = value => flushSync(() => permissionRoot.render(<I18nextProvider i18n={i18n}><PermissionCard key={value.requestId} permission={value}/></I18nextProvider>));
@@ -83,8 +133,9 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
  check(card.querySelectorAll('button').length >= 2 && !card.textContent.includes('允许本次对话'), 'script cannot request a chat grant');
  flushSync(() => [...card.querySelectorAll('button')].find(button => button.textContent === '允许一次').click()); await tick();
  check(decisions.length === 1 && decisions[0].join('|') === 'fixture|approval|allow-once', 'approval submits one script decision');
- renderPermission({...permission,requestId:'native',toolName:'Write'}); await tick();
+ renderPermission({...permission,requestId:'native',toolName:'Write',argsPreview:{path:'demo.txt',content:'proposed write'}}); await tick();
  check(card.textContent.includes('允许本次对话'), 'other native tools keep chat grants');
+ check(card.innerText.includes('proposed write') && !card.querySelector('.tool-secondary'), 'approval keeps proposed content visible');
  const remote = document.createElement('div'); document.body.append(remote);
  const renderRemote = toolName => flushSync(() => renderInteractions(remote, {item:{key:toolName,type:'approval',request:{
   id:'remote-approval',toolName,argsPreview:{code},allowedDecisions:['deny','allow-session','allow-once'],
@@ -121,7 +172,7 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
     assert.ok(raw, "browser fixture did not complete");
     const result = JSON.parse(raw.replaceAll("&quot;", '"').replaceAll("&amp;", "&").replaceAll("&gt;", ">").replaceAll("&lt;", "<"));
     assert.equal(result.error, undefined, JSON.stringify(result));
-    assert.equal(result.checks.length, 20);
+    assert.equal(result.checks.length, 40);
   } finally {
     rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   }

@@ -555,8 +555,9 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   across prompts and ToolSearch cannot activate them. In a real isolated Host,
   approve or deny three external reads with one card, cancel a pending batch,
   and retry in a new invocation. Repeat in Full access across two invocations.
-  Expand the script row, inspect/copy source, output and nested calls, collapse
-  and reopen it; no tools may execute from these display actions.
+  Check the script's grouped call counts. Expand it, open just one nested read
+  to inspect its timestamps and arguments, copy source, calls and output, then
+  collapse and reopen. These actions must never execute tools.
 - **Expected**: Three overlapping reads, one exec result with individual timings
   and outcomes, then a final answer. Existing native validation, instruction and
   permission paths remain in use. No writes/commands or host APIs enter the VM.
@@ -8580,7 +8581,12 @@ Remote/native sessions and subframes must not trigger provider reads.
     spacing; glyphs are not distributed across the block width.
   - The workspace edit shows no inline diff (its ReviewChangeCard owns it); the
     scratch edit shows a compact diff and a `scratch` chip.
-  - The plugin result renders label/value fields and labeled blocks, not a blob.
+  - A fields-only plugin result shows labeled fields directly. When the result
+    includes a text answer, verify the answer appears before folded metadata
+    and inputs. Open both independently and copy an input. Verify raw arguments
+    are absent from the row preview but remain visible in permission prompts.
+  - A ranged Read shows content before its folded range. A failed tool keeps its
+    error visible even while the request arguments are collapsed.
   - Clicking a path opens it in the work panel; paths outside the workspace root
     are not clickable.
   - The permission card's args preview uses the same blocks.

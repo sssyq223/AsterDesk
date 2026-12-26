@@ -2526,6 +2526,13 @@ repeats the same line in its summary row, immediately left of the status badge,
 with the same tinted capsules. Presentation only: no IPC, storage,
 host-protocol, or delegation-runtime change.
 
+Desktop transcript tool rows show a single target summary, not a JSON dump of
+unknown arguments. In expanded rows show results, errors, and notices first.
+Group secondary input and supplemental metadata behind separate disclosures;
+when structured fields are the only result, show them directly. Keep native
+diffs, images, task cards, command and script presentations, and plugin UI.
+Permission prompts must continue to expose the proposed input before approval.
+
 The lifecycle rows (`TaskWait`/`TaskList`/`TaskStop`) stay compact tool rows —
 they are not topology nodes and must not inflate the subagent counts — but they
 are presented as subagent rows rather than as generic tool calls (D269). A
@@ -2781,7 +2788,8 @@ things the body no longer offers move up into the head.
   status; a row with neither states nothing rather than claiming `Done`.
 - **Command and script durations** sit at the right edge, vertically centered
   with the single-line preview and disclosure chevron. When a duration is
-  available it replaces the visible status dot and label.
+  available it replaces the visible status dot and label, except that failed
+  and denied rows retain their outcome alongside the duration.
 - **Without a duration**, the outcome uses a toned dot plus `Done`,
   `Failed`, `Denied`, or `Working…`. A `run` row shows no spinner; the running
   dot pulses instead, and holds still under `prefers-reduced-motion`. The label
