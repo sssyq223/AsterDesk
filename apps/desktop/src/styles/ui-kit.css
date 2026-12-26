@@ -11,7 +11,7 @@
   z-index: 1000;
   /* Measure content before viewport clamping, even beside the right edge. */
   width: max-content;
-  max-width: calc(100vw - 16px);
+  max-width: min(320px, 100vw - 16px);
   transform: translate(-50%, -100%);
   border: 1px solid var(--ds-border-default);
   border-radius: var(--radius-3xs);
@@ -25,6 +25,32 @@
   overflow-wrap: anywhere;
   pointer-events: none;
 }
+.ui-tooltip.ui-hover-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-width: min(520px, 100vw - 16px);
+  max-height: 40vh;
+  pointer-events: auto;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  gap: 8px;
+}
+.ui-hover-card.is-large { max-width: min(640px, 100vw - 16px); }
+.ui-hover-card[data-expanded] {
+  width: min(880px, 100vw - 32px);
+  max-width: none;
+  max-height: 80vh;
+}
+.ui-hover-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  user-select: text;
+  line-height: var(--leading-body);
+}
+.ui-hover-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.ui-hover-actions button { color: inherit; font: inherit; cursor: pointer; }
 .ui-tooltip-path {
   width: max-content;
   max-width: min(420px, calc(100vw - 16px));

@@ -1,48 +1,33 @@
-/* Winter Glass — local.winter-glass / winter-night */
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] {
-  color-scheme: dark;
-  --ds-text-primary: #e8edf2;
-  --ds-text-secondary: #b8c5ce;
-  --ds-text-muted: #91a1ac;
-  --ds-text-faint: #70808a;
-  --ds-border-default: rgb(190 218 238 / 14%);
-  --ds-border-subtle: rgb(190 218 238 / 9%);
-  --ds-border-strong: rgb(190 218 238 / 24%);
-  --ds-border-seam: rgb(190 218 238 / 12%);
-  --ds-bg-primary: #0a0a0b;
-  --ds-bg-secondary: rgb(22 22 24 / 78%);
-  --ds-bg-tertiary: rgb(30 30 33 / 72%);
-  --ds-bg-inset: rgb(8 8 9 / 72%);
-  --ds-bg-under: rgb(8 8 9 / 64%);
-  --ds-bg-dock: rgb(16 16 18 / 68%);
-  --ds-bg-dock-raised: rgb(28 28 31 / 82%);
-  --ds-bg-elevated: #1b1b1e;
-  --ds-bg-elevated-opaque: #1b1b1e;
-  --ds-bg-hover: rgb(188 220 241 / 8%);
-  --ds-bg-active: rgb(188 220 241 / 13%);
-  --ds-bg-chip: rgb(193 221 240 / 9%);
-  --ds-bg-composer: rgb(16 16 18 / 86%);
-  --ds-bg-sidebar: rgb(11 11 12 / 68%);
-  --ds-bg-sidebar-image: none;
-  --ds-user-message-bg: rgb(44 44 48 / 88%);
-  --ds-user-message-fg: #f0f4f6;
+// Bundled Winter Glass artwork and motion from winter-night.css.
+// Keep the SVG tiles local so remote clients never request plugin files.
+export const winterStyles = String.raw`
+:root[data-glass="winter"] {
+  --sky: radial-gradient(ellipse at 72% 18%, #8c929c1a, transparent 42%),
+    radial-gradient(ellipse at 20% 90%, #6e747e14, transparent 46%), #0a0a0b;
+  --pane: rgb(22 22 24 / 68%);
+  --edge: rgb(190 218 238 / 14%);
+  --text: #e8edf2;
+  --muted: #b8c5ce;
+  --mobile-user-bubble: transparent;
 }
-
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .app-shell {
-  position: relative;
-  isolation: isolate;
-  background:
-    radial-gradient(ellipse at 72% 18%, rgb(140 146 156 / 10%), transparent 42%),
-    radial-gradient(ellipse at 20% 90%, rgb(110 116 126 / 8%), transparent 46%),
-    #0a0a0b;
+:root[data-glass="winter"] #main { isolation: isolate; }
+/* Keep the mounted chat's scroll geometry without painting it through the drawer. */
+:root[data-glass="winter"] body:is([data-view="list"],[data-view="assistant"],[data-view="settings"]) :is(.conversation,#composer) {
+  visibility: hidden;
 }
-
+:root[data-glass="winter"] #app #sessionDrawer { background: rgb(11 11 12 / 70%); }
+:root[data-glass="winter"] #composer { padding-top: 18px; }
+:root[data-glass="winter"] #predictionBar {
+  background: rgb(30 30 33 / 76%);
+  backdrop-filter: blur(12px);
+  margin-bottom: 20px;
+}
 /* Seeded irregular tiles: fine distant snow and brighter midground snow.
  * Different travel distances create 16px/s and 40px/s depths; lateral gusts
  * change direction independently. Whole tile periods keep loop boundaries seamless. */
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .app-shell::before {
+:root[data-glass="winter"] #main::before {
   content: "";
-  position: absolute;
+  position: fixed;
   z-index: -1;
   inset: 0;
   pointer-events: none;
@@ -59,51 +44,12 @@
   75% { background-position: 5px 768px, 101px 1991px; }
   to { background-position: 0 1024px, 83px 2631px; }
 }
-
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .main-pane {
-  background-color: transparent;
-}
-
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .sidebar::after {
-  background: linear-gradient(to bottom, transparent, rgb(220 224 230 / 28%) 14%, rgb(220 224 230 / 28%) 86%, transparent);
-}
-
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .chat-surface {
-  background: rgb(11 19 26 / 32%);
-  box-shadow: none;
-}
-
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .work-panel {
-  background: rgb(12 12 14 / 40%);
-}
-
 @media (prefers-reduced-motion: reduce) {
-  :root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .app-shell::before {
+  :root[data-glass="winter"] #main::before {
     animation: none;
   }
 }
-/* The docked dock becomes transparent like the host's wallpaper glass mode.
- * The transcript reserves the dock band so history cannot scroll behind the
- * translucent shell, and the app-shell snowfield remains visible to blur. */
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .app-shell .chat-surface .composer-dock-docked {
-  background: transparent;
-}
-
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .app-shell .chat-surface > .session-panes {
-  padding-bottom: var(--composer-dock-height, 228px);
-}
-
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .app-shell .thread-wrap {
-  --transcript-dock-inset: 0px;
-}
-
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .app-shell .chat-surface > .session-panes .thread-content {
-  padding-bottom: calc(8px + var(--submitted-turn-runway, 0px));
-}
-
-/* Mirrors the HTML prototype's layered glass: tinted translucent pane,
- * diagonal sheen, static frost in the two corners, 20px blur, and inset light. */
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .app-shell .composer-dock .composer-shell {
+:root[data-glass="winter"] #composer .composer-shell {
   border: 1px solid rgb(217 235 255 / 15%);
   border-radius: 22px;
   background:
@@ -122,11 +68,11 @@
   transition: border-color .3s;
 }
 
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .app-shell .composer-dock .composer-shell:focus-within {
+:root[data-glass="winter"] #composer .composer-shell:focus-within {
   border-color: rgb(197 227 255 / 33%);
 }
 
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .composer-shell::before {
+:root[data-glass="winter"] .composer-shell::before {
   content: "";
   position: absolute;
   z-index: 4;
@@ -143,7 +89,7 @@
   filter: drop-shadow(0 2px 2px rgb(8 16 25 / 38%)) drop-shadow(0 0 5px rgb(211 232 248 / 16%));
 }
 
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .composer-shell::after {
+:root[data-glass="winter"] .composer-shell::after {
   content: "";
   position: absolute;
   z-index: 3;
@@ -162,9 +108,9 @@
 }
 
 /* Foreground is larger, faster, and sparse; six-arm crystals sit among dots. */
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .app-shell::after {
+:root[data-glass="winter"] #main::after {
   content: "";
-  position: absolute;
+  position: fixed;
   z-index: -1;
   inset: 0;
   pointer-events: none;
@@ -184,41 +130,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .app-shell::after,
-  :root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .composer-shell::after {
+  :root[data-glass="winter"] #main::after,
+  :root[data-glass="winter"] .composer-shell::after {
     animation: none;
   }
 }
-
-/* Winter decor: frosted chrome, night landscape, glass replies */
-/* Sidebar: tinted pane over the night sky. No backdrop-filter here: the host
-   renders fixed-position sidebar menus inside this element, and a filter would
-   turn the sidebar into their containing block. */
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .sidebar {
-  background:
-    linear-gradient(180deg, rgb(22 22 24 / 66%), rgb(13 13 14 / 58%));
-  box-shadow: inset -1px 0 rgb(255 255 255 / 4%);
-}
-
-/* Snowball mark before the AsterDesk wordmark in the sidebar header. */
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .sidebar-header > .brand::before {
-  content: "";
-  flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
-  margin-right: 9px;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 34% 30%, #ffffff 0 18%, #e6f3fc 34%, #b9d5ea 62%, #7fa3be 100%);
-  box-shadow:
-    inset -2px -3px 5px rgb(58 94 124 / 35%),
-    inset 1px 1px 2px rgb(255 255 255 / 70%),
-    0 0 10px rgb(160 205 240 / 45%);
-}
-
-/* Title bar: light glass so the snowfield reads behind the toolbar. */
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .conversation-topbar,
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .main-titlebar {
+:root[data-glass="winter"] #app .conversation-head {
   background: linear-gradient(180deg, rgb(14 14 16 / 52%), rgb(14 14 16 / 14%));
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
@@ -226,46 +143,13 @@
 }
 
 /* Conversation surface: moon halo behind the transcript. */
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .chat-surface {
+:root[data-glass="winter"] #app .conversation {
   background:
-    radial-gradient(circle 46px at 88% 14%, #f2f8fd 0 22px, rgb(208 230 247 / 62%) 25px, rgb(190 219 240 / 16%) 33px, transparent 46px),
+    radial-gradient(circle 28px at 94% 14%, #f2f8fd 0 11px, rgb(208 230 247 / 62%) 13px, rgb(190 219 240 / 16%) 19px, transparent 28px),
     rgb(9 9 10 / 32%);
   box-shadow: none;
 }
-
-/* Selected session: ice-blue rail and a faint frosted hover. */
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .thread-item.active,
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .thread-item.active:hover {
-  background: linear-gradient(90deg, rgb(180 215 245 / 15%), rgb(180 215 245 / 4%));
-  color: #f3f8fc;
-  box-shadow:
-    inset 2px 0 0 #bcdcf5,
-    inset 0 0 0 1px rgb(188 220 241 / 13%),
-    0 0 16px rgb(150 195 230 / 10%);
-}
-
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .thread-item:hover:not(.active) {
-  background: rgb(190 220 245 / 7%);
-  box-shadow: inset 0 0 0 1px rgb(190 220 245 / 10%);
-}
-
-/* Visible scrollbars: ice gradient whenever the host reveals the thumb. The
-   transcript's own scrollbar is hidden by the host, so this is not scoped to it. */
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] :hover::-webkit-scrollbar-thumb,
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] :focus-within::-webkit-scrollbar-thumb,
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] [data-scrolling]::-webkit-scrollbar-thumb,
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] ::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, rgb(214 234 250 / 55%), rgb(140 180 214 / 35%));
-  background-clip: content-box;
-}
-
-/* Assistant reply: the prototype glass card. It belongs to the settled turn
-   only, so a live streamed reply stays plain text instead of flashing a card
-   that disappears as soon as the process steps fold in. The rule still covers
-   both the assistant-conversation bubble and the ordinary transcript's
-   top-level reply fragment (process steps stay flat). */
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .message-row.assistant[data-turn-settled="true"] .assistant-chat-replies > .assistant-chat-bubble,
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .message-row.assistant[data-turn-settled="true"] > .message-col > .message-line > .message-bubble.assistant-turn-fragment {
+:root[data-glass="winter"] #chat .turn-response[data-turn-settled="true"] > .message-row.assistant .message-bubble {
   position: relative;
   margin-top: 0;
   padding: 12px 18px 14px;
@@ -279,60 +163,7 @@
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }
-
-/* While the turn is still running the streamed reply is plain, full-width
-   prose: no fit-content bubble width, no card padding, no inset border and no
-   entrance slide, so nothing reads as a card that is about to appear. */
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .message-row.assistant:not([data-turn-settled="true"]) .assistant-chat-replies > .assistant-chat-bubble,
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .message-row.assistant:not([data-turn-settled="true"]) > .message-col > .message-line > .message-bubble.assistant-turn-fragment {
-  width: auto;
-  max-width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  animation: none;
-}
-
-/* Fenced code: an ice sheet with frost creeping in from the right edge. */
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .prose-chat .code-block {
-  position: relative;
-  border: 1px solid rgb(190 222 248 / 20%);
-  background:
-    linear-gradient(135deg, rgb(200 228 252 / 10%), transparent 42%, rgb(220 240 255 / 5%)),
-    rgb(14 14 16 / 72%);
-  box-shadow:
-    inset 0 1px rgb(255 255 255 / 10%),
-    inset 0 -1px rgb(180 220 250 / 6%),
-    0 8px 20px rgb(0 0 0 / 22%);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-}
-
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .prose-chat .code-block::before {
-  content: "";
-  position: absolute;
-  right: 0;
-  top: 0;
-  bottom: 0;
-  width: 90px;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at 100% 20%, rgb(220 240 255 / 16%), transparent 62%),
-    radial-gradient(circle at 100% 85%, rgb(220 240 255 / 10%), transparent 55%);
-}
-
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .prose-chat .code-block .code-block-head {
-  background: rgb(190 222 248 / 6%);
-}
-
-/* User bubble: same glass recipe as the composer, with no outline. The edit
-   state keeps the host's full-width transparent editor. */
-:root[data-plugin-theme="plugin:local.winter-glass:winter-night"] .app-shell .message-row.user .message-bubble:not(:has(.message-edit)) {
+:root[data-glass="winter"] #chat .message-row.user .message-bubble {
   border: 0;
   background:
     linear-gradient(115deg, rgb(230 232 236 / 4.3%), rgb(198 200 206 / 1.2%) 55%, rgb(255 255 255 / 7%)),
@@ -345,3 +176,4 @@
     0 8px 22px rgb(0 0 0 / 20%);
   color: #eef4f8;
 }
+`;

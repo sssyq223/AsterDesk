@@ -1323,7 +1323,14 @@ Status badge colors: success (green), warning (amber), error (red), info (indigo
 | Text | `--ds-text-secondary` |
 | Border / shadow | `--ds-border-default` / `--ds-raised-shadow` |
 | Delay | 300ms show; explicit component triggers retain 100ms leave grace |
-| Max width | `calc(100vw - 16px)`; long text wraps |
+| Max width | 320px for short hints; 520px for long titles; 640px for large previews; keep 8px viewport margins |
+
+Multiline or >64-character shell titles use an interactive portal card. Above
+500 characters or six lines, use the large preview. Preserve line breaks,
+wrap unbroken text, and scroll selectable content inside 40vh. Copy uses the
+entire display string. Expand pins the card centrally up to 80vh. Retry status
+stays single-line; its title includes the summary, available error/network/HTTP
+codes and the supplied message. Script titles use the display source.
 
 All shell HTML `title` hints, including queued prompt text and disabled controls,
 use the same `ui.tsx` tooltip hook, portal bubble, `.ui-tooltip` style, and
@@ -1348,7 +1355,9 @@ Nameless icon/vector subtrees do not require computed-style reads; subtrees with
 potential names retain visibility checks. This must not replace explicit ARIA or
 promote hidden text into a name.
 
-Leaving a native-title trigger, scrolling, clicking, Escape, focus/window blur,
+Interactive cards allow 150ms to cross the gap and ignore internal clicks and
+scrolls. Expanded cards persist on pointer exit until Close or outside dismissal.
+For ordinary hints, leaving a trigger, scrolling, clicking, Escape, focus/window blur,
 a hidden document, trigger removal, or session/page switching dismisses the
 adapter immediately, including pending delayed shows. Pending and visible hints
 share the existing registry, preventing overlap with explicit tooltip components.

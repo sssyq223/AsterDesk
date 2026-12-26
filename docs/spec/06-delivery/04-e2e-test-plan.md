@@ -6886,6 +6886,15 @@ Remote/native sessions and subframes must not trigger provider reads.
 - **Status**: Unit-covered (`chat-content-width.test.mjs`,
   `packages/shared/src/chat-content-width.test.ts`); rendered scenario Draft
 
+#### E2E-UI-long-title-details: Inspect retry errors and scripts
+
+- Focus a retry reason at the bottom right. Verify the single-line row stays
+  compact and all supplied error codes and message text wrap inside the window.
+- Hover a multiline script exceeding 5000 characters. Cross into the preview,
+  scroll and select text, then copy and compare with the displayed source.
+  Expand, move away, and verify it stays visible. Escape, outside click and
+  session switch must each dismiss it on separate attempts.
+
 #### E2E-UI-tooltip-never-outlives-its-trigger: A themed tooltip always retreats
 
 - **Preconditions**: AsterDesk is open on a session with at least one message
@@ -10457,6 +10466,12 @@ Remote/native sessions and subframes must not trigger provider reads.
 - **Preconditions:** A built desktop with the bundled Wallpaper Engine plugin,
   an isolated profile, and local image/video Workshop fixtures with portrait,
   landscape, and long-title entries. No Steam or network access is required.
+- Upload one local image and confirm immediate selection. Import a folder,
+  select a different imported image and restart. Confirm the selection survives.
+  Temporarily remove its fixture, rescan, restore it and verify selection returns.
+- Select Wallpaper Glass. Adjust sidebar and composer blur and transparency
+  independently, restart and check persistence. Reset to 76% transparency and
+  zero blur, then switch themes and confirm the overrides disappear.
 - **Steps:** Open the plugin panel in light theme, verify the All, Scene, Video,
   Image, and Web category counts, filter the catalog, resize it through one-,
   two-, and three-column widths, and confirm one-line and two-line cards remain
@@ -19007,3 +19022,17 @@ model boundary. It verifies explicit authorization, frozen hook output,
 non-persistence and revocation without reactivation in the same turn. The
 separate sidecar-pool contract gate verifies cross-session/control/native
 rejection. No paid model or running user Desktop is used by these gates.
+
+### Mobile composer and glass themes
+
+Run `node packages/remote-web/scripts/check-transcript-layout.mjs` after
+building remote-web. In the paired browser fixture, switch between Aurora,
+Winter Glass, desktop follow and light. Complete a turn with an empty draft,
+accept literal suggestion text by touch and Tab, and dismiss with Escape.
+Check that a late response cannot overwrite an edit. Verify viewer exclusion
+and turn changes in the RACP and desktop relay tests.
+
+In Winter Glass, check that the three snow animations stop under reduced
+motion and resume under normal motion. Tap the center of the suggestion
+using a touch event and verify the text remains editable in the composer.
+Leave a Winter Glass chat and visit Messages, Assistant and Settings. Verify that neither chat text nor the composer is visible through the drawer, then return and verify both are visible.

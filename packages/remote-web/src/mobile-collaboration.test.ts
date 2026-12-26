@@ -152,6 +152,7 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
   const query = (selector: string) => { if (!nodes.has(selector)) nodes.set(selector, new Element()); return nodes.get(selector)!; };
   query("#sideAskOverlay").hidden = true;
   return new Function("document", "$", "transport", `${presentation(source)};${normalizers};
+    const clearPrediction=()=>{},requestPrediction=()=>{};
     const text=v=>String(v??'');let currentView='list',ws={},currentSession=null,currentSessionMeta=null,currentSubscription=null,pendingAttachments=[],queuedTurns=[],hasMoreHistory=false,oldestItemId=null,loadingHistory=false,activeTurnId=null,timerHandle=null,turnState={},transcript=new Map(),pendingInteractions=[];
     let historyCursor=null,historyTurns=new Map(),historyPaging={error:false,nextAutoAt:0,touchY:null};
     let transcriptScrollSignature=null;const scrollRoot=()=>({scrollBy:()=>{},scrollHeight:100}),requestAnimationFrame=callback=>callback();

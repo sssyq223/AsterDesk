@@ -1,9 +1,9 @@
 /*
- * Aurora scenic theme — local.aurora-scenic / aurora
+ * Aurora scenic theme — local.glass-themes / aurora
  *
  * Data-only appearance contribution. The host injects this sheet last, right
  * after the base token sheets, and sets
- * `data-plugin-theme="plugin:local.aurora-scenic:aurora"` on <html>, so every
+ * `data-plugin-theme="plugin:local.glass-themes:aurora"` on <html>, so every
  * rule below is scoped to this exact theme and disappears on any other
  * selection, disable, or uninstall.
  *
@@ -20,7 +20,7 @@
  * as it rises.
  */
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] {
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] {
   color-scheme: light;
 
   --ds-text-primary: #24203a;
@@ -65,8 +65,8 @@
 
 /* The shell and the conversation pane stop painting their own plate so the
  * backdrop layers below them are what the window shows. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .app-shell,
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .main-pane {
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .app-shell,
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .main-pane {
   background: transparent;
 }
 
@@ -74,7 +74,7 @@
  * separator is kept, but re-inked: the host's `--ds-border-seam` reads as a grey
  * pencil line over this much colour, so the seam becomes a soft white one that
  * still separates the panes without cutting into the gradient. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .sidebar::after {
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .sidebar::after {
   background: linear-gradient(
     to bottom,
     rgb(255 255 255 / 0%),
@@ -84,16 +84,16 @@
   );
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .work-panel::before {
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .work-panel::before {
   background: transparent;
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .chat-surface {
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .chat-surface {
   background: rgb(255 255 255 / 24%);
   box-shadow: none;
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .work-panel {
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .work-panel {
   background: rgb(255 255 255 / 22%);
 }
 
@@ -103,7 +103,7 @@
  * menus and dialogs that have to stay readable over the artwork — so the queue
  * card alone drops to the composer's film and keeps the host's inset ring for
  * its edge. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .composer-queued-prompts {
   background: rgb(255 255 255 / 50%);
   box-shadow: inset 0 0 0 1px rgb(74 60 130 / 12%);
@@ -116,17 +116,17 @@
  * gradient through — so the table loses its grid entirely. Give it one glass
  * plate instead, keep the rows transparent, and let a single hairline under the
  * header carry the column structure. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .prose-chat .table-wrap {
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .prose-chat .table-wrap {
   background: rgb(255 255 255 / 46%);
   box-shadow: inset 0 0 0 1px rgb(74 60 130 / 12%);
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .prose-chat th {
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .prose-chat th {
   background: transparent;
   box-shadow: inset 0 -1px rgb(74 60 130 / 16%);
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .prose-chat
   tbody
   tr:nth-child(even)
@@ -134,7 +134,7 @@
   background: transparent;
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .prose-chat
   tbody
   tr:hover
@@ -150,15 +150,15 @@
  * the gradient behind it. Repaint both steps as the same white film the rest of
  * the theme uses, one step apart, so the card keeps its hierarchy (plate, then
  * tile) without either ever going opaque. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .tool-activity-group.has-subagents {
   background: rgb(255 255 255 / 30%);
   box-shadow: inset 0 0 0 1px rgb(74 60 130 / 10%);
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .subagent-topology-root,
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .subagent-topology-agents > .subagent-topology-node {
   background: rgb(255 255 255 / 44%);
 }
@@ -167,7 +167,7 @@
  * reads as a hole rather than a badge. It was fixed to `--ds-raised`, which is
  * a film now, so the ring follows the same value and the rail behind it stays
  * faintly visible through it instead of turning into a white halo. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .subagent-topology-status-icon {
   border-color: rgb(255 255 255 / 44%);
 }
@@ -194,21 +194,21 @@
  * is the price of having no plate at all.
  */
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .subagent-detail-hero {
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .subagent-detail-hero {
   position: relative;
   top: auto;
   background: transparent;
   box-shadow: none;
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .subagent-detail-hero::after {
   content: none;
 }
 
 /* The status dot is knocked out with a ring in --ds-bg-dock. The header has no
  * plate now, so that ring would draw a halo over the artwork. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .subagent-detail-avatar > .subagent-detail-status {
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .subagent-detail-avatar > .subagent-detail-status {
   border-color: transparent;
 }
 
@@ -221,7 +221,7 @@
  * the same deep indigo as a user turn, and `invert(1) hue-rotate(180deg)` turns
  * one-light's dark tokens into light ones while preserving their relative hue,
  * so syntax colouring survives without the theme reaching into the tokens. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"][data-theme="light"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"][data-theme="light"]
   :is(.code-block, .prose-chat pre) {
   --code-block-bg: #262138;
   background: #262138;
@@ -232,24 +232,24 @@
   box-shadow: 0 1px 2px rgb(74 60 130 / 14%);
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"][data-theme="light"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"][data-theme="light"]
   .code-block
   pre
   code {
   filter: invert(1) hue-rotate(180deg);
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"][data-theme="light"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"][data-theme="light"]
   .code-block-head {
   background: rgb(255 255 255 / 7%);
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"][data-theme="light"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"][data-theme="light"]
   :is(.code-block-lang, .code-block .code-copy-btn) {
   color: rgb(233 228 250 / 74%);
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"][data-theme="light"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"][data-theme="light"]
   .code-block
   .code-copy-btn:hover {
   color: #fff;
@@ -260,7 +260,7 @@
  * can be trusted to hide what scrolls underneath it. Do what the host's own
  * scenic mode does (base.css, wallpaper branch): reserve each band as real
  * layout, so no transcript row can ever paint under the chrome. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .chat-surface
   > .session-panes {
   padding-top: var(--ds-toolbar-height);
@@ -269,11 +269,11 @@
 
 /* That reserve already ends the viewport above the dock, so the floating
  * transcript affordances must stop clearing the dock a second time. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .thread-wrap {
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .thread-wrap {
   --transcript-dock-inset: 0px;
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .chat-surface
   > .session-panes
   .thread-content {
@@ -288,23 +288,23 @@
  * `--ds-tile`, a solid light grey. Both become glass: a white hairline plus the
  * same violet shadow the rest of the window uses, over the white tile film that
  * the token block above already installed. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .message-attachment-image.message-attachment-square,
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .message-attachment-image-slot.message-attachment-square,
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .message-attachment-image.message-attachment-square:hover {
   box-shadow:
     0 0 0 1px rgb(255 255 255 / 76%),
     0 2px 10px rgb(74 60 130 / 14%);
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .message-attachment-image {
   background: rgb(255 255 255 / 52%);
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .message-attachment-image:hover {
   background: rgb(255 255 255 / 66%);
   box-shadow: 0 0 0 1px rgb(255 255 255 / 80%);
@@ -313,7 +313,7 @@
 /* The composer's pending image chips carry a real 1px `--ds-border-default`, and
  * that token is already re-inked violet above; only the plate behind it has to
  * stop being an opaque white box. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .composer-image-attachment-open {
   background: rgb(255 255 255 / 46%);
 }
@@ -321,7 +321,7 @@
 /* Session handoffs read like Markdown links against the glass. Keep their
  * existing title, source mapping and removal control; only the pill paint and
  * chat glyph disappear in this theme. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   :is(.composer-session-reference, .chat-session-reference) {
   padding: 0;
   border-radius: 0;
@@ -329,7 +329,7 @@
   color: var(--ds-file-link);
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .composer-session-reference {
   height: auto;
   margin: 0;
@@ -337,19 +337,19 @@
   vertical-align: baseline;
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .chat-session-reference {
   display: inline;
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .composer-session-reference > .composer-chip-icon,
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .chat-session-reference > svg {
   display: none;
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .chat-session-reference:is(:hover, :focus-visible) {
   color: var(--ds-file-link-hover);
   text-decoration: underline;
@@ -359,12 +359,12 @@
 /* The not-yet-resolved slot and the file chip paint `--ds-tile` / `--ds-tile-deep`
  * directly. Those tokens also back tool rows and the code-block head, so they stay
  * as they are and this surface takes the film instead. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .message-attachment-image-slot {
   background: rgb(255 255 255 / 52%);
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .message-attachment {
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .message-attachment {
   background: rgb(255 255 255 / 46%);
 }
 /* -------------------------------------------------------------------------
@@ -389,13 +389,13 @@
  * The good path needs Chromium 132+; the pinned Electron is 43.6 / Chromium 150,
  * so it is the path that actually runs here.
  */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   :is(.composer-shell, .message-row.user .message-bubble, .message-edit) {
   position: relative;
   isolation: isolate;
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   :is(.composer-shell, .message-row.user .message-bubble, .message-edit)::before {
   position: absolute;
   /* Zero, not -1: the bubble's own opaque fill paints over a negative-index
@@ -448,7 +448,7 @@
  * level puts them back on top; the ring keeps its place, so the outline is still
  * visible over both the plate and the composer frost.
  */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   :is(.composer-shell, .message-row.user .message-bubble, .message-edit)
   :is(button, [role="button"], input, textarea, select, a[href], [contenteditable="true"]):not(.composer-image-attachment-remove) {
   position: relative;
@@ -457,14 +457,14 @@
 
 /* The thumbnail owns this absolute corner control. Raise it over the ribbon
  * without replacing its positioning with normal-flow relative positioning. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .composer-image-attachment-remove {
   z-index: 1;
 }
 
 /* The stroke *is* the border, so it cannot miss the outline. */
 @supports (background-clip: border-area) {
-  :root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  :root[data-plugin-theme="plugin:local.glass-themes:aurora"]
     :is(.composer-shell, .message-row.user .message-bubble, .message-edit)::before {
     border: 1px solid transparent;
     border-radius: inherit;
@@ -474,7 +474,7 @@
 
 /* Fallback: a mask ring whose box matches the element's box. */
 @supports not (background-clip: border-area) {
-  :root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  :root[data-plugin-theme="plugin:local.glass-themes:aurora"]
     :is(.composer-shell, .message-row.user .message-bubble, .message-edit)::before {
     padding: 1px;
     border-radius: inherit;
@@ -503,11 +503,11 @@
  * Everything else keeps the identical ramp exposed through the narrow border
  * band, so older turns still read as rainbow-edged; they just do not crawl.
  */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .composer-shell::before,
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .composer-shell::before,
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .message-row.user:not(:has(~ .message-row.user))
   .message-bubble::before,
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .message-row.user:not(:has(~ .message-row.user))
   .message-edit::before {
   animation: aurora-ribbon 6s linear infinite;
@@ -519,7 +519,7 @@
  * and a screenful of turns means a screenful of those. At 88% the film already
  * evens the artwork out, so the blur was costing frames for almost no visible
  * change. Only the composer, a single bounded region, keeps a real blur. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .message-row.user
   .message-bubble {
   /* `--appearance-user-bg` first: Appearance lets the user pick their own bubble
@@ -549,23 +549,23 @@
  * radius to inherit, so the ring lands on the rounded outline the user sees.
  * It is also a composer in everything but name, so it takes the composer's
  * frosting -- one bounded region, only while editing. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .message-row.user .message-bubble:has(.message-edit) {
   background: transparent;
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .message-row.user .message-bubble:has(.message-edit)::before {
   content: none;
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .message-edit {
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .message-edit {
   background: rgb(255 255 255 / 52%);
   -webkit-backdrop-filter: blur(16px) saturate(150%);
   backdrop-filter: blur(12px) saturate(150%);
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .message-edit:focus-within {
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .message-edit:focus-within {
   background: rgb(255 255 255 / 60%);
   /* The host focus ring is an inset 2px band; drawn inside a 1px rainbow
    * frame it double-lines the plate. The film step plus the ribbon already
@@ -587,7 +587,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+  :root[data-plugin-theme="plugin:local.glass-themes:aurora"]
     :is(.composer-shell, .message-row.user .message-bubble, .message-edit)::before {
     animation: none;
   }
@@ -598,20 +598,20 @@
  * against the drifting layer below stays affordable. Radius is 12px instead of
  * 16px: blur cost scales with it, and at this film opacity the extra four pixels
  * were invisible over artwork this soft. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .composer-shell {
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .composer-shell {
   background: rgb(255 255 255 / 52%);
   -webkit-backdrop-filter: blur(16px) saturate(150%);
   backdrop-filter: blur(12px) saturate(150%);
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .composer-shell:focus-within {
   background: rgb(255 255 255 / 60%);
 }
 
 /* Still painting. Grown past the shell by the blur radius*2 so the filter does
  * not reveal an empty edge inside the window. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .app-shell::before {
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .app-shell::before {
   position: absolute;
   z-index: -2;
   inset: calc(var(--nexus-backdrop-blur, 6px) * -2);
@@ -651,7 +651,7 @@
  * never reaches it. `will-change` keeps it on its own layer so an unrelated
  * repaint in the shell cannot flatten it back into the main surface.
  */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .app-shell::after {
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .app-shell::after {
   position: absolute;
   z-index: -1;
   inset: -16%;
@@ -677,7 +677,7 @@
 /* Every chrome band paints `--ds-bg-primary` by default; that opaque plate is
  * what kept the window buttons and the titlebar pure white. They become glass
  * over the artwork instead, with the icon ink lifted so it still reads. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   :is(.main-titlebar, .conversation-topbar, .window-controls, .settings-titlebar) {
   background: transparent;
 }
@@ -689,7 +689,7 @@
  * read as a recessed plate. Follow the host's own continuity rule and paint the
  * same raised film, which is now 38% instead of the 90% that used to make it a
  * white block. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   .app-shell:has(> .work-panel:not(.is-exiting))
   > .window-controls {
   background: var(--ds-bg-dock-raised);
@@ -698,12 +698,12 @@
 /* The topbar stays fully transparent and is separated from the scrolling
  * transcript by layout (`session-panes` reserves the toolbar band), so no white
  * strip or bottom rule is needed to keep scrolled text off the title. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   :is(.conversation-topbar .ct-icon-btn, .main-titlebar .title-nav-btn):hover {
   background: rgb(255 255 255 / 55%);
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"]
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"]
   :is(
     .conversation-topbar .ct-icon-btn,
     .main-titlebar .title-nav-btn,
@@ -715,27 +715,42 @@
 
 /* Nothing scrolls under the dock any more, so the plate that used to mask
  * history can go; the composer shell itself is the glass card. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .composer-dock-docked {
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .composer-dock-docked {
   background: transparent;
 }
 
 /* Settings rides the same canvas: the host's opaque Settings plates are what
  * would otherwise hide the art, so they become translucent glass here. */
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .settings-shell,
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .settings-shell-full,
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .settings-content,
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .settings-content-inner,
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .settings-titlebar {
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .settings-shell,
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .settings-shell-full,
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .settings-content,
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .settings-content-inner,
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .settings-titlebar {
   background: transparent;
 }
 
-:root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .settings-panel {
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .settings-panel {
   background: rgb(255 255 255 / 74%);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root[data-plugin-theme="plugin:local.aurora-scenic:aurora"] .app-shell::after {
+  :root[data-plugin-theme="plugin:local.glass-themes:aurora"] .app-shell::after {
     animation: none;
     transform: translate3d(0, 0, 0) scale(1.08);
   }
+}
+
+/* Keep the wallpaper tint and the theme's decorative composer layers. */
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .app-shell:has(.app-scenic-backdrop[data-active="true"]) .sidebar {
+  background: color-mix(in oklab, var(--wallpaper-nav-tint) 36%, transparent);
+}
+
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .app-shell:has(.app-scenic-backdrop[data-active="true"]) .chat-surface {
+  background: rgb(255 255 255 / 9%);
+}
+
+:root[data-plugin-theme="plugin:local.glass-themes:aurora"] .app-shell:has(.app-scenic-backdrop[data-active="true"]) .composer-dock .composer-shell {
+  background-color: rgb(255 255 255 / 28%);
+  -webkit-backdrop-filter: blur(8px) saturate(120%);
+  backdrop-filter: blur(8px) saturate(120%);
 }

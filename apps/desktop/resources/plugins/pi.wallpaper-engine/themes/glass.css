@@ -1,0 +1,9 @@
+:root[data-plugin-theme="plugin:pi.wallpaper-engine:glass"] .app-shell:has(.app-scenic-backdrop[data-active="true"]) .sidebar {
+  background: rgb(10 14 19 / calc(1 - var(--wp-sidebar-transparency, 76) / 100));
+  backdrop-filter: blur(var(--wp-sidebar-blur, 0px));
+}
+
+:root[data-plugin-theme="plugin:pi.wallpaper-engine:glass"] .app-shell:has(.app-scenic-backdrop[data-active="true"]) .composer-shell {
+  background: rgb(10 14 19 / calc(1 - var(--wp-composer-transparency, 76) / 100));
+  backdrop-filter: blur(var(--wp-composer-blur, 0px));
+}

@@ -2,7 +2,17 @@
 
 ## Scope
 
-The optional `local.winter-glass` plugin contributes the dark `winter-night` theme through the existing `ui.theme` contract. It does not alter host APIs, user data, defaults, or persisted settings on load.
+The optional `local.glass-themes` plugin contributes the dark `winter-night` theme through the existing `ui.theme` contract; the same plugin also contributes the light `aurora` theme (Aurora Scenic) from its own sheet. It does not alter host APIs, user data, defaults, or persisted settings on load.
+
+## Existing selections
+
+Glass Themes replaces the standalone Aurora Scenic and Winter Glass sources.
+Preferences using `plugin:local.aurora-scenic:aurora` or
+`plugin:local.winter-glass:winter-night` do not migrate automatically.
+If the old provider is unavailable, the host uses the system palette.
+Load Glass Themes in Extensions, then select the corresponding theme from
+`local.glass-themes` in Settings → General → Appearance before removing
+any separately installed old provider.
 
 ## Appearance
 
@@ -16,12 +26,21 @@ The optional `local.winter-glass` plugin contributes the dark `winter-night` the
 - Assistant replies: a compact glass card that appears only once the turn has settled (`[data-turn-settled="true"]`), covering both the assistant-conversation bubble and the ordinary transcript's top-level `.assistant-turn-fragment`. Live streamed replies stay plain text, and process steps stay flat. Fenced code blocks use an ice-sheet glass with frost at the right edge.
 - User bubbles reuse the composer glass recipe with no outline: `border: 0`, `backdrop-filter: blur(20px) saturate(125%)`, `rgb(20 20 22 / 38%)` tint, diagonal sheen, and inset top/bottom highlights. The inline edit state keeps the host's full-width transparent editor via `:not(:has(.message-edit))`.
 - Reduced motion disables falling snow. The ridge still reflects usage without animation.
-- Every style rule is scoped to `plugin:local.winter-glass:winter-night`; switching themes or disabling the plugin withdraws it.
+- Every style rule is scoped to `plugin:local.glass-themes:winter-night`; switching themes or disabling the plugin withdraws it.
 - No remote assets, renderer script injection, separate effect switches, or persisted accumulation.
+
+## E2E-GLASS-PROVIDERS
+
+With each legacy preference and its old provider absent, confirm the system
+palette appears. Enable Glass Themes, select the equivalent entry in Appearance
+and restart. Confirm the active ID is
+`plugin:local.glass-themes:aurora` or `plugin:local.glass-themes:winter-night`.
+With a wallpaper active, check sidebar tint and composer decorations in both
+themes. Disable the wallpaper and verify the normal theme background returns.
 
 ## E2E-WINTER-GLASS: local theme selection and withdrawal
 
-1. Load the plugin folder through Extensions and grant only `ui.theme`.
+1. Load the `plugins/glass-themes` folder through Extensions and grant only `ui.theme`.
 2. Select Winter Glass in Appearance; confirm the dark palette, snowfall, snow drift, and glass composer with no warm lights above the input. The dock band must be transparent, the snowfield must be visible and blurred through the composer, both corner frosts and inset highlights must be present, and focusing the input must brighten its border. Snow must be irregular and visibly denser than the original two-gradient field; compare fine slow distant dots against larger faster foreground crystals. Observe an entire 64-second cycle for continuity.
 3. Type a draft, open autocomplete/model menus, keyboard-focus controls, and resize to a narrow window. Decorations must not consume input, hide menus, or change composer geometry, and the transcript must end above the glass instead of scrolling underneath it.
 4. Check unknown, 46% used and full windows: the ridge measures 9px, 13.14px and 18px. Confirm it shrinks on a lower reading after compaction and resets to 9px on an empty session. Switching the gauge to remaining must not invert the height. Confirm local flakes fall from the transcript into the drift and vanish behind the crest.
@@ -30,3 +49,12 @@ The optional `local.winter-glass` plugin contributes the dark `winter-night` the
 7. Switch to a built-in theme, disable, and uninstall the plugin. Decorations and styles disappear; the draft remains intact.
 
 Automated checks: manifest/devkit acceptance, actual stylesheet sanitization, scoped selectors, reduced-motion declaration, accumulation bounds, glass layer declarations, transparent dock band, corner frost gradients, snow drift profile, local flake overlay, decor selectors against real host class names, and the borderless user-bubble glass in `theme.test.mjs`. Real Desktop lifecycle/visual acceptance remains manual and was not run during initial delivery.
+
+## Mobile companion
+
+The local Winter Glass preset mirrors the night palette, moon halo,
+three moving snow layers, frosted corners, glass messages and composer
+crest. The crest grows from 9 to 18 CSS pixels with the used context
+percentage. Reduced motion freezes the snow. The mobile client bundles
+the artwork and never fetches plugin files at runtime.
+The translucent mobile drawer shows the snowfield only. The mounted transcript and composer stay hidden outside chat.

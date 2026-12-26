@@ -320,3 +320,24 @@ test("retained delivery reserves once and cannot outlive a clear, unload, turn, 
     assert.equal(f.frames.some(frame => frame.kind === "offer"), false);
   }
 });
+
+test("mobile reads only the eligible bundled turn and rechecks after authorization", async () => {
+  let authorize = async () => true;
+  const relay = createComposerSuggestionRelay({
+    getActiveSession: () => ({ sessionId: SESSION, modelKey: "p/m" }),
+    canRestorePrediction: () => authorize(),
+    sendToRenderer: () => {},
+  });
+  relay.noteTurnStarted(SESSION, "turn-1");
+  const read = () => relay.mobilePrediction(SESSION, "turn-1");
+  assert.equal(await read(), null);
+  const pending = relay.offer(offer({ pluginId: "pi.tab-prediction", ttlMs: null }));
+  assert.equal(await read(), offer().text);
+  assert.equal(await relay.mobilePrediction(SESSION, "other"), undefined);
+  authorize = async () => false;
+  assert.equal(await read(), undefined);
+  authorize = async () => { relay.noteTurnStarted(SESSION, "turn-2"); return true; };
+  assert.equal(await read(), undefined);
+  await pending;
+  relay.dispose();
+});

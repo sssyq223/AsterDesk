@@ -136,6 +136,7 @@ export function connectionHarness(options: { mode?: "lan" | "relay"; view?: stri
     },
   };
   const api = new Function(...Object.keys(deps), `
+    const clearPrediction=()=>{},requestPrediction=()=>{};
     const TRANSPORT_MODE=mode,RACP_SUBPROTOCOL='racp.v1',CLIENT_VERSION='test',$=query;
     let rpcId=1,ws=null,reconnectTimer=null,connectionReady=false,hasConnected=connected,pairingBusy=false;
     let currentView=view,currentSession='s',currentSessionMeta={id:'s'},sessionSelection=0,hostSubscription=null,currentSubscription=null;

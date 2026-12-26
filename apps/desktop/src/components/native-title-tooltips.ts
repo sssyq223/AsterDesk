@@ -167,12 +167,30 @@ export function installNativeTitleTooltips(
     return null;
   };
 
+  let leaveTimer: number | undefined;
+  const clearLeave = () => window.clearTimeout(leaveTimer);
+  const insideCard = (target?: EventTarget | null) =>
+    target instanceof Element && target.closest(".ui-hover-card");
   const activate = (target: EventTarget | null, nextMode: NativeTitleTarget["mode"]) => {
+    clearLeave();
+    if (insideCard(target)) return;
+    const card = active && document.querySelector(".ui-hover-card");
+    if (card?.hasAttribute("data-expanded")) return;
+    if (card && nextMode === "pointer" && !(target instanceof Node && active?.anchor.contains(target))) {
+      leaveTimer = window.setTimeout(() => {
+        lastTarget = target instanceof Element ? target : null;
+        mode = nextMode;
+        publish(resolve());
+      }, 150);
+      return;
+    }
     lastTarget = target instanceof Element ? target : null;
     mode = nextMode;
     publish(resolve());
   };
-  const dismiss = () => {
+  const dismiss = (event?: Event) => {
+    if (insideCard(event?.target)) return;
+    clearLeave();
     lastTarget = null;
     publish(null);
   };
@@ -263,6 +281,7 @@ export function installNativeTitleTooltips(
   return {
     dismiss,
     dispose() {
+      clearLeave();
       observer.disconnect();
       observing = false;
       document.removeEventListener("pointerover", over, true);

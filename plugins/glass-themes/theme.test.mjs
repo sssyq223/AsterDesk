@@ -24,7 +24,7 @@ test('actual theme CSS passes the host sanitizer, including inline snowdrift and
   assert.equal(result.ok, true, result.error);
 });
 test('decorative selectors are scoped, pointer-transparent, and motion-aware', () => {
-  const scope = ':root[data-plugin-theme="plugin:local.winter-glass:winter-night"]';
+  const scope = ':root[data-plugin-theme="plugin:local.glass-themes:winter-night"]';
   for (const line of css.split('\n')) {
     if (line.trimStart().startsWith(':root')) assert.ok(line.trimStart().startsWith(scope));
   }
@@ -60,7 +60,7 @@ test('composer glass mirrors the prototype and exposes the snowfield behind it',
   assert.ok(frost[1].includes('fill="url(#bl)"'));
 });
 test('composer snow ridge follows the irregular drift profile and accumulates', () => {
-  const scope = ':root[data-plugin-theme="plugin:local.winter-glass:winter-night"]';
+  const scope = ':root[data-plugin-theme="plugin:local.glass-themes:winter-night"]';
   assert.ok(!css.includes('clip-path: polygon'));
   const snowbank = decodedImages.find((svg) => svg.includes('viewBox="0 0 600 48"'));
   assert.ok(snowbank, 'snow ridge artwork missing');
@@ -99,7 +99,7 @@ test('context changes resize only the snow crest and unknown usage restores the 
     const sheet = sanitizeThemeCss(css);
     assert.equal(sheet.ok, true);
     const page = join(temp, 'fixture.html');
-    await writeFile(page, `<!doctype html><html data-plugin-theme="plugin:local.winter-glass:winter-night">
+    await writeFile(page, `<!doctype html><html data-plugin-theme="plugin:local.glass-themes:winter-night">
       <meta charset="utf-8"><style>.composer-shell { position: relative; height: 110px; }
       ${sheet.css}</style><div class="app-shell"><div class="composer-dock"><div class="composer-shell"></div></div></div>
       <pre></pre><script>
@@ -131,7 +131,7 @@ test('context changes resize only the snow crest and unknown usage restores the 
 });
 
 test('winter decor dresses the real host chrome without breaking fixed menus', () => {
-  const scope = ':root[data-plugin-theme="plugin:local.winter-glass:winter-night"]';
+  const scope = ':root[data-plugin-theme="plugin:local.glass-themes:winter-night"]';
   // Sidebar tinted pane only: no backdrop-filter (host mounts fixed menus inside
   // it) and no snow cap / bulbs overlaying the brand row.
   const sidebar = css.slice(css.indexOf(`${scope} .sidebar {`), css.indexOf('/* Title bar:'));
@@ -170,9 +170,14 @@ test('winter decor dresses the real host chrome without breaking fixed menus', (
   assert.ok(!css.includes('238 185 90'));
   // Reduced motion stops the local falling flakes and the far snow.
   assert.ok(css.includes(`${scope} .composer-shell::after {\n    animation: none;`));
+  // Window-control band uses the titlebar glass instead of the opaque plate,
+  // and the collapsed topbar lead keeps a 0px anchor fallback.
+  assert.ok(css.includes(`${scope} .app-shell > .window-controls,`));
+  assert.ok(css.includes(`${scope} .conversation-topbar.ct-collapsed .ct-left {`));
+  assert.ok(css.includes('left: anchor(--main-pane-end left, 0px);'));
 });
 test('user bubble reuses the composer glass with no outline', () => {
-  const scope = ':root[data-plugin-theme="plugin:local.winter-glass:winter-night"]';
+  const scope = ':root[data-plugin-theme="plugin:local.glass-themes:winter-night"]';
   const selector = `${scope} .app-shell .message-row.user .message-bubble:not(:has(.message-edit))`;
   const start = css.indexOf(selector);
   assert.ok(start !== -1, 'user bubble rule missing');
@@ -185,4 +190,19 @@ test('user bubble reuses the composer glass with no outline', () => {
   assert.ok(rule.includes('inset 0 1px rgb(255 255 255 / 6.7%)'));
   assert.ok(rule.includes('inset 0 -1px rgb(190 223 255 / 2%)'));
   assert.ok(rule.includes('color: #eef4f8;'));
+});
+
+test('merged manifest declares both themes and the aurora sheet stays scoped and sanitized', async () => {
+  const { fileURLToPath } = await import('node:url');
+  const result = await check(fileURLToPath(dir));
+  assert.deepEqual(result.manifest.contributes.themes.map((theme) => theme.id), ['aurora', 'winter-night']);
+  assert.deepEqual(result.manifest.contributes.themes.map((theme) => theme.path), ['themes/aurora.css', 'themes/winter-night.css']);
+  const aurora = await readFile(new URL('themes/aurora.css', dir), 'utf8');
+  const sheet = sanitizeThemeCss(aurora);
+  assert.equal(sheet.ok, true, sheet.error);
+  const scope = ':root[data-plugin-theme="plugin:local.glass-themes:aurora"]';
+  for (const line of aurora.split('\n')) {
+    if (line.trimStart().startsWith(':root')) assert.ok(line.trimStart().startsWith(scope));
+  }
+  assert.ok(!aurora.includes('local.aurora-scenic'));
 });

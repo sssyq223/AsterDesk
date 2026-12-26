@@ -127,7 +127,7 @@ export function createComposerSuggestionRelay({
   /** sessionId → the offer waiting for the shell's answer. One per session. */
   const pending = new Map<string, PendingOffer>();
   /** sessionId → the newest turn the main process heard of. */
-  const latestTurns = new Map<string, { turnId: string; target?: PluginActiveSession | null }>();
+  const latestTurns = new Map<string, { turnId: string; prediction?: string; target?: PluginActiveSession | null }>();
 
   // A composer may register after beginTurn (first prompt in a new session).
   // Leaving it is harmless; changing its model permanently retires the binding.
@@ -191,6 +191,13 @@ export function createComposerSuggestionRelay({
     regenerate: targets.regenerate,
     noteVisibleSession,
     predictionTarget,
+    async mobilePrediction(sessionId: string, turnId: string) {
+      const turn = latestTurns.get(sessionId);
+      const eligible = () => !!turn && latestTurns.get(sessionId) === turn &&
+        getActiveSession()?.sessionId === sessionId && !!predictionTarget(sessionId, turnId);
+      if (!eligible() || !await canRestorePrediction?.() || !eligible()) return undefined;
+      return turn?.prediction ?? null;
+    },
     canRestorePrediction,
     /**
      * Offer one line to the shell and wait for its answer.
@@ -211,6 +218,8 @@ export function createComposerSuggestionRelay({
       if (offer.turnId && newestTurn && newestTurn !== offer.turnId) {
         return Promise.resolve({ shown: false, reason: "stale-turn" });
       }
+      const turn = latestTurns.get(offer.sessionId);
+      if (turn) turn.prediction = target ? offer.text : undefined;
       // The newer offer takes the session's single slot; the one still waiting
       // for an answer is told so instead of being left to time out.
       targets.invalidateProbes(undefined, offer.sessionId);
@@ -300,6 +309,7 @@ export function createComposerSuggestionRelay({
     clearPlugin(pluginId: string): void {
       const id = pluginId.trim();
       if (!id) return;
+      if (id === "pi.tab-prediction") for (const turn of latestTurns.values()) delete turn.prediction;
       targets.invalidate(id);
       for (const offer of [...pending.values()]) {
         if (offer.pluginId === id) drop(offer, "unsupported");
@@ -312,6 +322,9 @@ export function createComposerSuggestionRelay({
       const id = pluginId.trim();
       if (!id) return;
       const session = sessionId?.trim() ?? "";
+      if (id === "pi.tab-prediction") {
+        for (const [key, turn] of latestTurns) if (!session || key === session) delete turn.prediction;
+      }
       targets.invalidate(id, session);
       for (const offer of [...pending.values()]) {
         if (offer.pluginId !== id) continue;

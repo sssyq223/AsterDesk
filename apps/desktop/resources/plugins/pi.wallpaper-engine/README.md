@@ -31,6 +31,8 @@ the stage-3 WebWallGL camera/projection path instead of stretching its preview.
 
 Users can choose a folder in the Wallpaper Engine panel. Prefer the Steam library root (for example `D:\\Steam`); the plugin reads `steamapps\\libraryfolders.vdf` and scans all libraries. The Wallpaper Engine installation folder (`steamapps\\common\\wallpaper_engine`) and a direct Workshop content folder (`steamapps\\workshop\\content\\431960`) are also accepted. The selected path is stored in plugin settings and can be changed or refreshed later.
 
+The panel also imports local wallpapers: Upload image accepts PNG, JPEG, WebP, GIF, and BMP files, and Import image folder scans a chosen folder (up to four levels, 500 files). Imported copies are stored under the plugin data directory as imported/steamapps/workshop/content/431960/import-<hash>, which keeps the host's Workshop-root validation intact without changing host code. Uploaded images are selected immediately; folder imports are added to the same catalog for selection. Imported entries persist across restarts and are rescanned alongside the Steam Workshop library.
+
 Catalog previews prefer the image path declared by `project.json` and support
 PNG, JPEG, WebP, GIF, and BMP with case-insensitive top-level fallback names.
 
@@ -50,3 +52,7 @@ The host validates that every registered root is under `steamapps/workshop/conte
 
 The bundled DSH/WebWallGL code is MIT-licensed and retains its notice. Web
 wallpaper execution and broader scene compatibility remain follow-up work.
+
+The panel stores the last chosen Workshop ID in plugin settings. Reloading or rescanning restores it when available. Missing items fall back without replacing the saved preference.
+
+Select Wallpaper Glass under Personalization to use the optional dark theme. With an active wallpaper open the Wallpaper Glass controls in the wallpaper panel. Sidebar and composer each have transparency (0-100%) and blur (0-30px). Changes apply live and persist; reset restores 76% transparency and 0px blur. Switching themes removes the overrides. No other theme plugin is required.

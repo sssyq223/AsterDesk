@@ -1579,3 +1579,23 @@ D375 (2026-09-10) re-sequenced the deployments and extended the catalog:
 - queued turns persisted by host-core and held after a restart, the
   30-minute default approval lifetime for remote subscribers, and the
   `applyCeilingToPairedDevices` policy.
+
+### LAN composer predictions and appearance
+
+An optional `predictionTurnId` (1–256 characters) on `session/get` requests
+the bundled Tab predictor's suggestion for that exact session and turn.
+Only paired controllers and owners can receive `prediction`. A string is
+plain draft text, null means eligible but unavailable, and omission ends
+the lookup. Clients must tolerate older hosts without this field. Reads
+never start inference. No prediction is added to history or event replay.
+
+After a live turn completes, the phone checks for up to five responses
+while the same empty composer is selected. Tap or plain Tab fills the
+draft without sending. Escape or dismiss hides the suggestion. Input,
+composition, attachments, another turn, disconnection or a session switch
+invalidate pending reads. Visible suggestions expire after one minute.
+
+Appearance stays browser-local by default. Desktop follow resolves the
+`appearance/get` theme on refresh. Known glass themes use local styles,
+light and dark use their native palettes, and other values use the browser
+color scheme. The client never loads desktop theme code or assets.

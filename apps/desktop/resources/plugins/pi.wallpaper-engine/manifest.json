@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "id": "pi.wallpaper-engine",
   "name": "Wallpaper Engine",
-  "version": "0.1.0",
-  "description": "Display local Wallpaper Engine Workshop content inside AsterDesk.",
+  "version": "0.1.6",
+  "description": "Display local Wallpaper Engine Workshop content or imported images inside AsterDesk.",
   "main": "main.cjs",
   "ui": {
     "panel": "renderer/index.html",
@@ -12,6 +12,16 @@
     "title": "Wallpaper Engine"
   },
   "contributes": {
+    "themes": [
+      { "id": "glass", "label": "Wallpaper Glass", "base": "dark", "path": "themes/glass.css",
+        "variables": [
+          {"name":"--wp-sidebar-transparency","type":"number","min":0,"max":100,"default":76},
+          {"name":"--wp-sidebar-blur","type":"length","unit":"px","min":0,"max":30,"default":0},
+          {"name":"--wp-composer-transparency","type":"number","min":0,"max":100,"default":76},
+          {"name":"--wp-composer-blur","type":"length","unit":"px","min":0,"max":30,"default":0}
+        ]
+      }
+    ],
     "commands": [
       {
         "id": "pi.wallpaper-engine.open",
@@ -20,7 +30,7 @@
       }
     ]
   },
-  "permissions": ["ui.panel", "ui.wallpaper", "fs.read"],
+  "permissions": ["ui.panel", "ui.wallpaper", "ui.theme", "fs.read"],
   "enabledByDefault": false,
   "engines": { "piDesktop": ">=0.16.0" },
   "activationEvents": ["onStartup", "onCommand:pi.wallpaper-engine.open"]

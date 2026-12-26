@@ -530,7 +530,7 @@ export const ToolRow = memo(function ToolRow({
             aria-controls={hasDetails ? detailsId : undefined}
             aria-describedby={runHead && (chips.length > 0 || statusLabel) ? `${detailsId}-outcome` : undefined}
             disabled={!hasDetails}
-            title={browserTitle || summary || rawName}
+            title={browserTitle || command || summary || rawName}
             onClick={() => hasDetails && toggleRow()}
           >
             <span
