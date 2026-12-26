@@ -47,9 +47,9 @@ test("active turns show immediate and phase-specific feedback without a progress
   assert.match(transcript, /retryingModel/);
   assert.match(transcript, /function runActivityLabel\(/);
   assert.match(transcript, /activity\.error/);
-  assert.match(transcript, /run-activity-error-popover message-error/);
-  assert.match(transcript, /role="tooltip"/);
-  assert.match(transcript, /aria-describedby=\{retryErrorDetailsId\}/);
+  assert.match(transcript, /title=\{retryDetails\}/);
+  assert.match(transcript, /retryError\.networkCode/);
+  assert.match(transcript, /retryError\.providerStatus/);
   assert.match(transcript, /state\.agentStatuses\[sessionId\]\?\.activity/);
   assert.match(transcript, /const specializedActivity = requestOwnsRuntime \? agentActivity : undefined/);
   assert.match(transcript, /!hasSpecializedActivity/);
@@ -91,15 +91,7 @@ test("active turns show immediate and phase-specific feedback without a progress
   assert.match(messagesStyles, /\.run-activity-indicator\[data-phase="compacting"\]/);
   assert.match(messagesStyles, /\.run-activity-indicator\[data-phase="recovering"\]/);
   assert.match(messagesStyles, /\.run-activity-indicator\[data-phase="retrying"\]/);
-  assert.match(messagesStyles, /\.run-activity-error-popover\.message-error/);
-  assert.match(
-    messagesStyles,
-    /\.run-activity-error-popover\.message-error \{[\s\S]*?background:\s*color-mix\(in oklab,\s*var\(--ds-error\)[^;]*var\(--ds-bg-elevated-opaque\)/,
-  );
-  assert.match(
-    messagesStyles,
-    /\.run-activity-retry-reason:hover[\s\S]*\.run-activity-error-popover/,
-  );
+  assert.match(messagesStyles, /\.run-activity-retry-reason:focus-visible/);
   assert.match(messagesStyles, /\.run-activity-indicator\[data-phase="waiting-subagents"\]/);
   assert.match(messagesStyles, /\.working-indicator-mark > span\s*\{[\s\S]*?animation:\s*working-indicator-dot\s+1s/);
   assert.doesNotMatch(proseStyles, /\.working-indicator\s*\{|\.shimmer-text\s*\{/);

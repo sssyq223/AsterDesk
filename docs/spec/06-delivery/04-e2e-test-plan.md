@@ -6805,6 +6805,15 @@ Remote/native sessions and subframes must not trigger provider reads.
 - **Status**: Unit-covered (`chat-content-width.test.mjs`,
   `packages/shared/src/chat-content-width.test.ts`); rendered scenario Draft
 
+#### E2E-UI-long-title-details: Inspect retry errors and scripts
+
+- Focus a retry reason at the bottom right. Verify the single-line row stays
+  compact and all supplied error codes and message text wrap inside the window.
+- Hover a multiline script exceeding 5000 characters. Cross into the preview,
+  scroll and select text, then copy and compare with the displayed source.
+  Expand, move away, and verify it stays visible. Escape, outside click and
+  session switch must each dismiss it on separate attempts.
+
 #### E2E-UI-tooltip-never-outlives-its-trigger: A themed tooltip always retreats
 
 - **Preconditions**: AsterDesk is open on a session with at least one message

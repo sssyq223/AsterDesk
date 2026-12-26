@@ -91,6 +91,7 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
  check(row().querySelector('.diff-count-add')?.textContent === '+3' && row().querySelector('.diff-count-del')?.textContent === '−2', 'successful row shows real change counts instead of generated lines');
  renderRow(base); await tick();
  check(header().getAttribute('aria-expanded') === 'false', 'script starts collapsed');
+ check(header().title === code, 'script hover uses the source rather than the compact row summary');
  check(header().textContent.includes('Grep × 1 · Read × 1') && !header().textContent.includes(code), 'collapsed row summarizes calls instead of JavaScript');
  check(!header().textContent.includes('命令'), 'script has its own action label');
  flushSync(() => header().click()); await tick();
@@ -208,7 +209,7 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
     assert.ok(raw, "browser fixture did not complete");
     const result = JSON.parse(raw.replaceAll("&quot;", '"').replaceAll("&amp;", "&").replaceAll("&gt;", ">").replaceAll("&lt;", "<"));
     assert.equal(result.error, undefined, JSON.stringify(result));
-    assert.equal(result.checks.length, 51);
+    assert.equal(result.checks.length, 52);
   } finally {
     rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   }

@@ -58,15 +58,18 @@ let visibleTooltip: TooltipSlot | null = null;
 export const TOOLTIP_SHOW_DELAY_MS = 300;
 
 /** Also cancels a tooltip still waiting for its hover delay. */
-export function dismissActiveTooltip() {
+export function dismissActiveTooltip(event?: Event) {
+  if (event?.target instanceof Element && event.target.closest(".ui-hover-card")) return;
   visibleTooltip?.hide();
 }
 
 function claimTooltipSlot(slot: TooltipSlot) {
   if (visibleTooltip && visibleTooltip.slotId !== slot.slotId) {
+    if (document.querySelector(".ui-hover-card[data-expanded]")) return false;
     visibleTooltip.hide();
   }
   visibleTooltip = slot;
+  return true;
 }
 
 function releaseTooltipSlot(slotId: symbol) {
@@ -95,6 +98,7 @@ function ensureTooltipGuards() {
     "pointermove",
     (event) => {
       const tooltip = visibleTooltip;
+      if (tooltip && document.querySelector(".ui-hover-card")) return;
       // A tooltip revealed by keyboard focus has no pointer to follow.
       if (!tooltip?.hovered || !tooltip.anchor) return;
       const anchor = tooltip.anchor;
@@ -200,7 +204,7 @@ export function useTooltip<T extends HTMLElement>(
     if (active) {
       if (!visibleRef.current) {
         // Reserve the same slot during the delay, not just after painting.
-        claimTooltipSlot({ slotId, hide, anchor: anchorRef.current, hovered: hoveredRef.current });
+        if (!claimTooltipSlot({ slotId, hide, anchor: anchorRef.current, hovered: hoveredRef.current })) return;
         showTimerRef.current = window.setTimeout(() => {
           showTimerRef.current = null;
           setTooltipVisible(true);
@@ -329,10 +333,14 @@ export function PortalTooltip({
   label,
   position,
   className,
+  children,
+  expanded,
 }: {
   label: string;
   position: TooltipPosition;
   className?: string;
+  children?: ReactNode;
+  expanded?: boolean;
 }) {
   const tooltipRef = useRef<HTMLSpanElement>(null);
   const [layout, setLayout] = useState({ left: position.left, below: false });
@@ -345,7 +353,7 @@ export function PortalTooltip({
     const maxLeft = window.innerWidth - halfWidth - 8;
     setLayout({
       left: Math.min(Math.max(position.left, minLeft), Math.max(minLeft, maxLeft)),
-      below: position.top - rect.height < 8,
+      below: position.top - rect.height < 8 && window.innerHeight - position.bottom > position.top,
     });
   }, [className, label, position.left, position.top]);
 
@@ -353,14 +361,16 @@ export function PortalTooltip({
     <span
       ref={tooltipRef}
       className={cx("ui-tooltip", className)}
-      role="tooltip"
+      role={children ? "dialog" : "tooltip"}
+      aria-label={children ? label.slice(0, 80) : undefined}
+      data-expanded={expanded || undefined}
       style={{
-        left: layout.left,
-        top: layout.below ? position.bottom : position.top,
-        transform: layout.below ? "translateX(-50%)" : "translate(-50%, -100%)",
+        left: expanded ? "50%" : layout.left,
+        top: expanded ? "50%" : layout.below ? position.bottom : position.top,
+        transform: expanded ? "translate(-50%, -50%)" : layout.below ? "translateX(-50%)" : "translate(-50%, -100%)",
       }}
     >
-      {label}
+      {children ?? label}
     </span>,
     document.body,
   );

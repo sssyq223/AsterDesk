@@ -63,7 +63,6 @@ import {
 import { ReviewChangeCard } from "../../../components/ReviewChangeCard";
 import {
   IconChevronRight,
-  IconCircleAlert,
   IconSearch,
   IconSparkles,
   IconContextCompaction,
@@ -888,7 +887,6 @@ export function RunActivityIndicator({ activity: inputActivity }: { activity: Ag
   const { t } = useTranslation();
   const [now, setNow] = useState(Date.now);
   const retryNow = useAppStore((state) => state.retryNow);
-  const retryErrorDetailsId = useId();
 
   useEffect(() => {
     setNow(Date.now());
@@ -913,42 +911,21 @@ export function RunActivityIndicator({ activity: inputActivity }: { activity: Ag
   const retryLabel = retryError
     ? `${label}: ${retryErrorSummary}: ${retryError.message}`
     : label;
+  const retryDetails = retryError && [
+    retryErrorSummary,
+    [retryError.code, retryError.networkCode,
+      retryError.providerStatus !== undefined ? `HTTP ${retryError.providerStatus}` : null,
+    ].filter(Boolean).join(" · "),
+    retryError.message,
+  ].join("\n");
   const labelContent = retryError ? (
     <span
       className="run-activity-retry-reason"
       tabIndex={0}
-      aria-describedby={retryErrorDetailsId}
-      aria-label={retryLabel}
+      title={retryDetails}
+      aria-label={retryDetails}
     >
       <span className="working-indicator-label">{retryLabel}</span>
-      <span
-        id={retryErrorDetailsId}
-        className="run-activity-error-popover message-error"
-        role="tooltip"
-      >
-        <span className="message-error-heading">
-          <span className="message-error-icon" aria-hidden>
-            <IconCircleAlert size={16} />
-          </span>
-          <span className="message-error-copy">
-            <strong>{retryErrorSummary}</strong>
-            <code>
-              {retryError.code}
-              {/* The transport errno names the failing layer (ENOTFOUND, a
-                  TLS code, a dropped socket) while the localized summary
-                  cannot; it is a technical token in the same style as the
-                  code beside it, so it needs no translation (issue #234). */}
-              {retryError.networkCode ? ` · ${retryError.networkCode}` : ""}
-              {retryError.providerStatus !== undefined
-                ? ` · HTTP ${retryError.providerStatus}`
-                : ""}
-            </code>
-          </span>
-        </span>
-        <span className="run-activity-error-message selectable">
-          {retryError.message}
-        </span>
-      </span>
     </span>
   ) : activity.phase === "waiting-subagents" ? (
     <SubagentStatusLabel parts={waitingSubagentsParts(activity, t as Translate)} fallback={label} />
