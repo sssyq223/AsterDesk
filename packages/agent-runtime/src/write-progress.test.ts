@@ -29,7 +29,7 @@ describe("decoded tool argument progress", () => {
       if (result) events.push(result);
     }
     expect(events).toEqual(Array.from({ length: 26 }, (_, i) => ({
-      type: "write_progress", messageId: "local", toolName: "Write", path: "file.ts", lines: 1 + i * 200,
+      type: "write_progress", messageId: "local", toolCallId: "call", toolName: "Write", path: "file.ts", lines: 1 + i * 200,
     })));
   });
 
@@ -78,7 +78,7 @@ describe("decoded tool argument progress", () => {
     expect(progress.update(delta("Edit", { ops: "CUT 1.=1\nREM" }), 0)).toBeUndefined();
     for (const path of ["a\nb", "a".repeat(257), "a\u202eb", 123]) {
       expect(new WriteProgress("local").update(delta("Write", { path, content: "secret" }), 0))
-        .toEqual({ type: "write_progress", messageId: "local", toolName: "Write", lines: 1 });
+        .toEqual({ type: "write_progress", messageId: "local", toolCallId: "call", toolName: "Write", lines: 1 });
     }
   });
 });
@@ -134,8 +134,11 @@ describe("main assistant progress through pi and the runtime event sink", () => 
     await runtime.waitForSettlement();
     const start = events.find(event => event.type === "message_start");
     const progress = events.filter(event => event.type === "write_progress");
-    expect(progress).toEqual([3, 1].map(lines => ({
-      type: "write_progress", toolName: "Write", messageId: start?.message.id, path: "file.ts", lines,
+    const execution = events.find(event => event.type === "tool_start");
+    expect(execution?.toolCallId).toBeTruthy();
+    expect(progress).toEqual([3, 1].map((lines, index) => ({
+      type: "write_progress", toolName: "Write", toolCallId: index ? execution?.toolCallId : "call",
+      messageId: start?.message.id, path: "file.ts", lines,
     })));
     const end = events.findIndex(event => event.type === "message_end");
     expect(events.indexOf(progress[1])).toBeLessThan(end);

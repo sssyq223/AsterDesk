@@ -25,8 +25,7 @@ import {createRoot} from ${modulePath(require.resolve("react-dom/client"))};
 import {flushSync} from ${modulePath(require.resolve("react-dom"))};
 import {createInstance} from ${modulePath(require.resolve("i18next"))};
 import {I18nextProvider} from ${modulePath(require.resolve("react-i18next"))};
-import {ToolRow} from ${modulePath(join(root, "src/features/chat/transcript/ToolRow.tsx"))};
-import {WriteProgress} from ${modulePath(join(root, "src/features/chat/transcript/WriteProgress.tsx"))};
+import {PendingWriteRows,ToolRow} from ${modulePath(join(root, "src/features/chat/transcript/ToolRow.tsx"))};
 import {PermissionCard} from ${modulePath(join(root, "src/components/PermissionCard.tsx"))};
 import {renderInteractions} from ${modulePath(join(root, "../../packages/remote-web/browser/transcript.tsx"))};
 import {useAppStore} from ${modulePath(join(root, "src/stores/app-store.ts"))};
@@ -54,27 +53,41 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
 (async () => {
  await i18n.init({lng:'zh-CN',resources:{'zh-CN':{translation:zhCN}},interpolation:{escapeValue:false}});
  useAppStore.setState({activeSessionId:'fixture',resolvePermission:async (...args) => {decisions.push(args);}});
- const preview = sessionId => flushSync(() => rowRoot.render(<I18nextProvider i18n={i18n}><WriteProgress key={sessionId} sessionId={sessionId}/></I18nextProvider>));
+ const preview = (sessionId, tool) => flushSync(() => rowRoot.render(<I18nextProvider i18n={i18n}>
+   {tool && <ToolRow message={tool}/>}
+   <PendingWriteRows key={sessionId} sessionId={sessionId}/>
+ </I18nextProvider>));
  const send = event => flushSync(() => useAppStore.getState().handleAgentEvent({sessionId:'fixture',ts:10,event}));
  const assistant = {id:'writing',role:'assistant',status:'streaming',content:'',createdAt:call.startedAt};
  const path = 'dir/' + 'a'.repeat(180) + '.ts';
- const progress = {type:'write_progress',toolName:'Write',messageId:assistant.id,path,lines:99};
+ const progress = {type:'write_progress',toolName:'Write',toolCallId:'write1',messageId:assistant.id,path,lines:99};
  preview('fixture');
  send({type:'message_start',message:assistant});
  const before = useAppStore.getState();
  send(progress);
- const label = row().querySelector('.write-progress-path');
- check(label?.title === path && label.scrollWidth > label.clientWidth && row().textContent.includes('已生成 99 行'), 'long path stays bounded beside live count');
+ const writeHeader = row().querySelector('.tool-row-header');
+ const label = writeHeader.querySelector('.tool-row-summary');
+ const count = writeHeader.querySelector('.write-progress-total');
+ check(label.textContent.includes('aaa') && count.textContent.includes('已生成 99 行') && writeHeader.scrollWidth <= writeHeader.clientWidth + 1, 'long path stays bounded beside live count');
+ check(getComputedStyle(label).fontSize === getComputedStyle(count).fontSize && getComputedStyle(label).fontFamily === getComputedStyle(count).fontFamily, 'counter inherits the tool summary font');
+ check(writeHeader.getBoundingClientRect().right - count.getBoundingClientRect().right < 12 && label.getBoundingClientRect().right <= count.getBoundingClientRect().left, 'counter occupies the right edge of the tool header');
  send({...progress,lines:100});
  const digit = row().querySelector('.write-progress-digit');
- check(useAppStore.getState() === before && label === row().querySelector('.write-progress-path'), 'tick preserves store and file label');
+ check(useAppStore.getState() === before && label === row().querySelector('.tool-row-summary'), 'tick preserves store and file label');
  check(digit.textContent === '100' && digit.dataset.previous === '99' && getComputedStyle(digit).animationName === (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'none' : 'write-progress-roll'), 'counter rolls across digit widths unless motion is reduced');
  preview('other'); check(!row().textContent, 'different session has no preview');
  preview('fixture'); check(row().textContent.includes('100'), 'returning restores current count');
  send({type:'message_end',message:{...assistant,status:'complete'}});
  send({...progress,lines:101});
- check(!row().textContent, 'late updates cannot revive a completed preview');
- renderRow({...base,toolName:'Write',toolArgs:{path:'demo.ts'},toolResult:{details:{changeStats:{additions:3,deletions:2}}}});
+ check(row().querySelector('.write-progress-digit')?.textContent === '100', 'message completion freezes the last count');
+ const running = {...base,toolName:'Write',toolCallId:'write1',toolStatus:'running',status:'streaming',toolArgs:{path}};
+ send({type:'tool_start',toolName:'Write',toolCallId:'write1',args:{path}});
+ preview('fixture',running);
+ check(row().querySelectorAll('.tool-row-header').length === 1 && row().querySelector('.write-progress-digit')?.textContent === '100', 'execution takes over the count without a duplicate row');
+ const result = {details:{changeStats:{additions:3,deletions:2}}};
+ send({type:'tool_end',toolName:'Write',toolCallId:'write1',result,isError:false});
+ preview('fixture',{...running,status:'complete',toolStatus:'success',toolResult:result});
+ check(!row().querySelector('.write-progress-total'), 'execution completion removes the live count');
  check(row().querySelector('.diff-count-add')?.textContent === '+3' && row().querySelector('.diff-count-del')?.textContent === '−2', 'successful row shows real change counts instead of generated lines');
  renderRow(base); await tick();
  check(header().getAttribute('aria-expanded') === 'false', 'script starts collapsed');
@@ -195,7 +208,7 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
     assert.ok(raw, "browser fixture did not complete");
     const result = JSON.parse(raw.replaceAll("&quot;", '"').replaceAll("&amp;", "&").replaceAll("&gt;", ">").replaceAll("&lt;", "<"));
     assert.equal(result.error, undefined, JSON.stringify(result));
-    assert.equal(result.checks.length, 47);
+    assert.equal(result.checks.length, 51);
   } finally {
     rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   }

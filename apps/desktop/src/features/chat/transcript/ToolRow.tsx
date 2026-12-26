@@ -11,6 +11,7 @@ import {
   useLayoutEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { subagentDisplayName } from "../../../lib/subagent-display";
@@ -20,6 +21,7 @@ import type { UiMessage } from "@asterdesk/shared";
 import { useOpenPreviewTarget } from "../../../hooks/use-preview-target";
 import { useToolMessageDetail } from "../../../hooks/use-tool-message-detail";
 import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
+import { WriteProgress } from "./WriteProgress";
 import { useFollowScroll } from "../../../hooks/use-follow-scroll";
 import { getToolPreviewTarget } from "../../../lib/chat-links";
 import {
@@ -145,6 +147,13 @@ function toolRowPropsEqual(
   );
 }
 
+/** Tool execution has not started yet, so these rows have no transcript message. */
+export function PendingWriteRows({ sessionId }: { sessionId: string }) {
+  const progress = useAppStore(state => state.getWriteProgress());
+  const subscribe = useCallback((notify: () => void) => progress.subscribe(sessionId, notify), [progress, sessionId]);
+  const rows = useSyncExternalStore(subscribe, () => progress.getPending(sessionId), () => undefined);
+  return rows?.map(message => <ToolRow key={message.toolCallId} message={message} />) ?? null;
+}
 export const ToolRow = memo(function ToolRow({
   message,
   delegate,
@@ -231,14 +240,11 @@ export const ToolRow = memo(function ToolRow({
   // for copying, including whitespace and long tokens.
   const runHead = (action === "run" || action === "script") && variant !== "topology";
   const resultHead = action === "read" || action === "search" || action === "list" || action === "write" || action === "edit";
-  const reviewChange =
-    action === "edit" || action === "write"
-      ? reviewChangeFromMessage(message)
-      : null;
-  const changeCounts =
-    action === "edit" || action === "write"
-      ? (reviewChange ?? changeLineCountsFromMessage(message))
-      : null;
+  const isWrite = action === "edit" || action === "write";
+  const liveWrite = message.toolStatus === "running" &&
+    (message.toolName === "Write" || message.toolName === "Edit" || message.toolName === "PatchEdit");
+  const reviewChange = isWrite && !liveWrite ? reviewChangeFromMessage(message) : null;
+  const changeCounts = isWrite && !liveWrite ? (reviewChange ?? changeLineCountsFromMessage(message)) : null;
   const command = runHead
     ? getToolSummaryValue(detailMessage.toolName, detailMessage.toolArgs)
     : "";
@@ -602,6 +608,9 @@ export const ToolRow = memo(function ToolRow({
             {/* Results own the content-column edge; the disclosure now stays
                 directly after the textual summary and before right-side stats. */}
             {resultHead ? <ToolChips chips={chips} /> : null}
+            {liveWrite && detailSessionId && message.toolCallId ? (
+              <WriteProgress sessionId={detailSessionId} toolCallId={message.toolCallId} />
+            ) : null}
             {changeCounts && (changeCounts.additions > 0 || changeCounts.deletions > 0) ? (
               <span
                 className="tool-row-diff-counts diff-counts"

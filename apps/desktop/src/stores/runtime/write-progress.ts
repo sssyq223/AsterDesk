@@ -1,24 +1,33 @@
-import type { AgentEventEnvelope } from "@asterdesk/shared";
+import type { AgentEventEnvelope, UiMessage } from "@asterdesk/shared";
 
 type Preview = Extract<AgentEventEnvelope["event"], { type: "write_progress" }>;
+type Generation = {
+  owner?: string;
+  calls: Map<string, Preview>;
+  pending: UiMessage[];
+};
 
-/** One live assistant per session. Never update the transcript or the app store on a tick. */
+/** Pending rows belong to the view only. Ticks notify just the matching counter. */
 export function createWriteProgress() {
-  const owners = new Map<string, string>();
-  const previews = new Map<string, Preview>();
-  const listeners = new Map<string, Set<() => void>>();
+  const sessions = new Map<string, Generation>();
+  // The undefined key tracks row membership and labels, not counts.
+  const listeners = new Map<string, Map<string | undefined, Set<() => void>>>();
 
-  function notify(sessionId: string) {
-    listeners.get(sessionId)?.forEach(listener => listener());
+  function notify(sessionId: string, callId?: string) {
+    listeners.get(sessionId)?.get(callId)?.forEach(listener => listener());
   }
 
   function clear(sessionId: string) {
-    owners.delete(sessionId);
-    if (previews.delete(sessionId)) notify(sessionId);
+    const generation = sessions.get(sessionId);
+    if (!generation) return;
+    sessions.delete(sessionId);
+    if (generation.pending.length) notify(sessionId);
+    for (const id of generation.calls.keys()) notify(sessionId, id);
   }
 
-  function observe({ sessionId, event, parentToolCallId }: AgentEventEnvelope) {
+  function observe({ sessionId, event, parentToolCallId, ts }: AgentEventEnvelope) {
     if (parentToolCallId) return;
+    const generation = sessions.get(sessionId);
     switch (event.type) {
       case "message_start":
       case "message_update":
@@ -26,25 +35,59 @@ export function createWriteProgress() {
             (event.type === "message_update" && event.stream === "delta")) return;
         // A retry may reuse the same assistant id but replaces its snapshot.
         clear(sessionId);
-        if (event.message.status === "streaming") owners.set(sessionId, event.message.id);
+        if (event.message.status === "streaming") {
+          sessions.set(sessionId, { owner: event.message.id, calls: new Map(), pending: [] });
+        }
         return;
       case "write_progress": {
-        if (owners.get(sessionId) !== event.messageId || !Number.isSafeInteger(event.lines) || event.lines < 0) return;
-        const last = previews.get(sessionId);
-        if (last && last.lines === event.lines && last.toolName === event.toolName && last.path === event.path) return;
-        previews.set(sessionId, event);
-        notify(sessionId);
+        const { toolCallId, toolName, path, lines } = event;
+        if (!generation?.owner || generation.owner !== event.messageId || !toolCallId ||
+            !Number.isSafeInteger(lines) || lines < 0) return;
+        const last = generation.calls.get(toolCallId);
+        const sameLabel = last?.toolName === toolName && last.path === path;
+        if (sameLabel && last.lines === lines) return;
+        generation.calls.set(toolCallId, event);
+        if (!sameLabel) {
+          const row: UiMessage = {
+            id: `pending:${toolCallId}`, role: "tool", content: "", status: "streaming",
+            createdAt: new Date(ts).toISOString(), toolCallId, toolName, toolStatus: "running",
+            toolArgs: path ? { path } : {},
+          };
+          generation.pending = last
+            ? generation.pending.map(item => item.toolCallId === toolCallId ? row : item)
+            : [...generation.pending, row];
+          notify(sessionId);
+        }
+        notify(sessionId, toolCallId);
         return;
       }
       case "message_end":
-        if (event.message.role === "assistant" && owners.get(sessionId) === (event.replacesMessageId ?? event.message.id)) clear(sessionId);
+        if (event.message.role !== "assistant" || !generation ||
+            generation.owner !== (event.replacesMessageId ?? event.message.id)) return;
+        // Successful generation ends before execution starts. Freeze the last sample.
+        if (event.message.status === "complete") generation.owner = undefined;
+        else clear(sessionId);
         return;
+      case "tool_start":
+      case "tool_end": {
+        const id = event.toolCallId;
+        if (!generation?.calls.has(id)) return;
+        const pending = generation.pending.filter(item => item.toolCallId !== id);
+        if (pending.length !== generation.pending.length) {
+          generation.pending = pending;
+          notify(sessionId);
+        }
+        if (event.type === "tool_end" || event.toolName !== generation.calls.get(id)?.toolName) {
+          generation.calls.delete(id);
+          notify(sessionId, id);
+        }
+        return;
+      }
       case "status":
         if (event.status.activity?.phase === "retrying") clear(sessionId);
         return;
       case "agent_start":
       case "turn_start":
-      case "tool_start":
       case "turn_end":
       case "agent_end":
       case "error":
@@ -55,14 +98,18 @@ export function createWriteProgress() {
   return {
     observe,
     clear,
-    getSnapshot: (sessionId: string) => previews.get(sessionId),
-    subscribe(sessionId: string, listener: () => void) {
-      const subscribers = listeners.get(sessionId) ?? new Set();
-      listeners.set(sessionId, subscribers);
+    getPending: (sessionId: string) => sessions.get(sessionId)?.pending,
+    getSnapshot: (sessionId: string, callId: string) => sessions.get(sessionId)?.calls.get(callId),
+    subscribe(sessionId: string, listener: () => void, callId?: string) {
+      const group = listeners.get(sessionId) ?? new Map<string | undefined, Set<() => void>>();
+      listeners.set(sessionId, group);
+      const subscribers = group.get(callId) ?? new Set<() => void>();
+      group.set(callId, subscribers);
       subscribers.add(listener);
       return () => {
         subscribers.delete(listener);
-        if (!subscribers.size) listeners.delete(sessionId);
+        if (!subscribers.size) group.delete(callId);
+        if (!group.size) listeners.delete(sessionId);
       };
     },
   };

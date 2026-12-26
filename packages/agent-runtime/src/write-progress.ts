@@ -81,6 +81,6 @@ export class WriteProgress {
     if (this.last?.call === call && this.last.lines === lines && this.last.path === path) return;
     this.nextAt = now + 200;
     this.last = { call, lines, path };
-    return { type: "write_progress", messageId: this.messageId, toolName: name, lines, ...(path ? { path } : {}) };
+    return { type: "write_progress", messageId: this.messageId, toolCallId: id, toolName: name, lines, ...(path ? { path } : {}) };
   }
 }

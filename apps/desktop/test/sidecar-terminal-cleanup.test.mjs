@@ -106,8 +106,8 @@ test("background write previews respect message, retry, turn and sidecar boundar
   const f = fixture(); f.start();
   const send = (event, turnId = "old") => f.transport.notify("agent.event", { sessionId: "s", turnId, ts: 10, event });
   const message = { id: "m", role: "assistant", content: "", status: "streaming" };
-  const preview = { type: "write_progress", messageId: "m", toolName: "PatchEdit", lines: 5 };
-  const snapshot = () => f.progress.getSnapshot("s");
+  const preview = { type: "write_progress", messageId: "m", toolCallId: "w", toolName: "PatchEdit", lines: 5 };
+  const snapshot = () => f.progress.getSnapshot("s", "w");
   send({ type: "message_start", message });
   const before = f.state();
   send(preview);
@@ -126,6 +126,38 @@ test("background write previews respect message, retry, turn and sidecar boundar
   assert.equal(snapshot(), undefined);
   send(preview);
   assert.equal(snapshot(), undefined);
+});
+
+test("write counts follow individual calls across message completion and execution", () => {
+  const { progress } = fixture();
+  const send = event => progress.observe({ sessionId: "s", ts: 10, event });
+  const message = { id: "m", role: "assistant", content: "", status: "streaming" };
+  const preview = { type: "write_progress", messageId: "m", toolCallId: "one", toolName: "Edit", path: "same.ts", lines: 5 };
+  send({ type: "message_start", message });
+  send(preview);
+  send({ ...preview, toolCallId: "two", toolName: "PatchEdit", lines: 8 });
+  const pending = progress.getPending("s");
+  assert.deepEqual(pending.map(row => row.toolCallId), ["one", "two"]);
+  let otherUpdates = 0;
+  const unsubscribe = progress.subscribe("s", () => otherUpdates++, "two");
+  send({ ...preview, lines: 6 });
+  assert.equal(progress.getPending("s"), pending);
+  assert.equal(otherUpdates, 0);
+  send({ type: "message_end", message: { ...message, status: "complete" } });
+  send(preview);
+  send({ type: "tool_start", toolName: "Read", toolCallId: "unrelated", args: {} });
+  assert.equal(progress.getPending("s"), pending);
+  send({ type: "tool_start", toolName: "Edit", toolCallId: "one", args: {} });
+  assert.deepEqual(progress.getPending("s").map(row => row.toolCallId), ["two"]);
+  assert.equal(progress.getSnapshot("s", "one").lines, 6);
+  send({ type: "tool_end", toolCallId: "one", result: {}, isError: true });
+  assert.equal(progress.getSnapshot("s", "one"), undefined);
+  assert.equal(progress.getSnapshot("s", "two").lines, 8);
+  send({ type: "turn_start" });
+  assert.equal(otherUpdates, 1);
+  assert.equal(progress.getSnapshot("s", "two"), undefined);
+  assert.equal(progress.getPending("s")?.length ?? 0, 0);
+  unsubscribe();
 });
 test("sidecar exit clears only matching renderer retry/running/identity and reports failure", async () => {
   const f = fixture(); f.start();
