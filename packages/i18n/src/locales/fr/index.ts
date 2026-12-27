@@ -2778,6 +2778,7 @@ sklm: {
     NETWORK_CONFIGURATION_ERROR: "Le certificat réseau ou la configuration du proxy a été refusé. Vérifiez le certificat, le proxy et le point d’accès.",
     PAYLOAD_TOO_LARGE: "La requête ou une pièce jointe est trop volumineuse. Réduisez sa taille avant de renvoyer.",
     "HOST_UNAVAILABLE": "Le service local n'est pas disponible",
+    "AGENT_UNAVAILABLE": "Le moteur local de l’agent est indisponible ou s’est arrêté de manière inattendue. Consultez les détails pour le diagnostic ou redémarrez l’application et réessayez.",
     "MODEL_NOT_CONFIGURED": "Ce modèle n'est pas configuré ou le fournisseur d'IA ne le propose pas.",
     "TOOL_DENIED": "L'autorisation a été refusée pour cette action",
     "PROVIDER_SECRET_MISSING": "Ajoutez une clé API pour ce fournisseur d'IA avant de l'utiliser.",

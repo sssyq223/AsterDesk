@@ -301,6 +301,7 @@ export function registerSessionIpc({
             messageBefore?: number;
             messageAround?: string;
             messageLimit?: number;
+            strictHistory?: boolean;
             conversationLimit?: number;
             contentLimit?: number;
             toolContentLimit?: number;
@@ -315,7 +316,7 @@ export function registerSessionIpc({
       if (!id) throw new Error("session id required");
       if (id.startsWith("native-pi:")) {
         if (!sidecar) throw new Error("sidecar unavailable");
-        const { foldedToolDetails: _desktopOnly, ...nativeRequest } = request;
+        const { foldedToolDetails: _desktopOnly, strictHistory: _strict, ...nativeRequest } = request;
         return sidecar.call("native.session.get", { ...nativeRequest, id });
       }
       const [result, { providers, defaults }] = await Promise.all([
@@ -330,6 +331,7 @@ export function registerSessionIpc({
           ...(Number.isInteger(request.conversationLimit) && request.conversationLimit! > 0
             ? { conversationLimit: request.conversationLimit }
             : {}),
+          ...(request.strictHistory === true ? { strictHistory: true } : {}),
           ...(Number.isInteger(request.messageLimit) && request.messageLimit! > 0
             ? { messageLimit: request.messageLimit }
             : {}),
@@ -624,6 +626,33 @@ export function registerSessionIpc({
       }
     },
   );
+  // Conditional rewrites share the prompt lock. Drain durable writes and
+  // release the stopped context before committing any destructive operation.
+  async function mutateIdleTranscript(
+    sessionId: string,
+    mutate: (owner: HostProcess) => Promise<unknown>,
+  ) {
+    const release = await acquireSessionOperation(sessionId);
+    try {
+      const owner = getHost();
+      if (!owner) throw new Error("host unavailable");
+      if (activeTurns.has(sessionId)) {
+        throw Object.assign(new Error("Cannot rewrite a running session"), { errorCode: ErrorCodes.AGENT_BUSY });
+      }
+      await persistenceOutbox.flush(() => owner);
+      if (persistenceOutbox.size(sessionId) > 0) {
+        throw Object.assign(new Error("Session messages are still being saved; transcript was not changed"), { errorCode: ErrorCodes.CONFLICT });
+      }
+      const runtime = getSidecar();
+      if (runtime) {
+        runtime.clearProjectInstructionRoot(sessionId);
+        runtime.clearVendorAuthBindings(sessionId);
+        await runtime.call("agent.disposeSession", { sessionId });
+      }
+      return await mutate(owner);
+    } finally { release(); }
+  }
+
   handle(
     IPC.invoke.sessionReplaceMessages,
     async (input: { sessionId: string; messages?: unknown[]; withdrawLastUserId?: string; smartStop?: SmartStopRequest }) => {
@@ -633,42 +662,15 @@ export function registerSessionIpc({
       rejectNativeMutation(sessionId, "transcript replacement");
       if (input.smartStop !== undefined) {
         const smartStop = validateSmartStopRequest(sessionId, input.smartStop);
-        if (input.withdrawLastUserId) throw new Error("Conflicting transcript mutation modes");
-        const release = await acquireSessionOperation(sessionId);
-        try {
-          if (activeTurns.has(sessionId)) {
-            throw Object.assign(new Error("Cannot undo a prompt in a running session"), { errorCode: ErrorCodes.AGENT_BUSY });
-          }
-          await persistenceOutbox.flush(() => host);
-          if (persistenceOutbox.size(sessionId) > 0) {
-            throw Object.assign(new Error("Session messages are still being saved; smart stop was not applied"), { errorCode: ErrorCodes.CONFLICT });
-          }
-          // Release the stopped runtime before committing a destructive mutation.
-          // A cleanup failure must leave durable history untouched.
-          if (sidecar) {
-            sidecar.clearProjectInstructionRoot(sessionId);
-            sidecar.clearVendorAuthBindings(sessionId);
-            await sidecar.call("agent.disposeSession", { sessionId });
-          }
-          // Host revalidates the exact unanswered suffix under its RPC lock.
-          // Never forward input.messages; a conflicting tail remains untouched.
-          return await host.call("session.replaceMessages", { sessionId, smartStop });
-        } finally { release(); }
+        if (input.withdrawLastUserId !== undefined) throw new Error("Conflicting transcript mutation modes");
+        return mutateIdleTranscript(sessionId, owner =>
+          owner.call("session.replaceMessages", { sessionId, smartStop }));
       }
-      if (input.withdrawLastUserId) {
-        const release = await acquireSessionOperation(sessionId);
-        try {
-          if (activeTurns.has(sessionId)) throw new Error("Cannot withdraw a running conversation");
-          const result = await host.call("session.replaceMessages", {
-            sessionId, messages: [], withdrawLastUserId: input.withdrawLastUserId,
-          });
-          if (sidecar) {
-            sidecar.clearProjectInstructionRoot(sessionId);
-            sidecar.clearVendorAuthBindings(sessionId);
-            await sidecar.call("agent.disposeSession", { sessionId });
-          }
-          return result;
-        } finally { release(); }
+      if (input.withdrawLastUserId !== undefined) {
+        const expected = input.withdrawLastUserId;
+        if (typeof expected !== "string" || !expected.trim()) throw new Error("Invalid withdrawal identity");
+        return mutateIdleTranscript(sessionId, owner =>
+          owner.call("session.replaceMessages", { sessionId, messages: [], withdrawLastUserId: expected }));
       }
       // Drop the live pi-agent so the next prompt reseeds from the truncated
       // transcript instead of replaying the discarded branch in memory.
@@ -721,10 +723,22 @@ export function registerSessionIpc({
       rootUserId: string;
       revisionIndex: number;
       prefix?: unknown[];
+      expectedRootMessageId?: string;
     }) => {
       if (!host) throw new Error("host unavailable");
       const sessionId = String(input?.sessionId || "");
       rejectNativeMutation(sessionId, "revision activation");
+      if (input.expectedRootMessageId !== undefined) {
+        const { expectedRootMessageId, rootUserId, revisionIndex } = input;
+        if (![sessionId, rootUserId, expectedRootMessageId].every(id =>
+          typeof id === "string" && id.trim() && Buffer.byteLength(id) <= 256) ||
+          !Number.isSafeInteger(revisionIndex) || revisionIndex < 1) {
+          throw new Error("Invalid revision identity");
+        }
+        return mutateIdleTranscript(sessionId, owner => owner.call("session.activateRevision", {
+          sessionId, rootUserId, expectedRootMessageId, revisionIndex,
+        }));
+      }
       if (sidecar) {
         sidecar.clearProjectInstructionRoot(sessionId);
         sidecar.clearVendorAuthBindings(sessionId);

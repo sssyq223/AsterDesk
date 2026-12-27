@@ -1,4 +1,4 @@
-#mobileAssistant{display:flex;flex:1;min-height:0;flex-direction:column;width:min(100%,596px);margin-inline:auto;color:var(--text);--ah-accent:#0675df;--ah-tint:color-mix(in srgb,var(--ah-accent) 9%,var(--page));line-height:1.5}
+#mobileAssistant{display:flex;flex:1;min-height:0;flex-direction:column;width:min(100%,596px);margin-inline:auto;color:var(--text);--ah-accent:#0675df;--ah-tint:color-mix(in srgb,var(--ah-accent) 9%,var(--page));--ds-text-primary:var(--text);--ds-text-secondary:var(--text);--ds-text-muted:var(--muted);--ds-tile:var(--surface-raised);--ds-tile-deep:var(--line);--ds-tile-hover:color-mix(in srgb,var(--text) 7%,var(--page));--ds-accent:var(--ah-accent);--ds-accent-soft:var(--ah-tint);--radius-md:12px;--radius-md-plus:14px;--radius-sm:8px;--radius-3xs:4px;--font-weight-normal:400;--font-weight-medium:500;--font-weight-medium-plus:550;--font-weight-semibold:600;--leading-tight:1.35;--leading-tighter:1.25;--leading-normal:1.55;--leading-relaxed:1.65;--leading-compact-plus:1.45;--tracking-normal:0;--tracking-tight:-0.01em;--tracking-tighter:-0.02em;--tracking-wide:0.02em;--motion-duration-fast:120ms;--motion-ease-out:ease-out;line-height:1.5}
 :root[data-theme="dark"] #mobileAssistant{--ah-accent:#5fb3ff}
 #mobileAssistant fieldset{border:0;padding:0;margin:0;min-width:0}
 #mobileAssistant button{background:var(--surface-raised);color:var(--text);font-size:14px;font-weight:500;min-height:42px;padding:8px 13px;border:none;border-radius:14px}
@@ -30,15 +30,19 @@
 #mobileAssistant article button,#mobileAssistant form button{margin:4px 6px 0 0}
 #mobileAssistant .ah-primary{background:var(--button);color:var(--button-text)}
 #mobileAssistant label{display:block;margin:8px 0 16px}
-#mobileAssistant :is(input,textarea,select){display:block;min-width:0;width:100%;margin-top:6px;padding:12px;font-size:16px;background:var(--surface-raised);color:var(--text);border:1px solid var(--line);border-radius:12px;user-select:text;-webkit-user-select:text}
+#mobileAssistant :is(input,textarea){display:block;min-width:0;width:100%;margin-top:6px;padding:12px;font-size:16px;background:var(--surface-raised);color:var(--text);border:1px solid var(--line);border-radius:12px;user-select:text;-webkit-user-select:text}
+#mobileAssistant select{display:inline-block;box-sizing:border-box;min-width:0;width:100%;height:40px;margin-top:6px;padding:0 32px 0 12px;font-size:14px;line-height:38px;background-color:var(--surface-raised);color:var(--text);border:1px solid var(--line);border-radius:12px;appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 11px center;background-size:12px 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #mobileAssistant textarea{min-height:110px;resize:vertical}
+#mobileAssistant .ah-setting-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0}
+#mobileAssistant .ah-setting-row>span{flex:none;font-size:13.5px;color:var(--text)}
+#mobileAssistant .ah-setting-row>select{flex:0 1 68%;width:auto;max-width:68%;height:36px;line-height:34px;margin:0;padding:0 28px 0 10px;font-size:13.5px;background-position:right 9px center}
 #mobileAssistant .ah-weekdays,#mobileAssistant .ah-mode-toggle{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
 #mobileAssistant .ah-chip{min-height:36px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface-raised);color:var(--text);font-size:13px;font-weight:500;margin:0}
 #mobileAssistant .ah-chip.is-selected{border-color:var(--ah-accent);background:var(--ah-tint);color:var(--ah-accent);font-weight:600}
 #mobileAssistant .ah-meta{font-size:13px;margin:4px 0 8px}
 #mobileAssistant .ah-reschedule,#mobileAssistant .ah-candidates{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 #mobileAssistant .ah-card{background:var(--surface-raised);padding:16px;border-radius:18px;margin:0 0 14px}
-#mobileAssistant .ah-card :is(input,textarea,select){background:var(--page)}
+#mobileAssistant .ah-card :is(input,textarea,select){background-color:var(--page)}
 #mobileAssistant .ah-field-label{margin:8px 0 6px;font-size:14px}
 #mobileAssistant .ah-check{align-items:flex-start}
 #mobileAssistant .ah-check input[type=checkbox]{flex:none;margin-top:2px}
@@ -51,7 +55,82 @@
 #mobileAssistant .ah-sections [aria-pressed=true]{background:var(--page);box-shadow:0 1px 4px #0001;font-weight:600}
 
 #mobileAssistant .ah-sections [aria-pressed=true] { color: var(--ah-accent); box-shadow: inset 0 -2px var(--ah-accent); }
-#mobileAssistant [data-page=tasks] article { background: var(--surface-raised); padding: 14px; border-radius: 16px; margin: 10px 0; border: 0; }
-#mobileAssistant [data-page=reports] article { border-left: 2px solid var(--line); padding: 12px 16px; }
-#mobileAssistant [data-page=reports] article p { white-space: pre-wrap; }
-#mobileAssistant [data-page=reminders] time { display: block; font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#mobileAssistant [data-page=tasks] article { background: var(--surface-raised); padding: 13px 14px; border: 1px solid var(--line); border-radius: 14px; margin: 10px 0; }
+#mobileAssistant [data-page=tasks] article h3 { font-size: 14.5px; line-height: 1.4; margin: 0; font-weight: 600; }
+#mobileAssistant [data-page=tasks] .ah-task-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+#mobileAssistant [data-page=tasks] .ah-task-badge { flex: none; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 500; line-height: 1.45; background: var(--page); border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+#mobileAssistant [data-page=tasks] .ah-task-badge[data-state="scheduled"],#mobileAssistant [data-page=tasks] .ah-task-badge[data-state="running"],#mobileAssistant [data-page=tasks] .ah-task-badge[data-state="dispatching"] { color: var(--ah-accent); border-color: color-mix(in srgb,var(--ah-accent) 28%,transparent); background: var(--ah-tint); }
+#mobileAssistant [data-page=tasks] .ah-task-badge[data-state="needs_confirmation"],#mobileAssistant [data-page=tasks] .ah-task-badge[data-state="retry_wait"] { color: var(--warning,#e25507); border-color: color-mix(in srgb,var(--warning,#e25507) 30%,transparent); background: color-mix(in srgb,var(--warning,#e25507) 10%,var(--page)); }
+#mobileAssistant [data-page=tasks] .ah-task-meta { margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+#mobileAssistant [data-page=tasks] .ah-task-reason { margin: 6px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--text); }
+#mobileAssistant [data-page=tasks] .ah-task-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+#mobileAssistant [data-page=tasks] article :is(input,textarea,select) { background-color: var(--page); }
+#mobileAssistant [data-page=tasks] article button { min-height: 30px; padding: 4px 11px; margin: 0; font-size: 12.5px; font-weight: 500; border-radius: 999px; background: var(--page); border: 1px solid var(--line); color: var(--text); }
+#mobileAssistant [data-page=tasks] article button.ah-primary { background: var(--button); border-color: var(--button); color: var(--button-text); }
+#mobileAssistant [data-page=tasks] article button.ah-danger { color: var(--danger); }
+#mobileAssistant [data-page=tasks] article button.ah-chip.is-selected { border-color: var(--ah-accent); background: var(--ah-tint); color: var(--ah-accent); }
+#mobileAssistant [data-page=tasks] .ah-reschedule .ah-task-actions,#mobileAssistant [data-page=tasks] .ah-candidates .ah-task-actions { margin-top: 8px; padding-top: 0; border-top: 0; }
+#mobileAssistant [data-page=tasks] article form { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#mobileAssistant [data-page=tasks] article form > :is(label,.ah-mode-toggle,p) { flex-basis: 100%; }
+#mobileAssistant [data-page=reports] .ah-report-card { background: var(--surface-raised); border: 1px solid var(--line); border-radius: 14px; padding: 13px 15px; margin: 10px 0; }
+#mobileAssistant [data-page=reports] .ah-report-head { padding-bottom: 8px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
+#mobileAssistant [data-page=reports] .ah-report-head small { display: block; font-size: 12px; color: var(--ah-accent); }
+#mobileAssistant [data-page=reports] .ah-report-head h3 { margin: 4px 0 0; font-size: 15.5px; line-height: 1.4; font-weight: 650; color: var(--text); }
+#mobileAssistant .ah-markdown, #chat .assistant-proposal .ah-markdown { margin: 6px 0 0; color: var(--text); min-width: 0; }
+#mobileAssistant .ah-markdown .prose-chat, #chat .assistant-proposal .ah-markdown .prose-chat { font-size: 13.5px; line-height: 1.68; color: var(--text); overflow-wrap: anywhere; word-break: break-word; }
+#mobileAssistant .ah-markdown .prose-chat > :first-child, #chat .assistant-proposal .ah-markdown .prose-chat > :first-child { margin-top: 0; }
+#mobileAssistant .ah-markdown .prose-chat > :last-child, #chat .assistant-proposal .ah-markdown .prose-chat > :last-child { margin-bottom: 0; }
+#mobileAssistant .ah-markdown p, #chat .assistant-proposal .ah-markdown p { margin: 0.55em 0; color: var(--text); white-space: normal; font-size: 13.5px; line-height: 1.68; }
+#mobileAssistant .ah-markdown :is(h1,h2,h3,h4,h5,h6) { margin: 0.9em 0 0.35em; color: var(--text); font-weight: 650; line-height: 1.38; }
+#mobileAssistant .ah-markdown h1 { font-size: 16px; }
+#mobileAssistant .ah-markdown h2 { font-size: 15px; }
+#mobileAssistant .ah-markdown h3 { font-size: 14.5px; }
+#mobileAssistant .ah-markdown h4 { font-size: 13.5px; }
+#mobileAssistant .ah-markdown strong, #chat .assistant-proposal .ah-markdown strong { color: var(--text); font-weight: 650; }
+#mobileAssistant .ah-markdown :is(ul,ol), #chat .assistant-proposal .ah-markdown :is(ul,ol) { margin: 0.55em 0; padding-left: 1.35em; }
+#mobileAssistant .ah-markdown li, #chat .assistant-proposal .ah-markdown li { margin: 0.35em 0; color: var(--text); }
+#mobileAssistant .ah-markdown li::marker, #chat .assistant-proposal .ah-markdown li::marker { color: var(--muted); font-weight: 600; }
+#mobileAssistant .ah-markdown li > p, #chat .assistant-proposal .ah-markdown li > p { margin: 0.2em 0; }
+#mobileAssistant .ah-markdown a, #chat .assistant-proposal .ah-markdown a { color: var(--ah-accent, #0675df); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--ah-accent, #0675df) 45%, transparent); text-underline-offset: 2px; overflow-wrap: anywhere; }
+#mobileAssistant .ah-markdown blockquote { margin: 0.65em 0; padding: 8px 12px; border-left: 3px solid color-mix(in srgb, var(--ah-accent) 55%, transparent); border-radius: 0 8px 8px 0; background: color-mix(in srgb, var(--text) 4%, var(--page)); color: var(--muted); }
+#mobileAssistant .ah-markdown blockquote p { color: inherit; }
+#mobileAssistant .ah-markdown code, #chat .assistant-proposal .ah-markdown code { font-size: 12.5px; padding: 0.08em 0.36em; border-radius: 5px; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
+#mobileAssistant .ah-markdown pre { margin: 0.65em 0; padding: 10px 12px; border-radius: 10px; font-size: 12px; line-height: 1.55; overflow-x: auto; }
+#mobileAssistant .ah-markdown pre code { background: transparent; padding: 0; color: inherit; font-size: inherit; }
+#mobileAssistant .ah-markdown hr { border: 0; border-top: 1px solid var(--line); height: 0; margin: 0.85em 0; }
+#mobileAssistant .ah-markdown .table-wrap { margin: 0.65em 0; overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--page); }
+#mobileAssistant .ah-markdown table { font-size: 12.5px; line-height: 1.45; }
+#mobileAssistant .ah-markdown :is(th,td) { padding: 7px 10px; }
+#mobileAssistant [data-page=reminders] .ah-reminder-toolbar { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: 6px; }
+#mobileAssistant [data-page=reminders] .ah-reminder-new { min-height: 32px; padding: 5px 12px; font-size: 13px; border-radius: 999px; }
+#mobileAssistant [data-page=reminders] .ah-reminder-hint { margin: 0; font-size: 12px; line-height: 1.45; }
+#mobileAssistant [data-page=reminders] .ah-reminder-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 11px 0; }
+#mobileAssistant [data-page=reminders] .ah-reminder-main { flex: 1; min-width: 0; }
+#mobileAssistant [data-page=reminders] .ah-reminder-time-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+#mobileAssistant [data-page=reminders] time { display: inline; font-size: 13px; font-weight: 600; color: var(--ah-accent); font-variant-numeric: tabular-nums; }
+#mobileAssistant [data-page=reminders] .ah-reminder-recurrence { font-size: 11.5px; color: var(--muted); }
+#mobileAssistant [data-page=reminders] .ah-reminder-text { margin: 3px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--text); }
+#mobileAssistant [data-page=reminders] .ah-reminder-note { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+#mobileAssistant [data-page=reminders] .ah-reminder-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+#mobileAssistant [data-page=reminders] .ah-reminder-state { font-size: 11.5px; line-height: 1.3; color: var(--muted); white-space: nowrap; }
+#mobileAssistant [data-page=reminders] .ah-reminder-state[data-state="scheduled"] { color: var(--ah-accent); font-weight: 500; }
+#mobileAssistant [data-page=reminders] .ah-reminder-state[data-state="failed"] { color: var(--danger); font-weight: 500; }
+#mobileAssistant [data-page=reminders] .ah-reminder-actions { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
+#mobileAssistant [data-page=reminders] .ah-reminder-actions button { min-height: 28px; padding: 3px 9px; margin: 0; font-size: 12px; border-radius: 999px; white-space: nowrap; }
+#mobileAssistant [data-page=reminders] .ah-reminder-actions .ah-danger { color: var(--danger); }
+#mobileAssistant .ah-profile-doc { display: flex; flex-direction: column; gap: 6px; }
+#mobileAssistant .ah-profile-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#mobileAssistant .ah-profile-head-copy { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+#mobileAssistant .ah-profile-head h3 { margin: 0; font-size: 16px; }
+#mobileAssistant .ah-profile-edit-btn { min-height: 30px; padding: 4px 12px; font-size: 12.5px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-raised); }
+#mobileAssistant .ah-profile-help { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+#mobileAssistant .ah-profile-notice { margin: 2px 0; font-size: 12.5px; color: var(--ah-accent); }
+#mobileAssistant .ah-profile-sections { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+#mobileAssistant .ah-profile-section { padding-top: 10px; border-top: 1px solid var(--line); }
+#mobileAssistant .ah-profile-section h4 { margin: 0 0 6px; font-size: 14px; font-weight: 650; color: var(--text); }
+#mobileAssistant .ah-profile-body { margin: 0; }
+#mobileAssistant .ah-profile-empty { margin: 0; font-size: 13px; color: var(--muted); }
+#mobileAssistant .ah-profile-field { margin: 10px 0; }
+#mobileAssistant .ah-profile-field-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13.5px; font-weight: 600; }
+#mobileAssistant .ah-profile-field textarea { min-height: 88px; font-size: 14px; }
+#mobileAssistant .ah-profile-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }

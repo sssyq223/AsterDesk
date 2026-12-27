@@ -5257,7 +5257,7 @@ export class DesktopAgentRuntime {
           compactionPolicy: Object.freeze({ enabled: this.compactionEnabled, strategy: this.compactionStrategy }),
           persistCheckpoint: (checkpoint, signal) => this.persistDelegateCheckpoint(record, chain, checkpoint, signal),
           onCheckpointInstalled: () => this.instructionReview.forgetVisible(chain.delegateSessionId),
-          preserveToolResultText: (message, text) => message.role === "toolResult" && this.instructionReview.preservesToolResultText(message, text),
+          preserveToolResultText: (message, text) => message.role === "toolResult" && this.instructionReview.preservesToolResultText(message, text, chain.delegateSessionId),
           provider,
           thinkingLevel,
           fallbackModels: (definition.fallbackModels ?? []).map((pin) => ({

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEventEnvelope, UiMessage } from "@asterdesk/shared";
 
+import { PlanExecutionDispatcher } from "./plan-dispatch.js";
 import type { LaunchResolver } from "./launch-resolver.js";
 import { RuntimeService, type RuntimeHostLink, type RuntimeSidecarLink, type TurnEndedInfo } from "./runtime-service.js";
 
@@ -21,6 +22,11 @@ class FakeHost implements RuntimeHostLink {
       case "settings.get":
         return {} as T;
       case "session.get":
+        if (params.summaryOnly) {
+          const { compaction, ...summary } = this.session;
+          return { session: { ...summary, ...(params.includeCompactionId ? { compaction } : {}) } } as T;
+        }
+        if (!params.messageLimit) throw new Error("Host response exceeds the desktop string limit");
         return { session: { ...this.session, id: params.id, messages: this.messages.get(String(params.id)) ?? [] } } as T;
       case "session.beginTurn":
         this.turnCounter += 1;
@@ -36,6 +42,8 @@ class FakeHost implements RuntimeHostLink {
         return { ok: true } as T;
       case "session.saveInflightMessage":
         return { ok: true } as T;
+      case "plans.claimExecution":
+      case "plans.finishExecution":
       case "plans.abort":
         return {} as T;
       default:
@@ -67,6 +75,7 @@ class FakeSidecar implements RuntimeSidecarLink {
   async call<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
     this.calls.push({ method, params });
     switch (method) {
+      case "agent.executeApprovedPlan":
       case "agent.prompt":
         if (this.rejectPrompt) throw Object.assign(new Error("model not configured"), { data: { errorCode: "MODEL_NOT_CONFIGURED" } });
         this.running = true;
@@ -148,6 +157,22 @@ async function settle(): Promise<void> {
 }
 
 describe("RuntimeService prompt lifecycle", () => {
+  it("dispatches approved plans without hydrating the transcript", async () => {
+    const { host, sidecar, service } = build();
+    const dispatcher = new PlanExecutionDispatcher({
+      runtime: service, launch, getHost: () => host, getSidecar: () => sidecar, log: () => {},
+    });
+    try {
+      await dispatcher.dispatchApprovedPlan({
+        id: "execution", proposalId: "proposal", sessionId: "s1", plan: "work", title: "title", question: "ok?",
+        artifact: { relativePath: "plan.md", sha256: "abc", sizeBytes: 4 }, state: "queued",
+      });
+      expect(sidecar.calls.find(call => call.method === "agent.executeApprovedPlan")?.params.sessionId).toBe("s1");
+    } finally {
+      dispatcher.dispose();
+    }
+  });
+
   it("treats a timed-out compaction as successful when its durable checkpoint landed", async () => {
     const { host, sidecar, service } = build();
     sidecar.call = async <T = unknown>(method: string, params: Record<string, unknown> = {}) => {

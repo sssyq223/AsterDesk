@@ -2519,8 +2519,13 @@ async fn dispatch_request(
                     .map_err(|e| rpc_err(1003, e.to_string(), "SESSION_GET_FAILED"))?;
                 return Ok(json!({ "contextTokens": tokens }));
             }
-            let session = sessions::get_session_context(&st.db, id)
-                .map_err(|e| rpc_err(1003, e.to_string(), "SESSION_GET_FAILED"))?;
+            let session = sessions::get_session_context(&st.db, id).map_err(|e| {
+                if e.is::<crate::transcripts::ContextWindowTooLarge>() {
+                    rpc_err(1002, e.to_string(), "LIMIT_EXCEEDED")
+                } else {
+                    rpc_err(1003, e.to_string(), "SESSION_GET_FAILED")
+                }
+            })?;
             Ok(json!({ "session": session }))
         }
         "session.getMessage" => {
@@ -2617,6 +2622,17 @@ async fn dispatch_request(
                 .get("id")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
+            let include_checkpoint = match params.get("includeCompactionId") {
+                None => false,
+                Some(Value::Bool(value)) if params["summaryOnly"] == true => *value,
+                Some(_) => {
+                    return Err(rpc_err(
+                        1002,
+                        "includeCompactionId requires summaryOnly and a boolean value",
+                        "INVALID_PARAMS",
+                    ))
+                }
+            };
             if let Some(value) = params.get("summaryOnly") {
                 let summary_only = value.as_bool().ok_or_else(|| {
                     rpc_err(1002, "summaryOnly must be boolean", "INVALID_PARAMS")
@@ -2635,7 +2651,15 @@ async fn dispatch_request(
                     let st = state.lock().await;
                     let session = sessions::get_session_summary(&st.db, id)
                         .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
-                    return Ok(json!({ "session": session }));
+                    let mut result = json!({ "session": session });
+                    if include_checkpoint && session.is_some() {
+                        let layout = sessions::session_layout(&st.db, id)
+                            .map_err(|e| rpc_err(1003, e.to_string(), "SESSION_GET_FAILED"))?;
+                        if let Some(id) = layout.latest_compaction_id() {
+                            result["session"]["compaction"] = json!({ "id": id });
+                        }
+                    }
+                    return Ok(result);
                 }
             }
             let options = session_read_options(&params)?;
@@ -3004,6 +3028,22 @@ async fn dispatch_request(
                 .get("revisionIndex")
                 .and_then(|v| v.as_i64())
                 .ok_or_else(|| rpc_err(1002, "revisionIndex required", "INVALID_PARAMS"))?;
+            if let Some(value) = params.get("expectedRootMessageId") {
+                let expected = value
+                    .as_str()
+                    .filter(|id| !id.trim().is_empty() && id.len() <= 256)
+                    .ok_or_else(|| rpc_err(1002, "Invalid live root identity", "INVALID_PARAMS"))?;
+                let st = state.lock().await;
+                sessions::activate_revision_by_id(
+                    &st.db,
+                    session_id,
+                    root_user_id,
+                    revision_index,
+                    expected,
+                )
+                .map_err(|e| rpc_err(1002, e.to_string(), "CONFLICT"))?;
+                return Ok(json!({ "ok": true }));
+            }
             let prefix: Vec<UiMessage> =
                 serde_json::from_value(params.get("prefix").cloned().unwrap_or_else(|| json!([])))
                     .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
@@ -6386,6 +6426,54 @@ mod tests {
             if case != "replacement" {
                 assert_eq!(LAYOUT_READ_IO.with(|io| io.get()), (0, 0));
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn session_summary_with_checkpoint_identity_omits_history_and_payloads() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = AppState::open(dir.path()).unwrap();
+        app.handshook = true;
+        let session = sessions::create_session(&app.db, None, None, None, None, None).unwrap();
+        let state = Arc::new(Mutex::new(app));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let params = json!({"id": session.id, "summaryOnly": true, "includeCompactionId": true});
+        for id in [None, Some("before"), Some("after")] {
+            if let Some(id) = id {
+                let cp = serde_json::from_value(json!({
+                    "id": id, "throughMessageId": "m", "tokensBefore": 100,
+                    "summary": "private".repeat(10000), "createdAt": "2026-07-26T00:00:02Z"
+                }))
+                .unwrap();
+                crate::transcripts::append_compaction(
+                    dir.path(),
+                    &session.id,
+                    "2026-07-26T00:00:00Z",
+                    &cp,
+                )
+                .unwrap();
+            }
+            let read = handle_request(state.clone(), "session.get", params.clone(), tx.clone())
+                .await
+                .unwrap();
+            let summary = &read["session"];
+            assert_eq!(summary["id"], session.id);
+            assert!(summary.get("messages").is_none());
+            assert!(summary.get("compactions").is_none());
+            assert_eq!(
+                summary.get("compaction").cloned(),
+                id.map(|id| json!({"id":id}))
+            );
+        }
+        for invalid in [
+            json!({"id":session.id,"includeCompactionId":true}),
+            json!({"id":session.id,"summaryOnly":true,"includeCompactionId":1}),
+        ] {
+            assert!(
+                handle_request(state.clone(), "session.get", invalid, tx.clone())
+                    .await
+                    .is_err()
+            );
         }
     }
 
@@ -11249,6 +11337,50 @@ mod tests {
         drop(st);
         let st = state.lock().await;
         sessions::end_turn(&st.db, &first, "aborted", None, None, false).unwrap();
+    }
+
+    #[tokio::test]
+    async fn guarded_revision_rpc_preserves_prefix_and_only_acknowledges_the_switch() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let mut app_state = AppState::open(data_dir.path()).unwrap();
+        app_state.handshook = true;
+        let db = &app_state.db;
+        let id = sessions::create_session(db, None, None, None, None, None)
+            .unwrap()
+            .id;
+        let row = |key: &str, text: &str| -> sessions::UiMessage {
+            serde_json::from_value(json!({"id":key,"role":"user","content":text,
+                "createdAt":"2025-05-01T00:00:00Z"}))
+            .unwrap()
+        };
+        let prefix = row("old", &"long".repeat(65536));
+        let mut current = row("live", "current");
+        current.revision_root_id = Some("root".into());
+        current.active_revision = Some(2);
+        sessions::append_message(db, &id, &prefix, None).unwrap();
+        sessions::append_message(db, &id, &current, None).unwrap();
+        sessions::save_message_revision(db, &id, "root", &[row("root", "first")], true).unwrap();
+        sessions::save_message_revision(db, &id, "root", &[current], true).unwrap();
+        let state = Arc::new(Mutex::new(app_state));
+        let activate = |expected: &str| {
+            handle_request(
+                state.clone(),
+                "session.activateRevision",
+                json!({"sessionId":id,"rootUserId":"root","revisionIndex":1,
+                       "expectedRootMessageId":expected}),
+                mpsc::unbounded_channel().0,
+            )
+        };
+        assert!(activate("stale").await.is_err());
+        assert_eq!(activate("live").await.unwrap(), json!({"ok":true}));
+        assert!(activate("live").await.is_err());
+        let st = state.lock().await;
+        let after = sessions::get_session(&st.db, &id)
+            .unwrap()
+            .unwrap()
+            .messages;
+        assert_eq!(after[0].content, prefix.content);
+        assert_eq!(after[1].content, "first");
     }
 
     #[tokio::test]

@@ -3035,6 +3035,7 @@ sklm: {
     NETWORK_CONFIGURATION_ERROR: "网络证书或代理配置被拒绝，请检查证书、代理和接口设置。",
     PAYLOAD_TOO_LARGE: "请求或附件体积过大，请缩小后重新发送。",
     HOST_UNAVAILABLE: "本地服务不可用",
+    AGENT_UNAVAILABLE: "本地代理运行时不可用或意外退出。请展开详情查看诊断信息，或重启应用后重试。",
     MODEL_NOT_CONFIGURED: "该模型尚未配置，或当前 AI 服务不提供此模型。",
     TOOL_DENIED: "此操作的权限已被拒绝",
     PROVIDER_SECRET_MISSING: "请先为此 AI 服务添加 API 密钥。",

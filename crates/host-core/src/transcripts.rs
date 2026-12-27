@@ -241,6 +241,12 @@ pub struct TranscriptLayout {
 }
 
 impl TranscriptLayout {
+    pub(crate) fn latest_compaction_id(&self) -> Option<&str> {
+        self.compaction_previews
+            .last()
+            .map(|(_, cp)| cp.id.as_str())
+    }
+
     /// Physical message-line count. Every window offset in this module is
     /// expressed in this coordinate space, not in deduplicated positions.
     pub fn message_count(&self) -> usize {
@@ -1098,6 +1104,21 @@ pub fn read_transcript_page_with_layout(
     )
 }
 
+// Reserve headroom for the UI message projection and RPC envelope. Apply this
+// to the active window only, never to the size of the archived session.
+const MAX_CONTEXT_SOURCE_BYTES: u64 = 256 * 1024 * 1024;
+
+#[derive(Debug)]
+pub(crate) struct ContextWindowTooLarge;
+
+impl std::fmt::Display for ContextWindowTooLarge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Session context exceeds the host restore limit")
+    }
+}
+
+impl std::error::Error for ContextWindowTooLarge {}
+
 /// Full-fidelity input for read-only context reconstruction. Never load old full checkpoints.
 pub fn read_context_with_layout(
     data_dir: &Path,
@@ -1126,6 +1147,9 @@ pub fn read_context_with_layout(
                 .map(|(position, _)| *position)
                 .unwrap_or(0);
         }
+    }
+    if layout.message_source_bytes(start, layout.message_count()) > MAX_CONTEXT_SOURCE_BYTES {
+        return Err(ContextWindowTooLarge.into());
     }
     let mut read = read_transcript_messages_with_layout(data_dir, session_id, layout, start, None)?;
     read.compactions = checkpoint.into_iter().collect();
@@ -3077,6 +3101,7 @@ mod tests {
         append_compaction(dir.path(), "cold", created, &cp).unwrap();
         append_message(dir.path(), "cold", created, &user("after")).unwrap();
         let layout = refresh_layout(dir.path(), "cold", TranscriptLayout::default()).unwrap();
+        assert_eq!(layout.latest_compaction_id(), Some(cp.id.as_str()));
         let read = read_context_with_layout(dir.path(), "cold", &layout).unwrap();
         assert_eq!(
             read.messages
@@ -3108,6 +3133,14 @@ mod tests {
         let message = record("u", &"x".repeat(10000));
         append_message(dir.path(), "full", created, &message).unwrap();
         let layout = refresh_layout(dir.path(), "full", TranscriptLayout::default()).unwrap();
+        assert_eq!(layout.latest_compaction_id(), None);
+        // Exercise the source budget without allocating a huge fixture.
+        let mut oversized = layout.clone();
+        oversized.file_len += MAX_CONTEXT_SOURCE_BYTES;
+        let err = read_context_with_layout(dir.path(), "full", &oversized)
+            .err()
+            .unwrap();
+        assert!(err.is::<ContextWindowTooLarge>());
         let read = read_context_with_layout(dir.path(), "full", &layout).unwrap();
         assert_eq!(read.messages[0].blocks, message.blocks);
     }

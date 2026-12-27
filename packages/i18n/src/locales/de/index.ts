@@ -2778,6 +2778,7 @@ sklm: {
     NETWORK_CONFIGURATION_ERROR: "Netzwerkzertifikat oder Proxy-Konfiguration wurde abgelehnt. Prüfen Sie Zertifikat, Proxy und Endpunkt.",
     PAYLOAD_TOO_LARGE: "Die Anfrage oder ein Anhang ist zu groß. Verkleinern Sie die Daten vor dem erneuten Senden.",
     "HOST_UNAVAILABLE": "Der lokale Dienst ist nicht verfügbar",
+    "AGENT_UNAVAILABLE": "Die lokale Agent-Laufzeit ist nicht verfügbar oder wurde unerwartet beendet. Öffnen Sie die Details zur Diagnose oder starten Sie die App neu.",
     "MODEL_NOT_CONFIGURED": "Dieses Modell ist nicht eingerichtet oder der KI-Anbieter bietet es nicht an.",
     "TOOL_DENIED": "Die Berechtigung für diese Aktion wurde verweigert.",
     "PROVIDER_SECRET_MISSING": "Fügen Sie einen API-Schlüssel für diesen KI-Anbieter hinzu, bevor Sie ihn verwenden.",

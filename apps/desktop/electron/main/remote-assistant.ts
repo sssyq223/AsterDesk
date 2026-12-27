@@ -1,4 +1,4 @@
-import type { AppSettings, RemoteAssistantAccess, RemoteAssistantChat, RemoteAssistantSettings, SessionCollaborationMessage, RemoteProfileEntry } from "@asterdesk/shared";
+import type { AppSettings, RemoteAssistantAccess, RemoteAssistantChat, RemoteAssistantSettings, RemoteProfileDocument, RemoteProfileDocumentState, RemoteProfileVersion, SessionCollaborationMessage, RemoteProfileEntry } from "@asterdesk/shared";
 import type { HostRpc } from "@asterdesk/host-runtime";
 import type { createAssistantController } from "./services/assistant-controller";
 
@@ -37,7 +37,7 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
       let session: RemoteAssistantSettings["session"];
       if (snap.primarySessionId && await controller.isAssistantSession(snap.primarySessionId)) {
         const detail = await host.call<{ session?: { id: string; providerId?: string; modelId?: string; thinkingLevel?: string; permissionMode?: string } }>(
-          "session.get", { id: snap.primarySessionId, messageLimit: 1, contentLimit: 1 },
+          "session.get", { id: snap.primarySessionId, summaryOnly: true },
         );
         if (detail.session) {
           session = {
@@ -130,17 +130,63 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
         })),
       };
     },
-    async profile(offset) {
-      const { host } = await profileHost();
+    async profile(offset, versionId) {
+      const { host, primarySessionId } = await profileHost();
       const page = await host.call<{ memories: Entry[]; total: number }>("memory.manage", {
         action: "list", scope: "global", status: "active", includeDeleted: false, offset,
       });
-      return { total: page.total, memories: page.memories.filter(active).map(({ id, revision, title, content }) =>
-        ({ id, revision, title, content })) };
+      let profile: RemoteProfileDocumentState | undefined;
+      if (offset === 0 || versionId) {
+        try {
+          const history = await host.call<{ versions?: RemoteProfileVersion[]; currentVersionId?: string | null }>("memory.manage", {
+            action: "profileHistory", profileSessionId: primarySessionId, limit: 100,
+          });
+          if (Array.isArray(history?.versions) && history.currentVersionId !== undefined) {
+            const targetVersionId = versionId ?? history.currentVersionId ?? undefined;
+            const docRes = await host.call<{ document?: RemoteProfileDocument | null }>("memory.manage", {
+              action: "profileDocument", profileSessionId: primarySessionId, ...(targetVersionId ? { versionId: targetVersionId } : {}),
+            });
+            if (getHost() !== host) throw Error("Host changed");
+            profile = {
+              versions: history.versions.map(({ id, major, minor, createdAt, source }) => ({ id, major, minor, createdAt, source })),
+              currentVersionId: history.currentVersionId,
+              document: docRes?.document ? {
+                id: docRes.document.id,
+                major: docRes.document.major,
+                minor: docRes.document.minor,
+                createdAt: docRes.document.createdAt,
+                source: docRes.document.source,
+                sections: docRes.document.sections.map(({ section, content }) => ({ section, content })),
+              } : null,
+            };
+          }
+        } catch {
+          // Older hosts or mocked tests without profileDocument still return global memories.
+        }
+      }
+      return {
+        total: page.total,
+        memories: page.memories.filter(active).map(({ id, revision, title, content }) =>
+          ({ id, revision, title, content })),
+        ...(profile ? { profile } : {}),
+      };
     },
     async command(input) {
       switch (input.action) {
         case "open": return { sessionId: (await controller.open()).sessionId };
+        case "saveProfileDocument": {
+          const { host, primarySessionId } = await profileHost();
+          const totalChars = input.sections.reduce((sum, item) => sum + Array.from(item.content).length, 0);
+          if (totalChars > 80_000) throw Error("Profile document exceeds size limit");
+          await host.call("memory.manage", {
+            action: "profileSave",
+            profileSessionId: primarySessionId,
+            expectedVersionId: input.expectedVersionId,
+            sections: input.sections,
+          });
+          hooks?.onAssistantChanged?.();
+          break;
+        }
         case "edit":
         case "archive": {
           const { host } = await profileHost();
@@ -179,7 +225,7 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
           const { host, primarySessionId } = await profileHost();
           if (hooks?.isSessionBusy?.(primarySessionId)) throw Error("Assistant is busy");
           const detail = await host.call<{ session?: { id: string; mode?: string; permissionMode?: string } }>(
-            "session.get", { id: primarySessionId, messageLimit: 1, contentLimit: 1 },
+            "session.get", { id: primarySessionId, summaryOnly: true },
           );
           if (!detail.session || getHost() !== host) throw Error("Assistant unavailable");
           const permissionChanged = input.permissionMode !== undefined && input.permissionMode !== validPermissionMode(detail.session.permissionMode);

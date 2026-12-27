@@ -1641,6 +1641,9 @@ the initial chain of a later delegate. A parent's context does not count as a
 delegate review. Review evidence is checked against the final outgoing provider
 payload after `before_provider_request` hooks. Receipts must retain their exact
 issued text, acting agent identity, tool name and matching tool-call provenance.
+Request-local reduction preserves eligible receipts using the issuing actor's
+identity, including the same delegate chain on resume. Ordinary tool output
+remains subject to clipping, and retained receipts still count toward the budget.
 Stripped, clipped or rewritten evidence cannot authorize mutation; unknown or
 changed message envelopes fail closed. Hooks may still change unrelated request
 options. After compaction, omitted rule evidence must be presented again before

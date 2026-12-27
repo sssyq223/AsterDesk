@@ -5,7 +5,7 @@ import { mobileHttpTransportScript } from "./mobile-http-transport.js";
 import { mobileComposerCommandsScript } from "./mobile-composer-commands.js";
 import { mobileQueuePreviewsScript } from "./mobile-queue-previews.js";
 import { mobileTimestampsScript } from "./mobile-timestamps.js";
-import { chatView, sharedChatCss, isUserQueuedPrompt, questionAnswerValues, sessionMessageDisplayText, formatSessionLink, applyMessageUpdate, countTurnProcessSteps, isHiddenTaskProgressTool, hostedSearchRounds, providerReconnectState, providerWaitingState, providerOutputClearsReconnect } from "@asterdesk/shared";
+import { chatView, sharedChatCss, isUserQueuedPrompt, questionAnswerValues, sessionMessageDisplayText, formatSessionLink, sessionLinkDisplayText, applyMessageUpdate, countTurnProcessSteps, isHiddenTaskProgressTool, hostedSearchRounds, providerReconnectState, providerWaitingState, providerOutputClearsReconnect } from "@asterdesk/shared";
 // Tool classification is shared with the desktop transcript; the remote client
 // used to keep its own 5-bucket heuristic, which drifted from the desktop's
 // 11 actions and produced different icons/labels for the same tool.
@@ -582,6 +582,7 @@ let providerRetryRequest=null;
 // These shared presentation functions must stay self-contained (tested in both transports).
 const sessionMessageDisplayText=${sessionMessageDisplayText.toString()};
 const formatSessionLink=${formatSessionLink.toString()};
+const sessionLinkDisplayText=${sessionLinkDisplayText.toString()};
 const isUserQueuedPrompt=${isUserQueuedPrompt.toString()};
 const questionAnswerValues=${questionAnswerValues.toString()};
 const countTurnProcessSteps=${countTurnProcessSteps.toString()};
@@ -2099,7 +2100,7 @@ async function prepareConversation(value,initialMessage=null){
   const ownsPreparation=()=>sessionSelection===ownedSelection&&currentSession===ownedSession;
   try{
     if(initialMessage)renderTranscript(initialMessage);
-    const result=await call('session/create',{title:value.slice(0,40)||'新对话',permissionMode:config.permissionMode||mobilePreferences.defaultPermission||'ask'});
+    const result=await call('session/create',{title:Array.from(sessionLinkDisplayText(value).trim().replace(/\\s+/g,' ')).slice(0,40).join('').trimEnd()||'新对话',permissionMode:config.permissionMode||mobilePreferences.defaultPermission||'ask'});
     const created=result.session;if(!created?.id)throw new Error('创建会话未返回有效结果');
     saveDraft(created.id,value);
     if(selection!==sessionSelection){showToast('新会话已创建，草稿已保留');return false}
@@ -2475,7 +2476,7 @@ function mountAssistantView(initial='home'){
     api:socket?{
       snapshot:()=>rpc(socket,'assistant/snapshot'),
       settings:()=>rpc(socket,'assistant/snapshot',{settings:true}),
-      profile:offset=>rpc(socket,'assistant/profile',{offset}),
+      profile:(offset,versionId)=>rpc(socket,'assistant/profile',{offset,...(versionId?{versionId}:{})}),
       command:input=>rpc(socket,'assistant/command',input)
     }:null,
     navigate:async id=>{

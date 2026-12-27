@@ -13,7 +13,7 @@ function fixture(){
  const rows=[msg('request'),msg('reply','assistant','streaming',1),msg('tool','tool','streaming',2)];
  let state={activeSessionId:'s',sessions:[{id:'s'}],messages:rows,isRunning:true,runningSessions:{s:true},agentStatuses:{s:{isRunning:true,currentTurnId:'turn',turnStartedAt:1700000000000,activity:{phase:'waiting-model',since:1}}},latestTurnResults:{},pendingPermissions:[],sessionHistory:{s:{messageStart:500,hasMoreBefore:true}},transcriptViews:{s:{messages:rows,messageStart:490,hasMoreBefore:true}},retainedTranscripts:{s:rows},showToast:(...args)=>toasts.push(args)};
  const toasts=[],cached=[];let fullReads=0;
- const runtime={submittedComposerDrafts:new Map(),cacheSessionTranscript:(...args)=>cached.push(args),loadFullSessionMessages:async()=>{fullReads++;return rows;}};
+ const runtime={submittedComposerDrafts:new Map(),invalidateSessionTranscript:()=>()=>true,cacheSessionTranscript:(...args)=>cached.push(args),loadFullSessionMessages:async()=>{fullReads++;return rows;}};
  const access={get:()=>state,set:u=>{state={...state,...(typeof u==='function'?u(state):u)};}};
  const slice=createTranscriptSlice({...access,runtime,flushPendingSessionConfiguration:async()=>{}});
  return {get:()=>state,set:patch=>{state={...state,...patch};},slice,runtime,cached,toasts,fullReads:()=>fullReads,access};
@@ -55,14 +55,14 @@ test('full and paged reads cannot share promises or overwrite the newest display
 });
 
 test('undo of an unanswered paged request preserves unseen history and the reading window',async()=>{
- const f=fixture();const old=msg('old'),oldReply=msg('oldReply','assistant','complete',1),prior=msg('prior','assistant','complete',2),request=msg('new','user','complete',3);
+ const f=fixture();const prior=msg('prior','assistant','complete',2),request=msg('new','user','complete',3);
  f.set({messages:[prior,request],retainedTranscripts:{s:[prior,request]},transcriptViews:{s:{messages:[prior,request],messageStart:500,hasMoreBefore:true}}});
  f.runtime.submittedComposerDrafts.set('s',{messageCountBeforeSend:1,draft:{text:'new',fileReferences:[]}});
- let rewritten,readCache;
- f.runtime.loadFullSessionMessages=async(id,cache)=>{readCache=cache;return [old,oldReply,prior,request];};
+ let rewritten,window;
+ api.getSession=async(id,options)=>{window=options;return {session:{messages:[prior,request]}};};
  api.abort=async()=>({});api.replaceSessionMessages=async(...args)=>{rewritten=args;};
  await f.slice.abort();
- assert.equal(readCache,false,'full safety reads must not pollute the paged cache');
+ assert.ok(window.messageLimit<=1024&&window.contentLimit>0);assert.equal(f.fullReads(),0);
  assert.deepEqual(rewritten,['s',[],undefined,{targetUserId:'new',expectedTailIds:['new']}]);
  assert.deepEqual(f.get().messages.map(x=>x.id),['prior']);
  assert.deepEqual(f.get().sessionHistory.s,{messageStart:500,hasMoreBefore:true});

@@ -177,7 +177,12 @@ try {
     await append(assistant, "filler-" + round, "user", "Unrelated topic detail ".repeat(2600));
     await append(assistant, "tail-" + round, "assistant", "Latest short response " + round);
     const summary = "## Goal\nDiscuss open topic " + round + ".\n## Progress\nNo work has started.";
-    const [request] = await exercise([summary], () => sidecar.call("agent.compact", configuration(assistant)));
+    const profile = JSON.stringify({
+      work_learning: [], personal: [], stable_preferences: [], current_focus: [], recent_activity: [],
+    });
+    const [request, extraction] = await exercise([summary, profile], () => sidecar.call("agent.compact", configuration(assistant)));
+    assert.match(extraction.messages[0].content, /five-chapter personal assistant profile/);
+    assert.ok(JSON.stringify(extraction.messages).includes("originalConversation"));
     const source = JSON.stringify(request.messages);
     assert.ok(source.includes("Switch to topic " + round), "compaction omitted new messages");
     assert.ok(source.includes("Preserve the user's stated reasons"), "assistant-specific retention not applied");

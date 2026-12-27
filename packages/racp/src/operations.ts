@@ -219,8 +219,11 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
     return assistantResult(access.chat(chat));
   });
   handlers.set("assistant/profile", async (context, params) => {
-    const { offset } = check(Type.Object({ offset: Type.Integer({ minimum: 0, maximum: 1000000 }) }, { additionalProperties: false }), params);
-    return assistantResult(assistant(context).profile(offset));
+    const { offset, versionId } = check(Type.Object({
+      offset: Type.Integer({ minimum: 0, maximum: 1000000 }),
+      versionId: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+    }, { additionalProperties: false }), params);
+    return assistantResult(assistant(context).profile(offset, versionId));
   });
   handlers.set("assistant/command", async (context, params) =>
     assistantResult(assistant(context).command(check(RemoteAssistantCommandSchema, params))));

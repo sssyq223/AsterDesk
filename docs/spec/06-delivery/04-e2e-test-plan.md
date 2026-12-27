@@ -982,6 +982,21 @@ revocation, and a persisted restart.
   and the unfinished child remains running. Verify user Stop releases the parent
   while preserving children for a later turn; `TaskStop` cancels children and
   session disposal cleans them up.
+- Open a running background child from its outer topology card. End the parent
+  naturally, then repeat with user Stop. The parent becomes inactive while the
+  outer aggregate/node and mounted detail remain running, matching `TaskList`.
+  Deliver late child progress without reopening the dock; it remains attached.
+  Complete or fail the child, or explicitly `TaskStop` it, and verify the outer
+  card and detail settle together without reviving the parent. Replay stale
+  running polling rows after terminal evidence; they must not revive the child.
+  With no terminal polling rows, replace a Task receipt running -> completed,
+  failed, or stopped, then replay its old running message_end snapshot. The
+  only terminal receipt and its projected outcome must survive, both while the
+  parent is idle and during a later turn. Start a new resume invocation in that
+  later turn; it must still run. Event-entry coverage: `tool-event-replay.test.mjs`.
+  Reload a historical failed/denied Task with an old running payload and verify
+  it does not remain running. Headless coverage: `subagent-process-browser.test.mjs`;
+  status precedence coverage: `subagent-topology.test.mjs`.
 - In the transcript, show only the purple runtime row for a pending `TaskWait`;
   preserve a settled wait-completion record and child status. `TaskList` says
   “progress queried” and its expanded row reads as one natural sentence. A
@@ -7781,6 +7796,9 @@ Remote/native sessions and subframes must not trigger provider reads.
      resolver success, and a stale turn abort.
   9. Swap a target junction while instruction loading awaits, and attempt an
      Edit move with each Rust-supported Unicode whitespace delimiter.
+  10. Resume a child with enough Read history to trigger request reduction.
+      Run `git -C /external/repo status --short` against unseen rules, then
+      retry the same arguments after reviewing the returned instructions.
 - **Expected**: Global rules retain their order. The host confirms target
   roots only after permission allows discovery, handles new-file ancestors
   and regular `.git` worktree markers, and never follows an instruction link
@@ -7793,6 +7811,9 @@ Remote/native sessions and subframes must not trigger provider reads.
   Child discovery never replaces parent prompt state. Only the final outgoing
   provider payload can establish that actor's complete review evidence; a hook
   that removes rules and their receipt cannot authorize the response's mutation.
+  Under reduction the child's ordinary Read output is shortened, but its review
+  receipt reaches the provider intact. Only the retry reaches host execution,
+  once, with unchanged arguments and the usual permission checks.
   Cancellation settles only the exact host preflight, clears pending synthetic
   approvals, and never caches a late result; stale turn aborts leave the current
   turn intact. Canonical identity is checked again after instruction loading.
@@ -7802,7 +7823,8 @@ Remote/native sessions and subframes must not trigger provider reads.
   `adr/target-path-instruction-preflight.md`
 - **Acceptance**: C (chat/stream), D (workspace), F (session isolation)
 - **Status**: Runtime loop and compact scenarios covered by
-  `instruction-guard.test.ts`; host stdio, external path, deny and junction
+  `instruction-guard.test.ts`; resumed shell review under pressure covered by
+  `instruction-delegate.test.ts`; host stdio, external path, deny and junction
   scenarios covered by `instruction-path-flow.test.ts`; pool lifecycle covered
   by `session-sidecar-pool.test.ts`. Full provider/UI journey Draft.
 
@@ -8579,6 +8601,20 @@ Remote/native sessions and subframes must not trigger provider reads.
   `replace_messages_preserves_owning_turn_ids` covers the remaining rewrite
   callers. UI paging remains manual.
 
+#### E2E-SESSION-bounded-actions: Compact and edit a session larger than the desktop string limit
+
+- **Preconditions**: Seed an isolated session with a large archived prefix,
+  two checkpoints and a small active request. Use an offline provider.
+- **Steps**: Trigger desktop and remote manual compaction. Simulate a timeout
+  with a new, unchanged and missing checkpoint. Switch revisions, withdraw
+  a text round and stop an unanswered prompt from a partial history page.
+- **Expected**: Preflight and retry read metadata plus checkpoint ID only;
+  only a new ID recovers the timeout. No full transcript crosses IPC. Stale
+  identities and late output prevent destructive changes. Earlier history
+  survives, and undo restores the original draft, never a clipped preview.
+  A cold restore exceeding the active source budget reports LIMIT_EXCEEDED
+  without dispatching a fresh empty conversation.
+
 #### E2E-246: Retrying a large session truncates without a whole-transcript RPC
 
 
@@ -8777,16 +8813,16 @@ Remote/native sessions and subframes must not trigger provider reads.
   2. Delegate `Task` to `worker` with a brief that needs a Skill id and a plugin
      tool the parent already had.
   3. Delegate `Task` to builtin `explorer` in the same session.
-  4. Confirm `worker` cannot call `Task`, `ToolSearch`, `asktool`, or
-     `new_context`.
+  4. Confirm `worker` cannot call `Task`, `ToolSearch` or `asktool`. Check both
+     delegates for exactly one local `new_context`, not inherited from the parent.
 - **Expected**:
   - Step 1 round-trips `tools: inherit`; the document does not disappear from
     `agents.active` and save does not rewrite it to `Read, Glob, Grep`.
   - `worker` receives Skill, the plugin/MCP tool, and the parent builtins minus
     the deny list. Its system prompt lists those names, includes the `# Skills`
-    catalog, and says it may change files when the parent catalog includes
-    Bash/Edit/Write.
-  - `explorer` still has only `Read, Glob, Grep, Bash` and cannot call Skill.
+    catalog, and restricts edits to the authorized task scope.
+  - `explorer` still has only `Read, Glob, Grep, Bash` as working tools and
+    cannot call Skill. Both delegates manage only their own context.
   - The Task catalog line for `worker` reads `(tools: inherit)`.
 - **Specs linked**: `03-runtime/03-tools-and-permissions.md` §10.2,
   `03-runtime/02-agent-runtime.md` §5f/§7.2b, ADR 0246, issue #215

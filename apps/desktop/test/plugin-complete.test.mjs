@@ -14,8 +14,20 @@ const hostProcessEntry = join(desktopRoot, "electron/main/plugin-host-process.mj
 
 register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
 const { PluginRuntime } = await import("../electron/main/plugin-runtime.ts");
-const { listReadyPluginModels, pluginCompleteContext, parsePluginModelKey } =
+const { listReadyPluginModels, pluginCompleteContext, parsePluginModelKey, readPluginModelSession } =
   await import("../electron/main/plugin-agent-complete.ts");
+
+test("plugin model calls load metadata unless the model context is requested", async () => {
+  const host = { async call(method, params) {
+    assert.equal(params.id, "s");
+    if (method === "session.getContext") return { session: { id: "s", messages: [{ id: "tail" }] } };
+    assert.equal(method, "session.get");
+    assert.equal(params.summaryOnly, true);
+    return { session: { id: "s", modelId: "active" } };
+  } };
+  assert.deepEqual(await readPluginModelSession(host, "s", false), { id: "s", modelId: "active" });
+  assert.deepEqual((await readPluginModelSession(host, "s", true)).messages, [{ id: "tail" }]);
+});
 
 function forkPluginProcess({ entry }) {
   const child = fork(entry, [], { stdio: ["ignore", "pipe", "pipe", "ipc"] });

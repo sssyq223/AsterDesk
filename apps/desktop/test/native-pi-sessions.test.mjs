@@ -194,6 +194,7 @@ test("native prompt only dispatches sidecar and cannot create a host queue entry
   registerAgentIpc({
     registrar: { handle: (channel, handler) => handlers.set(channel, handler) },
     getHost: () => backend, getAgentHostBridge: () => backend, setNotificationViewingSessionId() {},
+    activeTurns: new Map(),
     getSidecar: () => ({ call: async (...args) => { calls.push(args); return { accepted: true, turnId: "native-turn" }; } }),
   });
   await handlers.get(IPC.invoke.agentPrompt)({ sessionId: "native-pi:fixture", content: "prompt", messageId: "optimistic" });

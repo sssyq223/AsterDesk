@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatSessionLink, parseSessionLink, sessionLinkSpans } from "./session-link.js";
+import { formatSessionLink, parseSessionLink, sessionLinkDisplayText, sessionLinkSpans } from "./session-link.js";
 
 describe("session reference links", () => {
   it("round trips a title without treating it as a path or Markdown", () => {
@@ -36,6 +36,18 @@ describe("session reference links", () => {
     const standalone = new Function(`return (${formatSessionLink.toString()})`)() as typeof formatSessionLink;
     expect(standalone("session_1", "Hello [World]")).toBe(formatSessionLink("session_1", "Hello [World]"));
     expect(() => standalone("../bad", "x")).toThrow("Invalid session ID");
+    const standaloneDisplay = new Function(`return (${sessionLinkDisplayText.toString()})`)() as typeof sessionLinkDisplayText;
+    const link = formatSessionLink("session_1", "Hello [World]");
+    expect(standaloneDisplay(`${link} — details`)).toBe("Hello [World] — details");
+  });
+
+  it("renders readable titles without altering code spans, images, or invalid URLs", () => {
+    const link = formatSessionLink("905c1c4b", "Review [A] \\ fix / 中文");
+    const bare = "asterdesk://session/abc?title=My%20task";
+    expect(sessionLinkDisplayText(`${link}，这是什么bug`)).toBe("Review [A] \\ fix / 中文，这是什么bug");
+    expect(sessionLinkDisplayText(`${bare} and \`${link}\` and !${link}`)).toBe(`My task and \`${link}\` and !${link}`);
+    expect(sessionLinkDisplayText("[bad](asterdesk://session/../secrets) [bad2](asterdesk://session/a?title=%ZZ)"))
+      .toBe("[bad](asterdesk://session/../secrets) [bad2](asterdesk://session/a?title=%ZZ)");
   });
 
   it("bounds titles without breaking emoji or throwing on malformed UTF-16", () => {

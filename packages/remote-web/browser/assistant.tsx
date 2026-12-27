@@ -1,8 +1,10 @@
 import { mountHistorySlot } from "./assistant-cards";
+import { PersonalProfileDocView } from "./assistant-profile-doc";
 import { AssistantSettingsView, type AssistantModelOption } from "./assistant-settings";
+import { RemoteMarkdown } from "./markdown";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { AssistantReminderFrequency, AssistantReminderRecurrence, RemoteAssistantAccess, RemoteAssistantCommand, RemoteAssistantSettings, RemoteAssistantSnapshot, RemoteProfileEntry } from "@asterdesk/shared";
+import type { AssistantReminderFrequency, AssistantReminderRecurrence, RemoteAssistantAccess, RemoteAssistantCommand, RemoteAssistantSettings, RemoteAssistantSnapshot, RemoteProfileDocumentState, RemoteProfileEntry } from "@asterdesk/shared";
 import { formatRecurrenceLabel, REMINDER_WEEKDAY_NAMES } from "@asterdesk/chat-ui/assistant-reminder";
 import "./assistant.css";
 
@@ -41,6 +43,14 @@ function date(ts: number) {
 }
 function localTime(ts: number) {
   return new Date(ts - new Date(ts).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+function plainMarkdownPreview(text: string) {
+  return text
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\((?:https?:\/\/|mailto:)[^)]*\)/gi, "$1")
+    .replace(/[`*_~>#]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 function ReminderEditor({ row, execute, close }: { row?: Reminder; execute: Execute; close(): void }) {
   const initialRule = row?.recurrence ? (typeof row.recurrence === "string" ? { frequency: row.recurrence } : row.recurrence) : undefined;
@@ -113,22 +123,30 @@ function Reminders({ rows, execute }: { rows: Reminder[]; execute: Execute }) {
   const [editing, edit] = useState<Reminder | "new" | null>(null);
   if (editing) return <ReminderEditor row={editing === "new" ? undefined : editing} execute={execute} close={() => edit(null)}/>;
   return <>
-    <button className="ah-primary" onClick={() => edit("new")}>＋ 新建提醒</button>
-    <p>提醒会发到个人助手对话（支持一次性或周期重复），届时请保持桌面端运行。</p>
-    {[...rows].sort((a, b) => Number(b.state === "scheduled") - Number(a.state === "scheduled") || a.dueAt - b.dueAt).map(row => <article key={row.id}>
-      <small>
-        <time dateTime={new Date(row.dueAt).toISOString()}>{date(row.dueAt)}</time>
-        {row.recurrence && ` · ${formatRecurrenceLabel(row.recurrence)}`}
-        {" · "}{row.reportTarget && row.state === "delivered" ? "已汇报" : reminderStatus[row.state]}
-        {row.deliveredAt && row.deliveredAt - row.dueAt >= 60_000 ? " · 延迟送达" : ""}
-      </small>
-      <p>{row.reportTarget ? "进展汇报：" : ""}{row.text}</p>
-      {row.state === "scheduled" && <><button onClick={() => edit(row)}>修改</button>
-        <button onClick={() => confirm("取消这条提醒？") && void execute({ action: "cancelReminder", id: row.id, revision: row.revision })}>取消提醒</button></>}
-      {row.state === "failed" && <>
-        {!row.reportTarget && <button className="ah-primary" onClick={() => void execute({ action: "updateReminder", id: row.id, revision: row.revision, dueAt: new Date(Date.now() + 1000).toISOString() })}>重试</button>}
-        <button onClick={() => confirm("取消这条提醒？") && void execute({ action: "cancelReminder", id: row.id, revision: row.revision })}>取消提醒</button>
-      </>}
+    <div className="ah-reminder-toolbar">
+      <button className="ah-primary ah-reminder-new" onClick={() => edit("new")}>＋ 新建提醒</button>
+      <p className="ah-reminder-hint">提醒会发到个人助手对话（支持一次性或周期重复），届时请保持桌面端运行。</p>
+    </div>
+    {[...rows].sort((a, b) => Number(b.state === "scheduled") - Number(a.state === "scheduled") || a.dueAt - b.dueAt).map(row => <article key={row.id} className="ah-reminder-item" data-state={row.state}>
+      <div className="ah-reminder-main">
+        <div className="ah-reminder-time-row">
+          <time dateTime={new Date(row.dueAt).toISOString()}>{date(row.dueAt)}</time>
+          {row.recurrence && <span className="ah-reminder-recurrence">{formatRecurrenceLabel(row.recurrence)}</span>}
+        </div>
+        <p className="ah-reminder-text">{row.reportTarget ? "进展汇报：" : ""}{row.text}</p>
+        {row.deliveredAt && row.deliveredAt - row.dueAt >= 60_000 && <small className="ah-reminder-note">延迟送达</small>}
+      </div>
+      <div className="ah-reminder-side">
+        <span className="ah-reminder-state" data-state={row.state}>{row.reportTarget && row.state === "delivered" ? "已汇报" : reminderStatus[row.state]}</span>
+        {row.state === "scheduled" && <div className="ah-reminder-actions">
+          <button onClick={() => edit(row)}>修改</button>
+          <button className="ah-danger" onClick={() => confirm("取消这条提醒？") && void execute({ action: "cancelReminder", id: row.id, revision: row.revision })}>取消提醒</button>
+        </div>}
+        {row.state === "failed" && <div className="ah-reminder-actions">
+          {!row.reportTarget && <button className="ah-primary" onClick={() => void execute({ action: "updateReminder", id: row.id, revision: row.revision, dueAt: new Date(Date.now() + 1000).toISOString() })}>重试</button>}
+          <button className="ah-danger" onClick={() => confirm("取消这条提醒？") && void execute({ action: "cancelReminder", id: row.id, revision: row.revision })}>取消提醒</button>
+        </div>}
+      </div>
     </article>)}
   </>;
 }
@@ -137,7 +155,7 @@ function ProfileRow({ row, execute }: { row: RemoteProfileEntry; execute: Execut
   const [title, setTitle] = useState(row.title);
   const [content, setContent] = useState(row.content);
   const { id, revision } = row;
-  if (!editing) return <article><strong>{row.title}</strong><p>{row.content}</p>
+  if (!editing) return <article><strong>{row.title}</strong><div className="ah-markdown"><RemoteMarkdown text={row.content} breaks/></div>
     <button onClick={() => edit(true)}>编辑</button>
     <button onClick={() => confirm("归档后，助手将不再使用这条画像。继续吗？") && void execute({ action: "archive", id, revision })}>归档</button>
   </article>;
@@ -162,7 +180,9 @@ export function ProposalCard({ proposal: p, execute }: { proposal: RemoteAssista
   const selectedCandidate = candidates.find(candidate => candidate.sessionId === sessionId);
   const sessionEligible = !sessionId || !candidates.length || Boolean(selectedCandidate?.reusable);
   return <article>
-      <small>{scheduled ? "待确认 · 定时派工" : "待确认派工"}</small><h3>{p.title}</h3>{p.projectPath && <p>{p.projectPath}</p>}<p>{p.objective}</p><p>验收要求　{p.acceptance}</p>
+      <small>{scheduled ? "待确认 · 定时派工" : "待确认派工"}</small><h3>{p.title}</h3>{p.projectPath && <p className="ah-task-meta">{p.projectPath}</p>}
+      <div className="ah-markdown"><RemoteMarkdown text={p.objective} breaks/></div>
+      {p.acceptance && <div className="ah-markdown"><RemoteMarkdown text={p.acceptance.includes("\n") ? `**验收要求**\n\n${p.acceptance}` : `**验收要求：** ${p.acceptance}`} breaks/></div>}
       {!candidates.length && p.sessionId && <p>复用会话　{p.sessionId}</p>}{p.reportAt && <p>汇报时间　{date(p.reportAt)}</p>}
       <form onSubmit={event => {
         event.preventDefault();
@@ -205,60 +225,73 @@ function Tasks({ data, execute, open }: { data: RemoteAssistantSnapshot; execute
   const [rescheduleInput, setRescheduleInput] = useState("");
   const [rescheduleError, setRescheduleError] = useState("");
   const cancel = (id: string) => confirm("确定取消这项任务？") && void execute({ action: "cancel", id });
+  const openTasks = data.tasks.filter(t => t.state !== "completed" && t.state !== "cancelled");
   return <>
-    {!data.tasks.length && !data.pending.length && !data.proposals.length && <p>还没有任务，可以在对话中让助手派工。</p>}
+    {!openTasks.length && !data.pending.length && !data.proposals.length && <p>还没有进行中的任务，可以在对话中让助手派工。</p>}
     {data.proposals.map(p => <ProposalCard key={p.requestId} proposal={p} execute={execute}/>)}
-    {data.pending.map(p => <article key={p.id}><small>登记中</small><h3>{p.title}</h3><button onClick={() => cancel(p.id)}>取消任务</button></article>)}
-    {data.tasks.map(t => {
+    {data.pending.map(p => <article key={p.id} className="ah-task-card">
+      <div className="ah-task-head"><h3>{p.title}</h3><span className="ah-task-badge" data-state="pending">登记中</span></div>
+      <div className="ah-task-actions"><button className="ah-danger" onClick={() => cancel(p.id)}>取消任务</button></div>
+    </article>)}
+    {openTasks.map(t => {
       const ongoing = !["completed", "cancelled", "cancelling"].includes(t.state);
       const id = t.id;
       const canScheduleManage = Boolean(t.canScheduleManage);
       const editingSchedule = rescheduleId === id;
       const modelDisplay = t.modelKey ? t.modelKey.split("/").slice(1).join("/") || t.modelKey : undefined;
       const meta = [
-        t.startAt ? `定时：${date(t.startAt)}` : undefined,
+        t.startAt ? `定时：${date(t.startAt)}` : `更新：${date(t.updatedAt)}`,
         t.recurrence ? `周期：${formatRecurrenceLabel(t.recurrence)}` : undefined,
         t.initialSessionId ? "复用指定会话" : (modelDisplay ? `模型：${modelDisplay}` : undefined),
         t.permissionCeiling ? `权限：${permissionLabels[t.permissionCeiling]}` : undefined,
       ].filter(Boolean).join(" · ");
-      return <article key={id}>
-        <small>{taskStatus[t.state]} · {date(t.updatedAt)}</small><h3>{t.title}</h3>
-        {meta && <p className="ah-meta">{meta}</p>}
-        {t.summary && <p>{t.summary}</p>}{t.reason && <p>{t.reason}</p>}
-        {t.workSessionId && <button onClick={() => open(t.workSessionId)}>工作会话</button>}
-        {canScheduleManage && <>
-          <button className="ah-primary" onClick={() => void execute({ action: "run_now", id })}>立即派工</button>
-          <button onClick={() => {
+      const showReason = Boolean(t.reason) && (t.state === "needs_confirmation" || t.state === "paused" || t.state === "retry_wait");
+      const hasActions = Boolean(t.workSessionId || canScheduleManage || ongoing);
+      return <article key={id} className="ah-task-card" data-state={t.state}>
+        <div className="ah-task-head">
+          <h3>{t.title}</h3>
+          <span className="ah-task-badge" data-state={t.state}>{taskStatus[t.state]}</span>
+        </div>
+        {meta && <p className="ah-task-meta">{meta}</p>}
+        {showReason && <p className="ah-task-reason">{t.reason}</p>}
+        {hasActions && <div className="ah-task-actions">
+          {canScheduleManage && <button className="ah-primary" onClick={() => void execute({ action: "run_now", id })}>立即派工</button>}
+          {t.workSessionId && <button onClick={() => open(t.workSessionId)}>工作会话</button>}
+          {canScheduleManage && <button onClick={() => {
             if (editingSchedule) { setRescheduleId(null); setRescheduleError(""); return; }
             setRescheduleId(id);
             setRescheduleError("");
             setRescheduleInput(localTime(t.startAt && t.startAt > Date.now() ? t.startAt : Date.now() + 3600000));
-          }}>改期</button>
-        </>}
-        {ongoing && <>
-          {t.resumable ? <button onClick={() => void execute({ action: "resume", id })}>恢复调度</button>
-            : <button onClick={() => void execute({ action: "pause", id })}>暂停调度</button>}
-          <button onClick={() => cancel(id)}>取消任务</button>
-        </>}
+          }}>改期</button>}
+          {ongoing && <>
+            {t.resumable ? <button onClick={() => void execute({ action: "resume", id })}>恢复调度</button>
+              : <button onClick={() => void execute({ action: "pause", id })}>暂停调度</button>}
+            <button className="ah-danger" onClick={() => cancel(id)}>取消任务</button>
+          </>}
+        </div>}
         {editingSchedule && canScheduleManage && <div className="ah-reschedule">
           <label>修改预定派工时间<input type="datetime-local" aria-label="修改预定派工时间" value={rescheduleInput} onChange={event => { setRescheduleInput(event.target.value); setRescheduleError(""); }}/></label>
           {rescheduleError && <p role="alert">{rescheduleError}</p>}
-          <button className="ah-primary" onClick={() => {
-            const nextStart = Date.parse(rescheduleInput);
-            if (!Number.isFinite(nextStart) || nextStart <= Date.now() || nextStart > Date.now() + 31 * 86400000) {
-              setRescheduleError("请选择未来有效时间");
-              return;
-            }
-            setRescheduleId(null);
-            setRescheduleError("");
-            void execute({ action: "reschedule", id, startAt: Math.trunc(nextStart) });
-          }}>保存时间</button>
-          <button onClick={() => { setRescheduleId(null); setRescheduleError(""); }}>放弃</button>
+          <div className="ah-task-actions">
+            <button className="ah-primary" onClick={() => {
+              const nextStart = Date.parse(rescheduleInput);
+              if (!Number.isFinite(nextStart) || nextStart <= Date.now() || nextStart > Date.now() + 31 * 86400000) {
+                setRescheduleError("请选择未来有效时间");
+                return;
+              }
+              setRescheduleId(null);
+              setRescheduleError("");
+              void execute({ action: "reschedule", id, startAt: Math.trunc(nextStart) });
+            }}>保存时间</button>
+            <button onClick={() => { setRescheduleId(null); setRescheduleError(""); }}>放弃</button>
+          </div>
         </div>}
         {t.state === "needs_confirmation" && t.candidates && t.candidates.length > 0 && <div className="ah-candidates">
           <p>请选择要复用的上下文，或新建独立会话：</p>
-          {t.candidates.map(candidate => <button key={candidate.sessionId} onClick={() => void execute({ action: "resume", id, sessionId: candidate.sessionId })}>{candidate.summary}</button>)}
-          <button onClick={() => void execute({ action: "resume", id })}>新开会话</button>
+          <div className="ah-task-actions">
+            {t.candidates.map(candidate => <button key={candidate.sessionId} onClick={() => void execute({ action: "resume", id, sessionId: candidate.sessionId })}>{candidate.summary}</button>)}
+            <button onClick={() => void execute({ action: "resume", id })}>新开会话</button>
+          </div>
         </div>}
       </article>;
     })}
@@ -284,7 +317,7 @@ function Home({ data, go, open }: { data: RemoteAssistantSnapshot; go(page: Page
     <div className="ah-menu">{(["tasks", "reports", "reminders", "profile", "settings"] as const).map(key =>
       <button key={key} onClick={() => go(key)}><Icon name={key}/>{titles[key]}<small>{hints[key]}</small><Icon name="next"/></button>)}</div>
     {latest && <><h3>最近汇报</h3><button className="ah-latest" onClick={() => go("reports")}>
-      <strong>{latest.title}</strong><span>{latest.summary || latest.reason || taskStatus[latest.state]}</span>
+      <strong>{latest.title}</strong><span>{plainMarkdownPreview(latest.summary || latest.reason || taskStatus[latest.state])}</span>
     </button></>}
   </>;
 }
@@ -299,7 +332,8 @@ function TaskHistory({ open }: { open(id: string): void }) {
 function Assistant({ api, models = [], settings, navigate, initial }: Props) {
   const [page, change] = useState<Page>(initial);
   const [data, setData] = useState<RemoteAssistantSnapshot>();
-  const [profile, setProfile] = useState<{ memories: RemoteProfileEntry[]; total: number }>();
+  const [profile, setProfile] = useState<{ memories: RemoteProfileEntry[]; total: number; profile?: RemoteProfileDocumentState }>();
+  const [profileTab, setProfileTab] = useState<"doc" | "global">("doc");
   const [assistantSettings, setAssistantSettings] = useState<RemoteAssistantSettings>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -316,12 +350,16 @@ function Assistant({ api, models = [], settings, navigate, initial }: Props) {
       return false;
     } finally { running.current = false; setBusy(false); }
   }
-  async function refresh(next: Page, more = false) {
+  async function refresh(next: Page, more = false, versionId?: string) {
     if (!api || !alive.current) return;
     if (next === "profile") {
       const previous = more && profile ? profile.memories : [];
-      const result = await api.profile(previous.length);
-      if (alive.current) setProfile({ total: result.total, memories: [...previous, ...result.memories] });
+      const result = await api.profile(previous.length, versionId);
+      if (alive.current) setProfile({
+        total: result.total,
+        memories: [...previous, ...result.memories],
+        profile: result.profile ?? (more ? profile?.profile : undefined),
+      });
     } else if (next === "settings") {
       if (!api.settings) throw Object.assign(Error("Assistant settings unavailable"), { code: "METHOD_NOT_FOUND" });
       const nextSettings = await api.settings();
@@ -332,7 +370,7 @@ function Assistant({ api, models = [], settings, navigate, initial }: Props) {
     }
   }
   function go(next: Page) {
-    change(next); setProfile(undefined); setAssistantSettings(undefined); setError("");
+    change(next); setProfile(undefined); setProfileTab("doc"); setAssistantSettings(undefined); setError("");
     if (next === "home" || next === "settings" || (next === "profile" && data?.primarySessionId)) void run(() => refresh(next));
   }
   useEffect(() => {
@@ -385,14 +423,34 @@ function Assistant({ api, models = [], settings, navigate, initial }: Props) {
         {busy && (!data || (page === "profile" && !profile) || (page === "settings" && !assistantSettings)) && <p role="status">正在加载…</p>}
         {data && page === "home" && <Home data={data} go={go} open={open}/>}
         {data && page === "tasks" && <><TaskHistory open={open}/><Tasks data={data} execute={execute} open={open}/></>}
-        {data && page === "reports" && (!data.reports.length ? <p>暂无汇报</p> : [...data.reports].sort((a, b) => b.observedAt - a.observedAt).map((r, index) =>
-          <article key={r.taskId + ":" + index}><small>{date(r.observedAt)} · {taskStatus[r.state]}</small><h3>{r.title}</h3><p>{r.summary || r.reason}</p></article>))}
+        {data && page === "reports" && (!data.reports.length ? <p>暂无汇报</p> : [...data.reports].sort((a, b) => b.observedAt - a.observedAt).map((r, index) => {
+          const body = r.summary || r.reason;
+          return <article key={r.taskId + ":" + index} className="ah-report-card">
+            <div className="ah-report-head">
+              <small>{date(r.observedAt)} · {taskStatus[r.state]}</small>
+              <h3>{r.title}</h3>
+            </div>
+            {body && <div className="ah-markdown"><RemoteMarkdown text={body} breaks/></div>}
+          </article>;
+        }))}
         {data && (page === "profile" || page === "reminders") && !data.primarySessionId && <p>请先返回助手首页，点击“开始对话”。</p>}
         {data?.primarySessionId && page === "reminders" && <Reminders rows={data.reminders} execute={execute}/>}
         {page === "profile" && profile && <>
-          {!profile.total && <p>暂无已确认的画像</p>}
-          {profile.memories.map(m => <ProfileRow key={m.id + ":" + m.revision} row={m} execute={execute}/>)}
-          {profile.total > profile.memories.length && <button onClick={() => void run(() => refresh(page, true))}>加载更多</button>}
+          {profile.profile && <div className="ah-sections">
+            <button type="button" aria-pressed={profileTab === "doc"} onClick={() => setProfileTab("doc")}>个人画像</button>
+            <button type="button" aria-pressed={profileTab === "global"} onClick={() => setProfileTab("global")}>全局记忆</button>
+          </div>}
+          {profile.profile && profileTab === "doc" ? (
+            <PersonalProfileDocView
+              state={profile.profile}
+              onSelectVersion={(versionId) => void run(() => refresh("profile", false, versionId))}
+              execute={execute}
+            />
+          ) : <>
+            {!profile.total && <p>暂无已确认的全局记忆</p>}
+            {profile.memories.map(m => <ProfileRow key={m.id + ":" + m.revision} row={m} execute={execute}/>)}
+            {profile.total > profile.memories.length && <button onClick={() => void run(() => refresh(page, true))}>加载更多</button>}
+          </>}
         </>}
         {page === "settings" && assistantSettings && <AssistantSettingsView data={assistantSettings} models={models} execute={execute}/>}
       </fieldset>}

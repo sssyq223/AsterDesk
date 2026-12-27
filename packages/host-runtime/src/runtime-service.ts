@@ -460,7 +460,8 @@ export class RuntimeService implements RuntimePort {
     const host = this.requireHost();
     const sidecar = this.requireSidecar();
     const settings = await host.call<Record<string, unknown>>("settings.get");
-    const detail = await host.call<{ session?: Record<string, unknown> | null }>("session.get", { id: sessionId });
+    const checkpointRead = { id: sessionId, summaryOnly: true, includeCompactionId: true };
+    const detail = await host.call<{ session?: Record<string, unknown> | null }>("session.get", checkpointRead);
     if (!detail.session) throw typedError("Session not found", ErrorCodes.NOT_FOUND);
     const launch = await this.options.launch.resolve(sessionId, detail.session, settings ?? {});
     sidecar.setProjectInstructionRoot(sessionId, launch.projectPath);
@@ -472,11 +473,9 @@ export class RuntimeService implements RuntimePort {
       return { accepted: result?.accepted !== false };
     } catch (error) {
       if (!isRpcTimeoutError(error)) throw error;
-      const settled = await host.call<{ session?: Record<string, unknown> | null }>("session.get", {
-        id: sessionId,
-      });
+      const settled = await host.call<{ session?: Record<string, unknown> | null }>("session.get", checkpointRead);
       const landed = compactionRecordId(settled.session);
-      if (landed === startedWith) throw error;
+      if (!landed || landed === startedWith) throw error;
       this.options.log("warn", "manual compaction outlived its transport deadline; checkpoint landed", {
         sessionId,
         compactionId: landed,

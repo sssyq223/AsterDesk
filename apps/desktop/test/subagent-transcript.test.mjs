@@ -63,13 +63,13 @@ test("a delegation card reads its outcome from the lifecycle rows", () => {
     assert.equal(subagentOutcome(task.message, statuses), "completed");
   }
   assert.equal(subagentOutcome(task.message, collectDelegationStatuses([task, lifecycle("TaskStop", { stopped: [{ delegationId: "d", status: "running" }] })])), "stopped");
-  assert.equal(subagentOutcome(task.message, collectDelegationStatuses([task], { turnLive: false })), "aborted");
+  assert.equal(subagentOutcome(task.message, collectDelegationStatuses([task], { turnLive: false })), "running");
   assert.match(
     transcriptSource,
     /const delegationStatuses =\s*\n?\s*turnDelegationStatuses \?\?\s*\n?\s*collectDelegationStatuses\(items, \{ turnLive: turnActive \}\)/,
   );
-  // Stop ends the turn and takes its delegates with it, so the turn's own
-  // liveness settles a leftover `running` row instead of a survivor list.
+  // Parent liveness is not child liveness: late Task snapshots and lifecycle
+  // rows update the original card even after natural completion or user Stop.
   assert.match(
     transcriptSource,
     /collectDelegationStatuses\(turnAllActivityItems, \{\s*turnLive: isActive,\s*\}\)/,

@@ -826,7 +826,8 @@ with any assignable extras, then drops `Task` / `TaskWait` / `TaskList` /
 Markdown and Settings; host-core keeps the token so an inherit-only document still
 loads. Plugin tools, `Skill`, and MCP tools are therefore available to a
 delegate only through this opt-in, never by putting those names on the
-assignable whitelist.
+assignable whitelist. After tool resolution, each delegate registers its own
+`new_context` for its private context. It never inherits the parent controller.
 
 Without `tools: inherit`, a delegate's available tools are its definition's,
 never its session's: it cannot gain a tool because the parent has it, and a

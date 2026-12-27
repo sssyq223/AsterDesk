@@ -28,6 +28,7 @@ import {
 import { applyNodeNetworkProxy } from "./node-proxy.js";
 import { NATIVE_PI_SESSION_PREFIX, nativePiService } from "./native-pi-session.js";
 import {
+  ErrorCodes,
   isCommandShellOption,
   normalizeMode,
   normalizeNetworkProxy,
@@ -287,8 +288,16 @@ async function runtimeFor(
     history = await hydrateAttachmentHistory(detail?.session?.messages ?? [], params);
     compaction = detail?.session?.compaction;
     compactionProgress = detail?.session?.compactionProgress;
-  } catch {
-    // History restore is best-effort; a prompt can still start cleanly.
+  } catch (error) {
+    // Never replace an oversized session with a fresh, empty runtime. The
+    // parent proxy forwards the structured Host error inside RPC data.
+    const failure = error as { data?: { errorCode?: string }; errorCode?: string };
+    if ((failure?.data?.errorCode ?? failure?.errorCode) === ErrorCodes.LIMIT_EXCEEDED) {
+      throw Object.assign(new Error(error instanceof Error ? error.message : String(error)), {
+        errorCode: ErrorCodes.LIMIT_EXCEEDED,
+      });
+    }
+    // Other restoration failures retain the existing best-effort behavior.
   }
   if (currentPrompt !== undefined) {
     const last = history.at(-1);
