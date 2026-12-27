@@ -4457,6 +4457,21 @@ export class PluginRuntime {
    * and a development host never writes plugin data into the packaged
    * profile's tree (D236).
    */
+  /** Trusted Main-only resource setup; never starts or publishes a resident plugin. */
+  async openExpertMcp(binding: import("@asterdesk/shared").SessionExpertBinding, config: import("./runtime/expert-resources").ExpertMcp,
+    server: import("@asterdesk/plugin-sdk").PluginMcpServerContrib) {
+    const { expertMcpClient } = await import("./runtime/expert-mcp");
+    const defaults = config.settingsDefaults ?? {};
+    const file = join(this.pluginDataDir(binding.pluginId), "settings.json");
+    let stored: Record<string, unknown> = {};
+    if (existsSync(file)) {
+      try { stored = JSON.parse(readFileSync(file, "utf8")); }
+      catch { throw new Error("Private MCP settings unavailable"); }
+      if (!stored || typeof stored !== "object" || Array.isArray(stored)) throw new Error("Invalid private MCP settings");
+    }
+    return expertMcpClient(binding, config, server, { ...defaults, ...stored }, { audit: this.services.audit, ...this.services.mcp });
+  }
+
   private pluginDataDir(pluginId: string): string {
     const root = desktopDataDir();
     return join(root, "plugins", "data", pluginId.replace(/[^a-zA-Z0-9._-]/g, "_"));

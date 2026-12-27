@@ -1,3 +1,4 @@
+import { wireExpertToolBridge } from "./expert-resources";
 import { expertProcesses } from "./expert-supervisor";
 import { ErrorCodes, IPC, type AgentEventEnvelope, type UiMessage } from "@asterdesk/shared";
 import {
@@ -572,7 +573,11 @@ export function createSidecarRuntime({
     if (!assistantManagementStatus) throw new Error("Assistant management is unavailable");
     return {ok:true,content:JSON.stringify(await assistantManagementStatus(sessionId, args))};
   });
-  s.setLocalTool("Skill", async ({ args, sessionId }) => {
+  expertProcesses.configureResources({ openMcp: (binding, config, server) => plugins.openExpertMcp(binding, config, server) });
+  wireExpertToolBridge(s, () => {
+    if (runtimeState.sidecar !== s || isQuitting() || !runtimeState.host) throw new Error("Expert runtime unavailable");
+    return runtimeState.host;
+  }, activeTurns, expertProcesses, async ({ args, sessionId }) => {
     const id = String((args as { id?: unknown })?.id ?? "").trim();
     if (!id) {
       return {
@@ -643,12 +648,6 @@ export function createSidecarRuntime({
       }
       sendToRenderer(IPC.event.pluginChanged,{ reason: "scaffold" });
     },
-  });
-  s.setExpertToolHandler(async params => {
-    if (runtimeState.sidecar !== s || isQuitting() || !runtimeState.host || typeof params.sessionId !== "string") {
-      throw new Error("Expert runtime unavailable");
-    }
-    return expertProcesses.execute(runtimeState.host, activeTurns.get(params.sessionId), params);
   });
   s.setPluginModelContextReader(params => runtimeState.sidecar === s && !isQuitting()
       ? readPluginModelContext(params) : Promise.resolve({ contributions: [], hasProviders: true }));

@@ -161,7 +161,7 @@ fn open_asset(file: &Path, kind: Asset) -> Result<fs::File> {
         options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
     }
     let handle = options.open(file)?;
-    if matches!(kind, Asset::Prompt | Asset::Module) {
+    if matches!(kind, Asset::Prompt | Asset::Module | Asset::Skill) {
         verify_asset_handle(&handle, file)?;
     }
     if !handle.metadata()?.is_file() {
@@ -171,6 +171,15 @@ fn open_asset(file: &Path, kind: Asset) -> Result<fs::File> {
 }
 
 impl crate::plugins::PluginManager {
+    /// Read a bounded private document through the same containment and handle checks.
+    pub(crate) fn expert_skill(root: &Path, rel: &str) -> Result<String> {
+        let CheckedAsset::Text(text) = Package::new(root, None)?.validate(rel, Asset::Skill)?
+        else {
+            bail!("missing expert skill");
+        };
+        Ok(text)
+    }
+
     /// Return only the canonical module selected by package validation.
     pub(crate) fn expert_entry(root: &Path, rel: &str) -> Result<String> {
         let CheckedAsset::Module(file) = Package::new(root, None)?.validate(rel, Asset::Module)?

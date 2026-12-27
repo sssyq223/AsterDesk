@@ -2420,6 +2420,7 @@ export {
 } from "./mcp-config.js";
 export {
   isLocalNetDomain,
+  isMetadataNetHost,
   isNetHostAllowed,
   isNetUrlAllowed,
   isNetSocketUrlAllowed,

@@ -42,3 +42,21 @@ Coalesce automatic edits once, in the child. Rust commits each batch before
 acknowledgement so a second host cache cannot extend the loss window.
 Explicit writes and flushes provide durability points. No restart can recover
 unsaved edits, arbitrary globals or handles.
+
+## Invocation-owned private resources
+
+A resource lease is not a JavaScript process. Requiring an entry for Skills or
+MCP would run unrelated code, while a shared registry would leak capabilities
+across sessions and delegates. Main therefore owns private clients per live
+invocation, independently of the reusable JS process. The primary receives
+only summaries, schemas and an opaque capability; Rust remains the authority
+for project, activation, grants, exact version, mode and live-turn checks.
+
+Reuse the existing confined MCP client and settings/network validation without
+a new permission or global registration. Approval remains host-owned at medium
+risk. Freeze discovery for the lease and fail on disconnect rather than silently
+reconnecting to changed schemas. This trades reconnect convenience and shared
+transports for auditable session ownership, deterministic cleanup and rejection
+of late or revoked results. Secrets remain in Main/trusted children. Plan/Goal
+and non-primary contexts never acquire these resources. Unsupported declarative
+roles, subagents, checks and base modes still reject atomically.

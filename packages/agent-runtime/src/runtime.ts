@@ -1,4 +1,4 @@
-import { sameExpert, sessionExpertTools, type SessionExpertPrompt } from "./session-expert.js";
+import { expertSkillArgs, sessionExpertSkills, sameExpert, sessionExpertTools, type SessionExpertPrompt } from "./session-expert.js";
 import { SubagentScheduler } from "./subagent-scheduler.js";
 import { createTaskSendTool } from "./task-send.js";
 import { pluginModelContext } from "./plugin-model-context.js";
@@ -1725,6 +1725,7 @@ export class DesktopAgentRuntime {
   private models: Models;
   private readonly sessionExpert?: SessionExpertPrompt;
   private readonly expertTools: AgentTool[];
+  private expertResourcesOpen = false;
   private readonly pluginModelContextEnabled: boolean;
   private pluginModelContextActive = false;
   private model: Model<Api>;
@@ -2128,6 +2129,7 @@ export class DesktopAgentRuntime {
     if (opts.sessionExpert && this.assistantCoordinator) throw new Error("Coordinator cannot use a session expert");
     this.sessionExpert = opts.sessionId.startsWith("native-pi:") || opts.sessionId.startsWith("remote:")
       ? undefined : structuredClone(opts.sessionExpert);
+    this.expertResourcesOpen = this.mode === "agent" && !!this.sessionExpert?.invocationId;
     this.expertTools = this.mode === "agent" ? sessionExpertTools(this.sessionExpert, this.sessionId, this.host,
       () => this.expertTools.length > 0 && this.mode === "agent" && !!this.activeRun && !this.disposed && !this.runCancelled,
     ) : [];
@@ -2301,7 +2303,7 @@ export class DesktopAgentRuntime {
         );
         try {
           // Cached summaries and predictions replay the original tool schemas.
-          this.lastCompactionRequest = this.expertTools.length ? undefined : captureCompactionRequest(
+          this.lastCompactionRequest = this.expertResourcesOpen ? undefined : captureCompactionRequest(
             this.thinkingLevel === "omit" ? omitThinkingModel(m) : m,
             context,
             hookedOptions,
@@ -2517,6 +2519,7 @@ export class DesktopAgentRuntime {
       this.mode,
       [
         this.baseSystemPrompt,
+        ...(this.expertResourcesOpen && this.mode === "agent" ? [pluginSkillsPrompt(sessionExpertSkills(this.sessionExpert))] : []),
         ...(this.sessionExpert?.prompt ? [`Session expert instructions (subject to host mode and permissions):\n${this.sessionExpert.prompt}`] : []),
         "Operating modes are controlled by the user through the mode selector. Never switch modes yourself. A request for a plan in Agent mode can be answered directly without changing the operating mode.",
         ...(this.assistantCoordinator ? [] : [DELEGATION_ROUTING_PROMPT]),
@@ -3514,7 +3517,8 @@ export class DesktopAgentRuntime {
         const hostCall = hostToolParams(toolName, params);
         const hostToolName = hostCall.toolName;
         const hostParams = this.assistantCoordinator && isMemoryTool(hostToolName)
-          ? assistantMemoryQuery(hostToolName, hostCall.args) : hostCall.args;
+          ? assistantMemoryQuery(hostToolName, hostCall.args)
+          : hostToolName === SKILL_TOOL_NAME ? expertSkillArgs(this.sessionExpert, hostCall.args, this.expertResourcesOpen && bashScope === "root" && this.mode === "agent" && !!this.activeRun && !this.disposed && !this.runCancelled) : hostCall.args;
         const isBash = hostToolName === "Bash";
         const managedBash = isBash && bashScope === "root";
         const commandAction = isRecord(params) ? params.action : undefined;
@@ -4164,10 +4168,10 @@ export class DesktopAgentRuntime {
         execute: exec(def.name).execute,
       };
     });
-    // Only offered when a plugin actually taught a skill; Electron main serves
-    // it locally (host-core never sees the skill documents).
+    // Ordinary catalogs are shared; expert catalogs exist only on the live primary. Main serves
+    // ordinary documents locally and reauthorizes private documents through Rust.
     const skillTools: AgentTool[] =
-      this.mode === "agent" && this.pluginSkills.length
+      this.mode === "agent" && (this.pluginSkills.length || (bashScope === "root" && this.expertResourcesOpen && sessionExpertSkills(this.sessionExpert).length))
       ? [
           {
             name: SKILL_TOOL_NAME,
@@ -4300,9 +4304,12 @@ export class DesktopAgentRuntime {
   }
 
   private revokeExpertTools(): void {
-    if (!this.expertTools.length) return;
+    if (!this.expertResourcesOpen && !this.expertTools.length) return;
+    this.expertResourcesOpen = false;
     for (const tool of this.expertTools) this.toolCatalog.delete(tool.name);
     this.expertTools.length = 0;
+    if (!this.pluginSkills.length) this.toolCatalog.delete(SKILL_TOOL_NAME);
+    this.agent.state.systemPrompt = this.composeSystemPrompt();
     this.agent.state.tools = this.activeTools();
   }
 

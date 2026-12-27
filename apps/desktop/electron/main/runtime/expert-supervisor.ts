@@ -1,3 +1,4 @@
+import { closeResources, startResources, type ExpertResources, type ExpertResourceOptions, type ResourceLease } from "./expert-resources";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { SessionExpertBinding } from "@asterdesk/shared";
@@ -16,11 +17,12 @@ export type ExpertAdmission = {
   binding: SessionExpertBinding;
   prompt: string;
   execution?: { entry: string; privateTools: Tool[] };
+  resources?: ExpertResources;
 };
 
-type Lease = { turnId: string; invocationId: string; closing: boolean; tail: Promise<void> };
+type Lease = ResourceLease & { turnId: string; invocationId: string; closing: boolean; tail: Promise<void> };
 type Instance = {
-  child: Child;
+  child?: Child;
   host: Host;
   sessionId: string;
   expert: ExpertAdmission;
@@ -49,9 +51,9 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 function sameExecution(a: ExpertAdmission, b: ExpertAdmission | null) {
-  return !!b?.execution && b.binding?.pluginId === a.binding.pluginId &&
+  return !!b && b.binding?.pluginId === a.binding.pluginId &&
     b.binding.expertId === a.binding.expertId && b.binding.boundVersion === a.binding.boundVersion &&
-    a.execution?.entry === b.execution.entry && JSON.stringify(a.execution.privateTools) === JSON.stringify(b.execution.privateTools);
+    JSON.stringify(a.execution) === JSON.stringify(b.execution) && JSON.stringify(a.resources) === JSON.stringify(b.resources);
 }
 
 /** Main owns all identities. Neither a model argument nor child IPC selects a session or host method. */
@@ -64,12 +66,16 @@ export class ExpertSupervisor {
   private readonly spawn: () => Child;
   private readonly idleMs: number;
   private readonly executionMs: number;
+  private resourceOptions?: ExpertResourceOptions;
 
-  constructor(spawn: () => Child = spawnExpert, idleMs = 300_000, executionMs = 60_000) {
+  constructor(spawn: () => Child = spawnExpert, idleMs = 300_000, executionMs = 60_000, resourceOptions?: ExpertResourceOptions) {
     this.spawn = spawn;
     this.idleMs = idleMs;
     this.executionMs = executionMs;
+    this.resourceOptions = resourceOptions;
   }
+
+  configureResources(options: ExpertResourceOptions) { this.resourceOptions = options; }
 
   private owns(item: Instance) { return this.instances.get(item.sessionId) === item; }
 
@@ -77,16 +83,17 @@ export class ExpertSupervisor {
     if (!this.owns(item)) return;
     this.instances.delete(item.sessionId);
     clearTimeout(item.timer);
+    if (item.lease) closeResources(item.lease);
     item.lease = undefined;
     item.pending?.settle(error);
-    if (!exited) item.child.kill();
+    if (!exited) item.child?.kill();
   }
 
   private async state(item: Instance, request: Record<string, unknown>) {
     const { requestId, method, params } = request;
     if (typeof requestId !== "string" || !requestId || requestId.length > 128 || !this.owns(item)) return;
     const reply = (body: object) => {
-      if (this.owns(item)) item.child.postMessage({ requestId, ...body });
+      if (this.owns(item)) item.child?.postMessage({ requestId, ...body });
     };
     if (!record(params) || item.requests >= 64 || (method !== "read" && method !== "batch")) {
       reply({ error: "Invalid expert state request" });
@@ -120,7 +127,7 @@ export class ExpertSupervisor {
 
   private request(item: Instance, method: string, params: object, timeout: number): Promise<unknown> {
     return new Promise((resolve, reject) => {
-      if (!this.owns(item) || item.pending) throw new Error("Expert process unavailable");
+      if (!this.owns(item) || !item.child || item.pending) throw new Error("Expert process unavailable");
       const id = randomUUID();
       const timer = setTimeout(() => this.destroy(item, new Error(`Expert ${method} timed out`)), timeout);
       item.pending = { id, settle: (error, result) => {
@@ -146,22 +153,25 @@ export class ExpertSupervisor {
     const live = () => this.owns(item) && item.lease === lease && !lease.closing;
     if (!live()) throw new Error("Expert session closed");
     try {
-      const { expert } = await item.host.call<{ expert: ExpertAdmission | null }>("experts.forTurn", { sessionId: item.sessionId });
+      const { expert } = await item.host.call<{ expert: ExpertAdmission | null }>(item.expert.resources ? "experts.resources" : "experts.forTurn", { sessionId: item.sessionId, ...(item.expert.resources ? { binding: item.expert.binding, turnId: lease.turnId } : {}) });
       if (!live() || !sameExecution(item.expert, expert)) throw new Error("Expert authorization changed");
-    } catch (error) {
+    } catch {
       if (live()) this.destroy(item, new Error("Expert authorization lost"));
-      throw error;
+      throw new Error("Expert authorization unavailable");
     }
   }
 
   async begin(host: Host, sessionId: string, turnId: string, expert: ExpertAdmission | undefined, mode: string = "agent") {
-    if (!expert?.execution) return expert;
+    if (!expert || (!expert.execution && !expert.resources)) {
+      await this.release(sessionId);
+      return expert;
+    }
     if (mode !== "agent") {
       await this.release(sessionId);
       return { binding: expert.binding, prompt: expert.prompt };
     }
-    const { entry, privateTools } = expert.execution;
-    if (!entry || !Array.isArray(privateTools) || !turnId || this.stopped) throw new Error("Invalid expert launch");
+    const { entry, privateTools = [] } = expert.execution ?? {};
+    if ((expert.execution && !entry) || !Array.isArray(privateTools) || !turnId || this.stopped) throw new Error("Invalid expert launch");
     const existing = this.instances.get(sessionId);
     if (existing?.retiring) {
       if (this.waiting.has(sessionId)) throw new Error("Expert session busy");
@@ -180,24 +190,27 @@ export class ExpertSupervisor {
     if (this.removing.has(expert.binding.pluginId)) throw new Error("Expert plugin removal in progress");
     const activate = !item;
     if (!item) {
-      const child = this.spawn();
+      const child = entry ? this.spawn() : undefined;
       const created: Instance = { child, host, sessionId, expert, requests: 0 };
       this.instances.set(sessionId, created);
-      child.on("message", message => this.receive(created, message));
-      child.on("error", () => this.destroy(created, new Error("Expert process failure")));
-      child.on("exit", code => this.destroy(created, new Error(`Expert process exited (${code})`), true));
+      child?.on("message", message => this.receive(created, message));
+      child?.on("error", () => this.destroy(created, new Error("Expert process failure")));
+      child?.on("exit", code => this.destroy(created, new Error(`Expert process exited (${code})`), true));
       item = created;
     }
     clearTimeout(item.timer);
-    const lease: Lease = { turnId, invocationId: randomUUID(), closing: false, tail: Promise.resolve() };
+    const lease: Lease = { turnId, invocationId: randomUUID(), closing: false, tail: Promise.resolve(), clients: [], mcpTools: new Map() };
     item.lease = lease;
     try {
       await this.authorize(item, lease);
-      if (activate) await this.request(item, "activate", {
+      if (activate && entry) await this.request(item, "activate", {
         entry, sessionId, binding: expert.binding, tools: privateTools.map(tool => tool.name),
       }, 10_000);
       if (!this.owns(item) || item.lease !== lease || lease.closing) throw new Error("Expert launch cancelled");
-      return { binding: expert.binding, prompt: expert.prompt, invocationId: lease.invocationId, privateTools };
+      const mcpTools = await startResources(expert.binding, expert.resources, lease, this.resourceOptions, () => this.authorize(item, lease));
+      if (mcpTools.some(tool => privateTools.some(js => js.name === tool.name))) throw new Error("Conflicting expert tool name");
+      return { binding: expert.binding, prompt: expert.prompt, invocationId: lease.invocationId, privateTools: [...privateTools, ...mcpTools],
+        ...(expert.resources ? { skills: expert.resources.skills } : {}) };
     } catch (error) {
       this.destroy(item, new Error("Expert launch failed"));
       throw error;
@@ -209,24 +222,57 @@ export class ExpertSupervisor {
     const item = typeof sessionId === "string" && this.instances.get(sessionId);
     const lease = item && item.lease;
     if (!item || !lease || lease.closing || item.host !== host || lease.turnId !== turnId || lease.invocationId !== invocationId ||
-        typeof toolCallId !== "string" || !toolCallId.trim() || !record(args) || !item.expert.execution?.privateTools.some(tool => tool.name === name)) {
+        typeof toolCallId !== "string" || !toolCallId.trim() || !record(args) || (!item.expert.execution?.privateTools.some(tool => tool.name === name) && (typeof name !== "string" || !lease.mcpTools.has(name)))) {
       throw new Error("Expert tool unavailable");
     }
     return this.enqueue(lease, async () => {
       await this.authorize(item, lease);
+      const mcp = typeof name === "string" ? lease.mcpTools.get(name) : undefined;
       const approval = await host.call<{ ok: boolean }>("experts.approveTool", {
-        sessionId, binding: item.expert.binding, name, args, turnId, toolCallId,
+        sessionId, binding: item.expert.binding, name: mcp?.approvalName ?? name, args, turnId, toolCallId,
+      }).catch(() => {
+        if (mcp && this.owns(item) && item.lease === lease) this.destroy(item, new Error("Expert approval failed"));
+        throw new Error("Expert tool not approved");
       });
       if (!this.owns(item) || item.lease !== lease || lease.closing || approval?.ok !== true) {
+        if (mcp && this.owns(item) && item.lease === lease) this.destroy(item, new Error("Expert approval denied"));
         throw new Error("Expert tool not approved");
       }
       await this.authorize(item, lease);
-      const result = await this.request(item, "execute", { name, args }, this.executionMs);
+      let result: unknown;
+      if (mcp) {
+        try {
+          const response = await mcp.client.callTool(mcp.tool, args);
+          result = { text: JSON.stringify(response) };
+        } catch {
+          if (this.owns(item) && item.lease === lease && !lease.closing) this.destroy(item, new Error("Private MCP call failed"));
+          throw new Error("Private MCP call failed");
+        }
+      } else result = await this.request(item, "execute", { name, args }, this.executionMs);
+      await this.authorize(item, lease);
       if (!record(result) || typeof result.text !== "string" || Buffer.byteLength(result.text) > 1_048_576) {
         throw new Error("Invalid or oversized expert result");
       }
       return { text: result.text };
     });
+  }
+
+  async readSkill(host: Host, sessionId: string, turnId: string | undefined, args: Record<string, unknown>) {
+    const item = this.instances.get(sessionId), lease = item?.lease;
+    if (!item || !lease || lease.closing || item.host !== host || lease.turnId !== turnId || lease.invocationId !== args.expertInvocationId ||
+        !item.expert.resources?.skills.some(skill => skill.id === args.id)) throw new Error("Expert skill unavailable");
+    await this.authorize(item, lease);
+    try {
+      const { skill } = await host.call<{ skill: { id: string; name: string; body: string } }>("experts.readSkill", {
+        sessionId, binding: item.expert.binding, turnId, id: args.id,
+      });
+      await this.authorize(item, lease);
+      if (!skill || typeof skill.body !== "string" || skill.id !== args.id) throw new Error("Invalid expert skill response");
+      return skill;
+    } catch {
+      if (this.owns(item) && item.lease === lease && !lease.closing) this.destroy(item, new Error("Expert skill unavailable"));
+      throw new Error("Expert skill unavailable");
+    }
   }
 
   abort(sessionId: string, turnId: string) {
@@ -243,7 +289,8 @@ export class ExpertSupervisor {
     lease.closing = true;
     if (!completed || item.pending) return this.abort(sessionId, turnId);
     try {
-      await this.request(item, "flush", {}, 5_000);
+      closeResources(lease);
+      if (item.child) await this.request(item, "flush", {}, 5_000);
       if (!this.owns(item)) return;
       item.lease = undefined;
       item.timer = setTimeout(() => {
@@ -262,7 +309,8 @@ export class ExpertSupervisor {
     if (!item) return;
     if (item.retiring) return item.retiring;
     clearTimeout(item.timer);
-    if (item.lease) item.lease.closing = true;
+    if (item.lease) { item.lease.closing = true; closeResources(item.lease); }
+    if (!item.child) return this.destroy(item, new Error("Expert session closed"));
     if (item.pending) return this.destroy(item, new Error("Expert session closed"));
     item.retiring = this.request(item, "deactivate", {}, 3_000).then(() => undefined, () => {
       console.warn("Expert deactivation or state flush failed");

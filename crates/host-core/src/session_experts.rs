@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
+pub(crate) mod resources;
 mod state;
 pub(crate) use state::{state_batch, state_read};
 #[cfg(test)]
@@ -61,6 +62,8 @@ pub(crate) struct TurnExpert {
     prompt: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     execution: Option<Execution>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resources: Option<resources::Resources>,
 }
 
 #[derive(Debug, Serialize)]
@@ -105,10 +108,11 @@ impl Declaration {
         let entry = spec.get("entry").and_then(Value::as_str);
         ensure!(
             self.extra.keys().all(|key| key == "avatar")
-                && spec
-                    .keys()
-                    .all(|key| matches!(key.as_str(), "prompt" | "promptFile")
-                        || (entry.is_some() && matches!(key.as_str(), "entry" | "privateTools"))),
+                && spec.keys().all(|key| matches!(
+                    key.as_str(),
+                    "prompt" | "promptFile" | "skills" | "privateMcpServers"
+                ) || (entry.is_some()
+                    && matches!(key.as_str(), "entry" | "privateTools"))),
             "EXPERT_UNAVAILABLE: unsupported expert"
         );
         let execution = if let Some(rel) = entry {
@@ -127,7 +131,12 @@ impl Declaration {
         } else {
             None
         };
-        let prompt = if execution.is_some()
+        let has_resources = ["skills", "privateMcpServers"].iter().any(|key| {
+            spec.get(*key)
+                .and_then(Value::as_array)
+                .is_some_and(|v| !v.is_empty())
+        });
+        let prompt = if (execution.is_some() || has_resources)
             && !spec.contains_key("prompt")
             && !spec.contains_key("promptFile")
         {
@@ -345,11 +354,18 @@ pub(crate) fn for_turn(
     let (root, expert) = declaration(manager, project.as_deref(), &binding)
         .map_err(|reason| anyhow::anyhow!("EXPERT_UNAVAILABLE: {reason}"))?;
     let (prompt, execution) = expert.admission(&root, &binding.bound_version)?;
+    let resources = resources::admit(
+        manager,
+        &root,
+        &binding,
+        &expert.versions[&binding.bound_version],
+    )?;
     Ok(Some(TurnExpert {
         binding,
         label: expert.label,
         prompt,
         execution,
+        resources,
     }))
 }
 
@@ -376,6 +392,9 @@ pub(crate) fn tool_policy(
         crate::plans::live_turn_belongs_to_session(db, id, turn)?,
         "PERMISSION_DENIED: active turn required"
     );
+    if name.starts_with("mcp:") {
+        return resources::mcp_policy(db, manager, id, binding, name, turn);
+    }
     let execution = for_turn(db, manager, id)?
         .filter(|expert| &expert.binding == binding)
         .and_then(|expert| expert.execution)

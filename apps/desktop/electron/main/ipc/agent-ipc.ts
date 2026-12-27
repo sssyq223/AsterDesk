@@ -392,7 +392,7 @@ export function registerAgentIpc({
       try {
         return await sidecar.call("agent.continue", {
           ...launch.sidecarParams,
-          sessionExpert: sessionExpert?.execution
+          sessionExpert: (sessionExpert?.execution || sessionExpert?.resources)
             ? await expertProcesses.begin(host, req.sessionId, durableTurnId, sessionExpert, launch.sidecarParams.mode) : sessionExpert,
           turnId: durableTurnId,
         });
@@ -578,7 +578,7 @@ export function registerAgentIpc({
         continuation.dispatch(durableTurnId);
         const result = await sidecar.call<{ accepted: boolean; turnId: string }>("agent.prompt", {
           ...launch.sidecarParams,
-          sessionExpert: sessionExpert?.execution
+          sessionExpert: (sessionExpert?.execution || sessionExpert?.resources)
             ? await expertProcesses.begin(host, req.sessionId, durableTurnId, sessionExpert, launch.sidecarParams.mode) : sessionExpert,
           turnId: durableTurnId,
           content: req.content,
@@ -787,7 +787,7 @@ export function registerAgentIpc({
         "agent.prompt",
         {
           ...launch.sidecarParams,
-          sessionExpert: sessionExpert?.execution
+          sessionExpert: (sessionExpert?.execution || sessionExpert?.resources)
             ? await expertProcesses.begin(host, req.sessionId, durableTurnId, sessionExpert, launch.sidecarParams.mode) : sessionExpert,
           // The host-created durable turn is the approval identity used by
           // Rust. The runtime must not replace it with a provider-local UUID.

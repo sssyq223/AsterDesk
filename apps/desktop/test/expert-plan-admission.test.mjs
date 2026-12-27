@@ -13,7 +13,7 @@ function fixture({ revoked = false, claim = execution, expert = { binding, label
   const coordination = createSessionCoordination({ activeTurns: new Map(), getMainWindow: () => null, getViewingSessionId: () => null });
   const host = { async call(method, input) {
     calls.push({ method, input });
-    if (method === "experts.forTurn") {
+    if (method === "experts.forTurn" || method === "experts.resources") {
       if (revoked) throw Object.assign(new Error("Expert unavailable"), { errorCode: "EXPERT_UNAVAILABLE" });
       return { expert };
     }
@@ -52,6 +52,16 @@ test("approved expert plans reject a claim for another session without starting 
   assert.deepEqual(f.calls.find(x => x.method === "plans.finishExecution")?.input,
     { executionId: "e", status: "interrupted", errorCode: "PLAN_EXECUTION_INTERRUPTED" });
 });
+test("approved resource-only plans receive a lease, never private server configuration", async t => {
+  const { expertProcesses } = await import("../electron/main/runtime/session-experts.ts");
+  t.after(() => expertProcesses.release("s"));
+  const f = fixture({ expert: { binding, prompt: "", resources: { skills: [{ id: "expert:0", name: "Private" }] } } });
+  await f.runtime.dispatchApprovedPlan(execution);
+  assert.equal(f.starts.length, 1);
+  assert.ok(f.starts[0].input.sessionExpert.invocationId);
+  assert.equal(f.starts[0].input.sessionExpert.resources, undefined);
+});
+
 test("approved expert plans use host-approved instructions while ordinary plans remain unbound", async () => {
   for (const expert of [{ binding, label: "Reviewer", prompt: "Private review instructions" }, null]) {
     const f = fixture({ expert });

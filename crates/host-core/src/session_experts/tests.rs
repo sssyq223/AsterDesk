@@ -7,6 +7,7 @@ use serde_json::json;
 use std::fs;
 
 mod approval;
+mod resources;
 
 fn publish(path: &Path, latest: &str, keep_old: bool) -> Result<()> {
     fs::create_dir_all(path)?;
@@ -218,9 +219,7 @@ fn unsupported_capabilities_fail_closed_and_atomic() -> Result<()> {
     };
     for (field, value) in [
         ("baseModes", json!({})),
-        ("privateMcpServers", json!([])),
         ("roles", json!({})),
-        ("skills", json!([])),
         ("subagents", json!({})),
         ("checks", json!([])),
         ("futureCapability", Value::Null),

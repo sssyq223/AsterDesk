@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-<<<<<<< HEAD
+- Session experts can now load private Skills and MCP tools without a JavaScript
+  entry. Resources are isolated to their local primary Agent turn, reauthorized
+  on access and closed on completion, Stop or revocation; MCP calls retain host
+  approval and trusted settings stay outside the model and renderer.
+
 - Browser coordinate gestures now travel smoothly from the previous visible
   cursor position before clicking or scrolling, with input and cursor movement
   paced together. Interrupted travel stops before pressing; held drags retain

@@ -63,10 +63,10 @@ Retry after restoring the plugin, grant, project scope or retained version.
   `experts.createPromptSession` checks the current latest and project again
   before creating the bound session. `sessionExpertResolve` reads the saved
   identity through `experts.resolve`; resolution does not grant execution.
-- Use a nonempty `prompt`, a validated package `promptFile`, or a JavaScript
-  `entry` with optional instructions and `privateTools`. Tools require an entry.
-  Versions requiring Skills, MCP, base modes, subagents, roles or completion
-  checks remain unavailable rather than loading partially.
+- Use a nonempty `prompt`, a validated package `promptFile`, a JavaScript
+  `entry`, package-local `skills: string[]`, or `privateMcpServers` (the existing
+  SDK MCP server declarations). Only JavaScript `privateTools` require an entry.
+  Base modes, subagents, roles and completion checks still reject the whole version.
 - `experts.forTurn` validates the actual session, activation, grants, package
   and pinned version. Only an explicit null expert means ordinary operation.
   A retained older version still runs. Removal, revocation or a failed read
@@ -119,3 +119,33 @@ and a fresh binding check before dispatch. Return text of at most 1 MiB.
 Activation, execution, flush and deactivation have separate deadlines of
 10, 60, 5 and 3 seconds respectively. A failed instance is not silently
 replaced by the resident plugin or an unbound chat.
+
+## Private Skills and MCP leases
+
+Skills-only and MCP-only experts require neither instructions nor a JavaScript
+entry. Main issues a new opaque invocation capability for each live local Agent
+turn. Only the primary receives Skill summaries and discovered private tool
+schemas; package paths, server configuration, settings, environment and headers
+stay in Main or the confined MCP child. Private resources never enter shared
+plugin catalogs, persisted resource overlays, delegates, assistants, native or
+remote runtimes, or compaction requests. Plan and Goal retain instructions only.
+
+Skill IDs are invocation-local `expert:<index>` values. The primary internally
+adds the capability to Skill reads. Rust checks the current session, project,
+activation, grants, exact binding/version, Agent mode and live turn at access.
+Reads remain package-local UTF-8 and at most 256 KiB. A changed or revoked
+authority rejects late responses instead of publishing them.
+
+MCP uses the existing server validation, setting references, explicit egress
+policy and confined client, never the resident/global registry. Trusted defaults
+and stored settings resolve in Main. Every call invokes host approval at medium
+risk and rechecks authority before dispatch and after completion. Discovery
+is frozen per lease (at most 128 tools, each entry at most 64 KiB); disconnection
+fails the lease rather than reconnecting a changed catalog under old approvals.
+Errors and audits omit server-supplied diagnostics that could contain secrets.
+
+Stop, clear, session disposal, plugin revocation/removal, runtime replacement and
+shutdown retire the owned clients; completed turns also close all MCP clients.
+Late discovery or results cannot revive a closed lease. Mixed JavaScript/MCP
+experts still flush and reuse the JS process with the existing five-minute idle
+clock; the next turn rediscovers MCP using new clients and a new capability.

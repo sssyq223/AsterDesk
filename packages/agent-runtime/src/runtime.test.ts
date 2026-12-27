@@ -416,6 +416,43 @@ describe("session expert tools", () => {
     } finally { await Promise.all(runtimes.map(runtime => runtime.dispose())); }
   });
 
+  it("keeps resource-only Skills primary and turn-local, outside compaction", async () => {
+    const resource = { ...sessionExpert, privateTools: [], skills: [{ id: "expert:0", name: "Private review", description: "Private checks" }] };
+    const call = vi.fn(async (method: string) => method === "tools.execute" ? { ok: true, content: "Private instructions" } : {});
+    const runtime = createRuntime({ sessionExpert: resource, host: { call } });
+    const requests: string[] = [];
+    vi.spyOn(runtime["models"], "streamSimple").mockImplementation((_model, context) => {
+      requests.push(JSON.stringify(context));
+      const reason = requests.length === 1 ? "toolUse" : "stop";
+      const message = assistantMessage({ content: reason === "toolUse"
+        ? [{ type: "toolCall", id: "skill", name: "Skill", arguments: { id: "expert:0", expertInvocationId: "forged" } }]
+        : [{ type: "text", text: "Done" }], stopReason: reason }) as AssistantMessage;
+      const stream = createAssistantMessageEventStream(); stream.push({ type: "done", reason, message }); stream.end(); return stream;
+    });
+    try {
+      expect(runtime["pluginSkills"]).toEqual([]);
+      expect(runtime["subagentToolCatalog"]({ name: "child", description: "child", prompt: "inspect", tools: ["Skill"], source: "user" }).has("Skill")).toBe(false);
+      const skill = internalTool(runtime, "Skill");
+      await runtime.prompt("Use the private skill.");
+      expect(requests[0]).toContain("Private checks");
+      expect(requests[0]).not.toContain(resource.invocationId);
+      expect(requests[1]).toContain("Private instructions");
+      expect(call).toHaveBeenCalledWith("tools.execute", expect.objectContaining({ toolName: "Skill", args: { id: "expert:0", expertInvocationId: resource.invocationId } }));
+      expect(runtime["lastCompactionRequest"]).toBeUndefined();
+      expect(runtime["agent"].state.systemPrompt).not.toContain("Private checks");
+      expect(runtime["toolCatalog"].has("Skill")).toBe(false);
+      await expect(skill.execute("late", { id: "expert:0" })).rejects.toThrow();
+    } finally { await runtime.dispose(); }
+  });
+
+  it.each(["plan", "goal"] as const)("never offers private Skill summaries in %s", async mode => {
+    const runtime = createRuntime({ mode, sessionExpert: { ...sessionExpert, skills: [{ id: "expert:0", name: "Private checks" }] } });
+    try {
+      expect(runtime["agent"].state.systemPrompt).not.toContain("Private checks");
+      expect(runtime["toolCatalog"].has("Skill")).toBe(false);
+    } finally { await runtime.dispose(); }
+  });
+
   it("keeps long names distinct after applying the provider wire limit", async () => {
     const privateTools = ["a", "b"].map(suffix => ({ ...declaration, name: "x".repeat(63) + suffix }));
     const runtime = createRuntime({ sessionExpert: { ...sessionExpert, privateTools } });

@@ -33,7 +33,7 @@ function fixture(t) {
     isAvailable: () => true,
     async call(method, input) {
       if (method === "settings.get") return {};
-      if (method === "experts.forTurn") return { expert: host.expert ?? null };
+      if (method === "experts.forTurn" || method === "experts.resources") return { expert: host.expert ?? null };
       if (method === "session.get") return { session };
       if (method === "session.getMessage") return { message: messages.find((m) => m.id === input.messageId) };
       if (method === "session.appendMessage") { messages.push(input.message); return {}; }
@@ -129,6 +129,28 @@ test("only host-approved expert instructions reach each managed model turn", asy
   assert.equal(f.calls.at(-1).method, "agent.continue");
   assert.deepEqual(f.calls.at(-1).input.sessionExpert, f.host.expert);
   assert.doesNotMatch(JSON.stringify([f.messages, f.writes]), /untrusted|approved|reloaded|continued/);
+});
+
+test("resource-only experts acquire a private lease on sends, wakeups and continuation", async t => {
+  const { expertProcesses } = await import("../electron/main/runtime/session-experts.ts");
+  const f = fixture(t);
+  t.after(() => expertProcesses.release("s"));
+  f.session.mode = "agent";
+  f.host.expert = { binding: { pluginId: "test.skills", expertId: "review", boundVersion: "v1" }, prompt: "",
+    resources: { skills: [{ id: "expert:0", name: "Private review" }] } };
+  const check = async () => {
+    const lease = f.calls.at(-1).input.sessionExpert;
+    assert.ok(lease.invocationId);
+    assert.deepEqual(lease.skills, f.host.expert.resources.skills);
+    assert.equal(lease.resources, undefined);
+    await expertProcesses.finish("s", f.activeTurns.get("s"), true);
+    f.activeTurns.clear();
+    return lease.invocationId;
+  };
+  await f.send(); const first = await check();
+  f.ready(); await f.tick(); assert.notEqual(await check(), first);
+  await f.resume(); assert.notEqual(await check(), first);
+  assert.doesNotMatch(JSON.stringify([f.messages, f.writes]), /Private review|expert:0/);
 });
 
 test("expert revocation blocks retries before history changes or turn admission", async (t) => {

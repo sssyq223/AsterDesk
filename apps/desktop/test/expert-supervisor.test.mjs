@@ -16,7 +16,7 @@ function setup(t) {
     expert, approve: () => ({ ok: true }),
     async call(method, params) {
       calls.push({ method, params });
-      if (method === "experts.forTurn") return { expert: this.expert };
+      if (method === "experts.forTurn" || method === "experts.resources") return { expert: this.expert };
       if (method === "experts.approveTool") return this.approve();
       if (method === "experts.state.read") return { value: 7 };
       if (method === "experts.state.batch") return { ok: true };
@@ -200,4 +200,21 @@ test("oversized results are rejected; a stalled dispatch is terminated at the de
   t.mock.timers.tick(60_000);
   await stalled;
   assert.equal(children[0].killed, true);
+});
+
+
+test("mixed JS/MCP closes clients but flushes and reuses JS on the next turn", async t => {
+  const s = setup(t); let closed = 0;
+  s.host.expert = { ...expert, resources: { skills: [], mcp: { rootPath: "/package", servers: [{ id: "local" }] } } };
+  s.manager.configureResources({ openMcp: async () => ({ connect: async () => [{ name: "lookup" }], callTool: async () => ({}), close: () => { closed++; } }) });
+  const first = await s.manager.begin(s.host, "s", "t", s.host.expert);
+  await s.manager.finish("s", "t", true);
+  assert.equal(closed, 1);
+  assert.equal(s.children[0].killed, undefined);
+  assert.ok(s.children[0].sent.some(m => m.method === "flush"));
+  const second = await s.manager.begin(s.host, "s", "t2", s.host.expert);
+  assert.equal(s.children.length, 1);
+  assert.notEqual(second.invocationId, first.invocationId);
+  assert.equal(second.privateTools.length, 2);
+  await s.manager.release("s"); assert.equal(closed, 2);
 });

@@ -39,8 +39,9 @@ export async function expertForTurn(host: ExpertHost, sessionId: string) {
     "experts.forTurn", { sessionId },
   );
   if (expert === null) return undefined;
-  if (typeof expert?.prompt !== "string" || (!expert.execution && !expert.prompt.trim())) throw new Error("Invalid expert prompt");
+  if (typeof expert?.prompt !== "string" || (!expert.execution && !expert.resources && !expert.prompt.trim())) throw new Error("Invalid expert prompt");
   return { binding: bindingOf(expert.binding), prompt: expert.prompt,
     ...(expert.execution ? { execution: expert.execution } : {}),
+    ...(expert.resources ? { resources: expert.resources } : {}),
   };
 }

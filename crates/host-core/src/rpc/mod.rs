@@ -2381,6 +2381,8 @@ async fn dispatch_request(
         "experts.resolve"
         | "experts.list"
         | "experts.forTurn"
+        | "experts.resources"
+        | "experts.readSkill"
         | "experts.state.read"
         | "experts.state.batch" => {
             let st = state.lock().await;

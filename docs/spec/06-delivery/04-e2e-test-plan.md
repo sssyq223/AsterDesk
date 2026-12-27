@@ -19153,3 +19153,27 @@ In Winter Glass, check that the three snow animations stop under reduced
 motion and resume under normal motion. Tap the center of the suggestion
 using a touch event and verify the text remains editable in the composer.
 Leave a Winter Glass chat and visit Messages, Assistant and Settings. Verify that neither chat text nor the composer is visible through the drawer, then return and verify both are visible.
+
+## Expert private resource integration
+
+Build host-core and JS dependencies, then set `ASTERDESK_PROFILE_TEST_HOST` to
+the absolute fresh test binary. Run `expert-resources`, `expert-resource-flow`,
+`expert-plan-admission` and `subagent-continuation` desktop Node tests. The flow
+uses a disposable profile, real expert listing/session creation and prompt IPC admission,
+real Rust authorization, Main bridge, runtime tool loop and confined MCP client;
+only the model and MCP peer are local fixtures. Do not use a real provider or
+a user's running Desktop. A skipped integration is not a pass.
+
+Select a no-entry expert, create its pinned session, send a first prompt, inspect
+the private Skill summary, read its body and call MCP after real host approval.
+Verify settings never enter model requests. Repeat in another session and with
+an ordinary chat; capabilities must not cross. Cover Plan/Goal, delegates and
+assistants, per-turn withdrawal, revocation while approval/discovery is pending,
+late responses after Stop, repeated cleanup, disposal and shutdown. Mixed JS/MCP
+turns must close clients while preserving JS flush/reuse/idle semantics. Run the
+agent-runtime expert tests and host-runtime pool tests for primary-only catalog
+visibility, opaque identity and transport/session confinement. After building
+the desktop output, set `ASTERDESK_TEST_ELECTRON` to an isolated test binary and
+run `expert-process` to preserve executable approval, failure isolation, state
+restoration and idle retirement. The resource tests also cancel a hung real MCP
+handshake and reject late client creation without reopening a stopped lease.

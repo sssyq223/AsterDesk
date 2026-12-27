@@ -188,6 +188,32 @@ pub(super) fn dispatch(st: &AppState, method: &str, params: Value) -> Result<Val
             .map_err(map_error)?;
         return Ok(json!({"ok":true}));
     }
+    if matches!(method, "experts.resources" | "experts.readSkill") {
+        let invalid = || rpc_err(1002, "Invalid expert resource request", "INVALID_PARAMS");
+        let binding: Binding =
+            serde_json::from_value(params["binding"].clone()).map_err(|_| invalid())?;
+        let turn = params["turnId"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(invalid)?;
+        if method == "experts.readSkill" {
+            let skill_id = params["id"].as_str().ok_or_else(invalid)?;
+            let skill = session_experts::resources::read_skill(
+                &st.db,
+                &st.plugins,
+                id,
+                &binding,
+                turn,
+                skill_id,
+            )
+            .map_err(map_error)?;
+            return Ok(json!({"skill":skill}));
+        }
+        let expert =
+            session_experts::resources::authorized(&st.db, &st.plugins, id, &binding, turn)
+                .map_err(map_error)?;
+        return Ok(json!({"expert":expert}));
+    }
     if method == "experts.forTurn" {
         let expert = session_experts::for_turn(&st.db, &st.plugins, id).map_err(map_error)?;
         return Ok(json!({"expert":expert}));
