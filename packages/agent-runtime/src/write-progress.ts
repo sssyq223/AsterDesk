@@ -4,9 +4,27 @@ import { isRecord } from "./agent-messages.js";
 
 type Progress = Extract<AgentEvent, { type: "write_progress" }>;
 
+const PATH_ARG_KEYS = [
+  "path",
+  "file_path",
+  "filepath",
+  "filePath",
+  "filename",
+  "fileName",
+  "file",
+] as const;
+
 function displayPath(value: unknown): string | undefined {
   if (typeof value !== "string" || value.length > 256 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value)) return;
   return value.trim() || undefined;
+}
+
+function readProgressPath(args: Record<string, unknown>): string | undefined {
+  for (const key of PATH_ARG_KEYS) {
+    const candidate = displayPath(args[key]);
+    if (candidate) return candidate;
+  }
+  return undefined;
 }
 
 /** Pi decodes JSON escapes in partial.arguments. Keep cursors, never the growing snapshot. */
@@ -77,7 +95,7 @@ export class WriteProgress {
     call.update(args);
     const lines = call.lines;
     if (!lines) return;
-    const path = displayPath(args.path ?? args.file_path);
+    const path = readProgressPath(args);
     if (this.last?.call === call && this.last.lines === lines && this.last.path === path) return;
     this.nextAt = now + 200;
     this.last = { call, lines, path };

@@ -24,10 +24,24 @@ export function isRunningWriteMessage(message: UiMessage): boolean {
   return message.toolStatus === "running" && isWriteProgressTool(message.toolName);
 }
 
+const WRITE_PATH_KEYS = [
+  "path",
+  "file_path",
+  "filepath",
+  "filePath",
+  "filename",
+  "fileName",
+  "file",
+] as const;
+
 function writeToolPath(args: unknown): string | undefined {
   if (!args || typeof args !== "object") return undefined;
-  const value = "path" in args ? args.path : "file_path" in args ? args.file_path : undefined;
-  return typeof value === "string" && value.trim() ? value : undefined;
+  const record = args as Record<string, unknown>;
+  for (const key of WRITE_PATH_KEYS) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return value;
+  }
+  return undefined;
 }
 
 /** The first pending write row for a session; its object stays stable until the label changes. */
