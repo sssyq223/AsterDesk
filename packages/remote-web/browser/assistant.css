@@ -30,8 +30,13 @@
 #mobileAssistant article button,#mobileAssistant form button{margin:4px 6px 0 0}
 #mobileAssistant .ah-primary{background:var(--button);color:var(--button-text)}
 #mobileAssistant label{display:block;margin:8px 0 16px}
-#mobileAssistant :is(input,textarea){display:block;min-width:0;width:100%;margin-top:6px;padding:12px;font-size:16px;background:var(--surface-raised);color:var(--text);border:1px solid var(--line);border-radius:12px;user-select:text;-webkit-user-select:text}
+#mobileAssistant :is(input,textarea,select){display:block;min-width:0;width:100%;margin-top:6px;padding:12px;font-size:16px;background:var(--surface-raised);color:var(--text);border:1px solid var(--line);border-radius:12px;user-select:text;-webkit-user-select:text}
 #mobileAssistant textarea{min-height:110px;resize:vertical}
+#mobileAssistant .ah-weekdays,#mobileAssistant .ah-mode-toggle{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+#mobileAssistant .ah-chip{min-height:36px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface-raised);color:var(--text);font-size:13px;font-weight:500;margin:0}
+#mobileAssistant .ah-chip.is-selected{border-color:var(--ah-accent);background:var(--ah-tint);color:var(--ah-accent);font-weight:600}
+#mobileAssistant .ah-meta{font-size:13px;margin:4px 0 8px}
+#mobileAssistant .ah-reschedule,#mobileAssistant .ah-candidates{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 #mobileAssistant .ah-check{display:flex;align-items:center;gap:8px;min-height:40px;margin:6px 0}
 #mobileAssistant input[type=checkbox]{width:20px;height:20px;min-height:0;margin:0}
 #mobileAssistant [role=alert]{color:var(--danger);padding:0 18px}

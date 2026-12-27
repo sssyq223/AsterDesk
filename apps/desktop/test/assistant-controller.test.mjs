@@ -620,6 +620,29 @@ test('mobile uses the primary assistant, stored proposal and revision-protected 
  await assert.rejects(api.command({action:'cancelReminder',id,revision}));
  await api.command({action:'cancelReminder',id,revision:revision+1});
  assert.equal((await api.snapshot()).reminders[0].state,'cancelled');
+
+ // Recurring reminder create/update/clear + scheduled proposal confirm/reschedule/run_now.
+ const recInput={action:'createReminder',requestId:'phone-rec-1',text:'Workout',dueAt:new Date(300000).toISOString(),recurrence:{frequency:'weekly',weekdays:[1,3,5]}};
+ await api.command(recInput);
+ const recRow=(await api.snapshot()).reminders.find(r=>r.text==='Workout');
+ assert.deepEqual(recRow.recurrence,{frequency:'weekly',weekdays:[1,3,5]});
+ await api.command({action:'updateReminder',id:recRow.id,revision:recRow.revision,dueAt:new Date(400000).toISOString(),recurrence:null});
+ const cleared=(await api.snapshot()).reminders.find(r=>r.id===recRow.id);
+ assert.equal(cleared.recurrence,undefined);
+ assert.equal(cleared.dueAt,400000);
+
+ const {proposalId:schedProposal}=await f.controller.proposeTask('assistant','mobile-sched',{projectPath,title:'Scheduled build',objective,acceptance});
+ const futureStart=500_000;
+ await api.command({action:'confirm',id:schedProposal,startAt:futureStart});
+ const schedTask=(await api.snapshot()).tasks.find(item=>item.title==='Scheduled build');
+ assert.equal(schedTask.state,'scheduled');
+ assert.equal(schedTask.canScheduleManage,true);
+ assert.equal(schedTask.startAt,futureStart);
+ const laterStart=600_000;
+ await api.command({action:'reschedule',id:schedTask.id,startAt:laterStart});
+ assert.equal((await api.snapshot()).tasks.find(item=>item.id===schedTask.id).startAt,laterStart);
+ await api.command({action:'run_now',id:schedTask.id});
+ assert.notEqual((await api.snapshot()).tasks.find(item=>item.id===schedTask.id).state,'scheduled');
 });
 
 test('mobile profile projects active global entries and rejects stale edits and unrelated scopes', async t => {

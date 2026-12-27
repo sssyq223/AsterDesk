@@ -888,6 +888,11 @@ function assistantChatAccess(){
  return {selection,session,
   read:messageIds=>request('assistant/snapshot',{chat:{sessionId,messageIds}}),
   command:input=>request('assistant/command',input),
+  send:async text=>{
+   const value=typeof text==='string'?text.trim():'';
+   if(!value||!current()||creatingConversation)return false;
+   return await sendComposerSubmission(value,[],false);
+  },
   open:async id=>{
    try{
     const target=session(id)||(await request('session/get',{sessionId:id})).session;
@@ -2233,17 +2238,20 @@ $('#send').onclick=async()=>{
     try{await call('turn/interrupt',{turnId:activeTurnId});showToast('已请求停止')}catch(error){showToast(error instanceof Error?error.message:String(error))}
     return
   }
-  if(!value&&!attachments.length)return;
-  if(creatingConversation)return;
+  await sendComposerSubmission(value,attachments,true);
+};
+async function sendComposerSubmission(value,attachments,clearDraft=true){
+  if(!value&&!attachments.length)return false;
+  if(creatingConversation)return false;
   const optimistic=normalizeMessage({id:mobileUuid(),role:'user',content:value,attachments:attachments.map(item=>({id:item.id,name:item.name,kind:item.mimeType?.startsWith('image/')?'image':'file'})),createdAt:new Date().toISOString(),status:'complete'});
-  if(!currentSession&&!await prepareConversation(value,optimistic))return;
+  if(!currentSession&&!await prepareConversation(value,optimistic))return false;
   const wasActive=turnState.active,sessionId=currentSession,selection=sessionSelection;
   const isCurrent=()=>currentSession===sessionId&&sessionSelection===selection;
   const submission={key:'mobile-'+optimistic.id,messageId:optimistic.id,sessionId,value,attachments,accepted:false,restored:false,restoredVersion:0};submittedPrompts.set(submission.key,submission);
   while(submittedPrompts.size>64)submittedPrompts.delete(submittedPrompts.keys().next().value);
   if(!wasActive)beginSubmittedReading(optimistic.id);else optimistic.status='queued';
-  upsertMessage(optimistic);applyDraft('');saveDraft(sessionId,'');
-  pendingAttachments=[];renderPendingAttachments();
+  upsertMessage(optimistic);
+  if(clearDraft){applyDraft('');saveDraft(sessionId,'');pendingAttachments=[];renderPendingAttachments()}
   const admission=call('turn/start',{sessionId,idempotencyKey:submission.key,admission:'queue',input:{text:value,messageId:optimistic.id,...(attachments.length?{attachments:attachments.map(item=>({id:item.id}))}:{})},context:{requestId:submission.key}});
   queuePreviews.submit(submission,wasActive);
   if(!wasActive)startTimer(serverNow());else renderTranscript();
@@ -2251,7 +2259,7 @@ $('#send').onclick=async()=>{
     const result=await admission;
     queuePreviews.accept(sessionId,result.turn,submission.key);
     submission.accepted=true;submittedPrompts.delete(submission.key);
-    if(!isCurrent())return;
+    if(!isCurrent())return true;
     const turn=result.turn||{};optimistic.turnId=turn.id;optimistic.status=turn.status==='queued'?'queued':'complete';upsertMessage({...optimistic});
     if(turn.status==='queued'){
       if(!wasActive)resetSubmittedReading();
@@ -2259,20 +2267,22 @@ $('#send').onclick=async()=>{
       if(!wasActive&&!activeTurnId){turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};clearInterval(timerHandle)}
     }else activeTurnId=turn.id||activeTurnId;
     renderTranscript();
+    return true;
   }catch(error){
-    if(submission.accepted)return;
+    if(submission.accepted)return true;
     submission.failed=true;
     if(['AGENT_BUSY','INVALID_ARGUMENT','IDEMPOTENCY_CONFLICT','PAYLOAD_TOO_LARGE','FORBIDDEN','NOT_FOUND'].includes(error?.code))queuePreviews.remove(sessionId,null,submission.key);
-    if(!loadDraft(sessionId)&&(!isCurrent()||!$('#prompt').value)){
+    if(clearDraft&&!loadDraft(sessionId)&&(!isCurrent()||!$('#prompt').value)){
       saveDraft(sessionId,value);submission.restored=true;submission.restoredVersion=draftVersions.get(sessionId);
       if(currentSession===sessionId){applyDraft(value);pendingAttachments=[...attachments,...pendingAttachments];renderPendingAttachments()}
     }
-    if(!isCurrent())return;
+    if(!isCurrent())return false;
     if(!wasActive)resetSubmittedReading();
     optimistic.status='error';upsertMessage({...optimistic});if(!wasActive)finishTimer('发送失败',serverNow());else renderTranscript();
-    showToast(error instanceof Error?error.message:String(error))
+    showToast(error instanceof Error?error.message:String(error));
+    return false;
   }
-};
+}
 $('#attach').onclick=()=>$('#attachmentInput').click();$('#attachmentInput').onchange=event=>void uploadFiles(event.target.files||[]);
 $('#permissionTrigger').onclick=event=>{event.stopPropagation();toggleControlMenu($('#permissionMenu'),$('#permissionTrigger'))};
 $('#modelThinkingTrigger').onclick=event=>{event.stopPropagation();const menu=$('#modelThinkingMenu');if(menu.hidden){modelMenuProviderId=null;modelMenuPage='root';renderComposerControls()}toggleControlMenu(menu,$('#modelThinkingTrigger'))};

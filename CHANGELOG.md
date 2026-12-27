@@ -49,6 +49,12 @@
   existing Browser permissions; reset clears JavaScript without closing tabs.
   Stop, timeout and runtime cleanup discard state, not already dispatched actions.
 
+- Aligned high-frequency mobile Personal Assistant features with desktop:
+  recurring reminder creation/editing (daily, weekly with weekday selection,
+  monthly) and failed-reminder retry; scheduled dispatch and candidate-session
+  selection on proposals plus `run_now`, `reschedule`, and candidate-session
+  resume on managed tasks; and in-chat reminder snooze/check-in actions and
+  confirmation quick-reply chips.
 - Polished the mobile web composer and session options: scaled down the
   composer upload button, context ring, model chip, and send button; added
   inline thumbnail previews for pending image attachments; enabled keyboard

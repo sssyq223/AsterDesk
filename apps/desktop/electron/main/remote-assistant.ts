@@ -5,6 +5,8 @@ import type { createAssistantController } from "./services/assistant-controller"
 type Controller = Pick<ReturnType<typeof createAssistantController>, "snapshot" | "open" | "control" | "create" | "reminderFromUi" | "isAssistantSession">;
 type Entry = RemoteProfileEntry & { scope: string; status: string; deletedAt?: number | null };
 const active = (m: Entry) => m.scope === "global" && m.status === "active" && m.deletedAt == null;
+const projectCandidates = (candidates?: { sessionId: string; summary: string; reusable: boolean }[]) =>
+  candidates?.length ? candidates.map(({ sessionId, summary, reusable }) => ({ sessionId, summary, reusable })) : undefined;
 
 // Only explicit projections cross the paired-device boundary. No generic
 // dispatcher, registration grants, task ledgers or memory origins.
@@ -43,8 +45,13 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
       return {
         receipts,
         proposals: proposals.filter(p => p.sourceSessionId === sessionId && primarySessionId === sessionId)
-          .map(({ requestId, title, objective, acceptance, projectPath, reportAt, sessionId, createdAt }) =>
-            ({ requestId, title, objective, acceptance, projectPath, reportAt, sessionId, createdAt })),
+          .map(({ requestId, title, objective, acceptance, projectPath, reportAt, startAt, modelKey, thinkingLevel, sessionId, createdAt, candidates }) => ({
+            requestId, title, objective, acceptance, projectPath, reportAt, sessionId, createdAt,
+            ...(startAt !== undefined ? { startAt } : {}),
+            ...(modelKey !== undefined ? { modelKey } : {}),
+            ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+            ...(candidates?.length ? { candidates: projectCandidates(candidates) } : {}),
+          })),
       };
     },
     async snapshot() {
@@ -55,13 +62,34 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
           id: task.id, title: task.title, state: task.state, updatedAt: task.updatedAt,
           workSessionId: task.workSessionId, summary: task.summary, reason: task.reason,
           resumable: task.state === "paused" || (task.state === "needs_confirmation" && !!task.resumeState),
+          canScheduleManage: task.state === "scheduled" ||
+            (task.state === "paused" && task.pausedState === "scheduled") ||
+            (task.state === "needs_confirmation" && task.resumeState === "pending" && !task.receipt),
+          ...(task.startAt !== undefined ? { startAt: task.startAt } : {}),
+          ...(task.recurrence ? { recurrence: task.recurrence } : {}),
+          ...(task.modelKey ? { modelKey: task.modelKey } : {}),
+          ...(task.thinkingLevel ? { thinkingLevel: task.thinkingLevel } : {}),
+          ...(task.permissionCeiling ? { permissionCeiling: task.permissionCeiling } : {}),
+          ...(task.initialSessionId !== undefined ? { initialSessionId: task.initialSessionId } : {}),
+          ...(task.candidates?.length ? { candidates: projectCandidates(task.candidates) } : {}),
         })),
         pending: pending.filter(row => !row.cancelled).map(({ id, title }) => ({ id, title })),
-        proposals: proposals.map(({ requestId, title, objective, acceptance, projectPath, reportAt, sessionId }) =>
-          ({ requestId, title, objective, acceptance, projectPath, reportAt, sessionId })),
+        proposals: proposals.map(({ requestId, title, objective, acceptance, projectPath, reportAt, startAt, modelKey, thinkingLevel, sessionId, candidates }) => ({
+          requestId, title, objective, acceptance, projectPath, reportAt, sessionId,
+          ...(startAt !== undefined ? { startAt } : {}),
+          ...(modelKey !== undefined ? { modelKey } : {}),
+          ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+          ...(candidates?.length ? { candidates: projectCandidates(candidates) } : {}),
+        })),
         reports: reports.map(({ taskId, title, state, summary, reason, observedAt }) =>
           ({ taskId, title, state, summary, reason, observedAt })),
-        reminders: reminders.map(({ id, text, state, revision, dueAt, recurrence }) => ({ id, text, state, revision, dueAt, ...(recurrence ? { recurrence } : {}) })),
+        reminders: reminders.map(({ id, text, state, revision, dueAt, recurrence, reportTarget, deliveryStartedAt, deliveredAt }) => ({
+          id, text, state, revision, dueAt,
+          ...(recurrence ? { recurrence } : {}),
+          ...(reportTarget ? { reportTarget: true } : {}),
+          ...(deliveryStartedAt !== undefined ? { payloadLocked: true } : {}),
+          ...(deliveredAt !== undefined ? { deliveredAt } : {}),
+        })),
       };
     },
     async profile(offset) {
@@ -86,10 +114,17 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
           break;
         }
         case "createReminder":
-          await controller.reminderFromUi({ action: "create", requestId: input.requestId, text: input.text, dueAt: input.dueAt });
+          await controller.reminderFromUi({
+            action: "create", requestId: input.requestId, text: input.text, dueAt: input.dueAt,
+            ...(input.recurrence !== undefined ? { recurrence: input.recurrence } : {}),
+          });
           break;
         case "updateReminder":
-          await controller.reminderFromUi({ action: "update", id: input.id, revision: input.revision, text: input.text, dueAt: input.dueAt });
+          await controller.reminderFromUi({
+            action: "update", id: input.id, revision: input.revision, dueAt: input.dueAt,
+            ...(input.text !== undefined ? { text: input.text } : {}),
+            ...(input.recurrence !== undefined ? { recurrence: input.recurrence } : {}),
+          });
           break;
         case "cancelReminder":
           await controller.reminderFromUi({ action: "cancel", id: input.id, revision: input.revision });
@@ -97,11 +132,25 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
         case "confirm": {
           const proposal = (await controller.snapshot()).proposals.find(p => p.requestId === input.id);
           if (!proposal) throw Error("Proposal unavailable");
-          const { requestId, sourceSessionId, projectPath, sessionId, title, objective, acceptance, reportAt, startAt, modelKey, thinkingLevel } = proposal;
-          await controller.create({ requestId, sourceSessionId, projectPath, sessionId, title, objective, acceptance,
-            reportAt, startAt, modelKey, thinkingLevel });
+          const { requestId, sourceSessionId, projectPath, sessionId, title, objective, acceptance, reportAt, startAt, recurrence, modelKey, thinkingLevel, directMessage } = proposal;
+          await controller.create({
+            requestId, sourceSessionId, projectPath, title, objective, acceptance, reportAt, recurrence, directMessage,
+            sessionId: input.sessionId !== undefined ? input.sessionId : sessionId,
+            startAt: input.startAt !== undefined ? input.startAt : startAt,
+            modelKey: input.modelKey !== undefined ? input.modelKey : modelKey,
+            thinkingLevel: input.thinkingLevel !== undefined ? input.thinkingLevel : thinkingLevel,
+          });
           break;
         }
+        case "reschedule":
+          await controller.control({ action: "reschedule", id: input.id, startAt: input.startAt });
+          break;
+        case "run_now":
+          await controller.control({ action: "run_now", id: input.id });
+          break;
+        case "resume":
+          await controller.control({ action: "resume", id: input.id, ...(input.sessionId ? { sessionId: input.sessionId } : {}) });
+          break;
         default:
           await controller.control({ action: input.action, id: input.id });
       }

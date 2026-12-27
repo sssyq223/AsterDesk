@@ -6,7 +6,7 @@ import { projectMobileActivityParts, type MobileActivityItem } from "./activity-
 import { MobileSubagents, SubagentMessagePreview } from "./subagents";
 import { assistantTimeBreaks, assistantTimeLabel, useTranscriptDay } from "@asterdesk/chat-ui/assistant-time";
 import { assistantWorkLink, type AssistantWorkLink } from "@asterdesk/chat-ui/assistant-work";
-import { WorkCard, WorkHistory, historicalReceipt, useAssistantCards, type ChatAccess } from "./assistant-cards";
+import { AssistantQuickReplyBar, AssistantReminderBubbleActions, WorkCard, WorkHistory, historicalReceipt, useAssistantCards, type ChatAccess } from "./assistant-cards";
 import type { RemoteAssistantChat } from "@asterdesk/shared";
 import { isDelegationStartTool } from "@asterdesk/chat-ui/transcript";
 import { createRoot, type Root } from "react-dom/client";
@@ -466,14 +466,19 @@ function AssistantConversation({ props }: { props: Props }) {
   {menu}
   {props.hasMoreHistory && !props.loadingHistory && !props.historyLoadError ?
    <button className="history-retry" type="button" onClick={props.onHistory}>加载更早消息</button> : null}
-  {rows.map(message => {
+  {rows.map((message, index) => {
    const at = breaks.get(message.id);
+   const isLastRow = index === rows.length - 1;
+   const text = message.role === "assistant" && !message.link && !message.proposal ? props.displayText(message) : "";
+   const settledAssistant = Boolean(text) && !(props.turnState.active && isLastRow);
    return <Fragment key={message.id}>
     {at && <AssistantTimeMarker at={at} now={now} />}
     {message.link ? <WorkCard link={message.link} receipt={cards.data?.receipts.get(message.link.messageId)}
       pending={!cards.data && !!props.assistantAccess} access={props.assistantAccess} />
       : message.proposal ? cards.proposal(message.proposal)
       : <MessageView message={message} props={props} showMetadata={false} />}
+    {settledAssistant && <AssistantReminderBubbleActions messageId={message.id} content={text} access={props.assistantAccess} />}
+    {settledAssistant && isLastRow && <AssistantQuickReplyBar messageId={message.id} content={text} access={props.assistantAccess} />}
    </Fragment>;
   })}
   {slot && history.length > 0 && props.assistantAccess && createPortal(

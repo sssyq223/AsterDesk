@@ -35,6 +35,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
       }
       if(method==='session/get'&&input.predictionTurnId)return {prediction:'Continue <test>'};
       if(method==='session/get'||method==='session/attach')return {session:input.sessionId==='w'?worker:primary,snapshot:{items:[]}};
+      if(method==='turn/start')return {turn:{id:'turn-qr',status:'running'}};
       if(method==='events/subscribe')return {subscriptionId:'test'};
       return {};
     };
@@ -331,6 +332,84 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
     assert.equal(await evaluate("$('#prompt').value"),action==='Escape'?'':'Continue <test>');
     assert.ok(await evaluate("$('#predictionBar').hidden"));
   }
+
+  // High-frequency personal assistant parity: recurring reminders & failed retry,
+  // scheduled proposal confirm & task run_now / reschedule / candidate resume,
+  // in-chat reminder snooze / check-in and quick-reply chips.
+  await act(`(()=>{
+    calls.length=0;
+    snapshot.primarySessionId='a';
+    const future=Date.now()+7200000;
+    snapshot.proposals=[{requestId:'p-sched',title:'夜间构建',objective:'跑回归测试',acceptance:'全部通过',projectPath:'D:/Example',
+      candidates:[{sessionId:'w',summary:'复用测试项目',reusable:true},{sessionId:'busy-s',summary:'忙碌会话',reusable:false}]}];
+    snapshot.tasks=[
+      {id:'t-sched',title:'定时巡检',state:'scheduled',startAt:future,canScheduleManage:true,updatedAt:Date.now(),modelKey:'demo/fast'},
+      {id:'t-confirm',title:'待选会话任务',state:'needs_confirmation',resumable:true,updatedAt:Date.now(),candidates:[{sessionId:'w',summary:'复用测试项目',reusable:true}]},
+    ];
+    snapshot.reminders=[
+      {id:'r-fail',revision:4,text:'补发提醒',state:'failed',dueAt:Date.now()-60000},
+    ];
+    $('#openSessions').click();
+    $('[data-goto=assistant]').click();
+  })()`);
+  await press('任务');
+  await act(`(()=>{
+    const sel=$('#mobileAssistant select[aria-label="工作会话"]');
+    sel.value='w';sel.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  await press('定时派工');
+  await press('确认定时派工');
+  const confirmCall=await evaluate("calls.find(c=>c.action==='confirm'&&c.id==='p-sched')");
+  assert.equal(confirmCall.sessionId,'w');
+  assert.equal(typeof confirmCall.startAt,'number');
+  await press('立即派工');
+  assert.deepEqual(await evaluate("calls.find(c=>c.action==='run_now')"),{method:'assistant/command',action:'run_now',id:'t-sched'});
+  await press('改期');
+  await press('保存时间');
+  const rescheduleCall=await evaluate("calls.find(c=>c.action==='reschedule')");
+  assert.equal(rescheduleCall.id,'t-sched');
+  assert.equal(typeof rescheduleCall.startAt,'number');
+  await press('复用测试项目');
+  assert.deepEqual(await evaluate("calls.find(c=>c.action==='resume'&&c.sessionId==='w')"),{method:'assistant/command',action:'resume',id:'t-confirm',sessionId:'w'});
+  await press('提醒');
+  await press('重试');
+  const retryCall=await evaluate("calls.find(c=>c.action==='updateReminder'&&c.id==='r-fail')");
+  assert.equal(retryCall.revision,4);
+  assert.equal(retryCall.text,undefined);
+  await press('＋ 新建提醒');
+  await act(`(()=>{
+    updateText('每周站会');
+    const sel=$('#mobileAssistant select[aria-label="重复周期"]');
+    sel.value='weekly';sel.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  await press('周二');
+  await press('周五');
+  await press('保存提醒');
+  const createRecCall=await evaluate("calls.find(c=>c.action==='createReminder'&&c.text==='每周站会')");
+  assert.deepEqual(createRecCall.recurrence,{frequency:'weekly',weekdays:[2,5]});
+  await press('返回助手');
+  await press('继续对话');
+  await act(`(()=>{
+    turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};
+    transcript.clear();
+    upsertMessage(normalizeMessage({id:'rem-delivered',role:'assistant',content:'提醒：站起来喝水\\n\\n原定时间：10:00（周期提醒已自动安排下一次）',createdAt:'2026-10-21T10:00:00',status:'complete'}));
+    upsertMessage(normalizeMessage({id:'qr-ask',role:'assistant',content:'要不要帮你建一个明天九点的提醒？',createdAt:'2026-10-21T10:01:00',status:'complete'}));
+    $('#prompt').value='保留我的草稿';
+    renderTranscript();
+  })()`);
+  await act("Array.from(document.querySelectorAll('#chat .assistant-action-chip')).find(b=>b.textContent==='延后 10 分钟').click()");
+  const snoozeCall=await evaluate("calls.find(c=>c.action==='createReminder'&&c.text==='站起来喝水')");
+  assert.ok(snoozeCall?.requestId.startsWith('mobile-snooze-'));
+  assert.match(await evaluate("$('#chat .assistant-action-note')?.textContent||''"),/已延后至/);
+  await act("Array.from(document.querySelectorAll('#chat .assistant-action-chip')).find(b=>b.textContent==='已完成打卡').click()");
+  assert.match(await evaluate("$('#chat .assistant-action-chip.is-checked')?.textContent||''"),/✓ 已打卡/);
+  await act("Array.from(document.querySelectorAll('#chat .assistant-quick-replies button')).find(b=>b.textContent==='好，现在建').click()");
+  const qrTurn=await evaluate("calls.find(c=>c.method==='turn/start')");
+  assert.equal(qrTurn?.input?.text,'好，现在建');
+  assert.equal(await evaluate("$('#prompt').value"),'保留我的草稿','quick reply preserves existing draft');
+  assert.equal(await evaluate("document.querySelectorAll('#chat .assistant-quick-replies button').length"),0,'quick replies dismiss after sending');
+  console.log(JSON.stringify({assistantHighFreqParity:true}));
+
   await act("$('#openSessions').click()");
   await act('detachMobileSocket(ws)');
   assert.match(await evaluate("$('#mobileAssistant').innerText"),/前往设置/);
