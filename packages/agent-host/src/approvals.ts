@@ -231,11 +231,21 @@ export class ApprovalBroker {
     return result;
   }
 
-  /** Close every open approval of a session, e.g. when its turn ended. */
+  /** Close every open approval of a session, e.g. when the session is disposed. */
   cancelForSession(sessionId: string, revision: number): RacpApprovalResult[] {
     const closed: RacpApprovalResult[] = [];
     for (const entry of [...this.pending.values()]) {
       if (entry.request.sessionId !== sessionId) continue;
+      closed.push(this.settle(entry.request.id, { status: "canceled", revision }));
+    }
+    return closed;
+  }
+
+  /** Close only root approvals; delegate cards outlive the parent turn. */
+  cancelRootApprovals(sessionId: string, revision: number): RacpApprovalResult[] {
+    const closed: RacpApprovalResult[] = [];
+    for (const entry of [...this.pending.values()]) {
+      if (entry.request.sessionId !== sessionId || entry.request.parentToolCallId) continue;
       closed.push(this.settle(entry.request.id, { status: "canceled", revision }));
     }
     return closed;

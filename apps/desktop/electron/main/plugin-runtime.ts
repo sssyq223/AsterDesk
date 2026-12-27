@@ -431,6 +431,8 @@ export type PluginHostServices = DesktopSessionScopeServices & {
   /** Work-panel guest + CDP, gated by `browser.cdp` in the runtime. */
   browser?: {
     setAudioMutedFromChrome?: (senderId: number | undefined, input?: Record<string, unknown>) => { ok: boolean };
+    listTabs: (sessionId?: string) => unknown;
+    selectTab: (tabId: string, sessionId?: string) => unknown;
     withActivity?: <T>(context: { sessionId: string; turnId?: string; signal: AbortSignal }, operation: () => Promise<T>) => Promise<T>;
     endActivity?: (sessionId: string, turnId?: string) => void;
     navigate: (
@@ -583,6 +585,8 @@ const HOST_API_ALLOWLIST = new Set([
   "audio.closeOutput",
   "browser.cdp",
   "browser.automation",
+  "browser.listTabs",
+  "browser.selectTab",
   "models.list",
   "composer.suggest",
   "composer.getSuggestionTarget",
@@ -6088,6 +6092,21 @@ export class PluginRuntime {
           this.busUnsubscribe(loaded, subscriptionId),
       },
       browser: {
+        listTabs: async () => {
+          this.assertPermission(loaded, "browser.cdp");
+          if (!this.services.browser) throw apiError("UNAVAILABLE", "browser host missing");
+          const sessionId = this.browserSessionId(pluginId);
+          if (!sessionId) throw apiError("UNAVAILABLE", "Browser automation requires a calling session");
+          return this.services.browser.listTabs(sessionId);
+        },
+        selectTab: async (tabId: string) => {
+          this.assertPermission(loaded, "browser.cdp");
+          if (!this.services.browser) throw apiError("UNAVAILABLE", "browser host missing");
+          const sessionId = this.browserSessionId(pluginId);
+          if (!sessionId) throw apiError("UNAVAILABLE", "Browser automation requires a calling session");
+          if (typeof tabId !== "string" || !tabId || tabId !== tabId.trim()) throw apiError("INVALID_ARGUMENT", "Invalid browser tabId");
+          return this.services.browser.selectTab(tabId, sessionId);
+        },
         automation: async (input: unknown) => {
           this.assertPermission(loaded, "browser.cdp");
           if (!this.services.browser) throw apiError("UNAVAILABLE", "browser host missing");

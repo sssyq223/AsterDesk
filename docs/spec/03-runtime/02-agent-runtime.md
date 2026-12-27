@@ -57,14 +57,15 @@ interface AgentRuntime {
 
 `requestGracefulStop()` closes Task admission immediately while allowing the
 current parent assistant response and atomic tool batch to finish. At that
-boundary it cancels the run and its children through the same retirement path
-as immediate Stop, waiting for child cleanup before terminal delivery. No child
-report may automatically continue the stopped parent. If the parent is already
-suspended on delegates, cancellation starts immediately. An idle runtime returns
+boundary it stops the parent run through the same path as immediate Stop,
+without aborting background delegates that already started. A stopped parent
+pauses automatic report wakeups; finished reports stay pending until the next
+real user message in the same session. If the parent is already suspended on
+delegates, cancellation starts immediately. An idle runtime returns
 `{ requested: false }`; `abort()` remains the immediate cancellation path.
 A resumed parent phase owns its own terminal events: held ends from an earlier
 delegation suspension are consumed when execution resumes. Stop publishes each
-parent terminal event once, after current parent tools and children finish cleanup.
+parent terminal event once, after current parent tools finish cleanup.
 
 ### 4.0 Active-turn steering
 
@@ -885,8 +886,8 @@ not override the parent session by default: they follow `auto` completely
 their normal approval behavior. An explicit builtin or user scope remains an
 intentional override.
 
-**Tools (ADR 0089).** Delegation is a four-tool lifecycle, built in Agent and Plan
-modes when the catalog is non-empty. All four belong to the mode's core set
+**Tools (ADR 0089, ADR 0308).** Delegation is a five-tool lifecycle, built in Agent and Plan
+modes when the catalog is non-empty. All five belong to the mode's core set
 rather than the on-demand catalog of §7.1. Plan delegates receive only built-in
 reading/search tools and inherit session permissions without definition-level
 overrides. Resumes reapply this restriction. Shell commands, file mutation,
@@ -943,36 +944,33 @@ a stale streaming message flag does not override a terminal tool status.
   re-read by id. The joined result is bounded to `MAX_TASKWAIT_RESULT_CHARS`
   (50k); omitted finished reports remain eligible for later delivery. Legacy
   `timeoutSeconds` is accepted but ignored. New user input releases the wait
-  without stopping children. Stopping the parent turn aborts the delegates
-  that turn was running, so a Stop never leaves a survivor behind and no
-  later turn has to collect its report (D602); `TaskStop` cancels them
-  explicitly, while session disposal cleans them up. Stop closes run-owned Task
-  admission before cancellation and waits for every captured delegate's existing
-  completion, including in-flight tool cleanup. Repeated Stop joins the same
-  retirement. While cleanup is pending, `status.isRunning` stays true and new
-  turns return `AGENT_BUSY`; only actual retirement reopens turn admission.
-  Delayed model authorization must neither cache a grant nor launch a child after
-  Stop, disposal, or a different run taking ownership. A cancelled Task signal
-  also rejects launch/resume, but a successful background launch is not tied to
-  the lifetime of its already-returned Task call. Resume-history reconstruction reads canonical rows when history previews are
+  without stopping children. A report already included in a `TaskWait` result
+  is marked delivered and is not auto-delivered again. Delayed model
+  authorization must neither cache a grant nor launch a child after Stop,
+  disposal, or a different run taking ownership. A cancelled Task signal also
+  rejects launch/resume, but a successful background launch is not tied to the
+  lifetime of its already-returned Task call. Resume-history reconstruction reads canonical rows when history previews are
   incomplete; admission is checked after each asynchronous read and again before
   registering a resumed run.
-  No stopped execution is kept alive or automatically resumed. A later explicit
-  user turn may deliberately start fresh or resume the preserved chain/history.
-  `TaskStop` retains `stopped`, parent Stop retains `aborted`, and task failures
-  keep their original error/report semantics. Delegates cannot recursively Task;
-  their existing tool/process cleanup remains part of their completion. Managed
-  background Bash/Process ownership and explicit-stop semantics are unchanged.
-  `runningSubagents` and `runningDelegationIds` report actual live delegates. The transcript keeps
-  a delegate's `running` node live only while its id is on that list, so a
-  Stop can never present a delegate that is still working as finished. A
-  report that already settled stays readable by id; the runtime never opens a
-  turn of its own to deliver one.
+  `TaskStop` cancels delegates explicitly, while session disposal cleans them
+  up. A user Stop only ends the parent turn: running delegates keep their
+  permission scope, approvals and tools, and a Stop never presents a delegate
+  that is still working as finished. `TaskStop` retains `stopped`, explicit
+  disposal aborts leftover delegates, and task failures keep their original
+  error/report semantics. Delegates cannot recursively Task; their existing
+  tool/process cleanup remains part of their completion. Managed background
+  Bash/Process ownership and explicit-stop semantics are unchanged.
+  `runningSubagents` and `runningDelegationIds` report actual live delegates.
 - `TaskList()` — takes an immediate status snapshot without waiting; use it
   when the user explicitly asks to check progress, not as a polling loop.
 - `TaskStop(delegationIds?)` — stops running delegations (defaults to all);
   waits for each abort to settle, then persists `status: "stopped"` with
   `completedAt` on `details.stopped[]`. Stopped delegations read as `stopped`.
+- `TaskSend(delegationId, message)` — queues one bounded steering message
+  (1–4,000 characters) into a still-running delegate without stopping it. The
+  receipt acknowledges queueing only; delivery is not confirmed, and a
+  settled or unknown delegation returns a tool error. Resume remains the way
+  to continue a finished chain.
 
 **Live settlement.** When a delegate settles, the runtime refreshes its original
 `Task` transcript row with the terminal delegation summary (`status`,
@@ -1064,25 +1062,27 @@ prevents late activation/provider continuation, and retains the UP-11 retirement
 contract; no stopped delegate wakes automatically. Children share the parent's
 file workspace unless a separate worktree was explicitly assigned.
 
-**Delegate lifetime (D328).** The runtime does not idle-timeout or
+**Delegate lifetime (D328, ADR 0308).** The runtime does not idle-timeout or
 duration-timeout a delegate. `idle-timeout` / `max-duration` frontmatter still
 parses so old documents load, but those values are not armed. A delegate runs
-until it finishes, fails, is `TaskStop`'d, is aborted by a Stop of its parent
-turn, or the runtime is disposed. While the turn is open the parent agent
-judges whether to cancel via `TaskStop`; a one-line heartbeat (who, status,
-elapsed, turns, last tool) is what it has to go on while the delegate is
-running.
+until it finishes, fails, is `TaskStop`'d, or the runtime is disposed. While
+the turn is open the parent agent judges whether to cancel via `TaskStop`; a
+one-line heartbeat (who, status, elapsed, turns, last tool) is what it has to
+go on while the delegate is running.
 
-When the parent stops calling tools while delegates are still running, the
-runtime swallows that `agent_end`, keeps the durable turn open, waits for the
-delegates, and prompts the parent with their reports. Ending the parent loop
-does not abort them.
+When the parent finishes its turn naturally while delegates are still running,
+that turn settles normally and the delegates continue in the background. Each
+completed report raises a session wakeup; reports that settle together are
+delivered together in the next managed turn. A report that was already present
+when the parent reached its terminal event extends that same run without a new
+user message. Ending the parent loop does not abort the delegates.
 
-Fatal provider/stream errors (including exhausted HTTP 429) and parent aborts
-retain their existing `failed` and `aborted` outcomes. A terminal parent error
-also aborts leftover delegates,
-skips the resume prompt, and returns the session to idle so Continue is not
-`AGENT_BUSY` (D352).
+A user Stop ends only the parent turn. Background delegates keep running with
+their original permission scope and approvals; finished reports are held and
+delivered once with the next real user message in the same session, never by an
+automatic wake. Explicit session disposal and a terminal parent error abort
+leftover delegates, skip resume, and return the session to idle so Continue is
+not `AGENT_BUSY` (D352).
 
 **Resumable delegations (ADR 0279).** `Task` accepts an optional `resume`
 parameter carrying the `delegationId` of a settled delegation in the same
@@ -1202,13 +1202,16 @@ row with `parentToolCallId`: the parent only ever saw reports through
 rows would both contradict that and reintroduce the context cost delegation
 exists to avoid.
 
-**Turn ownership.** A delegate's lifecycle never reaches Electron main's turn
-handling. The parent may keep working or talk to the user after `Task`. If it
-stops calling tools while delegates still run, the runtime keeps the durable
-turn open and delivers the reports when they finish. `TaskStop`, runtime
-dispose, and a parent fatal error (D352) abort a still-running delegate; a
-user Stop aborts the delegates of the turn it cancels before that turn ends,
-so no delegate outlives the turn it belonged to (D602).
+**Turn ownership (ADR 0308).** A delegate's lifecycle never reaches Electron
+main's turn handling as parent activity. The parent may keep working or talk to
+the user after `Task`. A parent turn stays open only for reports already
+settled at its terminal event; delegates still running when it ends keep their
+`taskTurnId`, permission scope and approvals, and their tool calls and usage
+never count toward a later parent turn. `TaskStop`, runtime dispose, and a
+parent fatal error (D352) abort a still-running delegate; a user Stop ends only
+the parent turn. The session runtime retains the delegate ledger across
+idle-runtime replacement, and the sidecar hands finished reports to Electron
+main through opaque continuation tokens rather than model-initiated polling.
 
 ### 5f.1 Delegate permission scope (ADR 0089)
 
@@ -1271,6 +1274,49 @@ human authorization. A completion callback is durable and at-most-once, and
 does not automatically trigger another callback. This path does not restore
 the withdrawn `A2A` or `Peer` tools and does not change `Task`, `TaskWait`,
 `TaskList`, or `TaskStop` semantics.
+
+### 5f.4 Independent background scheduling (ADR 0308)
+
+A session-level `SubagentScheduler` owns the delegation ledger across parent
+turns and across idle-runtime replacement in the sidecar. It derives a single
+`ready` state and opaque token from settled, undelivered reports; the token
+authorizes a wake only and never carries report text into Electron main.
+
+Three delivery rules apply:
+
+1. While the parent turn is running, reports that settle before the next model
+   request are appended to that request as marked untrusted subagent data.
+   Reports already present at the parent's terminal event extend the same run.
+2. When the parent turn ends naturally, delegates keep running. Once reports
+   are pending and the session is idle, the sidecar emits
+   `subagent.deliveriesReady`; Electron main checks the session identity and
+   busy state, then starts a managed turn with the fixed neutral prompt
+   `Review the completed subagent reports.` and the current token. Reports
+   completing together are delivered together. Busy or degraded admission is
+   retried after the current work settles.
+3. A user Stop pauses automatic wakeups while leaving delegates alive. A
+   finished report stays pending and is attached once to the next real user
+   message in the same session. Starting a turn or cancelling the wakeup
+   invalidates the previous token; a stale token fails with
+   `SUBAGENT_CONTINUATION_STALE` and never starts a turn.
+
+The runtime exposes `pendingSubagentReports(): { ready, token }` and the sidecar
+RPC `agent.pendingSubagentReports`; without a live worker it returns
+`{ ready: false, token: "" }` and does not spawn one. Electron main marks only
+real user prompts through a private object identity, so serialized callers
+cannot claim a continuation. `getStatus().isRunning` excludes unfinished
+delegates; `runningSubagents`, `runningDelegationIds` and `subagent.status`
+remain the observability surface. Idle runtime release keeps a worker that
+owns live delegates or undelivered reports.
+
+A parent Stop or settlement clears only root pending approvals and leaves
+approvals, tool rows and permission scopes owned by a running delegate intact.
+Delegate permission requests never mark the main turn as waiting for approval.
+Late Task snapshots and delegate events may update their original cards after
+the parent turn settles, while stale parent turn events remain filtered.
+Plugin per-turn model context sees only the real last user message; injected
+subagent reports are appended after plugin projection and are never treated as
+a user instruction.
 
 ## 6. Providers & models
 

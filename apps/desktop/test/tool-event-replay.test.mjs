@@ -60,11 +60,17 @@ function fixture(activeSessionId = "s") {
     }),
     withCompactionMark: (marks, mark) => [...(marks ?? []), mark],
   });
+  state = {
+    ...state,
+    handleAgentEvent: (envelope) => slice.handleAgentEvent(envelope),
+    refreshQueuedPrompts: () => {},
+    refreshSessions: () => {},
+  };
   return {
     state: () => state,
     runtime,
     cacheCalls,
-    emit: (event, ts) => slice.handleAgentEvent({ sessionId: "s", ts, event }),
+    emit: (event, ts, extra = {}) => slice.handleAgentEvent({ sessionId: "s", ts, ...extra, event }),
   };
 }
 
@@ -149,6 +155,33 @@ test("a unique execution id remains independent of prior replayed calls", () => 
   assert.equal(f.state().messages.length, 2);
   assert.equal(f.state().messages[1].toolStatus, "success");
   assert.equal(f.state().messages[1].toolDurationMs, 2000);
+});
+
+test("a settled turn still accepts its Task snapshot and live delegate rows", () => {
+  const f = fixture();
+  f.emit({ type: "agent_start" }, 1000, { turnId: "old" });
+  f.emit({ type: "tool_start", toolCallId: "task", toolName: "Task", args: { prompt: "work" } }, 1100, { turnId: "old" });
+  f.emit({ type: "tool_update", toolCallId: "task", partialResult: { delegationId: "d1", status: "running" } }, 1200, { turnId: "old" });
+  f.emit({ type: "agent_end", messageIds: [] }, 2000, { turnId: "old" });
+  assert.equal(f.state().runningSessions.s, false);
+
+  // A late ordinary status from the settled turn is still ignored.
+  f.emit({ type: "status", status: { sessionId: "s", isRunning: true, activity: { phase: "waiting-model", since: 1 } } }, 2100, { turnId: "old" });
+  assert.equal(f.state().runningSessions.s, false);
+
+  f.emit({ type: "tool_start", toolCallId: "child-tool", toolName: "Read", args: { path: "a" } }, 2200, {
+    turnId: "old", parentToolCallId: "task", agentName: "explorer",
+  });
+  assert.ok(f.state().messages.some((row) => row.toolCallId === "child-tool" && row.parentToolCallId === "task"));
+  const taskMessage = {
+    id: "task", role: "tool", content: "done", createdAt: iso(1100), status: "complete",
+    toolCallId: "task", toolName: "Task", toolResult: { details: { delegationId: "d1", status: "completed" } },
+  };
+  f.emit({ type: "message_end", message: taskMessage }, 2300, { turnId: "old" });
+  const task = f.state().messages.find((row) => row.toolCallId === "task");
+  assert.equal(task.status, "complete");
+  assert.equal(f.state().runningSessions.s, false);
+  assert.equal(f.state().latestTurnResults.s.turnId, "old");
 });
 
 test("orphan tool end still appends once and repeated delivery stays stable", () => {

@@ -24,6 +24,26 @@ const html='<!doctype html><meta name="viewport" content="width=device-width,ini
 function log(name){checks.push(name);console.log('PASS',name);}
 async function page(){const w=new BrowserWindow({show:false,width:1000,height:760,webPreferences:{sandbox:true,contextIsolation:true,backgroundThrottling:false}});windows.push(w);w.setMenu(null);await w.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));return w.webContents;}
 async function uid(cdp,wc,label){const s=await cdp.snapshot(wc);const entry=[...s.labels].find(([,name])=>name.includes('"'+label+'"'));assert.ok(entry,label+' snapshot missing');return entry[0];}
+async function pointerTravel(cdp,wc) {
+ await cdp.automation(wc,{action:'mouse',gesture:'move',x:200,y:200});
+ await wc.executeJavaScript("window.__travelSamples=[];window.__travelPress=null;window.__sampling=true;const sample=()=>{const c=document.getElementById('__asterdesk_ai_pointer');if(c)__travelSamples.push([parseFloat(c.style.left),parseFloat(c.style.top)]);if(__sampling)requestAnimationFrame(sample);};requestAnimationFrame(sample);addEventListener('mousedown',()=>{const c=document.getElementById('__asterdesk_ai_pointer');__travelPress=[parseFloat(c.style.left),parseFloat(c.style.top)];},{once:true});");
+ await cdp.automation(wc,{action:'mouse',gesture:'click',x:400,y:300});
+ const seen=await wc.executeJavaScript('(__sampling=false,{samples:__travelSamples,press:__travelPress})');
+ assert.ok(seen.samples.some(([x,y])=>x>200&&x<400&&y>200&&y<300),'pointer must paint intermediate positions before clicking: '+JSON.stringify(seen));
+ assert.deepEqual(seen.press,[400,300],'press must follow cursor arrival');
+ // Stop from a real renderer move event, before the destination press.
+ let stopped=false;
+ const stopOnMove=(_event,method,params)=>{if(method==='Runtime.consoleAPICalled'&&params.args?.[0]?.value==='__stop_pointer_travel__')stopped=true;};
+ wc.debugger.on('message',stopOnMove);
+ await wc.executeJavaScript("window.__earlyPress=()=>{__travelPress=true;};window.__travelPress=null;addEventListener('mousedown',__earlyPress);addEventListener('mousemove',()=>console.log('__stop_pointer_travel__'),{once:true});");
+ try {
+   await assert.rejects(cdp.automation(wc,{action:'mouse',gesture:'click',x:500,y:400},()=>{if(stopped)throw Error('Stop pointer travel');}),/Stop pointer travel/);
+   assert.equal(await wc.executeJavaScript('__travelPress'),null,'cancelled travel must not press');
+ } finally {
+   wc.debugger.removeListener('message',stopOnMove);
+   await wc.executeJavaScript("removeEventListener('mousedown',__earlyPress)");
+ }
+}
 (async()=>{try{
  await app.whenReady();
  const a=await page(),b=await page();
@@ -32,13 +52,20 @@ async function uid(cdp,wc,label){const s=await cdp.snapshot(wc);const entry=[...
  await cdp.snapshot(a);await other.snapshot(b);
  const presence=new BrowserActivity();
  assert.equal(await a.executeJavaScript('!!document.getElementById("__asterdesk_ai_pointer")'),false);
- await presence.run({sessionId:'A',signal:new AbortController().signal},async()=>{
+ const cursorContext={sessionId:'A',turnId:'cursor',signal:new AbortController().signal};
+ await presence.run(cursorContext,async()=>{
    presence.touch(a.id,active=>cdp.setAgentActive(a,active));
    await cdp.automation(a,{action:'wait',selector:'#__asterdesk_ai_pointer'});
  });
+ assert.equal(await a.executeJavaScript('!!document.getElementById("__asterdesk_ai_pointer")'),true);
+ await presence.run(cursorContext,async()=>{presence.touch(a.id,active=>cdp.setAgentActive(a,active));await cdp.automation(a,{action:'mouse',gesture:'move',x:55,y:55});});
+ assert.equal(await a.executeJavaScript('!!document.getElementById("__asterdesk_ai_pointer")'),true);
+ await pointerTravel(cdp,a);
+ log('native coordinate clicks paint travel frames before pressing at destination');
+ presence.clear('A','cursor');
  await cdp.automation(a,{action:'wait',selector:'#__asterdesk_ai_pointer',state:'hidden'});
  assert.equal(cdp.isAttached(a),true);
- log('idle debugger has no AI cursor; activity completion removes it without disconnecting');
+ log('AI cursor stays between calls and clears at turn end without disconnecting');
  assert.equal((await cdp.automation(a,{action:'capabilities'})).inputMode,'native-background');
  const before=await b.executeJavaScript('({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,touch:navigator.maxTouchPoints,ua:navigator.userAgent})');
  const base=await a.executeJavaScript('({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,touch:navigator.maxTouchPoints,ua:navigator.userAgent})');
@@ -111,11 +138,12 @@ async function uid(cdp,wc,label){const s=await cdp.snapshot(wc);const entry=[...
  const afterDetach=await a.executeJavaScript('({width:innerWidth,height:innerHeight,touch:navigator.maxTouchPoints})');
  assert.equal(afterDetach.width,base.width);assert.equal(afterDetach.height,base.height);assert.equal(afterDetach.touch,base.touch);
  log('detaching resets device emulation');
- const host=new BrowserWindow({show:false,width:1000,height:760,webPreferences:{sandbox:true,contextIsolation:true,webviewTag:true,backgroundThrottling:false}});
+ const host=new BrowserWindow({show:false,width:1000,height:760,webPreferences:{sandbox:true,contextIsolation:true,webviewTag:true,backgroundThrottling:false,offscreen:true}});
  windows.push(host);host.setMenu(null);
  const attached=new Promise(resolve=>host.webContents.once('did-attach-webview',(_event,guest)=>resolve(guest)));
  await host.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent('<input id="composer" value="unsent draft"><webview style="width:800px;height:600px" src="about:blank"></webview>'));
  const guest=await attached;await guest.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));
+ guest.setBackgroundThrottling(false);
  await host.webContents.executeJavaScript('document.querySelector("#composer").focus()');
  const dom=new BrowserCdp(undefined,()=>false,()=>false,()=>true);
  const domField=await uid(dom,guest,'Field');await dom.fill(guest,domField,'background value');
@@ -130,6 +158,71 @@ async function uid(cdp,wc,label){const s=await cdp.snapshot(wc);const entry=[...
  assert.deepEqual(await host.webContents.executeJavaScript('({value:document.querySelector("#composer").value,focused:document.activeElement.id})'),{value:'unsent draft',focused:'composer'});
  await dom.automation(guest,{action:'viewport',reset:true});await dom.detach();
  log('real embedded webview supports background fill/click/wait/mobile metrics without stealing composer focus');
+ const domMouse=new BrowserCdp(undefined,()=>false,()=>false,()=>false,()=>true);
+ await domMouse.snapshot(guest);
+ const domCaps=await domMouse.automation(guest,{action:'capabilities'});
+ assert.equal(domCaps.inputMode,'synthetic-background');assert.equal(domCaps.syntheticPointer,true);assert.equal(domCaps.pointer,false);
+ await guest.executeJavaScript('window.__synth=[];for(const type of ["mousedown","mousemove","mouseup","click","wheel"]){addEventListener(type,e=>__synth.push([type,e.isTrusted,e.clientX,e.clientY,e.buttons,e.deltaY]));}document.body.style.height="2000px";');
+ await host.webContents.executeJavaScript('document.querySelector("#composer").focus()');
+ domMouse.setAgentActive(guest,true);
+ const synthClick=await domMouse.automation(guest,{action:'mouse',gesture:'click',x:75,y:60});
+ assert.deepEqual({mode:synthClick.mode,trusted:synthClick.trusted,dispatched:synthClick.dispatched},{mode:'synthetic-background',trusted:false,dispatched:true});
+ assert.equal(await guest.executeJavaScript('hits'),2);
+ assert.deepEqual(await guest.executeJavaScript('(()=>{const c=document.getElementById("__asterdesk_ai_pointer");return {left:c.style.left,top:c.style.top}})()'),{left:'75px',top:'60px'});
+ const clickEvents=await guest.executeJavaScript('__synth.splice(0)');
+ assert.deepEqual(clickEvents.filter(e=>e[0]!=='mousemove').map(e=>e[0]),['mousedown','mouseup','click']);
+ assert.equal(clickEvents.filter(e=>e[0]==='mousemove').at(-1)[2],75);
+ await pointerTravel(domMouse,guest);
+ await guest.executeJavaScript('__synth.length=0');
+ log('background webview clicks paint travel without stealing host focus');
+ assert.ok(clickEvents.every(e=>e[1]===false));
+ assert.deepEqual(clickEvents.at(-1).slice(2,4),[75,60]);
+ await domMouse.automation(guest,{action:'mouse',gesture:'drag',x:10,y:10,toX:90,toY:10,steps:3});
+ const dragEvents=await guest.executeJavaScript('__synth.splice(0)');
+ assert.ok(dragEvents.some(e=>e[0]==='mousedown'&&e[4]===1));
+ assert.ok(dragEvents.filter(e=>e[0]==='mousemove'&&e[4]===1).length>=2);
+ assert.ok(dragEvents.some(e=>e[0]==='mouseup'&&e[4]===0));
+ assert.ok(!dragEvents.some(e=>e[0]==='click'));
+ assert.ok(dragEvents.every(e=>e[1]===false));
+ await guest.executeJavaScript("document.body.insertAdjacentHTML(\"beforeend\",\"<div id=\\\"smooth\\\" style=\\\"position:fixed;left:250px;top:250px;width:150px;height:150px;overflow:auto;scroll-behavior:smooth\\\"><div style=\\\"height:1200px\\\">Nested scroll</div></div>\")");
+ const beforeOuter=await guest.executeJavaScript('scrollY');
+ await domMouse.automation(guest,{action:'mouse',gesture:'scroll',x:300,y:300,deltaY:120});
+ assert.deepEqual(await guest.executeJavaScript('({inner:document.getElementById("smooth").scrollTop,outer:scrollY})'),{inner:120,outer:beforeOuter});
+ await guest.executeJavaScript('document.getElementById("smooth").remove()');
+ await domMouse.automation(guest,{action:'mouse',gesture:'scroll',x:300,y:300,deltaY:240});
+ assert.ok(await guest.executeJavaScript('scrollY')>0);
+ assert.ok((await guest.executeJavaScript('__synth.splice(0)')).some(e=>e[0]==='wheel'&&e[1]===false&&e[5]>0));
+ assert.deepEqual(await host.webContents.executeJavaScript('({value:document.querySelector("#composer").value,focused:document.activeElement.id})'),{value:'unsent draft',focused:'composer'});
+ domMouse.setAgentActive(guest,false);
+ await domMouse.automation(guest,{action:'wait',selector:'#__asterdesk_ai_pointer',state:'hidden'});
+ await domMouse.detach();
+ // Interrupt a held synthetic drag: release off-page, never click the button, keep host focus.
+ await guest.executeJavaScript('scrollTo(0,0)');
+ const topDeadline=Date.now()+3000;
+ while(await guest.executeJavaScript('scrollY')!==0){assert.ok(Date.now()<topDeadline,'scroll reset timed out');await new Promise(r=>setTimeout(r,10));}
+ assert.equal(await guest.executeJavaScript('document.elementFromPoint(30,60)?.id'),'hit');
+ const beforeFocus=await guest.executeJavaScript('document.activeElement.id');
+ await guest.executeJavaScript('__synth.length=0;window.__abortReady=false;addEventListener("mousedown",e=>{if(e.target.id==="hit"&&!e.isTrusted)window.__abortReady=true;},{once:true});');
+ await domMouse.snapshot(guest);
+ const stopSynth=new AbortController();
+ const synthCancel=presence.run({sessionId:'synth-stop',turnId:'stop',signal:stopSynth.signal},()=>{
+   presence.touch(guest.id,active=>domMouse.setAgentActive(guest,active));
+   return domMouse.automation(guest,{action:'mouse',gesture:'drag',x:30,y:60,toX:300,toY:60,steps:32},presence.guard());
+ });
+ const waitReady=Date.now();while(!(await guest.executeJavaScript('window.__abortReady'))&&Date.now()-waitReady<5000)await new Promise(r=>setTimeout(r,10));
+ assert.equal(await guest.executeJavaScript('window.__abortReady'),true);
+ stopSynth.abort(new Error('Stop synthetic gesture'));
+ await assert.rejects(synthCancel,/Stop synthetic gesture/);
+ const afterCancel=await guest.executeJavaScript('({hits,up:__synth.filter(e=>e[0]==="mouseup").at(-1),clicks:__synth.filter(e=>e[0]==="click").length,focus:document.activeElement.id})');
+ assert.equal(afterCancel.hits,2);
+ assert.equal(afterCancel.clicks,0);
+ assert.deepEqual(afterCancel.up.slice(0,4),['mouseup',false,-1,-1]);
+ assert.equal(afterCancel.up[4],0);
+ assert.equal(afterCancel.focus,beforeFocus);
+ assert.deepEqual(await host.webContents.executeJavaScript('({value:document.querySelector("#composer").value,focused:document.activeElement.id})'),{value:'unsent draft',focused:'composer'});
+ await domMouse.automation(guest,{action:'wait',selector:'#__asterdesk_ai_pointer',state:'hidden'});
+ await domMouse.detach();
+ log('real embedded webview background coordinate mouse is synthetic, keeps composer focus, and does not send raw Input');
  writeFileSync(${JSON.stringify(resultFile)},JSON.stringify({ok:true,checks},null,2));
 }catch(error){writeFileSync(${JSON.stringify(resultFile)},JSON.stringify({ok:false,checks,error:String(error.stack||error)},null,2));process.exitCode=1;}
 finally{for(const w of windows)if(!w.isDestroyed())w.destroy();app.quit();}})();

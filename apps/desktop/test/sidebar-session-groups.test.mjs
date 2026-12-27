@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
   groupSidebarSessions,
@@ -159,11 +158,4 @@ test("ordinary date groups retain their order after pins are removed", () => {
     groupSidebarSessionsByTime(rows, new Date(2026, 8, 13, 12)).map((group) => group.group),
     ["today", "yesterday", "thisWeek", "older14d", "archived"],
   );
-});
-
-test("sidebar renders time buckets as one continuous list without date headers", async () => {
-  const source = await readFile(new URL("../src/components/Sidebar.tsx", import.meta.url), "utf8");
-  const renderer = source.slice(source.indexOf("const renderTimeGroupedSessions"), source.indexOf("return (", source.indexOf("const renderTimeGroupedSessions")));
-  assert.doesNotMatch(renderer, /sidebar-time-group-header/);
-  assert.match(renderer, /result\.push\(\.\.\.renderSessionRows\(groupSessions/);
 });

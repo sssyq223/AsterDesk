@@ -2,6 +2,7 @@ import type { WebContents } from "electron";
 import { BrowserAutomationController, parseBrowserAutomation, browserError } from "./browser-automation";
 import { currentAgentCursor, onAgentCursorChanged } from "./agent-accent";
 import { AGENT_CURSOR, AGENT_CURSOR_PATH } from "./agent-cursor";
+import { travelBrowserPointer } from "./browser-pointer-travel";
 
 /** Chrome DevTools Protocol revision attached to the work-panel guest. */
 export const BROWSER_CDP_PROTOCOL = "1.3";
@@ -64,7 +65,7 @@ export type SnapshotResult = {
   title: string;
   /** Human-readable `role "name"` per uid, so a later click can say what it hit. */
   labels: Map<string, string>;
-  capabilities: ReturnType<BrowserCdp["capabilities"]>;
+  capabilities: Awaited<ReturnType<BrowserCdp["capabilities"]>>;
 };
 
 export function isAllowedCdpMethod(method: string): boolean {
@@ -162,23 +163,62 @@ export class BrowserCdp {
     }
   }
 
-  capabilities(wc: WebContents) {
-    const foreground = !wc.isDestroyed() && wc.isFocused() && (!this.canFocusInput || this.canFocusInput());
-    const native = !foreground && Boolean(this.canBackgroundInput?.());
-    const syntheticClick = !foreground && !native && Boolean(this.canBackgroundDomClick?.());
-    return { inputMode: foreground ? "foreground" : native ? "native-background" : syntheticClick ? "synthetic-background" : "unavailable",
-      pointer: foreground || native, keyboard: foreground || native, syntheticClick };
+  /** Never infer the host's keyboard target from guest focus alone. */
+  private async hostInputState(wc: WebContents): Promise<"focused" | "background" | "blocked"> {
+    const host = wc.hostWebContents;
+    if (!host) return "focused"; // Standalone or native surface; still subject to pane admission.
+    if (host.isDestroyed()) return "blocked";
+    try {
+      const state: unknown = await host.executeJavaScript(`(() => {
+        for (const guest of document.querySelectorAll("webview")) {
+          // Other webviews may not have attached yet.
+          try { if (guest.getWebContentsId() !== ${wc.id}) continue; } catch { continue; }
+          if (guest.dataset.inputBlocked === "true") {
+            return guest.dataset.backgroundGuest === "true" ? "background" : "blocked";
+          }
+          return document.activeElement === guest ? "focused" : "background";
+        }
+        return "blocked";
+      })()`);
+      if (host.isDestroyed() || wc.isDestroyed() || wc.hostWebContents !== host) return "blocked";
+      return state === "focused" || state === "background" ? state : "blocked";
+    } catch (cause) {
+      throw Object.assign(browserError("BROWSER_INPUT_FOCUS_FAILED", "Browser host focus could not be verified"), { cause });
+    }
   }
 
-  async automation(wc: WebContents, input: unknown): Promise<unknown> {
+  async capabilities(wc: WebContents) {
+    const state = await this.hostInputState(wc);
+    const available = state !== "blocked" && !wc.isDestroyed() && this.isAttached(wc);
+    const foreground = available && state === "focused" && wc.isFocused() && (!this.canFocusInput || this.canFocusInput());
+    const native = available && !foreground && Boolean(this.canBackgroundInput?.());
+    const syntheticClick = available && !foreground && !native && Boolean(this.canBackgroundDomClick?.());
+    const syntheticPointer = available && !foreground && !native && Boolean(wc.hostWebContents && this.canBackgroundDomGesture?.());
+    return { inputMode: foreground ? "foreground" : native ? "native-background" : syntheticClick || syntheticPointer ? "synthetic-background" : "unavailable",
+      pointer: foreground || native, keyboard: foreground || native, syntheticClick, syntheticPointer } as const;
+  }
+
+  private navigation = 0;
+  private mouseBusy = false;
+
+  async automation(wc: WebContents, input: unknown, guard?: () => void): Promise<unknown> {
+    guard?.();
+    const navigation = this.navigation;
     const args = parseBrowserAutomation(input);
     await this.attach(wc);
     return this.automationController.run(wc, args, {
       attached: target => this.isAttached(target), capabilities: target => this.capabilities(target),
       send: (target, method, params) => this.send(target, method, params),
       hover: (target, uid) => this.hover(target, uid),
+      mouse: (target, gesture, check) => this.mouse(target, gesture, () => {
+        guard?.();
+        check();
+        if (navigation !== this.navigation) throw browserError("UNAVAILABLE", "Browser navigated during gesture");
+      }),
     });
   }
+  private static readonly POINTER_TRANSITION = "left .18s cubic-bezier(.34,1.4,.64,1),top .18s cubic-bezier(.34,1.4,.64,1)";
+
   /** Keyframes shared by the presence cursor, injected once per document. */
   private static readonly POINTER_STYLE = [
     "@keyframes __asterdesk_ai_click_ripple{0%{transform:scale(.4);opacity:.85}70%{transform:scale(1.6);opacity:.35}100%{transform:scale(2.2);opacity:0}}",
@@ -199,6 +239,7 @@ export class BrowserCdp {
     private readonly canFocusInput?: () => boolean,
     private readonly canBackgroundInput?: () => boolean,
     private readonly canBackgroundDomClick?: () => boolean,
+    private readonly canBackgroundDomGesture?: () => boolean,
   ) {}
   private focusEmulated = false;
   private uids = new Map<string, number>();
@@ -236,6 +277,7 @@ export class BrowserCdp {
     // A retained debugger is idle infrastructure, not visible agent activity.
     if (this.activeGuest === wc) void this.installPointer(wc);
     this.onGuestNavigate = () => {
+      this.navigation++;
       this.uids.clear();
       this.labels.clear();
       if (this.attachedGuest === wc && this.activeGuest === wc) void this.installPointer(wc);
@@ -328,7 +370,7 @@ export class BrowserCdp {
       if (wc.isFocused() && (!this.canFocusInput || this.canFocusInput())) return "foreground";
       if (this.canBackgroundInput?.()) return "native-background";
     }
-    throw Object.assign(new Error("Browser input target is unavailable or unsupported; background webview supports synthetic click/fill only, not hover or keyboard. Query capabilities; do not retry raw Input or bringToFront."), { code: "BROWSER_INPUT_FOCUS_FAILED" });
+    throw Object.assign(new Error("Browser input target is unavailable or unsupported; background webview may support synthetic mouse, click and fill, not raw hover or keyboard. Query capabilities; do not retry raw Input or bringToFront."), { code: "BROWSER_INPUT_FOCUS_FAILED" });
   }
 
   private async prepareInput(wc: WebContents): Promise<"foreground" | "native-background"> {
@@ -343,21 +385,10 @@ export class BrowserCdp {
         this.focusEmulated = false;
       }
       this.assertInputFocus(wc);
-      const host = wc.hostWebContents;
-      if (host) {
-        // DOM focus inside a guest can coexist with a focused host composer.
-        // Check the actual host focus chain without moving the user's focus.
-        const focused = await host.executeJavaScript(`(() => {
-          const active = document.activeElement;
-          return active?.tagName === "WEBVIEW" &&
-            active.dataset.inputBlocked !== "true" &&
-            active.getWebContentsId() === ${wc.id};
-        })()`).catch((cause: unknown) => {
-          throw Object.assign(browserError("BROWSER_INPUT_FOCUS_FAILED", "Browser host focus could not be verified"), { cause });
-        });
-        if (!focused) throw browserError("BROWSER_INPUT_FOCUS_FAILED", "Browser guest does not own host focus");
-        this.assertInputFocus(wc);
+      if (await this.hostInputState(wc) !== "focused") {
+        throw browserError("BROWSER_INPUT_FOCUS_FAILED", "Browser guest does not own host focus");
       }
+      this.assertInputFocus(wc);
     }
     if (this.inputMode(wc) !== mode) {
       throw Object.assign(new Error("Browser input target changed during preparation"), { code: "BROWSER_INPUT_FOCUS_FAILED" });
@@ -376,6 +407,10 @@ export class BrowserCdp {
     }
   }
 
+  private assertInputMode(wc: WebContents, mode: "foreground" | "native-background"): void {
+    if (this.inputMode(wc) !== mode) throw new Error("Browser input target changed before dispatch");
+  }
+
   async send(wc: WebContents, method: string, params?: unknown): Promise<unknown> {
     if (!isAllowedCdpMethod(method)) {
       throw Object.assign(new Error(`CDP method not allowed: ${method}`), {
@@ -383,12 +418,14 @@ export class BrowserCdp {
       });
     }
     await this.attach(wc);
-    if (method.startsWith("Input.")) {
-      const mode = await this.prepareInput(wc);
-      if (this.inputMode(wc) !== mode) throw new Error("Browser input target changed before dispatch");
-    }
+    if (method.startsWith("Input.")) this.assertInputMode(wc, await this.prepareInput(wc));
     // Bringing a background page forward is not an input capability.
-    if (method === "Page.bringToFront") this.assertInputFocus(wc);
+    if (method === "Page.bringToFront") {
+      if (await this.hostInputState(wc) !== "focused") {
+        throw browserError("BROWSER_INPUT_FOCUS_FAILED", "Browser guest does not own host focus");
+      }
+      this.assertInputFocus(wc);
+    }
     return wc.debugger.sendCommand(
       method,
       (params && typeof params === "object" ? params : {}) as Record<string, unknown>,
@@ -408,7 +445,7 @@ export class BrowserCdp {
       url: wc.getURL(),
       title: wc.getTitle(),
       labels: flattened.labels,
-      capabilities: this.capabilities(wc),
+      capabilities: await this.capabilities(wc),
     };
   }
 
@@ -545,6 +582,216 @@ export class BrowserCdp {
     } finally { if (this.isAttached(wc)) await wc.debugger.sendCommand("Runtime.releaseObject", { objectId }); }
   }
 
+  private async mouse(
+    wc: WebContents,
+    input: Extract<ReturnType<typeof parseBrowserAutomation>, { action: "mouse" }>,
+    check: () => void,
+  ): Promise<unknown> {
+    check();
+    if (this.mouseBusy) throw browserError("UNAVAILABLE", "A mouse gesture is already active");
+    this.mouseBusy = true;
+    const attachment = this.onGuestNavigate;
+    const navigation = this.navigation;
+    let pressed = false;
+    let mode: "foreground" | "native-background" | "synthetic-background" | undefined;
+    let { x, y } = input;
+    try {
+      const metrics = await wc.debugger.sendCommand("Page.getLayoutMetrics") as {
+        cssVisualViewport?: { clientWidth: number; clientHeight: number };
+      };
+      check();
+      const viewport = metrics.cssVisualViewport;
+      const inside = (px: number, py: number) => viewport && px < viewport.clientWidth && py < viewport.clientHeight;
+      if (!inside(x, y) || (input.gesture === "drag" && !inside(input.toX, input.toY))) {
+        throw browserError("INVALID_ARGUMENT", "Mouse coordinates outside the current viewport");
+      }
+      const capabilities = await this.capabilities(wc);
+      check();
+      if (capabilities.inputMode === "unavailable" || (!capabilities.pointer && !capabilities.syntheticPointer)) {
+        throw browserError("BROWSER_INPUT_FOCUS_FAILED", "Browser mouse target is unavailable or blocked");
+      }
+      // Pin one route for the entire gesture. A later focus failure must never replay input.
+      mode = capabilities.inputMode;
+      const synthetic = mode === "synthetic-background";
+      const available = () => {
+        check();
+        if (synthetic && (!this.isAttached(wc) || !this.canBackgroundDomGesture?.())) {
+          throw browserError("BROWSER_INPUT_FOCUS_FAILED", "Background DOM mouse target is no longer available");
+        }
+      };
+      const dispatch = async (type: "mouseMoved" | "mousePressed" | "mouseReleased" | "mouseWheel", buttons: number, extra: Record<string, number> = {}) => {
+        available();
+        if (synthetic) {
+          if (await this.hostInputState(wc) === "blocked") {
+            throw browserError("BROWSER_INPUT_FOCUS_FAILED", "Browser mouse target became blocked");
+          }
+          available();
+          if (type === "mousePressed") pressed = true;
+          await this.syntheticMouseEvent(wc, type, x, y, buttons, extra);
+          if (type === "mouseReleased") pressed = false;
+          available();
+          return;
+        }
+        const current = await this.prepareInput(wc);
+        check();
+        this.assertInputMode(wc, current);
+        if (current !== mode) throw browserError("BROWSER_INPUT_FOCUS_FAILED", "Browser mouse input mode changed");
+        const edge = type === "mousePressed" || type === "mouseReleased";
+        if (type === "mousePressed") pressed = true;
+        await wc.debugger.sendCommand("Input.dispatchMouseEvent", {
+          type, x, y, buttons, button: edge || buttons ? "left" : "none", pointerType: "mouse",
+          ...(edge ? { clickCount: 1 } : {}), ...extra,
+        });
+        if (type === "mouseReleased") pressed = false;
+      };
+      const target = { x, y };
+      // Read this document's marker rather than retaining coordinates across navigation.
+      const position = this.activeGuest === wc ? await wc.debugger.sendCommand("Runtime.evaluate", {
+        expression: `(() => {
+          const cursor = document.getElementById("__asterdesk_ai_pointer");
+          if (!cursor) return null;
+          return { x: parseFloat(cursor.style.left), y: parseFloat(cursor.style.top) };
+        })()`, returnByValue: true,
+      }) as { result?: { value?: { x: number; y: number } } } : undefined;
+      available();
+      const origin = position?.result?.value;
+      const from = origin && Number.isFinite(origin.x) && Number.isFinite(origin.y)
+        && origin.x >= 0 && origin.y >= 0 && inside(origin.x, origin.y) ? origin : undefined;
+      await travelBrowserPointer(from, target, available, async point => {
+        x = point.x;
+        y = point.y;
+        await dispatch("mouseMoved", 0);
+        available();
+        await this.movePointer(wc, x, y, "move");
+      });
+      if (input.gesture === "click") await this.movePointer(wc, x, y, "press");
+      available();
+      if (input.gesture === "scroll") {
+        await dispatch("mouseWheel", 0, { deltaX: input.deltaX, deltaY: input.deltaY });
+      } else if (input.gesture === "click" || input.gesture === "drag") {
+        await dispatch("mousePressed", 1);
+        if (input.gesture === "drag") {
+          for (let i = 1; i <= input.steps; i++) {
+            // Pace held moves at approximately one frame; do not animate ahead of the input.
+            await new Promise(resolve => setTimeout(resolve, 16));
+            x = input.x + (input.toX - input.x) * i / input.steps;
+            y = input.y + (input.toY - input.y) * i / input.steps;
+            await dispatch("mouseMoved", 1);
+            available();
+            await this.movePointer(wc, x, y, "move");
+          }
+        }
+        await dispatch("mouseReleased", 0, synthetic && input.gesture === "click" ? { click: 1 } : {});
+      }
+      // Short activities otherwise remove the marker before Chromium paints it.
+      if (this.activeGuest === wc && input.gesture !== "drag") await new Promise(resolve => setTimeout(resolve, 120));
+      return { gesture: input.gesture, x, y, dispatched: true, mode, trusted: !synthetic };
+    } finally {
+      try {
+        // Release off the page on interruption, never reattach or target another document.
+        if (pressed && attachment === this.onGuestNavigate && navigation === this.navigation && this.isAttached(wc)) {
+          if (mode === "synthetic-background") {
+            if (this.canBackgroundDomGesture?.()) await this.syntheticMouseEvent(wc, "mouseReleased", -1, -1, 0);
+          } else {
+            await wc.debugger.sendCommand("Input.dispatchMouseEvent", {
+              type: "mouseReleased", x: -1, y: -1, button: "left", buttons: 0, clickCount: 0, pointerType: "mouse",
+            });
+          }
+        }
+      } finally {
+        this.mouseBusy = false;
+      }
+    }
+  }
+
+  /**
+   * Target-local pointer feedback for a background DOM guest. These are
+   * synthetic DOM events, not trusted Input: no focus, no host keyboard target.
+   */
+  private async syntheticMouseEvent(
+    wc: WebContents,
+    type: "mouseMoved" | "mousePressed" | "mouseReleased" | "mouseWheel",
+    x: number,
+    y: number,
+    buttons: number,
+    extra: Record<string, number> = {},
+  ): Promise<void> {
+    const payload = JSON.stringify({
+      type, x, y, buttons,
+      deltaX: extra.deltaX ?? 0, deltaY: extra.deltaY ?? 0, click: extra.click === 1,
+    });
+    const expression = `(() => {
+      const p = ${payload};
+      const key = Symbol.for("asterdesk.browser.syntheticPointer");
+      const state = window[key] ??= {};
+      const target = document.elementFromPoint(p.x, p.y) || document.documentElement;
+      const base = {
+        bubbles: true, cancelable: true, composed: true, view: window,
+        clientX: p.x, clientY: p.y, screenX: p.x, screenY: p.y,
+        button: 0, buttons: p.buttons, detail: 1,
+      };
+      const pointer = (kind, bubbles = true) => {
+        if (typeof PointerEvent === "function") {
+          target.dispatchEvent(new PointerEvent(kind, { ...base, bubbles, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+        }
+      };
+      const mouse = (kind, extra = {}) => target.dispatchEvent(new MouseEvent(kind, { ...base, ...extra }));
+      if (p.type === "mouseMoved" || p.type === "mousePressed") {
+        const previous = state.hover?.deref();
+        if (previous !== target) {
+          if (previous && previous.isConnected) {
+            previous.dispatchEvent(new PointerEvent("pointerout", { ...base, bubbles: true, relatedTarget: target, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+            previous.dispatchEvent(new MouseEvent("mouseout", { ...base, bubbles: true, relatedTarget: target }));
+            previous.dispatchEvent(new PointerEvent("pointerleave", { ...base, bubbles: false, relatedTarget: target, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+            previous.dispatchEvent(new MouseEvent("mouseleave", { ...base, bubbles: false, relatedTarget: target }));
+          }
+          target.dispatchEvent(new PointerEvent("pointerover", { ...base, bubbles: true, relatedTarget: previous || null, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+          target.dispatchEvent(new MouseEvent("mouseover", { ...base, bubbles: true, relatedTarget: previous || null }));
+          target.dispatchEvent(new PointerEvent("pointerenter", { ...base, bubbles: false, relatedTarget: previous || null, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+          target.dispatchEvent(new MouseEvent("mouseenter", { ...base, bubbles: false, relatedTarget: previous || null }));
+          state.hover = new WeakRef(target);
+        }
+      }
+      if (p.type === "mouseMoved") {
+        pointer("pointermove"); mouse("mousemove");
+      } else if (p.type === "mousePressed") {
+        state.down = new WeakRef(target);
+        pointer("pointerdown"); mouse("mousedown");
+      } else if (p.type === "mouseReleased") {
+        const down = state.down?.deref();
+        delete state.down;
+        pointer("pointerup"); mouse("mouseup");
+        if (p.click && down === target && target.isConnected && !target.matches(":disabled") && !target.closest("[inert], [aria-disabled='true']")) {
+          mouse("click");
+        }
+      } else if (p.type === "mouseWheel") {
+        const wheelBase = { ...base, deltaX: p.deltaX, deltaY: p.deltaY, deltaMode: 0 };
+        const event = new WheelEvent("wheel", wheelBase);
+        if (!target.dispatchEvent(event)) return true;
+        let node = target;
+        while (node && node !== document.documentElement && node !== document.body) {
+          const style = getComputedStyle(node);
+          const scrollY = /(auto|scroll|overlay)/.test(style.overflowY) && node.scrollHeight > node.clientHeight;
+          const scrollX = /(auto|scroll|overlay)/.test(style.overflowX) && node.scrollWidth > node.clientWidth;
+          if (scrollY || scrollX) {
+            const before = [node.scrollLeft, node.scrollTop];
+            node.scrollBy({ left: p.deltaX, top: p.deltaY, behavior: "instant" });
+            if (node.scrollLeft !== before[0] || node.scrollTop !== before[1]) return true;
+          }
+          node = node.parentElement;
+        }
+        window.scrollBy({ left: p.deltaX, top: p.deltaY, behavior: "instant" });
+      }
+      return true;
+    })()`;
+    const result = await wc.debugger.sendCommand("Runtime.evaluate", { expression, returnByValue: true }) as {
+      exceptionDetails?: { text?: string; exception?: { description?: string } };
+    };
+    if (result?.exceptionDetails) {
+      throw browserError("TOOL_FAILED", result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? "Synthetic mouse event failed");
+    }
+  }
+
   private async hover(wc: WebContents, uid: string): Promise<unknown> {
     const backendNodeId = this.requireUid(uid);
     await this.prepareInput(wc);
@@ -586,7 +833,7 @@ export class BrowserCdp {
         // Parked off-screen so it does not flash at 0,0 before the first move.
         cursor.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;"
           + "left:-9999px;top:-9999px;width:${size}px;height:${size}px;transform-origin:0 0;"
-          + "transition:left .18s cubic-bezier(.34,1.4,.64,1),top .18s cubic-bezier(.34,1.4,.64,1);";
+          + "transition:${BrowserCdp.POINTER_TRANSITION};";
         // A real cursor silhouette, so the user reads it as a mouse rather than
         // a highlight ring: an arrow body plus a click ripple at its tip.
         const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -627,6 +874,7 @@ export class BrowserCdp {
     try {
       await wc.debugger.sendCommand("Runtime.evaluate", {
         expression: `(() => {
+          delete window[Symbol.for("asterdesk.browser.syntheticPointer")];
           document.getElementById("__asterdesk_ai_pointer")?.remove();
           document.getElementById("__asterdesk_ai_pointer_ripple")?.remove();
         })()`,
@@ -647,6 +895,7 @@ export class BrowserCdp {
     wc: WebContents,
     x: number,
     y: number,
+    feedback: "element" | "move" | "press" = "element",
   ): Promise<void> {
     if (this.activeGuest !== wc) return;
     const left = Math.max(0, Math.round(Number(x) || 0));
@@ -654,8 +903,10 @@ export class BrowserCdp {
     const expression = `(() => {
       ${this.pointerBootstrap()}
       const cursor = ensurePointer();
+      cursor.style.transition = ${JSON.stringify(feedback === "element" ? BrowserCdp.POINTER_TRANSITION : "none")};
       cursor.style.left = "${left}px";
       cursor.style.top = "${top}px";
+      if (${feedback === "move"}) return;
       cursor.style.animation = "none";
       void cursor.offsetWidth;
       cursor.style.animation = "__asterdesk_ai_cursor_press .32s ease-out";

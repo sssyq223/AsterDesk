@@ -2,6 +2,7 @@ import { app, shell, type BrowserWindow, type Session, type WebContents } from "
 import { workPanelSurfaces, type WorkPanelSurface } from "./work-panel-surface";
 import type { WorkPanelGuestOwner } from "../shared/work-panel-guests";
 import { BrowserHistory } from "./browser-history";
+import { parseBrowserGuestIdentity, type LiveBrowserTab } from "./browser-tab-directory";
 import { watch, type FSWatcher } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { isAllowedBrowserFileUrl, resolveBrowserTarget, resolveLocalFile, type BrowserFileRoot } from "./browser-file-target";
@@ -178,6 +179,7 @@ export class BrowserPane {
     this.entries.delete(pendingKey);
     if (this.activeKey === pendingKey) this.activeKey = next;
     this.entries.set(next, entry);
+    entry.view.owner = { sessionId: sessionId?.trim() || null, tabId: next };
     this.suspendFileRoots(next, true);
     // Publish this entry, not the active one. A CDP connection can go live while
     // the guest is still pending, so its connection flag was reported under a
@@ -212,6 +214,13 @@ export class BrowserPane {
   hasPage(): boolean {
     const wc = this.activeEntry()?.view.webContents;
     return Boolean(wc && !wc.isDestroyed() && wc.getURL() && !wc.getURL().startsWith(GUEST_BOOTSTRAP_PREFIX));
+  }
+
+  /** A current request owns this guest even before its attachment document is ready. */
+  hasPendingNavigation(tabKey = this.activeKey): boolean {
+    const entry = this.entries.get(tabKey);
+    return Boolean(entry && !entry.view.destroyed && !entry.failedNavigation &&
+      entry.navigation?.pending && entry.navigation.sequence === entry.navigationSequence);
   }
 
   /** The tab id the renderer can match; a pending guest has no name yet. */
@@ -254,6 +263,24 @@ export class BrowserPane {
       canGoBack: !bootstrap && wc.navigationHistory.canGoBack(),
       canGoForward: !bootstrap && wc.navigationHistory.canGoForward(),
     };
+  }
+
+  /** Session-only live state. Metadata never creates a guest or an automation grant. */
+  getSessionTabs(sessionId: string): LiveBrowserTab[] {
+    const tabs: LiveBrowserTab[] = [];
+    for (const [key, entry] of this.entries) {
+      if (parseBrowserGuestIdentity(key)?.sessionId !== sessionId) continue;
+      const state = this.stateFor(entry);
+      if (!state || state.sessionId !== sessionId) continue;
+      tabs.push({ state, active: key === this.activeKey,
+        available: Boolean(state.url && this.getWebContents(key) && !entry.failedNavigation && !this.hasPendingNavigation(key)) });
+    }
+    return tabs;
+  }
+
+  /** Resolve a captured guest after pending-tab adoption; never accept a replacement document owner. */
+  keyForWebContents(wc: WebContents): string | undefined {
+    return [...this.entries].find(([, entry]) => entry.view.webContents === wc && !wc.isDestroyed())?.[0];
   }
 
   assertNavigationReady(tabKey = this.activeKey): void {
@@ -307,8 +334,8 @@ export class BrowserPane {
     return false;
   }
 
-  /** Synthetic activation only; this never grants raw Input to DOM guests. */
-  isBackgroundDomClickTarget(guestId: number): boolean {
+  /** A live DOM guest owned by this pane window; never a native surface or another window. */
+  private isOwnedDomGuest(guestId: number): boolean {
     const owner = this.window;
     if (!owner || owner.isDestroyed() || owner.webContents.isDestroyed()) return false;
     for (const [key, entry] of this.entries) {
@@ -316,15 +343,25 @@ export class BrowserPane {
       if (wc?.id !== guestId) continue;
       this.assertNavigationReady(key);
       return !entry.view.native && !entry.view.destroyed && this.getWebContents(key) === wc &&
-        wc.hostWebContents === owner.webContents && !this.isInputTarget(guestId);
+        wc.hostWebContents === owner.webContents;
     }
     return false;
+  }
+
+  /** Synthetic activation only; this never grants raw Input to DOM guests. */
+  isBackgroundDomClickTarget(guestId: number): boolean {
+    return this.isOwnedDomGuest(guestId) && !this.isInputTarget(guestId);
+  }
+
+  /** Target-local synthetic DOM pointer input for an owned live DOM guest; no focus or raw Input. */
+  isBackgroundDomGestureTarget(guestId: number): boolean {
+    return this.isOwnedDomGuest(guestId);
   }
 
   /** Revoke grants synchronously, before a retained guest can be reattached. */
   suspendFileRoots(tabKey = this.activeKey, preservePendingNavigation = false): boolean {
     const entry = this.entries.get(tabKey);
-    if (!entry || (preservePendingNavigation && entry.navigation?.pending)) return false;
+    if (!entry || (preservePendingNavigation && this.hasPendingNavigation(tabKey))) return false;
     const wc = entry.view.webContents;
     const url = wc && !wc.isDestroyed() ? wc.getURL() : "";
     if (!entry.fileRoots.length && !entry.fileRootsSuspended && !entry.hasFileHistory && !/^file:/i.test(url)) return false;

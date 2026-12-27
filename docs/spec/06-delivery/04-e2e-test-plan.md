@@ -286,6 +286,24 @@ localized error without an audio change. No user profile, model, or real service
 is used. Run browser session isolation and guest-surface Node suites for crashed
 guest replacement, session disposal, authorization and existing automation.
 
+### E2E-browser-tab-selection (2026-12-27)
+
+Run node scripts/e2e-browser-mute.mjs in an isolated Electron profile. The fixture
+uses production browser chrome/preload, PluginRuntime, plugin view sender checks
+and BrowserHost against offline pages. It does not attach to a user's Desktop
+or provider session.
+
+Open two manual pages in the same conversation, list their stable IDs and live
+titles/URLs, select the game tab and snapshot/interact without a toolbar handoff.
+Verify DOM state, input and performance.timeOrigin remain unchanged. Switching
+the visible tab must not change the selected target. A single loaded page may
+be adopted; multiple pages cannot be guessed. Cross-session selection and
+forged directory identifiers must be rejected. Cover unloaded and evicted pages,
+selected-page closure, stale UID isolation and selection changes during an
+in-flight operation. Listing and selection must not navigate or reload pages.
+Retain mute sender validation, background iframe rejection and stale navigation
+coverage. Lower-level tests also cover SDK/RPC routing, Browser tool actions,
+REPL retained state and cancellation, and renderer directory session isolation.
 
 ### E2E-mobile-terminal-process-parity (2026-12-12)
 
@@ -541,6 +559,102 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   restart and sidecar reverse-RPC tests. Packaged acceptance additionally uses
   the built runtime and Host with an isolated local provider fixture.
 
+### E2E-BROWSER-REPL: persistent browser orchestration
+
+- **Preconditions**: Isolated root `DesktopAgentRuntime` in Agent mode, enabled
+  `plugin_pi_browser_Browser`, real QuickJS worker/WASM and runtime wiring.
+  Mock only provider and native Host boundaries; use synthetic page results,
+  deterministic clocks and explicit action barriers, not a running Desktop.
+- **Steps**: Ask to inspect a page and complete dependent browser steps. The
+  fixture provider first discovers BrowserREPL through ToolSearch, then runs
+  `let page = await tab.snapshot(); function inspect(){return tab.snapshot()};
+  text(page);`. On a subsequent prompt, reuse `page`, `inspect` and a captured
+  closure, await a fill/click/wait sequence and return the last expression.
+  Verify console output and current snapshot UIDs. Reset and inspect again.
+- **Expected**: Discovery is on demand, state survives between calls/prompts in
+  the owning runtime only, and output reaches the model. Top-level await works;
+  top-level return and duplicate lexical declarations fail. Reset removes JS
+  bindings without closing or navigating the browser. Ordinary script errors
+  preserve existing bindings. Read-only exec remains unchanged.
+- **Boundary regression**: Exercise every frozen `tab` method with existing
+  Browser arguments. Require sequential dispatch, argument preparation and
+  validation, before/after hooks, current Host permission/session/turn context
+  and cancellation. Deny an action and revoke availability during an awaited
+  hook: no denied/stale dispatch. Reject target/session/turn overrides and
+  Node/fs/import/direct-network/timer/other-tool access. A retained closure
+  must use the next invocation's authorization, never a captured grant.
+  Disabled Browser, Plan/Goal, coordinator and delegates (including inherit)
+  must neither discover nor execute BrowserREPL.
+- **Lifecycle and budgets**: Stop an active/retained cell; exit Agent mode;
+  dispose/replace the runtime; expire its deadline and ten-minute idle clock;
+  finish with unawaited work; trigger heap/output/result limits. Require pending
+  actions cancelled/drained, JS state cleared, no late output in a new call and
+  browser tabs retained. Retained workers prevent hibernation until cleanup.
+  Cover 64 MiB heap, 32,768 source characters, 60/120-second deadlines, 32
+  actions, eight pending serialized calls, 65,536 text characters / 256 items,
+  131,072-character action results/returns and four workers per process. An
+  already dispatched mutation remains dispatched after failure: no rollback
+  and no automatic retry; the result directs inspection before continuation.
+- **Specs linked**: [Tools and permissions, BrowserREPL](../03-runtime/03-tools-and-permissions.md#23-persistent-browser-only-javascript-browserrepl),
+  [runtime README](../../../packages/agent-runtime/README.md#browserrepl),
+  [bounded browser ADR](../../adr/browser-bounded-automation.md).
+- **Acceptance**: C (dependent user path), E (existing permissions), Security
+  (session/capability isolation), Quality (retention, bounds and cleanup).
+- **Milestone**: maintenance. **Status**: Offline path passed on Windows,
+  Node 25.4.0, 2026-12-26 (uncommitted worktree based on `a6c6a95fd`).
+  Real QuickJS/WASM with fixture provider and Browser host: 95 runtime,
+  hibernation and read-only exec tests passed. All 9 standalone packaging
+  and routing tests passed. Committed candidate and native UI not run.
+  Reproduce from the repository root:
+
+  ```sh
+  pnpm --filter @asterdesk/shared build
+  pnpm --filter @asterdesk/agent-runtime build
+  pnpm --filter @asterdesk/agent-runtime typecheck
+  pnpm --filter @asterdesk/agent-runtime exec vitest run src/browser-repl src/runtime-hibernation.test.ts src/exec/runtime-exec.test.ts
+  node packages/agent-runtime/scripts/bundle.mjs
+  cd apps/desktop
+  node --test test/browser-tool-session-routing.test.mjs test/agent-runtime-bundle-package.test.mjs
+  ```
+
+  These offline checks do not start the Desktop application or a real provider.
+
+### E2E-BrowserREPL-mouse: isolated Chromium pointer gestures
+
+- Discovery previews retain multi-step and coordinate-mouse selection hints after
+  truncation. With REPL available, routing guidance recommends proactive ToolSearch
+  discovery for stateful workflows while keeping single-step browsing on Browser.
+  Without REPL, no unavailable capability is recommended. Validate the real runtime
+  prompt, ToolSearch activation and subsequent retained-state browser calls.
+
+- Run `node apps/desktop/test/browser-repl-mouse.electron.mjs` from the workspace
+  root with Electron installed. Use a temporary profile and two sandboxed
+  offscreen local pages so live cursor frames are captured without showing a
+  window. The test uses the real QuickJS worker, Browser tool, plugin and CDP
+  driver with fixture transport and session binding, not a production provider.
+- Retain a variable and closure across cells, move and click a real button,
+  capture its changed label with the visible cursor and ripple, then check
+  removal. Assert trusted held moves and release, wheel scrolling, rejection
+  outside the viewport and no effects on the second page. Interrupt a drag
+  after a trusted press and verify release without activating the button.
+- From `apps/desktop`, run `node test/browser-automation.electron.mjs` for a real embedded webview
+  beside a focused draft input with fixture pane admission. Check cursor presence
+  across calls, exact-turn cleanup without debugger detach, and untrusted
+  move/click/drag/wheel, cursor cleanup, release on cancellation, unchanged
+  focus and draft. Run `browser-session-isolation.test.mjs` for production
+  Host/Pane wiring with simulated Electron focus disagreement, blocked and
+  revoked targets, inter-session isolation, bring-to-front rejection, and no raw
+  input fallback. Check nested smooth scrolling consumes only the inner target.
+  Neither fixture drives a full Desktop conversation with a live provider.
+- Pointer travel regression: the automation fixture samples animation frames on
+  both native pages and an offscreen-rendered embedded webview. Move to a known
+  point, then click a distant point without an explicit intermediate move. Assert
+  visible intermediate cursor coordinates and that mousedown observes the cursor
+  at its destination. Keep synthetic input untrusted and the host draft focused.
+  `browser-pointer-travel.test.mjs` uses a controlled frame clock to check exact
+  endpoints, short/unknown origins, cancellation between frames and no replay
+  after input failure.
+
 ### E2E-EXEC-read-orchestration: bounded parallel reads through exec
 
 - **Preconditions**: An isolated root Agent session, fixture provider and Host
@@ -578,33 +692,35 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   transcript/approval interactions in `test/exec-tool-row-browser.test.mjs`.
   Real model selection and packaged Electron UI verification remain separate.
 
-### E2E-SUBAGENT-stop-retirement (UP-11)
+### E2E-SUBAGENT-background-scheduling (UP-11, ADR 0308)
 
 - Start a parent Task through the real runtime/provider loop with fixture-owned
-  providers and a child tool held at a controlled cleanup boundary. Stop twice:
-  both calls wait, the child remains running, and a new prompt returns `AGENT_BUSY`.
-  Release cleanup: expect `aborted`, no running child ids, and one settled Task row.
-- With main and child tools both active, request graceful Stop. The main atomic
-  tool batch finishes, the child is aborted, and no further parent model request
-  or automatic report continuation occurs. Held turn/agent ends publish once.
-- Let a successful child report resume the parent into a slow Bash call, with
-  and without another running child. Abort while the current main result and
-  cancellation acknowledgement are held independently. No stale terminal may
-  replay before cleanup; after main and child cleanup, expect exactly one parent
-  `turn_end` followed by one `agent_end` and no further provider request.
-- In a later user turn, deliberately resume the original handle. Verify preserved
-  history/model/chain identity and a new execution; no automatic wake or resume
-  may occur between Stop and that turn. Ordinary TaskStop still reports `stopped`.
+  providers and a child tool held at a controlled boundary. Let the parent turn
+  finish naturally: expect one parent `turn_end` and `agent_end`, the child still
+  running, and no extra provider request. Release the child: the sidecar emits
+  `subagent.deliveriesReady`; the next managed turn receives the report once.
+- Settle two children together while the session is idle and confirm one wake
+  delivers both reports. While the parent is still running, settle a child before
+  the next model request and confirm the report is injected into that same turn
+  once, not into a later turn.
+- Stop the parent while a child is running. The child keeps its permission scope,
+  approvals and live transcript card; main approvals are cleared and the session
+  becomes idle. Finish the child: no automatic wake occurs. Send a real user
+  message in the same session: its request includes the pending report once, and
+  a second user message does not repeat it.
 - Hold model authorization, then Stop, dispose, cancel the Task signal, or start a
   subsequent turn before granting. No late child launch or cached old grant is allowed.
   Hold canonical history hydration too; every post-await and final admission
-  check must reject an already-cancelled request.
+  check must reject an already-cancelled request. Stale continuation tokens fail
+  with `SUBAGENT_CONTINUATION_STALE` and never start a turn.
 - Hold a child Bash result and its cancellation acknowledgement independently;
   TaskStop and dispose must wait for both. Preserve original tool errors and normal
   successful results. Delegates cannot nest Task; Bash/Process background semantics
   are not changed by parent retirement.
-- Automated service/provider-boundary coverage: `delegation-retirement.test.ts`
-  plus the subagent cases in `runtime.test.ts`, with mocked network/Host only.
+- Automated service/provider-boundary coverage: `delegation-retirement.test.ts`,
+  `subagent-scheduler.test.ts`, `task-send.test.ts` and the subagent cases in
+  `runtime.test.ts`, with mocked network/Host only; Electron main continuation
+  admission is covered by `apps/desktop/test/subagent-continuation.test.mjs`.
   Spec: `03-runtime/02-agent-runtime.md` §5f. Packaged UI validation is separate.
 
 ### E2E-PROJECT-remove-atomic (UP-19)
@@ -10468,6 +10584,7 @@ errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.m
 | C / F — Ordered continuation and draft recovery | E2E-261 |
 | C / E / F — Readable session handoff, permissions and draft recovery | E2E-SESSION-REFERENCE |
 | C / E / Security / Quality — Read-only exec | E2E-EXEC-read-orchestration |
+| C / E / Security / Quality — Persistent browser-only scripts | E2E-BROWSER-REPL |
 | C / D / E / Security — Image reads follow Host permissions | E2E-VIEW-IMAGE-host-authorization |
 | C / Quality — Completed user guidance density | E2E-CHAT-completed-guidance-density |
 | Plugin capture correctness / coordinate integrity | E2E-CUA-WGC |
@@ -18453,13 +18570,20 @@ an explicit isolated investigation, not an always-running product feature.
   browser-session-isolation.test.mjs. Hold a real host call pending and verify
   presence on its owner tab, then cancel or end its exact turn. The badge clears
   immediately and a late response cannot restore it. Successful/error calls
-  clear presence without discarding the debugger or the last snapshot handles.
+  retain presence across calls in that turn. Finishing an individual tool's signal
+  must not clear completed-call presence. Turn cleanup preserves the debugger and
+  last snapshot handles; closing a tab, session or host releases retained owners.
 - Interleave two calls to the same target and calls in different sessions.
   Releasing one owner cannot clear another active call; an old turn's cleanup
   cannot clear a newer turn. Calls outside a trusted invocation show no badge.
 - browser-automation.electron.mjs verifies actual injected cursor absence on
-  idle attach, visibility during activity and removal after completion while
-  the debugger stays attached. Full packaged model-turn acceptance is separate.
+  idle attach, visibility between same-turn calls and removal at exact-turn end
+  while the debugger stays attached. Full packaged model-turn acceptance is separate.
+- With deferred guest attachment, repeat the same chrome selection during initial
+  navigation. The original request loads once and succeeds. Repeat across delayed
+  grant refresh, real navigation failure and genuine newer navigation: no restore
+  replay, stale file grant, retry or wrong-target load is allowed. Idle restoration
+  still works when there is neither a loaded page nor a current navigation.
 
 ### Shared remote transcript rendering (2026-11-20)
 
@@ -18912,6 +19036,24 @@ This scenario requires a dedicated test provider and microphone-capable environm
 - Automated coverage: sidebar-session-selection.test.mjs, assistant-controller.test.mjs
   and assistant-restart-controller.test.mjs. All fixtures are isolated and use
   synthetic Host/model edges rather than the user's running instance or paid APIs.
+
+### Native collaboration sidebar
+
+1. Enable an in-scope ready contributor. Include an old creation link outside
+   the most recent 100 exchanges and a creator in another 500-ID batch. Check
+   that existing workers group without opening chat transcripts or summaries.
+2. Check ten roots per project and standalone page, expand a nested group and
+   load another page. Check failure and permission counts. Fold the group and
+   refresh activity: it stays folded. Reordering alone issues no new link read.
+3. Select an off-page worker in a folded project. Check its section, project,
+   page and ancestors open and it scrolls into view. Pin then unpin it and
+   check that only one row exists and its menu regains focus. Switch quickly
+   between chats; the last selection wins. Reorder projects and drag a worker
+   to another project; it must no longer nest under the old creator.
+4. Archive and restore a creator. Check its eligible child becomes independent
+   then groups again. Verify remote, native, pinned and archived endpoints do
+   not group. Disable the plugin or narrow its scope: affected lists flatten
+   without losing rows. Reject malformed batches and ignore stale responses.
 
 ### Plugin per-turn model context
 

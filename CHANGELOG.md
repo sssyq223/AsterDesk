@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Browser coordinate gestures now travel smoothly from the previous visible
+  cursor position before clicking or scrolling, with input and cursor movement
+  paced together. Interrupted travel stops before pressing; held drags retain
+  their existing timing.
+
 - On a paired LAN phone, open the same chat on desktop with Tab Prediction
   enabled. Tap a suggestion or press Tab to fill the draft. Use Settings →
   Appearance to choose Aurora, Winter Glass or follow the desktop theme.
@@ -9,6 +14,39 @@
 - Wallpaper Engine remembers the selected wallpaper and imports local images
   and folders. The optional Wallpaper Glass theme adds separate transparency
   and blur controls for the sidebar and composer and requires `ui.theme`.
+
+- Subagents can keep running after the main turn ends. Finished reports are
+  delivered automatically when the session is idle, injected into the current
+  turn while it is busy, and held after a manual Stop until your next message.
+  A new `TaskSend` tool lets the main agent send guidance to a running subagent.
+
+- The sidebar now loads project and standalone history ten root chats at a
+  time. With the updated session orchestrator enabled, existing local worker
+  chats group under their creator. Selecting a chat reveals its page and
+  parents, and collapsed families surface failures and permission requests.
+
+- Browser and BrowserREPL can list the current conversation's tabs and select
+  a loaded target by tabId without a manual toolbar handoff. Selection preserves
+  the live page and stays independent of visible-tab switches; cross-session,
+  unloaded and closed targets fail without automatic reload or replacement.
+
+- Improve Browser and BrowserREPL discovery hints for proactive selection of
+  retained multi-step workflows and coordinate mouse operations while keeping
+  single-step browsing on Browser.
+
+- Keep the browser AI-control indicator and page cursor stable between browser
+  calls in the same Agent turn; clear them at turn end, stop or page close
+  without retaining input authority. Repeated browser-tab presentation no longer
+  supersedes the first navigation while its guest is attaching.
+
+- Browser and BrowserREPL support viewport move, click, drag and wheel gestures
+  with a visible in-page cursor, without moving the system pointer. When the
+  composer owns focus, eligible webviews use explicitly untrusted DOM gestures
+  instead of redirecting native input or interrupting typing.
+- Root desktop Agent conversations can discover BrowserREPL for dependent browser
+  steps with persistent JavaScript bindings and functions. Each action keeps
+  existing Browser permissions; reset clears JavaScript without closing tabs.
+  Stop, timeout and runtime cleanup discard state, not already dispatched actions.
 
 - Plugins may request the independent high-risk `agent.modelContext` permission
   to contribute bounded, marked untrusted context to managed desktop turns.

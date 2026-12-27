@@ -7,6 +7,7 @@ use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 
 const MAX_CREATED_SESSIONS: i64 = 8;
+const MAX_LINK_SESSION_IDS: usize = 500;
 const MAX_DISCOVERABLE_SESSIONS: i64 = 100;
 
 /// A ledger reference survives the deletion of the session it points at, so it
@@ -261,6 +262,53 @@ pub(super) fn summary(db: &Database, id: &str) -> Result<Value> {
         result.retain(|_, value| !value.is_null());
     }
     Ok(value)
+}
+
+/// Host-only sidebar lookup. Creation provenance is independent of recency and
+/// current session mode. Only the child needs to be in the requested batch.
+pub(super) fn links(db: &Database, input: &Value) -> Result<Value> {
+    let ids = input
+        .as_object()
+        .filter(|params| params.len() == 1)
+        .and_then(|params| params.get("sessionIds"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| anyhow!("INVALID_ARGUMENT: expected a sessionIds array"))?;
+    if ids.len() > MAX_LINK_SESSION_IDS {
+        return Err(anyhow!("LIMIT_EXCEEDED: too many sessionIds"));
+    }
+    if ids.is_empty() {
+        return Ok(json!({"links":[]}));
+    }
+    let mut session_ids = Vec::with_capacity(ids.len());
+    for value in ids {
+        let id = value
+            .as_str()
+            .filter(|id| !id.is_empty() && id.trim() == *id && !id.chars().any(char::is_control))
+            .ok_or_else(|| anyhow!("INVALID_ARGUMENT: invalid sessionId"))?;
+        if id.chars().count() > 256 {
+            return Err(anyhow!("LIMIT_EXCEEDED: sessionId too long"));
+        }
+        session_ids.push(id);
+    }
+
+    let placeholders = vec!["?"; session_ids.len()].join(",");
+    let mut statement = db.conn().prepare(&format!(
+        "SELECT l.session_id,l.created_by_session_id FROM session_collaboration_links l
+         JOIN available_sessions child ON child.id=l.session_id
+         JOIN available_sessions creator ON creator.id=l.created_by_session_id
+         WHERE l.session_id IN ({placeholders})
+           AND child.deleted_at IS NULL AND creator.deleted_at IS NULL
+           AND COALESCE(child.source,'') IN ('','desktop')
+           AND COALESCE(creator.source,'') IN ('','desktop')"
+    ))?;
+    let rows = statement.query_map(rusqlite::params_from_iter(session_ids), |row| {
+        Ok(json!({
+            "sessionId": row.get::<_, String>(0)?,
+            "creatorSessionId": row.get::<_, String>(1)?,
+        }))
+    })?;
+    let links = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(json!({"links":links}))
 }
 
 pub(super) fn list(db: &Database) -> Result<Value> {

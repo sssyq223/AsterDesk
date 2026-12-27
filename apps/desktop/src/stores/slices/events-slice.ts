@@ -30,6 +30,7 @@ import {
   mergePlanCheckpoint,
 } from "../../lib/plan-mode-state";
 import { formatToolValue } from "../../lib/tool-display";
+import { toolResultPayload } from "../../lib/tool-presentation";
 import { notifyAssistantChime } from "../../lib/assistant-chime";
 import { isKnownAssistantSessionId } from "../../lib/assistant-presentation";
 import type { AppState } from "../app-state";
@@ -230,12 +231,14 @@ export function createEventsSlice({
       // new turn, otherwise the stale previous turn id filters the row out and
       // the queued assistant response is rendered as a continuation of it.
       const userMessageStartsTurn =
-        event.type === "message_start" && event.message.role === "user";
+        event.type === "message_start" && event.message.role === "user" &&
+        !envelope.parentToolCallId;
       const startsTurn =
-        userMessageStartsTurn ||
-        event.type === "agent_start" ||
-        event.type === "turn_start" ||
-        (event.type === "compaction_start" && !backgroundCompactionStart && !manualCompactionStart);
+        !envelope.parentToolCallId &&
+        (userMessageStartsTurn ||
+          event.type === "agent_start" ||
+          event.type === "turn_start" ||
+          (event.type === "compaction_start" && !backgroundCompactionStart && !manualCompactionStart));
       const terminal = get().latestTurnResults[envelope.sessionId];
       // A confirmed local abort is authoritative even if its terminal event is late.
       const locallyAborted = terminal?.errorCode === "TURN_ABORTED" &&
@@ -263,8 +266,28 @@ export function createEventsSlice({
       const lateOutcome = !terminal && incomingTurnId === settledTurnId &&
         !get().runningSessions[envelope.sessionId] &&
         (event.type === "agent_end" || event.type === "error");
+      // A Task snapshot is written with the turn that started the delegate,
+      // so it can arrive after that turn settled. Child rows are allowed only
+      // while their admitted Task row is still streaming.
+      const taskDelegationId = (message: UiMessage) => {
+        if (message.role !== "tool" || message.toolName !== "Task") return undefined;
+        const payload = toolResultPayload(message);
+        if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
+        const id = (payload as { delegationId?: unknown }).delegationId;
+        return typeof id === "string" && id ? id : undefined;
+      };
+      const lateTaskSnapshot = event.type === "message_end" &&
+        taskDelegationId(event.message) !== undefined;
+      const liveDelegateEvent = envelope.parentToolCallId !== undefined &&
+        get().messages.some((message) =>
+          message.role === "tool" &&
+          message.toolCallId === envelope.parentToolCallId &&
+          message.status === "streaming" &&
+          taskDelegationId(message) !== undefined);
       const allowAfterSettlement =
         lateOutcome ||
+        lateTaskSnapshot ||
+        liveDelegateEvent ||
         event.type === "user_message_persisted" ||
         event.type === "compaction_end" ||
         backgroundCompactionStart ||
@@ -303,11 +326,6 @@ export function createEventsSlice({
         }
         compactingSessions.add(envelope.sessionId);
       }
-      if (event.type === "error" || event.type === "agent_end") {
-        if (incomingTurnId) {
-          settledEventTurnIds.set(envelope.sessionId, incomingTurnId);
-        }
-      }
       if (event.type === "agent_end" || event.type === "error") {
         runtime.submittedComposerDrafts.delete(envelope.sessionId);
       }
@@ -327,7 +345,14 @@ export function createEventsSlice({
           );
           return;
         }
+        // Settle queued stream updates before the terminal boundary starts
+        // filtering this turn, so the final Task update is not dropped.
         streamUpdates.flushNow();
+      }
+      if (event.type === "error" || event.type === "agent_end") {
+        if (incomingTurnId) {
+          settledEventTurnIds.set(envelope.sessionId, incomingTurnId);
+        }
       }
       if (event.type === "user_message_persisted") {
         const sessionId = envelope.sessionId;

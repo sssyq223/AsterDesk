@@ -4,6 +4,7 @@ import {
   SessionSidecarPool as RuntimeAgentSidecar,
   type StderrHandler,
 } from "@asterdesk/host-runtime";
+import { SubagentContinuations } from "./runtime/subagent-continuations";
 import { redactValue } from "./logger";
 
 export type {
@@ -48,6 +49,21 @@ function fallbackStderrLogger(text: string): void {
  * the sidecar bundle this build ships.
  */
 export class AgentSidecar extends RuntimeAgentSidecar {
+  readonly continuations = new SubagentContinuations();
+
+  override call<T = unknown>(method: string, params?: unknown): Promise<T> {
+    if (method === "agent.disposeSession" || method === "agent.executeApprovedPlan") {
+      const sessionId = (params as { sessionId?: unknown } | null)?.sessionId;
+      if (typeof sessionId === "string") this.continuations.cancel(sessionId);
+    }
+    return super.call<T>(method, params);
+  }
+
+  override dispose(): Promise<void> {
+    this.continuations.dispose();
+    return super.dispose();
+  }
+
   constructor(onStderr?: StderrHandler) {
     super({
       launch: {

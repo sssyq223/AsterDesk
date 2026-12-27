@@ -99,11 +99,20 @@ export function onDemandToolRoutingGuidance(deferredToolNames: ReadonlySet<strin
   const hasCua = [...deferredToolNames].some(name => /computer_use/i.test(name));
   const parts: string[] = [];
   if (hasBuiltinBrowser) {
+    const keepTarget = "For an already-open built-in browser page, first use Browser action=tabs, identify the intended available tab by title and URL, then action=selectTab with its exact tabId; ask the user if ambiguous. Once selected, keep that target: do not automatically navigate or reload the already-open page or silently select another tab if it becomes unavailable. " +
+      (hasPlaywright
+        ? "Do not switch to Playwright/Edge, external browsers or desktop automation for a built-in browser request."
+        : "Do not switch to external browsers or desktop automation for a built-in browser request.");
     parts.push(
       hasPlaywright
-        ? "Web routing: prefer plugin_pi_browser_Browser first for web search, opening URLs, reading rendered pages, and ordinary web browsing instead of shell/curl web scraping. Use Playwright for project E2E or CI-reproducible tests, network interception, file downloads, complex hover/keyboard flows, or as a browser fallback when plugin_pi_browser_Browser cannot reliably read or click a noisy/complex page."
-        : "Web routing: prefer plugin_pi_browser_Browser for web search, opening URLs, reading rendered pages, and ordinary web browsing instead of shell/curl web scraping.",
+        ? "Web routing: prefer plugin_pi_browser_Browser first for web search, opening URLs, reading rendered pages, and ordinary web browsing instead of shell/curl web scraping. Use Playwright for project E2E or CI-reproducible tests, network interception, file downloads and complex hover/keyboard flows; do not use it as a fallback for a built-in browser request. " + keepTarget
+        : "Web routing: prefer plugin_pi_browser_Browser for web search, opening URLs, reading rendered pages, and ordinary web browsing instead of shell/curl web scraping. " + keepTarget,
     );
+    if (deferredToolNames.has("BrowserREPL")) {
+      parts.push(
+        "Browser workflow: for multi-step actions that depend on previous results, loops, retained tab/variables/functions, or coordinate mouse and a visible pointer, use ToolSearch to activate BrowserREPL and use tab.mouse for pointer gestures. Choose it proactively from the task; do not require the user to name a tool. Do not bypass the UI with evaluate, DOM mutations or app-internal JS hooks when a user-facing click, fill or mouse action is available; use evaluate only to inspect state that snapshot/console cannot show. Pack related steps, polling and state checks into one REPL call with helper loops rather than a chain of single-shot evaluate calls. Keep single-step search, open, read and screenshot on Browser. BrowserREPL uses the same host browser and permissions, not desktop automation. For an already-open page use tab.tabs(), match title/URL and tab.select(tabId); ask if ambiguous, then keep the selected target without automatic navigation, reload or external fallback.",
+      );
+    }
   } else if (hasPlaywright) {
     parts.push(
       "Web routing: use Playwright to browse and interact with web pages instead of shell/curl web scraping.",

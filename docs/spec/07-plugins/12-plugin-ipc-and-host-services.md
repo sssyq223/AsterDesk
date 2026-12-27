@@ -16,6 +16,35 @@ Detached panels, hidden views, child frames, background plugin calls and stale
 targets fail closed. Failure leaves audio unchanged and shows a localized status.
 The existing automation API and permission model remain unchanged.
 
+### Conversation browser tab selection (2026-12-27)
+
+Browser and BrowserREPL can list the calling conversation's browser tabs and
+select a loaded target by stable tabId. No toolbar handoff is required.
+The additive browser.cdp SDK methods are listTabs() and selectTab(tabId).
+List results include tabId, title, url, active, selected and available. Listing
+never creates or navigates a page. Active describes presentation; selected is
+the independent Agent target and does not follow user tab switches.
+
+The first-party renderer supplies its session tab directory through the existing
+view context. Main validates session-scoped identifiers and overlays live guest
+state. Restored, unloaded and evicted entries remain discoverable but are not
+silently loaded by selection. Main keeps the existing live guest cache limit.
+Plugins cannot supply an alternative session identity: existing browser.cdp
+permission and trusted tool invocation session routing apply to both methods.
+
+A single available candidate can be adopted without a separate selection step.
+Multiple candidates require explicit selection; ambiguous title/URL matches
+require clarification. Selection neither activates the UI nor reloads the guest,
+and preserves its DOM, input and document identity. Closed or evicted targets
+fail rather than falling through to another page. In-flight results describe
+the guest captured by the operation, even if the selection changes meanwhile.
+Browser UID ownership remains guest-scoped. Built-in-page requests must not
+navigate an existing page just to bind it or fall back to external automation.
+
+The private pi.browser.setAgentAccess/getAgentAccess chrome operations and
+handoff UI are removed. No persistence, default native-input backend or new
+permission is introduced.
+
 ## 1. Goals
 
 Complete the plugin-related host services and UI IPC so implementation does not rely on ad-hoc conventions.
@@ -102,6 +131,16 @@ grant before dispatch and again after awaiting a reply. A reselection or
 scope change invalidates outstanding replies even if the same IDs return.
 Routing IDs never enter the callback. The session publication channel is
 shared with context cards; neither permission implies the other.
+
+### Collaboration sidebar visibility
+
+Main derives `PluginSummary.sessionCollaborationSidebar` from the currently
+loaded manifest, never from saved summary flags. Only an enabled, ready,
+non-disposing runtime with the declaration contributes. If the plugin requests
+`desktop.control`, that grant must still be effective. The renderer checks
+activation scope for each project; only global activation covers path-less
+chats. If no contribution applies, histories remain flat and paged. The
+sidebar link query is not a plugin method and does not replace task summaries.
 
 ### Session context cards
 

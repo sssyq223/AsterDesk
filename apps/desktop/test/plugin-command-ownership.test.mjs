@@ -51,11 +51,11 @@ const pluginMain = `
   };
 `;
 
-function writePlugin(id, { commands = [], uiSlots, main = pluginMain } = {}) {
+function writePlugin(id, { commands = [], uiSlots, sessionCollaborationSidebar, permissions, main = pluginMain } = {}) {
   const path = mkdtempSync(join(root, "plugin-"));
   writeFileSync(join(path, "manifest.json"), JSON.stringify({
     schemaVersion: 1, id, name: id, version: "0.0.1", main: "main.cjs",
-    contributes: { commands, uiSlots },
+    permissions, contributes: { commands, uiSlots, sessionCollaborationSidebar },
   }));
   writeFileSync(join(path, "main.cjs"), main);
   return path;
@@ -119,6 +119,44 @@ const hooks = registerHooks({
   },
 });
 const { registerPluginIpc } = await import(pluginIpc.href).finally(() => hooks.deregister());
+
+test("sidebar registration follows the live opt-in, lifecycle and collaboration grant", async (t) => {
+  const plugins = createRuntime(t);
+  const row = { id: A, enabled: true, status: "ready", sessionCollaborationSidebar: true };
+  const host = { async call(method) { assert.equal(method, "plugins.list"); return { plugins: [row] }; } };
+  const handlers = new Map();
+  registerPluginIpc({
+    plugins, getHost: () => host,
+    registrar: { handle: (channel, handler) => handlers.set(channel, handler) },
+    rememberPluginScopes() {}, liveVoice: { async setVoicePlugin() {} },
+  });
+  const list = async () => (await handlers.get(IPC.invoke.pluginList)()).plugins[0];
+  const absent = async () => assert.equal("sessionCollaborationSidebar" in await list(), false);
+  await absent();
+  await plugins.loadFromPath(writePlugin(A));
+  await absent();
+  await plugins.loadFromPath(writePlugin(A, { sessionCollaborationSidebar: true }), []);
+  assert.equal((await list()).sessionCollaborationSidebar, true);
+  row.enabled = false;
+  await absent();
+  row.enabled = true;
+  row.status = "load_error";
+  await absent();
+  row.status = "ready";
+  const loaded = plugins.getLoaded(A);
+  for (const key of ["ready", "disposing"]) {
+    loaded[key] = !loaded[key];
+    await absent();
+    loaded[key] = !loaded[key];
+  }
+  const path = writePlugin(A, { sessionCollaborationSidebar: true, permissions: ["desktop.control"] });
+  await plugins.loadFromPath(path, ["desktop.control"]);
+  assert.equal((await list()).sessionCollaborationSidebar, true);
+  await plugins.loadFromPath(path, []);
+  await absent();
+  await plugins.unload(A);
+  await absent();
+});
 
 test("slot IPC publishes live controls and dispatches only their current owner's commands", async (t) => {
   const plugins = createRuntime(t);

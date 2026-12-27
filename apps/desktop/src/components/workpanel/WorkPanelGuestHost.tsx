@@ -120,6 +120,8 @@ export function startWorkPanelGuestHost(): void {
       element.style.opacity = painted ? "1" : "0";
       element.style.pointerEvents = painted && interactive ? "auto" : "none";
       element.dataset.inputBlocked = String(!painted || !interactive);
+      // A retained background page is not a visible page temporarily blocked by a transition.
+      element.dataset.backgroundGuest = String(!presented || !painted);
     }
     if (moving) frame = requestAnimationFrame(syncPresentation);
   };

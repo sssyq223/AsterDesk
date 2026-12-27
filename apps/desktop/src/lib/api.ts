@@ -73,6 +73,7 @@ import type {
   PluginSettingDefinition,
   PluginServiceStatus,
   PluginViewMeta,
+  PluginViewOpenContext,
   PluginScenicThemesDestinationMeta,
   PluginTheme,
   WallpaperItem,
@@ -689,6 +690,8 @@ export const api = {
     })),
   getSessionMessage: (sessionId: string, messageId: string) =>
     invoke<{ message: UiMessage | null }>(IPC.invoke.sessionGetMessage, { id: sessionId, messageId }),
+  getSessionCollaborationLinks: (sessionIds: string[]) =>
+    invoke<{ links: { sessionId: string; creatorSessionId: string }[] }>(IPC.invoke.sessionCollaborationLinks, { sessionIds }),
   getSessionCollaboration: (sessionId: string, messageId?: string) =>
     invoke<SessionCollaborationSummary>(IPC.invoke.sessionCollaboration, { sessionId, ...(messageId ? { messageId } : {}) }),
   cancelQueuedCollaborationMessage: (sessionId: string, messageId: string) =>
@@ -1377,7 +1380,7 @@ export const api = {
   pluginViewOpen: (
     pluginId: string,
     viewId: string,
-    extra?: { sessionId?: string; tabId?: string; location?: string; selection?: string },
+    extra?: PluginViewOpenContext,
   ) => invoke(IPC.invoke.pluginViewOpen, { pluginId, viewId, ...extra }),
   pluginViewClose: (pluginId: string, viewId: string, tabId?: string, sessionId?: string) =>
     invoke(IPC.invoke.pluginViewClose, { pluginId, viewId, tabId, sessionId }),

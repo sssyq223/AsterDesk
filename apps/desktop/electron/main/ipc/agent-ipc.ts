@@ -1,3 +1,4 @@
+import { continuationFor, continuationScope, isLocalUserPrompt, isStaleContinuation } from "../runtime/subagent-continuations";
 import { isAutomationRequest } from "../runtime/user-message-provenance";
 import { createContextStatusReader } from "../runtime/context-status";
 import { assertPromptAdmission, awaitPreviousTurnWrites } from "../runtime/prompt-admission";
@@ -403,6 +404,10 @@ export function registerAgentIpc({
   });
 
   handle(IPC.invoke.agentPrompt, async (req: AgentPromptRequest) => {
+    const host = getHost();
+    const sidecar = getSidecar();
+    const continuation = continuationFor(req);
+    if (!continuation && !activeTurns.has(req.sessionId)) sidecar?.continuations?.cancel(req.sessionId);
     if (!sidecar) throw new Error("sidecar unavailable");
     if (req.sessionId.startsWith("native-pi:")) {
       if (req.sessionMessageId || req.truncateFromMessageId || req.truncateBefore !== undefined || req.attachments?.length) {
@@ -420,6 +425,7 @@ export function registerAgentIpc({
     if (!host) throw new Error("host unavailable");
     const releaseSessionOperation = await acquireSessionOperation(req.sessionId);
     try {
+    continuation?.check();
     const truncateFromMessageId =
       typeof req.truncateFromMessageId === "string"
         ? req.truncateFromMessageId.trim()
@@ -444,7 +450,7 @@ export function registerAgentIpc({
     // context is deliberately fail-safe.
     const requestedViewingSessionId =
       typeof req.viewingSessionId === "string" ? req.viewingSessionId.trim() : "";
-    setNotificationViewingSessionId(
+    if (!continuation) setNotificationViewingSessionId(
       requestedViewingSessionId && requestedViewingSessionId === req.sessionId
         ? requestedViewingSessionId
         : null,
@@ -528,11 +534,14 @@ export function registerAgentIpc({
       session = refreshed.session ?? session;
     }
 
+    const scope = continuationScope(req, session, settings);
+    continuation?.check(scope);
     const launch = await resolveAgentRuntimeLaunch(
       req.sessionId,
       session,
       settings,
     );
+    continuation?.check(scope);
     sidecar.setProjectInstructionRoot(req.sessionId, launch.projectPath);
 
     // Resolve retries by identity without loading the entire last turn.
@@ -557,6 +566,28 @@ export function registerAgentIpc({
     onTurnStarted?.(req.sessionId, durableTurnId);
     activeTurnUsages.delete(req.sessionId);
 
+    // A trusted continuation opens a normal durable turn, but is never a user
+    // message, slash command, attachment, or source of plugin input.
+    if (continuation) {
+      try {
+        continuation.dispatch(durableTurnId);
+        const result = await sidecar.call<{ accepted: boolean; turnId: string }>("agent.prompt", {
+          ...launch.sidecarParams,
+          turnId: durableTurnId,
+          content: req.content,
+          subagentContinuationToken: continuation.token,
+          ...(req.permissionMode ? { permissionMode: req.permissionMode } : {}),
+        });
+        if (!result?.accepted) throw new Error("Subagent continuation was not accepted");
+        return result;
+      } catch (error) {
+        const stale = isStaleContinuation(error) || !continuation.current();
+        await finishTurn(req.sessionId, stale ? "aborted" : "error", stale ? "TURN_ABORTED" : "SUBAGENT_CONTINUATION_FAILED", {
+          turnId: durableTurnId, createNotification: false,
+        });
+        throw error;
+      }
+    }
 
     // Slash expansion (D123, ADR 0024): templates expand before persistence
     // so reseed replays exactly what the model saw; the typed form rides along
@@ -741,6 +772,8 @@ export function registerAgentIpc({
       event: { type: "message_end", message: userMessage },
     } satisfies AgentEventEnvelope);
 
+    const resumeReports = scope && directInput && !existingUserMessage && isLocalUserPrompt(req);
+    sidecar.continuations?.arm(req.sessionId, scope);
     let result: { accepted: boolean; turnId: string };
     try {
       result = await sidecar.call<{ accepted: boolean; turnId: string }>(
@@ -763,6 +796,7 @@ export function registerAgentIpc({
               data: attachment.inlineData,
             })),
           userMessageId: userMessage.id,
+          ...(resumeReports ? { resumeSubagentReports: true } : {}),
           // Per-turn permission ceiling override (R1 leftover; spec §7.3). The
           // sidecar records it on the turn context; enforcement of a NARROWER
           // ceiling still routes through the session's stored mode until
@@ -839,7 +873,12 @@ export function registerAgentIpc({
 
   handle(IPC.invoke.agentAbort, async (req: { sessionId: string; turnId?: string }) => {
     if (!sidecar) throw new Error("sidecar unavailable");
-    const releaseSessionOperation = req.turnId ? await acquireSessionOperation(req.sessionId) : undefined;
+    // Fence probes and turn preparation before waiting behind a prompt. Once a
+    // continuation has dispatched, abort must not wait for its acknowledgement.
+    const live = activeTurns.get(req.sessionId);
+    const automatic = live && sidecar.continuations?.owns(req.sessionId, live);
+    if (!req.turnId || !live || req.turnId === live) sidecar.continuations?.cancel(req.sessionId);
+    const releaseSessionOperation = req.turnId && !automatic ? await acquireSessionOperation(req.sessionId) : undefined;
     try {
     const abortedTurnId = activeTurns.get(req.sessionId);
     if (req.turnId && abortedTurnId && abortedTurnId !== req.turnId) return { ok: false, aborted: false };
@@ -903,6 +942,7 @@ export function registerAgentIpc({
 
   handle(IPC.invoke.agentStop, async (req: AgentStopRequest) => {
     if (!sidecar) throw new Error("sidecar unavailable");
+    sidecar.continuations?.cancel(req.sessionId);
     logger.app("session", "info", "prompt graceful stop requested", {
       sessionId: req.sessionId,
     });

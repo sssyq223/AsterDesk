@@ -24,6 +24,7 @@ function load(relative, imports, globals = {}) {
 const shared = { ErrorCodes, IPC, IPC_WHITELIST };
 const collaboration = load("../electron/main/services/session-collaboration.ts", {
   "node:crypto": crypto,
+  "@asterdesk/shared": shared,
   "../agent-host-bridge": {},
   "../plugin-agent-complete": {},
 });
@@ -70,7 +71,7 @@ function harness(read = async () => summary, sidecar = null) {
   });
   const handle = handlers.get(IPC.invoke.sessionCollaboration);
   assert.equal(typeof handle, "function");
-  return { handle, calls, clearHost: () => { host = null; } };
+  return { handle, links: handlers.get(IPC.invoke.sessionCollaborationLinks), calls, clearHost: () => { host = null; } };
 }
 
 function rendererApi(invoke) {
@@ -89,6 +90,7 @@ function rendererApi(invoke) {
   });
   const { api } = load("../src/lib/api.ts", {
     "@asterdesk/shared": shared,
+    "./composer-suggestion-message": {},
     "./builtin-command-label": { localizeBuiltinCommand: command => command },
   }, {
     window: { piDesktop: bridge },
@@ -256,4 +258,25 @@ test("archive IPC holds the session lock, rejects active turns and releases afte
   assert.equal(locked, false);
   await assert.rejects(archive({ sessionId: "native-pi:one", archived: true }), /not supported/);
   await assert.rejects(archive({}), /sessionId required/);
+});
+
+test("sidebar reads only bounded provenance through the local preload channel", async () => {
+  const result = { links: [{ sessionId: "child", creatorSessionId: "parent" }] };
+  const { links, calls } = harness(async () => result);
+  const { api } = rendererApi(async (channel, input) => {
+    assert.equal(channel, IPC.invoke.sessionCollaborationLinks);
+    return { ok: true, data: await links(input) };
+  });
+  assert.deepEqual(await api.getSessionCollaborationLinks(["child"]), result);
+  for (const input of [{}, { sessionIds: ["a"], text: true }, ...[null, "abc", [1], [""], [" a"], ["a\n1"],
+    ["x".repeat(257)], Array(501).fill("id")].map(sessionIds => ({ sessionIds }))]) {
+    await assert.rejects(links(input), { errorCode: ErrorCodes.INVALID_ARGUMENT });
+  }
+  await assert.rejects(links({ sessionIds: ["native-pi:one"] }), /not supported/);
+  assert.deepEqual(calls, [{ method: "session.collaboration.links", input: { sessionIds: ["child"] } }]);
+  const full = Array.from({ length: 500 }, (_, i) => i ? String(i) : "𐐷".repeat(256));
+  for (const sessionIds of [[], full]) {
+    await api.getSessionCollaborationLinks(sessionIds);
+    assert.deepEqual(calls.at(-1), { method: "session.collaboration.links", input: { sessionIds } });
+  }
 });

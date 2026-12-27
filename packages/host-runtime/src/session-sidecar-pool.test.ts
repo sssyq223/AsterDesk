@@ -187,6 +187,68 @@ describe("session process isolation over real stdio", () => {
     expect((await pool.call<Snapshot>("native.session.get", { id: "native-pi:one" })).pid).toBe(native.pid);
   });
 
+  it.each(["agent_end", "abort"])("keeps delegates and undelivered reports on the owner after %s", async (end) => {
+    const { pool, snapshot, notifications } = fixture();
+    const sessionId = "A";
+    const turn = { sessionId, turnId: "one" };
+    const owner = await pool.call<Snapshot>("agent.prompt", turn);
+    pids.add(owner.pid);
+    if (end === "abort") await pool.call("agent.abort", turn);
+    await pool.call("test.notify", { sessionId, envelope: { ...turn, event: { type: "agent_end" } } });
+    const events: unknown[] = [];
+    pool.onNotification((method, params) => events.push({ method, params }));
+    await pool.call("test.subagents", { sessionId, runningSubagents: 1 });
+    await expect(pool.call("agent.getStatus", { sessionId })).resolves.toMatchObject({
+      status: { isRunning: false, runningSubagents: 1, pendingSubagentReports: 0 },
+    });
+    await pool.reapIdleWorkers(Date.now() + 600_000);
+    const child = { ...turn, parentToolCallId: "task", event: { type: "tool_end", toolCallId: "read" } };
+    await pool.call("test.notify", { sessionId, envelope: child });
+    const reports = [{ delegationId: "task", report: "done" }];
+    await pool.call("test.subagents", { sessionId, runningSubagents: 0, reports });
+    await pool.reapIdleWorkers(Date.now() + 600_000);
+    expect((await snapshot(sessionId)).pid).toBe(owner.pid);
+    await expect(pool.call("agent.pendingSubagentReports", { sessionId })).resolves.toEqual({ ready: true, token: "task" });
+    expect(events).toEqual([
+      { method: "subagent.status", params: { sessionId, runningSubagents: 1, pendingSubagentReports: 0 } },
+      { method: "agent.event", params: child },
+      { method: "subagent.status", params: { sessionId, runningSubagents: 0, pendingSubagentReports: 1 } },
+      { method: "subagent.deliveriesReady", params: { sessionId } },
+    ]);
+    await pool.call("test.subagents", { sessionId, runningSubagents: 0 });
+    await pool.reapIdleWorkers(Date.now() + 600_000);
+    await expect(pool.call("agent.pendingSubagentReports", { sessionId })).resolves.toEqual({ ready: false, token: "" });
+    expect(notifications.size).toBe(0);
+  });
+
+  it("does not revive a closing session for report polling", async () => {
+    const { pool, snapshot, notifications } = fixture();
+    const params = { sessionId: "A" };
+    await snapshot(params.sessionId);
+    const [, pending] = await Promise.all([
+      pool.call("agent.disposeSession", params),
+      pool.call("agent.pendingSubagentReports", params),
+    ]);
+    expect(pending).toEqual({ ready: false, token: "" });
+    expect(notifications.size).toBe(0);
+  });
+
+  it("forwards only owner-bound status and delivery notifications", async () => {
+    const { pool } = fixture();
+    const events: unknown[] = [];
+    pool.onNotification((method, params) => events.push({ method, params }));
+    for (const method of ["subagent.status", "subagent.deliveriesReady", "agent.status"]) {
+      await pool.call("test.notify", { method, sessionId: "A", envelope: { sessionId: "B" } });
+      await pool.call("test.notify", { method, sessionId: "A", envelope: {} });
+      await pool.call("test.notify", { method, envelope: { sessionId: null } });
+    }
+    const status = { sessionId: "A", isRunning: false, runningSubagents: 0, pendingSubagentReports: 1 };
+    await pool.call("test.notify", { method: "agent.status", sessionId: "B", envelope: { status } });
+    await pool.call("test.notify", { method: "agent.status", sessionId: "B", envelope: { sessionId: "B", status } });
+    await pool.call("test.notify", { method: "agent.status", sessionId: "A", envelope: { status } });
+    expect(events).toEqual([{ method: "agent.status", params: { status } }]);
+  });
+
   it("reaps only child-confirmed idle workers and recreates them lazily", async () => {
     const { pool, snapshot } = fixture();
     const idle = await snapshot("idle");

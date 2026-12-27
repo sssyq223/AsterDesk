@@ -638,6 +638,25 @@ visually distinct from list content.
   Settings, Logs, and Theme
 - Click the footer bell: open or close the durable notification inbox
 
+#### Collaboration families and history pages
+
+- Each project (including pinned projects) and standalone history starts with
+  ten roots. Load more adds up to ten roots. Global conversation shortcuts
+  remain independent. Existing sorting determines root and sibling order.
+- With an active collaboration sidebar contribution, group local unpinned,
+  unarchived chats by creator within the same history. Existing links count.
+  Missing, cyclic, cross-project or ineligible edges must not hide a chat.
+  Children do not consume root slots. Show the direct child count and roll up
+  failed and permission-waiting descendants separately.
+- Folded sections, projects and families omit hidden chat rows. Selecting a
+  chat reveals its section, project, page and ancestors before scrolling.
+  Ordinary message updates must not reopen manually folded families. Restore
+  menu focus after pin relocation. Keep navigation order independent of the
+  loaded page and reuse native row controls, drag handlers and hover details.
+- Cache positive and negative link lookups in memory. Query newly eligible
+  IDs in batches, discard departed IDs and ignore late responses on disposal.
+  Failed reads leave ordinary rows and must not be cached as negative results.
+
 ### 3.6 Accessibility
 
 - Projects and Sessions headings have localized names; each disclosure and

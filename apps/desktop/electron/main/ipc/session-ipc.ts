@@ -352,6 +352,17 @@ export function registerSessionIpc({
     }
     return host.call("session.getMessage", { id, messageId });
   });
+  handle(IPC.invoke.sessionCollaborationLinks, async (input?: { sessionIds?: unknown }) => {
+    if (!host) throw new Error("host unavailable");
+    const ids = input?.sessionIds;
+    if (!Array.isArray(ids) || ids.length > 500 || Object.keys(input ?? {}).length !== 1 ||
+        Array.from(ids).some(id => typeof id !== "string" || !id || Array.from(id).length > 256 ||
+          id.trim() !== id || /\p{Cc}/u.test(id))) {
+      throw Object.assign(new Error("Invalid sidebar session IDs"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
+    }
+    for (const id of ids) rejectNativeMutation(id, "collaboration");
+    return host.call("session.collaboration.links", { sessionIds: ids });
+  });
   handle(IPC.invoke.sessionCollaboration, async (input?: { sessionId?: unknown; messageId?: unknown }) => {
     if (!host) throw new Error("host unavailable");
     const sessionId = typeof input?.sessionId === "string" ? input.sessionId.trim() : "";

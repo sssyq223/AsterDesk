@@ -669,6 +669,13 @@ for plugin requests. The desktop assistant controller uses its reserved
 principal and a user-confirmed task grant for managed work. Neither path
 exposes these methods directly to the renderer or general MCP clients.
 
+- `session.collaboration.links` — read-only desktop projection. Accept only
+  `{ sessionIds: string[] }` with at most 500 child IDs (1–256 code points,
+  trimmed, no control characters). Return `{ links: [{ sessionId,
+  creatorSessionId }] }` for available, non-deleted local endpoints. The
+  creator need not be in the batch. Empty input returns an empty array under
+  `links`. No recent-activity cutoff, messages, task details or plugin RPC.
+
 - `session.collaboration.spawn` — create a bounded Agent worker session that
   inherits the source project's, thinking, and permission configuration, create
   its first `task` delivery, and return the real target `sessionId` plus the

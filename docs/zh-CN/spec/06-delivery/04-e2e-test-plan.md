@@ -49,6 +49,25 @@ is used. Run browser session isolation and guest-surface Node suites for crashed
 guest replacement, session disposal, authorization and existing automation.
 
 
+### E2E-browser-tab-selection (2026-12-27)
+
+Run node scripts/e2e-browser-mute.mjs in an isolated Electron profile. The fixture
+uses production browser chrome/preload, PluginRuntime, plugin view sender checks
+and BrowserHost against offline pages. It does not attach to a user's Desktop
+or provider session.
+
+Open two manual pages in the same conversation, list their stable IDs and live
+titles/URLs, select the game tab and snapshot/interact without a toolbar handoff.
+Verify DOM state, input and performance.timeOrigin remain unchanged. Switching
+the visible tab must not change the selected target. A single loaded page may
+be adopted; multiple pages cannot be guessed. Cross-session selection and
+forged directory identifiers must be rejected. Cover unloaded and evicted pages,
+selected-page closure, stale UID isolation and selection changes during an
+in-flight operation. Listing and selection must not navigate or reload pages.
+Retain mute sender validation, background iframe rejection and stale navigation
+coverage. Lower-level tests also cover SDK/RPC routing, Browser tool actions,
+REPL retained state and cancellation, and renderer directory session isolation.
+
 ### E2E-mobile-terminal-process-parity (2026-12-12)
 
 Run `pnpm --filter @asterdesk/remote-web test` and the desktop Node harness for

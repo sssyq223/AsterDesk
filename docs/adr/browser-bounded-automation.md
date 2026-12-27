@@ -16,8 +16,14 @@ succeeded. A separate external browser loses the retained session's page state.
 ## Decision
 
 Add `pi.browser.automation` under the existing `browser.cdp` permission. Its
-validated action union covers capabilities, condition waits, hover, named keys
-and device metrics. Keep existing methods and their default behavior compatible.
+validated action union covers capabilities, condition waits, hover, named keys,
+viewport mouse gestures and device metrics. Keep existing methods and their default behavior compatible.
+
+Use one bounded gesture per automation call instead of exposing a button held
+between REPL cells. This keeps pointer feedback and cancellation in the same
+activity scope, at the cost of excluding arbitrary multi-button sequences.
+The renderer and the OS pointer are not input drivers. The host checks the
+current guest and input mode at dispatch and never retries a failed gesture.
 The trusted invocation selects the target; payloads cannot select a session.
 Keep the raw CDP allowlist closed. The host owns bounded emulation commands,
 rollback and cleanup instead of granting general access to Emulation.
@@ -27,17 +33,25 @@ input capabilities. Mutations may request a `waitFor` postcondition. A failed
 postcondition reports `actionDispatched:true`; neither the host nor plugin retries
 the mutation. Conditions run against the same retained target with a deadline.
 
-Visible AI presence follows trusted in-flight browser API calls, not retained
-debugger connectivity. The legacy `agentConnected` field carries this activity
-state without a protocol rename. Host-owned scopes count overlapping operations,
-clear on success/failure/abort and exact-turn cleanup, and prevent late work from
-re-enabling presence. The debugger, page, snapshot handles and viewport remain
-available between calls. Model prose and unrelated tools do not keep the badge
-or page cursor visible.
+Visible AI presence starts with trusted browser work and lasts until its owning
+Agent turn ends, not until the individual API call returns. The legacy
+`agentConnected` field carries this state without a protocol rename. Keep the
+page cursor and badge stable between calls and recoverable script errors. An
+operation guard still expires on every return, error or cancellation: retaining
+presence never retains permission. Exact-turn end/stop clears presence without
+clearing a newer owner; page destruction and host disposal release it as well.
+Calls without a trusted turn id keep call-scoped presence. Debugger connectivity,
+snapshot handles and viewport are independent. A retained REPL, idle debugger
+or ordinary page load alone never creates presence.
 
 Foreground/native-background pointer and keyboard input retain the existing
-admission checks. Background webviews retain synthetic activation and DOM fill;
-they do not gain hover, raw keyboard input, or permission to steal focus.
+admission checks. Electron guest focus can disagree with the embedder's active
+editor. Check host focus for capability reports and input; do not use raw CDP
+as a fallback. In addition to synthetic activation and DOM fill, an eligible
+background webview can receive untrusted coordinate gestures scoped to its DOM.
+This trades native hover, drag defaults and user activation for preserving the
+user's focus. Pin the dispatch route before the first event; never downgrade
+and replay a partial gesture. Dedicated hover and raw keyboard stay gated.
 Fill validates editable controls and uses native value setters with DOM events.
 
 Viewport emulation is per live debugger target, supports CSS dimensions, DPR,

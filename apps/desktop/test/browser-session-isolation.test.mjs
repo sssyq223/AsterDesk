@@ -12,7 +12,7 @@ import * as appearanceColors from '@asterdesk/shared/appearance-colors';
 import * as shared from '@asterdesk/shared';
 
 const nativeRequire = createRequire(import.meta.url);
-function fixture(modules = {}) {
+function fixture(modules = {}, deferGuestReady = false) {
   let id = 0;
   let beforeRequest;
   const opened = [], openedPaths = [], visibility = [];
@@ -59,7 +59,9 @@ function fixture(modules = {}) {
   const createdSurfaces = [];
   const surfaces = { setWindow() {}, create() {
     const wc = new Contents();
-    const surface = { native: { webContents: wc }, webContents: wc, ready: Promise.resolve(wc), get destroyed() { return wc.destroyed; },
+    let releaseReady;
+    const ready = deferGuestReady ? new Promise(resolve => { releaseReady = () => resolve(wc); }) : Promise.resolve(wc);
+    const surface = { native: { webContents: wc }, webContents: wc, ready, releaseReady, get destroyed() { return wc.destroyed; },
       setBounds(bounds) { this.bounds = bounds; }, setVisible(visible) { this.visible = visible; visibility.push([wc.id, visible]); }, destroy() { wc.close(); } };
     createdSurfaces.push(surface);
     return surface;
@@ -98,14 +100,19 @@ const local = 'http://127.0.0.1:5173/';
 const linux = 'https://linux.do/';
 const tab = (session, url) => `session:${session}:plugin:pi.browser/browser${url ? ':' + encodeURIComponent(url) : ''}`;
 
-test('browser presence ends after the call and retains snapshot handles and the connection', async () => {
-  const f=fixture();const a=await agentPage(f,'A',local);const signal=new AbortController().signal;
+test('browser presence spans calls in one turn while snapshot handles and the connection survive cleanup', async () => {
+  const f=fixture();const a=await agentPage(f,'A',local);const controller=new AbortController();const signal=controller.signal;
   const snapshot=await f.host.withActivity({sessionId:'A',turnId:'t1',signal},()=>f.host.snapshot('A'));
-  assert.ok(f.states.some(s=>s.agentConnected===true));
+  const active=f.states.findIndex(s=>s.agentConnected===true);assert.ok(active>=0);
+  assert.equal(f.states.at(-1).agentConnected,true);
+  controller.abort(Error('tool finished'));
+  assert.equal(f.states.at(-1).agentConnected,true);
+  assert.equal(a.debugger.isAttached(),true);
+  await f.host.withActivity({sessionId:'A',turnId:'t1',signal:new AbortController().signal},()=>f.host.click(uidOf(snapshot),'A'));
+  assert.equal(f.states.slice(active).some(s=>s.agentConnected===false),false);
+  f.host.endActivity('A','t1');
   assert.equal(f.states.at(-1).agentConnected,false);
   assert.equal(a.debugger.isAttached(),true);
-  await f.host.withActivity({sessionId:'A',turnId:'t1',signal},()=>f.host.click(uidOf(snapshot),'A'));
-  assert.equal(f.states.at(-1).agentConnected,false);
   assert.equal(a.detaches,0);
 });
 
@@ -159,6 +166,126 @@ test('browser host publishes the selected session and tab on new and adopted sur
   assert.equal(replacement.owner.sessionId, 'A');
   assert.equal(replacement.owner.tabId, tab('A', local));
 });
+
+for (const announce of [false, true]) {
+  test(`repeated chrome selection preserves ${announce ? 'agent' : 'manual'} navigation waiting for guest readiness`, async t => {
+    const f = fixture({}, true);
+    t.after(() => f.host.disposeGuest());
+    const key = tab('A', linux);
+    f.host.setChromeSession('A', key);
+    const loading = f.host.navigate({ url: linux }, announce ? 'A' : undefined, announce);
+    // Drain authorization, leaving only the explicitly deferred guest attachment.
+    await eventually();
+    const surface = f.createdSurfaces[0];
+    assert.ok(surface);
+    assert.equal(surface.webContents.loads, 0);
+    f.host.rememberLocation('A', announce ? linux : local, key);
+    f.host.setChromeSession('A', key); // Adopt the pending agent guest, if any.
+    f.host.setChromeSession('A', key); // Independent open/show notifications repeat selection.
+    await eventually();
+    surface.releaseReady();
+    assert.equal((await loading).url, linux);
+    await eventually();
+    assert.equal(f.pane.getState().url, linux);
+    assert.equal(surface.webContents.loads, 1);
+    assert.equal(f.createdSurfaces.length, 1);
+    assert.deepEqual(f.restoreErrors, []);
+  });
+}
+
+test('repeated chrome selection does not mask a real deferred navigation failure or retry it', async t => {
+  const f = fixture({}, true);
+  t.after(() => f.host.disposeGuest());
+  const key = tab('A');
+  f.host.setChromeSession('A', key);
+  const loading = f.host.navigate({ url: linux }, undefined, false);
+  const rejected = assert.rejects(loading, error => {
+    assert.equal(error.code, 'BROWSER_NAVIGATION_FAILED');
+    assert.match(error.message, /fixture connection failure/);
+    return true;
+  });
+  await eventually();
+  const surface = f.createdSurfaces[0];
+  let attempts = 0;
+  surface.webContents.loadURL = async () => { attempts++; throw new Error('fixture connection failure'); };
+  f.host.setChromeSession('A', key);
+  await eventually();
+  surface.releaseReady();
+  await rejected;
+  assert.equal(attempts, 1);
+  assert.throws(() => f.pane.assertNavigationReady(key), /fixture connection failure/);
+  assert.deepEqual(f.restoreErrors, []);
+});
+
+for (const outcome of ['success', 'failure', 'root-failure']) {
+  test(`a delayed grant refresh preserves navigation ownership after ${outcome}`, async t => {
+    const f = fixture({}, true);
+    t.after(() => f.host.disposeGuest());
+    const key = tab('A');
+    const roots = [{ path: process.env.PI_SCRATCH_DIR }];
+    f.setRoot(async () => roots);
+    f.host.setChromeSession('A', key);
+    const loading = f.host.navigate({ url: linux }, undefined, false);
+    const settled = outcome === 'success' ? loading : assert.rejects(loading, /fixture connection failure/);
+    await eventually();
+    const surface = f.createdSurfaces[0];
+    const originalLoad = surface.webContents.loadURL.bind(surface.webContents);
+    let attempts = 0;
+    surface.webContents.loadURL = async url => {
+      attempts++;
+      if (outcome !== 'success') throw new Error('fixture connection failure');
+      return originalLoad(url);
+    };
+    let releaseRoots, rejectRoots;
+    f.setRoot(() => new Promise((resolve, reject) => { releaseRoots = resolve; rejectRoots = reject; }));
+    f.host.rememberLocation('A', local, key);
+    f.host.setChromeSession('A', key);
+    assert.equal(typeof releaseRoots, 'function', 'retained file grants still require refresh');
+    surface.releaseReady();
+    await settled; // The navigation settles before the independent grant refresh.
+    const failure = outcome === 'success' ? undefined : f.pane.entries.get(key).failedNavigation.error;
+    const rootError = new Error('fixture root refresh failure');
+    if (outcome === 'root-failure') rejectRoots(rootError);
+    else releaseRoots(roots);
+    await eventually();
+    assert.equal(attempts, 1, 'grant refresh must not restore over or retry the owned request');
+    if (outcome === 'success') assert.equal(f.pane.getState().url, linux);
+    else assert.throws(() => f.pane.assertNavigationReady(key), error => error === failure);
+    assert.deepEqual(f.restoreErrors, outcome === 'root-failure' ? [rootError] : []);
+  });
+}
+
+for (const close of [false, true]) {
+  test(`a ${close ? 'closed session' : 'newer request'} still cancels navigation waiting for guest readiness`, async t => {
+    const f = fixture({}, true);
+    t.after(() => f.host.disposeGuest());
+    const key = tab('A');
+    f.host.setChromeSession('A', key);
+    const older = f.host.navigate({ url: local }, undefined, false);
+    const rejected = assert.rejects(older, /superseded|closed/i);
+    await eventually();
+    const surface = f.createdSurfaces[0];
+    let newer;
+    if (close) f.host.disposeSession('A');
+    else {
+      newer = f.host.navigate({ url: linux }, undefined, false);
+      await eventually();
+      f.host.setChromeSession('A', key);
+      await eventually();
+    }
+    surface.releaseReady();
+    await rejected;
+    if (close) {
+      assert.equal(surface.webContents.loads, 0);
+      assert.equal(f.pane.getState(), null);
+    } else {
+      assert.equal((await newer).url, linux);
+      assert.equal(surface.webContents.loads, 1);
+      f.pane.assertNavigationReady(key);
+    }
+    assert.deepEqual(f.restoreErrors, []);
+  });
+}
 
 test('A local page and B Linux DO remain independent across repeated switches', async () => {
   const f = fixture();
@@ -488,7 +615,7 @@ test('visible native browser input does not claim focus from the composer', asyn
 
 test('visible webview beside the composer uses DOM activation and refuses raw keyboard input', async () => {
   const f = fixture(); const a = await agentPage(f, 'A', local);
-  const owner = {isDestroyed:()=>false};
+  const owner = {isDestroyed:()=>false, executeJavaScript:async () => 'background'};
   f.pane.setWindow({isDestroyed:()=>false,isFocused:()=>true,webContents:owner});
   [...f.pane.entries.values()].find(e=>e.view.webContents===a).view.native=null;
   a.hostWebContents=owner; f.pane.setVisible(true);
@@ -506,6 +633,80 @@ test('visible webview beside the composer uses DOM activation and refuses raw ke
     await assert.rejects(f.host.cdpCommand(method,{},'A'),{code:'BROWSER_INPUT_FOCUS_FAILED'});
   }
   assert.ok(!a.calls.some(c=>c.method.startsWith('Input.') || c.method.startsWith('Emulation.')));
+});
+
+async function domPointerFixture() {
+  const f = fixture();
+  const b = await agentPage(f, 'B', linux);
+  const a = await agentPage(f, 'A', local);
+  const guest = { tagName: 'WEBVIEW', dataset: {}, getWebContentsId: () => a.id };
+  const document = { activeElement: { tagName: 'INPUT' }, querySelectorAll: () => [guest] };
+  const owner = { isDestroyed: () => false, executeJavaScript: async code => vm.runInNewContext(code, { document }) };
+  f.pane.setWindow({isDestroyed:()=>false,isFocused:()=>true,webContents:owner});
+  f.pane.setVisible(true);
+  f.createdSurfaces.find(v => v.webContents === a).native = null;
+  a.hostWebContents = owner;
+  a.isFocused = () => true; // Electron reports focus while the host composer owns it.
+  const original = a.debugger.sendCommand;
+  a.debugger.sendCommand = async (method, params) => {
+    const result = await original(method, params);
+    if (method === 'Page.getLayoutMetrics') return { cssVisualViewport: {clientWidth: 720, clientHeight: 480} };
+    return result;
+  };
+  const click = () => f.host.automation({action:'mouse', gesture:'click', x:150, y:130}, 'A');
+  const caps = () => f.host.automation({action:'capabilities'}, 'A');
+  return { f, a, b, guest, document, owner, click, caps };
+}
+
+test('host composer overrides guest focus for both capabilities and coordinate input', async () => {
+  const { f, a, b, guest, click, caps } = await domPointerFixture();
+  assert.equal(f.pane.isInputTarget(a.id), true);
+  for (const c of [await caps(), (await f.host.snapshot('A')).capabilities]) {
+    assert.equal(c.inputMode, 'synthetic-background');
+    assert.equal(c.syntheticPointer, true);
+    assert.equal(c.pointer, false); assert.equal(c.keyboard, false);
+  }
+  assert.equal((await click()).trusted, false);
+  await assert.rejects(f.host.cdpCommand('Input.insertText', {text:'no'}, 'A'), {code:'BROWSER_INPUT_FOCUS_FAILED'});
+  await assert.rejects(f.host.cdpCommand('Page.bringToFront', {}, 'A'), {code:'BROWSER_INPUT_FOCUS_FAILED'});
+  f.host.setChromeSession('B', tab('B', linux));
+  guest.dataset = {inputBlocked:'true', backgroundGuest:'true'};
+  assert.equal((await click()).mode, 'synthetic-background');
+  assert.ok(a.calls.some(c => c.method === 'Runtime.evaluate' && c.params.expression.includes('elementFromPoint')));
+  assert.ok(!a.calls.some(c => c.method.startsWith('Input.') || c.method.startsWith('Emulation.') || c.method === 'Page.bringToFront'));
+  assert.equal(a.focuses + b.focuses, 0);
+  assert.ok(!b.calls.some(c => c.method === 'Runtime.evaluate' || c.method.startsWith('Input.')));
+});
+
+test('visible blocked, unverifiable and revoked webviews never receive fallback input', async () => {
+  const { a, guest, owner, click, caps } = await domPointerFixture();
+  guest.dataset.inputBlocked = 'true';
+  assert.equal((await caps()).inputMode, 'unavailable');
+  await assert.rejects(click(), {code:'BROWSER_INPUT_FOCUS_FAILED'});
+  owner.executeJavaScript = async () => { throw Error('renderer unavailable'); };
+  await assert.rejects(click(), {code:'BROWSER_INPUT_FOCUS_FAILED'});
+  owner.executeJavaScript = async () => { a.hostWebContents = null; return 'background'; };
+  await assert.rejects(click());
+  assert.ok(!a.calls.some(c => c.method === 'Runtime.evaluate' || c.method.startsWith('Input.')));
+  assert.equal(a.focuses, 0);
+});
+
+test('user-focused webview gets clean native click parameters and never downgrades mid-gesture', async () => {
+  const { a, guest, document, click, caps } = await domPointerFixture();
+  document.activeElement = guest;
+  assert.equal((await caps()).inputMode, 'foreground');
+  assert.equal((await click()).trusted, true);
+  const raw = a.calls.filter(c => c.method === 'Input.dispatchMouseEvent');
+  assert.deepEqual(raw.map(c => c.params.type), ['mouseMoved','mousePressed','mouseReleased']);
+  assert.equal(raw[2].params.clickCount, 1);
+  assert.ok(!('click' in raw[2].params));
+  const original = a.debugger.sendCommand;
+  a.debugger.sendCommand = async (method, params) => {
+    if (method === 'Input.dispatchMouseEvent') document.activeElement = null;
+    return original(method, params);
+  };
+  await assert.rejects(click(), {code:'BROWSER_INPUT_FOCUS_FAILED'});
+  assert.ok(!a.calls.some(c => c.method === 'Runtime.evaluate'));
 });
 
 test('foreground browser input uses existing user focus and stops when that focus moves', async () => {
@@ -1021,6 +1222,105 @@ test('moving a session revokes its current browser guest and stale file authoriz
 });
 
 
+async function manualPage(f, session, url) {
+  const key = tab(session, url);
+  f.host.setChromeSession(session, key);
+  await f.host.navigate({ url }, undefined, false);
+  return { key, wc: f.pane.getWebContents() };
+}
+
+test('manual two-page list/select path merges metadata with live state without navigation or visible selection', async () => {
+  const f = fixture();
+  const a = await manualPage(f, 'A', local);
+  const b = await manualPage(f, 'A', linux);
+  const foreign = await manualPage(f, 'B', local);
+  const unloaded = tab('A', 'https://unloaded.example/');
+  f.host.setTabDirectory('A', [a, b].map(({key}) => ({tabId:key,title:'cached',url:'https://stale.example/'})).concat({tabId:unloaded,title:'Unloaded',url:'https://unloaded.example/'}));
+  const tabs = f.host.listTabs('A');
+  assert.deepEqual(tabs.map(t=>[t.tabId,t.url,t.available,t.selected]), [[a.key,local,true,false],[b.key,linux,true,false],[unloaded,'https://unloaded.example/',false,false]]);
+  assert.equal(tabs.some(t=>t.tabId===foreign.key),false);
+  assert.throws(()=>f.host.listTabs(),/calling session/);
+  assert.throws(()=>f.host.selectTab(a.key,'B'),/calling session|not available/);
+  assert.throws(()=>f.host.selectTab(unloaded,'A'),/not available/);
+  assert.throws(()=>f.host.setTabDirectory('A',[{tabId:foreign.key,title:'forged',url:local}]),/session-owned/);
+  await assert.rejects(f.host.snapshot('A'),/listTabs and selectTab/);
+  assert.equal(f.host.selectTab(a.key,'A').url,local);
+  assert.equal((await f.host.snapshot('A')).url,local);
+  assert.equal(f.host.listTabs('A').find(t=>t.selected).tabId,a.key);
+  assert.equal(f.pane.getWebContents(),foreign.wc,'selectTab does not change visible session');
+  f.host.setChromeSession('A',b.key);
+  assert.equal((await f.host.snapshot('A')).url,local,'manual visible switch does not retarget automation');
+  assert.equal(f.host.listTabs('A').find(t=>t.active).tabId,b.key);
+  assert.equal(a.wc.loads,1);assert.equal(b.wc.loads,1);assert.equal(f.announcements.length,0);
+  f.host.disposeTab(a.key);
+  await assert.rejects(f.host.snapshot('A'),/not available/);
+  assert.equal(f.host.selectTab(b.key,'A').url,linux);
+  f.host.disposeGuest();
+});
+
+test('sole available page auto-binds once; close and same-ID recreation require explicit reselection', async () => {
+  const f=fixture();const a=await manualPage(f,'A',local);
+  f.host.setTabDirectory('A',[{tabId:tab('A',linux),title:'not loaded',url:linux}]);
+  assert.equal((await f.host.snapshot('A')).url,local);
+  f.host.disposeTab(a.key);
+  const replacement=await manualPage(f,'A',local);
+  assert.notEqual(replacement.wc,a.wc);
+  await assert.rejects(f.host.snapshot('A'),/not available/);
+  f.host.selectTab(a.key,'A');assert.equal((await f.host.snapshot('A')).url,local);
+  f.host.disposeGuest();
+});
+
+test('LRU eviction keeps unloaded directory entries and never silently replaces the selected guest', async () => {
+  const f=fixture();const a=await manualPage(f,'A',local);f.host.selectTab(a.key,'A');
+  const meta=[{tabId:a.key,title:'First',url:local}];
+  for(let i=0;i<8;i++){const url=linux+'page/'+i;const page=await manualPage(f,'A',url);meta.push({tabId:page.key,title:String(i),url});}
+  f.host.setTabDirectory('A',meta);
+  assert.equal(f.pane.entries.size,8);assert.equal(a.wc.destroyed,true);
+  assert.equal(f.host.listTabs('A').find(t=>t.tabId===a.key).available,false);
+  await assert.rejects(f.host.snapshot('A'),/not available/);
+  assert.throws(()=>f.host.selectTab(a.key,'A'),/not available/);
+  const last=f.host.listTabs('A').findLast(t=>t.available);f.host.selectTab(last.tabId,'A');
+  assert.equal((await f.host.snapshot('A')).url,last.url);f.host.disposeGuest();
+});
+
+test('same-session selection retains per-guest uid isolation and rejects stale cross-tab handles', async () => {
+  const f=fixture();const a=await manualPage(f,'A',local);const b=await manualPage(f,'A',linux);
+  f.host.selectTab(a.key,'A');const sa=await f.host.snapshot('A');
+  f.host.selectTab(b.key,'A');const sb=await f.host.snapshot('A');
+  assert.notEqual(uidOf(sa),uidOf(sb));
+  await assert.rejects(f.host.fill(uidOf(sa),'foreign','A'),/unknown or stale uid/);
+  await f.host.fill(uidOf(sb),'own','A');
+  f.host.selectTab(a.key,'A');await f.host.fill(uidOf(sa),'retained','A');
+  assert.equal(a.wc.loads,1);assert.equal(b.wc.loads,1);f.host.disposeGuest();
+});
+
+test('in-flight snapshot keeps the captured guest favicon when another call selects a different page', async () => {
+  const f=fixture();const a=await manualPage(f,'A',local);const b=await manualPage(f,'A',linux);
+  f.pane.entries.get(a.key).favicon='data:image/png;base64,A';f.pane.entries.get(b.key).favicon='data:image/png;base64,B';
+  f.host.selectTab(a.key,'A');const original=a.wc.debugger.sendCommand;let release;
+  a.wc.debugger.sendCommand=async(method,params)=>{if(method==='Accessibility.getFullAXTree')await new Promise(resolve=>{release=resolve;});return original(method,params);};
+  const pending=f.host.snapshot('A');while(!release)await new Promise(resolve=>setImmediate(resolve));
+  f.host.selectTab(b.key,'A');release();const result=await pending;
+  assert.equal(result.url,local);assert.equal(result.favicon,'data:image/png;base64,A');
+  assert.equal(f.host.getState('A').url,linux);f.host.disposeGuest();
+});
+
+test('one trusted invocation pins operation, follow-up state and automation across concurrent selection', async () => {
+  const f=fixture();const a=await manualPage(f,'A',local);const b=await manualPage(f,'A',linux);
+  f.host.selectTab(a.key,'A');const context={sessionId:'A',turnId:'race',signal:new AbortController().signal};
+  const original=a.wc.debugger.sendCommand;let release;
+  a.wc.debugger.sendCommand=async(method,params)=>{if(method==='Runtime.evaluate'&&params.expression==='pending')return new Promise(resolve=>{release=resolve;});return original(method,params);};
+  const pending=f.host.withActivity(context,()=>f.host.evaluate('pending','A'));
+  while(!release)await new Promise(resolve=>setImmediate(resolve));
+  f.host.selectTab(b.key,'A');release({result:{value:'done'}});assert.equal(await pending,'done');
+  assert.equal((await f.host.withActivity(context,async()=>f.host.getState('A'))).url,local);
+  await f.host.withActivity(context,()=>f.host.automation({action:'capabilities'},'A'));
+  assert.equal(f.host.getState('A').url,linux);
+  f.host.disposeTab(a.key);
+  await assert.rejects(f.host.withActivity(context,async()=>f.host.getState('A')),/not available/);
+  assert.equal(f.host.getState('A').url,linux);f.host.disposeGuest();
+});
+
 test('visible chrome mute is tab scoped and stale owners are refused', async () => {
   const f = fixture();
   const a = await agentPage(f, 'A', local);
@@ -1071,4 +1371,23 @@ test('mute survives guest replacement but tab and session disposal clear it', as
   await f.host.navigate({ url: local }, undefined, false);
   assert.equal(f.pane.getState().audioMuted, false);
   f.pane.dispose();
+});
+
+test('closing a page, session or host releases retained turn presence without revival', async () => {
+ for(const dispose of ['tab','session','host']) {
+  const f=fixture();const a=await agentPage(f,'A',local);const context={sessionId:'A',turnId:'t1',signal:new AbortController().signal};
+  await f.host.withActivity(context,()=>f.host.snapshot('A'));
+  assert.equal(f.states.at(-1).agentConnected,true);
+  if(dispose==='tab') f.host.disposeTab(tab('A',local));
+  else if(dispose==='session') f.host.disposeSession('A');
+  else f.host.disposeGuest();
+  assert.equal(a.isDestroyed(),true);
+  const afterClose=f.states.length;f.host.endActivity('A','t1');
+  assert.equal(f.states.slice(afterClose).some(state=>state.agentConnected===true),false);
+  const replacement=await agentPage(f,'A',local);
+  await f.host.withActivity({...context,turnId:'t2'},()=>f.host.snapshot('A'));
+  assert.notEqual(replacement.id,a.id);assert.equal(f.states.at(-1).agentConnected,true);
+  f.host.endActivity('A','t1');assert.equal(f.states.at(-1).agentConnected,true);
+  f.host.endActivity('A','t2');assert.equal(f.states.at(-1).agentConnected,false);
+ }
 });

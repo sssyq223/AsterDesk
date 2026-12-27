@@ -104,7 +104,14 @@ async function runtimeFixture(options: {
     };
   }
   fixtures.push(async () => { await runtime.abort(); await runtime.dispose(); });
-  const start = () => runtime.prompt("Delegate this work", undefined, options.resume ? "resume-turn" : "turn");
+  const start = async () => {
+    const result = await runtime.prompt("Delegate this work", undefined, options.resume ? "resume-turn" : "turn");
+    // Background delegates outlive a naturally ended parent turn.
+    await vi.waitFor(() => {
+      for (const record of internal.delegations.values()) expect(record.status).not.toBe("running");
+    });
+    return result;
+  };
   return { runtime, internal, events, requests, summaries, call, stored, start, reads: () => reads, parentRequests: () => parentRequests };
 }
 

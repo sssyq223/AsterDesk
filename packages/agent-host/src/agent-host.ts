@@ -404,8 +404,11 @@ export class AgentHost {
       }
       case "tool_permission_request": {
         const turn = turnId ? state.turns.get(turnId) : undefined;
-        if (turn) turn.status = "waiting_approval";
-        state.status = "waiting_permission";
+        const child = Boolean(event.request.parentToolCallId || envelope.parentToolCallId);
+        if (!child) {
+          if (turn) turn.status = "waiting_approval";
+          state.status = "waiting_permission";
+        }
         const approval = this.approvals.fromToolPermission(event.request, {
           turnId: turn?.id ?? turnId ?? "",
           revision: state.revision + 1,
@@ -1126,7 +1129,7 @@ export class AgentHost {
     state.status = "idle";
     state.lastTurnStatus = outcome.status === "completed" || outcome.status === "failed" ||
       outcome.status === "canceled" || outcome.status === "interrupted" ? outcome.status : undefined;
-    for (const closed of this.approvals.cancelForSession(state.id, state.revision + 1)) {
+    for (const closed of this.approvals.cancelRootApprovals(state.id, state.revision + 1)) {
       this.emit(state, "approval.resolved", closed, outcome.meta);
     }
     for (const [inputId] of state.pendingInputs) {
@@ -1309,10 +1312,12 @@ export class AgentHost {
 
   private afterApproval(state: SessionState, turnId: string | undefined): void {
     const turn = turnId ? state.turns.get(turnId) : undefined;
-    if (turn && turn.status === "waiting_approval" && this.approvals.list(state.id).length === 0) {
+    const rootApprovals = this.approvals.list(state.id)
+      .filter((approval) => !approval.parentToolCallId).length;
+    if (turn && turn.status === "waiting_approval" && rootApprovals === 0) {
       turn.status = "running";
     }
-    if (state.status === "waiting_permission" && this.approvals.list(state.id).length === 0) {
+    if (state.status === "waiting_permission" && rootApprovals === 0) {
       state.status = state.activeTurnId ? "running" : "idle";
     }
   }

@@ -30,6 +30,12 @@ function integer(value: unknown, fallback: number, min: number, max: number, nam
   }
   return value;
 }
+function mouseNumber(value: unknown, name: string, min = 0, max = Number.MAX_SAFE_INTEGER): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max) {
+    throw browserError("INVALID_ARGUMENT", name + " is outside the allowed range");
+  }
+  return value;
+}
 function optionalText(value: unknown, name: string): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "string" || !value.trim() || value.length > 4096) throw browserError("INVALID_ARGUMENT", `${name} must be non-empty text (up to 4096 characters)`);
@@ -46,6 +52,22 @@ export function parseBrowserAutomation(input: unknown) {
   const args = object(input);
   switch (args.action) {
     case "capabilities": return { action: "capabilities" as const };
+    case "mouse": {
+      const point = { action: "mouse" as const, x: mouseNumber(args.x, "x"), y: mouseNumber(args.y, "y") };
+      const gesture = args.gesture;
+      if (gesture === "move" || gesture === "click") return { ...point, gesture } as const;
+      if (gesture === "drag") return {
+        ...point, gesture, toX: mouseNumber(args.toX, "toX"), toY: mouseNumber(args.toY, "toY"),
+        steps: integer(args.steps, 8, 1, 32, "steps"),
+      } as const;
+      if (gesture === "scroll") {
+        const deltaX = mouseNumber(args.deltaX === undefined ? 0 : args.deltaX, "deltaX", -10000, 10000);
+        const deltaY = mouseNumber(args.deltaY, "deltaY", -10000, 10000);
+        if (!deltaX && !deltaY) throw browserError("INVALID_ARGUMENT", "Expected a nonzero wheel delta");
+        return { ...point, gesture, deltaX, deltaY } as const;
+      }
+      throw browserError("INVALID_ARGUMENT", "Expected a move, click, drag or scroll gesture");
+    }
     case "hover": {
       const uid = optionalText(args.uid, "uid");
       if (!uid) throw browserError("INVALID_ARGUMENT", "hover requires uid");
@@ -80,9 +102,12 @@ export type BrowserAutomation = ReturnType<typeof parseBrowserAutomation>;
 type Viewport = Extract<BrowserAutomation, { action: "viewport"; reset: false }>;
 export interface BrowserAutomationDriver {
   attached(wc: WebContents): boolean;
-  capabilities(wc: WebContents): { inputMode: string; pointer: boolean; keyboard: boolean; syntheticClick: boolean };
+  capabilities(wc: WebContents): Promise<{
+    inputMode: string; pointer: boolean; keyboard: boolean; syntheticClick: boolean; syntheticPointer: boolean;
+  }>;
   send(wc: WebContents, method: string, params: Record<string, unknown>): Promise<unknown>;
   hover(wc: WebContents, uid: string): Promise<unknown>;
+  mouse(wc: WebContents, input: Extract<BrowserAutomation, { action: "mouse" }>, check: () => void): Promise<unknown>;
 }
 
 /** Per-debugger state; never changes the host window's bounds, focus or UA. */
@@ -105,11 +130,15 @@ export class BrowserAutomationController {
       if (wc.isDestroyed() || !driver.attached(wc) || generation !== this.generation) throw browserError("UNAVAILABLE", "Browser automation target was closed or detached");
     };
     check();
-    if (input.action === "capabilities") return {
-      ...driver.capabilities(wc), viewport: this.viewport, viewportKnown: this.viewportKnown, viewportEmulation: true,
-      userAgentEmulation: false, waitConditions: ["selector", "text", "url"],
-      keys: Object.keys(KEYS),
-    };
+    if (input.action === "capabilities") {
+      const capabilities = await driver.capabilities(wc);
+      check();
+      return {
+        ...capabilities, viewport: this.viewport, viewportKnown: this.viewportKnown, viewportEmulation: true,
+        userAgentEmulation: false, waitConditions: ["selector", "text", "url"], keys: Object.keys(KEYS),
+      };
+    }
+    if (input.action === "mouse") return driver.mouse(wc, input, check);
     if (input.action === "hover") return driver.hover(wc, input.uid);
     if (input.action === "press") {
       const { text, ...key } = KEYS[input.key];

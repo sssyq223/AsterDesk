@@ -6,6 +6,8 @@
  */
 
 const ACTIONS = [
+  "tabs",
+  "selectTab",
   "navigate",
   "snapshot",
   "screenshot",
@@ -16,17 +18,19 @@ const ACTIONS = [
   "cdp",
   "capabilities",
   "wait",
+  "mouse",
   "hover",
   "press",
   "viewport",
 ];
 
 // Read-only actions that stay available in Plan and Goal modes (ADR 0211).
+// tabs lists session-local pages; selectTab binds an existing page without navigation.
 // navigate visits a URL/path; snapshot reads the accessibility tree;
 // screenshot captures the visible page; console returns existing console
 // messages. The mutating actions (click/fill/evaluate/cdp) remain
 // Agent-only.
-const PLAN_SAFE_ACTIONS = ["navigate", "snapshot", "screenshot", "console"];
+const PLAN_SAFE_ACTIONS = ["tabs", "selectTab", "navigate", "snapshot", "screenshot", "console"];
 
 // Every browser action runs against the host-owned guest page. Carry its
 // current title/URL with the result so the transcript can say which page was
@@ -63,7 +67,7 @@ export async function onLoad() {
   await pi.agent.registerTool({
     name: "Browser",
     description:
-      "Built-in browser: open URLs, search web, read pages, click/fill. First choice for web tasks (avoid shell scraping). Control this conversation's browser tab. Start with navigate (or snapshot if already on a page); use its current uids for click/fill/hover and capabilities to check input support. Click and fill return a fresh accessibility snapshot by default. Add waitFor to verify an expected selector, visible text or exact URL in the same call; actionDispatched means the action happened even if verification failed: inspect before retrying. Use wait for delayed page changes, press for supported keys (current page focus; fill does not focus), viewport for precise dimensions/DPR/mobile/touch or reset:true to restore panel size. Viewport does not change the user agent. Background webview supports synthetic click/fill but no hover, key events or raw Input; do not retry those or bringToFront after a capability error. Native background input preserves foreground focus. Session targets stay independent of the visible panel. Use evaluate/allowlisted cdp only when dedicated actions do not suffice; screenshot and console are available. Use BrowserPreview for workspace HTML live reload. Include a short title in the user's language describing the intended step, without private input or unverified success claims.",
+      "Built-in browser. For multi-step tasks, loops, retained state or coordinate mouse, use ToolSearch to activate BrowserREPL if available (tab.mouse). Use Browser for single-step search, open, read, screenshot or click/fill (avoid shell scraping). Do not use evaluate, DOM mutations or app-internal JS hooks to substitute for click, fill or mouse actions on an interactive page; use the real UI action, and in BrowserREPL pack steps and polling into a loop. Control only this tool invocation's conversation browser tabs. For an already-open page, start with tabs, identify the intended available tab by title and URL, then selectTab with its exact tabId; ask the user if ambiguous. Once selected, keep that target; do not automatically navigate or reload an already-open page, reselect another tab, or use an external fallback if it becomes unavailable. Use navigate only when the task calls for opening a URL, not for binding an existing page; use its current uids for click/fill/hover and capabilities to check input support. Click and fill return a fresh accessibility snapshot by default. Add waitFor to verify an expected selector, visible text or exact URL in the same call; actionDispatched means the action happened even if verification failed: inspect before retrying. Use wait for delayed page changes, press for supported keys (current page focus; fill does not focus), viewport for precise dimensions/DPR/mobile/touch or reset:true to restore panel size. Viewport does not change the user agent. Use mouse for viewport CSS coordinates. Check pointer (native) or syntheticPointer (untrusted DOM gestures, trusted:false); verify the page result. Background webview supports synthetic click/fill but no dedicated hover, key events or raw Input; do not retry those or bringToFront after a capability error. Native background input preserves foreground focus. Session targets stay independent of the visible panel. Use evaluate/allowlisted cdp only when dedicated actions do not suffice; screenshot and console are available. Use BrowserPreview for workspace HTML live reload. A manually opened page can be selected through tabs/selectTab without a toolbar button. Never switch to Playwright, Edge or desktop tools for a built-in browser request; if no matching available tab exists, report that and ask the user rather than changing targets. For canvas or coordinate input, use mouse with viewport CSS pixels: move, click, drag or wheel. Include a short title in the user's language describing the intended step, without private input or unverified success claims.",
     risk: "medium",
     planSafeActions: PLAN_SAFE_ACTIONS,
     schema: {
@@ -79,6 +83,7 @@ export async function onLoad() {
           maxLength: 120,
           description: "Short user-facing purpose of this step, in the user's language (for example: Open the account menu). Plain text; no code, URLs, secrets or unverified success claims. Display metadata only; it does not change the action.",
         },
+        tabId: { type: "string", minLength: 1, pattern: "^\\S(?:[\\s\\S]*\\S)?$", description: "Exact opaque tabId returned by tabs, only for selectTab. Selects an available page in the calling conversation without navigation or reload." },
         url: { type: "string", description: "http(s) URL for navigate; exact expected URL for wait." },
         path: {
           type: "string",
@@ -94,6 +99,14 @@ export async function onLoad() {
           description: "JavaScript for action=evaluate.",
         },
         method: { type: "string", description: "Allowlisted CDP method for action=cdp." },
+        gesture: { type: "string", enum: ["move", "click", "drag", "scroll"], description: "For mouse: viewport CSS pixels. Left button. Prefer snapshot UIDs when available." },
+        x: { type: "number", minimum: 0 },
+        y: { type: "number", minimum: 0 },
+        toX: { type: "number", minimum: 0 },
+        toY: { type: "number", minimum: 0 },
+        steps: { type: "integer", minimum: 1, maximum: 32, description: "Drag interpolation steps (default 8)." },
+        deltaX: { type: "number", minimum: -10000, maximum: 10000 },
+        deltaY: { type: "number", minimum: -10000, maximum: 10000, description: "Wheel pixels; positive scrolls down." },
         params: {
           type: "object",
           description: "CDP parameters for action=cdp.",
@@ -133,7 +146,18 @@ export async function onLoad() {
     },
     execute: async (args) => {
       const action = String(args?.action ?? "").trim();
+      if (action === "selectTab") {
+        if (typeof args?.tabId !== "string" || !args.tabId || args.tabId.trim() !== args.tabId) {
+          throw new Error("selectTab requires an exact non-empty tabId from tabs.");
+        }
+      } else if (args && Object.prototype.hasOwnProperty.call(args, "tabId")) {
+        throw new Error("tabId is only allowed for selectTab.");
+      }
       switch (action) {
+        case "tabs":
+          return { ok: true, action, tabs: await pi.browser.listTabs() };
+        case "selectTab":
+          return withPage({ ok: true, action, state: await pi.browser.selectTab(args.tabId) });
         case "navigate": {
           // Reuse the agent's browsing tab by default; `newTab` keeps the
           // current page on screen when that page still matters.
@@ -162,6 +186,7 @@ export async function onLoad() {
           });
         }
         case "capabilities":
+        case "mouse":
         case "viewport":
         case "wait":
           return withPage({ ok: true, action, result: await pi.browser.automation({ ...args, action }) });

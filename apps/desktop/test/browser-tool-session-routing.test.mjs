@@ -25,6 +25,18 @@ function compile(source) {
 
 // Execute the actual host API handlers and actual service wiring, rather than a
 // duplicated forwarding implementation or a regex assertion on source text.
+test('Browser discovery preview routes multi-step work to BrowserREPL without replacing single actions', async () => {
+  const defs=[];
+  const source=readFileSync(new URL('../resources/plugins/pi.browser/main.js',import.meta.url),'utf8');
+  const load=new Function('pi',source.replaceAll('export async function','async function')+';return onLoad;');
+  await load({agent:{registerTool:def=>defs.push(def)}})();
+  const description=defs.find(def=>def.name==='Browser').description;
+  assert.match(description.slice(0,180),/ToolSearch/);
+  assert.match(description.slice(0,180),/BrowserREPL/);
+  assert.match(description,/single-step/);
+  assert.match(description,/tab\.mouse/);
+});
+
 test('every browser handler forwards trusted async tool context through production service wiring', async () => {
   const runtime = parse('electron/main/plugin-runtime.ts');
   const cls = runtime.statements.find(n => ts.isClassDeclaration(n) && n.name?.text === 'PluginRuntime');
@@ -44,6 +56,8 @@ test('every browser handler forwards trusted async tool context through producti
   const api = bridge.browserApi({ manifest: { id: 'pi.browser' } });
   const actions = [
     ['navigate', { url: 'https://example.com', sessionId: 'forged' }, 'navigate', 1],
+    ['listTabs', { sessionId: 'forged' }, 'listTabs', 0],
+    ['selectTab', 'opaque-tab-id', 'selectTab', 1],
     ['snapshot', { sessionId: 'forged' }, 'snapshot', 0],
     ['screenshot', { fullPage: true, sessionId: 'forged' }, 'screenshot', 1],
     ['click', { uid: 'e1', sessionId: 'forged' }, 'click', 1],
@@ -68,12 +82,17 @@ test('every browser handler forwards trusted async tool context through producti
     }
   })));
   await assert.rejects(context.run({ sessionId: ' ' }, () => api.snapshot()), /calling session/);
+  await assert.rejects(api.listTabs(), /calling session/);
+  await assert.rejects(api.selectTab('tab'), /calling session/);
+  await assert.rejects(context.run({sessionId:'A'},()=>api.selectTab({tabId:'tab',sessionId:'B'})), {code:'INVALID_ARGUMENT'});
   const before = calls.length;
   api.action('back');
   assert.equal(calls[before].args[1], undefined, 'manual UI chrome retains its visible path outside tool context');
   const deniedBefore = calls.length;
   bridge.assertPermission = () => { throw Object.assign(Error('permission denied'), {code:'PERMISSION_DENIED'}); };
   await assert.rejects(context.run({sessionId:'A'}, () => api.automation({action:'capabilities'})), {code:'PERMISSION_DENIED'});
+  await assert.rejects(context.run({sessionId:'A'}, () => api.listTabs()), {code:'PERMISSION_DENIED'});
+  await assert.rejects(context.run({sessionId:'A'}, () => api.selectTab('tab')), {code:'PERMISSION_DENIED'});
   assert.equal(calls.length, deniedBefore);
 });
 
@@ -84,6 +103,11 @@ test('child process browser API forwards the structured automation request uncha
   const request={action:'wait',selector:'#result',text:'Done',timeoutMs:5000};
   assert.deepEqual(await api.automation(request),{matched:true});
   assert.deepEqual(calls,[{method:'browser.automation',args:[request]}]);
+  await api.listTabs({sessionId:'forged'});await api.selectTab('opaque-tab-id');
+  assert.deepEqual(calls.slice(1),[{method:'browser.listTabs',args:undefined},{method:'browser.selectTab',args:['opaque-tab-id']}]);
+  const source=readFileSync('electron/main/plugin-runtime.ts','utf8');
+  const allowlist=source.slice(source.indexOf('const HOST_API_ALLOWLIST'),source.indexOf('const HOST_API_ALLOWLIST')+5500);
+  assert.match(allowlist,/"browser.listTabs"/);assert.match(allowlist,/"browser.selectTab"/);
 });
 
 test('file root lookup grants only the confirmed session scratch and its bound project folders', async () => {

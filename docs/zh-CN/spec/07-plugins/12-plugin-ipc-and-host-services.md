@@ -19,6 +19,35 @@ Detached panels, hidden views, child frames, background plugin calls and stale
 targets fail closed. Failure leaves audio unchanged and shows a localized status.
 The existing automation API and permission model remain unchanged.
 
+### Conversation browser tab selection (2026-12-27)
+
+Browser and BrowserREPL can list the calling conversation's browser tabs and
+select a loaded target by stable tabId. No toolbar handoff is required.
+The additive browser.cdp SDK methods are listTabs() and selectTab(tabId).
+List results include tabId, title, url, active, selected and available. Listing
+never creates or navigates a page. Active describes presentation; selected is
+the independent Agent target and does not follow user tab switches.
+
+The first-party renderer supplies its session tab directory through the existing
+view context. Main validates session-scoped identifiers and overlays live guest
+state. Restored, unloaded and evicted entries remain discoverable but are not
+silently loaded by selection. Main keeps the existing live guest cache limit.
+Plugins cannot supply an alternative session identity: existing browser.cdp
+permission and trusted tool invocation session routing apply to both methods.
+
+A single available candidate can be adopted without a separate selection step.
+Multiple candidates require explicit selection; ambiguous title/URL matches
+require clarification. Selection neither activates the UI nor reloads the guest,
+and preserves its DOM, input and document identity. Closed or evicted targets
+fail rather than falling through to another page. In-flight results describe
+the guest captured by the operation, even if the selection changes meanwhile.
+Browser UID ownership remains guest-scoped. Built-in-page requests must not
+navigate an existing page just to bind it or fall back to external automation.
+
+The private pi.browser.setAgentAccess/getAgentAccess chrome operations and
+handoff UI are removed. No persistence, default native-input backend or new
+permission is introduced.
+
 ## 1. 目标
 
 完成与插件相关的主机服务和 UI IPC，以便实现不依赖于临时约定。

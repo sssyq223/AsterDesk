@@ -171,11 +171,16 @@ export function registerPluginIpc({
     );
     // Settings reads may outlive a reload. Only publish validated slots from
     // the current live manifest, never from the persisted registry row.
-    const entries = pluginsWithSettings.map((plugin) => {
+    const entries = pluginsWithSettings.map(({ sessionCollaborationSidebar: _stale, ...plugin }) => {
       const loaded = plugin.enabled && plugin.status === "ready" ? plugins.getLoaded(plugin.id) : undefined;
       const uiSlots = loaded?.ready && !loaded.disposing ? loaded.manifest.contributes?.uiSlots : undefined;
       const hasContextCards = loaded?.ready && !loaded.disposing && loaded.child &&
         loaded.permissions.has("ui.contextCards") && loaded.manifest.contributes?.contextCards?.length;
+      // Grouping grants no session access. Respect a revoked collaboration grant
+      // for an orchestrator without requiring desktop control for display-only plugins.
+      const sidebar = loaded?.ready && !loaded.disposing &&
+        loaded.manifest.contributes?.sessionCollaborationSidebar === true &&
+        (!loaded.manifest.permissions?.includes("desktop.control") || loaded.permissions.has("desktop.control"));
       const staleScope = scopeAtStart !== scopeRevision || revision < latestScopeList;
       const scope = staleScope ? pluginScopes.get(plugin.id) ?? plugin.scope : plugin.scope;
       const composerTransforms = loaded?.manifest.contributes?.composerTransforms?.length
@@ -193,6 +198,7 @@ export function registerPluginIpc({
         uiSlots,
         composerTransforms,
         hasContextCards: hasContextCards ? true : undefined,
+        ...(sidebar ? { sessionCollaborationSidebar: true as const } : {}),
         launcherTriggers,
       };
     });

@@ -1,3 +1,5 @@
+import type { BrowserState, BrowserTabInfo } from "./browser.js";
+export type { BrowserState, BrowserTabInfo } from "./browser.js";
 import { isValidBusTopic, isValidBusTopicPattern } from "./bus-topics.js";
 import {
   validateComposerTransforms,
@@ -176,6 +178,8 @@ export type PluginManifest = {
      * `true` requires an explicit `agent.modelContext` grant.
      */
     modelContext?: boolean;
+    /** Request native worker grouping without receiving session data or permissions. */
+    sessionCollaborationSidebar?: true;
   };
   permissions?: string[];
   /**
@@ -1409,10 +1413,17 @@ export type PluginHostApi = {
     openExternal: (url: string) => Promise<void>;
   };
   browser: {
+    /** List only the trusted calling conversation's tabs, including unloaded metadata. Requires browser.cdp. */
+    listTabs: () => Promise<BrowserTabInfo[]>;
+    /** Bind an existing live tab without navigation, reload or changing the visible tab. */
+    selectTab: (tabId: string) => Promise<BrowserState>;
     /** Session-owned bounded interactions; raw CDP permission/focus rules still apply. */
     automation: (input:
       | { action: "capabilities" }
       | { action: "hover"; uid: string }
+      | { action: "mouse"; gesture: "move" | "click"; x: number; y: number }
+      | { action: "mouse"; gesture: "drag"; x: number; y: number; toX: number; toY: number; steps?: number }
+      | { action: "mouse"; gesture: "scroll"; x: number; y: number; deltaY: number; deltaX?: number }
       | { action: "press"; key: "Enter" | "Tab" | "Escape" | "Backspace" | "Delete" | "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "Home" | "End" | "Space"; shift?: boolean }
       | { action: "wait"; selector?: string; text?: string; url?: string; state?: "visible" | "hidden"; timeoutMs?: number }
       | { action: "viewport"; width: number; height: number; deviceScaleFactor?: number; mobile?: boolean; touch?: boolean }
@@ -1772,6 +1783,9 @@ export function validateContributions(
     return "manifest.contributes must be an object";
   }
 
+  if (contributes.sessionCollaborationSidebar !== undefined && contributes.sessionCollaborationSidebar !== true) {
+    return "contributes.sessionCollaborationSidebar must be true when present";
+  }
   if (contributes.modelContext !== undefined && typeof contributes.modelContext !== "boolean") {
     return "contributes.modelContext must be a boolean";
   }

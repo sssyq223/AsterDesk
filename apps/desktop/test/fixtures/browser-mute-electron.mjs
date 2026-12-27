@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+﻿import assert from "node:assert/strict";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, webContents } from "electron";
@@ -57,14 +57,17 @@ app.whenReady().then(async () => {
     getAppearance: () => ({ baseTheme: "dark", locale: "en" }),
     browser: {
       setAudioMutedFromChrome: createBrowserMuteControl(views, host),
+      listTabs: session => host.listTabs(session),
+      selectTab: (tabId, session) => host.selectTab(tabId, session),
+      withActivity: (context, operation) => host.withActivity(context, operation),
       navigate: (input, session, announce) => host.navigate(input, session, announce),
       action: (action, session) => host.action(action, session),
       setBounds: (plugin, bounds) => host.setGuestHole(plugin, bounds),
-      setVisible: () => {}, getState: () => host.getState(), getHistory: async () => [],
-      openExternal: () => {}, snapshot: () => host.snapshot(), screenshot: () => host.screenshot(),
-      click: uid => host.click(uid), fill: (uid, text) => host.fill(uid, text),
-      evaluate: text => host.evaluate(text), console: () => host.console(),
-      cdp: (method, params) => host.cdpCommand(method, params), automation: () => { throw Error("not exercised"); },
+      setVisible: () => {}, getState: session => host.getState(session), getHistory: async () => [],
+      openExternal: () => {}, snapshot: session => host.snapshot(session), screenshot: (input, session) => host.screenshot(input, session),
+      click: (uid, session) => host.click(uid, session), fill: (uid, text, session) => host.fill(uid, text, session),
+      evaluate: (text, session) => host.evaluate(text, session), console: (limit, session) => host.console(limit, session),
+      cdp: (method, params, session) => host.cdpCommand(method, params, session), automation: (input, session) => host.automation(input, session),
     },
   });
   const panels = new PluginPanelHost((...args) => runtime.invokePanelBridge(...args));
@@ -118,13 +121,53 @@ app.whenReady().then(async () => {
   check("untrusted frame context is refused", !(await runtime.invokePanelBridge("pi.browser", "pi.browser.setAudioMuted", payload("B", true), { senderId: chrome.id, senderIsMainFrame: false })).ok);
   check("another renderer cannot impersonate the browser view", !(await runtime.invokePanelBridge("pi.browser", "pi.browser.setAudioMuted", payload("B", true), { senderId: win.webContents.id, senderIsMainFrame: true })).ok);
   check("a forged payload sender does not become trusted context", !(await invoke({ ...payload("B", true), senderId: 99999, sessionId: "A" })).ok);
+  const browserTool = runtime.getTools().find(tool => tool.name === "Browser");
+  assert.ok(browserTool);
+  const tool = (sessionId, action, args = {}) => browserTool.execute({ action, title: "Offline tab selection fixture", ...args }, { sessionId, turnId: "selection-fixture" });
+  await b.executeJavaScript("window.__gameState = 42; document.querySelector('input').value = 'kept'; document.querySelector('h1').textContent = 'Game ready 42'; document.title = 'Retained game'; true");
+  const gameOrigin = await b.executeJavaScript("performance.timeOrigin");
+  const secondOwner = { sessionId: "B", tabId: owner("B").tabId + ":second" };
+  host.setChromeSession("B", secondOwner.tabId);
+  views.setVisible("pi.browser", "browser", true, secondOwner);
+  await host.navigate({ path: pagePath }, undefined, false);
+  const second = pane.getWebContents();
+  await until(() => !second.isLoading(), "second page loaded");
+  await second.executeJavaScript("document.title = 'Second manual page'; true");
+  host.setTabDirectory("B", [
+    { tabId: owner("B").tabId, title: "cached game", url: "https://stale.example/" },
+    { tabId: secondOwner.tabId, title: "cached second", url: "https://stale.example/" },
+    { tabId: secondOwner.tabId + ":unloaded", title: "Unloaded", url: "https://unloaded.example/" },
+  ]);
+  const listed = await tool("B", "tabs");
+  check("production child-process SDK lists only the caller's two live manual tabs and unloaded metadata", listed.tabs.length === 3 && listed.tabs.filter(tab => tab.available).length === 2 && listed.tabs.find(tab => tab.tabId === owner("B").tabId).title === "Retained game" && !listed.tabs.some(tab => tab.tabId === owner("A").tabId));
+  await assert.rejects(tool("B", "snapshot"), /listTabs and selectTab/);
+  await assert.rejects(tool("A", "selectTab", { tabId: owner("B").tabId }), /calling session|not available/);
+  await assert.rejects(tool("B", "selectTab", { tabId: secondOwner.tabId + ":unloaded" }), /not available/);
+  const selected = await tool("B", "selectTab", { tabId: owner("B").tabId });
+  check("production tool selects the existing live game without changing the visible page", selected.state.tabId === owner("B").tabId && pane.getWebContents() === second);
+  const retainedSnapshot = await tool("B", "snapshot");
+  check("selected tool snapshot reads the selected page accessibility tree", retainedSnapshot.title === "Retained game" && typeof retainedSnapshot.tree === "string");
+  const retained = await tool("B", "evaluate", { expression: "window.__gameState === 42 && document.querySelector('input').value === 'kept' && document.querySelector('h1').textContent === 'Game ready 42'" });
+  assert.ok(retained.result === true, JSON.stringify(retained));
+  check("production tool reads retained live DOM and input", true);
+  check("selection preserves live JS, input and document identity", await b.executeJavaScript("window.__gameState === 42 && document.querySelector('input').value === 'kept' && performance.timeOrigin === " + gameOrigin));
+  host.setChromeSession("B", owner("B").tabId);
+  await until(() => pane.getWebContents(owner("B").tabId) === b, "game tab restored");
+  host.setChromeSession("B", secondOwner.tabId);
+  await until(() => pane.getWebContents(secondOwner.tabId) === second, "second tab restored");
+  check("manual visible switches never retarget automation", (await tool("B", "snapshot")).title === "Retained game" && pane.getWebContents() === second);
+  host.disposeTab(owner("B").tabId);
+  await assert.rejects(tool("B", "snapshot"), /not available/);
+  check("closed selection does not auto-bind the sole remaining live page", pane.getWebContents(owner("B").tabId) === null && pane.getWebContents(secondOwner.tabId) === second);
+  await tool("B", "selectTab", { tabId: secondOwner.tabId });
+  check("explicit reselection recovers without reloading the remaining page", (await tool("B", "snapshot")).title === "Second manual page");
   const otherPlugin = join(directory, "other-plugin");
   mkdirSync(otherPlugin);
   writeFileSync(join(otherPlugin, "main.js"), "module.exports = {};");
   writeFileSync(join(otherPlugin, "manifest.json"), JSON.stringify({ schemaVersion: 1, id: "fixture.browser", name: "Fixture", version: "1.0.0", main: "main.js", permissions: ["browser.cdp"] }));
   await runtime.loadFromPath(otherPlugin);
   await assert.rejects(runtime.invokePanelBridge("fixture.browser", "pi.browser.setAudioMuted", payload("B", true), { senderId: chrome.id, senderIsMainFrame: true }), { code: "PERMISSION_DENIED" });
-  check("another plugin with browser permission cannot use private mute", !b.isAudioMuted());
+  check("another plugin with browser permission cannot use private mute", !second.isAudioMuted());
   await runtime.unload("fixture.browser");
   await js(`new Promise(resolve => {const frame=document.createElement('iframe');frame.src='about:blank';frame.onload=resolve;document.body.append(frame)})`);
   const subframe = chrome.mainFrame.frames[0];
@@ -138,8 +181,26 @@ app.whenReady().then(async () => {
   await until(() => !a.isAudioMuted(), "unmute");
   check("production button unmutes the owned guest", !a.isAudioMuted());
   host.disposeTab(owner("A").tabId);
-  const fresh = await select("A");
+  let fresh = await select("A");
   check("closed tab releases mute state", fresh !== a && !fresh.isAudioMuted());
+  // Drive the real eight-guest cap, then require explicit reselection after eviction.
+  const evictionTabs = [{ tabId: secondOwner.tabId, title: "Second", url: pagePath }];
+  for (let i = 0; i < 8; i++) {
+    const tabId = owner("B").tabId + ":eviction-" + i;
+    views.setVisible("pi.browser", "browser", false, owner("A"));
+    host.setChromeSession("B", tabId);
+    await host.navigate({ path: pagePath }, undefined, false).catch(error => { throw new Error("eviction step " + i + ": " + error.message); });
+    await until(() => !pane.getWebContents().isLoading(), "eviction page loaded");
+    evictionTabs.push({ tabId, title: "Eviction " + i, url: pagePath });
+  }
+  host.setTabDirectory("B", evictionTabs);
+  check("evicted pages remain listed as unavailable metadata", (await tool("B", "tabs")).tabs.find(tab => tab.tabId === secondOwner.tabId).available === false);
+  await assert.rejects(tool("B", "snapshot"), /not available/);
+  await assert.rejects(tool("B", "selectTab", { tabId: secondOwner.tabId }), /not available/);
+  check("the real eight-guest cap invalidates selection without auto-switching", pane.getWebContents(secondOwner.tabId) === null);
+  await tool("B", "selectTab", { tabId: evictionTabs.at(-1).tabId });
+  check("an explicit available selection recovers after eviction", typeof (await tool("B", "snapshot")).tree === "string");
+  fresh = await select("A");
   await runtime.loadFromPath(pluginDir, ["ui.view", "agent.tool.register"]);
   views.broadcast("appearance:changed", { baseTheme: "light", locale: "zh-CN" });
   await until(() => js("document.querySelector('#mute').title === '静音此标签页'"), "localized mute control");

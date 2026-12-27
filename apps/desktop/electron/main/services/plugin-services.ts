@@ -736,6 +736,8 @@ export function createPluginServices({
       sendToRenderer(IPC.event.pluginChanged, { reason: "agentExtensions" }),
     browser: {
       setAudioMutedFromChrome: createBrowserMuteControl(pluginViews, browserHost),
+      listTabs: (sessionId) => browserHost.listTabs(sessionId),
+      selectTab: (tabId, sessionId) => browserHost.selectTab(tabId, sessionId),
       navigate: (input, sessionId, announce) => browserHost.navigate(input, sessionId, announce),
       action: (action, sessionId) => browserHost.action(action, sessionId),
       setBounds: (pluginId, hole) => browserHost.setGuestHole(pluginId, hole),

@@ -33,6 +33,12 @@ pub(super) fn validate_contributions_with(
             require_permission(manifest, "agent.modelContext", "contributes.modelContext")?;
         }
     }
+    if map
+        .get("sessionCollaborationSidebar")
+        .is_some_and(|value| value.as_bool() != Some(true))
+    {
+        bail!("PLUGIN_INVALID: contributes.sessionCollaborationSidebar must be true when present");
+    }
     ui_slots::validate(map)?;
     context_cards::validate(map, manifest)?;
     composer_transforms::validate(map, manifest)?;

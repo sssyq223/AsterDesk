@@ -58,14 +58,16 @@ describe("runtime hibernation eligibility", () => {
     ["trusted extension state", "extensionRunner", {}],
   ])("retains %s", async (_label, field, value) => {
     const instance = runtime();
-    const original = Reflect.get(instance, field as string);
+    const target = field === "delegations" ? (instance as unknown as { scheduler: { records: unknown } }).scheduler : instance;
+    const key = field === "delegations" ? "records" : (field as string);
+    const original = Reflect.get(target, key);
     try {
-      Reflect.set(instance, field as string, value);
+      Reflect.set(target, key, value);
       expect(instance.canHibernate()).toBe(false);
-      Reflect.set(instance, field as string, original);
+      Reflect.set(target, key, original);
       expect(instance.canHibernate()).toBe(true);
     } finally {
-      Reflect.set(instance, field as string, original);
+      Reflect.set(target, key, original);
       await instance.dispose();
     }
   });

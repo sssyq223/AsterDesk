@@ -485,7 +485,15 @@
       observer.observe(guest);
       window.addEventListener("resize", reportHole);
 
-      bridge.on("browser:state", (state) => { startupCurrent = false; paint(state); });
+      bridge.on("browser:state", (state) => {
+        startupCurrent = false;
+        // Switching owners invalidates both success and failure of the old request.
+        // Loading/title/URL updates for the same tab must keep its navigation alive.
+        if (state?.sessionId !== currentState?.sessionId || state?.tabId !== currentState?.tabId) {
+          pendingNavigation = null;
+        }
+        paint(state);
+      });
       bridge.on("appearance:changed", setBaseTheme);
       bridge.invoke("app.getAppearance").then(setBaseTheme).catch(() => setBaseTheme(null));
       if (document.hasFocus() && document.activeElement === document.body) input.focus({ preventScroll: true });

@@ -434,6 +434,7 @@ pub fn handle(db: &Database, method: &str, input: &Value) -> Result<Value> {
         "session.collaboration.status" => {
             projections::summary(db, string(input, "sessionId", 256)?)
         }
+        "session.collaboration.links" => projections::links(db, input),
         "session.collaboration.list" => projections::list(db),
         "session.collaboration.result" => projections::result(db, input),
         "session.collaboration.pending" => Ok(

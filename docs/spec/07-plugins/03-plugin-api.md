@@ -1022,6 +1022,26 @@ The additive `pi.browser.automation(input): Promise<unknown>` API accepts:
 
 - `{ action: "capabilities" }`: current input mode, pointer/keyboard support,
   synthetic click support, supported keys and target-local viewport settings.
+  `pointer` and `keyboard` indicate native dispatch. `syntheticPointer` indicates
+  untrusted coordinate gestures, independently of UID `syntheticClick`.
+- `{ action: "mouse", gesture, x, y }`: move or click (`"move"`, `"click"`),
+  drag (`"drag"`, required `toX` and `toY`, optional `steps` integer 1-32, default 8),
+  or wheel (`"scroll"`, required `deltaY`, optional `deltaX` default 0, each within
+  +/-10000 pixels, not both zero). Coordinates are finite CSS pixels inside
+  the current viewport; positive Y is down. Requires `pointer` or `syntheticPointer`.
+  A left-button gesture is one operation, not separate down/up calls. The
+  activity cursor follows the gesture; only clicks pulse. Within an active
+  document, approach from the last visible cursor position using bounded eased
+  input frames (up to 12 frames, nominally 16ms apart), then press or scroll only
+  after arrival. No known on-screen position means immediate placement, not travel
+  from an off-screen default. Held drag moves retain their explicit pacing. Each
+  approach frame rechecks cancellation, navigation and input admission;
+  interruption never continues to the press or replays input. Returns the
+  gesture, final x/y, `mode` (`foreground` or `native-background` with
+  `trusted: true`, or `synthetic-background` with `trusted: false`) and
+  `dispatched: true`, not proof of page outcome. On interruption,
+  the host attempts release off-page on the original attached document only.
+  Document listeners may still observe a release or click outside the viewport.
 - `{ action: "hover", uid }`: hover the latest snapshot element using admitted
   pointer input; unavailable for background webviews.
 - `{ action: "press", key, shift? }`: paired key events to the existing active
@@ -1056,6 +1076,8 @@ pi.browser.navigate(input: { url?: string; path?: string }): Promise<BrowserStat
 pi.browser.action(input: { action: "back" | "forward" | "reload" | "stop" }): Promise<void>
 pi.browser.setBounds(hole: { x: number; y: number; width: number; height: number }): Promise<unknown>
 pi.browser.setVisible(visible: boolean | { visible: boolean }): Promise<void>
+pi.browser.listTabs(): Promise<BrowserTabInfo[]>
+pi.browser.selectTab(tabId: string): Promise<BrowserState>
 pi.browser.getState(): Promise<BrowserState | null>
 pi.browser.openExternal(): Promise<void>
 pi.browser.snapshot(): Promise<{ tree: string; url: string; title: string }>
@@ -1067,6 +1089,13 @@ pi.browser.console(input?: { limit?: number }): Promise<{ messages: unknown[] }>
 pi.browser.cdp(input: { method: string; params?: unknown }): Promise<unknown>
 ```
 
+The additive tab methods require the existing browser.cdp grant and trusted
+calling conversation. BrowserTabInfo contains tabId, title, url, active,
+selected and available. List never loads a page; select binds only a live loaded
+guest without activating or navigating it. User tab switches do not redirect the
+Agent. Closed/evicted targets stop rather than selecting a replacement. See
+[tab selection ADR](../../adr/browser-conversation-tab-selection.md).
+
 The guest page is a host-owned `WebContentsView` (`persist:work-browser`).
 `setBounds` is content-relative to the calling plugin view and is clamped so
 the guest cannot cover chat/composer. `cdp` is deny-by-default; cookie,
@@ -1074,13 +1103,22 @@ storage, target, and network-interception methods fail with
 `PERMISSION_DENIED`. Session identity for agent calls comes from the in-flight
 `plugins.execute` `sessionId`, not from plugin arguments (D333 / ADR 0170).
 
+The AI-control tab indicator and page cursor start on trusted browser work and
+remain across calls in the same identified Agent turn, including recoverable
+script errors. The matching turn end or stop clears them; closing the page or
+host also releases them. Standalone calls without a turn id remain call-scoped.
+Retained visibility grants no input authority and does not imply that the
+pointer is moving. Debugger connection and REPL retention alone show no badge.
+
 Browser automation must preserve the user's keyboard focus, including when
 the agent's own page is visible beside the composer. `fill` writes directly
 to the resolved element and dispatches input/change without calling DOM focus.
 Foreground protocol input is allowed only when the owner window and guest
 already have user focus; visibility alone grants no focus capability. Owned
 native guests without focus use target-local emulation. Owned webviews without
-focus use supported synthetic DOM clicks and targeted fill, while raw keyboard
+focus support targeted fill, synthetic activation and eligible DOM mouse gestures.
+Synthetic gestures do not guarantee CSS hover, native drag/drop, text selection
+or acceptance by pages requiring trusted events. Dedicated hover, raw keyboard
 input and bring-to-front fail with `BROWSER_INPUT_FOCUS_FAILED`. Never restore
 focus after an operation by stealing it back from a newer user selection.
 

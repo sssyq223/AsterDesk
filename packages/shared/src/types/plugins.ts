@@ -332,6 +332,8 @@ export type PluginSummary = {
   uiSlots?: HostUiSlot[];
   /** Hint for the renderer to request host-validated cards for the active session. */
   hasContextCards?: boolean;
+  /** Live opt-in to host-rendered worker grouping; grants no plugin access. */
+  sessionCollaborationSidebar?: true;
   /** Declares a process-only `onModelContext` hook (`agent.modelContext`). */
   modelContext?: boolean;
   id: string;

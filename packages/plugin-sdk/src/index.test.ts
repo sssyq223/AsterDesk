@@ -22,6 +22,16 @@ import {
 const base = { schemaVersion: 1, id: "demo.x", name: "X", version: "0.1.0", main: "main.js" };
 
 describe("validateManifest", () => {
+  it("accepts only an explicit data-free opt-in to the session collaboration sidebar", () => {
+    const valid = validateManifest({ ...base, contributes: { sessionCollaborationSidebar: true } });
+    expect(valid.manifest?.contributes?.sessionCollaborationSidebar).toBe(true);
+    expect(valid.manifest?.permissions).toBeUndefined();
+    for (const value of [false, null, "true", 1, [], { renderer: "custom" }]) {
+      expect(validateManifest({ ...base, contributes: { sessionCollaborationSidebar: value } }).error)
+        .toMatch(/sessionCollaborationSidebar/);
+    }
+  });
+
   it.each([
     "demo.x", "Acme-Labs_1.Notes_v2.extra", "_.-", "com0.notes", "lpt10.notes", "acme.NUL",
     `${"a".repeat(300)}.notes`,
