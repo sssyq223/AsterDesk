@@ -131,7 +131,8 @@ describe("live next-message prediction", () => {
       { type: "text", text: expect.stringMatching(/Predict the next message[\s\S]*"confidence"[\s\S]*"suggestion":null[\s\S]*Prefer a question\.$/) },
     ] });
     expect(JSON.stringify(branch.messages.at(-1))).not.toContain("Summarize");
-    expect(options).toMatchObject({ sessionId: "session", reasoning: "high", headers: { "X-Team": "test" },
+    expect(request?.disableContinuation).not.toBe(true);
+    expect(options).toMatchObject({ sessionId: "session", disableContinuation: true, reasoning: "high", headers: { "X-Team": "test" },
       serviceTier: "priority", maxRetries: 0, toolChoice: "none" });
     expect(options?.signal).not.toBe(request?.signal);
     expect(options?.headers).toEqual(request?.headers);

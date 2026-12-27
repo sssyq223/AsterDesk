@@ -66,6 +66,7 @@ import { estimateTokens } from "./pi-runtime-estimates.js";
 import { type CompactionPreparation, type Entry, type MessageEntry } from "./pi-runtime-types.js";
 import { Type } from "typebox";
 import {
+  cleanupSessionResources,
   isContextOverflow,
   type Api,
   type AssistantMessage,
@@ -9497,7 +9498,8 @@ export class DesktopAgentRuntime {
     } as AgentStatus & { contextTokens: number; contextGeneration: number };
   }
 
-  async dispose(): Promise<void> {
+  async dispose(options: { keepProviderState?: boolean } = {}): Promise<void> {
+    if (this.disposed) return;
     // Close admission before any asynchronous extension teardown can yield.
     this.disposed = true;
     this.assistantToolBudget?.clear();
@@ -9531,6 +9533,8 @@ export class DesktopAgentRuntime {
     this.cancelBackgroundCompaction();
     if (this.compactionInProgress) this.compactionAborted = true;
     this.compactionAbort?.abort();
+    // An empty key would clear resources for every session in this process.
+    if (this.sessionId && !options.keepProviderState) cleanupSessionResources(this.sessionId);
   }
 }
 

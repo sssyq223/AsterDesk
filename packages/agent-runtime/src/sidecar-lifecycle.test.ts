@@ -32,7 +32,7 @@ vi.mock("./runtime.js", () => ({ DesktopAgentRuntime: class {
   compactManually() { return harness.compact(); }
   predictNextMessage(turnId: string, prompt?: string) { return harness.predict(turnId, prompt); }
   abort() { return harness.abort(); }
-  dispose() { return harness.dispose(); }
+  dispose(options?: unknown) { return harness.dispose(options); }
   waitForSettlement() { return Promise.resolve(); }
   canHibernate() { return harness.idle; }
 } }));
@@ -67,7 +67,16 @@ describe("sidecar lifecycle admission", () => {
     harness.compact.mockReset().mockImplementation(() => { compactStarted.resolve(); return compaction.promise; });
     harness.abort.mockReset().mockResolvedValue(undefined);
     harness.dispose.mockReset().mockResolvedValue(undefined);
+    const disposing = deferred<void>();
+    const release = deferred<void>();
+    if (method === "agent.disposeSession") harness.dispose.mockImplementationOnce(() => {
+      disposing.resolve();
+      return release.promise;
+    });
     const pending: Promise<void>[] = [];
+    const cleanup = vi.fn();
+    const { registerSessionResourceCleanup } = await import("@earendil-works/pi-ai");
+    const unregister = registerSessionResourceCleanup(cleanup);
     try {
       await import("./sidecar.js");
       // Capture this module instance's receiver rather than a later test's hook.
@@ -97,6 +106,12 @@ describe("sidecar lifecycle admission", () => {
       history.resolve({ session: { messages: [] } });
       await compactStarted.promise;
       // Cancellation must finish while compaction remains unresolved.
+      if (method === "agent.disposeSession") {
+        await disposing.promise;
+        await request("reopen", "agent.compact");
+        expect(reply("reopen")?.error.data.errorCode).toBe("AGENT_BUSY");
+        release.resolve();
+      }
       await cancel;
       expect(method === "agent.abort" ? harness.abort : harness.dispose).toHaveBeenCalledOnce();
       expect(reply("cancel")).toEqual({ jsonrpc: "2.0", id: "cancel", result: { ok: true } });
@@ -116,7 +131,15 @@ describe("sidecar lifecycle admission", () => {
       if (method === "agent.abort") expect(harness.predict).toHaveBeenCalledWith("turn", "short");
       await request("release-after", "sidecar.releaseIdleSession");
       expect(reply("release-after")).toEqual({ jsonrpc: "2.0", id: "release-after", result: { released: true } });
+      if (method === "agent.abort") {
+        expect(harness.dispose).toHaveBeenCalledWith({ keepProviderState: true });
+        expect(cleanup).not.toHaveBeenCalled();
+        await request("close-idle", "agent.disposeSession");
+        expect(cleanup.mock.calls).toEqual([["A"]]);
+      }
     } finally {
+      release.resolve();
+      unregister();
       history.resolve({ session: { messages: [] } });
       compaction.resolve();
       await Promise.all(pending);

@@ -132,3 +132,25 @@ Main resolves session intent and model permission before passing `fastMode`.
 Only supported main-session streams request the priority tier. Reused runtimes
 update it with `setFastMode`; extension model changes clear it. Compaction,
 delegates and one-shot requests keep their default tier.
+
+## Native Pi rollback preflight
+
+Stop writers and use an isolated copy of the native Pi sessions directory.
+From the repository root, run the read-only check against that copy.
+
+    node packages/agent-runtime/scripts/check-native-rollback.mjs <snapshot-directory>
+
+Exit 2 blocks rollback because Pi 0.85.1 ignores context edits and may send
+omitted or superseded content to the provider. Exit 1 blocks rollback when
+the snapshot cannot be checked. Exit 0 only rules out recorded context edits.
+It does not establish compatibility of the rest of the profile. This check
+is manual and does not intercept launches of older binaries.
+
+Keep affected files with the newer reader. For a rollback use a separate
+pre-upgrade snapshot, retain the current profile and reconcile later turns
+before switching. Never remove edit rows to make the check pass.
+
+To reproduce the compatibility boundary without using any profile, supply
+the installed baseline checkout's agent-runtime package directory.
+
+    node packages/agent-runtime/scripts/verify-native-downgrade.mjs <old-checkout>/packages/agent-runtime

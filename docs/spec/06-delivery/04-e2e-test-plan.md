@@ -18969,3 +18969,16 @@ Check OAuth vendor selection including Meta, OpenAI and OpenAI Codex.
 Choose browser login for Anthropic in the loopback test and verify the
 bounded 429 retry and cancellation paths. Check both OpenRouter image
 adapters and the chat fallback with synthetic credentials.
+
+### Provider continuation and downgrade regression
+
+Run anthropic-continuation.test.ts against its loopback gateway. After a
+delegate and summary request, the next parent request should reference the
+first parent reply and contain one new message. Verify continuation survives
+idle release and resets on final disposal. Run sidecar-lifecycle.test.ts
+to check close after hibernation and concurrent admission.
+
+Run the native downgrade rehearsal documented in packages/agent-runtime/README.md.
+Check newly created and extended files before and after compaction. The
+preflight must reject an edited branch and malformed input without changing
+source bytes or printing message content.

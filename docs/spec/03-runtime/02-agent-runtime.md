@@ -2311,3 +2311,16 @@ revocation checks. Without providers, ordinary prediction remains available.
 Assistant coordination, delegated runtimes, standalone completions, native Pi
 and compaction use their existing paths without plugin context. This release
 does not persist or replay context across turns.
+
+### Provider continuation ownership
+
+Only the main conversation may advance its provider continuation. Delegates,
+compaction requests, profile extraction and follow-up predictions keep the
+session routing key and disable continuation. Idle release preserves the
+provider state for a subsequent restore. Final disposal clears that session
+even if the runtime has already hibernated. A new start must wait or receive
+AGENT_BUSY while disposal owns the session.
+
+Native Pi v3 snapshots with context_edit entries cannot safely resume under
+Pi 0.85.1. The old SDK ignores the edits. Preserve the original files and
+follow the rollback preflight in the agent-runtime README.

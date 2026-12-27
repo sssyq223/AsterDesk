@@ -67,6 +67,7 @@ export function subagentModelBinding(opts: {
         withOpenCodeSessionHeaders(
           {
             ...options,
+            disableContinuation: true,
             maxRetries: 0,
             sessionId: opts.sessionId,
             fetch: captureProviderResponse(options?.fetch, (response, _bytes, failure) => {
