@@ -51,7 +51,23 @@
 #mobileAssistant .ah-sections [aria-pressed=true]{background:var(--page);box-shadow:0 1px 4px #0001;font-weight:600}
 
 #mobileAssistant .ah-sections [aria-pressed=true] { color: var(--ah-accent); box-shadow: inset 0 -2px var(--ah-accent); }
-#mobileAssistant [data-page=tasks] article { background: var(--surface-raised); padding: 14px; border-radius: 16px; margin: 10px 0; border: 0; }
+#mobileAssistant [data-page=tasks] article { background: var(--surface-raised); padding: 13px 14px; border: 1px solid var(--line); border-radius: 14px; margin: 10px 0; }
+#mobileAssistant [data-page=tasks] article h3 { font-size: 14.5px; line-height: 1.4; margin: 0; font-weight: 600; }
+#mobileAssistant [data-page=tasks] .ah-task-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+#mobileAssistant [data-page=tasks] .ah-task-badge { flex: none; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 500; line-height: 1.45; background: var(--page); border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+#mobileAssistant [data-page=tasks] .ah-task-badge[data-state="scheduled"],#mobileAssistant [data-page=tasks] .ah-task-badge[data-state="running"],#mobileAssistant [data-page=tasks] .ah-task-badge[data-state="dispatching"] { color: var(--ah-accent); border-color: color-mix(in srgb,var(--ah-accent) 28%,transparent); background: var(--ah-tint); }
+#mobileAssistant [data-page=tasks] .ah-task-badge[data-state="needs_confirmation"],#mobileAssistant [data-page=tasks] .ah-task-badge[data-state="retry_wait"] { color: var(--warning,#e25507); border-color: color-mix(in srgb,var(--warning,#e25507) 30%,transparent); background: color-mix(in srgb,var(--warning,#e25507) 10%,var(--page)); }
+#mobileAssistant [data-page=tasks] .ah-task-meta { margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+#mobileAssistant [data-page=tasks] .ah-task-reason { margin: 6px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--text); }
+#mobileAssistant [data-page=tasks] .ah-task-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+#mobileAssistant [data-page=tasks] article :is(input,textarea,select) { background: var(--page); }
+#mobileAssistant [data-page=tasks] article button { min-height: 30px; padding: 4px 11px; margin: 0; font-size: 12.5px; font-weight: 500; border-radius: 999px; background: var(--page); border: 1px solid var(--line); color: var(--text); }
+#mobileAssistant [data-page=tasks] article button.ah-primary { background: var(--button); border-color: var(--button); color: var(--button-text); }
+#mobileAssistant [data-page=tasks] article button.ah-danger { color: var(--danger); }
+#mobileAssistant [data-page=tasks] article button.ah-chip.is-selected { border-color: var(--ah-accent); background: var(--ah-tint); color: var(--ah-accent); }
+#mobileAssistant [data-page=tasks] .ah-reschedule .ah-task-actions,#mobileAssistant [data-page=tasks] .ah-candidates .ah-task-actions { margin-top: 8px; padding-top: 0; border-top: 0; }
+#mobileAssistant [data-page=tasks] article form { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#mobileAssistant [data-page=tasks] article form > :is(label,.ah-mode-toggle,p) { flex-basis: 100%; }
 #mobileAssistant [data-page=reports] article { border-left: 2px solid var(--line); padding: 12px 16px; }
 #mobileAssistant [data-page=reports] article p { white-space: pre-wrap; }
 #mobileAssistant [data-page=reminders] .ah-reminder-toolbar { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: 6px; }

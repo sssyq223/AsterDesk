@@ -359,8 +359,9 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
     snapshot.proposals=[{requestId:'p-sched',title:'夜间构建',objective:'跑回归测试',acceptance:'全部通过',projectPath:'D:/Example',
       candidates:[{sessionId:'w',summary:'复用测试项目',reusable:true},{sessionId:'busy-s',summary:'忙碌会话',reusable:false}]}];
     snapshot.tasks=[
-      {id:'t-sched',title:'定时巡检',state:'scheduled',startAt:future,canScheduleManage:true,updatedAt:Date.now(),modelKey:'demo/fast'},
+      {id:'t-sched',title:'定时巡检',state:'scheduled',startAt:future,canScheduleManage:true,updatedAt:Date.now(),modelKey:'demo/fast',summary:'长篇汇报正文不应混入任务卡',reason:'本次周期派工已完成，已自动安排下一次'},
       {id:'t-confirm',title:'待选会话任务',state:'needs_confirmation',resumable:true,updatedAt:Date.now(),candidates:[{sessionId:'w',summary:'复用测试项目',reusable:true}]},
+      {id:'t-done',title:'已完成旧任务',state:'completed',updatedAt:Date.now(),summary:'已归档结果'},
     ];
     snapshot.reminders=[
       {id:'r-fail',revision:4,text:'补发提醒',state:'failed',dueAt:Date.now()-60000},
@@ -380,6 +381,24 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   assert.equal(typeof confirmCall.startAt,'number');
   await press('立即派工');
   assert.deepEqual(await evaluate("calls.find(c=>c.action==='run_now')"),{method:'assistant/command',action:'run_now',id:'t-sched'});
+  const taskCardCheck=await evaluate(`(()=>{
+    const card=$('#mobileAssistant [data-page=tasks] .ah-task-card[data-state="scheduled"]');
+    const primary=card?.querySelector('.ah-task-actions button.ah-primary');
+    const secondary=card?.querySelector('.ah-task-actions button:not(.ah-primary)');
+    return {
+      text:card?.innerText||'',
+      allText:$('#mobileAssistant').innerText,
+      cardBg:card?getComputedStyle(card).backgroundColor:'',
+      secBg:secondary?getComputedStyle(secondary).backgroundColor:'',
+      secBorder:secondary?parseFloat(getComputedStyle(secondary).borderTopWidth):0,
+      primaryH:primary?primary.getBoundingClientRect().height:0,
+      secH:secondary?secondary.getBoundingClientRect().height:0,
+    };
+  })()`);
+  assert.doesNotMatch(taskCardCheck.text,/长篇汇报正文不应混入任务卡|本次周期派工已完成/,'task card must not mix report body or stale completion chatter');
+  assert.doesNotMatch(taskCardCheck.allText,/已完成旧任务/,'completed tasks stay out of active task list');
+  assert.notEqual(taskCardCheck.secBg,taskCardCheck.cardBg,'secondary task buttons contrast with card surface');
+  assert.ok(taskCardCheck.secBorder>=1&&taskCardCheck.secH<=34&&Math.abs(taskCardCheck.primaryH-taskCardCheck.secH)<=2,JSON.stringify(taskCardCheck));
   await press('改期');
   await press('保存时间');
   const rescheduleCall=await evaluate("calls.find(c=>c.action==='reschedule')");

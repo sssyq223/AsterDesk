@@ -213,60 +213,73 @@ function Tasks({ data, execute, open }: { data: RemoteAssistantSnapshot; execute
   const [rescheduleInput, setRescheduleInput] = useState("");
   const [rescheduleError, setRescheduleError] = useState("");
   const cancel = (id: string) => confirm("确定取消这项任务？") && void execute({ action: "cancel", id });
+  const openTasks = data.tasks.filter(t => t.state !== "completed" && t.state !== "cancelled");
   return <>
-    {!data.tasks.length && !data.pending.length && !data.proposals.length && <p>还没有任务，可以在对话中让助手派工。</p>}
+    {!openTasks.length && !data.pending.length && !data.proposals.length && <p>还没有进行中的任务，可以在对话中让助手派工。</p>}
     {data.proposals.map(p => <ProposalCard key={p.requestId} proposal={p} execute={execute}/>)}
-    {data.pending.map(p => <article key={p.id}><small>登记中</small><h3>{p.title}</h3><button onClick={() => cancel(p.id)}>取消任务</button></article>)}
-    {data.tasks.map(t => {
+    {data.pending.map(p => <article key={p.id} className="ah-task-card">
+      <div className="ah-task-head"><h3>{p.title}</h3><span className="ah-task-badge" data-state="pending">登记中</span></div>
+      <div className="ah-task-actions"><button className="ah-danger" onClick={() => cancel(p.id)}>取消任务</button></div>
+    </article>)}
+    {openTasks.map(t => {
       const ongoing = !["completed", "cancelled", "cancelling"].includes(t.state);
       const id = t.id;
       const canScheduleManage = Boolean(t.canScheduleManage);
       const editingSchedule = rescheduleId === id;
       const modelDisplay = t.modelKey ? t.modelKey.split("/").slice(1).join("/") || t.modelKey : undefined;
       const meta = [
-        t.startAt ? `定时：${date(t.startAt)}` : undefined,
+        t.startAt ? `定时：${date(t.startAt)}` : `更新：${date(t.updatedAt)}`,
         t.recurrence ? `周期：${formatRecurrenceLabel(t.recurrence)}` : undefined,
         t.initialSessionId ? "复用指定会话" : (modelDisplay ? `模型：${modelDisplay}` : undefined),
         t.permissionCeiling ? `权限：${permissionLabels[t.permissionCeiling]}` : undefined,
       ].filter(Boolean).join(" · ");
-      return <article key={id}>
-        <small>{taskStatus[t.state]} · {date(t.updatedAt)}</small><h3>{t.title}</h3>
-        {meta && <p className="ah-meta">{meta}</p>}
-        {t.summary && <p>{t.summary}</p>}{t.reason && <p>{t.reason}</p>}
-        {t.workSessionId && <button onClick={() => open(t.workSessionId)}>工作会话</button>}
-        {canScheduleManage && <>
-          <button className="ah-primary" onClick={() => void execute({ action: "run_now", id })}>立即派工</button>
-          <button onClick={() => {
+      const showReason = Boolean(t.reason) && (t.state === "needs_confirmation" || t.state === "paused" || t.state === "retry_wait");
+      const hasActions = Boolean(t.workSessionId || canScheduleManage || ongoing);
+      return <article key={id} className="ah-task-card" data-state={t.state}>
+        <div className="ah-task-head">
+          <h3>{t.title}</h3>
+          <span className="ah-task-badge" data-state={t.state}>{taskStatus[t.state]}</span>
+        </div>
+        {meta && <p className="ah-task-meta">{meta}</p>}
+        {showReason && <p className="ah-task-reason">{t.reason}</p>}
+        {hasActions && <div className="ah-task-actions">
+          {canScheduleManage && <button className="ah-primary" onClick={() => void execute({ action: "run_now", id })}>立即派工</button>}
+          {t.workSessionId && <button onClick={() => open(t.workSessionId)}>工作会话</button>}
+          {canScheduleManage && <button onClick={() => {
             if (editingSchedule) { setRescheduleId(null); setRescheduleError(""); return; }
             setRescheduleId(id);
             setRescheduleError("");
             setRescheduleInput(localTime(t.startAt && t.startAt > Date.now() ? t.startAt : Date.now() + 3600000));
-          }}>改期</button>
-        </>}
-        {ongoing && <>
-          {t.resumable ? <button onClick={() => void execute({ action: "resume", id })}>恢复调度</button>
-            : <button onClick={() => void execute({ action: "pause", id })}>暂停调度</button>}
-          <button onClick={() => cancel(id)}>取消任务</button>
-        </>}
+          }}>改期</button>}
+          {ongoing && <>
+            {t.resumable ? <button onClick={() => void execute({ action: "resume", id })}>恢复调度</button>
+              : <button onClick={() => void execute({ action: "pause", id })}>暂停调度</button>}
+            <button className="ah-danger" onClick={() => cancel(id)}>取消任务</button>
+          </>}
+        </div>}
         {editingSchedule && canScheduleManage && <div className="ah-reschedule">
           <label>修改预定派工时间<input type="datetime-local" aria-label="修改预定派工时间" value={rescheduleInput} onChange={event => { setRescheduleInput(event.target.value); setRescheduleError(""); }}/></label>
           {rescheduleError && <p role="alert">{rescheduleError}</p>}
-          <button className="ah-primary" onClick={() => {
-            const nextStart = Date.parse(rescheduleInput);
-            if (!Number.isFinite(nextStart) || nextStart <= Date.now() || nextStart > Date.now() + 31 * 86400000) {
-              setRescheduleError("请选择未来有效时间");
-              return;
-            }
-            setRescheduleId(null);
-            setRescheduleError("");
-            void execute({ action: "reschedule", id, startAt: Math.trunc(nextStart) });
-          }}>保存时间</button>
-          <button onClick={() => { setRescheduleId(null); setRescheduleError(""); }}>放弃</button>
+          <div className="ah-task-actions">
+            <button className="ah-primary" onClick={() => {
+              const nextStart = Date.parse(rescheduleInput);
+              if (!Number.isFinite(nextStart) || nextStart <= Date.now() || nextStart > Date.now() + 31 * 86400000) {
+                setRescheduleError("请选择未来有效时间");
+                return;
+              }
+              setRescheduleId(null);
+              setRescheduleError("");
+              void execute({ action: "reschedule", id, startAt: Math.trunc(nextStart) });
+            }}>保存时间</button>
+            <button onClick={() => { setRescheduleId(null); setRescheduleError(""); }}>放弃</button>
+          </div>
         </div>}
         {t.state === "needs_confirmation" && t.candidates && t.candidates.length > 0 && <div className="ah-candidates">
           <p>请选择要复用的上下文，或新建独立会话：</p>
-          {t.candidates.map(candidate => <button key={candidate.sessionId} onClick={() => void execute({ action: "resume", id, sessionId: candidate.sessionId })}>{candidate.summary}</button>)}
-          <button onClick={() => void execute({ action: "resume", id })}>新开会话</button>
+          <div className="ah-task-actions">
+            {t.candidates.map(candidate => <button key={candidate.sessionId} onClick={() => void execute({ action: "resume", id, sessionId: candidate.sessionId })}>{candidate.summary}</button>)}
+            <button onClick={() => void execute({ action: "resume", id })}>新开会话</button>
+          </div>
         </div>}
       </article>;
     })}
