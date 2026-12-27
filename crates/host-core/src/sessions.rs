@@ -3003,6 +3003,7 @@ pub fn fork_session_through_with_side_ask_options(
         if inserted == 0 {
             return Err(anyhow!("session not found: {source_id}"));
         }
+        crate::session_experts::copy_for_fork(&tx, source_id, &id)?;
         for (seq, record) in records.iter().enumerate() {
             insert_index_row(&tx, &id, seq as i64, None, record, texts[seq].as_deref())?;
         }

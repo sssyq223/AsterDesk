@@ -100,7 +100,7 @@ function legacyPluginFixture(t) {
 }
 
 const explicitGrants = ["session.read.history", "session.update.all", "session.delete.all", "projects.read", "session.autoTitle",
-  "session.artifacts.read", "session.artifacts.preview"];
+  "agent.expert", "net.anyHost", "session.artifacts.read", "session.artifacts.preview"];
 
 test("explicit grants have high-risk labels and explanations distinct from visible excerpts", () => {
   for (const key of explicitGrants) {

@@ -16,6 +16,10 @@ import {
   type PluginFsPolicy,
 } from "./fs-policy.js";
 import { validateMcpServer } from "./mcp-config.js";
+import type { PluginExpertContrib } from "./experts.js";
+import { validateExpertContributions, validateExpertNetwork } from "./experts-validation.js";
+export * from "./experts.js";
+export { isValidExpertAvatarPath, validateExpertContributions } from "./experts-validation.js";
 import { validateLauncherTriggers, type PluginLauncherTriggerContrib } from "./launcher-triggers.js";
 import { validateUiSlots, type PluginUiSlot } from "./ui-slots.js";
 import type {
@@ -140,6 +144,8 @@ export type PluginManifest = {
      * the plugin directory (spec 07-plugins/16).
      */
     agentExtensions?: string[];
+    /** Multi-version Session Expert declarations. Requires agent.expert. */
+    experts?: PluginExpertContrib[];
     /**
      * Providers this plugin adds to Settings' provider list. Requires the
      * `provider.register` permission; each row is read-only for the user and
@@ -1501,6 +1507,7 @@ export const PLUGIN_PERMISSIONS = [
   "agent.prompt.inject",
   "agent.complete",
   "agent.extension",
+  "agent.expert",
   "agent.modelContext",
   "provider.register",
   "desktop.control",
@@ -1540,6 +1547,7 @@ export const PLUGIN_PERMISSIONS = [
   "speech.adapter.register",
   "keyboard.globalShortcut",
   "net.websocket",
+  "net.anyHost",
 ] as const;
 
 /**
@@ -1728,14 +1736,25 @@ export function validateManifest(raw: unknown, options: {
     };
   }
   const net = m.net as { domains?: unknown } | null | undefined;
-  if (net !== undefined) {
-    if (!net || typeof net !== "object" || Array.isArray(net)) {
-      return { ok: false, error: "manifest.net must be an object" };
+  if (net !== undefined && (!net || typeof net !== "object" || Array.isArray(net))) {
+    return { ok: false, error: "manifest.net must be an object" };
+  }
+  const domains = parseNetDomains(net?.domains);
+  if (!domains.ok) {
+    return { ok: false, error: `manifest.${domains.error}` };
+  }
+  if (m.contributes?.experts?.length) {
+    if (!Array.isArray(m.permissions) || m.permissions.some(p => typeof p !== "string") ||
+        !m.permissions.includes("agent.expert")) {
+      return { ok: false, error: "contributes.experts requires the agent.expert permission" };
     }
-    const domains = parseNetDomains(net.domains);
-    if (!domains.ok) {
-      return { ok: false, error: `manifest.${domains.error}` };
+    if (Array.isArray(m.contributes.experts) && m.contributes.experts.length && m.schemaVersion !== 1) {
+      return { ok: false, error: "contributes.experts requires schemaVersion 1" };
     }
+    const error = validateExpertNetwork(
+      m.contributes.experts, domains.domains ?? [], m.permissions.includes("net.anyHost"),
+    );
+    if (error) return { ok: false, error };
   }
   const fs = parseFsPolicy((m as { fs?: unknown }).fs);
   if (!fs.ok) {
@@ -1907,6 +1926,9 @@ export function validateContributions(
     const pathError = relativePathError(path, "contributes.skills path");
     if (pathError) return pathError;
   }
+
+  const expertsError = validateExpertContributions(contributes.experts);
+  if (expertsError) return expertsError;
 
   const agentExtensions = contributes.agentExtensions ?? [];
   if (!Array.isArray(agentExtensions)) return "contributes.agentExtensions must be an array";

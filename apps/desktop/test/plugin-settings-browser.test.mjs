@@ -90,7 +90,7 @@ async function open(id){
   button('plugins.cancel').click();
   const reviews=createRoot(document.body.appendChild(document.createElement('div')));
   const explicit=['session.read.history','session.update.all','session.delete.all','projects.read','session.autoTitle',
-    'session.artifacts.read','session.artifacts.preview'];
+    'agent.expert','net.anyHost','session.artifacts.read','session.artifacts.preview'];
   const permissions=['project.create','session.read.all','session.read.own',...explicit];
   const accepted=[];
   const review=(kind,id)=>{

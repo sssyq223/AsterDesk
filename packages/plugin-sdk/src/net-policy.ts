@@ -88,6 +88,13 @@ export function parseNetDomains(raw: unknown): {
   return { ok: true, domains };
 }
 
+/** Match a canonical URL hostname, including IPv4-mapped IPv6 addresses. */
+export function isMetadataNetHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (CLOUD_METADATA_HOSTS.has(host) || /^169\.254\.\d+\.\d+$/.test(host)) return true;
+  return /^::(?:ffff:)?(?:a9fe:[\da-f]{1,4}|6464:64c8)$/.test(host);
+}
+
 /** Match a hostname against one parsed allowlist entry. */
 function matchesDomain(host: string, pattern: string): boolean {
   if (pattern.startsWith("*.")) {

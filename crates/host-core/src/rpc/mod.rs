@@ -31,6 +31,7 @@ mod project_remove;
 mod project_remove_tests;
 mod request_budget;
 mod session_artifacts_rpc;
+mod session_experts_rpc;
 mod session_links;
 mod session_titles;
 mod sidebar_preferences;
@@ -2377,7 +2378,11 @@ async fn dispatch_request(
                 .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))?;
             Ok(json!({"registered": true}))
         }
-        "session.create" => {
+        "experts.resolve" => {
+            let st = state.lock().await;
+            session_experts_rpc::resolve(&st, params)
+        }
+        "session.create" | "experts.createSession" => {
             let fast_mode = fast_mode_param(&params)?.unwrap_or(false);
             let thinking_level = thinking_level_param(&params)?;
             let permission_parent = permission_parent_param(&params)?;
@@ -2393,36 +2398,37 @@ async fn dispatch_request(
             } else {
                 None
             };
-            let session = sessions::create_session_with_title_source(
-                &st.db,
-                sessions::SessionCreateOptions {
-                    title: params
-                        .get("title")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string),
-                    mode: params
-                        .get("mode")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string),
-                    provider_id: params
-                        .get("providerId")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string),
-                    model_id: params
-                        .get("modelId")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string),
-                    project_path: params
-                        .get("projectPath")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string),
-                    thinking_level,
-                    permission_mode,
-                    fast_mode,
-                },
-                default_title,
-            )
-            .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            let options = sessions::SessionCreateOptions {
+                title: params
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
+                mode: params
+                    .get("mode")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
+                provider_id: params
+                    .get("providerId")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
+                model_id: params
+                    .get("modelId")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
+                project_path: params
+                    .get("projectPath")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
+                thinking_level,
+                permission_mode,
+                fast_mode,
+            };
+            let session = if method == "experts.createSession" {
+                session_experts_rpc::create(&st, params, options, default_title)?
+            } else {
+                sessions::create_session_with_title_source(&st.db, options, default_title)
+                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+            };
             Ok(json!({ "session": session }))
         }
         "session.fork" => {

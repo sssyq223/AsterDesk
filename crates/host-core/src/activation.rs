@@ -120,7 +120,10 @@ pub fn project_path_matches(entry: &str, target: &str) -> bool {
     } else {
         format!("{scoped}/")
     };
-    target.len() > prefix.len() && same_path(&target[..prefix.len()], &prefix)
+    target.len() > prefix.len()
+        && target
+            .get(..prefix.len())
+            .is_some_and(|head| same_path(head, &prefix))
 }
 
 #[cfg(test)]
@@ -154,6 +157,11 @@ mod tests {
     fn project_scope_ignores_case_and_trailing_separators() {
         let scope = projects(&["/Users/me/App/"]);
         assert!(scope.matches(Some("/users/me/app")));
+    }
+
+    #[test]
+    fn different_unicode_boundaries_do_not_panic_during_scope_checks() {
+        assert!(!project_path_matches("/a", "/a\u{754c}/sub"));
     }
 
     #[test]

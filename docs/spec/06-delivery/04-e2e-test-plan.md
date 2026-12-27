@@ -891,6 +891,16 @@ revocation, and a persisted restart.
 
 ---
 
+## Session expert declaration and persistence
+
+Build the host and JS packages. Set `ASTERDESK_PROFILE_TEST_HOST` to the
+absolute test host binary and run `node --test apps/desktop/test/session-experts-host.test.mjs`.
+The test uses a temporary profile. Verify explicit approval, ordinary chats,
+stale selection rejection, plan preservation, restart, retained and removed
+versions, fork, revocation, readable history and uninstall. Run the plugin
+settings browser test for individual high-risk grants. Rust tests exercise
+v35 backup, preview stamps, quota isolation, soft delete and cascading purge.
+
 ## Public Relay MVP
 
 1. Start a local Wrangler Relay with Durable Objects.
