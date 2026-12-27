@@ -154,6 +154,11 @@ pointer gestures. Guidance forbids bypassing available UI click, fill or mouse
 actions with `evaluate`, DOM mutations or app-internal hooks, reserves
 `evaluate` for state that snapshot/console cannot show, and asks for related
 steps, polling and checks to be packed into one REPL call with helper loops.
+Classify the whole request, not each action. Keep known UI steps, a bounded
+`tab.wait` for a new page condition and result inspection in the same script.
+Do not substitute shell sleeps or QuickJS timers. Pause for decisions, approval,
+ambiguity, errors or execution limits; inspect state before continuing after
+partial success rather than replaying actions. This is guidance, not a tool gate.
 Agents discover it through ToolSearch without requiring users to name a tool.
 Keep single-step search, open, read and screenshot on Browser. Routing guidance
 recommends REPL only when available; it does not change registration,

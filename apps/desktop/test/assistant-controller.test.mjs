@@ -620,6 +620,29 @@ test('mobile uses the primary assistant, stored proposal and revision-protected 
  await assert.rejects(api.command({action:'cancelReminder',id,revision}));
  await api.command({action:'cancelReminder',id,revision:revision+1});
  assert.equal((await api.snapshot()).reminders[0].state,'cancelled');
+
+ // Recurring reminder create/update/clear + scheduled proposal confirm/reschedule/run_now.
+ const recInput={action:'createReminder',requestId:'phone-rec-1',text:'Workout',dueAt:new Date(300000).toISOString(),recurrence:{frequency:'weekly',weekdays:[1,3,5]}};
+ await api.command(recInput);
+ const recRow=(await api.snapshot()).reminders.find(r=>r.text==='Workout');
+ assert.deepEqual(recRow.recurrence,{frequency:'weekly',weekdays:[1,3,5]});
+ await api.command({action:'updateReminder',id:recRow.id,revision:recRow.revision,dueAt:new Date(400000).toISOString(),recurrence:null});
+ const cleared=(await api.snapshot()).reminders.find(r=>r.id===recRow.id);
+ assert.equal(cleared.recurrence,undefined);
+ assert.equal(cleared.dueAt,400000);
+
+ const {proposalId:schedProposal}=await f.controller.proposeTask('assistant','mobile-sched',{projectPath,title:'Scheduled build',objective,acceptance});
+ const futureStart=500_000;
+ await api.command({action:'confirm',id:schedProposal,startAt:futureStart});
+ const schedTask=(await api.snapshot()).tasks.find(item=>item.title==='Scheduled build');
+ assert.equal(schedTask.state,'scheduled');
+ assert.equal(schedTask.canScheduleManage,true);
+ assert.equal(schedTask.startAt,futureStart);
+ const laterStart=600_000;
+ await api.command({action:'reschedule',id:schedTask.id,startAt:laterStart});
+ assert.equal((await api.snapshot()).tasks.find(item=>item.id===schedTask.id).startAt,laterStart);
+ await api.command({action:'run_now',id:schedTask.id});
+ assert.notEqual((await api.snapshot()).tasks.find(item=>item.id===schedTask.id).state,'scheduled');
 });
 
 test('mobile profile projects active global entries and rejects stale edits and unrelated scopes', async t => {
@@ -644,6 +667,59 @@ test('mobile profile projects active global entries and rejects stale edits and 
  entry.scope='global';await api.command(archive);
  assert.deepEqual(updates,[{action:'update',id:'m',revision:2,status:'reference'}]);
  f.identities.clear();await assert.rejects(api.profile(0));
+});
+
+test('mobile assistant settings, config consent, and memory forget/restore stay scoped to primary assistant', async t => {
+ const f=await fixture(t);
+ let busy=false;
+ const hostCalls=[];
+ let storedSettings={assistantName:'小星',assistantPersona:'[用户画像与偏好]\n- 称呼：老板\n[/用户画像与偏好]',assistantTimeAwareness:true,defaultProviderId:'p1',defaultModelId:'m1'};
+ let storedSession={id:'assistant',mode:'agent',providerId:'p1',modelId:'m1',thinkingLevel:'low',permissionMode:'ask'};
+ const host={async call(method,input){
+   hostCalls.push([method,input]);
+   if(method==='settings.get')return storedSettings;
+   if(method==='settings.set'){storedSettings={...storedSettings,...input};return storedSettings}
+   if(method==='session.get')return {session:storedSession};
+   if(method==='session.configure'){storedSession={...storedSession,...input};return {session:storedSession}}
+   if(method==='memory.forget'||method==='memory.restore')return {ok:true};
+   return {};
+ }};
+ const changed=[];
+ const api=remoteAssistant(f.controller,()=>host,{
+   isSessionBusy:()=>busy,
+   onAssistantChanged:()=>changed.push('assistant'),
+   onSessionConfigured:id=>changed.push('config:'+id),
+ });
+ await api.command({action:'open'});
+ const loaded=await api.settings();
+ assert.equal(loaded.assistantName,'小星');
+ assert.equal(loaded.assistantTimeAwareness,true);
+ assert.equal(loaded.session.permissionMode,'ask');
+ assert.equal(loaded.session.isRunning,false);
+
+ await api.command({action:'savePersona',assistantName:' 助手甲 ',assistantPersona:'自定义说明',assistantTimeAwareness:false});
+ assert.equal(storedSettings.assistantName,'助手甲');
+ assert.equal(storedSettings.assistantPersona,'自定义说明');
+ assert.equal(storedSettings.assistantTimeAwareness,false);
+
+ await assert.rejects(api.command({action:'saveConfig',permissionMode:'auto'}));
+ await api.command({action:'saveConfig',providerId:'p2',modelId:'m2',thinkingLevel:'high',permissionMode:'auto',consentAuto:true});
+ assert.equal(storedSession.providerId,'p2');
+ assert.equal(storedSession.modelId,'m2');
+ assert.equal(storedSession.permissionMode,'auto');
+
+ busy=true;
+ await assert.rejects(api.command({action:'saveConfig',permissionMode:'ask'}));
+ busy=false;
+
+ await api.command({action:'forgetMemory',id:'mem-1',scope:'daily',date:'2026-12-27'});
+ await api.command({action:'restoreMemory',id:'mem-1',scope:'daily',date:'2026-12-27'});
+ assert.deepEqual(hostCalls.slice(-2),[
+   ['memory.forget',{sessionId:'assistant',scope:'daily',id:'mem-1',date:'2026-12-27'}],
+   ['memory.restore',{sessionId:'assistant',scope:'daily',id:'mem-1',date:'2026-12-27'}],
+ ]);
+ assert.ok(changed.includes('assistant'));
+ assert.ok(changed.includes('config:assistant'));
 });
 
 test('status reads only the selected ledger and keeps a missing ID distinct from an error',async t=>{

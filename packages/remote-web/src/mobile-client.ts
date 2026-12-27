@@ -5,7 +5,7 @@ import { mobileHttpTransportScript } from "./mobile-http-transport.js";
 import { mobileComposerCommandsScript } from "./mobile-composer-commands.js";
 import { mobileQueuePreviewsScript } from "./mobile-queue-previews.js";
 import { mobileTimestampsScript } from "./mobile-timestamps.js";
-import { chatView, sharedChatCss, isUserQueuedPrompt, questionAnswerValues, sessionMessageDisplayText, applyMessageUpdate, countTurnProcessSteps, isHiddenTaskProgressTool, hostedSearchRounds, providerReconnectState, providerWaitingState, providerOutputClearsReconnect } from "@asterdesk/shared";
+import { chatView, sharedChatCss, isUserQueuedPrompt, questionAnswerValues, sessionMessageDisplayText, formatSessionLink, applyMessageUpdate, countTurnProcessSteps, isHiddenTaskProgressTool, hostedSearchRounds, providerReconnectState, providerWaitingState, providerOutputClearsReconnect } from "@asterdesk/shared";
 // Tool classification is shared with the desktop transcript; the remote client
 // used to keep its own 5-bucket heuristic, which drifted from the desktop's
 // 11 actions and produced different icons/labels for the same tool.
@@ -334,14 +334,22 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 .toolbar-right{order:3;display:flex;align-items:center;gap:2px;flex:0 0 auto}
 .composer #prompt{min-height:22px;max-height:96px;padding:4px 0;font-size:14px;line-height:22px}
 .composer #prompt::placeholder{color:var(--muted)}
-.composer-toolbar #attach{color:var(--muted)}
+.composer-toolbar #attach{width:26px;height:26px;min-height:26px;color:var(--muted)}
+.composer-toolbar #attach svg{width:15px;height:15px}
 #queueStack .composer-queued-prompt-text{display:flex;align-items:center;gap:6px;min-width:0}
 .composer-queued-prompt-images{display:inline-flex;align-items:center;gap:3px;flex:none}
 .composer-queued-prompt-image{width:24px;height:24px;flex:none;border:1px solid var(--line);border-radius:6px;background:var(--surface-raised);object-fit:cover}
 .composer-queued-prompt-copy{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.composer-toolbar #send{width:32px;height:32px;min-height:32px;border-radius:999px;background:var(--button);
+.composer-toolbar #send{width:26px;height:26px;min-height:26px;border-radius:999px;background:var(--button);
   color:var(--button-text)}
 .composer-toolbar #send:disabled{background:var(--line-strong);color:var(--page);opacity:1}
+.composer-toolbar #submitGlyph,.composer-toolbar #submitGlyph svg{width:13px;height:13px}
+.composer-toolbar #submitGlyph .stop-glyph{width:9px;height:9px}
+.composer-toolbar .context-control{height:26px;min-height:26px;gap:4px!important;min-width:0;padding:0 4px!important;font-size:11px}
+.composer-toolbar .context-ring{width:12px;height:12px}
+.composer-toolbar .context-ring:after{inset:1.5px}
+.attachment-chip.has-thumb{padding:3px 6px 3px 3px;border-radius:9px;gap:6px}
+.attachment-thumb{width:28px;height:28px;flex:none;border-radius:6px;object-fit:cover;background:var(--surface);border:1px solid var(--line)}
 /* Only the conversation scrolls. Native focus panning owns the page, and
    messages are clipped above the composer even during manual scrolling. */
 html:has(body[data-view="chat"]),body[data-view="chat"]{overflow:hidden;overscroll-behavior-y:none}
@@ -363,25 +371,26 @@ body[data-view="chat"] main{padding:0}
 #enhance,#closeMobileSettings{display:none}
 .composer-toolbar{min-width:0}
 .composer.model-input .composer-shell{display:grid;grid-template-columns:auto minmax(0,1fr);
-  gap:6px;padding:8px;border-radius:24px}
-.model-input .composer-row{order:0;grid-column:1/-1;padding-inline:6px}
-.model-input .toolbar-left{gap:7px}
+  gap:4px;padding:6px 8px;border-radius:20px}
+.model-input .composer-row{order:0;grid-column:1/-1;padding-inline:4px}
+.model-input .toolbar-left{gap:4px}
+.model-input .toolbar-right{gap:4px}
 .model-input .composer-shell:focus-within{border-color:var(--line)}
-.model-input #attach,.model-input #assistantModel{height:32px;background:color-mix(in srgb,var(--text) 6%,var(--surface));color:var(--text)}
-.model-input #attach{width:32px}
-.model-input #attach svg{width:20px;height:20px}
+.model-input #attach,.model-input #assistantModel{height:26px;min-height:26px;background:color-mix(in srgb,var(--text) 6%,var(--surface));color:var(--text)}
+.model-input #attach{width:26px}
+.model-input #attach svg{width:15px;height:15px}
 #assistantModel{display:none}
-.model-input #assistantModel{display:flex;flex:0 1 auto;min-width:0;align-items:center;gap:6px;
-  padding:0 10px;font-size:13px;font-weight:600}
+.model-input #assistantModel{display:flex;flex:0 1 auto;min-width:0;align-items:center;gap:4px;
+  padding:0 6px;font-size:11.5px;font-weight:600}
 #assistantModel span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-#assistantModel small{font-size:12px;font-weight:400;color:var(--muted)}
+#assistantModel small{font-size:11px;font-weight:400;color:var(--muted)}
 #assistantModel::after{content:'';width:5px;height:5px;flex:none;border:solid var(--muted);
   border-width:0 1.5px 1.5px 0;transform:translateY(-1px) rotate(45deg)}
 /* 菜单和面板一律向上开：弹层贴在屏幕底部，向下开会出屏。 */
 /* The context panel opens above the composer toolbar so the meter stays in the input box. */
 #slashMenu{position:absolute;bottom:calc(100% + 8px);left:0;right:0;z-index:7;max-height:min(240px,38dvh);overflow-y:auto;overscroll-behavior:contain;padding:5px;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:0 8px 24px #0002}
 #slashMenu button{display:flex;width:100%;align-items:center;gap:12px;min-height:44px;padding:8px 12px;background:transparent;border:0;border-radius:10px;color:var(--text);font-size:14px;text-align:left}
-#slashMenu button:active,#slashMenu button:focus-visible{background:var(--surface-raised)}
+#slashMenu button.is-active,#slashMenu button:active,#slashMenu button:focus-visible{background:var(--surface-raised)}
 #slashMenu strong{min-width:78px;font-weight:600}
 #slashMenu span{color:var(--muted)}
 #contextPanel #compact{min-height:40px;padding:8px 12px;touch-action:manipulation}
@@ -572,6 +581,7 @@ let hasConnected=false,connectionReady=false,pairingBusy=false;
 let providerRetryRequest=null;
 // These shared presentation functions must stay self-contained (tested in both transports).
 const sessionMessageDisplayText=${sessionMessageDisplayText.toString()};
+const formatSessionLink=${formatSessionLink.toString()};
 const isUserQueuedPrompt=${isUserQueuedPrompt.toString()};
 const questionAnswerValues=${questionAnswerValues.toString()};
 const countTurnProcessSteps=${countTurnProcessSteps.toString()};
@@ -878,6 +888,12 @@ function assistantChatAccess(){
  return {selection,session,
   read:messageIds=>request('assistant/snapshot',{chat:{sessionId,messageIds}}),
   command:input=>request('assistant/command',input),
+  openProfile:()=>{if(current())setView('assistant','profile')},
+  send:async text=>{
+   const value=typeof text==='string'?text.trim():'';
+   if(!value||!current()||creatingConversation)return false;
+   return await sendComposerSubmission(value,[],false);
+  },
   open:async id=>{
    try{
     const target=session(id)||(await request('session/get',{sessionId:id})).session;
@@ -934,7 +950,7 @@ function applyRemoteContextUsage(value){if(!value)return;const epoch=Number(valu
 function isFirstConversationRequest(){return !hasMoreHistory&&![...transcript.values()].some(message=>message.role==='user'||message.role==='assistant')}
 function latestUsage(){return [...transcript.values()].reverse().find(message=>!message.parentToolCallId&&message.usage)?.usage||null}
 function renderContext(){const model=selectedModel();const usage=latestUsage();const windowSize=Number(remoteContextUsage?.contextWindow)||Number(model?.contextWindow)||128000;const componentTotal=usage?['inputTokens','outputTokens','reasoningTokens','cacheReadTokens','cacheWriteTokens'].reduce((sum,key)=>sum+(Number(usage[key])||0),0):0;const used=remoteContextUsage?.contextTokens??(componentTotal||Number(usage?.totalTokens)||0);const hasUsage=Boolean(usage)||remoteContextUsage?.contextTokens!==undefined;const usedPercent=used?Math.min(100,Math.max(1,Math.round(used/windowSize*100))):0;const percent=remoteContextUsage?.display==='used'?usedPercent:100-usedPercent;const level=!hasUsage?'unknown':usedPercent>=90?'critical':usedPercent>=75?'warning':'comfortable';$('#composer').style.setProperty('--pi-context-used-ratio',String(usedPercent/100));$('#context').dataset.level=level;$('#contextPanel').dataset.level=level;$('#contextValue').textContent=hasUsage?percent+'%':'--';$('#contextValue').title=remoteContextUsage?.display==='used'?'上下文已用':'上下文剩余';$('#contextRing').style.setProperty('--context-percent',percent+'%');$('#contextPercent').textContent=hasUsage?percent+'%':'--';$('#contextMeter').style.width=percent+'%';$('#contextDetail').textContent=hasUsage?formatTokens(used)+' / '+formatTokens(windowSize)+'，剩余 '+formatTokens(Math.max(0,windowSize-used)):'等待模型返回用量数据'}
-function renderPendingAttachments(){if(pendingAttachments.length)clearPrediction();const root=$('#attachmentList');root.innerHTML='';root.hidden=!pendingAttachments.length;pendingAttachments.forEach((attachment,index)=>{const chip=document.createElement('div');chip.className='attachment-chip';const label=document.createElement('span');label.textContent=attachment.name;const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','移除 '+attachment.name);remove.onclick=()=>{pendingAttachments.splice(index,1);renderPendingAttachments()};chip.append(label,remove);root.appendChild(chip)});renderSubmitControl()}
+function renderPendingAttachments(){if(pendingAttachments.length)clearPrediction();const root=$('#attachmentList');root.innerHTML='';root.hidden=!pendingAttachments.length;pendingAttachments.forEach((attachment,index)=>{const chip=document.createElement('div');chip.className='attachment-chip';const preview=typeof mobileAttachmentPreviewUrls!=='undefined'?mobileAttachmentPreviewUrls.get(attachment.id):null;const isImage=attachment.kind==='image'||attachment.mimeType?.startsWith('image/');if(isImage&&preview?.url){chip.classList.add('has-thumb');const thumb=document.createElement('img');thumb.className='attachment-thumb';thumb.src=preview.url;thumb.alt=attachment.name||'图片';chip.appendChild(thumb)}const label=document.createElement('span');label.textContent=attachment.name;const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','移除 '+attachment.name);remove.onclick=()=>{pendingAttachments.splice(index,1);renderPendingAttachments()};chip.append(label,remove);root.appendChild(chip)});renderSubmitControl();if(typeof syncComposerInset==='function')syncComposerInset()}
 function applyHistoryTurns(page,reset=false){
  if(reset)historyTurns=new Map();
  for(const header of page.historyTurns||[]){
@@ -1355,9 +1371,21 @@ function syncCompactionProgress(status,envelope={}){
  // A completed receipt wins over a delayed running status snapshot.
  if(existing?.status==='complete')return false;
  const running=progress.phase==='running';
+ const activeManual=turnState.active&&turnState.activity==='compaction'&&turnState.standaloneCompaction;
+ // Ignore stale terminal compaction snapshots from earlier attempts while a new
+ // standalone manual compaction is starting, and never relabel standalone
+ // manual compaction as a working agent turn.
+ if(!running&&activeManual){
+  const activeRow=[...transcript.values()].findLast(value=>value.role==='compaction'&&value.status==='streaming');
+  if(!activeRow?.progressId||activeRow.progressId!==progress.id)return false;
+ }
  const message=recordCompaction(envelope,{progress,ok:false},!running);
  if(!running)message.text=progress.phase==='interrupted'?'上下文压缩已中断':'上下文压缩失败';
- if(running){turnState.visibleEndedAt=0;turnState.compactionStartedAt=Date.parse(message.createdAt)||turnState.startedAt;turnState.activity='compaction';turnState.status='正在压缩上下文…'}else if(turnState.activity==='compaction'){turnState.activity='';turnState.status=turnState.active?'正在工作':turnState.status}
+ if(running){turnState.visibleEndedAt=0;turnState.compactionStartedAt=Date.parse(message.createdAt)||turnState.startedAt;turnState.activity='compaction';turnState.status='正在压缩上下文…'}
+ else if(turnState.activity==='compaction'){
+  if(turnState.standaloneCompaction){finishTimer(progress.phase==='interrupted'?'上下文压缩已中断':'上下文压缩失败',envelopeTime(envelope),'compaction');return true}
+  turnState.activity='';turnState.status=turnState.active?'正在工作':turnState.status
+ }
  return true;
 }
 function startCompaction(envelope,event){if(event?.background===true)return;const message=recordCompaction(envelope,event);if(message.status==='complete')return;const startedAt=Date.parse(message.createdAt)||envelopeTime(envelope);if(turnState.active){turnState.visibleEndedAt=0;turnState.compactionStartedAt=startedAt;turnState.status='正在压缩上下文…';turnState.activity='compaction';renderTranscript();renderComposerControls();return}startTimer(startedAt,'正在压缩上下文…','compaction');turnState.compactionStartedAt=startedAt;renderComposerControls()}
@@ -1470,7 +1498,7 @@ function receiveEventNotification(socket,message){
 }
 function handleSessionEvent(envelope){
   if(!envelope)return;
-  if(envelope.scope==='host'){if(envelope.kind==='session.activity')applySessionActivity(envelope);else if(['session.created','session.changed','session.archived'].includes(envelope.kind))void refresh();return}
+  if(envelope.scope==='host'){if(envelope.kind==='session.activity')applySessionActivity(envelope);else if(envelope.kind==='host.changed'&&envelope.payload?.resource==='assistant')document.dispatchEvent(new Event('asterdesk:assistantchange'));else if(['session.created','session.changed','session.archived'].includes(envelope.kind))void refresh();return}
   if(envelope.sessionId!==currentSession)return;
   selectedSessionSync.revision++;selectedSessionSync.lastEventAt=Date.now();
   if(envelope.kind==='session.changed'&&Array.isArray(envelope.payload?.queuedTurns)){applyQueuedTurns(envelope.payload.queuedTurns);return}
@@ -2211,17 +2239,20 @@ $('#send').onclick=async()=>{
     try{await call('turn/interrupt',{turnId:activeTurnId});showToast('已请求停止')}catch(error){showToast(error instanceof Error?error.message:String(error))}
     return
   }
-  if(!value&&!attachments.length)return;
-  if(creatingConversation)return;
+  await sendComposerSubmission(value,attachments,true);
+};
+async function sendComposerSubmission(value,attachments,clearDraft=true){
+  if(!value&&!attachments.length)return false;
+  if(creatingConversation)return false;
   const optimistic=normalizeMessage({id:mobileUuid(),role:'user',content:value,attachments:attachments.map(item=>({id:item.id,name:item.name,kind:item.mimeType?.startsWith('image/')?'image':'file'})),createdAt:new Date().toISOString(),status:'complete'});
-  if(!currentSession&&!await prepareConversation(value,optimistic))return;
+  if(!currentSession&&!await prepareConversation(value,optimistic))return false;
   const wasActive=turnState.active,sessionId=currentSession,selection=sessionSelection;
   const isCurrent=()=>currentSession===sessionId&&sessionSelection===selection;
   const submission={key:'mobile-'+optimistic.id,messageId:optimistic.id,sessionId,value,attachments,accepted:false,restored:false,restoredVersion:0};submittedPrompts.set(submission.key,submission);
   while(submittedPrompts.size>64)submittedPrompts.delete(submittedPrompts.keys().next().value);
   if(!wasActive)beginSubmittedReading(optimistic.id);else optimistic.status='queued';
-  upsertMessage(optimistic);applyDraft('');saveDraft(sessionId,'');
-  pendingAttachments=[];renderPendingAttachments();
+  upsertMessage(optimistic);
+  if(clearDraft){applyDraft('');saveDraft(sessionId,'');pendingAttachments=[];renderPendingAttachments()}
   const admission=call('turn/start',{sessionId,idempotencyKey:submission.key,admission:'queue',input:{text:value,messageId:optimistic.id,...(attachments.length?{attachments:attachments.map(item=>({id:item.id}))}:{})},context:{requestId:submission.key}});
   queuePreviews.submit(submission,wasActive);
   if(!wasActive)startTimer(serverNow());else renderTranscript();
@@ -2229,7 +2260,7 @@ $('#send').onclick=async()=>{
     const result=await admission;
     queuePreviews.accept(sessionId,result.turn,submission.key);
     submission.accepted=true;submittedPrompts.delete(submission.key);
-    if(!isCurrent())return;
+    if(!isCurrent())return true;
     const turn=result.turn||{};optimistic.turnId=turn.id;optimistic.status=turn.status==='queued'?'queued':'complete';upsertMessage({...optimistic});
     if(turn.status==='queued'){
       if(!wasActive)resetSubmittedReading();
@@ -2237,20 +2268,22 @@ $('#send').onclick=async()=>{
       if(!wasActive&&!activeTurnId){turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};clearInterval(timerHandle)}
     }else activeTurnId=turn.id||activeTurnId;
     renderTranscript();
+    return true;
   }catch(error){
-    if(submission.accepted)return;
+    if(submission.accepted)return true;
     submission.failed=true;
     if(['AGENT_BUSY','INVALID_ARGUMENT','IDEMPOTENCY_CONFLICT','PAYLOAD_TOO_LARGE','FORBIDDEN','NOT_FOUND'].includes(error?.code))queuePreviews.remove(sessionId,null,submission.key);
-    if(!loadDraft(sessionId)&&(!isCurrent()||!$('#prompt').value)){
+    if(clearDraft&&!loadDraft(sessionId)&&(!isCurrent()||!$('#prompt').value)){
       saveDraft(sessionId,value);submission.restored=true;submission.restoredVersion=draftVersions.get(sessionId);
       if(currentSession===sessionId){applyDraft(value);pendingAttachments=[...attachments,...pendingAttachments];renderPendingAttachments()}
     }
-    if(!isCurrent())return;
+    if(!isCurrent())return false;
     if(!wasActive)resetSubmittedReading();
     optimistic.status='error';upsertMessage({...optimistic});if(!wasActive)finishTimer('发送失败',serverNow());else renderTranscript();
-    showToast(error instanceof Error?error.message:String(error))
+    showToast(error instanceof Error?error.message:String(error));
+    return false;
   }
-};
+}
 $('#attach').onclick=()=>$('#attachmentInput').click();$('#attachmentInput').onchange=event=>void uploadFiles(event.target.files||[]);
 $('#permissionTrigger').onclick=event=>{event.stopPropagation();toggleControlMenu($('#permissionMenu'),$('#permissionTrigger'))};
 $('#modelThinkingTrigger').onclick=event=>{event.stopPropagation();const menu=$('#modelThinkingMenu');if(menu.hidden){modelMenuProviderId=null;modelMenuPage='root';renderComposerControls()}toggleControlMenu(menu,$('#modelThinkingTrigger'))};
@@ -2418,6 +2451,8 @@ function openChatSheet(){
   mountSheetControls();
   const sheet=$('#chatSheet');if(!sheet)return;
   $('#chatSheetTitle').textContent=$('#sessionTitle').textContent||'会话';
+  const copyRow=$('#chatSheetCopyLinkRow');
+  if(copyRow)copyRow.hidden=!currentSession||currentSessionMeta?.personalAssistant===true;
   sheet.dataset.open='true';$('#chatSheetScrim').dataset.open='true';
   $('#chatMore').setAttribute('aria-expanded','true');
 }
@@ -2436,9 +2471,10 @@ function mountAssistantView(initial='home'){
   const socket=connectionReady?ws:null;
   const current=()=>socket===ws&&generation===assistantGeneration&&currentView==='assistant';
   assistantCleanup=AsterDeskSidebar.mountAssistant(element,{
-    initial,settings:()=>setView('settings'),
+    initial,models,settings:()=>setView('settings'),
     api:socket?{
       snapshot:()=>rpc(socket,'assistant/snapshot'),
+      settings:()=>rpc(socket,'assistant/snapshot',{settings:true}),
       profile:offset=>rpc(socket,'assistant/profile',{offset}),
       command:input=>rpc(socket,'assistant/command',input)
     }:null,
@@ -2527,6 +2563,7 @@ function injectMobileChrome(){
   sheet.innerHTML='<div class="sheet-panel"><div class="sheet-grip"><i></i></div><div class="sheet-title" id="chatSheetTitle"></div>'
     +'<div class="sheet-row"><div class="label"><b>审批模式</b><small>改完立刻对当前会话生效</small></div><div class="sheet-slot" data-slot="permission"></div></div>'
     +'<div class="sheet-row"><div class="label"><b>模型</b><small>仅影响当前会话的后续输出</small></div><div class="sheet-slot" data-slot="model"></div></div>'
+    +'<div class="sheet-row" id="chatSheetCopyLinkRow"><div class="label"><b>复制会话链接</b><small>粘贴到其他对话即可引用当前会话</small></div><div class="sheet-slot"><button type="button" id="chatSheetCopyLink" class="settings-copy-btn">复制</button></div></div>'
     +'</div><div class="sheet-cancel"><button type="button" id="chatSheetCancel">取消</button></div>';
   app.append(scrim,sheet);
   mountSheetControls()}
@@ -2536,6 +2573,16 @@ function bindMobileChrome(){
   $('#assistantModel').onclick=()=>{$('#prompt').blur();openChatSheet()};
   const scrim=$('#chatSheetScrim');if(scrim)scrim.onclick=closeChatSheet;
   const cancel=$('#chatSheetCancel');if(cancel)cancel.onclick=closeChatSheet;
+  const copyLink=$('#chatSheetCopyLink');if(copyLink)copyLink.onclick=async()=>{
+    if(!currentSession)return;
+    let value='';
+    try{value=formatSessionLink(currentSession,currentSessionMeta?.title||$('#sessionTitle')?.textContent||currentSession)}catch{return showToast('无法生成会话链接')}
+    let copied=false;
+    try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(value);copied=true}}catch{}
+    if(!copied)copied=copyTextFallback(value);
+    closeChatSheet();
+    showToast(copied?'已复制会话链接':'复制失败');
+  };
   const compose=$('#listNewSession');if(compose)compose.onclick=()=>void clearSelectedSession();
   const pair=$('#settingsPair');if(pair)pair.onclick=openPairingDialog;
   const copyOrigin=$('#settingsCopyOrigin');if(copyOrigin)copyOrigin.onclick=async()=>{const value=location.origin?location.origin+'/':'';if(!value)return;let copied=false;try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(value);copied=true}}catch{}if(!copied)copied=copyTextFallback(value);showToast(copied?'已复制固定访问地址':'复制失败')};

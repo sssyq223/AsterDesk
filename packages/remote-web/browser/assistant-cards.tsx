@@ -1,5 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { RemoteAssistantChat, RemoteAssistantCommand } from "@asterdesk/shared";
+import type { AssistantMemoryTag } from "@asterdesk/chat-ui/assistant-memory";
+import {
+  extractAssistantQuickReplies,
+  formatSnoozeTimeLabel,
+  parseDeliveredReminderMessage,
+  SNOOZE_PRESETS,
+} from "@asterdesk/chat-ui/assistant-reminder";
 import { isHistoricalWork, assistantReceiptState, assistantWorkMeta, assistantWorkTitle, type AssistantWorkLink } from "@asterdesk/chat-ui/assistant-work";
 import { ProposalCard } from "./assistant";
 
@@ -9,9 +16,210 @@ export type ChatAccess = {
   selection: number;
   read(ids: string[]): Promise<RemoteAssistantChat>;
   command(input: RemoteAssistantCommand): Promise<void>;
+  send?(text: string): Promise<boolean>;
+  openProfile?(): void;
   open(id: string): void;
   session(id: string): { title?: string; modelId?: string } | undefined;
 };
+
+const CHECKIN_STORAGE_KEY = "asterdesk.assistant.reminderCheckins.v1";
+const MAX_STORED_CHECKINS = 400;
+type CheckInLedger = {
+  doneKeys: Record<string, { text: string; checkedAt: number }>;
+  countsByText: Record<string, number>;
+};
+function normalizeReminderKeyText(text: string): string {
+  return text.trim().replace(/\s+/g, " ");
+}
+function readCheckInLedger(): CheckInLedger {
+  try {
+    const raw = globalThis.localStorage?.getItem(CHECKIN_STORAGE_KEY);
+    if (!raw) return { doneKeys: {}, countsByText: {} };
+    const parsed = JSON.parse(raw) as Partial<CheckInLedger>;
+    const doneKeys: CheckInLedger["doneKeys"] = {};
+    const countsByText: CheckInLedger["countsByText"] = {};
+    if (parsed?.doneKeys && typeof parsed.doneKeys === "object") {
+      for (const [k, v] of Object.entries(parsed.doneKeys)) {
+        if (k && v && typeof v.text === "string" && typeof v.checkedAt === "number") {
+          doneKeys[k] = { text: v.text, checkedAt: v.checkedAt };
+        }
+      }
+    }
+    if (parsed?.countsByText && typeof parsed.countsByText === "object") {
+      for (const [k, v] of Object.entries(parsed.countsByText)) {
+        if (k && typeof v === "number" && Number.isFinite(v) && v > 0) {
+          countsByText[k] = Math.floor(v);
+        }
+      }
+    }
+    return { doneKeys, countsByText };
+  } catch {
+    return { doneKeys: {}, countsByText: {} };
+  }
+}
+function toggleCheckIn(entryKey: string, text: string): { checked: boolean; count: number } {
+  const ledger = readCheckInLedger();
+  const normalized = normalizeReminderKeyText(text);
+  const doneKeys = { ...ledger.doneKeys };
+  const countsByText = { ...ledger.countsByText };
+  const wasChecked = Boolean(doneKeys[entryKey]);
+  if (wasChecked) {
+    delete doneKeys[entryKey];
+    if (normalized) {
+      const next = Math.max(0, (countsByText[normalized] ?? 1) - 1);
+      if (next > 0) countsByText[normalized] = next;
+      else delete countsByText[normalized];
+    }
+  } else {
+    doneKeys[entryKey] = { text: normalized, checkedAt: Date.now() };
+    if (normalized) countsByText[normalized] = (countsByText[normalized] ?? 0) + 1;
+  }
+  const entries = Object.entries(doneKeys);
+  const bounded = entries.length > MAX_STORED_CHECKINS ? Object.fromEntries(entries.slice(entries.length - MAX_STORED_CHECKINS)) : doneKeys;
+  try { globalThis.localStorage?.setItem(CHECKIN_STORAGE_KEY, JSON.stringify({ doneKeys: bounded, countsByText })); } catch {}
+  return { checked: !wasChecked, count: normalized ? countsByText[normalized] ?? 0 : 0 };
+}
+
+export function AssistantReminderBubbleActions({
+  messageId, content, access,
+}: {
+  messageId: string; content: string; access?: ChatAccess;
+}) {
+  const parsed = useMemo(() => parseDeliveredReminderMessage(content), [content]);
+  const [checkState, setCheckState] = useState(() => {
+    if (!parsed) return { checked: false, count: 0 };
+    const ledger = readCheckInLedger();
+    const normalized = normalizeReminderKeyText(parsed.text);
+    return { checked: Boolean(ledger.doneKeys[messageId]), count: normalized ? ledger.countsByText[normalized] ?? 0 : 0 };
+  });
+  const [busy, setBusy] = useState(false);
+  const [statusNote, setStatusNote] = useState("");
+  const [errorNote, setErrorNote] = useState("");
+  if (!parsed) return null;
+
+  async function snooze(delayMs: number) {
+    if (!access || busy || !parsed) return;
+    setBusy(true);
+    setErrorNote("");
+    try {
+      const targetMs = Date.now() + delayMs;
+      const requestId = "mobile-snooze-" + crypto.getRandomValues(new Uint32Array(4)).join("-");
+      await access.command({ action: "createReminder", requestId, text: parsed.text, dueAt: new Date(targetMs).toISOString() });
+      setStatusNote(`已延后至 ${formatSnoozeTimeLabel(targetMs)}`);
+    } catch {
+      setErrorNote("延后失败，请稍后重试");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const checkLabel = checkState.checked
+    ? (parsed.isRecurring || checkState.count > 1) && checkState.count > 0
+      ? `✓ 已打卡 · 累计 ${checkState.count} 次`
+      : "✓ 已打卡"
+    : "已完成打卡";
+
+  return <div className="assistant-bubble-actions" role="group" aria-label="提醒快捷操作">
+    {SNOOZE_PRESETS.map(preset => (
+      <button key={preset.delayMs} type="button" className="assistant-action-chip" disabled={!access || busy}
+        onClick={() => void snooze(preset.delayMs)}>
+        {preset.label}
+      </button>
+    ))}
+    <button type="button" className={`assistant-action-chip${checkState.checked ? " is-checked" : ""}`}
+      aria-pressed={checkState.checked}
+      onClick={() => setCheckState(toggleCheckIn(messageId, parsed.text))}>
+      {checkLabel}
+    </button>
+    {statusNote && <span className="assistant-action-note">{statusNote}</span>}
+    {errorNote && <span className="assistant-action-error" role="alert">{errorNote}</span>}
+  </div>;
+}
+
+export function AssistantQuickReplyBar({
+  messageId, content, access,
+}: {
+  messageId: string; content: string; access?: ChatAccess;
+}) {
+  const [sentForId, setSentForId] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const suggestions = useMemo(() => extractAssistantQuickReplies(content), [content]);
+  if (!suggestions.length || !access?.send || sentForId === messageId) return null;
+
+  async function select(label: string) {
+    if (sending || !access?.send) return;
+    setSending(true);
+    try {
+      const accepted = await access.send(label);
+      if (accepted) setSentForId(messageId);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return <div className="assistant-quick-replies" role="group" aria-label="快捷回复">
+    {suggestions.map(label => (
+      <button key={label} type="button" className="assistant-action-chip" disabled={sending}
+        onClick={() => void select(label)}>
+        {label}
+      </button>
+    ))}
+  </div>;
+}
+
+function MemoryTagItem({ tag, access }: { tag: AssistantMemoryTag; access?: ChatAccess }) {
+  const [undone, setUndone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const prefix = undone
+    ? "已撤销记忆"
+    : tag.operation === "pending"
+      ? "待确认记忆"
+      : tag.operation === "updated"
+        ? "已更新记忆"
+        : "已记住";
+
+  async function toggleUndo() {
+    if (!tag.id || !access || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await access.command({
+        action: undone ? "restoreMemory" : "forgetMemory",
+        id: tag.id,
+        scope: tag.scope,
+        ...(tag.date ? { date: tag.date } : {}),
+      });
+      setUndone(!undone);
+    } catch {
+      setError(undone ? "恢复失败" : "撤销失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="assistant-memory-tag" data-undone={undone ? "true" : undefined}>
+    <span className="assistant-memory-tag-text">{prefix}：{tag.title}</span>
+    {access?.openProfile && <>
+      <span className="assistant-memory-tag-sep" aria-hidden="true">·</span>
+      <button type="button" className="assistant-memory-tag-link" onClick={() => access.openProfile?.()}>查看</button>
+    </>}
+    {tag.id && tag.operation !== "pending" && access && <>
+      <span className="assistant-memory-tag-sep" aria-hidden="true">/</span>
+      <button type="button" className="assistant-memory-tag-link" disabled={busy} onClick={() => void toggleUndo()}>
+        {undone ? "恢复" : "撤销"}
+      </button>
+    </>}
+    {error && <span className="assistant-action-error" role="alert">{error}</span>}
+  </div>;
+}
+
+export function AssistantMemorySavedTags({ tags, access }: { tags?: readonly AssistantMemoryTag[]; access?: ChatAccess }) {
+  if (!tags?.length) return null;
+  return <div className="assistant-memory-tags" role="status" aria-label="本轮记忆写入">
+    {tags.map(tag => <MemoryTagItem key={tag.key} tag={tag} access={access} />)}
+  </div>;
+}
 const labels = { running: "进行中", queued: "排队中", returned: "已反馈", paused: "已暂停",
   interrupted: "已中断", failed: "失败", cancelled: "已取消" };
 
@@ -137,11 +345,13 @@ export function useAssistantCards(access: ChatAccess | undefined, ids: string[],
     resume();
     document.addEventListener("visibilitychange", resume);
     document.addEventListener("asterdesk:viewchange", resume);
+    document.addEventListener("asterdesk:assistantchange", resume);
     return () => {
       disposed = true;
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", resume);
       document.removeEventListener("asterdesk:viewchange", resume);
+      document.removeEventListener("asterdesk:assistantchange", resume);
     };
   }, [key, enabled, active, revision]);
   async function execute(input: RemoteAssistantCommand) {

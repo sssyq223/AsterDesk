@@ -146,12 +146,44 @@
 :is(#chat, #mobileAssistant .task-history) .work-status[data-state="running"] { color: var(--accent); }
 #chat .assistant-proposal :is(h3,p) { white-space: pre-wrap; margin: 6px 0; font-size: 15px; }
 #chat .assistant-proposal .ah-check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
-#chat .assistant-proposal input { width: 20px; height: 20px; min-height: 0; }
+#chat .assistant-proposal input[type="checkbox"] { width: 20px; height: 20px; min-height: 0; }
+#chat .assistant-proposal label { flex-basis: 100%; display: block; font-size: 13px; color: var(--muted); }
+#chat .assistant-proposal :is(select, input[type="datetime-local"]) { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 8px 10px; font-size: 14px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 10px; }
+#chat .assistant-proposal .ah-mode-toggle { flex-basis: 100%; display: flex; gap: 6px; }
+#chat .assistant-proposal .ah-chip { flex: 0 1 auto; min-height: 34px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 13px; }
+#chat .assistant-proposal .ah-chip.is-selected { border-color: var(--accent, #0675df); color: var(--accent, #0675df); font-weight: 600; }
 #chat .assistant-proposal button { padding: 10px 16px; min-height: 44px; border-radius: 14px; font-size: 15px; }
 #chat .assistant-proposal form { display: flex; flex-wrap: wrap; gap: 8px; }
 #chat .assistant-proposal .ah-check { flex-basis: 100%; }
 #chat .assistant-proposal form button { flex: 1; background: var(--surface); }
 #chat .assistant-proposal form .ah-primary { background: var(--button); color: var(--button-text); }
+#chat .personal-assistant-chat :is(.assistant-bubble-actions, .assistant-quick-replies) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  max-width: 92%; padding: 2px 0 6px;
+}
+#chat .personal-assistant-chat .assistant-action-chip {
+  min-height: 32px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--surface); color: var(--text); font-size: var(--text-sm); font-weight: 500;
+}
+#chat .personal-assistant-chat .assistant-action-chip.is-checked {
+  border-color: var(--status-connected, #2f8a4c); color: var(--status-connected, #2f8a4c);
+}
+#chat .personal-assistant-chat .assistant-action-note { font-size: var(--text-xs); color: var(--muted); }
+#chat .personal-assistant-chat .assistant-action-error { font-size: var(--text-xs); color: var(--danger); }
+#chat .personal-assistant-chat .assistant-memory-tags {
+  display: flex; flex-direction: column; gap: 3px; max-width: 92%; padding: 2px 2px 4px;
+}
+#chat .personal-assistant-chat .assistant-memory-tag {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+  font-size: var(--text-xs); line-height: 1.45; color: var(--muted);
+}
+#chat .personal-assistant-chat .assistant-memory-tag[data-undone="true"] .assistant-memory-tag-text {
+  text-decoration: line-through; opacity: .75;
+}
+#chat .personal-assistant-chat .assistant-memory-tag-link {
+  min-height: 24px; padding: 0 2px; border: 0; background: transparent;
+  color: var(--accent, #0675df); font-size: inherit; font-weight: 500;
+}
 #chat .assistant-message-time { border: 0; border-radius: 18px; background: var(--surface); color: var(--text); padding: 20px; text-align: center; }
 #chat .assistant-message-time::backdrop { background: #0005; }
 #chat .assistant-message-time button { width: 100%; min-height: 44px; border-radius: 14px; background: var(--surface-raised); margin-top: 14px; }

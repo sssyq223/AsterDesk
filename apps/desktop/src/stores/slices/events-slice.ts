@@ -35,7 +35,11 @@ import { notifyAssistantChime } from "../../lib/assistant-chime";
 import { isKnownAssistantSessionId } from "../../lib/assistant-presentation";
 import type { AppState } from "../app-state";
 import type { SessionRuntime } from "../runtime/session-runtime";
-import { releaseManualCompaction } from "../runtime/manual-compaction";
+import {
+  recordSettledManualCompaction,
+  releaseManualCompaction,
+  settledManualCompactionAt,
+} from "../runtime/manual-compaction";
 import { createWriteProgress } from "../runtime/write-progress";
 import { createIdleTurnRecovery, releaseTurnState } from "../runtime/idle-turn-recovery";
 import type { StoreAccess } from "./types";
@@ -221,9 +225,18 @@ export function createEventsSlice({
         envelope.ts >= manualRequest.requestedAt &&
         (!manualRequest.compactionId || !compactionId || manualRequest.compactionId === compactionId);
       const previousResult = get().latestTurnResults[envelope.sessionId];
+      const settledManualAt = settledManualCompactionAt(runtime, envelope.sessionId);
+      const remoteManualStart =
+        manualCompactionStart &&
+        manualRequest === undefined &&
+        !get().runningSessions[envelope.sessionId] &&
+        !(previousResult && envelope.ts <= previousResult.finishedAt) &&
+        !(settledManualAt !== undefined && envelope.ts <= settledManualAt);
       // A manual operation may reuse the settled conversational turn id. Its
       // timestamp and progress identity must still belong to this admission.
-      if (manualCompactionStart && (!ownsManualRequest ||
+      // Remote clients (e.g. mobile LAN/Relay) can also start manual compaction
+      // on an idle session without a prior local desktop admission.
+      if (manualCompactionStart && ((!ownsManualRequest && !remoteManualStart) ||
           (previousResult && envelope.ts <= previousResult.finishedAt))) return;
       if (manualCompactionEnd && manualRequest && !ownsManualRequest) return;
       // Desktop Main emits the queued turn's user message before the sidecar's
@@ -317,6 +330,13 @@ export function createEventsSlice({
         if (manualCompactionStart && manualRequest && compactionId) {
           set(state => ({ manualCompactions: { ...state.manualCompactions,
             [envelope.sessionId]: { ...manualRequest, compactionId } } }));
+        } else if (remoteManualStart) {
+          set(state => ({ manualCompactions: { ...state.manualCompactions,
+            [envelope.sessionId]: {
+              requestId: 0,
+              requestedAt: envelope.ts,
+              ...(compactionId ? { compactionId } : {}),
+            } } }));
         }
         if (event.progress) {
           const previous = get().sessionCompactions[envelope.sessionId];
@@ -556,6 +576,7 @@ export function createEventsSlice({
           runningSessions: { ...state.runningSessions, [envelope.sessionId]: true },
         }));
       } else if (manualCompactionEnd && ownsManualRequest) {
+        recordSettledManualCompaction(runtime, envelope.sessionId, envelope.ts);
         set((state) => ({
           ...(state.manualCompactions?.[envelope.sessionId] !== undefined
             ? { manualCompactions: withoutRecordKey(state.manualCompactions, envelope.sessionId) }

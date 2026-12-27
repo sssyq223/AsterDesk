@@ -74,6 +74,7 @@ describe("RACP-WS handshake and authentication", () => {
   it("limits assistant management to paired owners and validated commands", async () => {
     const h = await harness({ operations: { assistant: {
       chat: async () => ({ proposals: [], receipts: [] }),
+      settings: async () => ({ assistantName: "Aster", assistantPersona: "", assistantTimeAwareness: false }),
       snapshot: async () => ({ tasks: [], proposals: [], pending: [], reports: [], reminders: [] }),
       profile: async () => ({ memories: [], total: 0 }),
       command: async input => {
@@ -87,7 +88,10 @@ describe("RACP-WS handshake and authentication", () => {
       await expect(viewer.client.request(method, {})).rejects.toMatchObject({ code: "FORBIDDEN" });
     }
     expect(await client.request("assistant/snapshot", {})).toMatchObject({ tasks: [] });
+    await expect(viewer.client.request("assistant/snapshot", { settings: true })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(await client.request("assistant/snapshot", { settings: true })).toMatchObject({ assistantName: "Aster" });
     const chat = { sessionId: "a", messageIds: ["r"] };
+    await expect(client.request("assistant/snapshot", { chat, settings: true })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
     await expect(viewer.client.request("assistant/snapshot", { chat })).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(await client.request("assistant/snapshot", { chat })).toEqual({ proposals: [], receipts: [] });
     for (const bad of [{ ...chat, extra: true }, { ...chat, messageIds: ["r","r"] },
@@ -96,10 +100,31 @@ describe("RACP-WS handshake and authentication", () => {
     }
     expect(await client.request("assistant/profile", { offset: 0 })).toEqual({ memories: [], total: 0 });
     expect(await client.request("assistant/command", { action: "open" })).toEqual({ sessionId: "primary" });
+    for (const valid of [
+      { action: "createReminder", requestId: "r-1", text: "Drink water", dueAt: "2026-12-28T09:00:00.000Z", recurrence: { frequency: "weekly", weekdays: [1, 3, 6] } },
+      { action: "updateReminder", id: "r-1", revision: 1, dueAt: "2026-12-28T10:00:00.000Z" },
+      { action: "updateReminder", id: "r-1", revision: 2, text: "Hydrate", dueAt: "2026-12-28T10:00:00.000Z", recurrence: null },
+      { action: "confirm", id: "p", sessionId: "s-1", startAt: 1800000000000 },
+      { action: "confirm", id: "p", sessionId: null, startAt: null },
+      { action: "run_now", id: "t-1" },
+      { action: "reschedule", id: "t-1", startAt: 1800000000000 },
+      { action: "resume", id: "t-1", sessionId: "s-1" },
+      { action: "forgetMemory", id: "m-1", scope: "daily", date: "2026-12-27" },
+      { action: "restoreMemory", id: "m-1", scope: "global" },
+      { action: "savePersona", assistantPersona: "Be concise", assistantTimeAwareness: true, assistantName: "Aster" },
+      { action: "saveConfig", providerId: "p1", modelId: "m1", thinkingLevel: "low", permissionMode: "accept-edits" },
+      { action: "saveConfig", permissionMode: "auto", consentAuto: true },
+    ]) {
+      expect(await client.request("assistant/command", valid)).toEqual({ sessionId: "primary" });
+    }
     await expect(client.request("assistant/command", { action: "archive", id: "m", revision: 1 }))
       .rejects.toMatchObject({ code: "INTERNAL", message: "Assistant operation failed. Refresh before retrying." });
     for (const input of [{ action: "restart" }, { action: "open", sessionId: "other" },
       { action: "confirm", id: "p", projectPath: "/x" },
+      { action: "reschedule", id: "t-1" },
+      { action: "createReminder", requestId: "r-2", text: "Bad", dueAt: "2026-12-28T09:00:00.000Z", recurrence: { frequency: "weekly", weekdays: [0] } },
+      { action: "forgetMemory", id: "m-1", scope: "daily", date: "bad-date" },
+      { action: "saveConfig", sessionId: "other", permissionMode: "auto" },
       { action: "archive", id: "m" }]) {
       await expect(client.request("assistant/command", input)).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
     }

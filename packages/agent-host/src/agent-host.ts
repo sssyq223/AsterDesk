@@ -545,6 +545,11 @@ export class AgentHost {
     this.hub.publish({ scope: "host", sessionId: summary.id, revision: state.revision, kind, payload: { session: summary } });
   }
 
+  /** Announce a host-level resource update such as assistant tasks, reminders, or settings. */
+  publishHostChange(resource: string): void {
+    this.hub.publish({ scope: "host", revision: 0, kind: "host.changed", payload: { resource } });
+  }
+
   // -------------------------------------------------------------------------
   // RACP operations
   // -------------------------------------------------------------------------

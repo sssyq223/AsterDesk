@@ -12,6 +12,8 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
       pending:[],reports:[{title:'移动端测试完成',summary:'消息加载和键盘遮挡问题已验证，切换会话后草稿仍然保留。',state:'completed',observedAt:Date.now()}],
       reminders:[{id:'r',revision:1,text:'检查重连测试结果',recurrence:{frequency:'weekly',weekdays:[1,3]},state:'scheduled',dueAt:Date.now()+3600000}]};
     const profile={total:1,memories:[{id:'m',revision:2,title:'沟通偏好',content:'简短回答'}]};
+    const assistantSettings={assistantName:'小星',assistantPersona:'[用户画像与偏好]\\n- 称呼：阿明\\n- 回复风格：简短直给（先给结论、少铺垫、直接给可执行建议）\\n[/用户画像与偏好]',assistantTimeAwareness:true,
+      session:{id:'a',providerId:'demo',modelId:'demo',thinkingLevel:'low',permissionMode:'ask',isRunning:false}};
     const worker={id:'w',title:'测试项目',modelId:'Demo',status:'running'};
     const chatCards={proposals:[],receipts:[{messageId:'r',sessionId:'w',status:'running'},{messageId:'review',sessionId:'w',status:'completed'}]};
     let delayed=false,release;
@@ -22,6 +24,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
       if(method==='session/list')return {sessions:[primary,worker,{id:'named',title:'个人助手',status:'idle'}],sidebar:{version:1,pinned:[],projects:[],sessions:['a','w','named']}};
       if(method==='model/list')return {models:[{providerId:'demo',modelId:'demo',label:'Demo',thinkingLevels:['low','high']}]};
       if(method==='assistant/snapshot'&&input.chat)return structuredClone(chatCards);
+      if(method==='assistant/snapshot'&&input.settings)return structuredClone(assistantSettings);
       if(method==='assistant/snapshot')return structuredClone(snapshot);
       if(method==='assistant/profile')return delayed?new Promise(resolve=>release=()=>resolve(profile)):structuredClone(profile);
       if(method==='assistant/command'){
@@ -31,10 +34,13 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
         if(input.action==='edit')Object.assign(profile.memories[0],{content:input.content,revision:3});
         if(input.action==='archive')Object.assign(profile,{total:0,memories:[]});
         if(input.action==='cancelReminder')snapshot.reminders[0].state='cancelled';
+        if(input.action==='savePersona')Object.assign(assistantSettings,{assistantName:input.assistantName,assistantPersona:input.assistantPersona,assistantTimeAwareness:input.assistantTimeAwareness});
+        if(input.action==='saveConfig')Object.assign(assistantSettings.session,{...(input.providerId?{providerId:input.providerId}:{}),...(input.modelId?{modelId:input.modelId}:{}),...(input.thinkingLevel?{thinkingLevel:input.thinkingLevel}:{}),...(input.permissionMode?{permissionMode:input.permissionMode}:{})});
         return {};
       }
       if(method==='session/get'&&input.predictionTurnId)return {prediction:'Continue <test>'};
       if(method==='session/get'||method==='session/attach')return {session:input.sessionId==='w'?worker:primary,snapshot:{items:[]}};
+      if(method==='turn/start')return {turn:{id:'turn-qr',status:'running'}};
       if(method==='events/subscribe')return {subscriptionId:'test'};
       return {};
     };
@@ -331,6 +337,141 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
     assert.equal(await evaluate("$('#prompt').value"),action==='Escape'?'':'Continue <test>');
     assert.ok(await evaluate("$('#predictionBar').hidden"));
   }
+
+  // High-frequency personal assistant parity: recurring reminders & failed retry,
+  // scheduled proposal confirm & task run_now / reschedule / candidate resume,
+  // in-chat reminder snooze / check-in and quick-reply chips.
+  await act(`(()=>{
+    calls.length=0;
+    snapshot.primarySessionId='a';
+    const future=Date.now()+7200000;
+    snapshot.proposals=[{requestId:'p-sched',title:'夜间构建',objective:'跑回归测试',acceptance:'全部通过',projectPath:'D:/Example',
+      candidates:[{sessionId:'w',summary:'复用测试项目',reusable:true},{sessionId:'busy-s',summary:'忙碌会话',reusable:false}]}];
+    snapshot.tasks=[
+      {id:'t-sched',title:'定时巡检',state:'scheduled',startAt:future,canScheduleManage:true,updatedAt:Date.now(),modelKey:'demo/fast'},
+      {id:'t-confirm',title:'待选会话任务',state:'needs_confirmation',resumable:true,updatedAt:Date.now(),candidates:[{sessionId:'w',summary:'复用测试项目',reusable:true}]},
+    ];
+    snapshot.reminders=[
+      {id:'r-fail',revision:4,text:'补发提醒',state:'failed',dueAt:Date.now()-60000},
+    ];
+    $('#openSessions').click();
+    $('[data-goto=assistant]').click();
+  })()`);
+  await press('任务');
+  await act(`(()=>{
+    const sel=$('#mobileAssistant select[aria-label="工作会话"]');
+    sel.value='w';sel.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  await press('定时派工');
+  await press('确认定时派工');
+  const confirmCall=await evaluate("calls.find(c=>c.action==='confirm'&&c.id==='p-sched')");
+  assert.equal(confirmCall.sessionId,'w');
+  assert.equal(typeof confirmCall.startAt,'number');
+  await press('立即派工');
+  assert.deepEqual(await evaluate("calls.find(c=>c.action==='run_now')"),{method:'assistant/command',action:'run_now',id:'t-sched'});
+  await press('改期');
+  await press('保存时间');
+  const rescheduleCall=await evaluate("calls.find(c=>c.action==='reschedule')");
+  assert.equal(rescheduleCall.id,'t-sched');
+  assert.equal(typeof rescheduleCall.startAt,'number');
+  await press('复用测试项目');
+  assert.deepEqual(await evaluate("calls.find(c=>c.action==='resume'&&c.sessionId==='w')"),{method:'assistant/command',action:'resume',id:'t-confirm',sessionId:'w'});
+  await press('提醒');
+  await press('重试');
+  const retryCall=await evaluate("calls.find(c=>c.action==='updateReminder'&&c.id==='r-fail')");
+  assert.equal(retryCall.revision,4);
+  assert.equal(retryCall.text,undefined);
+  await press('＋ 新建提醒');
+  await act(`(()=>{
+    updateText('每周站会');
+    const sel=$('#mobileAssistant select[aria-label="重复周期"]');
+    sel.value='weekly';sel.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  await press('周二');
+  await press('周五');
+  await press('保存提醒');
+  const createRecCall=await evaluate("calls.find(c=>c.action==='createReminder'&&c.text==='每周站会')");
+  assert.deepEqual(createRecCall.recurrence,{frequency:'weekly',weekdays:[2,5]});
+  await press('返回助手');
+  await press('继续对话');
+  await act(`(()=>{
+    turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};
+    transcript.clear();
+    upsertMessage(normalizeMessage({id:'rem-delivered',role:'assistant',content:'提醒：站起来喝水\\n\\n原定时间：10:00（周期提醒已自动安排下一次）',createdAt:'2026-10-21T10:00:00',status:'complete'}));
+    upsertMessage(normalizeMessage({id:'qr-ask',role:'assistant',content:'要不要帮你建一个明天九点的提醒？',createdAt:'2026-10-21T10:01:00',status:'complete'}));
+    $('#prompt').value='保留我的草稿';
+    renderTranscript();
+  })()`);
+  await act("Array.from(document.querySelectorAll('#chat .assistant-action-chip')).find(b=>b.textContent==='延后 10 分钟').click()");
+  const snoozeCall=await evaluate("calls.find(c=>c.action==='createReminder'&&c.text==='站起来喝水')");
+  assert.ok(snoozeCall?.requestId.startsWith('mobile-snooze-'));
+  assert.match(await evaluate("$('#chat .assistant-action-note')?.textContent||''"),/已延后至/);
+  await act("Array.from(document.querySelectorAll('#chat .assistant-action-chip')).find(b=>b.textContent==='已完成打卡').click()");
+  assert.match(await evaluate("$('#chat .assistant-action-chip.is-checked')?.textContent||''"),/✓ 已打卡/);
+  await act("Array.from(document.querySelectorAll('#chat .assistant-quick-replies button')).find(b=>b.textContent==='好，现在建').click()");
+  const qrTurn=await evaluate("calls.find(c=>c.method==='turn/start')");
+  assert.equal(qrTurn?.input?.text,'好，现在建');
+  assert.equal(await evaluate("$('#prompt').value"),'保留我的草稿','quick reply preserves existing draft');
+  assert.equal(await evaluate("document.querySelectorAll('#chat .assistant-quick-replies button').length"),0,'quick replies dismiss after sending');
+  console.log(JSON.stringify({assistantHighFreqParity:true}));
+
+  // Batch 2 parity: in-chat memory saved tags (undo / restore / view),
+  // real-time host.changed assistant push sync, and assistant settings (persona + model/permission).
+  await act(`(()=>{
+    calls.length=0;
+    turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};
+    transcript.clear();
+    upsertMessage(normalizeMessage({id:'mem-u',role:'user',content:'记住我喜欢喝美式',turnId:'mem-turn',createdAt:'2026-10-21T10:02:00',status:'complete'}));
+    upsertMessage(normalizeMessage({id:'mem-tool',role:'tool',toolName:'memory_save',toolStatus:'success',turnId:'mem-turn',createdAt:'2026-10-21T10:02:01',status:'complete',
+      toolArgs:{scope:'global',title:'饮品偏好',content:'喜欢喝美式'},
+      toolResult:{memory:{id:'mem-99',scope:'global',title:'饮品偏好'}}}));
+    upsertMessage(normalizeMessage({id:'mem-a',role:'assistant',content:'好的，已经帮你记下来了。',turnId:'mem-turn',createdAt:'2026-10-21T10:02:02',status:'complete'}));
+    renderTranscript();
+  })()`);
+  assert.match(await evaluate("$('#chat .assistant-memory-tag-text')?.textContent||''"),/已记住：饮品偏好/);
+  await act("Array.from(document.querySelectorAll('#chat .assistant-memory-tag-link')).find(b=>b.textContent==='撤销').click()");
+  assert.deepEqual(await evaluate("calls.find(c=>c.action==='forgetMemory')"),{method:'assistant/command',action:'forgetMemory',id:'mem-99',scope:'global'});
+  assert.match(await evaluate("$('#chat .assistant-memory-tag-text')?.textContent||''"),/已撤销记忆：饮品偏好/);
+  await act("Array.from(document.querySelectorAll('#chat .assistant-memory-tag-link')).find(b=>b.textContent==='恢复').click()");
+  assert.deepEqual(await evaluate("calls.find(c=>c.action==='restoreMemory')"),{method:'assistant/command',action:'restoreMemory',id:'mem-99',scope:'global'});
+  assert.match(await evaluate("$('#chat .assistant-memory-tag-text')?.textContent||''"),/已记住：饮品偏好/);
+
+  // Real-time host.changed push refreshes Assistant tab without manual reload.
+  await act("$('#openSessions').click()");
+  await act("snapshot.tasks=[{id:'t-live',title:'实时推送新任务',state:'running',updatedAt:Date.now()}];handleSessionEvent({scope:'host',kind:'host.changed',payload:{resource:'assistant'}})");
+  await settle();
+  await press('任务');
+  assert.match(await evaluate("$('#mobileAssistant').innerText"),/实时推送新任务/);
+  await press('返回助手');
+
+  // Assistant settings: persona card + model/permission with explicit auto consent.
+  await press('助手设置');
+  assert.match(await evaluate("$('#mobileAssistant').innerText"),/角色与性格/);
+  await act(`(()=>{
+    const inputs=[...document.querySelectorAll('#mobileAssistant input:not([type=checkbox])')];
+    const setVal=(el,v)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}))};
+    setVal(inputs[0],'星河');
+  })()`);
+  await press('温和陪伴');
+  await press('保存角色设置');
+  const personaCall=await evaluate("calls.find(c=>c.action==='savePersona')");
+  assert.equal(personaCall.assistantName,'星河');
+  assert.match(personaCall.assistantPersona,/温和陪伴/);
+  await act(`(()=>{
+    const sel=$('#mobileAssistant select[aria-label="工具执行权限"]');
+    sel.value='auto';sel.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  assert.equal(await evaluate("Array.from(document.querySelectorAll('#mobileAssistant button')).find(b=>b.textContent==='保存模型与权限').disabled"),true,'auto permission requires explicit consent');
+  await act(`(()=>{
+    const checks=[...document.querySelectorAll('#mobileAssistant input[type=checkbox]')];
+    checks.at(-1).click();
+  })()`);
+  await press('保存模型与权限');
+  const configCall=await evaluate("calls.find(c=>c.action==='saveConfig')");
+  assert.equal(configCall.permissionMode,'auto');
+  assert.equal(configCall.consentAuto,true);
+  console.log(JSON.stringify({assistantBatch2Parity:true}));
+
   await act("$('#openSessions').click()");
   await act('detachMobileSocket(ws)');
   assert.match(await evaluate("$('#mobileAssistant').innerText"),/前往设置/);

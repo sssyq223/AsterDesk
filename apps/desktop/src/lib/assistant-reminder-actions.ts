@@ -1,19 +1,17 @@
 import { useCallback, useSyncExternalStore } from "react";
+import {
+  formatSnoozeTimeLabel,
+  parseDeliveredReminderMessage,
+  SNOOZE_PRESETS,
+  type ParsedDeliveredReminder,
+} from "@asterdesk/chat-ui/assistant-reminder";
 import { api } from "./api";
+
+export { parseDeliveredReminderMessage, SNOOZE_PRESETS, type ParsedDeliveredReminder };
 
 const CHECKIN_STORAGE_KEY = "asterdesk.assistant.reminderCheckins.v1";
 const CHECKIN_CHANGE_EVENT = "asterdesk:assistant-reminder-checkins";
 const MAX_STORED_CHECKINS = 400;
-
-export const SNOOZE_PRESETS = [
-  { label: "延后 10 分钟", delayMs: 10 * 60_000 },
-  { label: "延后 1 小时", delayMs: 60 * 60_000 },
-] as const;
-
-export interface ParsedDeliveredReminder {
-  text: string;
-  isRecurring: boolean;
-}
 
 type CheckInLedger = {
   doneKeys: Record<string, { text: string; checkedAt: number }>;
@@ -25,18 +23,6 @@ const listeners = new Set<() => void>();
 
 function normalizeReminderKeyText(text: string): string {
   return text.trim().replace(/\s+/g, " ");
-}
-
-export function parseDeliveredReminderMessage(content: string): ParsedDeliveredReminder | null {
-  const normalized = content.replace(/\r\n?/g, "\n").trim();
-  const match = normalized.match(/^提醒：([^\n]+?)(?:\n\n原定时间：|$)/);
-  if (!match) return null;
-  const text = match[1].trim();
-  if (!text) return null;
-  return {
-    text,
-    isRecurring: /周期提醒已自动安排下一次/.test(normalized),
-  };
 }
 
 function readLedger(): CheckInLedger {
@@ -201,10 +187,6 @@ export async function snoozeAssistantReminder(
     dueAt: dueAtIso,
     requestId: crypto.randomUUID(),
   });
-  const timeLabel = new Intl.DateTimeFormat("zh-CN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(new Date(targetMs));
+  const timeLabel = formatSnoozeTimeLabel(targetMs);
   return { dueAtIso, timeLabel };
 }

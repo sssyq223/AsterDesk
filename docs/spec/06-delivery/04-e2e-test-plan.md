@@ -571,6 +571,10 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
 
 ### E2E-BROWSER-REPL: persistent browser orchestration
 
+- **Batching**: Discover BrowserREPL through ToolSearch and run its advertised
+  example in a single cell. Verify an ordered click, bounded text wait and
+  snapshot at the Host boundary, and the final snapshot in the tool result.
+
 - **Preconditions**: Isolated root `DesktopAgentRuntime` in Agent mode, enabled
   `plugin_pi_browser_Browser`, real QuickJS worker/WASM and runtime wiring.
   Mock only provider and native Host boundaries; use synthetic page results,

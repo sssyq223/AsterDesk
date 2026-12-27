@@ -101,8 +101,13 @@ describe("on-demand browser and desktop tool routing guidance", () => {
     expect(guidance).toContain("BrowserREPL");
     expect(guidance).toContain("tab.mouse");
     expect(guidance).toContain("Do not bypass the UI with evaluate, DOM mutations or app-internal JS hooks");
-    expect(guidance).toContain("Pack related steps, polling and state checks into one REPL call");
+    expect(guidance).toContain("Do not split an already multi-step workflow into single-action Browser calls");
+    expect(guidance).toContain("tab.wait({text");
+    expect(guidance).toContain("setTimeout");
+    expect(guidance).toContain("Do not replay");
     expect(guidance).toContain("single-step");
+    expect(guidance).toContain("start in BrowserREPL, including tab selection");
+    expect(guidance).not.toContain("first use Browser action=tabs");
     expect(guidance).toContain("tab.tabs()");
     expect(guidance).toContain("tab.select(tabId)");
     expect(guidance).toContain("without automatic navigation, reload or external fallback");
