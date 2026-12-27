@@ -562,6 +562,16 @@ For every pi loop turn:
    before continuation, and cannot authorize the next request unless it is
    below the hard budget
 
+Trusted extensions can veto both background and foreground generation via
+`session_before_compact`. A veto does not install a checkpoint or count as
+manual or overflow recovery. For threshold compaction only, the vetoing
+extension may instead supply the final, nonempty `context` replacement for each
+request in the turn, including tool follow-ups. Check its estimated content
+against the hard budget independently of previous provider usage. Missing,
+failed, conflicting or over-budget projections block the request. Never
+persist this replacement. Reapplying the same effective compaction settings
+preserves pending and ready background checkpoints.
+
 Checkpoint generation and installation are separate operations.
 `buildCheckpoint` runs the preparation, budget preflight, and summary request
 without persisting anything or changing the active checkpoint; installation

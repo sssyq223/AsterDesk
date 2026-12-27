@@ -6,7 +6,7 @@ import { AssistantHistory } from "./assistant-history.js";
 import { AssistantToolBudget } from "./assistant-tool-budget.js";
 import { withFastModeOptions } from "./fast-mode.js";
 import { validDelegateContext, publicDelegateResult, type DelegateContext } from "./delegate-context.js";
-import { ContextCompactionController, type CompactionSnapshot, type BackgroundCompactionJob } from "./context-compaction.js";
+import { ContextCompactionController, type CompactionOutcome, type CompactionSnapshot, type BackgroundCompactionJob } from "./context-compaction.js";
 import { restoredContextEntries } from "./session-context.js";
 import { ToolCallIdentity } from "./tool-call-identity.js";
 import { buildContextCheckpoint, createContextCheckpoint, checkpointDetails, retainedReasoningForCheckpoint,
@@ -1766,6 +1766,7 @@ export class DesktopAgentRuntime {
   private pluginSkills: PluginSkillDef[];
   private trustedExtensionSpecs: TrustedExtensionSpec[];
   private extensionRunner?: TrustedExtensionRunner;
+  private requiredProjection?: { owner: string; turnEpoch: number };
   private extensionSessionName?: string;
   private extensionTurnIndex = 0;
   /** Headers an extension edited in `before_provider_headers` for the current turn. */
@@ -2063,6 +2064,7 @@ export class DesktopAgentRuntime {
     entries: () => this.entriesWithCompaction(),
     request: () => this.lastCompactionRequest,
     build: (signal, mode, snapshot) => this.buildCheckpoint(signal, mode, snapshot),
+    beforeBackground: (mode) => this.compactionVeto("threshold", mode)?.then((owner) => owner === undefined),
     started: (snapshot) => this.emit({ type: "compaction_start", reason: "threshold", background: true,
       progress: this.compactionPresentation.begin(snapshot.throughMessageId),
       diagnostics: this.compactionDiagnosticSnapshot(snapshot.entries) }),
@@ -2637,13 +2639,30 @@ export class DesktopAgentRuntime {
 
   private async extensionContext(messages: AgentMessage[]): Promise<AgentMessage[]> {
     const runner = this.extensionRunner;
-    if (!runner?.hasHandlers("context")) return messages;
-    const result = await runner.emit<{ messages?: AgentMessage[] }>(
+    const guard = this.requiredProjection?.turnEpoch === this.turnEpoch ? this.requiredProjection : undefined;
+    if (!guard && !runner?.hasHandlers("context")) return messages;
+    let projectedBy: string | undefined;
+    let failed = false;
+    const result = await runner?.emit<{ messages?: AgentMessage[] }>(
       "context",
       // pi-agent-core passes its live messages. Isolate even in-place edits.
       { type: "context", messages: cloneSnapshot(messages) },
-      (_acc, next) => next,
+      (_acc, next, owner) => { projectedBy = owner; return next; },
+      () => { failed = true; },
     );
+    if (guard) {
+      if (this.runCancelled || this.disposed || guard.turnEpoch !== this.turnEpoch) throw turnAbortedError("Turn superseded during context projection");
+      if (failed || projectedBy !== guard.owner || !Array.isArray(result?.messages) || !result.messages.length) {
+        throw new Error("CONTEXT_COMPACTION_FAILED: missing the required extension context projection");
+      }
+      // Historical usage may refer to a different projection. Count this
+      // replacement, including the incoming message or current tool results.
+      const { hardLimit } = this.contextBudget(result.messages, "request");
+      const tokens = result.messages.reduce((total, message) => total + estimateTokens(message), 0);
+      if (!Number.isFinite(tokens) || tokens >= hardLimit) {
+        throw new Error("CONTEXT_COMPACTION_FAILED: projected request exceeds the safe model budget");
+      }
+    }
     return Array.isArray(result?.messages) ? result.messages : messages;
   }
 
@@ -7096,9 +7115,13 @@ export class DesktopAgentRuntime {
   }
 
   setCompactionSettings(settings?: ContextCompactionSettings): void {
+    // Reuse replays settings every turn. Legacy token knobs do not affect
+    // the model-derived policy and must not invalidate a ready draft.
+    const enabled = compactionEnabled(settings);
+    if (this.compactionEnabled === enabled) return;
     this.compactionRevision++;
     this.contextCompaction.invalidate();
-    this.compactionEnabled = compactionEnabled(settings);
+    this.compactionEnabled = enabled;
     if (!this.compactionEnabled) {
       this.cancelBackgroundCompaction();
       this.backgroundCompactionRestartCount = 0;
@@ -7221,19 +7244,40 @@ export class DesktopAgentRuntime {
   }
 
   private runCompaction(reason: ContextCompactionReason, willRetry: boolean,
-    retentionMode: CompactionRetentionMode = "completed_turn"): Promise<boolean> {
+    retentionMode: CompactionRetentionMode = "completed_turn"): Promise<CompactionOutcome> {
     return this.contextCompaction.runCompaction(reason, willRetry, retentionMode);
   }
 
-  private async withMainCompactionLifecycle(perform: () => Promise<boolean>,
-    reason: ContextCompactionReason, retentionMode: CompactionRetentionMode): Promise<boolean> {
+  private compactionVeto(reason: ContextCompactionReason, retentionMode: CompactionRetentionMode) {
     const runner = this.extensionRunner;
-    if (runner?.hasHandlers("session_before_compact")) {
-      const decision = await runner.emit<{ cancel?: boolean }>(
-        "session_before_compact", { type: "session_before_compact", reason, retentionMode },
-        (acc, next) => (acc?.cancel ? acc : next),
-      );
-      if (decision?.cancel) return false;
+    if (!runner?.hasHandlers("session_before_compact")) return undefined;
+    // Undefined allows compaction. A failed hook or conflicting owners veto
+    // without granting any extension the right to replace the budget check.
+    let owner: string | null | undefined;
+    let failed = false;
+    return runner.emit<{ cancel?: boolean }>(
+      "session_before_compact", { type: "session_before_compact", reason, retentionMode },
+      (acc, next, id) => {
+        if (next.cancel) owner = owner === undefined || owner === id ? id : null;
+        return acc?.cancel ? acc : next;
+      },
+      () => { failed = true; },
+    ).then(() => failed ? null : owner);
+  }
+
+  private async withMainCompactionLifecycle(perform: () => Promise<boolean>,
+    reason: ContextCompactionReason, retentionMode: CompactionRetentionMode): Promise<CompactionOutcome> {
+    const runner = this.extensionRunner;
+    const veto = this.compactionVeto(reason, retentionMode);
+    if (veto) {
+      const turnEpoch = this.turnEpoch;
+      const owner = await veto;
+      if (owner !== undefined) {
+        if (!owner || turnEpoch !== this.turnEpoch || reason !== "threshold" || !runner?.hasHandlers("context", owner)) return false;
+        // Run before_agent_start and context in normal order, exactly once.
+        this.requiredProjection = { owner, turnEpoch };
+        return "project";
+      }
     }
     const compacted = await perform();
     if (runner) void runner.emit(compacted ? "session_compact" : "session_compact_failed", {
@@ -9073,6 +9117,7 @@ export class DesktopAgentRuntime {
       if (
         promptNeedsCompaction &&
         this.backgroundCompaction &&
+        !this.backgroundCompaction.awaitingAdmission &&
         !this.backgroundCompaction.result
       ) {
         // The summary request is deliberately independent from the active
@@ -9119,8 +9164,8 @@ export class DesktopAgentRuntime {
           });
           return { turnId: this.turnId };
         }
-        checkpointInstalledBeforePrompt = true;
-        if (this.automaticCompactionNeeded([incomingUserMessage])) {
+        checkpointInstalledBeforePrompt = compacted === true;
+        if (checkpointInstalledBeforePrompt && this.automaticCompactionNeeded([incomingUserMessage])) {
           this.failBeforeProviderRequest(incomingUserMessage, {
             code: "CONTEXT_TOO_LARGE",
             message:

@@ -28,7 +28,12 @@ export type CompactionSnapshot = {
   request?: CompactionRequestSnapshot;
 };
 
+// A threshold veto can defer admission to the request projection. It is not
+// an installed checkpoint and cannot recover a provider overflow.
+export type CompactionOutcome = boolean | "project";
+
 export type BackgroundCompactionJob = {
+  awaitingAdmission?: boolean;
   snapshot: CompactionSnapshot;
   binding?: unknown;
   revision?: number;
@@ -52,10 +57,11 @@ export type ContextCompactionPorts = {
   entries(): Entry[];
   request(): CompactionRequestSnapshot | undefined;
   build(signal: AbortSignal, mode: CompactionRetentionMode, snapshot?: CompactionSnapshot): Promise<CheckpointBuild>;
+  beforeBackground?(mode: CompactionRetentionMode): Promise<boolean> | undefined;
   started(snapshot: CompactionSnapshot): void;
   foregroundStarted(reason: ContextCompactionReason): void;
   beginForeground?(reason: ContextCompactionReason): () => void;
-  wrapForeground?(perform: () => Promise<boolean>, reason: ContextCompactionReason, mode: CompactionRetentionMode): Promise<boolean>;
+  wrapForeground?(perform: () => Promise<boolean>, reason: ContextCompactionReason, mode: CompactionRetentionMode): Promise<CompactionOutcome>;
   cancelled(): void;
   failure(reason: ContextCompactionReason, tokens: number | undefined, message: string, retry?: boolean): void;
   recover(entries: Entry[], budget: ContextBudget, reason: ContextCompactionReason, retry: boolean,
@@ -64,7 +70,7 @@ export type ContextCompactionPorts = {
     fallback?: ContextCompactionFallback, emitFailure?: boolean): Promise<"persisted" | "failed" | "oversized">;
   refresh(): void;
   rebuild(messages: AgentMessage[]): AgentContext;
-  compact(reason: ContextCompactionReason, retry: boolean, mode: CompactionRetentionMode): Promise<boolean>;
+  compact(reason: ContextCompactionReason, retry: boolean, mode: CompactionRetentionMode): Promise<CompactionOutcome>;
 };
 
 export class ContextCompactionController {
@@ -146,9 +152,20 @@ export class ContextCompactionController {
       promise: Promise.resolve(),
     };
     this.backgroundCompaction = job;
-    this.ports.started(job.snapshot);
     job.promise = (async () => {
       try {
+        const admission = this.ports.beforeBackground?.(retentionMode);
+        if (admission) {
+          job.awaitingAdmission = true;
+          const allowed = await admission;
+          if (this.backgroundCompaction !== job) return;
+          if (!allowed || !this.current(job.revision ?? this.revision, job.binding) || job.generation !== this.ports.generation?.()) {
+            this.backgroundCompaction = undefined;
+            return;
+          }
+          job.awaitingAdmission = false;
+        }
+        this.ports.started(job.snapshot);
         job.abort.signal.throwIfAborted();
         job.result = await this.ports.build(
           job.abort.signal,
@@ -293,7 +310,7 @@ export class ContextCompactionController {
   }
 
   cancelBackgroundCompaction(): void {
-    if (this.backgroundCompaction) this.ports.cancelled();
+    if (this.backgroundCompaction && !this.backgroundCompaction.awaitingAdmission) this.ports.cancelled();
     this.backgroundCompaction?.abort.abort();
     this.backgroundCompaction = undefined;
   }
@@ -344,6 +361,7 @@ export class ContextCompactionController {
       hardLimitReached &&
       !modelRequested &&
       this.backgroundCompaction &&
+      !this.backgroundCompaction.awaitingAdmission &&
       !this.backgroundCompaction.result
     ) {
       const reducedBudget = this.ports.budget(context.messages, "request");
@@ -404,6 +422,7 @@ export class ContextCompactionController {
       retentionMode,
     );
     check();
+    if (compacted === "project") return { context };
     if (!compacted) {
       if (!hardLimitReached) return { context };
       // A user Stop that lands during the checkpoint aborts the compaction;
@@ -478,7 +497,7 @@ export class ContextCompactionController {
     reason: ContextCompactionReason,
     willRetry: boolean,
     retentionMode: CompactionRetentionMode = "completed_turn",
-  ): Promise<boolean> {
+  ): Promise<CompactionOutcome> {
     const revision = this.revision;
     const binding = this.ports.binding?.();
     if (!this.ports.active()) return false;
@@ -501,7 +520,9 @@ export class ContextCompactionController {
         if (!open || !this.current(revision, binding) || generation !== this.ports.generation?.()) return Promise.resolve(false);
         return this.performCompaction(reason, willRetry, retentionMode);
       };
-      return await (this.ports.wrapForeground?.(perform, reason, retentionMode) ?? perform());
+      const outcome = await (this.ports.wrapForeground?.(perform, reason, retentionMode) ?? perform());
+      if (outcome === "project" && (reason !== "threshold" || !this.current(revision, binding) || generation !== this.ports.generation?.())) return false;
+      return outcome;
     } finally {
       open = false;
       this.compactionAbort = undefined;

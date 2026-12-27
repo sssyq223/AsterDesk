@@ -13228,6 +13228,20 @@ This test plan spec is accepted when:
   `04-ux/06-settings-ia.md`, ADR 0218
 - **Acceptance**: B (model config), Quality
 
+#### Extension-managed context at compaction boundaries
+
+- With an isolated provider and a trusted extension vetoing compaction, cross
+  the background threshold and then the hard threshold. Verify no summary is
+  sent and only the extension's projected messages reach the model on the
+  initial request, after a tool call and on the next prompt. Reopen history:
+  no replacement messages or synthetic checkpoint should be present.
+- Reject manual compaction and block the provider if the required projection
+  is absent, throws, comes from another extension or exceeds the hard limit.
+  Reapply equivalent settings while an ordinary background draft is pending
+  or ready and verify a single installation at the next safe boundary.
+- Automated coverage: `extensions/context-event.test.ts` and
+  `context-compaction-lifecycle.test.ts` in the agent runtime.
+
 #### E2E-164: Context compaction preserves the active task boundary
 
 - **Preconditions**: A provider fixture can complete multiple sequential tasks,
