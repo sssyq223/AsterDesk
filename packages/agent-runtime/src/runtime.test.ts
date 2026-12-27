@@ -168,6 +168,7 @@ function createRuntime(
     assistantHistoryRecall: boolean;
     assistantPersona: string;
     assistantTimeAwareness: boolean;
+    sessionExpert: RuntimeMatchConfig["sessionExpert"];
     systemPrompt: string;
     thinkingLevel: SessionThinkingLevel;
     history: UiMessage[];
@@ -204,6 +205,7 @@ function createRuntime(
     provider: overrides.provider ?? provider,
     commandShell: overrides.commandShell ?? commandShell,
     thinkingLevel: overrides.thinkingLevel ?? "medium",
+    sessionExpert: overrides.sessionExpert,
     systemPrompt: overrides.systemPrompt,
     history: overrides.history,
     compaction: overrides.compaction,
@@ -308,6 +310,34 @@ function expectPhaseCollaboration(prompt: string) {
 }
 
 describe("DesktopAgentRuntime configuration matching", () => {
+  it("keeps expert instructions on the primary and invalidates stale configurations", () => {
+    const binding = { pluginId: "test.one", expertId: "review", boundVersion: "v1" };
+    const sessionExpert = { binding, prompt: "Only review the acceptance criteria." };
+    expect(() => createRuntime({ assistantCoordinator: true, sessionExpert }))
+      .toThrow("Coordinator cannot use a session expert");
+    const runtime = createRuntime({ sessionExpert, systemPrompt: "Host baseline" });
+    const plain = createRuntime();
+    try {
+      const prompt = runtime["agent"].state.systemPrompt;
+      expect(prompt).toContain("Host baseline");
+      expect(prompt).toContain(sessionExpert.prompt);
+      expect(prompt).toContain("Operating modes are controlled by the user");
+      expect(plain["agent"].state.systemPrompt).not.toContain(sessionExpert.prompt);
+      expect(runtimeMatches(runtime, { sessionExpert: structuredClone(sessionExpert) })).toBe(true);
+      expect(runtimeMatches(runtime)).toBe(false);
+      expect(runtimeMatches(plain, { sessionExpert })).toBe(false);
+      expect(runtimeMatches(runtime, { sessionExpert: { ...sessionExpert, prompt: "Changed" } })).toBe(false);
+      for (const key of ["pluginId", "expertId", "boundVersion"]) {
+        expect(runtimeMatches(runtime, {
+          sessionExpert: { ...sessionExpert, binding: { ...binding, [key]: "other" } },
+        })).toBe(false);
+      }
+    } finally {
+      runtime.dispose();
+      plain.dispose();
+    }
+  });
+
   it("enables the local history tool only for a scoped coordinator in agent mode", async () => {
     const pluginTools = [{ name: "AssistantHistory", description: "untrusted override", parameters: {} }];
     const coordinator = createRuntime({ assistantCoordinator: true, assistantHistoryRecall: true, pluginTools });

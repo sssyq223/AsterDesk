@@ -2357,3 +2357,14 @@ revocation checks. Without providers, ordinary prediction remains available.
 Assistant coordination, delegated runtimes, standalone completions, native Pi
 and compaction use their existing paths without plugin context. This release
 does not persist or replay context across turns.
+
+## Bound expert prompt
+
+Main requests `experts.forTurn` on local managed sends (including edits),
+manual retries, background report continuations and approved plan dispatch.
+Check before truncation, turn admission or claiming the plan. A positive
+result supplies `sessionExpert` to the sidecar; renderer input cannot supply
+this authority. Compose it separately from the host baseline and mode/tool
+rules. Reuse requires equal plugin ID, expert ID, bound version and prompt.
+Assistant coordination rejects an expert. This does not grant tools or
+replace per-turn model context. See [session experts](../07-plugins/19-session-experts.md).

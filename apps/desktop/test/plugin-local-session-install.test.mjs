@@ -9,7 +9,7 @@ import { HostProcess } from "@asterdesk/host-runtime";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { createLocalPluginInstaller } = await import("../electron/main/services/plugin-local-install.ts");
 const grants = ["session.read.history", "session.update.all", "session.delete.all", "projects.read", "session.autoTitle",
-  "session.artifacts.read", "session.artifacts.preview"];
+  "agent.expert", "net.anyHost", "session.artifacts.read", "session.artifacts.preview"];
 const identity = { id: "demo.history", version: "1.0.0" };
 const archive = "plugins.installFromPackage";
 const directory = "plugins.installFromPath";

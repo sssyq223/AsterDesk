@@ -1,6 +1,7 @@
 import { continuationFor, continuationScope, isLocalUserPrompt, isStaleContinuation } from "../runtime/subagent-continuations";
 import { isAutomationRequest } from "../runtime/user-message-provenance";
 import { createContextStatusReader } from "../runtime/context-status";
+import { expertForTurn } from "../runtime/session-experts";
 import { assertPromptAdmission, awaitPreviousTurnWrites } from "../runtime/prompt-admission";
 import { IPC, ErrorCodes, compactionRecordId, isGlobalPermissionMode, isRpcTimeoutError, type AgentEventEnvelope, type AgentPromptRequest, type AgentSteerRequest, type UiMessage, type AgentQueuePushRequest, type AgentStopRequest, type AskToolResolution, type GlobalPermissionMode, type MessageUsage, type PlanExecutionFinishStatus, type PlanResolutionResult, type PlanResolveRequest, type PromptEnhancementRequest, type SessionSummarizeTitleRequest, canonicalThinkingLevel, type ThinkingLevel } from "@asterdesk/shared";
 import type { PluginSessionUserMessagePersisted } from "@asterdesk/plugin-sdk";
@@ -376,6 +377,7 @@ export function registerAgentIpc({
         });
       }
       const settings = await host.call<any>("settings.get");
+      const sessionExpert = await expertForTurn(host, req.sessionId);
       const launch = await resolveAgentRuntimeLaunch(req.sessionId, session, settings);
       const turn = await host.call<{ turnId?: string }>("session.beginTurn", {
         sessionId: req.sessionId,
@@ -390,6 +392,7 @@ export function registerAgentIpc({
       try {
         return await sidecar.call("agent.continue", {
           ...launch.sidecarParams,
+          sessionExpert,
           turnId: durableTurnId,
         });
       } catch (error) {
@@ -466,6 +469,7 @@ export function registerAgentIpc({
         errorCode: ErrorCodes.NOT_FOUND,
       });
     }
+    const sessionExpert = await expertForTurn(host, req.sessionId);
     if (replacingHistory) {
       cancelSessionTools(req.sessionId, "Session turn was replaced");
       // Host-owned cut: the kept prefix never crosses the JSON-RPC pipe
@@ -573,6 +577,7 @@ export function registerAgentIpc({
         continuation.dispatch(durableTurnId);
         const result = await sidecar.call<{ accepted: boolean; turnId: string }>("agent.prompt", {
           ...launch.sidecarParams,
+          sessionExpert,
           turnId: durableTurnId,
           content: req.content,
           subagentContinuationToken: continuation.token,
@@ -780,6 +785,7 @@ export function registerAgentIpc({
         "agent.prompt",
         {
           ...launch.sidecarParams,
+          sessionExpert,
           // The host-created durable turn is the approval identity used by
           // Rust. The runtime must not replace it with a provider-local UUID.
           turnId: durableTurnId,

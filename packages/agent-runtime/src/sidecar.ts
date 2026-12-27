@@ -3,6 +3,7 @@
  * Protocol: NDJSON JSON-RPC on stdio with Electron main.
  * Host access is proxied through main (single host-core process).
  */
+import type { SessionExpertPrompt } from "./session-expert.js";
 import { randomUUID } from "node:crypto";
 import type { ModelAuth } from "@earendil-works/pi-ai";
 import { ParentHostProxy } from "./parent-host-proxy.js";
@@ -100,6 +101,7 @@ function testRuntimeIdentity(sessionId: string) {
 }
 
 type RuntimeParams = {
+  sessionExpert?: SessionExpertPrompt;
   pluginModelContextEnabled?: boolean;
   sessionId: string;
   mode?: Mode;
@@ -232,6 +234,7 @@ async function runtimeFor(
     });
   }
   const reusable = existing?.matches({
+    sessionExpert: params.sessionExpert,
     pluginModelContextEnabled: params.pluginModelContextEnabled,
     mode,
     behaviorMode: params.behaviorMode,
@@ -298,6 +301,7 @@ async function runtimeFor(
     }
   }
   const runtime = new DesktopAgentRuntime({
+    sessionExpert: params.sessionExpert,
     pluginModelContextEnabled: params.pluginModelContextEnabled,
     host: hostProxy.forSession(sessionId),
     assistantCoordinator: params.assistantCoordinator === true,

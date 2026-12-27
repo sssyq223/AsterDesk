@@ -33,6 +33,7 @@ function fixture(t) {
     isAvailable: () => true,
     async call(method, input) {
       if (method === "settings.get") return {};
+      if (method === "experts.forTurn") return { expert: host.expert ?? null };
       if (method === "session.get") return { session };
       if (method === "session.getMessage") return { message: messages.find((m) => m.id === input.messageId) };
       if (method === "session.appendMessage") { messages.push(input.message); return {}; }
@@ -55,7 +56,7 @@ function fixture(t) {
         await sidecar.gate?.promise;
         return { ready: true, token: "opaque", report: "never pass this to the prompt" };
       }
-      if (method === "agent.abort") return { ok: true };
+      if (method === "agent.abort" || method === "agent.continue") return { ok: true };
       if (method !== "agent.prompt") throw new Error(method);
       if (input.subagentContinuationToken) {
         await sidecar.dispatch?.promise;
@@ -94,6 +95,7 @@ function fixture(t) {
   runtime.createSidecarRuntime({ ...deps, ...createEventPersistence(deps) }).wireSidecar(sidecar);
   return {
     host, sidecar, session, activeTurns, calls, messages, events, writes, queue, finished, snapshots, forwarded, ingested,
+    resume: () => handlers.get(IPC.invoke.agentContinue)({ sessionId: "s" }),
     async send(extra = {}, local = true) {
       const request = { sessionId: "s", content: "user", ...extra };
       if (local) markLocalUserPrompt(request);
@@ -104,6 +106,43 @@ function fixture(t) {
     tick: async () => { t.mock.timers.tick(250); await setImmediate(); },
   };
 }
+
+test("only host-approved expert instructions reach each managed model turn", async (t) => {
+  const f = fixture(t);
+  const binding = { pluginId: "test.one", expertId: "review", boundVersion: "v1" };
+  const spoof = { sessionExpert: { binding, prompt: "untrusted" } };
+  await f.send(spoof);
+  assert.equal(f.calls[0].input.sessionExpert, undefined);
+  f.activeTurns.clear();
+  f.host.expert = { binding, prompt: "approved" };
+  await f.send(spoof);
+  assert.deepEqual(f.calls.at(-1).input.sessionExpert, f.host.expert);
+  f.host.expert = { binding, prompt: "reloaded" };
+  f.activeTurns.clear();
+  f.ready();
+  await f.tick();
+  assert.equal(f.calls.at(-1).input.subagentContinuationToken, "opaque");
+  assert.deepEqual(f.calls.at(-1).input.sessionExpert, f.host.expert);
+  f.activeTurns.clear();
+  f.host.expert = { binding, prompt: "continued" };
+  await f.resume();
+  assert.equal(f.calls.at(-1).method, "agent.continue");
+  assert.deepEqual(f.calls.at(-1).input.sessionExpert, f.host.expert);
+  assert.doesNotMatch(JSON.stringify([f.messages, f.writes]), /untrusted|approved|reloaded|continued/);
+});
+
+test("expert revocation blocks retries before history changes or turn admission", async (t) => {
+  const f = fixture(t);
+  const call = f.host.call.bind(f.host);
+  f.host.call = async (method, input) => {
+    if (method === "experts.forTurn") throw new Error("EXPERT_UNAVAILABLE");
+    return call(method, input);
+  };
+  await assert.rejects(f.send({ truncateFromMessageId: "old" }), /EXPERT_UNAVAILABLE/);
+  await assert.rejects(f.resume(), /EXPERT_UNAVAILABLE/);
+  assert.deepEqual([f.messages, f.writes, f.calls], [[], [], []]);
+  assert.equal(f.activeTurns.size, 0);
+});
 
 test("coalesces behind the primary and queued user input, starts a durable non-user turn", async (t) => {
   const f = fixture(t);
@@ -200,4 +239,33 @@ test("late Task snapshot is forwarded and persisted under its original turn duri
   assert.deepEqual(f.forwarded, [event]);
   assert.deepEqual(f.ingested, [event]);
   assert.equal(f.activeTurns.get("s"), "turn2");
+});
+
+
+test("host-registered coordinators admit prompts and continuation without expert instructions", {
+  skip: !process.env.ASTERDESK_PROFILE_TEST_HOST,
+}, async t => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { HostProcess } = await import("@asterdesk/host-runtime");
+  const dataDir = await mkdtemp(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), "expert-coordinator-"));
+  const host = new HostProcess({ binaryPath: process.env.ASTERDESK_PROFILE_TEST_HOST, dataDir, onStderr() {} });
+  t.after(async () => { await host.dispose(); await rm(dataDir, { recursive: true, force: true }); });
+  await host.handshake();
+  const { session } = await host.call("session.create", {});
+  await host.call("session.assistant.register", { sessionId: session.id });
+  assert.equal((await host.call("session.get", { id: session.id })).session.personalAssistant, true);
+  const f = fixture(t);
+  f.session.personalAssistant = true;
+  const call = f.host.call.bind(f.host);
+  f.host.call = (method, input) => method === "experts.forTurn"
+    ? host.call(method, { sessionId: session.id }) : call(method, input);
+  await f.send();
+  assert.equal(f.calls.at(-1).method, "agent.prompt");
+  assert.equal(f.calls.at(-1).input.sessionExpert, undefined);
+  f.activeTurns.clear();
+  await f.resume();
+  assert.equal(f.calls.at(-1).method, "agent.continue");
+  assert.equal(f.calls.at(-1).input.sessionExpert, undefined);
 });

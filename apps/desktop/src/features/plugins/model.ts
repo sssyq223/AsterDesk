@@ -37,6 +37,8 @@ export type RiskTier = "high" | "medium" | "low";
 
 /** Each of these grants needs its own acknowledgment in every review. */
 export const EXPLICIT_GRANT_RISK = {
+  "agent.expert": "high",
+  "net.anyHost": "high",
   "projects.read": "high",
   "session.autoTitle": "high",
   "session.artifacts.read": "high",

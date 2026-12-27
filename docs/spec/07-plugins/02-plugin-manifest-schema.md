@@ -219,6 +219,7 @@ type PluginContributes = {
  composerTransforms?: PluginComposerTransformContrib[];
  contextCards?: PluginContextCardContrib[];
  modelContext?: boolean;
+ experts?: PluginExpertContrib[]; // See 19-session-experts.md.
  sessionCollaborationSidebar?: true;
  uiSlots?: PluginUiSlot[];
  agentTools?: PluginAgentToolContrib[];
@@ -420,6 +421,8 @@ type PluginPermission =
  | "session.artifacts.preview"
  | "session.autoTitle"
  | "agent.modelContext"
+ | "agent.expert"
+ | "net.anyHost"
  | "session.import"
  | "session.read.all"
  | "session.read.history"

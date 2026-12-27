@@ -100,6 +100,8 @@ import type {
   SessionSearchPage,
   SessionSearchContext,
   SessionSearchContextRequest,
+  SessionExpertBinding,
+  SessionExpertResolution,
   SessionSummary,
   SessionCollaborationSummary,
   TraySessionPreferences,
@@ -660,8 +662,20 @@ export const api = {
       ...result,
       sessions: result.sessions.map(normalizeSession),
     })),
-  createSession: (input?: Partial<SessionSummary> & { defaultTitle?: boolean }) =>
-    invoke<{ session: SessionSummary }>(IPC.invoke.sessionCreate, input ?? {}).then(
+  listSessionExperts: (projectPath: string | null) =>
+    invoke<{ experts: { binding: SessionExpertBinding; label: string; description?: string }[] }>(
+      IPC.invoke.sessionExpertsList, { projectPath },
+    ),
+  resolveSessionExpert: (sessionId: string) =>
+    invoke<SessionExpertResolution>(IPC.invoke.sessionExpertResolve, { sessionId }),
+  createSession: (
+    input?: Partial<SessionSummary> & { defaultTitle?: boolean },
+    binding?: SessionExpertBinding,
+  ) =>
+    invoke<{ session: SessionSummary }>(
+      binding ? IPC.invoke.sessionExpertCreate : IPC.invoke.sessionCreate,
+      binding ? { ...input, binding } : input ?? {},
+    ).then(
       (result) => ({ ...result, session: normalizeSession(result.session) }),
     ),
   forkSession: (

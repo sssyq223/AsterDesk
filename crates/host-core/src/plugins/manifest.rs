@@ -26,6 +26,8 @@ pub struct PluginManifest {
     pub ui: Option<PluginUiMeta>,
     #[serde(default)]
     pub fs: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net: Option<Value>,
     /// First-registration default for bundled plugins. Marketplace/dev
     /// installs still enable after the user grants permissions.
     #[serde(default, rename = "enabledByDefault")]

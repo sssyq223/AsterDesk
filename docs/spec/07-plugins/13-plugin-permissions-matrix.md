@@ -251,6 +251,17 @@ visible workspace for a panel call (ADR 0266).
 8. A plugin declaring only the legacy `fs.*.workspace` names loses write and
    delete reach, and the Plugins page says so
 
+### Session expert declarations
+
+| Permission | Risk | API surface | Approval |
+| --- | --- | --- | --- |
+| `agent.expert` | high | Declare versioned session experts, not execution or access to chat history | Separate explicit grant |
+| `net.anyHost` | high | Allow private expert HTTP MCP declarations outside `net.domains`; no network runtime is added | Separate explicit grant |
+
+Neither grant implies the other. The registry requires a distinct approval
+marker for each, even when an old row contains the permission name. See
+[session experts](19-session-experts.md).
+
 ### Per-turn model context
 
 | Permission | Risk | API surface | Approval |

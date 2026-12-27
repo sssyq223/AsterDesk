@@ -23,6 +23,7 @@ mod scratch;
 mod secrets;
 mod session_artifacts;
 mod session_collaboration;
+mod session_experts;
 mod session_search;
 mod sessions;
 mod state;
