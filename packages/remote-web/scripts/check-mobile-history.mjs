@@ -320,4 +320,97 @@ export async function checkMobileHistory({call,evaluate,html,directory,settle}) 
   assert.ok(reference.icon&&reference.preserved&&reference.fits&&reference.original,JSON.stringify(reference));
   await settle();assert.equal(await evaluate('currentSession'),'history-fixture');
   console.log(JSON.stringify({sessionReference:true}));
+
+  // Compact composer toolbar sizing, slash-menu keyboard navigation,
+  // pending image attachment thumbnail preview, and copy-session-link action.
+  const toolbarBox=await evaluate(`(()=>{
+    const ids=['#attach','#context','#assistantModel','#send'];
+    return Object.fromEntries(ids.map(id=>{const r=$(id).getBoundingClientRect();return [id,{w:Math.round(r.width*10)/10,h:Math.round(r.height*10)/10}]}));
+  })()`);
+  for(const [id,box] of Object.entries(toolbarBox)){
+    assert.ok(box.w>0&&box.h>0&&box.h<=26.5,`${id} should use compact 26px toolbar height: ${JSON.stringify(box)}`);
+  }
+  await evaluate(`(()=>{
+    const key=name=>{const e=new KeyboardEvent('keydown',{key:name,bubbles:true,cancelable:true});$('#prompt').dispatchEvent(e);return e.defaultPrevented};
+    window.__slashKey=key;
+    inputDraft('/');
+  })()`);await settle();
+  assert.equal(await evaluate("$('#slashMenu button.is-active')?.dataset.command"),'compact');
+  assert.equal(await evaluate("$('#slashMenu button.is-active')?.getAttribute('aria-selected')"),'true');
+  assert.equal(await evaluate("window.__slashKey('ArrowDown')"),true);
+  assert.equal(await evaluate("$('#slashMenu button.is-active')?.dataset.command"),'new');
+  assert.equal(await evaluate("window.__slashKey('ArrowUp')"),true);
+  assert.equal(await evaluate("$('#slashMenu button.is-active')?.dataset.command"),'compact');
+  assert.equal(await evaluate("window.__slashKey('Escape')"),true);
+  assert.equal(await evaluate("$('#slashMenu').hidden"),true);
+  const callsBeforeKeys=await evaluate('composerCalls.length');
+  await evaluate("inputDraft('/p');window.__slashKey('Tab')");await settle();
+  assert.deepEqual(await evaluate(`composerCalls[${callsBeforeKeys}]`),['session/configure',{sessionId:'history-fixture',mode:'plan'}]);
+  assert.ok(await evaluate("$('#slashMenu').hidden&&!$('#prompt').value"));
+  await evaluate("inputDraft('/g');window.__slashKey('Enter')");await settle();
+  assert.deepEqual(await evaluate(`composerCalls[${callsBeforeKeys+1}]`),['session/configure',{sessionId:'history-fixture',mode:'goal'}]);
+  assert.ok(await evaluate("$('#slashMenu').hidden&&!$('#prompt').value"));
+
+  const thumbCheck=await evaluate(`(()=>{
+    const svg=new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#4a90e2"/></svg>'],{type:'image/svg+xml'});
+    const imageAtt={id:'img-preview-1',name:'screen.png',kind:'image',mimeType:'image/png'};
+    const fileAtt={id:'file-preview-1',name:'notes.txt',kind:'file',mimeType:'text/plain'};
+    rememberAttachmentPreview(imageAtt,svg);
+    pendingAttachments=[imageAtt,fileAtt];
+    renderPendingAttachments();
+    const chips=[...$('#attachmentList').querySelectorAll('.attachment-chip')];
+    const thumb=chips[0]?.querySelector('img.attachment-thumb');
+    const rect=thumb?.getBoundingClientRect();
+    const result={hidden:$('#attachmentList').hidden,count:chips.length,
+      firstHasThumb:chips[0]?.classList.contains('has-thumb'),
+      thumbSrc:thumb?.getAttribute('src')||'',
+      thumbW:rect?Math.round(rect.width):0,thumbH:rect?Math.round(rect.height):0,
+      secondHasThumb:chips[1]?.classList.contains('has-thumb'),
+      secondImg:!!chips[1]?.querySelector('img')};
+    chips[0]?.querySelector('button')?.click();
+    result.afterFirstRemove=$('#attachmentList').querySelectorAll('.attachment-chip').length;
+    $('#attachmentList .attachment-chip button')?.click();
+    result.afterClearHidden=$('#attachmentList').hidden;
+    return result;
+  })()`);
+  assert.equal(thumbCheck.hidden,false);
+  assert.equal(thumbCheck.count,2);
+  assert.equal(thumbCheck.firstHasThumb,true);
+  assert.ok(thumbCheck.thumbSrc.startsWith('blob:'),thumbCheck.thumbSrc);
+  assert.equal(thumbCheck.thumbW,28);
+  assert.equal(thumbCheck.thumbH,28);
+  assert.equal(thumbCheck.secondHasThumb,false);
+  assert.equal(thumbCheck.secondImg,false);
+  assert.equal(thumbCheck.afterFirstRemove,1);
+  assert.equal(thumbCheck.afterClearHidden,true);
+
+  const linkCheck=await evaluate(`(async()=>{
+    let copied='';
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{copied=text}}});
+    openChatSheet();
+    const visibleForRegular=!$('#chatSheetCopyLinkRow').hidden;
+    $('#chatSheetCopyLink').click();
+    await new Promise(resolve=>setTimeout(resolve,0));
+    const afterClickOpen=chatSheetOpen();
+    const toastText=$('#toast').textContent;
+    const expected=formatSessionLink('history-fixture','Bounded history');
+    const prevMeta=currentSessionMeta,prevId=currentSession;
+    currentSessionMeta={...prevMeta,personalAssistant:true};
+    openChatSheet();
+    const hiddenForAssistant=$('#chatSheetCopyLinkRow').hidden;
+    closeChatSheet();
+    currentSession=null;currentSessionMeta=null;
+    openChatSheet();
+    const hiddenForUnsaved=$('#chatSheetCopyLinkRow').hidden;
+    closeChatSheet();
+    currentSession=prevId;currentSessionMeta=prevMeta;
+    return {visibleForRegular,copied,expected,afterClickOpen,toastText,hiddenForAssistant,hiddenForUnsaved};
+  })()`);
+  assert.equal(linkCheck.visibleForRegular,true);
+  assert.equal(linkCheck.copied,linkCheck.expected);
+  assert.equal(linkCheck.afterClickOpen,false);
+  assert.equal(linkCheck.toastText,'已复制会话链接');
+  assert.equal(linkCheck.hiddenForAssistant,true);
+  assert.equal(linkCheck.hiddenForUnsaved,true);
+  console.log(JSON.stringify({p2Polish:true,toolbarBox}));
 }

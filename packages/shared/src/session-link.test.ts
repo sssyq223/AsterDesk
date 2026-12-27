@@ -32,6 +32,12 @@ describe("session reference links", () => {
     expect(sessionLinkSpans(`\`${link}\`\n\`\`\`text\n${link}\n\`\`\`\n!${link}`)).toEqual([]);
   });
 
+  it("stays self-contained when serialized into the inline mobile client script", () => {
+    const standalone = new Function(`return (${formatSessionLink.toString()})`)() as typeof formatSessionLink;
+    expect(standalone("session_1", "Hello [World]")).toBe(formatSessionLink("session_1", "Hello [World]"));
+    expect(() => standalone("../bad", "x")).toThrow("Invalid session ID");
+  });
+
   it("bounds titles without breaking emoji or throwing on malformed UTF-16", () => {
     const title = "😀".repeat(1001) + "\ud800";
     expect(sessionLinkSpans(formatSessionLink("abc", title))[0].title).toBe("😀".repeat(1000));

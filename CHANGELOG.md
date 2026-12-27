@@ -49,6 +49,11 @@
   existing Browser permissions; reset clears JavaScript without closing tabs.
   Stop, timeout and runtime cleanup discard state, not already dispatched actions.
 
+- Polished the mobile web composer and session options: scaled down the
+  composer upload button, context ring, model chip, and send button; added
+  inline thumbnail previews for pending image attachments; enabled keyboard
+  navigation (`ArrowUp`/`ArrowDown`/`Tab`/`Enter`/`Escape`) in the `/` slash
+  command menu; and added a Copy Session Link action to the mobile `···` sheet.
 - Fixed manual `/compact` triggered from mobile showing live compaction
   progress on desktop as well, and prevented stale failed compaction status
   snapshots from temporarily relabeling mobile manual compaction as a working

@@ -36,5 +36,8 @@ describe("mobile composer session scope", () => {
       .map(token => right.indexOf(token));
     expect(positions.every(index => index >= 0)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+    expect(html).toContain('id="chatSheetCopyLink"');
+    expect(html).toContain(".attachment-thumb{width:28px;height:28px");
+    expect(html).toContain(".composer-toolbar #send{width:26px;height:26px");
   });
 });

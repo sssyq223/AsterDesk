@@ -20,7 +20,7 @@ export function parseSessionLink(value: string): SessionLink | null {
 }
 
 export function formatSessionLink(sessionId: string, title: string): string {
-  if (!SESSION_ID.test(sessionId)) throw new Error("Invalid session ID");
+  if (!/^[A-Za-z0-9_-]{1,200}$/.test(sessionId)) throw new Error("Invalid session ID");
   // Iterate code points so truncation never splits a surrogate pair. Replace
   // unpaired UTF-16 surrogates before URI encoding instead of throwing.
   let label = "";
