@@ -9391,6 +9391,7 @@ export class DesktopAgentRuntime {
     if (!this.disposed) this.settleHeldRunEnd();
     await Promise.all([retirement, this.browserRepl.cancel()]);
   }
+
   private emitTurnEnd(): void {
     this.turnEndHeldForDelegates = false;
     const subagentUsage = this.turnSubagentUsage;
@@ -9530,6 +9531,7 @@ export class DesktopAgentRuntime {
     this.extensionRunner = undefined;
     await retirement;
     await this.browserRepl.dispose();
+
     if (runner) await runner.dispose().catch(() => undefined);
     this.streamSink.dispose();
     this.delegationWaitTargets = undefined;
