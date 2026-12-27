@@ -8032,16 +8032,17 @@ describe("DesktopAgentRuntime inline context compaction", () => {
       })) as never,
     );
     let release: (value: unknown) => void = () => {};
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => { markStarted = resolve; });
     const generateCompaction = vi
       .spyOn(runtime as any, "generateCompaction")
-      .mockReturnValue(
-        new Promise((resolve) => {
-          release = resolve;
-        }),
-      );
+      .mockImplementation(() => new Promise((resolve) => {
+        release = resolve;
+        markStarted();
+      }));
 
     (runtime as any).maybeStartBackgroundCompaction("active_turn");
-    await Promise.resolve();
+    await started;
 
     expect(generateCompaction).toHaveBeenCalledOnce();
     expect((runtime as any).compactionInProgress).toBe(false);
