@@ -11,6 +11,7 @@ const { IPC } = shared;
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 register(new URL("./helpers/agent-host-source-hooks.mjs", import.meta.url));
 const { createPlanRuntime } = await import("../electron/main/runtime/plans.ts");
+const expertSupervisor = await import("../electron/main/runtime/expert-supervisor.ts");
 const { createSessionCoordination } = await import("../electron/main/runtime/session-coordination.ts");
 const { createAgentHostBridge } = await import("../electron/main/agent-host-bridge.ts");
 const { createEventsSlice } = await import("../src/stores/slices/events-slice.ts");
@@ -24,6 +25,7 @@ const exports = {};
 new Function("require", "exports", compiled)((name) => {
   if (name === "@asterdesk/shared") return shared;
   if (name === "@asterdesk/host-runtime") return hostRuntime;
+  if (name === "./expert-supervisor") return expertSupervisor;
   if (name === "../logger") return { redactValue: (value) => value, summarizeToolResult: () => ({}) };
   return new Proxy({}, { get: (_, key) => () => { throw new Error(`Unexpected startup dependency: ${name}.${String(key)}`); } });
 }, exports);
@@ -39,6 +41,7 @@ function fixture() {
     runtime: { submittedComposerDrafts: new Map(), liveSessionTranscripts: new Set(), cacheBackgroundTranscriptEvent() {} },
     withoutRecordKey: (record, key) => { const next = { ...record }; delete next[key]; return next; },
     flushPendingSessionConfiguration: async () => {}, triggerAutoTitleSummarization: async () => {} });
+  Object.assign(state, events);
   const activeTurns = new Map();
   const coordination = createSessionCoordination({ activeTurns, getMainWindow: () => null, getViewingSessionId: () => null });
   const writes = [], terminals = [], announcements = [], restarts = [], settlements = [];
