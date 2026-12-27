@@ -80,6 +80,24 @@ export type WorkspaceDiff = {
   truncated?: boolean;
 };
 
+/** Renderer-owned directory metadata; Main overlays any live guest state. */
+export type BrowserTabDirectoryEntry = {
+  tabId: string;
+  title: string;
+  url: string;
+};
+
+/** Optional context carried by the renderer's plugin-view open IPC. */
+export type PluginViewOpenContext = {
+  sessionId?: string;
+  /** Selected tab; browserTabs does not change the active guest. */
+  tabId?: string;
+  location?: string;
+  selection?: string;
+  /** Complete browser directory for sessionId, including unloaded tabs. */
+  browserTabs?: BrowserTabDirectoryEntry[];
+};
+
 export type BrowserAction = "back" | "forward" | "reload" | "stop";
 
 export type BrowserState = {
@@ -89,8 +107,6 @@ export type BrowserState = {
   sessionId?: string;
   /** Active browser automation; legacy field name, not debugger connectivity or a control lock. */
   agentConnected?: boolean;
-  /** Explicit user handoff lets this conversation use this tab without navigating it. */
-  agentShared?: boolean;
   url: string;
   title: string;
   /** URL of the page's own favicon, when Chromium reported one. */

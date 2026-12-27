@@ -19,11 +19,34 @@ Detached panels, hidden views, child frames, background plugin calls and stale
 targets fail closed. Failure leaves audio unchanged and shows a localized status.
 The existing automation API and permission model remain unchanged.
 
-### 显式浏览器标签页交接（2026-12-27）
+### Conversation browser tab selection (2026-12-27)
 
-从浏览器工具栏手动打开的页面与 Agent 保持隔离。工具栏可将当前活动标签页明确交给当前会话使用，或停止共享。BrowserState 可包含可选的 `agentShared` 字段；旧版宿主不提供该字段时，工具栏按钮保持禁用。共享状态仅保存在内存中，不导航或重载页面，并保留 DOM、输入值和文档身份。停止共享、切换到未共享标签页、关闭或驱逐标签页、销毁会话、禁用插件、把会话分配给另一个 Agent 标签页或退出时，会清除共享状态。
+Browser and BrowserREPL can list the calling conversation's browser tabs and
+select a loaded target by stable tabId. No toolbar handoff is required.
+The additive browser.cdp SDK methods are listTabs() and selectTab(tabId).
+List results include tabId, title, url, active, selected and available. Listing
+never creates or navigates a page. Active describes presentation; selected is
+the independent Agent target and does not follow user tab switches.
 
-`pi.browser.setAgentAccess` 是私有浏览器工具栏 IPC，不属于 SDK 或 Agent API。它要求 `browser.cdp` 权限、已加载的 `pi.browser` 身份、来自当前可见浏览器视图的主框架发送者、精确匹配的当前会话和标签页，以及布尔值；不接受 URL、边界或任意页面输入。`pi.browser.getAgentAccess` 是面向当前第一方可见视图的只读私有操作，只返回经 Electron 核验的发送者对应状态，不能选择或授权目标。隐藏视图、其他渲染进程、子框架、其他插件及后台调用均失败关闭。自动化 API 和权限模型保持不变。会话没有共享标签页时，Browser 与 BrowserREPL 会报告该情况并请用户通过工具栏交接，而不是导航或重载已打开页面，亦不会切换到 Playwright、Edge 或桌面自动化。
+The first-party renderer supplies its session tab directory through the existing
+view context. Main validates session-scoped identifiers and overlays live guest
+state. Restored, unloaded and evicted entries remain discoverable but are not
+silently loaded by selection. Main keeps the existing live guest cache limit.
+Plugins cannot supply an alternative session identity: existing browser.cdp
+permission and trusted tool invocation session routing apply to both methods.
+
+A single available candidate can be adopted without a separate selection step.
+Multiple candidates require explicit selection; ambiguous title/URL matches
+require clarification. Selection neither activates the UI nor reloads the guest,
+and preserves its DOM, input and document identity. Closed or evicted targets
+fail rather than falling through to another page. In-flight results describe
+the guest captured by the operation, even if the selection changes meanwhile.
+Browser UID ownership remains guest-scoped. Built-in-page requests must not
+navigate an existing page just to bind it or fall back to external automation.
+
+The private pi.browser.setAgentAccess/getAgentAccess chrome operations and
+handoff UI are removed. No persistence, default native-input backend or new
+permission is introduced.
 
 ## 1. 目标
 

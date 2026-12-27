@@ -49,9 +49,24 @@ is used. Run browser session isolation and guest-surface Node suites for crashed
 guest replacement, session disposal, authorization and existing automation.
 
 
-### E2E-browser-tab-handoff (2026-12-27)
+### E2E-browser-tab-selection (2026-12-27)
 
-在隔离的临时 Electron 配置中运行 `node scripts/e2e-browser-mute.mjs`，使用真实的内置浏览器工具栏、预加载脚本、生产 IPC/运行时和离线页面夹具。打开不与 Agent 关联的页面，确认 Browser 与 BrowserREPL 报告缺少交接，再点击真实工具栏按钮。要求活动页面、DOM、输入值和文档身份保持不变，原渲染标签页绑定不变，且 Agent 的快照与截图目标为该页面。测试隐藏工具栏、过期或伪造的会话/标签页值、后台调用、不可信子框架、其他渲染进程和第三方插件，全部必须失败关闭。通过工具栏撤销后不得重载，后续 Agent 操作必须失败；同时覆盖切换、关闭和会话销毁后的清理。运行浏览器会话隔离 Node 测试套件，覆盖回退拒绝、旧标签页释放以及不关闭页面的交接。这些离线夹具不启动完整 Desktop Agent 对话或真实提供商，也不修改用户配置。
+Run node scripts/e2e-browser-mute.mjs in an isolated Electron profile. The fixture
+uses production browser chrome/preload, PluginRuntime, plugin view sender checks
+and BrowserHost against offline pages. It does not attach to a user's Desktop
+or provider session.
+
+Open two manual pages in the same conversation, list their stable IDs and live
+titles/URLs, select the game tab and snapshot/interact without a toolbar handoff.
+Verify DOM state, input and performance.timeOrigin remain unchanged. Switching
+the visible tab must not change the selected target. A single loaded page may
+be adopted; multiple pages cannot be guessed. Cross-session selection and
+forged directory identifiers must be rejected. Cover unloaded and evicted pages,
+selected-page closure, stale UID isolation and selection changes during an
+in-flight operation. Listing and selection must not navigate or reload pages.
+Retain mute sender validation, background iframe rejection and stale navigation
+coverage. Lower-level tests also cover SDK/RPC routing, Browser tool actions,
+REPL retained state and cancellation, and renderer directory session isolation.
 
 ### E2E-mobile-terminal-process-parity (2026-12-12)
 

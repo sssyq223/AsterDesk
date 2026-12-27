@@ -16,29 +16,34 @@ Detached panels, hidden views, child frames, background plugin calls and stale
 targets fail closed. Failure leaves audio unchanged and shows a localized status.
 The existing automation API and permission model remain unchanged.
 
-### Explicit browser tab handoff (2026-12-27)
+### Conversation browser tab selection (2026-12-27)
 
-A page opened manually from the browser chrome remains isolated from the Agent.
-The chrome toolbar can explicitly share that live tab with its current
-conversation, or stop sharing it. BrowserState may include `agentShared`; older
-hosts omit it and leave the toolbar control disabled. Sharing is in-memory
-state, does not navigate or reload the page, and preserves its DOM, input and
-document identity. Stopping sharing, selecting an unshared tab, closing or
-evicting the tab, disposing the session, disabling the plugin, assigning the
-conversation to another agent tab, or exiting clears it.
+Browser and BrowserREPL can list the calling conversation's browser tabs and
+select a loaded target by stable tabId. No toolbar handoff is required.
+The additive browser.cdp SDK methods are listTabs() and selectTab(tabId).
+List results include tabId, title, url, active, selected and available. Listing
+never creates or navigates a page. Active describes presentation; selected is
+the independent Agent target and does not follow user tab switches.
 
-`pi.browser.setAgentAccess` is a private chrome IPC operation, not an SDK or
-agent API. It requires `browser.cdp`, the loaded `pi.browser` identity, a
-main-frame sender from the currently visible browser view, an exact current
-session/tab and a boolean. It never accepts a URL, bounds or arbitrary guest
-input. `pi.browser.getAgentAccess` is a read-only private chrome operation
-for the visible first-party view; it returns state for the Electron-verified
-sender and cannot select or authorize a target. Hidden views, other renderers,
-child frames, other plugins and background calls fail closed. The automation
-API and permission model remain unchanged. When the conversation has no shared
-tab, Browser and BrowserREPL report that condition and ask for this handoff
-instead of navigating or reloading an already-open page, or switching to
-Playwright, Edge or desktop automation.
+The first-party renderer supplies its session tab directory through the existing
+view context. Main validates session-scoped identifiers and overlays live guest
+state. Restored, unloaded and evicted entries remain discoverable but are not
+silently loaded by selection. Main keeps the existing live guest cache limit.
+Plugins cannot supply an alternative session identity: existing browser.cdp
+permission and trusted tool invocation session routing apply to both methods.
+
+A single available candidate can be adopted without a separate selection step.
+Multiple candidates require explicit selection; ambiguous title/URL matches
+require clarification. Selection neither activates the UI nor reloads the guest,
+and preserves its DOM, input and document identity. Closed or evicted targets
+fail rather than falling through to another page. In-flight results describe
+the guest captured by the operation, even if the selection changes meanwhile.
+Browser UID ownership remains guest-scoped. Built-in-page requests must not
+navigate an existing page just to bind it or fall back to external automation.
+
+The private pi.browser.setAgentAccess/getAgentAccess chrome operations and
+handoff UI are removed. No persistence, default native-input backend or new
+permission is introduced.
 
 ## 1. Goals
 

@@ -99,17 +99,18 @@ export function onDemandToolRoutingGuidance(deferredToolNames: ReadonlySet<strin
   const hasCua = [...deferredToolNames].some(name => /computer_use/i.test(name));
   const parts: string[] = [];
   if (hasBuiltinBrowser) {
-    const keepTarget = hasPlaywright
-      ? "For an already-open built-in browser page, keep that target: do not switch to Playwright/Edge, external browsers or desktop automation when its tab is unshared or unavailable. Ask the user to click the built-in browser handoff button instead of navigating an existing page just to bind it."
-      : "For an already-open built-in browser page, keep that target: do not switch to external browsers or desktop automation when its tab is unshared or unavailable. Ask the user to click the built-in browser handoff button instead of navigating an existing page just to bind it.";
+    const keepTarget = "For an already-open built-in browser page, first use Browser action=tabs, identify the intended available tab by title and URL, then action=selectTab with its exact tabId; ask the user if ambiguous. Once selected, keep that target: do not automatically navigate or reload the already-open page or silently select another tab if it becomes unavailable. " +
+      (hasPlaywright
+        ? "Do not switch to Playwright/Edge, external browsers or desktop automation for a built-in browser request."
+        : "Do not switch to external browsers or desktop automation for a built-in browser request.");
     parts.push(
       hasPlaywright
-        ? "Web routing: prefer plugin_pi_browser_Browser first for web search, opening URLs, reading rendered pages, and ordinary web browsing instead of shell/curl web scraping. Use Playwright for project E2E or CI-reproducible tests, network interception, file downloads and complex hover/keyboard flows; use it as a fallback for noisy/complex pages only when Browser can open the page. " + keepTarget
+        ? "Web routing: prefer plugin_pi_browser_Browser first for web search, opening URLs, reading rendered pages, and ordinary web browsing instead of shell/curl web scraping. Use Playwright for project E2E or CI-reproducible tests, network interception, file downloads and complex hover/keyboard flows; do not use it as a fallback for a built-in browser request. " + keepTarget
         : "Web routing: prefer plugin_pi_browser_Browser for web search, opening URLs, reading rendered pages, and ordinary web browsing instead of shell/curl web scraping. " + keepTarget,
     );
     if (deferredToolNames.has("BrowserREPL")) {
       parts.push(
-        "Browser workflow: for multi-step actions that depend on previous results, loops, retained tab/variables/functions, or coordinate mouse and a visible pointer, use ToolSearch to activate BrowserREPL and use tab.mouse for pointer gestures. Choose it proactively from the task; do not require the user to name a tool. Keep single-step search, open, read and screenshot on Browser. BrowserREPL uses the same host browser and permissions, not desktop automation.",
+        "Browser workflow: for multi-step actions that depend on previous results, loops, retained tab/variables/functions, or coordinate mouse and a visible pointer, use ToolSearch to activate BrowserREPL and use tab.mouse for pointer gestures. Choose it proactively from the task; do not require the user to name a tool. Keep single-step search, open, read and screenshot on Browser. BrowserREPL uses the same host browser and permissions, not desktop automation. For an already-open page use tab.tabs(), match title/URL and tab.select(tabId); ask if ambiguous, then keep the selected target without automatic navigation, reload or external fallback.",
       );
     }
   } else if (hasPlaywright) {

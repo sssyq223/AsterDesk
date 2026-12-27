@@ -28,7 +28,7 @@ import {
   toolWorkPanelTab,
 } from "../../lib/work-panel-tabs";
 import { pluginViewIcon, pluginViewInitial } from "../../lib/plugin-view-icons";
-import { pluginViewPageKey } from "../../lib/plugin-view-context";
+import { pluginViewBrowserTabs, pluginViewPageKey } from "../../lib/plugin-view-context";
 import { useAppStore } from "../../stores/app-store";
 import type { WorkPanelTab } from "../../stores/app-store";
 import { cx } from "../ui";
@@ -254,6 +254,7 @@ export function WorkPanel({
   const liveTabs = useAppStore((s) => s.workPanelTabs);
   const liveTabId = useAppStore((s) => s.activeWorkPanelTabId);
   const liveSessionId = useAppStore((s) => s.activeSessionId);
+  const workPanelContexts = useAppStore((s) => s.workPanelContexts);
   const requestedOpen = useAppStore((s) => s.workPanelOpen || Boolean(
     s.subagentPanel && s.subagentPanel.sessionId === s.activeSessionId,
   ));
@@ -1131,6 +1132,11 @@ export function WorkPanel({
                     sessionId={activeSessionId ?? undefined}
                     tabId={activeTab.id}
                     location={activeTab.location}
+                    browserTabs={browserTabActive ? pluginViewBrowserTabs(activeSessionId, {
+                      activeSessionId: liveSessionId,
+                      workPanelTabs: liveTabs,
+                      workPanelContexts,
+                    }) : undefined}
                     // Native WebContentsViews composite above renderer content.
                     blocked={!domGuests && (exiting || panelBlocked || blockingOverlayActive)}
                   />

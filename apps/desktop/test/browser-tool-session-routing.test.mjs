@@ -56,6 +56,8 @@ test('every browser handler forwards trusted async tool context through producti
   const api = bridge.browserApi({ manifest: { id: 'pi.browser' } });
   const actions = [
     ['navigate', { url: 'https://example.com', sessionId: 'forged' }, 'navigate', 1],
+    ['listTabs', { sessionId: 'forged' }, 'listTabs', 0],
+    ['selectTab', 'opaque-tab-id', 'selectTab', 1],
     ['snapshot', { sessionId: 'forged' }, 'snapshot', 0],
     ['screenshot', { fullPage: true, sessionId: 'forged' }, 'screenshot', 1],
     ['click', { uid: 'e1', sessionId: 'forged' }, 'click', 1],
@@ -80,12 +82,17 @@ test('every browser handler forwards trusted async tool context through producti
     }
   })));
   await assert.rejects(context.run({ sessionId: ' ' }, () => api.snapshot()), /calling session/);
+  await assert.rejects(api.listTabs(), /calling session/);
+  await assert.rejects(api.selectTab('tab'), /calling session/);
+  await assert.rejects(context.run({sessionId:'A'},()=>api.selectTab({tabId:'tab',sessionId:'B'})), {code:'INVALID_ARGUMENT'});
   const before = calls.length;
   api.action('back');
   assert.equal(calls[before].args[1], undefined, 'manual UI chrome retains its visible path outside tool context');
   const deniedBefore = calls.length;
   bridge.assertPermission = () => { throw Object.assign(Error('permission denied'), {code:'PERMISSION_DENIED'}); };
   await assert.rejects(context.run({sessionId:'A'}, () => api.automation({action:'capabilities'})), {code:'PERMISSION_DENIED'});
+  await assert.rejects(context.run({sessionId:'A'}, () => api.listTabs()), {code:'PERMISSION_DENIED'});
+  await assert.rejects(context.run({sessionId:'A'}, () => api.selectTab('tab')), {code:'PERMISSION_DENIED'});
   assert.equal(calls.length, deniedBefore);
 });
 
@@ -96,6 +103,11 @@ test('child process browser API forwards the structured automation request uncha
   const request={action:'wait',selector:'#result',text:'Done',timeoutMs:5000};
   assert.deepEqual(await api.automation(request),{matched:true});
   assert.deepEqual(calls,[{method:'browser.automation',args:[request]}]);
+  await api.listTabs({sessionId:'forged'});await api.selectTab('opaque-tab-id');
+  assert.deepEqual(calls.slice(1),[{method:'browser.listTabs',args:undefined},{method:'browser.selectTab',args:['opaque-tab-id']}]);
+  const source=readFileSync('electron/main/plugin-runtime.ts','utf8');
+  const allowlist=source.slice(source.indexOf('const HOST_API_ALLOWLIST'),source.indexOf('const HOST_API_ALLOWLIST')+5500);
+  assert.match(allowlist,/"browser.listTabs"/);assert.match(allowlist,/"browser.selectTab"/);
 });
 
 test('file root lookup grants only the confirmed session scratch and its bound project folders', async () => {

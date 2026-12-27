@@ -2,11 +2,10 @@
 
 ## Unreleased
 
-- The browser toolbar can explicitly share a manually opened live page with its
-  current conversation without reloading it, or stop sharing it. Browser and
-  BrowserREPL report an unshared page and ask for handoff instead of navigating
-  it or falling back to external browser automation; hidden views, other
-  sessions, frames, renderers and plugins remain excluded.
+- Browser and BrowserREPL can list the current conversation's tabs and select
+  a loaded target by tabId without a manual toolbar handoff. Selection preserves
+  the live page and stays independent of visible-tab switches; cross-session,
+  unloaded and closed targets fail without automatic reload or replacement.
 
 - Improve Browser and BrowserREPL discovery hints for proactive selection of
   retained multi-step workflows and coordinate mouse operations while keeping

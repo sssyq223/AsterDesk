@@ -416,6 +416,8 @@ function buildApi() {
       openExternal: (url) => call("shell.openExternal", [url]),
     },
     browser: {
+      listTabs: () => call("browser.listTabs"),
+      selectTab: (tabId) => call("browser.selectTab", [tabId]),
       navigate: (input) => call("browser.navigate", [input ?? {}]),
       action: (input) => call("browser.action", [input]),
       setBounds: (hole) => call("browser.setBounds", [hole]),

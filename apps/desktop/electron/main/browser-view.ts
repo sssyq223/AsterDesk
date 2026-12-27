@@ -2,6 +2,7 @@ import { app, shell, type BrowserWindow, type Session, type WebContents } from "
 import { workPanelSurfaces, type WorkPanelSurface } from "./work-panel-surface";
 import type { WorkPanelGuestOwner } from "../shared/work-panel-guests";
 import { BrowserHistory } from "./browser-history";
+import { parseBrowserGuestIdentity, type LiveBrowserTab } from "./browser-tab-directory";
 import { watch, type FSWatcher } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { isAllowedBrowserFileUrl, resolveBrowserTarget, resolveLocalFile, type BrowserFileRoot } from "./browser-file-target";
@@ -69,7 +70,6 @@ type PaneEntry = {
   navigation?: { sequence: number | undefined; target: string; promise: Promise<void>; pending: boolean };
   failedNavigation?: { url: string; error: Error };
   agentConnected?: boolean;
-  agentShared?: boolean;
   view: WorkPanelSurface;
   fileRoots: readonly BrowserFileRoot[];
   fileRootsSuspended?: boolean;
@@ -179,6 +179,7 @@ export class BrowserPane {
     this.entries.delete(pendingKey);
     if (this.activeKey === pendingKey) this.activeKey = next;
     this.entries.set(next, entry);
+    entry.view.owner = { sessionId: sessionId?.trim() || null, tabId: next };
     this.suspendFileRoots(next, true);
     // Publish this entry, not the active one. A CDP connection can go live while
     // the guest is still pending, so its connection flag was reported under a
@@ -254,7 +255,6 @@ export class BrowserPane {
       audible: wc.isCurrentlyAudible(),
       ...(entry.view.owner?.sessionId ? { sessionId: entry.view.owner.sessionId } : {}),
       agentConnected: entry.agentConnected === true,
-      agentShared: entry.agentShared === true,
       url: bootstrap ? "" : url,
       title: bootstrap ? "" : wc.getTitle(),
       ...(!bootstrap && entry.favicon ? { favicon: entry.favicon } : {}),
@@ -265,25 +265,22 @@ export class BrowserPane {
     };
   }
 
-  /** Explicitly hand the live page to its owning conversation without navigating it. */
-  shareAgentTab(sessionId: string, tabId: string): boolean {
-    const entry = this.entries.get(tabId);
-    if (!entry || this.hasPendingNavigation(tabId)) return false;
-    const state = this.stateFor(entry);
-    if (!state?.url || state.sessionId !== sessionId || state.tabId !== tabId) return false;
-    if (entry.agentShared !== true) {
-      entry.agentShared = true;
-      this.publish(entry);
+  /** Session-only live state. Metadata never creates a guest or an automation grant. */
+  getSessionTabs(sessionId: string): LiveBrowserTab[] {
+    const tabs: LiveBrowserTab[] = [];
+    for (const [key, entry] of this.entries) {
+      if (parseBrowserGuestIdentity(key)?.sessionId !== sessionId) continue;
+      const state = this.stateFor(entry);
+      if (!state || state.sessionId !== sessionId) continue;
+      tabs.push({ state, active: key === this.activeKey,
+        available: Boolean(state.url && this.getWebContents(key) && !entry.failedNavigation && !this.hasPendingNavigation(key)) });
     }
-    return true;
+    return tabs;
   }
 
-  setAgentShared(tabId: string, shared: boolean): void {
-    const entry = this.entries.get(tabId.trim());
-    if (!entry || entry.agentShared === shared) return;
-    entry.agentShared = shared;
-    // A pending guest has no addressable renderer identity yet; adoption publishes it.
-    if (this.reportedTabId(tabId.trim())) this.publish(entry);
+  /** Resolve a captured guest after pending-tab adoption; never accept a replacement document owner. */
+  keyForWebContents(wc: WebContents): string | undefined {
+    return [...this.entries].find(([, entry]) => entry.view.webContents === wc && !wc.isDestroyed())?.[0];
   }
 
   assertNavigationReady(tabKey = this.activeKey): void {

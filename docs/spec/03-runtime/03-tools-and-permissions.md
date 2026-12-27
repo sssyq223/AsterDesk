@@ -169,6 +169,12 @@ calls, as does the frozen `tab` browser proxy. Use the last expression,
 `text(value)` or `console.log(value)` for text output. Reassign existing bindings
 or reset instead of redeclaring the same top-level `let`/`const`.
 
+The proxy also exposes tab.tabs() and tab.select(tabId), bridged to the Browser
+tabs/selectTab actions. List the calling conversation's tabs before operating an
+already-open page; select by the stable ID matching its title/URL. Ask on
+ambiguity, do not follow visible-tab switches, and stop when the chosen target
+is unavailable instead of reloading or switching to external automation.
+
 The proxy exposes `navigate`, `snapshot`, `click`, `fill`, `evaluate`,
 `console`, `capabilities`, `wait`, `hover`, `press`, `viewport` and `cdp`.
 The frozen `tab.mouse` namespace additionally exposes `move(x,y)`, `click(x,y)`,

@@ -322,7 +322,7 @@ export function registerPluginUiIpc({
     use(page, loaded, view.entry, projectPath);
   }
 
-  handleView(IPC.invoke.pluginViewOpen, async (payload: Partial<Target> & { location?: string; selection?: unknown }, frame) => {
+  handleView(IPC.invoke.pluginViewOpen, async (payload: Partial<Target> & { location?: string; selection?: unknown; browserTabs?: unknown }, frame) => {
     const request = target(payload);
     const { pluginId, viewId, sessionId, tabId } = request;
     const location = String(payload?.location ?? "").trim();
@@ -347,6 +347,9 @@ export function registerPluginUiIpc({
       if (text !== undefined && !current()) throw unavailable();
       const htmlPath = join(loaded.path, entry);
       if (!existsSync(htmlPath)) throw new Error("view entry missing");
+      if (isBrowserView && sessionId && payload.browserTabs !== undefined) {
+        browserHost.setTabDirectory(sessionId, payload.browserTabs);
+      }
       if (isBrowserView && sessionId && location) {
         browserHost.rememberLocation(sessionId, location, tabId || undefined);
       }

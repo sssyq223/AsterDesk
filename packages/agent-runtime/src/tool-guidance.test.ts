@@ -69,7 +69,7 @@ describe("on-demand browser and desktop tool routing guidance", () => {
     expect(onDemandToolRoutingGuidance(new Set(["BrowserPreview", "PluginCheck"]))).toBeUndefined();
   });
 
-  it("prefers built-in Browser first, scopes Playwright to E2E/advanced/fallback, and prefers Slipwing over CUA only when requested", () => {
+  it("prefers built-in Browser, keeps selected pages off external fallbacks, and scopes desktop tools", () => {
     const prompt = onDemandToolRoutingGuidance(new Set([
       "plugin_pi_browser_Browser",
       "mcp_playwright_browser_navigate",
@@ -80,11 +80,16 @@ describe("on-demand browser and desktop tool routing guidance", () => {
     expect(prompt).toContain("instead of shell/curl web scraping");
     expect(prompt).toContain("project E2E or CI-reproducible tests");
     expect(prompt).toContain("network interception, file downloads and complex hover/keyboard flows");
-    expect(prompt).toContain("fallback for noisy/complex pages only when Browser can open the page");
+    expect(prompt).toContain("do not use it as a fallback for a built-in browser request");
     expect(prompt).toContain("already-open built-in browser page");
-    expect(prompt).toContain("do not switch to Playwright/Edge, external browsers or desktop automation");
-    expect(prompt).toContain("built-in browser handoff button");
-    expect(prompt).toContain("instead of navigating an existing page just to bind it");
+    expect(prompt).toContain("Do not switch to Playwright/Edge, external browsers or desktop automation");
+    expect(prompt).toContain("action=tabs");
+    expect(prompt).toContain("title and URL");
+    expect(prompt).toContain("action=selectTab with its exact tabId");
+    expect(prompt).toContain("ask the user if ambiguous");
+    expect(prompt).toContain("do not automatically navigate or reload");
+    expect(prompt).toContain("silently select another tab");
+    expect(prompt).not.toContain("handoff button");
     expect(prompt).not.toContain("only when the user explicitly requests Playwright");
     expect(prompt).toContain("use Slipwing or Computer Use only when the user explicitly asks");
     expect(prompt).toContain("prefer Slipwing over Computer Use");
@@ -96,6 +101,9 @@ describe("on-demand browser and desktop tool routing guidance", () => {
     expect(guidance).toContain("BrowserREPL");
     expect(guidance).toContain("tab.mouse");
     expect(guidance).toContain("single-step");
+    expect(guidance).toContain("tab.tabs()");
+    expect(guidance).toContain("tab.select(tabId)");
+    expect(guidance).toContain("without automatic navigation, reload or external fallback");
     expect(onDemandToolRoutingGuidance(new Set(["plugin_pi_browser_Browser"]))).not.toContain("BrowserREPL");
   });
 
@@ -108,8 +116,10 @@ describe("on-demand browser and desktop tool routing guidance", () => {
     expect(prompt).toContain("instead of shell/curl web scraping");
     expect(prompt).not.toContain("Playwright");
     expect(prompt).toContain("keep that target");
-    expect(prompt).toContain("do not switch to external browsers or desktop automation");
-    expect(prompt).toContain("built-in browser handoff button");
+    expect(prompt).toContain("Do not switch to external browsers or desktop automation");
+    expect(prompt).toContain("action=tabs");
+    expect(prompt).toContain("action=selectTab");
+    expect(prompt).not.toContain("handoff button");
     expect(prompt).toContain("use Slipwing only when the user explicitly asks");
     expect(prompt).not.toContain("Computer Use");
   });

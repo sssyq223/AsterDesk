@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
+import { validateBrowserTabSelection } from "./tab-selection.js";
 
 // Bundling puts both assets next to the runtime entry point.
 declare const ASTERDESK_BUNDLED_RUNTIME: boolean | undefined;
@@ -14,9 +15,9 @@ export type BrowserReplRun = {
 };
 const recovery = " VM reset; browser actions already dispatched are not rolled back. Inspect the page before continuing; no automatic retry.";
 let workers = 0;
-const actions = new Set(["navigate", "snapshot", "click", "fill", "evaluate", "console", "capabilities", "wait", "mouse", "hover", "press", "viewport", "cdp"]);
+const actions = new Set(["tabs", "selectTab", "navigate", "snapshot", "click", "fill", "evaluate", "console", "capabilities", "wait", "mouse", "hover", "press", "viewport", "cdp"]);
 // Top-level keys are closed; the native Browser boundary validates action-specific values.
-const fields = new Set(["action", "gesture", "x", "y", "toX", "toY", "steps", "deltaY", "deltaX", "title", "url", "path", "uid", "text", "expression", "limit", "snapshotAfter", "selector", "state", "timeoutMs", "waitFor", "key", "shift", "width", "height", "deviceScaleFactor", "mobile", "touch", "reset", "method", "params"]);
+const fields = new Set(["action", "tabId", "gesture", "x", "y", "toX", "toY", "steps", "deltaY", "deltaX", "title", "url", "path", "uid", "text", "expression", "limit", "snapshotAfter", "selector", "state", "timeoutMs", "waitFor", "key", "shift", "width", "height", "deviceScaleFactor", "mobile", "touch", "reset", "method", "params"]);
 type Kernel = { worker: Worker; exited: Promise<void> };
 type Active = {
   id: number; controller: AbortController; queue: Promise<void>; pending: number;
@@ -179,10 +180,13 @@ export class BrowserReplSandbox {
       if (typeof args.action !== "string" || msg.action !== args.action ||
         (args.action === "mouse" && msg.gesture !== args.gesture) ||
         !actions.has(args.action) || Object.keys(args).some((key) => !fields.has(key))) throw new Error("Browser action or argument is not allowed.");
+      validateBrowserTabSelection(args);
+      if (args.action === "selectTab" && msg.tabId !== args.tabId) throw new Error("Browser tabId changed during serialization.");
       const objects: object[] = [args];
       while (objects.length) {
-        for (const [key, value] of Object.entries(objects.pop()!)) {
-          if (/^(session|turn|target)(Id|_id)?$|^webContentsId$|^browserContextId$/i.test(key)) throw new Error("Browser target/session/turn selectors are not allowed.");
+        const object = objects.pop()!;
+        for (const [key, value] of Object.entries(object)) {
+          if ((/^tab_?id$/i.test(key) && !(object === args && args.action === "selectTab" && key === "tabId")) || /^(session|turn|target)(Id|_id)?$|^webContentsId$|^browserContextId$/i.test(key)) throw new Error("Browser target/session/turn selectors are not allowed.");
           if (value && typeof value === "object") objects.push(value);
         }
       }
