@@ -888,6 +888,7 @@ function assistantChatAccess(){
  return {selection,session,
   read:messageIds=>request('assistant/snapshot',{chat:{sessionId,messageIds}}),
   command:input=>request('assistant/command',input),
+  openProfile:()=>{if(current())setView('assistant','profile')},
   send:async text=>{
    const value=typeof text==='string'?text.trim():'';
    if(!value||!current()||creatingConversation)return false;
@@ -1497,7 +1498,7 @@ function receiveEventNotification(socket,message){
 }
 function handleSessionEvent(envelope){
   if(!envelope)return;
-  if(envelope.scope==='host'){if(envelope.kind==='session.activity')applySessionActivity(envelope);else if(['session.created','session.changed','session.archived'].includes(envelope.kind))void refresh();return}
+  if(envelope.scope==='host'){if(envelope.kind==='session.activity')applySessionActivity(envelope);else if(envelope.kind==='host.changed'&&envelope.payload?.resource==='assistant')document.dispatchEvent(new Event('asterdesk:assistantchange'));else if(['session.created','session.changed','session.archived'].includes(envelope.kind))void refresh();return}
   if(envelope.sessionId!==currentSession)return;
   selectedSessionSync.revision++;selectedSessionSync.lastEventAt=Date.now();
   if(envelope.kind==='session.changed'&&Array.isArray(envelope.payload?.queuedTurns)){applyQueuedTurns(envelope.payload.queuedTurns);return}
@@ -2470,9 +2471,10 @@ function mountAssistantView(initial='home'){
   const socket=connectionReady?ws:null;
   const current=()=>socket===ws&&generation===assistantGeneration&&currentView==='assistant';
   assistantCleanup=AsterDeskSidebar.mountAssistant(element,{
-    initial,settings:()=>setView('settings'),
+    initial,models,settings:()=>setView('settings'),
     api:socket?{
       snapshot:()=>rpc(socket,'assistant/snapshot'),
+      settings:()=>rpc(socket,'assistant/snapshot',{settings:true}),
       profile:offset=>rpc(socket,'assistant/profile',{offset}),
       command:input=>rpc(socket,'assistant/command',input)
     }:null,

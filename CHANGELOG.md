@@ -49,6 +49,11 @@
   existing Browser permissions; reset clears JavaScript without closing tabs.
   Stop, timeout and runtime cleanup discard state, not already dispatched actions.
 
+- Completed mobile Personal Assistant settings, memory transparency, and live
+  sync: added the Assistant Settings page (name, profile card, time awareness,
+  dedicated model/thinking, and permission mode with explicit auto consent),
+  in-chat turn memory tags with view/undo/restore, and real-time `host.changed`
+  push refreshes for assistant tasks, reminders, and chat cards.
 - Aligned high-frequency mobile Personal Assistant features with desktop:
   recurring reminder creation/editing (daily, weekly with weekday selection,
   monthly) and failed-reminder retry; scheduled dispatch and candidate-session

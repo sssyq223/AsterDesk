@@ -37,6 +37,12 @@
 #mobileAssistant .ah-chip.is-selected{border-color:var(--ah-accent);background:var(--ah-tint);color:var(--ah-accent);font-weight:600}
 #mobileAssistant .ah-meta{font-size:13px;margin:4px 0 8px}
 #mobileAssistant .ah-reschedule,#mobileAssistant .ah-candidates{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+#mobileAssistant .ah-card{background:var(--surface-raised);padding:16px;border-radius:18px;margin:0 0 14px}
+#mobileAssistant .ah-card :is(input,textarea,select){background:var(--page)}
+#mobileAssistant .ah-field-label{margin:8px 0 6px;font-size:14px}
+#mobileAssistant .ah-check{align-items:flex-start}
+#mobileAssistant .ah-check input[type=checkbox]{flex:none;margin-top:2px}
+#mobileAssistant .ah-check span{font-size:14px;line-height:1.45}
 #mobileAssistant .ah-check{display:flex;align-items:center;gap:8px;min-height:40px;margin:6px 0}
 #mobileAssistant input[type=checkbox]{width:20px;height:20px;min-height:0;margin:0}
 #mobileAssistant [role=alert]{color:var(--danger);padding:0 18px}

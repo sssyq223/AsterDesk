@@ -6,7 +6,8 @@ import { projectMobileActivityParts, type MobileActivityItem } from "./activity-
 import { MobileSubagents, SubagentMessagePreview } from "./subagents";
 import { assistantTimeBreaks, assistantTimeLabel, useTranscriptDay } from "@asterdesk/chat-ui/assistant-time";
 import { assistantWorkLink, type AssistantWorkLink } from "@asterdesk/chat-ui/assistant-work";
-import { AssistantQuickReplyBar, AssistantReminderBubbleActions, WorkCard, WorkHistory, historicalReceipt, useAssistantCards, type ChatAccess } from "./assistant-cards";
+import { AssistantMemorySavedTags, AssistantQuickReplyBar, AssistantReminderBubbleActions, WorkCard, WorkHistory, historicalReceipt, useAssistantCards, type ChatAccess } from "./assistant-cards";
+import { extractAssistantMemoryTags, type AssistantMemoryTag } from "@asterdesk/chat-ui/assistant-memory";
 import type { RemoteAssistantChat } from "@asterdesk/shared";
 import { isDelegationStartTool } from "@asterdesk/chat-ui/transcript";
 import { createRoot, type Root } from "react-dom/client";
@@ -359,13 +360,15 @@ const Turn = memo(function Turn({ group, latest, props }: { group: Group; latest
   </div>
  </section>;
 }, sameTranscriptTurnProps);
-type AssistantRow = Message & { link?: AssistantWorkLink; proposal?: RemoteAssistantChat["proposals"][number] };
+type AssistantRow = Message & { link?: AssistantWorkLink; proposal?: RemoteAssistantChat["proposals"][number]; memoryTags?: AssistantMemoryTag[] };
 function assistantRows(group: Group, active: boolean, receipts: Set<string>): AssistantRow[] {
  const rows: AssistantRow[] = [];
+ const tools: Message[] = [];
  let failure: string | undefined;
  for (const message of [group.request, ...group.responses]) {
   if (!message || message.parentToolCallId || message.sessionMessage) continue;
   if (message.role === 'tool') {
+   tools.push(message);
    const link = !message.isError && !message.error && message.toolStatus !== 'running' &&
     message.toolName === 'plugin_pi_session_orchestrator_SessionTask'
     ? assistantWorkLink({ ...message, content: message.text }) : undefined;
@@ -388,6 +391,17 @@ function assistantRows(group: Group, active: boolean, receipts: Set<string>): As
   if (message.text?.trim() || message.attachments?.length || message.displayTruncated) rows.push(message);
  }
  if (!active && failure) rows.push({ id: 'failure-' + (group.turnId || group.responses.at(-1)?.id), role: 'assistant', text: failure });
+ if (!active && tools.length) {
+  const memoryTags = extractAssistantMemoryTags(tools);
+  if (memoryTags.length) {
+   for (let i = rows.length - 1; i >= 0; i--) {
+    if (rows[i].role === 'assistant' && !rows[i].link && !rows[i].proposal) {
+     rows[i] = { ...rows[i], memoryTags };
+     break;
+    }
+   }
+  }
+ }
  return rows;
 }
 
@@ -477,6 +491,7 @@ function AssistantConversation({ props }: { props: Props }) {
       pending={!cards.data && !!props.assistantAccess} access={props.assistantAccess} />
       : message.proposal ? cards.proposal(message.proposal)
       : <MessageView message={message} props={props} showMetadata={false} />}
+    {settledAssistant && <AssistantMemorySavedTags tags={message.memoryTags} access={props.assistantAccess} />}
     {settledAssistant && <AssistantReminderBubbleActions messageId={message.id} content={text} access={props.assistantAccess} />}
     {settledAssistant && isLastRow && <AssistantQuickReplyBar messageId={message.id} content={text} access={props.assistantAccess} />}
    </Fragment>;

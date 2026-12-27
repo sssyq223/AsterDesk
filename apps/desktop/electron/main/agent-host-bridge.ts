@@ -453,6 +453,16 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
         });
       }
     },
+    publishHostChange(resource: string): void {
+      try {
+        agentHost.publishHostChange(resource);
+      } catch (error) {
+        options.log("warn", "agent host resource change publish failed", {
+          resource,
+          error: String(error),
+        });
+      }
+    },
   };
 }
 

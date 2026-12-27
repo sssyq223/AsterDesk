@@ -20,6 +20,14 @@ const thinkingLevel = Type.Union([
   Type.Literal("off"), Type.Literal("minimal"), Type.Literal("low"),
   Type.Literal("medium"), Type.Literal("high"), Type.Literal("xhigh"),
 ]);
+const sessionThinkingLevel = Type.Union([thinkingLevel, Type.Literal("omit")]);
+const assistantPermissionMode = Type.Union([
+  Type.Literal("ask"), Type.Literal("accept-edits"), Type.Literal("auto"), Type.Literal("inherit"),
+]);
+const memoryScope = Type.Union([
+  Type.Literal("daily"), Type.Literal("project"), Type.Literal("session"), Type.Literal("global"),
+]);
+const dayString = Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" });
 export const RemoteAssistantCommandSchema = Type.Union([
   Type.Object({ action: Type.Literal("open") }, strict),
   Type.Object({
@@ -45,9 +53,38 @@ export const RemoteAssistantCommandSchema = Type.Union([
   Type.Object({ action: Type.Literal("cancelReminder"), id, revision }, strict),
   Type.Object({ action: Type.Literal("edit"), id, revision, title: Type.String({ minLength: 1, maxLength: 200 }), content: Type.String({ minLength: 1, maxLength: 16000 }) }, strict),
   Type.Object({ action: Type.Literal("archive"), id, revision }, strict),
+  Type.Object({ action: Type.Literal("forgetMemory"), id, scope: memoryScope, date: Type.Optional(dayString) }, strict),
+  Type.Object({ action: Type.Literal("restoreMemory"), id, scope: memoryScope, date: Type.Optional(dayString) }, strict),
+  Type.Object({
+    action: Type.Literal("savePersona"),
+    assistantPersona: Type.String({ maxLength: 8000 }),
+    assistantTimeAwareness: Type.Boolean(),
+    assistantName: Type.String({ maxLength: 80 }),
+  }, strict),
+  Type.Object({
+    action: Type.Literal("saveConfig"),
+    providerId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+    modelId: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+    thinkingLevel: Type.Optional(sessionThinkingLevel),
+    permissionMode: Type.Optional(assistantPermissionMode),
+    consentAuto: Type.Optional(Type.Boolean()),
+  }, strict),
 ]);
 export type RemoteAssistantCommand = Type.Static<typeof RemoteAssistantCommandSchema>;
 export type RemoteAssistantCandidate = { sessionId: string; summary: string; reusable: boolean };
+export type RemoteAssistantSettings = {
+  assistantName: string;
+  assistantPersona: string;
+  assistantTimeAwareness: boolean;
+  session?: {
+    id: string;
+    providerId?: string;
+    modelId?: string;
+    thinkingLevel: string;
+    permissionMode: "ask" | "accept-edits" | "auto" | "inherit";
+    isRunning: boolean;
+  };
+};
 export type RemoteAssistantSnapshot = {
   primarySessionId?: string;
   tasks: (Pick<AssistantTaskView, "id" | "title" | "state" | "updatedAt" | "summary" | "reason" | "workSessionId" | "startAt" | "recurrence" | "modelKey" | "thinkingLevel" | "permissionCeiling" | "initialSessionId"> & {
@@ -75,6 +112,7 @@ export type RemoteAssistantChat = {
 };
 export type RemoteAssistantAccess = {
   chat?(query: RemoteAssistantChatQuery): Promise<RemoteAssistantChat>;
+  settings?(): Promise<RemoteAssistantSettings>;
   snapshot(): Promise<RemoteAssistantSnapshot>;
   profile(offset: number): Promise<{ memories: RemoteProfileEntry[]; total: number }>;
   command(input: RemoteAssistantCommand): Promise<{ sessionId?: string }>;

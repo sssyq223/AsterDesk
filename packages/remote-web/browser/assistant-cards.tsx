@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RemoteAssistantChat, RemoteAssistantCommand } from "@asterdesk/shared";
+import type { AssistantMemoryTag } from "@asterdesk/chat-ui/assistant-memory";
 import {
   extractAssistantQuickReplies,
   formatSnoozeTimeLabel,
@@ -16,6 +17,7 @@ export type ChatAccess = {
   read(ids: string[]): Promise<RemoteAssistantChat>;
   command(input: RemoteAssistantCommand): Promise<void>;
   send?(text: string): Promise<boolean>;
+  openProfile?(): void;
   open(id: string): void;
   session(id: string): { title?: string; modelId?: string } | undefined;
 };
@@ -164,6 +166,60 @@ export function AssistantQuickReplyBar({
     ))}
   </div>;
 }
+
+function MemoryTagItem({ tag, access }: { tag: AssistantMemoryTag; access?: ChatAccess }) {
+  const [undone, setUndone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const prefix = undone
+    ? "已撤销记忆"
+    : tag.operation === "pending"
+      ? "待确认记忆"
+      : tag.operation === "updated"
+        ? "已更新记忆"
+        : "已记住";
+
+  async function toggleUndo() {
+    if (!tag.id || !access || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await access.command({
+        action: undone ? "restoreMemory" : "forgetMemory",
+        id: tag.id,
+        scope: tag.scope,
+        ...(tag.date ? { date: tag.date } : {}),
+      });
+      setUndone(!undone);
+    } catch {
+      setError(undone ? "恢复失败" : "撤销失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="assistant-memory-tag" data-undone={undone ? "true" : undefined}>
+    <span className="assistant-memory-tag-text">{prefix}：{tag.title}</span>
+    {access?.openProfile && <>
+      <span className="assistant-memory-tag-sep" aria-hidden="true">·</span>
+      <button type="button" className="assistant-memory-tag-link" onClick={() => access.openProfile?.()}>查看</button>
+    </>}
+    {tag.id && tag.operation !== "pending" && access && <>
+      <span className="assistant-memory-tag-sep" aria-hidden="true">/</span>
+      <button type="button" className="assistant-memory-tag-link" disabled={busy} onClick={() => void toggleUndo()}>
+        {undone ? "恢复" : "撤销"}
+      </button>
+    </>}
+    {error && <span className="assistant-action-error" role="alert">{error}</span>}
+  </div>;
+}
+
+export function AssistantMemorySavedTags({ tags, access }: { tags?: readonly AssistantMemoryTag[]; access?: ChatAccess }) {
+  if (!tags?.length) return null;
+  return <div className="assistant-memory-tags" role="status" aria-label="本轮记忆写入">
+    {tags.map(tag => <MemoryTagItem key={tag.key} tag={tag} access={access} />)}
+  </div>;
+}
 const labels = { running: "进行中", queued: "排队中", returned: "已反馈", paused: "已暂停",
   interrupted: "已中断", failed: "失败", cancelled: "已取消" };
 
@@ -289,11 +345,13 @@ export function useAssistantCards(access: ChatAccess | undefined, ids: string[],
     resume();
     document.addEventListener("visibilitychange", resume);
     document.addEventListener("asterdesk:viewchange", resume);
+    document.addEventListener("asterdesk:assistantchange", resume);
     return () => {
       disposed = true;
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", resume);
       document.removeEventListener("asterdesk:viewchange", resume);
+      document.removeEventListener("asterdesk:assistantchange", resume);
     };
   }, [key, enabled, active, revision]);
   async function execute(input: RemoteAssistantCommand) {

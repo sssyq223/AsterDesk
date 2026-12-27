@@ -669,6 +669,59 @@ test('mobile profile projects active global entries and rejects stale edits and 
  f.identities.clear();await assert.rejects(api.profile(0));
 });
 
+test('mobile assistant settings, config consent, and memory forget/restore stay scoped to primary assistant', async t => {
+ const f=await fixture(t);
+ let busy=false;
+ const hostCalls=[];
+ let storedSettings={assistantName:'小星',assistantPersona:'[用户画像与偏好]\n- 称呼：老板\n[/用户画像与偏好]',assistantTimeAwareness:true,defaultProviderId:'p1',defaultModelId:'m1'};
+ let storedSession={id:'assistant',mode:'agent',providerId:'p1',modelId:'m1',thinkingLevel:'low',permissionMode:'ask'};
+ const host={async call(method,input){
+   hostCalls.push([method,input]);
+   if(method==='settings.get')return storedSettings;
+   if(method==='settings.set'){storedSettings={...storedSettings,...input};return storedSettings}
+   if(method==='session.get')return {session:storedSession};
+   if(method==='session.configure'){storedSession={...storedSession,...input};return {session:storedSession}}
+   if(method==='memory.forget'||method==='memory.restore')return {ok:true};
+   return {};
+ }};
+ const changed=[];
+ const api=remoteAssistant(f.controller,()=>host,{
+   isSessionBusy:()=>busy,
+   onAssistantChanged:()=>changed.push('assistant'),
+   onSessionConfigured:id=>changed.push('config:'+id),
+ });
+ await api.command({action:'open'});
+ const loaded=await api.settings();
+ assert.equal(loaded.assistantName,'小星');
+ assert.equal(loaded.assistantTimeAwareness,true);
+ assert.equal(loaded.session.permissionMode,'ask');
+ assert.equal(loaded.session.isRunning,false);
+
+ await api.command({action:'savePersona',assistantName:' 助手甲 ',assistantPersona:'自定义说明',assistantTimeAwareness:false});
+ assert.equal(storedSettings.assistantName,'助手甲');
+ assert.equal(storedSettings.assistantPersona,'自定义说明');
+ assert.equal(storedSettings.assistantTimeAwareness,false);
+
+ await assert.rejects(api.command({action:'saveConfig',permissionMode:'auto'}));
+ await api.command({action:'saveConfig',providerId:'p2',modelId:'m2',thinkingLevel:'high',permissionMode:'auto',consentAuto:true});
+ assert.equal(storedSession.providerId,'p2');
+ assert.equal(storedSession.modelId,'m2');
+ assert.equal(storedSession.permissionMode,'auto');
+
+ busy=true;
+ await assert.rejects(api.command({action:'saveConfig',permissionMode:'ask'}));
+ busy=false;
+
+ await api.command({action:'forgetMemory',id:'mem-1',scope:'daily',date:'2026-12-27'});
+ await api.command({action:'restoreMemory',id:'mem-1',scope:'daily',date:'2026-12-27'});
+ assert.deepEqual(hostCalls.slice(-2),[
+   ['memory.forget',{sessionId:'assistant',scope:'daily',id:'mem-1',date:'2026-12-27'}],
+   ['memory.restore',{sessionId:'assistant',scope:'daily',id:'mem-1',date:'2026-12-27'}],
+ ]);
+ assert.ok(changed.includes('assistant'));
+ assert.ok(changed.includes('config:assistant'));
+});
+
 test('status reads only the selected ledger and keeps a missing ID distinct from an error',async t=>{
  const f=await fixture(t);
  await f.controller.create(f.input);

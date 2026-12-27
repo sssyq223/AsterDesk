@@ -14,6 +14,14 @@
       "types": "./dist/assistant-reminder.d.ts",
       "import": "./dist/assistant-reminder.js"
     },
+    "./assistant-profile": {
+      "types": "./dist/assistant-profile.d.ts",
+      "import": "./dist/assistant-profile.js"
+    },
+    "./assistant-memory": {
+      "types": "./dist/assistant-memory.d.ts",
+      "import": "./dist/assistant-memory.js"
+    },
     "./assistant-work": {
       "types": "./dist/assistant-work.d.ts",
       "import": "./dist/assistant-work.js"

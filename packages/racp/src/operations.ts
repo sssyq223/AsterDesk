@@ -204,8 +204,16 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
     catch { throw new RacpError("INTERNAL", "Assistant operation failed. Refresh before retrying."); }
   }
   handlers.set("assistant/snapshot", async (context, params) => {
-    const { chat } = check(Type.Object({ chat: Type.Optional(RemoteAssistantChatSchema) }, { additionalProperties: false }), params);
+    const { chat, settings } = check(Type.Object({
+      chat: Type.Optional(RemoteAssistantChatSchema),
+      settings: Type.Optional(Type.Literal(true)),
+    }, { additionalProperties: false }), params);
     const access = assistant(context);
+    if (chat && settings) throw new RacpError("INVALID_ARGUMENT", "chat and settings cannot be combined");
+    if (settings) {
+      if (!access.settings) throw new RacpError("METHOD_NOT_FOUND", "Assistant settings unavailable");
+      return assistantResult(access.settings());
+    }
     if (!chat) return assistantResult(access.snapshot());
     if (!access.chat) throw new RacpError("METHOD_NOT_FOUND", "Assistant chat unavailable");
     return assistantResult(access.chat(chat));

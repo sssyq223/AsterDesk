@@ -1,20 +1,22 @@
 import { mountHistorySlot } from "./assistant-cards";
+import { AssistantSettingsView, type AssistantModelOption } from "./assistant-settings";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { AssistantReminderFrequency, AssistantReminderRecurrence, RemoteAssistantAccess, RemoteAssistantCommand, RemoteAssistantSnapshot, RemoteProfileEntry } from "@asterdesk/shared";
+import type { AssistantReminderFrequency, AssistantReminderRecurrence, RemoteAssistantAccess, RemoteAssistantCommand, RemoteAssistantSettings, RemoteAssistantSnapshot, RemoteProfileEntry } from "@asterdesk/shared";
 import { formatRecurrenceLabel, REMINDER_WEEKDAY_NAMES } from "@asterdesk/chat-ui/assistant-reminder";
 import "./assistant.css";
 
 type Props = {
   api: RemoteAssistantAccess | null;
+  models?: readonly AssistantModelOption[];
   navigate(id: string): Promise<void>;
   settings(): void;
   initial: Page;
 };
-type Page = "home" | "tasks" | "reports" | "reminders" | "profile";
+type Page = "home" | "tasks" | "reports" | "reminders" | "profile" | "settings";
 type Reminder = RemoteAssistantSnapshot["reminders"][number];
 type Execute = (input: RemoteAssistantCommand) => Promise<boolean>;
-const titles = { home: "个人助手", tasks: "任务", reports: "汇报", reminders: "定时提醒", profile: "用户画像" };
+const titles = { home: "个人助手", tasks: "任务", reports: "汇报", reminders: "定时提醒", profile: "用户画像", settings: "助手设置" };
 const taskStatus = {
   scheduled: "定时待派", pending: "等待中", selecting: "选择会话", dispatching: "派工中", running: "进行中",
   retry_wait: "等待重试", needs_confirmation: "待确认", paused: "已暂停", cancelling: "取消中", completed: "已完成", cancelled: "已取消",
@@ -28,6 +30,7 @@ const icons = {
   reports: "M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h6",
   reminders: "M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 20q2 2 4 0",
   profile: "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 7 0 0 1 16 0",
+  settings: "M4 6h16M4 12h16M4 18h16M9 6a2 2 0 1 0 0 .01M15 12a2 2 0 1 0 0 .01M10 18a2 2 0 1 0 0 .01",
   back: "m15 5-7 7 7 7", next: "m9 5 7 7-7 7", refresh: "M20 9a8.5 8.5 0 1 0 0 6M20 4v5h-5",
 };
 function Icon({ name }: { name: keyof typeof icons }) {
@@ -271,13 +274,14 @@ function Home({ data, go, open }: { data: RemoteAssistantSnapshot; go(page: Page
     reports: latest ? date(latest.observedAt) : "暂无汇报",
     reminders: scheduled.length ? scheduled.length + " 条待提醒" : "暂无提醒",
     profile: "查看与编辑",
+    settings: "角色、模型与权限",
   };
   return <>
     <button className="ah-chat" onClick={() => open()}>
       <span className="ah-face" aria-hidden="true"><i/><i/></span>
       <span><strong>{data.primarySessionId ? "继续对话" : "开始对话"}</strong><small>和桌面端共用同一位助手</small></span><Icon name="next"/>
     </button>
-    <div className="ah-menu">{(["tasks", "reports", "reminders", "profile"] as const).map(key =>
+    <div className="ah-menu">{(["tasks", "reports", "reminders", "profile", "settings"] as const).map(key =>
       <button key={key} onClick={() => go(key)}><Icon name={key}/>{titles[key]}<small>{hints[key]}</small><Icon name="next"/></button>)}</div>
     {latest && <><h3>最近汇报</h3><button className="ah-latest" onClick={() => go("reports")}>
       <strong>{latest.title}</strong><span>{latest.summary || latest.reason || taskStatus[latest.state]}</span>
@@ -292,10 +296,11 @@ function TaskHistory({ open }: { open(id: string): void }) {
   return <div ref={container} className="task-history"/>;
 }
 
-function Assistant({ api, settings, navigate, initial }: Props) {
+function Assistant({ api, models = [], settings, navigate, initial }: Props) {
   const [page, change] = useState<Page>(initial);
   const [data, setData] = useState<RemoteAssistantSnapshot>();
   const [profile, setProfile] = useState<{ memories: RemoteProfileEntry[]; total: number }>();
+  const [assistantSettings, setAssistantSettings] = useState<RemoteAssistantSettings>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
@@ -316,18 +321,35 @@ function Assistant({ api, settings, navigate, initial }: Props) {
     if (next === "profile") {
       const previous = more && profile ? profile.memories : [];
       const result = await api.profile(previous.length);
-      setProfile({ total: result.total, memories: [...previous, ...result.memories] });
-    } else setData(await api.snapshot());
+      if (alive.current) setProfile({ total: result.total, memories: [...previous, ...result.memories] });
+    } else if (next === "settings") {
+      if (!api.settings) throw Object.assign(Error("Assistant settings unavailable"), { code: "METHOD_NOT_FOUND" });
+      const nextSettings = await api.settings();
+      if (alive.current) setAssistantSettings(nextSettings);
+    } else {
+      const snap = await api.snapshot();
+      if (alive.current) setData(snap);
+    }
   }
   function go(next: Page) {
-    change(next); setProfile(undefined); setError("");
-    if (next === "home" || (next === "profile" && data?.primarySessionId)) void run(() => refresh(next));
+    change(next); setProfile(undefined); setAssistantSettings(undefined); setError("");
+    if (next === "home" || next === "settings" || (next === "profile" && data?.primarySessionId)) void run(() => refresh(next));
   }
   useEffect(() => {
     alive.current = true;
     void run(() => refresh(initial));
     return () => { alive.current = false; };
   }, [api, initial]);
+  useEffect(() => {
+    const onAssistantChange = () => {
+      if (!api || !alive.current || running.current) return;
+      if (page === "home" || page === "tasks" || page === "reports" || page === "reminders") {
+        void api.snapshot().then(next => { if (alive.current) setData(next); }).catch(() => {});
+      }
+    };
+    document.addEventListener("asterdesk:assistantchange", onAssistantChange);
+    return () => document.removeEventListener("asterdesk:assistantchange", onAssistantChange);
+  }, [api, page]);
   const execute: Execute = async input => {
     if (!api) return false;
     let done = false;
@@ -360,7 +382,7 @@ function Assistant({ api, settings, navigate, initial }: Props) {
           {(["tasks", "reports", "reminders"] as const).map(key => <button key={key} aria-pressed={page === key}
             onClick={() => { if (page !== key) go(key); }}>{key === "reminders" ? "提醒" : titles[key]}</button>)}
         </div>}
-        {busy && (!data || (page === "profile" && !profile)) && <p role="status">正在加载…</p>}
+        {busy && (!data || (page === "profile" && !profile) || (page === "settings" && !assistantSettings)) && <p role="status">正在加载…</p>}
         {data && page === "home" && <Home data={data} go={go} open={open}/>}
         {data && page === "tasks" && <><TaskHistory open={open}/><Tasks data={data} execute={execute} open={open}/></>}
         {data && page === "reports" && (!data.reports.length ? <p>暂无汇报</p> : [...data.reports].sort((a, b) => b.observedAt - a.observedAt).map((r, index) =>
@@ -372,6 +394,7 @@ function Assistant({ api, settings, navigate, initial }: Props) {
           {profile.memories.map(m => <ProfileRow key={m.id + ":" + m.revision} row={m} execute={execute}/>)}
           {profile.total > profile.memories.length && <button onClick={() => void run(() => refresh(page, true))}>加载更多</button>}
         </>}
+        {page === "settings" && assistantSettings && <AssistantSettingsView data={assistantSettings} models={models} execute={execute}/>}
       </fieldset>}
     </div>
   </>;

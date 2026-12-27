@@ -66,7 +66,20 @@ export function bridgeOperations(bridge: AgentHostBridge, revokeDevice: (deviceI
     revokeDevice,
   });
   return {
-    ...(bridge.assistantController ? { assistant: remoteAssistant(bridge.assistantController, getHost) } : {}),
+    ...(bridge.assistantController ? {
+      assistant: remoteAssistant(bridge.assistantController, getHost, {
+        isSessionBusy: (sessionId) => bridge.isSessionBusy?.(sessionId) ?? false,
+        onAssistantChanged: () => {
+          bridge.notifySessionsChanged("remote.assistant.changed");
+          bridge.publishHostChange("assistant");
+        },
+        onSessionConfigured: (sessionId) => {
+          void bridge.publishSessionChange("session.changed", sessionId);
+          bridge.notifySessionsChanged("remote.assistant.config");
+          bridge.publishHostChange("assistant");
+        },
+      }),
+    } : {}),
     ...hostOps,
     sessions: {
       ...hostOps.sessions,

@@ -74,6 +74,7 @@ describe("RACP-WS handshake and authentication", () => {
   it("limits assistant management to paired owners and validated commands", async () => {
     const h = await harness({ operations: { assistant: {
       chat: async () => ({ proposals: [], receipts: [] }),
+      settings: async () => ({ assistantName: "Aster", assistantPersona: "", assistantTimeAwareness: false }),
       snapshot: async () => ({ tasks: [], proposals: [], pending: [], reports: [], reminders: [] }),
       profile: async () => ({ memories: [], total: 0 }),
       command: async input => {
@@ -87,7 +88,10 @@ describe("RACP-WS handshake and authentication", () => {
       await expect(viewer.client.request(method, {})).rejects.toMatchObject({ code: "FORBIDDEN" });
     }
     expect(await client.request("assistant/snapshot", {})).toMatchObject({ tasks: [] });
+    await expect(viewer.client.request("assistant/snapshot", { settings: true })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(await client.request("assistant/snapshot", { settings: true })).toMatchObject({ assistantName: "Aster" });
     const chat = { sessionId: "a", messageIds: ["r"] };
+    await expect(client.request("assistant/snapshot", { chat, settings: true })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
     await expect(viewer.client.request("assistant/snapshot", { chat })).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(await client.request("assistant/snapshot", { chat })).toEqual({ proposals: [], receipts: [] });
     for (const bad of [{ ...chat, extra: true }, { ...chat, messageIds: ["r","r"] },
@@ -105,6 +109,11 @@ describe("RACP-WS handshake and authentication", () => {
       { action: "run_now", id: "t-1" },
       { action: "reschedule", id: "t-1", startAt: 1800000000000 },
       { action: "resume", id: "t-1", sessionId: "s-1" },
+      { action: "forgetMemory", id: "m-1", scope: "daily", date: "2026-12-27" },
+      { action: "restoreMemory", id: "m-1", scope: "global" },
+      { action: "savePersona", assistantPersona: "Be concise", assistantTimeAwareness: true, assistantName: "Aster" },
+      { action: "saveConfig", providerId: "p1", modelId: "m1", thinkingLevel: "low", permissionMode: "accept-edits" },
+      { action: "saveConfig", permissionMode: "auto", consentAuto: true },
     ]) {
       expect(await client.request("assistant/command", valid)).toEqual({ sessionId: "primary" });
     }
@@ -114,6 +123,8 @@ describe("RACP-WS handshake and authentication", () => {
       { action: "confirm", id: "p", projectPath: "/x" },
       { action: "reschedule", id: "t-1" },
       { action: "createReminder", requestId: "r-2", text: "Bad", dueAt: "2026-12-28T09:00:00.000Z", recurrence: { frequency: "weekly", weekdays: [0] } },
+      { action: "forgetMemory", id: "m-1", scope: "daily", date: "bad-date" },
+      { action: "saveConfig", sessionId: "other", permissionMode: "auto" },
       { action: "archive", id: "m" }]) {
       await expect(client.request("assistant/command", input)).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
     }
