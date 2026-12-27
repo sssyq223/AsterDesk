@@ -8741,16 +8741,16 @@ Remote/native sessions and subframes must not trigger provider reads.
   2. Delegate `Task` to `worker` with a brief that needs a Skill id and a plugin
      tool the parent already had.
   3. Delegate `Task` to builtin `explorer` in the same session.
-  4. Confirm `worker` cannot call `Task`, `ToolSearch`, `asktool`, or
-     `new_context`.
+  4. Confirm `worker` cannot call `Task`, `ToolSearch` or `asktool`. Check both
+     delegates for exactly one local `new_context`, not inherited from the parent.
 - **Expected**:
   - Step 1 round-trips `tools: inherit`; the document does not disappear from
     `agents.active` and save does not rewrite it to `Read, Glob, Grep`.
   - `worker` receives Skill, the plugin/MCP tool, and the parent builtins minus
     the deny list. Its system prompt lists those names, includes the `# Skills`
-    catalog, and says it may change files when the parent catalog includes
-    Bash/Edit/Write.
-  - `explorer` still has only `Read, Glob, Grep, Bash` and cannot call Skill.
+    catalog, and restricts edits to the authorized task scope.
+  - `explorer` still has only `Read, Glob, Grep, Bash` as working tools and
+    cannot call Skill. Both delegates manage only their own context.
   - The Task catalog line for `worker` reads `(tools: inherit)`.
 - **Specs linked**: `03-runtime/03-tools-and-permissions.md` §10.2,
   `03-runtime/02-agent-runtime.md` §5f/§7.2b, ADR 0246, issue #215
