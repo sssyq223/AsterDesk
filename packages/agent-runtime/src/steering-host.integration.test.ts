@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -72,11 +72,12 @@ it.skipIf(!binary || process.platform !== "win32")("steers during a real foregro
     const requests: any[] = [];
     agent.streamFunction = (_model: unknown, context: any) => {
       requests.push(structuredClone(context.messages));
-      const first = requests.length === 1;
+      const first = requests.length === 1 || requests.length === 3;
+      const secondCommand = requests.length === 3;
       const stream = createAssistantMessageEventStream();
       const answer = {
         role: "assistant", api: "openai-completions", provider: "local", model: "fixture", timestamp: Date.now(),
-        content: first ? [{ type: "toolCall", id: "real-bash", name: "Bash", arguments: { command, timeout: 60 } }] : [{ type: "text", text: "Received while the command is still running." }],
+        content: first ? [{ type: "toolCall", id: secondCommand ? "real-stop" : "real-bash", name: "Bash", arguments: { command: secondCommand ? "Write-Output READY; Start-Sleep -Seconds 60" : command, timeout: 60 } }] : [{ type: "text", text: "Received while the command is still running." }],
         stopReason: first ? "toolUse" : "stop",
         usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
       } as AssistantMessage;
@@ -88,10 +89,10 @@ it.skipIf(!binary || process.platform !== "win32")("steers during a real foregro
     await running;
     runtime.steer({ text: "Answer now" }, "fixture-turn", {
       id: "steer", role: "user", content: "Answer now", status: "complete", createdAt: new Date().toISOString(),
-    });
+    }, { yield: true });
     await turn;
     expect(requests).toHaveLength(2);
-    expect(requests[1].some((m: any) => m.role === "user" && m.content === "Answer now")).toBe(true);
+    expect(requests[1].some((m: any) => m.role === "user" && typeof m.content === "string" && m.content.endsWith("\nAnswer now"))).toBe(true);
     const bash = agent.state.tools.find((tool: any) => tool.name === "Bash");
     const taskId = JSON.parse(requests[1].find((m: any) => m.role === "toolResult").content[0].text).taskId;
     expect(await bash.execute("inspect", { action: "status", taskId })).toMatchObject({ details: { status: "running" } });
@@ -100,11 +101,14 @@ it.skipIf(!binary || process.platform !== "win32")("steers during a real foregro
 
     // A second real command is stopped by its opaque handle, never by PID/name.
     const nextReady = ready("real-stop");
-    (runtime as any).pendingSteering.set({}, "test-wake");
-    const second = await bash.execute("real-stop", { command: "Write-Output READY; Start-Sleep -Seconds 60", timeout: 60 });
-    expect(second).toMatchObject({ details: { status: "running" } });
-    (runtime as any).pendingSteering.clear();
+    const secondTurn = runtime.prompt("Run another command", "second", "second-turn");
     await nextReady;
+    runtime.steer({ text: "Return control" }, "second-turn", {
+      id: "yield-second", role: "user", content: "Return control", status: "complete", createdAt: new Date().toISOString(),
+    }, { yield: true });
+    await secondTurn;
+    const second = requests[3].find((m: any) => m.role === "toolResult" && m.toolCallId === "real-stop");
+    expect(second.details).toMatchObject({ status: "running" });
     const stopped = await bash.execute("stop", { action: "stop", taskId: second.details.taskId });
     expect(stopped.isError).toBe(true);
     expect(JSON.stringify(stopped.details)).toContain("TOOL_ABORTED");
@@ -116,5 +120,6 @@ it.skipIf(!binary || process.platform !== "win32")("steers during a real foregro
     await exited;
     clearTimeout(timer);
     lines.close();
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 });
   }
 }, 30000);

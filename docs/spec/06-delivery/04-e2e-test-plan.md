@@ -18891,6 +18891,10 @@ This scenario requires a dedicated test provider and microphone-capable environm
 - Open the assistant overview during delegated work; return a receipt, then fail
   a refresh and recover: the displayed work status updates. Replace an in-flight
   read, change owner, or close the panel: late replies do not change current state.
+- Verify that the coordinator describes an unscheduled task as awaiting confirmation.
+  Check that an authorized scheduled task registers directly and that the
+  coordinator distinguishes the booking from execution. Cover both modes in
+  assistant-prompt.test.ts and the scheduled dispatch suite.
 - Automated coverage: assistant-recovery.test.mjs, assistant-work-receipts.test.mjs,
   assistant-reminder-popover.test.mjs, assistant-reminder-recovery-browser.test.mjs,
   assistant-scheduled-dispatch.test.mjs and

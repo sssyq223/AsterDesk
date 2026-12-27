@@ -504,7 +504,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
       expect(prompt).toContain("Match your response depth to the task");
       expect(prompt).toContain("verify key assumptions against actual source files");
       expect(prompt).toContain("a proposal awaits user confirmation and is not yet dispatched");
-      expect(prompt).toContain("leave a space or newline after closing Markdown bold near Chinese punctuation");
+      expect(prompt).toContain("space closing bold near Chinese punctuation");
       expect(prompt).not.toContain("local-first coding agent");
       expect(prompt).not.toContain("BrowserPreview tool");
       expect(prompt).not.toContain("Shell commands run through Bash");

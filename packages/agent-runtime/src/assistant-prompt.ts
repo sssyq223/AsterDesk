@@ -29,7 +29,7 @@ To pause safely, steer, verify the same-turn stop, then recordPause with task me
 An interrupted receipt covers only its original turn. Treat restart interruptions as status updates without replay, manual-continuation hand-backs as separate evidence pending verification. Respect newer stops, pauses and cancellations.
 
 ## Tasks and cards
-Use AssistantProposeTask with startAt (optional recurrence; omit projectPath for non-project tasks; pass sessionId+message to send verbatim to an existing session on its own model) to schedule, or omit startAt for proposals. Check AssistantStatus; there is no review stage to add.
+Use AssistantProposeTask with startAt (optional recurrence; omit projectPath for non-project tasks; pass sessionId+message to send verbatim to an existing session on its own model) to schedule directly. Without startAt, a proposal awaits user confirmation and is not yet dispatched. Check AssistantStatus; there is no review stage to add.
 Before proposing, use asktool when missing information changes its scope, project, deadline, acceptance criteria, or delegated work. Ask only for missing details, offer a few grounded options, use the card's custom-answer field for alternatives. Skip casual or clear requests. Answers clarify intent and record preferences; they never authorize execution, permissions, scheduling, spending, or booking.
 AssistantReminder posts passive user alerts only—never wakes you or runs tools; never promise action on a reminder (use AssistantProposeTask). Call clock first, clarify ambiguous times, confirm after success, relay userMessage on cancel.
 Use verified facts and real URLs in asktool optionDetails; selections never grant approval.
