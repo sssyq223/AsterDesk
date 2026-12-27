@@ -15,6 +15,8 @@ import {
 } from "react";
 import { TooltipButton, cx } from "./ui";
 import { createPortal } from "react-dom";
+import { SidebarFamilies } from "../features/sessions/SidebarFamilies";
+import { useSidebarDestination, useSidebarLinks } from "../features/sessions/useSidebarFamilies";
 import { useTranslation } from "react-i18next";
 import { api } from "../lib/api";
 import { ordinarySidebarSessions } from "../lib/sidebar-assistant-identity";
@@ -27,7 +29,6 @@ import { useSessionHoverCard } from "../features/sessions/useSessionHoverCard";
 import { isDefaultSessionTitle, useAppStore } from "../stores/app-store";
 import {
   getGlobalPinnedSessions,
-  groupSidebarSessionsByTime,
   normalizeProjectPath,
   sessionArchived,
   sessionPinned,
@@ -374,9 +375,10 @@ export function Sidebar({
   const [dropIndicator, setDropIndicator] = useState<{ key: string; insertAfter: boolean } | null>(null);
   const [windowFocused, setWindowFocused] = useState(true);
 
-  const toggleSidebarSection = useCallback((section: SidebarSection) => {
+  const toggleSidebarSection = useCallback((section: SidebarSection, collapsed?: boolean) => {
     setCollapsedSections((current) => {
-      const next = { ...current, [section]: !current[section] };
+      if (current[section] === collapsed) return current;
+      const next = { ...current, [section]: collapsed ?? !current[section] };
       writeSidebarSectionState(next);
       return next;
     });
@@ -1072,6 +1074,28 @@ export function Sidebar({
     () => temporarySessions.filter((session) => !pinnedSessionIds.has(session.id)),
     [temporarySessions, pinnedSessionIds],
   );
+  const plugins = useAppStore(state => state.plugins);
+  const isArchived = useCallback((session: SessionSummary) =>
+    sessionArchived(session, sessionMeta[session.id]), [sessionMeta]);
+  const links = useSidebarLinks(filtered, plugins, pinnedSessionIds, isArchived);
+  const { target, restorePinFocus } = useSidebarDestination(page === "chat" ? selectedSessionId : null, id => {
+    if (pinnedSessionIds.has(id)) return { section: "pinned" };
+    const session = filtered.find(item => item.id === id);
+    if (!session) return;
+    const key = normalizeProjectPath(session.projectPath);
+    if (!key) return { section: "sessions" };
+    const entry = projectEntriesByPath.get(key);
+    if (entry) return { section: entry.meta.pinned ? "pinned" : "projects", project: entry.key };
+  }, ({ section, project }) => {
+    if (collapsedSections[section]) toggleSidebarSection(section, false);
+    const entry = project ? projectEntriesByPath.get(project) : undefined;
+    if (entry && (entry.meta.collapsed ?? projectCollapsed[entry.key] ?? projectIsCollapsed(entry.path, projectMeta))) {
+      setProjectCollapsed(entry.key, false);
+    }
+  });
+  const familyAttention = useCallback((id: string) => (pendingPermissions[id]?.length ?? 0) > 0
+    ? "permission" as const : !runningSessions[id] && sessionOutcomes[id] === "failed" ? "failed" as const : undefined,
+    [pendingPermissions, runningSessions, sessionOutcomes]);
   const sidebarReady = useAppStore(state => state.ready);
   const publishedSidebar = JSON.stringify({
     version: 1,
@@ -1261,16 +1285,7 @@ export function Sidebar({
   const toggleSessionPin = (session: SessionSummary) => {
     toggleSessionPinned(session.id);
     closeMenus(false);
-    // Pinning moves a row between lists, replacing its previous DOM node.
-    requestAnimationFrame(() => {
-      const row = document.querySelector<HTMLElement>(
-        `[data-sidebar-session-row="${CSS.escape(session.id)}"] [data-action="session-menu"]`,
-      );
-      const target = row && !row.closest('[aria-hidden="true"]')
-        ? row
-        : document.querySelector<HTMLElement>('[data-action="session-sort"]');
-      target?.focus();
-    });
+    restorePinFocus(session.id);
   };
 
   const archiveSession = async (session: SessionSummary) => {
@@ -1792,19 +1807,7 @@ export function Sidebar({
     const projectId = projectDomId(entry.key);
     const isMenuOpen = projectMenu === entry.key;
 
-    const history = entry.sessions.filter((session) => !pinnedSessionIds.has(session.id));
-    const visibleSessions = history;
-
-    const renderTimeGroupedSessions = (sessions: SessionSummary[]) => {
-      const result: React.ReactNode[] = [];
-      for (const { sessions: groupSessions } of groupSidebarSessionsByTime(sessions)) {
-        // Time buckets still preserve stable ordering, but no date labels or
-        // load-more rows are rendered: every retained session stays visible.
-        result.push(...renderSessionRows(groupSessions, { projectPath: entry.path }));
-      }
-      return result;
-    };
-
+    const hidden = collapsedProject || (entry.meta.pinned ? collapsedSections.pinned : collapsedSections.projects);
     return (
       <section
         key={entry.key}
@@ -1940,7 +1943,14 @@ export function Sidebar({
         >
           <div className="sidebar-session-group-clip">
             <div className="sidebar-session-group-list">
-              {entry.sessions.length > 0 ? renderTimeGroupedSessions(visibleSessions) : (
+              {entry.sessions.length > 0 ? (
+                  <SidebarFamilies
+                    hidden={hidden}
+                    items={entry.sessions} pinned={pinnedSessionIds}
+                    links={links} target={target} attention={familyAttention}
+                    renderRow={session => renderSessionRows([session], { projectPath: entry.path })[0]}
+                  />
+                ) : (
                 <div className="sidebar-session-empty">{t("nav.noProjectSessions")}</div>
               )}
             </div>
@@ -2304,7 +2314,7 @@ export function Sidebar({
               inert={collapsedSections.pinned}
               onScroll={() => closeMenus(false)}
             >
-              {renderSessionRows(pinnedSessions, { global: true })}
+              {!collapsedSections.pinned && renderSessionRows(pinnedSessions, { global: true })}
               {pinnedProjectEntries.map(renderProjectGroup)}
             </SidebarSectionBody>
           </SidebarSection>
@@ -2451,7 +2461,9 @@ export function Sidebar({
             }}
           >
             {temporarySessionHistory.length > 0 ? (
-              renderSessionRows(temporarySessionHistory, { temporary: true })
+              <SidebarFamilies items={temporarySessionHistory} links={links} target={target}
+                      hidden={collapsedSections.sessions} attention={familyAttention}
+                      renderRow={session => renderSessionRows([session], { temporary: true })[0]} />
             ) : temporarySessions.length === 0 ? (
               <div className="sidebar-session-empty">{t("nav.noTemporarySessions")}</div>
             ) : null}

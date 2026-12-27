@@ -176,6 +176,8 @@ export type PluginManifest = {
      * `true` requires an explicit `agent.modelContext` grant.
      */
     modelContext?: boolean;
+    /** Request native worker grouping without receiving session data or permissions. */
+    sessionCollaborationSidebar?: true;
   };
   permissions?: string[];
   /**
@@ -1772,6 +1774,9 @@ export function validateContributions(
     return "manifest.contributes must be an object";
   }
 
+  if (contributes.sessionCollaborationSidebar !== undefined && contributes.sessionCollaborationSidebar !== true) {
+    return "contributes.sessionCollaborationSidebar must be true when present";
+  }
   if (contributes.modelContext !== undefined && typeof contributes.modelContext !== "boolean") {
     return "contributes.modelContext must be a boolean";
   }

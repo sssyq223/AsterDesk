@@ -41,7 +41,7 @@ test("sidebar renders global pins once, outside project folding and history limi
     ];
     const now = Date.now();
     const normal = Array.from({ length: 11 }, (_, index) =>
-      session(`normal-${String(index).padStart(2, "0")}`, "/open", new Date(now - index * 1_000).toISOString()),
+      session(`normal-${String(index).padStart(2, "0")}`, "/open", new Date(now - index * 86_400_000).toISOString()),
     );
     const meta = Object.fromEntries(pins.map(({ id }) => [id, { pinned: true }]));
     meta["archived-pin"].archived = true;
@@ -124,7 +124,11 @@ test("sidebar renders global pins once, outside project folding and history limi
         html.indexOf('data-sidebar-session-section="temporary"'),
     );
     assert.equal(rows(html).length, new Set(rows(html)).size, "pins have no duplicate rows");
-    assert.ok(rows(html).filter((id) => id.startsWith("normal-")).length >= 10);
+    // Time buckets form one continuous page without headers.
+    assert.doesNotMatch(html, /sidebar-time-group-header/);
+    assert.deepEqual(rows(html).filter((id) => id.startsWith("normal-")),
+      Array.from({ length: 10 }, (_, index) => `normal-${String(index).padStart(2, "0")}`));
+    assert.match(html, /sidebar-family-more/);
     assert.ok(rows(html).includes("temporary-normal"));
     assert.ok(!rows(html).includes("archived-pin"));
     assert.ok(!rows(html).includes("archived-project-pin"));
@@ -139,15 +143,19 @@ test("sidebar renders global pins once, outside project folding and history limi
       collapsedGroup,
       /class="sidebar-session-group-body project collapsed"[^>]*aria-hidden="true"/,
     );
-    // A folded group keeps its rows mounted inside a 0fr grid row, so the same
-    // element has to leave the tab order too: `aria-hidden` alone still lets a
-    // keyboard walk into invisible rows.
+    // Keep the inert shell but unmount the hidden rows.
     assert.match(collapsedGroup, /inert=""/);
     assert.match(
       collapsedGroup,
       /<div class="sidebar-session-group-clip"><div class="sidebar-session-group-list">/,
     );
-    assert.deepEqual(rows(collapsedGroup), ["collapsed-pin"], "unpin returns to folded history");
+    assert.deepEqual(rows(collapsedGroup), []);
+    const reopened = render({
+      sessionMeta: {},
+      projectMeta: { ...seed.projectMeta, "/collapsed": { collapsed: false } },
+    });
+    assert.deepEqual(rows(reopened).filter(id => id === "collapsed-pin"), ["collapsed-pin"]);
+    assert.equal(pinnedSection(reopened), "");
 
     // The same three layers carry an expanded group, which is neither hidden
     // from AT nor inert.
@@ -169,7 +177,7 @@ test("sidebar renders global pins once, outside project folding and history limi
     assert.match(defaultGroup, /data-action="toggle-project-collapse"/);
     assert.match(defaultGroup, /aria-expanded="false"/);
     assert.match(defaultGroup, /class="sidebar-session-group-body project collapsed"[^>]*aria-hidden="true" inert=""/);
-    assert.ok(rows(defaultGroup).length > 0, "folding preserves conversation rows");
+    assert.deepEqual(rows(defaultGroup), [], "folded history mounts no rows");
     assert.deepEqual(rows(pinnedSection(defaultMarkup)), expectedPins, "global pins remain available");
 
     // A retained project with no sessions is the empty state, and it has to sit
@@ -205,7 +213,7 @@ test("sidebar renders global pins once, outside project folding and history limi
       activeProjectPath: "/open", activeSessionId: "normal-00",
       projectMeta: { ...seed.projectMeta, "/open": { collapsed: true } },
     });
-    assert.deepEqual(selectedRows(foldedSelection), ["normal-00"]);
+    assert.deepEqual(selectedRows(foldedSelection), [], "before client navigation the group is inert");
     assert.match(foldedSelection, /data-current-workspace="true"[\s\S]*?aria-hidden="true" inert=""/);
     assert.doesNotMatch(foldedSelection, /class="sidebar-session-group project-group [^"]*\bactive\b/);
     for (const overrides of [

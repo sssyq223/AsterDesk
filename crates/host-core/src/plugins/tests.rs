@@ -677,6 +677,29 @@ fn read_manifest_err(root: &Path) -> String {
 }
 
 #[test]
+fn session_collaboration_sidebar_is_a_data_free_opt_in() {
+    let dir = tempdir().unwrap();
+    for contributes in [json!({}), json!({"sessionCollaborationSidebar": true})] {
+        write_plugin(dir.path(), capability_manifest(contributes, json!([])), &[]);
+        assert!(PluginManager::read_manifest(dir.path()).is_ok());
+    }
+    for value in [
+        json!(false),
+        Value::Null,
+        json!("true"),
+        json!(1),
+        json!({"renderer": "custom"}),
+    ] {
+        write_plugin(
+            dir.path(),
+            capability_manifest(json!({"sessionCollaborationSidebar": value}), json!([])),
+            &[],
+        );
+        assert!(read_manifest_err(dir.path()).contains("sessionCollaborationSidebar"));
+    }
+}
+
+#[test]
 fn plugin_session_high_risk_permissions_require_separate_explicit_grants() {
     for permission in [
         "agent.modelContext",

@@ -101,6 +101,7 @@ Examples:
 - `asterdesk/session/getScratchPath`
 - `asterdesk/session/openScratchPath`
 - `asterdesk/session/collaboration`
+- `asterdesk/session/collaboration/links`
 
 ## 3.1 Logical project groups
 
@@ -640,6 +641,12 @@ was holding.
 ### 5.7 Session collaboration projection
 
 The renderer has one read-only Electron channel for the sidebar hover card:
+
+`asterdesk/session/collaboration/links` accepts only `{ sessionIds: string[] }`
+(0–500 IDs; 1–256 Unicode code points each, no surrounding whitespace or
+control characters). Main rejects native Pi IDs and routes only to the local
+`session.collaboration.links` method. The result contains only
+`{ links: Array<{ sessionId: string; creatorSessionId: string }> }`.
 
 ```ts
 // asterdesk/session/collaboration({ sessionId }) -> SessionCollaborationSummary

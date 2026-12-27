@@ -14,6 +14,12 @@
   delivered automatically when the session is idle, injected into the current
   turn while it is busy, and held after a manual Stop until your next message.
   A new `TaskSend` tool lets the main agent send guidance to a running subagent.
+
+- The sidebar now loads project and standalone history ten root chats at a
+  time. With the updated session orchestrator enabled, existing local worker
+  chats group under their creator. Selecting a chat reveals its page and
+  parents, and collapsed families surface failures and permission requests.
+
 - Plugins may request the independent high-risk `agent.modelContext` permission
   to contribute bounded, marked untrusted context to managed desktop turns.
   Hooks receive identifiers only; retries reuse a revocation-aware snapshot and
