@@ -2608,6 +2608,8 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       "agent.tool.register": "Add tools for the agent",
       "agent.prompt.inject": "Adjust agent instructions",
       "agent.complete": "Run a one-shot completion with your models",
+      "agent.expert": "Declare session experts",
+      "net.anyHost": "Declare expert services on any host",
       "agent.modelContext": "Contribute context to model requests",
       "agent.extension": "Run code inside the agent",
       "provider.register": "Add providers to the model list",
@@ -2666,6 +2668,8 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       "agent.prompt.inject": "Can change instructions sent to the AI agent.",
       "agent.complete":
         "Can spend your model quota on a one-shot completion. The plugin never receives your API keys.",
+      "agent.expert": "Allows a plugin to declare versioned experts for session binding. This separate grant does not allow reading history, running tools or accessing the network.",
+      "net.anyHost": "Allows experts to declare HTTP MCP services outside the domain list. This grant alone does not start services or send requests.",
       "agent.modelContext": "Can add short untrusted text to the model's copy of your latest message in each managed turn. Receives only session, turn and optional model identifiers; never your conversation, draft, files or system instructions. Each hook is capped at 250 ms and 4,096 UTF-8 bytes.",
       "agent.extension": "Runs ExtensionAPI modules inside the agent process with the same access as the agent's own tools. Enable only code you trust.",
       "provider.register":

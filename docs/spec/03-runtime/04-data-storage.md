@@ -1,4 +1,4 @@
-# 04. Data Storage (Schema v35)
+# 04. Data Storage (Schema v36)
 
 ## 0. Ownership decision
 
@@ -1707,11 +1707,24 @@ versions until restoration; permanent deletion cascades records and retires
 the directory. Startup reconciliation removes orphaned data without following
 links. See the [decision](../../adr/session-artifacts.md).
 
+### Session experts (v36)
+
+Back up native v35 before creating `session_experts` (session ID primary key,
+plugin ID, expert ID, bound version), `session_expert_kv` and
+`session_expert_files` in one transaction with the version advance. State
+keys and logical file names are unique per binding. No backfill, changes to
+session mode, or transcript rewrite. Existing chats remain unbound. Known
+team previews get shared tables without changing their v29/v30 stamp.
+Downgrade to a v35-only build requires restoring the pre-upgrade backup.
+Fork copies the current binding and state in its transaction, not a historical
+snapshot at the message cursor. Soft deletion hides state; purge cascades
+through the binding to both child tables.
+
 ### Team preview compatibility in the assistant build
 
-The assistant creates v35 databases and retains the existing migrations through
+The assistant creates v36 databases and retains the existing migrations through
 v28, followed by v31 cascade indexes, v32 profile sections, v33 profile document
-versions, v34 session title provenance and v35 artifacts. It can read and write
+versions, v34 session title provenance, v35 artifacts and v36 expert bindings. It can read and write
 shared records in the additive team preview layouts v29 and v30. It checks
 team tables, member columns, the source-turn index and
 required shared columns before boot maintenance. An unknown higher version or

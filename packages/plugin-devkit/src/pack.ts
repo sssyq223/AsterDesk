@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { check, type CheckResult } from "./check.js";
+import { checkExpertResources } from "./expert-resources.js";
 import { selectPackageFiles, walkPluginDir } from "./walk.js";
 
 export type PackResult = {
@@ -137,6 +138,17 @@ export async function pack(dirInput: string, options: PackOptions = {}): Promise
     entries.push({ name: file.path, data: await readFile(file.absolutePath) });
   }
 
+  // The directory may have changed since check(). Verify the actual archive bytes.
+  if (manifest.contributes?.experts?.length) {
+    const packed = entries.find(entry => entry.name === "manifest.json");
+    if (!packed || JSON.stringify(JSON.parse(Buffer.from(packed.data).toString("utf8"))) !== JSON.stringify(manifest)) {
+      throw new Error("plugin manifest changed during packaging");
+    }
+    const errors = await checkExpertResources(manifest.contributes.experts, entries.map(entry => ({
+      path: entry.name, size: entry.data.byteLength, read: async () => entry.data,
+    })));
+    if (errors.length) throw new Error(errors.map(error => error.message).join("; "));
+  }
   const bytes = buildStoreZip(entries);
   const outDir = resolve(options.outDir ?? join(dir, "dist"));
   await mkdir(outDir, { recursive: true });
