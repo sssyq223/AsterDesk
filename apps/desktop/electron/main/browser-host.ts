@@ -119,8 +119,22 @@ export class BrowserHost {
   }
   private set agentTabId(tabId: string | undefined) {
     const owner = this.chromeSessionId ?? "";
-    if (tabId) this.agentTabs.set(owner, tabId);
-    else this.agentTabs.delete(owner);
+    if (tabId) this.assignAgentTab(owner, tabId);
+    else this.releaseAgentTab(owner);
+  }
+  private assignAgentTab(owner: string, key: string): void {
+    const previous = this.agentTabs.get(owner);
+    this.agentTabs.set(owner, key);
+    if (previous && previous !== key && !this.isAgentTab(previous)) this.pane.setAgentShared(previous, false);
+    this.pane.setAgentShared(key, true);
+  }
+  private releaseAgentTab(owner: string): void {
+    const key = this.agentTabs.get(owner);
+    this.agentTabs.delete(owner);
+    if (key && !this.isAgentTab(key)) this.pane.setAgentShared(key, false);
+  }
+  private isAgentTab(key: string): boolean {
+    return [...this.agentTabs.values()].includes(key);
   }
   private readonly locations = new Map<string, string>();
   private started = false;
@@ -309,7 +323,7 @@ export class BrowserHost {
     let key = plan.tab;
     if (plan.announceNewTab) {
       key = this.pane.beginPendingTab(location, owner ?? undefined, background);
-      this.agentTabs.set(owner!, key);
+      this.assignAgentTab(owner!, key);
     }
     const locationKey = key ?? owner;
     if (locationKey) this.locations.set(locationKey, location);
@@ -339,6 +353,33 @@ export class BrowserHost {
       typeof sessionId !== "string" || typeof tabId !== "string" ||
       sessionId !== this.chromeSessionId || tabId !== this.chromeTabId) return { ok: false };
     return { ok: this.pane.setAudioMuted(muted, tabId) };
+  }
+
+  /** UI read goes by renderer identity, so base visibility cannot grant a stale page access. */
+  getAgentAccessForChrome(input?: Record<string, unknown>): { ok: boolean; tabId: string; shared: boolean; sessionId: string } | { ok: false } {
+    const state = this.pane.getState();
+    if (!this.chrome?.visible || this.chrome.pluginId !== BROWSER_PLUGIN_ID ||
+      this.chrome.viewId !== BROWSER_VIEW_ID || typeof input?.sessionId !== "string" ||
+      typeof input?.tabId !== "string" || !state?.url || state.sessionId !== input.sessionId ||
+      state.tabId !== input.tabId || state.sessionId !== this.chromeSessionId || state.tabId !== this.chromeTabId) return { ok: false };
+    return { ok: true, sessionId: state.sessionId, tabId: state.tabId, shared: state.agentShared === true };
+  }
+
+  /** Private first-party chrome handoff: bind the visible owned page, never navigate it. */
+  setChromeAgentAccess(input?: Record<string, unknown>): { ok: boolean } {
+    const { sessionId, tabId, shared } = input ?? {};
+    if (!this.chrome?.visible || this.chrome.pluginId !== BROWSER_PLUGIN_ID ||
+      this.chrome.viewId !== BROWSER_VIEW_ID || typeof shared !== "boolean" ||
+      typeof sessionId !== "string" || typeof tabId !== "string" ||
+      sessionId !== this.chromeSessionId || tabId !== this.chromeTabId) return { ok: false };
+    if (!shared) {
+      if (this.agentTabs.get(sessionId) === tabId) this.releaseAgentTab(sessionId);
+      return { ok: true };
+    }
+    if (this.isAgentTab(tabId) && this.agentTabs.get(sessionId) !== tabId) return { ok: false };
+    if (!this.pane.shareAgentTab(sessionId, tabId)) return { ok: false };
+    this.assignAgentTab(sessionId, tabId);
+    return { ok: true };
   }
 
   async getHistory() {
@@ -482,7 +523,7 @@ export class BrowserHost {
     if (key) this.disposeTab(key);
     if (chromeTab && chromeTab !== key) this.disposeTab(chromeTab);
     this.pane.disposeSession(owner);
-    this.agentTabs.delete(owner);
+    this.releaseAgentTab(owner);
     this.locations.delete(owner);
     for (const locationKey of this.locations.keys()) {
       if (locationKey.startsWith(`session:${encodeURIComponent(owner)}:`)) this.locations.delete(locationKey);
@@ -516,7 +557,7 @@ export class BrowserHost {
     // a guest that no longer exists.
     for (const [owner, agentTab] of this.agentTabs) {
       if (agentTab === tabId.trim()) {
-        this.agentTabs.delete(owner);
+        this.releaseAgentTab(owner);
         this.sessionVersions.set(owner, (this.sessionVersions.get(owner) ?? 0) + 1);
       }
     }
@@ -594,7 +635,11 @@ export class BrowserHost {
 
   private requireAgentTab(sessionId?: string): string {
     const key = this.agentTabs.get(this.requireSession(sessionId));
-    if (!key) throw new Error("Browser session guest is not available; navigate first");
+    if (!key) {
+      throw new Error(
+        "Browser session guest is not available. No shared browser tab for this conversation. Ask the user to click the handoff button in the built-in browser toolbar. Do not navigate or reload an already-open page just to bind it; use navigate only when the user wants a new page opened. Stay in the built-in browser; do not switch to Playwright, Edge or desktop automation.",
+      );
+    }
     return key;
   }
 

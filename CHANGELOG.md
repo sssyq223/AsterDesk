@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The browser toolbar can explicitly share a manually opened live page with its
+  current conversation without reloading it, or stop sharing it. Browser and
+  BrowserREPL report an unshared page and ask for handoff instead of navigating
+  it or falling back to external browser automation; hidden views, other
+  sessions, frames, renderers and plugins remain excluded.
+
 - Improve Browser and BrowserREPL discovery hints for proactive selection of
   retained multi-step workflows and coordinate mouse operations while keeping
   single-step browsing on Browser.

@@ -89,6 +89,8 @@ export type BrowserState = {
   sessionId?: string;
   /** Active browser automation; legacy field name, not debugger connectivity or a control lock. */
   agentConnected?: boolean;
+  /** Explicit user handoff lets this conversation use this tab without navigating it. */
+  agentShared?: boolean;
   url: string;
   title: string;
   /** URL of the page's own favicon, when Chromium reported one. */

@@ -69,6 +69,7 @@ type PaneEntry = {
   navigation?: { sequence: number | undefined; target: string; promise: Promise<void>; pending: boolean };
   failedNavigation?: { url: string; error: Error };
   agentConnected?: boolean;
+  agentShared?: boolean;
   view: WorkPanelSurface;
   fileRoots: readonly BrowserFileRoot[];
   fileRootsSuspended?: boolean;
@@ -253,6 +254,7 @@ export class BrowserPane {
       audible: wc.isCurrentlyAudible(),
       ...(entry.view.owner?.sessionId ? { sessionId: entry.view.owner.sessionId } : {}),
       agentConnected: entry.agentConnected === true,
+      agentShared: entry.agentShared === true,
       url: bootstrap ? "" : url,
       title: bootstrap ? "" : wc.getTitle(),
       ...(!bootstrap && entry.favicon ? { favicon: entry.favicon } : {}),
@@ -261,6 +263,27 @@ export class BrowserPane {
       canGoBack: !bootstrap && wc.navigationHistory.canGoBack(),
       canGoForward: !bootstrap && wc.navigationHistory.canGoForward(),
     };
+  }
+
+  /** Explicitly hand the live page to its owning conversation without navigating it. */
+  shareAgentTab(sessionId: string, tabId: string): boolean {
+    const entry = this.entries.get(tabId);
+    if (!entry || this.hasPendingNavigation(tabId)) return false;
+    const state = this.stateFor(entry);
+    if (!state?.url || state.sessionId !== sessionId || state.tabId !== tabId) return false;
+    if (entry.agentShared !== true) {
+      entry.agentShared = true;
+      this.publish(entry);
+    }
+    return true;
+  }
+
+  setAgentShared(tabId: string, shared: boolean): void {
+    const entry = this.entries.get(tabId.trim());
+    if (!entry || entry.agentShared === shared) return;
+    entry.agentShared = shared;
+    // A pending guest has no addressable renderer identity yet; adoption publishes it.
+    if (this.reportedTabId(tabId.trim())) this.publish(entry);
   }
 
   assertNavigationReady(tabKey = this.activeKey): void {

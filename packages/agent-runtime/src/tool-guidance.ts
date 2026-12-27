@@ -99,10 +99,13 @@ export function onDemandToolRoutingGuidance(deferredToolNames: ReadonlySet<strin
   const hasCua = [...deferredToolNames].some(name => /computer_use/i.test(name));
   const parts: string[] = [];
   if (hasBuiltinBrowser) {
+    const keepTarget = hasPlaywright
+      ? "For an already-open built-in browser page, keep that target: do not switch to Playwright/Edge, external browsers or desktop automation when its tab is unshared or unavailable. Ask the user to click the built-in browser handoff button instead of navigating an existing page just to bind it."
+      : "For an already-open built-in browser page, keep that target: do not switch to external browsers or desktop automation when its tab is unshared or unavailable. Ask the user to click the built-in browser handoff button instead of navigating an existing page just to bind it.";
     parts.push(
       hasPlaywright
-        ? "Web routing: prefer plugin_pi_browser_Browser first for web search, opening URLs, reading rendered pages, and ordinary web browsing instead of shell/curl web scraping. Use Playwright for project E2E or CI-reproducible tests, network interception, file downloads, complex hover/keyboard flows, or as a browser fallback when plugin_pi_browser_Browser cannot reliably read or click a noisy/complex page."
-        : "Web routing: prefer plugin_pi_browser_Browser for web search, opening URLs, reading rendered pages, and ordinary web browsing instead of shell/curl web scraping.",
+        ? "Web routing: prefer plugin_pi_browser_Browser first for web search, opening URLs, reading rendered pages, and ordinary web browsing instead of shell/curl web scraping. Use Playwright for project E2E or CI-reproducible tests, network interception, file downloads and complex hover/keyboard flows; use it as a fallback for noisy/complex pages only when Browser can open the page. " + keepTarget
+        : "Web routing: prefer plugin_pi_browser_Browser for web search, opening URLs, reading rendered pages, and ordinary web browsing instead of shell/curl web scraping. " + keepTarget,
     );
     if (deferredToolNames.has("BrowserREPL")) {
       parts.push(

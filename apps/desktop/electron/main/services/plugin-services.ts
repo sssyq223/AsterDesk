@@ -60,6 +60,7 @@ import { PluginViewHost } from "../plugin-view-host";
 import { BrowserPane } from "../browser-view";
 import { BrowserHost, BROWSER_PLUGIN_ID } from "../browser-host";
 import { createBrowserMuteControl } from "../browser-mute-control";
+import { createBrowserTabAccessReader, createBrowserTabHandoff } from "../browser-tab-handoff";
 import { OAUTH_AUTH_KIND, type VendorOAuth } from "../oauth";
 import type { AgentExtensionBridge } from "../agent-extensions";
 import type { ClipboardHistory } from "../clipboard-history";
@@ -736,6 +737,8 @@ export function createPluginServices({
       sendToRenderer(IPC.event.pluginChanged, { reason: "agentExtensions" }),
     browser: {
       setAudioMutedFromChrome: createBrowserMuteControl(pluginViews, browserHost),
+      setAgentAccessFromChrome: createBrowserTabHandoff(pluginViews, browserHost),
+      getAgentAccessForView: createBrowserTabAccessReader(pluginViews, browserHost),
       navigate: (input, sessionId, announce) => browserHost.navigate(input, sessionId, announce),
       action: (action, sessionId) => browserHost.action(action, sessionId),
       setBounds: (pluginId, hole) => browserHost.setGuestHole(pluginId, hole),

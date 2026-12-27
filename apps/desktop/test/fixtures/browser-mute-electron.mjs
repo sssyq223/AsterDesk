@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+﻿import assert from "node:assert/strict";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, webContents } from "electron";
@@ -9,6 +9,7 @@ import { PluginViewHost } from "../../electron/main/plugin-view-host";
 import { PluginRuntime } from "../../electron/main/plugin-runtime";
 import { workPanelSurfaces } from "../../electron/main/work-panel-surface";
 import { createBrowserMuteControl } from "../../electron/main/browser-mute-control";
+import { createBrowserTabAccessReader, createBrowserTabHandoff } from "../../electron/main/browser-tab-handoff";
 
 const [directory, root] = process.argv.slice(2);
 app.setPath("userData", join(directory, "profile"));
@@ -57,6 +58,8 @@ app.whenReady().then(async () => {
     getAppearance: () => ({ baseTheme: "dark", locale: "en" }),
     browser: {
       setAudioMutedFromChrome: createBrowserMuteControl(views, host),
+      setAgentAccessFromChrome: createBrowserTabHandoff(views, host),
+      getAgentAccessForView: createBrowserTabAccessReader(views, host),
       navigate: (input, session, announce) => host.navigate(input, session, announce),
       action: (action, session) => host.action(action, session),
       setBounds: (plugin, bounds) => host.setGuestHole(plugin, bounds),
@@ -118,6 +121,29 @@ app.whenReady().then(async () => {
   check("untrusted frame context is refused", !(await runtime.invokePanelBridge("pi.browser", "pi.browser.setAudioMuted", payload("B", true), { senderId: chrome.id, senderIsMainFrame: false })).ok);
   check("another renderer cannot impersonate the browser view", !(await runtime.invokePanelBridge("pi.browser", "pi.browser.setAudioMuted", payload("B", true), { senderId: win.webContents.id, senderIsMainFrame: true })).ok);
   check("a forged payload sender does not become trusted context", !(await invoke({ ...payload("B", true), senderId: 99999, sessionId: "A" })).ok);
+  const invokeAccess = value => js(`window.pluginBridge.invoke('pi.browser.setAgentAccess', ${JSON.stringify(value)})`);
+  const accessPayload = (sessionId, shared) => ({ ...owner(sessionId), shared });
+  check("background calls cannot manufacture handoff context", !(await runtime.invokePanelBridge("pi.browser", "pi.browser.setAgentAccess", accessPayload("B", true))).ok);
+  check("untrusted frame cannot hand off a tab", !(await runtime.invokePanelBridge("pi.browser", "pi.browser.setAgentAccess", accessPayload("B", true), { senderId: chrome.id, senderIsMainFrame: false })).ok);
+  check("another renderer cannot hand off a tab", !(await runtime.invokePanelBridge("pi.browser", "pi.browser.setAgentAccess", accessPayload("B", true), { senderId: win.webContents.id, senderIsMainFrame: true })).ok);
+  check("forged handoff payload cannot choose another session", !(await invokeAccess({ ...accessPayload("A", true), senderId: 99999 })).ok);
+  await assert.rejects(host.snapshot("B"), /No shared browser tab/);
+  await b.executeJavaScript("window.__gameState = 42; document.querySelector('input').value = 'kept'; document.querySelector('h1').textContent = 'Game ready 42'; true");
+  const gameOrigin = await b.executeJavaScript("performance.timeOrigin");
+  await until(() => js("!document.querySelector('#agent-access').disabled && document.querySelector('#agent-access').title === 'Let Agent use this tab'"), "enabled handoff button");
+  await js("document.querySelector('#agent-access').click()");
+  await until(() => js("document.querySelector('#agent-access').getAttribute('aria-pressed') === 'true'"), "shared tab state");
+  check("production button grants the current session access", (await host.snapshot("B")).tree.includes("Game ready 42") && await js("document.querySelector('#agent-access').title === 'Stop Agent access to this tab'"));
+  check("handoff preserves the live page, its input and document identity", await b.executeJavaScript("window.__gameState === 42 && document.querySelector('input').value === 'kept' && performance.timeOrigin === " + gameOrigin) && pane.getWebContents() === b);
+  views.setVisible("pi.browser", "browser", false);
+  check("hidden chrome cannot revoke or replace handoff", !(await invokeAccess(accessPayload("B", false))).ok && (await host.snapshot("B")).tree.includes("Game ready 42"));
+  views.setVisible("pi.browser", "browser", true, owner("B"));
+  await until(() => js("document.querySelector('#agent-access').getAttribute('aria-pressed') === 'true' && !document.querySelector('#agent-access').disabled"), "reconnected handoff state");
+  check("reopened browser chrome still reads the shared page", (await host.snapshot("B")).tree.includes("Game ready 42"));
+  await js("document.querySelector('#agent-access').click()");
+  await until(() => js("document.querySelector('#agent-access').getAttribute('aria-pressed') === 'false'"), "revoked access state");
+  check("production button revokes access without navigating or destroying the page", b.isDestroyed() === false && pane.getWebContents() === b && await b.executeJavaScript("window.__gameState === 42 && performance.timeOrigin === " + gameOrigin));
+  await assert.rejects(host.snapshot("B"), /No shared browser tab/);
   const otherPlugin = join(directory, "other-plugin");
   mkdirSync(otherPlugin);
   writeFileSync(join(otherPlugin, "main.js"), "module.exports = {};");
@@ -125,6 +151,8 @@ app.whenReady().then(async () => {
   await runtime.loadFromPath(otherPlugin);
   await assert.rejects(runtime.invokePanelBridge("fixture.browser", "pi.browser.setAudioMuted", payload("B", true), { senderId: chrome.id, senderIsMainFrame: true }), { code: "PERMISSION_DENIED" });
   check("another plugin with browser permission cannot use private mute", !b.isAudioMuted());
+  await assert.rejects(runtime.invokePanelBridge("fixture.browser", "pi.browser.setAgentAccess", accessPayload("B", true), { senderId: chrome.id, senderIsMainFrame: true }), { code: "PERMISSION_DENIED" });
+  await assert.rejects(runtime.invokePanelBridge("fixture.browser", "pi.browser.getAgentAccess", accessPayload("B", true), { senderId: chrome.id, senderIsMainFrame: true }), { code: "PERMISSION_DENIED" });
   await runtime.unload("fixture.browser");
   await js(`new Promise(resolve => {const frame=document.createElement('iframe');frame.src='about:blank';frame.onload=resolve;document.body.append(frame)})`);
   const subframe = chrome.mainFrame.frames[0];
@@ -147,6 +175,10 @@ app.whenReady().then(async () => {
   await until(() => js("!document.querySelector('#audio-status').hidden"), "visible failure");
   check("revoked permission leaves audio unchanged and shows localized failure", !fresh.isAudioMuted() && await js("document.querySelector('#audio-status').textContent === '无法更改标签页音频'"));
   check("failed operation restores the enabled control", await js("!document.querySelector('#mute').disabled"));
+  await js("document.querySelector('#agent-access').click()");
+  await until(() => js("!document.querySelector('#agent-status').hidden"), "visible handoff failure");
+  check("revoked permission cannot hand off and shows localized failure", await js("document.querySelector('#agent-status').textContent === '无法更改 Agent 使用权限'"));
+  check("failed handoff restores its enabled control", await js("!document.querySelector('#agent-access').disabled") && await host.snapshot("A").catch(error => error.message.includes("No shared browser tab")));
   await runtime.unload("pi.browser");
   views.dispose(); pane.dispose(); win.destroy();
   finish(0);
