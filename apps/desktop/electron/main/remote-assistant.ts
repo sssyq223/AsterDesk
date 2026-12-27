@@ -37,7 +37,7 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
       let session: RemoteAssistantSettings["session"];
       if (snap.primarySessionId && await controller.isAssistantSession(snap.primarySessionId)) {
         const detail = await host.call<{ session?: { id: string; providerId?: string; modelId?: string; thinkingLevel?: string; permissionMode?: string } }>(
-          "session.get", { id: snap.primarySessionId, messageLimit: 1, contentLimit: 1 },
+          "session.get", { id: snap.primarySessionId, summaryOnly: true },
         );
         if (detail.session) {
           session = {
@@ -225,7 +225,7 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
           const { host, primarySessionId } = await profileHost();
           if (hooks?.isSessionBusy?.(primarySessionId)) throw Error("Assistant is busy");
           const detail = await host.call<{ session?: { id: string; mode?: string; permissionMode?: string } }>(
-            "session.get", { id: primarySessionId, messageLimit: 1, contentLimit: 1 },
+            "session.get", { id: primarySessionId, summaryOnly: true },
           );
           if (!detail.session || getHost() !== host) throw Error("Assistant unavailable");
           const permissionChanged = input.permissionMode !== undefined && input.permissionMode !== validPermissionMode(detail.session.permissionMode);

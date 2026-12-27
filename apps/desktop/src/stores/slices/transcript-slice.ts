@@ -67,13 +67,13 @@ export function createTranscriptSlice({
     try { return await action(); } finally { pendingTranscriptActions.delete(id); }
   };
 
-  async function refreshActionPage(sessionId: string): Promise<void> {
+  async function refreshActionPage(sessionId: string, stillCurrent = () => true): Promise<void> {
     const detail = await api.getSession(sessionId, {
       conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,
       contentLimit: 64 * 1024,
       toolContentLimit: 4096,
     });
-    if (!detail.session) return;
+    if (!stillCurrent() || !detail.session) return;
     const page = detail.session.messages;
     const history = {
       messageStart: detail.session.messageStart ?? 0,
@@ -83,10 +83,11 @@ export function createTranscriptSlice({
     runtime.cacheSessionTranscript(sessionId, page, history);
     set((current) => ({
       ...invalidateTranscriptReading(current, sessionId),
-      ...(current.activeSessionId === sessionId ? {
-        messages: page,
-        sessionHistory: { ...current.sessionHistory, [sessionId]: history },
+      sessionHistory: { ...current.sessionHistory, [sessionId]: history },
+      ...(current.retainedSessionIds.includes(sessionId) ? {
+        retainedTranscripts: { ...current.retainedTranscripts, [sessionId]: page },
       } : {}),
+      ...(current.activeSessionId === sessionId ? { messages: page } : {}),
     }));
   }
 
@@ -256,92 +257,86 @@ export function createTranscriptSlice({
 
     clearError: () => set({ error: null, errorCode: null, errorRetriable: null }),
 
-    activateMessageRevision: async (rootUserId, revisionIndex) => {
-      let state = get();
-      if (state.isRunning) return;
+    activateMessageRevision: async (rootUserId, revisionIndex) => withTranscriptAction(async () => {
+      const state = get();
       const sessionId = state.activeSessionId;
-      if (!sessionId) return;
-      if (state.sessionHistory[sessionId]?.hasMoreBefore) {
-        const fullMessages = await runtime.loadFullSessionMessages(sessionId);
-        if (!fullMessages || get().activeSessionId !== sessionId) return;
-        set((current) =>
-          current.activeSessionId === sessionId
-            ? {
-                messages: fullMessages,
-                sessionHistory: {
-                  ...current.sessionHistory,
-                  [sessionId]: { messageStart: 0, hasMoreBefore: false },
-                },
-              }
-            : {},
-        );
-        state = get();
-      }
-      const rootIndex = state.messages.findIndex((message) => message.id === rootUserId);
-      if (rootIndex < 0) return;
-      const root = state.messages[rootIndex];
-      const revisionFamilyId = root.revisionRootId || root.id;
-      const prefix = state.messages.slice(0, rootIndex);
+      if (!sessionId || state.isRunning || state.runningSessions[sessionId]) return;
+      const root = state.messages.find(message => message.id === rootUserId)
+        ?? state.transcriptViews[sessionId]?.messages.find(message => message.id === rootUserId);
+      if (!root || root.role !== "user") return;
+      const ownsTurn = () => !get().runningSessions[sessionId] &&
+        get().latestTurnResults[sessionId] === state.latestTurnResults[sessionId];
       try {
-        const result = await api.activateSessionRevision({
+        await api.activateSessionRevisionById({
           sessionId,
-          rootUserId: revisionFamilyId,
+          rootUserId: root.revisionRootId || root.id,
+          expectedRootMessageId: root.id,
           revisionIndex,
-          prefix,
         });
-        const messages = result.messages ?? prefix;
-        const history = { messageStart: 0, hasMoreBefore: false };
-        set((current) => ({
-          ...invalidateTranscriptReading(current, sessionId),
-          sessionHistory: { ...current.sessionHistory, [sessionId]: history },
-          ...(current.retainedSessionIds.includes(sessionId) ? {
-            retainedTranscripts: { ...current.retainedTranscripts, [sessionId]: messages },
-          } : {}),
-          ...(current.activeSessionId === sessionId ? {
-            messages,
-            error: null,
-            errorCode: null,
-          } : {}),
-        }));
-        runtime.cacheSessionTranscript(sessionId, messages, history);
+        set(current => invalidateTranscriptReading(current, sessionId));
+        if (!ownsTurn()) return;
+        const currentRead = runtime.invalidateSessionTranscript(sessionId);
+        await refreshActionPage(sessionId, () => currentRead() && ownsTurn());
+        if (currentRead() && ownsTurn() && get().activeSessionId === sessionId) {
+          set({ error: null, errorCode: null });
+        }
       } catch (error) {
-        set((current) => current.activeSessionId === sessionId ? {
+        set((current) => current.activeSessionId === sessionId && ownsTurn() ? {
           error: error instanceof Error ? error.message : String(error),
           errorCode: (error as { code?: string })?.code ?? null,
         } : {});
       }
-    },
+    }, undefined),
 
     withdrawAssistantRound: async (messageId) => {
       const initial = get();
       const sessionId = initial.activeSessionId;
-      if (!sessionId || initial.isRunning || initial.runningSessions[sessionId]
-        || initial.composerPrefill || initial.pendingPlans[sessionId]?.status === "pending"
-        || initial.queuedPrompts[sessionId]?.length) throw new Error("请等待当前回复和排队消息结束后再撤回。");
+      const blocked = (state: AppState, id: string) => state.runningSessions[id] || state.composerPrefill
+        || state.pendingPlans[id]?.status === "pending" || state.queuedPrompts[id]?.length;
+      if (!sessionId || !messageId.trim() || initial.isRunning || pendingTranscriptActions.has(sessionId)
+        || blocked(initial, sessionId)) throw new Error("请等待当前回复和排队消息结束后再撤回。");
+      pendingTranscriptActions.add(sessionId);
       set({ isRunning: true });
       try {
-        const full = await runtime.loadFullSessionMessages(sessionId);
-        if (!full || get().activeSessionId !== sessionId) throw new Error("会话已切换，请重试。");
-        const index = full.findLastIndex(m => m.role === "user");
-        const target = full[index];
-        if (index < 0 || target.id !== messageId || target.attachments?.length
-          || full.slice(index).some(m => m.sessionMessage)) {
+        // Only the canonical question is needed to refill the composer. Never
+        // restore a clipped display preview or send the visible prefix back.
+        const { message: target } = await api.getSessionMessage(sessionId, messageId);
+        const state = get();
+        if (state.activeSessionId !== sessionId || blocked(state, sessionId)
+          || state.messages.at(-1)?.id !== initial.messages.at(-1)?.id) throw new Error("会话已切换，请重试。");
+        const index = state.messages.findLastIndex(m => m.role === "user");
+        if (state.messages[index]?.id !== messageId || state.messages[index].attachments?.length
+          || target?.id !== messageId || target.role !== "user" || target.displayTruncated
+          || target.attachments?.length || target.sessionMessage || state.messages.slice(index).some(m => m.sessionMessage)) {
           throw new Error("仅可撤回最近一轮纯文本问答，包含附件或协作回执的轮次暂不支持。");
         }
-        const kept = full.slice(0, index);
-        await api.replaceSessionMessages(sessionId, kept, messageId);
-        const history = { messageStart: 0, hasMoreBefore: false };
-        runtime.cacheSessionTranscript(sessionId, kept, history);
+        await api.replaceSessionMessages(sessionId, [], messageId);
+        if (get().runningSessions[sessionId] || get().latestTurnResults[sessionId] !== state.latestTurnResults[sessionId]) {
+          set(current => invalidateTranscriptReading(current, sessionId));
+          return;
+        }
+        const currentRead = runtime.invalidateSessionTranscript(sessionId);
+        // Publish the confirmed cut and draft even if the page reload fails.
+        const kept = state.messages.slice(0, index);
+        runtime.cacheSessionTranscript(sessionId, kept, state.sessionHistory[sessionId]);
         set(current => ({
           ...invalidateTranscriptReading(current, sessionId),
-          ...(current.activeSessionId === sessionId ? { messages: kept,
-            composerPrefill: { sessionId, onlyWhenEmpty: true, text: target.command || target.content, fileReferences: [] } } : {}),
-          sessionHistory: { ...current.sessionHistory, [sessionId]: history },
+          ...(current.retainedSessionIds.includes(sessionId) ? {
+            retainedTranscripts: { ...current.retainedTranscripts, [sessionId]: kept },
+          } : {}),
+          ...(current.activeSessionId === sessionId ? {
+            messages: kept, error: null, errorCode: null,
+            ...(!current.composerPrefill ? {
+              composerPrefill: { sessionId, onlyWhenEmpty: true, text: target.command || target.content, fileReferences: [] },
+            } : {}),
+          } : {}),
           latestTurnResults: withoutRecordKey(current.latestTurnResults, sessionId),
           sessionOutcomes: withoutRecordKey(current.sessionOutcomes, sessionId),
-          error: null, errorCode: null,
         }));
+        await refreshActionPage(sessionId, () => currentRead() && !get().runningSessions[sessionId]
+          && !get().latestTurnResults[sessionId]);
       } finally {
+        pendingTranscriptActions.delete(sessionId);
         set(current => current.activeSessionId === sessionId ? { isRunning: !!current.runningSessions[sessionId] } : {});
       }
     },
@@ -457,7 +452,8 @@ export function createTranscriptSlice({
       }
       const isOriginalTurn = () => {
         const current = get().agentStatuses[sessionId]?.currentTurnId;
-        return !current || current === stoppedTurnId;
+        const draft = runtime.submittedComposerDrafts.get(sessionId);
+        return (!current || current === stoppedTurnId) && (!draft || draft === submittedDraft);
       };
       if (!isOriginalTurn()) {
         submittedDraft?.resolveAbort?.(false);
@@ -559,120 +555,113 @@ export function createTranscriptSlice({
           }
         } catch { /* The confirmed stop remains authoritative when refresh fails. */ }
       }
-      if (native || state.activeSessionId !== sessionId || preserveSteering) {
-        submittedDraft?.resolveAbort?.(false);
-        runtime.submittedComposerDrafts.delete(sessionId);
+      const finishStop = (restored: boolean) => {
+        submittedDraft?.resolveAbort?.(restored);
+        if (runtime.submittedComposerDrafts.get(sessionId) === submittedDraft) {
+          runtime.submittedComposerDrafts.delete(sessionId);
+        }
         void flushPendingSessionConfiguration(sessionId);
-        return;
-      }
+      };
+      if (native || state.activeSessionId !== sessionId || preserveSteering) return finishStop(false);
       const smartStop = resolveComposerSmartStop(state.messages, submittedDraft);
-      if (smartStop.kind === "restore") {
-        // Only an undo needs a full durable read. Never hydrate that full read
-        // into the bounded UI window (and never truncate unseen history).
-        const fullMessages = await runtime.loadFullSessionMessages(sessionId, false).catch(() => null);
-        if (!fullMessages && get().activeSessionId === sessionId && isOriginalTurn()) {
-          // Offline undo is local only: never rewrite an unseen durable history.
-          const local = resolveComposerSmartStop(get().messages, submittedDraft);
-          const localTail = local.kind === "restore" ? get().messages.slice(local.kept.length) : [];
-          if (local.kind === "restore" && (!localTail.length || localTail[0].id === stoppedUserId)
-              && !localTail.some(message => message.steering || message.sessionMessage)) {
-            runtime.cacheSessionTranscript(sessionId, local.kept, get().sessionHistory[sessionId]);
-            set(current => ({
-              ...invalidateTranscriptReading(current, sessionId),
-              messages: local.kept,
-              composerPrefill: { ...local.draft, sessionId },
-              retainedTranscripts: current.retainedTranscripts[sessionId]
-                ? { ...current.retainedTranscripts, [sessionId]: local.kept } : current.retainedTranscripts,
-            }));
-            submittedDraft?.resolveAbort?.(true);
-            runtime.submittedComposerDrafts.delete(sessionId);
-            void flushPendingSessionConfiguration(sessionId);
-            return;
-          }
-        }
-        if (!fullMessages || get().activeSessionId !== sessionId || !isOriginalTurn()) {
-          submittedDraft?.resolveAbort?.(false);
-          runtime.submittedComposerDrafts.delete(sessionId);
-          return;
-        }
-        const current = get();
-        const merged = mergeLiveSessionMessages(fullMessages, current.messages);
-        const submittedUser = current.messages.slice(submittedDraft?.messageCountBeforeSend ?? 0)
-          .findLast((message) => message.role === "user" && !message.steering);
-        const fullUserIndex = submittedUser ? merged.findIndex((message) => message.id === submittedUser.id) : -1;
-        const fullStop = resolveComposerSmartStop(merged, submittedDraft && fullUserIndex >= 0
-          ? { ...submittedDraft, messageCountBeforeSend: fullUserIndex }
-          : submittedDraft);
-        if (fullStop.kind === "restore") {
-          try {
-            if (fullStop.kept.length < merged.length) {
-              const tail = merged.slice(fullStop.kept.length);
-              if (!stoppedUserId || tail[0]?.id !== stoppedUserId) {
-                throw new Error("Smart-stop target changed; transcript was not changed");
-              }
-              await api.replaceSessionMessages(sessionId, [], undefined, {
-                targetUserId: stoppedUserId,
-                expectedTailIds: tail.map((message) => message.id),
-              });
-            }
-          } catch (error) {
-            submittedDraft?.resolveAbort?.(false);
-            runtime.submittedComposerDrafts.delete(sessionId);
-            get().showToast(error instanceof Error ? error.message : String(error), { variant: "error" });
-            return;
-          }
-          const removedIds = new Set(merged.slice(fullStop.kept.length).map((message) => message.id));
-          if (get().activeSessionId !== sessionId || !isOriginalTurn()) {
-            // Apply the confirmed cut to its owner without replacing another
-            // pane or messages produced by a newer turn while the RPC awaited.
-            const current = get();
-            const source = current.activeSessionId === sessionId
-              ? current.messages
-              : current.retainedTranscripts[sessionId] ?? runtime.sessionTranscriptCache.get(sessionId);
-            const kept = source?.filter((message) => !removedIds.has(message.id));
-            set((latest) => ({
-              ...invalidateTranscriptReading(latest, sessionId),
-              ...(kept && latest.activeSessionId === sessionId ? { messages: kept } : {}),
-              ...(kept && latest.retainedSessionIds.includes(sessionId) ? {
-                retainedTranscripts: { ...latest.retainedTranscripts, [sessionId]: kept },
-              } : {}),
-            }));
-            if (kept) runtime.cacheSessionTranscript(sessionId, kept, current.sessionHistory[sessionId]);
-            submittedDraft?.resolveAbort?.(false);
-            return;
-          }
-          const kept = get().messages.filter((message) => !removedIds.has(message.id));
-          const window = get().sessionHistory[sessionId];
-          runtime.cacheSessionTranscript(sessionId, kept, window);
-          runtime.submittedComposerDrafts.delete(sessionId);
-          submittedDraft?.resolveAbort?.(true);
-          set((current) => {
-            return {
-              ...invalidateTranscriptReading(current, sessionId),
-              messages: kept,
-              retainedTranscripts: current.retainedTranscripts[sessionId] ? { ...current.retainedTranscripts, [sessionId]: kept } : current.retainedTranscripts,
-              composerPrefill: { ...fullStop.draft, sessionId },
-            };
-          });
-          void flushPendingSessionConfiguration(sessionId);
-          return;
-        }
-        // The durable read may contain a response absent from the live window.
-        // Keep only its current window before settling, not the whole history.
-        const firstId = get().messages[0]?.id;
-        const start = firstId ? merged.findIndex((message) => message.id === firstId) : -1;
-        if (start >= 0) {
-          const rows = stoppedRows(merged.slice(start));
+      if (smartStop.kind !== "restore") return finishStop(false);
+
+      const ownsStop = () => get().activeSessionId === sessionId && isOriginalTurn()
+        && !get().runningSessions[sessionId] && get().latestTurnResults[sessionId] === state.latestTurnResults[sessionId];
+      const durable = await readSmartStopTail(sessionId, stoppedUserId, ownsStop);
+      if (!ownsStop()) return finishStop(false);
+      const local = resolveComposerSmartStop(get().messages, submittedDraft);
+      if (local.kind !== "restore") return finishStop(false);
+      const tail = get().messages.slice(local.kept.length);
+      if (tail[0]?.id !== stoppedUserId || tail.some(message => message.steering || message.sessionMessage)) {
+        return finishStop(false);
+      }
+      let draft = local.draft;
+      let removed = tail;
+      if (durable && stoppedUserId) {
+        const index = durable.findIndex(message => message.id === stoppedUserId);
+        if (index < 0 || durable[index].role !== "user") return finishStop(false);
+        const suffix = durable.slice(index);
+        if (suffix.some(message => message.steering || message.sessionMessage)) return finishStop(false);
+        removed = mergeLiveSessionMessages(suffix, tail);
+        if (removed[0]?.id !== stoppedUserId || !removed.slice(1).every(isEmptyReply)) {
+          // Late durable output wins over the unanswered live projection.
+          const rows = stoppedRows([...local.kept, ...removed]);
           runtime.cacheSessionTranscript(sessionId, rows, get().sessionHistory[sessionId]);
           set({ messages: rows });
+          return finishStop(false);
         }
+        try {
+          if (!submittedDraft) {
+            // A reload lost the structured snapshot. Rehydrate just the user
+            // row if the bounded safety probe shortened its original text.
+            const beforeRead = get().messages;
+            const target = suffix[0].displayTruncated
+              ? (await api.getSessionMessage(sessionId, stoppedUserId)).message : suffix[0];
+            if (!ownsStop() || get().messages !== beforeRead || !target || target.id !== stoppedUserId || target.role !== "user"
+              || target.displayTruncated || target.steering || target.sessionMessage) return finishStop(false);
+            draft = { text: target.content, fileReferences: [] };
+          }
+          await api.replaceSessionMessages(sessionId, [], undefined, {
+            targetUserId: stoppedUserId,
+            expectedTailIds: removed.map(message => message.id),
+          });
+        } catch (error) {
+          get().showToast(error instanceof Error ? error.message : String(error), { variant: "error" });
+          return finishStop(false);
+        }
+      } else if (!submittedDraft && tail[0]?.displayTruncated) {
+        return finishStop(false);
       }
-      submittedDraft?.resolveAbort?.(false);
-      runtime.submittedComposerDrafts.delete(sessionId);
-      void flushPendingSessionConfiguration(sessionId);
+      // With no durable read this is an offline, local-only undo. After an
+      // acknowledged cut, remove only its identities even if a new turn won.
+      const restore = ownsStop();
+      const current = get();
+      const source = current.activeSessionId === sessionId
+        ? current.messages : current.retainedTranscripts[sessionId] ?? runtime.sessionTranscriptCache.get(sessionId);
+      const removedIds = new Set(removed.map(message => message.id));
+      const kept = source?.filter(message => !removedIds.has(message.id));
+      if (durable && stoppedUserId && restore) runtime.invalidateSessionTranscript(sessionId);
+      set((latest) => ({
+        ...invalidateTranscriptReading(latest, sessionId),
+        ...(kept && latest.activeSessionId === sessionId ? { messages: kept } : {}),
+        ...(kept && latest.retainedTranscripts[sessionId] ? {
+          retainedTranscripts: { ...latest.retainedTranscripts, [sessionId]: kept },
+        } : {}),
+        ...(restore ? { composerPrefill: { ...draft, sessionId } } : {}),
+      }));
+      if (kept) runtime.cacheSessionTranscript(sessionId, kept, current.sessionHistory[sessionId]);
+      finishStop(restore);
     },
 
   };
+}
+
+function isEmptyReply(message: UiMessage): boolean {
+  return message.role === "assistant" && !message.content.trim() && !message.thinking?.trim()
+    && !message.displayTruncated && !message.steering && !message.sessionMessage;
+}
+
+/** Ordinary messageLimit pages expand to a turn boundary. Use strict pages
+ * instead, walking back only across empty replies up to the host's ID limit.
+ * An interrupted partial probe is not evidence for a local offline undo. */
+async function readSmartStopTail(sessionId: string, targetId: string | undefined, current: () => boolean) {
+  const tail: UiMessage[] = [];
+  let before: number | undefined;
+  while (tail.length < 1024 && current()) {
+    const detail = await api.getSession(sessionId, {
+      strictHistory: true, messageBefore: before, messageLimit: Math.min(200, 1024 - tail.length), contentLimit: 4096,
+    }).catch(() => null);
+    const page = detail?.session;
+    if (!page) return tail.length ? [] : undefined;
+    if (!page.messages.length || (page.id && page.id !== sessionId)) return [];
+    tail.unshift(...page.messages);
+    const start = page.messageStart ?? 0;
+    if (!targetId || !page.messages.every(isEmptyReply) || !page.hasMoreBefore || start <= 0
+      || (before !== undefined && start >= before)) break;
+    before = start;
+  }
+  return tail;
 }
 
 /** Publish with the authoritative rewrite, not a later idle/running heuristic.

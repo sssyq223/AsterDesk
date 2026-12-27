@@ -8543,6 +8543,20 @@ Remote/native sessions and subframes must not trigger provider reads.
   `replace_messages_preserves_owning_turn_ids` covers the remaining rewrite
   callers. UI paging remains manual.
 
+#### E2E-SESSION-bounded-actions: Compact and edit a session larger than the desktop string limit
+
+- **Preconditions**: Seed an isolated session with a large archived prefix,
+  two checkpoints and a small active request. Use an offline provider.
+- **Steps**: Trigger desktop and remote manual compaction. Simulate a timeout
+  with a new, unchanged and missing checkpoint. Switch revisions, withdraw
+  a text round and stop an unanswered prompt from a partial history page.
+- **Expected**: Preflight and retry read metadata plus checkpoint ID only;
+  only a new ID recovers the timeout. No full transcript crosses IPC. Stale
+  identities and late output prevent destructive changes. Earlier history
+  survives, and undo restores the original draft, never a clipped preview.
+  A cold restore exceeding the active source budget reports LIMIT_EXCEEDED
+  without dispatching a fresh empty conversation.
+
 #### E2E-246: Retrying a large session truncates without a whole-transcript RPC
 
 

@@ -19,7 +19,6 @@ import {
   type ModelBinding,
   type ShortcutPlatform,
   type ThinkingLevel,
-  type UiMessage,
 } from "@asterdesk/shared";
 import type {
   PluginCompleteResult,
@@ -33,6 +32,7 @@ import {
   parsePluginModelKey,
   pluginCompleteContext,
   pluginSessionContextFromSession,
+  readPluginModelSession,
 } from "../plugin-agent-complete";
 import {
   completeOneShot,
@@ -338,16 +338,8 @@ export function createPluginServices({
       if (!getHost()) {
         throw Object.assign(new Error("host unavailable"), { code: "UNSUPPORTED" });
       }
-      const detail = await getHost()!.call<{
-        session?: {
-          messages?: UiMessage[];
-          compaction?: import("@asterdesk/shared").ContextCompactionRecord;
-          providerId?: string;
-          modelId?: string;
-          thinkingLevel?: string;
-        } | null;
-      }>("session.get", { id: sessionId });
-      return pluginSessionContextFromSession(sessionId, detail?.session, stripToolName);
+      const session = await readPluginModelSession(getHost()!, sessionId, true);
+      return pluginSessionContextFromSession(sessionId, session, stripToolName);
     },
     session: {
       list: (pluginId, input) => callPluginSessionHost("plugin.session.list", pluginId, input),
@@ -396,7 +388,7 @@ export function createPluginServices({
       const settings = await getHost()!.call<any>("settings.get");
       const launchSessionId = input.sessionId || `plugin-complete:${crypto.randomUUID()}`;
       const session = input.sessionId
-        ? (await getHost()!.call<{ session?: any }>("session.get", { id: input.sessionId })).session
+        ? await readPluginModelSession(getHost()!, input.sessionId, input.includeSessionContext === true)
         : {};
       const launch = await resolveAgentRuntimeLaunch(launchSessionId, session ?? {}, settings, {
         mode: "agent",

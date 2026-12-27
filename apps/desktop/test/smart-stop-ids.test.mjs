@@ -21,8 +21,9 @@ function mainFixture({ busy = false, pending = 0, fail = false, disposeFail = fa
     registrar: { handle: (name, fn) => handlers.set(name, fn) },
     getHost: () => ({ call: async (method, input) => {
       calls.push([method, input]);
-      assert.equal(method, 'session.replaceMessages');
-      assert.equal(input.messages, undefined, 'no transcript bodies at the Host boundary');
+      if (method === 'session.get') return { session: null };
+      assert.ok(['session.replaceMessages','session.activateRevision'].includes(method));
+      if (!input.withdrawLastUserId) assert.equal(input.messages, undefined, 'no transcript bodies at the Host boundary');
       assert.ok(Buffer.byteLength(JSON.stringify(input)) < 1024);
       if (fail) throw Error('CONFLICT: tail changed');
       return { ok: true };
@@ -33,7 +34,7 @@ function mainFixture({ busy = false, pending = 0, fail = false, disposeFail = fa
     logger: { app() {} }, plugins: { broadcastEvent() {} }, sessionCapabilityContext: async () => ({}), enrichSession: s => s,
     acquireSessionOperation: async () => { calls.push(['lock']); return () => { released++; }; }, stripWinLongPrefix: s => s,
   });
-  return { calls, released: () => released, invoke: input => handlers.get(shared.IPC.invoke.sessionReplaceMessages)(input) };
+  return { calls, get: input => handlers.get(shared.IPC.invoke.sessionGet)(input), activate: input => handlers.get(shared.IPC.invoke.sessionActivateRevision)(input), released: () => released, invoke: input => handlers.get(shared.IPC.invoke.sessionReplaceMessages)(input) };
 }
 function rendererFixture(main, { large = false } = {}) {
   // Synthetic in-memory history only; never read user history or write a large fixture.
@@ -44,10 +45,16 @@ function rendererFixture(main, { large = false } = {}) {
     runningSessions: { s: true }, agentStatuses: { s: { isRunning: true, currentTurnId: 'turn' } }, latestTurnResults: {}, pendingPermissions: [],
     sessionHistory: { s: { messageStart: 500, hasMoreBefore: true } }, retainedTranscripts: { s: rows }, transcriptViews: { s: { messages: rows } }, showToast: message => toasts.push(message) };
   const runtime = { submittedComposerDrafts: new Map([['s', { messageCountBeforeSend: 1, draft: { text: 'draft', fileReferences: [] } }]]),
-    cacheSessionTranscript() {}, loadFullSessionMessages: async () => full };
+    cacheSessionTranscript() {}, invalidateSessionTranscript: () => () => true,
+    loadFullSessionMessages: async () => { throw Error('unexpected full read'); },
+    readTail: async () => full.slice(1) };
   const slice = createTranscriptSlice({ get: () => state, set: update => { state = { ...state, ...(typeof update === 'function' ? update(state) : update) }; }, runtime, flushPendingSessionConfiguration: async () => {} });
   globalThis.window = { piDesktop: { invoke: async (channel, input) => {
     if (channel === shared.IPC.invoke.agentAbort) return { ok: true, data: {} };
+    if (channel === shared.IPC.invoke.sessionGet) {
+      assert.ok(input.strictHistory && input.messageLimit <= 200 && input.contentLimit > 0);
+      return { ok: true, data: { session: { id: 's', messages: await runtime.readTail() } } };
+    }
     assert.equal(channel, shared.IPC.invoke.sessionReplaceMessages);
     return { ok: true, data: await main.invoke(input) };
   } } };
@@ -76,10 +83,10 @@ test('host conflict keeps stopped transcript and does not restore a draft after 
 });
 test('new user arriving during the safety read cannot become the stop target', async () => {
   const main = mainFixture(), renderer = rendererFixture(main);
-  renderer.runtime.loadFullSessionMessages = async () => {
+  renderer.runtime.readTail = async () => {
     const late = row('late', 'user', 'new request');
     renderer.append(late);
-    return [...renderer.full, late];
+    return [...renderer.full.slice(1), late];
   };
   await renderer.slice.abort();
   assert.deepEqual(main.calls, []);
@@ -88,7 +95,7 @@ test('new user arriving during the safety read cannot become the stop target', a
 });
 test('late substantive output in durable safety read prevents undo', async () => {
   const main = mainFixture(), renderer = rendererFixture(main);
-  renderer.full.at(-1).thinking = 'late reasoning';
+  renderer.runtime.readTail = async () => [renderer.full[2], { ...renderer.full[3], thinking: 'late reasoning' }];
   await renderer.slice.abort();
   assert.deepEqual(main.calls, []);
   assert.equal(renderer.state().composerPrefill, undefined);
@@ -124,7 +131,7 @@ test('API strips message bodies and guards oversized IDs before invoking IPC', a
 test('offline fallback cannot hide a newer user or collaboration row', async () => {
   for (const kind of ['new-user', 'collaboration']) {
     const main = mainFixture(), renderer = rendererFixture(main);
-    renderer.runtime.loadFullSessionMessages = async () => {
+    renderer.runtime.readTail = async () => {
       if (kind === 'new-user') renderer.append(row('late', 'user', 'new request'));
       else renderer.full.find(message => message.id === 'target').sessionMessage = { messageId: 'delivery' };
       throw Error('offline');
@@ -155,4 +162,25 @@ test('runtime disposal failure leaves history intact and never submits a cut', a
   assert.ok(!main.calls.some(([method]) => method === 'session.replaceMessages'));
   assert.equal(main.released(), 1);
   assert.match(renderer.toasts[0], /dispose failed/);
+});
+test('guarded revision and withdrawal serialize against turns, disposal and pending writes', async () => {
+  const revision = { sessionId: 's', rootUserId: 'root', expectedRootMessageId: 'current', revisionIndex: 1 };
+  for (const options of [{ busy: true }, { pending: 1 }, { disposeFail: true }]) {
+    const main = mainFixture(options);
+    await assert.rejects(main.activate(revision));
+    await assert.rejects(main.invoke({ sessionId: 's', withdrawLastUserId: 'current' }));
+    assert.equal(main.released(), 2);
+    assert.ok(!main.calls.some(([method]) => method.startsWith('session.')));
+  }
+  const main = mainFixture();
+  await main.activate({ ...revision, prefix: [row('old','user','never sent')] });
+  assert.deepEqual(main.calls.at(-1), ['session.activateRevision', revision]);
+  assert.equal(main.released(), 1);
+});
+
+test('Main preserves the strict byte-bounded tail probe and its physical cursor', async () => {
+  const main = mainFixture();
+  const input = { id: 's', strictHistory: true, messageLimit: 200, messageBefore: 1000, contentLimit: 4096 };
+  await main.get(input);
+  assert.deepEqual(main.calls, [['session.get', input]]);
 });

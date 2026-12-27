@@ -362,6 +362,10 @@ to later refresh and inference; the vendor picker does not collect them.
   full-content transcript suffix from the request containing its boundary. With
   no checkpoint or a missing boundary it falls back to full message restoration,
   never a truncated renderer page; older heavy checkpoint payloads are skipped.
+  Reject an active message source span over 256 MiB with LIMIT_EXCEEDED
+  before materializing the messages. This conservative source span includes
+  intervening checkpoint lines, not archived bytes before the containing
+  request. The runtime must propagate overflow rather than start empty.
   It does not construct an Agent, run tools, request a model, or mutate history.
   Desktop cold status estimation shares the runtime restoration/token estimator;
   concurrent reads are deduplicated and live status/session changes take precedence.
@@ -372,6 +376,12 @@ to later refresh and inference; the vendor picker does not collect them.
   `{ session }` without opening or indexing transcript/checkpoint files. A missing
   session returns `null`. This boolean option cannot be combined with transcript
   window or content options; `false` retains the normal read behavior.
+  Optional boolean `includeCompactionId` requires `summaryOnly: true`. When
+  enabled, consult the transcript layout and add only `compaction: { id }`
+  for the newest indexed checkpoint, omitting the field if absent. This
+  may index a cold transcript but returns no messages or checkpoint bodies.
+  Manual compaction compares this ID before dispatch and after a timeout;
+  only a different, nonempty ID on an existing session indicates recovery.
   Renderer windows cache lightweight historical compaction marks (summary,
   boundary, generation, strategy and fallback metadata) in the transcript layout.
   Only the newest valid checkpoint is read in full per page; extending a page
@@ -577,7 +587,11 @@ to later refresh and inference; the vendor picker does not collect them.
   never-archived branch as its own variant), so nothing appended since the
   last archive is lost. When the family is present in the durable transcript,
   the prefix in front of the restored branch is taken from there rather than
-  from the caller. Surviving messages keep their owning `turn_id`
+  from the caller. Surviving messages keep their owning `turn_id`.
+  With `expectedRootMessageId`, the Host requires an idle session and a
+  matching live user row in this family, ignores any client prefix and
+  returns only `{ ok: true }`. The renderer then reloads a bounded page.
+  Omitting the field retains the legacy response.
 - `session.beginTurn({ sessionId, providerId?, modelId?, sessionMessageId? })` —
   starts one durable turn. When `sessionMessageId` is present, host-core
   atomically verifies that the queued collaboration delivery targets this

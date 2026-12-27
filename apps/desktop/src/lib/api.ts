@@ -680,7 +680,8 @@ export const api = {
     invoke<SessionSearchPage>(IPC.invoke.sessionSearch, { query, offset }),
   getSearchContext: (request: SessionSearchContextRequest) =>
     invoke<SessionSearchContext>(IPC.invoke.sessionSearchContext, request),
-  getSession: (id: string, options?: SessionHistoryReadOptions) =>
+  // Strict suffix probes bypass the ordinary whole-conversation page cache.
+  getSession: (id: string, options?: SessionHistoryReadOptions & { strictHistory?: boolean }) =>
     invoke<{ session: SessionDetail | null }>(IPC.invoke.sessionGet, {
       id,
       ...(options ?? {}),
@@ -1035,6 +1036,12 @@ export const api = {
       sessionId,
       rootUserId,
     }),
+  activateSessionRevisionById: (input: {
+    sessionId: string;
+    rootUserId: string;
+    expectedRootMessageId: string;
+    revisionIndex: number;
+  }) => invoke<{ ok: true }>(IPC.invoke.sessionActivateRevision, input),
   activateSessionRevision: (input: {
     sessionId: string;
     rootUserId: string;

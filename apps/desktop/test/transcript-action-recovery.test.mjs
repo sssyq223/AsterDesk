@@ -17,6 +17,7 @@ function fixture(read){
  const runtime={
   submittedComposerDrafts:new Map(),
   sessionTranscriptCache:new Map(),
+  invalidateSessionTranscript:()=>()=>true,
   cacheSessionTranscript:(...args)=>cached.push(args),
   forgetOptimisticUserMessage:(...args)=>forgot.push(args),
   insertOptimisticUserMessage:(_id,message)=>set({messages:[...state.messages,message]}),
@@ -172,13 +173,14 @@ test('revision activation after navigating away updates only its retained owner 
  f.set({sessionHistory:{s:{messageStart:0,hasMoreBefore:false}}});
  let cached;
  f.runtime.cacheSessionTranscript=(id,messages,history)=>{cached={id,messages,history}};
- mock(t,'activateSessionRevision',async()=>{
+ mock(t,'getSession',async()=>({session:{...page.session,messages:replacement}}));
+ mock(t,'activateSessionRevisionById',async()=>{
   f.set({activeSessionId:'other',messages:[msg('other')],error:'other error',errorCode:'OTHER'});
-  return {messages:replacement};
+  return {ok:true};
  });
  await f.slice.activateMessageRevision('old',0);
  assert.deepEqual(f.get().retainedTranscripts.s,replacement);
- assert.deepEqual(cached,{id:'s',messages:replacement,history:{messageStart:0,hasMoreBefore:false}});
+ assert.deepEqual(cached,{id:'s',messages:replacement,history:{messageStart:100,hasMoreBefore:true,contentLimited:true}});
  assert.equal(f.get().transcriptViews.s,undefined);
  assert.equal(f.get().messages[0].id,'other');
  assert.equal(f.get().error,'other error');assert.equal(f.get().errorCode,'OTHER');
@@ -187,11 +189,11 @@ for(const action of ['revision','withdraw','delete']){
  test(`${action}: authoritative commit invalidates the owning session even after navigation`,async t=>{
   const stale=deferred();const f=readingFixture(()=>stale.promise);
   f.set({isRunning:false,runningSessions:{s:false},sessionHistory:{s:{messageStart:0,hasMoreBefore:false}}});
-  f.runtime.loadFullSessionMessages=async()=>f.get().messages;
+  mock(t,'getSessionMessage',async()=>({message:msg('old')}));
   const pending=f.reading.actions.loadTranscriptPage('s','before');
   const other=f.get().transcriptViews.other;
   const leave=()=>f.set({activeSessionId:'other',messages:[msg('other-live')],subagentPanel:{sessionId:'s',searchRequestId:4}});
-  mock(t,'activateSessionRevision',async()=>{leave();return {messages:[msg('revision')]}});
+  mock(t,'activateSessionRevisionById',async()=>{leave();return {ok:true}});
   mock(t,'replaceSessionMessages',async()=>{leave()});
   mock(t,'deleteSessionMessage',async()=>{leave()});
   mock(t,'getSession',async()=>page);
@@ -213,7 +215,7 @@ for(const offline of [false,true]){
   const rows=[msg('prior'),msg('unanswered')];
   f.set({messages:rows,transcriptViews:{s:ordinary(rows)}});
   f.runtime.submittedComposerDrafts.set('s',{messageCountBeforeSend:1,draft:{text:'unanswered',fileReferences:[]}});
-  f.runtime.loadFullSessionMessages=async()=>offline?null:rows;
+  mock(t,'getSession',async()=>({session:offline?null:{messages:rows}}));
   mock(t,'abort',async()=>({}));mock(t,'replaceSessionMessages',async()=>({}));
   const pending=f.reading.actions.loadTranscriptPage('s','before');
   await f.slice.abort();
@@ -228,7 +230,7 @@ test('confirmed smart-stop truncation retires reads even if navigation overtakes
  const rows=[msg('prior'),msg('unanswered')];
  f.set({messages:rows,transcriptViews:{s:ordinary(rows)}});
  f.runtime.submittedComposerDrafts.set('s',{messageCountBeforeSend:1,draft:{text:'unanswered',fileReferences:[]}});
- f.runtime.loadFullSessionMessages=async()=>rows;
+ mock(t,'getSession',async()=>({session:{messages:rows}}));
  mock(t,'abort',async()=>({}));
  mock(t,'replaceSessionMessages',async()=>{f.set({activeSessionId:'other',messages:[msg('other-live')]})});
  const pending=f.reading.actions.loadTranscriptPage('s','before');
@@ -276,4 +278,101 @@ test('a rejected deletion or a newer result during deletion keeps the applicable
  api.deleteSessionMessage=async()=>{f.set({latestTurnResults:{s:newer},sessionOutcomes:{s:'completed'}})};
  await f.slice.deleteMessage('old');assert.equal(f.get().latestTurnResults.s,newer);
  assert.equal(f.get().sessionOutcomes.s,'completed');
+});
+
+test('paged revision sends the live branch identity, never a prefix, and refreshes once',async t=>{
+ const f=fixture(),calls=[];
+ f.set({messages:[msg('prefix'),{...msg('old'),revisionRootId:'family'}]});
+ mock(t,'activateSessionRevisionById',async input=>{calls.push(input);return {ok:true}});
+ mock(t,'getSession',async (id,options)=>{assert.equal(options.conversationLimit,10);assert.ok(options.contentLimit);return page});
+ await Promise.all([f.slice.activateMessageRevision('old',2),f.slice.activateMessageRevision('old',2)]);
+ assert.deepEqual(calls,[{sessionId:'s',rootUserId:'family',expectedRootMessageId:'old',revisionIndex:2}]);
+ assert.deepEqual(f.get().messages,page.session.messages);
+ assert.equal(f.get().sessionHistory.s.messageStart,100);
+});
+
+test('withdraw restores only the canonical question and reloads a bounded page',async t=>{
+ const f=fixture(),calls=[];
+ f.set({messages:[{...msg('old'),content:'clipped',displayTruncated:true},msg('reply','assistant')]});
+ mock(t,'getSessionMessage',async(id,target)=>({message:{...msg(target),command:'original command'}}));
+ mock(t,'replaceSessionMessages',async(...args)=>calls.push(args));
+ mock(t,'getSession',async(id,options)=>{assert.equal(options.conversationLimit,10);return page});
+ await f.slice.withdrawAssistantRound('old');
+ assert.deepEqual(calls,[['s',[],'old']]);
+ assert.deepEqual(f.get().composerPrefill,{sessionId:'s',onlyWhenEmpty:true,text:'original command',fileReferences:[]});
+ assert.deepEqual(f.get().messages,page.session.messages);
+ assert.equal(f.get().sessionHistory.s.hasMoreBefore,true);
+});
+
+test('withdraw refuses a stale, clipped, attached or changed question before mutation',async t=>{
+ let calls=0;
+ mock(t,'replaceSessionMessages',async()=>{calls++});
+ for(const patch of [{id:'other'},{displayTruncated:true},{attachments:[{}]},{sessionMessage:{}},null]){
+  const f=fixture();
+  mock(t,'getSessionMessage',async()=>{
+   if(!patch) f.set({messages:[...f.get().messages,msg('next')]});
+   return {message:{...msg('old'),...patch}};
+  });
+  await assert.rejects(f.slice.withdrawAssistantRound('old'));
+  assert.equal(f.get().isRunning,false);
+ }
+ assert.equal(calls,0);
+});
+
+test('late revision page cannot overwrite a newer turn or its cache',async t=>{
+ const f=fixture(),ready=deferred(),read=deferred();
+ mock(t,'activateSessionRevisionById',async()=>({ok:true}));
+ mock(t,'getSession',async()=>{ready.resolve();return read.promise});
+ const action=f.slice.activateMessageRevision('old',1);
+ await ready.promise;
+ f.set({runningSessions:{s:true},messages:[msg('next')]});
+ read.resolve(page);await action;
+ assert.equal(f.get().messages[0].id,'next');assert.deepEqual(f.cached,[]);
+});
+
+test('smart stop after reload requires the full question before undoing a clipped row',async t=>{
+ const f=fixture(),row={...msg('question'),content:'preview',displayTruncated:true};
+ f.set({messages:[row],runningSessions:{s:true},isRunning:true});
+ mock(t,'abort',async()=>({}));
+ mock(t,'getSession',async()=>({session:{messages:[row]}}));
+ mock(t,'getSessionMessage',async()=>({message:{...msg('question'),content:'complete original'}}));
+ let cut;
+ mock(t,'replaceSessionMessages',async(...args)=>{cut=args});
+ await f.slice.abort();
+ assert.equal(f.get().composerPrefill.text,'complete original');
+ assert.deepEqual(cut,['s',[],undefined,{targetUserId:'question',expectedTailIds:['question']}]);
+});
+
+test('smart stop pages only through empty replies, preserving the structured draft',async t=>{
+ const f=fixture(),rows=[msg('question'),{...msg('empty','assistant'),content:''}];
+ const draft={text:'question',fileReferences:[{name:'note',path:'note'}]};
+ f.runtime.submittedComposerDrafts.set('s',{messageCountBeforeSend:0,draft});
+ f.set({messages:rows,runningSessions:{s:true},isRunning:true});
+ mock(t,'abort',async()=>({}));
+ const reads=[];
+ mock(t,'getSession',async(id,options)=>{
+  reads.push(options);
+  return {session:options.messageBefore===10?{messages:rows.slice(0,1)}:{messages:rows.slice(1),messageStart:10,hasMoreBefore:true}};
+ });
+ let cut;
+ mock(t,'replaceSessionMessages',async(...args)=>{cut=args});
+ await f.slice.abort();
+ assert.deepEqual(reads.map(o=>o.messageBefore),[undefined,10]);
+ assert.ok(reads.every(o=>o.strictHistory&&o.messageLimit<=200&&o.contentLimit>0));
+ assert.deepEqual(f.get().composerPrefill,{sessionId:'s',...draft});
+ assert.deepEqual(cut,['s',[],undefined,{targetUserId:'question',expectedTailIds:['question','empty']}]);
+});
+
+test('smart stop cannot remove a replacement draft while the safety probe awaits',async t=>{
+ const f=fixture(),rows=[msg('question')];
+ const next={messageCountBeforeSend:1,draft:{text:'new draft',fileReferences:[]}};
+ f.runtime.submittedComposerDrafts.set('s',{messageCountBeforeSend:0,draft:{text:'question',fileReferences:[]}});
+ f.set({messages:rows,runningSessions:{s:true},isRunning:true});
+ mock(t,'abort',async()=>({}));
+ mock(t,'getSession',async()=>{f.runtime.submittedComposerDrafts.set('s',next);return {session:{messages:rows}}});
+ let cut=false;
+ mock(t,'replaceSessionMessages',async()=>{cut=true});
+ await f.slice.abort();
+ assert.equal(cut,false);assert.equal(f.runtime.submittedComposerDrafts.get('s'),next);
+ assert.equal(f.get().composerPrefill,undefined);
 });

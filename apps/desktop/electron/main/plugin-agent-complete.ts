@@ -100,6 +100,19 @@ export function listReadyPluginModels(
   return models;
 }
 
+/** Model calls never need the full UI transcript or historical checkpoint chain. */
+export async function readPluginModelSession(
+  host: Pick<import("./host-process").HostProcess, "call">,
+  id: string,
+  includeContext: boolean,
+) {
+  type Result = { session?: Parameters<typeof pluginSessionContextFromSession>[1] };
+  const result = includeContext
+    ? await host.call<Result>("session.getContext", { id })
+    : await host.call<Result>("session.get", { id, summaryOnly: true });
+  return result.session;
+}
+
 export function pluginSessionContextFromSession(
   sessionId: string,
   session: {

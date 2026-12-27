@@ -155,7 +155,7 @@ export class HostProcess {
         const id = /^\{"jsonrpc":"2\.0","id":"([a-f0-9-]{36})"/.exec(prefix)?.[1];
         if (id) this.pending.get(id)?.reject(Object.assign(
           new Error("Host response exceeds the desktop string limit"),
-          { errorCode: ErrorCodes.LIMIT_EXCEEDED, code: 1002 },
+          { errorCode: ErrorCodes.LIMIT_EXCEEDED, code: 1002, data: { errorCode: ErrorCodes.LIMIT_EXCEEDED } },
         ));
       },
     });

@@ -841,9 +841,8 @@ export function registerAgentIpc({
       });
     }
     const settings = await host.call<any>("settings.get");
-    const detail = await host.call<{ session?: any }>("session.get", {
-      id: req.sessionId,
-    });
+    const checkpointRead = { id: req.sessionId, summaryOnly: true, includeCompactionId: true };
+    const detail = await host.call<{ session?: Record<string, unknown> }>("session.get", checkpointRead);
     if (!detail.session) {
       throw Object.assign(new Error("Session not found"), {
         errorCode: ErrorCodes.NOT_FOUND,
@@ -864,11 +863,9 @@ export function registerAgentIpc({
       result = await sidecar.call("agent.compact", launch.sidecarParams);
     } catch (error) {
       if (!isRpcTimeoutError(error)) throw error;
-      const settled = await host.call<{ session?: unknown }>("session.get", {
-        id: req.sessionId,
-      });
+      const settled = await host.call<{ session?: unknown }>("session.get", checkpointRead);
       const landed = compactionRecordId(settled.session);
-      if (landed === startedWith) throw error;
+      if (!landed || landed === startedWith) throw error;
       logger.app("session", "warn", "manual compaction outlived its transport deadline; checkpoint landed", {
         sessionId: req.sessionId,
         data: { compactionId: landed },

@@ -82,6 +82,18 @@ describe("sidecar lifecycle admission", () => {
       await request("missing", "agent.predictNextMessage", { turnId: "turn" });
       expect(reply("missing")?.result).toEqual({ text: "" });
       expect(harness.history).not.toHaveBeenCalled();
+      harness.history.mockRejectedValueOnce(Object.assign(new Error("Host response exceeds the desktop string limit"), {
+        data: { errorCode: "LIMIT_EXCEEDED" },
+      }));
+      harness.compact.mockResolvedValueOnce(undefined);
+      await request("oversized", "agent.compact", {
+        provider: { id: "fixture", modelId: "fixture", authKind: "none" },
+        commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
+      });
+      expect(reply("oversized")?.error?.data?.errorCode).toBe("LIMIT_EXCEEDED");
+      expect(harness.compact).not.toHaveBeenCalled();
+      harness.history.mockClear();
+      harness.compact.mockReset().mockImplementation(() => { compactStarted.resolve(); return compaction.promise; });
       const compact = request("compact", "agent.compact", {
         provider: { id: "fixture", modelId: "fixture", authKind: "none" },
         commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
