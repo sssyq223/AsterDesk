@@ -30,15 +30,19 @@
 #mobileAssistant article button,#mobileAssistant form button{margin:4px 6px 0 0}
 #mobileAssistant .ah-primary{background:var(--button);color:var(--button-text)}
 #mobileAssistant label{display:block;margin:8px 0 16px}
-#mobileAssistant :is(input,textarea,select){display:block;min-width:0;width:100%;margin-top:6px;padding:12px;font-size:16px;background:var(--surface-raised);color:var(--text);border:1px solid var(--line);border-radius:12px;user-select:text;-webkit-user-select:text}
+#mobileAssistant :is(input,textarea){display:block;min-width:0;width:100%;margin-top:6px;padding:12px;font-size:16px;background:var(--surface-raised);color:var(--text);border:1px solid var(--line);border-radius:12px;user-select:text;-webkit-user-select:text}
+#mobileAssistant select{display:inline-block;box-sizing:border-box;min-width:0;width:100%;height:40px;margin-top:6px;padding:0 32px 0 12px;font-size:14px;line-height:38px;background-color:var(--surface-raised);color:var(--text);border:1px solid var(--line);border-radius:12px;appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 11px center;background-size:12px 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #mobileAssistant textarea{min-height:110px;resize:vertical}
+#mobileAssistant .ah-setting-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0}
+#mobileAssistant .ah-setting-row>span{flex:none;font-size:13.5px;color:var(--text)}
+#mobileAssistant .ah-setting-row>select{flex:0 1 68%;width:auto;max-width:68%;height:36px;line-height:34px;margin:0;padding:0 28px 0 10px;font-size:13.5px;background-position:right 9px center}
 #mobileAssistant .ah-weekdays,#mobileAssistant .ah-mode-toggle{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
 #mobileAssistant .ah-chip{min-height:36px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface-raised);color:var(--text);font-size:13px;font-weight:500;margin:0}
 #mobileAssistant .ah-chip.is-selected{border-color:var(--ah-accent);background:var(--ah-tint);color:var(--ah-accent);font-weight:600}
 #mobileAssistant .ah-meta{font-size:13px;margin:4px 0 8px}
 #mobileAssistant .ah-reschedule,#mobileAssistant .ah-candidates{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 #mobileAssistant .ah-card{background:var(--surface-raised);padding:16px;border-radius:18px;margin:0 0 14px}
-#mobileAssistant .ah-card :is(input,textarea,select){background:var(--page)}
+#mobileAssistant .ah-card :is(input,textarea,select){background-color:var(--page)}
 #mobileAssistant .ah-field-label{margin:8px 0 6px;font-size:14px}
 #mobileAssistant .ah-check{align-items:flex-start}
 #mobileAssistant .ah-check input[type=checkbox]{flex:none;margin-top:2px}
@@ -60,7 +64,7 @@
 #mobileAssistant [data-page=tasks] .ah-task-meta { margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
 #mobileAssistant [data-page=tasks] .ah-task-reason { margin: 6px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--text); }
 #mobileAssistant [data-page=tasks] .ah-task-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-#mobileAssistant [data-page=tasks] article :is(input,textarea,select) { background: var(--page); }
+#mobileAssistant [data-page=tasks] article :is(input,textarea,select) { background-color: var(--page); }
 #mobileAssistant [data-page=tasks] article button { min-height: 30px; padding: 4px 11px; margin: 0; font-size: 12.5px; font-weight: 500; border-radius: 999px; background: var(--page); border: 1px solid var(--line); color: var(--text); }
 #mobileAssistant [data-page=tasks] article button.ah-primary { background: var(--button); border-color: var(--button); color: var(--button-text); }
 #mobileAssistant [data-page=tasks] article button.ah-danger { color: var(--danger); }

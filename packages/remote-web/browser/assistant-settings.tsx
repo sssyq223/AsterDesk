@@ -151,7 +151,7 @@ export function AssistantSettingsView({
       <h3>模型与权限</h3>
       {!session ? <p>请先在首页点击“开始对话”，初始化助手后再配置模型与权限。</p> : <>
         {running && <p role="status">助手正在运行，当前已暂时锁定模型与权限设置。</p>}
-        <label>助手模型<select aria-label="助手模型" value={choice} disabled={running} onChange={(e) => {
+        <label className="ah-setting-row"><span>助手模型</span><select aria-label="助手模型" value={choice} disabled={running} onChange={(e) => {
           const nextKey = e.target.value;
           setChoice(nextKey);
           const nextModel = modelOptions.find((item) => item.key === nextKey);
@@ -163,10 +163,10 @@ export function AssistantSettingsView({
           {!selectedModel && <option value={choice}>{session.modelId || "请选择可用模型"}</option>}
           {modelOptions.map((item) => <option key={item.key} value={item.key}>{item.providerName ? `${item.providerName} · ` : ""}{item.label || item.modelId}</option>)}
         </select></label>
-        <label>思考档位<select aria-label="思考档位" value={thinking} disabled={running || !selectedModel} onChange={(e) => { setThinking(e.target.value); setConfigSaved(false); }}>
+        <label className="ah-setting-row"><span>思考档位</span><select aria-label="思考档位" value={thinking} disabled={running || !selectedModel} onChange={(e) => { setThinking(e.target.value); setConfigSaved(false); }}>
           {thinkingOptions.map((level) => <option key={level} value={level}>{THINKING_LABELS[level] ?? level}</option>)}
         </select></label>
-        <label>工具执行权限<select aria-label="工具执行权限" value={permission} disabled={running} onChange={(e) => {
+        <label className="ah-setting-row"><span>工具执行权限</span><select aria-label="工具执行权限" value={permission} disabled={running} onChange={(e) => {
           setPermission(e.target.value as "ask" | "accept-edits" | "auto" | "inherit");
           setConsent(false);
           setConfigSaved(false);

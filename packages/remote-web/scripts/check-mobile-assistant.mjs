@@ -477,6 +477,14 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   // Assistant settings: persona card + model/permission with explicit auto consent.
   await press('助手设置');
   assert.match(await evaluate("$('#mobileAssistant').innerText"),/角色与性格/);
+  const modelRowLayout=await evaluate(`(()=>{
+    const row=$('#mobileAssistant .ah-setting-row');
+    const label=row?.querySelector('span')?.getBoundingClientRect();
+    const selEl=row?.querySelector('select');
+    const sel=selEl?.getBoundingClientRect();
+    return {labelRight:label?.right??0,selLeft:sel?.left??0,selH:sel?.height??0,hasChevron:selEl?getComputedStyle(selEl).backgroundImage.includes('data:image/svg+xml'):false};
+  })()`);
+  assert.ok(modelRowLayout.selLeft>=modelRowLayout.labelRight-1&&modelRowLayout.selH>0&&modelRowLayout.selH<=42&&modelRowLayout.hasChevron,`model select should sit single-line on the right with chevron: ${JSON.stringify(modelRowLayout)}`);
   await act(`(()=>{
     const inputs=[...document.querySelectorAll('#mobileAssistant input:not([type=checkbox])')];
     const setVal=(el,v)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}))};
