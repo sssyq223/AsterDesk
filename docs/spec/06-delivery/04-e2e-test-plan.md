@@ -7738,6 +7738,9 @@ Remote/native sessions and subframes must not trigger provider reads.
      resolver success, and a stale turn abort.
   9. Swap a target junction while instruction loading awaits, and attempt an
      Edit move with each Rust-supported Unicode whitespace delimiter.
+  10. Resume a child with enough Read history to trigger request reduction.
+      Run `git -C /external/repo status --short` against unseen rules, then
+      retry the same arguments after reviewing the returned instructions.
 - **Expected**: Global rules retain their order. The host confirms target
   roots only after permission allows discovery, handles new-file ancestors
   and regular `.git` worktree markers, and never follows an instruction link
@@ -7750,6 +7753,9 @@ Remote/native sessions and subframes must not trigger provider reads.
   Child discovery never replaces parent prompt state. Only the final outgoing
   provider payload can establish that actor's complete review evidence; a hook
   that removes rules and their receipt cannot authorize the response's mutation.
+  Under reduction the child's ordinary Read output is shortened, but its review
+  receipt reaches the provider intact. Only the retry reaches host execution,
+  once, with unchanged arguments and the usual permission checks.
   Cancellation settles only the exact host preflight, clears pending synthetic
   approvals, and never caches a late result; stale turn aborts leave the current
   turn intact. Canonical identity is checked again after instruction loading.
@@ -7759,7 +7765,8 @@ Remote/native sessions and subframes must not trigger provider reads.
   `adr/target-path-instruction-preflight.md`
 - **Acceptance**: C (chat/stream), D (workspace), F (session isolation)
 - **Status**: Runtime loop and compact scenarios covered by
-  `instruction-guard.test.ts`; host stdio, external path, deny and junction
+  `instruction-guard.test.ts`; resumed shell review under pressure covered by
+  `instruction-delegate.test.ts`; host stdio, external path, deny and junction
   scenarios covered by `instruction-path-flow.test.ts`; pool lifecycle covered
   by `session-sidecar-pool.test.ts`. Full provider/UI journey Draft.
 
