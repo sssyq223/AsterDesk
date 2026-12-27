@@ -174,7 +174,7 @@ export function WriteProgress({
   return <WriteProgressLines lines={preview.lines} />;
 }
 
-function WriteProgressLines({ lines }: { lines: number }) {
+export function WriteProgressLines({ lines }: { lines: number }) {
   return (
     <span className="write-progress-total" aria-live="off">
       <Trans
@@ -186,24 +186,43 @@ function WriteProgressLines({ lines }: { lines: number }) {
 }
 
 /**
+ * Live write title for an existing summary row. Falls back to the generic
+ * writing/editing phrase before the streamed arguments include a path.
+ */
+export function LiveWriteLabel({
+  path,
+  toolName,
+  className = "tool-activity-label chat-tool-label running",
+}: {
+  path?: string;
+  toolName?: string;
+  className?: string;
+}) {
+  const { t } = useTranslation();
+  const text = path
+    ? t("chat.toolWritingFile", { file: fileNameOf(path) })
+    : t(toolName === "Edit" || toolName === "PatchEdit" ? "chat.toolEditing" : "chat.toolWriting");
+  return <span className={className}>{text}</span>;
+}
+
+/**
  * Live write title and rolling line count for an existing summary row.
  * Callers choose the label class so the row keeps its normal tool ink.
  */
 export function LiveWriteStatus({
   lines,
   path,
+  toolName,
   labelClassName = "tool-activity-label chat-tool-label running",
 }: {
   lines: number;
-  path: string;
+  path?: string;
+  toolName?: string;
   labelClassName?: string;
 }) {
-  const { t } = useTranslation();
   return (
     <>
-      <span className={labelClassName}>
-        {t("chat.toolWritingFile", { file: fileNameOf(path) })}
-      </span>
+      <LiveWriteLabel path={path} toolName={toolName} className={labelClassName} />
       <WriteProgressLines lines={lines} />
     </>
   );

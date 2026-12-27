@@ -140,10 +140,11 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
     : terminalStatus
       ? [terminalStatus, progressCount].filter((value): value is string => Boolean(value))
       : [elapsed, detail].filter((value): value is string => Boolean(value));
-  if (liveWriteSessionId && pendingWrite && writePreview && writePath) {
+  if (liveWriteSessionId && pendingWrite && writePreview) {
     return <LiveWriteStatus
       lines={writePreview.lines}
       path={writePath}
+      toolName={pendingWrite.toolName}
       labelClassName="tool-activity-label turn-process-label"
     />;
   }

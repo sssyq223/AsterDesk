@@ -87,10 +87,11 @@ import { ThinkingPreview, latestThinkingPreviewLine } from "./ThinkingPreview";
 import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
 import {
   isRunningWriteMessage,
-  LiveWriteStatus,
+  LiveWriteLabel,
   usePendingWrite,
   useWritePreview,
   writeProgressPath,
+  WriteProgressLines,
 } from "./WriteProgress";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -599,8 +600,8 @@ export const ActivityGroup = memo(function ActivityGroup({
   const liveWritePreview = useWritePreview(liveWriteSessionId, writeCall?.toolCallId);
   const liveWritePath = liveWritePreview?.path ??
     (writeCall ? writeProgressPath(writeCall.toolArgs) : undefined);
-  const liveWrite = liveWriteSessionId && writeCall && liveWritePreview && liveWritePath
-    ? { lines: liveWritePreview.lines, path: liveWritePath }
+  const liveWrite = liveWriteSessionId && writeCall && liveWritePreview
+    ? { lines: liveWritePreview.lines, path: liveWritePath, toolName: writeCall.toolName }
     : undefined;
   const onlyThinking = items.every((item) => item.kind === "thinking");
   // Do not use the merged thinking item for the live label. Providers can emit
@@ -674,7 +675,9 @@ export const ActivityGroup = memo(function ActivityGroup({
   ) : lastItem?.kind === "hostedSearch" ? (
     <IconSearch size={14} />
   ) : null;
-  const headerIcon = !hasSubagentTopology && memoryIcon ? (
+  const headerIcon = liveWrite && writeCall ? (
+    <ToolActionIcon tool={writeCall} />
+  ) : !hasSubagentTopology && memoryIcon ? (
     <Fingerprint size={15} aria-hidden />
   ) : hasSubagentTopology ? (
     <IconWorkflow size={15} />
@@ -724,6 +727,19 @@ export const ActivityGroup = memo(function ActivityGroup({
               onUserInteraction={claimDisclosure} />
           ))}
         </>
+      );
+    }
+    if (liveWrite) {
+      return (
+        <div className="tool-activity-group active is-tool-running">
+          <div className="tool-activity-header" role="status">
+            <span className="tool-activity-icon" aria-hidden>
+              {headerIcon}
+            </span>
+            <LiveWriteLabel path={liveWrite.path} toolName={liveWrite.toolName} />
+            <WriteProgressLines lines={liveWrite.lines} />
+          </div>
+        </div>
       );
     }
     const liveThought = thoughts
@@ -803,7 +819,7 @@ export const ActivityGroup = memo(function ActivityGroup({
               {headerIcon}
             </span>
             {liveWrite ? (
-              <LiveWriteStatus lines={liveWrite.lines} path={liveWrite.path} />
+              <LiveWriteLabel path={liveWrite.path} toolName={liveWrite.toolName} />
             ) : live && !currentToolRunning && lastItem?.kind === "thinking" ? (
               <span className="tool-activity-label running"><ThinkingPreview source={headerLabel} /></span>
             ) : <SharedChatView kind="activity" label={headerLabel} running={currentToolRunning || hostedSearchIsLive || topologyLive} />}
@@ -820,6 +836,7 @@ export const ActivityGroup = memo(function ActivityGroup({
             <span className="tool-activity-caret" aria-hidden>
               <IconChevronRight size={12} />
             </span>
+            {liveWrite ? <WriteProgressLines lines={liveWrite.lines} /> : null}
     </>}>
                 {!live ? <DisclosureCollapseRail label={t("chat.collapseDetails")} onCollapse={collapseDisclosure} /> : null}
                 {renderActivityItems()}

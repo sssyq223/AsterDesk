@@ -611,7 +611,11 @@ export const AssistantTurn = memo(function AssistantTurn({
   const activePart = isActive
     ? [...process].reverse().find((part) => part.kind === "activity")
     : undefined;
-  const activeActivityVisible = Boolean(activePart && hasRenderableActivity(activePart.items));
+  const activeActivityVisible = Boolean(
+    activePart &&
+    hasRenderableActivity(activePart.items) &&
+    !(showThinking && activePart.items.every((item) => item.kind === "thinking")),
+  );
 
   const renderPart = (part: AssistantTurnPart) =>
     part.kind === "compaction" ? (

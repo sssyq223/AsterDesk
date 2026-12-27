@@ -77,14 +77,25 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
  const normalLabel = groupHeader().querySelector('.tool-activity-label');
  const normalColor = getComputedStyle(normalLabel).color;
  const normalFont = getComputedStyle(normalLabel).fontSize;
+ send({type:'write_progress',toolName:'Write',toolCallId:'write1',messageId:assistant.id,lines:12});
+ renderGroup();
+ check(liveLabel()?.textContent === '正在写入文件' && digits() === '12', 'progress appears in the summary header even before the path streams');
  send(progress);
  renderGroup();
  check(liveLabel()?.textContent.startsWith('正在写入') && liveLabel().textContent.includes('aaa') && liveLabel().textContent.endsWith(' 文件'), 'live write label names the file in the existing tool summary row');
  check(row().querySelectorAll('.tool-activity-group').length === 1 && row().querySelectorAll('.write-progress-total').length === 1 && !row().querySelector('.tool-row.is-tool-running'), 'progress replaces the group summary instead of adding a separate row');
+ const headerRect = groupHeader().getBoundingClientRect();
+ const labelRect = liveLabel().getBoundingClientRect();
+ const caretRect = groupHeader().querySelector('.tool-activity-caret').getBoundingClientRect();
+ const countRect = liveCount().getBoundingClientRect();
+ check(Math.abs(labelRect.top - countRect.top) < 6 && labelRect.right <= caretRect.left + 8 && caretRect.right < countRect.left && Math.abs(headerRect.right - countRect.right) < 4, 'label and disclosure caret stay on one row while the counter right-aligns to the edge');
  check(liveCount().textContent.startsWith('已生成') && liveCount().textContent.trim().endsWith('行') && digits() === '99', 'live count renders the current generated lines');
  check(getComputedStyle(liveLabel()).fontSize === normalFont && getComputedStyle(liveCount()).fontSize === normalFont && getComputedStyle(liveCount()).fontFamily === getComputedStyle(liveLabel()).fontFamily, 'counter shares the normal tool summary font');
  check(getComputedStyle(liveCount()).fontWeight === '400' && getComputedStyle(liveCount()).color === normalColor, 'counter keeps normal weight and the normal tool summary ink');
  check(group().classList.contains('is-tool-running'), 'the live write summary remains the running row');
+ renderGroup({items:[{kind:'thinking', message:{...assistant, thinking:"Let's write it."}}]});
+ check(liveLabel()?.textContent.startsWith('正在写入') && digits() === '99' && !row().querySelector('.tool-activity-thinking-inline'), 'thinking-only active group hosts live write progress inline on the same row');
+ renderGroup();
  send({...progress,lines:100});
  await tick();
  check(useAppStore.getState() === before && liveLabel() !== null, 'tick preserves the store and live summary label');
@@ -232,7 +243,7 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
     assert.ok(raw, "browser fixture did not complete");
     const result = JSON.parse(raw.replaceAll("&quot;", '"').replaceAll("&amp;", "&").replaceAll("&gt;", ">").replaceAll("&lt;", "<"));
     assert.equal(result.error, undefined, JSON.stringify(result));
-    assert.equal(result.checks.length, 56);
+    assert.equal(result.checks.length, 59);
   } finally {
     rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   }
