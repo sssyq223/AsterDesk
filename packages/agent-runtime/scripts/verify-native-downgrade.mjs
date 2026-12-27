@@ -1,3 +1,4 @@
+import { exportBranch } from "./export-native-rollback.mjs";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -60,6 +61,19 @@ try {
     assert.equal(present(current), false);
     assert.equal(present(Previous.open(file)), true);
     assert.deepEqual(readFileSync(file), edited);
+    const copy = join(root, mode + "-copy.jsonl");
+    exportBranch(file, copy, Previous);
+    preflight(copy, 0);
+    compare(copy, current);
+    assert(!readFileSync(copy, "utf8").includes("Synthetic follow-up"));
+    assert.throws(() => exportBranch(file, copy, Previous), { code: "EEXIST" });
+    assert.deepEqual(readFileSync(file), edited);
+    current.appendContextEdit(user.id, { content: "Updated task" });
+    const updated = join(root, mode + "-replacement.jsonl");
+    exportBranch(file, updated, Previous);
+    compare(updated, current);
+    assert(!readFileSync(updated, "utf8").includes("Synthetic follow-up"));
+    assert(Previous.open(updated).buildSessionContext().messages.some(m => m.content === "Updated task"));
     console.log(mode, "ordinary replay preserved, incompatible context edit blocked");
   }
   preflight(root, 2);

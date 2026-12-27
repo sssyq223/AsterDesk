@@ -154,3 +154,18 @@ To reproduce the compatibility boundary without using any profile, supply
 the installed baseline checkout's agent-runtime package directory.
 
     node packages/agent-runtime/scripts/verify-native-downgrade.mjs <old-checkout>/packages/agent-runtime
+
+### Export one edited branch for rollback
+
+With writers stopped, use a trusted 0.85.1 installation and an offline
+snapshot. Choose a fresh output path outside both live session directories.
+
+    node packages/agent-runtime/scripts/export-native-rollback.mjs <old-checkout>/packages/agent-runtime <snapshot.jsonl> <new.jsonl>
+
+This writes only the active branch and materializes its latest context edits.
+Inert entries preserve branch and checkpoint references. The exporter checks
+non-system replay against the earlier SDK before writing. It rejects existing
+destinations. Discard partial output on failure. Preserve the complete source
+for other branches. This is a compatibility copy, not a redaction utility.
+Test it in a separate old profile before switching and never load both copies
+in one profile because they share a session ID.
