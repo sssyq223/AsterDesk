@@ -1355,9 +1355,21 @@ function syncCompactionProgress(status,envelope={}){
  // A completed receipt wins over a delayed running status snapshot.
  if(existing?.status==='complete')return false;
  const running=progress.phase==='running';
+ const activeManual=turnState.active&&turnState.activity==='compaction'&&turnState.standaloneCompaction;
+ // Ignore stale terminal compaction snapshots from earlier attempts while a new
+ // standalone manual compaction is starting, and never relabel standalone
+ // manual compaction as a working agent turn.
+ if(!running&&activeManual){
+  const activeRow=[...transcript.values()].findLast(value=>value.role==='compaction'&&value.status==='streaming');
+  if(!activeRow?.progressId||activeRow.progressId!==progress.id)return false;
+ }
  const message=recordCompaction(envelope,{progress,ok:false},!running);
  if(!running)message.text=progress.phase==='interrupted'?'上下文压缩已中断':'上下文压缩失败';
- if(running){turnState.visibleEndedAt=0;turnState.compactionStartedAt=Date.parse(message.createdAt)||turnState.startedAt;turnState.activity='compaction';turnState.status='正在压缩上下文…'}else if(turnState.activity==='compaction'){turnState.activity='';turnState.status=turnState.active?'正在工作':turnState.status}
+ if(running){turnState.visibleEndedAt=0;turnState.compactionStartedAt=Date.parse(message.createdAt)||turnState.startedAt;turnState.activity='compaction';turnState.status='正在压缩上下文…'}
+ else if(turnState.activity==='compaction'){
+  if(turnState.standaloneCompaction){finishTimer(progress.phase==='interrupted'?'上下文压缩已中断':'上下文压缩失败',envelopeTime(envelope),'compaction');return true}
+  turnState.activity='';turnState.status=turnState.active?'正在工作':turnState.status
+ }
  return true;
 }
 function startCompaction(envelope,event){if(event?.background===true)return;const message=recordCompaction(envelope,event);if(message.status==='complete')return;const startedAt=Date.parse(message.createdAt)||envelopeTime(envelope);if(turnState.active){turnState.visibleEndedAt=0;turnState.compactionStartedAt=startedAt;turnState.status='正在压缩上下文…';turnState.activity='compaction';renderTranscript();renderComposerControls();return}startTimer(startedAt,'正在压缩上下文…','compaction');turnState.compactionStartedAt=startedAt;renderComposerControls()}

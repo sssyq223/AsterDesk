@@ -49,6 +49,10 @@
   existing Browser permissions; reset clears JavaScript without closing tabs.
   Stop, timeout and runtime cleanup discard state, not already dispatched actions.
 
+- Fixed manual `/compact` triggered from mobile showing live compaction
+  progress on desktop as well, and prevented stale failed compaction status
+  snapshots from temporarily relabeling mobile manual compaction as a working
+  turn.
 - Fixed mobile streaming reconnect and session reattach dropping deltas emitted
   between `session/attach` and `events/subscribe`, and preserved the live
   thinking step count across full page reloads as well as session switches.

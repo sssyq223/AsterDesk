@@ -23,7 +23,7 @@ import { toolResultPayload } from "../../lib/tool-presentation";
 import type { AppState } from "../app-state";
 import type { SessionRuntime } from "../runtime/session-runtime";
 import { prepareTranscriptAction } from "../runtime/transcript-action";
-import { releaseManualCompaction } from "../runtime/manual-compaction";
+import { recordSettledManualCompaction, releaseManualCompaction } from "../runtime/manual-compaction";
 import type { StoreAccess } from "./types";
 
 export type TranscriptSliceDependencies = StoreAccess & {
@@ -128,6 +128,7 @@ export function createTranscriptSlice({
         set((current) => {
           const owner = current.manualCompactions?.[sessionId];
           if (owner?.requestId !== request.requestId) return {};
+          recordSettledManualCompaction(runtime, sessionId, Math.max(request.requestedAt, Date.now()));
           return {
             ...releaseManualCompaction(current, sessionId, failed ? "failed" : "interrupted"),
             isRunning: current.activeSessionId === sessionId ? false : current.isRunning,
