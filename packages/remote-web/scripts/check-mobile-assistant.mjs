@@ -12,6 +12,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
       pending:[],reports:[{title:'移动端测试完成',summary:'消息加载和键盘遮挡问题已验证，切换会话后草稿仍然保留。',state:'completed',observedAt:Date.now()}],
       reminders:[{id:'r',revision:1,text:'检查重连测试结果',recurrence:{frequency:'weekly',weekdays:[1,3]},state:'scheduled',dueAt:Date.now()+3600000}]};
     const profile={total:1,memories:[{id:'m',revision:2,title:'沟通偏好',content:'简短回答'}]};
+    let profileDocs=null;
     const assistantSettings={assistantName:'小星',assistantPersona:'[用户画像与偏好]\\n- 称呼：阿明\\n- 回复风格：简短直给（先给结论、少铺垫、直接给可执行建议）\\n[/用户画像与偏好]',assistantTimeAwareness:true,
       session:{id:'a',providerId:'demo',modelId:'demo',thinkingLevel:'low',permissionMode:'ask',isRunning:false}};
     const worker={id:'w',title:'测试项目',modelId:'Demo',status:'running'};
@@ -26,7 +27,11 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
       if(method==='assistant/snapshot'&&input.chat)return structuredClone(chatCards);
       if(method==='assistant/snapshot'&&input.settings)return structuredClone(assistantSettings);
       if(method==='assistant/snapshot')return structuredClone(snapshot);
-      if(method==='assistant/profile')return delayed?new Promise(resolve=>release=()=>resolve(profile)):structuredClone(profile);
+      if(method==='assistant/profile')return delayed?new Promise(resolve=>release=()=>resolve(profile)):structuredClone(
+        profile.profile&&input.versionId&&profileDocs?.[input.versionId]
+          ? {...profile,profile:{...profile.profile,document:profileDocs[input.versionId]}}
+          : profile
+      );
       if(method==='assistant/command'){
         if(input.action==='open')return {sessionId:'a'};
         if(input.action==='confirm')snapshot.proposals=chatCards.proposals=[];
@@ -508,7 +513,45 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   const configCall=await evaluate("calls.find(c=>c.action==='saveConfig')");
   assert.equal(configCall.permissionMode,'auto');
   assert.equal(configCall.consentAuto,true);
-  console.log(JSON.stringify({assistantBatch2Parity:true}));
+
+  // Versioned Personal Profile Document aligned with desktop + Global Memory tab.
+  await act(`(()=>{
+    calls.length=0;delayed=false;
+    const v1={id:'v-1',major:0,minor:1,createdAt:Date.now()-60000,source:'manual'};
+    const v2={id:'v-2',major:1,minor:0,createdAt:Date.now(),source:'compaction'};
+    profileDocs={
+      'v-1':{...v1,sections:[{section:'work_learning',content:'旧版工作背景'}]},
+      'v-2':{...v2,sections:[{section:'work_learning',content:'Windows 开发为主，偏好 PowerShell。'},{section:'personal',content:'喜欢简洁直接。'}]},
+    };
+    profile.memories=[{id:'m',revision:2,title:'回复偏好',content:'中文简短'}];
+    profile.total=1;
+    profile.profile={versions:[v2,v1],currentVersionId:'v-2',document:profileDocs['v-2']};
+  })()`);
+  await press('返回助手');
+  await press('用户画像');
+  assert.match(await evaluate("$('#mobileAssistant').innerText"),/工作\/学习背景[\s\S]*Windows 开发为主/);
+  await act(`(()=>{
+    const sel=$('#mobileAssistant select[aria-label="版本历史"]');
+    sel.value='v-1';sel.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  await settle();
+  assert.match(await evaluate("$('#mobileAssistant').innerText"),/历史版本，只读/);
+  assert.match(await evaluate("$('#mobileAssistant').innerText"),/旧版工作背景/);
+  await press('返回最新版本');
+  await settle();
+  await press('编辑画像');
+  await act(`(()=>{
+    const ta=$('#mobileAssistant textarea[aria-label="工作/学习背景"]');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(ta,'手机端更新的背景');
+    ta.dispatchEvent(new Event('input',{bubbles:true}));
+  })()`);
+  await press('保存画像');
+  const saveDocCall=await evaluate("calls.find(c=>c.action==='saveProfileDocument')");
+  assert.equal(saveDocCall.expectedVersionId,'v-2');
+  assert.equal(saveDocCall.sections.find(s=>s.section==='work_learning')?.content,'手机端更新的背景');
+  await press('全局记忆');
+  assert.match(await evaluate("$('#mobileAssistant').innerText"),/回复偏好/);
+  console.log(JSON.stringify({assistantBatch2Parity:true,assistantProfileDocParity:true}));
 
   await act("$('#openSessions').click()");
   await act('detachMobileSocket(ws)');

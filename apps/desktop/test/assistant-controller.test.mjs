@@ -722,6 +722,36 @@ test('mobile assistant settings, config consent, and memory forget/restore stay 
  assert.ok(changed.includes('config:assistant'));
 });
 
+test('mobile profile reads and saves versioned personal profile document alongside global memories', async t => {
+ const f=await fixture(t);
+ const v1={id:'ver-1',major:0,minor:1,createdAt:1700000000000,source:'manual'};
+ const v2={id:'ver-2',major:0,minor:2,createdAt:1700000060000,source:'manual'};
+ const docs={
+   'ver-1':{...v1,sections:[{section:'work_learning',content:'Windows PowerShell dev'}]},
+   'ver-2':{...v2,sections:[{section:'work_learning',content:'Updated background'}]},
+ };
+ const saved=[];
+ const host={async call(method,input){
+   assert.equal(method,'memory.manage');
+   if(input.action==='list')return {total:1,memories:[{id:'m1',revision:1,title:'Pref',content:'Short',scope:'global',status:'active'}]};
+   if(input.action==='profileHistory'){assert.equal(input.profileSessionId,'assistant');return {versions:[v2,v1],currentVersionId:'ver-2'}}
+   if(input.action==='profileDocument'){assert.equal(input.profileSessionId,'assistant');return {document:docs[input.versionId||'ver-2']}}
+   if(input.action==='profileSave'){saved.push(input);return {document:docs['ver-2']}}
+   return {};
+ }};
+ const api=remoteAssistant(f.controller,()=>host);
+ await api.command({action:'open'});
+ const latest=await api.profile(0);
+ assert.equal(latest.memories.length,1);
+ assert.equal(latest.profile.currentVersionId,'ver-2');
+ assert.equal(latest.profile.document.id,'ver-2');
+ assert.equal(latest.profile.versions.length,2);
+ const older=await api.profile(0,'ver-1');
+ assert.equal(older.profile.document.id,'ver-1');
+ await api.command({action:'saveProfileDocument',expectedVersionId:'ver-2',sections:[{section:'work_learning',content:'Saved from phone'}]});
+ assert.deepEqual(saved,[{action:'profileSave',profileSessionId:'assistant',expectedVersionId:'ver-2',sections:[{section:'work_learning',content:'Saved from phone'}]}]);
+});
+
 test('status reads only the selected ledger and keeps a missing ID distinct from an error',async t=>{
  const f=await fixture(t);
  await f.controller.create(f.input);

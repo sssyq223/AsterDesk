@@ -49,6 +49,10 @@
   existing Browser permissions; reset clears JavaScript without closing tabs.
   Stop, timeout and runtime cleanup discard state, not already dispatched actions.
 
+- Aligned mobile Personal Assistant Profile view with desktop's versioned
+  five-chapter Personal Profile Document (`profileHistory` / `profileDocument` /
+  `profileSave`), with version browsing, read-only historical inspection,
+  multi-chapter editing, and a sibling Global Memories tab.
 - Completed mobile Personal Assistant settings, memory transparency, and live
   sync: added the Assistant Settings page (name, profile card, time awareness,
   dedicated model/thinking, and permission mode with explicit auto consent),

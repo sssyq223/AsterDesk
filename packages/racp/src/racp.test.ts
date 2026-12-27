@@ -99,6 +99,7 @@ describe("RACP-WS handshake and authentication", () => {
       await expect(client.request("assistant/snapshot", { chat: bad })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
     }
     expect(await client.request("assistant/profile", { offset: 0 })).toEqual({ memories: [], total: 0 });
+    expect(await client.request("assistant/profile", { offset: 0, versionId: "v-1" })).toEqual({ memories: [], total: 0 });
     expect(await client.request("assistant/command", { action: "open" })).toEqual({ sessionId: "primary" });
     for (const valid of [
       { action: "createReminder", requestId: "r-1", text: "Drink water", dueAt: "2026-12-28T09:00:00.000Z", recurrence: { frequency: "weekly", weekdays: [1, 3, 6] } },
@@ -111,6 +112,7 @@ describe("RACP-WS handshake and authentication", () => {
       { action: "resume", id: "t-1", sessionId: "s-1" },
       { action: "forgetMemory", id: "m-1", scope: "daily", date: "2026-12-27" },
       { action: "restoreMemory", id: "m-1", scope: "global" },
+      { action: "saveProfileDocument", expectedVersionId: null, sections: [{ section: "work_learning", content: "Windows dev" }] },
       { action: "savePersona", assistantPersona: "Be concise", assistantTimeAwareness: true, assistantName: "Aster" },
       { action: "saveConfig", providerId: "p1", modelId: "m1", thinkingLevel: "low", permissionMode: "accept-edits" },
       { action: "saveConfig", permissionMode: "auto", consentAuto: true },
@@ -124,6 +126,8 @@ describe("RACP-WS handshake and authentication", () => {
       { action: "reschedule", id: "t-1" },
       { action: "createReminder", requestId: "r-2", text: "Bad", dueAt: "2026-12-28T09:00:00.000Z", recurrence: { frequency: "weekly", weekdays: [0] } },
       { action: "forgetMemory", id: "m-1", scope: "daily", date: "bad-date" },
+      { action: "saveProfileDocument", profileSessionId: "other", expectedVersionId: null, sections: [{ section: "personal", content: "x" }] },
+      { action: "saveProfileDocument", expectedVersionId: null, sections: [{ section: "invalid_section", content: "x" }] },
       { action: "saveConfig", sessionId: "other", permissionMode: "auto" },
       { action: "archive", id: "m" }]) {
       await expect(client.request("assistant/command", input)).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });

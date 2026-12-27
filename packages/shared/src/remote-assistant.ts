@@ -28,6 +28,13 @@ const memoryScope = Type.Union([
   Type.Literal("daily"), Type.Literal("project"), Type.Literal("session"), Type.Literal("global"),
 ]);
 const dayString = Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" });
+const profileSection = Type.Union([
+  Type.Literal("work_learning"),
+  Type.Literal("personal"),
+  Type.Literal("stable_preferences"),
+  Type.Literal("current_focus"),
+  Type.Literal("recent_activity"),
+]);
 export const RemoteAssistantCommandSchema = Type.Union([
   Type.Object({ action: Type.Literal("open") }, strict),
   Type.Object({
@@ -53,6 +60,14 @@ export const RemoteAssistantCommandSchema = Type.Union([
   Type.Object({ action: Type.Literal("cancelReminder"), id, revision }, strict),
   Type.Object({ action: Type.Literal("edit"), id, revision, title: Type.String({ minLength: 1, maxLength: 200 }), content: Type.String({ minLength: 1, maxLength: 16000 }) }, strict),
   Type.Object({ action: Type.Literal("archive"), id, revision }, strict),
+  Type.Object({
+    action: Type.Literal("saveProfileDocument"),
+    expectedVersionId: Type.Union([id, Type.Null()]),
+    sections: Type.Array(Type.Object({
+      section: profileSection,
+      content: Type.String({ maxLength: 20000 }),
+    }, strict), { minItems: 1, maxItems: 5 }),
+  }, strict),
   Type.Object({ action: Type.Literal("forgetMemory"), id, scope: memoryScope, date: Type.Optional(dayString) }, strict),
   Type.Object({ action: Type.Literal("restoreMemory"), id, scope: memoryScope, date: Type.Optional(dayString) }, strict),
   Type.Object({
@@ -71,6 +86,15 @@ export const RemoteAssistantCommandSchema = Type.Union([
   }, strict),
 ]);
 export type RemoteAssistantCommand = Type.Static<typeof RemoteAssistantCommandSchema>;
+export type RemoteProfileSection = Type.Static<typeof profileSection>;
+export type RemoteProfileSectionContent = { section: RemoteProfileSection; content: string };
+export type RemoteProfileVersion = { id: string; major: number; minor: number; createdAt: number; source: "compaction" | "manual" };
+export type RemoteProfileDocument = RemoteProfileVersion & { sections: RemoteProfileSectionContent[] };
+export type RemoteProfileDocumentState = {
+  versions: RemoteProfileVersion[];
+  currentVersionId: string | null;
+  document: RemoteProfileDocument | null;
+};
 export type RemoteAssistantCandidate = { sessionId: string; summary: string; reusable: boolean };
 export type RemoteAssistantSettings = {
   assistantName: string;
@@ -114,6 +138,6 @@ export type RemoteAssistantAccess = {
   chat?(query: RemoteAssistantChatQuery): Promise<RemoteAssistantChat>;
   settings?(): Promise<RemoteAssistantSettings>;
   snapshot(): Promise<RemoteAssistantSnapshot>;
-  profile(offset: number): Promise<{ memories: RemoteProfileEntry[]; total: number }>;
+  profile(offset: number, versionId?: string): Promise<{ memories: RemoteProfileEntry[]; total: number; profile?: RemoteProfileDocumentState }>;
   command(input: RemoteAssistantCommand): Promise<{ sessionId?: string }>;
 };

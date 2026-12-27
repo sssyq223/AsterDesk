@@ -1,8 +1,9 @@
 import { mountHistorySlot } from "./assistant-cards";
+import { PersonalProfileDocView } from "./assistant-profile-doc";
 import { AssistantSettingsView, type AssistantModelOption } from "./assistant-settings";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { AssistantReminderFrequency, AssistantReminderRecurrence, RemoteAssistantAccess, RemoteAssistantCommand, RemoteAssistantSettings, RemoteAssistantSnapshot, RemoteProfileEntry } from "@asterdesk/shared";
+import type { AssistantReminderFrequency, AssistantReminderRecurrence, RemoteAssistantAccess, RemoteAssistantCommand, RemoteAssistantSettings, RemoteAssistantSnapshot, RemoteProfileDocumentState, RemoteProfileEntry } from "@asterdesk/shared";
 import { formatRecurrenceLabel, REMINDER_WEEKDAY_NAMES } from "@asterdesk/chat-ui/assistant-reminder";
 import "./assistant.css";
 
@@ -320,7 +321,8 @@ function TaskHistory({ open }: { open(id: string): void }) {
 function Assistant({ api, models = [], settings, navigate, initial }: Props) {
   const [page, change] = useState<Page>(initial);
   const [data, setData] = useState<RemoteAssistantSnapshot>();
-  const [profile, setProfile] = useState<{ memories: RemoteProfileEntry[]; total: number }>();
+  const [profile, setProfile] = useState<{ memories: RemoteProfileEntry[]; total: number; profile?: RemoteProfileDocumentState }>();
+  const [profileTab, setProfileTab] = useState<"doc" | "global">("doc");
   const [assistantSettings, setAssistantSettings] = useState<RemoteAssistantSettings>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -337,12 +339,16 @@ function Assistant({ api, models = [], settings, navigate, initial }: Props) {
       return false;
     } finally { running.current = false; setBusy(false); }
   }
-  async function refresh(next: Page, more = false) {
+  async function refresh(next: Page, more = false, versionId?: string) {
     if (!api || !alive.current) return;
     if (next === "profile") {
       const previous = more && profile ? profile.memories : [];
-      const result = await api.profile(previous.length);
-      if (alive.current) setProfile({ total: result.total, memories: [...previous, ...result.memories] });
+      const result = await api.profile(previous.length, versionId);
+      if (alive.current) setProfile({
+        total: result.total,
+        memories: [...previous, ...result.memories],
+        profile: result.profile ?? (more ? profile?.profile : undefined),
+      });
     } else if (next === "settings") {
       if (!api.settings) throw Object.assign(Error("Assistant settings unavailable"), { code: "METHOD_NOT_FOUND" });
       const nextSettings = await api.settings();
@@ -353,7 +359,7 @@ function Assistant({ api, models = [], settings, navigate, initial }: Props) {
     }
   }
   function go(next: Page) {
-    change(next); setProfile(undefined); setAssistantSettings(undefined); setError("");
+    change(next); setProfile(undefined); setProfileTab("doc"); setAssistantSettings(undefined); setError("");
     if (next === "home" || next === "settings" || (next === "profile" && data?.primarySessionId)) void run(() => refresh(next));
   }
   useEffect(() => {
@@ -411,9 +417,21 @@ function Assistant({ api, models = [], settings, navigate, initial }: Props) {
         {data && (page === "profile" || page === "reminders") && !data.primarySessionId && <p>请先返回助手首页，点击“开始对话”。</p>}
         {data?.primarySessionId && page === "reminders" && <Reminders rows={data.reminders} execute={execute}/>}
         {page === "profile" && profile && <>
-          {!profile.total && <p>暂无已确认的画像</p>}
-          {profile.memories.map(m => <ProfileRow key={m.id + ":" + m.revision} row={m} execute={execute}/>)}
-          {profile.total > profile.memories.length && <button onClick={() => void run(() => refresh(page, true))}>加载更多</button>}
+          {profile.profile && <div className="ah-sections">
+            <button type="button" aria-pressed={profileTab === "doc"} onClick={() => setProfileTab("doc")}>个人画像</button>
+            <button type="button" aria-pressed={profileTab === "global"} onClick={() => setProfileTab("global")}>全局记忆</button>
+          </div>}
+          {profile.profile && profileTab === "doc" ? (
+            <PersonalProfileDocView
+              state={profile.profile}
+              onSelectVersion={(versionId) => void run(() => refresh("profile", false, versionId))}
+              execute={execute}
+            />
+          ) : <>
+            {!profile.total && <p>暂无已确认的全局记忆</p>}
+            {profile.memories.map(m => <ProfileRow key={m.id + ":" + m.revision} row={m} execute={execute}/>)}
+            {profile.total > profile.memories.length && <button onClick={() => void run(() => refresh(page, true))}>加载更多</button>}
+          </>}
         </>}
         {page === "settings" && assistantSettings && <AssistantSettingsView data={assistantSettings} models={models} execute={execute}/>}
       </fieldset>}

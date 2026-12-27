@@ -2476,7 +2476,7 @@ function mountAssistantView(initial='home'){
     api:socket?{
       snapshot:()=>rpc(socket,'assistant/snapshot'),
       settings:()=>rpc(socket,'assistant/snapshot',{settings:true}),
-      profile:offset=>rpc(socket,'assistant/profile',{offset}),
+      profile:(offset,versionId)=>rpc(socket,'assistant/profile',{offset,...(versionId?{versionId}:{})}),
       command:input=>rpc(socket,'assistant/command',input)
     }:null,
     navigate:async id=>{

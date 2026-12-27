@@ -91,3 +91,19 @@
 #mobileAssistant [data-page=reminders] .ah-reminder-actions { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
 #mobileAssistant [data-page=reminders] .ah-reminder-actions button { min-height: 28px; padding: 3px 9px; margin: 0; font-size: 12px; border-radius: 999px; white-space: nowrap; }
 #mobileAssistant [data-page=reminders] .ah-reminder-actions .ah-danger { color: var(--danger); }
+#mobileAssistant .ah-profile-doc { display: flex; flex-direction: column; gap: 6px; }
+#mobileAssistant .ah-profile-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#mobileAssistant .ah-profile-head-copy { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+#mobileAssistant .ah-profile-head h3 { margin: 0; font-size: 16px; }
+#mobileAssistant .ah-profile-edit-btn { min-height: 30px; padding: 4px 12px; font-size: 12.5px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-raised); }
+#mobileAssistant .ah-profile-help { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+#mobileAssistant .ah-profile-notice { margin: 2px 0; font-size: 12.5px; color: var(--ah-accent); }
+#mobileAssistant .ah-profile-sections { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+#mobileAssistant .ah-profile-section { padding-top: 10px; border-top: 1px solid var(--line); }
+#mobileAssistant .ah-profile-section h4 { margin: 0 0 6px; font-size: 14px; font-weight: 650; color: var(--text); }
+#mobileAssistant .ah-profile-body { margin: 0; font-size: 13.5px; line-height: 1.65; color: var(--text); white-space: pre-wrap; }
+#mobileAssistant .ah-profile-empty { margin: 0; font-size: 13px; color: var(--muted); }
+#mobileAssistant .ah-profile-field { margin: 10px 0; }
+#mobileAssistant .ah-profile-field-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13.5px; font-weight: 600; }
+#mobileAssistant .ah-profile-field textarea { min-height: 88px; font-size: 14px; }
+#mobileAssistant .ah-profile-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
