@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-<<<<<<< HEAD
+- Keep background subagent cards consistent with their details after the main
+  turn finishes or is stopped. Cards stay running until the child actually
+  completes, fails, or is explicitly stopped.
+
 - Browser coordinate gestures now travel smoothly from the previous visible
   cursor position before clicking or scrolling, with input and cursor movement
   paced together. Interrupted travel stops before pressing; held drags retain

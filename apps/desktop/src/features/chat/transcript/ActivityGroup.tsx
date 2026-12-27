@@ -476,14 +476,9 @@ export const ActivityGroup = memo(function ActivityGroup({
   // an ordinary tool row hid the outcome, runtime and step count that the card
   // states outright, and made the same work look like two different features.
   const hasSubagentTopology = delegateItems.length > 0;
-  // `Task` rows only ever say "running"; the turn's TaskWait/TaskList/TaskStop
-  // rows carry how each delegate actually ended (ADR 0089). When the lifecycle
-  // tool is in a different activity part (the agent emitted text between Task
-  // and TaskWait), the turn-level statuses computed by the parent give us the
-  // cross-part view we need.
-  // The same view also has to know whether the turn is still live, or a
-  // delegate whose id the runtime has not dropped yet keeps its node ticking
-  // after a Stop.
+  // Refreshed Task snapshots and TaskWait/TaskList/TaskStop rows carry each
+  // delegate's status. The turn-level map shares lifecycle evidence across
+  // activity parts, independently of whether the parent turn is still live.
   const delegationStatuses =
     turnDelegationStatuses ??
     collectDelegationStatuses(items, { turnLive: turnActive });

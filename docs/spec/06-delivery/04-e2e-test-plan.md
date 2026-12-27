@@ -982,6 +982,21 @@ revocation, and a persisted restart.
   and the unfinished child remains running. Verify user Stop releases the parent
   while preserving children for a later turn; `TaskStop` cancels children and
   session disposal cleans them up.
+- Open a running background child from its outer topology card. End the parent
+  naturally, then repeat with user Stop. The parent becomes inactive while the
+  outer aggregate/node and mounted detail remain running, matching `TaskList`.
+  Deliver late child progress without reopening the dock; it remains attached.
+  Complete or fail the child, or explicitly `TaskStop` it, and verify the outer
+  card and detail settle together without reviving the parent. Replay stale
+  running polling rows after terminal evidence; they must not revive the child.
+  With no terminal polling rows, replace a Task receipt running -> completed,
+  failed, or stopped, then replay its old running message_end snapshot. The
+  only terminal receipt and its projected outcome must survive, both while the
+  parent is idle and during a later turn. Start a new resume invocation in that
+  later turn; it must still run. Event-entry coverage: `tool-event-replay.test.mjs`.
+  Reload a historical failed/denied Task with an old running payload and verify
+  it does not remain running. Headless coverage: `subagent-process-browser.test.mjs`;
+  status precedence coverage: `subagent-topology.test.mjs`.
 - In the transcript, show only the purple runtime row for a pending `TaskWait`;
   preserve a settled wait-completion record and child status. `TaskList` says
   “progress queried” and its expanded row reads as one natural sentence. A

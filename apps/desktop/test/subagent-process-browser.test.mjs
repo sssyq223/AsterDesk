@@ -29,12 +29,14 @@ import {flushSync} from ${modulePath(require.resolve('react-dom'))};
 import {createInstance} from ${modulePath(require.resolve('i18next'))};
 import {I18nextProvider} from ${modulePath(require.resolve('react-i18next'))};
 import {SubagentTranscript} from ${modulePath(join(root, 'src/features/chat/transcript/SubagentTranscript.tsx'))};
+import {ActivityGroup} from ${modulePath(join(root, 'src/features/chat/transcript/ActivityGroup.tsx'))};
 import {ToolRow} from ${modulePath(join(root, 'src/features/chat/transcript/ToolRow.tsx'))};
 import {useAppStore} from ${modulePath(join(root, 'src/stores/app-store.ts'))};
 import {api} from ${modulePath(join(root, 'src/lib/api.ts'))};
 import {zhCN} from ${modulePath(join(root, '../../packages/i18n/src/locales/zh-CN/index.ts'))};
 import {SubagentPanel} from ${modulePath(join(root, 'src/components/workpanel/SubagentPanel.tsx'))};
 import {buildTranscriptEntries,reuseTranscriptEntries} from ${modulePath(join(root, 'src/lib/assistant-turns.ts'))};
+import {findSubagentConversation} from ${modulePath(join(root, 'src/lib/subagent-transcript.ts'))};
 import {isDelegationActivityItem} from ${modulePath(join(root, 'src/lib/subagent-topology.ts'))};
 ` + String.raw`
 const checks=[],samples=[];
@@ -246,9 +248,9 @@ window.resultPromise=(async()=>{
   root.render(<I18nextProvider i18n={i18n}><LivePanel/></I18nextProvider>);
   cardRoot.render(<I18nextProvider i18n={i18n}><LiveCards/></I18nextProvider>);
  });
- let tick=Date.now();
+ let tick=Date.now(),parentTurnId='delegate-fixture-turn';
  const emit=async(event,parentToolCallId)=>{
-  flushSync(()=>useAppStore.getState().handleAgentEvent({sessionId,turnId:'delegate-fixture-turn',ts:++tick,event,
+  flushSync(()=>useAppStore.getState().handleAgentEvent({sessionId,turnId:parentToolCallId?'child-'+parentToolCallId:parentTurnId,ts:++tick,event,
    ...(parentToolCallId?{parentToolCallId,agentName:'explorer'}:{})}));
   await frame();await frame();
  };
@@ -338,6 +340,52 @@ window.resultPromise=(async()=>{
  check(latestCard().querySelector('.subagent-topology-node-steps')?.textContent==='1 个步骤','settled read-only card keeps its step');
  check(latestCard().querySelector('.subagent-topology-node-files-label')?.textContent===i18n.t('chat.subagentNoFileChanges'),
   'settled read-only card explicitly reports no recorded file changes');
+ // Exercise the user-reachable activity group -> topology -> dock path.
+ function BackgroundCards(){
+  const messages=useAppStore(state=>state.messages);
+  const running=useAppStore(state=>state.runningSessions[sessionId]??false);
+  const entries=buildTranscriptEntries(messages).entries;
+  return entries.filter(entry=>entry.kind==='assistant-turn').flatMap(entry=>entry.parts.filter(part=>part.kind==='activity'))
+   .map((part,index)=><ActivityGroup key={index} items={part.items} isActive={running} turnActive={running}/>);
+ }
+ for(const stopped of [false,true]){
+  flushSync(()=>{
+   useAppStore.setState({messages:[],subagentPanel:null,transcriptViews:{},agentStatuses:{},
+    runningSessions:{[sessionId]:true},latestTurnResults:{}});
+   cardRoot.render(<I18nextProvider i18n={i18n}><BackgroundCards key={String(stopped)}/></I18nextProvider>);
+  });
+  const id=stopped?'background-stop':'background-natural';
+  parentTurnId='parent-'+id;
+  await emit({type:'message_end',message:{id:'user-'+id,role:'user',content:'Start background work',
+   status:'complete',createdAt:new Date(tick).toISOString()}});
+  await startTask(id,'Background brief '+id);
+  await emit({type:'message_start',message:childMessage('initial-'+id,id,'Initial child progress')},id);
+  if(document.querySelector('#card .tool-activity-header[aria-expanded="false"]')){flushSync(()=>document.querySelector('#card .tool-activity-header').click());await frame();}
+  check(!!document.querySelector('#card .subagent-topology-node-header'),'background node mounted');
+  flushSync(()=>document.querySelector('#card .subagent-topology-node-header').click());await frame();await frame();
+  const mountedPanel=document.querySelector('[data-testid="subagent-panel"]');
+  await emit(stopped?{type:'error',error:{code:'TURN_ABORTED',message:'Stopped',retriable:false}}:{type:'agent_end',messages:[]});
+  check(!useAppStore.getState().runningSessions[sessionId],'parent is inactive after '+id);
+  if(document.querySelector('#card .tool-activity-header[aria-expanded="false"]')){flushSync(()=>document.querySelector('#card .tool-activity-header').click());await frame();}
+  check(!!document.querySelector('#card .subagent-topology-node.outcome-running'),
+   'outer topology retains actual background running status after '+id);
+  check(!!document.querySelector('#root .subagent-detail-badge.outcome-running'),'detail agrees with running topology after '+id);
+  const late=childMessage('late-'+id,id,'Late progress '+id);
+  await emit({type:'message_start',message:late},id);
+  if(document.querySelector('#root .assistant-process-peek')){flushSync(()=>document.querySelector('#root .assistant-process-peek').click());await frame();}
+  check(document.querySelector('[data-testid="subagent-panel"]')===mountedPanel&&
+   findSubagentConversation(useAppStore.getState().messages,'del-'+id)?.item.delegate?.items.some(({message})=>message.id===late.id),
+   'inactive parent retains the mounted dock and receives late child progress after '+id);
+  const status=stopped?'failed':'completed',message=receipt(id);
+  await emit({type:'message_end',message:{...message,toolResult:{details:{delegationId:'del-'+id,status,
+   startedAt:tick-100,completedAt:tick}}}});
+  check(!useAppStore.getState().runningSessions[sessionId],'child settlement never revives parent '+id);
+  if(document.querySelector('#card .tool-activity-header[aria-expanded="false"]')){flushSync(()=>document.querySelector('#card .tool-activity-header').click());await frame();}
+  check(!!document.querySelector('#card .subagent-topology-node.outcome-'+status),
+   'outer topology shows the settled background '+status+' when expanded');
+  check(!!document.querySelector('#root .subagent-detail-badge.outcome-'+status),'dock agrees with background '+status);
+  check(!document.querySelector('#card .subagent-topology-node.outcome-running'),'terminal background card stops running');
+ }
  flushSync(()=>{root.unmount();cardRoot.unmount()});
  return {checks,samples};
 })().catch(error=>({error:String(error),stack:error.stack,checks,samples}));

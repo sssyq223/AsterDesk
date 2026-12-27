@@ -2708,6 +2708,16 @@ in place:
   append another agent-count label or repeat the completion wording. Failure
   and warning outcomes remain explicit; the settled fraction includes all
   terminal outcomes, not only successful tasks.
+- Delegation outcomes follow child lifecycle evidence, not parent-turn activity.
+  Natural parent completion and user Stop leave background children running;
+  topology cards, aggregate headers, and open details must agree. Later child
+  progress remains visible and real completion, failure, or explicit `TaskStop`
+  settles the card. Stale running polls or replacement Task snapshots never
+  revive a recorded terminal outcome. Live transcript upserts retain terminal
+  evidence for the same message/call/delegation identity; new invocations and
+  resumed delegation handles remain independently eligible to run.
+  Historical failed/denied Task receipts still settle even when their payload
+  retains an obsolete running snapshot.
 - While delegates are running, the same header shows live elapsed time even
   when collapsed, without a settled fraction. It uses the group's earliest
   delegation start and the existing one-second ticker, not summed child times.

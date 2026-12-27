@@ -33,9 +33,8 @@ export function SubagentPanel({ selection }: { selection: SubagentPanelSelection
     () => findSelectedSubagent(messages, selection.delegationId),
     [messages, selection.delegationId],
   );
-  // Stop ends the turn and takes its delegates with it, so `isRunning` is the
-  // whole story: a card whose delegate still says `running` once the turn is
-  // over did not survive it.
+  // Re-read child lifecycle evidence as late snapshots update the original
+  // turn; parent completion or Stop alone does not stop a background delegate.
   const delegationStatuses = useMemo<ReadonlyMap<string, SubagentOutcome>>(
     () =>
       selected

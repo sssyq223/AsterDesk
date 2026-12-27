@@ -1,4 +1,5 @@
 import type { AgentEvent, MessageAttachment, UiMessage } from "@asterdesk/shared";
+import { delegationPayload, subagentOutcome } from "@asterdesk/chat-ui/transcript";
 import { CONVERSATION_GAP_MS } from "./conversation-time-breaks.ts";
 
 type OptimisticFileReference = {
@@ -147,7 +148,18 @@ export function upsertLiveSessionMessage(
     }
     return [...normalized, message];
   }
-  if (normalized[index] === message) return normalized;
+  const previous = normalized[index];
+  if (previous === message) return normalized;
+  // A Task's terminal snapshot replaces its running receipt in place. Keep that
+  // only terminal evidence when an older running snapshot is delivered later.
+  // New invocations have their own row/call/handle and remain independently live.
+  if (previous.role === "tool" && message.role === "tool" &&
+      previous.toolName === "Task" && message.toolName === "Task" &&
+      previous.toolCallId === message.toolCallId) {
+    const id = delegationPayload(previous)?.delegationId;
+    if (typeof id === "string" && id && id === delegationPayload(message)?.delegationId &&
+        subagentOutcome(previous) !== "running" && subagentOutcome(message) === "running") return normalized;
+  }
   const next = normalized.slice();
   next[index] = message;
   return next;

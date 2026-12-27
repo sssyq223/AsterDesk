@@ -5,6 +5,7 @@ import {
   durableCoversLiveSessionMessages,
   mergeLiveSessionMessages,
   optimisticUserMessage,
+  projectMessageEnd,
   reconcileUserMessageEvent,
   removeLiveSessionMessage,
   upsertLiveSessionMessage,
@@ -387,4 +388,28 @@ test("guidance received before the first delta appears before the reserved strea
     const later = { ...second, id: "g3" };
     assert.deepEqual(upsertLiveSessionMessage(resumed, later), [...resumed, later]);
   }
+});
+
+
+test("Task snapshot monotonicity is scoped to the same row, invocation, and delegation", () => {
+  const terminal = message("task-row", { role: "tool", toolName: "Task", toolCallId: "task-call",
+    toolStatus: "success", status: "complete", content: "completed",
+    toolResult: { details: { delegationId: "d1", status: "completed" } } });
+  const stale = { ...terminal, content: "running",
+    toolResult: { details: { delegationId: "d1", status: "running" } } };
+  const rows = [terminal];
+  // Active, cached and retained message_end paths all share this projection.
+  assert.strictEqual(projectMessageEnd(rows, { type: "message_end", message: stale }), rows);
+  for (const incoming of [
+    { ...stale, id: "new-row", toolCallId: "new-call" },
+    { ...stale, toolCallId: "new-call" },
+    { ...stale, toolResult: { details: { delegationId: "d2", status: "running" } } },
+    { ...terminal, content: "corrected failure", toolResult: { details: { delegationId: "d1", status: "failed" } } },
+  ]) {
+    assert.strictEqual(upsertLiveSessionMessage(rows, incoming).at(-1), incoming,
+      "new invocation/handle and terminal corrections retain normal replacement semantics");
+  }
+  const ordinary = { ...terminal, toolName: "Read" };
+  const ordinaryUpdate = { ...stale, toolName: "Read" };
+  assert.strictEqual(upsertLiveSessionMessage([ordinary], ordinaryUpdate)[0], ordinaryUpdate);
 });
