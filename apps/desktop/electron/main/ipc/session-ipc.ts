@@ -26,6 +26,7 @@ import {
   type ExternalSource,
 } from "../importers";
 import type { AgentSidecar } from "../agent-sidecar";
+import { expertSessionInput, listSessionExperts } from "../runtime/session-experts";
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
 import type { PersistenceOutbox } from "../persistence-outbox";
@@ -170,25 +171,36 @@ export function registerSessionIpc({
       ].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))),
     };
   });
-  handle(IPC.invoke.sessionCreate, async (input = {}) => {
+  const createSession = async (method: "session.create" | "experts.createPromptSession", input: object) => {
     if (!host) throw new Error("host unavailable");
-    const capabilityPromise = sessionCapabilityContext();
-    const res = await host.call<{ session?: (RuntimeSession & { id?: string }) | null }>(
-      "session.create",
-      input,
-    );
+    const owner = host;
+    const [res, { providers, defaults }] = await Promise.all([
+      owner.call<{ session?: (RuntimeSession & { id?: string }) | null }>(method, input),
+      sessionCapabilityContext(),
+    ]);
     logger.app("session", "info", "session created", { sessionId: res.session?.id });
     if (!res.session) return res;
     if (res.session.id) {
-      await enrollNewSessionMemory(host, res.session.id, (error) => {
+      await enrollNewSessionMemory(owner, res.session.id, (error) => {
         logger.app("session", "warn", "failed to auto-enroll new session in memory", {
           sessionId: res.session?.id,
           data: { error: error instanceof Error ? error.message : String(error) },
         });
       });
     }
-    const { providers, defaults } = await capabilityPromise;
     return { ...res, session: enrichSession(res.session, providers, defaults) };
+  };
+  handle(IPC.invoke.sessionCreate, (input = {}) => createSession("session.create", input));
+  handle(IPC.invoke.sessionExpertCreate, (input) =>
+    createSession("experts.createPromptSession", expertSessionInput(input)));
+  handle(IPC.invoke.sessionExpertsList, async (input = {}) => {
+    if (!host) throw new Error("host unavailable");
+    return listSessionExperts(host, input.projectPath);
+  });
+  handle(IPC.invoke.sessionExpertResolve, async ({ sessionId }) => {
+    if (!host) throw new Error("host unavailable");
+    if (typeof sessionId !== "string" || !sessionId.trim()) throw new Error("sessionId required");
+    return host.call("experts.resolve", { sessionId });
   });
   handle(
     IPC.invoke.sessionFork,

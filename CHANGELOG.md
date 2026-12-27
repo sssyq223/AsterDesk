@@ -9,7 +9,8 @@
 
 - Plugins can declare versioned session experts for separate approval. The
   host preserves each binding and private state across restarts and forks.
-  This foundation does not run experts or change existing chats or modes.
+  Choose an approved prompt-only expert beside New Chat on desktop. Sessions
+  keep their version and remain readable if the expert becomes unavailable.
 
 - On a paired LAN phone, open the same chat on desktop with Tab Prediction
   enabled. Tap a suggestion or press Tab to fill the draft. Use Settings →

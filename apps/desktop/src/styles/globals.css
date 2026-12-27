@@ -13,6 +13,7 @@
 @import "./tokens.css";
 @import "./base.css";
 @import "./chrome.css";
+@import "../features/experts/experts.css";
 @import "./voice.css";
 @import "./chat-shell.css";
 @import "./composer.css";

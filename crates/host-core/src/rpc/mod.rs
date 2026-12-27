@@ -2378,11 +2378,11 @@ async fn dispatch_request(
                 .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))?;
             Ok(json!({"registered": true}))
         }
-        "experts.resolve" => {
+        "experts.resolve" | "experts.list" | "experts.forTurn" => {
             let st = state.lock().await;
-            session_experts_rpc::resolve(&st, params)
+            session_experts_rpc::read(&st, method, params)
         }
-        "session.create" | "experts.createSession" => {
+        "session.create" | "experts.createSession" | "experts.createPromptSession" => {
             let fast_mode = fast_mode_param(&params)?.unwrap_or(false);
             let thinking_level = thinking_level_param(&params)?;
             let permission_parent = permission_parent_param(&params)?;
@@ -2423,11 +2423,11 @@ async fn dispatch_request(
                 permission_mode,
                 fast_mode,
             };
-            let session = if method == "experts.createSession" {
-                session_experts_rpc::create(&st, params, options, default_title)?
-            } else {
+            let session = if method == "session.create" {
                 sessions::create_session_with_title_source(&st.db, options, default_title)
                     .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+            } else {
+                session_experts_rpc::create(&st, method, params, options, default_title)?
             };
             Ok(json!({ "session": session }))
         }

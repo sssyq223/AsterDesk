@@ -16,3 +16,13 @@ second filesystem lifecycle. Fork inherits current state, not point-in-time
 state reconstructed from messages. Execution and any future state bridge must
 recheck activation, grants and version before deriving the trusted scope.
 Neither the plugin host nor renderer receives a generic state capability.
+
+## Desktop prompt-only activation
+
+A catalog result can go stale between selection, creation and a later turn.
+Use the existing host binding rather than treating picker metadata or cached
+runtime state as authority. Rust validates the version and package again;
+Main forwards only the approved prompt to the primary runtime. Rebuilding a
+runtime when prompt content changes costs a cache hit but avoids stale local
+development edits. Declarative versions requiring extra capabilities remain
+unselectable rather than silently running with partial semantics.

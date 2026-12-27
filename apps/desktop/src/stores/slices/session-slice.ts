@@ -44,6 +44,8 @@ import {
   type SessionMeta,
 } from "../../lib/sidebar-preferences";
 import { api } from "../../lib/api";
+import { canUseSessionExperts, isLocalExpertSession, isUnboundSession } from "../../lib/session-experts";
+import type { PersistSessionOptions } from "../runtime/session-coordination";
 import { createRefreshCoordinator } from "../../lib/refresh-coordinator";
 import { clearSessionPermissions } from "../../lib/pending-permissions";
 import {
@@ -55,7 +57,6 @@ import {
 } from "../../lib/session-transcript";
 import type {
   AppState,
-  DraftSessionConfiguration,
   NavigationOptions,
   PendingPlanRefreshResult,
   SessionHistoryWindow,
@@ -103,11 +104,7 @@ export type SessionSliceDependencies = StoreAccess & {
     },
   ) => void;
   persistCurrentSidebar: () => void;
-  persistSessionAndSelect: (options: {
-    intent: number;
-    projectPath?: string | null;
-    draftConfiguration?: DraftSessionConfiguration | null;
-  }) => Promise<string | null>;
+  persistSessionAndSelect: (options: PersistSessionOptions) => Promise<string | null>;
 };
 
 export function createSessionSlice({
@@ -764,9 +761,12 @@ export function createSessionSlice({
           ? options.projectPath ?? null
           : null;
       const scopeKey = runtime.newSessionScopeKey(requestedProjectPath);
+      const binding = options?.binding;
+      if (binding && !canUseSessionExperts()) throw new Error(i18n.t("nav.expertCreateFailed"));
+      const bindingKey = binding && JSON.stringify([binding.pluginId, binding.expertId, binding.boundVersion]);
       const pending = runtime.pendingNewSessionRequests.get(scopeKey);
-      if (pending) {
-        await pending;
+      if (pending && pending.bindingKey === bindingKey && runtime.navigationIntentIsCurrent(pending.intent)) {
+        await pending.request;
         return;
       }
 
@@ -790,35 +790,40 @@ export function createSessionSlice({
           if (!runtime.navigationIntentIsCurrent(intent)) return;
         }
 
-        const latest = runtime.latestSessionInScope(
-          get().sessions,
-          requestedProjectPath,
-          get().sessionMeta,
-        );
-        if (
-          latest &&
-          sessionIsReusableEmpty(latest, {
-            running: get().runningSessions[latest.id] === true,
-            liveMessageCount: runtime.liveMessageCountForSession(latest.id, get()),
+        // An expert always starts a separate conversation. A plain New Chat
+        // must not silently adopt a persisted expert, even with no messages.
+        const emptyCandidate = () => {
+          const state = get();
+          const latest = runtime.latestSessionInScope(state.sessions, requestedProjectPath, state.sessionMeta);
+          return latest && sessionIsReusableEmpty(latest, {
+            running: state.runningSessions[latest.id] === true,
+            liveMessageCount: runtime.liveMessageCountForSession(latest.id, state),
             submitted: runtime.submittedComposerDrafts.has(latest.id),
-          })
-        ) {
-          if (get().activeSessionId === latest.id && get().page === "chat") return;
-          await get().selectSession(latest.id, { navigationIntent: intent });
-          return;
+          }) ? latest : undefined;
+        };
+        const latest = !binding && emptyCandidate();
+        if (latest && (!canUseSessionExperts() || isLocalExpertSession(latest))) {
+          const reusable = !canUseSessionExperts() || await isUnboundSession(latest.id);
+          if (!runtime.navigationIntentIsCurrent(intent)) return;
+          if (reusable && emptyCandidate()?.id === latest.id) {
+            if (get().activeSessionId === latest.id && get().page === "chat") return;
+            await get().selectSession(latest.id, { navigationIntent: intent });
+            return;
+          }
         }
 
         await persistSessionAndSelect({
           intent,
           projectPath: requestedProjectPath,
+          binding,
           draftConfiguration: null,
         });
       })();
-      runtime.pendingNewSessionRequests.set(scopeKey, request);
+      runtime.pendingNewSessionRequests.set(scopeKey, { request, intent, bindingKey });
       try {
         await request;
       } finally {
-        if (runtime.pendingNewSessionRequests.get(scopeKey) === request) {
+        if (runtime.pendingNewSessionRequests.get(scopeKey)?.request === request) {
           runtime.pendingNewSessionRequests.delete(scopeKey);
         }
       }

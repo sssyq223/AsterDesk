@@ -48,6 +48,7 @@ function fixture({ dataDir = projectPath, supportsVision = false, lifecycle = fa
   const control = { receiptError: null, steerError: null, projectPath, dispatchable: true };
   const host = {
     async call(method, params) {
+      if (method === "experts.forTurn") return { expert: null };
       if (method === "session.get") return { session: { id: SESSION, permissionMode: "ask", projectPath: control.projectPath, messages: [] } };
       if (method === "session.queueList") return { entries: [...persisted.values()] };
       if (method === "session.queuePush") { persisted.set(params.id, { ...params }); return {}; }

@@ -328,6 +328,12 @@ export type PluginComposerTransformMeta = {
 
 /** Host-owned selection. A read never upgrades the persisted binding. */
 export type SessionExpertBinding = { pluginId: string; expertId: string; boundVersion: string };
+export type SessionExpertChoice = {
+  binding: SessionExpertBinding;
+  label: string;
+  description?: string;
+};
+
 export type SessionExpertResolution =
   | { status: "unbound" }
   | { status: "exact" | "upgraded"; binding: SessionExpertBinding; latestVersion: string }

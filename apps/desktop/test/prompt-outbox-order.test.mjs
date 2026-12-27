@@ -32,6 +32,7 @@ async function fixture(t, observers = {}) {
       if (method === "settings.get") host.onSettings?.();
       if (method === "settings.get") return {};
       if (method === "session.getMessage") return { message: host.prior };
+      if (method === "experts.forTurn") return { expert: null };
       if (method === "session.get") return { session: { id: input.id } };
       if (method === "session.appendMessage") {
         await host.beforeAppend?.(input);

@@ -73,6 +73,7 @@ import { ProjectDeleteDialog } from "./ProjectDeleteDialog";
 import { SessionRenameDialog } from "./SessionRenameDialog";
 import { MemoryManagerDialog } from "./MemoryManagerDialog";
 import { AssistantMenu } from "./AssistantMenu";
+import { ExpertPicker } from "../features/experts/ExpertPicker";
 import {
   IconArchive,
   IconArchiveRestore,
@@ -2267,15 +2268,22 @@ export function Sidebar({
       </div>
 
       <div className="sidebar-primary-actions no-drag">
-        <button
-          type="button"
-          className="sidebar-primary-action"
-          onClick={onNewTask}
-          title={t("nav.newChat")}
-        >
-          <IconPlus size={14} aria-hidden />
-          <span>{t("nav.newChat")}</span>
-        </button>
+        <div className="sidebar-chat-entry">
+          <button
+            type="button"
+            className="sidebar-primary-action"
+            onClick={onNewTask}
+            title={t("nav.newChat")}
+          >
+            <IconPlus size={14} aria-hidden />
+            <span>{t("nav.newChat")}</span>
+          </button>
+          <ExpertPicker
+            projectPath={activeProjectPathState ?? workspace?.path ?? null}
+            session={activeSession}
+            assistant={!!activeSessionId && assistantSessionIds.has(activeSessionId)}
+          />
+        </div>
         <div className="sidebar-assistant-entry">
           <button type="button" className="sidebar-primary-action" data-nav="assistant" aria-disabled={assistantOpening} aria-busy={assistantOpening} onClick={() => void openAssistantChat()}><IconAssistantMascot size={14} aria-hidden /><span>{t("nav.personalAssistant")}</span>
             {assistantUnreadCount > 0 ? <span className="assistant-report-unread" aria-label={t("assistantPanel.unreadMessages", { count: assistantUnreadCount })}>{assistantUnreadCount > 99 ? "99+" : assistantUnreadCount}</span> : null}

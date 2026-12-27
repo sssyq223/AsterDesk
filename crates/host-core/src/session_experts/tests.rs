@@ -57,6 +57,7 @@ fn binding_survives_restart_and_reports_upgrade_without_rewriting_history() -> R
         },
         false,
         selection("v1"),
+        Creation::Declaration,
     )?
     .id;
     drop(db);
@@ -95,7 +96,16 @@ fn binding_survives_restart_and_reports_upgrade_without_rewriting_history() -> R
 fn stale_selection_rolls_back_and_scope_and_revocation_are_live() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let (db, mut mgr) = setup(dir.path())?;
-    let make = |m: &PluginManager, v| create(&db, m, Default::default(), true, selection(v));
+    let make = |m: &PluginManager, v| {
+        create(
+            &db,
+            m,
+            Default::default(),
+            true,
+            selection(v),
+            Creation::Declaration,
+        )
+    };
     assert!(make(&mgr, "v2")
         .unwrap_err()
         .to_string()
@@ -147,7 +157,15 @@ fn stale_selection_rolls_back_and_scope_and_revocation_are_live() -> Result<()> 
 fn fork_deep_copies_state_and_purge_cascades() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let (db, mgr) = setup(dir.path())?;
-    let id = create(&db, &mgr, Default::default(), false, selection("v1"))?.id;
+    let id = create(
+        &db,
+        &mgr,
+        Default::default(),
+        false,
+        selection("v1"),
+        Creation::Declaration,
+    )?
+    .id;
     let source = scope(&id);
     source.set(db.conn(), "key", &json!(1))?;
     source.write_file(db.conn(), "memo", b"abc")?;
@@ -168,5 +186,157 @@ fn fork_deep_copies_state_and_purge_cascades() -> Result<()> {
     assert!(sessions::delete_session(&db, &child.summary.id)?);
     let residual:i64=db.conn().query_row("SELECT (SELECT count(*) FROM session_experts)+(SELECT count(*) FROM session_expert_kv)+(SELECT count(*) FROM session_expert_files)",[],|r|r.get(0))?;
     assert_eq!(residual, 0);
+    Ok(())
+}
+
+fn version(root: &Path, spec: Value) -> Result<()> {
+    let path = root.join("package/manifest.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    manifest["contributes"]["experts"][0]["versions"]["v1"] = spec;
+    fs::write(path, serde_json::to_vec(&manifest)?)?;
+    Ok(())
+}
+
+#[test]
+fn prompt_only_admission_is_fail_closed_and_atomic() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (db, mgr) = setup(dir.path())?;
+    let make = || {
+        create(
+            &db,
+            &mgr,
+            SessionCreateOptions {
+                project_path: Some(dir.path().to_string_lossy().into_owned()),
+                ..Default::default()
+            },
+            true,
+            selection("v1"),
+            Creation::Prompt,
+        )
+    };
+    for (field, value) in [
+        ("entry", json!("expert.mjs")),
+        ("baseModes", json!({})),
+        ("privateTools", json!([])),
+        ("privateMcpServers", json!([])),
+        ("roles", json!({})),
+        ("skills", json!([])),
+        ("subagents", json!({})),
+        ("checks", json!([])),
+        ("futureCapability", Value::Null),
+    ] {
+        let mut spec = json!({"prompt":"Review"});
+        spec[field] = value;
+        version(dir.path(), spec)?;
+        assert!(list(&db, &mgr, None)?.is_empty(), "{field}");
+        assert!(
+            make()
+                .unwrap_err()
+                .to_string()
+                .starts_with("EXPERT_UNAVAILABLE:"),
+            "{field}"
+        );
+    }
+    for spec in [
+        json!({}),
+        json!({"prompt":"  "}),
+        json!({"prompt":"x\0y"}),
+        json!({"prompt":"x".repeat(256*1024+1)}),
+    ] {
+        version(dir.path(), spec)?;
+        assert!(list(&db, &mgr, None)?.is_empty());
+        assert!(make().is_err());
+    }
+    assert!(db.list_projects()?.is_empty());
+    assert_eq!(
+        db.conn()
+            .query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get::<_, i64>(0))?,
+        0
+    );
+    version(dir.path(), json!({"prompt":"Review"}))?;
+    let id = make()?.id;
+    assert_eq!(for_turn(&db, &mgr, &id)?.unwrap().prompt, "Review");
+    version(dir.path(), json!({"prompt":"Review","checks":[]}))?;
+    assert!(for_turn(&db, &mgr, &id)
+        .unwrap_err()
+        .to_string()
+        .starts_with("EXPERT_UNAVAILABLE:"));
+    assert!(matches!(resolve(&db, &mgr, &id)?, Resolution::Exact { .. }));
+    sessions::delete_session(&db, &id)?;
+    assert!(for_turn(&db, &mgr, &id).is_err());
+    Ok(())
+}
+
+#[test]
+fn prompt_reads_are_bounded_live_and_package_local() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (db, mgr) = setup(dir.path())?;
+    let file = dir.path().join("package/check.md");
+    fs::write(&file, " Check changes.\n")?;
+    version(
+        dir.path(),
+        json!({"prompt":"Review.","promptFile":"check.md"}),
+    )?;
+    let id = create(
+        &db,
+        &mgr,
+        Default::default(),
+        true,
+        selection("v1"),
+        Creation::Prompt,
+    )?
+    .id;
+    assert_eq!(
+        for_turn(&db, &mgr, &id)?.unwrap().prompt,
+        "Review.\n\nCheck changes."
+    );
+    let unavailable = || -> Result<()> {
+        assert!(list(&db, &mgr, None)?.is_empty());
+        assert!(for_turn(&db, &mgr, &id)
+            .unwrap_err()
+            .to_string()
+            .starts_with("EXPERT_UNAVAILABLE:"));
+        Ok(())
+    };
+    for bytes in [vec![0xff], vec![0], vec![b'x'; 256 * 1024 + 1]] {
+        fs::write(&file, bytes)?;
+        unavailable()?;
+    }
+    fs::remove_file(&file)?;
+    unavailable()?;
+    let external = dir.path().join("outside.md");
+    fs::write(&external, "not part of plugin")?;
+    fs::hard_link(&external, &file)?;
+    unavailable()?;
+    #[cfg(unix)]
+    {
+        fs::remove_file(&file)?;
+        std::os::unix::fs::symlink(&external, &file)?;
+        unavailable()?;
+    }
+    for path in [
+        "../outside.md",
+        "..\\outside.md",
+        "C:/outside.md",
+        "check.md:stream",
+    ] {
+        version(dir.path(), json!({"promptFile":path}))?;
+        unavailable()?;
+    }
+    Ok(())
+}
+
+#[test]
+fn unbound_personal_assistants_run_without_expert_instructions() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (db, mgr) = setup(dir.path())?;
+    let id = sessions::create_session_with_options(&db, Default::default())?.id;
+    db.conn().execute(
+        "INSERT INTO assistant_session_identities(session_id,created_at) VALUES (?1,1)",
+        [&id],
+    )?;
+    assert!(for_turn(&db, &mgr, &id)?.is_none());
+    db.conn().execute("INSERT INTO session_experts(session_id,plugin_id,expert_id,bound_version) VALUES (?1,'demo.review','review','v1')", [&id])?;
+    assert!(for_turn(&db, &mgr, &id).is_err());
     Ok(())
 }

@@ -1005,6 +1005,22 @@ revocation, and a persisted restart.
 
 ---
 
+## Desktop expert selection and turn admission
+
+Run the desktop `expert-picker-browser`, `expert-session-ipc`,
+`session-experts-host` and `subagent-continuation` Node tests with the host
+binary configured below. Choose a local expert, verify its pinned identity,
+switch projects, and create a plain chat. Confirm stale lists do not win,
+prompt text stays off the picker IPC, and a forged prompt cannot override
+the host. Keep a retained version across restart; remove or revoke it and
+verify reads still work but resending is blocked before history changes.
+Check manual and background continuations reload the authorized prompt.
+Run `expert-plan-admission` for approval denial before claim, mismatched
+claims, and ordinary versus expert plans; `plugin-tool-invocations` ensures
+panel channels never dispatch desktop expert RPCs. Register a real assistant
+identity and verify both prompt and continue admit it without expert
+instructions. A forged binding on an assistant must remain rejected.
+
 ## Session expert declaration and persistence
 
 Build the host and JS packages. Set `ASTERDESK_PROFILE_TEST_HOST` to the

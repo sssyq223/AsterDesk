@@ -1,6 +1,6 @@
 //! Internal host calls only. No plugin/renderer passthrough or state RPC.
 use super::*;
-use crate::session_experts::{self, Binding};
+use crate::session_experts::{self, Binding, Creation};
 
 fn map_error(error: anyhow::Error) -> JsonRpcError {
     let message = error.to_string();
@@ -17,6 +17,7 @@ fn map_error(error: anyhow::Error) -> JsonRpcError {
 
 pub(super) fn create(
     st: &AppState,
+    method: &str,
     params: Value,
     options: sessions::SessionCreateOptions,
     default_title: bool,
@@ -34,14 +35,33 @@ pub(super) fn create(
     }
     let binding: Binding = serde_json::from_value(params["binding"].clone())
         .map_err(|_| rpc_err(1002, "Expected expert binding", "INVALID_PARAMS"))?;
-    session_experts::create(&st.db, &st.plugins, options, default_title, binding).map_err(map_error)
+    let kind = if method == "experts.createSession" {
+        Creation::Declaration
+    } else {
+        Creation::Prompt
+    };
+    session_experts::create(&st.db, &st.plugins, options, default_title, binding, kind)
+        .map_err(map_error)
 }
 
-pub(super) fn resolve(st: &AppState, params: Value) -> Result<Value, JsonRpcError> {
+pub(super) fn read(st: &AppState, method: &str, params: Value) -> Result<Value, JsonRpcError> {
+    if method == "experts.list" {
+        let project = match params.get("projectId") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(id)) => Some(id.as_str()),
+            _ => return Err(rpc_err(1002, "Invalid project id", "INVALID_PARAMS")),
+        };
+        let experts = session_experts::list(&st.db, &st.plugins, project).map_err(map_error)?;
+        return Ok(json!({"experts":experts}));
+    }
     let id = params["sessionId"]
         .as_str()
         .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
+    if method == "experts.forTurn" {
+        let expert = session_experts::for_turn(&st.db, &st.plugins, id).map_err(map_error)?;
+        return Ok(json!({"expert":expert}));
+    }
     let result = session_experts::resolve(&st.db, &st.plugins, id).map_err(map_error)?;
     Ok(json!(result))
 }

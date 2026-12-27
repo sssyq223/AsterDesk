@@ -46,10 +46,11 @@ impl<'a> Package<'a> {
 
     pub(super) fn check(&mut self, rel: &str, kind: Asset) -> Result<()> {
         self.validate(rel, kind)
+            .map(|_| ())
             .map_err(|e| anyhow!("PLUGIN_INVALID: expert {kind:?} resource: {e}"))
     }
 
-    fn validate(&mut self, rel: &str, kind: Asset) -> Result<()> {
+    fn validate(&mut self, rel: &str, kind: Asset) -> Result<Option<String>> {
         if rel.is_empty()
             || rel.trim() != rel
             || rel.chars().any(char::is_control)
@@ -86,7 +87,7 @@ impl<'a> Package<'a> {
             if !exists(&path) {
                 bail!("file missing from package");
             }
-            return Ok(());
+            return Ok(None);
         }
         let file = path.canonicalize().map_err(|_| anyhow!("file missing"))?;
         if !file.starts_with(&self.root) {
@@ -96,7 +97,7 @@ impl<'a> Package<'a> {
             bail!("resolved file extension mismatch");
         }
         if !self.checked.insert((file.clone(), kind)) {
-            return Ok(());
+            return Ok(None);
         }
         if self.checked.len() > MAX_PACKAGE_FILES {
             bail!("too many expert assets");
@@ -109,7 +110,7 @@ impl<'a> Package<'a> {
             if metadata.len() > MAX_PACKAGE_BYTES {
                 bail!("file exceeds package limit");
             }
-            return Ok(());
+            return Ok(None);
         }
         if metadata.len() > MAX_DOCUMENT_BYTES {
             bail!("file exceeds 256 KiB");
@@ -128,7 +129,10 @@ impl<'a> Package<'a> {
                 windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT,
             );
         }
-        let handle = options.open(file)?;
+        let handle = options.open(&file)?;
+        if kind == Asset::Prompt {
+            verify_prompt_handle(&handle, &file)?;
+        }
         if !handle.metadata()?.is_file() {
             bail!("expected a regular file");
         }
@@ -141,11 +145,87 @@ impl<'a> Package<'a> {
         }
         if kind == Asset::Avatar {
             validate_avatar(&ext, &bytes)?;
-        } else if bytes.contains(&0) || std::str::from_utf8(&bytes).is_err() {
-            bail!("expected UTF-8 text without NUL");
+        } else {
+            if bytes.contains(&0) {
+                bail!("expected UTF-8 text without NUL");
+            }
+            let text =
+                String::from_utf8(bytes).map_err(|_| anyhow!("expected UTF-8 text without NUL"))?;
+            return Ok(Some(text));
         }
-        Ok(())
+        Ok(None)
     }
+}
+
+impl crate::plugins::PluginManager {
+    /// Return the bytes checked on the bounded handle, never reopen an unchecked path.
+    pub(crate) fn expert_prompt(
+        root: &Path,
+        inline: Option<&str>,
+        rel: Option<&str>,
+    ) -> Result<String> {
+        let mut prompt = inline.unwrap_or_default().trim().to_owned();
+        if let Some(rel) = rel {
+            let text = Package::new(root, None)?
+                .validate(rel, Asset::Prompt)?
+                .ok_or_else(|| anyhow!("missing prompt file"))?;
+            if !prompt.is_empty() && !text.trim().is_empty() {
+                prompt.push_str("\n\n");
+            }
+            prompt.push_str(text.trim());
+        }
+        if prompt.is_empty() || prompt.contains('\0') || prompt.len() as u64 > MAX_DOCUMENT_BYTES {
+            bail!("invalid expert prompt");
+        }
+        Ok(prompt)
+    }
+}
+
+// A parent directory can be swapped between canonicalization and open. Reject
+// changed addresses and hard links before copying package text into a turn.
+#[cfg(unix)]
+fn verify_prompt_handle(handle: &fs::File, expected: &Path) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let opened = handle.metadata()?;
+    let current = expected.symlink_metadata()?;
+    if opened.nlink() != 1
+        || opened.dev() != current.dev()
+        || opened.ino() != current.ino()
+        || expected.canonicalize()? != expected
+    {
+        bail!("unsafe expert prompt file");
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn verify_prompt_handle(handle: &fs::File, expected: &Path) -> Result<()> {
+    use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, GetFinalPathNameByHandleW, BY_HANDLE_FILE_INFORMATION,
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_NAME_NORMALIZED, VOLUME_NAME_DOS,
+    };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    let expected: Vec<_> = expected.as_os_str().encode_wide().collect();
+    let mut name = vec![0u16; expected.len() + 1];
+    // SAFETY: the file owns a live handle, and both output buffers are valid.
+    unsafe {
+        if GetFileInformationByHandle(handle.as_raw_handle(), &mut info) == 0
+            || info.nNumberOfLinks != 1
+            || info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+            || GetFinalPathNameByHandleW(
+                handle.as_raw_handle(),
+                name.as_mut_ptr(),
+                name.len() as u32,
+                FILE_NAME_NORMALIZED | VOLUME_NAME_DOS,
+            ) as usize
+                != expected.len()
+            || name[..expected.len()] != expected
+        {
+            bail!("unsafe expert prompt file");
+        }
+    }
+    Ok(())
 }
 
 fn validate_avatar(ext: &str, bytes: &[u8]) -> Result<()> {
