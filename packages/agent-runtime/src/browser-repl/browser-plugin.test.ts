@@ -81,6 +81,8 @@ describe("bundled Browser tab selection tool", () => {
     const { tool, validate } = await fixture();
     expect(tool.planSafeActions).toEqual(expect.arrayContaining(["tabs", "selectTab", "navigate", "snapshot", "screenshot", "console"]));
     expect(() => validate({ action: "selectTab", tabId: " padded " })).toThrow();
+    expect(tool.description).toContain("entire task is a single step");
+    expect(tool.description).toContain("stay in BrowserREPL");
     expect(tool.description).toContain("start with tabs");
     expect(tool.description).toContain("title and URL");
     expect(tool.description).toContain("selectTab with its exact tabId");

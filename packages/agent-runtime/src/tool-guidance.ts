@@ -1,5 +1,11 @@
 import type { AgentBehaviorMode, CommandShellOption } from "@asterdesk/shared";
 
+export const browserBatchGuidance =
+  "Do not split an already multi-step workflow into single-action Browser calls or one REPL call per action. Stay in BrowserREPL across turns of the workflow. " +
+  "In one script, run all currently known UI steps, wait for a new result with await tab.wait({text:expectedText,timeoutMs:10000}), then inspect it. Use bounded helper loops for polling. " +
+  "Pause for a new decision, approval, ambiguity, error or execution limit. No setTimeout in QuickJS; never switch to Bash or fixed sleeps to wait for the page. " +
+  "Do not replay completed actions after an error; inspect current state first.";
+
 function shellScratchVariable(shell: CommandShellOption): string {
   switch (shell.dialect) {
     case "powershell": return "$env:PI_SCRATCH_DIR";
@@ -99,18 +105,27 @@ export function onDemandToolRoutingGuidance(deferredToolNames: ReadonlySet<strin
   const hasCua = [...deferredToolNames].some(name => /computer_use/i.test(name));
   const parts: string[] = [];
   if (hasBuiltinBrowser) {
-    const keepTarget = "For an already-open built-in browser page, first use Browser action=tabs, identify the intended available tab by title and URL, then action=selectTab with its exact tabId; ask the user if ambiguous. Once selected, keep that target: do not automatically navigate or reload the already-open page or silently select another tab if it becomes unavailable. " +
+    const hasRepl = deferredToolNames.has("BrowserREPL");
+    const selectTarget = hasRepl
+      ? "In BrowserREPL use tab.tabs() and tab.select(tabId); for standalone Browser use action=tabs and action=selectTab. "
+      : "First use Browser action=tabs, then action=selectTab with its exact tabId. ";
+    const keepTarget = "For an already-open built-in browser page, match the available tab by title and URL and select its exact tabId; ask the user if ambiguous. " +
+      selectTarget + "Once selected, keep that target: do not automatically navigate or reload the already-open page or silently select another tab if it becomes unavailable. " +
       (hasPlaywright
         ? "Do not switch to Playwright/Edge, external browsers or desktop automation for a built-in browser request."
         : "Do not switch to external browsers or desktop automation for a built-in browser request.");
-    parts.push(
-      hasPlaywright
-        ? "Web routing: prefer plugin_pi_browser_Browser first for web search, opening URLs, reading rendered pages, and ordinary web browsing instead of shell/curl web scraping. Use Playwright for project E2E or CI-reproducible tests, network interception, file downloads and complex hover/keyboard flows; do not use it as a fallback for a built-in browser request. " + keepTarget
-        : "Web routing: prefer plugin_pi_browser_Browser for web search, opening URLs, reading rendered pages, and ordinary web browsing instead of shell/curl web scraping. " + keepTarget,
-    );
-    if (deferredToolNames.has("BrowserREPL")) {
+    const route = hasRepl
+      ? "For multi-step browser tasks start in BrowserREPL, including tab selection. Prefer plugin_pi_browser_Browser for standalone single-step browsing"
+      : "prefer plugin_pi_browser_Browser" + (hasPlaywright ? " first" : "") + " for web search, opening URLs, reading rendered pages, and ordinary web browsing";
+    const playwright = hasPlaywright
+      ? "Use Playwright for project E2E or CI-reproducible tests, network interception, file downloads and complex hover/keyboard flows; do not use it as a fallback for a built-in browser request. "
+      : "";
+    parts.push("Web routing: " + route + " instead of shell/curl web scraping. " + playwright + keepTarget);
+    if (hasRepl) {
       parts.push(
-        "Browser workflow: for multi-step actions that depend on previous results, loops, retained tab/variables/functions, or coordinate mouse and a visible pointer, use ToolSearch to activate BrowserREPL and use tab.mouse for pointer gestures. Choose it proactively from the task; do not require the user to name a tool. Do not bypass the UI with evaluate, DOM mutations or app-internal JS hooks when a user-facing click, fill or mouse action is available; use evaluate only to inspect state that snapshot/console cannot show. Pack related steps, polling and state checks into one REPL call with helper loops rather than a chain of single-shot evaluate calls. Keep single-step search, open, read and screenshot on Browser. BrowserREPL uses the same host browser and permissions, not desktop automation. For an already-open page use tab.tabs(), match title/URL and tab.select(tabId); ask if ambiguous, then keep the selected target without automatic navigation, reload or external fallback.",
+        "Browser workflow: for any multi-step task, dependent actions, loops, retained tab/variables/functions, or coordinate mouse and a visible pointer, use ToolSearch to activate BrowserREPL and use tab.mouse for pointer gestures. Choose it proactively from the task; do not require the user to name a tool. Do not bypass the UI with evaluate, DOM mutations or app-internal JS hooks when a user-facing click, fill or mouse action is available; use evaluate only to inspect state that snapshot/console cannot show. " +
+        browserBatchGuidance +
+        " Use Browser for standalone single-step search, open, read or screenshot. BrowserREPL uses the same host browser and permissions, not desktop automation. Keep the selected target without automatic navigation, reload or external fallback.",
       );
     }
   } else if (hasPlaywright) {
