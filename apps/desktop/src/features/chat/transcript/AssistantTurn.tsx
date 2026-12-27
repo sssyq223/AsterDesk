@@ -41,6 +41,7 @@ import {
 import {
   collectDelegationStatuses,
   collectDelegationTimings,
+  isDelegationActivityItem,
 } from "../../../lib/subagent-topology";
 import {
   projectTurnProcess,
@@ -62,6 +63,7 @@ import {
   MessageMeta,
 } from "./shared";
 import { activityItemsEqual, hasRenderableActivity, ActivityGroup } from "./ActivityGroup";
+import { PendingWriteActivityRow } from "./WriteProgress";
 import { HostUiSlots } from "../HostUiSlots";
 import { MessageRow } from "./MessageRow";
 import { assistantTurnMenuItems } from "./menu-items";
@@ -611,11 +613,19 @@ export const AssistantTurn = memo(function AssistantTurn({
   const activePart = isActive
     ? [...process].reverse().find((part) => part.kind === "activity")
     : undefined;
-  const activeActivityVisible = Boolean(
-    activePart &&
-    hasRenderableActivity(activePart.items) &&
-    !(showThinking && activePart.items.every((item) => item.kind === "thinking")),
-  );
+  // A pending write only belongs inside an existing activity group when that
+  // group is actually the live tail of the turn (no prose after it). When
+  // assistant text follows an earlier tool batch, the upcoming write starts a
+  // new activity group below that text, so render its live row there instead.
+  const tailProcessPart = !responseStarted ? process.at(-1) : undefined;
+  const tailWriteActivityPart =
+    isActive &&
+    tailProcessPart?.kind === "activity" &&
+    hasRenderableActivity(tailProcessPart.items) &&
+    !tailProcessPart.items.some(isDelegationActivityItem) &&
+    !(showThinking && tailProcessPart.items.every((item) => item.kind === "thinking"))
+      ? tailProcessPart
+      : undefined;
 
   const renderPart = (part: AssistantTurnPart) =>
     part.kind === "compaction" ? (
@@ -630,6 +640,7 @@ export const AssistantTurn = memo(function AssistantTurn({
           items={part.items}
           endedAt={part.endedAt}
           isActive={part === activePart}
+          hostLiveWrite={part === tailWriteActivityPart}
           turnActive={isActive}
           responseStarted={responseStarted}
           turnDelegationStatuses={turnDelegationStatuses}
@@ -743,8 +754,7 @@ export const AssistantTurn = memo(function AssistantTurn({
               thinkingDisplayMode={thinkingDisplayMode} responseStarted={responseStarted} showThinking={showThinking}
               stepCountOverride={stableStepCount}
               showHeader={!isActive || !hideProcessHeader}
-              hasTaskProgressHistory={hasTaskProgressHistory} processPhase={processPhase}
-              liveWriteSessionId={activeActivityVisible ? undefined : decisionSessionId}>
+              hasTaskProgressHistory={hasTaskProgressHistory} processPhase={processPhase}>
               {(open) => <>{process.map((part, index) => {
                 const key = part.kind === "message"
                   ? part.message.id
@@ -787,11 +797,17 @@ export const AssistantTurn = memo(function AssistantTurn({
               </div></>}
             </TurnProcess>
             {responses.map(renderPart)}
+            {isActive && !tailWriteActivityPart ? (
+              <PendingWriteActivityRow sessionId={decisionSessionId} />
+            ) : null}
           </>
         ) : (
           <>
             <TaskProgressHistory parts={entry.parts} currentTaskId={currentProgressTaskId} />
             {projectThinkingVisibility(displayParts, showThinking).map(renderPart)}
+            {isActive && !tailWriteActivityPart ? (
+              <PendingWriteActivityRow sessionId={decisionSessionId} />
+            ) : null}
           </>
         )}
         {!assistant && !isActive && (metaMessage || complete || metaActions) ? (

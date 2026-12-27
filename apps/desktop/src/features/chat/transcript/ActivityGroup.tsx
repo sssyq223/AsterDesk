@@ -374,6 +374,8 @@ type ActivityGroupProps = {
   items: ActivityItem[];
   embedded?: boolean;
   isActive: boolean;
+  /** Whether this group is the trailing live slot that owns pending write progress. */
+  hostLiveWrite?: boolean;
   /** The containing assistant turn is still streaming. */
   turnActive?: boolean;
   /** The visible answer has started, so provider thinking is no longer live. */
@@ -410,6 +412,7 @@ function activityGroupPropsEqual(
   if (
     previous.embedded !== next.embedded ||
     previous.isActive !== next.isActive ||
+    previous.hostLiveWrite !== next.hostLiveWrite ||
     previous.turnActive !== next.turnActive ||
     previous.responseStarted !== next.responseStarted ||
     previous.endedAt !== next.endedAt ||
@@ -439,6 +442,7 @@ export const ActivityGroup = memo(function ActivityGroup({
   embedded = false,
   runtimeActivity,
   isActive,
+  hostLiveWrite = isActive,
   turnActive = isActive,
   responseStarted = false,
   endedAt,
@@ -589,9 +593,10 @@ export const ActivityGroup = memo(function ActivityGroup({
   const detailSessionId = useAppStore((state) =>
     paneSessionId === null ? state.activeSessionId : paneSessionId,
   );
-  // Only the active tool group of the running turn owns the live write ticker.
+  // Only the trailing live tool group owns the live write ticker; settled groups
+  // above newer assistant prose keep their own completed summary.
   const liveWriteSessionId =
-    isActive && turnActive && !hasSubagentTopology ? detailSessionId : undefined;
+    hostLiveWrite && turnActive && !hasSubagentTopology ? detailSessionId : undefined;
   const pendingWrite = usePendingWrite(liveWriteSessionId);
   const runningWrite = liveWriteSessionId
     ? runningTools.find((item) => isRunningWriteMessage(item.message))

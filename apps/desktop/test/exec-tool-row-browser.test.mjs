@@ -27,6 +27,7 @@ import {createInstance} from ${modulePath(require.resolve("i18next"))};
 import {I18nextProvider} from ${modulePath(require.resolve("react-i18next"))};
 import {ToolRow} from ${modulePath(join(root, "src/features/chat/transcript/ToolRow.tsx"))};
 import {ActivityGroup} from ${modulePath(join(root, "src/features/chat/transcript/ActivityGroup.tsx"))};
+import {PendingWriteActivityRow} from ${modulePath(join(root, "src/features/chat/transcript/WriteProgress.tsx"))};
 import {TurnProcessLabel} from ${modulePath(join(root, "src/features/chat/transcript/TurnProcess.tsx"))};
 import {PermissionCard} from ${modulePath(join(root, "src/components/PermissionCard.tsx"))};
 import {renderInteractions} from ${modulePath(join(root, "../../packages/remote-web/browser/transcript.tsx"))};
@@ -122,6 +123,13 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
  const fallbackCount = () => row().querySelector('.write-progress-total');
  check(fallbackLabel()?.textContent.includes('out.py') && fallbackCount()?.textContent.startsWith('已生成') && digits() === '12', 'turn summary row hosts progress when no activity group exists');
  check(row().querySelectorAll('.write-progress-total').length === 1 && !row().querySelector('.tool-row'), 'no standalone pending write row is added to the transcript');
+ renderTree(<>
+   <ActivityGroup embedded items={[priorItem]} isActive={true} hostLiveWrite={false} turnActive={true} responseStarted={true}/>
+   <div className="prose-after-tool">我会另建 demo.html</div>
+   <PendingWriteActivityRow sessionId="fixture"/>
+ </>);
+ const groupsAfterProse = row().querySelectorAll('.tool-activity-group');
+ check(groupsAfterProse.length === 2 && !groupsAfterProse[0].querySelector('.write-progress-total') && groupsAfterProse[1].classList.contains('pending-write-activity') && groupsAfterProse[1].textContent.includes('out.py') && digits(groupsAfterProse[1]) === '12', 'pending write after prose renders at the tail instead of hijacking an earlier tool group');
  renderTree(null);
  renderRow(base); await tick();
  check(header().getAttribute('aria-expanded') === 'false', 'script starts collapsed');
@@ -243,7 +251,7 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
     assert.ok(raw, "browser fixture did not complete");
     const result = JSON.parse(raw.replaceAll("&quot;", '"').replaceAll("&amp;", "&").replaceAll("&gt;", ">").replaceAll("&lt;", "<"));
     assert.equal(result.error, undefined, JSON.stringify(result));
-    assert.equal(result.checks.length, 59);
+    assert.equal(result.checks.length, 60);
   } finally {
     rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   }

@@ -55,6 +55,16 @@
 
 .tool-row.open .tool-row-head .tool-row-head-copy { display: inline-flex; }
 
+.tool-activity-group.pending-write-activity {
+  margin-block: 0;
+}
+
+.thread-content .tool-activity-group.pending-write-activity > .tool-activity-header {
+  height: var(--chat-transcript-line-height);
+  min-height: var(--chat-transcript-line-height);
+  padding-block: 0;
+}
+
 .write-progress-total,
 .tool-row-header .write-progress-total {
   display: inline-flex;

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import type { UiMessage } from "@asterdesk/shared";
 import { useAppStore } from "../../../stores/app-store";
 import { fileNameOf } from "../../../lib/file-kind";
+import { ToolActionIcon } from "./shared";
 
 /** Rows in each digit strip, so a wrap-around can roll forward and snap back. */
 const STRIP_ROWS = 20;
@@ -227,3 +228,30 @@ export function LiveWriteStatus({
     </>
   );
 }
+
+/**
+ * Tail-slot activity row used when a pending write follows assistant prose (or
+ * starts before any tail tool group exists), so earlier settled tool groups
+ * above the prose are never overwritten.
+ */
+export const PendingWriteActivityRow = memo(function PendingWriteActivityRow({
+  sessionId,
+}: {
+  sessionId: string | null | undefined;
+}) {
+  const pendingWrite = usePendingWrite(sessionId);
+  const preview = useWritePreview(sessionId, pendingWrite?.toolCallId);
+  if (!sessionId || !pendingWrite || !preview) return null;
+  const path = preview.path ?? writeToolPath(pendingWrite.toolArgs);
+  return (
+    <div className="tool-activity-group active is-tool-running pending-write-activity">
+      <div className="tool-activity-header" role="status">
+        <span className="tool-activity-icon" aria-hidden>
+          <ToolActionIcon tool={pendingWrite} />
+        </span>
+        <LiveWriteLabel path={path} toolName={pendingWrite.toolName} />
+        <WriteProgressLines lines={preview.lines} />
+      </div>
+    </div>
+  );
+});
