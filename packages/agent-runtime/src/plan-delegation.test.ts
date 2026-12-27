@@ -1,3 +1,4 @@
+import { getCurrentTools, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Agent, AgentTool } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
@@ -45,7 +46,7 @@ function fixtureTransport(contents: AssistantMessage["content"][]) {
     return {
       ...result,
       streamFn: (model, context) => {
-        requests.push({ tools: context.tools?.map((tool) => tool.name) ?? [], descriptions: context.tools?.map((tool) => tool.description) ?? [], prompt: context.systemPrompt ?? "", messages: context.messages });
+        requests.push({ tools: getCurrentTools(context.messages)?.map((tool) => tool.name) ?? [], descriptions: getCurrentTools(context.messages)?.map((tool) => tool.description) ?? [], prompt: getCurrentSystemPrompt(context.messages) ?? "", messages: context.messages });
         const content = contents[index++] ?? [{ type: "text", text: "Research complete." }];
         const message: AssistantMessage = {
           role: "assistant", api: model.api, provider: model.provider, model: model.id,

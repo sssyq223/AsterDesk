@@ -1,5 +1,9 @@
+import { getCurrentTools, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
+import { toolArguments } from "./agent-messages.js";
+import { replacePrompt } from "./agent-transcript.js";
 import { describe, expect, it, vi } from "vitest";
-import type { Agent, AgentTool, MessageEntry } from "@earendil-works/pi-agent-core";
+import type { Agent, AgentTool } from "@earendil-works/pi-agent-core";
+import type { MessageEntry } from "./pi-runtime-types.js";
 import { createAssistantMessageEventStream, type AssistantMessage, type Context } from "@earendil-works/pi-ai";
 import { latestTaskProgress, parseTaskProgressSnapshot, type AgentEventEnvelope, type ContextCompactionRecord, type TaskProgressSnapshot, type UiMessage } from "@asterdesk/shared";
 import { DesktopAgentRuntime, type RuntimeProviderConfig } from "./runtime.js";
@@ -17,7 +21,7 @@ const working = [{ id: "inspect", label: "Inspect", status: "completed" }, { id:
 const completed = working.map(step => ({ ...step, status: "completed" }));
 const text = (value = "Saved the current work."): AssistantMessage["content"] => [{ type: "text", text: value }];
 const call = (id: string, args: Record<string, unknown>): AssistantMessage["content"] =>
-  [{ type: "toolCall", id, name: "UpdateProgress", arguments: args }];
+  [{ type: "toolCall", id, name: "UpdateProgress", arguments: toolArguments(args) }];
 
 function setup(options: Partial<ConstructorParameters<typeof DesktopAgentRuntime>[0]> = {}) {
   const host = { call: vi.fn(async (_method: string, _params?: unknown) => ({ ok: true })) };
@@ -35,7 +39,7 @@ function transport(agent: Agent, response: (context: Context, index: number) => 
   const requests: Context[] = [];
   agent.streamFunction = (model, context) => {
     const index = requests.length;
-    requests.push({ ...context, messages: [...context.messages], tools: context.tools ? [...context.tools] : undefined });
+    requests.push({ ...context, messages: [...context.messages], tools: getCurrentTools(context.messages), systemPrompt: getCurrentSystemPrompt(context.messages) });
     const content = response(context, index);
     const stopReason = content.some(part => part.type === "toolCall") ? "toolUse" : "stop";
     const message: AssistantMessage = {
@@ -264,7 +268,7 @@ describe("runtime-owned task progress", () => {
       const saved = snapshot(requests[1]);
       expect(agent.state.systemPrompt).toContain(saved.taskId);
       const transient = agent.state.systemPrompt + "\nTransient recovery instruction.";
-      agent.state.systemPrompt = transient;
+      replacePrompt(agent.state, transient);
       await runtime.compactManually();
       expect(host.call.mock.calls.some(([method]) => method === "session.appendCompaction")).toBe(true);
       expect(agent.state.systemPrompt).toContain(saved.taskId);

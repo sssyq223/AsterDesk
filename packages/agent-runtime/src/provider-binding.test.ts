@@ -1,3 +1,4 @@
+import { normalizeContext } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import type { ModelAuth } from "@earendil-works/pi-ai";
 import { convertMessages } from "@earendil-works/pi-ai/api/openai-completions";
@@ -130,7 +131,7 @@ describe("buildProviderModel OpenAI-compatible role compatibility", () => {
     expect(model.compat).toMatchObject({ supportsDeveloperRole: false });
     const messages = convertMessages(
       model,
-      { systemPrompt: "Follow the workspace rules.", messages: [] },
+      normalizeContext({ systemPrompt: "Follow the workspace rules.", messages: [] }),
       { supportsDeveloperRole: model.compat.supportsDeveloperRole } as any,
     );
 
@@ -152,7 +153,7 @@ describe("buildProviderModel OpenAI-compatible role compatibility", () => {
     expect(model.compat).toMatchObject({ supportsDeveloperRole: true });
     const messages = convertMessages(
       model,
-      { systemPrompt: "Use the provider's developer role.", messages: [] },
+      normalizeContext({ systemPrompt: "Use the provider's developer role.", messages: [] }),
       { supportsDeveloperRole: model.compat.supportsDeveloperRole } as any,
     );
 
@@ -212,7 +213,7 @@ describe("buildProviderModel OpenAI-compatible role compatibility", () => {
     // The SiliconFlow model itself sets requiresNonEmptyReasoningReplay (above).
     const messages = convertMessages(
       model,
-      {
+      normalizeContext({
         systemPrompt: "Follow the workspace rules.",
         messages: [
           { role: "user", content: "hello", timestamp: Date.now() },
@@ -234,7 +235,7 @@ describe("buildProviderModel OpenAI-compatible role compatibility", () => {
             timestamp: Date.now(),
           },
         ],
-      },
+      }),
       {
         supportsDeveloperRole: false,
         requiresReasoningContentOnAssistantMessages: true,
@@ -332,7 +333,7 @@ describe("buildProviderModel OpenAI-compatible role compatibility", () => {
 
     const messages = convertMessages(
       model,
-      {
+      normalizeContext({
         systemPrompt: "Read the image.",
         messages: [
           {
@@ -344,7 +345,7 @@ describe("buildProviderModel OpenAI-compatible role compatibility", () => {
             timestamp: Date.now(),
           },
         ],
-      },
+      }),
       { supportsDeveloperRole: false } as any,
     );
 
@@ -716,4 +717,39 @@ describe("GitHub Copilot transport identity", () => {
     expect(request?.headers.get("X-Initiator")).toBe("user");
     expect(request?.headers.get("Openai-Intent")).toBe("conversation-edits");
   });
+});
+
+it("sends a live-only ChatGPT ID through the Codex adapter without a static catalog entry", async () => {
+  const payload = { "https://api.openai.com/auth": { chatgpt_account_id: "alpha" } };
+  const provider: RuntimeProviderConfig = {
+    ...keyedProvider, vendorKey: "openai-codex", modelId: "live-alpha",
+    baseUrl: "https://chatgpt.com/backend-api", apiStyle: "openai_codex_responses",
+    apiKey: "fixture." + Buffer.from(JSON.stringify(payload)).toString("base64url") + ".fixture",
+  };
+  const model = buildProviderModel(provider);
+  const requests: unknown[] = [];
+  const response = await createProviderModels(provider, model).completeSimple(model, {
+    messages: [{ role: "user", content: "Hello", timestamp: 1 }],
+  }, {
+    transport: "sse",
+    fetch: async (url, init) => {
+      const body = init?.body instanceof Uint8Array
+        ? (await import("node:zlib")).zstdDecompressSync(init.body).toString() : String(init?.body);
+      requests.push({ url: String(url), body: JSON.parse(body),
+        account: new Headers(init?.headers).get("chatgpt-account-id") });
+      const events = [
+        { type: "response.created", response: { id: "r1", model: "live-alpha" } },
+        { type: "response.output_item.added", item: { id: "m1", type: "message", role: "assistant", content: [] } },
+        { type: "response.content_part.added", part: { type: "output_text", text: "" } },
+        { type: "response.output_text.delta", delta: "Hello" },
+        { type: "response.output_item.done", item: { id: "m1", type: "message", role: "assistant", content: [{ type: "output_text", text: "Hello" }] } },
+        { type: "response.completed", response: { id: "r1", model: "live-alpha", status: "completed", usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
+      ];
+      return new Response(events.map(event => "data: " + JSON.stringify(event) + "\n\n").join(""),
+        { headers: { "Content-Type": "text/event-stream" } });
+    },
+  });
+  expect(requests, response.errorMessage).toMatchObject([{ url: "https://chatgpt.com/backend-api/codex/responses", account: "alpha", body: { model: "live-alpha" } }]);
+  expect(response.stopReason).toBe("stop");
+  expect(response.content).toMatchObject([{ type: "text", text: "Hello" }]);
 });

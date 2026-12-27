@@ -1,3 +1,4 @@
+import { getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -49,6 +50,37 @@ function fixture(options: { newline?: boolean } = {}) {
 }
 
 describe("NativePiSessionService", () => {
+
+  it("reopens the Pi 0.85.1 AgentSession output and only appends to its active branch", async () => {
+    const f = fixture();
+    const source = readFileSync(new URL("../test/fixtures/pi-0.85.1/native.jsonl", import.meta.url), "utf8");
+    const before = source.replace('"PROJECT_ROOT"', () => JSON.stringify(f.project));
+    writeFileSync(f.file, before);
+    const service = new NativePiSessionService({ agentDir: f.agentDir, sessionRoot: f.sessionRoot });
+    try {
+      const [summary] = await service.list();
+      const prior = ["hello", "active branch", "desktop prompt", "fixture response"];
+      expect(service.detail(summary.id)?.messages.map((m) => m.content)).toEqual(prior);
+      expect(readFileSync(f.file, "utf8")).toBe(before);
+      const lease = acquireNativePiSessionLease(f.file);
+      try {
+        const manager = SessionManager.open(f.file);
+        guardNativePiSessionManager(manager, lease);
+        manager.appendMessage({ role: "user", content: "resume", timestamp: 1798305741000 });
+      } finally {
+        lease.release();
+      }
+      const after = readFileSync(f.file, "utf8");
+      expect(after.startsWith(before)).toBe(true);
+      expect(JSON.parse(after.slice(before.length))).toMatchObject({ parentId: "d3140f2f" });
+      await service.list();
+      expect(service.detail(summary.id)?.messages.map((m) => m.content)).toEqual([...prior, "resume"]);
+      expect(readFileSync(f.file, "utf8")).toBe(after);
+    } finally {
+      service.disposeAll();
+    }
+  });
+
   it("lists and projects a native v3 tree without changing its bytes", async () => {
     const f = fixture();
     const service = new NativePiSessionService({ agentDir: f.agentDir, sessionRoot: f.sessionRoot });
@@ -109,6 +141,28 @@ describe("NativePiSessionService", () => {
     expect(sessions[0].readOnlyReason).toBe("missing-trailing-newline");
     expect(sessions[0].capabilities?.canPrompt).toBe(false);
     expect(readFileSync(f.file, "utf8")).toBe(f.text);
+  });
+
+  it("tracks usage and context edits under the same append lease and rejects foreign changes", () => {
+    const f = fixture();
+    const manager = SessionManager.open(f.file);
+    const lease = acquireNativePiSessionLease(f.file);
+    try {
+      guardNativePiSessionManager(manager, lease);
+      const usage = manager.appendUsage("retry", "test-provider", "test-model", response().usage);
+      expect(manager.getLeafId()).toBe(usage.id);
+      manager.appendContextEdit("branch", null);
+      lease.assertUnchanged();
+      const owned = readFileSync(f.file, "utf8");
+      expect(owned.startsWith(f.text)).toBe(true);
+      const foreign = owned + JSON.stringify({ type: "custom", id: "foreign", parentId: manager.getLeafId() }) + "\n";
+      writeFileSync(f.file, foreign);
+      expect(() => manager.appendContextEdit("u1", null)).toThrow(/changed/i);
+      expect(() => manager.appendUsage("retry", "test-provider", "test-model", response().usage)).toThrow(/changed/i);
+      expect(readFileSync(f.file, "utf8")).toBe(foreign);
+    } finally {
+      lease.release();
+    }
   });
 
   it("appends through SessionManager and refuses a stale concurrent writer", () => {
@@ -257,7 +311,7 @@ describe("native continuation review regressions", () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     vi.spyOn(ModelRuntime.prototype, "streamSimple").mockImplementation((_model, context) => {
-      requestTools.push(context.tools ?? []);
+      requestTools.push(getCurrentTools(context.messages));
       calls++;
       if (calls === 1) return fauxStream(response("error"));
       const stream = createAssistantMessageEventStream();
@@ -327,7 +381,7 @@ describe("native continuation review regressions", () => {
     }`);
     const requests: { systemPrompt?: string; tools: unknown[]; messages: unknown }[] = [];
     vi.spyOn(ModelRuntime.prototype, "streamSimple").mockImplementation((_model, context) => {
-      requests.push({ systemPrompt: context.systemPrompt, tools: context.tools ?? [], messages: context.messages });
+      requests.push({ systemPrompt: getCurrentSystemPrompt(context.messages), tools: getCurrentTools(context.messages), messages: context.messages });
       return fauxStream();
     });
     const service = new NativePiSessionService(f);
@@ -523,8 +577,8 @@ describe("native fork children", () => {
       expect(after.match(/fixture reply/g)).toHaveLength(1);
       const reopened = SessionManager.open(childPath);
       const branch = reopened.getBranch().filter((entry) => entry.type === "message");
-      expect(branch.map((entry) => entry.message.role)).toEqual(["user", "user", "assistant"]);
-      expect(new Set(branch.map((entry) => entry.id)).size).toBe(3);
+      expect(branch.map((entry) => entry.message.role)).toEqual(["user", "system", "user", "assistant"]);
+      expect(new Set(branch.map((entry) => entry.id)).size).toBe(4);
       expect(reopened.getSessionId()).toBe(childId);
       expect(readFileSync(f.file, "utf8")).toBe(parentBytes);
     } finally { service.disposeAll(); }
@@ -1063,7 +1117,7 @@ describe("independent native ownership, identity and tool regressions", () => {
   it("sends zero native tools to the model", async () => {
     const f = await configuredFixture();
     const requests: unknown[] = [];
-    vi.spyOn(ModelRuntime.prototype, "streamSimple").mockImplementation((_model, context) => { requests.push(context.tools ?? []); return fauxStream(); });
+    vi.spyOn(ModelRuntime.prototype, "streamSimple").mockImplementation((_model, context) => { requests.push(getCurrentTools(context.messages)); return fauxStream(); });
     const service = new NativePiSessionService(f);
     try {
       const [summary] = await service.list();

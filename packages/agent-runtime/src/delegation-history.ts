@@ -21,7 +21,8 @@
  * and api/replay details depend on the binding.
  */
 
-import type { AgentMessage, MessageEntry } from "@earendil-works/pi-agent-core";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { MessageEntry } from "./pi-runtime-types.js";
 import { delegateEntry, delegateEntryId, newerDelegateContext, parseDelegateContext, type DelegateContext } from "./delegate-context.js";
 import type {
   AssistantMessage,
@@ -37,7 +38,7 @@ import {
   normalizeSubagentName,
   type UiMessage,
 } from "@asterdesk/shared";
-import { isRecord, timestampMs, usageToPi } from "./agent-messages.js";
+import { toolArguments, toJsonValue, isRecord, timestampMs, usageToPi } from "./agent-messages.js";
 import { restoreAssistantProviderReplay } from "./assistant-provider-replay.js";
 import { repairToolCallHistory } from "./tool-call-history.js";
 import {
@@ -302,7 +303,7 @@ export function chainRowsToMessages(
         type: "toolCall",
         id: row.toolCallId,
         name: row.toolName,
-        arguments: isRecord(row.toolArgs) ? row.toolArgs : {},
+        arguments: toolArguments(row.toolArgs),
       });
       toolCarrier.stopReason = "toolUse";
       const result = toolResultFromUi(row, timestamp);
@@ -386,7 +387,7 @@ function toolResultFromUi(m: UiMessage, timestamp: number): ToolResultMessage {
           : MISSING_TOOL_RESULT_PLACEHOLDER,
     });
   }
-  const details = isRecord(raw) ? raw.details : undefined;
+  const details = isRecord(raw) ? toJsonValue(raw.details) : undefined;
   return {
     role: "toolResult",
     toolCallId: m.toolCallId ?? "",

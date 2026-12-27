@@ -1,10 +1,9 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { convertToLlm, estimateTokens } from "@earendil-works/pi-agent-core";
-import type {
-  AgentMessage,
-  CompactionEntry,
-  MessageEntry,
-} from "@earendil-works/pi-agent-core";
+import { convertToLlm } from "./pi-runtime-messages.js";
+import { estimateTokens } from "./pi-runtime-estimates.js";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { CompactionEntry, MessageEntry } from "./pi-runtime-types.js";
 import {
   buildSessionContext,
   retainedUserHistoryToMessages,
@@ -265,6 +264,23 @@ describe("retainedUserHistoryToMessages", () => {
 });
 
 describe("buildSessionContext", () => {
+
+  it("restores a frozen Pi 0.85.1 retained window and archived image without duplicating the goal", () => {
+    const raw = readFileSync(new URL("../test/fixtures/pi-0.85.1/checkpoint.json", import.meta.url), "utf8");
+    const checkpoint: CompactionEntry = JSON.parse(raw);
+    const messages = buildSessionContext([checkpoint]).messages;
+    expect(messages.map((m) => m.role)).toEqual(["compactionSummary", "custom", "user", "assistant", "toolResult"]);
+    expect(messages[1]).toMatchObject({
+      content: expect.arrayContaining([{ type: "image", mimeType: "image/png", data: "AAEC/w==" }]),
+    });
+    const expected: CompactionEntry = JSON.parse(raw);
+    const retained = expected.retainedTail[1];
+    if (retained.role !== "assistant") throw new Error("Expected retained assistant");
+    const { usage: _usage, ...withoutUsage } = retained;
+    expect(messages.slice(2)).toEqual([expected.retainedTail[0], withoutUsage, expected.retainedTail[2]]);
+    expect(checkpoint).toEqual(JSON.parse(raw));
+  });
+
   it("passes message entries through and drops failed assistants", () => {
     const messages = buildSessionContext([
       user("u1", "hello", 0),

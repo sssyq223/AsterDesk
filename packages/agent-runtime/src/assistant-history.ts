@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
-import { Type, type Context } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
+import { type Context } from "@earendil-works/pi-ai";
 import { isRecord } from "./agent-messages.js";
 import type { RuntimeHost } from "./host-client.js";
 

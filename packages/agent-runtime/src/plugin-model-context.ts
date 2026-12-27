@@ -1,4 +1,4 @@
-import { estimateTokens } from "@earendil-works/pi-agent-core";
+import { estimateTokens } from "./pi-runtime-estimates.js";
 import type { Api, Context, Model, UserMessage } from "@earendil-works/pi-ai";
 import type { RuntimeHost } from "./host-client.js";
 

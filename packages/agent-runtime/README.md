@@ -3,6 +3,21 @@
 Node sidecar and agent execution. Host operations remain owned by Rust
 host-core and cross the existing `host.proxy` / `tools.execute` boundary.
 
+## Pi 1.10 kernel
+
+The agent loop receives system instructions and tool declarations in a
+leading system message. Runtime history and cached request lineage exclude
+that generated prefix. The provider request keeps it. The runtime owns the
+entry projection, compaction planning and summary rendering removed from
+the public agent-core API. Window selection retains the 0.85.1 heuristic.
+
+The local message, compaction and template modules adapt PI-Desktop
+agent-runtime at c727cbef3e075de65ab85aabdc3d0e6610fe43d4. The AsterDesk
+patches preserve search events, tool activation, provider replay, token
+retries, service tier forwarding and the GPT-6.1 Sol fallback window.
+Run the [frozen fixture suite](test/fixtures/pi-0.85.1/README.md) on each
+kernel update. Do not regenerate old fixtures with the candidate SDK.
+
 ## Read-only exec
 
 `exec` accepts `{ code: string }`, an async JavaScript function body in a
@@ -208,3 +223,40 @@ Main resolves session intent and model permission before passing `fastMode`.
 Only supported main-session streams request the priority tier. Reused runtimes
 update it with `setFastMode`; extension model changes clear it. Compaction,
 delegates and one-shot requests keep their default tier.
+
+## Native Pi rollback preflight
+
+Stop writers and use an isolated copy of the native Pi sessions directory.
+From the repository root, run the read-only check against that copy.
+
+    node packages/agent-runtime/scripts/check-native-rollback.mjs <snapshot-directory>
+
+Exit 2 blocks rollback because Pi 0.85.1 ignores context edits and may send
+omitted or superseded content to the provider. Exit 1 blocks rollback when
+the snapshot cannot be checked. Exit 0 only rules out recorded context edits.
+It does not establish compatibility of the rest of the profile. This check
+is manual and does not intercept launches of older binaries.
+
+Keep affected files with the newer reader. For a rollback use a separate
+pre-upgrade snapshot, retain the current profile and reconcile later turns
+before switching. Never remove edit rows to make the check pass.
+
+To reproduce the compatibility boundary without using any profile, supply
+the installed baseline checkout's agent-runtime package directory.
+
+    node packages/agent-runtime/scripts/verify-native-downgrade.mjs <old-checkout>/packages/agent-runtime
+
+### Export one edited branch for rollback
+
+With writers stopped, use a trusted 0.85.1 installation and an offline
+snapshot. Choose a fresh output path outside both live session directories.
+
+    node packages/agent-runtime/scripts/export-native-rollback.mjs <old-checkout>/packages/agent-runtime <snapshot.jsonl> <new.jsonl>
+
+This writes only the active branch and materializes its latest context edits.
+Inert entries preserve branch and checkpoint references. The exporter checks
+non-system replay against the earlier SDK before writing. It rejects existing
+destinations. Discard partial output on failure. Preserve the complete source
+for other branches. This is a compatibility copy, not a redaction utility.
+Test it in a separate old profile before switching and never load both copies
+in one profile because they share a session ID.

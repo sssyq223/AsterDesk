@@ -1,5 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { isRecord } from "./agent-messages.js";
 
 export const SUBAGENT_SEND_TOOL_NAME = "TaskSend";

@@ -1,3 +1,4 @@
+import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Agent, AgentTool } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type AssistantMessage, type Context, type Models } from "@earendil-works/pi-ai";
@@ -80,7 +81,7 @@ describe("delegate instruction visibility through the real Task loop", () => {
     });
     const internal = runtime as unknown as { toolCatalog: Map<string, AgentTool> };
     transport.stream = (_model, context) => {
-      contexts.push({ systemPrompt: context.systemPrompt, messages: structuredClone(context.messages) });
+      contexts.push({ systemPrompt: getCurrentSystemPrompt(context.messages), messages: structuredClone(context.messages) });
       return contexts.length <= 2 || contexts.length === 4
         ? response([{ type: "toolCall", id: `delegate-write-${contexts.length}`, name: "Write", arguments: args }], "toolUse")
         : response([{ type: "text", text: "Applied the authorized edit after reviewing its rules." }], "stop");
@@ -145,13 +146,13 @@ describe("delegate instruction visibility through the real Task loop", () => {
       return stream;
     };
     transport.stream = (_model, context) => {
-      childContexts.push({ systemPrompt: context.systemPrompt, messages: structuredClone(context.messages) });
+      childContexts.push({ systemPrompt: getCurrentSystemPrompt(context.messages), messages: structuredClone(context.messages) });
       if (childContexts.length === 1) return delayed(childMayStart, [{ type: "toolCall", id: "child-review", name: "Write", arguments: args }]);
       if (childContexts.length === 2) return response([{ type: "toolCall", id: "call_0", name: "Read", arguments: { path: "/external/R/hold.ts" } }], "toolUse");
       return response([{ type: "text", text: "Child completed its read." }], "stop");
     };
     internal.models.streamSimple = (_model, context) => {
-      parentContexts.push({ systemPrompt: context.systemPrompt, messages: structuredClone(context.messages) });
+      parentContexts.push({ systemPrompt: getCurrentSystemPrompt(context.messages), messages: structuredClone(context.messages) });
       if (parentContexts.length === 1) return response([{ type: "toolCall", id: "start-child", name: "Task", arguments: { agent: "fixer", task: "Inspect the authorized source." } }], "toolUse");
       if (parentContexts.length === 2) { allowChild(); return delayed(childHeld, [{ type: "toolCall", id: "call_0", name: "Write", arguments: args }]); }
       release();
@@ -199,12 +200,12 @@ describe("delegate instruction visibility through the real Task loop", () => {
     const internal = runtime as unknown as { toolCatalog: Map<string, AgentTool>; models: { streamSimple: NonNullable<Agent["streamFunction"]> } };
     installPayloadTransport(internal.models);
     transport.stream = (_model, context) => {
-      contexts.push({ systemPrompt: context.systemPrompt, messages: structuredClone(context.messages) });
+      contexts.push({ systemPrompt: getCurrentSystemPrompt(context.messages), messages: structuredClone(context.messages) });
       if (contexts.length === 1) return response([{ type: "toolCall", id: "child-read", name: "Read", arguments: { path: "/child/repo/file.ts" } }], "toolUse");
       if (contexts.length <= 3) return response([{ type: "toolCall", id: "child-shell-" + contexts.length, name: "Bash", arguments: { command: "echo authorized" } }], "toolUse");
       return response([{ type: "text", text: "Inspection finished." }], "stop");
     };
-    internal.models.streamSimple = (_model, context) => { parentContexts.push({ systemPrompt: context.systemPrompt, messages: structuredClone(context.messages) }); return response([{ type: "text", text: "Parent continued." }], "stop"); };
+    internal.models.streamSimple = (_model, context) => { parentContexts.push({ systemPrompt: getCurrentSystemPrompt(context.messages), messages: structuredClone(context.messages) }); return response([{ type: "text", text: "Parent continued." }], "stop"); };
     try {
       await internal.toolCatalog.get("Task")!.execute("scope-task", { agent: "fixer", task: "Inspect the child repository." });
       await internal.toolCatalog.get("TaskWait")!.execute("scope-wait", {});

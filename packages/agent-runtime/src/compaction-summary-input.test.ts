@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
-import {
-  convertToLlm,
-  estimateTokens,
-  serializeConversation,
-  type AgentMessage,
-} from "@earendil-works/pi-agent-core";
+import { convertToLlm, serializeConversation } from "./pi-runtime-messages.js";
+import { estimateTokens } from "./pi-runtime-estimates.js";
+import { type AgentMessage } from "@earendil-works/pi-agent-core";
 import {
   addSummaryUsage,
   compactionSummaryInputLimit,

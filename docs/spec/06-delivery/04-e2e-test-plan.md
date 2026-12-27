@@ -6221,8 +6221,8 @@ Remote/native sessions and subframes must not trigger provider reads.
   provider-discovered or explicitly configured ID absent from models.dev remains
   runnable with the generic text-only, non-reasoning shape; pi-ai supplies only
   the selected wire adapter, OAuth flow, and account model availability. A
-  ChatGPT Plus/Pro or GitHub Copilot account lists `gpt-6-astra` from the
-  pinned pi-ai 0.85.1 catalog; models.dev then supplies its published metadata.
+  ChatGPT account lists its live IDs or falls back to cached and bundled IDs.
+  Copilot retains its provider filtering. models.dev supplies published metadata.
 - **Specs linked**: `02-architecture/02-tech-stack.md`,
   `03-runtime/11-provider-model-system.md`,
   `03-runtime/13-model-catalog-and-selection.md`, ADR 0134
@@ -13064,7 +13064,7 @@ This test plan spec is accepted when:
   catalog does not publish. OpenAI Codex's `openai-codex` adapter key resolves
   the matching `openai` models.dev record, so `gpt-6-astra` is not shown with
   generic 128,000 / 8,192 / no-reasoning defaults. The authenticated ChatGPT
-  list itself comes from the pinned pi-ai catalog (0.85.1 includes
+  list comes from Codex discovery with a pinned pi-ai fallback (1.10.0 includes
   `gpt-6-astra`); models.dev cannot add a missing OAuth ID. A model with no published
   record keeps its explicit levels and starts with all choices available for
   manual opt-in. The account's default model stays the head binding.
@@ -19007,6 +19007,10 @@ This scenario requires a dedicated test provider and microphone-capable environm
 - Open the assistant overview during delegated work; return a receipt, then fail
   a refresh and recover: the displayed work status updates. Replace an in-flight
   read, change owner, or close the panel: late replies do not change current state.
+- Verify that the coordinator describes an unscheduled task as awaiting confirmation.
+  Check that an authorized scheduled task registers directly and that the
+  coordinator distinguishes the booking from execution. Cover both modes in
+  assistant-prompt.test.ts and the scheduled dispatch suite.
 - Automated coverage: assistant-recovery.test.mjs, assistant-work-receipts.test.mjs,
   assistant-reminder-popover.test.mjs, assistant-reminder-recovery-browser.test.mjs,
   assistant-scheduled-dispatch.test.mjs and
@@ -19088,3 +19092,42 @@ In Winter Glass, check that the three snow animations stop under reduced
 motion and resume under normal motion. Tap the center of the suggestion
 using a touch event and verify the text remains editable in the composer.
 Leave a Winter Glass chat and visit Messages, Assistant and Settings. Verify that neither chat text nor the composer is visible through the drawer, then return and verify both are visible.
+
+### Pi 1.10 runtime compatibility
+
+Use the offline fixtures in `packages/agent-runtime/test/fixtures/pi-0.85.1`.
+Continue signed and search histories, activate a deferred tool, restart and
+verify the original call/result pairing and the active tool set. Resume a
+child and reopen a compacted conversation with its archived image. Check
+that a native retry settles once, usage and context edits only append,
+and a competing writer prevents subsequent appends. Verify both directions
+of the isolated profile rehearsal in the fixture README before release.
+
+Check OAuth vendor selection including Meta, OpenAI and OpenAI Codex.
+Choose browser login for Anthropic in the loopback test and verify the
+bounded 429 retry and cancellation paths. Check both OpenRouter image
+adapters and the chat fallback with synthetic credentials.
+
+### Provider continuation and downgrade regression
+
+Run anthropic-continuation.test.ts against its loopback gateway. After a
+delegate and summary request, the next parent request should reference the
+first parent reply and contain one new message. Verify continuation survives
+idle release and resets on final disposal. Run sidecar-lifecycle.test.ts
+to check close after hibernation and concurrent admission.
+
+Run the native downgrade rehearsal documented in packages/agent-runtime/README.md.
+Check newly created and extended files before and after compaction. The
+preflight must reject an edited branch and malformed input without changing
+source bytes or printing message content.
+
+### Codex model discovery and native rollback
+
+Mock two ChatGPT accounts with distinct model lists. Select a live-only ID,
+check the Codex Responses endpoint and account header, then simulate an
+offline refresh and verify isolation. Hidden, duplicate and invalid entries
+must not produce extra options. Verify a completed SSE reply.
+
+Run the native downgrade rehearsal with the pinned 0.85.1 reader. Check
+both a replacement and an omission after compaction. The exported active
+branch must preserve the effective conversation and leave the source intact.

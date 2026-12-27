@@ -454,6 +454,8 @@ test("the real pi-ai catalog offers every vendor account we ship", async () => {
       "anthropic",
       "github-copilot",
       "kimi-coding",
+      "meta",
+      "openai",
       "openai-codex",
       "openrouter",
       "radius",
@@ -525,4 +527,45 @@ test("credential writes for one account run one at a time", async () => {
   assert.equal(overlapped, false);
   assert.deepEqual(seen, ["access-for-abc", "rotated-1"]);
   assert.equal(host.secrets.size, 1);
+});
+
+test("ChatGPT discovery binds live-only models, isolates rows and falls back offline", async (t) => {
+  const host = fakeHost();
+  const oauth = new VendorOAuth({ call: host.call, emit() {}, openExternal: async () => {} });
+  for (const id of ["alpha", "beta"]) {
+    const payload = { "https://api.openai.com/auth": { chatgpt_account_id: id } };
+    const access = "fixture." + Buffer.from(JSON.stringify(payload)).toString("base64url") + ".fixture";
+    host.providers.set(id, { id, vendorKey: "openai-codex", authKind: "oauth" });
+    host.secrets.set(secretRefForProviderOauth(id), JSON.stringify({
+      type: "oauth", refresh: "fixture", access, expires: 4102444800000, accountId: id,
+    }));
+  }
+  let offline = false;
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const headers = new Headers(init.headers);
+    const account = headers.get("chatgpt-account-id");
+    requests.push({ url: String(url), account, redirect: init.redirect, bearer: headers.get("authorization")?.startsWith("Bearer fixture.") });
+    if (offline) throw new Error("Offline fixture");
+    return Response.json({ models: [
+      { slug: "live-" + account, baseUrl: "https://untrusted.invalid" },
+      { slug: "live-" + account }, { slug: "private", visibility: "hide" }, { slug: "../invalid" },
+    ] });
+  });
+  const options = await oauth.listModels("alpha");
+  assert.deepEqual(options.map(o => o.modelId), ["live-alpha"]);
+  assert.equal(requests[0].account, "alpha");
+  assert.equal(requests[0].bearer, true);
+  assert.equal(requests[0].redirect, "error");
+  assert.match(requests[0].url, /^https:\/\/chatgpt\.com\/backend-api\/codex\/models\?client_version=/);
+  const binding = await oauth.bindingFor("alpha", "live-alpha");
+  assert.equal(binding.apiStyle, "openai_codex_responses");
+  assert.equal(binding.baseUrl, "https://chatgpt.com/backend-api");
+  assert.equal(requests.length, 1);
+  offline = true;
+  assert.deepEqual(await oauth.listModels("alpha"), options);
+  assert.equal(await oauth.bindingFor("beta", "live-alpha"), undefined);
+  assert.ok((await oauth.listModels("beta")).some(o => o.modelId === "gpt-6.1-sol"));
+  offline = false;
+  assert.equal((await oauth.bindingFor("beta", "live-beta")).apiStyle, "openai_codex_responses");
 });

@@ -8,6 +8,7 @@
  * `@earendil-works/pi-coding-agent` and an inert stub for
  * `@earendil-works/pi-tui` so a top-level import never fails.
  */
+import { TRUSTED_EXTENSION_KERNEL_VERSION } from "./types.js";
 import * as typebox from "typebox";
 import * as typeboxCompile from "typebox/compile";
 import * as typeboxValue from "typebox/value";
@@ -78,7 +79,7 @@ export function createCodingAgentShim(): Record<string, unknown> {
     isPowerShellToolResult: () => false,
     isToolCallEventType: (type: unknown) =>
       type === "tool_call" || type === "tool_result",
-    VERSION: "0.85.1",
+    VERSION: TRUSTED_EXTENSION_KERNEL_VERSION,
   };
 }
 
@@ -120,6 +121,8 @@ export function createVirtualModules(
     stubReporters.get(options.extensionId)?.(symbol);
   });
   const codingAgent = createCodingAgentShim();
+  // Trusted extensions written against Pi 0.85 import Type from pi-ai.
+  const extensionAi = { ...piAi, Type: typebox.Type };
   return {
     typebox,
     "typebox/compile": typeboxCompile,
@@ -128,13 +131,13 @@ export function createVirtualModules(
     "@sinclair/typebox/compile": typeboxCompile,
     "@sinclair/typebox/value": typeboxValue,
     "@earendil-works/pi-agent-core": piAgentCore,
-    "@earendil-works/pi-ai": piAi,
-    "@earendil-works/pi-ai/compat": piAi,
+    "@earendil-works/pi-ai": extensionAi,
+    "@earendil-works/pi-ai/compat": extensionAi,
     "@earendil-works/pi-coding-agent": codingAgent,
     "@earendil-works/pi-tui": tui,
     "@mariozechner/pi-agent-core": piAgentCore,
-    "@mariozechner/pi-ai": piAi,
-    "@mariozechner/pi-ai/compat": piAi,
+    "@mariozechner/pi-ai": extensionAi,
+    "@mariozechner/pi-ai/compat": extensionAi,
     "@mariozechner/pi-coding-agent": codingAgent,
     "@mariozechner/pi-tui": tui,
   };

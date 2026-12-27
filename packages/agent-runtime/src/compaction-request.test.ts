@@ -50,6 +50,7 @@ describe("compactionRequestOptions", () => {
       options: { maxTokens: 4_096, sessionId: "01a0a579-0c7a-760e-b538-69727ac66e11" },
     });
     expect(options.sessionId).toBe("session-1");
+    expect(options.disableContinuation).toBe(true);
     expect(options.maxTokens).toBe(4_096);
     expect(options.timeoutMs).toBe(COMPACTION_SUMMARY_REQUEST_TIMEOUT_MS);
     expect(options.headers).toMatchObject({

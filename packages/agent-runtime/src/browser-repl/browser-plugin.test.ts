@@ -1,3 +1,4 @@
+import { toolArguments } from "../agent-messages.js";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
@@ -41,7 +42,7 @@ async function fixture() {
     name: tool.name, label: tool.name, description: tool.description, parameters: tool.schema,
     execute: async () => ({ content: [], details: {} }),
   };
-  const validate = (args: Record<string, unknown>) => validateToolArguments(schemaTool, { type: "toolCall", id: "test", name: tool.name, arguments: args });
+  const validate = (args: Record<string, unknown>) => validateToolArguments(schemaTool, { type: "toolCall", id: "test", name: tool.name, arguments: toolArguments(args) });
   return { tool, browser, tabs, validate };
 }
 

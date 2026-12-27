@@ -1,0 +1,79 @@
+[
+  {
+    "id": "assistant",
+    "role": "assistant",
+    "content": "answer",
+    "thinking": "plan",
+    "status": "complete",
+    "createdAt": "1970-01-01T00:00:00.001Z",
+    "hostedSearch": {
+      "status": "completed",
+      "rounds": [
+        {
+          "id": "search",
+          "status": "completed",
+          "sources": [],
+          "query": "query"
+        }
+      ],
+      "replay": [
+        {
+          "type": "hostedSearch",
+          "phase": "server_tool_use",
+          "blockId": "search",
+          "name": "web_search",
+          "input": {
+            "query": "query"
+          }
+        },
+        {
+          "type": "hostedSearch",
+          "phase": "web_search_tool_result",
+          "blockId": "search",
+          "wire": {
+            "type": "web_search_tool_result",
+            "tool_use_id": "search",
+            "content": []
+          }
+        }
+      ]
+    },
+    "providerReplay": {
+      "version": 1,
+      "providerId": "fixture",
+      "api": "anthropic-messages",
+      "model": "parent",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "plan",
+          "thinkingSignature": "genuine"
+        },
+        {
+          "type": "hostedSearch",
+          "phase": "server_tool_use",
+          "blockId": "search",
+          "name": "web_search",
+          "input": {
+            "query": "query"
+          }
+        },
+        {
+          "type": "hostedSearch",
+          "phase": "web_search_tool_result",
+          "blockId": "search",
+          "isError": false,
+          "wire": {
+            "type": "web_search_tool_result",
+            "tool_use_id": "search",
+            "content": []
+          }
+        },
+        {
+          "type": "text",
+          "text": "answer"
+        }
+      ]
+    }
+  }
+]

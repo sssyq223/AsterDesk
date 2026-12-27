@@ -1,9 +1,13 @@
+import type { AgentMessage as TranscriptRow } from "@earendil-works/pi-agent-core";
+import { replaceHistory, replacePrompt } from "./agent-transcript.js";
+import { normalizeContext, getCurrentTools, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { estimateTokens, type Agent } from "@earendil-works/pi-agent-core";
+import { estimateTokens } from "./pi-runtime-estimates.js";
+import { type Agent } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { formatSessionMessage, type SessionMessageOrigin } from "@asterdesk/shared";
@@ -409,8 +413,8 @@ describe("DesktopAgentRuntime configuration matching", () => {
           messages, message: messages[0], toolResults: [{ role: "toolResult", toolName: "memory_get", content: [] }],
           signal: new AbortController().signal,
         });
-        expect(result.context.systemPrompt).not.toContain("<visible_progress_checkpoint>");
-        expect(result.context.systemPrompt).toBe((runtime as any).agent.state.systemPrompt);
+        expect(getCurrentSystemPrompt(result.context.messages)).not.toContain("<visible_progress_checkpoint>");
+        expect(getCurrentSystemPrompt(result.context.messages)).toBe((runtime as any).agent.state.systemPrompt);
       }
     } finally { await assistant.dispose(); await worker.dispose(); }
   });
@@ -503,7 +507,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
       expect(prompt).toContain("Match your response depth to the task");
       expect(prompt).toContain("verify key assumptions against actual source files");
       expect(prompt).toContain("a proposal awaits user confirmation and is not yet dispatched");
-      expect(prompt).toContain("leave a space or newline after closing Markdown bold near Chinese punctuation");
+      expect(prompt).toContain("space closing bold near Chinese punctuation");
       expect(prompt).not.toContain("local-first coding agent");
       expect(prompt).not.toContain("BrowserPreview tool");
       expect(prompt).not.toContain("Shell commands run through Bash");
@@ -668,8 +672,8 @@ describe("DesktopAgentRuntime configuration matching", () => {
     agent.state.isStreaming = true;
 
     expect(runtime.requestGracefulStop()).toEqual({ requested: true });
-    expect(await agent.shouldStopAfterTurn({})).toBe(true);
-    expect(await agent.shouldStopAfterTurn({})).toBe(true); // Cancellation stays terminal until a new user run.
+    expect((await agent.finishTurn({}))?.action === "end").toBe(true);
+    expect((await agent.finishTurn({}))?.action === "end").toBe(true); // Cancellation stays terminal until a new user run.
 
     agent.state.isStreaming = false;
     expect(runtime.requestGracefulStop()).toEqual({ requested: false });
@@ -762,8 +766,8 @@ describe("DesktopAgentRuntime configuration matching", () => {
           messages: [], message,
           toolResults: [{ role: "toolResult", toolName: "Read", content: [] }],
         });
-        expect(next.context.systemPrompt).toBe(prompt);
-        expectPhaseCollaboration(next.context.systemPrompt);
+        expect(getCurrentSystemPrompt(next.context.messages)).toBe(prompt);
+        expectPhaseCollaboration(getCurrentSystemPrompt(next.context.messages));
       }
     } finally { await runtime.dispose(); }
   });
@@ -2284,7 +2288,7 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       agent.streamFunction = (_model, context) => {
         const phase = requests.length % 3;
         requests.push({
-          names: (context.tools ?? []).map((tool) => tool.name),
+          names: (getCurrentTools(context.messages) ?? []).map((tool) => tool.name),
           results: context.messages
             .filter((message) => message.role === "toolResult")
             .map((message) => ({
@@ -2295,7 +2299,7 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
                 .map((part) => part.text)
                 .join("\n"),
             })),
-          prompt: context.systemPrompt ?? "",
+          prompt: getCurrentSystemPrompt(context.messages) ?? "",
         });
         const toolUse = phase !== 2;
         const message = assistantMessage({
@@ -2726,8 +2730,8 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     expect(next.context.tools.some((tool: any) => tool.name === "BrowserPreview")).toBe(
       true,
     );
-    expectPhaseCollaboration(next.context.systemPrompt);
-    expect(next.context.systemPrompt).toBe(agent.state.systemPrompt);
+    expectPhaseCollaboration(getCurrentSystemPrompt(next.context.messages));
+    expect(getCurrentSystemPrompt(next.context.messages)).toBe(agent.state.systemPrompt);
 
     await runtime.dispose();
   });
@@ -3223,7 +3227,7 @@ describe("DesktopAgentRuntime plan transitions", () => {
       } else {
         // The silent assistant is popped before the re-run, and the nudge is
         // on the prompt that re-run actually sends.
-        expect(agent.state.messages).toHaveLength(1);
+        expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system")).toHaveLength(1);
         expect(agent.state.systemPrompt).toContain("<no_output_recovery>");
       }
       await handleAgentEvent({ type: "agent_start" });
@@ -3314,7 +3318,7 @@ describe("DesktopAgentRuntime plan transitions", () => {
       } else {
         // The progress assistant is visible in the reused bubble but must be
         // removed before continue() rebuilds the model context.
-        expect(agent.state.messages).toHaveLength(1);
+        expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system")).toHaveLength(1);
         expect(agent.state.messages.at(-1)?.role).toBe("user");
         expect(agent.state.systemPrompt).toContain("<progress_only_recovery>");
       }
@@ -3403,7 +3407,7 @@ describe("DesktopAgentRuntime plan transitions", () => {
           { role: "user", content: "execute the approved plan", timestamp: 1 },
         ];
       } else {
-        expect(agent.state.messages).toHaveLength(1);
+        expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system")).toHaveLength(1);
         expect(agent.state.messages.at(-1)?.role).toBe("user");
         expect(agent.state.systemPrompt).toContain(
           attempts === 2 ? "<progress_only_recovery>" : "<no_output_recovery>",
@@ -3683,9 +3687,9 @@ describe("DesktopAgentRuntime plan transitions", () => {
     agent.waitForIdle = vi.fn(async () => undefined);
     agent.continue = vi.fn(async () => {
       attempts += 1;
-      agent.state.messages = [
+      replaceHistory(agent.state, [
         { role: "user", content: "execute the approved goal", timestamp: 1 },
-      ];
+      ]);
       if (attempts === 2) {
         expect(agent.state.systemPrompt).toContain("<goal_continuation>");
         const tool = (runtime as any).toolCatalog.get("CompleteGoal");
@@ -4496,7 +4500,7 @@ describe("DesktopAgentRuntime tool history restore (D120)", () => {
         },
       ],
     });
-    const messages = (runtime as any).agent.state.messages;
+    const messages = (runtime as any).agent.state.messages.filter((row: TranscriptRow) => row.role !== "system");
 
     expect(messages.map((m: any) => m.role)).toEqual([
       "user",
@@ -4548,7 +4552,7 @@ describe("DesktopAgentRuntime tool history restore (D120)", () => {
         },
       ],
     });
-    const messages = (runtime as any).agent.state.messages;
+    const messages = (runtime as any).agent.state.messages.filter((row: TranscriptRow) => row.role !== "system");
 
     expect(messages.map((m: any) => m.role)).toEqual([
       "assistant",
@@ -4576,7 +4580,7 @@ describe("DesktopAgentRuntime tool history restore (D120)", () => {
         toolRow(),
       ],
     });
-    const messages = (runtime as any).agent.state.messages;
+    const messages = (runtime as any).agent.state.messages.filter((row: TranscriptRow) => row.role !== "system");
 
     expect(messages.map((m: any) => m.role)).toEqual(["user"]);
 
@@ -4599,7 +4603,7 @@ describe("DesktopAgentRuntime tool history restore (D120)", () => {
         }),
       ],
     });
-    const messages = (runtime as any).agent.state.messages;
+    const messages = (runtime as any).agent.state.messages.filter((row: TranscriptRow) => row.role !== "system");
 
     expect(messages[1]).toMatchObject({
       role: "toolResult",
@@ -4635,7 +4639,7 @@ describe("DesktopAgentRuntime tool history restore (D120)", () => {
         }),
       ],
     });
-    const messages = (runtime as any).agent.state.messages;
+    const messages = (runtime as any).agent.state.messages.filter((row: TranscriptRow) => row.role !== "system");
 
     expect(messages[1]).toMatchObject({
       role: "toolResult",
@@ -4658,7 +4662,7 @@ describe("DesktopAgentRuntime tool history restore (D120)", () => {
         toolRow({ toolCallId: undefined }),
       ],
     });
-    const messages = (runtime as any).agent.state.messages;
+    const messages = (runtime as any).agent.state.messages.filter((row: TranscriptRow) => row.role !== "system");
 
     expect(messages.map((m: any) => m.role)).toEqual(["assistant"]);
     expect(messages[0].content).toEqual([{ type: "text", text: "answer" }]);
@@ -4824,7 +4828,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     agent.continue = vi.fn(async () => undefined);
     (runtime as any).automaticCompactionNeeded = vi.fn(() => false);
     (runtime as any).runCompaction = vi.fn(async () => {
-      expect(agent.state.messages).toEqual([user]);
+      expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system")).toEqual([user]);
       return true;
     });
 
@@ -4946,7 +4950,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     });
     agent.waitForIdle = vi.fn(async () => undefined);
     agent.continue = vi.fn(async () => {
-      expect(agent.state.messages).toHaveLength(1);
+      expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system")).toHaveLength(1);
       await handleAgentEvent({ type: "agent_start" });
       await handleAgentEvent({ type: "turn_start" });
       await handleAgentEvent({
@@ -5042,7 +5046,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     });
     agent.waitForIdle = vi.fn(async () => undefined);
     agent.continue = vi.fn(async () => {
-      expect(agent.state.messages).toHaveLength(1);
+      expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system")).toHaveLength(1);
       // pi consumes accepted steering before starting the retried request.
       for (const queued of [...(runtime as any).pendingSteering.keys()]) {
         agent.state.messages.push(queued);
@@ -5208,7 +5212,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     });
     agent.waitForIdle = vi.fn(async () => undefined);
     agent.continue = vi.fn(async () => {
-      expect(agent.state.messages).toHaveLength(1);
+      expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system")).toHaveLength(1);
       await handleAgentEvent({ type: "agent_start" });
       await handleAgentEvent({ type: "turn_start" });
       await handleAgentEvent({
@@ -5459,7 +5463,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     expect(Boolean(internal.pendingAssistantDispatch)).toBe(c.allowed === true);
     // Cancellation does not arm quiet dispatch, but must stop the parent loop.
     // Returning false here would re-enter the provider loop after Stop.
-    expect(await internal.agent.shouldStopAfterTurn({ toolResults: [{ toolName: "plugin_pi_session_orchestrator_SessionTask", isError: c.error === true }] })).toBe(c.allowed === true || c.cancelled === true);
+    expect((await internal.agent.finishTurn({ toolResults: [{ toolName: "plugin_pi_session_orchestrator_SessionTask", isError: c.error === true }] }))?.action === "end").toBe(c.allowed === true || c.cancelled === true);
     expect(internal.pendingAssistantDispatch).toBeUndefined();
     internal.runCancelled = false;
     const message = assistantMessage({ content: [] });
@@ -5484,7 +5488,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
       await handle({ type: "tool_execution_start", toolCallId: "dispatch", toolName: "plugin_pi_session_orchestrator_SessionTask", args });
       await handle({ type: "tool_execution_end", toolCallId: "dispatch", isError: false,
         result: { content: [], details: { action: "spawn", accepted: true, status: "running", sessionId: "worker", messageId: "receipt" } } });
-      expect(await agent.shouldStopAfterTurn({ toolResults: [{ toolName: "plugin_pi_session_orchestrator_SessionTask", isError: false }] })).toBe(true);
+      expect((await agent.finishTurn({ toolResults: [{ toolName: "plugin_pi_session_orchestrator_SessionTask", isError: false }] }))?.action === "end").toBe(true);
       await handle({ type: "turn_end" });
       await handle({ type: "agent_end", messages: [] });
     });
@@ -5599,7 +5603,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     const result = { toolName: "plugin_pi_session_orchestrator_SessionTask", isError: false };
     if (reason === "queued-followup") internal.agent.followUp({ role: "user", content: "next", timestamp: 1 });
     if (reason === "pending-steering") internal.pendingSteering.set({}, "next");
-    expect(await internal.agent.shouldStopAfterTurn({ toolResults: reason === "no-results" ? [] : reason === "mixed-tools" ? [result, result] : [result] })).toBe(false);
+    expect((await internal.agent.finishTurn({ toolResults: reason === "no-results" ? [] : reason === "mixed-tools" ? [result, result] : [result] }))?.action === "end").toBe(false);
     expect(internal.pendingAssistantDispatch).toBeUndefined();
     await runtime.dispose();
   });
@@ -5634,7 +5638,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
       promptDuringRerun = agent.state.systemPrompt;
       // The silent assistant must be gone: agentLoopContinue rejects a
       // transcript that ends with one.
-      expect(agent.state.messages).toHaveLength(1);
+      expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system")).toHaveLength(1);
       await handleAgentEvent({ type: "agent_start" });
       await handleAgentEvent({ type: "turn_start" });
       await handleAgentEvent({
@@ -5798,7 +5802,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
       ],
     });
 
-    expect((runtime as any).agent.state.messages).toEqual([]);
+    expect((runtime as any).agent.state.messages.filter((row: TranscriptRow) => row.role !== "system")).toEqual([]);
     await runtime.dispose();
   });
 
@@ -5822,7 +5826,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
       ],
     });
 
-    const messages = (runtime as any).agent.state.messages;
+    const messages = (runtime as any).agent.state.messages.filter((row: TranscriptRow) => row.role !== "system");
     expect(messages).toHaveLength(1);
     expect(messages[0]).toMatchObject({
       role: "assistant",
@@ -5973,7 +5977,7 @@ describe("DesktopAgentRuntime compaction restore", () => {
       },
     });
 
-    const agentMessages = (runtime as any).agent.state.messages;
+    const agentMessages = (runtime as any).agent.state.messages.filter((row: TranscriptRow) => row.role !== "system");
     expect(agentMessages.map((message: any) => message.role)).toEqual([
       "compactionSummary",
       "user",
@@ -6130,7 +6134,7 @@ describe("DesktopAgentRuntime compaction restore", () => {
     });
 
     const budget = (runtime as any).contextBudget(
-      (runtime as any).agent.state.messages,
+      (runtime as any).agent.state.messages.filter((row: TranscriptRow) => row.role !== "system"),
     );
     expect(budget.tokens).toBeLessThan(1_000);
     expect(budget.tokens).not.toBe(250_000);
@@ -6264,9 +6268,9 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
 
     // 19k left of a 224k limit is inside the first reminder tier, so the model
     // is told once. The claim then holds for the rest of this window.
-    expect(below.context.systemPrompt).toContain("<context_budget>");
-    expect(below.context.systemPrompt).toContain("new_context");
-    expect(stillBelow.context.systemPrompt).not.toContain("<context_budget>");
+    expect(getCurrentSystemPrompt(below.context.messages)).toContain("<context_budget>");
+    expect(getCurrentSystemPrompt(below.context.messages)).toContain("new_context");
+    expect(getCurrentSystemPrompt(stillBelow.context.messages)).not.toContain("<context_budget>");
     // The reminder rides on the turn's context only; nothing is persisted.
     expect((runtime as any).agent.state.systemPrompt).not.toContain(
       "<context_budget>",
@@ -6286,7 +6290,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
       });
     const hard = await prepareNextTurn(nextTurn);
 
-    expect(hard.context.systemPrompt).not.toContain("<context_budget>");
+    expect(getCurrentSystemPrompt(hard.context.messages)).not.toContain("<context_budget>");
     expect(runCompaction).toHaveBeenCalledOnce();
     expect(runCompaction).toHaveBeenCalledWith(
       "threshold",
@@ -6456,15 +6460,15 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     const first = await (runtime as any).prepareNextTurn(nextTurn);
     const second = await (runtime as any).prepareNextTurn(nextTurn);
 
-    expect(first.context.systemPrompt).toContain(
+    expect(getCurrentSystemPrompt(first.context.messages)).toContain(
       "the next request compacts this conversation",
     );
-    expect(second.context.systemPrompt).not.toContain("<context_budget>");
+    expect(getCurrentSystemPrompt(second.context.messages)).not.toContain("<context_budget>");
     // Installing a checkpoint opens a new window, so both tiers come back.
     (runtime as any).contextReminderClaimed = false;
     (runtime as any).contextFallbackReminderClaimed = false;
     const afterCheckpoint = await (runtime as any).prepareNextTurn(nextTurn);
-    expect(afterCheckpoint.context.systemPrompt).toContain("<context_budget>");
+    expect(getCurrentSystemPrompt(afterCheckpoint.context.messages)).toContain("<context_budget>");
 
     await runtime.dispose();
   });
@@ -7390,7 +7394,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
         }),
       }),
     ]);
-    expect(agent.state.messages).toEqual([
+    expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system")).toEqual([
       expect.objectContaining({ role: "user", content: "oversized request" }),
     ]);
     const events = onEvent.mock.calls.map(([envelope]) => (envelope as any).event);
@@ -7842,9 +7846,7 @@ describe("DesktopAgentRuntime inline context compaction", () => {
       );
 
     (runtime as any).maybeStartBackgroundCompaction("active_turn");
-    await Promise.resolve();
-
-    expect(generateCompaction).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(generateCompaction).toHaveBeenCalledOnce());
     expect((runtime as any).compactionInProgress).toBe(false);
     expect(runtime.getStatus().isRunning).toBe(false);
 
@@ -11544,11 +11546,11 @@ describe("opt-in active memory", () => {
           requests.push(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
           return new Response("fixture stops after request capture", { status: 400 });
         });
-        const stream = await agent.streamFunction(agent.state.model, {
+        const stream = await agent.streamFunction(agent.state.model, normalizeContext({
           systemPrompt: agent.state.systemPrompt,
           messages: [{ role: "user", content: "I am planning a weekly book club; budget 300.", timestamp: Date.now() }],
           tools: agent.state.tools,
-        }, { fetch });
+        }), { fetch });
         await stream.result();
         expect(requests).toHaveLength(1);
         const request = JSON.stringify(requests[0]);
@@ -11617,16 +11619,16 @@ describe("memory directory on prompt entry", () => {
         ? { sessionId: "session-1", includeDirectory: true }
         : { sessionId: "session-1" };
       expect(call).toHaveBeenCalledWith("memory.settings.get", expectedSettings);
-      expect(captured.at(-1)?.systemPrompt?.includes(title)).toBe(assistantCoordinator);
-      expect(captured.at(-1)?.systemPrompt?.includes('"projectAvailable":false')).toBe(assistantCoordinator);
+      expect(getCurrentSystemPrompt(captured.at(-1)?.messages ?? [])?.includes(title)).toBe(assistantCoordinator);
+      expect(getCurrentSystemPrompt(captured.at(-1)?.messages ?? [])?.includes('"projectAvailable":false')).toBe(assistantCoordinator);
       title = "directory-updated-record";
       await runtime.prompt("Continue my earlier task without repeating its original keywords.");
-      expect(captured.at(-1)?.systemPrompt?.includes(title)).toBe(assistantCoordinator);
-      expect(captured.at(-1)?.systemPrompt).not.toContain("directory-first-record");
+      expect(getCurrentSystemPrompt(captured.at(-1)?.messages ?? [])?.includes(title)).toBe(assistantCoordinator);
+      expect(getCurrentSystemPrompt(captured.at(-1)?.messages ?? [])).not.toContain("directory-first-record");
       active = false;
       await runtime.prompt("Memory is now disabled.");
-      expect(captured.at(-1)?.systemPrompt).not.toContain(title);
-      expect(captured.at(-1)?.tools?.some(tool => tool.name.startsWith("memory_"))).toBe(false);
+      expect(getCurrentSystemPrompt(captured.at(-1)?.messages ?? [])).not.toContain(title);
+      expect(getCurrentTools(captured.at(-1)?.messages ?? [])?.some(tool => tool.name.startsWith("memory_"))).toBe(false);
     } finally { await runtime.dispose(); }
   });
 });
@@ -11658,7 +11660,7 @@ describe("authorized memory lifecycle", () => {
     const agent = (runtime as any).agent as Agent;
     const prompts: string[] = [];
     agent.streamFunction = (_model, context) => {
-      prompts.push(context.systemPrompt ?? "");
+      prompts.push(getCurrentSystemPrompt(context.messages));
       const stream = createAssistantMessageEventStream();
       const message = assistantMessage({ content: [{ type: "text", text: "Result ready; no new durable facts." }] }) as AssistantMessage;
       stream.push({ type: "done", reason: "stop", message });
@@ -11744,7 +11746,7 @@ describe("steering-interrupted tool replay", () => {
     });
     try {
       expect((runtime as any).entriesWithCompaction().some((entry: any) => entry.type === "compaction")).toBe(true);
-      const messages = (runtime as any).agent.state.messages;
+      const messages = (runtime as any).agent.state.messages.filter((row: TranscriptRow) => row.role !== "system");
       expect(messages.map((message: any) => message.role)).toEqual(["compactionSummary", "user", "user"]);
       expect(JSON.stringify(messages)).not.toContain("old text");
       expect(JSON.stringify(messages)).toContain("new text");
@@ -11825,7 +11827,7 @@ describe("checkpoint retention and usage installation boundaries", () => {
       const users = Array.from({ length: 80 }, (_, i) => ({ role: "user", content: `${i}: ${"u".repeat(2_000)}`, timestamp: i }));
       const prep = r.piWindowPreparation({ messagesToSummarize: users, turnPrefixMessages: [],
         retainedTail: [assistant(0)] }, budget.keepRecentTokens, "completed_turn", "boundary");
-      const { estimateTokens } = await import("@earendil-works/pi-agent-core");
+      const { estimateTokens } = await import("./pi-runtime-estimates.js");
       const userTokens = prep.retainedUserMessages.reduce((sum: number, m: any) => sum + Math.ceil(estimateTokens(m)), 0);
       expect(userTokens).toBeLessThanOrEqual(10_000);
       expect(userTokens).toBeGreaterThan(9_000);
@@ -11867,7 +11869,7 @@ describe("DesktopAgentRuntime cached suffix compaction", () => {
     const r = runtime as any;
     r.appendLiveEntry("old", { role: "user", content: "old facts ".repeat(15_000), timestamp: 1 });
     r.appendLiveEntry("recent", { role: "user", content: "recent task", timestamp: 2 });
-    const { convertToLlm } = await import("@earendil-works/pi-agent-core");
+    const { convertToLlm } = await import("./pi-runtime-messages.js");
     const context = { systemPrompt: r.agent.state.systemPrompt,
       messages: convertToLlm(r.liveSessionContext().messages), tools: r.agent.state.tools };
     const completeSimple = vi.fn().mockResolvedValue(assistantMessage({ content: [{ type: "text", text: "  complete summary  " }] }));
@@ -11957,7 +11959,7 @@ describe("DesktopAgentRuntime cached suffix compaction", () => {
       const update = await r.prepareNextTurn({ context: r.agent.state, newMessages: [], toolResults: [] });
       expect(r.requestContextDiagnostics.toolResultsShortened).toBeGreaterThan(0);
       expect(r.requestContextDiagnostics.thinkingBlocksRemoved).toBeGreaterThan(0);
-      r.agent.state.systemPrompt = update.context.systemPrompt;
+      replacePrompt(r.agent.state, getCurrentSystemPrompt(update.context.messages));
       // Run the real Agent loop and conversion/send boundary, not streamFn directly.
       await r.agent.continue();
       const exact = structuredClone(r.lastCompactionRequest.context);
@@ -12155,7 +12157,7 @@ describe("checkpoint image installation and recovery", () => {
     const { runtime, r, host } = fixture();
     try {
       const { captureCompactionRequest } = await import("./compaction-cache.js");
-      const { convertToLlm } = await import("@earendil-works/pi-agent-core");
+      const { convertToLlm } = await import("./pi-runtime-messages.js");
       const context = { systemPrompt: r.agent.state.systemPrompt, messages: convertToLlm(r.liveSessionContext().messages) };
       r.lastCompactionRequest = captureCompactionRequest(r.model, context, { cacheRetention: "long" });
       const originals = structuredClone(r.fullEntries);
@@ -12176,7 +12178,7 @@ describe("checkpoint image installation and recovery", () => {
     const { runtime, r, host } = fixture();
     try {
       const { captureCompactionRequest } = await import("./compaction-cache.js");
-      const { convertToLlm } = await import("@earendil-works/pi-agent-core");
+      const { convertToLlm } = await import("./pi-runtime-messages.js");
       const context = { messages: convertToLlm(r.liveSessionContext().messages) };
       r.lastCompactionRequest = captureCompactionRequest(r.model, context, { cacheRetention: "long" });
       const completeSimple = vi.fn().mockResolvedValue(assistantMessage({ content: [{ type: "text", text: "Image work summary" }] }));

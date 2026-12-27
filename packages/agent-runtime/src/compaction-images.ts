@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Entry } from "@earendil-works/pi-agent-core";
+import type { Entry } from "./pi-runtime-types.js";
 import type { ContextCompactionRecord } from "@asterdesk/shared";
 import { isRecord } from "./agent-messages.js";
 

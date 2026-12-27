@@ -2,14 +2,9 @@ import { isDeepStrictEqual } from "node:util";
 import { cloneSnapshot } from "./clone-snapshot.js";
 import { imageContextJsonSize } from "./image-context-size.js";
 import { estimateTextSizeTokens } from "./compaction-token-estimate.js";
-import {
-  BACKGROUND_CONTEXT,
-  compact,
-  estimateTokens,
-  generateSummaryWithUsage,
-  withAbortSignal,
-  type CompactionPreparation,
-} from "@earendil-works/pi-agent-core";
+import { compact, summaryRequest } from "./pi-runtime-compaction-summary.js";
+import { estimateTokens } from "./pi-runtime-estimates.js";
+import { type CompactionPreparation } from "./pi-runtime-types.js";
 import {
   retryAssistantCall,
   type Api,
@@ -41,12 +36,14 @@ export function captureCompactionRequest(
   model: Model<Api>, context: Context, options: SimpleStreamOptions,
   lineage?: { source: Context["messages"]; sent: Context["messages"] },
 ): CompactionRequestSnapshot {
+  // System declarations are part of the cached request, never the durable lineage.
+  const history = context.messages[0]?.role === "system" ? context.messages.slice(1) : context.messages;
   return cloneSnapshot({
     identity: modelIdentity(model),
-    sourceMessages: lineage && lineage.sent.length <= context.messages.length &&
-      lineage.sent.every((message, i) => isDeepStrictEqual(message, context.messages[i]))
-      ? [...lineage.source, ...context.messages.slice(lineage.sent.length)]
-      : context.messages,
+    sourceMessages: lineage && lineage.sent.length <= history.length &&
+      lineage.sent.every((message, i) => isDeepStrictEqual(message, history[i]))
+      ? [...lineage.source, ...history.slice(lineage.sent.length)]
+      : history,
     context: {
       ...context,
       // Agent passes executable AgentTools here. Clone every provider-facing
@@ -73,31 +70,6 @@ export type CachedSummaryPlan = {
 export type CachedSummaryDecision =
   | { plan: CachedSummaryPlan; fallbackReason?: never }
   | { plan?: never; fallbackReason: string };
-
-/**
- * Capture the production template with EMPTY history. Keep it whole (including
- * its empty conversation envelope), rather than splitting private SDK strings.
- * No model call, duplicate history serialization or synthetic assistant reply.
- */
-async function summaryTemplate(preparation: CompactionPreparation, model: Model<Api>, instructions: string) {
-  let captured: { context: Context; options: SimpleStreamOptions } | undefined;
-  const capturedTemplate = new Error("summary template captured");
-  try {
-    // The public wrapper reaches generateSummaryWithRequest internally; its
-    // callback variant is not exported by pi-agent-core 0.85.1.
-    const models = { completeSimple: async (_model: Model<Api>, context: Context, options: SimpleStreamOptions) => {
-      captured = { context, options };
-      throw capturedTemplate;
-    } } as unknown as Models;
-    await generateSummaryWithUsage([], models, model,
-      preparation.settings.reserveTokens, instructions, preparation.previousSummary,
-      "off", undefined, undefined, BACKGROUND_CONTEXT);
-  } catch (error) {
-    if (error !== capturedTemplate) throw error;
-  }
-  if (!captured) throw new Error("Summary template was not captured");
-  return captured;
-}
 
 export function matchesRequestSource(snapshot: CompactionRequestSnapshot, messages: Context["messages"]): boolean {
   const source = snapshot.sourceMessages;
@@ -152,7 +124,10 @@ export async function planCachedSummary(input: {
     // shortened tool/thinking payload. Unknown extension rewrites fail closed.
     return { fallbackReason: "snapshot_prefix_mismatch" };
   }
-  const template = await summaryTemplate(input.preparation, input.model, input.instructions);
+  const template = summaryRequest([], input.model, input.preparation.settings.reserveTokens, {
+    customInstructions: input.instructions,
+    previousSummary: input.preparation.previousSummary,
+  });
   const suffix = [
     template.context.systemPrompt,
     "Summarize the conversation messages above. The empty conversation envelope below is only a format template; the history is above, not missing. Include the previous summary when supplied. Only write the summary; do not call or execute any tools, and do not continue the task.",
@@ -258,5 +233,5 @@ export async function generateCachedCompaction(input: {
   return compact({
     ...preparation, messagesToSummarize: [], turnPrefixMessages: [], isSplitTurn: false,
   }, requestModels, model, undefined, "off", undefined, undefined,
-  withAbortSignal(signal, BACKGROUND_CONTEXT));
+  signal);
 }

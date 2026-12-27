@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { AgentMessage, Entry } from "@earendil-works/pi-agent-core";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { Entry } from "./pi-runtime-types.js";
 import { clearPreCompactionUsage, checkpointUsageEntries } from "./compaction-usage.js";
 import { estimateDurableContextTokens } from "./request-context-reduction.js";
 

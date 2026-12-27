@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Entry } from "@earendil-works/pi-agent-core";
+import type { Entry } from "./pi-runtime-types.js";
 import type { ContextCompactionRecord } from "@asterdesk/shared";
 import { contextImageRef, resolveContextImage, retainCompactionImages } from "./compaction-images.js";
 import { buildSessionContext } from "./session-context.js";

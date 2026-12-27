@@ -31,6 +31,7 @@ import type {
   MutableModels,
   Provider,
 } from "@earendil-works/pi-ai";
+import { CodexCatalog } from "./codex-catalog.ts";
 import { registerBunOAuthFlows } from "@earendil-works/pi-ai/bun-oauth";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import {
@@ -152,6 +153,7 @@ type PendingPrompt = {
 };
 
 type AccountModels = {
+  codex?: CodexCatalog;
   providerId: string;
   vendorId: string;
   models: MutableModels;
@@ -322,6 +324,7 @@ export class VendorOAuth {
       this.cancel(running.loginId);
       await running.finished?.catch(() => undefined);
     }
+    this.accountModels.get(providerId)?.codex?.dispose();
     this.accountModels.delete(providerId);
     await this.deps.call("providers.delete", { id: providerId });
   }
@@ -354,8 +357,19 @@ export class VendorOAuth {
       // unconfigured providers are skipped inside pi-ai.
       await account.models.refresh({ providers: [account.vendorId] });
       const available = await account.models.getAvailable(account.vendorId);
-      return available.map((model) => this.optionFor(model));
+      const live = await this.codexOptions(account, true);
+      return live ?? available.map((model) => this.optionFor(model));
     });
+  }
+
+  private async codexOptions(account: AccountModels, refresh: boolean) {
+    if (!account.codex) return;
+    const auth = await account.models.getAuth(account.vendorId);
+    if (!auth?.auth.apiKey) return;
+    const options = await account.codex.resolve(auth.auth.apiKey, refresh, () =>
+      this.deps.log?.("warn", "ChatGPT model discovery unavailable, using fallback catalog"));
+    if (this.accountModels.get(account.providerId) !== account) throw new Error("OAuth account changed");
+    return options;
   }
 
   private optionFor(model: Model<Api>): OAuthModelOption {
@@ -396,12 +410,14 @@ export class VendorOAuth {
       await account.models.refresh({ providers: [account.vendorId] });
       model = account.models.getModel(account.vendorId, modelId);
     }
-    if (!model) return undefined;
-    const option = this.optionFor(model);
+    const option = model ? this.optionFor(model)
+      : (await this.codexOptions(account, false))?.find(item => item.modelId === modelId);
+    if (!option) return undefined;
     const modelConfig = await this.deps.modelConfigFor?.({
       vendorKey: account.vendorId,
       option,
-    }).catch(() => undefined) ?? genericModelConfig(modelId, model.baseUrl);
+    }).catch(() => undefined) ?? genericModelConfig(modelId, option.baseUrl);
+    if (this.accountModels.get(providerId) !== account) return undefined;
     const capabilities = capabilitiesFromModelConfig(modelConfig);
     return {
       apiStyle: option.apiStyle,
@@ -504,6 +520,7 @@ export class VendorOAuth {
 
   private async discardRow(session: LoginSession): Promise<void> {
     if (!session.createdRow) return;
+    this.accountModels.get(session.providerId)?.codex?.dispose();
     this.accountModels.delete(session.providerId);
     try {
       await this.deps.call("providers.delete", { id: session.providerId });
@@ -657,6 +674,7 @@ export class VendorOAuth {
     const account = {
       providerId,
       vendorId,
+      codex: vendorId === "openai-codex" ? new CodexCatalog() : undefined,
       models: this.createModels(this.credentialsFor(providerId, vendorId)),
     };
     this.accountModels.set(providerId, account);

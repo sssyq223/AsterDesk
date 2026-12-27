@@ -1,3 +1,4 @@
+import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { randomUUID } from "node:crypto";
 import type { Context, SimpleStreamOptions, ToolResultMessage } from "@earendil-works/pi-ai";
 
@@ -47,7 +48,7 @@ export class InstructionReview {
       sources.add(text);
       visible.set(prompt, sources);
     };
-    if (systemInstructions && context.systemPrompt?.includes(systemInstructions)) credit(systemInstructions, systemInstructions);
+    if (systemInstructions && (context.systemPrompt ?? getCurrentSystemPrompt(context.messages)).includes(systemInstructions)) credit(systemInstructions, systemInstructions);
     const calls = new Map<string, string>();
     for (const message of context.messages) {
       if (message.role === "assistant") {

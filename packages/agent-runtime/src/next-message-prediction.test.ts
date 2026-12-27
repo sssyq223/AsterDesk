@@ -1,3 +1,4 @@
+import { getCurrentTools, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -81,8 +82,8 @@ describe("live next-message prediction", () => {
     ] });
     await runtime.prompt("What comes next?", undefined, "resend");
     const prefix = stream.mock.calls[0][1].messages;
-    const restored = prefix[1];
-    if (restored.role !== "assistant" || restored.content[0].type !== "text") throw new Error("Missing replay");
+    const restored = prefix.find(m => m.role === "assistant");
+    if (restored?.role !== "assistant" || restored.content[0].type !== "text") throw new Error("Missing replay");
     expect(restored.content[0].textSignature).toBe("original-id");
     if (changed) restored.content[0].textSignature = "edited-id";
     const result = await runtime.predictNextMessage("resend");
@@ -121,17 +122,17 @@ describe("live next-message prediction", () => {
     expect(await runtime.predictNextMessage("turn", "Prefer a question.")).toEqual({ text: "What should I check next?" });
     const [branchModel, branch, options] = complete.mock.calls[0];
     expect(branchModel).toEqual(model);
-    expect(branch.systemPrompt).toBe(prefix.systemPrompt);
-    expect(branch.tools).toEqual(prefix.tools?.map(({ name, description, parameters, constrainedSampling }) =>
-      ({ name, description, parameters, constrainedSampling })));
-    expect(branch.tools?.length).toBeGreaterThan(0);
+    expect(getCurrentSystemPrompt(branch.messages)).toBe(getCurrentSystemPrompt(prefix.messages));
+    expect(getCurrentTools(branch.messages)).toEqual(getCurrentTools(prefix.messages));
+    expect(getCurrentTools(branch.messages).length).toBeGreaterThan(0);
     expect(branch.messages.slice(0, -2)).toEqual(prefix.messages);
-    expect(branch.messages.at(-2)).toEqual(reply(model, answer));
+    expect(branch.messages.at(-2)).toEqual({ ...reply(model, answer), thinkingLevel: "high" });
     expect(branch.messages.at(-1)).toMatchObject({ role: "user", content: [
       { type: "text", text: expect.stringMatching(/Predict the next message[\s\S]*"confidence"[\s\S]*"suggestion":null[\s\S]*Prefer a question\.$/) },
     ] });
     expect(JSON.stringify(branch.messages.at(-1))).not.toContain("Summarize");
-    expect(options).toMatchObject({ sessionId: "session", reasoning: "high", headers: { "X-Team": "test" },
+    expect(request?.disableContinuation).not.toBe(true);
+    expect(options).toMatchObject({ sessionId: "session", disableContinuation: true, reasoning: "high", headers: { "X-Team": "test" },
       serviceTier: "priority", maxRetries: 0, toolChoice: "none" });
     expect(options?.signal).not.toBe(request?.signal);
     expect(options?.headers).toEqual(request?.headers);

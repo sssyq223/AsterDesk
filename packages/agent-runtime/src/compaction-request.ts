@@ -50,7 +50,8 @@ export function compactionRequestOptions(input: {
   );
   return withProviderHeaders(
     withOpenCodeSessionHeaders(
-      { ...options, sessionId, timeoutMs },
+      // Share gateway affinity without consuming the main conversation's thread.
+      { ...options, sessionId, timeoutMs, disableContinuation: true },
       { ...openCodeEndpointFromProvider(provider, model), sessionId },
     ),
     mergeProviderHeaders(

@@ -1,5 +1,5 @@
 import type { ContextCompactionRecord } from "@asterdesk/shared";
-import type { CompactionEntry, MessageEntry } from "@earendil-works/pi-agent-core";
+import type { CompactionEntry, MessageEntry } from "./pi-runtime-types.js";
 import type { Usage } from "@earendil-works/pi-ai";
 import { timestampMs, toJsonValue, isRecord } from "./agent-messages.js";
 import { clearPreCompactionUsage, checkpointUsageEntries } from "./compaction-usage.js";
@@ -20,14 +20,9 @@ import type { CompactionRetentionMode } from "./context-compaction-preparation.j
  * DeepSeek relays still see real thinking without replaying tool-call pairs.
  */
 
-import {
-  createBranchSummaryMessage,
-  createCompactionSummaryMessage,
-  createCustomMessage,
-  type AgentMessage,
-  type CustomMessage,
-  type Entry,
-} from "@earendil-works/pi-agent-core";
+import { createBranchSummaryMessage, createCompactionSummaryMessage, type CustomMessage } from "./pi-runtime-messages.js";
+import { type AgentMessage } from "@earendil-works/pi-agent-core";
+import { type Entry } from "./pi-runtime-types.js";
 import {
   retainedReasoningFromDetails,
   retainedReasoningToMessages,
@@ -123,7 +118,7 @@ export function retainedUserHistoryToMessages(
   }
   content.push({ type: "text", text: "[End of archived user requests]" });
   return [
-    createCustomMessage("retained-user-history", content, false, undefined, timestamp),
+    { role: "custom", customType: "retained-user-history", content, display: false, timestamp },
   ];
 }
 

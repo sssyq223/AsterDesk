@@ -1,9 +1,6 @@
-import {
-  calculateContextTokens,
-  estimateContextTokens,
-  estimateTokens,
-  type AgentMessage,
-} from "@earendil-works/pi-agent-core";
+import { calculateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
+import { estimateContextTokens, estimateTokens } from "./pi-runtime-estimates.js";
+import { type AgentMessage } from "@earendil-works/pi-agent-core";
 
 /** Start trimming request-local history before the hard compaction boundary. */
 export const REQUEST_REDUCTION_TRIGGER_RATIO = 0.65;

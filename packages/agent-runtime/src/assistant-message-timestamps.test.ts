@@ -1,4 +1,5 @@
-import { convertToLlm, type CompactionEntry } from "@earendil-works/pi-agent-core";
+import { convertToLlm } from "./pi-runtime-messages.js";
+import { type CompactionEntry } from "./pi-runtime-types.js";
 import { describe, expect, it } from "vitest";
 import { formatAssistantMessageTimestamp, stampAssistantUserMessagesForLlm, stampUserMessagesForLlm } from "./message-timestamps.js";
 import { buildSessionContext } from "./session-context.js";

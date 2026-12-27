@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { CompactionPreparation } from "@earendil-works/pi-agent-core";
+import type { CompactionPreparation } from "./pi-runtime-types.js";
 import type { Api, AssistantMessage, Context, Model, Models } from "@earendil-works/pi-ai";
 import { captureCompactionRequest, generateCachedCompaction, planCachedSummary, validateCompactionResponse } from "./compaction-cache.js";
 

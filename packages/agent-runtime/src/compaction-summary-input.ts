@@ -1,10 +1,7 @@
-import {
-  convertToLlm,
-  estimateTokens,
-  serializeConversation,
-  type AgentMessage,
-  type CompactionPreparation,
-} from "@earendil-works/pi-agent-core";
+import { convertToLlm, serializeConversation } from "./pi-runtime-messages.js";
+import { estimateTokens } from "./pi-runtime-estimates.js";
+import { type AgentMessage } from "@earendil-works/pi-agent-core";
+import { type CompactionPreparation } from "./pi-runtime-types.js";
 import type { RetryPolicy, Usage } from "@earendil-works/pi-ai";
 import { DEFAULT_MAX_TOKENS } from "./provider-binding.js";
 import { estimatePromptTextTokens } from "./compaction-token-estimate.js";

@@ -31,7 +31,7 @@ function fixture(execute?: AgentTool["execute"]) {
     Type.Object({ action: Type.Literal("cdp"), method: Type.String(), params: Type.Optional(Type.Record(Type.String(), Type.Unknown())), title: Type.Optional(Type.String()) }, { additionalProperties: false }),
   ]);
   const browser: AgentTool = { name: BROWSER_PLUGIN_TOOL_NAME, label: "Browser", description: "Offline Browser edge", parameters, execute: native };
-  const state = { allowed: true, browser: browser as AgentTool | undefined, context: { systemPrompt: "current turn", messages: [], tools: [browser] } as AgentContext };
+  const state = { allowed: true, browser: browser as AgentTool | undefined, context: { messages: [{ role: "system", content: "current turn", timestamp: 0 }], tools: [browser] } as AgentContext };
   const bindings: BrowserReplBindings = {
     sandbox, browser: () => state.browser, allowed: () => state.allowed, context: () => state.context,
     model: () => ({ api: "openai-responses", provider: "openai", id: "offline", name: "Offline", baseUrl: "http://offline.invalid", reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 1000, maxTokens: 100 }),
@@ -182,7 +182,8 @@ describe("BrowserREPL nested Browser boundary with real QuickJS", () => {
     const result = await f.run("await tab.snapshot();");
     expect(result).toMatchObject({ isError: true, details: { status: "failed", calls: [{ status: "error" }] } });
     expect(output(result)).toContain("TOOL_DENIED");
-    expect(f.after).toHaveBeenCalledWith(expect.objectContaining({ isError: kind !== "json", result: kind === "throw" ? { content: [{ type: "text", text: "TOOL_DENIED: permission denied" }], details: {} } : hostResult }));
+    const expected: unknown = kind === "throw" ? { content: [{ type: "text", text: "TOOL_DENIED: permission denied" }], details: {} } : hostResult;
+    expect(f.after).toHaveBeenCalledWith(expect.objectContaining({ isError: kind !== "json", result: expected }));
   });
 
   it("allows after hooks to replace a failed result and clear its error flag", async () => {
@@ -214,7 +215,7 @@ describe("BrowserREPL nested Browser boundary with real QuickJS", () => {
     f.bindings.before = before;
     f.bindings.after = after;
     f.state.browser = { ...f.browser, execute: native };
-    f.state.context = { systemPrompt: "next turn", messages: [], tools: [f.state.browser] };
+    f.state.context = { messages: [{ role: "system", content: "next turn", timestamp: 0 }], tools: [f.state.browser] };
     const controller = new AbortController();
     const result = await f.run("(await inspect()).turn;", controller.signal, "new", "New title");
     expect(output(result)).toContain('"new"');

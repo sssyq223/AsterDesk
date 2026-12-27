@@ -4,7 +4,7 @@
  * Host access is proxied through main (single host-core process).
  */
 import { randomUUID } from "node:crypto";
-import type { ModelAuth } from "@earendil-works/pi-ai";
+import { cleanupSessionResources, type ModelAuth } from "@earendil-works/pi-ai";
 import { ParentHostProxy } from "./parent-host-proxy.js";
 import { startMemoryDiagnostics } from "./memory-diagnostics.js";
 import { hydrateAttachmentHistory } from "./attachment-history.js";
@@ -688,7 +688,7 @@ async function handle(method: string, params: any, admitted?: () => void): Promi
       if (!runtime) return { released: true };
       if (!runtime.canHibernate()) return { released: false };
       runtimes.delete(sessionId);
-      await runtime.dispose();
+      await runtime.dispose({ keepProviderState: true });
       return { released: true };
     }
     case "agent.disposeSession": {
@@ -699,8 +699,11 @@ async function handle(method: string, params: any, admitted?: () => void): Promi
       }
       const runtime = runtimes.get(sessionId);
       if (runtime) {
-        await runtime.dispose();
         runtimes.delete(sessionId);
+        await runtime.dispose();
+      } else if (sessionId) {
+        // An idle release retained this session's provider state.
+        cleanupSessionResources(sessionId);
       }
       return { ok: true };
     }
@@ -733,9 +736,11 @@ readNdjsonLines(process.stdin, async (line) => {
   let admitted: (() => void) | undefined;
   try {
     if (sessionId && ["agent.abort", "agent.stop", "agent.disposeSession"].includes(msg.method)) {
-      await startingSessions.get(sessionId)?.catch(() => undefined);
+      const pending = startingSessions.get(sessionId);
+      if (pending) await pending.catch(() => undefined);
     }
-    if (sessionId && startMethods.has(msg.method)) {
+    // Final disposal owns the session until its SDK resources are released.
+    if (sessionId && (startMethods.has(msg.method) || msg.method === "agent.disposeSession")) {
       if (startingSessions.has(sessionId)) {
         throw Object.assign(new Error("session already has an active startup"), { errorCode: "AGENT_BUSY" });
       }

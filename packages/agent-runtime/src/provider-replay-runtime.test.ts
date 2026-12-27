@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Agent } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
-import { hostedSearchFromMessage, type AgentEventEnvelope, type UiMessage } from "@asterdesk/shared";
+import { hostedSearchFromMessage, type AgentEventEnvelope, type ContextCompactionRecord, type UiMessage } from "@asterdesk/shared";
 import { DesktopAgentRuntime } from "./runtime.js";
 import { usageToPi } from "./agent-messages.js";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
@@ -14,10 +15,10 @@ const provider: RuntimeProviderConfig = { id: "fixture", name: "Fixture", modelI
   supportedThinkingLevels: ["off"], apiStyle: "openai-chat" };
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const dispose of cleanups.splice(0)) await dispose(); vi.restoreAllMocks(); });
-function fixture(history: UiMessage[] = [], child = false, binding = provider) {
+function fixture(history: UiMessage[] = [], child = false, binding = provider, compaction?: ContextCompactionRecord) {
   const rows = new Map(history.map((row) => [row.id, structuredClone(row)]));
   const runtime = new DesktopAgentRuntime({
-    sessionId: "replay", mode: "agent", provider: binding, thinkingLevel: "off", history,
+    sessionId: "replay", mode: "agent", provider: binding, thinkingLevel: "off", history, compaction,
     commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
     ...(child ? { subagents: [{ name: "explorer", description: "Explore", tools: ["Read"], prompt: "Explore", source: "builtin" as const,
       model: { providerId: "fixture", modelId: "child" } }], subagentProviders: { "fixture/child": { ...provider, modelId: "child" } } } : {}),
@@ -54,6 +55,64 @@ function drive(agent: Agent, next: (context: Parameters<NonNullable<Agent["strea
 }
 
 describe("provider replay public runtime lifecycle", () => {
+
+  it("continues after a Pi 0.85.1 manual checkpoint without losing or duplicating evidence", async () => {
+    const raw = readFileSync(
+      new URL("../test/fixtures/pi-0.85.1/host.json", import.meta.url), "utf8",
+    );
+    const compaction: ContextCompactionRecord = JSON.parse(raw);
+    const history: UiMessage[] = [
+      { id: "input", role: "user", content: "I studied literature. Short answers work best for me.", createdAt: "2026-10-01T00:00:00Z" },
+      { id: "evidence", role: "assistant", content: "x".repeat(62_000), status: "complete", createdAt: "2026-10-01T00:00:01Z" },
+    ];
+    const f = fixture(history, false, { ...provider, modelId: "model" }, compaction);
+    let request = "";
+    drive(f.agent, (context) => {
+      request = JSON.stringify(context.messages);
+      return [{ type: "text", text: "continued" }];
+    });
+    await f.runtime.prompt("Resume", undefined, "resume-checkpoint");
+    await f.runtime.waitForSettlement();
+    expect(request.split(compaction.summary)).toHaveLength(2);
+    const retained = JSON.parse(raw);
+    const evidence: string = retained.retainedTail[0].content[0].text;
+    expect(request.split(JSON.stringify(evidence))).toHaveLength(2);
+    expect(request).not.toContain(history[1].content);
+    expect(request).toContain("Resume");
+  });
+
+  it.each(["signed", "search"])("continues frozen Pi 0.85.1 %s history through a new tool turn", async (name) => {
+    const history: UiMessage[] = JSON.parse(readFileSync(
+      new URL("../test/fixtures/pi-0.85.1/" + name + ".json", import.meta.url), "utf8",
+    ));
+    const binding = name === "signed" ? provider : { ...provider, apiStyle: "anthropic_messages" as const };
+    const first = fixture(history, false, binding);
+    const requests: Parameters<NonNullable<Agent["streamFunction"]>>[1]["messages"][] = [];
+    drive(first.agent, (context, turn) => {
+      requests.push(structuredClone(context.messages));
+      return turn === 1
+        ? [{ type: "toolCall", id: "new-search", name: "ToolSearch", arguments: { query: "BrowserPreview" } }]
+        : [{ type: "text", text: "continued" }];
+    });
+    await first.runtime.prompt("Continue", undefined, "new-turn");
+    await first.runtime.waitForSettlement();
+    expect(requests[0].find((m) => m.role === "assistant")?.content).toEqual(history[0].providerReplay?.content);
+    if (name === "signed") {
+      expect(requests[0].filter((m) => m.role !== "system")[1]).toMatchObject({ role: "toolResult", toolCallId: "task-list", isError: true });
+    }
+    expect(requests[1].at(-1)).toMatchObject({ role: "toolResult", toolCallId: "new-search", isError: false, addedToolNames: ["BrowserPreview"] });
+    const restarted = fixture(JSON.parse(JSON.stringify([...first.rows.values()])), false, binding);
+    let restored: typeof requests[number] = [];
+    drive(restarted.agent, (context) => {
+      restored = structuredClone(context.messages);
+      return [{ type: "text", text: "done" }];
+    });
+    await restarted.runtime.prompt("Resume", undefined, "resume-turn");
+    await restarted.runtime.waitForSettlement();
+    expect(restored.filter((m) => m.role === "toolResult" && m.toolCallId === "new-search")).toHaveLength(1);
+    expect(restored.at(-2)).toMatchObject({ role: "assistant", content: [{ type: "text", text: "continued" }] });
+  });
+
   it.each(["matching", "provider", "model", "api", "row-provider", "row-model", "known-legacy", "legacy-provider", "legacy-model", "unknown-legacy"])(
     "gates hosted search against recorded identity on main restore: %s", async (scenario) => {
       const binding: RuntimeProviderConfig = { ...provider, apiStyle: "anthropic_messages" };
@@ -194,7 +253,7 @@ describe("provider replay public runtime lifecycle", () => {
     expect(JSON.stringify(duplicated)).not.toContain("call-id");
   });
 
-  it("captures a real child response and restores its signature on explicit Task resume after restart", async () => {
+  it.each(["current", "0.85.1"])("restores a signed child response on explicit Task resume after restart: %s", async (version) => {
     const requests: Array<{ messages: Array<{ role: string; reasoning_content?: string }> }> = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
       requests.push(JSON.parse(String(init?.body)));
@@ -219,9 +278,12 @@ describe("provider replay public runtime lifecycle", () => {
     const child = saved.find((row) => row.parentToolCallId === "task" && row.role === "assistant");
     expect(child, JSON.stringify({ saved, requests })).toBeDefined();
     expect(child?.providerReplay?.content).toContainEqual({ type: "thinking", thinking: "child thinking", thinkingSignature: "reasoning_content" });
-    const receipt = saved.find((row) => row.toolCallId === "task");
+    const history: UiMessage[] = version === "current" ? saved : JSON.parse(readFileSync(
+      new URL("../test/fixtures/pi-0.85.1/child.json", import.meta.url), "utf8",
+    ));
+    const receipt = history.find((row) => row.toolCallId === "task");
     const delegationId = (receipt?.toolResult as { details: { delegationId: string } }).details.delegationId;
-    const second = fixture(saved, true);
+    const second = fixture(history, true);
     drive(second.agent, (_context, turn) => turn === 1 ? [{ type: "toolCall", id: "resume", name: "Task", arguments: {
       agent: "explorer", task: "Continue", resume: delegationId } }] : [{ type: "text", text: "done again" }]);
     await second.runtime.prompt("Resume", undefined, "turn-2");

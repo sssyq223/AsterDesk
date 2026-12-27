@@ -505,7 +505,7 @@ The complete visible transcript and the model context are separate views of
 the same session. A durable checkpoint summarizes older model context while
 the renderer continues to show every original user, assistant, and tool row.
 
-AsterDesk reuses pi-agent-core's `convertToLlm`, `estimateContextTokens`,
+AsterDesk owns the runtime implementations of `convertToLlm`, `estimateContextTokens`,
 `prepareCompaction`, and `compact` primitives, and applies the same session
 context projection pi used to export as `buildSessionContext` (slice from the
 newest compaction, then `compactionSummary` before the retained tail). pi 0.85
@@ -1509,7 +1509,7 @@ schemas do not. The catalog is bounded so a plugin with many tools cannot
 recreate the original prompt bloat.
 The model calls `ToolSearch` with an exact name or a short capability query.
 The sidecar activates up to four matches, returns their names through
-pi-agent-core's `addedToolNames`, and rebuilds the next-turn context with those
+the patched agent loop's `addedToolNames`, and rebuilds the next-turn context with those
 schemas. Providers with native deferred-tool search receive the definitions at
 that load point; other providers receive the active definitions normally.
 
@@ -2132,7 +2132,7 @@ Use ordinary collaboration list/status/result/send/spawn for explicit coordinati
 
 Answer directly when relevant, current evidence suffices. Use existing lookups for small gaps and qualify the scope of observations. Delegate execution or material investigation, reusing relevant work and requesting missing evidence from the original worker. The project owns its verification procedures. Ordinary coordination requests a separate reviewer only on explicit user request for that task.
 
-Proposals in chat, the task panel and manual creation do not select a review phase. Changing the worker clears consent. The model cannot set a worker or schedule choice in AssistantProposeTask. A finished work session ends the task in completed with its summary; a permission wait, failure or interrupted delivery stays a decision or failed state. There is no separate review stage and no manual acceptance step. The assistant reports the result and the user inspects the session transcript when needed.
+Proposals in chat, the task panel and manual creation do not select a review phase. Changing the worker clears consent. The coordinator must distinguish a proposal from a scheduled booking. Without `startAt`, `AssistantProposeTask` saves a proposal pending user confirmation and does not dispatch it. With an authorized `startAt`, it registers the schedule directly. Registration does not mean the worker has started. A finished work session ends the task in completed with its summary; a permission wait, failure or interrupted delivery stays a decision or failed state. There is no separate review stage and no manual acceptance step. The assistant reports the result and the user inspects the session transcript when needed.
 
 All created workers remain ordinary sessions. Collaboration creation publishes the existing sessionsChanged event before runtime admission; the renderer uses the normal new-project reveal helper without switching focus. Pathless sessions remain in the ordinary session list. Existing closed projects are not reopened by status-only updates. No new persistence or RPC contract is introduced. See [ADR: assistant collaboration reuse](../../adr/assistant-reuses-session-collaboration.md).
 
@@ -2357,3 +2357,16 @@ revocation checks. Without providers, ordinary prediction remains available.
 Assistant coordination, delegated runtimes, standalone completions, native Pi
 and compaction use their existing paths without plugin context. This release
 does not persist or replay context across turns.
+
+### Provider continuation ownership
+
+Only the main conversation may advance its provider continuation. Delegates,
+compaction requests, profile extraction and follow-up predictions keep the
+session routing key and disable continuation. Idle release preserves the
+provider state for a subsequent restore. Final disposal clears that session
+even if the runtime has already hibernated. A new start must wait or receive
+AGENT_BUSY while disposal owns the session.
+
+Native Pi v3 snapshots with context_edit entries cannot safely resume under
+Pi 0.85.1. The old SDK ignores the edits. Preserve the original files and
+follow the rollback preflight in the agent-runtime README.

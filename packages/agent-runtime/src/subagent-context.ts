@@ -1,4 +1,7 @@
-import { convertToLlm, type Agent, type AgentContext, type AgentMessage, type MessageEntry, type PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
+import { replaceHistory } from "./agent-transcript.js";
+import { convertToLlm } from "./pi-runtime-messages.js";
+import { type Agent, type AgentContext, type AgentMessage, type PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
+import { type MessageEntry } from "./pi-runtime-types.js";
 import type { Api, Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { checkpointGeneration, type ContextCompactionRecord } from "@asterdesk/shared";
 import { cloneSnapshot } from "./clone-snapshot.js";
@@ -95,8 +98,8 @@ export class SubagentContext {
     const reduced = reduceRequestContext(messages, { pressureTokens: budget.tokens, hardLimit: budget.hardLimit,
       preserveToolResultText: this.options.preserveToolResultText });
     this.lineage = cloneSnapshot({ source: this.project(messages), sent: this.project(reduced.messages) });
-    this.options.agent.state.messages = reduced.messages;
-    return { systemPrompt: this.options.agent.state.systemPrompt, messages: reduced.messages, tools: this.options.agent.state.tools };
+    replaceHistory(this.options.agent.state, reduced.messages);
+    return { messages: this.options.agent.state.messages.slice(), tools: this.options.agent.state.tools };
   }
 
   record(message: AgentMessage, id: string): void {
@@ -190,7 +193,7 @@ export class SubagentContext {
     this.controller.backgroundCompactionFailedBoundary = undefined;
     this.controller.contextReminderClaimed = false;
     this.controller.contextFallbackReminderClaimed = false;
-    this.options.agent.state.messages = this.context().messages;
+    replaceHistory(this.options.agent.state, this.context().messages);
     this.options.installed?.();
     return "persisted";
   }
