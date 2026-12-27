@@ -12,6 +12,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 mod state;
+pub(crate) use state::{state_batch, state_read};
 #[cfg(test)]
 mod tests;
 
@@ -58,6 +59,29 @@ pub(crate) struct TurnExpert {
     binding: Binding,
     label: String,
     prompt: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    execution: Option<Execution>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Execution {
+    entry: String,
+    private_tools: Vec<PrivateTool>,
+}
+
+// Only these validated declaration fields cross the internal execution boundary.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PrivateTool {
+    name: String,
+    description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    risk: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    schema: Option<serde_json::Map<String, Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plan_safe_actions: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -72,26 +96,51 @@ struct Declaration {
 }
 
 impl Declaration {
-    fn prompt(&self, root: &Path, version: &str) -> Result<String> {
+    fn admission(&self, root: &Path, version: &str) -> Result<(String, Option<Execution>)> {
         let spec = self
             .versions
             .get(version)
             .and_then(Value::as_object)
             .context("EXPERT_VERSION_STALE: bound version removed")?;
-        // Do not reinterpret a capability-bearing or future version as a prompt.
+        let entry = spec.get("entry").and_then(Value::as_str);
         ensure!(
             self.extra.keys().all(|key| key == "avatar")
                 && spec
                     .keys()
-                    .all(|key| matches!(key.as_str(), "prompt" | "promptFile")),
+                    .all(|key| matches!(key.as_str(), "prompt" | "promptFile")
+                        || (entry.is_some() && matches!(key.as_str(), "entry" | "privateTools"))),
             "EXPERT_UNAVAILABLE: unsupported expert"
         );
-        PluginManager::expert_prompt(
-            root,
-            spec.get("prompt").and_then(Value::as_str),
-            spec.get("promptFile").and_then(Value::as_str),
-        )
-        .context("EXPERT_UNAVAILABLE: invalid prompt")
+        let execution = if let Some(rel) = entry {
+            let entry = PluginManager::expert_entry(root, rel)
+                .context("EXPERT_UNAVAILABLE: invalid entry")?;
+            let private_tools = spec
+                .get("privateTools")
+                .map(Vec::<PrivateTool>::deserialize)
+                .transpose()
+                .context("EXPERT_UNAVAILABLE: invalid private tools")?
+                .unwrap_or_default();
+            Some(Execution {
+                entry,
+                private_tools,
+            })
+        } else {
+            None
+        };
+        let prompt = if execution.is_some()
+            && !spec.contains_key("prompt")
+            && !spec.contains_key("promptFile")
+        {
+            String::new()
+        } else {
+            PluginManager::expert_prompt(
+                root,
+                spec.get("prompt").and_then(Value::as_str),
+                spec.get("promptFile").and_then(Value::as_str),
+            )
+            .context("EXPERT_UNAVAILABLE: invalid prompt")?
+        };
+        Ok((prompt, execution))
     }
 }
 
@@ -181,7 +230,7 @@ pub(crate) fn list(
             continue;
         };
         for expert in experts {
-            if expert.prompt(&root, &expert.latest).is_ok() {
+            if expert.admission(&root, &expert.latest).is_ok() {
                 choices.push(Choice {
                     binding: Binding {
                         plugin_id: plugin_id.clone(),
@@ -227,7 +276,7 @@ pub(crate) fn create(
         "EXPERT_VERSION_STALE: select the latest version"
     );
     if matches!(kind, Creation::Prompt) {
-        current.prompt(&root, &binding.bound_version)?;
+        current.admission(&root, &binding.bound_version)?;
     }
     tx.execute("INSERT INTO session_experts(session_id,plugin_id,expert_id,bound_version) VALUES (?1,?2,?3,?4)",params![session.id,binding.plugin_id,binding.expert_id,binding.bound_version])?;
     tx.commit()?;
@@ -295,12 +344,74 @@ pub(crate) fn for_turn(
     };
     let (root, expert) = declaration(manager, project.as_deref(), &binding)
         .map_err(|reason| anyhow::anyhow!("EXPERT_UNAVAILABLE: {reason}"))?;
-    let prompt = expert.prompt(&root, &binding.bound_version)?;
+    let (prompt, execution) = expert.admission(&root, &binding.bound_version)?;
     Ok(Some(TurnExpert {
         binding,
         label: expert.label,
         prompt,
+        execution,
     }))
+}
+
+#[derive(PartialEq, Eq)]
+pub(crate) struct ToolPolicy {
+    pub wire_name: String,
+    pub risk: &'static str,
+    pub grant: String,
+}
+
+// A private grant is tied to the original declaration, not its (possibly
+// truncated) display name. This namespace is not a callable tool name.
+pub(crate) const GRANT_PREFIX: &str = "expert:";
+
+pub(crate) fn tool_policy(
+    db: &Database,
+    manager: &PluginManager,
+    id: &str,
+    binding: &Binding,
+    name: &str,
+    turn: &str,
+) -> Result<ToolPolicy> {
+    ensure!(
+        crate::plans::live_turn_belongs_to_session(db, id, turn)?,
+        "PERMISSION_DENIED: active turn required"
+    );
+    let execution = for_turn(db, manager, id)?
+        .filter(|expert| &expert.binding == binding)
+        .and_then(|expert| expert.execution)
+        .context("PERMISSION_DENIED: executable expert binding required")?;
+    // Mirror sessionExpertTools in the runtime. Manifest IDs are ASCII.
+    let mut used = std::collections::HashSet::new();
+    for tool in execution.private_tools {
+        let base = format!("expert_{}", tool.name.replace('-', "_"));
+        let mut wire_name = base.clone();
+        wire_name.truncate(64);
+        let mut i = 1;
+        while !used.insert(wire_name.clone()) {
+            let suffix = format!("_{i}");
+            wire_name.clone_from(&base);
+            wire_name.truncate(64 - suffix.len());
+            wire_name.push_str(&suffix);
+            i += 1;
+        }
+        if tool.name == name {
+            let risk = if tool.risk.as_deref() == Some("high") {
+                "high"
+            } else {
+                "medium"
+            };
+            let grant = format!(
+                "{GRANT_PREFIX}{}:{}:{}:{name}:{risk}",
+                binding.plugin_id, binding.expert_id, binding.bound_version
+            );
+            return Ok(ToolPolicy {
+                wire_name,
+                risk,
+                grant,
+            });
+        }
+    }
+    bail!("PERMISSION_DENIED: undeclared expert tool")
 }
 
 pub(crate) fn copy_for_fork(tx: &Transaction<'_>, source: &str, child: &str) -> Result<()> {

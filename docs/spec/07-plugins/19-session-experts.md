@@ -1,4 +1,4 @@
-# Session experts: declaration, persistence and prompt-only operation
+# Session experts: declaration, persistence and execution
 
 A plugin may contribute up to 16 experts with up to 16 versions each. Use
 `schemaVersion: 1` and the SDK `PluginExpertContrib` type. For example:
@@ -63,12 +63,59 @@ Retry after restoring the plugin, grant, project scope or retained version.
   `experts.createPromptSession` checks the current latest and project again
   before creating the bound session. `sessionExpertResolve` reads the saved
   identity through `experts.resolve`; resolution does not grant execution.
-- Only a nonempty inline `prompt` or a validated package `promptFile` is
-  runnable. Do not partially activate executable versions, private tools,
-  Skills, MCP, base modes, subagents, roles or completion checks.
+- Use a nonempty `prompt`, a validated package `promptFile`, or a JavaScript
+  `entry` with optional instructions and `privateTools`. Tools require an entry.
+  Versions requiring Skills, MCP, base modes, subagents, roles or completion
+  checks remain unavailable rather than loading partially.
 - `experts.forTurn` validates the actual session, activation, grants, package
   and pinned version. Only an explicit null expert means ordinary operation.
   A retained older version still runs. Removal, revocation or a failed read
   must not continue as an ordinary session or silently select a newer version.
   Expert instructions apply to the primary only, not to child system prompts,
-  history, or a persisted context overlay. No expert code is launched.
+  history, or a persisted context overlay.
+
+## Executable experts
+
+Only a managed local primary in Agent mode starts an executable expert.
+Plan and Goal retain instructions without loading code or exposing private
+tools. Prompt-only experts never need another process. An approved plugin
+is trusted Node code: the separate process isolates failures, not OS access.
+It receives no resident `pi` bridge. Export named functions and a `tools`
+object or a default object with the same members. Each declared tool must
+exist. For example, declare `count` in the version's `privateTools`:
+
+```js
+let counts;
+export async function onActivate(ctx) {
+  counts = await ctx.state.auto("counts", { n: 0 });
+}
+export const tools = {
+  async count(args, ctx) {
+    counts.n++;
+    await ctx.state.flush();
+    return String(counts.n);
+  },
+};
+```
+
+`ctx` exposes `sessionId`, `binding` and private JSON `state`. Await `get`,
+`set` and `delete` for explicit access; writes await host acknowledgement.
+`auto` observes nested edits and coalesces dirty keys in the expert process
+on a 200 ms timer. Each batch of at most 64 changes is one Rust transaction,
+not a second deferred host cache. `flush()` waits for pending writes. Flush
+critical changes explicitly: a crash, cancellation or timeout can lose any
+unacknowledged writes. A timer interval is not a durability guarantee.
+
+One process serves one active session, including when two sessions pin the
+same version. Successful turns flush before starting the five-minute idle
+timer. Graceful retirement calls optional `onDeactivate(ctx)` and flushes;
+forced termination need not run it. Restore from state in `onActivate` after
+restart, not from module globals or open handles. Disabling or removing a
+plugin, changing its scope, or losing authorization invalidates execution.
+
+Installation approval is not tool approval. Every private call goes through
+host permission policy (at least medium risk, with normal session decisions)
+and a fresh binding check before dispatch. Return text of at most 1 MiB.
+Activation, execution, flush and deactivation have separate deadlines of
+10, 60, 5 and 3 seconds respectively. A failed instance is not silently
+replaced by the resident plugin or an unbound chat.

@@ -77,10 +77,10 @@ test('late list responses cannot resurrect completed deletions and separate fail
 test('IPC deletion records each stage and retains cleanup ordering',async()=>{
  const handlers=new Map(),calls=[],logs=[];
  const hostGate=deferred(),runtimeGate=deferred();
- compile('../electron/main/ipc/session-ipc.ts',{'@asterdesk/shared':shared}).registerSessionIpc({
+ compile('../electron/main/ipc/session-ipc.ts',{'@asterdesk/shared':shared,'../runtime/session-experts':{expertProcesses:{release:async()=>{}}}}).registerSessionIpc({
   registrar:{handle:(name,fn)=>handlers.set(name,fn)},getHost:()=>({call:async()=>{calls.push('host');return hostGate.promise}}),
   getSidecar:()=>({clearProjectInstructionRoot(){},clearVendorAuthBindings(){},call:async()=>{calls.push('runtime');return runtimeGate.promise}}),
-  dataDir:'unused',activeTurns:new Map(),sessionProjects:new Map(),persistenceOutbox:{assertRecoveryReady:async()=>{},dropSession:async()=>calls.push('outbox')},
+  dataDir:'unused',activeTurns:new Map(),acquireSessionOperation:async()=>()=>{},sessionProjects:new Map(),persistenceOutbox:{assertRecoveryReady:async()=>{},dropSession:async()=>calls.push('outbox')},
   releaseBrowserSession:()=>calls.push('browser'),logger:{app:(category,level,message,data)=>logs.push({message,data})},
  });
  const promise=handlers.get(shared.IPC.invoke.sessionDelete)('s');await new Promise(setImmediate);assert.deepEqual(calls,['host']);

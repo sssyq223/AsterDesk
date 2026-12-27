@@ -2378,9 +2378,13 @@ async fn dispatch_request(
                 .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))?;
             Ok(json!({"registered": true}))
         }
-        "experts.resolve" | "experts.list" | "experts.forTurn" => {
+        "experts.resolve"
+        | "experts.list"
+        | "experts.forTurn"
+        | "experts.state.read"
+        | "experts.state.batch" => {
             let st = state.lock().await;
-            session_experts_rpc::read(&st, method, params)
+            session_experts_rpc::dispatch(&st, method, params)
         }
         "session.create" | "experts.createSession" | "experts.createPromptSession" => {
             let fast_mode = fast_mode_param(&params)?.unwrap_or(false);
@@ -4630,10 +4634,20 @@ async fn dispatch_request(
         "tools.exec.begin" | "tools.exec.end" => {
             exec_reads::scope_request(&state, method, &params).await
         }
-        "tools.execute" => {
+        "tools.execute" | "experts.approveTool" => {
             let call_started = std::time::Instant::now();
-            let mut p: ToolsExecuteParams = serde_json::from_value(params.clone())
-                .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
+            // Approval is a distinct Main-only method, never a caller-selectable
+            // execution flag. Only host-derived expert_* names enter this path.
+            let (mut p, approval) = if method == "experts.approveTool" {
+                let st = state.lock().await;
+                let (p, approval) = session_experts_rpc::prepare_approval(&st, params.clone())?;
+                (p, Some(approval))
+            } else {
+                let p: ToolsExecuteParams = serde_json::from_value(params.clone())
+                    .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
+                session_experts_rpc::require_ordinary_name(&p.tool_name)?;
+                (p, None)
+            };
             if matches!(
                 p.tool_name.as_str(),
                 "memory_search"
@@ -4799,6 +4813,13 @@ async fn dispatch_request(
                         Some(receiver)
                     }
                     Err(error_code) => {
+                        if approval.is_some() {
+                            return Err(rpc_err(
+                                1001,
+                                "Expert tool registration failed",
+                                &error_code,
+                            ));
+                        }
                         let result = shell_failure_result(
                             &p,
                             &error_code,
@@ -4877,8 +4898,12 @@ async fn dispatch_request(
                     // isolated when the renderer switches between project tabs.
                     // The session's project remains the containment root for all
                     // known sessions.
-                    session_links::resolve_read_args(&st, &p.tool_name, &mut p.args)?;
-                    let ws = resolve_tool_workspace_for_call(&st, &p.session_id, &p.args)?;
+                    let ws = if approval.is_some() {
+                        None // No execution workspace or scratch directory for permission-only calls.
+                    } else {
+                        session_links::resolve_read_args(&st, &p.tool_name, &mut p.args)?;
+                        resolve_tool_workspace_for_call(&st, &p.session_id, &p.args)?
+                    };
                     let scratch = scratch::session_dir(&st.data_dir, &p.session_id);
                     let external_path_permission = requires_external_path_permission(
                         ws.as_deref(),
@@ -4892,7 +4917,7 @@ async fn dispatch_request(
                         .evaluate_auto_with_permission_mode_and_risk_and_path(
                             PermissionEvaluationParams {
                                 session_id: &p.session_id,
-                                tool_name: &p.tool_name,
+                                tool_name: approval.as_ref().map_or(&p.tool_name, |a| a.grant()),
                                 mode: &durable_mode,
                                 permission_mode: &effective_pm,
                                 session_grants: &st.session_grants,
@@ -4949,7 +4974,7 @@ async fn dispatch_request(
                                 name if name.starts_with("mcp_") => {
                                     "MCP server tool requires approval"
                                 }
-                                name if name.starts_with("plugin_") => {
+                                name if approval.is_some() || name.starts_with("plugin_") => {
                                     "Plugin-provided tool requires approval"
                                 }
                                 _ => "High-risk tool requires approval",
@@ -5091,12 +5116,15 @@ async fn dispatch_request(
                         match p.tool_name.as_str() {
                             "Write" => "WRITE_DISABLED_IN_PLAN",
                             "Edit" => "EDIT_DISABLED_IN_PLAN",
-                            name if name.starts_with("plugin_") => "PLUGIN_DISABLED_IN_PLAN",
+                            name if approval.is_some() || name.starts_with("plugin_") => "PLUGIN_DISABLED_IN_PLAN",
                             _ => "TOOL_DISABLED_IN_PLAN",
                         }
                     } else {
                         "TOOL_DENIED"
                     };
+                    if approval.is_some() {
+                        return Err(rpc_err(1003, if cancelled { "tool aborted" } else { "permission denied" }, error_code));
+                    }
                     let mut denied_result = json!({
                         "toolCallId": p.tool_call_id,
                         "ok": false,
@@ -5115,6 +5143,22 @@ async fn dispatch_request(
                     return Ok(denied_result);
                 }
 
+                // Stop before runner admission or dispatch. Revalidate after the
+                // permission wait, before committing even an allow-session grant.
+                if let Some(approval) = &approval {
+                    let mut st = state.lock().await;
+                    if bash_cancellation_requested(&permission_cancellation) {
+                        return Err(rpc_err(1003, "tool aborted", "TOOL_ABORTED"));
+                    }
+                    approval.recheck(&st, &p)?;
+                    if matches!(final_decision, PermissionDecision::AllowSession) {
+                        let grants = st.session_grants.entry(p.session_id.clone()).or_default();
+                        if !grants.iter().any(|g| g == approval.grant()) {
+                            grants.push(approval.grant().into());
+                        }
+                    }
+                    return Ok(json!({"ok":true}));
+                }
                 if exec_scope.is_none() && matches!(final_decision, PermissionDecision::AllowSession) {
                     let mut st = state.lock().await;
                     st.session_grants
@@ -5411,6 +5455,7 @@ async fn dispatch_request(
                 .get("toolName")
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
+            session_experts_rpc::require_ordinary_name(tool_name)?;
             let declared_risk = params.get("declaredRisk").and_then(|v| v.as_str());
             let plan_safe_actions: Option<Vec<String>> = params
                 .get("planSafeActions")

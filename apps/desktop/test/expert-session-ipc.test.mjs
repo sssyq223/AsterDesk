@@ -14,10 +14,10 @@ const hooks = registerHooks({
 });
 const { registerSessionIpc } = await import("../electron/main/ipc/session-ipc.ts")
   .finally(() => hooks.deregister());
-const { expertForTurn } = await import("../electron/main/runtime/session-experts.ts");
+const { expertForTurn, expertProcesses } = await import("../electron/main/runtime/session-experts.ts");
 const binding = { pluginId: "test.expert", expertId: "reviewer", boundVersion: "1" };
 
-function fixture() {
+function fixture(overrides = {}) {
   const handlers = new Map();
   const calls = [];
   const host = {
@@ -40,9 +40,45 @@ function fixture() {
     getHost: () => host, getSidecar: () => null, logger: { app() {} },
     sessionCapabilityContext: async () => ({ providers: [], defaults: {} }),
     enrichSession: (session) => ({ ...session, enriched: true }),
+    ...overrides,
   });
   return { calls, invoke: (key, input) => handlers.get(IPC.invoke[key])(input) };
 }
+
+test("session deletion waits for expert deactivation only after recovery and idle admission", async t => {
+  const events = [];
+  const activeTurns = new Map();
+  let ready = false;
+  const gate = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  t.mock.method(expertProcesses, "release", async id => {
+    events.push(`release:${id}`);
+    started.resolve();
+    await gate.promise;
+  });
+  const { invoke } = fixture({
+    activeTurns, sessionProjects: new Map(),
+    acquireSessionOperation: async () => () => events.push("unlock"),
+    getHost: () => ({ async call(method) { events.push(method); return { ok: true }; } }),
+    persistenceOutbox: {
+      async assertRecoveryReady() { if (!ready) throw new Error("recovery pending"); },
+      async dropSession() { events.push("drop"); },
+    },
+  });
+  await assert.rejects(invoke("sessionDelete", "s"), /recovery pending/);
+  ready = true;
+  activeTurns.set("s", "running");
+  await assert.rejects(invoke("sessionDelete", "s"), /running/);
+  assert.deepEqual(events.filter(e => e !== "unlock"), []);
+  activeTurns.clear();
+  events.length = 0;
+  const deletion = invoke("sessionDelete", "s");
+  await started.promise;
+  assert.deepEqual(events, ["release:s"]);
+  gate.resolve();
+  await deletion;
+  assert.deepEqual(events, ["release:s", "session.delete", "drop", "unlock"]);
+});
 
 test("expert picker maps only registered projects and exposes no prompt", async () => {
   const { calls, invoke } = fixture();

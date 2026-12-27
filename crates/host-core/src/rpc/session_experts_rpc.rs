@@ -1,18 +1,131 @@
-//! Internal host calls only. No plugin/renderer passthrough or state RPC.
+//! Internal host calls only. No plugin/renderer passthrough.
 use super::*;
 use crate::session_experts::{self, Binding, Creation};
+use serde::Deserialize;
 
 fn map_error(error: anyhow::Error) -> JsonRpcError {
     let message = error.to_string();
     match message.split_once(':').map(|(code, _)| code) {
         Some("NOT_FOUND") => rpc_err(1007, "Session unavailable", "NOT_FOUND"),
-        Some("INVALID_PARAMS") => rpc_err(1002, "Invalid expert session", "INVALID_PARAMS"),
+        Some("INVALID_PARAMS" | "INVALID_ARGUMENT") => {
+            rpc_err(1002, "Invalid expert session", "INVALID_PARAMS")
+        }
+        Some("PERMISSION_DENIED") => rpc_err(1003, "Expert access denied", "PERMISSION_DENIED"),
+        Some("LIMIT_EXCEEDED") => rpc_err(1002, "Expert state limit exceeded", "LIMIT_EXCEEDED"),
         Some("EXPERT_VERSION_STALE") => {
             rpc_err(1008, "Expert selection is stale", "EXPERT_VERSION_STALE")
         }
         Some("EXPERT_UNAVAILABLE") => rpc_err(1003, "Expert unavailable", "EXPERT_UNAVAILABLE"),
         _ => rpc_err(1000, "Session expert operation failed", "INTERNAL"),
     }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ApprovalRequest {
+    session_id: String,
+    binding: Binding,
+    name: String,
+    args: Value,
+    turn_id: String,
+    tool_call_id: String,
+}
+
+pub(super) struct Approval {
+    binding: Binding,
+    name: String,
+    policy: session_experts::ToolPolicy,
+}
+
+pub(super) fn prepare_approval(
+    st: &AppState,
+    params: Value,
+) -> Result<(ToolsExecuteParams, Approval), JsonRpcError> {
+    let invalid = || rpc_err(1002, "Invalid expert tool request", "INVALID_PARAMS");
+    let req: ApprovalRequest = serde_json::from_value(params).map_err(|_| invalid())?;
+    if [&req.session_id, &req.name, &req.turn_id, &req.tool_call_id]
+        .iter()
+        .any(|s| s.trim().is_empty())
+        || !req.args.is_object()
+    {
+        return Err(invalid());
+    }
+    let policy = session_experts::tool_policy(
+        &st.db,
+        &st.plugins,
+        &req.session_id,
+        &req.binding,
+        &req.name,
+        &req.turn_id,
+    )
+    .map_err(map_error)?;
+    let p = ToolsExecuteParams {
+        session_id: req.session_id,
+        tool_call_id: req.tool_call_id,
+        turn_id: Some(req.turn_id),
+        tool_name: policy.wire_name.clone(),
+        args: req.args,
+        declared_risk: Some(policy.risk.into()),
+        _mode: String::new(),
+        exec_scope: None,
+        permission_scope: None,
+        plan_safe_actions: None,
+        expected_command_shell_id: None,
+        expected_command_shell_dialect: None,
+        timeout_ms: None,
+    };
+    Ok((
+        p,
+        Approval {
+            binding: req.binding,
+            name: req.name,
+            policy,
+        },
+    ))
+}
+
+impl Approval {
+    pub(super) fn grant(&self) -> &str {
+        &self.policy.grant
+    }
+
+    pub(super) fn recheck(
+        &self,
+        st: &AppState,
+        p: &ToolsExecuteParams,
+    ) -> Result<(), JsonRpcError> {
+        if st.shutting_down {
+            return Err(rpc_err(1001, "host is shutting down", "HOST_SHUTTING_DOWN"));
+        }
+        let live = session_experts::tool_policy(
+            &st.db,
+            &st.plugins,
+            &p.session_id,
+            &self.binding,
+            &self.name,
+            p.turn_id.as_deref().unwrap_or_default(),
+        )
+        .map_err(map_error)?;
+        if live != self.policy {
+            return Err(rpc_err(1003, "Expert tool changed", "PERMISSION_DENIED"));
+        }
+        let mode = sessions::session_mode(&st.db, &p.session_id).map_err(map_error)?;
+        if mode.as_deref() != Some("agent") {
+            return Err(rpc_err(
+                1003,
+                "Expert tools require Agent mode",
+                "PLUGIN_DISABLED_IN_PLAN",
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn require_ordinary_name(name: &str) -> Result<(), JsonRpcError> {
+    if name.starts_with(session_experts::GRANT_PREFIX) {
+        return Err(rpc_err(1002, "Reserved tool name", "INVALID_PARAMS"));
+    }
+    Ok(())
 }
 
 pub(super) fn create(
@@ -44,7 +157,7 @@ pub(super) fn create(
         .map_err(map_error)
 }
 
-pub(super) fn read(st: &AppState, method: &str, params: Value) -> Result<Value, JsonRpcError> {
+pub(super) fn dispatch(st: &AppState, method: &str, params: Value) -> Result<Value, JsonRpcError> {
     if method == "experts.list" {
         let project = match params.get("projectId") {
             None | Some(Value::Null) => None,
@@ -58,6 +171,23 @@ pub(super) fn read(st: &AppState, method: &str, params: Value) -> Result<Value, 
         .as_str()
         .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
+    if matches!(method, "experts.state.read" | "experts.state.batch") {
+        let invalid = || rpc_err(1002, "Invalid expert state request", "INVALID_PARAMS");
+        if params.as_object().map(|obj| obj.len()) != Some(3) || !params["binding"].is_object() {
+            return Err(invalid());
+        }
+        let binding = Binding::deserialize(&params["binding"]).map_err(|_| invalid())?;
+        if method == "experts.state.read" {
+            let key = params["key"].as_str().ok_or_else(invalid)?;
+            let value = session_experts::state_read(&st.db, &st.plugins, id, &binding, key)
+                .map_err(map_error)?;
+            return Ok(json!({"value":value}));
+        }
+        let changes = params["changes"].as_array().ok_or_else(invalid)?;
+        session_experts::state_batch(&st.db, &st.plugins, id, &binding, changes)
+            .map_err(map_error)?;
+        return Ok(json!({"ok":true}));
+    }
     if method == "experts.forTurn" {
         let expert = session_experts::for_turn(&st.db, &st.plugins, id).map_err(map_error)?;
         return Ok(json!({"expert":expert}));

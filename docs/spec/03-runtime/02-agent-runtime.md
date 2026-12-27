@@ -2358,13 +2358,23 @@ Assistant coordination, delegated runtimes, standalone completions, native Pi
 and compaction use their existing paths without plugin context. This release
 does not persist or replay context across turns.
 
-## Bound expert prompt
+## Bound session expert
 
 Main requests `experts.forTurn` on local managed sends (including edits),
 manual retries, background report continuations and approved plan dispatch.
 Check before truncation, turn admission or claiming the plan. A positive
 result supplies `sessionExpert` to the sidecar; renderer input cannot supply
 this authority. Compose it separately from the host baseline and mode/tool
-rules. Reuse requires equal plugin ID, expert ID, bound version and prompt.
-Assistant coordination rejects an expert. This does not grant tools or
-replace per-turn model context. See [session experts](../07-plugins/19-session-experts.md).
+rules. Reuse also checks the binding, prompt and invocation configuration.
+Assistant coordination rejects an expert. This does not replace per-turn
+model context.
+
+For Agent mode, Main starts the session process after durable turn admission.
+Only the primary receives the private tool catalog and a fresh invocation ID.
+`experts.executeTool` is a session-bound reverse call, not a generic proxy to
+state or approval RPCs. Validate the live host, turn, invocation, declaration
+and call identity. Rust evaluates `experts.approveTool` without dispatching
+an ordinary plugin tool. Recheck live authority after approval. Serialize
+calls within one turn; a late permission reply must never dispatch into or
+block a new turn. Normal completion flushes before settlement. Abort, worker
+loss, session disposal and runtime shutdown retire affected instances. See [session experts](../07-plugins/19-session-experts.md).

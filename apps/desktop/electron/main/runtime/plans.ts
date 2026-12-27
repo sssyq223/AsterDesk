@@ -1,6 +1,6 @@
 import { ErrorCodes, IPC, type AgentEventEnvelope, type AppError, type AppNotification, type PlanExecution, type PlanExecutionFinishStatus, type UiMessage } from "@asterdesk/shared";
 import { executionFromResponse, executionListFromResponse, planExecutionFromUnknown } from "@asterdesk/host-runtime";
-import { expertForTurn } from "./session-experts";
+import { expertForTurn, expertProcesses } from "./session-experts";
 import type { RuntimeState } from "./context";
 import type {
   SessionCoordination,
@@ -220,6 +220,11 @@ function finishTurn(
   const recoverInflight = options.recoverInflight === true;
 
   const runFinalization = async (): Promise<void> => {
+    try {
+      await expertProcesses.finish(id, turnId, reason === "completed");
+    } catch (error) {
+      logger.app("session", "warn", "expert state flush failed", { sessionId: id, turnId, data: String(error) });
+    }
     try {
       if (runtimeState.host) {
         if (reason === "completed" && flushPendingMessages) {
@@ -554,7 +559,8 @@ async function dispatchApprovedPlan(rawExecution: unknown): Promise<void> {
       "agent.executeApprovedPlan",
       {
         ...launch.sidecarParams,
-        sessionExpert,
+        sessionExpert: sessionExpert?.execution
+          ? await expertProcesses.begin(runtimeState.host, execution.sessionId, turnId, sessionExpert, launch.sidecarParams.mode) : sessionExpert,
         mode: "agent",
         turnId,
         execution,

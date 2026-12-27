@@ -1,13 +1,15 @@
 //! Host-only storage. The caller must derive the scope from an active invocation,
 //! never from plugin-provided arguments. No state operation exposes a host path.
 
-use anyhow::{ensure, Result};
+use super::{for_turn, Binding, Database, PluginManager};
+use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde_json::Value;
 
 #[cfg(test)]
 mod tests;
 
+const MAX_CHANGES: usize = 64;
 const MAX_BYTES: i64 = 10 * 1024 * 1024;
 const MAX_KEYS: i64 = 512;
 const MAX_KEY_CHARS: usize = 128;
@@ -22,7 +24,91 @@ pub(crate) struct StateScope<'a> {
     pub(crate) bound_version: &'a str,
 }
 
-// The invocation bridge is a separate delivery; this is not an RPC surface.
+// The request binding is a precondition, not authority. Reuse turn admission
+// against the live registry and the same database snapshot as the operation.
+fn with_state<T>(
+    db: &Database,
+    manager: &PluginManager,
+    id: &str,
+    expected: &Binding,
+    behavior: TransactionBehavior,
+    operation: impl FnOnce(StateScope<'_>, &Connection) -> Result<T>,
+) -> Result<T> {
+    let tx = Transaction::new_unchecked(db.conn(), behavior)?;
+    let expert = for_turn(db, manager, id)?
+        .filter(|expert| expert.execution.is_some() && &expert.binding == expected)
+        .context("PERMISSION_DENIED: executable expert binding required")?;
+    let scope = StateScope {
+        session_id: id,
+        plugin_id: &expert.binding.plugin_id,
+        expert_id: &expert.binding.expert_id,
+        bound_version: &expert.binding.bound_version,
+    };
+    let result = operation(scope, &tx)?;
+    tx.commit()?;
+    Ok(result)
+}
+
+pub(crate) fn state_read(
+    db: &Database,
+    manager: &PluginManager,
+    id: &str,
+    binding: &Binding,
+    key: &str,
+) -> Result<Option<Value>> {
+    with_state(
+        db,
+        manager,
+        id,
+        binding,
+        TransactionBehavior::Deferred,
+        |scope, conn| scope.get(conn, key),
+    )
+}
+
+pub(crate) fn state_batch(
+    db: &Database,
+    manager: &PluginManager,
+    id: &str,
+    binding: &Binding,
+    changes: &[Value],
+) -> Result<()> {
+    ensure!(
+        changes.len() <= MAX_CHANGES,
+        "LIMIT_EXCEEDED: too many expert state changes"
+    );
+    with_state(
+        db,
+        manager,
+        id,
+        binding,
+        TransactionBehavior::Immediate,
+        |scope, conn| {
+            for change in changes {
+                let item = change
+                    .as_object()
+                    .filter(|obj| obj.len() == 2)
+                    .context("INVALID_PARAMS: invalid expert state change")?;
+                let key = item
+                    .get("key")
+                    .and_then(Value::as_str)
+                    .context("INVALID_PARAMS: expected state key")?;
+                if let Some(value) = item.get("value") {
+                    scope.set(conn, key, value)?;
+                } else {
+                    ensure!(
+                        item.get("delete").and_then(Value::as_bool) == Some(true),
+                        "INVALID_PARAMS: expected state deletion"
+                    );
+                    scope.delete(conn, key)?;
+                }
+            }
+            Ok(())
+        },
+    )
+}
+
+// Listing and file operations remain host-only, without a public bridge.
 #[cfg_attr(not(test), allow(dead_code))]
 impl StateScope<'_> {
     /// Validate on every call, in the same snapshot as the operation. Join a

@@ -77,6 +77,10 @@ export class SessionSidecarPool {
   setProjectInstructionResolver(resolve: ProjectInstructionResolver): void {
     this.bind("instructions", (s) => s.setProjectInstructionResolver(resolve));
   }
+  setExpertToolHandler(handler: (params: Record<string, unknown>) => Promise<unknown>): void {
+    this.bind("expert-tools", s => s.setExpertToolHandler(handler));
+  }
+
   setPluginModelContextReader(read: (params: Record<string, unknown>) => Promise<unknown>): void {
     this.bind("model-context", s => s.setPluginModelContextReader(read));
   }

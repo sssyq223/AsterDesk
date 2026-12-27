@@ -1,3 +1,4 @@
+import { expertProcesses } from "../runtime/expert-supervisor";
 import { resolvePluginLocalizedString } from "@asterdesk/plugin-sdk";
 import { composerTransformMetadata } from "../plugin-composer-transforms";
 import { dialog } from "electron";
@@ -409,9 +410,12 @@ export function registerPluginIpc({
     if (!host) throw new Error("host unavailable");
     pluginViews.closePlugin(id);
     if (id === BROWSER_PLUGIN_ID) browserHost.disposeGuest();
-    await plugins.unload(id);
+    const registry = host;
+    const res = await expertProcesses.duringPluginRemoval(id, async () => {
+      await plugins.unload(id);
+      return registry.call("plugins.disable", { id });
+    });
     logger.app("plugin", "info", "plugin disabled", { pluginId: id });
-    const res = await host.call("plugins.disable", { id });
     await updateVoice(id);
     if (id === TASK_PROGRESS_PLUGIN_ID) await refreshTaskProgress?.();
     sendToRenderer(IPC.event.pluginChanged,{ reason: "disable", pluginId: id });
@@ -421,9 +425,12 @@ export function registerPluginIpc({
   handle(IPC.invoke.pluginUninstall, async (id: string) => {
     if (!host) throw new Error("host unavailable");
     pluginViews.closePlugin(id);
-    await plugins.unload(id);
+    const registry = host;
+    const res = await expertProcesses.duringPluginRemoval(id, async () => {
+      await plugins.unload(id);
+      return registry.call("plugins.uninstall", { id });
+    });
     logger.app("plugin", "info", "plugin uninstalled", { pluginId: id });
-    const res = await host.call("plugins.uninstall", { id });
     await updateVoice(id);
     if (id === TASK_PROGRESS_PLUGIN_ID) await refreshTaskProgress?.();
     sendToRenderer(IPC.event.pluginChanged,{ reason: "uninstall", pluginId: id });
@@ -448,6 +455,7 @@ export function registerPluginIpc({
       );
       scopeRevision++;
       invalidateCardScope(payload.id);
+      await expertProcesses.releasePlugin(payload.id);
       // Keep the dispatch-path cache honest without waiting for the next list.
       if (res.plugin?.id && res.plugin.scope) {
         pluginScopes.set(res.plugin.id, res.plugin.scope);

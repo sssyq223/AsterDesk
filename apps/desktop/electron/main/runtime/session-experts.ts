@@ -1,3 +1,5 @@
+import type { ExpertAdmission } from "./expert-supervisor";
+export { expertProcesses } from "./expert-supervisor";
 import type { ProjectRecord, SessionExpertBinding, SessionExpertChoice } from "@asterdesk/shared";
 import type { HostProcess } from "../host-process";
 
@@ -33,10 +35,12 @@ export async function listSessionExperts(host: ExpertHost, projectPath: unknown)
 
 /** Only the host can supply the pinned prompt. A missing response is not an unbound session. */
 export async function expertForTurn(host: ExpertHost, sessionId: string) {
-  const { expert } = await host.call<{ expert: { binding: SessionExpertBinding; prompt: string } | null }>(
+  const { expert } = await host.call<{ expert: ExpertAdmission | null }>(
     "experts.forTurn", { sessionId },
   );
   if (expert === null) return undefined;
-  if (typeof expert?.prompt !== "string" || !expert.prompt.trim()) throw new Error("Invalid expert prompt");
-  return { binding: bindingOf(expert.binding), prompt: expert.prompt };
+  if (typeof expert?.prompt !== "string" || (!expert.execution && !expert.prompt.trim())) throw new Error("Invalid expert prompt");
+  return { binding: bindingOf(expert.binding), prompt: expert.prompt,
+    ...(expert.execution ? { execution: expert.execution } : {}),
+  };
 }

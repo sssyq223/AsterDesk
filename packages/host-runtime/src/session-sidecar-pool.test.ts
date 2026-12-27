@@ -93,6 +93,15 @@ describe("session process isolation over real stdio", () => {
     expect(await proxy("tools.execute", { sessionId: "B", toolName: "Local" }, "B")).toMatchObject({ error: { code: -32000 } });
     expect(await proxy("tools.execute", { sessionId: "A", toolName: "Local", mode: "plan" })).toMatchObject({ result: { errorCode: "TOOL_DISABLED_IN_PLAN" } });
     expect(local).not.toHaveBeenCalled();
+    const expert = vi.fn(async () => ({ text: "private" }));
+    expect(await proxy("experts.executeTool", { sessionId: "A" })).toHaveProperty("error");
+    pool.setExpertToolHandler(expert);
+    expect(await proxy("experts.executeTool", { sessionId: "B" })).toHaveProperty("error");
+    expect(await proxy("experts.executeTool", {})).toHaveProperty("error");
+    expect(await proxy("experts.approveTool", { sessionId: "A" })).toHaveProperty("error");
+    expect(await proxy("experts.state.read", { sessionId: "A" })).toHaveProperty("error");
+    expect(expert).not.toHaveBeenCalled();
+    expect(await proxy("experts.executeTool", { sessionId: "A" })).toMatchObject({ result: { text: "private" } });
     expect(await proxy("tools.execute", { sessionId: "A", toolName: "Local" })).toMatchObject({ result: { content: "local" } });
     expect(await proxy("project.instructions.resolve", { sessionId: "A", path: "file" })).toMatchObject({ result: { projectPath: "bound-root" } });
     expect(await proxy("provider.resolveAuth", { sessionId: "A", providerId: "other" })).toMatchObject({ error: { data: { errorCode: "PROVIDER_NOT_BOUND" } } });

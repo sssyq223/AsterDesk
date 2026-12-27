@@ -20,6 +20,12 @@ pub(super) enum Asset {
     Command,
 }
 
+enum CheckedAsset {
+    Module(PathBuf),
+    Text(String),
+    Other,
+}
+
 pub(super) struct Package<'a> {
     root: PathBuf,
     archive_file: Option<&'a dyn Fn(&Path) -> bool>,
@@ -50,7 +56,7 @@ impl<'a> Package<'a> {
             .map_err(|e| anyhow!("PLUGIN_INVALID: expert {kind:?} resource: {e}"))
     }
 
-    fn validate(&mut self, rel: &str, kind: Asset) -> Result<Option<String>> {
+    fn validate(&mut self, rel: &str, kind: Asset) -> Result<CheckedAsset> {
         if rel.is_empty()
             || rel.trim() != rel
             || rel.chars().any(char::is_control)
@@ -87,7 +93,7 @@ impl<'a> Package<'a> {
             if !exists(&path) {
                 bail!("file missing from package");
             }
-            return Ok(None);
+            return Ok(CheckedAsset::Other);
         }
         let file = path.canonicalize().map_err(|_| anyhow!("file missing"))?;
         if !file.starts_with(&self.root) {
@@ -97,7 +103,7 @@ impl<'a> Package<'a> {
             bail!("resolved file extension mismatch");
         }
         if !self.checked.insert((file.clone(), kind)) {
-            return Ok(None);
+            return Ok(CheckedAsset::Other);
         }
         if self.checked.len() > MAX_PACKAGE_FILES {
             bail!("too many expert assets");
@@ -110,32 +116,16 @@ impl<'a> Package<'a> {
             if metadata.len() > MAX_PACKAGE_BYTES {
                 bail!("file exceeds package limit");
             }
-            return Ok(None);
+            return Ok(if kind == Asset::Module {
+                CheckedAsset::Module(file)
+            } else {
+                CheckedAsset::Other
+            });
         }
         if metadata.len() > MAX_DOCUMENT_BYTES {
             bail!("file exceeds 256 KiB");
         }
-        let mut options = fs::OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::OpenOptionsExt;
-            options.custom_flags(
-                windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT,
-            );
-        }
-        let handle = options.open(&file)?;
-        if kind == Asset::Prompt {
-            verify_prompt_handle(&handle, &file)?;
-        }
-        if !handle.metadata()?.is_file() {
-            bail!("expected a regular file");
-        }
+        let handle = open_asset(&file, kind)?;
         let mut bytes = Vec::new();
         handle
             .take(MAX_DOCUMENT_BYTES + 1)
@@ -151,13 +141,63 @@ impl<'a> Package<'a> {
             }
             let text =
                 String::from_utf8(bytes).map_err(|_| anyhow!("expected UTF-8 text without NUL"))?;
-            return Ok(Some(text));
+            return Ok(CheckedAsset::Text(text));
         }
-        Ok(None)
+        Ok(CheckedAsset::Other)
     }
 }
 
+fn open_asset(file: &Path, kind: Asset) -> Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let handle = options.open(file)?;
+    if matches!(kind, Asset::Prompt | Asset::Module) {
+        verify_asset_handle(&handle, file)?;
+    }
+    if !handle.metadata()?.is_file() {
+        bail!("expected a regular file");
+    }
+    Ok(handle)
+}
+
 impl crate::plugins::PluginManager {
+    /// Return only the canonical module selected by package validation.
+    pub(crate) fn expert_entry(root: &Path, rel: &str) -> Result<String> {
+        let CheckedAsset::Module(file) = Package::new(root, None)?.validate(rel, Asset::Module)?
+        else {
+            bail!("missing expert module");
+        };
+        if open_asset(&file, Asset::Module)?.metadata()?.len() > MAX_PACKAGE_BYTES {
+            bail!("file exceeds package limit");
+        }
+        let path = file
+            .to_str()
+            .ok_or_else(|| anyhow!("invalid module path"))?;
+        // Node file URLs require a normal drive or UNC path. Only remove the
+        // Windows namespace prefix if the resulting path resolves identically.
+        #[cfg(windows)]
+        if let Some(raw) = path.strip_prefix(r"\\?\") {
+            let plain = raw
+                .strip_prefix(r"UNC\")
+                .map_or_else(|| raw.to_owned(), |tail| format!(r"\\{tail}"));
+            if !Path::new(&plain).is_absolute() || Path::new(&plain).canonicalize()? != file {
+                bail!("unsafe expert module path");
+            }
+            return Ok(plain);
+        }
+        Ok(path.to_owned())
+    }
+
     /// Return the bytes checked on the bounded handle, never reopen an unchecked path.
     pub(crate) fn expert_prompt(
         root: &Path,
@@ -166,9 +206,11 @@ impl crate::plugins::PluginManager {
     ) -> Result<String> {
         let mut prompt = inline.unwrap_or_default().trim().to_owned();
         if let Some(rel) = rel {
-            let text = Package::new(root, None)?
-                .validate(rel, Asset::Prompt)?
-                .ok_or_else(|| anyhow!("missing prompt file"))?;
+            let CheckedAsset::Text(text) =
+                Package::new(root, None)?.validate(rel, Asset::Prompt)?
+            else {
+                bail!("missing prompt file");
+            };
             if !prompt.is_empty() && !text.trim().is_empty() {
                 prompt.push_str("\n\n");
             }
@@ -182,9 +224,9 @@ impl crate::plugins::PluginManager {
 }
 
 // A parent directory can be swapped between canonicalization and open. Reject
-// changed addresses and hard links before copying package text into a turn.
+// changed addresses and hard links before admitting a prompt or module.
 #[cfg(unix)]
-fn verify_prompt_handle(handle: &fs::File, expected: &Path) -> Result<()> {
+fn verify_asset_handle(handle: &fs::File, expected: &Path) -> Result<()> {
     use std::os::unix::fs::MetadataExt;
     let opened = handle.metadata()?;
     let current = expected.symlink_metadata()?;
@@ -193,13 +235,13 @@ fn verify_prompt_handle(handle: &fs::File, expected: &Path) -> Result<()> {
         || opened.ino() != current.ino()
         || expected.canonicalize()? != expected
     {
-        bail!("unsafe expert prompt file");
+        bail!("unsafe expert asset file");
     }
     Ok(())
 }
 
 #[cfg(windows)]
-fn verify_prompt_handle(handle: &fs::File, expected: &Path) -> Result<()> {
+fn verify_asset_handle(handle: &fs::File, expected: &Path) -> Result<()> {
     use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
     use windows_sys::Win32::Storage::FileSystem::{
         GetFileInformationByHandle, GetFinalPathNameByHandleW, BY_HANDLE_FILE_INFORMATION,
@@ -222,7 +264,7 @@ fn verify_prompt_handle(handle: &fs::File, expected: &Path) -> Result<()> {
                 != expected.len()
             || name[..expected.len()] != expected
         {
-            bail!("unsafe expert prompt file");
+            bail!("unsafe expert asset file");
         }
     }
     Ok(())

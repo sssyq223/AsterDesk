@@ -1,7 +1,7 @@
 import { continuationFor, continuationScope, isLocalUserPrompt, isStaleContinuation } from "../runtime/subagent-continuations";
 import { isAutomationRequest } from "../runtime/user-message-provenance";
 import { createContextStatusReader } from "../runtime/context-status";
-import { expertForTurn } from "../runtime/session-experts";
+import { expertForTurn, expertProcesses } from "../runtime/session-experts";
 import { assertPromptAdmission, awaitPreviousTurnWrites } from "../runtime/prompt-admission";
 import { IPC, ErrorCodes, compactionRecordId, isGlobalPermissionMode, isRpcTimeoutError, type AgentEventEnvelope, type AgentPromptRequest, type AgentSteerRequest, type UiMessage, type AgentQueuePushRequest, type AgentStopRequest, type AskToolResolution, type GlobalPermissionMode, type MessageUsage, type PlanExecutionFinishStatus, type PlanResolutionResult, type PlanResolveRequest, type PromptEnhancementRequest, type SessionSummarizeTitleRequest, canonicalThinkingLevel, type ThinkingLevel } from "@asterdesk/shared";
 import type { PluginSessionUserMessagePersisted } from "@asterdesk/plugin-sdk";
@@ -392,7 +392,8 @@ export function registerAgentIpc({
       try {
         return await sidecar.call("agent.continue", {
           ...launch.sidecarParams,
-          sessionExpert,
+          sessionExpert: sessionExpert?.execution
+            ? await expertProcesses.begin(host, req.sessionId, durableTurnId, sessionExpert, launch.sidecarParams.mode) : sessionExpert,
           turnId: durableTurnId,
         });
       } catch (error) {
@@ -577,7 +578,8 @@ export function registerAgentIpc({
         continuation.dispatch(durableTurnId);
         const result = await sidecar.call<{ accepted: boolean; turnId: string }>("agent.prompt", {
           ...launch.sidecarParams,
-          sessionExpert,
+          sessionExpert: sessionExpert?.execution
+            ? await expertProcesses.begin(host, req.sessionId, durableTurnId, sessionExpert, launch.sidecarParams.mode) : sessionExpert,
           turnId: durableTurnId,
           content: req.content,
           subagentContinuationToken: continuation.token,
@@ -785,7 +787,8 @@ export function registerAgentIpc({
         "agent.prompt",
         {
           ...launch.sidecarParams,
-          sessionExpert,
+          sessionExpert: sessionExpert?.execution
+            ? await expertProcesses.begin(host, req.sessionId, durableTurnId, sessionExpert, launch.sidecarParams.mode) : sessionExpert,
           // The host-created durable turn is the approval identity used by
           // Rust. The runtime must not replace it with a provider-local UUID.
           turnId: durableTurnId,
@@ -889,7 +892,10 @@ export function registerAgentIpc({
     const abortedTurnId = activeTurns.get(req.sessionId);
     if (req.turnId && abortedTurnId && abortedTurnId !== req.turnId) return { ok: false, aborted: false };
     logger.app("session", "info", "prompt aborted", { sessionId: req.sessionId });
-    if (abortedTurnId) agentHostBridge?.markAborting(req.sessionId);
+    if (abortedTurnId) {
+      expertProcesses.abort(req.sessionId, abortedTurnId);
+      agentHostBridge?.markAborting(req.sessionId);
+    }
     // Lock the abort reason before the first await: the cancel RPC can take a
     // while, and a terminal event arriving in that window must not settle the
     // turn as completed.

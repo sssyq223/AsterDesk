@@ -18,9 +18,14 @@ async function loadModule(path, dependencies) {
 
 const { readTaskProgressActivation } = await loadModule("../electron/main/task-progress-plugin.ts", { "@asterdesk/shared": shared });
 const { registerPluginIpc } = await loadModule("../electron/main/ipc/plugin-ipc.ts", {
+  "../runtime/expert-supervisor": { expertProcesses: {
+    duringPluginRemoval: (_id, remove) => remove(),
+    releasePlugin: async () => {},
+  } },
   "@asterdesk/shared": shared,
   "../../shared/live-voice-plugin": await loadModule("../electron/shared/live-voice-plugin.ts", { "@asterdesk/shared": shared }),
   electron: { dialog: {} },
+  "@asterdesk/plugin-sdk": await import("@asterdesk/plugin-sdk"),
   "@asterdesk/plugin-devkit": {},
   "../browser-host": { BROWSER_PLUGIN_ID: "pi.browser" },
   "../plugin-runtime": {},

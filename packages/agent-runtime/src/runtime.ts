@@ -1,4 +1,4 @@
-import { sameExpert, type SessionExpertPrompt } from "./session-expert.js";
+import { sameExpert, sessionExpertTools, type SessionExpertPrompt } from "./session-expert.js";
 import { SubagentScheduler } from "./subagent-scheduler.js";
 import { createTaskSendTool } from "./task-send.js";
 import { pluginModelContext } from "./plugin-model-context.js";
@@ -1724,6 +1724,7 @@ export class DesktopAgentRuntime {
   private agent: Agent;
   private models: Models;
   private readonly sessionExpert?: SessionExpertPrompt;
+  private readonly expertTools: AgentTool[];
   private readonly pluginModelContextEnabled: boolean;
   private pluginModelContextActive = false;
   private model: Model<Api>;
@@ -2125,7 +2126,11 @@ export class DesktopAgentRuntime {
     this.taskProgressEnabled = opts.taskProgressEnabled === true;
     this.assistantCoordinator = opts.assistantCoordinator === true;
     if (opts.sessionExpert && this.assistantCoordinator) throw new Error("Coordinator cannot use a session expert");
-    this.sessionExpert = opts.sessionExpert;
+    this.sessionExpert = opts.sessionId.startsWith("native-pi:") || opts.sessionId.startsWith("remote:")
+      ? undefined : structuredClone(opts.sessionExpert);
+    this.expertTools = this.mode === "agent" ? sessionExpertTools(this.sessionExpert, this.sessionId, this.host,
+      () => this.expertTools.length > 0 && this.mode === "agent" && !!this.activeRun && !this.disposed && !this.runCancelled,
+    ) : [];
     this.pluginModelContextEnabled = opts.pluginModelContextEnabled === true && !this.assistantCoordinator && !opts.sessionId.startsWith("native-pi:");
     if (this.assistantCoordinator) this.assistantToolBudget = new AssistantToolBudget();
     if (this.assistantCoordinator && opts.assistantHistoryRecall === true) this.assistantHistory = new AssistantHistory();
@@ -2295,7 +2300,8 @@ export class DesktopAgentRuntime {
           context, withFastModeOptions(this.withExtensionProviderHooks(requestOptions, m, check), m.api, this.fastMode), undefined, projectInstructionsPrompt(this.projectInstructions),
         );
         try {
-          this.lastCompactionRequest = captureCompactionRequest(
+          // Cached summaries and predictions replay the original tool schemas.
+          this.lastCompactionRequest = this.expertTools.length ? undefined : captureCompactionRequest(
             this.thinkingLevel === "omit" ? omitThinkingModel(m) : m,
             context,
             hookedOptions,
@@ -2465,6 +2471,7 @@ export class DesktopAgentRuntime {
     }
     this.prediction.invalidate();
     this.assistantHistory?.clear();
+    this.revokeExpertTools();
     this.mode = mode;
     if (mode !== "agent") void this.browserRepl.cancel().catch((error: unknown) => console.error("Browser REPL cleanup failed", error));
     this.activeDeferredToolNames.clear();
@@ -2510,7 +2517,7 @@ export class DesktopAgentRuntime {
       this.mode,
       [
         this.baseSystemPrompt,
-        ...(this.sessionExpert ? [`Session expert instructions (subject to host mode and permissions):\n${this.sessionExpert.prompt}`] : []),
+        ...(this.sessionExpert?.prompt ? [`Session expert instructions (subject to host mode and permissions):\n${this.sessionExpert.prompt}`] : []),
         "Operating modes are controlled by the user through the mode selector. Never switch modes yourself. A request for a plan in Agent mode can be answered directly without changing the operating mode.",
         ...(this.assistantCoordinator ? [] : [DELEGATION_ROUTING_PROMPT]),
         searchToolGuidance(new Set(this.toolCatalog.keys())) ?? "",
@@ -4243,6 +4250,11 @@ export class DesktopAgentRuntime {
       });
     }
     if (this.mode === "agent" && !this.assistantCoordinator) {
+      // Never register these in buildToolDefinitions: delegates build their own catalog there.
+      for (const tool of this.expertTools) {
+        if (catalog.has(tool.name)) throw new Error(`Conflicting expert tool name: ${tool.name}`);
+        catalog.set(tool.name, tool);
+      }
       this.toolCatalog = catalog;
       const execTool = createSessionExecTool({
         permissions: this.execPermissions ??= new ExecPermissions(this.host, this.sessionId),
@@ -4287,6 +4299,13 @@ export class DesktopAgentRuntime {
     }
   }
 
+  private revokeExpertTools(): void {
+    if (!this.expertTools.length) return;
+    for (const tool of this.expertTools) this.toolCatalog.delete(tool.name);
+    this.expertTools.length = 0;
+    this.agent.state.tools = this.activeTools();
+  }
+
   private isPlanSafePluginTool(name: string): boolean {
     return this.pluginTools.some(
       (def) =>
@@ -4321,6 +4340,7 @@ export class DesktopAgentRuntime {
   private isCoreTool(name: string): boolean {
     if (this.assistantCoordinator) return assistantToolAllowed(name);
     return (
+      this.expertTools.some(tool => tool.name === name) ||
       name === CONTEXT_COMPACTION_TOOL_NAME ||
       MODE_TRANSITION_TOOL_NAMES.has(name) ||
       // The whole delegation lifecycle stays in the core set rather than the
@@ -8782,6 +8802,7 @@ export class DesktopAgentRuntime {
       this.delegationLifecycle.close();
       await this.delegationLifecycle.settlement;
       if (this.activeRun === run) {
+        this.revokeExpertTools();
         this.assistantHistory?.clear();
         this.assistantToolBudget?.clear();
         this.activeRun = undefined;

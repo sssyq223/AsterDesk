@@ -36,14 +36,18 @@ test("a reviewed expert stays pinned across host restart, fork, upgrade and revo
   const ordinary = (await host.call("session.create", {})).session;
   assert.deepEqual(await resolve(ordinary.id), { status: "unbound" });
   assert.deepEqual(await host.call("experts.forTurn", { sessionId: ordinary.id }), { expert: null });
-  assert.deepEqual(await host.call("experts.list", {}), { experts: [] });
-  await assert.rejects(host.call("experts.createPromptSession", { binding }), { errorCode: "EXPERT_UNAVAILABLE" });
+  assert.deepEqual(await host.call("experts.list", {}), { experts: [{ binding, label: "Review", description: "Review changes" }] });
+  const created = await host.call("experts.createPromptSession", { binding });
+  assert.equal((await resolve(created.session.id)).status, "exact");
   await assert.rejects(host.call("experts.createSession", { binding: { ...binding, boundVersion: "v2" } }));
   await assert.rejects(host.call("experts.createSession", { binding: { ...binding, sessionId: ordinary.id } }));
   const { session } = await host.call("experts.createSession", { binding, mode: "plan" });
   assert.equal(session.mode, "plan");
   const sessionId = session.id;
-  await assert.rejects(host.call("experts.forTurn", { sessionId }), { errorCode: "EXPERT_UNAVAILABLE" });
+  const { expert } = await host.call("experts.forTurn", { sessionId });
+  assert.equal(expert.prompt, "");
+  assert.ok(expert.execution.entry.endsWith("expert.mjs"));
+  assert.deepEqual(expert.execution.privateTools, []);
   const message = { id: "m1", role: "user", content: "Example", createdAt: "2026-01-01T00:00:00Z" };
   await host.call("session.appendMessage", { sessionId, message });
   await host.dispose();
@@ -110,7 +114,8 @@ test("prompt experts use the live project, grants and pinned package on every tu
   }
   await assert.rejects(host.call("experts.createPromptSession", { binding }), unavailable);
   await assert.rejects(host.call("experts.createPromptSession", { binding, projectPath: "remote-project:1" }), { errorCode: "INVALID_PARAMS" });
-  assert.deepEqual(await list(), { experts: [{ binding, label, description }] });
+  const mixed = { binding: { pluginId: id, expertId: "mixed", boundVersion: "v2" }, label: "Mixed" };
+  assert.deepEqual((await list()).experts.sort((a, b) => a.label.localeCompare(b.label)), [mixed, { binding, label, description }]);
   const { session } = await create(binding);
   assert.equal(session.mode, "plan");
   const turn = () => host.call("experts.forTurn", { sessionId: session.id });
@@ -119,7 +124,7 @@ test("prompt experts use the live project, grants and pinned package on every tu
   host = new HostProcess(options);
   await host.handshake();
   await publish("v2");
-  assert.deepEqual(await list(), { experts: [{ binding: v2, label, description }] });
+  assert.deepEqual((await list()).experts.sort((a, b) => a.label.localeCompare(b.label)), [mixed, { binding: v2, label, description }]);
   await assert.rejects(create(binding), stale);
   const next = await create(v2);
   assert.deepEqual(await host.call("experts.forTurn", { sessionId: next.session.id }),

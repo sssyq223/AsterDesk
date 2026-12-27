@@ -195,3 +195,43 @@ export const EXPERT_AVATAR_EXTENSION_PATTERN = /\.(png|jpe?g|webp|gif|svg)$/i;
 
 /** Maximum file size for each Expert prompt, subagent prompt, or private skill. */
 export const EXPERT_PROMPT_MAX_BYTES = 256 * 1024;
+
+/** Plain finite JSON data; prototype-related property names are reserved. */
+export type PluginExpertJson = null | boolean | number | string | PluginExpertJson[] | PluginExpertJsonObject;
+export type PluginExpertJsonObject = { [key: string]: PluginExpertJson };
+
+export type PluginExpertBinding = Readonly<{
+  pluginId: string;
+  expertId: string;
+  boundVersion: string;
+}>;
+
+/** The process owns one session; no method accepts a session or binding override. */
+export type PluginExpertState = Readonly<{
+  /** A detached snapshot, or null for an absent key. */
+  get(key: string): Promise<PluginExpertJson>;
+  /** Immediate, acknowledged replacement. Invalidates any auto proxy for this key. */
+  set(key: string, value: PluginExpertJson): Promise<void>;
+  /** Immediate, acknowledged removal. Invalidates any auto proxy for this key. */
+  delete(key: string): Promise<void>;
+  /** Reuse a tracked object. A missing/null key uses the default without writing until mutated.
+   * Nested edits are batched every 200 ms. Existing data must match the caller's expected shape. */
+  auto<T extends PluginExpertJsonObject>(key: string, defaultValue: T): Promise<T>;
+  /** Wait for writes. A failed background write rejects the next flush; flush again to retry. */
+  flush(): Promise<void>;
+}>;
+
+export type PluginExpertContext = Readonly<{
+  sessionId: string;
+  binding: PluginExpertBinding;
+  state: PluginExpertState;
+}>;
+
+export type PluginExpertTool = (args: PluginExpertJsonObject, ctx: PluginExpertContext) => string | Promise<string>;
+
+/** Default export or equivalent named exports of a session expert entry module. */
+export type PluginExpertModule = {
+  onActivate?(ctx: PluginExpertContext): void | Promise<void>;
+  onDeactivate?(ctx: PluginExpertContext): void | Promise<void>;
+  tools?: Record<string, PluginExpertTool>;
+};

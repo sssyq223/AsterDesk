@@ -27,7 +27,7 @@ import {
 } from "../importers";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import type { AgentSidecar } from "../agent-sidecar";
-import { expertSessionInput, listSessionExperts } from "../runtime/session-experts";
+import { expertProcesses, expertSessionInput, listSessionExperts } from "../runtime/session-experts";
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
 import type { PersistenceOutbox } from "../persistence-outbox";
@@ -446,10 +446,15 @@ export function registerSessionIpc({
     let checkpoint = started;
     const timings: Record<string, number> = {};
     const finishStage = () => { const now = performance.now(); timings[`${stage}Ms`] = now - checkpoint; checkpoint = now; };
+    const unlock = await acquireSessionOperation(id);
     try {
       // An unread or unpreserved outbox may replay this session on restart.
       // Refuse before host deletion; admission never flushes pending rows.
       await persistenceOutbox.assertRecoveryReady();
+      if (activeTurns.has(id)) {
+        throw Object.assign(new Error("Cannot delete a running session"), { errorCode: ErrorCodes.AGENT_BUSY });
+      }
+      await expertProcesses.release(id);
       const res = await host.call("session.delete", { id });
       finishStage(); stage = "browser";
       releasePluginSession?.(id);
@@ -471,6 +476,7 @@ export function registerSessionIpc({
       logger.app("session", "info", "session deleted", { sessionId: id });
       return res;
     } finally {
+      unlock();
       if (stage !== "complete") finishStage();
       logger.app("session", "info", "session delete timing", { sessionId: id, data: { stage, ...timings, totalMs: performance.now() - started } });
     }

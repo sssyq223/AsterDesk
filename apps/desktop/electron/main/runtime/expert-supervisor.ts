@@ -1,0 +1,299 @@
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import type { SessionExpertBinding } from "@asterdesk/shared";
+import type { HostProcess } from "../host-process";
+
+type Host = Pick<HostProcess, "call">;
+type Child = Pick<Electron.UtilityProcess, "postMessage" | "on" | "kill">;
+type Tool = {
+  name: string;
+  description: string;
+  risk?: "low" | "medium" | "high";
+  schema?: Record<string, unknown>;
+  planSafeActions?: string[];
+};
+export type ExpertAdmission = {
+  binding: SessionExpertBinding;
+  prompt: string;
+  execution?: { entry: string; privateTools: Tool[] };
+};
+
+type Lease = { turnId: string; invocationId: string; closing: boolean; tail: Promise<void> };
+type Instance = {
+  child: Child;
+  host: Host;
+  sessionId: string;
+  expert: ExpertAdmission;
+  lease?: Lease;
+  timer?: NodeJS.Timeout;
+  pending?: { id: string; settle: (error?: Error, result?: unknown) => void };
+  retiring?: Promise<void>;
+  requests: number;
+};
+
+function spawnExpert(): Child {
+  // Resolve Electron only when launching an executable expert, never for a prompt.
+  const { utilityProcess } = require("electron") as typeof import("electron");
+  const env: Record<string, string> = { NODE_ENV: "production" };
+  for (const key of ["SystemRoot", "windir", "TEMP", "TMP", "TMPDIR", "LANG"]) {
+    const value = process.env[key];
+    if (value) env[key] = value;
+  }
+  return utilityProcess.fork(join(__dirname, "expert-host-process.js"), [], {
+    serviceName: "AsterDesk session expert", stdio: "ignore", env,
+  });
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function sameExecution(a: ExpertAdmission, b: ExpertAdmission | null) {
+  return !!b?.execution && b.binding?.pluginId === a.binding.pluginId &&
+    b.binding.expertId === a.binding.expertId && b.binding.boundVersion === a.binding.boundVersion &&
+    a.execution?.entry === b.execution.entry && JSON.stringify(a.execution.privateTools) === JSON.stringify(b.execution.privateTools);
+}
+
+/** Main owns all identities. Neither a model argument nor child IPC selects a session or host method. */
+export class ExpertSupervisor {
+  private readonly instances = new Map<string, Instance>();
+  private stopped = false;
+  private readonly removing = new Set<string>();
+  private readonly waiting = new Map<string, string>();
+
+  private readonly spawn: () => Child;
+  private readonly idleMs: number;
+  private readonly executionMs: number;
+
+  constructor(spawn: () => Child = spawnExpert, idleMs = 300_000, executionMs = 60_000) {
+    this.spawn = spawn;
+    this.idleMs = idleMs;
+    this.executionMs = executionMs;
+  }
+
+  private owns(item: Instance) { return this.instances.get(item.sessionId) === item; }
+
+  private destroy(item: Instance, error: Error, exited = false) {
+    if (!this.owns(item)) return;
+    this.instances.delete(item.sessionId);
+    clearTimeout(item.timer);
+    item.lease = undefined;
+    item.pending?.settle(error);
+    if (!exited) item.child.kill();
+  }
+
+  private async state(item: Instance, request: Record<string, unknown>) {
+    const { requestId, method, params } = request;
+    if (typeof requestId !== "string" || !requestId || requestId.length > 128 || !this.owns(item)) return;
+    const reply = (body: object) => {
+      if (this.owns(item)) item.child.postMessage({ requestId, ...body });
+    };
+    if (!record(params) || item.requests >= 64 || (method !== "read" && method !== "batch")) {
+      reply({ error: "Invalid expert state request" });
+      return;
+    }
+    item.requests++;
+    try {
+      const scope = { sessionId: item.sessionId, binding: item.expert.binding };
+      const result = method === "read"
+        ? await item.host.call("experts.state.read", { ...scope, key: params.key })
+        : await item.host.call("experts.state.batch", { ...scope, changes: params.changes });
+      reply({ result });
+    } catch (error) {
+      reply({ error: error instanceof Error ? error.message : "Expert state request failed" });
+    } finally {
+      item.requests--;
+    }
+  }
+
+  private receive(item: Instance, message: unknown) {
+    if (!this.owns(item) || !record(message)) return;
+    if (message.requestId !== undefined) {
+      void this.state(item, message).catch(() => this.destroy(item, new Error("Expert state channel closed")));
+      return;
+    }
+    const pending = item.pending;
+    if (!pending || message.id !== pending.id) return;
+    if (typeof message.error === "string") pending.settle(new Error(message.error));
+    else pending.settle(undefined, message.result);
+  }
+
+  private request(item: Instance, method: string, params: object, timeout: number): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      if (!this.owns(item) || item.pending) throw new Error("Expert process unavailable");
+      const id = randomUUID();
+      const timer = setTimeout(() => this.destroy(item, new Error(`Expert ${method} timed out`)), timeout);
+      item.pending = { id, settle: (error, result) => {
+        clearTimeout(timer);
+        item.pending = undefined;
+        if (error) reject(error);
+        else if (!record(result) || (method === "execute" ? typeof result.text !== "string" : result.ok !== true)) {
+          reject(new Error("Invalid expert response"));
+        } else resolve(result);
+      } };
+      try { item.child.postMessage({ id, method, params }); }
+      catch { this.destroy(item, new Error("Expert process channel closed")); }
+    });
+  }
+
+  private enqueue<T>(lease: Lease, run: () => Promise<T>): Promise<T> {
+    const result = lease.tail.then(run);
+    lease.tail = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  private async authorize(item: Instance, lease: Lease) {
+    const live = () => this.owns(item) && item.lease === lease && !lease.closing;
+    if (!live()) throw new Error("Expert session closed");
+    try {
+      const { expert } = await item.host.call<{ expert: ExpertAdmission | null }>("experts.forTurn", { sessionId: item.sessionId });
+      if (!live() || !sameExecution(item.expert, expert)) throw new Error("Expert authorization changed");
+    } catch (error) {
+      if (live()) this.destroy(item, new Error("Expert authorization lost"));
+      throw error;
+    }
+  }
+
+  async begin(host: Host, sessionId: string, turnId: string, expert: ExpertAdmission | undefined, mode: string = "agent") {
+    if (!expert?.execution) return expert;
+    if (mode !== "agent") {
+      await this.release(sessionId);
+      return { binding: expert.binding, prompt: expert.prompt };
+    }
+    const { entry, privateTools } = expert.execution;
+    if (!entry || !Array.isArray(privateTools) || !turnId || this.stopped) throw new Error("Invalid expert launch");
+    const existing = this.instances.get(sessionId);
+    if (existing?.retiring) {
+      if (this.waiting.has(sessionId)) throw new Error("Expert session busy");
+      this.waiting.set(sessionId, turnId);
+      await existing.retiring;
+      if (this.waiting.get(sessionId) !== turnId) throw new Error("Expert launch cancelled");
+      this.waiting.delete(sessionId);
+    }
+    let item = this.instances.get(sessionId);
+    if (item?.lease) throw new Error("Expert session busy");
+    if (item && (item.host !== host || !sameExecution(item.expert, expert))) {
+      this.destroy(item, new Error("Expert binding changed"));
+      item = undefined;
+    }
+    if (this.stopped) throw new Error("Expert service stopped");
+    if (this.removing.has(expert.binding.pluginId)) throw new Error("Expert plugin removal in progress");
+    const activate = !item;
+    if (!item) {
+      const child = this.spawn();
+      const created: Instance = { child, host, sessionId, expert, requests: 0 };
+      this.instances.set(sessionId, created);
+      child.on("message", message => this.receive(created, message));
+      child.on("error", () => this.destroy(created, new Error("Expert process failure")));
+      child.on("exit", code => this.destroy(created, new Error(`Expert process exited (${code})`), true));
+      item = created;
+    }
+    clearTimeout(item.timer);
+    const lease: Lease = { turnId, invocationId: randomUUID(), closing: false, tail: Promise.resolve() };
+    item.lease = lease;
+    try {
+      await this.authorize(item, lease);
+      if (activate) await this.request(item, "activate", {
+        entry, sessionId, binding: expert.binding, tools: privateTools.map(tool => tool.name),
+      }, 10_000);
+      if (!this.owns(item) || item.lease !== lease || lease.closing) throw new Error("Expert launch cancelled");
+      return { binding: expert.binding, prompt: expert.prompt, invocationId: lease.invocationId, privateTools };
+    } catch (error) {
+      this.destroy(item, new Error("Expert launch failed"));
+      throw error;
+    }
+  }
+
+  async execute(host: Host, turnId: string | undefined, params: Record<string, unknown>) {
+    const { sessionId, invocationId, name, args, toolCallId } = params;
+    const item = typeof sessionId === "string" && this.instances.get(sessionId);
+    const lease = item && item.lease;
+    if (!item || !lease || lease.closing || item.host !== host || lease.turnId !== turnId || lease.invocationId !== invocationId ||
+        typeof toolCallId !== "string" || !toolCallId.trim() || !record(args) || !item.expert.execution?.privateTools.some(tool => tool.name === name)) {
+      throw new Error("Expert tool unavailable");
+    }
+    return this.enqueue(lease, async () => {
+      await this.authorize(item, lease);
+      const approval = await host.call<{ ok: boolean }>("experts.approveTool", {
+        sessionId, binding: item.expert.binding, name, args, turnId, toolCallId,
+      });
+      if (!this.owns(item) || item.lease !== lease || lease.closing || approval?.ok !== true) {
+        throw new Error("Expert tool not approved");
+      }
+      await this.authorize(item, lease);
+      const result = await this.request(item, "execute", { name, args }, this.executionMs);
+      if (!record(result) || typeof result.text !== "string" || Buffer.byteLength(result.text) > 1_048_576) {
+        throw new Error("Invalid or oversized expert result");
+      }
+      return { text: result.text };
+    });
+  }
+
+  abort(sessionId: string, turnId: string) {
+    if (this.waiting.get(sessionId) === turnId) this.waiting.delete(sessionId);
+    const item = this.instances.get(sessionId);
+    if (item?.lease?.turnId === turnId) this.destroy(item, new Error("Expert invocation cancelled"));
+  }
+
+  async finish(sessionId: string, turnId: string, completed: boolean) {
+    if (this.waiting.get(sessionId) === turnId) this.waiting.delete(sessionId);
+    const item = this.instances.get(sessionId);
+    const lease = item?.lease;
+    if (!item || !lease || lease.turnId !== turnId || lease.closing) return;
+    lease.closing = true;
+    if (!completed || item.pending) return this.abort(sessionId, turnId);
+    try {
+      await this.request(item, "flush", {}, 5_000);
+      if (!this.owns(item)) return;
+      item.lease = undefined;
+      item.timer = setTimeout(() => {
+        if (this.owns(item) && !item.lease) void this.release(sessionId);
+      }, this.idleMs);
+      item.timer.unref();
+    } catch (error) {
+      this.destroy(item, new Error("Expert state flush failed"));
+      throw error;
+    }
+  }
+
+  async release(sessionId: string) {
+    this.waiting.delete(sessionId);
+    const item = this.instances.get(sessionId);
+    if (!item) return;
+    if (item.retiring) return item.retiring;
+    clearTimeout(item.timer);
+    if (item.lease) item.lease.closing = true;
+    if (item.pending) return this.destroy(item, new Error("Expert session closed"));
+    item.retiring = this.request(item, "deactivate", {}, 3_000).then(() => undefined, () => {
+      console.warn("Expert deactivation or state flush failed");
+    }).finally(() => this.destroy(item, new Error("Expert session closed")));
+    return item.retiring;
+  }
+
+  // Keep admission closed across both resident unload and the host registry change.
+  async duringPluginRemoval<T>(pluginId: string, remove: () => Promise<T>): Promise<T> {
+    if (this.removing.has(pluginId)) throw new Error("Plugin removal in progress");
+    this.removing.add(pluginId);
+    try {
+      return await remove();
+    } finally {
+      this.removing.delete(pluginId);
+    }
+  }
+
+  async releasePlugin(pluginId: string) {
+    await Promise.all([...this.instances.values()].filter(item => item.expert.binding.pluginId === pluginId)
+      .map(item => this.release(item.sessionId)));
+  }
+
+  async releaseAll() {
+    await Promise.all([...this.instances.keys()].map(id => this.release(id)));
+  }
+
+  async shutdown() {
+    this.stopped = true;
+    await this.releaseAll();
+  }
+}
+
+export const expertProcesses = new ExpertSupervisor();

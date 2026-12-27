@@ -1015,6 +1015,23 @@ revocation, and a persisted restart.
 
 ---
 
+## Executable expert isolation and recovery
+
+Build desktop and host-core. Set `ASTERDESK_TEST_ELECTRON` and
+`ASTERDESK_PROFILE_TEST_HOST` to their executable paths and run the desktop
+`expert-process.test.mjs` test. A skipped test is not a pass. Use a disposable
+profile and a fixture plugin, never a running user profile. Start two local
+sessions of the same executable expert plus its resident plugin. Deny the
+first tool request, then allow individual calls. Verify separate counters,
+confirmed state restored after idle eviction and crash, fresh module globals,
+and continued responses from both peers while the first process is blocked.
+
+Run `expert-supervisor`, `expert-session-ipc` and `expert-child*` tests for
+restricted modes, revocation during approval, late decisions, state batching,
+five-minute idle expiry, restart and pre-delete cleanup. Run agent runtime
+expert tests and the host runtime session pool tests for catalog visibility,
+argument validation and cross-session rejection on the reverse route.
+
 ## Desktop expert selection and turn admission
 
 Run the desktop `expert-picker-browser`, `expert-session-ipc`,
