@@ -113,22 +113,30 @@ function Reminders({ rows, execute }: { rows: Reminder[]; execute: Execute }) {
   const [editing, edit] = useState<Reminder | "new" | null>(null);
   if (editing) return <ReminderEditor row={editing === "new" ? undefined : editing} execute={execute} close={() => edit(null)}/>;
   return <>
-    <button className="ah-primary" onClick={() => edit("new")}>＋ 新建提醒</button>
-    <p>提醒会发到个人助手对话（支持一次性或周期重复），届时请保持桌面端运行。</p>
-    {[...rows].sort((a, b) => Number(b.state === "scheduled") - Number(a.state === "scheduled") || a.dueAt - b.dueAt).map(row => <article key={row.id}>
-      <small>
-        <time dateTime={new Date(row.dueAt).toISOString()}>{date(row.dueAt)}</time>
-        {row.recurrence && ` · ${formatRecurrenceLabel(row.recurrence)}`}
-        {" · "}{row.reportTarget && row.state === "delivered" ? "已汇报" : reminderStatus[row.state]}
-        {row.deliveredAt && row.deliveredAt - row.dueAt >= 60_000 ? " · 延迟送达" : ""}
-      </small>
-      <p>{row.reportTarget ? "进展汇报：" : ""}{row.text}</p>
-      {row.state === "scheduled" && <><button onClick={() => edit(row)}>修改</button>
-        <button onClick={() => confirm("取消这条提醒？") && void execute({ action: "cancelReminder", id: row.id, revision: row.revision })}>取消提醒</button></>}
-      {row.state === "failed" && <>
-        {!row.reportTarget && <button className="ah-primary" onClick={() => void execute({ action: "updateReminder", id: row.id, revision: row.revision, dueAt: new Date(Date.now() + 1000).toISOString() })}>重试</button>}
-        <button onClick={() => confirm("取消这条提醒？") && void execute({ action: "cancelReminder", id: row.id, revision: row.revision })}>取消提醒</button>
-      </>}
+    <div className="ah-reminder-toolbar">
+      <button className="ah-primary ah-reminder-new" onClick={() => edit("new")}>＋ 新建提醒</button>
+      <p className="ah-reminder-hint">提醒会发到个人助手对话（支持一次性或周期重复），届时请保持桌面端运行。</p>
+    </div>
+    {[...rows].sort((a, b) => Number(b.state === "scheduled") - Number(a.state === "scheduled") || a.dueAt - b.dueAt).map(row => <article key={row.id} className="ah-reminder-item" data-state={row.state}>
+      <div className="ah-reminder-main">
+        <div className="ah-reminder-time-row">
+          <time dateTime={new Date(row.dueAt).toISOString()}>{date(row.dueAt)}</time>
+          {row.recurrence && <span className="ah-reminder-recurrence">{formatRecurrenceLabel(row.recurrence)}</span>}
+        </div>
+        <p className="ah-reminder-text">{row.reportTarget ? "进展汇报：" : ""}{row.text}</p>
+        {row.deliveredAt && row.deliveredAt - row.dueAt >= 60_000 && <small className="ah-reminder-note">延迟送达</small>}
+      </div>
+      <div className="ah-reminder-side">
+        <span className="ah-reminder-state" data-state={row.state}>{row.reportTarget && row.state === "delivered" ? "已汇报" : reminderStatus[row.state]}</span>
+        {row.state === "scheduled" && <div className="ah-reminder-actions">
+          <button onClick={() => edit(row)}>修改</button>
+          <button className="ah-danger" onClick={() => confirm("取消这条提醒？") && void execute({ action: "cancelReminder", id: row.id, revision: row.revision })}>取消提醒</button>
+        </div>}
+        {row.state === "failed" && <div className="ah-reminder-actions">
+          {!row.reportTarget && <button className="ah-primary" onClick={() => void execute({ action: "updateReminder", id: row.id, revision: row.revision, dueAt: new Date(Date.now() + 1000).toISOString() })}>重试</button>}
+          <button className="ah-danger" onClick={() => confirm("取消这条提醒？") && void execute({ action: "cancelReminder", id: row.id, revision: row.revision })}>取消提醒</button>
+        </div>}
+      </div>
     </article>)}
   </>;
 }

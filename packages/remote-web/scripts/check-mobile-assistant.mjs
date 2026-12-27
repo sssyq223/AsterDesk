@@ -113,6 +113,17 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   assert.match(await evaluate("$('#mobileAssistant').innerText"),/移动端测试完成/);
   await press('提醒');
   assert.match(await evaluate("document.querySelector('#mobileAssistant').innerText"), /每周一、三/);
+  const reminderLayout=await evaluate(`(()=>{
+    const item=$('#mobileAssistant .ah-reminder-item');
+    const time=item?.querySelector('time');
+    const main=item?.querySelector('.ah-reminder-main')?.getBoundingClientRect();
+    const side=item?.querySelector('.ah-reminder-side')?.getBoundingClientRect();
+    const btn=item?.querySelector('.ah-reminder-actions button')?.getBoundingClientRect();
+    return {fontSize:parseFloat(getComputedStyle(time).fontSize),mainRight:main?.right??0,sideLeft:side?.left??0,btnHeight:btn?.height??0};
+  })()`);
+  assert.ok(reminderLayout.fontSize<=14,`reminder time should be compact: ${JSON.stringify(reminderLayout)}`);
+  assert.ok(reminderLayout.sideLeft>=reminderLayout.mainRight-1,`reminder actions should align on the right: ${JSON.stringify(reminderLayout)}`);
+  assert.ok(reminderLayout.btnHeight>0&&reminderLayout.btnHeight<=32,`reminder buttons should be compact: ${JSON.stringify(reminderLayout)}`);
   assert.deepEqual(await chatEntries(),[]);
   await press('修改');
   await act("updateText('测试结果')");await press('保存提醒');
