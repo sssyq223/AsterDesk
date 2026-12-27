@@ -100,6 +100,8 @@ describe("on-demand browser and desktop tool routing guidance", () => {
     expect(guidance).toContain("ToolSearch");
     expect(guidance).toContain("BrowserREPL");
     expect(guidance).toContain("tab.mouse");
+    expect(guidance).toContain("Do not bypass the UI with evaluate, DOM mutations or app-internal JS hooks");
+    expect(guidance).toContain("Pack related steps, polling and state checks into one REPL call");
     expect(guidance).toContain("single-step");
     expect(guidance).toContain("tab.tabs()");
     expect(guidance).toContain("tab.select(tabId)");

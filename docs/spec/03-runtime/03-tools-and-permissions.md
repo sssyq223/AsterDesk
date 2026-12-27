@@ -150,10 +150,14 @@ See the repository guide `packages/agent-runtime/README.md` and
 
 Discovery previews and browser routing guidance recommend BrowserREPL for
 multi-step workflows, dependent results, loops, retained state and coordinate
-pointer gestures. Agents discover it through ToolSearch without requiring users
-to name a tool. Keep single-step search, open, read and screenshot on Browser.
-Routing guidance recommends REPL only when available; it does not change
-registration, permissions or desktop-automation boundaries.
+pointer gestures. Guidance forbids bypassing available UI click, fill or mouse
+actions with `evaluate`, DOM mutations or app-internal hooks, reserves
+`evaluate` for state that snapshot/console cannot show, and asks for related
+steps, polling and checks to be packed into one REPL call with helper loops.
+Agents discover it through ToolSearch without requiring users to name a tool.
+Keep single-step search, open, read and screenshot on Browser. Routing guidance
+recommends REPL only when available; it does not change registration,
+permissions or desktop-automation boundaries.
 
 `BrowserREPL` is discoverable only through `ToolSearch` on the root
 `DesktopAgentRuntime` in Agent mode with enabled `plugin_pi_browser_Browser`.
