@@ -18,8 +18,7 @@
 
 > pi-ai is not consulted for model names, capabilities, limits, modalities,
 > thinking levels, or prices. It remains the request transport dependency.
-> ChatGPT Plus/Pro and GitHub Copilot OAuth availability still comes from the
-> pinned pi-ai catalog; 0.85.1 is the first pin that lists `gpt-6-astra`.
+> ChatGPT model IDs come from account discovery with the pinned pi-ai catalog as fallback.
 
 | Node runtime | Node.js | `>= 22.19` | pi requirement |
 | DB | SQLite | Rust host-core via `rusqlite` | sessions/settings |

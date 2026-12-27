@@ -6113,8 +6113,8 @@ Remote/native sessions and subframes must not trigger provider reads.
   provider-discovered or explicitly configured ID absent from models.dev remains
   runnable with the generic text-only, non-reasoning shape; pi-ai supplies only
   the selected wire adapter, OAuth flow, and account model availability. A
-  ChatGPT Plus/Pro or GitHub Copilot account lists `gpt-6-astra` from the
-  pinned pi-ai 1.10.0 catalog; models.dev then supplies its published metadata.
+  ChatGPT account lists its live IDs or falls back to cached and bundled IDs.
+  Copilot retains its provider filtering. models.dev supplies published metadata.
 - **Specs linked**: `02-architecture/02-tech-stack.md`,
   `03-runtime/11-provider-model-system.md`,
   `03-runtime/13-model-catalog-and-selection.md`, ADR 0134
@@ -12955,7 +12955,7 @@ This test plan spec is accepted when:
   catalog does not publish. OpenAI Codex's `openai-codex` adapter key resolves
   the matching `openai` models.dev record, so `gpt-6-astra` is not shown with
   generic 128,000 / 8,192 / no-reasoning defaults. The authenticated ChatGPT
-  list itself comes from the pinned pi-ai catalog (1.10.0 includes
+  list comes from Codex discovery with a pinned pi-ai fallback (1.10.0 includes
   `gpt-6-astra`); models.dev cannot add a missing OAuth ID. A model with no published
   record keeps its explicit levels and starts with all choices available for
   manual opt-in. The account's default model stays the head binding.
@@ -18982,3 +18982,14 @@ Run the native downgrade rehearsal documented in packages/agent-runtime/README.m
 Check newly created and extended files before and after compaction. The
 preflight must reject an edited branch and malformed input without changing
 source bytes or printing message content.
+
+### Codex model discovery and native rollback
+
+Mock two ChatGPT accounts with distinct model lists. Select a live-only ID,
+check the Codex Responses endpoint and account header, then simulate an
+offline refresh and verify isolation. Hidden, duplicate and invalid entries
+must not produce extra options. Verify a completed SSE reply.
+
+Run the native downgrade rehearsal with the pinned 0.85.1 reader. Check
+both a replacement and an omission after compaction. The exported active
+branch must preserve the effective conversation and leave the source intact.

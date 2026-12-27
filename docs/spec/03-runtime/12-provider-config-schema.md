@@ -517,7 +517,10 @@ The canonical DDL lives in [04-data-storage](04-data-storage.md) (D086). Summary
   (`models.getAvailable`, which applies the vendor's own `filterModels`, so a
   Copilot account lists what its subscription includes) instead of calling
   `/models`; each returned model carries the apiStyle its wire API implies.
-  Static vendors such as `openai-codex` use the pinned pi-ai catalog (1.10.0
+  ChatGPT model refresh uses the signed-in account's Codex models endpoint.
+  Only visible IDs are accepted. The origin and transport are fixed locally.
+  Discovery failures use the last successful list for that account, then
+  the pinned pi-ai catalog (1.10.0
   includes `gpt-6-astra` and `gpt-6.1-sol`). The latter keeps the 272,000-token
   fallback window when no authoritative metadata or user override applies.
   The OAuth vendor list follows the SDK and includes Meta and OpenAI.
