@@ -172,8 +172,14 @@ export class SessionSidecarPool {
       if (!this.current(key, worker)) return;
       const sessionId = record(params).sessionId;
       if (sessionId !== undefined && sessionId !== key) return;
-      // A control worker cannot publish agent events for arbitrary sessions.
-      if ((method === "agent.event" || method === "native.agent.event") && sessionId !== key) return;
+      // Session notifications must identify their owner, even between turns.
+      if (method === "agent.status") {
+        const statusId = record(record(params).status).sessionId;
+        if (key === null || (statusId ?? sessionId) !== key) return;
+      } else if (method === "agent.event" || method === "native.agent.event" ||
+                 method === "subagent.status" || method === "subagent.deliveriesReady") {
+        if (key === null || sessionId !== key) return;
+      }
       for (const handler of this.handlers) handler(method, params);
     });
     transport.onExit((info) => {
@@ -226,6 +232,14 @@ export class SessionSidecarPool {
       : method.startsWith("native.session.") && typeof input.id === "string" && input.id
         ? input.id : null;
     let worker = this.workers.get(key);
+    // Report polling should not revive or reserve a closing worker.
+    if (method === "agent.pendingSubagentReports") {
+      if (!key || !worker) return { ready: false, token: "" } as T;
+      if (worker.closing) {
+        await worker.closing;
+        return this.call<T>(method, params);
+      }
+    }
     // A prediction only consumes a live snapshot; it cannot restore a session.
     if (method === "agent.predictNextMessage" && (!key || !worker || worker.closing)) return { text: "" } as T;
     if (worker?.closing) {
@@ -285,7 +299,9 @@ export class SessionSidecarPool {
       return await owned.transport.call<T>(method, params);
     } finally {
       owned.pending--;
-      if (method !== "agent.getStatus" && method !== "sidecar.health") owned.lastUsed = Date.now();
+      if (method !== "agent.getStatus" && method !== "agent.pendingSubagentReports" && method !== "sidecar.health") {
+        owned.lastUsed = Date.now();
+      }
     }
   }
 

@@ -10,6 +10,10 @@
   and folders. The optional Wallpaper Glass theme adds separate transparency
   and blur controls for the sidebar and composer and requires `ui.theme`.
 
+- Subagents can keep running after the main turn ends. Finished reports are
+  delivered automatically when the session is idle, injected into the current
+  turn while it is busy, and held after a manual Stop until your next message.
+  A new `TaskSend` tool lets the main agent send guidance to a running subagent.
 - Plugins may request the independent high-risk `agent.modelContext` permission
   to contribute bounded, marked untrusted context to managed desktop turns.
   Hooks receive identifiers only; retries reuse a revocation-aware snapshot and

@@ -2,6 +2,8 @@ import { createInterface } from 'node:readline';
 let configuration = {};
 let notifications = [];
 let blocked = false;
+let runningSubagents = 0;
+let reports = [];
 let prompts = 0;
 let discovered = false;
 let releaseId;
@@ -41,7 +43,19 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       send({ id, method: 'host.proxy', params: p.request });
       return;
     }
-    case 'test.notify': send({ method: 'agent.event', params: p.envelope }); break;
+    case 'test.notify': send({ method: p.method ?? 'agent.event', params: p.envelope }); break;
+    case 'test.subagents': {
+      runningSubagents = p.runningSubagents;
+      reports = p.reports ?? [];
+      const params = { sessionId: p.sessionId, runningSubagents, pendingSubagentReports: reports.length };
+      send({ method: 'subagent.status', params });
+      if (reports.length) send({ method: 'subagent.deliveriesReady', params: { sessionId: p.sessionId } });
+      break;
+    }
+    case 'agent.getStatus':
+      send({ id: msg.id, result: { status: { sessionId: p.sessionId, isRunning: false, runningSubagents, pendingSubagentReports: reports.length } } }); return;
+    case 'agent.pendingSubagentReports':
+      send({ id: msg.id, result: { ready: reports.length > 0, token: reports[0]?.delegationId ?? '' } }); return;
     case 'test.block': blocked = p.blocked; break;
     case 'native.session.list': discovered = true; break;
     case 'agent.prompt':
@@ -55,7 +69,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
         releaseId = msg.id;
         send({ method: 'test.releasing', params: { sessionId: p.sessionId } }); return;
       }
-      send({ id: msg.id, result: { released: !blocked } }); return;
+      send({ id: msg.id, result: { released: !blocked && !runningSubagents && !reports.length } }); return;
   }
   send({ id: msg.id, result: { pid: process.pid, configuration, notifications, prompts, discovered } });
 });

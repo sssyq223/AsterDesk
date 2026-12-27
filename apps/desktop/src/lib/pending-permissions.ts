@@ -108,6 +108,21 @@ export function clearSessionPermissions(
   return next;
 }
 
+/**
+ * Drop only the session's root approvals. A delegate's pending card belongs
+ * to its own Task call and survives when the parent turn ends or is stopped.
+ */
+export function clearRootPermissions(
+  queues: PermissionQueues,
+  sessionId: string,
+): PermissionQueues {
+  const queue = queues[sessionId];
+  if (!queue) return queues;
+  const remaining = queue.filter((entry) => entry.parentToolCallId !== undefined);
+  if (remaining.length === queue.length) return queues;
+  return withQueue(queues, sessionId, remaining);
+}
+
 export function permissionSecondsLeft(receivedAt: number, now = Date.now()): number {
   return Math.max(0, Math.ceil((receivedAt + PERMISSION_TIMEOUT_MS - now) / 1000));
 }

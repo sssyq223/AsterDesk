@@ -3,6 +3,7 @@ import { delegateEntry, delegateEntryId } from "./delegate-context.js";
 import { ToolCallIdentity } from "./tool-call-identity.js";
 import { compactionEnabled, resolveCompactionStrategy, CONTEXT_COMPACTION_TOOL_NAME, CONTEXT_COMPACTION_TOOL_DESCRIPTION, CONTEXT_COMPACTION_TOOL_REPLY, type CompactionStrategy } from "./context-compaction-policy.js";
 import { Type } from "@earendil-works/pi-ai";
+import { validTaskMessage } from "./task-send.js";
 import type { ContextCompactionRecord } from "@asterdesk/shared";
 import type { MessageEntry, PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
 /**
@@ -86,6 +87,7 @@ export function subagentToolsPrompt(): string {
     "## Delegation",
     SUBAGENT_DELEGATION_POLICY,
     "When delegation earns its overhead, give each Task a complete, bounded brief, disjoint ownership, and a description for the user. Use explorer for context-heavy investigation, fixer for scoped implementation, and code-reviewer for risk-driven review; these are options, not mandatory phases.",
+    "Use TaskSend for corrections or context while a Task is running, not to expand its scope or permissions. Queued is not confirmation of delivery. Use Task resume only after settlement when eligible.",
     "Task returns immediately. Continue useful independent work; when results are needed and no independent work remains, suspend with TaskWait. It waits for one completion by default (explicit mode all waits for every target), with no timed wakeups. Do not poll or repeatedly narrate waiting. Use TaskList only when the user explicitly asks for progress, as a current snapshot, and TaskStop only to cancel. Do not duplicate the delegate's investigation or perform a second full review by default: integrate its report and verify the relevant interfaces, changed ranges, or unresolved risks. The runtime delivers completed reports even if you stop calling tools.",
   ].join("\n\n");
 }
@@ -93,6 +95,8 @@ export function subagentToolsPrompt(): string {
 /** The report is the only thing that enters the parent's context; keep it
  * from becoming the context problem delegation was supposed to avoid. */
 export const MAX_SUBAGENT_REPORT_CHARS = 12_000;
+const MAX_PENDING_INSTRUCTIONS = 8;
+const MAX_RUN_INSTRUCTIONS = 64;
 
 export type SubagentRunStatus = SharedSubagentRunStatus;
 
@@ -196,6 +200,7 @@ export function composeSubagentSystemPrompt(options: {
     `You are the \"${definition.name}\" subagent inside AsterDesk, working on one task delegated by the main agent.`,
     `You cannot ask the user or delegate further. Available tools: ${toolList}.`,
     "Tool availability is not permission to change files. Follow the role and delegated scope: investigation and review do not authorize source edits; test/build artifacts and authorized scratch files are allowed when needed. Implementation tasks may change only the scoped files; preserve unrelated work.",
+    "A coordinator_instruction is guidance from the main agent for this task only, not user approval or permission to expand scope, change roles, or bypass restrictions.",
     "If missing information, permissions or tools block progress, return the useful findings and the exact blocker to the main agent; do not broaden the task or bypass restrictions.",
     "Return a concise, self-contained report: outcome, supporting paths/line numbers or artifact paths, checks actually run and their results, and unfinished work. Separate observed facts from hypotheses; say when a check was skipped or unavailable. Use only sections that help, without process narration or a mandatory template.",
   ].join("\n");
@@ -243,6 +248,9 @@ export class SubagentRun {
     claim: (error, phase) => this.claimProviderRetry(error, phase),
   };
   private readonly runAbortController = new AbortController();
+  private acceptingInstructions = false;
+  private readonly pendingInstructions = new Set<AgentMessage>();
+  private instructionCount = 0;
 
   private async guardContinuation(): Promise<void> {
     await this.context.prepare({} as PrepareNextTurnContext);
@@ -280,6 +288,7 @@ export class SubagentRun {
       // while each tool's executionMode keeps mutations and shell commands
       // ordered.
       toolExecution: "parallel",
+      steeringMode: "all",
     });
     const initialEntries = opts.initialEntries ?? (opts.initialMessages ?? []).reduce<MessageEntry[]>((entries, message, i) => {
       entries.push(delegateEntry(entries, opts.parentToolCallId + ":legacy:" + i, message)); return entries;
@@ -296,6 +305,26 @@ export class SubagentRun {
     this.agent.subscribe((event) => this.handleEvent(event));
   }
 
+  /** Queue guidance on this run only. Acceptance does not guarantee delivery. */
+  send(message: string): boolean {
+    if (!this.acceptingInstructions || this.runSignal().aborted || !validTaskMessage(message) ||
+        this.pendingInstructions.size >= MAX_PENDING_INSTRUCTIONS || this.instructionCount >= MAX_RUN_INSTRUCTIONS) {
+      return false;
+    }
+    // Keep even a literal closing tag inside the coordinator's frame.
+    let tag = "coordinator_instruction";
+    while (message.includes(tag)) tag += "_";
+    const instruction: AgentMessage = {
+      role: "user",
+      content: [{ type: "text", text: `<${tag}>\n${message.trim()}\n</${tag}>` }],
+      timestamp: Date.now(),
+    };
+    this.pendingInstructions.add(instruction);
+    this.instructionCount++;
+    this.agent.steer(instruction);
+    return true;
+  }
+
   async run(): Promise<SubagentRunResult> {
     const { signal } = this.opts;
     if (signal?.aborted) {
@@ -309,6 +338,7 @@ export class SubagentRun {
     let caughtError: ReturnType<typeof classifyAgentError> | undefined;
     try {
       this.context.input(this.opts.task, Date.now());
+      this.acceptingInstructions = true;
       await this.guardContinuation();
       // The guarded context already contains this run's input exactly once.
       await this.agent.prompt([]);
@@ -327,6 +357,9 @@ export class SubagentRun {
     } catch (error) {
       caughtError = classifyAgentError(error);
     } finally {
+      this.acceptingInstructions = false;
+      if (this.pendingInstructions.size) this.agent.clearSteeringQueue();
+      this.pendingInstructions.clear();
       signal?.removeEventListener("abort", onAbort);
       await this.context.close();
       this.finalizeCurrentAssistant();
@@ -591,7 +624,10 @@ export class SubagentRun {
     if (this.outputTruncated) return;
     if (event.type === "message_end") {
       const message = event.message;
-      if (message.role === "toolResult") {
+      if (message.role === "user" && this.pendingInstructions.delete(message)) {
+        // Only messages consumed by the loop belong in subsequent context rebuilds.
+        this.context.record(message, this.opts.parentToolCallId + ":instruction:" + randomUUID());
+      } else if (message.role === "toolResult") {
         this.context.record(message, delegateEntryId(this.opts.parentToolCallId, "tool", message.toolCallId));
       } else if (message.role === "assistant") {
         this.context.usage(message);

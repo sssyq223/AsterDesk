@@ -155,4 +155,18 @@ describe("ApprovalBroker", () => {
     await broker.syncPendingTools("s1", { turnId: "t1", revision: 1, lifetimeMs: 1, allowSession: false });
     expect(broker.list("s1")).toHaveLength(1);
   });
+
+  it("cancels only root approvals when a parent turn ends", () => {
+    const port = new FakeApprovalPort();
+    const broker = new ApprovalBroker(port, new FixedClock());
+    broker.fromToolPermission(toolRequest, { turnId: "t1", revision: 1, lifetimeMs: 1_000, allowSession: false });
+    broker.fromToolPermission(
+      { ...toolRequest, requestId: "child", toolCallId: "child-call", parentToolCallId: "task" },
+      { turnId: "t1", revision: 1, lifetimeMs: 1_000, allowSession: false },
+    );
+    expect(broker.cancelRootApprovals("s1", 2).map((result) => result.approvalId)).toEqual(["req_1"]);
+    expect(broker.list("s1").map((approval) => approval.id)).toEqual(["child"]);
+    expect(broker.cancelForSession("s1", 3).map((result) => result.approvalId)).toEqual(["child"]);
+    expect(broker.list("s1")).toEqual([]);
+  });
 });

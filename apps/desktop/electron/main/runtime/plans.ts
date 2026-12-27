@@ -304,7 +304,12 @@ function finishTurn(
       // Do not release local ownership until the durable endTurn request above
       // has settled. Ownership is checked by identity, so this teardown can
       // never release a newer turn.
-      if (activeTurns.get(id) === turnId) activeTurns.delete(id);
+      if (activeTurns.get(id) === turnId) {
+        if (reason !== "completed" || !settledTurnId || wasPlanSubmission) {
+          runtimeState.sidecar?.continuations?.cancel(id);
+        }
+        activeTurns.delete(id);
+      }
       planSubmissionTurnIds.delete(finalizationKey);
       // A host tool can finish shortly after the turn is aborted. Keep metadata
       // long enough for a late tool_end to persist a readable historical row,

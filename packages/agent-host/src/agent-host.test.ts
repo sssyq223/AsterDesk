@@ -1405,6 +1405,39 @@ describe("local continue authorizes only its restored queue", () => {
   });
 });
 
+it("a main turn ending keeps delegate approvals and never makes an idle session busy", async () => {
+  const { host, approvals, received } = build();
+  host.ingest(envelope("s1", "main", { type: "agent_start" }));
+  host.ingest(envelope("s1", "main", { type: "tool_permission_request", request: {
+    requestId: "root", sessionId: "s1", toolCallId: "root-call", toolName: "Bash",
+    argsPreview: {}, risk: "high", reason: "root",
+  } }));
+  host.ingest({ ...envelope("s1", "main", { type: "tool_permission_request", request: {
+    requestId: "child", sessionId: "s1", toolCallId: "child-call", toolName: "Write",
+    argsPreview: {}, risk: "high", reason: "child", parentToolCallId: "task",
+  } }), parentToolCallId: "task" });
+  host.ingest(envelope("s1", "main", { type: "agent_end", messageIds: [] }));
+  expect(host.pendingApprovals("s1").map((approval) => approval.id)).toEqual(["child"]);
+  expect((await host.snapshot("s1")).session.status).toBe("idle");
+  expect(received.filter((event) => event.kind === "approval.resolved").map((event) => (event.payload as { approvalId: string }).approvalId)).toEqual(["root"]);
+  const result = await host.respondApproval(approver, { approvalId: "child", decision: "allow-once", context: { requestId: "r" } });
+  expect(result).toMatchObject({ approvalId: "child", status: "resolved", decision: "allow-once" });
+  expect((await host.snapshot("s1")).session.status).toBe("idle");
+  expect(approvals.tool).toEqual([{ requestId: "child", decision: "allow-once" }]);
+});
+
+it("a delegate permission request does not mark a running main turn as waiting", async () => {
+  const { host } = build();
+  host.ingest(envelope("s1", "main", { type: "agent_start" }));
+  host.ingest({ ...envelope("s1", "main", { type: "tool_permission_request", request: {
+    requestId: "child", sessionId: "s1", toolCallId: "child-call", toolName: "Write",
+    argsPreview: {}, risk: "high", reason: "child", parentToolCallId: "task",
+  } }), parentToolCallId: "task" });
+  expect(host.getTurn("main").status).toBe("running");
+  expect((await host.snapshot("s1")).session.status).toBe("running");
+  expect(host.pendingApprovals("s1").map((approval) => approval.id)).toEqual(["child"]);
+});
+
 it("a late continue terminal cannot cancel the next turn's approval", async () => {
   const { host, approvals, received } = build();
   host.ingest(envelope("s1", "continued", { type: "agent_start" }));

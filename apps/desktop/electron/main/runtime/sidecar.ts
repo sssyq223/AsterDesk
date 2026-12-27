@@ -193,6 +193,21 @@ export function createSidecarRuntime({
   s.onNotification((method, params) => {
     // A disposed/replaced transport must not end or revive the current turn.
     if (runtimeState.sidecar !== s) return;
+    if (method === "subagent.deliveriesReady") {
+      const sessionId = (params as { sessionId?: unknown } | null)?.sessionId;
+      const { host, agentHostBridge: bridge } = runtimeState;
+      if (typeof sessionId !== "string" || !bridge || !host || isQuitting()) return;
+      s.continuations.ready(sessionId, {
+        bridge,
+        current: () => !isQuitting() && runtimeState.sidecar === s && runtimeState.host === host &&
+          runtimeState.agentHostBridge === bridge,
+        busy: () => activeTurns.has(sessionId) || approvedExecutionIdsBySession.has(sessionId) ||
+          [...claimedExecutionSessions.values()].includes(sessionId),
+        pending: () => s.call("agent.pendingSubagentReports", { sessionId }),
+        warn: () => logger.app("runtime", "warn", "Subagent continuation failed", { sessionId }),
+      });
+      return;
+    }
     if (method === "native.agent.event") {
       // Native AgentSession already persisted the event to its canonical Pi
       // JSONL. It owns neither the Desktop outbox nor Host queue/turn state.
@@ -268,6 +283,8 @@ export function createSidecarRuntime({
   });
   s.onExit(({ code, signal, intentional, stderrTail, sessionId: crashedSessionId }) => {
     if (runtimeState.sidecar !== s) return;
+    if (crashedSessionId === undefined) s.continuations?.dispose();
+    else if (crashedSessionId !== null) s.continuations?.cancel(crashedSessionId);
     logger.flushChild("agent");
     const interruptedToolCalls = [...activeToolCalls.values()].filter(
       (tool) => crashedSessionId === undefined || tool.sessionId === crashedSessionId,

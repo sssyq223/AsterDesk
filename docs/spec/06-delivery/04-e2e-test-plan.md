@@ -578,33 +578,35 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   transcript/approval interactions in `test/exec-tool-row-browser.test.mjs`.
   Real model selection and packaged Electron UI verification remain separate.
 
-### E2E-SUBAGENT-stop-retirement (UP-11)
+### E2E-SUBAGENT-background-scheduling (UP-11, ADR 0308)
 
 - Start a parent Task through the real runtime/provider loop with fixture-owned
-  providers and a child tool held at a controlled cleanup boundary. Stop twice:
-  both calls wait, the child remains running, and a new prompt returns `AGENT_BUSY`.
-  Release cleanup: expect `aborted`, no running child ids, and one settled Task row.
-- With main and child tools both active, request graceful Stop. The main atomic
-  tool batch finishes, the child is aborted, and no further parent model request
-  or automatic report continuation occurs. Held turn/agent ends publish once.
-- Let a successful child report resume the parent into a slow Bash call, with
-  and without another running child. Abort while the current main result and
-  cancellation acknowledgement are held independently. No stale terminal may
-  replay before cleanup; after main and child cleanup, expect exactly one parent
-  `turn_end` followed by one `agent_end` and no further provider request.
-- In a later user turn, deliberately resume the original handle. Verify preserved
-  history/model/chain identity and a new execution; no automatic wake or resume
-  may occur between Stop and that turn. Ordinary TaskStop still reports `stopped`.
+  providers and a child tool held at a controlled boundary. Let the parent turn
+  finish naturally: expect one parent `turn_end` and `agent_end`, the child still
+  running, and no extra provider request. Release the child: the sidecar emits
+  `subagent.deliveriesReady`; the next managed turn receives the report once.
+- Settle two children together while the session is idle and confirm one wake
+  delivers both reports. While the parent is still running, settle a child before
+  the next model request and confirm the report is injected into that same turn
+  once, not into a later turn.
+- Stop the parent while a child is running. The child keeps its permission scope,
+  approvals and live transcript card; main approvals are cleared and the session
+  becomes idle. Finish the child: no automatic wake occurs. Send a real user
+  message in the same session: its request includes the pending report once, and
+  a second user message does not repeat it.
 - Hold model authorization, then Stop, dispose, cancel the Task signal, or start a
   subsequent turn before granting. No late child launch or cached old grant is allowed.
   Hold canonical history hydration too; every post-await and final admission
-  check must reject an already-cancelled request.
+  check must reject an already-cancelled request. Stale continuation tokens fail
+  with `SUBAGENT_CONTINUATION_STALE` and never start a turn.
 - Hold a child Bash result and its cancellation acknowledgement independently;
   TaskStop and dispose must wait for both. Preserve original tool errors and normal
   successful results. Delegates cannot nest Task; Bash/Process background semantics
   are not changed by parent retirement.
-- Automated service/provider-boundary coverage: `delegation-retirement.test.ts`
-  plus the subagent cases in `runtime.test.ts`, with mocked network/Host only.
+- Automated service/provider-boundary coverage: `delegation-retirement.test.ts`,
+  `subagent-scheduler.test.ts`, `task-send.test.ts` and the subagent cases in
+  `runtime.test.ts`, with mocked network/Host only; Electron main continuation
+  admission is covered by `apps/desktop/test/subagent-continuation.test.mjs`.
   Spec: `03-runtime/02-agent-runtime.md` §5f. Packaged UI validation is separate.
 
 ### E2E-PROJECT-remove-atomic (UP-19)

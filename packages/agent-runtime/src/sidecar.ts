@@ -256,7 +256,10 @@ async function runtimeFor(
   })
     ? existing
     : undefined;
-  if (existing && !reusable) {
+  const previousRuntime = existing && !reusable &&
+    existing.canTransferDelegations(sessionId, params.projectPath, params.assistantCoordinator === true)
+    ? existing : undefined;
+  if (existing && !reusable && !previousRuntime) {
     await existing.dispose();
     runtimes.delete(sessionId);
   }
@@ -332,9 +335,18 @@ async function runtimeFor(
       typeof params.attachmentsDir === "string" && params.attachmentsDir
         ? params.attachmentsDir
         : undefined,
+    previousRuntime,
+    onSubagentDeliveriesReady: () => notify("subagent.deliveriesReady", { sessionId }),
+    onSubagentStatus: (runningSubagents, pendingSubagentReports) =>
+      notify("subagent.status", { sessionId, runningSubagents, pendingSubagentReports }),
     onEvent: (envelope: AgentEventEnvelope) => notify("agent.event", envelope),
   });
   runtimes.set(sessionId, runtime);
+  if (previousRuntime) {
+    void previousRuntime.detachDelegations().catch(() => {
+      console.warn("Retired subagent executor cleanup failed");
+    });
+  }
   // A toggle may arrive while history or credentials are being restored.
   if (taskProgressActivation) runtime.setTaskProgressEnabled(taskProgressActivation.enabled, taskProgressActivation.scope);
   // Load failures are diagnostics, never a failed prompt (spec 16 §4.4).
@@ -458,6 +470,17 @@ async function handle(method: string, params: any, admitted?: () => void): Promi
       const attachments = Array.isArray(params.attachments)
         ? (params.attachments as RuntimePromptAttachment[])
         : undefined;
+      const token: unknown = params.subagentContinuationToken;
+      const checkWake = () => {
+        if (token === undefined) return;
+        const state = runtimes.get(sessionId)?.pendingSubagentReports();
+        if (!state?.ready || token !== state.token) {
+          throw Object.assign(new Error("Subagent continuation expired"), {
+            errorCode: "SUBAGENT_CONTINUATION_STALE",
+          });
+        }
+      };
+      checkWake();
       const runtime = await runtimeFor(params, content);
       const userMessageId =
         typeof params.userMessageId === "string" && params.userMessageId
@@ -479,7 +502,9 @@ async function handle(method: string, params: any, admitted?: () => void): Promi
         attachments,
         ...(params.sessionMessage ? { sessionMessage: params.sessionMessage as SessionMessageOrigin } : {}),
       };
-      void runtime.prompt(prompt, userMessageId, turnId).catch((err) => {
+      checkWake();
+      const resumeReports = token === undefined && params.resumeSubagentReports === true && !params.sessionMessage;
+      void runtime.prompt(prompt, userMessageId, turnId, resumeReports).catch((err) => {
         // Rejected-prompt path (pre-flight/transport failures). Streamed
         // provider errors surface via stopReason "error" and are classified
         // and emitted by the runtime itself.
@@ -517,6 +542,8 @@ async function handle(method: string, params: any, admitted?: () => void): Promi
       });
       return { accepted: true, turnId };
     }
+    case "agent.pendingSubagentReports":
+      return runtimes.get(String(params.sessionId))?.pendingSubagentReports() ?? { ready: false, token: "" };
     case "agent.steeringContext":
     case "agent.steer": {
       const runtime = runtimes.get(String(params.sessionId ?? ""));

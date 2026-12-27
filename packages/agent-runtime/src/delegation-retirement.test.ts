@@ -62,7 +62,7 @@ function childResponse(tool: boolean | "Bash" = false) {
 async function flush() { for (let i = 0; i < 20; i++) await Promise.resolve(); }
 
 describe("UP-11 delegation retirement", () => {
-  it("joins real child cleanup, coalesces Stop, and only resumes history in a deliberate later turn", async () => {
+  it("coalesces Stop without cancelling a real child and resumes its history in a later turn", async () => {
     const entered = deferred<void>();
     const cleanup = deferred<void>();
     const host = vi.fn(async (method: string): Promise<unknown> => {
@@ -84,7 +84,7 @@ describe("UP-11 delegation retirement", () => {
       parentRequests++;
       respond(parentRequests === 1 ? [{ type: "toolCall", id: resume ? "resume-task" : "first-task", name: "Task", arguments: {
         agent: "explorer", task: resume ? "Continue the earlier work." : "Read fixture.txt.", ...(resume ? { resume } : {}),
-      } }] : [{ type: "text", text: "Integrated." }]);
+      } }] : parentRequests === 2 ? [{ type: "toolCall", id: "wait-task", name: "TaskWait", arguments: {} }] : [{ type: "text", text: "Integrated." }]);
       const stream = internal.agent.streamFunction!(...args);
       internal.agent.streamFunction = parentDriver;
       return stream;
@@ -96,34 +96,33 @@ describe("UP-11 delegation retirement", () => {
     let again: Promise<void> | undefined;
     try {
       await entered.promise;
+      await vi.waitFor(() => expect(runtime.getStatus().activity?.phase).toBe("waiting-subagents"));
       const record = [...internal.delegations.values()][0];
       resume = record.delegationId;
       const beforeStop = events.length;
-      let stopped = false;
-      stop = runtime.abort().then(() => { stopped = true; });
+      stop = runtime.abort();
       again = runtime.abort();
-      await flush();
-      expect(stopped).toBe(false);
-      expect(runtime.getStatus().isRunning).toBe(true);
-      expect(record.status).toBe("running");
-      expect(events.slice(beforeStop).some(({ event }) => event.type === "agent_end" || (event.type === "status" && !event.status.isRunning))).toBe(false);
-      await expect(runtime.prompt("Too early")).rejects.toMatchObject({ errorCode: "AGENT_BUSY" });
-      cleanup.resolve();
+      await vi.waitFor(() => expect(runtime.getStatus().isRunning).toBe(false));
       await Promise.all([stop, again, run, runtime.waitForSettlement()]);
-      expect(record.status).toBe("aborted");
-      expect(runtime.getStatus()).toMatchObject({ isRunning: false });
-      expect(runtime.getStatus().runningSubagents).toBeUndefined();
+      expect(record.status).toBe("running");
+      expect(runtime.getStatus().runningSubagents).toBe(1);
       expect(childRequests).toHaveLength(1);
       expect(events.slice(beforeStop).filter(({ event }) => event.type === "agent_end")).toHaveLength(1);
-      const settledTasks = events.filter(({ event }) => event.type === "message_end" && event.message.id === "first-task" && JSON.stringify(event.message.toolResult).includes('"status":"aborted"'));
+      cleanup.resolve();
+      await record.completion;
+      expect(record.status).toBe("completed");
+      expect(parentRequests).toBe(2);
+      expect(childRequests).toHaveLength(2);
+      expect(childRequests[1]).toContain("original child result");
+      const settledTasks = events.filter(({ event }) => event.type === "message_end" && event.message.id === "first-task" && JSON.stringify(event.message.toolResult).includes('"status":"completed"'));
       expect(settledTasks).toHaveLength(1);
       const stale = await internal.agent.state.tools.find((tool) => tool.name === "Task")!.execute("stale-resume", { agent: "explorer", task: "Not a new turn", resume }, undefined);
       expect(stale.content).toEqual(expect.arrayContaining([expect.objectContaining({ text: expect.stringMatching(/cancel|abort|no longer/i) })]));
       parentRequests = 0;
       await runtime.prompt("Deliberately continue", undefined, "second-turn");
-      expect(childRequests).toHaveLength(2);
-      expect(childRequests[1]).toContain("Read fixture.txt.");
-      expect(childRequests[1]).toContain("Continue the earlier work.");
+      expect(childRequests).toHaveLength(3);
+      expect(childRequests[2]).toContain("Read fixture.txt.");
+      expect(childRequests[2]).toContain("Continue the earlier work.");
       expect([...internal.delegations.values()].at(-1)).toMatchObject({ status: "completed", resumedFrom: resume, delegateSessionId: resume });
     } finally {
       cleanup.resolve();
@@ -133,7 +132,7 @@ describe("UP-11 delegation retirement", () => {
     }
   });
 
-  it("graceful Stop at an active main tool boundary aborts its child without another parent request", async () => {
+  it("graceful Stop at an active main tool boundary leaves its child running without another parent request", async () => {
     const parentEntered = deferred<void>();
     const parentDone = deferred<void>();
     const childEntered = deferred<void>();
@@ -179,19 +178,20 @@ describe("UP-11 delegation retirement", () => {
       expect(events.slice(beforeStop).some(({ event }) => event.type === "agent_end")).toBe(false);
       expect(requests).toBe(2);
       parentDone.resolve();
-      // The broken path suspends on the child instead of stopping it. Release
-      // that child after observing the boundary so even the red run can finish.
-      await vi.waitFor(() => expect(record.status === "aborted" || runtime.getStatus().activity?.phase === "waiting-subagents").toBe(true));
-      childDone.resolve();
+      await vi.waitFor(() => expect(runtime.getStatus().isRunning).toBe(false));
       await run;
       await runtime.waitForSettlement();
-      expect(record.status).toBe("aborted");
+      expect(record.status).toBe("running");
       expect(requests).toBe(2);
       expect(runtime.getStatus().isRunning).toBe(false);
       expect(events.slice(beforeStop).filter(({ event }) => event.type === "agent_end")).toHaveLength(1);
-      expect(host.mock.calls.some(([method, params]) => method === "tools.abort" && (params as { toolCallId?: string }).toolCallId === "child-read")).toBe(true);
+      expect(host.mock.calls.some(([method, params]) => method === "tools.abort" && (params as { toolCallId?: string }).toolCallId === "child-read")).toBe(false);
       expect(childRequests).toBe(1);
       expect(events.slice(beforeStop).filter(({ parentToolCallId, event }) => !parentToolCallId && (event.type === "turn_end" || event.type === "agent_end")).map(({ event }) => event.type)).toEqual(["turn_end", "agent_end"]);
+      childDone.resolve();
+      await record.completion;
+      expect(record.status).toBe("completed");
+      expect(requests).toBe(2);
     } finally {
       parentDone.resolve(); childDone.resolve();
       await runtime.abort();
@@ -201,7 +201,7 @@ describe("UP-11 delegation retirement", () => {
     }
   });
 
-  it.each([false, true])("abort after a child report resumes main waits for main and child cleanup (sibling=%s)", async (sibling) => {
+  it.each([false, true])("abort after a child report resumes main waits only for main cleanup (sibling=%s)", async (sibling) => {
     const childRequested = deferred<void>();
     const childReport = deferred<void>();
     const parentEntered = deferred<void>();
@@ -210,8 +210,6 @@ describe("UP-11 delegation retirement", () => {
     const cancelDone = deferred<void>();
     const siblingEntered = deferred<void>();
     const siblingResult = deferred<void>();
-    const siblingCancelEntered = deferred<void>();
-    const siblingCancelDone = deferred<void>();
     const order: string[] = [];
     const host = vi.fn(async (method: string, params: unknown): Promise<unknown> => {
       const isSibling = (params as { toolCallId?: string }).toolCallId === "child-read";
@@ -222,9 +220,10 @@ describe("UP-11 delegation retirement", () => {
         return { ok: true, content: "Fixture command finished." };
       }
       if (method === "tools.abort") {
-        (isSibling ? siblingCancelEntered : cancelEntered).resolve();
-        await (isSibling ? siblingCancelDone : cancelDone).promise;
-        order.push(isSibling ? "sibling-cancel-cleanup" : "main-cancel-cleanup");
+        if (isSibling) return undefined;
+        cancelEntered.resolve();
+        await cancelDone.promise;
+        order.push("main-cancel-cleanup");
         return { ok: true };
       }
       return undefined;
@@ -243,6 +242,7 @@ describe("UP-11 delegation retirement", () => {
       const tasks: AssistantMessage["content"] = [{ type: "toolCall", id: "report-task", name: "Task", arguments: { agent: "explorer", task: "Read and report" } }];
       if (sibling) tasks.push({ type: "toolCall", id: "sibling-task", name: "Task", arguments: { agent: "explorer", task: "Run a slow command" } });
       respond(requests === 1 ? tasks
+        : requests === 2 ? [{ type: "toolCall", id: "wait-report", name: "TaskWait", arguments: {} }]
         : requests === 3 ? [{ type: "toolCall", id: "resumed-main-command", name: "Bash", arguments: { command: "echo current-main" } }]
         : [{ type: "text", text: "Waiting for evidence." }]);
       const stream = internal.agent.streamFunction!(...args);
@@ -263,7 +263,6 @@ describe("UP-11 delegation retirement", () => {
       const terminalEvents = () => events.slice(beforeStop).filter(({ parentToolCallId, event }) => !parentToolCallId && (event.type === "turn_end" || event.type === "agent_end"));
       stop = runtime.abort();
       await cancelEntered.promise;
-      if (sibling) await siblingCancelEntered.promise;
       await flush();
       expect(terminalEvents()).toHaveLength(0);
       let settled = false;
@@ -273,21 +272,20 @@ describe("UP-11 delegation retirement", () => {
       expect(settled).toBe(false);
       expect(terminalEvents()).toHaveLength(0);
       cancelDone.resolve();
-      if (sibling) {
-        await vi.waitFor(() => expect(events.some(({ parentToolCallId, event }) => !parentToolCallId && event.type === "tool_end" && event.toolCallId === "resumed-main-command")).toBe(true));
-        expect(terminalEvents()).toHaveLength(0);
-        expect(settled).toBe(false);
-        siblingResult.resolve(); siblingCancelDone.resolve();
-      }
+      await vi.waitFor(() => expect(settled).toBe(true));
       await Promise.all([run, stop, settlement]);
       expect(terminalEvents().map(({ event }) => event.type)).toEqual(["turn_end", "agent_end"]);
       expect(order.filter((entry) => entry.startsWith("main-"))).toEqual(["main-result", "main-cancel-cleanup"]);
-      if (sibling) expect([...internal.delegations.values()][1].status).toBe("aborted");
+      if (sibling) {
+        expect([...internal.delegations.values()][1].status).toBe("running");
+        expect(runtime.getStatus().runningSubagents).toBe(1);
+        expect(host.mock.calls.some(([method, params]) => method === "tools.abort" && (params as { toolCallId?: string }).toolCallId === "child-read")).toBe(false);
+      }
       expect(requests).toBe(3);
       expect(runtime.getStatus().isRunning).toBe(false);
     } finally {
       childReport.resolve(); parentResult.resolve(); cancelDone.resolve();
-      siblingResult.resolve(); siblingCancelDone.resolve();
+      siblingResult.resolve();
       await runtime.abort();
       await Promise.all([run, stop]);
       await runtime.dispose();

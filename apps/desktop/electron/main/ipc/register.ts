@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { markLocalUserPrompt } from "../runtime/subagent-continuations";
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from "electron";
 import { dialog } from "electron";
 import { createLocalPluginInstaller } from "../services/plugin-local-install";
@@ -215,6 +216,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
             return outcome.value;
           }
         }
+        if (channel === IPC.invoke.agentPrompt) markLocalUserPrompt(args[0]);
         const result = await handler(...args);
         // A continue/retry is an ordinary renderer prompt. Only a positive ACK
         // authorizes this session's restored queue; internal invokes and remote

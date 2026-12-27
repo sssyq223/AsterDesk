@@ -209,6 +209,12 @@ describe("provider replay public runtime lifecycle", () => {
       agent: "explorer", task: "Explore once" } }] : [{ type: "text", text: "parent done" }]);
     await first.runtime.prompt("Delegate", undefined, "turn-1");
     await first.runtime.waitForSettlement();
+    // The parent settles independently; wait for the background child row.
+    await vi.waitFor(() => {
+      const delegates = (first.runtime as unknown as { delegations: Map<string, { status: string }> }).delegations;
+      expect([...delegates.values()].map((record) => record.status)).toEqual(["completed"]);
+      expect([...first.rows.values()].some((row) => row.parentToolCallId === "task" && row.role === "assistant")).toBe(true);
+    });
     const saved = JSON.parse(JSON.stringify([...first.rows.values()])) as UiMessage[];
     const child = saved.find((row) => row.parentToolCallId === "task" && row.role === "assistant");
     expect(child, JSON.stringify({ saved, requests })).toBeDefined();

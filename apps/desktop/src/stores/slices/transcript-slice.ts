@@ -10,7 +10,7 @@ import type {
 import { api } from "../../lib/api";
 import { resolveComposerSmartStop } from "../../lib/composer-smart-stop";
 import {
-  clearSessionPermissions,
+  clearRootPermissions,
   sessionPermissions,
 } from "../../lib/pending-permissions";
 import {
@@ -19,6 +19,7 @@ import {
 import { optimisticUserMessage } from "../../lib/session-transcript";
 import { withReviewChangeState } from "../../lib/workspace-review";
 import { settleStoppedAssistantMetrics } from "../../lib/context-usage";
+import { toolResultPayload } from "../../lib/tool-presentation";
 import type { AppState } from "../app-state";
 import type { SessionRuntime } from "../runtime/session-runtime";
 import { prepareTranscriptAction } from "../runtime/transcript-action";
@@ -439,9 +440,10 @@ export function createTranscriptSlice({
         });
       }
       const pendingForSession = sessionPermissions(stateBeforeAbort.pendingPermissions, sessionId);
+      const rootPending = pendingForSession.filter((permission) => !permission.parentToolCallId);
       const [abortResult] = await Promise.allSettled([
         api.abort(sessionId),
-        ...pendingForSession.map((permission) => api.resolvePermission({ requestId: permission.requestId, decision: "deny" })),
+        ...rootPending.map((permission) => api.resolvePermission({ requestId: permission.requestId, decision: "deny" })),
       ]);
       if (abortResult.status === "rejected") {
         submittedDraft?.resolveAbort?.(false);
@@ -462,15 +464,44 @@ export function createTranscriptSlice({
       }
       get().getWriteProgress?.().clear(sessionId);
       const stoppedAtMs = Date.now();
-      const stoppedRows = (rows: UiMessage[]) => rows.map((message) => {
-        if (message.role === "assistant" && message.status === "streaming") {
-          return { ...settleStoppedAssistantMetrics(message, stoppedAtMs), status: "aborted" as const };
+      // A streaming Task with a real delegation id already runs in the
+      // background and must stay live. Its child rows and approvals belong to
+      // that delegate, not to the parent turn the user stopped.
+      const admittedTaskIds = (rows: UiMessage[]) => {
+        const admitted = new Set<string>();
+        let changed = true;
+        while (changed) {
+          changed = false;
+          for (const row of rows) {
+            if (row.role !== "tool" || row.toolName !== "Task" || row.status !== "streaming") continue;
+            const callId = row.toolCallId ?? row.id;
+            if (!callId || admitted.has(callId)) continue;
+            if (row.parentToolCallId && !admitted.has(row.parentToolCallId)) continue;
+            const payload = toolResultPayload(row);
+            if (!payload || typeof payload !== "object" || Array.isArray(payload)) continue;
+            const details = payload as { delegationId?: unknown; status?: unknown };
+            if (typeof details.delegationId !== "string" || !details.delegationId || details.status !== "running") continue;
+            admitted.add(callId);
+            changed = true;
+          }
         }
-        if (message.role === "tool" && message.status === "streaming") {
-          return { ...message, status: "error" as const, content: message.content ?? "", toolCompletedAt: message.toolCompletedAt ?? new Date(stoppedAtMs).toISOString() };
-        }
-        return message;
-      });
+        return admitted;
+      };
+      const stoppedRows = (rows: UiMessage[]) => {
+        const admitted = admittedTaskIds(rows);
+        return rows.map((message) => {
+          const callId = message.toolCallId ?? message.id;
+          if (message.role === "tool" && callId && admitted.has(callId)) return message;
+          if (message.parentToolCallId && admitted.has(message.parentToolCallId)) return message;
+          if (message.role === "assistant" && message.status === "streaming") {
+            return { ...settleStoppedAssistantMetrics(message, stoppedAtMs), status: "aborted" as const };
+          }
+          if (message.role === "tool" && message.status === "streaming") {
+            return { ...message, status: "error" as const, content: message.content ?? "", toolCompletedAt: message.toolCompletedAt ?? new Date(stoppedAtMs).toISOString() };
+          }
+          return message;
+        });
+      };
       // Settle all UI projections together. A coarse running flag alone leaves
       // currentTurnId/activity and the transcript reconnect latch alive.
       set((current) => {
@@ -487,7 +518,7 @@ export function createTranscriptSlice({
           messages: current.activeSessionId === sessionId ? stoppedRows(current.messages) : current.messages,
           retainedTranscripts: retained ? { ...current.retainedTranscripts, [sessionId]: stoppedRows(retained) } : current.retainedTranscripts,
           transcriptViews: view ? { ...current.transcriptViews, [sessionId]: { ...view, messages: stoppedRows(view.messages) } } : current.transcriptViews,
-          pendingPermissions: clearSessionPermissions(current.pendingPermissions, sessionId),
+          pendingPermissions: clearRootPermissions(current.pendingPermissions, sessionId),
         };
       });
       const state = get();

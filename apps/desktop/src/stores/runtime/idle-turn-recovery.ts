@@ -1,7 +1,7 @@
 import type { AgentStatus } from "@asterdesk/shared";
 import { api } from "../../lib/api";
 import { clearSessionAsks } from "../../lib/pending-asks";
-import { clearSessionPermissions } from "../../lib/pending-permissions";
+import { clearRootPermissions } from "../../lib/pending-permissions";
 import { isActivePlanExecution } from "../../lib/plan-mode-state";
 import type { AppState } from "../app-state";
 import type { StoreGet } from "../slices/types";
@@ -18,7 +18,7 @@ export function releaseTurnState(state: AppState, sessionId: string) {
       [sessionId]: { ...status, isRunning: false, currentTurnId: undefined,
         turnStartedAt: undefined, activity: undefined },
     } : state.agentStatuses,
-    pendingPermissions: clearSessionPermissions(state.pendingPermissions, sessionId),
+    pendingPermissions: clearRootPermissions(state.pendingPermissions, sessionId),
     pendingAsks: clearSessionAsks(state.pendingAsks, sessionId),
   };
 }
