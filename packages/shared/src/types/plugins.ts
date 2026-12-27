@@ -326,6 +326,20 @@ export type PluginComposerTransformMeta = {
   runtimeId: string;
 };
 
+/** Host-owned selection. A read never upgrades the persisted binding. */
+export type SessionExpertBinding = { pluginId: string; expertId: string; boundVersion: string };
+export type SessionExpertChoice = {
+  binding: SessionExpertBinding;
+  label: string;
+  description?: string;
+};
+
+export type SessionExpertResolution =
+  | { status: "unbound" }
+  | { status: "exact" | "upgraded"; binding: SessionExpertBinding; latestVersion: string }
+  | { status: "unavailable"; binding: SessionExpertBinding;
+      reason: "plugin_uninstalled" | "plugin_disabled" | "permission_revoked" | "invalid_manifest" | "expert_removed" };
+
 export type PluginSummary = {
   launcherTriggers?: LauncherTriggerMeta[];
   composerTransforms?: PluginComposerTransformMeta[];

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { check } from "./check.js";
 import { pack } from "./pack.js";
 import { scaffold } from "./templates.js";
 
@@ -192,5 +193,80 @@ describe("pack", () => {
     manifest.id = "../Escape";
     await writeFile(manifestPath, JSON.stringify(manifest), "utf8");
     await expect(pack(dir)).rejects.toThrow(/manifest\.id|plugin id/);
+  });
+});
+
+describe("Session Expert packages", () => {
+  async function fixture() {
+    const dir = await tempDir();
+    const expert = {
+      id: "review", label: "Review", avatar: "./icon.svg", latest: "v2",
+      versions: {
+        v1: { entry: "./v1.js", promptFile: "prompt.md", skills: ["skill.md"] },
+        v2: {
+          subagents: { local: [{ name: "editor", description: "Edit", promptFile: "editor.md" }] },
+          privateMcpServers: [
+            { id: "local", transport: "stdio", command: "./server.js" },
+            { id: "bare", transport: "stdio", command: "node" },
+            { id: "remote", transport: "http", url: "https://api.example.test/mcp" },
+          ],
+        },
+      },
+    };
+    const manifest = {
+      schemaVersion: 1, id: "acme.review", name: "Review", version: "1.0.0", main: "main.js",
+      permissions: ["agent.expert", "net.anyHost"], contributes: { experts: [expert] },
+    };
+    const save = () => writeFile(join(dir, "manifest.json"), JSON.stringify(manifest));
+    const files = ["main.js", "v1.js", "prompt.md", "editor.md", "skill.md", "server.js"];
+    await Promise.all(files.map(file => writeFile(join(dir, file), "content")));
+    await writeFile(join(dir, "icon.svg"), "<svg/>");
+    await save();
+    return { dir, manifest, expert, save, files };
+  }
+
+  it("checks grants and ships resources from all versions without running their entries", async () => {
+    const { dir, manifest, save, files } = await fixture();
+    await writeFile(join(dir, "prompt.md"), Buffer.alloc(256 * 1024, 65));
+    const result = await pack(dir);
+    const entries = readZipLikeHostCore(await readFile(result.packagePath));
+    expect(entries.map(e => e.name)).toEqual(expect.arrayContaining([...files, "icon.svg"]));
+    expect(result.check.warnings).toContainEqual({
+      code: "permission.high-risk", message: expect.stringMatching(/agent.expert.*net.anyHost/),
+    });
+    manifest.permissions.pop();
+    await save();
+    await expect(pack(dir)).rejects.toThrow(/net.domains/);
+  });
+
+  it("rejects missing or excluded files even when an excluded file exists on disk", async () => {
+    const { dir, expert, save } = await fixture();
+    await mkdir(join(dir, "dist"));
+    await writeFile(join(dir, "dist", "excluded.js"), "content");
+    expert.versions.v1.entry = "./dist/excluded.js";
+    await save();
+    for (const path of ["icon.svg", "prompt.md", "editor.md", "skill.md", "server.js"]) {
+      await rm(join(dir, path));
+    }
+    const errors = (await check(dir)).errors;
+    expect(errors.filter(e => e.code === "expert.resource-missing")).toHaveLength(6);
+    await expect(pack(dir)).rejects.toThrow(/v1.entry.*excluded.js/);
+  });
+
+  it("limits text and avatar bytes and rejects invalid UTF-8 and active or mislabeled images", async () => {
+    const { dir, expert, save } = await fixture();
+    for (const file of ["icon.svg", "prompt.md", "editor.md", "skill.md"]) {
+      await writeFile(join(dir, file), Buffer.alloc(256 * 1024 + 1));
+    }
+    expect((await check(dir)).errors.filter(e => e.code === "expert.resource-size")).toHaveLength(4);
+    for (const file of ["prompt.md", "editor.md", "skill.md"]) {
+      await writeFile(join(dir, file), Buffer.from([0xff]));
+    }
+    await writeFile(join(dir, "icon.svg"), '<svg><image href="https://example.test"/></svg>');
+    expect((await check(dir)).errors.filter(e => e.code === "expert.resource-invalid")).toHaveLength(4);
+    expert.avatar = "icon.png";
+    await writeFile(join(dir, "icon.png"), "not an image");
+    await save();
+    await expect(pack(dir)).rejects.toThrow(/image content/);
   });
 });

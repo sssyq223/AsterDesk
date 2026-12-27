@@ -1,3 +1,4 @@
+import { expertProcesses } from "./runtime/expert-supervisor";
 import type { ComposerSuggestionOffer, ComposerSuggestionOutcome } from "./services/composer-suggestion";
 import {
   readFileSync,
@@ -2046,6 +2047,7 @@ export class PluginRuntime {
 
   /** Deregister contributions, run `onUnload` in the child, then stop it. */
   async unload(pluginId: string): Promise<void> {
+    await expertProcesses.releasePlugin(pluginId);
     const loaded = this.loaded.get(pluginId);
     if (loaded) {
       loaded.disposing = true;
@@ -2141,6 +2143,7 @@ export class PluginRuntime {
    * `onUnload` must never be the reason the app appears to hang on quit.
    */
   async disposeAll(): Promise<void> {
+    const stopExperts = expertProcesses.shutdown();
     const loadedPlugins = [...this.loaded.values()];
     // Mark first, in one pass: a child that dies while a sibling is still
     // stopping must already be covered by the guard in `handleChildExit`.
@@ -2165,6 +2168,7 @@ export class PluginRuntime {
     }
     this.loaded.clear();
     this.serviceStates.clear();
+    await stopExperts;
   }
 
   /** Stop one plugin's services and run its unload hook, for `disposeAll`. */

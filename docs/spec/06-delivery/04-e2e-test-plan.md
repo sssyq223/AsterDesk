@@ -1019,6 +1019,49 @@ revocation, and a persisted restart.
 
 ---
 
+## Executable expert isolation and recovery
+
+Build desktop and host-core. Set `ASTERDESK_TEST_ELECTRON` and
+`ASTERDESK_PROFILE_TEST_HOST` to their executable paths and run the desktop
+`expert-process.test.mjs` test. A skipped test is not a pass. Use a disposable
+profile and a fixture plugin, never a running user profile. Start two local
+sessions of the same executable expert plus its resident plugin. Deny the
+first tool request, then allow individual calls. Verify separate counters,
+confirmed state restored after idle eviction and crash, fresh module globals,
+and continued responses from both peers while the first process is blocked.
+
+Run `expert-supervisor`, `expert-session-ipc` and `expert-child*` tests for
+restricted modes, revocation during approval, late decisions, state batching,
+five-minute idle expiry, restart and pre-delete cleanup. Run agent runtime
+expert tests and the host runtime session pool tests for catalog visibility,
+argument validation and cross-session rejection on the reverse route.
+
+## Desktop expert selection and turn admission
+
+Run the desktop `expert-picker-browser`, `expert-session-ipc`,
+`session-experts-host` and `subagent-continuation` Node tests with the host
+binary configured below. Choose a local expert, verify its pinned identity,
+switch projects, and create a plain chat. Confirm stale lists do not win,
+prompt text stays off the picker IPC, and a forged prompt cannot override
+the host. Keep a retained version across restart; remove or revoke it and
+verify reads still work but resending is blocked before history changes.
+Check manual and background continuations reload the authorized prompt.
+Run `expert-plan-admission` for approval denial before claim, mismatched
+claims, and ordinary versus expert plans; `plugin-tool-invocations` ensures
+panel channels never dispatch desktop expert RPCs. Register a real assistant
+identity and verify both prompt and continue admit it without expert
+instructions. A forged binding on an assistant must remain rejected.
+
+## Session expert declaration and persistence
+
+Build the host and JS packages. Set `ASTERDESK_PROFILE_TEST_HOST` to the
+absolute test host binary and run `node --test apps/desktop/test/session-experts-host.test.mjs`.
+The test uses a temporary profile. Verify explicit approval, ordinary chats,
+stale selection rejection, plan preservation, restart, retained and removed
+versions, fork, revocation, readable history and uninstall. Run the plugin
+settings browser test for individual high-risk grants. Rust tests exercise
+v35 backup, preview stamps, quota isolation, soft delete and cascading purge.
+
 ## Public Relay MVP
 
 1. Start a local Wrangler Relay with Durable Objects.

@@ -70,6 +70,7 @@ test("prompt IPC persists original session text, skips slash expansion and binds
       calls.push({ method, params });
       if (method === "session.collaboration.message") return { message };
       if (method === "settings.get") return {};
+      if (method === "experts.forTurn") return { expert: null };
       if (method === "session.get") return { session: { id: "target", messages: [] } };
       if (method === "session.beginTurn") return { turnId: "turn-1" };
       if (method === "session.appendMessage") return { insertedUserMessageId: params.message.id };

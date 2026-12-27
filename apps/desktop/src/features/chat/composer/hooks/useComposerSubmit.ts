@@ -34,6 +34,7 @@ type UseComposerSubmitOptions = {
   thinkingLevel: Parameters<AppState["configureActiveSession"]>[0]["thinkingLevel"];
   modelReady: boolean;
   sendBlocked: boolean;
+  blockedReason?: string;
   pasting: boolean;
   waitForPasting: () => Promise<void> | null;
   activeFileReferences: ComposerFileReference[];
@@ -78,6 +79,7 @@ export function useComposerSubmit({
   thinkingLevel,
   modelReady,
   sendBlocked,
+  blockedReason,
   pasting,
   waitForPasting,
   activeFileReferences,
@@ -239,7 +241,9 @@ export function useComposerSubmit({
     const serializedContent = serializeComposerFileReferences(text, submitReferences);
     if (!serializedContent) return;
     if (sendBlocked) {
-      if (pasting) {
+      if (blockedReason) {
+        showToast(blockedReason, { variant: "info" });
+      } else if (pasting) {
         showToast(t("chat.pasteInProgress"), { variant: "info" });
       } else {
         showToast(t("chat.nativeSessionBusy"), { variant: "info" });

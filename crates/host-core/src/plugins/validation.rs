@@ -2,12 +2,13 @@ use super::*;
 
 mod composer_transforms;
 mod context_cards;
+mod experts;
 mod launcher_triggers;
 mod ui_label;
 mod ui_slots;
 
 pub(crate) fn validate_contributions(root: &Path, manifest: &PluginManifest) -> Result<()> {
-    validate_contributions_with(root, manifest, Path::exists)
+    validate_package_contributions(root, manifest, None)
 }
 
 pub(super) fn validate_contributions_with(
@@ -15,6 +16,15 @@ pub(super) fn validate_contributions_with(
     manifest: &PluginManifest,
     exists: impl Fn(&Path) -> bool,
 ) -> Result<()> {
+    validate_package_contributions(root, manifest, Some(&exists))
+}
+
+fn validate_package_contributions(
+    root: &Path,
+    manifest: &PluginManifest,
+    archive_file: Option<&dyn Fn(&Path) -> bool>,
+) -> Result<()> {
+    let exists = archive_file.unwrap_or(&Path::exists);
     let Some(contributes) = manifest.contributes.as_ref() else {
         return Ok(());
     };
@@ -218,6 +228,10 @@ pub(super) fn validate_contributions_with(
                 bail!("PLUGIN_INVALID: skill file missing: {path}");
             }
         }
+    }
+
+    if let Some(entries) = map.get("experts") {
+        experts::validate(root, manifest, entries, archive_file)?;
     }
 
     if let Some(extensions) = map.get("agentExtensions") {
@@ -831,7 +845,7 @@ fn is_bus_topic(value: &str, allow_wildcards: bool) -> bool {
     })
 }
 
-fn validate_mcp_url(id: &str, url: &str) -> Result<()> {
+fn validate_mcp_url(id: &str, url: &str) -> Result<String> {
     let lower = url.trim().to_ascii_lowercase();
     let rest = if let Some(rest) = lower.strip_prefix("https://") {
         rest
@@ -859,7 +873,7 @@ fn validate_mcp_url(id: &str, url: &str) -> Result<()> {
     if host.is_empty() {
         bail!("PLUGIN_INVALID: mcp server {id} url is missing a host");
     }
-    Ok(())
+    Ok(authority.to_owned())
 }
 
 fn is_loopback_host(host: &str) -> bool {

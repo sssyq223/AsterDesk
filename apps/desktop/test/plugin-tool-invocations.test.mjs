@@ -302,3 +302,14 @@ test("the tool deadline aborts child work and revokes its invocation", { timeout
   t.mock.timers.reset();
   assert.equal(await runtime.invokePanelBridge(id, "probe.aborted", { sessionId: "a" }), true);
 });
+
+
+test("plugin panels cannot invoke desktop expert admission channels", { timeout: 5000 }, async t => {
+  const { IPC } = await import("@asterdesk/shared");
+  const { id, runtime, calls } = await fixture(t, () => { throw new Error("No desktop dispatch expected"); });
+  for (const channel of [IPC.invoke.sessionExpertsList, IPC.invoke.sessionExpertResolve, IPC.invoke.sessionExpertCreate,
+    "experts.forTurn", "experts.createPromptSession"]) {
+    assert.deepEqual(await runtime.invokePanelBridge(id, channel, { sessionId: "s", prompt: "spoof" }), { code: "INVALID_ARGUMENT" });
+  }
+  assert.equal(calls.length, 0);
+});

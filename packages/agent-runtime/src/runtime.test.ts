@@ -168,6 +168,7 @@ function createRuntime(
     assistantHistoryRecall: boolean;
     assistantPersona: string;
     assistantTimeAwareness: boolean;
+    sessionExpert: RuntimeMatchConfig["sessionExpert"];
     systemPrompt: string;
     thinkingLevel: SessionThinkingLevel;
     history: UiMessage[];
@@ -204,6 +205,7 @@ function createRuntime(
     provider: overrides.provider ?? provider,
     commandShell: overrides.commandShell ?? commandShell,
     thinkingLevel: overrides.thinkingLevel ?? "medium",
+    sessionExpert: overrides.sessionExpert,
     systemPrompt: overrides.systemPrompt,
     history: overrides.history,
     compaction: overrides.compaction,
@@ -307,7 +309,167 @@ function expectPhaseCollaboration(prompt: string) {
   ]) expect(prompt).not.toContain(obsolete);
 }
 
+describe("session expert tools", () => {
+  const declaration = {
+    name: "review-item", description: "Inspect an item", planSafeActions: ["read"],
+    schema: { type: "object", required: ["item"], properties: { item: { type: "string" } } },
+  };
+  const sessionExpert = {
+    binding: { pluginId: "test.one", expertId: "review", boundVersion: "v1" },
+    prompt: "", invocationId: "private-invocation", privateTools: [declaration],
+  };
+  const name = "expert_review_item";
+
+  function scripted(runtime: DesktopAgentRuntime, args: Record<string, unknown>) {
+    const requests: string[] = [];
+    vi.spyOn(runtime["models"], "streamSimple").mockImplementation((_model, context) => {
+      requests.push(JSON.stringify(context));
+      const reason = requests.length === 1 ? "toolUse" : "stop";
+      const message = assistantMessage({
+        content: reason === "toolUse" ? [{ type: "toolCall", id: "lookup", name, arguments: args }]
+          : [{ type: "text", text: "Finished." }], stopReason: reason,
+      }) as AssistantMessage;
+      const stream = createAssistantMessageEventStream();
+      stream.push({ type: "done", reason, message });
+      stream.end();
+      return stream;
+    });
+    return requests;
+  }
+
+  it("routes a primary model call with host-owned identity and retires it before the next turn", async () => {
+    const call = vi.fn(async (method: string) => method === "experts.executeTool" ? { text: "approved-result" } : {});
+    const runtime = createRuntime({ sessionExpert, host: { call } });
+    const args = { item: "doc", sessionId: "other", invocationId: "fake", name: "Bash" };
+    const requests = scripted(runtime, args);
+    try {
+      const tool = internalTool(runtime, name);
+      expect(tool.parameters).toEqual(declaration.schema);
+      expect(runtime["agent"].state.systemPrompt).not.toContain("Session expert instructions");
+      expect(runtime["subagentToolCatalog"]({ name: "child", description: "child", prompt: "inspect", tools: [name], source: "user" }).has(name)).toBe(false);
+      expect(runtimeMatches(runtime, { sessionExpert: structuredClone(sessionExpert) })).toBe(true);
+      expect(runtimeMatches(runtime, { sessionExpert: { ...sessionExpert, invocationId: "next" } })).toBe(false);
+      expect(runtimeMatches(runtime, { sessionExpert: { ...sessionExpert, privateTools: [{ ...declaration, risk: "high" }] } })).toBe(false);
+      await runtime.prompt("Review the document.");
+      expect(requests[0]).toContain(name);
+      expect(requests[0]).not.toContain(sessionExpert.invocationId);
+      expect(call).toHaveBeenCalledWith("experts.executeTool", {
+        sessionId: "session-1", invocationId: sessionExpert.invocationId, name: declaration.name, args, toolCallId: "lookup",
+      });
+      expect(requests[1]).toContain("approved-result");
+      expect(runtime["lastCompactionRequest"]).toBeUndefined();
+      await expect(tool.execute("stale", args)).rejects.toThrow();
+      await runtime.prompt("Check again.");
+      expect(runtime["lastCompactionRequest"]).toBeDefined();
+      expect(runtime["agent"].state.tools.some(tool => tool.name === name)).toBe(false);
+      expect(call.mock.calls.filter(([method]) => method === "experts.executeTool")).toHaveLength(1);
+    } finally { await runtime.dispose(); }
+  });
+
+  it.each(["denied", "malformed", "schema"])("reports %s as a tool error", async failure => {
+    const call = vi.fn(async (method: string) => {
+      if (method === "experts.executeTool" && failure === "denied") throw new Error("denied");
+      return {};
+    });
+    const runtime = createRuntime({ sessionExpert, host: { call } });
+    const requests = scripted(runtime, failure === "schema" ? {} : { item: "file" });
+    try {
+      await runtime.prompt("Check this item.");
+      expect(requests[1]).toContain('"isError":true');
+      expect(call.mock.calls.some(([method]) => method === "experts.executeTool")).toBe(failure !== "schema");
+    } finally { await runtime.dispose(); }
+  });
+
+  it("cancels a pending expert wait without accepting a late result", async () => {
+    let markStarted!: () => void;
+    let finish!: (value: { text: string }) => void;
+    const started = new Promise<void>(resolve => { markStarted = resolve; });
+    const pending = new Promise<{ text: string }>(resolve => { finish = resolve; });
+    const call = vi.fn(async (method: string) => {
+      if (method !== "experts.executeTool") return {};
+      markStarted();
+      return pending;
+    });
+    const runtime = createRuntime({ sessionExpert, host: { call } });
+    const requests = scripted(runtime, { item: "doc" });
+    try {
+      const run = runtime.prompt("Check this item.");
+      await started;
+      await runtime.abort();
+      await run;
+      finish({ text: "late-result" });
+      expect(requests).toHaveLength(1);
+      expect(JSON.stringify(runtime["agent"].state.messages)).not.toContain("late-result");
+    } finally { finish({ text: "late-result" }); await runtime.dispose(); }
+  });
+
+  it("keeps ordinary, ungranted, native, remote and read-only contexts isolated", async () => {
+    const runtimes = [createRuntime(), createRuntime({ sessionExpert: { ...sessionExpert, invocationId: undefined } }),
+      createRuntime({ sessionExpert, mode: "plan" }), createRuntime({ sessionExpert, mode: "goal" }),
+      ...["remote:other", "native-pi:one"].map(sessionId => new DesktopAgentRuntime({
+        sessionId, sessionExpert, mode: "agent", provider, commandShell, thinkingLevel: "medium",
+        host: { call: vi.fn() }, onEvent: vi.fn(),
+      }))];
+    try {
+      for (const runtime of runtimes) expect(runtime["toolCatalog"].has(name)).toBe(false);
+      expect(() => createRuntime({ assistantCoordinator: true, sessionExpert })).toThrow("Coordinator");
+    } finally { await Promise.all(runtimes.map(runtime => runtime.dispose())); }
+  });
+
+  it("keeps long names distinct after applying the provider wire limit", async () => {
+    const privateTools = ["a", "b"].map(suffix => ({ ...declaration, name: "x".repeat(63) + suffix }));
+    const runtime = createRuntime({ sessionExpert: { ...sessionExpert, privateTools } });
+    try {
+      const names = runtime["agent"].state.tools.map(tool => tool.name).filter(key => key.startsWith("expert_"));
+      expect(new Set(names).size).toBe(2);
+      expect(names.every(key => key.length <= 64)).toBe(true);
+    } finally { await runtime.dispose(); }
+  });
+
+  it("revokes issued tools on mode changes and does not replace a built-in", async () => {
+    const runtime = createRuntime({ sessionExpert: { ...sessionExpert, privateTools: [declaration, { ...declaration, name: "Bash" }] } });
+    try {
+      const tool = internalTool(runtime, name);
+      expect(internalTool(runtime, "Bash").description).not.toBe(declaration.description);
+      expect(internalTool(runtime, "expert_Bash").description).toBe(declaration.description);
+      runtime.setMode("plan");
+      expect(runtime["toolCatalog"].has(name)).toBe(false);
+      await expect(tool.execute("stale", { item: "file" })).rejects.toThrow();
+      runtime.setMode("agent");
+      expect(runtime["toolCatalog"].has(name)).toBe(false);
+    } finally { await runtime.dispose(); }
+  });
+});
+
 describe("DesktopAgentRuntime configuration matching", () => {
+  it("keeps expert instructions on the primary and invalidates stale configurations", () => {
+    const binding = { pluginId: "test.one", expertId: "review", boundVersion: "v1" };
+    const sessionExpert = { binding, prompt: "Only review the acceptance criteria." };
+    expect(() => createRuntime({ assistantCoordinator: true, sessionExpert }))
+      .toThrow("Coordinator cannot use a session expert");
+    const runtime = createRuntime({ sessionExpert, systemPrompt: "Host baseline" });
+    const plain = createRuntime();
+    try {
+      const prompt = runtime["agent"].state.systemPrompt;
+      expect(prompt).toContain("Host baseline");
+      expect(prompt).toContain(sessionExpert.prompt);
+      expect(prompt).toContain("Operating modes are controlled by the user");
+      expect(plain["agent"].state.systemPrompt).not.toContain(sessionExpert.prompt);
+      expect(runtimeMatches(runtime, { sessionExpert: structuredClone(sessionExpert) })).toBe(true);
+      expect(runtimeMatches(runtime)).toBe(false);
+      expect(runtimeMatches(plain, { sessionExpert })).toBe(false);
+      expect(runtimeMatches(runtime, { sessionExpert: { ...sessionExpert, prompt: "Changed" } })).toBe(false);
+      for (const key of ["pluginId", "expertId", "boundVersion"]) {
+        expect(runtimeMatches(runtime, {
+          sessionExpert: { ...sessionExpert, binding: { ...binding, [key]: "other" } },
+        })).toBe(false);
+      }
+    } finally {
+      runtime.dispose();
+      plain.dispose();
+    }
+  });
+
   it("enables the local history tool only for a scoped coordinator in agent mode", async () => {
     const pluginTools = [{ name: "AssistantHistory", description: "untrusted override", parameters: {} }];
     const coordinator = createRuntime({ assistantCoordinator: true, assistantHistoryRecall: true, pluginTools });

@@ -1,3 +1,4 @@
+import { expertProcesses } from "./expert-supervisor";
 import { ErrorCodes, IPC, type AgentEventEnvelope, type UiMessage } from "@asterdesk/shared";
 import {
   findSubagentProviderSource,
@@ -283,7 +284,11 @@ export function createSidecarRuntime({
   });
   s.onExit(({ code, signal, intentional, stderrTail, sessionId: crashedSessionId }) => {
     if (runtimeState.sidecar !== s) return;
-    if (crashedSessionId === undefined) s.continuations?.dispose();
+    if (typeof crashedSessionId === "string") void expertProcesses.release(crashedSessionId);
+    if (crashedSessionId === undefined) {
+      void expertProcesses.releaseAll();
+      s.continuations?.dispose();
+    }
     else if (crashedSessionId !== null) s.continuations?.cancel(crashedSessionId);
     logger.flushChild("agent");
     const interruptedToolCalls = [...activeToolCalls.values()].filter(
@@ -638,6 +643,12 @@ export function createSidecarRuntime({
       }
       sendToRenderer(IPC.event.pluginChanged,{ reason: "scaffold" });
     },
+  });
+  s.setExpertToolHandler(async params => {
+    if (runtimeState.sidecar !== s || isQuitting() || !runtimeState.host || typeof params.sessionId !== "string") {
+      throw new Error("Expert runtime unavailable");
+    }
+    return expertProcesses.execute(runtimeState.host, activeTurns.get(params.sessionId), params);
   });
   s.setPluginModelContextReader(params => runtimeState.sidecar === s && !isQuitting()
       ? readPluginModelContext(params) : Promise.resolve({ contributions: [], hasProviders: true }));

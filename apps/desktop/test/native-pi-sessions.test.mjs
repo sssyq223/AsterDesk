@@ -49,6 +49,7 @@ register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { IPC } = await import("@asterdesk/shared");
 const { registerAgentIpc } = await import("../electron/main/ipc/agent-ipc.ts");
 const { searchSessionsAcrossSources } = await import("../electron/main/services/session-search.ts");
+const sessionExperts = await import("../electron/main/runtime/session-experts.ts");
 const sessionMemoryEnrollment = await import("../electron/main/services/session-memory-enrollment.ts");
 const { createEventsSlice } = await import("../src/stores/slices/events-slice.ts");
 const { createTranscriptSlice } = await import("../src/stores/slices/transcript-slice.ts");
@@ -260,6 +261,7 @@ function forkHarness({ host, sidecar }) {
     "../importers": { convertSession() {}, scanAllSources() {}, scanModelConfigs() {} },
     "../services/session-collaboration": { readSessionCollaboration() {} },
     "../services/session-search": { searchSessionsAcrossSources },
+    "../runtime/session-experts": sessionExperts,
     "../services/session-memory-enrollment": sessionMemoryEnrollment,
   });
   registerSessionIpc({

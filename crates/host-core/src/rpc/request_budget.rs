@@ -35,14 +35,18 @@ pub(super) async fn handle_request(
     let Some(limit) = budget(method, &params) else {
         return dispatch_request(None, state, method, params, tx).await;
     };
-    if method == "tools.execute" {
+    if matches!(method, "tools.execute" | "experts.approveTool") {
         // A registered tool owns approval, audit and possibly a running mutation.
         // Signal that exact invocation and let it finish cleanup with its tool permit.
         let (registration, mut registered) = oneshot::channel();
         let mut work = Box::pin(dispatch_request(
             Some(registration),
             state.clone(),
-            "tools.execute",
+            if method == "tools.execute" {
+                "tools.execute"
+            } else {
+                "experts.approveTool"
+            },
             params,
             tx,
         ));

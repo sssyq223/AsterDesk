@@ -8,6 +8,13 @@
   paced together. Interrupted travel stops before pressing; held drags retain
   their existing timing.
 
+- Plugins can declare versioned session experts for separate approval. The
+  host preserves each binding and private state across restarts and forks.
+  Choose an approved expert beside New Chat on desktop. Executable experts
+  run per session, separate from resident plugins, with permission-checked
+  private tools and persistent state. Idle processes retire after five minutes.
+  Sessions keep their version and remain readable if the expert becomes unavailable.
+
 - On a paired LAN phone, open the same chat on desktop with Tab Prediction
   enabled. Tap a suggestion or press Tab to fill the draft. Use Settings →
   Appearance to choose Aurora, Winter Glass or follow the desktop theme.

@@ -3,6 +3,7 @@ import type {
   ContextCompactionRecord,
   ContextCompactionProgress,
   SessionDetail,
+  SessionExpertBinding,
   SessionSummary,
   UiMessage,
 } from "@asterdesk/shared";
@@ -38,6 +39,7 @@ import type { StoreAccess } from "../slices/types";
 import { switchWorkPanelSession } from "../slices/work-panel-slice";
 
 export type PersistSessionOptions = {
+  binding?: SessionExpertBinding;
   intent?: number;
   projectPath?: string | null;
   draftConfiguration?: DraftSessionConfiguration | null;
@@ -407,7 +409,7 @@ export function createSessionCoordination({
         providerId: inherited.providerId,
         modelId: inherited.modelId,
         projectPath: projectPath ?? undefined,
-      });
+      }, options.binding);
     } catch (error) {
       if (previousSessionId && runtime.navigationIntentIsCurrent(active)) {
         void get().selectSession(previousSessionId, {
@@ -431,10 +433,10 @@ export function createSessionCoordination({
     const state = get();
     const scopeKey = runtime.newSessionScopeKey(state.workspace?.path ?? null);
     const pending = runtime.pendingNewSessionRequests.get(scopeKey);
-    if (pending) {
-      await pending;
-      const activeId = get().activeSessionId;
-      if (activeId) return activeId;
+    if (pending && runtime.navigationIntentIsCurrent(pending.intent)) {
+      await pending.request;
+      if (!runtime.navigationIntentIsCurrent(pending.intent)) return null;
+      return get().activeSessionId ?? null;
     }
     return persistSessionAndSelect({ intent });
   }
