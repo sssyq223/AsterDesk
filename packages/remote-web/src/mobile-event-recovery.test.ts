@@ -219,4 +219,11 @@ describe('mobile event delivery recovery',()=>{
  it('does not apply a delayed snapshot to another session',async()=>{
   let resolve!:(value:any)=>void;const api=recoveryHarness(()=>new Promise(done=>resolve=done));const pending=api.sync(true);api.switchSession();resolve({session:{id:'s',status:'idle'},snapshot:{items:[]}});await pending;expect(api.state().activeTurnId).toBe('old-turn');
  });
+ it('deduplicates repeated session eventIds and applies catch-up snapshot updates cleanly',()=>{
+  const client=deliveryHarness();
+  client.receive({method:'session/event',params:{scope:'session',sessionId:'s',eventId:'evt-1',kind:'item.delta',payload:{event:{type:'message_update',stream:'delta',message:{id:'m1',role:'assistant'},deltaText:'A'}}}});
+  client.receive({method:'session/event',params:{scope:'session',sessionId:'s',eventId:'evt-1',kind:'item.delta',payload:{event:{type:'message_update',stream:'delta',message:{id:'m1',role:'assistant'},deltaText:'A'}}}});
+  client.receive({method:'session/event',params:{scope:'session',sessionId:'s',eventId:'evt-2',kind:'item.delta',payload:{event:{type:'message_update',stream:'delta',message:{id:'m1',role:'assistant'},deltaText:'B'}}}});
+  expect(client.handled.map((e:any)=>e.eventId)).toEqual(['evt-1','evt-2']);
+ });
 });

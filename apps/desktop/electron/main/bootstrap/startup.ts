@@ -252,6 +252,9 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
         sendToRenderer(IPC.event.agentQueueChanged, event);
         deps.onSessionQueueChange?.();
       },
+      onSessionsChange: (event) => {
+        sendToRenderer(IPC.event.sessionsChanged, event);
+      },
       log: (level, message, data) => logger.app("runtime", level, message, { data }),
     });
     const control = createMcpControlController({

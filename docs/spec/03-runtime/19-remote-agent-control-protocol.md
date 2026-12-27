@@ -1042,10 +1042,24 @@ and the persisted turn identity for each matching message ID.
 Mobile may retain one previously displayed thinking step when the same
 streaming reply starts emitting text and the count drops by exactly one.
 Scope this display-only adjustment to the session, live turn and reply, even
-across selection previews and recovery snapshots. Retain at most ten session
-entries per transcript element, with no message content. A new tool, reply or
-turn uses its own count. A settled turn always uses the final metrics; this
-adjustment never changes the snapshot, timer or persisted totals.
+across selection previews, document reloads in the same tab, and recovery
+snapshots. Retain at most ten session entries per transcript element (mirrored
+in `sessionStorage` with IDs and step count only, never message content). A new
+tool, reply or turn uses its own count. A settled turn always uses the final
+metrics; this adjustment never changes the snapshot, timer or persisted totals.
+Valid successful and running `UpdateProgress` receipts are excluded from
+whole-turn `steps` and `toolActions` on host-core and mobile to match desktop,
+while failed or malformed `UpdateProgress` calls remain counted.
+When `events/subscribe` resumes a session from `after` with `replayComplete: true`,
+the Host synchronously emits one ephemeral `item.delta` snapshot (`message_update`
+without `stream: "delta"`, when within `maxFrameBytes`) for any active streaming
+message that already received deltas, closing the attach-to-subscribe RTT gap
+without buffering per-token deltas in the durable log.
+Expired mobile approval and question cards automatically yield to any queued
+non-expired card for the same session and offer a dismiss action when no valid
+card follows. Remote and desktop session mutations (`create`, `configure`,
+`fork`, `rename`, `archive`, `delete`) notify both surfaces so model and
+thinking-level controls stay in sync.
 The optional `toolActions` array lists distinct top-level tool categories in
 first-use order across the same whole turn, even on an answer-only page.
 Values follow `getToolAction`: `read`, `view-image`, `list`, `search`, `write`,

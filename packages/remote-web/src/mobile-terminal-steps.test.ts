@@ -41,4 +41,28 @@ describe("mobile failed-turn process count", () => {
     expect(count([...failed, { role: "assistant", text: "Recovered answer", status: "complete" }], false)).toBe(1);
     expect(count([{ role: "assistant", text: "", status: "error", error: { message: "Rejected" } }], false)).toBe(0);
   });
+
+  it("matches desktop and host-core by excluding running/valid UpdateProgress receipts while counting failures", () => {
+    const snapshot = {
+      kind: "task_progress",
+      version: 1,
+      taskId: "t1",
+      title: "Fix mobile",
+      status: "active",
+      steps: [{ id: "s1", label: "Inspect", status: "in_progress" }],
+      updatedAt: "2026-12-27T08:00:00.000Z",
+    };
+    expect(count([
+      { role: "tool", toolName: "Read", toolStatus: "success" },
+      { role: "tool", toolName: "UpdateProgress", toolStatus: "running" },
+      { role: "tool", toolName: "UpdateProgress", toolStatus: "success", toolResult: { details: snapshot } },
+      { role: "assistant", text: "Done", status: "complete" },
+    ], false)).toBe(1);
+    expect(count([
+      { role: "tool", toolName: "Read", toolStatus: "success" },
+      { role: "tool", toolName: "UpdateProgress", toolStatus: "error", isError: true },
+      { role: "tool", toolName: "UpdateProgress", toolStatus: "success", toolResult: "invalid" },
+      { role: "assistant", text: "Done", status: "complete" },
+    ], false)).toBe(3);
+  });
 });

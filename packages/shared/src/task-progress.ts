@@ -118,6 +118,80 @@ export function latestTaskProgress(messages: readonly UiMessage[]): TaskProgress
   return latest;
 }
 
+/**
+ * Self-contained predicate shared by desktop and mobile transcripts (including
+ * serialized `.toString()` injection in `@asterdesk/remote-web`). Keep failed
+ * or malformed `UpdateProgress` tool rows inspectable and counted as steps;
+ * exclude running and valid successful receipts, which belong to dedicated UI.
+ */
+export function isHiddenTaskProgressTool(message: {
+  role?: string;
+  parentToolCallId?: string;
+  toolName?: string;
+  toolStatus?: string;
+  toolResult?: unknown;
+  isError?: boolean;
+  status?: string;
+}): boolean {
+  if (message.role !== "tool" || message.parentToolCallId || message.toolName !== "UpdateProgress") return false;
+  if (message.isError) return false;
+  if (message.toolStatus === "running") return true;
+  if (message.toolStatus !== "success" || message.status === "error" || message.status === "aborted" || message.status === "streaming") return false;
+  const validSnapshot = (candidate: unknown): boolean => {
+    let data: unknown = candidate;
+    if (typeof data === "string") {
+      try { data = JSON.parse(data); } catch { return false; }
+    }
+    if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+    const obj = data as Record<string, unknown>;
+    if (obj.kind !== "task_progress" || obj.version !== 1) return false;
+    const status = obj.status;
+    if (status !== "active" && status !== "blocked" && status !== "completed" && status !== "cancelled") return false;
+    if (typeof obj.updatedAt !== "string" || !Number.isFinite(Date.parse(obj.updatedAt))) return false;
+    if (typeof obj.taskId !== "string" || !obj.taskId.trim() || obj.taskId.trim().length > 100) return false;
+    if (typeof obj.title !== "string" || !obj.title.trim() || obj.title.trim().length > 200) return false;
+    if (obj.reason !== undefined && (typeof obj.reason !== "string" || !obj.reason.trim() || obj.reason.trim().length > 1000)) return false;
+    if (!Array.isArray(obj.steps) || obj.steps.length < 1 || obj.steps.length > 16) return false;
+    const seen = new Set<string>();
+    let inProgress = 0;
+    let blocked = false;
+    let allCompleted = true;
+    for (const step of obj.steps) {
+      if (!step || typeof step !== "object" || Array.isArray(step)) return false;
+      const entry = step as Record<string, unknown>;
+      const stepStatus = entry.status;
+      if (stepStatus !== "pending" && stepStatus !== "in_progress" && stepStatus !== "completed" && stepStatus !== "blocked") return false;
+      if (typeof entry.id !== "string" || !entry.id.trim() || entry.id.trim().length > 100 || seen.has(entry.id.trim())) return false;
+      seen.add(entry.id.trim());
+      if (typeof entry.label !== "string" || !entry.label.trim() || entry.label.trim().length > 200) return false;
+      if (stepStatus === "in_progress") inProgress += 1;
+      if (stepStatus === "blocked") blocked = true;
+      if (stepStatus !== "completed") allCompleted = false;
+    }
+    if (inProgress > 1) return false;
+    if (status === "completed" && !allCompleted) return false;
+    if ((status === "blocked" || status === "cancelled") && obj.reason === undefined) return false;
+    if (status === "active" && blocked) return false;
+    return true;
+  };
+  const hasSnapshot = (value: unknown): boolean => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return validSnapshot(value);
+    const obj = value as Record<string, unknown>;
+    if (validSnapshot(obj.details) || validSnapshot(obj)) return true;
+    if (!Array.isArray(obj.content)) return false;
+    return obj.content.some((part) =>
+      Boolean(
+        part &&
+          typeof part === "object" &&
+          !Array.isArray(part) &&
+          (part as Record<string, unknown>).type === "text" &&
+          hasSnapshot((part as Record<string, unknown>).text),
+      ),
+    );
+  };
+  return hasSnapshot(message.toolResult);
+}
+
 /** Apply one atomic full-stage update, preserving task identity through retries and later user turns. */
 export function applyTaskProgressUpdate(
   previous: TaskProgressSnapshot | null,

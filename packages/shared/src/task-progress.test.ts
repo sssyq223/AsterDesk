@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { UiMessage } from "./types/messages.js";
-import { applyTaskProgressUpdate, isTaskProgressEnabled, latestTaskProgress, parseTaskProgressSnapshot, parseTaskProgressSnapshots, TASK_PROGRESS_PLUGIN_ID, TASK_PROGRESS_TOOL_NAME, type TaskProgressSnapshot } from "./task-progress.js";
+import { applyTaskProgressUpdate, isHiddenTaskProgressTool, isTaskProgressEnabled, latestTaskProgress, parseTaskProgressSnapshot, parseTaskProgressSnapshots, TASK_PROGRESS_PLUGIN_ID, TASK_PROGRESS_TOOL_NAME, type TaskProgressSnapshot } from "./task-progress.js";
 
 const context = { taskId: "task-1", updatedAt: "2026-11-29T08:00:00.000Z" };
 const steps = [
@@ -110,5 +110,20 @@ describe("task progress contract", () => {
       { ...valid, status: "completed" }, { ...valid, status: "blocked" },
       { ...valid, steps: [{ id: "x", label: "X", status: "done" }] },
     ]) expect(parseTaskProgressSnapshot(invalid)).toBeNull();
+  });
+  it("identifies hidden UpdateProgress receipts cleanly, including when serialized standalone", () => {
+    const valid = start();
+    const standalone = new Function(`return ${isHiddenTaskProgressTool.toString()};`)() as typeof isHiddenTaskProgressTool;
+    for (const check of [isHiddenTaskProgressTool, standalone]) {
+      expect(check(result(valid))).toBe(true);
+      expect(check(result(valid, { toolResult: { details: valid } }))).toBe(true);
+      expect(check(result(valid, { toolStatus: "running", toolResult: undefined }))).toBe(true);
+      expect(check(result(valid, { isError: true }))).toBe(false);
+      expect(check(result(valid, { toolStatus: "error" }))).toBe(false);
+      expect(check(result(valid, { toolStatus: "denied" }))).toBe(false);
+      expect(check(result(valid, { toolResult: "not json" }))).toBe(false);
+      expect(check(result(valid, { parentToolCallId: "parent" }))).toBe(false);
+      expect(check(result(valid, { toolName: "Read" }))).toBe(false);
+    }
   });
 });

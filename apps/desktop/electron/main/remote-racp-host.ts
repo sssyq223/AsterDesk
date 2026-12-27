@@ -55,18 +55,45 @@ export function bridgeOperations(bridge: AgentHostBridge, revokeDevice: (deviceI
     measuredHosts.set(host, measured);
     return measured;
   };
+  const hostOps = createHostOperations({
+    getHost,
+    runtime: {
+      isBusy: bridge.isSessionBusy ?? (() => false),
+      compact: (sessionId) => bridge.invoke(bridge.channels.agentCompact, [{ sessionId }]) as Promise<{ accepted: boolean }>,
+    },
+    retryNow: (sessionId) => bridge.invoke(IPC.invoke.agentRetryNow, [{ sessionId }]) as Promise<{ requested: boolean }>,
+    removeProjectPath: (path) => bridge.invoke(bridge.channels.projectRemove, [{ path }]) as Promise<{ removed?: boolean; sessionsRemoved?: number }>,
+    revokeDevice,
+  });
   return {
     ...(bridge.assistantController ? { assistant: remoteAssistant(bridge.assistantController, getHost) } : {}),
-    ...createHostOperations({
-      getHost,
-      runtime: {
-        isBusy: bridge.isSessionBusy ?? (() => false),
-        compact: (sessionId) => bridge.invoke(bridge.channels.agentCompact, [{ sessionId }]) as Promise<{ accepted: boolean }>,
+    ...hostOps,
+    sessions: {
+      ...hostOps.sessions,
+      create: async (...args: Parameters<typeof hostOps.sessions.create>) => {
+        const summary = await hostOps.sessions.create(...args);
+        bridge.notifySessionsChanged("remote.session.created");
+        return summary;
       },
-      retryNow: (sessionId) => bridge.invoke(IPC.invoke.agentRetryNow, [{ sessionId }]) as Promise<{ requested: boolean }>,
-      removeProjectPath: (path) => bridge.invoke(bridge.channels.projectRemove, [{ path }]) as Promise<{ removed?: boolean; sessionsRemoved?: number }>,
-      revokeDevice,
-    }),
+      configure: async (...args: Parameters<typeof hostOps.sessions.configure>) => {
+        const summary = await hostOps.sessions.configure(...args);
+        bridge.notifySessionsChanged("remote.session.changed");
+        return summary;
+      },
+      fork: async (...args: Parameters<typeof hostOps.sessions.fork>) => {
+        const summary = await hostOps.sessions.fork(...args);
+        bridge.notifySessionsChanged("remote.session.created");
+        return summary;
+      },
+      rename: async (...args: Parameters<typeof hostOps.sessions.rename>) => {
+        await hostOps.sessions.rename(...args);
+        bridge.notifySessionsChanged("remote.session.changed");
+      },
+      delete: async (...args: Parameters<typeof hostOps.sessions.delete>) => {
+        await hostOps.sessions.delete(...args);
+        bridge.notifySessionsChanged("remote.session.deleted");
+      },
+    },
     attachmentPreviews: createRemoteAttachmentPreviews({
       getHost,
       readImage: input => measureMobileOperation("attachment.read", () => bridge.invoke(IPC.invoke.fsReadImageDataUrl, [input]) as Promise<{kind: string; dataUrl?: string}>),

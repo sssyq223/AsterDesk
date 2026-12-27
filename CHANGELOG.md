@@ -49,9 +49,15 @@
   existing Browser permissions; reset clears JavaScript without closing tabs.
   Stop, timeout and runtime cleanup discard state, not already dispatched actions.
 
-- Fixed the mobile step count dropping by one when returning to a streaming
-  reply after a session switch or reconnect. Completed turns show their final
-  count instead of retaining a temporary thinking step.
+- Fixed mobile streaming reconnect and session reattach dropping deltas emitted
+  between `session/attach` and `events/subscribe`, and preserved the live
+  thinking step count across full page reloads as well as session switches.
+- Synchronized session model, thinking-level and metadata changes between
+  desktop and mobile LAN/Relay clients in both directions.
+- Expired mobile approval and question cards now automatically yield to queued
+  valid requests and can be dismissed directly when none remain.
+- Aligned `UpdateProgress` step counting across desktop, mobile live metrics
+  and Rust host-core history summaries.
 - Plugins may request the independent high-risk `agent.modelContext` permission
   to contribute bounded, marked untrusted context to managed desktop turns.
   Hooks receive identifiers only; retries reuse a revocation-aware snapshot and

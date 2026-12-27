@@ -25,6 +25,7 @@ import {
   type ExternalSessionSummary,
   type ExternalSource,
 } from "../importers";
+import type { AgentHostBridge } from "../agent-host-bridge";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
@@ -112,6 +113,7 @@ export type SessionIpcDependencies = {
   releasePluginSession?: (sessionId: string) => void;
   releaseBrowserSession?: (sessionId: string, reason?: "project-move") => void;
   cancelQueuedCollaboration?: (sessionId: string, messageId: string) => Promise<{ sessionId: string; messageId: string; cancelled: boolean }>;
+  getAgentHostBridge?: () => AgentHostBridge | null;
 };
 
 export function registerSessionIpc({
@@ -131,6 +133,7 @@ export function registerSessionIpc({
   releaseBrowserSession,
   releasePluginSession,
   cancelQueuedCollaboration,
+  getAgentHostBridge,
 }: SessionIpcDependencies): void {
   let host: HostProcess | null = null;
   let sidecar: AgentSidecar | null = null;
@@ -188,6 +191,7 @@ export function registerSessionIpc({
       });
     }
     const { providers, defaults } = await capabilityPromise;
+    if (res.session.id) void getAgentHostBridge?.()?.publishSessionChange("session.created", res.session.id);
     return { ...res, session: enrichSession(res.session, providers, defaults) };
   });
   handle(
@@ -468,7 +472,10 @@ export function registerSessionIpc({
     const release = await acquireSessionOperation(sessionId);
     try {
       if (activeTurns.has(sessionId)) throw Object.assign(new Error("Cannot archive a running session"), { errorCode: ErrorCodes.AGENT_BUSY });
-      return await host.call("session.archive", input);
+      const archivedResult = await host.call("session.archive", input);
+      const archived = Reflect.get(input, "archived") !== false;
+      void getAgentHostBridge?.()?.publishSessionChange(archived ? "session.archived" : "session.changed", sessionId);
+      return archivedResult;
     } finally { release(); }
   });
   handle(IPC.invoke.sessionRename, async (id: string, title: string, automatic?: unknown) => {
@@ -485,11 +492,15 @@ export function registerSessionIpc({
       if ((source !== "generated" && source !== "fallback") || typeof expectedTitle !== "string") {
         throw new Error("Invalid automatic title source or expectation");
       }
-      return host.call(source === "fallback" ? "session.deriveTitle" : "session.applyGeneratedTitle", {
+      const renamed = await host.call(source === "fallback" ? "session.deriveTitle" : "session.applyGeneratedTitle", {
         id, title, expectedTitle,
       });
+      void getAgentHostBridge?.()?.publishSessionChange("session.changed", id);
+      return renamed;
     }
-    return host.call("session.rename", { id, title });
+    const renamed = await host.call("session.rename", { id, title });
+    void getAgentHostBridge?.()?.publishSessionChange("session.changed", id);
+    return renamed;
   });
   handle(
     IPC.invoke.sessionMoveProject,
@@ -777,6 +788,7 @@ export function registerSessionIpc({
           },
         ]);
       }
+      void getAgentHostBridge?.()?.publishSessionChange("session.changed", id);
       return { ...result, session };
     },
   );

@@ -325,6 +325,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     releaseBrowserSession: (sessionId, reason) => browserHost.disposeSession(sessionId, reason),
     releasePluginSession: sessionId => releasePluginViews({ sessionId }),
     cancelQueuedCollaboration: dependencies.cancelQueuedCollaboration,
+    getAgentHostBridge: dependencies.getAgentHostBridge,
   });
   registerSettingsIpc({
     registrar,

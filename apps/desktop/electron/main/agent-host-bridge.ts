@@ -60,6 +60,8 @@ export type AgentHostBridgeOptions = {
   isSessionBusy?: (sessionId: string) => boolean;
   /** Renderer fan-out for queue changes (`agent/event/queueChanged`). */
   onQueueChange?: (event: AgentQueueChangedEvent) => void;
+  /** Renderer fan-out for remote session metadata changes (`session/event/changed`). */
+  onSessionsChange?: (event: { reason: string }) => void;
   log: (level: "info" | "warn", message: string, data?: Record<string, unknown>) => void;
 };
 
@@ -432,6 +434,24 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
     },
     markAborting(sessionId: string): void {
       abortingSessions.add(sessionId);
+    },
+    notifySessionsChanged(reason: string): void {
+      options.onSessionsChange?.({ reason });
+    },
+    async publishSessionChange(
+      kind: "session.created" | "session.changed" | "session.archived",
+      sessionId: string,
+    ): Promise<void> {
+      try {
+        const summary = await sessions.get(sessionId);
+        if (summary) agentHost.publishSessionChange(kind, summary);
+      } catch (error) {
+        options.log("warn", "agent host session change publish failed", {
+          sessionId,
+          kind,
+          error: String(error),
+        });
+      }
     },
   };
 }

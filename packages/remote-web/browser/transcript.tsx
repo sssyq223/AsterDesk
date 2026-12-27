@@ -42,27 +42,76 @@ type Props = {
 const roots = new Map<HTMLElement, Root>();
 const transcriptInputs = new Map<HTMLElement, { sessionKey?: string; prepare: ReturnType<typeof createTranscriptInputs> }>();
 
-// The chat element survives clearTranscript on navigation. Retain only IDs and
-// the provisional thinking count, not message snapshots or a turn-wide maximum.
-const thinkingSteps = new WeakMap<HTMLElement, Map<string, { turn: string; reply: string; steps: number }>>();
+// The chat element survives clearTranscript on navigation, and sessionStorage
+// bridges full page reloads in the same tab. Retain only IDs and the
+// provisional thinking count, not message snapshots or a turn-wide maximum.
+type ThinkingStepEntry = { turn: string; reply: string; steps: number };
+const thinkingSteps = new WeakMap<HTMLElement, Map<string, ThinkingStepEntry>>();
 const maxThinkingSessions = 10;
+const thinkingStepsStorageKey = "asterdesk.mobile.thinkingSteps.v1";
+function readThinkingStepsStorage(): Map<string, ThinkingStepEntry> | undefined {
+ try {
+  const raw = globalThis.sessionStorage?.getItem(thinkingStepsStorageKey);
+  if (!raw) return undefined;
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed)) return undefined;
+  const map = new Map<string, ThinkingStepEntry>();
+  for (const item of parsed) {
+   if (!Array.isArray(item) || item.length !== 2) continue;
+   const [key, value] = item;
+   if (typeof key !== "string" || !key || !value || typeof value !== "object") continue;
+   const { turn, reply, steps } = value as Record<string, unknown>;
+   if (typeof turn !== "string" || !turn || typeof reply !== "string" || !reply ||
+       typeof steps !== "number" || !Number.isSafeInteger(steps) || steps <= 0) continue;
+   map.set(key, { turn, reply, steps });
+   if (map.size > maxThinkingSessions) map.delete(map.keys().next().value!);
+  }
+  return map.size ? map : undefined;
+ } catch {
+  return undefined;
+ }
+}
+function writeThinkingStepsStorage(sessions: Map<string, ThinkingStepEntry> | undefined) {
+ try {
+  const storage = globalThis.sessionStorage;
+  if (!storage) return;
+  if (!sessions?.size) storage.removeItem(thinkingStepsStorageKey);
+  else storage.setItem(thinkingStepsStorageKey, JSON.stringify([...sessions.entries()]));
+ } catch {
+  // Restricted storage contexts still retain in-memory SPA navigation state.
+ }
+}
 function keepThinkingStep(element: HTMLElement, props: Props): Props {
  const { sessionKey, turnState, groups } = props;
  if (!sessionKey || props.personalAssistant || turnState.standaloneCompaction) return props;
  let sessions = thinkingSteps.get(element);
+ if (!sessions) {
+  sessions = readThinkingStepsStorage();
+  if (sessions) thinkingSteps.set(element, sessions);
+ }
  // A selection preview has no status yet. A completed attach has a status
  // but no end timestamp. Only the former may borrow a step without consuming it.
  const preview = !turnState.active && !turnState.status && !turnState.endedAt;
  const previous = sessions?.get(sessionKey);
- if (!preview) sessions?.delete(sessionKey);
- if (!turnState.active && !(preview && previous)) return props;
+ let dirty = false;
+ if (!preview && sessions?.delete(sessionKey)) dirty = true;
+ if (!turnState.active && !(preview && previous)) {
+  if (dirty) writeThinkingStepsStorage(sessions);
+  return props;
+ }
  const group = groups.at(-1);
  const turn = group?.history?.liveTurnId || group?.turnId;
- if (!group || !turn) return props;
+ if (!group || !turn) {
+  if (dirty) writeThinkingStepsStorage(sessions);
+  return props;
+ }
  let index = group.responses.length - 1;
  while (group.responses[index]?.parentToolCallId) index--;
  const reply = group.responses[index];
- if (reply?.role !== 'assistant' || !reply.id || reply.status !== 'streaming') return props;
+ if (reply?.role !== 'assistant' || !reply.id || reply.status !== 'streaming') {
+  if (dirty) writeThinkingStepsStorage(sessions);
+  return props;
+ }
  const steps = Math.max(group.history?.steps ?? 0, group.metrics.steps);
  const thinking = !reply.text?.trim() && !!reply.thinking?.trim();
  const carry = previous?.turn === turn && previous.reply === reply.id && previous.steps === steps + 1 &&
@@ -71,7 +120,9 @@ function keepThinkingStep(element: HTMLElement, props: Props): Props {
   if (!sessions) thinkingSteps.set(element, sessions = new Map());
   sessions.set(sessionKey, carry ? previous : { turn, reply: reply.id, steps });
   if (sessions.size > maxThinkingSessions) sessions.delete(sessions.keys().next().value!);
+  dirty = true;
  }
+ if (dirty) writeThinkingStepsStorage(sessions);
  if (!carry) return props;
  const latest = { ...group, metrics: { ...group.metrics, steps: previous.steps } };
  return { ...props, groups: [...groups.slice(0, -1), latest] };
@@ -474,8 +525,8 @@ const labels: Record<string, string> = {
 function translate(key: string, vars: Record<string, unknown> = {}) { return (labels[key] || key).replace(/\{\{(\w+)\}\}/g, (_, name) => String(vars[name] ?? '')); }
 type Request = { id: string; sessionId?: string; kind?: string; title?: string; summary?: string; question?: string; toolName?: string; agentName?: string; reason?: string; risk?: string; expiresAt?: string; allowedDecisions?: string[]; allowedPermissionModes?: string[]; questions?: AskToolQuestion[]; artifact?: { relativePath?: string }; argsPreview?: unknown };
 type Item = { key: string; type: string; request: Request };
-type InteractionProps = { item: Item | null; queued: number; busy: boolean; connected: boolean; workspace?: string; resolve(payload: unknown): Promise<boolean>; onError(error: unknown): void };
-function Interaction({ item, queued, busy, connected, workspace, resolve, onError }: InteractionProps & { item: Item }) {
+type InteractionProps = { item: Item | null; queued: number; busy: boolean; connected: boolean; workspace?: string; resolve(payload: unknown): Promise<boolean>; dismiss?(): void; onError(error: unknown): void };
+function Interaction({ item, queued, busy, connected, workspace, resolve, dismiss, onError }: InteractionProps & { item: Item }) {
  const request = item.request;
  const [now, setNow] = useState(Date.now);
  const [mode, setMode] = useState(request.allowedPermissionModes?.includes('ask') ? 'ask' : request.allowedPermissionModes?.[0] || 'ask');
@@ -485,7 +536,7 @@ function Interaction({ item, queued, busy, connected, workspace, resolve, onErro
  const disabled = busy || expired || !connected;
  const context = () => ({ requestId: 'mobile-' + Date.now() });
  if (item.type !== 'approval') return <div>
-  {disabled ? <p className="muted" role="status">{expired ? '请求已过期，请在桌面端处理或重新发起。' : !connected ? '连接已断开，恢复连接后可继续回答。' : '正在提交…'}</p> : null}
+  {disabled ? <p className="muted" role="status">{expired ? '请求已过期，请在桌面端处理或重新发起。' : !connected ? '连接已断开，恢复连接后可继续回答。' : '正在提交…'}{expired && dismiss ? <> <Button variant="secondary" size="sm" onClick={dismiss}>关闭</Button></> : null}</p> : null}
   <QuestionCard request={{ requestId: request.id, questions: request.questions || [] }} queued={queued} t={translate} disabled={disabled}
    onSubmit={async answers => { if (!await resolve({ inputId:request.id, answers, context:context() })) throw new Error('回答未提交，请重试'); }} onError={onError} />
  </div>;
@@ -498,7 +549,7 @@ function Interaction({ item, queued, busy, connected, workspace, resolve, onErro
   prompt={[request.title,request.summary || request.question,request.toolName ? `允许 ${request.toolName} 运行吗？` : '',request.artifact?.relativePath ? `文件：${request.artifact.relativePath}` : ''].filter(Boolean).join('\n')}
   details={<>{request.argsPreview !== undefined ? <pre>{typeof request.argsPreview === 'string' ? request.argsPreview : JSON.stringify(request.argsPreview,null,2)}</pre> : null}{plan ? <div className="approval-modes">{(request.allowedPermissionModes || ['ask']).map(value => <label key={value}><input type="radio" name={'mode-' + request.id} value={value} checked={value === mode} disabled={disabled} onChange={() => setMode(value)} />{{ask:'请求批准','accept-edits':'自动编辑',auto:'完全访问'}[value] || value}</label>)}</div> : null}</>}
   countdown={!connected ? '连接已断开' : expired ? '已过期' : Number.isFinite(expiry) ? `剩余 ${Math.ceil((expiry - now) / 1000)} 秒` : '等待处理'}
-  actions={decisions.map(decision => <Button key={decision} variant="primary" className="chat-action chat-action-primary" disabled={disabled} onClick={() => void resolve({approvalId:request.id,decision,...(plan && decision === 'approve' ? {permissionMode:mode} : {}),context:context()})}>{decisionLabels[decision]}</Button>)} />;
+  actions={expired && dismiss ? <Button variant="secondary" className="chat-action" onClick={dismiss}>关闭</Button> : decisions.map(decision => <Button key={decision} variant="primary" className="chat-action chat-action-primary" disabled={disabled} onClick={() => void resolve({approvalId:request.id,decision,...(plan && decision === 'approve' ? {permissionMode:mode} : {}),context:context()})}>{decisionLabels[decision]}</Button>)} />;
 }
 export function renderInteractions(element: HTMLElement, props: InteractionProps) {
  mount(element, props.item ? <Interaction key={props.item.key} {...props} item={props.item} /> : null);

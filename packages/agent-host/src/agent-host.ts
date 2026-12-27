@@ -156,6 +156,7 @@ type SessionState = {
   lastTurnStatus?: RacpSession["lastTurnStatus"];
   turns: Map<string, TurnRecord>;
   activeItems: Map<string, RacpItemSummary>;
+  updatedActiveItemIds: Set<string>;
   pendingInputs: Map<string, { request: RacpInputRequest; original: AskToolRequest }>;
   /** True while at least one remote subscriber is attached. */
   remoteSubscribers: number;
@@ -361,6 +362,7 @@ export class AgentHost {
       case "compaction_start": {
         const item = this.itemFromEvent(event, envelope, turnId, "streaming", mapping.itemType!);
         state.activeItems.set(item.id, item);
+        state.updatedActiveItemIds.delete(item.id);
         this.emit(state, mapping.kind, { itemType: mapping.itemType, itemId: item.id, event }, meta2);
         return;
       }
@@ -373,6 +375,7 @@ export class AgentHost {
             event.type === "message_update"
               ? applyMessageUpdate(item.content as UiMessage | undefined, event)
               : { ...(item.content as object), partialResult: event.partialResult };
+          if (event.type === "message_update") state.updatedActiveItemIds.add(itemId);
         }
         this.emit(state, mapping.kind, { itemType: mapping.itemType, itemId, event }, meta2);
         return;
@@ -382,6 +385,7 @@ export class AgentHost {
         if (!optimistic || optimistic.turnId !== turnId ||
             (optimistic.content as UiMessage)?.role !== "user" || event.message.role !== "user") return;
         state.activeItems.delete(event.optimisticMessageId);
+        state.updatedActiveItemIds.delete(event.optimisticMessageId);
         this.emit(state, mapping.kind, { itemType: "message", itemId: event.message.id, event }, meta2);
         return;
       }
@@ -393,9 +397,15 @@ export class AgentHost {
           for (const [id, active] of state.activeItems) {
             const content = active.content as { reason?: string; progress?: { id: string } };
             if (active.itemType === "compaction" && active.turnId === (turnId ?? "") && content.reason === event.reason &&
-                (!event.progress?.id || !content.progress?.id || content.progress.id === event.progress.id)) state.activeItems.delete(id);
+                (!event.progress?.id || !content.progress?.id || content.progress.id === event.progress.id)) {
+              state.activeItems.delete(id);
+              state.updatedActiveItemIds.delete(id);
+            }
           }
-        } else state.activeItems.delete(item.id);
+        } else {
+          state.activeItems.delete(item.id);
+          state.updatedActiveItemIds.delete(item.id);
+        }
         this.emit(state, mapping.kind, { itemType: mapping.itemType, itemId: item.id, event }, meta2);
         // A manual compaction occupies the runtime without a turn; let the
         // queue run once it ends.
@@ -577,7 +587,40 @@ export class AgentHost {
           sink.close(error, cursor);
         },
       };
-      return this.hub.subscribe(params, wrapped);
+      const result = this.hub.subscribe(params, wrapped);
+      // Ephemeral `item.delta` frames are not stored in the durable replay log.
+      // Emit a synchronous catch-up snapshot for active streaming messages right
+      // after registering the subscription so deltas arriving between
+      // `session/attach` and `events/subscribe` are never lost.
+      if (params.after && result.replayComplete && state.updatedActiveItemIds.size > 0) {
+        const stream = this.hub.stream(state.id);
+        for (const item of state.activeItems.values()) {
+          if (item.itemType !== "message" || item.status !== "streaming" || !state.updatedActiveItemIds.has(item.id)) continue;
+          const message = item.content as UiMessage;
+          const payload = {
+            itemType: "message" as const,
+            itemId: item.id,
+            event: { type: "message_update" as const, message },
+          };
+          const encoded = JSON.stringify(payload);
+          if (!encoded || encoded.length > this.limits.maxFrameBytes) continue;
+          wrapped.deliver({
+            eventId: this.ids.next("evt"),
+            scope: "session",
+            sessionId: state.id,
+            ...(item.turnId ? { turnId: item.turnId } : {}),
+            revision: state.revision,
+            epoch: stream.epoch,
+            afterSequence: stream.lastSequence,
+            kind: "item.delta",
+            ...(message.parentToolCallId ? { parentToolCallId: message.parentToolCallId } : {}),
+            ...(message.agentName ? { agentName: message.agentName } : {}),
+            payload,
+            occurredAt: new Date(this.clock.now()).toISOString(),
+          });
+        }
+      }
+      return result;
     }
     return this.hub.subscribe(params, sink);
   }
@@ -1124,6 +1167,7 @@ export class AgentHost {
       state.activeTurnId = undefined;
     }
     state.activeItems.clear();
+    state.updatedActiveItemIds.clear();
     state.providerReconnect = undefined;
     state.providerWaiting = undefined;
     state.status = "idle";
@@ -1630,6 +1674,7 @@ export class AgentHost {
         permissionMode: "ask",
         turns: new Map(),
         activeItems: new Map(),
+        updatedActiveItemIds: new Set(),
         pendingInputs: new Map(),
         remoteSubscribers: 0,
       };
