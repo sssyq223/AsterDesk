@@ -1222,6 +1222,67 @@ test('moving a session revokes its current browser guest and stale file authoriz
 });
 
 
+test('explicit handoff binds a manually opened page without reloading and can be revoked', async () => {
+  const f = fixture();
+  const chrome = { pluginId: 'pi.browser', viewId: 'browser', visible: true,
+    bounds: { x: 0, y: 0, width: 800, height: 600 } };
+  const key = tab('A');
+  const access = (sessionId, tabId, shared) => f.host.setChromeAgentAccess({ sessionId, tabId, shared });
+  f.host.setChromeSession('A', key);
+  await f.host.navigate({ url: local }, undefined, false);
+  const manual = f.pane.getWebContents();
+  assert.equal(manual.loads, 1);
+  await assert.rejects(f.host.snapshot('A'), /No shared browser tab/);
+  await assert.rejects(f.host.snapshot('A'), /handoff button.*built-in browser toolbar/);
+  assert.deepEqual(access('A', key, true), { ok: false }, 'hidden chrome cannot hand off its page');
+  f.host.setChromeSurface(chrome);
+  assert.deepEqual(access('A', key, 'true'), { ok: false });
+  assert.deepEqual(access('B', key, true), { ok: false }, 'another session cannot claim the page');
+  assert.equal(f.pane.getState().agentShared, false);
+  assert.deepEqual(access('A', key, true), { ok: true });
+  assert.equal(f.pane.getState().agentShared, true);
+  const snapshot = await f.host.snapshot('A');
+  assert.equal(snapshot.tree.includes(local), true);
+  assert.equal(manual.loads, 1, 'handoff must not navigate or reload the game');
+  assert.equal(f.pane.getWebContents(), manual);
+  assert.equal(f.announcements.length, 0, 'handoff keeps the existing renderer tab identity');
+  assert.deepEqual(access('A', key, false), { ok: true });
+  assert.equal(f.pane.getState().agentShared, false);
+  await assert.rejects(f.host.snapshot('A'), /No shared browser tab/);
+  assert.equal(manual.loads, 1);
+  assert.equal(manual.destroyed, false);
+  assert.deepEqual(access('A', key, true), { ok: true });
+  assert.match((await f.host.screenshot({}, 'A')).data, /\d+/);
+  assert.equal(manual.loads, 1);
+  f.host.disposeTab(key);
+  assert.match((await f.host.snapshot('A').catch(error => error)).message, /No shared browser tab/);
+});
+
+test('handoff moves the agent away from its previous page without closing either page', async () => {
+  const f = fixture();
+  const first = await agentPage(f, 'A', local);
+  const oldKey = tab('A', local);
+  assert.equal(f.pane.getState(oldKey).agentShared, true);
+  const manualKey = tab('A', 'https://manual.example/game');
+  f.host.setChromeSession('A', manualKey);
+  await f.host.navigate({ url: linux }, undefined, false);
+  const manual = f.pane.getWebContents();
+  assert.notEqual(manual, first);
+  assert.equal((await f.host.snapshot('A')).url, local, 'unshared manual pages stay separate from the agent');
+  f.host.setChromeSurface({ pluginId: 'pi.browser', viewId: 'browser', visible: true,
+    bounds: { x: 0, y: 0, width: 800, height: 600 } });
+  assert.deepEqual(f.host.setChromeAgentAccess({ sessionId: 'A', tabId: manualKey, shared: true }), { ok: true });
+  assert.equal((await f.host.snapshot('A')).url, linux);
+  assert.equal(manual.loads, 1);
+  assert.equal(first.loads, 1);
+  assert.equal(first.destroyed, false);
+  assert.equal(f.pane.getState(oldKey).agentShared, false);
+  assert.equal(f.pane.getState(manualKey).agentShared, true);
+  f.host.setChromeSession('A', oldKey);
+  assert.equal((await f.host.snapshot('A')).url, linux, 'revoked tab selection does not restore old access');
+  f.pane.dispose();
+});
+
 test('visible chrome mute is tab scoped and stale owners are refused', async () => {
   const f = fixture();
   const a = await agentPage(f, 'A', local);

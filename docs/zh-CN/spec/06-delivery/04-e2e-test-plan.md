@@ -49,6 +49,10 @@ is used. Run browser session isolation and guest-surface Node suites for crashed
 guest replacement, session disposal, authorization and existing automation.
 
 
+### E2E-browser-tab-handoff (2026-12-27)
+
+在隔离的临时 Electron 配置中运行 `node scripts/e2e-browser-mute.mjs`，使用真实的内置浏览器工具栏、预加载脚本、生产 IPC/运行时和离线页面夹具。打开不与 Agent 关联的页面，确认 Browser 与 BrowserREPL 报告缺少交接，再点击真实工具栏按钮。要求活动页面、DOM、输入值和文档身份保持不变，原渲染标签页绑定不变，且 Agent 的快照与截图目标为该页面。测试隐藏工具栏、过期或伪造的会话/标签页值、后台调用、不可信子框架、其他渲染进程和第三方插件，全部必须失败关闭。通过工具栏撤销后不得重载，后续 Agent 操作必须失败；同时覆盖切换、关闭和会话销毁后的清理。运行浏览器会话隔离 Node 测试套件，覆盖回退拒绝、旧标签页释放以及不关闭页面的交接。这些离线夹具不启动完整 Desktop Agent 对话或真实提供商，也不修改用户配置。
+
 ### E2E-mobile-terminal-process-parity (2026-12-12)
 
 Run `pnpm --filter @asterdesk/remote-web test` and the desktop Node harness for

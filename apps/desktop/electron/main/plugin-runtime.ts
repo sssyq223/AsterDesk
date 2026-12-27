@@ -431,6 +431,8 @@ export type PluginHostServices = DesktopSessionScopeServices & {
   /** Work-panel guest + CDP, gated by `browser.cdp` in the runtime. */
   browser?: {
     setAudioMutedFromChrome?: (senderId: number | undefined, input?: Record<string, unknown>) => { ok: boolean };
+    setAgentAccessFromChrome?: (senderId: number | undefined, input?: Record<string, unknown>) => { ok: boolean };
+    getAgentAccessForView?: (senderId: number | undefined, input?: Record<string, unknown>) => { ok: boolean };
     withActivity?: <T>(context: { sessionId: string; turnId?: string; signal: AbortSignal }, operation: () => Promise<T>) => Promise<T>;
     endActivity?: (sessionId: string, turnId?: string) => void;
     navigate: (
@@ -2412,6 +2414,15 @@ export class PluginRuntime {
         if (loaded.manifest.id !== "pi.browser") throw apiError("PERMISSION_DENIED", "browser mute is private");
         if (context?.senderIsMainFrame !== true) return { ok: false };
         return this.services.browser?.setAudioMutedFromChrome?.(context?.senderId, payload) ?? { ok: false };
+      case "pi.browser.setAgentAccess":
+        this.assertPermission(loaded, "browser.cdp");
+        if (loaded.manifest.id !== "pi.browser") throw apiError("PERMISSION_DENIED", "browser handoff is private");
+        if (context?.senderIsMainFrame !== true) return { ok: false };
+        return this.services.browser?.setAgentAccessFromChrome?.(context?.senderId, payload) ?? { ok: false };
+      case "pi.browser.getAgentAccess":
+        if (loaded.manifest.id !== "pi.browser") throw apiError("PERMISSION_DENIED", "browser handoff state is private");
+        if (context?.senderIsMainFrame !== true) return { ok: false };
+        return this.services.browser?.getAgentAccessForView?.(context?.senderId, payload) ?? { ok: false };
       case "browser.navigate":
         return this.invokeBrowser(loaded, "navigate", payload);
       case "browser.action":

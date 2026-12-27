@@ -16,6 +16,30 @@ Detached panels, hidden views, child frames, background plugin calls and stale
 targets fail closed. Failure leaves audio unchanged and shows a localized status.
 The existing automation API and permission model remain unchanged.
 
+### Explicit browser tab handoff (2026-12-27)
+
+A page opened manually from the browser chrome remains isolated from the Agent.
+The chrome toolbar can explicitly share that live tab with its current
+conversation, or stop sharing it. BrowserState may include `agentShared`; older
+hosts omit it and leave the toolbar control disabled. Sharing is in-memory
+state, does not navigate or reload the page, and preserves its DOM, input and
+document identity. Stopping sharing, selecting an unshared tab, closing or
+evicting the tab, disposing the session, disabling the plugin, assigning the
+conversation to another agent tab, or exiting clears it.
+
+`pi.browser.setAgentAccess` is a private chrome IPC operation, not an SDK or
+agent API. It requires `browser.cdp`, the loaded `pi.browser` identity, a
+main-frame sender from the currently visible browser view, an exact current
+session/tab and a boolean. It never accepts a URL, bounds or arbitrary guest
+input. `pi.browser.getAgentAccess` is a read-only private chrome operation
+for the visible first-party view; it returns state for the Electron-verified
+sender and cannot select or authorize a target. Hidden views, other renderers,
+child frames, other plugins and background calls fail closed. The automation
+API and permission model remain unchanged. When the conversation has no shared
+tab, Browser and BrowserREPL report that condition and ask for this handoff
+instead of navigating or reloading an already-open page, or switching to
+Playwright, Edge or desktop automation.
+
 ## 1. Goals
 
 Complete the plugin-related host services and UI IPC so implementation does not rely on ad-hoc conventions.

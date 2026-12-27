@@ -19,6 +19,12 @@ Detached panels, hidden views, child frames, background plugin calls and stale
 targets fail closed. Failure leaves audio unchanged and shows a localized status.
 The existing automation API and permission model remain unchanged.
 
+### 显式浏览器标签页交接（2026-12-27）
+
+从浏览器工具栏手动打开的页面与 Agent 保持隔离。工具栏可将当前活动标签页明确交给当前会话使用，或停止共享。BrowserState 可包含可选的 `agentShared` 字段；旧版宿主不提供该字段时，工具栏按钮保持禁用。共享状态仅保存在内存中，不导航或重载页面，并保留 DOM、输入值和文档身份。停止共享、切换到未共享标签页、关闭或驱逐标签页、销毁会话、禁用插件、把会话分配给另一个 Agent 标签页或退出时，会清除共享状态。
+
+`pi.browser.setAgentAccess` 是私有浏览器工具栏 IPC，不属于 SDK 或 Agent API。它要求 `browser.cdp` 权限、已加载的 `pi.browser` 身份、来自当前可见浏览器视图的主框架发送者、精确匹配的当前会话和标签页，以及布尔值；不接受 URL、边界或任意页面输入。`pi.browser.getAgentAccess` 是面向当前第一方可见视图的只读私有操作，只返回经 Electron 核验的发送者对应状态，不能选择或授权目标。隐藏视图、其他渲染进程、子框架、其他插件及后台调用均失败关闭。自动化 API 和权限模型保持不变。会话没有共享标签页时，Browser 与 BrowserREPL 会报告该情况并请用户通过工具栏交接，而不是导航或重载已打开页面，亦不会切换到 Playwright、Edge 或桌面自动化。
+
 ## 1. 目标
 
 完成与插件相关的主机服务和 UI IPC，以便实现不依赖于临时约定。

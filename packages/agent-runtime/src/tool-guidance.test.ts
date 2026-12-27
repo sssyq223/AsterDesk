@@ -79,8 +79,12 @@ describe("on-demand browser and desktop tool routing guidance", () => {
     expect(prompt).toContain("prefer plugin_pi_browser_Browser first");
     expect(prompt).toContain("instead of shell/curl web scraping");
     expect(prompt).toContain("project E2E or CI-reproducible tests");
-    expect(prompt).toContain("network interception, file downloads, complex hover/keyboard flows");
-    expect(prompt).toContain("browser fallback when plugin_pi_browser_Browser cannot reliably read or click");
+    expect(prompt).toContain("network interception, file downloads and complex hover/keyboard flows");
+    expect(prompt).toContain("fallback for noisy/complex pages only when Browser can open the page");
+    expect(prompt).toContain("already-open built-in browser page");
+    expect(prompt).toContain("do not switch to Playwright/Edge, external browsers or desktop automation");
+    expect(prompt).toContain("built-in browser handoff button");
+    expect(prompt).toContain("instead of navigating an existing page just to bind it");
     expect(prompt).not.toContain("only when the user explicitly requests Playwright");
     expect(prompt).toContain("use Slipwing or Computer Use only when the user explicitly asks");
     expect(prompt).toContain("prefer Slipwing over Computer Use");
@@ -103,6 +107,9 @@ describe("on-demand browser and desktop tool routing guidance", () => {
     expect(prompt).toContain("prefer plugin_pi_browser_Browser");
     expect(prompt).toContain("instead of shell/curl web scraping");
     expect(prompt).not.toContain("Playwright");
+    expect(prompt).toContain("keep that target");
+    expect(prompt).toContain("do not switch to external browsers or desktop automation");
+    expect(prompt).toContain("built-in browser handoff button");
     expect(prompt).toContain("use Slipwing only when the user explicitly asks");
     expect(prompt).not.toContain("Computer Use");
   });
