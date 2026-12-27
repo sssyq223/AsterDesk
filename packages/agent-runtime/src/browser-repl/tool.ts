@@ -2,10 +2,11 @@ import type { AgentContext, AgentTool, AgentToolCall, AgentToolResult, BeforeToo
 import { validateToolArguments, type Api, type Model, type AssistantMessage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import type { BrowserReplSandbox } from "./sandbox.js";
+import { validateBrowserTabSelection } from "./tab-selection.js";
 
 export const BROWSER_REPL_TOOL_NAME = "BrowserREPL";
 export const BROWSER_PLUGIN_TOOL_NAME = "plugin_pi_browser_Browser";
-const ACTIONS = new Set(["navigate", "snapshot", "click", "fill", "evaluate", "console", "cdp", "capabilities", "wait", "mouse", "hover", "press", "viewport"]);
+const ACTIONS = new Set(["tabs", "selectTab", "navigate", "snapshot", "click", "fill", "evaluate", "console", "cdp", "capabilities", "wait", "mouse", "hover", "press", "viewport"]);
 const schema = Type.Object({
   action: Type.Optional(Type.Union([Type.Literal("run"), Type.Literal("reset")])),
   code: Type.Optional(Type.String({ maxLength: 32768, description: "Global JavaScript script with top-level await. Variables and functions persist across calls. No top-level return; the last expression is the result." })),
@@ -35,11 +36,11 @@ export function createBrowserReplTool(bindings: BrowserReplBindings): AgentTool<
     name: BROWSER_REPL_TOOL_NAME,
     label: BROWSER_REPL_TOOL_NAME,
     description: [
-      "BrowserREPL: prefer for multi-step browser tasks, loops, retained variables/functions or coordinate mouse (tab.mouse). Use ToolSearch to activate; keep single-step browsing on Browser. Persistent browser-only QuickJS REPL for this conversation. A manually opened page needs the user to click the handoff button in the built-in browser toolbar; do not navigate an already-open page to bind it, and never substitute Playwright/Edge or desktop tools for a built-in browser request.",
-      "Global tab is this conversation's browser proxy, not a Playwright page. Methods take Browser argument objects: navigate({url,path}), snapshot(), click({uid}), fill({uid,text}), evaluate({expression}), console({limit}), capabilities(), wait({selector,text,url,state,timeoutMs}), hover({uid}), press({key,shift}), viewport({...}), cdp({method,params}). Results are structured Browser results. Current snapshot uids expire when refreshed; inspect new snapshots, never invent selectors as uids.",
+      "BrowserREPL: prefer for multi-step browser tasks, loops, retained variables/functions or coordinate mouse (tab.mouse). Use ToolSearch to activate; keep single-step browsing on Browser. Persistent browser-only QuickJS REPL for this conversation. For an already-open page, first await tab.tabs(), identify the available tab by title and URL, then await tab.select(tabId) with its exact returned ID; ask the user if ambiguous. Once selected, keep that target. Do not automatically navigate or reload an already-open page, switch targets if unavailable, or substitute Playwright/Edge or desktop tools for a built-in browser request. No toolbar button is required.",
+      "Global tab is this conversation's browser proxy, not a Playwright page. Methods: tabs() lists this conversation's tabs (tabId, title, url, active, selected, available); select(tabId) binds an existing tab without navigation or reload. Other methods take Browser argument objects: navigate({url,path}), snapshot(), click({uid}), fill({uid,text}), evaluate({expression}), console({limit}), capabilities(), wait({selector,text,url,state,timeoutMs}), hover({uid}), press({key,shift}), viewport({...}), cdp({method,params}). Results are structured Browser results. Current snapshot uids expire when refreshed; inspect new snapshots, never invent selectors as uids.",
       "Variables, functions and closures persist between run calls. Top-level await, conditions and loops work; use the last expression or text(value)/console.log(value) for output, not top-level return. No Node, filesystem, network, import, timers or other tools. Await every browser call. Each action keeps current Host permissions, hooks, validation and cancellation; retained tab/functions do not retain approval.",
       "For canvas or coordinate input, use await tab.mouse.move(x,y), click(x,y), drag(x,y,toX,toY,steps=8), or scroll(x,y,deltaY,deltaX=0) on tab.mouse. Viewport CSS pixels, left button, 1-32 drag steps, positive deltaY scrolls down. Prefer snapshot UIDs where available. Check tab.capabilities() for pointer (native) or syntheticPointer (untrusted DOM gestures). When trusted:false, verify page results; native hover and drag defaults are not guaranteed.",
-      'Example: let page = await tab.snapshot(); function read(){return tab.snapshot()}; text(page); Next call: text(await read());',
+      'Example: text(await tab.tabs()); After identifying the intended tab by title/URL: await tab.select("returned-tab-id"); let page = await tab.snapshot(); text(page);',
       "action=reset clears JavaScript bindings only, not browser tabs. Stop, timeout, unawaited work, resource failures, runtime replacement and ten minutes idle discard bindings. Ordinary script errors keep state. Duplicate let/const declarations fail; assign an existing variable or reset. An interrupted mutation is not rolled back: inspect the page before retrying.",
       "Limits: 32 KiB source, 64 MiB heap, 32 browser actions, at most eight pending (executed serially), 64 KiB text output; 60s default/120s maximum deadline. Agent root only. This tool is separate from read-only exec.",
     ].join("\n"),
@@ -70,6 +71,7 @@ export function createBrowserReplTool(bindings: BrowserReplBindings): AgentTool<
         try {
           nestedSignal.throwIfAborted();
           if (!ACTIONS.has(action) || ["sessionId", "turnId", "targetId", "webContentsId", "invocationId"].some(key => key in raw)) throw new Error("Unsupported browser action or target override.");
+          validateBrowserTabSelection(raw);
           if (terminate || !bindings.allowed()) throw new Error("BrowserREPL browser access has been revoked.");
           const tool = bindings.browser();
           if (!tool || tool.name !== BROWSER_PLUGIN_TOOL_NAME) throw new Error("The Browser plugin is unavailable.");
@@ -77,6 +79,9 @@ export function createBrowserReplTool(bindings: BrowserReplBindings): AgentTool<
           const prepared: unknown = tool.prepareArguments ? tool.prepareArguments(args) : args;
           const toolCall: AgentToolCall = { type: "toolCall", id: entry.id, name: tool.name, arguments: prepared as AgentToolCall["arguments"] };
           const validated: unknown = validateToolArguments(tool, toolCall);
+          if (!record(validated)) throw new Error("Invalid Browser arguments.");
+          validateBrowserTabSelection(validated);
+          if (validated.action !== action || validated.tabId !== raw.tabId) throw new Error("Browser action or tabId changed during preparation.");
           const model = bindings.model();
           const assistantMessage: AssistantMessage = {
             role: "assistant", content: [toolCall], api: model.api, provider: model.provider, model: model.id,

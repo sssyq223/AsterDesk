@@ -1070,6 +1070,8 @@ pi.browser.navigate(input: { url?: string; path?: string }): Promise<BrowserStat
 pi.browser.action(input: { action: "back" | "forward" | "reload" | "stop" }): Promise<void>
 pi.browser.setBounds(hole: { x: number; y: number; width: number; height: number }): Promise<unknown>
 pi.browser.setVisible(visible: boolean | { visible: boolean }): Promise<void>
+pi.browser.listTabs(): Promise<BrowserTabInfo[]>
+pi.browser.selectTab(tabId: string): Promise<BrowserState>
 pi.browser.getState(): Promise<BrowserState | null>
 pi.browser.openExternal(): Promise<void>
 pi.browser.snapshot(): Promise<{ tree: string; url: string; title: string }>
@@ -1080,6 +1082,13 @@ pi.browser.evaluate(input: { expression: string }): Promise<unknown>
 pi.browser.console(input?: { limit?: number }): Promise<{ messages: unknown[] }>
 pi.browser.cdp(input: { method: string; params?: unknown }): Promise<unknown>
 ```
+
+The additive tab methods require the existing browser.cdp grant and trusted
+calling conversation. BrowserTabInfo contains tabId, title, url, active,
+selected and available. List never loads a page; select binds only a live loaded
+guest without activating or navigating it. User tab switches do not redirect the
+Agent. Closed/evicted targets stop rather than selecting a replacement. See
+[tab selection ADR](../../adr/browser-conversation-tab-selection.md).
 
 The guest page is a host-owned `WebContentsView` (`persist:work-browser`).
 `setBounds` is content-relative to the calling plugin view and is clamped so

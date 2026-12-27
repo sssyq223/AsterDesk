@@ -1,3 +1,5 @@
+import type { BrowserState, BrowserTabInfo } from "./browser.js";
+export type { BrowserState, BrowserTabInfo } from "./browser.js";
 import { isValidBusTopic, isValidBusTopicPattern } from "./bus-topics.js";
 import {
   validateComposerTransforms,
@@ -1411,6 +1413,10 @@ export type PluginHostApi = {
     openExternal: (url: string) => Promise<void>;
   };
   browser: {
+    /** List only the trusted calling conversation's tabs, including unloaded metadata. Requires browser.cdp. */
+    listTabs: () => Promise<BrowserTabInfo[]>;
+    /** Bind an existing live tab without navigation, reload or changing the visible tab. */
+    selectTab: (tabId: string) => Promise<BrowserState>;
     /** Session-owned bounded interactions; raw CDP permission/focus rules still apply. */
     automation: (input:
       | { action: "capabilities" }

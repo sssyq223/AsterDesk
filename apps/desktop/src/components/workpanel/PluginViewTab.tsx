@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { PluginViewScope } from "@asterdesk/shared";
+import type { BrowserTabDirectoryEntry, PluginViewScope } from "@asterdesk/shared";
 import { api } from "../../lib/api";
 import { pluginViewIcon } from "../../lib/plugin-view-icons";
 import { IconPlug } from "../icons";
@@ -61,6 +61,7 @@ export function PluginViewTab({
   sessionId,
   tabId,
   location,
+  browserTabs,
 }: {
   pluginId: string;
   viewId: string;
@@ -72,6 +73,7 @@ export function PluginViewTab({
   sessionId?: string;
   tabId?: string;
   location?: string;
+  browserTabs?: BrowserTabDirectoryEntry[];
 }) {
   const { t } = useTranslation();
   const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -86,8 +88,14 @@ export function PluginViewTab({
   const sharedPage = useRef<string | null>(null);
   const latestLocationRef = useRef(location);
   latestLocationRef.current = location;
-  // Browser URL changes already happened in the guest; do not reopen chrome.
-  const openLocationKey = pluginId === "pi.browser" && viewId === "browser" ? undefined : location;
+  const isBrowser = pluginId === "pi.browser" && viewId === "browser";
+  const directory = isBrowser ? browserTabs : undefined;
+  const latestBrowserTabsRef = useRef(directory);
+  latestBrowserTabsRef.current = directory;
+  // Compare directory values, not array identities, so unrelated renders do not reopen.
+  const browserTabsKey = JSON.stringify(directory);
+  // Browser URL changes already happened in the guest; do not navigate or reload.
+  const openLocationKey = isBrowser ? undefined : location;
 
   // Only a completed open can be reused. A pending request still belongs to
   // the previous conversation and may fail if that conversation disappears.
@@ -108,7 +116,10 @@ export function PluginViewTab({
       sharedPage.current = null;
       const location = latestLocationRef.current;
       if (scope !== "global") setOpened(undefined);
-      void api.pluginViewOpen(pluginId, viewId, { sessionId, tabId, location }).then(
+      void api.pluginViewOpen(pluginId, viewId, {
+        sessionId, tabId, location,
+        ...(isBrowser ? { browserTabs: latestBrowserTabsRef.current } : {}),
+      }).then(
         () => {
           if (generation !== request) return;
           sharedPage.current = sharedKey;
@@ -131,7 +142,7 @@ export function PluginViewTab({
       // A resource/session switch or collapse is not a permanent tab close.
       // Guest eviction is bounded by BrowserPane's LRU; explicit close owns disposal.
     };
-  }, [pluginId, viewId, scope, page, unavailable, sessionId, tabId, openLocationKey, sharedKey]);
+  }, [pluginId, viewId, scope, page, unavailable, sessionId, tabId, openLocationKey, sharedKey, isBrowser, browserTabsKey]);
 
   useEffect(() => {
     const surface = surfaceRef.current;

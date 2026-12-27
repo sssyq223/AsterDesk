@@ -7,10 +7,10 @@ import { IPC } from "@asterdesk/shared";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { api } = await import("../src/lib/api.ts");
-const { pluginWorkPanelTab } = await import("../src/lib/work-panel-tabs.ts");
+const { browserPluginTab, sessionBrowserTab, pluginWorkPanelTab } = await import("../src/lib/work-panel-tabs.ts");
 const { createWorkPanelSlice, switchWorkPanelSession } = await import("../src/stores/slices/work-panel-slice.ts");
 const tab = pluginWorkPanelTab("fixture", "notes");
-const { pluginViewPageKey } = await import("../src/lib/plugin-view-context.ts");
+const { pluginViewBrowserTabs, pluginViewPageKey } = await import("../src/lib/plugin-view-context.ts");
 const source = readFileSync(new URL("../src/components/workpanel/PluginViewTab.tsx", import.meta.url), "utf8");
 const code = ts.transpileModule(source, { compilerOptions: {
   module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX,
@@ -18,7 +18,10 @@ const code = ts.transpileModule(source, { compilerOptions: {
 
 // Exercise the real tab effects, work-panel store and renderer bridge. Commit
 // effects after assigning the placeholder ref, with controlled IPC completion.
-function fixture(t, scope, onOpen) {
+function fixture(t, scope, onOpen, browser = false) {
+  const currentTab = browser ? browserPluginTab() : tab;
+  const pluginId = browser ? "pi.browser" : "fixture";
+  const viewId = browser ? "browser" : "notes";
   const calls = [], slots = [], effects = [], listeners = new Set();
   const previous = globalThis.window;
   globalThis.window = {
@@ -38,7 +41,7 @@ function fixture(t, scope, onOpen) {
   };
   let state = {
     activeSessionId: "A", workPanelOpen: false, workPanelTabs: [], workPanelContexts: {},
-    pluginViews: [{ ref: tab.resource, scope }], workspace: { path: "/stale" },
+    pluginViews: [{ ref: currentTab.resource, scope }], workspace: { path: "/stale" },
     sessions: [
       { id: "A", projectPath: "/one" }, { id: "B", projectPath: "/one/" },
       { id: "C", projectPath: "/two" }, { id: "temp" }, { id: "remote:x:y", source: "remote" },
@@ -84,7 +87,9 @@ function fixture(t, scope, onOpen) {
     const sessionId = state.activeSessionId;
     const pageKey = pluginViewPageKey(scope, sessionId, state);
     const result = component.PluginViewTab({
-      pluginId: "fixture", viewId: "notes", title: "Notes", tabId: tab.id, scope, pageKey, sessionId, blocked,
+      pluginId, viewId, title: "Notes", tabId: state.activeWorkPanelTabId ?? currentTab.id, scope, pageKey, sessionId, blocked,
+      location: state.workPanelTabs.find(row => row.id === state.activeWorkPanelTabId)?.location,
+      browserTabs: browser ? pluginViewBrowserTabs(sessionId, state) : undefined,
     });
     const child = result.props.children.props;
     if (child.ref) child.ref.current = { closest: () => null };
@@ -94,6 +99,8 @@ function fixture(t, scope, onOpen) {
   }
   return {
     calls, render, unmount, slice,
+    directory: id => pluginViewBrowserTabs(id, state),
+    browserTab: url => sessionBrowserTab(browserPluginTab(url), state.activeSessionId),
     change: () => listeners.forEach(fn => fn({ pluginId: "fixture" })),
     async move(id, projectPath) {
       state.sessions = state.sessions.map(row => row.id === id ? { ...row, projectPath } : row);
@@ -103,7 +110,7 @@ function fixture(t, scope, onOpen) {
     },
     async select(id) {
       state = { ...state, ...switchWorkPanelSession(state, id), activeSessionId: id };
-      slice.openWorkPanelTab(tab);
+      slice.openWorkPanelTab(currentTab);
       render();
       await new Promise(resolve => setImmediate(resolve));
       return render();
@@ -222,4 +229,64 @@ test("a pending project open cannot strand the next chat if the old session disa
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.render()["data-guest-session"], "B");
   assert.deepEqual(events(f.calls), [[open, "A", undefined], [open, "B", undefined], [visibility, "B", true]]);
+});
+
+
+test("browser open context includes unloaded tabs and resends create, metadata and close changes", async t => {
+  const f = fixture(t, "global", undefined, true);
+  await f.select("A");
+  const blank = f.directory("A")[0];
+  assert.deepEqual(blank, { tabId: blank.tabId, title: "", url: "" });
+  const initial = f.calls.filter(([channel]) => channel === open).at(-1)[1];
+  assert.deepEqual(initial.browserTabs, [blank]);
+  assert.equal(initial.tabId, blank.tabId);
+  f.calls.length = 0;
+  f.render();
+  assert.equal(f.calls.length, 0, "equal directory values do not reopen");
+
+  const unloaded = f.browserTab("https://unloaded.example/");
+  f.slice.openWorkPanelTab(unloaded);
+  f.slice.activateWorkPanelTab(blank.tabId);
+  f.render();
+  let payload = f.calls.filter(([channel]) => channel === open).at(-1)[1];
+  assert.equal(payload.tabId, blank.tabId, "directory updates keep the selected guest");
+  assert.deepEqual(payload.browserTabs, [blank, { tabId: unloaded.id, title: "", url: unloaded.location }]);
+
+  f.slice.updateWorkPanelBrowserState({
+    sessionId: "A", tabId: unloaded.id, title: "Loaded title", url: "https://changed.example/",
+    isLoading: false, canGoBack: false, canGoForward: false,
+  });
+  f.render();
+  payload = f.calls.filter(([channel]) => channel === open).at(-1)[1];
+  assert.deepEqual(payload.browserTabs[1], { tabId: unloaded.id, title: "Loaded title", url: "https://changed.example/" });
+  assert.equal(payload.tabId, blank.tabId);
+
+  f.slice.closeWorkPanelTab(unloaded.id);
+  f.render();
+  payload = f.calls.filter(([channel]) => channel === open).at(-1)[1];
+  assert.deepEqual(payload.browserTabs, [blank]);
+  assert.ok(f.calls.every(([channel]) => ![IPC.invoke.browserNavigate, IPC.invoke.browserAction].includes(channel)));
+});
+
+test("browser directories remain session-local when switching and retaining outgoing chrome", async t => {
+  const f = fixture(t, "global", undefined, true);
+  await f.select("A");
+  const a = f.browserTab("https://a.example/");
+  f.slice.openWorkPanelTab(a);
+  f.render();
+  const directoryA = f.directory("A");
+  await f.select("B");
+  const b = f.browserTab("https://b.example/");
+  f.slice.openWorkPanelTab(b);
+  f.render();
+  const directoryB = f.directory("B");
+  assert.deepEqual(f.directory("A"), directoryA, "outgoing chrome must not acquire B's visible tabs");
+  assert.deepEqual(f.directory(undefined), []);
+  assert.deepEqual(f.directory("unknown"), []);
+  assert.ok(directoryB.every(row => !directoryA.some(other => row.tabId === other.tabId)));
+  for (const [, payload] of f.calls.filter(([channel]) => channel === open)) {
+    assert.ok(payload.browserTabs.every(row => row.tabId.startsWith("session:" + payload.sessionId + ":")));
+  }
+  await f.select("A");
+  assert.deepEqual(f.calls.filter(([channel]) => channel === open).at(-1)[1].browserTabs, directoryA);
 });

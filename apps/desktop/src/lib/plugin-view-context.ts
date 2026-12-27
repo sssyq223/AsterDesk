@@ -1,5 +1,24 @@
-import type { PluginViewScope, SessionSummary } from "@asterdesk/shared";
+import type { BrowserTabDirectoryEntry, PluginViewScope, SessionSummary } from "@asterdesk/shared";
 import { normalizeProjectPath } from "./sidebar-session-groups";
+import type { WorkPanelTab } from "./work-panel-tabs";
+
+/** Use only the addressed conversation, never merge retained session directories. */
+export function pluginViewBrowserTabs(
+  sessionId: string | undefined,
+  state: {
+    activeSessionId?: string;
+    workPanelTabs: readonly WorkPanelTab[];
+    workPanelContexts: Record<string, { tabs: readonly WorkPanelTab[] }>;
+  },
+): BrowserTabDirectoryEntry[] {
+  if (!sessionId) return [];
+  const tabs = sessionId === state.activeSessionId
+    ? state.workPanelTabs
+    : state.workPanelContexts[sessionId]?.tabs ?? [];
+  return tabs
+    .filter(tab => tab.kind === "plugin" && tab.resource === "pi.browser/browser")
+    .map(tab => ({ tabId: tab.id, title: tab.title ?? "", url: tab.location ?? "" }));
+}
 
 /** Renderer lifecycle identity only. Main resolves the instance from the session
  * id; a project path must never travel in a view IPC request. */

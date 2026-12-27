@@ -3,7 +3,17 @@
 The Browser tool controls the invoking conversation's retained browser target.
 It uses the host's CDP controller, not Playwright or a global foreground tab.
 
-Start with `snapshot` and use its current UIDs. Snapshot results include input
+For an already-open page, call Browser with action=tabs (or BrowserREPL with
+`await tab.tabs()`), match its title/URL, then select its exact tabId with
+action=selectTab (or `await tab.select(tabId)`). Ask if multiple matches remain.
+The list belongs only to the invoking conversation and includes unloaded entries
+marked available=false; selection never loads, navigates or activates a page.
+The Agent target remains fixed when the user switches visible tabs. If it closes
+or is evicted, stop and select explicitly instead of silently using another page.
+No toolbar handoff is needed. The SDK methods are pi.browser.listTabs() and
+pi.browser.selectTab(tabId), gated by the existing browser.cdp permission.
+
+Then use `snapshot` and its current UIDs. Snapshot results include input
 capabilities; `capabilities` additionally reports viewport settings and supported
 keys. Background webviews allow synthetic click/fill but reject hover and keys.
 Native background targets support protocol input without taking desktop focus.

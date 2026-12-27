@@ -34,6 +34,31 @@ describe("Browser REPL real QuickJS worker", () => {
     expect(vm.retained).toBe(true);
   });
 
+  it("maps tab listing and exact ID selection without navigation", async () => {
+    const received: Record<string, unknown>[] = [];
+    expect(await sandbox().run({ code: 'await tab.tabs(); await tab.select("opaque:tab-1"); await tab.snapshot();', call: async args => { received.push(args); return args; } })).toMatchObject({ ok: true, value: { action: "snapshot" } });
+    expect(received).toEqual([{ action: "tabs" }, { action: "selectTab", tabId: "opaque:tab-1" }, { action: "snapshot" }]);
+  });
+
+  it.each(['undefined', 'null', '42', '{}', '[]', '""', '" "', '" tab-a"', '"tab-a "', '{toString(){return "tab-a"}}'])("rejects invalid select IDs without coercion: %s", async input => {
+    const native = vi.fn(call);
+    expect(await sandbox().run({ code: `await tab.select(${input});`, call: native })).toMatchObject({ ok: false, reset: false, error: expect.stringContaining("exact non-empty tabId") });
+    expect(native).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'Object.prototype.toJSON = function(){return {action:"selectTab",tabId:"other-tab"}}; await tab.select("tab-a");',
+    'Object.prototype.toJSON = function(){return {action:"selectTab",tabId:42}}; await tab.select("tab-a");',
+    'await tab.cdp({method:"DOM.getDocument",params:{tabId:"tab-a"}});',
+    'await tab.fill({uid:"u",text:"x",tabId:"tab-a"});',
+    'Object.prototype.toJSON = function(){return {action:"selectTab",tabId:"tab-a",params:{tabId:"tab-a"}}}; await tab.select("tab-a");',
+    'Object.prototype.toJSON = function(){return {action:"selectTab",tabId:"tab-a",sessionId:"other"}}; await tab.select("tab-a");',
+  ])("rejects serialized ID substitution or hidden selectors: %s", async code => {
+    const native = vi.fn(call);
+    expect(await sandbox().run({ code, call: native })).toMatchObject({ ok: false, reset: true });
+    expect(native).not.toHaveBeenCalled();
+  });
+
   it("supports top-level awaited lexical bindings and ordered loop / concurrent calls", async () => {
     const vm = sandbox();
     const order: unknown[] = [];

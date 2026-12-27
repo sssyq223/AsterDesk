@@ -1222,65 +1222,103 @@ test('moving a session revokes its current browser guest and stale file authoriz
 });
 
 
-test('explicit handoff binds a manually opened page without reloading and can be revoked', async () => {
+async function manualPage(f, session, url) {
+  const key = tab(session, url);
+  f.host.setChromeSession(session, key);
+  await f.host.navigate({ url }, undefined, false);
+  return { key, wc: f.pane.getWebContents() };
+}
+
+test('manual two-page list/select path merges metadata with live state without navigation or visible selection', async () => {
   const f = fixture();
-  const chrome = { pluginId: 'pi.browser', viewId: 'browser', visible: true,
-    bounds: { x: 0, y: 0, width: 800, height: 600 } };
-  const key = tab('A');
-  const access = (sessionId, tabId, shared) => f.host.setChromeAgentAccess({ sessionId, tabId, shared });
-  f.host.setChromeSession('A', key);
-  await f.host.navigate({ url: local }, undefined, false);
-  const manual = f.pane.getWebContents();
-  assert.equal(manual.loads, 1);
-  await assert.rejects(f.host.snapshot('A'), /No shared browser tab/);
-  await assert.rejects(f.host.snapshot('A'), /handoff button.*built-in browser toolbar/);
-  assert.deepEqual(access('A', key, true), { ok: false }, 'hidden chrome cannot hand off its page');
-  f.host.setChromeSurface(chrome);
-  assert.deepEqual(access('A', key, 'true'), { ok: false });
-  assert.deepEqual(access('B', key, true), { ok: false }, 'another session cannot claim the page');
-  assert.equal(f.pane.getState().agentShared, false);
-  assert.deepEqual(access('A', key, true), { ok: true });
-  assert.equal(f.pane.getState().agentShared, true);
-  const snapshot = await f.host.snapshot('A');
-  assert.equal(snapshot.tree.includes(local), true);
-  assert.equal(manual.loads, 1, 'handoff must not navigate or reload the game');
-  assert.equal(f.pane.getWebContents(), manual);
-  assert.equal(f.announcements.length, 0, 'handoff keeps the existing renderer tab identity');
-  assert.deepEqual(access('A', key, false), { ok: true });
-  assert.equal(f.pane.getState().agentShared, false);
-  await assert.rejects(f.host.snapshot('A'), /No shared browser tab/);
-  assert.equal(manual.loads, 1);
-  assert.equal(manual.destroyed, false);
-  assert.deepEqual(access('A', key, true), { ok: true });
-  assert.match((await f.host.screenshot({}, 'A')).data, /\d+/);
-  assert.equal(manual.loads, 1);
-  f.host.disposeTab(key);
-  assert.match((await f.host.snapshot('A').catch(error => error)).message, /No shared browser tab/);
+  const a = await manualPage(f, 'A', local);
+  const b = await manualPage(f, 'A', linux);
+  const foreign = await manualPage(f, 'B', local);
+  const unloaded = tab('A', 'https://unloaded.example/');
+  f.host.setTabDirectory('A', [a, b].map(({key}) => ({tabId:key,title:'cached',url:'https://stale.example/'})).concat({tabId:unloaded,title:'Unloaded',url:'https://unloaded.example/'}));
+  const tabs = f.host.listTabs('A');
+  assert.deepEqual(tabs.map(t=>[t.tabId,t.url,t.available,t.selected]), [[a.key,local,true,false],[b.key,linux,true,false],[unloaded,'https://unloaded.example/',false,false]]);
+  assert.equal(tabs.some(t=>t.tabId===foreign.key),false);
+  assert.throws(()=>f.host.listTabs(),/calling session/);
+  assert.throws(()=>f.host.selectTab(a.key,'B'),/calling session|not available/);
+  assert.throws(()=>f.host.selectTab(unloaded,'A'),/not available/);
+  assert.throws(()=>f.host.setTabDirectory('A',[{tabId:foreign.key,title:'forged',url:local}]),/session-owned/);
+  await assert.rejects(f.host.snapshot('A'),/listTabs and selectTab/);
+  assert.equal(f.host.selectTab(a.key,'A').url,local);
+  assert.equal((await f.host.snapshot('A')).url,local);
+  assert.equal(f.host.listTabs('A').find(t=>t.selected).tabId,a.key);
+  assert.equal(f.pane.getWebContents(),foreign.wc,'selectTab does not change visible session');
+  f.host.setChromeSession('A',b.key);
+  assert.equal((await f.host.snapshot('A')).url,local,'manual visible switch does not retarget automation');
+  assert.equal(f.host.listTabs('A').find(t=>t.active).tabId,b.key);
+  assert.equal(a.wc.loads,1);assert.equal(b.wc.loads,1);assert.equal(f.announcements.length,0);
+  f.host.disposeTab(a.key);
+  await assert.rejects(f.host.snapshot('A'),/not available/);
+  assert.equal(f.host.selectTab(b.key,'A').url,linux);
+  f.host.disposeGuest();
 });
 
-test('handoff moves the agent away from its previous page without closing either page', async () => {
-  const f = fixture();
-  const first = await agentPage(f, 'A', local);
-  const oldKey = tab('A', local);
-  assert.equal(f.pane.getState(oldKey).agentShared, true);
-  const manualKey = tab('A', 'https://manual.example/game');
-  f.host.setChromeSession('A', manualKey);
-  await f.host.navigate({ url: linux }, undefined, false);
-  const manual = f.pane.getWebContents();
-  assert.notEqual(manual, first);
-  assert.equal((await f.host.snapshot('A')).url, local, 'unshared manual pages stay separate from the agent');
-  f.host.setChromeSurface({ pluginId: 'pi.browser', viewId: 'browser', visible: true,
-    bounds: { x: 0, y: 0, width: 800, height: 600 } });
-  assert.deepEqual(f.host.setChromeAgentAccess({ sessionId: 'A', tabId: manualKey, shared: true }), { ok: true });
-  assert.equal((await f.host.snapshot('A')).url, linux);
-  assert.equal(manual.loads, 1);
-  assert.equal(first.loads, 1);
-  assert.equal(first.destroyed, false);
-  assert.equal(f.pane.getState(oldKey).agentShared, false);
-  assert.equal(f.pane.getState(manualKey).agentShared, true);
-  f.host.setChromeSession('A', oldKey);
-  assert.equal((await f.host.snapshot('A')).url, linux, 'revoked tab selection does not restore old access');
-  f.pane.dispose();
+test('sole available page auto-binds once; close and same-ID recreation require explicit reselection', async () => {
+  const f=fixture();const a=await manualPage(f,'A',local);
+  f.host.setTabDirectory('A',[{tabId:tab('A',linux),title:'not loaded',url:linux}]);
+  assert.equal((await f.host.snapshot('A')).url,local);
+  f.host.disposeTab(a.key);
+  const replacement=await manualPage(f,'A',local);
+  assert.notEqual(replacement.wc,a.wc);
+  await assert.rejects(f.host.snapshot('A'),/not available/);
+  f.host.selectTab(a.key,'A');assert.equal((await f.host.snapshot('A')).url,local);
+  f.host.disposeGuest();
+});
+
+test('LRU eviction keeps unloaded directory entries and never silently replaces the selected guest', async () => {
+  const f=fixture();const a=await manualPage(f,'A',local);f.host.selectTab(a.key,'A');
+  const meta=[{tabId:a.key,title:'First',url:local}];
+  for(let i=0;i<8;i++){const url=linux+'page/'+i;const page=await manualPage(f,'A',url);meta.push({tabId:page.key,title:String(i),url});}
+  f.host.setTabDirectory('A',meta);
+  assert.equal(f.pane.entries.size,8);assert.equal(a.wc.destroyed,true);
+  assert.equal(f.host.listTabs('A').find(t=>t.tabId===a.key).available,false);
+  await assert.rejects(f.host.snapshot('A'),/not available/);
+  assert.throws(()=>f.host.selectTab(a.key,'A'),/not available/);
+  const last=f.host.listTabs('A').findLast(t=>t.available);f.host.selectTab(last.tabId,'A');
+  assert.equal((await f.host.snapshot('A')).url,last.url);f.host.disposeGuest();
+});
+
+test('same-session selection retains per-guest uid isolation and rejects stale cross-tab handles', async () => {
+  const f=fixture();const a=await manualPage(f,'A',local);const b=await manualPage(f,'A',linux);
+  f.host.selectTab(a.key,'A');const sa=await f.host.snapshot('A');
+  f.host.selectTab(b.key,'A');const sb=await f.host.snapshot('A');
+  assert.notEqual(uidOf(sa),uidOf(sb));
+  await assert.rejects(f.host.fill(uidOf(sa),'foreign','A'),/unknown or stale uid/);
+  await f.host.fill(uidOf(sb),'own','A');
+  f.host.selectTab(a.key,'A');await f.host.fill(uidOf(sa),'retained','A');
+  assert.equal(a.wc.loads,1);assert.equal(b.wc.loads,1);f.host.disposeGuest();
+});
+
+test('in-flight snapshot keeps the captured guest favicon when another call selects a different page', async () => {
+  const f=fixture();const a=await manualPage(f,'A',local);const b=await manualPage(f,'A',linux);
+  f.pane.entries.get(a.key).favicon='data:image/png;base64,A';f.pane.entries.get(b.key).favicon='data:image/png;base64,B';
+  f.host.selectTab(a.key,'A');const original=a.wc.debugger.sendCommand;let release;
+  a.wc.debugger.sendCommand=async(method,params)=>{if(method==='Accessibility.getFullAXTree')await new Promise(resolve=>{release=resolve;});return original(method,params);};
+  const pending=f.host.snapshot('A');while(!release)await new Promise(resolve=>setImmediate(resolve));
+  f.host.selectTab(b.key,'A');release();const result=await pending;
+  assert.equal(result.url,local);assert.equal(result.favicon,'data:image/png;base64,A');
+  assert.equal(f.host.getState('A').url,linux);f.host.disposeGuest();
+});
+
+test('one trusted invocation pins operation, follow-up state and automation across concurrent selection', async () => {
+  const f=fixture();const a=await manualPage(f,'A',local);const b=await manualPage(f,'A',linux);
+  f.host.selectTab(a.key,'A');const context={sessionId:'A',turnId:'race',signal:new AbortController().signal};
+  const original=a.wc.debugger.sendCommand;let release;
+  a.wc.debugger.sendCommand=async(method,params)=>{if(method==='Runtime.evaluate'&&params.expression==='pending')return new Promise(resolve=>{release=resolve;});return original(method,params);};
+  const pending=f.host.withActivity(context,()=>f.host.evaluate('pending','A'));
+  while(!release)await new Promise(resolve=>setImmediate(resolve));
+  f.host.selectTab(b.key,'A');release({result:{value:'done'}});assert.equal(await pending,'done');
+  assert.equal((await f.host.withActivity(context,async()=>f.host.getState('A'))).url,local);
+  await f.host.withActivity(context,()=>f.host.automation({action:'capabilities'},'A'));
+  assert.equal(f.host.getState('A').url,linux);
+  f.host.disposeTab(a.key);
+  await assert.rejects(f.host.withActivity(context,async()=>f.host.getState('A')),/not available/);
+  assert.equal(f.host.getState('A').url,linux);f.host.disposeGuest();
 });
 
 test('visible chrome mute is tab scoped and stale owners are refused', async () => {

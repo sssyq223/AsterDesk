@@ -73,6 +73,7 @@ import type {
   PluginSettingDefinition,
   PluginServiceStatus,
   PluginViewMeta,
+  PluginViewOpenContext,
   PluginScenicThemesDestinationMeta,
   PluginTheme,
   WallpaperItem,
@@ -1379,7 +1380,7 @@ export const api = {
   pluginViewOpen: (
     pluginId: string,
     viewId: string,
-    extra?: { sessionId?: string; tabId?: string; location?: string; selection?: string },
+    extra?: PluginViewOpenContext,
   ) => invoke(IPC.invoke.pluginViewOpen, { pluginId, viewId, ...extra }),
   pluginViewClose: (pluginId: string, viewId: string, tabId?: string, sessionId?: string) =>
     invoke(IPC.invoke.pluginViewClose, { pluginId, viewId, tabId, sessionId }),

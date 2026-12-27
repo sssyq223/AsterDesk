@@ -33,7 +33,7 @@ const output = vm.newFunction("browserReplOutput", (handle) => {
   send({ type: "output", text });
   return vm.undefined;
 });
-const dispatch = vm.newFunction("browserReplDispatch", (handle, action, gesture) => {
+const dispatch = vm.newFunction("browserReplDispatch", (handle, action, gesture, tabId) => {
   // This callback is registered once, but deliberately reads CURRENT on every
   // invocation. Functions retained by earlier cells never retain permissions.
   if (!current || current.fatal) throw new Error("No active Browser REPL evaluation.");
@@ -45,7 +45,7 @@ const dispatch = vm.newFunction("browserReplDispatch", (handle, action, gesture)
   const deferred = vm.newPromise();
   const callId = ++callSequence;
   pending.set(callId, { deferred, id: current.id });
-  send({ type: "call", callId, args, action: primitiveString(action), gesture: primitiveString(gesture) });
+  send({ type: "call", callId, args, action: primitiveString(action), gesture: primitiveString(gesture), tabId: primitiveString(tabId) });
   return deferred.handle;
 });
 vm.setProp(vm.global, "__browserReplOutput", output);
@@ -78,6 +78,7 @@ const bootstrap = vm.evalCode(`(() => {
   const stringify = JSON.stringify, parse = JSON.parse, string = String;
   const isArray = Array.isArray, ErrorType = Error, TypeErrorType = TypeError;
   const slice = Function.prototype.call.bind(String.prototype.slice);
+  const trim = Function.prototype.call.bind(String.prototype.trim);
   const define = Object.defineProperty, freeze = Object.freeze;
   const fail = () => { exceeded(); throw new ErrorType("Browser REPL serialization limit exceeded."); };
   const checked = (value, limit) => { if (value.length > limit) fail(); return value; };
@@ -100,9 +101,15 @@ const bootstrap = vm.evalCode(`(() => {
     const args = { ...input, action };
     // The supervisor revalidates the serialized object, including toJSON output.
     const gesture = action === "mouse" ? args.gesture : "";
-    return dispatch(encode(args, 65536), action, gesture);
+    const tabId = action === "selectTab" ? args.tabId : "";
+    if (action === "selectTab" && (typeof tabId !== "string" || !tabId || trim(tabId) !== tabId)) {
+      throw new TypeErrorType("selectTab requires an exact non-empty tabId from tabs.");
+    }
+    return dispatch(encode(args, 65536), action, gesture, tabId);
   };
   const tab = freeze({
+    tabs: () => call("tabs"),
+    select: tabId => call("selectTab", { tabId }),
     navigate: input => call("navigate", typeof input === "string" ? { url: input } : input),
     snapshot: () => call("snapshot"),
     click: input => call("click", typeof input === "string" ? { uid: input } : input),

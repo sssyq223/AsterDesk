@@ -81,6 +81,29 @@ console.log(page);
 page;
 ```
 
+For an already-open built-in page, list before selecting; no toolbar handoff
+button is required:
+
+```js
+text(await tab.tabs()); // Browser: { action: "tabs" }
+// Match the intended available tab by title and URL; ask the user if ambiguous.
+await tab.select("exact-tab-id-from-tabs"); // Browser: { action: "selectTab", tabId }
+text(await tab.snapshot());
+```
+
+`tabs()` returns the structured Browser result `{ ok, action, tabs }`. Each tab
+has `{ tabId, title, url, active, selected, available }`; `active` describes
+visible chrome, while `selected` is this conversation's automation target.
+`select(tabId)` returns `{ ok, action, state, page }` and binds an available
+existing page only for the current tool invocation's conversation. IDs are
+opaque strings, passed exactly as returned, never trimmed or coerced. Other
+session/turn/target selectors remain forbidden. Once selected, keep that target;
+if unavailable, report it rather than silently choosing another page. Do not
+automatically navigate or reload an already-open page to bind it, or fall back
+to external browsers, Playwright/Edge or desktop automation. `navigate` remains
+available for tasks that explicitly need to open a URL; existing helpers remain
+compatible.
+
 Prefer snapshot UIDs. For canvas or other coordinate input, use the frozen
 `tab.mouse` helper in viewport CSS pixels (not screenshot device pixels):
 
@@ -104,8 +127,9 @@ Use existing Browser argument objects with `tab.navigate`, `snapshot`, `click`,
 and `cdp`. Results are structured Browser results, not Playwright objects.
 Await every action; even concurrently created calls execute sequentially through
 Browser preparation/validation, extension hooks, Host permissions and the current
-session/turn/cancellation context. Scripts cannot override the target, session
-or turn. Retained state never retains approval. No Node, filesystem, imports,
+session/turn/cancellation context. Scripts may select only session-local tabs
+through `select`; session/turn and raw target overrides remain forbidden.
+Retained state never retains approval. No Node, filesystem, imports,
 direct networking, timers or other tools are available in the VM.
 
 `BrowserREPL({ action: "reset" })` clears JavaScript only, never browser tabs.

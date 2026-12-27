@@ -24,6 +24,8 @@ function fixture(execute?: AgentTool["execute"]) {
   const after = vi.fn<BrowserReplBindings["after"]>(async () => undefined);
   const onFailure = vi.fn<NonNullable<BrowserReplBindings["onFailure"]>>();
   const parameters = Type.Union([
+    Type.Object({ action: Type.Literal("tabs"), title: Type.Optional(Type.String()) }, { additionalProperties: false }),
+    Type.Object({ action: Type.Literal("selectTab"), tabId: Type.String({ minLength: 1 }), title: Type.Optional(Type.String()) }, { additionalProperties: false }),
     Type.Object({ action: Type.Literal("snapshot"), title: Type.Optional(Type.String()) }, { additionalProperties: false }),
     Type.Object({ action: Type.Literal("fill"), uid: Type.String(), text: Type.String(), title: Type.Optional(Type.String()) }, { additionalProperties: false }),
     Type.Object({ action: Type.Literal("cdp"), method: Type.String(), params: Type.Optional(Type.Record(Type.String(), Type.Unknown())), title: Type.Optional(Type.String()) }, { additionalProperties: false }),
@@ -42,6 +44,46 @@ function fixture(execute?: AgentTool["execute"]) {
 afterEach(async () => { await Promise.all(sandboxes.splice(0).map(sandbox => sandbox.dispose())); });
 
 describe("BrowserREPL nested Browser boundary with real QuickJS", () => {
+  it("lists, selects by title/URL and inspects the same target across cells with current hooks", async () => {
+    let selected = "";
+    const tabs = [
+      { tabId: "tab-a", title: "Inbox", url: "https://mail.test", active: true, selected: false, available: true },
+      { tabId: "tab-b", title: "Invoice", url: "https://billing.test/invoice", active: false, selected: false, available: true },
+    ];
+    const f = fixture(async (_id, input) => {
+      const args = input as Record<string, unknown>;
+      if (args.action === "tabs") return reply({ ok: true, tabs });
+      if (args.action === "selectTab") {
+        selected = args.tabId as string;
+        return reply({ ok: true, state: { tabId: selected } });
+      }
+      return reply({ ok: true, page: { tabId: selected, title: "Invoice" } });
+    });
+    const result = await f.run('const choices = (await tab.tabs()).tabs; const target = choices.find(t => t.title === "Invoice" && t.url === "https://billing.test/invoice" && t.available); await tab.select(target.tabId); (await tab.snapshot()).page;');
+    expect(result.details, output(result)).toMatchObject({ status: "completed", calls: [{ action: "tabs", status: "ok" }, { action: "selectTab", status: "ok" }, { action: "snapshot", status: "ok" }] });
+    expect(output(result)).toContain('"tabId":"tab-b"');
+    expect(f.native.mock.calls.map(([, args]) => args)).toEqual([{ action: "tabs" }, { action: "selectTab", tabId: "tab-b" }, { action: "snapshot" }]);
+    expect(f.before).toHaveBeenCalledWith(expect.objectContaining({ args: { action: "selectTab", tabId: "tab-b" }, context: f.state.context }));
+    expect(output(await f.run('(await tab.snapshot()).page;', undefined, "next"))).toContain('"tabId":"tab-b"');
+  });
+
+  it("rejects a tabId changed by argument preparation before hooks or execution", async () => {
+    const f = fixture();
+    f.browser.prepareArguments = args => ({ ...(args as Record<string, unknown>), tabId: "other-tab" });
+    const result = await f.run('await tab.select("tab-a");');
+    expect(result.details).toMatchObject({ status: "failed", calls: [{ error: expect.stringContaining("tabId changed") }] });
+    expect(f.before).not.toHaveBeenCalled();
+    expect(f.native).not.toHaveBeenCalled();
+  });
+
+  it("describes list/select without a mandatory toolbar handoff or external fallback", () => {
+    const { tool } = fixture();
+    expect(tool.description).toContain("tab.tabs()");
+    expect(tool.description).toContain("tab.select(tabId)");
+    expect(tool.description).toContain("ask the user if ambiguous");
+    expect(tool.description).toContain("Do not automatically navigate or reload");
+    expect(tool.description).not.toMatch(/needs the user to click|handoff button/);
+  });
   it("returns parsed payloads through the inspect/fill user path with preparation and current hooks", async () => {
     const f = fixture();
     f.browser.prepareArguments = (args) => {
@@ -207,6 +249,8 @@ describe("BrowserREPL nested Browser boundary with real QuickJS", () => {
     'await tab.fill({uid:"a",text:"b",turnId:"other"});',
     'await tab.cdp({method:"DOM.getDocument",params:{sessionId:"other"}});',
     'await tab.cdp({method:"DOM.getDocument",params:{nested:{targetId:"other"}}});',
+    'await tab.cdp({method:"DOM.getDocument",params:{tabId:"other"}});',
+    'await tab.fill({uid:"a",text:"b",tabId:"other"});',
   ])("rejects selected session/target overrides: %s", async (code) => {
     const f = fixture();
     expect((await f.run(code)).details.status).toBe("failed");
