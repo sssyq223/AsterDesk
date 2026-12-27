@@ -5,6 +5,7 @@ import type {
   RemoteProfileSection,
   RemoteProfileSectionContent,
 } from "@asterdesk/shared";
+import { RemoteMarkdown } from "./markdown";
 
 const CHAPTER_LIMIT = 20_000;
 const DOCUMENT_LIMIT = 80_000;
@@ -150,7 +151,7 @@ export function PersonalProfileDocView({
           return (
             <section key={id} className="ah-profile-section">
               <h4>{label}</h4>
-              {content ? <p className="ah-profile-body">{content}</p> : <p className="ah-profile-empty">本章节暂无记录。</p>}
+              {content ? <div className="ah-markdown ah-profile-body"><RemoteMarkdown text={content} breaks/></div> : <p className="ah-profile-empty">本章节暂无记录。</p>}
             </section>
           );
         })}

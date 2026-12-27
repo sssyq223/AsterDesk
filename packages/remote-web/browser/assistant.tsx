@@ -1,6 +1,7 @@
 import { mountHistorySlot } from "./assistant-cards";
 import { PersonalProfileDocView } from "./assistant-profile-doc";
 import { AssistantSettingsView, type AssistantModelOption } from "./assistant-settings";
+import { RemoteMarkdown } from "./markdown";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { AssistantReminderFrequency, AssistantReminderRecurrence, RemoteAssistantAccess, RemoteAssistantCommand, RemoteAssistantSettings, RemoteAssistantSnapshot, RemoteProfileDocumentState, RemoteProfileEntry } from "@asterdesk/shared";
@@ -42,6 +43,14 @@ function date(ts: number) {
 }
 function localTime(ts: number) {
   return new Date(ts - new Date(ts).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+function plainMarkdownPreview(text: string) {
+  return text
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\((?:https?:\/\/|mailto:)[^)]*\)/gi, "$1")
+    .replace(/[`*_~>#]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 function ReminderEditor({ row, execute, close }: { row?: Reminder; execute: Execute; close(): void }) {
   const initialRule = row?.recurrence ? (typeof row.recurrence === "string" ? { frequency: row.recurrence } : row.recurrence) : undefined;
@@ -146,7 +155,7 @@ function ProfileRow({ row, execute }: { row: RemoteProfileEntry; execute: Execut
   const [title, setTitle] = useState(row.title);
   const [content, setContent] = useState(row.content);
   const { id, revision } = row;
-  if (!editing) return <article><strong>{row.title}</strong><p>{row.content}</p>
+  if (!editing) return <article><strong>{row.title}</strong><div className="ah-markdown"><RemoteMarkdown text={row.content} breaks/></div>
     <button onClick={() => edit(true)}>编辑</button>
     <button onClick={() => confirm("归档后，助手将不再使用这条画像。继续吗？") && void execute({ action: "archive", id, revision })}>归档</button>
   </article>;
@@ -171,7 +180,9 @@ export function ProposalCard({ proposal: p, execute }: { proposal: RemoteAssista
   const selectedCandidate = candidates.find(candidate => candidate.sessionId === sessionId);
   const sessionEligible = !sessionId || !candidates.length || Boolean(selectedCandidate?.reusable);
   return <article>
-      <small>{scheduled ? "待确认 · 定时派工" : "待确认派工"}</small><h3>{p.title}</h3>{p.projectPath && <p>{p.projectPath}</p>}<p>{p.objective}</p><p>验收要求　{p.acceptance}</p>
+      <small>{scheduled ? "待确认 · 定时派工" : "待确认派工"}</small><h3>{p.title}</h3>{p.projectPath && <p className="ah-task-meta">{p.projectPath}</p>}
+      <div className="ah-markdown"><RemoteMarkdown text={p.objective} breaks/></div>
+      {p.acceptance && <div className="ah-markdown"><RemoteMarkdown text={p.acceptance.includes("\n") ? `**验收要求**\n\n${p.acceptance}` : `**验收要求：** ${p.acceptance}`} breaks/></div>}
       {!candidates.length && p.sessionId && <p>复用会话　{p.sessionId}</p>}{p.reportAt && <p>汇报时间　{date(p.reportAt)}</p>}
       <form onSubmit={event => {
         event.preventDefault();
@@ -306,7 +317,7 @@ function Home({ data, go, open }: { data: RemoteAssistantSnapshot; go(page: Page
     <div className="ah-menu">{(["tasks", "reports", "reminders", "profile", "settings"] as const).map(key =>
       <button key={key} onClick={() => go(key)}><Icon name={key}/>{titles[key]}<small>{hints[key]}</small><Icon name="next"/></button>)}</div>
     {latest && <><h3>最近汇报</h3><button className="ah-latest" onClick={() => go("reports")}>
-      <strong>{latest.title}</strong><span>{latest.summary || latest.reason || taskStatus[latest.state]}</span>
+      <strong>{latest.title}</strong><span>{plainMarkdownPreview(latest.summary || latest.reason || taskStatus[latest.state])}</span>
     </button></>}
   </>;
 }
@@ -412,8 +423,16 @@ function Assistant({ api, models = [], settings, navigate, initial }: Props) {
         {busy && (!data || (page === "profile" && !profile) || (page === "settings" && !assistantSettings)) && <p role="status">正在加载…</p>}
         {data && page === "home" && <Home data={data} go={go} open={open}/>}
         {data && page === "tasks" && <><TaskHistory open={open}/><Tasks data={data} execute={execute} open={open}/></>}
-        {data && page === "reports" && (!data.reports.length ? <p>暂无汇报</p> : [...data.reports].sort((a, b) => b.observedAt - a.observedAt).map((r, index) =>
-          <article key={r.taskId + ":" + index}><small>{date(r.observedAt)} · {taskStatus[r.state]}</small><h3>{r.title}</h3><p>{r.summary || r.reason}</p></article>))}
+        {data && page === "reports" && (!data.reports.length ? <p>暂无汇报</p> : [...data.reports].sort((a, b) => b.observedAt - a.observedAt).map((r, index) => {
+          const body = r.summary || r.reason;
+          return <article key={r.taskId + ":" + index} className="ah-report-card">
+            <div className="ah-report-head">
+              <small>{date(r.observedAt)} · {taskStatus[r.state]}</small>
+              <h3>{r.title}</h3>
+            </div>
+            {body && <div className="ah-markdown"><RemoteMarkdown text={body} breaks/></div>}
+          </article>;
+        }))}
         {data && (page === "profile" || page === "reminders") && !data.primarySessionId && <p>请先返回助手首页，点击“开始对话”。</p>}
         {data?.primarySessionId && page === "reminders" && <Reminders rows={data.reminders} execute={execute}/>}
         {page === "profile" && profile && <>

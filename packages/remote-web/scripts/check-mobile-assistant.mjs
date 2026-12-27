@@ -9,7 +9,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
     const calls=[],primary={id:'a',title:'个人助手',personalAssistant:true,status:'idle'};
     const snapshot={primarySessionId:'a',tasks:[{id:'t',title:'验证手机端断线重连',state:'running',updatedAt:Date.now()}],
       proposals:[{requestId:'p',title:'整理本周发布说明',objective:'整理本周完成的功能。',acceptance:'提供可核对的清单。',projectPath:'D:/Example'}],
-      pending:[],reports:[{title:'移动端测试完成',summary:'消息加载和键盘遮挡问题已验证，切换会话后草稿仍然保留。',state:'completed',observedAt:Date.now()}],
+      pending:[],reports:[{title:'移动端测试完成',summary:'1. **消息加载已验证** | 详情\\n要点：键盘遮挡已修复。\\n[原文](https://example.com/news)',state:'completed',observedAt:Date.now()}],
       reminders:[{id:'r',revision:1,text:'检查重连测试结果',recurrence:{frequency:'weekly',weekdays:[1,3]},state:'scheduled',dueAt:Date.now()+3600000}]};
     const profile={total:1,memories:[{id:'m',revision:2,title:'沟通偏好',content:'简短回答'}]};
     let profileDocs=null;
@@ -116,6 +116,22 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   await press('汇报');
   assert.deepEqual(await chatEntries(),[]);
   assert.match(await evaluate("$('#mobileAssistant').innerText"),/移动端测试完成/);
+  const reportMd=await evaluate(`(()=>{
+    const card=$('#mobileAssistant [data-page=reports] .ah-report-card');
+    const strong=card?.querySelector('.ah-markdown strong');
+    const link=card?.querySelector('.ah-markdown a[href="https://example.com/news"]');
+    const ol=card?.querySelector('.ah-markdown ol');
+    const br=card?.querySelector('.ah-markdown br');
+    return {
+      hasStrong:strong?.textContent==='消息加载已验证',
+      hasLink:link?.textContent==='原文'&&link?.getAttribute('target')==='_blank',
+      hasList:Boolean(ol),
+      hasBreak:Boolean(br),
+      rawLeak:Boolean(card?.innerText.includes('**')||card?.innerText.includes('[原文]')),
+      overflow:document.documentElement.scrollWidth>innerWidth+1,
+    };
+  })()`);
+  assert.deepEqual(reportMd,{hasStrong:true,hasLink:true,hasList:true,hasBreak:true,rawLeak:false,overflow:false},`report markdown should render cleanly: ${JSON.stringify(reportMd)}`);
   await press('提醒');
   assert.match(await evaluate("document.querySelector('#mobileAssistant').innerText"), /每周一、三/);
   const reminderLayout=await evaluate(`(()=>{
@@ -521,7 +537,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
     const v2={id:'v-2',major:1,minor:0,createdAt:Date.now(),source:'compaction'};
     profileDocs={
       'v-1':{...v1,sections:[{section:'work_learning',content:'旧版工作背景'}]},
-      'v-2':{...v2,sections:[{section:'work_learning',content:'Windows 开发为主，偏好 PowerShell。'},{section:'personal',content:'喜欢简洁直接。'}]},
+      'v-2':{...v2,sections:[{section:'work_learning',content:'- **Windows 开发**为主，偏好 \`PowerShell\`。'},{section:'personal',content:'喜欢简洁直接。'}]},
     };
     profile.memories=[{id:'m',revision:2,title:'回复偏好',content:'中文简短'}];
     profile.total=1;
@@ -529,7 +545,16 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   })()`);
   await press('返回助手');
   await press('用户画像');
-  assert.match(await evaluate("$('#mobileAssistant').innerText"),/工作\/学习背景[\s\S]*Windows 开发为主/);
+  assert.match(await evaluate("$('#mobileAssistant').innerText"),/工作\/学习背景[\s\S]*Windows 开发/);
+  const profileMd=await evaluate(`(()=>{
+    const body=$('#mobileAssistant .ah-profile-body');
+    return {
+      hasStrong:body?.querySelector('strong')?.textContent==='Windows 开发',
+      hasCode:body?.querySelector('code')?.textContent==='PowerShell',
+      rawLeak:Boolean(body?.innerText.includes('**')||body?.innerText.includes(String.fromCharCode(96))),
+    };
+  })()`);
+  assert.deepEqual(profileMd,{hasStrong:true,hasCode:true,rawLeak:false},`profile markdown should render cleanly: ${JSON.stringify(profileMd)}`);
   await act(`(()=>{
     const sel=$('#mobileAssistant select[aria-label="版本历史"]');
     sel.value='v-1';sel.dispatchEvent(new Event('change',{bubbles:true}));
