@@ -3064,6 +3064,8 @@ importConfirm: "Imported extensions run inside the agent process with the same a
     NETWORK_CONFIGURATION_ERROR: "The network certificate or proxy configuration was rejected. Check the certificate, proxy, and endpoint settings.",
     PAYLOAD_TOO_LARGE: "The request or an attachment is too large. Reduce its size before sending again.",
     HOST_UNAVAILABLE: "The local service is unavailable",
+    AGENT_UNAVAILABLE:
+      "The local agent runtime is unavailable or exited unexpectedly. Open details for diagnostics, or restart the app and try again.",
     MODEL_NOT_CONFIGURED: "This model isn't set up, or the AI provider doesn't offer it.",
     TOOL_DENIED: "Permission was denied for this action",
     PROVIDER_SECRET_MISSING: "Add an API key for this AI provider before using it.",

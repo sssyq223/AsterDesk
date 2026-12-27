@@ -1,4 +1,5 @@
 import i18n from "i18next";
+import { sessionLinkDisplayText } from "@asterdesk/shared";
 import type { AppState } from "../app-state";
 import type { SessionRuntime } from "./session-runtime";
 import type { StoreAccess } from "../slices/types";
@@ -16,7 +17,7 @@ export function promptFallbackSessionTitle(
   emptyTitle: string,
 ): string {
   const prefix: string[] = [];
-  for (const character of userPrompt.trim().replace(/\s+/g, " ")) {
+  for (const character of sessionLinkDisplayText(userPrompt).trim().replace(/\s+/g, " ")) {
     prefix.push(character);
     if (prefix.length === SESSION_TITLE_FALLBACK_LENGTH) break;
   }

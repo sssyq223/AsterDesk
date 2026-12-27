@@ -1,24 +1,27 @@
 import { describe, expect, it } from "vitest";
+import { formatSessionLink } from "@asterdesk/shared";
 import { mobileClientHtml } from "./mobile-client";
 const html = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1" });
 const script = html.match(/<script>([\s\S]*)<\/script>/)![1];
+const displayTextFn = script.slice(script.indexOf("const sessionLinkDisplayText="), script.indexOf("\nconst isUserQueuedPrompt="));
 const prepare = script.slice(script.indexOf("async function prepareConversation("), script.indexOf("async function clearSelectedSession("));
-function harness(fail = false, config: Record<string,string> = {}, transport?: (method: string) => Promise<{session:{id:string}}>) {
-  const calls: string[] = [], drafts: Record<string,string> = {};
+function harness(fail = false, config: Record<string,string> = {}, transport?: (method: string, params?: Record<string, unknown>) => Promise<{session:{id:string}}>) {
+  const calls: string[] = [], callParams: Array<Record<string, unknown> | undefined> = [], drafts: Record<string,string> = {};
   const previews: Array<{id:string;status?:string}> = [];
   const load = new Function("call", "saveDraft", "showToast", "newConversationConfig", "renderTranscript", `
     let currentSession=null,creatingConversation=false,sessionSelection=0,mobilePreferences={},sessions=[],currentSessionMeta=null,currentSubscription=null;
     const transcript=new Map();
     const NEW_CONVERSATION_DRAFT='new';
+    ${displayTextFn}
     function renderSubmitControl(){} function renderComposerControls(){} function renderProjects(){}
     async function selectSession(s){currentSession=s.id;currentSubscription='attached'}
     function applyDraft(value){saveDraft('input',value)} function saveCurrentDraft(){}
     ${prepare}
     return {prepareConversation,switchSession(){sessionSelection++;currentSession='other';currentSessionMeta={id:'other'}},state:()=>({currentSessionMeta,creatingConversation})};
   `);
-  return { calls, drafts, ...load(async (method: string) => {
-    calls.push(method); if(fail) throw new Error("offline");
-    if(transport)return transport(method);
+  return { calls, callParams, drafts, ...load(async (method: string, params?: Record<string, unknown>) => {
+    calls.push(method); callParams.push(params); if(fail) throw new Error("offline");
+    if(transport)return transport(method, params);
     return {session:{id:"created"}};
   }, (key:string,value:string)=>{drafts[key]=value}, ()=>{}, config, (message:{id:string;status?:string})=>previews.push(message)), previews };
 }
@@ -55,6 +58,13 @@ describe("mobile new conversation",()=>{
     expect(await first).toBe(true);expect(h.calls).toEqual(["session/create"]);
     expect(h.drafts.created).toBe("hello");
     expect(await h.prepareConversation("second")).toBe(true);expect(h.calls).toHaveLength(1);
+  });
+  it("strips raw session-reference Markdown syntax when creating a fallback title",async()=>{
+    const h=harness();
+    const prompt=`${formatSessionLink("905c1c4b","查询AsterDesk额度与GPT模型调用问题（分支）")}，这是什么bug`;
+    expect(await h.prepareConversation(prompt)).toBe(true);
+    expect(h.callParams[0]?.title).toBe("查询AsterDesk额度与GPT模型调用问题（分支），这是什么bug");
+    expect(h.drafts.created).toBe(prompt);
   });
   it("keeps a failed creation draft and allows retry",async()=>{
     const h=harness(true);expect(await h.prepareConversation("keep me")).toBe(false);

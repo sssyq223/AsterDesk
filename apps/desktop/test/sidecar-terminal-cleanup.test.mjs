@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { setImmediate } from "node:timers/promises";
 import ts from "typescript";
 import * as shared from "@asterdesk/shared";
+import * as hostRuntime from "@asterdesk/host-runtime";
 const { IPC } = shared;
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
@@ -22,6 +23,8 @@ const compiled = ts.transpileModule(source, { compilerOptions: {
 const exports = {};
 new Function("require", "exports", compiled)((name) => {
   if (name === "@asterdesk/shared") return shared;
+  if (name === "@asterdesk/host-runtime") return hostRuntime;
+  if (name === "../logger") return { redactValue: (value) => value, summarizeToolResult: () => ({}) };
   return new Proxy({}, { get: (_, key) => () => { throw new Error(`Unexpected startup dependency: ${name}.${String(key)}`); } });
 }, exports);
 const { createSidecarRuntime } = exports;
@@ -163,13 +166,20 @@ test("sidecar exit clears only matching renderer retry/running/identity and repo
   const f = fixture(); f.start();
   f.state().agentStatuses.other = { isRunning: true, currentTurnId: "unaffected", activity: { phase: "retrying" } };
   f.state().runningSessions.other = true;
-  f.crash(); await f.drain();
+  f.crash({ code: 2147483651, stderrTail: ["[ERROR:base\\i18n\\icu_util.cc:232] Invalid file descriptor to ICU data received."] });
+  await f.drain();
   assert.equal(f.state().runningSessions.s, false);
   assert.equal(f.state().agentStatuses.s.activity, undefined);
   assert.equal(f.state().agentStatuses.s.currentTurnId, undefined);
   assert.equal(f.state().agentStatuses.s.turnStartedAt, undefined);
   assert.equal(f.state().latestTurnResults.s.status, "failed");
   assert.equal(f.terminals[0].event.error.code, "AGENT_UNAVAILABLE");
+  assert.match(f.terminals[0].event.error.message, /code 2147483651/);
+  assert.match(f.terminals[0].event.error.message, /Invalid file descriptor to ICU data received/);
+  assert.deepEqual(f.terminals[0].event.error.details, {
+    exitCode: 2147483651,
+    stderrTail: ["[ERROR:base\\i18n\\icu_util.cc:232] Invalid file descriptor to ICU data received."],
+  });
   assert.equal(f.state().runningSessions.other, true);
   assert.equal(f.writes.length, 1); assert.equal(f.announcements.length, 1);
   assert.equal(f.coordination.isSessionBusy("s"), false);

@@ -1,3 +1,4 @@
+import { ErrorCodes } from "@asterdesk/shared";
 import {
   AgentSidecar, type AgentSidecarOptions, type LocalToolHandler,
   type ProjectInstructionResolver, type VendorAuthResolver,
@@ -156,7 +157,7 @@ export class SessionSidecarPool {
   }
 
   private createWorker(key: string | null): Worker {
-    if (this.disposed) throw new Error("agent sidecar pool disposed");
+    if (this.disposed) throw poolUnavailableError("agent sidecar pool disposed", false);
     const transport = new AgentSidecar({ ...this.options, sessionId: key });
     const worker: Worker = {
       transport, ready: Promise.resolve(), pending: 0, cancellation: 0, lastUsed: Date.now(),
@@ -208,7 +209,7 @@ export class SessionSidecarPool {
   }
 
   async call<T = unknown>(method: string, params: unknown = {}): Promise<T> {
-    if (this.disposed) throw new Error("agent sidecar pool disposed");
+    if (this.disposed) throw poolUnavailableError("agent sidecar pool disposed", false);
     if (method === "sidecar.configure") {
       this.configuration = { ...this.configuration, ...record(params) };
       if (!this.workers.size) {
@@ -292,7 +293,7 @@ export class SessionSidecarPool {
         ready = owned.ready;
         await ready;
       } while (ready !== owned.ready);
-      if (!this.current(key, owned)) throw new Error("agent sidecar is unavailable");
+      if (!this.current(key, owned)) throw poolUnavailableError("agent sidecar is unavailable", true);
       if (START_METHODS.has(method) && (owned.closing || cancellation !== owned.cancellation)) {
         throw new Error("agent request cancelled before dispatch");
       }
@@ -343,6 +344,13 @@ export class SessionSidecarPool {
     this.disposal = Promise.all(workers.map((worker) => worker.transport.dispose())).then(() => undefined);
     return this.disposal;
   }
+}
+
+function poolUnavailableError(message: string, retriable: boolean): Error & { errorCode: string; data: { errorCode: string; retriable: boolean } } {
+  return Object.assign(new Error(message), {
+    errorCode: ErrorCodes.AGENT_UNAVAILABLE,
+    data: { errorCode: ErrorCodes.AGENT_UNAVAILABLE, retriable },
+  });
 }
 
 function record(value: unknown): Record<string, unknown> {

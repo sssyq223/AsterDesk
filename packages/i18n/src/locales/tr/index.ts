@@ -2804,6 +2804,7 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
     NETWORK_CONFIGURATION_ERROR: "Ağ sertifikası veya proxy yapılandırması reddedildi. Sertifika, proxy ve uç nokta ayarlarını kontrol edin.",
     PAYLOAD_TOO_LARGE: "İstek veya ek çok büyük. Tekrar göndermeden önce boyutunu küçültün.",
     HOST_UNAVAILABLE: "Yerel servis kullanılamıyor",
+    AGENT_UNAVAILABLE: "Yerel aracı çalışma zamanı kullanılamıyor veya beklenmedik şekilde sonlandı. Tanılama ayrıntılarını açın ya da uygulamayı yeniden başlatıp tekrar deneyin.",
     MODEL_NOT_CONFIGURED: "Bu model kurulu değil veya AI servisi onu sunmuyor.",
     TOOL_DENIED: "Bu eylem için izin reddedildi",
     PROVIDER_SECRET_MISSING: "Kullanmadan önce bu AI servisi için bir API anahtarı ekleyin.",

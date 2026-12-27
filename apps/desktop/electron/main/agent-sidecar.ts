@@ -75,6 +75,7 @@ export class AgentSidecar extends RuntimeAgentSidecar {
         },
       },
       onStderr: onStderr ?? fallbackStderrLogger,
+      redactDiagnostic: (text) => String(redactValue(text, { maxStringChars: 512 })),
     });
   }
 }

@@ -2940,6 +2940,7 @@ sklm: {
     NETWORK_CONFIGURATION_ERROR: "網路憑證或代理設定遭拒，請檢查憑證、代理和介面設定。",
     PAYLOAD_TOO_LARGE: "請求或附件過大，請縮小後重新傳送。",
     HOST_UNAVAILABLE: "本地服務不可用",
+    AGENT_UNAVAILABLE: "本機代理執行環境不可用或意外結束。請展開詳情查看診斷資訊，或重啟應用程式後重試。",
     MODEL_NOT_CONFIGURED: "該模型尚未配置，或當前 AI 服務不提供此模型。",
     TOOL_DENIED: "此操作的許可權已被拒絕",
     PROVIDER_SECRET_MISSING: "請先為此 AI 服務新增 API 金鑰。",

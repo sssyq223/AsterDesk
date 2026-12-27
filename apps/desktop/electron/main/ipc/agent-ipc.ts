@@ -393,7 +393,10 @@ export function registerAgentIpc({
           turnId: durableTurnId,
         });
       } catch (error) {
-        await finishTurn(req.sessionId, "error", (error as any)?.errorCode, {
+        const errorCode =
+          (error as { data?: { errorCode?: string }; errorCode?: string })?.data?.errorCode ??
+          (error as { errorCode?: string })?.errorCode;
+        await finishTurn(req.sessionId, "error", errorCode, {
           turnId: durableTurnId,
         });
         throw error;
@@ -408,7 +411,12 @@ export function registerAgentIpc({
     const sidecar = getSidecar();
     const continuation = continuationFor(req);
     if (!continuation && !activeTurns.has(req.sessionId)) sidecar?.continuations?.cancel(req.sessionId);
-    if (!sidecar) throw new Error("sidecar unavailable");
+    if (!sidecar) {
+      throw Object.assign(new Error("sidecar unavailable"), {
+        errorCode: ErrorCodes.AGENT_UNAVAILABLE,
+        data: { errorCode: ErrorCodes.AGENT_UNAVAILABLE, retriable: true },
+      });
+    }
     if (req.sessionId.startsWith("native-pi:")) {
       if (req.sessionMessageId || req.truncateFromMessageId || req.truncateBefore !== undefined || req.attachments?.length) {
         throw Object.assign(new Error("Native Pi continuation currently supports text prompts only"), {
@@ -805,7 +813,10 @@ export function registerAgentIpc({
         },
       );
     } catch (e) {
-      await finishTurn(req.sessionId, "error", (e as any)?.errorCode, {
+      const errorCode =
+        (e as { data?: { errorCode?: string }; errorCode?: string })?.data?.errorCode ??
+        (e as { errorCode?: string })?.errorCode;
+      await finishTurn(req.sessionId, "error", errorCode, {
         turnId: durableTurnId,
       });
       throw e;
@@ -872,7 +883,12 @@ export function registerAgentIpc({
   });
 
   handle(IPC.invoke.agentAbort, async (req: { sessionId: string; turnId?: string }) => {
-    if (!sidecar) throw new Error("sidecar unavailable");
+    if (!sidecar) {
+      throw Object.assign(new Error("sidecar unavailable"), {
+        errorCode: ErrorCodes.AGENT_UNAVAILABLE,
+        data: { errorCode: ErrorCodes.AGENT_UNAVAILABLE, retriable: true },
+      });
+    }
     // Fence probes and turn preparation before waiting behind a prompt. Once a
     // continuation has dispatched, abort must not wait for its acknowledgement.
     const live = activeTurns.get(req.sessionId);
@@ -941,7 +957,12 @@ export function registerAgentIpc({
   });
 
   handle(IPC.invoke.agentStop, async (req: AgentStopRequest) => {
-    if (!sidecar) throw new Error("sidecar unavailable");
+    if (!sidecar) {
+      throw Object.assign(new Error("sidecar unavailable"), {
+        errorCode: ErrorCodes.AGENT_UNAVAILABLE,
+        data: { errorCode: ErrorCodes.AGENT_UNAVAILABLE, retriable: true },
+      });
+    }
     sidecar.continuations?.cancel(req.sessionId);
     logger.app("session", "info", "prompt graceful stop requested", {
       sessionId: req.sessionId,
@@ -953,7 +974,12 @@ export function registerAgentIpc({
   });
 
   handle(IPC.invoke.agentRetryNow, async (req: { sessionId: string }) => {
-    if (!sidecar) throw new Error("sidecar unavailable");
+    if (!sidecar) {
+      throw Object.assign(new Error("sidecar unavailable"), {
+        errorCode: ErrorCodes.AGENT_UNAVAILABLE,
+        data: { errorCode: ErrorCodes.AGENT_UNAVAILABLE, retriable: true },
+      });
+    }
     return sidecar.call("agent.retryNow", req);
   });
 
@@ -1031,7 +1057,12 @@ export function registerAgentIpc({
   });
 
   handle(IPC.invoke.askToolResolve, async (resolution: AskToolResolution) => {
-    if (!sidecar) throw new Error("sidecar unavailable");
+    if (!sidecar) {
+      throw Object.assign(new Error("sidecar unavailable"), {
+        errorCode: ErrorCodes.AGENT_UNAVAILABLE,
+        data: { errorCode: ErrorCodes.AGENT_UNAVAILABLE, retriable: true },
+      });
+    }
     const sessionId = String(resolution?.sessionId ?? "").trim();
     const requestId = String(resolution?.requestId ?? "").trim();
     if (!sessionId || !requestId) throw new Error("asktool resolution identity required");

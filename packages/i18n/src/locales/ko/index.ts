@@ -2803,6 +2803,7 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
     NETWORK_CONFIGURATION_ERROR: "네트워크 인증서 또는 프록시 설정이 거부되었습니다. 인증서, 프록시 및 엔드포인트 설정을 확인하세요.",
     PAYLOAD_TOO_LARGE: "요청 또는 첨부 파일이 너무 큽니다. 크기를 줄인 후 다시 보내세요.",
     HOST_UNAVAILABLE: "로컬 서비스를 사용할 수 없습니다",
+    AGENT_UNAVAILABLE: "로컬 에이전트 런타임을 사용할 수 없거나 예기치 않게 종료되었습니다. 진단 세부 정보를 확인하거나 앱을 다시 시작한 후 시도하세요.",
     MODEL_NOT_CONFIGURED: "이 모델이 설정되지 않았거나 AI 프로바이더에서 제공하지 않습니다.",
     TOOL_DENIED: "이 작업에 대한 권한이 거부되었습니다",
     PROVIDER_SECRET_MISSING: "사용하기 전에 이 AI 프로바이더의 API 키를 추가하세요.",
