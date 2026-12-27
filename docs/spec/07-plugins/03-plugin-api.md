@@ -1030,10 +1030,16 @@ The additive `pi.browser.automation(input): Promise<unknown>` API accepts:
   +/-10000 pixels, not both zero). Coordinates are finite CSS pixels inside
   the current viewport; positive Y is down. Requires `pointer` or `syntheticPointer`.
   A left-button gesture is one operation, not separate down/up calls. The
-  activity cursor follows the gesture; only clicks pulse. Returns the gesture,
-  final x/y, `mode` (`foreground` or `native-background` with `trusted: true`,
-  or `synthetic-background` with `trusted: false`) and `dispatched: true`, not
-  proof of page outcome. On interruption,
+  activity cursor follows the gesture; only clicks pulse. Within an active
+  document, approach from the last visible cursor position using bounded eased
+  input frames (up to 12 frames, nominally 16ms apart), then press or scroll only
+  after arrival. No known on-screen position means immediate placement, not travel
+  from an off-screen default. Held drag moves retain their explicit pacing. Each
+  approach frame rechecks cancellation, navigation and input admission;
+  interruption never continues to the press or replays input. Returns the
+  gesture, final x/y, `mode` (`foreground` or `native-background` with
+  `trusted: true`, or `synthetic-background` with `trusted: false`) and
+  `dispatched: true`, not proof of page outcome. On interruption,
   the host attempts release off-page on the original attached document only.
   Document listeners may still observe a release or click outside the viewport.
 - `{ action: "hover", uid }`: hover the latest snapshot element using admitted

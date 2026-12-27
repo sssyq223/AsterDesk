@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Browser coordinate gestures now travel smoothly from the previous visible
+  cursor position before clicking or scrolling, with input and cursor movement
+  paced together. Interrupted travel stops before pressing; held drags retain
+  their existing timing.
+
 - On a paired LAN phone, open the same chat on desktop with Tab Prediction
   enabled. Tap a suggestion or press Tab to fill the draft. Use Settings →
   Appearance to choose Aurora, Winter Glass or follow the desktop theme.

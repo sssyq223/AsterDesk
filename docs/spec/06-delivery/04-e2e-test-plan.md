@@ -646,6 +646,14 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   revoked targets, inter-session isolation, bring-to-front rejection, and no raw
   input fallback. Check nested smooth scrolling consumes only the inner target.
   Neither fixture drives a full Desktop conversation with a live provider.
+- Pointer travel regression: the automation fixture samples animation frames on
+  both native pages and an offscreen-rendered embedded webview. Move to a known
+  point, then click a distant point without an explicit intermediate move. Assert
+  visible intermediate cursor coordinates and that mousedown observes the cursor
+  at its destination. Keep synthetic input untrusted and the host draft focused.
+  `browser-pointer-travel.test.mjs` uses a controlled frame clock to check exact
+  endpoints, short/unknown origins, cancellation between frames and no replay
+  after input failure.
 
 ### E2E-EXEC-read-orchestration: bounded parallel reads through exec
 

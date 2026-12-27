@@ -2,6 +2,7 @@ import type { WebContents } from "electron";
 import { BrowserAutomationController, parseBrowserAutomation, browserError } from "./browser-automation";
 import { currentAgentCursor, onAgentCursorChanged } from "./agent-accent";
 import { AGENT_CURSOR, AGENT_CURSOR_PATH } from "./agent-cursor";
+import { travelBrowserPointer } from "./browser-pointer-travel";
 
 /** Chrome DevTools Protocol revision attached to the work-panel guest. */
 export const BROWSER_CDP_PROTOCOL = "1.3";
@@ -643,9 +644,28 @@ export class BrowserCdp {
         });
         if (type === "mouseReleased") pressed = false;
       };
-      await dispatch("mouseMoved", 0);
+      const target = { x, y };
+      // Read this document's marker rather than retaining coordinates across navigation.
+      const position = this.activeGuest === wc ? await wc.debugger.sendCommand("Runtime.evaluate", {
+        expression: `(() => {
+          const cursor = document.getElementById("__asterdesk_ai_pointer");
+          if (!cursor) return null;
+          return { x: parseFloat(cursor.style.left), y: parseFloat(cursor.style.top) };
+        })()`, returnByValue: true,
+      }) as { result?: { value?: { x: number; y: number } } } : undefined;
       available();
-      await this.movePointer(wc, x, y, input.gesture === "click" ? "press" : "move");
+      const origin = position?.result?.value;
+      const from = origin && Number.isFinite(origin.x) && Number.isFinite(origin.y)
+        && origin.x >= 0 && origin.y >= 0 && inside(origin.x, origin.y) ? origin : undefined;
+      await travelBrowserPointer(from, target, available, async point => {
+        x = point.x;
+        y = point.y;
+        await dispatch("mouseMoved", 0);
+        available();
+        await this.movePointer(wc, x, y, "move");
+      });
+      if (input.gesture === "click") await this.movePointer(wc, x, y, "press");
+      available();
       if (input.gesture === "scroll") {
         await dispatch("mouseWheel", 0, { deltaX: input.deltaX, deltaY: input.deltaY });
       } else if (input.gesture === "click" || input.gesture === "drag") {

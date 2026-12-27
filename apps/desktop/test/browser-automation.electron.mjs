@@ -24,6 +24,26 @@ const html='<!doctype html><meta name="viewport" content="width=device-width,ini
 function log(name){checks.push(name);console.log('PASS',name);}
 async function page(){const w=new BrowserWindow({show:false,width:1000,height:760,webPreferences:{sandbox:true,contextIsolation:true,backgroundThrottling:false}});windows.push(w);w.setMenu(null);await w.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));return w.webContents;}
 async function uid(cdp,wc,label){const s=await cdp.snapshot(wc);const entry=[...s.labels].find(([,name])=>name.includes('"'+label+'"'));assert.ok(entry,label+' snapshot missing');return entry[0];}
+async function pointerTravel(cdp,wc) {
+ await cdp.automation(wc,{action:'mouse',gesture:'move',x:200,y:200});
+ await wc.executeJavaScript("window.__travelSamples=[];window.__travelPress=null;window.__sampling=true;const sample=()=>{const c=document.getElementById('__asterdesk_ai_pointer');if(c)__travelSamples.push([parseFloat(c.style.left),parseFloat(c.style.top)]);if(__sampling)requestAnimationFrame(sample);};requestAnimationFrame(sample);addEventListener('mousedown',()=>{const c=document.getElementById('__asterdesk_ai_pointer');__travelPress=[parseFloat(c.style.left),parseFloat(c.style.top)];},{once:true});");
+ await cdp.automation(wc,{action:'mouse',gesture:'click',x:400,y:300});
+ const seen=await wc.executeJavaScript('(__sampling=false,{samples:__travelSamples,press:__travelPress})');
+ assert.ok(seen.samples.some(([x,y])=>x>200&&x<400&&y>200&&y<300),'pointer must paint intermediate positions before clicking: '+JSON.stringify(seen));
+ assert.deepEqual(seen.press,[400,300],'press must follow cursor arrival');
+ // Stop from a real renderer move event, before the destination press.
+ let stopped=false;
+ const stopOnMove=(_event,method,params)=>{if(method==='Runtime.consoleAPICalled'&&params.args?.[0]?.value==='__stop_pointer_travel__')stopped=true;};
+ wc.debugger.on('message',stopOnMove);
+ await wc.executeJavaScript("window.__earlyPress=()=>{__travelPress=true;};window.__travelPress=null;addEventListener('mousedown',__earlyPress);addEventListener('mousemove',()=>console.log('__stop_pointer_travel__'),{once:true});");
+ try {
+   await assert.rejects(cdp.automation(wc,{action:'mouse',gesture:'click',x:500,y:400},()=>{if(stopped)throw Error('Stop pointer travel');}),/Stop pointer travel/);
+   assert.equal(await wc.executeJavaScript('__travelPress'),null,'cancelled travel must not press');
+ } finally {
+   wc.debugger.removeListener('message',stopOnMove);
+   await wc.executeJavaScript("removeEventListener('mousedown',__earlyPress)");
+ }
+}
 (async()=>{try{
  await app.whenReady();
  const a=await page(),b=await page();
@@ -40,6 +60,8 @@ async function uid(cdp,wc,label){const s=await cdp.snapshot(wc);const entry=[...
  assert.equal(await a.executeJavaScript('!!document.getElementById("__asterdesk_ai_pointer")'),true);
  await presence.run(cursorContext,async()=>{presence.touch(a.id,active=>cdp.setAgentActive(a,active));await cdp.automation(a,{action:'mouse',gesture:'move',x:55,y:55});});
  assert.equal(await a.executeJavaScript('!!document.getElementById("__asterdesk_ai_pointer")'),true);
+ await pointerTravel(cdp,a);
+ log('native coordinate clicks paint travel frames before pressing at destination');
  presence.clear('A','cursor');
  await cdp.automation(a,{action:'wait',selector:'#__asterdesk_ai_pointer',state:'hidden'});
  assert.equal(cdp.isAttached(a),true);
@@ -116,11 +138,12 @@ async function uid(cdp,wc,label){const s=await cdp.snapshot(wc);const entry=[...
  const afterDetach=await a.executeJavaScript('({width:innerWidth,height:innerHeight,touch:navigator.maxTouchPoints})');
  assert.equal(afterDetach.width,base.width);assert.equal(afterDetach.height,base.height);assert.equal(afterDetach.touch,base.touch);
  log('detaching resets device emulation');
- const host=new BrowserWindow({show:false,width:1000,height:760,webPreferences:{sandbox:true,contextIsolation:true,webviewTag:true,backgroundThrottling:false}});
+ const host=new BrowserWindow({show:false,width:1000,height:760,webPreferences:{sandbox:true,contextIsolation:true,webviewTag:true,backgroundThrottling:false,offscreen:true}});
  windows.push(host);host.setMenu(null);
  const attached=new Promise(resolve=>host.webContents.once('did-attach-webview',(_event,guest)=>resolve(guest)));
  await host.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent('<input id="composer" value="unsent draft"><webview style="width:800px;height:600px" src="about:blank"></webview>'));
  const guest=await attached;await guest.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));
+ guest.setBackgroundThrottling(false);
  await host.webContents.executeJavaScript('document.querySelector("#composer").focus()');
  const dom=new BrowserCdp(undefined,()=>false,()=>false,()=>true);
  const domField=await uid(dom,guest,'Field');await dom.fill(guest,domField,'background value');
@@ -147,7 +170,11 @@ async function uid(cdp,wc,label){const s=await cdp.snapshot(wc);const entry=[...
  assert.equal(await guest.executeJavaScript('hits'),2);
  assert.deepEqual(await guest.executeJavaScript('(()=>{const c=document.getElementById("__asterdesk_ai_pointer");return {left:c.style.left,top:c.style.top}})()'),{left:'75px',top:'60px'});
  const clickEvents=await guest.executeJavaScript('__synth.splice(0)');
- assert.deepEqual(clickEvents.map(e=>e[0]),['mousemove','mousedown','mouseup','click']);
+ assert.deepEqual(clickEvents.filter(e=>e[0]!=='mousemove').map(e=>e[0]),['mousedown','mouseup','click']);
+ assert.equal(clickEvents.filter(e=>e[0]==='mousemove').at(-1)[2],75);
+ await pointerTravel(domMouse,guest);
+ await guest.executeJavaScript('__synth.length=0');
+ log('background webview clicks paint travel without stealing host focus');
  assert.ok(clickEvents.every(e=>e[1]===false));
  assert.deepEqual(clickEvents.at(-1).slice(2,4),[75,60]);
  await domMouse.automation(guest,{action:'mouse',gesture:'drag',x:10,y:10,toX:90,toY:10,steps:3});
