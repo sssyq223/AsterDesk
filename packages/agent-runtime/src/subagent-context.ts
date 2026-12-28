@@ -1,4 +1,4 @@
-import { replaceHistory } from "./agent-transcript.js";
+import { replaceHistory, restoreAgentContext } from "./agent-transcript.js";
 import { convertToLlm } from "./pi-runtime-messages.js";
 import { type Agent, type AgentContext, type AgentMessage, type PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
 import { type MessageEntry } from "./pi-runtime-types.js";
@@ -98,8 +98,8 @@ export class SubagentContext {
     const reduced = reduceRequestContext(messages, { pressureTokens: budget.tokens, hardLimit: budget.hardLimit,
       preserveToolResultText: this.options.preserveToolResultText });
     this.lineage = cloneSnapshot({ source: this.project(messages), sent: this.project(reduced.messages) });
-    replaceHistory(this.options.agent.state, reduced.messages);
-    return { messages: this.options.agent.state.messages.slice(), tools: this.options.agent.state.tools };
+    const { state } = this.options.agent;
+    return restoreAgentContext(state, reduced.messages, state.tools);
   }
 
   record(message: AgentMessage, id: string): void {

@@ -19254,6 +19254,11 @@ instruction once. After recovery, verify the original project section is
 still addressable by name. Repeat with a section update and tool change
 during continuation, and confirm both survive cleanup.
 
+Use the loopback provider in `subagent-fallback.test.ts`. Revoke the child
+tool while the primary request is in flight and fail that model. Confirm
+the secondary request omits the tool and completes. Check that prepared
+turns do not share the child registry array across fallback.
+
 Retry a partial 429 response under a named project instruction. Check that
 the retry keeps the section and reuses the assistant bubble. Restore history
 with a conflicting system prompt and a revoked tool. Update the live section

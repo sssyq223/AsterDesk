@@ -678,6 +678,11 @@ Remove the retried assistant response from model input only. Cleanup must
 preserve subsequent project instruction updates, tool changes and completed
 messages. A newer system prompt takes precedence over the previous baseline.
 
+Child agents use the same Pi turn projection as the main agent with their
+own executable tools. Each rebuilt turn receives separate message and tool
+arrays. Tool objects retain their execution bindings. A fallback request
+must not advertise a tool revoked before the child context is rebuilt.
+
 Provider retries and history replacement replay named system sections from
 the live Pi transcript, including section updates and removals. Ignore system
 messages in the replacement history and rebuild declarations from currently
