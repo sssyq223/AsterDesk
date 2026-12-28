@@ -17,9 +17,9 @@
   completes, fails, or is explicitly stopped.
 
 - Browser coordinate gestures now travel smoothly from the previous visible
-  cursor position before clicking or scrolling, with input and cursor movement
-  paced together. Interrupted travel stops before pressing; held drags retain
-  their existing timing.
+  position before clicking or scrolling. Distance-based timing keeps input
+  and cursor movement together and skips missed frames to reduce delays.
+  Interrupted travel stops before pressing. Held drags retain their timing.
 
 - Plugins can declare versioned session experts for separate approval. The
   host preserves each binding and private state across restarts and forks.

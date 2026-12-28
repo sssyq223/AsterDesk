@@ -1032,9 +1032,12 @@ The additive `pi.browser.automation(input): Promise<unknown>` API accepts:
   A left-button gesture is one operation, not separate down/up calls. The
   activity cursor follows the gesture; only clicks pulse. Within an active
   document, approach from the last visible cursor position using bounded eased
-  input frames (up to 12 frames, nominally 16ms apart), then press or scroll only
-  after arrival. No known on-screen position means immediate placement, not travel
-  from an off-screen default. Held drag moves retain their explicit pacing. Each
+  input frames over a distance-based 36–96 ms timeline (up to eight steps).
+  Skip missed intermediate frames when dispatch or timers run late. Always
+  reach the exact endpoint before pressing or scrolling. Unknown origins and
+  moves of at most 8 CSS pixels use immediate placement. Allow one nominal
+  frame for visible feedback after non-drag gestures. Held drag moves retain
+  their explicit pacing. Each
   approach frame rechecks cancellation, navigation and input admission;
   interruption never continues to the press or replays input. Returns the
   gesture, final x/y, `mode` (`foreground` or `native-background` with

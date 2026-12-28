@@ -674,8 +674,11 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   visible intermediate cursor coordinates and that mousedown observes the cursor
   at its destination. Keep synthetic input untrusted and the host draft focused.
   `browser-pointer-travel.test.mjs` uses a controlled frame clock to check exact
-  endpoints, short/unknown origins, cancellation between frames and no replay
-  after input failure.
+  endpoints, distance-based timing, missed frames, short/unknown origins,
+  cancellation between frames and no replay after input failure. Under a
+  delayed clock, assert that expired steps are skipped and the destination
+  is dispatched once. Use the same local page and visibility for comparative
+  timings, and sample painted positions separately from elapsed time.
 
 ### E2E-EXEC-read-orchestration: bounded parallel reads through exec
 

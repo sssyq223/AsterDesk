@@ -690,8 +690,8 @@ export class BrowserCdp {
         }
         await dispatch("mouseReleased", 0, synthetic && input.gesture === "click" ? { click: 1 } : {});
       }
-      // Short activities otherwise remove the marker before Chromium paints it.
-      if (this.activeGuest === wc && input.gesture !== "drag") await new Promise(resolve => setTimeout(resolve, 120));
+      // Give Chromium one nominal frame to paint before a short activity removes the marker.
+      if (this.activeGuest === wc && input.gesture !== "drag") await new Promise(resolve => setTimeout(resolve, 16));
       return { gesture: input.gesture, x, y, dispatched: true, mode, trusted: !synthetic };
     } finally {
       try {
