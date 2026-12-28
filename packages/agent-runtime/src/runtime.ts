@@ -3,7 +3,7 @@ import { ExpertDelegates, type ExpertGrant } from "./expert-delegates.js";
 import { taskToolSpec } from "./task-tool.js";
 import { SubagentScheduler } from "./subagent-scheduler.js";
 import { createTaskSendTool } from "./task-send.js";
-import { beginRecovery, missingFinishReceipt, providerRetryHistory, replaceHistory, replacePrompt, replaceTools, restoreAgentContext } from "./agent-transcript.js";
+import { beginRecovery, lastConversationIndex, missingFinishReceipt, providerRetryHistory, replaceHistory, replacePrompt, replaceTools, restoreAgentContext } from "./agent-transcript.js";
 import { pluginModelContext } from "./plugin-model-context.js";
 import { AssistantHistory } from "./assistant-history.js";
 import { AssistantToolBudget } from "./assistant-tool-budget.js";
@@ -8391,8 +8391,9 @@ export class DesktopAgentRuntime {
             // notifies listeners; the identity check keeps this from touching
             // anything else should that order ever change.
             const messages = this.agent.state.messages;
-            if (messages.at(-1) === event.message) {
-              replaceHistory(this.agent.state, messages.slice(0, -1));
+            const last = lastConversationIndex(messages);
+            if (messages[last] === event.message) {
+              replaceHistory(this.agent.state, messages.slice(0, last));
             }
           } else if (!failed && !aborted && !emptyResponse && !respondedWithoutReceipt) {
             this.appendLiveEntry(assistantId, event.message);
@@ -8789,9 +8790,10 @@ export class DesktopAgentRuntime {
       if (this.disposed) throw new Error("runtime disposed");
       const nextTurnId = durableTurnId.trim();
       if (!nextTurnId) throw new Error("continuation turn id required");
-      const messages = [...this.agent.state.messages];
-      while (messages.at(-1)?.role === "assistant") messages.pop();
-      replaceHistory(this.agent.state, messages);
+      const messages = this.agent.state.messages;
+      let last = lastConversationIndex(messages);
+      while (messages[last]?.role === "assistant") last = lastConversationIndex(messages, last);
+      replaceHistory(this.agent.state, messages.slice(0, last + 1));
       this.hostTurnId = nextTurnId;
       this.turnId = nextTurnId;
       this.acceptingSteering = true;

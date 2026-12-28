@@ -20,13 +20,19 @@ export function missingFinishReceipt(message: AgentMessage): boolean {
     !["stop", "toolUse", "length", "error", "aborted"].includes(message.stopReason);
 }
 
+/** Pi system updates change instructions without advancing the conversation. */
+export function lastConversationIndex(messages: readonly AgentMessage[], end = messages.length): number {
+  let index = end - 1;
+  while (messages[index]?.role === "system") index--;
+  return index;
+}
+
 /** Pi can append system updates after a failed response. Never cross a later turn. */
 export function providerRetryHistory(
   messages: readonly AgentMessage[],
   policy: "explicit-error" | "allow-truncated" = "explicit-error",
 ): AgentMessage[] | undefined {
-  let index = messages.length - 1;
-  while (messages[index]?.role === "system") index--;
+  const index = lastConversationIndex(messages);
   const failed = messages[index];
   if (failed?.role !== "assistant") return undefined;
   if (failed.stopReason !== "error" && !(policy === "allow-truncated" && missingFinishReceipt(failed))) {

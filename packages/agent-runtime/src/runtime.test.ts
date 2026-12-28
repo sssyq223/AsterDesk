@@ -4299,7 +4299,9 @@ describe("DesktopAgentRuntime session collaboration provenance", () => {
     const silent = assistantMessage({ content });
     const respond = async () => {
       // pi appends the reply to its transcript before notifying listeners.
-      agent.state.messages = [...agent.state.messages, silent];
+      agent.state.messages = [...agent.state.messages, silent,
+        { role: "system", content: "", sections: { project: "live" }, timestamp: 4 },
+      ];
       await handle({ type: "agent_start" });
       await handle({ type: "message_start", message: silent });
       await handle({ type: "message_end", message: silent });
@@ -12988,6 +12990,31 @@ describe("Bash steering wait integration", () => {
   });
 });
 
+
+it("manually resumes through trailing Pi instructions without replaying the failed reply", async () => {
+  const runtime = createRuntime();
+  const { agent } = runtime as unknown as { agent: Agent };
+  const requests: string[][] = [];
+  agent.state.messages = [
+    { role: "user", content: "continue here", timestamp: 1 },
+    assistantMessage({ content: [], stopReason: "error" }) as AssistantMessage,
+    { role: "system", content: "", sections: { project: "live" }, timestamp: 3 },
+  ];
+  agent.streamFunction = (_model, context) => {
+    requests.push(context.messages.filter(message => message.role !== "system").map(message => message.role));
+    const stream = createAssistantMessageEventStream();
+    const message = assistantMessage({ content: [{ type: "text", text: "Recovered." }] }) as AssistantMessage;
+    queueMicrotask(() => stream.push({ type: "done", reason: "stop", message }));
+    return stream;
+  };
+  try {
+    await runtime.continueFailedTurn("manual-retry");
+    expect(requests).toEqual([["user"]]);
+    expect(agent.state.systemPrompt).toContain("live");
+  } finally {
+    await runtime.dispose();
+  }
+});
 
 describe("steering consumption through the real agent loop", () => {
   it("retains accepted input without continuing when Pi has cleared its queue", async () => {

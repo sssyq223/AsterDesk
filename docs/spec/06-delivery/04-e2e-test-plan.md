@@ -19259,6 +19259,11 @@ tool while the primary request is in flight and fail that model. Confirm
 the secondary request omits the tool and completes. Check that prepared
 turns do not share the child registry array across fallback.
 
+Manually continue a failed reply followed by a Pi section update. Verify
+the request contains the original user message once and the live section
+survives. Append a system update after an accepted silent completion notice
+and confirm no empty assistant frame reaches the next human turn.
+
 Append a Pi section update after a failed response. Check the main 429
 retry uses the updated instruction. For child 429 and 503 failures, exhaust
 the retry budget and verify fallback retains the update. A later user

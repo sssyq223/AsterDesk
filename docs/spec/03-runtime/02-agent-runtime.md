@@ -683,6 +683,11 @@ own executable tools. Each rebuilt turn receives separate message and tool
 arrays. Tool objects retain their execution bindings. A fallback request
 must not advertise a tool revoked before the child context is rebuilt.
 
+Manual continuation locates the conversation tail independently of Pi
+system updates. Remove trailing assistant frames from request history
+only, stopping at user input or a tool result. Accepted silent notices
+remove only the matching final response. Both retain live instructions.
+
 Provider retries and child model fallback remove only the last non-system
 message when it is an assistant error. Main-agent retries also accept a
 truncated response without a finish receipt or usage. Preserve trailing Pi system

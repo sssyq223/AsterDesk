@@ -22,6 +22,9 @@ Main and child agents use `restoreAgentContext` for rebuilt turns. Pass
 the owning agent's tools so each turn receives a separate array without
 changing tool implementations or permission checks.
 
+Use `lastConversationIndex` to locate the response before trailing Pi
+system updates. Replay instructions from live state when replacing history.
+
 Use `providerRetryHistory` for main and child provider retries and child
 fallback. It preserves Pi system updates after a failed assistant response
 without rewinding across newer conversation messages.
