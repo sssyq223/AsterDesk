@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "local.glass-themes",
   "name": "Glass Themes",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "两套玻璃质感主题：彩虹极光（浅色极光背景）与 Winter Glass（暗色雪夜玻璃）。",
   "author": "AsterDesk",
   "main": "main.js",
@@ -28,7 +28,19 @@
         "id": "winter-night",
         "label": "Winter Glass",
         "path": "themes/winter-night.css",
-        "base": "dark"
+        "base": "dark",
+        "assets": [
+          "assets/drift-flakes.svg",
+          "assets/frost-bottom-left.svg",
+          "assets/frost-top-right.svg",
+          "assets/santa-hat.svg",
+          "assets/snow-far.svg",
+          "assets/snow-middle.svg",
+          "assets/snow-near.svg",
+          "assets/snowbank.svg",
+          "assets/string-lights.svg",
+          "assets/village.svg"
+        ]
       }
     ]
   },

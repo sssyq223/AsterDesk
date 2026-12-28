@@ -22,6 +22,7 @@ required.
 | `manifest.json` | Declares both themes (`aurora`, `winter-night`), pure `contributes.themes` |
 | `themes/aurora.css` | Aurora Scenic stylesheet |
 | `themes/winter-night.css` | Winter Glass stylesheet |
+| `assets/*.svg` | Artwork for `winter-night`, declared in `contributes.themes[].assets` |
 | `main.js` | Empty lifecycle module |
 | `theme.test.mjs` | Manifest, sanitizer, scope, and browser checks |
 
@@ -44,7 +45,7 @@ required.
 
 ## Winter Glass (`winter-night`)
 
-A data-only winter-night theme for AsterDesk: layered dark glass composer, dense irregular three-depth CSS snowfall with different sizes, opacities, speeds and lateral gusts, six-point snowflake crystals, and an irregular snow drift across the composer's top edge with powder flakes settling into it. The composer uses the same glass recipe as the HTML prototype: a translucent tinted pane, 20px backdrop blur with 125% saturation, diagonal sheen, static corner frost, inset top/bottom light, and a brighter border on focus. The docked dock plate is made transparent and the transcript reserves its band, so the snowfield stays visible and blurred behind the composer. The ridge grows upward from 9px to 18px with the fraction of context in use, not elapsed time. Reduced motion stops the falling flakes without hiding the current level.
+A data-only winter-night theme for AsterDesk: layered dark glass composer, dense irregular three-depth CSS snowfall with different sizes, opacities, speeds and lateral gusts, six-point snowflake crystals, and an irregular snow drift across the composer's top edge with powder flakes settling into it. Every piece of artwork (snow fields, frost corners, snowbank, drifting flakes, Santa hat, string lights, village scene) lives as an SVG under `assets/` and is listed in the `winter-night` theme's `assets` array; the sheet references each one as `url("assets/<name>.svg")`, which the host resolves to a `plugin-asset://local.glass-themes/assets/<name>.svg` URL at load time. Keeping the drawings out of the sheet is what lets the theme stay small and lets the host sanitizer pass without `data:` payloads. The composer is clear glass, not frosted: a neutral 26% dark tint (rgb(20 20 22)) with only a 1px blur and 130% saturation, so the snowfield stays legible through the pane. A 7% white sheen runs down the diagonal, static corner frost stays at the two corners, and a bottom-centre specular pool (`radial-gradient(ellipse 58% 34% at 50% 100%, white/22%)`) lifts the lower edge like liquid glass. The pane is edged by a 1px white/30% rim with inset 1px white/22% top light, a 1px white/8% inner ring, a white/16% bottom line and a short white/26% bottom bloom, brightening on focus. Every tint and glow is neutral grey; earlier ice-blue values were removed because they read as a blue cast over the snow. Anything above a few pixels of blur turns the pane into frosted plastic and hides the snow behind it. The docked dock plate is made transparent and the transcript reserves its band, so the snowfield stays visible and blurred behind the composer. The ridge grows upward from 9px to 18px with the fraction of context in use, not elapsed time. Reduced motion stops the falling flakes without hiding the current level.
 
 ### Decor
 

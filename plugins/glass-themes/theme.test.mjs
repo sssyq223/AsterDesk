@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+﻿import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -6,12 +6,22 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { sanitizeThemeCss } from '../../packages/plugin-sdk/dist/theme-css.js';
+import { sanitizeThemeCss, normalizeThemeAssetPath, themeAssetUrl } from '../../packages/plugin-sdk/dist/theme-css.js';
 import { check } from '../../packages/plugin-devkit/dist/check.js';
 const dir = new URL('./', import.meta.url);
 const css = await readFile(new URL('themes/winter-night.css', dir), 'utf8');
-const decodedImages = [...css.matchAll(/url\("data:image\/svg\+xml,([^"]+)"\)/g)]
-  .map((match) => decodeURIComponent(match[1]));
+const manifest = JSON.parse(await readFile(new URL('manifest.json', dir), 'utf8'));
+const winter = manifest.contributes.themes.find((theme) => theme.id === 'winter-night');
+const declaredAssets = winter?.assets ?? [];
+// Artwork ships as separate SVG files under assets/ and is declared in the
+// manifest, so the sheet carries paths instead of inline image bytes. The
+// host rewrites each declared reference to its plugin-asset:// URL.
+const artwork = await Promise.all(declaredAssets.map((asset) => readFile(new URL(asset, dir), 'utf8')));
+const resolveAsset = (target) => {
+  const normalized = normalizeThemeAssetPath(target);
+  return normalized && declaredAssets.includes(normalized) ? themeAssetUrl(manifest.id, normalized) : null;
+};
+const sheet = sanitizeThemeCss(css, undefined, resolveAsset);
 
 test('host installer accepts the theme directory and minimum permission', async () => {
   const { fileURLToPath } = await import('node:url');
@@ -19,9 +29,16 @@ test('host installer accepts the theme directory and minimum permission', async 
   assert.equal(result.ok, true, JSON.stringify(result.errors));
   assert.deepEqual(result.manifest.permissions, ['ui.theme']);
 });
-test('actual theme CSS passes the host sanitizer, including inline snowdrift and flakes', () => {
-  const result = sanitizeThemeCss(css);
-  assert.equal(result.ok, true, result.error);
+test('theme CSS keeps artwork out of the sheet and passes the host sanitizer', () => {
+  assert.ok(!css.includes('data:image'), 'no inline image bytes in the theme sheet');
+  assert.equal(sanitizeThemeCss(css).ok, false, 'undeclared relative assets must be refused');
+  assert.equal(sheet.ok, true, sheet.error);
+  const targets = [...css.matchAll(/url\("([^"]+)"\)/g)].map((match) => match[1]);
+  assert.ok(targets.length > 0);
+  for (const target of targets) assert.ok(declaredAssets.includes(target), `undeclared asset ${target}`);
+  for (const asset of declaredAssets) assert.ok(existsSync(new URL(asset, dir)), `missing asset ${asset}`);
+  assert.ok(sheet.css.includes('url("plugin-asset://local.glass-themes/assets/village.svg")'));
+  assert.equal(resolveAsset('assets/undeclared.svg'), null);
 });
 test('decorative selectors are scoped, pointer-transparent, and motion-aware', () => {
   const scope = ':root[data-plugin-theme="plugin:local.glass-themes:winter-night"]';
@@ -35,7 +52,7 @@ test('decorative selectors are scoped, pointer-transparent, and motion-aware', (
 test('snow uses dense irregular depth fields with independently paced foreground', () => {
   assert.ok(css.includes('winter-glass-snow-depth 64s linear infinite'));
   assert.ok(css.includes('winter-glass-snow-near 14s linear infinite'));
-  const fields = decodedImages.filter((svg) => svg.includes('data-snow-layer'));
+  const fields = artwork.filter((svg) => svg.includes('data-snow-layer'));
   assert.equal(fields.length, 3);
   assert.deepEqual(fields.map((svg) => (svg.match(/<circle /g) || []).length), [160, 90, 18]);
   assert.ok(fields[2].includes('data-crystal'));
@@ -44,25 +61,30 @@ test('snow uses dense irregular depth fields with independently paced foreground
 test('composer glass mirrors the prototype and exposes the snowfield behind it', () => {
   assert.ok(css.includes('.app-shell .chat-surface .composer-dock-docked'));
   assert.ok(css.includes('background: transparent;'));
-  assert.ok(css.includes('backdrop-filter: blur(20px) saturate(125%)'));
-  assert.ok(css.includes('-webkit-backdrop-filter: blur(20px) saturate(125%)'));
-  assert.ok(css.includes('rgb(20 20 22 / 24%)'));
-  assert.ok(css.includes('inset 0 1px rgb(255 255 255 / 6.7%)'));
-  assert.ok(css.includes('inset 0 -1px rgb(190 223 255 / 2%)'));
-  assert.ok(css.includes('border-color: rgb(197 227 255 / 33%)'));
-  const frost = decodedImages.filter((svg) => svg.includes('data-frost'));
+  assert.ok(css.includes('backdrop-filter: blur(1px) saturate(130%)'));
+  assert.ok(css.includes('-webkit-backdrop-filter: blur(1px) saturate(130%)'));
+  assert.ok(css.includes('rgb(20 20 22 / 26%)'));
+  assert.ok(css.includes('rgb(255 255 255 / 7%) 0%'));
+  assert.ok(css.includes('inset 0 1px rgb(255 255 255 / 22%)'));
+  assert.ok(css.includes('inset 0 0 0 1px rgb(255 255 255 / 8%)'));
+  assert.ok(css.includes('inset 0 -1px rgb(255 255 255 / 16%)'));
+  assert.ok(css.includes('inset 0 -14px 22px -12px rgb(255 255 255 / 26%)'));
+  assert.ok(css.includes('radial-gradient(ellipse 58% 34% at 50% 100%, rgb(255 255 255 / 22%) 0%, rgb(255 255 255 / 8%) 34%, rgb(255 255 255 / 0%) 72%)'));
+  assert.ok(css.includes('border: 1px solid rgb(255 255 255 / 30%)'));
+  assert.ok(css.includes('border-color: rgb(232 236 242 / 38%)'));
+  const frost = artwork.filter((svg) => svg.includes('data-frost'));
   assert.equal(frost.length, 2);
-  assert.ok(frost[0].includes('data-frost="top-right"'));
-  assert.ok(frost[0].includes('<radialGradient id="tr"'));
-  assert.ok(frost[0].includes('fill="url(#tr)"'));
-  assert.ok(frost[1].includes('data-frost="bottom-left"'));
-  assert.ok(frost[1].includes('<radialGradient id="bl"'));
-  assert.ok(frost[1].includes('fill="url(#bl)"'));
+  const topRight = frost.find((svg) => svg.includes('data-frost="top-right"'));
+  const bottomLeft = frost.find((svg) => svg.includes('data-frost="bottom-left"'));
+  assert.ok(topRight.includes('<radialGradient id="tr"'));
+  assert.ok(topRight.includes('fill="url(#tr)"'));
+  assert.ok(bottomLeft.includes('<radialGradient id="bl"'));
+  assert.ok(bottomLeft.includes('fill="url(#bl)"'));
 });
 test('composer snow ridge follows the irregular drift profile and accumulates', () => {
   const scope = ':root[data-plugin-theme="plugin:local.glass-themes:winter-night"]';
   assert.ok(!css.includes('clip-path: polygon'));
-  const snowbank = decodedImages.find((svg) => svg.includes('viewBox="0 0 600 48"'));
+  const snowbank = artwork.find((svg) => svg.includes('viewBox="0 0 600 48"'));
   assert.ok(snowbank, 'snow ridge artwork missing');
   assert.ok(snowbank.includes('preserveAspectRatio="none"'));
   // White crest fading into the reference's pale-blue underside, not a flat gray bank.
@@ -70,7 +92,7 @@ test('composer snow ridge follows the irregular drift profile and accumulates', 
   assert.ok(snowbank.includes('stop-color="#cee0f6"'));
   // Multi-frequency ridge: many crest segments, not the old two-hump curve.
   assert.ok((snowbank.match(/ L\d+ /g) || []).length > 120);
-  assert.ok(css.includes('background: url("data:image/svg+xml,'));
+  assert.ok(css.includes('background: url("assets/snowbank.svg")'));
   assert.ok(css.includes('drop-shadow(0 2px 2px rgb(8 16 25 / 38%))'));
   // The drift rests on the composer's top border, not 3px inside the frame.
   const start = css.indexOf(`${scope} .composer-shell::before {`);
@@ -96,7 +118,7 @@ test('context changes resize only the snow crest and unknown usage restores the 
 }, async () => {
   const temp = await mkdtemp(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), 'winter-usage-'));
   try {
-    const sheet = sanitizeThemeCss(css);
+    const sheet = sanitizeThemeCss(css, undefined, resolveAsset);
     assert.equal(sheet.ok, true);
     const page = join(temp, 'fixture.html');
     await writeFile(page, `<!doctype html><html data-plugin-theme="plugin:local.glass-themes:winter-night">
@@ -147,7 +169,7 @@ test('winter decor dresses the real host chrome without breaking fixed menus', (
   assert.ok(hat.includes('transform: rotate(-9deg);'));
   assert.ok(hat.includes('center / contain no-repeat'));
   assert.ok(!hat.includes('border-radius: 50%;'));
-  const hatArt = decodedImages.find((svg) => /viewBox=['"]0 0 70 49['"]/.test(svg));
+  const hatArt = artwork.find((svg) => /viewBox=['"]0 0 70 49['"]/.test(svg));
   assert.ok(hatArt, 'santa hat artwork missing');
   assert.ok(hatArt.includes('#b52132') && hatArt.includes('#ea4b40') && hatArt.includes('#fffaf1'));
   assert.ok(hatArt.includes("cx='12'") || hatArt.includes('cx="12"'), 'white pom-pom missing');
@@ -165,7 +187,7 @@ test('winter decor dresses the real host chrome without breaking fixed menus', (
   assert.ok(garlandRule.includes('pointer-events: none;'));
   assert.ok(garlandRule.includes('height: 37px;'));
   assert.ok(garlandRule.includes('center top / 256px auto repeat-x'));
-  const garland = decodedImages.find((svg) => /viewBox=['"]0 0 256 40['"]/.test(svg));
+  const garland = artwork.find((svg) => /viewBox=['"]0 0 256 40['"]/.test(svg));
   assert.ok(garland, 'garland artwork missing');
   assert.ok(garland.includes("id='glow'") && garland.includes("id='light'"));
   assert.ok(garland.includes('#ffde77') && garland.includes('#ffdb83'));
@@ -196,14 +218,14 @@ test('winter decor dresses the real host chrome without breaking fixed menus', (
   assert.ok(bodyRule.includes('margin-bottom: calc(66.667% + 10px);'));
   assert.ok(css.includes(`${scope} .sidebar-footer .footer-settings:hover,`));
   assert.ok(css.includes('background: rgb(16 16 18 / 62%);'));
-  const village = decodedImages.find((svg) => /viewBox=['"]0 0 900 600['"]/.test(svg));
+  const village = artwork.find((svg) => /viewBox=['"]0 0 900 600['"]/.test(svg));
   assert.ok(village, 'village artwork missing');
   assert.ok(village.includes('id="fir"') && village.includes('id="gift"') && village.includes('id="window"'));
   assert.ok(village.includes('url(#pine)') && village.includes('#c53031'));
   // Title bar and moon; no trees in the conversation background.
   assert.ok(css.includes(`${scope} .conversation-topbar,\n${scope} .main-titlebar {`));
   assert.ok(css.includes('radial-gradient(circle 46px at 88% 14%'));
-  assert.ok(!css.includes('data:image/svg+xml;base64,'));
+  assert.ok(!css.includes('data:image/svg+xml;base64,') && !css.includes('data:image/svg+xml,'));
   // Selected session and visible scrollbar.
   assert.ok(css.includes(`${scope} .thread-item.active,`));
   assert.ok(css.includes('inset 2px 0 0 #bcdcf5'));
