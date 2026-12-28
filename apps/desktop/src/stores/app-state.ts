@@ -12,6 +12,8 @@ import type {
   OnboardingState,
   PermissionMode,
   PlanProposal,
+  PlanTaskSlot,
+  PlanTaskActionRequest,
   PlanResolveRequest,
   PlanResolutionResult,
   PlanningState,
@@ -203,6 +205,11 @@ export type AppState = {
   queuedPrompts: QueuedPrompts;
   /** Planning state is durable per session, including sessions outside view. */
   planningStates: Record<string, PlanningState>;
+  /** Host-owned active contract task; null explicitly releases the slot. */
+  taskSlots: Record<string, PlanTaskSlot | null>;
+  taskSlotActions: Record<string, "resume" | "cancel">;
+  resumePlanTask: (request: PlanTaskActionRequest, signal?: AbortSignal) => Promise<void>;
+  cancelPlanTask: (request: PlanTaskActionRequest, signal?: AbortSignal) => Promise<void>;
   /** Live host approval rows keyed by session; only pending rows form the gate. */
   pendingPlans: Record<string, PlanProposal>;
   /** Latest immutable Plan checkpoint/execution snapshot per session. */

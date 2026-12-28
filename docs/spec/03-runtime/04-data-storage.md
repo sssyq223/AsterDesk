@@ -660,6 +660,39 @@ rehydrated. Its separate `checkpoint` field may contain the latest terminal or
 approved row; the renderer uses an approved queued/running Goal checkpoint for
 the non-actionable goal status bar.
 
+### 4.6a.1 Persistent task ownership (schema v37)
+
+`plan_task_slots` stores `id`, `session_id`, `kind`, `phase`, positive `version`,
+optional `proposal_id` and `execution_id`, creation/update timestamps, and optional
+`released_at`/`release_reason` (`completed | cancelled`). A partial unique index
+on `session_id WHERE released_at IS NULL` enforces one live task independently
+of execution attempts. `plan_task_proposals` maps immutable approval IDs to their
+task, retaining the original attempt when Resume creates fresh proposal and
+execution IDs. Deleting a session cascades to its slots, and deleting a slot
+cascades to its proposal mappings. Approval IDs are logical references, not
+foreign keys.
+
+`plan_task_slot_changes` captures each transition transactionally. Before
+releasing the Host lock, RPC actions attach their event details to the matching
+sequence, task and version. Notifications drain in sequence order. Startup
+discards stale pending notifications and emits recovery snapshots instead;
+a recovered draft can retain planning mode while its slot is interrupted.
+
+All ownership transitions share the transaction that changes approval/execution
+or session state and increment the slot version. Interruption preserves the row;
+completion or explicit cancellation records its release. The startup fence above
+still interrupts prior-process work, but the slot survives and no work is replayed.
+`plans.pending.taskSlot` restores this ownership separately from the historical
+checkpoint and actionable approval list.
+
+Migration backs up before the additive schema/backfill transaction. Current
+planning, pending, queued and running work is adopted without archiving old
+approvals, abandoning Goals, or selecting historical interrupted work to revive.
+Ambiguous multiple live records produce `TASK_SLOT_BACKFILL_CONFLICT`, roll back,
+and retain the backup for repair. Schema version is advanced only at commit.
+Preview schema versions 29/30 install the additive tables without changing their
+preview version. Existing transcript, expert binding, approval and progress data
+remain intact.
 Serves: mid-session model switches ("next turn only", spec 13 §4), the
 per-message cost chip's session rollup (benchmark §3.2), failed/aborted badges
 (§3.8), and retry lineage.

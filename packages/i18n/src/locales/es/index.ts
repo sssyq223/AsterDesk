@@ -1,6 +1,23 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const es = {
+  taskSlot: {
+    region: "Tarea Plan o Goal activa",
+    continue: "Continuar",
+    cancel: "Cancelar tarea",
+    resuming: "Continuando…",
+    cancelling: "Cancelando…",
+    occupied: "Continúa o cancela la tarea actual antes de iniciar otro Plan o Goal.",
+    actionFailed: "La tarea cambió o está ocupada. Revisa su estado y vuelve a intentarlo.",
+    actionError: "No se pudo actualizar la tarea: {{error}}",
+    phases: {
+      planning: "Planificando",
+      awaiting_approval: "Esperando aprobación",
+      queued: "En cola",
+      running: "En ejecución",
+      interrupted: "Interrumpida",
+    },
+  },
   largeTextPreview: {
     latest: "Más reciente",
     previous: "Anterior",

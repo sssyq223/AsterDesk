@@ -212,6 +212,8 @@ export const IPC = {
     askToolResolve: "asterdesk/agent/askTool/resolve",
     plansPending: "asterdesk/plans/pending",
     plansResolve: "asterdesk/plans/resolve",
+    plansResumeTask: "asterdesk/plans/resumeTask",
+    plansCancelTask: "asterdesk/plans/cancelTask",
     /**
      * List every paired remote `pi-host` this desktop knows, redacted so no
      * device token reaches the renderer. See ADR 0286 (R2b pairing UX).

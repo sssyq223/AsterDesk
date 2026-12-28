@@ -1,6 +1,23 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const fr = {
+  taskSlot: {
+    region: "Tâche Plan ou Goal active",
+    continue: "Continuer",
+    cancel: "Annuler la tâche",
+    resuming: "Reprise…",
+    cancelling: "Annulation…",
+    occupied: "Continuez ou annulez la tâche actuelle avant de lancer un autre Plan ou Goal.",
+    actionFailed: "La tâche a changé ou est occupée. Vérifiez son état puis réessayez.",
+    actionError: "Impossible de mettre à jour la tâche : {{error}}",
+    phases: {
+      planning: "Planification",
+      awaiting_approval: "En attente d’approbation",
+      queued: "En file d’attente",
+      running: "En cours",
+      interrupted: "Interrompue",
+    },
+  },
   largeTextPreview: {
     latest: "Dernière page",
     previous: "Précédent",

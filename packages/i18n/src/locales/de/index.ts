@@ -1,6 +1,23 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const de = {
+  taskSlot: {
+    region: "Aktive Plan- oder Goal-Aufgabe",
+    continue: "Fortsetzen",
+    cancel: "Aufgabe abbrechen",
+    resuming: "Wird fortgesetzt…",
+    cancelling: "Wird abgebrochen…",
+    occupied: "Setze die aktuelle Aufgabe fort oder brich sie ab, bevor du einen neuen Plan oder ein neues Goal startest.",
+    actionFailed: "Die Aufgabe wurde geändert oder ist beschäftigt. Prüfe den aktuellen Status und versuche es erneut.",
+    actionError: "Aufgabe konnte nicht aktualisiert werden: {{error}}",
+    phases: {
+      planning: "Planung",
+      awaiting_approval: "Wartet auf Genehmigung",
+      queued: "In Warteschlange",
+      running: "Wird ausgeführt",
+      interrupted: "Unterbrochen",
+    },
+  },
   largeTextPreview: {
     latest: "Neueste",
     previous: "Zurück",

@@ -522,6 +522,37 @@ Preload methods:
 
 - `asterdesk/plans/pending({ sessionId? }) -> PlansPendingResult`
 - `asterdesk/plans/resolve(PlanResolveRequest) -> PlanResolutionResult`
+- `asterdesk/plans/resumeTask(PlanTaskActionRequest) -> PlanTaskActionResult`
+- `asterdesk/plans/cancelTask(PlanTaskActionRequest) -> PlanTaskActionResult`
+
+```ts
+type PlanTaskSlot = {
+  id: string;
+  sessionId: string;
+  kind: "plan" | "goal";
+  phase: "planning" | "awaiting_approval" | "queued" | "running" | "interrupted";
+  version: number;
+  proposalId?: string;
+  executionId?: string;
+};
+type PlanTaskActionRequest = { sessionId: string; taskId: string; version: number };
+type PlanTaskActionResult = {
+  ok: boolean;
+  taskSlot: PlanTaskSlot | null;
+  execution?: PlanExecution;
+};
+```
+
+`PlansPendingResult` and `PlanningStateEvent` additionally carry optional
+`taskSlot: PlanTaskSlot | null`. Null clears ownership; omission does not clear an
+existing projection. Host notifications are the sole event source. Continue and
+Cancel require the matching task ID/version and an idle parent session. Main
+serializes actions with normal turn admission, then dispatches a returned queued
+execution through its existing dispatcher after releasing the action lock.
+The dispatcher rechecks the durable claim. Stop can interrupt queued work
+before dispatch; Cancel can then release the idle task without starting it.
+Background delegates are not counted as parent turns and are not stopped by
+task cancellation.
 
 Electron forwards each host `plans.changed` notification unchanged to the
 renderer through the stable shared `IPC.event.plansChanged` channel

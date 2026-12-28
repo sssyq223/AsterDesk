@@ -663,8 +663,18 @@ async function scenario111(binary, tempRoot) {
       () => beginTurn(ctx.host, sessionA.id),
       ["AGENT_BUSY"],
     );
-    const pendingConfigureCode = await expectRpcError(
+    const pendingModeCode = await expectRpcError(
       () => ctx.host.call("session.configure", { id: sessionA.id, mode: "agent", permissionMode: "ask" }),
+      ["TASK_SLOT_OCCUPIED"],
+    );
+    const pendingConfigureCode = await expectRpcError(
+      () => ctx.host.call("session.configure", {
+        id: sessionA.id,
+        mode: "plan",
+        providerId: "renderer-forged-provider",
+        modelId: "renderer-forged-model",
+        permissionMode: "ask",
+      }),
       ["PLAN_CONFIGURATION_BLOCKED"],
     );
     const pendingShellCode = alternateShell
@@ -693,11 +703,30 @@ async function scenario111(binary, tempRoot) {
     assert(secondProposal.status === "pending", shortJson(secondProposal));
     await resolvePlan(ctx.host, secondProposal, "reject");
     await endTurn(ctx.host, laterTurn);
+    const editable = await configureSession(ctx.host, sessionA, "plan", "auto");
+    assert(editable.mode === "plan" && editable.permissionMode === "auto", shortJson(editable));
+    const idleModeCode = await expectRpcError(
+      () => configureSession(ctx.host, sessionA, "agent", "auto"),
+      ["TASK_SLOT_OCCUPIED"],
+    );
+    // Rejection keeps the task editable, but only explicit cancellation releases it.
+    const pendingTask = await ctx.host.call("plans.pending", { sessionId: sessionA.id });
+    const slot = pendingTask.taskSlot;
+    assert(slot?.sessionId === sessionA.id && slot.phase === "planning", shortJson(pendingTask));
+    assert(slot.proposalId === secondProposal.id && slot.kind === "plan", shortJson(slot));
+    const cancelled = await ctx.host.call("plans.cancelTask", {
+      sessionId: slot.sessionId,
+      taskId: slot.id,
+      version: slot.version,
+    });
+    assert(cancelled.ok === true && cancelled.taskSlot === null, shortJson(cancelled));
+    const afterCancel = await ctx.host.call("plans.pending", { sessionId: sessionA.id });
+    assert(afterCancel.taskSlot === null && afterCancel.plans?.length === 0, shortJson(afterCancel));
     const idleConfigured = await configureSession(ctx.host, sessionA, "agent", "auto");
     assert(idleConfigured.mode === "agent" && idleConfigured.permissionMode === "auto", shortJson(idleConfigured));
     const idleShell = alternateShell?.id || shell.id;
     await ctx.host.call("settings.set", { defaultCommandShell: idleShell });
-    return `active=${duplicateCode}/${activeConfigureCode}/${activeShellCode} pending=${pendingDuplicateCode}/${pendingConfigureCode}/${pendingShellCode} idleSessionIndependent=true resubmit=true shellChange=${alternateShell ? `${shell.id}->${alternateShell.id}` : "host-core-covered"}`;
+    return `active=${duplicateCode}/${activeConfigureCode}/${activeShellCode} pending=${pendingDuplicateCode}/${pendingConfigureCode}/${pendingShellCode} occupiedMode=${pendingModeCode}/${idleModeCode} idleSessionIndependent=true resubmit=true cancelledTask=true shellChange=${alternateShell ? `${shell.id}->${alternateShell.id}` : "host-core-covered"}`;
   }, binary, tempRoot);
 }
 

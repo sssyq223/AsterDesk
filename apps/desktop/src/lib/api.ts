@@ -1131,6 +1131,10 @@ export const api = {
     ).then(normalizePendingPlans),
   resolvePlan: (resolution: PlanResolveRequest) =>
     invoke<PlanResolutionResult>(IPC.invoke.plansResolve, resolution),
+  plansResumeTask: (request: import("@asterdesk/shared").PlanTaskActionRequest) =>
+    invoke<import("@asterdesk/shared").PlanTaskActionResult>(IPC.invoke.plansResumeTask, request),
+  plansCancelTask: (request: import("@asterdesk/shared").PlanTaskActionRequest) =>
+    invoke<import("@asterdesk/shared").PlanTaskActionResult>(IPC.invoke.plansCancelTask, request),
   listPlugins: () =>
     invoke<{ plugins: PluginSummary[] }>(IPC.invoke.pluginList),
   /**

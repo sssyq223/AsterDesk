@@ -1,6 +1,23 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const tr = {
+  taskSlot: {
+    region: "Etkin Plan veya Goal görevi",
+    continue: "Devam et",
+    cancel: "Görevi iptal et",
+    resuming: "Devam ediliyor…",
+    cancelling: "İptal ediliyor…",
+    occupied: "Yeni bir Plan veya Goal başlatmadan önce mevcut göreve devam edin veya görevi iptal edin.",
+    actionFailed: "Görev değişti veya meşgul. Son durumunu kontrol edip tekrar deneyin.",
+    actionError: "Görev güncellenemedi: {{error}}",
+    phases: {
+      planning: "Planlanıyor",
+      awaiting_approval: "Onay bekliyor",
+      queued: "Sırada",
+      running: "Çalışıyor",
+      interrupted: "Kesintiye uğradı",
+    },
+  },
   largeTextPreview: {
     latest: "En son",
     previous: "Önceki",

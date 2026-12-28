@@ -154,6 +154,7 @@ impl Database {
                 tx.execute_batch(super::session_delete_indexes::SQL)?;
                 super::session_artifacts_migration::initialize(&tx)?;
                 tx.execute_batch(super::session_experts_migration::SCHEMA)?;
+                tx.execute_batch(PLAN_TASK_SLOT_SCHEMA)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
                 tx.commit()?;
             }
@@ -211,7 +212,7 @@ impl Database {
                 archive_legacy_db(path, legacy)?;
                 return Self::open(path);
             }
-            21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 31 | 32 | 33 | 34 | 35 => {}
+            21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 31 | 32 | 33 | 34 | 35 | 36 => {}
             SCHEMA_VERSION => {}
             29 | 30 => super::team_compat::validate(&conn, version)?,
             other => {
@@ -317,6 +318,7 @@ impl Database {
         super::session_title_migration::migrate(&conn, path, title_version)?;
         super::session_artifacts_migration::migrate(&conn, path)?;
         super::session_experts_migration::migrate(&conn, path)?;
+        super::plan_task_slot_migration::migrate(&conn, path)?;
         super::team_compat::install(&conn, version)?;
         crate::assistant_identity::initialize(&conn, &data_dir)?;
         let db = Self { conn, data_dir };

@@ -1,5 +1,6 @@
 import { mergeCompactionMark } from "@asterdesk/shared";
 import { create } from "zustand";
+import { createTaskSlotSlice } from "./slices/task-slot-slice";
 import i18n from "i18next";
 import type {
   AgentEventEnvelope,
@@ -464,6 +465,7 @@ export const useAppStore = create<AppState>((set, get) => {
   return {
   ...createInitialState(),
   ...transcriptReading.actions,
+  ...createTaskSlotSlice({ get, set, runtime: sessionRuntime }),
 
   ...createSessionSlice({
     get,

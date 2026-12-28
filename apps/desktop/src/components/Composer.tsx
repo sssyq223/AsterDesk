@@ -20,7 +20,7 @@ import {
 } from "@asterdesk/shared";
 import { useAppStore } from "../stores/app-store";
 import { composerContextStyle, latestTurnContextInspector } from "../lib/latest-turn-context";
-import { isActivePlanExecution } from "../lib/plan-mode-state";
+import { activeTaskExecution } from "../lib/task-slot";
 import { publishComposerDockHeight } from "../lib/composer-dock-height";
 import { headAsk, queuedAskCount } from "../lib/pending-asks";
 import { headPermission } from "../lib/pending-permissions";
@@ -73,7 +73,7 @@ import { useSessionExpert } from "../features/experts/useSessionExpert";
 import { NativeSessionNotice } from "../features/chat/composer/NativeSessionNotice";
 import { ComposerChangesSummary } from "../features/chat/composer/ComposerChangesSummary";
 import { ComposerProgressRow } from "../features/chat/task-progress/ComposerProgressRow";
-import { GoalStatusBar } from "./GoalStatusBar";
+import { PlanTaskStatusBar } from "./PlanTaskStatusBar";
 
 const EMPTY_QUEUED_PROMPTS: QueuedPrompt[] = [];
 
@@ -262,7 +262,7 @@ export function Composer({
     dismissDroppedDirectories,
     droppedDirectories,
   } = attachments;
-  const executionActive = isActivePlanExecution(planCheckpoint);
+  const executionActive = useAppStore((s) => activeTaskExecution(s, s.activeSessionId));
   const runActive = isRunning || executionActive;
   // Clipboard images paint immediately and persist in the background. Keep the
   // editor writable during that IO; only sending and attachment mutations wait.
@@ -575,7 +575,7 @@ export function Composer({
     >
       <div className="composer-stack">
         <ComposerProgressRow changes={<ComposerChangesSummary compact />} />
-        <GoalStatusBar />
+        <PlanTaskStatusBar />
         {planCheckpoint?.status === "pending" ? (
           <PlanApprovalBar
             proposal={planCheckpoint}

@@ -1,6 +1,23 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const ko = {
+  taskSlot: {
+    region: "진행 중인 Plan 또는 Goal 작업",
+    continue: "계속",
+    cancel: "작업 취소",
+    resuming: "계속하는 중…",
+    cancelling: "취소 중…",
+    occupied: "새 Plan 또는 Goal을 시작하기 전에 현재 작업을 계속하거나 취소하세요.",
+    actionFailed: "작업이 변경되었거나 실행 중입니다. 최신 상태를 확인하고 다시 시도하세요.",
+    actionError: "작업을 업데이트하지 못했습니다: {{error}}",
+    phases: {
+      planning: "계획 중",
+      awaiting_approval: "승인 대기",
+      queued: "대기 중",
+      running: "실행 중",
+      interrupted: "중단됨",
+    },
+  },
   largeTextPreview: {
     latest: "최신",
     previous: "이전",

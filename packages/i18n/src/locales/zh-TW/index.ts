@@ -1,6 +1,23 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const zhTW = {
+  taskSlot: {
+    region: "目前的 Plan 或 Goal 任務",
+    continue: "繼續",
+    cancel: "取消任務",
+    resuming: "繼續中…",
+    cancelling: "取消中…",
+    occupied: "請先繼續或取消目前任務，再啟動新的 Plan 或 Goal。",
+    actionFailed: "任務已變更或正在執行，請檢查最新狀態後重試。",
+    actionError: "無法更新任務：{{error}}",
+    phases: {
+      planning: "規劃中",
+      awaiting_approval: "等待核准",
+      queued: "排隊中",
+      running: "執行中",
+      interrupted: "已中斷",
+    },
+  },
   largeTextPreview: {
     latest: "最新",
     previous: "上一頁",

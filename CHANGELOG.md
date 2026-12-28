@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Plan and Goal tasks retain their place after Stop, failure or restart. Continue
+  resumes approved work with a fresh execution attempt and unchanged safeguards;
+  Cancel releases the task. Existing tasks and history are preserved, while normal
+  Agent chat and background delegates keep their existing behavior.
 - Everyday browsing now favors the built-in browser, including hover, keyboard
   shortcuts and link downloads. Agents can track and cancel a download while
   you choose where to save it. Playwright guidance focuses on automated tests

@@ -1,4 +1,21 @@
 export const en = {
+  taskSlot: {
+    region: "Active Plan or Goal task",
+    continue: "Continue",
+    cancel: "Cancel task",
+    resuming: "Continuing…",
+    cancelling: "Cancelling…",
+    occupied: "Continue or cancel the current task before starting another Plan or Goal.",
+    actionFailed: "The task changed or is busy. Review its latest state and try again.",
+    actionError: "Could not update the task: {{error}}",
+    phases: {
+      planning: "Planning",
+      awaiting_approval: "Awaiting approval",
+      queued: "Queued",
+      running: "Running",
+      interrupted: "Interrupted",
+    },
+  },
   largeTextPreview: {
     latest: "Latest",
     previous: "Previous",

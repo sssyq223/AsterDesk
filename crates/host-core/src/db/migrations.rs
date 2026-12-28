@@ -32,6 +32,9 @@ impl Database {
             CREATE INDEX IF NOT EXISTS idx_memory_candidates_scope ON memory_candidates(scope, scope_key, status, created_at DESC);",
         )?;
         let tx = self.conn.unchecked_transaction()?;
+        // Old queued/action notifications must not replay an execution after
+        // restart. Publish only the new, authoritative recovery snapshots.
+        tx.execute("DELETE FROM plan_task_slot_changes", [])?;
         tx.execute(
             "UPDATE turns
          SET status = 'aborted', error_code = COALESCE(error_code, 'TURN_ABORTED'),
@@ -128,9 +131,26 @@ impl Database {
                 )?;
             }
         }
+        // Keep ownership, but never replay a draft, approval or prior attempt.
+        tx.execute(
+            "UPDATE plan_task_slots SET phase='interrupted',version=version+1,updated_at=?1
+            WHERE released_at IS NULL",
+            params![now],
+        )?;
+        // A recovered draft keeps its contract mode even though the slot is
+        // interrupted. Snapshot it before any post-handshake mode changes.
+        tx.execute(
+            "UPDATE plan_task_slot_changes SET payload_json = json_object(
+                'sessionId', session_id, 'kind', kind, 'state', 'planning', 'proposalId', proposal_id)
+             WHERE phase='interrupted' AND EXISTS (
+                SELECT 1 FROM sessions s WHERE s.id=plan_task_slot_changes.session_id
+                  AND s.mode=plan_task_slot_changes.kind)",
+            [],
+        )?;
         tx.commit()?;
         self.conn.execute(
-            "DELETE FROM audit_log WHERE ts < ?1",
+            "DELETE FROM audit_log WHERE ts < ?1 AND kind != 'goal_completion_audit' AND NOT EXISTS (
+                SELECT 1 FROM plan_task_slots t WHERE t.session_id=audit_log.session_id AND t.released_at IS NULL)",
             params![now - AUDIT_RETENTION_MS],
         )?;
         self.conn.execute(

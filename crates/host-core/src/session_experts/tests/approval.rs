@@ -271,11 +271,15 @@ async fn expert_auto_requires_live_binding_declaration_and_turn_without_executio
 #[tokio::test]
 async fn expert_contract_modes_deny_even_auto_and_plan_safe_actions() -> Result<()> {
     for mode in ["plan", "goal"] {
-        let f = Fixture::new(mode, "auto")?;
+        let mut f = Fixture::new(mode, "auto")?;
         assert_eq!(
             error(f.call(APPROVE, f.params.clone()).await),
             "PLUGIN_DISABLED_IN_PLAN"
         );
+        let event: Value = serde_json::from_str(&f.rx.try_recv()?)?;
+        assert_eq!(event["method"], "plans.changed");
+        assert_eq!(event["params"]["taskSlot"]["kind"], mode);
+        assert_eq!(event["params"]["taskSlot"]["phase"], "planning");
         assert!(f.rx.is_empty());
     }
     Ok(())

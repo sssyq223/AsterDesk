@@ -55,6 +55,29 @@ export type PlanExecutionFinishStatus = Extract<
   "completed" | "interrupted"
 >;
 
+/** Durable task ownership, independent from an individual execution attempt. */
+export type PlanTaskSlot = {
+  id: string;
+  sessionId: string;
+  kind: ProposalKind;
+  phase: "planning" | "awaiting_approval" | "queued" | "running" | "interrupted";
+  version: number;
+  proposalId?: string;
+  executionId?: string;
+};
+
+export type PlanTaskActionRequest = {
+  sessionId: string;
+  taskId: string;
+  version: number;
+};
+
+export type PlanTaskActionResult = {
+  ok: boolean;
+  taskSlot: PlanTaskSlot | null;
+  execution?: PlanExecution;
+};
+
 export type PlanProposal = {
   /** Durable approval/proposal identity. */
   id: string;
@@ -110,6 +133,7 @@ export type PlanningStateEvent = {
   state: PlanningState;
   /** Absent only for `inactive` transitions that carry no proposal. */
   kind?: ProposalKind;
+  taskSlot?: PlanTaskSlot | null;
   proposalId?: string;
   title?: string;
   markdown?: string;
@@ -126,6 +150,7 @@ export type PlanningStateEvent = {
 
 export type PlansPendingResult = {
   plans: PlanProposal[];
+  taskSlot?: PlanTaskSlot | null;
   /** Latest durable proposal, including an approved active execution. */
   checkpoint?: PlanProposal;
   state?: PlanningState;

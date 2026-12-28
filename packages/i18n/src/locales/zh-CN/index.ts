@@ -1,6 +1,23 @@
 import type { EnglishCatalog } from "../en/index.ts";
 
 export const zhCN = {
+  taskSlot: {
+    region: "当前 Plan 或 Goal 任务",
+    continue: "继续",
+    cancel: "取消任务",
+    resuming: "继续中…",
+    cancelling: "取消中…",
+    occupied: "请先继续或取消当前任务，再启动新的 Plan 或 Goal。",
+    actionFailed: "任务已变更或正在运行，请检查最新状态后重试。",
+    actionError: "无法更新任务：{{error}}",
+    phases: {
+      planning: "规划中",
+      awaiting_approval: "等待审批",
+      queued: "排队中",
+      running: "运行中",
+      interrupted: "已中断",
+    },
+  },
   largeTextPreview: {
     latest: "最新",
     previous: "上一页",
