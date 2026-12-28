@@ -62,6 +62,7 @@ import {
   CopyButton,
   MessageMeta,
 } from "./shared";
+import { Markdown } from "../../../components/Markdown";
 import { activityItemsEqual, hasRenderableActivity, ActivityGroup } from "./ActivityGroup";
 import { PendingWriteActivityRow } from "./WriteProgress";
 import { HostUiSlots } from "../HostUiSlots";
@@ -947,7 +948,11 @@ function CompactionSummaryDialog({
           {mark.fallback ? (
             <div className="transcript-compaction-dialog-notice">{detail}</div>
           ) : null}
-          <div>{mark.summary}</div>
+          {mark.summary ? (
+            <div className="prose-chat">
+              <Markdown source={mark.summary} renderDiagrams={false} />
+            </div>
+          ) : null}
         </div>
       </section>
     </div>,
