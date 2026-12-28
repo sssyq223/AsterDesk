@@ -5824,6 +5824,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     let promptDuringRerun: string | undefined;
     agent.prompt = vi.fn(async () => {
       agent.state.messages = [
+        { role: "system", content: "base", sections: { project: "original" }, timestamp: 0 },
         { role: "user", content: "which provider?", timestamp: 1 },
         silentMessage,
       ];
@@ -5859,6 +5860,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     expect(promptDuringRerun).toContain("<no_output_recovery>");
     // One-shot: the nudge does not ride along on later prompts.
     expect(agent.state.systemPrompt).not.toContain("<no_output_recovery>");
+    expect(agent.state.messages[0].sections).toEqual({ project: "original" });
     expect(events.some((event) => event.type === "error")).toBe(false);
     // One bubble, and the user never sees the empty turn it replaced.
     expect(events.filter((event) => event.type === "message_start")).toHaveLength(1);

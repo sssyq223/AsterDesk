@@ -672,6 +672,12 @@ boundary falls, not what survives it. The active-user retention limit is 20,000
 tokens, capped at half the hard budget so retention alone cannot fill a small
 window and leave the summary no room. None of these values are configurable.
 
+Silent-response recovery, progress-only recovery and Goal continuation
+append a temporary named Pi section to the active system instructions.
+Remove the retried assistant response from model input only. Cleanup must
+preserve subsequent project instruction updates, tool changes and completed
+messages. A newer system prompt takes precedence over the previous baseline.
+
 Mode changes, expert revocation and extension activation project the same
 active tool set into Pi's executable tools and system declarations. Tool-only
 updates preserve the effective Pi instructions and named sections. History

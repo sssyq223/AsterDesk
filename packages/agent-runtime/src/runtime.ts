@@ -3,7 +3,7 @@ import { ExpertDelegates, type ExpertGrant } from "./expert-delegates.js";
 import { taskToolSpec } from "./task-tool.js";
 import { SubagentScheduler } from "./subagent-scheduler.js";
 import { createTaskSendTool } from "./task-send.js";
-import { replaceHistory, replacePrompt, replaceTools, restoreAgentContext } from "./agent-transcript.js";
+import { beginRecovery, replaceHistory, replacePrompt, replaceTools, restoreAgentContext } from "./agent-transcript.js";
 import { pluginModelContext } from "./plugin-model-context.js";
 import { AssistantHistory } from "./assistant-history.js";
 import { AssistantToolBudget } from "./assistant-tool-budget.js";
@@ -6799,16 +6799,7 @@ export class DesktopAgentRuntime {
     if (!this.pendingSilentTurnRerun) return;
     this.pendingSilentTurnRerun = false;
     this.suppressSilentTurnRunEnd = false;
-
-    // agentLoopContinue refuses a transcript ending in an assistant message,
-    // and this one carries nothing worth resending anyway.
-    const messages = [...this.agent.state.messages];
-    if (messages.at(-1)?.role === "assistant") messages.pop();
-    replaceHistory(this.agent.state, messages);
-
-    const promptBefore = this.agent.state.systemPrompt;
-    const promptWithNudge = `${promptBefore}\n\n${SILENT_TURN_NUDGE}`;
-    replacePrompt(this.agent.state, promptWithNudge);
+    const restore = beginRecovery(this.agent.state, SILENT_TURN_NUDGE);
     this.silentTurnRerunInProgress = true;
     this.requestStartedAt = Date.now();
     this.setAgentActivity({ phase: "recovering", since: Date.now() });
@@ -6817,9 +6808,7 @@ export class DesktopAgentRuntime {
       await this.agent.continue();
       await this.waitForIdleAndSteering();
     } finally {
-      if (this.agent.state.systemPrompt === promptWithNudge) {
-        replacePrompt(this.agent.state, promptBefore);
-      }
+      restore();
       this.applyPendingResumablePrompt();
       this.silentTurnRerunInProgress = false;
       this.suppressSilentTurnRunEnd = false;
@@ -6911,18 +6900,9 @@ export class DesktopAgentRuntime {
     if (!this.pendingProgressTurnRerun) return;
     this.pendingProgressTurnRerun = false;
     this.suppressProgressTurnRunEnd = false;
-
-    // pi-agent-core refuses `continue()` when the transcript ends in an
-    // assistant message. The progress text is already visible in the reused
-    // bubble, so it must not be sent back as model context.
-    const messages = [...this.agent.state.messages];
-    if (messages.at(-1)?.role === "assistant") messages.pop();
-    replaceHistory(this.agent.state, messages);
-
-    const promptBefore = this.agent.state.systemPrompt;
-    const nudge = this.assistantCoordinator && !this.autonomousExecution ? ASSISTANT_PROMISE_TURN_NUDGE : PROGRESS_TURN_NUDGE;
-    const promptWithNudge = `${promptBefore}\n\n${nudge}`;
-    replacePrompt(this.agent.state, promptWithNudge);
+    const nudge = this.assistantCoordinator && !this.autonomousExecution
+      ? ASSISTANT_PROMISE_TURN_NUDGE : PROGRESS_TURN_NUDGE;
+    const restore = beginRecovery(this.agent.state, nudge);
     this.progressTurnRerunInProgress = true;
     this.requestStartedAt = Date.now();
     this.setAgentActivity({ phase: "recovering", since: Date.now() });
@@ -6932,9 +6912,7 @@ export class DesktopAgentRuntime {
       await this.agent.continue();
       await this.waitForIdleAndSteering();
     } finally {
-      if (this.agent.state.systemPrompt === promptWithNudge) {
-        replacePrompt(this.agent.state, promptBefore);
-      }
+      restore();
       this.applyPendingResumablePrompt();
       this.progressTurnRerunInProgress = false;
       this.suppressProgressTurnRunEnd = false;
@@ -6950,12 +6928,7 @@ export class DesktopAgentRuntime {
     if (!this.pendingGoalContinuation) return;
     this.pendingGoalContinuation = false;
     this.suppressGoalRunEnd = false;
-    const messages = [...this.agent.state.messages];
-    if (messages.at(-1)?.role === "assistant") messages.pop();
-    replaceHistory(this.agent.state, messages);
-    const promptBefore = this.agent.state.systemPrompt;
-    const promptWithNudge = `${promptBefore}\n\n${GOAL_CONTINUATION_NUDGE}`;
-    replacePrompt(this.agent.state, promptWithNudge);
+    const restore = beginRecovery(this.agent.state, GOAL_CONTINUATION_NUDGE);
     this.goalContinuationInProgress = true;
     this.requestStartedAt = Date.now();
     this.setAgentActivity({ phase: "recovering", since: Date.now() });
@@ -6964,9 +6937,7 @@ export class DesktopAgentRuntime {
       await this.agent.continue();
       await this.waitForIdleAndSteering();
     } finally {
-      if (this.agent.state.systemPrompt === promptWithNudge) {
-        replacePrompt(this.agent.state, promptBefore);
-      }
+      restore();
       this.applyPendingResumablePrompt();
       this.goalContinuationInProgress = false;
       this.suppressGoalRunEnd = false;

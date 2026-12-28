@@ -14,6 +14,10 @@ checkpoint projection, tool pairing, selection policy and summary templates.
 Use the agent-transcript helpers when changing tools or restoring history.
 Pi keeps executable tools separate from model-facing system declarations.
 
+Desktop policies decide when to retry silent responses, progress reports
+and incomplete Goals. Use `beginRecovery` and its cleanup in `finally` to
+scope each instruction without flattening Pi's named prompt sections.
+
 Pi owns steering dispatch. The desktop tracks message identity for receipts,
 wait interruption and history retention. Only continue a settled run when
 Pi's queue preview contains an outstanding desktop steering message.

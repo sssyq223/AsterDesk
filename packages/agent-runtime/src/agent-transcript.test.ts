@@ -2,7 +2,7 @@ import { Agent, type AgentMessage, type AgentTool } from "@earendil-works/pi-age
 import { getCurrentTools, toToolDeclaration } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { expect, it } from "vitest";
-import { replaceTools, restoreAgentContext } from "./agent-transcript.js";
+import { beginRecovery, replaceHistory, replacePrompt, replaceTools, restoreAgentContext } from "./agent-transcript.js";
 
 const tool: AgentTool = {
   name: "read", label: "Read", description: "Read a file", parameters: Type.Object({}),
@@ -35,4 +35,33 @@ it("restores history under the active prompt and isolates turn arrays", () => {
   expect(state.messages).toEqual([expect.objectContaining({ role: "system" }), user]);
   expect(state.tools).toEqual([tool]);
   expect(history[0]).toMatchObject({ content: "obsolete" });
+});
+
+it("removes only the temporary recovery section across Pi updates", () => {
+  const { state } = new Agent({ streamFn: () => { throw new Error("offline"); }, initialState: { systemPrompt: "base" } });
+  state.messages = [...state.messages, {
+    role: "system", content: "", sections: { project: "old", "asterdesk.recovery": "owned" }, timestamp: 0,
+  }, user];
+  const restore = beginRecovery(state, "retry");
+  expect(state.systemPrompt).toBe("base\n\nold\n\nowned\n\nretry");
+  state.messages = [...state.messages, {
+    role: "system", content: "", sections: { project: "new" }, timestamp: 2,
+  }];
+  replaceTools(state, [tool]);
+  restore();
+  expect(state.systemPrompt).toBe("base\n\nnew\n\nowned");
+  expect(getCurrentTools(state.messages)).toEqual([toToolDeclaration(tool)]);
+  expect(state.messages.at(-1)).toBe(user);
+});
+
+it("cleans up a flattened recovery prompt but respects a newer prompt", () => {
+  const { state } = new Agent({ streamFn: () => { throw new Error("offline"); }, initialState: { systemPrompt: "base" } });
+  const restore = beginRecovery(state, "retry");
+  replaceHistory(state, [user]);
+  restore();
+  expect(state.systemPrompt).toBe("base");
+  const finish = beginRecovery(state, "retry");
+  replacePrompt(state, "reloaded");
+  finish();
+  expect(state.systemPrompt).toBe("reloaded");
 });

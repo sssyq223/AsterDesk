@@ -19248,6 +19248,12 @@ Leave a Winter Glass chat and visit Messages, Assistant and Settings. Verify tha
 
 ### Pi 1.10 runtime compatibility
 
+Replay an empty assistant response under named project instructions. Check
+that the next request omits the empty assistant and includes the recovery
+instruction once. After recovery, verify the original project section is
+still addressable by name. Repeat with a section update and tool change
+during continuation, and confirm both survive cleanup.
+
 Switch Agent to Plan, then Goal and back to Agent. Compare Pi's effective
 tool declarations with executable tools after each switch. Confirm a captured
 revoked tool still fails. Activate a deferred extension, then restore history
