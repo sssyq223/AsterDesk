@@ -3,7 +3,7 @@ import { editorIndexAt, editorSelectionRange, readEditorValue, setEditorCaret } 
 type DeletionSnapshot = { expected: string; breaks: Set<HTMLBRElement> };
 
 /** Preserve native deletion/undo; remove only a proven extra Chromium placeholder. */
-export function installComposerDeletionGuard(editor: HTMLElement): () => void {
+export function installComposerDeletionGuard(editor: HTMLElement, readPrevious: () => string): () => void {
   // Chromium reuses its original BR node on redo. Remember only nodes proven
   // spurious, never a string pattern that could also be an intentional newline.
   const placeholders = new WeakSet<HTMLBRElement>();
@@ -30,7 +30,21 @@ export function installComposerDeletionGuard(editor: HTMLElement): () => void {
       }
       return;
     }
-    if (!(event instanceof InputEvent) || !deletion || event.isComposing || !event.inputType.startsWith("delete")) return;
+    if (!(event instanceof InputEvent) || event.isComposing || !event.inputType.startsWith("delete")) return;
+    // Native deletion can arrive without a beforeinput target range. Deleting
+    // from a single line cannot leave a real line break behind.
+    if (!deletion) {
+      const br = editor.firstChild;
+      if (br instanceof HTMLBRElement && !br.nextSibling) {
+        const previous = readPrevious();
+        if (previous && !previous.includes("\n")) {
+          placeholders.add(br);
+          br.remove();
+          setEditorCaret(editor, 0);
+        }
+      }
+      return;
+    }
     const current = readEditorValue(editor);
     if (current === deletion.expected) return;
     for (const br of editor.querySelectorAll("br")) {
