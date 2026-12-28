@@ -299,10 +299,16 @@ fn valid_task_progress_snapshot(candidate: &Value) -> bool {
         let Some(step_status) = entry.get("status").and_then(Value::as_str) else {
             return false;
         };
-        if !matches!(step_status, "pending" | "in_progress" | "completed" | "blocked") {
+        if !matches!(
+            step_status,
+            "pending" | "in_progress" | "completed" | "blocked"
+        ) {
             return false;
         }
-        let Some(id) = entry.get("id").and_then(|value| valid_trimmed_len(value, 100)) else {
+        let Some(id) = entry
+            .get("id")
+            .and_then(|value| valid_trimmed_len(value, 100))
+        else {
             return false;
         };
         if !seen.insert(id) {
@@ -429,7 +435,10 @@ mod tests {
             id: "m1".to_string(),
             role: "tool".to_string(),
             tool_name: Some(tool_name.to_string()),
-            is_error: call_block.get("isError").and_then(Value::as_bool).unwrap_or(false),
+            is_error: call_block
+                .get("isError")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
             blocks: serde_json::json!([call_block]),
             meta,
             created_at: "2026-12-27T08:00:00Z".to_string(),
