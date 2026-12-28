@@ -28,8 +28,32 @@ Conditions are AND-combined; URL matching is exact. `state:"hidden"` waits for a
 selector to be absent or hidden. A timeout reports failure. When a postcondition
 fails after dispatch, inspect before retrying: the original action is not undone.
 The default limit is 5 seconds, maximum 15 seconds; zero checks immediately.
-`press` supports named navigation keys and optional Shift. It uses existing DOM
-focus; fill does not change focus. Pointer input rejects covered/disabled targets.
+### Keyboard and downloads
+
+Check `(await tab.capabilities()).result.keyboard` before sending keys. Use the
+current page focus. Filling a field does not focus it. If the guest lacks
+keyboard focus, ask the user to focus it. Pointer input rejects covered or
+disabled targets. Use Shift for uppercase letters. Each chord releases its key.
+
+```js
+await tab.press({key:"a", ctrl:true, snapshotAfter:false});
+await tab.press({key:"ArrowRight", shift:true, repeat:3});
+```
+
+For a direct HTTP(S) or web blob link, start once with the current snapshot UID.
+Choose the save location in the native dialog. Check the same tab with the
+returned ID. Only a completed result carries the saved path.
+
+```js
+const transfer = (await tab.download({uid:linkUid})).result;
+const progress = (await tab.download({operation:"wait", downloadId:transfer.downloadId, timeoutMs:5000})).result;
+text(progress);
+```
+
+Use `status` for an immediate check or `cancel` to request cancellation.
+A wait deadline returns the current state. Never click again to poll. Only the
+latest transfer per tab is retained. For a script-only export button, use
+ordinary UI interaction and verify the outcome manually.
 
 ```json
 {"action":"viewport","width":390,"height":844,"deviceScaleFactor":3,"mobile":true,"touch":true,"title":"Check the phone layout"}

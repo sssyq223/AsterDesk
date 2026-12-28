@@ -1,4 +1,4 @@
-import type { BrowserState, BrowserTabInfo } from "./browser.js";
+import type { BrowserPressKey, BrowserState, BrowserTabInfo } from "./browser.js";
 export type { BrowserState, BrowserTabInfo } from "./browser.js";
 import { isValidBusTopic, isValidBusTopicPattern } from "./bus-topics.js";
 import {
@@ -1430,7 +1430,10 @@ export type PluginHostApi = {
       | { action: "mouse"; gesture: "move" | "click"; x: number; y: number }
       | { action: "mouse"; gesture: "drag"; x: number; y: number; toX: number; toY: number; steps?: number }
       | { action: "mouse"; gesture: "scroll"; x: number; y: number; deltaY: number; deltaX?: number }
-      | { action: "press"; key: "Enter" | "Tab" | "Escape" | "Backspace" | "Delete" | "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "Home" | "End" | "Space"; shift?: boolean }
+      | { action: "press"; key: BrowserPressKey;
+          shift?: boolean; ctrl?: boolean; alt?: boolean; meta?: boolean; repeat?: number }
+      | { action: "download"; operation?: "start"; uid: string }
+      | { action: "download"; operation: "status" | "cancel" | "wait"; downloadId: string; timeoutMs?: number }
       | { action: "wait"; selector?: string; text?: string; url?: string; state?: "visible" | "hidden"; timeoutMs?: number }
       | { action: "viewport"; width: number; height: number; deviceScaleFactor?: number; mobile?: boolean; touch?: boolean }
       | { action: "viewport"; reset: true }

@@ -96,10 +96,13 @@ test('session layout disables dock motion without changing manual animation rule
 });
 
 test('an obsolete session restore cannot navigate the newly selected page',async()=>{
- const {BrowserHost}=load(read('../electron/main/browser-host.ts'),{'./browser-cdp':{BrowserCdp:class{}},'./browser-tab-plan':{},'./browser-activity':{BrowserActivity},'./browser-file-target':{resolveLocalFile:()=>null}});
+ const {BrowserHost}=load(read('../electron/main/browser-host.ts'),{'./browser-cdp':{BrowserCdp:class{}},'./browser-tab-plan':{},'./browser-activity':{BrowserActivity},
+  'node:async_hooks':await import('node:async_hooks'),
+  './browser-tab-directory':await import('../electron/main/browser-tab-directory.ts'),
+  './browser-downloads':await import('../electron/main/browser-downloads.ts'),'./browser-file-target':{resolveLocalFile:()=>null}});
  const calls=[],pages=new Set(['tab-B']);let active,release;
  const waiting=new Promise(r=>release=r);
- const pane={adoptPending:()=>false,suspendFileRoots:()=>false,setTabId:id=>{active=id;},hasPage:()=>pages.has(active),getState:()=>null,setVisible:()=>{},disposeTab:id=>pages.delete(id),navigateAndWait:async(url,root,timeout,tabId)=>{calls.push({url,tabId});pages.add(tabId??active);}};
+ const pane={adoptPending:()=>false,suspendFileRoots:()=>false,setTabId:id=>{active=id;},hasPage:()=>pages.has(active),hasPendingNavigation:()=>false,updateFileRoots:()=>{},getState:()=>null,setVisible:()=>{},disposeTab:id=>pages.delete(id),navigateAndWait:async(url,root,timeout,tabId)=>{calls.push({url,tabId});pages.add(tabId??active);}};
  const host=new BrowserHost({pane,getFileRoots:async sessionId=>sessionId==='A'?waiting:[],onState:()=>{}});
  host.rememberLocation('A','https://a.test','tab-A');host.setChromeSession('A','tab-A');
  host.rememberLocation('B','https://b.test','tab-B');host.setChromeSession('B','tab-B');

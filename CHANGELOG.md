@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Everyday browsing now favors the built-in browser, including hover, keyboard
+  shortcuts and link downloads. Agents can track and cancel a download while
+  you choose where to save it. Playwright guidance focuses on automated tests
+  and network interception.
+
 - Session experts can now load private Skills and MCP tools without a JavaScript
   entry. Resources are isolated to their local primary Agent turn, reauthorized
   on access and closed on completion, Stop or revocation; MCP calls retain host

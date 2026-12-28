@@ -207,6 +207,10 @@ export class BrowserCdp {
     const args = parseBrowserAutomation(input);
     await this.attach(wc);
     return this.automationController.run(wc, args, {
+      beforePress: () => {
+        guard?.();
+        if (navigation !== this.navigation) throw browserError("UNAVAILABLE", "Browser navigated during key sequence");
+      },
       attached: target => this.isAttached(target), capabilities: target => this.capabilities(target),
       send: (target, method, params) => this.send(target, method, params),
       hover: (target, uid) => this.hover(target, uid),
@@ -411,7 +415,7 @@ export class BrowserCdp {
     if (this.inputMode(wc) !== mode) throw new Error("Browser input target changed before dispatch");
   }
 
-  async send(wc: WebContents, method: string, params?: unknown): Promise<unknown> {
+  async send(wc: WebContents, method: string, params?: unknown, beforeDispatch?: () => void): Promise<unknown> {
     if (!isAllowedCdpMethod(method)) {
       throw Object.assign(new Error(`CDP method not allowed: ${method}`), {
         code: "PERMISSION_DENIED",
@@ -426,6 +430,7 @@ export class BrowserCdp {
       }
       this.assertInputFocus(wc);
     }
+    beforeDispatch?.();
     return wc.debugger.sendCommand(
       method,
       (params && typeof params === "object" ? params : {}) as Record<string, unknown>,
@@ -477,7 +482,7 @@ export class BrowserCdp {
     return { mimeType: "image/jpeg", data: result.data };
   }
 
-  private async backgroundDomClick(wc: WebContents, uid: string, backendNodeId: number) {
+  private async backgroundDomClick(wc: WebContents, uid: string, backendNodeId: number, beforeDispatch?: () => void) {
     const label = this.labels.get(uid) ?? "";
     const check = () => {
       if (!this.isAttached(wc) || !this.canBackgroundDomClick?.()) {
@@ -490,6 +495,7 @@ export class BrowserCdp {
     try {
       check();
       if (!objectId) throw new Error("Background DOM click could not resolve the snapshot element");
+      beforeDispatch?.();
       const result = await wc.debugger.sendCommand("Runtime.callFunctionOn", {
         objectId, returnByValue: true,
         functionDeclaration: `function () {
@@ -521,10 +527,11 @@ export class BrowserCdp {
   async click(
     wc: WebContents,
     uid: string,
+    beforeDispatch?: () => void,
   ): Promise<{ x: number; y: number; label: string }> {
     await this.attach(wc);
     const backendNodeId = this.requireUid(uid);
-    if (this.canBackgroundDomClick?.()) return this.backgroundDomClick(wc, uid, backendNodeId);
+    if (this.canBackgroundDomClick?.()) return this.backgroundDomClick(wc, uid, backendNodeId, beforeDispatch);
     // Background native input uses target-local emulation, never foregrounding.
     await this.prepareInput(wc);
     await wc.debugger.sendCommand("DOM.scrollIntoViewIfNeeded", { backendNodeId });
@@ -546,7 +553,7 @@ export class BrowserCdp {
       buttons: 1,
       clickCount: 1,
       pointerType: "mouse",
-    });
+    }, beforeDispatch);
     await this.send(wc, "Input.dispatchMouseEvent", {
       type: "mouseReleased",
       x,
@@ -1007,7 +1014,7 @@ export class BrowserCdp {
     return this.messages.slice(-cap);
   }
 
-  private requireUid(uid: string): number {
+  requireUid(uid: string): number {
     const id = this.uids.get(uid.trim());
     if (typeof id !== "number") {
       throw Object.assign(

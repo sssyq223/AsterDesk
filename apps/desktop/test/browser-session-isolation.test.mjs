@@ -16,10 +16,10 @@ function fixture(modules = {}, deferGuestReady = false) {
   let id = 0;
   let beforeRequest;
   const opened = [], openedPaths = [], visibility = [];
-  const requestSession = { setPermissionRequestHandler() {}, webRequest: { onBeforeRequest(_filter, handler) {
+  const requestSession = Object.assign(new EventEmitter(), { setPermissionRequestHandler() {}, webRequest: { onBeforeRequest(_filter, handler) {
     assert.equal(beforeRequest, undefined, 'shared partition registers a single listener');
     beforeRequest = handler;
-  } } };
+  } } });
   class Contents extends EventEmitter {
     id = ++id; url = ''; loads = 0; destroyed = false;
     calls = []; focuses = 0; attached = false; detaches = 0;
@@ -463,6 +463,84 @@ test('background automation reads its own page without selecting it', async () =
 });
 
 const uidOf = snapshot => snapshot.tree.match(/- (\S+) /)[1];
+test('download deadlines release the observer and a stopped click never presses', async t => {
+  const f=fixture(), a=await agentPage(f,'A',local);
+  const uid=uidOf(await f.host.snapshot('A'));
+  const run=args=>f.host.automation({action:'download',...args},'A');
+  const original=a.debugger.sendCommand;
+  const stop=new AbortController();
+  a.debugger.sendCommand=async(method,params)=>{
+    if(method==='Runtime.callFunctionOn')return {result:{value:local+'file'}};
+    if(method==='DOM.getBoxModel')stop.abort();
+    return original(method,params);
+  };
+  await assert.rejects(f.host.withActivity({sessionId:'A',signal:stop.signal},()=>run({uid})),{name:'AbortError'});
+  assert.ok(!a.calls.some(c=>c.params?.type==='mousePressed'));
+  assert.equal(a.session.listenerCount('will-download'),0);
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {downloadId}=await run({uid});
+  t.mock.timers.tick(15000);
+  assert.equal((await run({downloadId,operation:'status'})).state,'not-started');
+  assert.equal(a.session.listenerCount('will-download'),0);
+});
+
+test('downloads bind one click to one session, guest and URL, with explicit wait and cancellation', async () => {
+  const f=fixture(), a=await agentPage(f,'A',local), b=await agentPage(f,'B',linux);
+  const uid=uidOf(await f.host.snapshot('A'));
+  const run=(args,owner='A')=>f.host.automation({action:'download',...args},owner);
+  const original=a.debugger.sendCommand;
+  let href=local+'report.csv';
+  a.debugger.sendCommand=async(method,params)=>{
+    if(method==='Runtime.callFunctionOn')return {result:{value:href}};
+    return original(method,params);
+  };
+  const item=(url=href)=>Object.assign(new EventEmitter(),{
+    getURLChain:()=>[url], getFilename:()=>'report.csv', getSavePath:()=>'/chosen/report.csv',
+    getReceivedBytes:()=>7, getTotalBytes:()=>11, cancel(){this.emit('done',{},'cancelled');},
+  });
+  await assert.rejects(run({uid,path:'../unsafe'}),{code:'INVALID_ARGUMENT'});
+  const {downloadId}=await run({uid});
+  await assert.rejects(run({uid}),{code:'BUSY'});
+  const status={operation:'status',downloadId};
+  await assert.rejects(run(status,'B'),{code:'NOT_FOUND'});
+  a.session.emit('will-download',{},item(),b);
+  a.session.emit('will-download',{},item(local+'other'),a);
+  assert.equal((await run(status)).state,'pending');
+  const file=item();
+  a.session.emit('will-download',{},file,a);
+  assert.equal((await run(status)).receivedBytes,7);
+  assert.equal((await run(status)).path,undefined);
+  assert.equal((await run({...status,operation:'wait',timeoutMs:0})).state,'progressing');
+  const wait=run({...status,operation:'wait'});
+  file.emit('done',{},'completed');
+  assert.equal((await wait).path,'/chosen/report.csv');
+  assert.equal((await run(status)).state,'completed');
+  const next=await run({uid});
+  a.session.emit('will-download',{},item(),a);
+  assert.equal((await run({operation:'cancel',downloadId:next.downloadId})).state,'cancelled');
+  const pending=await run({uid});
+  const current={...status,downloadId:pending.downloadId};
+  assert.equal((await run({...current,operation:'cancel'})).state,'cancelling');
+  a.session.emit('will-download',{},item(),a);
+  assert.equal((await run(current)).state,'cancelled');
+  await assert.rejects(run({...current,operation:'wait',timeoutMs:15001}),{code:'INVALID_ARGUMENT'});
+  const interrupted=await run({uid});
+  const abort=new AbortController();
+  const waiting=f.host.withActivity({sessionId:'A',signal:abort.signal},()=>run({operation:'wait',downloadId:interrupted.downloadId}));
+  abort.abort();
+  await assert.rejects(waiting,{name:'AbortError'});
+  const broken=item();
+  a.session.emit('will-download',{},broken,a);
+  broken.emit('done',{},'interrupted');
+  assert.equal((await run({...status,downloadId:interrupted.downloadId})).state,'interrupted');
+  href='file:///private';
+  await assert.rejects(run({uid}),{code:'INVALID_ARGUMENT'});
+  href=local+'report.csv';
+  await run({uid});
+  f.host.disposeSession('A');
+  assert.equal(a.session.listenerCount('will-download'),0);
+});
+
 test('real Host/Pane/CDP keep interleaved snapshots, console, evaluate and screenshots isolated', async () => {
   const f = fixture(); const a = await agentPage(f, 'A', local);
   const b = await agentPage(f, 'B', linux);

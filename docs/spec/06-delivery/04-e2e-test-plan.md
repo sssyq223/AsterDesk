@@ -651,6 +651,12 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   removal. Assert trusted held moves and release, wheel scrolling, rejection
   outside the viewport and no effects on the second page. Interrupt a drag
   after a trusted press and verify release without activating the button.
+- Use the browser automation Electron fixture to select all and replace text
+  with repeated keys, then download a loopback attachment from a background
+  webview using a fixture-only destination. Verify completed bytes and path.
+  Session tests cover foreign tabs, unmatched URLs, wait, cancellation and
+  cleanup. BrowserREPL and routing tests cover agent-only download and key
+  calls and reserve Playwright for automated tests and network interception.
 - From `apps/desktop`, run `node test/browser-automation.electron.mjs` for a real embedded webview
   beside a focused draft input with fixture pane admission. Verify console logs
   and evaluation without Runtime event subscription, and explicit Runtime

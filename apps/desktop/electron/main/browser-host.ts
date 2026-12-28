@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { BrowserTabDirectory, type BrowserTabInfo } from "./browser-tab-directory";
 import type { BrowserPane } from "./browser-view";
 import { resolveBrowserTarget, resolveLocalFile, type BrowserFileRoot } from "./browser-file-target";
+import { BrowserDownloads } from "./browser-downloads";
 import { BrowserCdp } from "./browser-cdp";
 import { BrowserActivity, type BrowserActivityContext } from "./browser-activity";
 import { planNavigateTab } from "./browser-tab-plan";
@@ -110,6 +111,7 @@ export class BrowserHost {
     this.activity.clear(sessionId, turnId);
   }
   private readonly pane: BrowserPane;
+  private readonly downloads = new BrowserDownloads();
   private readonly controllers = new Map<number, BrowserCdp>();
   private readonly deps: BrowserHostDeps;
   private chrome: ChromeSurface | null = null;
@@ -476,7 +478,14 @@ export class BrowserHost {
 
   async automation(input: unknown, sessionId?: string): Promise<unknown> {
     const wc = this.requireWebContents(sessionId);
-    return this.controller(wc).automation(wc, input, this.activity.guard());
+    const guard = this.activity.guard();
+    if (input && typeof input === "object" && "action" in input && input.action === "download") {
+      return this.downloads.run(wc, this.requireSession(sessionId), this.controller(wc), { ...input }, () => {
+        guard();
+        if (this.requireWebContents(sessionId) !== wc) throw new Error("Download target changed");
+      }, this.targetContext.getStore()?.signal);
+    }
+    return this.controller(wc).automation(wc, input, guard);
   }
 
   /** Validate the tool's local input before it announces a renderer tab.
@@ -515,6 +524,7 @@ export class BrowserHost {
     this.locations.clear();
     for (const cdp of this.controllers.values()) cdp.detach();
     this.controllers.clear();
+    this.downloads.clear();
     this.pane.dispose();
     this.agentTabs.clear();
     this.selectedGuests.clear();
@@ -529,6 +539,7 @@ export class BrowserHost {
   disposeSession(sessionId: string, reason?: "project-move"): void {
     this.activity.clear(sessionId);
     const owner = this.requireSession(sessionId);
+    this.downloads.clear(owner);
     const keepChrome = reason === "project-move" && this.chromeSessionId === owner;
     const chromeTab = keepChrome ? this.chromeTabId : null;
     this.sessionVersions.set(owner, (this.sessionVersions.get(owner) ?? 0) + 1);
@@ -697,6 +708,7 @@ export class BrowserHost {
       wc.once("destroyed", () => {
         owned.detach();
         this.activity.forget(wc.id);
+        this.downloads.forget(wc.id);
         this.controllers.delete(wc.id);
       });
     }

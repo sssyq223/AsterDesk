@@ -160,7 +160,11 @@ Do not substitute shell sleeps or QuickJS timers. Pause for decisions, approval,
 ambiguity, errors or execution limits; inspect state before continuing after
 partial success rather than replaying actions. This is guidance, not a tool gate.
 Agents discover it through ToolSearch without requiring users to name a tool.
-Keep single-step search, open, read and screenshot on Browser. Routing guidance
+Keep single-step search, open, read and screenshot on Browser. Use the built-in
+browser for everyday downloads, hover and keyboard interactions, preferring
+current element UIDs. Check input capabilities before native gestures. Reserve
+Playwright for automated testing and network interception, including when
+the browser plugin is missing. Routing guidance
 recommends REPL only when available; it does not change registration,
 permissions or desktop-automation boundaries.
 
@@ -185,7 +189,7 @@ ambiguity, do not follow visible-tab switches, and stop when the chosen target
 is unavailable instead of reloading or switching to external automation.
 
 The proxy exposes `navigate`, `snapshot`, `click`, `fill`, `evaluate`,
-`console`, `capabilities`, `wait`, `hover`, `press`, `viewport` and `cdp`.
+`console`, `capabilities`, `wait`, `hover`, `press`, `download`, `viewport` and `cdp`.
 The frozen `tab.mouse` namespace additionally exposes `move(x,y)`, `click(x,y)`,
 `drag(x,y,toX,toY,steps=8)` and `scroll(x,y,deltaY,deltaX=0)`. Each counts as one
 Browser action. Validate the original gesture as well as the action after

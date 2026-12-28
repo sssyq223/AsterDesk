@@ -118,9 +118,9 @@ export function onDemandToolRoutingGuidance(deferredToolNames: ReadonlySet<strin
       ? "For multi-step browser tasks start in BrowserREPL, including tab selection. Prefer plugin_pi_browser_Browser for standalone single-step browsing"
       : "prefer plugin_pi_browser_Browser" + (hasPlaywright ? " first" : "") + " for web search, opening URLs, reading rendered pages, and ordinary web browsing";
     const playwright = hasPlaywright
-      ? "Use Playwright for project E2E or CI-reproducible tests, network interception, file downloads and complex hover/keyboard flows; do not use it as a fallback for a built-in browser request. "
+      ? "Reserve Playwright for project E2E or CI-reproducible tests and network interception; do not use it as a fallback for a built-in browser request. "
       : "";
-    parts.push("Web routing: " + route + " instead of shell/curl web scraping. " + playwright + keepTarget);
+    parts.push("Web routing: " + route + " instead of shell/curl web scraping. Keep downloads, hover and keyboard workflows in the built-in browser. Prefer current snapshot UIDs over coordinate clicks. Check capabilities before native hover or key input and ask the user to focus the page if needed. " + playwright + keepTarget);
     if (hasRepl) {
       parts.push(
         "Browser workflow: for any multi-step task, dependent actions, loops, retained tab/variables/functions, or coordinate mouse and a visible pointer, use ToolSearch to activate BrowserREPL and use tab.mouse for pointer gestures. Choose it proactively from the task; do not require the user to name a tool. Do not bypass the UI with evaluate, DOM mutations or app-internal JS hooks when a user-facing click, fill or mouse action is available; use evaluate only to inspect state that snapshot/console cannot show. " +
@@ -130,7 +130,7 @@ export function onDemandToolRoutingGuidance(deferredToolNames: ReadonlySet<strin
     }
   } else if (hasPlaywright) {
     parts.push(
-      "Web routing: use Playwright to browse and interact with web pages instead of shell/curl web scraping.",
+      "Web routing: Reserve Playwright for project E2E or CI-reproducible tests and network interception. If the built-in browser is missing, explain that ordinary browsing is unavailable; do not substitute external automation or shell scraping.",
     );
   }
   if (hasSlipwing && hasCua) {

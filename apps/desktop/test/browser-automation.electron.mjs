@@ -1,4 +1,4 @@
-// Isolated real Chromium tests for production BrowserCdp. No user profile/model/network.
+// Isolated Chromium with a loopback attachment. No user profile, model or external network.
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdtempSync,writeFileSync,readFileSync} from 'node:fs';
@@ -13,6 +13,9 @@ const source=String.raw`
 import {app,BrowserWindow} from 'electron';
 import assert from 'node:assert/strict';
 import {writeFileSync} from 'node:fs';
+import {createServer} from 'node:http';
+import {readFileSync} from 'node:fs';
+import {BrowserDownloads} from ${JSON.stringify(resolve('electron/main/browser-downloads.ts').replaceAll('\\','/'))};
 import {BrowserCdp} from ${JSON.stringify(resolve('electron/main/browser-cdp.ts').replaceAll('\\','/'))};
 import {BrowserActivity} from ${JSON.stringify(resolve('electron/main/browser-activity.ts').replaceAll('\\','/'))};
 import {setAgentAccentSource} from ${JSON.stringify(resolve('electron/main/agent-accent.ts'))};
@@ -90,6 +93,11 @@ async function pointerTravel(cdp,wc) {
  assert.equal(await a.executeJavaScript('document.querySelector("#field").value'),'verified 中文');
  assert.deepEqual(await a.executeJavaScript('events'),['input','change']);
  log('native value setter fills framework-controlled fields and emits events');
+ await a.executeJavaScript('document.querySelector("#field").focus()');
+ await cdp.automation(a,{action:'press',key:'a',ctrl:true});
+ await cdp.automation(a,{action:'press',key:'b',repeat:3});
+ assert.equal(await a.executeJavaScript('document.querySelector("#field").value'),'bbb');
+ log('select all and repeated key input replace the focused field');
  await a.executeJavaScript('document.querySelector("#field").readOnly=true');
  await assert.rejects(cdp.fill(a,field,'must not change'),/not editable/);
  const disabled=await uid(cdp,a,'Disabled');
@@ -230,6 +238,28 @@ async function pointerTravel(cdp,wc) {
  await domMouse.automation(guest,{action:'wait',selector:'#__asterdesk_ai_pointer',state:'hidden'});
  await domMouse.detach();
  log('real embedded webview background coordinate mouse is synthetic, keeps composer focus, and does not send raw Input');
+ const server=createServer((req,res)=>{
+   if(req.url==='/file'){
+     res.writeHead(200,{'Content-Disposition':'attachment; filename="fixture.txt"','Content-Type':'application/octet-stream'});
+     res.end('fixture download');
+   }else{res.setHeader('Content-Type','text/html');res.end('<a href="/file" download>Export</a>');}
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const dl=new BrowserDownloads();
+ const savePath=${JSON.stringify(join(dir,'fixture.txt'))};
+ const save=(_event,item,source)=>{if(source===guest)item.setSavePath(savePath);};
+ guest.session.on('will-download',save);
+ try{
+   await guest.loadURL('http://127.0.0.1:'+server.address().port+'/');
+   const link=await uid(dom,guest,'Export');
+   const {downloadId}=await dl.run(guest,'test',dom,{action:'download',uid:link},()=>{});
+   const result=await dl.run(guest,'test',dom,{action:'download',operation:'wait',downloadId,timeoutMs:8000},()=>{});
+   assert.equal(result.state,'completed',JSON.stringify(result));
+   assert.equal(result.path,savePath);
+   assert.equal(readFileSync(savePath,'utf8'),'fixture download');
+   log('a real link click downloads a local attachment and reports completion');
+ }finally{guest.session.off('will-download',save);dl.clear();server.close();}
+ await dom.detach();
  writeFileSync(${JSON.stringify(resultFile)},JSON.stringify({ok:true,checks},null,2));
 }catch(error){writeFileSync(${JSON.stringify(resultFile)},JSON.stringify({ok:false,checks,error:String(error.stack||error)},null,2));process.exitCode=1;}
 finally{for(const w of windows)if(!w.isDestroyed())w.destroy();app.quit();}})();

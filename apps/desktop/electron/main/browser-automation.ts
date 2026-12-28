@@ -16,8 +16,17 @@ const KEYS: Record<string, { code: string; windowsVirtualKeyCode: number; text?:
   ArrowDown: { code: "ArrowDown", windowsVirtualKeyCode: 40 },
   Home: { code: "Home", windowsVirtualKeyCode: 36 },
   End: { code: "End", windowsVirtualKeyCode: 35 },
+  PageUp: { code: "PageUp", windowsVirtualKeyCode: 33 },
+  PageDown: { code: "PageDown", windowsVirtualKeyCode: 34 },
+  Insert: { code: "Insert", windowsVirtualKeyCode: 45 },
   Space: { code: "Space", windowsVirtualKeyCode: 32, text: " " },
 };
+
+for (const key of "abcdefghijklmnopqrstuvwxyz0123456789") {
+  const upper = key.toUpperCase();
+  KEYS[key] = { code: /[0-9]/.test(key) ? "Digit" + key : "Key" + upper, windowsVirtualKeyCode: upper.charCodeAt(0), text: key };
+}
+for (let i = 1; i <= 12; i++) KEYS["F" + i] = { code: "F" + i, windowsVirtualKeyCode: 111 + i };
 
 function object(input: unknown): Record<string, unknown> {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw browserError("INVALID_ARGUMENT", "Expected browser automation options");
@@ -74,9 +83,14 @@ export function parseBrowserAutomation(input: unknown) {
       return { action: "hover" as const, uid };
     }
     case "press": {
-      const key = optionalText(args.key, "key");
+      const raw = optionalText(args.key, "key");
+      const key = raw && /^[A-Z]$/.test(raw) ? raw.toLowerCase() : raw;
       if (!key || !Object.hasOwn(KEYS, key)) throw browserError("INVALID_ARGUMENT", `Supported keys: ${Object.keys(KEYS).join(", ")}`);
-      return { action: "press" as const, key, shift: boolean(args.shift, false, "shift") };
+      return {
+        action: "press" as const, key, shift: boolean(args.shift, false, "shift"),
+        ctrl: boolean(args.ctrl, false, "ctrl"), alt: boolean(args.alt, false, "alt"),
+        meta: boolean(args.meta, false, "meta"), repeat: integer(args.repeat, 1, 1, 32, "repeat"),
+      };
     }
     case "wait": {
       const selector = optionalText(args.selector, "selector"), text = optionalText(args.text, "text"), url = optionalText(args.url, "url");
@@ -101,6 +115,7 @@ export function parseBrowserAutomation(input: unknown) {
 export type BrowserAutomation = ReturnType<typeof parseBrowserAutomation>;
 type Viewport = Extract<BrowserAutomation, { action: "viewport"; reset: false }>;
 export interface BrowserAutomationDriver {
+  beforePress?(): void;
   attached(wc: WebContents): boolean;
   capabilities(wc: WebContents): Promise<{
     inputMode: string; pointer: boolean; keyboard: boolean; syntheticClick: boolean; syntheticPointer: boolean;
@@ -114,6 +129,7 @@ export interface BrowserAutomationDriver {
 export class BrowserAutomationController {
   private viewport: Viewport | null = null;
   private generation = 0;
+  private pressing = false;
   private changingViewport = false;
   private viewportDirty = false;
   private viewportKnown = true;
@@ -136,17 +152,34 @@ export class BrowserAutomationController {
       return {
         ...capabilities, viewport: this.viewport, viewportKnown: this.viewportKnown, viewportEmulation: true,
         userAgentEmulation: false, waitConditions: ["selector", "text", "url"], keys: Object.keys(KEYS),
+        modifiers: ["ctrl", "alt", "shift", "meta"], maxRepeat: 32, downloads: "direct-link-save-dialog",
       };
     }
     if (input.action === "mouse") return driver.mouse(wc, input, check);
     if (input.action === "hover") return driver.hover(wc, input.uid);
     if (input.action === "press") {
+      if (this.pressing) throw browserError("BUSY", "A key sequence is already in progress");
       const { text, ...key } = KEYS[input.key];
-      const params = { ...key, key: input.key === "Space" ? " " : input.key, modifiers: input.shift ? 8 : 0 };
-      await driver.send(wc, "Input.dispatchKeyEvent", { ...params, type: text ? "keyDown" : "rawKeyDown", ...(text ? { text, unmodifiedText: text } : {}) });
-      check();
-      await driver.send(wc, "Input.dispatchKeyEvent", { ...params, type: "keyUp" });
-      return { dispatched: true, key: input.key };
+      const modifiers = Number(input.alt) + 2 * Number(input.ctrl) + 4 * Number(input.meta) + 8 * Number(input.shift);
+      const shifted = input.shift && input.key.length === 1
+        ? (/[0-9]/.test(input.key) ? ")!@#$%^&*("[Number(input.key)] : input.key.toUpperCase())
+        : input.key;
+      const params = { ...key, key: shifted === "Space" ? " " : shifted, modifiers };
+      const typed = text && !input.ctrl && !input.alt && !input.meta ? (input.key.length === 1 ? shifted : text) : undefined;
+      this.pressing = true;
+      try {
+        for (let i = 0; i < input.repeat; i++) {
+          check();
+          driver.beforePress?.();
+          await driver.send(wc, "Input.dispatchKeyEvent", { ...params, type: typed ? "keyDown" : "rawKeyDown",
+            ...(typed ? { text: typed, unmodifiedText: text } : {}) });
+          check();
+          await driver.send(wc, "Input.dispatchKeyEvent", { ...params, type: "keyUp" });
+        }
+        return { dispatched: true, key: input.key, ...(input.repeat > 1 ? { repeat: input.repeat } : {}) };
+      } finally {
+        this.pressing = false;
+      }
     }
     if (input.action === "viewport") {
       if (this.changingViewport) throw browserError("BUSY", "A viewport change is already in progress for this page");

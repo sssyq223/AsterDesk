@@ -100,6 +100,29 @@ test('press sends one paired key action without retrying side effects', async ()
   assert.deepEqual(f.calls.map(c=>[c.params.type,c.params.key,c.params.modifiers]),[['rawKeyDown','Tab',8],['keyUp','Tab',8]]);
 });
 
+test('press validates the entire chord before dispatch and bounds repetition',async()=>{
+  const f=fixture();
+  for(const options of [{repeat:0},{repeat:33},{alt:1},{meta:"yes"},{ctrl:null},{key:"Ctrl+S"}]){
+    await assert.rejects(async()=>f.run({action:'press',key:'s',...options}),{code:'INVALID_ARGUMENT'});
+  }
+  assert.equal(f.calls.length,0);
+  await f.run({action:'press',key:'s',ctrl:true,shift:true,repeat:2});
+  assert.deepEqual(f.calls.map(c=>[c.params.type,c.params.modifiers,c.params.code,c.params.text]),
+    Array(2).fill([['rawKeyDown',10,'KeyS',undefined],['keyUp',10,'KeyS',undefined]]).flat());
+  await f.run({action:'press',key:'PageDown',alt:true,meta:true});
+  assert.equal(f.calls.at(-1).params.modifiers,5);
+});
+
+test('stopping a repeated press ends the current pair without another keydown', async () => {
+  const calls=[];
+  const wc={isDestroyed:()=>false};
+  const controller=new BrowserAutomationController();
+  const driver={attached:()=>true, beforePress:()=>{if(calls.length)throw Error('stopped');},
+    send:async(_wc,_method,params)=>calls.push(params.type)};
+  await assert.rejects(controller.run(wc,parseBrowserAutomation({action:'press',key:'a',repeat:3}),driver),/stopped/);
+  assert.deepEqual(calls,['keyDown','keyUp']);
+});
+
 async function pluginFixture() {
   const source=readFileSync(new URL('../resources/plugins/pi.browser/main.js',import.meta.url),'utf8').replaceAll('export async function','async function');
   let tool, clicks=0, waitError;

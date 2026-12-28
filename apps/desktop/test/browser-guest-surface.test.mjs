@@ -20,6 +20,9 @@ const {BrowserHost,BROWSER_PLUGIN_ID,BROWSER_VIEW_ID}=load(read('../electron/mai
  './browser-cdp':{BrowserCdp:class{}},
  './browser-tab-plan':{planNavigateTab:()=>({tab:undefined})},
  './browser-activity':{BrowserActivity},
+  'node:async_hooks':await import('node:async_hooks'),
+  './browser-tab-directory':await import('../electron/main/browser-tab-directory.ts'),
+  './browser-downloads':await import('../electron/main/browser-downloads.ts'),
 });
 
 const browserSurface=(over={})=>({pluginId:BROWSER_PLUGIN_ID,viewId:BROWSER_VIEW_ID,visible:true,bounds:{x:0,y:0,width:1200,height:800},...over});
@@ -33,7 +36,7 @@ function fixture(onState=()=>{}){
   adoptPending:()=>false,
   setTabId:()=>{},
   suspendFileRoots:()=>false,
-  hasPage:()=>false,
+  hasPage:()=>false,hasPendingNavigation:()=>false,
   getState:()=>({url:'http://127.0.0.1:8000/',title:'SillyTavern',isLoading:false,canGoBack:false,canGoForward:false}),
   setVisible:v=>calls.push(['visible',v]),
   setBounds:b=>calls.push(['bounds',b]),

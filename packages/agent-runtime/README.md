@@ -122,8 +122,13 @@ native dragging or activation on sites that require trusted input.
 There is no persistent button state or system pointer control. Recheck the page
 before continuing after an interruption; dispatched events cannot be undone.
 
+Prefer a current element UID over coordinate input when both are available.
+Keep ordinary browsing in Browser or BrowserREPL. Reserve Playwright for
+automated tests and network interception. A missing capability does not
+authorize a change of browser. See the [keyboard and download examples](../../apps/desktop/resources/plugins/pi.browser/README.md).
+
 Use existing Browser argument objects with `tab.navigate`, `snapshot`, `click`,
-`fill`, `evaluate`, `console`, `capabilities`, `wait`, `hover`, `press`, `viewport`
+`fill`, `evaluate`, `console`, `capabilities`, `wait`, `hover`, `press`, `download`, `viewport`
 and `cdp`. Results are structured Browser results, not Playwright objects.
 Await every action; even concurrently created calls execute sequentially through
 Browser preparation/validation, extension hooks, Host permissions and the current

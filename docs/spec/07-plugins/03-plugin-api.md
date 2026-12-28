@@ -1044,10 +1044,24 @@ The additive `pi.browser.automation(input): Promise<unknown>` API accepts:
   Document listeners may still observe a release or click outside the viewport.
 - `{ action: "hover", uid }`: hover the latest snapshot element using admitted
   pointer input; unavailable for background webviews.
-- `{ action: "press", key, shift? }`: paired key events to the existing active
-  element, using the same foreground/native-background admission as raw Input.
-  Keys: Enter, Tab, Escape, Backspace, Delete, ArrowLeft/Right/Up/Down, Home, End,
-  Space. Fill does not focus the field.
+- `{ action: "press", key, shift?, ctrl?, alt?, meta?, repeat? }` sends 1–32
+  paired presses (default one) to the focused element under raw Input admission.
+  Modifiers are boolean. Keys include Enter, Tab, Escape, Backspace, Delete,
+  ArrowLeft/Right/Up/Down, Home, End, Space, PageUp, PageDown, Insert, F1–F12,
+  letters and digits. Letter names are case-insensitive. Use Shift for capitals.
+  Fill does not focus the field. Repetition stops on cancellation or navigation.
+- `{ action: "download", uid }` starts one direct HTTP(S) or web blob link click
+  with native save confirmation. No URL or filesystem destination override.
+  One active transfer per guest. Only the latest ID is retained per guest.
+  Match the initiating guest and original URL, including across redirects.
+  The same session and tab can use `{ action: "download", downloadId, operation }`
+  with `status`, `cancel` or `wait` (timeoutMs 0–15000, default 5000).
+  Wait returns the current state on timeout. States are pending, progressing,
+  cancelling, completed, cancelled, interrupted and not-started (no matching
+  event within 15 seconds). Report filename and received/total bytes when
+  available, and path only after completion. Closing the guest releases
+  tracking without deleting a user-approved file. No automatic retries.
+  See [decision](../../adr/browser-chords-and-downloads.md).
 - `{ action: "wait", selector?, text?, url?, state?, timeoutMs? }`: AND-combined
   CSS selector visibility, rendered text substring and exact URL. At least one
   condition is required. `state` is visible (default) or hidden (requires selector).
@@ -1096,7 +1110,7 @@ guest without activating or navigating it. User tab switches do not redirect the
 Agent. Closed/evicted targets stop rather than selecting a replacement. See
 [tab selection ADR](../../adr/browser-conversation-tab-selection.md).
 
-The guest page is a host-owned `WebContentsView` (`persist:work-browser`).
+The guest uses `persist:work-browser` in a host-managed webview or native WebContentsView.
 `setBounds` is content-relative to the calling plugin view and is clamped so
 the guest cannot cover chat/composer. `cdp` is deny-by-default; cookie,
 storage, target, and network-interception methods fail with
