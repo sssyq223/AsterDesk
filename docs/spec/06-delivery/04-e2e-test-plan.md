@@ -7524,7 +7524,11 @@ Remote/native sessions and subframes must not trigger provider reads.
   3. Observe the minimap, completed history rows, composer surface, and shell
      chrome throughout the stream.
   4. Navigate to Plugins or Settings and back, then repeat with reduced motion.
+  5. Stream a write after a folded tool batch with an empty assistant placeholder.
+     Advance the count across 99 to 100 and repeat after visible prose.
 - **Expected**:
+  - The write uses the folded header until intervening prose requires a new row.
+    Only one counter appears and digits remain aligned throughout the roll.
   - The current assistant row reveals content progressively and pinned follow
     stays at latest without visible oscillation.
   - Replaceable message/tool partials are coalesced to the next paint, while

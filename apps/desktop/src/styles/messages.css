@@ -93,7 +93,7 @@
   vertical-align: top;
   overflow: hidden;
   height: 1.3em;
-  line-height: var(--leading-compact);
+  line-height: 1.3em;
   width: 1ch;
   text-align: center;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18%, #000 82%, transparent 100%);
@@ -103,7 +103,7 @@
 .odo-strip {
   display: block;
   will-change: transform;
-  transition: transform 280ms cubic-bezier(.22, 1, .36, 1);
+  transition: transform 280ms steps(1, end);
 }
 
 .odo-strip.no-anim { transition: none; }
@@ -111,7 +111,7 @@
 .odo-strip > span {
   display: block;
   height: 1.3em;
-  line-height: var(--leading-compact);
+  line-height: 1.3em;
 }
 
 @media (prefers-reduced-motion: no-preference) {

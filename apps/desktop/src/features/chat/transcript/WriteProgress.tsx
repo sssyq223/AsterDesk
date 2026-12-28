@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import type { UiMessage } from "@asterdesk/shared";
 import { useAppStore } from "../../../stores/app-store";
@@ -7,8 +7,7 @@ import { ToolActionIcon } from "./shared";
 
 /** Rows in each digit strip, so a wrap-around can roll forward and snap back. */
 const STRIP_ROWS = 20;
-/** Height of one strip row in `em`, kept in sync with `.odo-strip > span`. */
-const ROW_EM = 1.3;
+const ROW_PERCENT = 100 / STRIP_ROWS;
 /** Brightening pulse duration after a roll, in milliseconds. */
 const BRIGHT_MS = 520;
 
@@ -105,7 +104,7 @@ function RollingCount({ lines }: { lines: number }) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [bright, setBright] = useState(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const changed = shownRef.current !== undefined && shownRef.current !== lines;
     const first = shownRef.current === undefined;
     shownRef.current = lines;
@@ -115,23 +114,22 @@ function RollingCount({ lines }: { lines: number }) {
       if (!strip) continue;
       const slot = (slotsRef.current[place] ??= { position: -1 });
       const digit = Number(text[text.length - 1 - place]);
-      if (slot.position >= 10) {
-        // Row n and row n + 10 show the same digit, so snapping back is invisible.
-        slot.position -= 10;
-        strip.classList.add("no-anim");
-        strip.style.transform = `translateY(${-slot.position * ROW_EM}em)`;
-        void strip.offsetWidth;
-      }
-      const current = Math.max(slot.position, 0);
+      const current = Math.max(slot.position, 0) % 10;
       if (first || !changed || current === digit) {
         slot.position = digit;
         strip.classList.add("no-anim");
-        strip.style.transform = `translateY(${-digit * ROW_EM}em)`;
+        strip.style.transform = `translateY(${-digit * ROW_PERCENT}%)`;
         continue;
       }
+      // Finish an interrupted roll before counting steps from its target.
+      // The duplicate strip lets a wrapped digit restart on the first copy.
+      strip.classList.add("no-anim");
+      strip.style.transform = `translateY(${-current * ROW_PERCENT}%)`;
+      void strip.offsetWidth;
       const next = current + ((digit - current + 10) % 10);
+      strip.style.transitionTimingFunction = `steps(${next - current}, end)`;
       strip.classList.remove("no-anim");
-      strip.style.transform = `translateY(${-next * ROW_EM}em)`;
+      strip.style.transform = `translateY(${-next * ROW_PERCENT}%)`;
       slot.position = next;
     }
 

@@ -616,7 +616,8 @@ export const AssistantTurn = memo(function AssistantTurn({
   // group is actually the live tail of the turn (no prose after it). When
   // assistant text follows an earlier tool batch, the upcoming write starts a
   // new activity group below that text, so render its live row there instead.
-  const tailProcessPart = !responseStarted ? process.at(-1) : undefined;
+  // A streaming assistant placeholder can follow the last visible tool.
+  const tailProcessPart = !responseStarted ? process.findLast(processPartHasVisibleContent) : undefined;
   const tailWriteActivityPart =
     isActive &&
     tailProcessPart?.kind === "activity" &&

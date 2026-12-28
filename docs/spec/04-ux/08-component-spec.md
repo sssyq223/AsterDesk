@@ -2371,7 +2371,7 @@ seconds when non-zero) from one hour onward. Zero-value units are omitted, so
   collapsed; the latest active group opens automatically and returns to a
   collapsed state when it settles unless the user has interacted with it.
 - Streaming writes already report `write_progress` before tool execution starts.
-  When the trailing live turn part is an active tool group (no newer assistant
+  When the last visible turn part is an active tool group (no newer assistant
   prose after it), the live summary replaces that group's header with
   `chat.toolWritingFile` (falling back to `chat.toolWriting` or
   `chat.toolEditing` before `path` arrives) and right-aligned
@@ -2379,7 +2379,8 @@ seconds when non-zero) from one hour onward. Zero-value units are omitted, so
   When assistant prose follows earlier tools (or no trailing tool group exists),
   the live summary renders in the turn's tail activity slot below the prose
   rather than overwriting an earlier settled tool group, and never duplicates
-  progress inside detail rows. The rolling line counter keeps the summary font,
+  progress inside detail rows. Empty streaming placeholders do not split the group.
+  Digits advance in whole rows. The counter keeps the summary font,
   normal weight, and normal tool-summary ink; only changed digits briefly
   brighten.
 - Tool-call details remain collapsed by default while the group is open. The

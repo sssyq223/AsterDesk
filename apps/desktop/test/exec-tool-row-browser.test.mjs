@@ -27,7 +27,7 @@ import {createInstance} from ${modulePath(require.resolve("i18next"))};
 import {I18nextProvider} from ${modulePath(require.resolve("react-i18next"))};
 import {ToolRow} from ${modulePath(join(root, "src/features/chat/transcript/ToolRow.tsx"))};
 import {ActivityGroup} from ${modulePath(join(root, "src/features/chat/transcript/ActivityGroup.tsx"))};
-import {PendingWriteActivityRow} from ${modulePath(join(root, "src/features/chat/transcript/WriteProgress.tsx"))};
+import {AssistantTurn} from ${modulePath(join(root, "src/features/chat/transcript/AssistantTurn.tsx"))};
 import {TurnProcessLabel} from ${modulePath(join(root, "src/features/chat/transcript/TurnProcess.tsx"))};
 import {PermissionCard} from ${modulePath(join(root, "src/components/PermissionCard.tsx"))};
 import {renderInteractions} from ${modulePath(join(root, "../../packages/remote-web/browser/transcript.tsx"))};
@@ -63,8 +63,8 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
  const progress = {type:'write_progress',toolName:'Write',toolCallId:'write1',messageId:assistant.id,path,lines:99};
  const digits = (root = row()) => Array.from(root.querySelectorAll('.write-progress-count .odo-slot')).map(slot => {
    const raw = slot.querySelector('.odo-strip').style.transform;
-   const em = parseFloat(raw.slice(raw.indexOf('(') + 1));
-   return String(Math.round(-(em || 0) / 1.3) % 10);
+   const percent = parseFloat(raw.slice(raw.indexOf('(') + 1));
+   return String(Math.round(-(percent || 0) / 5) % 10);
  }).join('');
  const priorItem = {kind:'tool', message:{...base, id:'prior', toolName:'Read', toolCallId:'prior', toolArgs:{path:'src/App.tsx'}, toolResult:{content:[{type:'text',text:'ok'}],details:{status:'completed',calls:[call]}}}};
  const renderGroup = (options = {}) => renderTree(<ActivityGroup embedded items={options.items ?? [priorItem]} isActive={options.isActive ?? true} turnActive={options.turnActive ?? true} responseStarted={false}/>);
@@ -118,16 +118,23 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
  const progress2 = {type:'write_progress',toolName:'Write',toolCallId:'write2',messageId:assistant2.id,path:'src/out.py',lines:12};
  send({type:'message_start',message:assistant2});
  send(progress2);
+ const renderWriteTurn = content => renderTree(<AssistantTurn isActive entry={{id:'turn',startedAt:call.startedAt,parts:[
+   {kind:'activity',items:[priorItem]},
+   {kind:'message',message:{...assistant2,content}},
+ ]}}/>);
+ renderWriteTurn('');
+ check(row().querySelectorAll('.tool-activity-group').length === 1 && groupHeader()?.querySelector('.write-progress-total') && !row().querySelector('.pending-write-activity'), 'empty streaming placeholder preserves the folded tool header');
+ send({...progress2,lines:18});
+ await tick();
+ const units = row().querySelector('.odo-slot:last-child .odo-strip');
+ check(getComputedStyle(units).transitionTimingFunction.startsWith('steps(6'), 'multi-line updates advance by whole digits');
+ send(progress2);
  renderTree(<TurnProcessLabel timing={{startedAt:Date.now()}} status="running" count={0} liveWriteSessionId="fixture"/>);
  const fallbackLabel = () => row().querySelector('.turn-process-label');
  const fallbackCount = () => row().querySelector('.write-progress-total');
  check(fallbackLabel()?.textContent.includes('out.py') && fallbackCount()?.textContent.startsWith('已生成') && digits() === '12', 'turn summary row hosts progress when no activity group exists');
  check(row().querySelectorAll('.write-progress-total').length === 1 && !row().querySelector('.tool-row'), 'no standalone pending write row is added to the transcript');
- renderTree(<>
-   <ActivityGroup embedded items={[priorItem]} isActive={true} hostLiveWrite={false} turnActive={true} responseStarted={true}/>
-   <div className="prose-after-tool">我会另建 demo.html</div>
-   <PendingWriteActivityRow sessionId="fixture"/>
- </>);
+ renderWriteTurn("New prose");
  const groupsAfterProse = row().querySelectorAll('.tool-activity-group');
  check(groupsAfterProse.length === 2 && !groupsAfterProse[0].querySelector('.write-progress-total') && groupsAfterProse[1].classList.contains('pending-write-activity') && groupsAfterProse[1].textContent.includes('out.py') && digits(groupsAfterProse[1]) === '12', 'pending write after prose renders at the tail instead of hijacking an earlier tool group');
  renderTree(null);
@@ -251,7 +258,7 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
     assert.ok(raw, "browser fixture did not complete");
     const result = JSON.parse(raw.replaceAll("&quot;", '"').replaceAll("&amp;", "&").replaceAll("&gt;", ">").replaceAll("&lt;", "<"));
     assert.equal(result.error, undefined, JSON.stringify(result));
-    assert.equal(result.checks.length, 60);
+    assert.equal(result.checks.length, 62);
   } finally {
     rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   }
