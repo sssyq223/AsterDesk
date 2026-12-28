@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";
 import { SessionSidecarPool, type SessionSidecarExit } from "./session-sidecar-pool.js";
-import type { SidecarHostLink } from "./agent-sidecar.js";
+import { formatSidecarExitDiagnostic, type SidecarHostLink } from "./agent-sidecar.js";
 import type { ProcessExitHandler } from "./host-process.js";
 
 type Snapshot = { pid: number; prompts: number; discovered: boolean; configuration: Record<string, unknown>; notifications: unknown[] };
@@ -93,6 +93,15 @@ describe("session process isolation over real stdio", () => {
     expect(await proxy("tools.execute", { sessionId: "B", toolName: "Local" }, "B")).toMatchObject({ error: { code: -32000 } });
     expect(await proxy("tools.execute", { sessionId: "A", toolName: "Local", mode: "plan" })).toMatchObject({ result: { errorCode: "TOOL_DISABLED_IN_PLAN" } });
     expect(local).not.toHaveBeenCalled();
+    const expert = vi.fn(async () => ({ text: "private" }));
+    expect(await proxy("experts.executeTool", { sessionId: "A" })).toHaveProperty("error");
+    pool.setExpertToolHandler(expert);
+    expect(await proxy("experts.executeTool", { sessionId: "B" })).toHaveProperty("error");
+    expect(await proxy("experts.executeTool", {})).toHaveProperty("error");
+    expect(await proxy("experts.approveTool", { sessionId: "A" })).toHaveProperty("error");
+    expect(await proxy("experts.state.read", { sessionId: "A" })).toHaveProperty("error");
+    expect(expert).not.toHaveBeenCalled();
+    expect(await proxy("experts.executeTool", { sessionId: "A" })).toMatchObject({ result: { text: "private" } });
     expect(await proxy("tools.execute", { sessionId: "A", toolName: "Local" })).toMatchObject({ result: { content: "local" } });
     expect(await proxy("project.instructions.resolve", { sessionId: "A", path: "file" })).toMatchObject({ result: { projectPath: "bound-root" } });
     expect(await proxy("provider.resolveAuth", { sessionId: "A", providerId: "other" })).toMatchObject({ error: { data: { errorCode: "PROVIDER_NOT_BOUND" } } });
@@ -337,8 +346,48 @@ describe("session process isolation over real stdio", () => {
   it("spawn failure rejects immediately and reports only the affected session", async () => {
     const { pool } = fixture("asterdesk-nonexistent-fixture-executable");
     const exits: SessionSidecarExit[] = []; pool.onExit((event) => exits.push(event));
-    await expect(pool.call("agent.prompt", { sessionId: "A" })).rejects.toThrow();
+    await expect(pool.call("agent.prompt", { sessionId: "A" })).rejects.toMatchObject({
+      errorCode: "AGENT_UNAVAILABLE",
+      data: { errorCode: "AGENT_UNAVAILABLE", retriable: true },
+    });
     expect(exits).toMatchObject([{ sessionId: "A", intentional: false }]);
+  });
+
+  it("startup crash surfaces AGENT_UNAVAILABLE with exit code and redacted stderr diagnostics", async () => {
+    const pool = new SessionSidecarPool({
+      launch: {
+        command: process.execPath,
+        args: [
+          "-e",
+          "process.stderr.write('[agent-sidecar] ready (host-proxy mode)\\n'); process.stderr.write('[ERROR:base\\\\i18n\\\\icu_util.cc:232] Invalid file descriptor to ICU data received. Bearer supersecretvalue123\\n'); setTimeout(() => process.exit(42), 20);",
+        ],
+      },
+      onStderr() {},
+    });
+    pools.push(pool);
+    await expect(pool.call("agent.prompt", { sessionId: "A" })).rejects.toMatchObject({
+      errorCode: "AGENT_UNAVAILABLE",
+      message: expect.stringContaining("agent sidecar exited (code 42)"),
+      data: {
+        errorCode: "AGENT_UNAVAILABLE",
+        retriable: true,
+        exitCode: 42,
+        stderrTail: [expect.stringContaining("Invalid file descriptor to ICU data received.")],
+      },
+    });
+    const diagnostic = formatSidecarExitDiagnostic({
+      code: 42,
+      stderrTail: [
+        "[agent-sidecar] ready (host-proxy mode)",
+        "[agent-sidecar] memory {\"rss\":123}",
+        "fatal: Authorization: Bearer supersecretvalue123",
+      ],
+    });
+    expect(diagnostic.message).toContain("agent sidecar exited (code 42)");
+    expect(diagnostic.message).not.toContain("supersecretvalue123");
+    expect(diagnostic.message).not.toContain("[agent-sidecar] ready");
+    expect(diagnostic.message).not.toContain("[agent-sidecar] memory");
+    expect(diagnostic.stderrTail).toEqual(["fatal: Authorization: Bearer [REDACTED]"]);
   });
 });
 

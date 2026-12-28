@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { register } from "node:module";
-import { IPC } from "@asterdesk/shared";
+import { formatSessionLink, IPC } from "@asterdesk/shared";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { registerAgentIpc } = await import("../electron/main/ipc/agent-ipc.ts");
@@ -92,4 +92,12 @@ test("automatic summary yields only to a ready, approved process in the session 
 test("prompt fallback keeps the last Unicode scalar intact for the host CAS", () => {
   const title = "a".repeat(47) + "🌙";
   assert.equal(promptFallbackSessionTitle(title + " extra", "New task"), title);
+});
+
+test("prompt fallback strips raw session-reference Markdown link syntax", () => {
+  const ref = formatSessionLink("905c1c4b-7ae2-4830-a211-a2ced7b7bde2", "查询AsterDesk额度与GPT模型调用问题（分支）");
+  assert.equal(
+    promptFallbackSessionTitle(`${ref}，这是什么bug`, "New task"),
+    "查询AsterDesk额度与GPT模型调用问题（分支），这是什么bug",
+  );
 });

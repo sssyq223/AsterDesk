@@ -13,6 +13,7 @@ import {
 import {
   formatResumableList,
   isChainWithinReadBudget,
+  isExpertDelegation,
   type DelegationChain,
   type ResumableChain,
 } from "./delegation-history.js";
@@ -122,7 +123,7 @@ export class DelegationChainRegistry {
           latestStatus: "running",
           lastActivityAt: Date.now(),
         };
-    this.install(chain);
+    if (!isExpertDelegation(chain.delegateSessionId)) this.install(chain);
     return chain;
   }
 

@@ -34,6 +34,20 @@ describe("Browser REPL real QuickJS worker", () => {
     expect(vm.retained).toBe(true);
   });
 
+  it("passes key chords and scoped download commands through the worker", async () => {
+    const received: Record<string, unknown>[] = [];
+    const result = await sandbox().run({
+      code: 'await tab.press({key:"a",ctrl:true,repeat:2}); await tab.download({uid:"link"}); await tab.download({operation:"status",downloadId:"d"});',
+      call: async args => { received.push(args); return args; },
+    });
+    expect(result.ok).toBe(true);
+    expect(received).toEqual([
+      { action:"press", key:"a", ctrl:true, repeat:2 },
+      { action:"download", uid:"link" },
+      { action:"download", operation:"status", downloadId:"d" },
+    ]);
+  });
+
   it("maps tab listing and exact ID selection without navigation", async () => {
     const received: Record<string, unknown>[] = [];
     expect(await sandbox().run({ code: 'await tab.tabs(); await tab.select("opaque:tab-1"); await tab.snapshot();', call: async args => { received.push(args); return args; } })).toMatchObject({ ok: true, value: { action: "snapshot" } });

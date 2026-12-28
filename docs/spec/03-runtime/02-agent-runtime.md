@@ -562,6 +562,16 @@ For every pi loop turn:
    before continuation, and cannot authorize the next request unless it is
    below the hard budget
 
+Trusted extensions can veto both background and foreground generation via
+`session_before_compact`. A veto does not install a checkpoint or count as
+manual or overflow recovery. For threshold compaction only, the vetoing
+extension may instead supply the final, nonempty `context` replacement for each
+request in the turn, including tool follow-ups. Check its estimated content
+against the hard budget independently of previous provider usage. Missing,
+failed, conflicting or over-budget projections block the request. Never
+persist this replacement. Reapplying the same effective compaction settings
+preserves pending and ready background checkpoints.
+
 Checkpoint generation and installation are separate operations.
 `buildCheckpoint` runs the preparation, budget preflight, and summary request
 without persisting anything or changing the active checkpoint; installation
@@ -1641,6 +1651,9 @@ the initial chain of a later delegate. A parent's context does not count as a
 delegate review. Review evidence is checked against the final outgoing provider
 payload after `before_provider_request` hooks. Receipts must retain their exact
 issued text, acting agent identity, tool name and matching tool-call provenance.
+Request-local reduction preserves eligible receipts using the issuing actor's
+identity, including the same delegate chain on resume. Ordinary tool output
+remains subject to clipping, and retained receipts still count toward the budget.
 Stripped, clipped or rewritten evidence cannot authorize mutation; unknown or
 changed message envelopes fail closed. Hooks may still change unrelated request
 options. After compaction, omitted rule evidence must be presented again before
@@ -2370,3 +2383,24 @@ AGENT_BUSY while disposal owns the session.
 Native Pi v3 snapshots with context_edit entries cannot safely resume under
 Pi 0.85.1. The old SDK ignores the edits. Preserve the original files and
 follow the rollback preflight in the agent-runtime README.
+
+## Bound session expert
+
+Main requests `experts.forTurn` on local managed sends (including edits),
+manual retries, background report continuations and approved plan dispatch.
+Check before truncation, turn admission or claiming the plan. A positive
+result supplies `sessionExpert` to the sidecar; renderer input cannot supply
+this authority. Compose it separately from the host baseline and mode/tool
+rules. Reuse also checks the binding, prompt and invocation configuration.
+Assistant coordination rejects an expert. This does not replace per-turn
+model context.
+
+For Agent mode, Main starts the session process after durable turn admission.
+Only the primary receives the private tool catalog and a fresh invocation ID.
+`experts.executeTool` is a session-bound reverse call, not a generic proxy to
+state or approval RPCs. Validate the live host, turn, invocation, declaration
+and call identity. Rust evaluates `experts.approveTool` without dispatching
+an ordinary plugin tool. Recheck live authority after approval. Serialize
+calls within one turn; a late permission reply must never dispatch into or
+block a new turn. Normal completion flushes before settlement. Abort, worker
+loss, session disposal and runtime shutdown retire affected instances. See [session experts](../07-plugins/19-session-experts.md).

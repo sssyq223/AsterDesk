@@ -5,6 +5,9 @@ import { register } from "node:module";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { createEventsSlice } = await import("../src/stores/slices/events-slice.ts");
 
+const { buildTranscriptEntries } = await import("../src/lib/assistant-turns.ts");
+const { collectDelegationStatuses, subagentOutcome } = await import("../src/lib/subagent-topology.ts");
+
 const iso = (ts) => new Date(ts).toISOString();
 
 function fixture(activeSessionId = "s") {
@@ -183,6 +186,47 @@ test("a settled turn still accepts its Task snapshot and live delegate rows", ()
   assert.equal(f.state().runningSessions.s, false);
   assert.equal(f.state().latestTurnResults.s.turnId, "old");
 });
+
+for (const outcome of ["completed", "failed", "stopped"]) {
+  test("a late running Task snapshot cannot replace its " + outcome + " receipt", () => {
+    const f = fixture();
+    const emit = (event, ts) => f.emit(event, ts, { turnId: "parent" });
+    const projectedOutcome = () => {
+      const items = buildTranscriptEntries(f.state().messages).entries.flatMap(entry =>
+        entry.kind === "assistant-turn" ? entry.parts.flatMap(part => part.kind === "activity" ? part.items : []) : []);
+      const task = items.find(item => item.kind === "tool" && item.message.toolCallId === "task");
+      assert.ok(task, "the original Task remains projected without lifecycle polling rows");
+      return subagentOutcome(task.message, collectDelegationStatuses(items, { turnLive: false }));
+    };
+    emit({ type: "agent_start" }, 1000);
+    emit({ type: "tool_start", toolCallId: "task", toolName: "Task", args: { agent: "explorer", task: "work" } }, 1100);
+    emit({ type: "tool_end", toolCallId: "task", result: { details: { delegationId: "d1", status: "running" } } }, 1200);
+    const stale = f.state().messages.find(row => row.toolCallId === "task");
+    assert.equal(projectedOutcome(), "running");
+    emit({ type: "agent_end", messageIds: [] }, 1300);
+    assert.equal(projectedOutcome(), "running", "parent completion does not settle background work");
+    const terminal = { ...stale, content: outcome,
+      toolResult: { details: { delegationId: "d1", status: outcome, completedAt: 1400 } } };
+    emit({ type: "message_end", message: terminal }, 1400);
+    assert.equal(projectedOutcome(), outcome);
+    emit({ type: "message_end", message: { ...stale } }, 1500);
+    assert.equal(projectedOutcome(), outcome, "replacement must not erase the only terminal evidence");
+    assert.strictEqual(f.state().messages.find(row => row.toolCallId === "task"), terminal);
+    assert.equal(f.state().runningSessions.s, false);
+
+    // A new turn/resume is a new invocation and must still admit running work.
+    f.emit({ type: "agent_start" }, 1600, { turnId: "next" });
+    f.emit({ type: "tool_start", toolCallId: "resume", toolName: "Task",
+      args: { resume: "d1", task: "continue" } }, 1700, { turnId: "next" });
+    f.emit({ type: "tool_end", toolCallId: "resume",
+      result: { details: { delegationId: "d2", status: "running" } } }, 1800, { turnId: "next" });
+    emit({ type: "message_end", message: { ...stale } }, 1900);
+    assert.equal(projectedOutcome(), outcome, "old snapshot stays terminal during a different turn too");
+    const resumed = f.state().messages.find(row => row.toolCallId === "resume");
+    assert.equal(subagentOutcome(resumed), "running");
+    assert.equal(f.state().runningSessions.s, true);
+  });
+}
 
 test("orphan tool end still appends once and repeated delivery stays stable", () => {
   const f = fixture();

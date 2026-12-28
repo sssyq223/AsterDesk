@@ -69,6 +69,7 @@ import { useAssistantPresentation } from "../lib/assistant-presentation";
 import { useComposerModelMenu } from "../features/chat/composer/hooks/useComposerModelMenu";
 import { ComposerToolbar } from "../features/chat/composer/ComposerToolbar";
 import { ComposerStatus } from "../features/chat/composer/ComposerStatus";
+import { useSessionExpert } from "../features/experts/useSessionExpert";
 import { NativeSessionNotice } from "../features/chat/composer/NativeSessionNotice";
 import { ComposerChangesSummary } from "../features/chat/composer/ComposerChangesSummary";
 import { ComposerProgressRow } from "../features/chat/task-progress/ComposerProgressRow";
@@ -291,7 +292,8 @@ export function Composer({
 
   const controlsBlocked = approvalPending || nativeSession;
   const attachmentControlsBlocked = inputBlocked || pasting;
-  const sendBlocked = approvalPending || nativeInputBlocked;
+  const expert = useSessionExpert(activeSessionSummary, assistant);
+  const sendBlocked = approvalPending || nativeInputBlocked || !!expert.blockedReason;
   const enhancementDraft = stripInlineComposerFileReferenceTokens(
     value,
     activeFileReferences,
@@ -473,6 +475,7 @@ export function Composer({
     thinkingLevel,
     modelReady,
     sendBlocked,
+    blockedReason: expert.blockedReason,
     pasting,
     waitForPasting,
     activeFileReferences,
@@ -582,6 +585,7 @@ export function Composer({
         {pendingAsk ? (
           <AskToolCard request={pendingAsk} queued={queuedAsks} presentation={assistant ? "comparison" : "inline"} />
         ) : null}
+        {expert.notice}
         {nativeReadOnly ? (
           <NativeSessionNotice reason={activeSessionSummary?.readOnlyReason} t={t} />
         ) : null}

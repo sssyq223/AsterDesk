@@ -305,6 +305,16 @@ Retain mute sender validation, background iframe rejection and stale navigation
 coverage. Lower-level tests also cover SDK/RPC routing, Browser tool actions,
 REPL retained state and cancellation, and renderer directory session isolation.
 
+### E2E-mobile-recovery-step-continuity (2026-12-26)
+
+Run `pnpm --filter @asterdesk/remote-web test` for snapshot and cursor recovery.
+Resume the same streaming reply across a missed delta, without restarting the
+turn clock or duplicating text. Build `@asterdesk/remote-web`, then run
+`node packages/remote-web/scripts/check-transcript-layout.mjs`. With 23 prior
+steps, observe 24 during thinking, 24 after text begins and after switching
+away and back, then 25 after a tool starts. Check the inactive preview and
+live-to-history mapping, session, turn and reply isolation, bounded eviction,
+and final totals even when a completed snapshot has no end timestamp.
 ### E2E-mobile-terminal-process-parity (2026-12-12)
 
 Run `pnpm --filter @asterdesk/remote-web test` and the desktop Node harness for
@@ -561,6 +571,10 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
 
 ### E2E-BROWSER-REPL: persistent browser orchestration
 
+- **Batching**: Discover BrowserREPL through ToolSearch and run its advertised
+  example in a single cell. Verify an ordered click, bounded text wait and
+  snapshot at the Host boundary, and the final snapshot in the tool result.
+
 - **Preconditions**: Isolated root `DesktopAgentRuntime` in Agent mode, enabled
   `plugin_pi_browser_Browser`, real QuickJS worker/WASM and runtime wiring.
   Mock only provider and native Host boundaries; use synthetic page results,
@@ -637,8 +651,16 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   removal. Assert trusted held moves and release, wheel scrolling, rejection
   outside the viewport and no effects on the second page. Interrupt a drag
   after a trusted press and verify release without activating the button.
+- Use the browser automation Electron fixture to select all and replace text
+  with repeated keys, then download a loopback attachment from a background
+  webview using a fixture-only destination. Verify completed bytes and path.
+  Session tests cover foreign tabs, unmatched URLs, wait, cancellation and
+  cleanup. BrowserREPL and routing tests cover agent-only download and key
+  calls and reserve Playwright for automated tests and network interception.
 - From `apps/desktop`, run `node test/browser-automation.electron.mjs` for a real embedded webview
-  beside a focused draft input with fixture pane admission. Check cursor presence
+  beside a focused draft input with fixture pane admission. Verify console logs
+  and evaluation without Runtime event subscription, and explicit Runtime
+  enablement on a separate target. Check cursor presence
   across calls, exact-turn cleanup without debugger detach, and untrusted
   move/click/drag/wheel, cursor cleanup, release on cancellation, unchanged
   focus and draft. Run `browser-session-isolation.test.mjs` for production
@@ -646,6 +668,17 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   revoked targets, inter-session isolation, bring-to-front rejection, and no raw
   input fallback. Check nested smooth scrolling consumes only the inner target.
   Neither fixture drives a full Desktop conversation with a live provider.
+- Pointer travel regression: the automation fixture samples animation frames on
+  both native pages and an offscreen-rendered embedded webview. Move to a known
+  point, then click a distant point without an explicit intermediate move. Assert
+  visible intermediate cursor coordinates and that mousedown observes the cursor
+  at its destination. Keep synthetic input untrusted and the host draft focused.
+  `browser-pointer-travel.test.mjs` uses a controlled frame clock to check exact
+  endpoints, distance-based timing, missed frames, short/unknown origins,
+  cancellation between frames and no replay after input failure. Under a
+  delayed clock, assert that expired steps are skipped and the destination
+  is dispatched once. Use the same local page and visibility for comparative
+  timings, and sample painted positions separately from elapsed time.
 
 ### E2E-EXEC-read-orchestration: bounded parallel reads through exec
 
@@ -960,6 +993,21 @@ revocation, and a persisted restart.
   and the unfinished child remains running. Verify user Stop releases the parent
   while preserving children for a later turn; `TaskStop` cancels children and
   session disposal cleans them up.
+- Open a running background child from its outer topology card. End the parent
+  naturally, then repeat with user Stop. The parent becomes inactive while the
+  outer aggregate/node and mounted detail remain running, matching `TaskList`.
+  Deliver late child progress without reopening the dock; it remains attached.
+  Complete or fail the child, or explicitly `TaskStop` it, and verify the outer
+  card and detail settle together without reviving the parent. Replay stale
+  running polling rows after terminal evidence; they must not revive the child.
+  With no terminal polling rows, replace a Task receipt running -> completed,
+  failed, or stopped, then replay its old running message_end snapshot. The
+  only terminal receipt and its projected outcome must survive, both while the
+  parent is idle and during a later turn. Start a new resume invocation in that
+  later turn; it must still run. Event-entry coverage: `tool-event-replay.test.mjs`.
+  Reload a historical failed/denied Task with an old running payload and verify
+  it does not remain running. Headless coverage: `subagent-process-browser.test.mjs`;
+  status precedence coverage: `subagent-topology.test.mjs`.
 - In the transcript, show only the purple runtime row for a pending `TaskWait`;
   preserve a settled wait-completion record and child status. `TaskList` says
   “progress queried” and its expanded row reads as one natural sentence. A
@@ -996,6 +1044,49 @@ revocation, and a persisted restart.
 > over conflicting delivery guidance; product scenarios remain acceptance criteria.
 
 ---
+
+## Executable expert isolation and recovery
+
+Build desktop and host-core. Set `ASTERDESK_TEST_ELECTRON` and
+`ASTERDESK_PROFILE_TEST_HOST` to their executable paths and run the desktop
+`expert-process.test.mjs` test. A skipped test is not a pass. Use a disposable
+profile and a fixture plugin, never a running user profile. Start two local
+sessions of the same executable expert plus its resident plugin. Deny the
+first tool request, then allow individual calls. Verify separate counters,
+confirmed state restored after idle eviction and crash, fresh module globals,
+and continued responses from both peers while the first process is blocked.
+
+Run `expert-supervisor`, `expert-session-ipc` and `expert-child*` tests for
+restricted modes, revocation during approval, late decisions, state batching,
+five-minute idle expiry, restart and pre-delete cleanup. Run agent runtime
+expert tests and the host runtime session pool tests for catalog visibility,
+argument validation and cross-session rejection on the reverse route.
+
+## Desktop expert selection and turn admission
+
+Run the desktop `expert-picker-browser`, `expert-session-ipc`,
+`session-experts-host` and `subagent-continuation` Node tests with the host
+binary configured below. Choose a local expert, verify its pinned identity,
+switch projects, and create a plain chat. Confirm stale lists do not win,
+prompt text stays off the picker IPC, and a forged prompt cannot override
+the host. Keep a retained version across restart; remove or revoke it and
+verify reads still work but resending is blocked before history changes.
+Check manual and background continuations reload the authorized prompt.
+Run `expert-plan-admission` for approval denial before claim, mismatched
+claims, and ordinary versus expert plans; `plugin-tool-invocations` ensures
+panel channels never dispatch desktop expert RPCs. Register a real assistant
+identity and verify both prompt and continue admit it without expert
+instructions. A forged binding on an assistant must remain rejected.
+
+## Session expert declaration and persistence
+
+Build the host and JS packages. Set `ASTERDESK_PROFILE_TEST_HOST` to the
+absolute test host binary and run `node --test apps/desktop/test/session-experts-host.test.mjs`.
+The test uses a temporary profile. Verify explicit approval, ordinary chats,
+stale selection rejection, plan preservation, restart, retained and removed
+versions, fork, revocation, readable history and uninstall. Run the plugin
+settings browser test for individual high-risk grants. Rust tests exercise
+v35 backup, preview stamps, quota isolation, soft delete and cascading purge.
 
 ## Public Relay MVP
 
@@ -3524,7 +3615,9 @@ on the required platform, retain its status and identify validation still needed
   resampling, even after typing and erasing in A. Repeat with a new turn,
   revoked project access or changed model: no late suggestion.
 - **Draft visibility**: Type then erase before delivery, across delivery and
-  after display. Show the same prediction only when text is empty and IME
+  after display. Use native Backspace on the final character, then undo and redo.
+  A browser placeholder BR must not count as text. Preserve intentional line breaks.
+  Show the same prediction only when text is empty and IME
   composition has ended. Do not sample again or overwrite text. Repeat with
   a late prediction behind two characters and restart: the characters return
   first; erasing reveals the same prediction only after authorization. Clear a
@@ -7716,6 +7809,9 @@ Remote/native sessions and subframes must not trigger provider reads.
      resolver success, and a stale turn abort.
   9. Swap a target junction while instruction loading awaits, and attempt an
      Edit move with each Rust-supported Unicode whitespace delimiter.
+  10. Resume a child with enough Read history to trigger request reduction.
+      Run `git -C /external/repo status --short` against unseen rules, then
+      retry the same arguments after reviewing the returned instructions.
 - **Expected**: Global rules retain their order. The host confirms target
   roots only after permission allows discovery, handles new-file ancestors
   and regular `.git` worktree markers, and never follows an instruction link
@@ -7728,6 +7824,9 @@ Remote/native sessions and subframes must not trigger provider reads.
   Child discovery never replaces parent prompt state. Only the final outgoing
   provider payload can establish that actor's complete review evidence; a hook
   that removes rules and their receipt cannot authorize the response's mutation.
+  Under reduction the child's ordinary Read output is shortened, but its review
+  receipt reaches the provider intact. Only the retry reaches host execution,
+  once, with unchanged arguments and the usual permission checks.
   Cancellation settles only the exact host preflight, clears pending synthetic
   approvals, and never caches a late result; stale turn aborts leave the current
   turn intact. Canonical identity is checked again after instruction loading.
@@ -7737,7 +7836,8 @@ Remote/native sessions and subframes must not trigger provider reads.
   `adr/target-path-instruction-preflight.md`
 - **Acceptance**: C (chat/stream), D (workspace), F (session isolation)
 - **Status**: Runtime loop and compact scenarios covered by
-  `instruction-guard.test.ts`; host stdio, external path, deny and junction
+  `instruction-guard.test.ts`; resumed shell review under pressure covered by
+  `instruction-delegate.test.ts`; host stdio, external path, deny and junction
   scenarios covered by `instruction-path-flow.test.ts`; pool lifecycle covered
   by `session-sidecar-pool.test.ts`. Full provider/UI journey Draft.
 
@@ -8514,6 +8614,20 @@ Remote/native sessions and subframes must not trigger provider reads.
   `replace_messages_preserves_owning_turn_ids` covers the remaining rewrite
   callers. UI paging remains manual.
 
+#### E2E-SESSION-bounded-actions: Compact and edit a session larger than the desktop string limit
+
+- **Preconditions**: Seed an isolated session with a large archived prefix,
+  two checkpoints and a small active request. Use an offline provider.
+- **Steps**: Trigger desktop and remote manual compaction. Simulate a timeout
+  with a new, unchanged and missing checkpoint. Switch revisions, withdraw
+  a text round and stop an unanswered prompt from a partial history page.
+- **Expected**: Preflight and retry read metadata plus checkpoint ID only;
+  only a new ID recovers the timeout. No full transcript crosses IPC. Stale
+  identities and late output prevent destructive changes. Earlier history
+  survives, and undo restores the original draft, never a clipped preview.
+  A cold restore exceeding the active source budget reports LIMIT_EXCEEDED
+  without dispatching a fresh empty conversation.
+
 #### E2E-246: Retrying a large session truncates without a whole-transcript RPC
 
 
@@ -8712,16 +8826,16 @@ Remote/native sessions and subframes must not trigger provider reads.
   2. Delegate `Task` to `worker` with a brief that needs a Skill id and a plugin
      tool the parent already had.
   3. Delegate `Task` to builtin `explorer` in the same session.
-  4. Confirm `worker` cannot call `Task`, `ToolSearch`, `asktool`, or
-     `new_context`.
+  4. Confirm `worker` cannot call `Task`, `ToolSearch` or `asktool`. Check both
+     delegates for exactly one local `new_context`, not inherited from the parent.
 - **Expected**:
   - Step 1 round-trips `tools: inherit`; the document does not disappear from
     `agents.active` and save does not rewrite it to `Read, Glob, Grep`.
   - `worker` receives Skill, the plugin/MCP tool, and the parent builtins minus
     the deny list. Its system prompt lists those names, includes the `# Skills`
-    catalog, and says it may change files when the parent catalog includes
-    Bash/Edit/Write.
-  - `explorer` still has only `Read, Glob, Grep, Bash` and cannot call Skill.
+    catalog, and restricts edits to the authorized task scope.
+  - `explorer` still has only `Read, Glob, Grep, Bash` as working tools and
+    cannot call Skill. Both delegates manage only their own context.
   - The Task catalog line for `worker` reads `(tools: inherit)`.
 - **Specs linked**: `03-runtime/03-tools-and-permissions.md` §10.2,
   `03-runtime/02-agent-runtime.md` §5f/§7.2b, ADR 0246, issue #215
@@ -13126,6 +13240,20 @@ This test plan spec is accepted when:
   `04-ux/08-component-spec.md` §11.7–11.8,
   `04-ux/06-settings-ia.md`, ADR 0218
 - **Acceptance**: B (model config), Quality
+
+#### Extension-managed context at compaction boundaries
+
+- With an isolated provider and a trusted extension vetoing compaction, cross
+  the background threshold and then the hard threshold. Verify no summary is
+  sent and only the extension's projected messages reach the model on the
+  initial request, after a tool call and on the next prompt. Reopen history:
+  no replacement messages or synthetic checkpoint should be present.
+- Reject manual compaction and block the provider if the required projection
+  is absent, throws, comes from another extension or exceeds the hard limit.
+  Reapply equivalent settings while an ordinary background draft is pending
+  or ready and verify a single installation at the next safe boundary.
+- Automated coverage: `extensions/context-event.test.ts` and
+  `context-compaction-lifecycle.test.ts` in the agent runtime.
 
 #### E2E-164: Context compaction preserves the active task boundary
 
@@ -19131,3 +19259,49 @@ must not produce extra options. Verify a completed SSE reply.
 Run the native downgrade rehearsal with the pinned 0.85.1 reader. Check
 both a replacement and an omission after compaction. The exported active
 branch must preserve the effective conversation and leave the source intact.
+
+## Expert private resource integration
+
+Build host-core and JS dependencies, then set `ASTERDESK_PROFILE_TEST_HOST` to
+the absolute fresh test binary. Run `expert-resources`, `expert-resource-flow`,
+`expert-plan-admission` and `subagent-continuation` desktop Node tests. The flow
+uses a disposable profile, real expert listing/session creation and prompt IPC admission,
+real Rust authorization, Main bridge, runtime tool loop and confined MCP client;
+only the model and MCP peer are local fixtures. Do not use a real provider or
+a user's running Desktop. A skipped integration is not a pass.
+
+Select a no-entry expert, create its pinned session, send a first prompt, inspect
+the private Skill summary, read its body and call MCP after real host approval.
+Verify settings never enter model requests. Repeat in another session and with
+an ordinary chat; capabilities must not cross. Cover Plan/Goal, delegates and
+assistants, per-turn withdrawal, revocation while approval/discovery is pending,
+late responses after Stop, repeated cleanup, disposal and shutdown. Mixed JS/MCP
+turns must close clients while preserving JS flush/reuse/idle semantics. Run the
+agent-runtime expert tests and host-runtime pool tests for primary-only catalog
+visibility, opaque identity and transport/session confinement. After building
+the desktop output, set `ASTERDESK_TEST_ELECTRON` to an isolated test binary and
+run `expert-process` to preserve executable approval, failure isolation, state
+restoration and idle retirement. The resource tests also cancel a hung real MCP
+handshake and reject late client creation without reopening a stopped lease.
+
+### E2E-session-expert-role-task-isolation
+
+- Run `apps/desktop/test/expert-role-flow.test.mjs` with
+  `ASTERDESK_PROFILE_TEST_HOST` pointing to the freshly built host. Build the
+  runtime and host-runtime packages first. The test uses disposable profiles,
+  a loopback model fixture and a real confined stdio MCP server; no paid provider.
+- Select a no-entry expert, create its session, send a request, spawn its local
+  auditor with Task and await TaskWait. The child sees only its granted Skill
+  and MCP tool; main sees neither. Real host permission approval precedes MCP.
+  The final role report reaches main while configuration/secrets stay private.
+- Give the private Skill a unique body not present in the final report. Assert
+  it never reaches sidecar notifications or runtime history. Pass the emitted
+  events through Main event persistence and its real disk outbox, then flush to
+  the real host: outbox/checkpoint snapshots and reloaded session messages must
+  omit private bodies and intermediate MCP output while keeping the final report.
+  Ordinary delegates must still emit their full tagged messages.
+- Run `expert-roles.test.mjs`, `expert-resources.test.mjs`,
+  `expert-supervisor.test.mjs` and runtime `expert-delegates.test.ts` for forged
+  roles/capabilities, grants omitted/empty, hidden global agents, blocked resume,
+  same-name replacement, Stop, revocation and late replies. Retain ordinary
+  subagent continuation/model-fallback coverage and legacy expert process tests.

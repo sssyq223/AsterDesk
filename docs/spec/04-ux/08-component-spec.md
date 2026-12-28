@@ -1014,11 +1014,15 @@ reading surface of the workstation.
 
 ### Turn process and thinking display
 
-While Desktop receives write arguments, show the generated-line counter at
-the right edge of the collapsed tool header in the summary font, never on a
-separate line. Keep the file name when available. Only the number rolls upward
-(150 ms), with no animation under reduced motion. Never render partial source
-or compute a diff during generation. Freeze the count on successful message
+While Desktop receives write arguments, the running write row names the file in
+its collapsed summary header (`正在写入 <file> 文件`) and shows the
+generated-line counter at the right edge in the normal-weight summary font,
+never on a separate line. Each digit rolls upward in its own strip (280 ms); a
+finished roll only brightens the digits, which settle back to the secondary
+ink. The row keeps its usual running text sweep as the only ambient effect: no
+spinner and no extra sweep. The full path stays in the row tooltip. With
+reduced motion the strips snap without rolling. Never render partial source or
+compute a diff during generation. Freeze the count on successful message
 completion and hand it to the matching execution row by tool call ID without
 duplicating the row. Clear progress on retry, cancellation or tool completion;
 only a successful tool result supplies actual additions/deletions.
@@ -2366,6 +2370,18 @@ seconds when non-zero) from one hour onward. Zero-value units are omitted, so
   transcript after completion. Historical groups remain
   collapsed; the latest active group opens automatically and returns to a
   collapsed state when it settles unless the user has interacted with it.
+- Streaming writes already report `write_progress` before tool execution starts.
+  When the trailing live turn part is an active tool group (no newer assistant
+  prose after it), the live summary replaces that group's header with
+  `chat.toolWritingFile` (falling back to `chat.toolWriting` or
+  `chat.toolEditing` before `path` arrives) and right-aligned
+  `chat.generatedLines`, keeping the disclosure caret beside the clamped label.
+  When assistant prose follows earlier tools (or no trailing tool group exists),
+  the live summary renders in the turn's tail activity slot below the prose
+  rather than overwriting an earlier settled tool group, and never duplicates
+  progress inside detail rows. The rolling line counter keeps the summary font,
+  normal weight, and normal tool-summary ink; only changed digits briefly
+  brighten.
 - Tool-call details remain collapsed by default while the group is open. The
   latest thinking row opens automatically while it streams and closes when the
   turn settles unless the user has interacted with it.
@@ -2692,6 +2708,16 @@ in place:
   append another agent-count label or repeat the completion wording. Failure
   and warning outcomes remain explicit; the settled fraction includes all
   terminal outcomes, not only successful tasks.
+- Delegation outcomes follow child lifecycle evidence, not parent-turn activity.
+  Natural parent completion and user Stop leave background children running;
+  topology cards, aggregate headers, and open details must agree. Later child
+  progress remains visible and real completion, failure, or explicit `TaskStop`
+  settles the card. Stale running polls or replacement Task snapshots never
+  revive a recorded terminal outcome. Live transcript upserts retain terminal
+  evidence for the same message/call/delegation identity; new invocations and
+  resumed delegation handles remain independently eligible to run.
+  Historical failed/denied Task receipts still settle even when their payload
+  retains an obsolete running snapshot.
 - While delegates are running, the same header shows live elapsed time even
   when collapsed, without a settled fraction. It uses the group's earliest
   delegation start and the existing one-second ticker, not summed child times.

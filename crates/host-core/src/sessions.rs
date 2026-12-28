@@ -3003,6 +3003,7 @@ pub fn fork_session_through_with_side_ask_options(
         if inserted == 0 {
             return Err(anyhow!("session not found: {source_id}"));
         }
+        crate::session_experts::copy_for_fork(&tx, source_id, &id)?;
         for (seq, record) in records.iter().enumerate() {
             insert_index_row(&tx, &id, seq as i64, None, record, texts[seq].as_deref())?;
         }
@@ -3660,13 +3661,18 @@ pub fn withdraw_assistant_round(db: &Database, session_id: &str, expected: &str)
         .iter()
         .rposition(|m| m.role == "user")
         .ok_or_else(|| anyhow!("no user round"))?;
-    if detail.messages[index].id != expected
+    if expected.trim().is_empty()
+        || detail.messages[index].id != expected
+        || detail.messages[index]
+            .attachments
+            .as_ref()
+            .is_some_and(|attachments| !attachments.is_empty())
         || detail.messages[index..]
             .iter()
             .any(|m| m.session_message.is_some())
     {
         return Err(anyhow!(
-            "Latest round changed or contains collaboration messages"
+            "Latest round changed or contains attachments or collaboration messages"
         ));
     }
     replace_messages(db, session_id, &detail.messages[..index])
@@ -4560,6 +4566,40 @@ pub fn activate_message_revision(
     revision_index: i64,
     prefix: &[UiMessage],
 ) -> Result<Vec<UiMessage>> {
+    activate_revision(db, session_id, root_user_id, revision_index, prefix, None)
+}
+
+/// A renderer window cannot supply a lossless prefix. Require its observed
+/// user identity to still own the live branch, and return no transcript.
+pub fn activate_revision_by_id(
+    db: &Database,
+    session_id: &str,
+    root_user_id: &str,
+    revision_index: i64,
+    expected_root_message_id: &str,
+) -> Result<()> {
+    if session_has_running_turn(db, session_id)? {
+        return Err(anyhow!("Cannot activate a revision in a running session"));
+    }
+    activate_revision(
+        db,
+        session_id,
+        root_user_id,
+        revision_index,
+        &[],
+        Some(expected_root_message_id),
+    )?;
+    Ok(())
+}
+
+fn activate_revision(
+    db: &Database,
+    session_id: &str,
+    root_user_id: &str,
+    revision_index: i64,
+    prefix: &[UiMessage],
+    expected_root_message_id: Option<&str>,
+) -> Result<Vec<UiMessage>> {
     let session_created = session_created_at(db, session_id)?;
     {
         let conn = db.conn();
@@ -4579,6 +4619,16 @@ pub fn activate_message_revision(
     let live = get_session(db, session_id)?
         .map(|detail| detail.messages)
         .unwrap_or_default();
+    if let Some(expected) = expected_root_message_id {
+        let root = live_branch_start(&live, root_user_id).map(|index| &live[index]);
+        if !root.is_some_and(|message| {
+            message.role == "user"
+                && message.id == expected
+                && message.revision_root_id.as_deref().unwrap_or(&message.id) == root_user_id
+        }) {
+            return Err(anyhow!("Live revision root changed"));
+        }
+    }
     let live_start = archive_live_branch(db, session_id, root_user_id, &live)?;
     let prefix: &[UiMessage] = match live_start {
         Some(start) => &live[..start],
@@ -6999,6 +7049,16 @@ mod tests {
         assert_eq!(detail.messages.len(), 1);
         assert_eq!(detail.messages[0].id, "first");
         assert!(withdraw_assistant_round(&db, &session.id, "last").is_err());
+        let mut attached = user_msg("attached", "Question", "2025-05-01T00:00:01Z");
+        attached.attachments = Some(vec![MessageAttachment {
+            kind: "file".into(),
+            name: "note.txt".into(),
+            reference: "note.txt".into(),
+            mime_type: None,
+            size: None,
+        }]);
+        append_message(&db, &session.id, &attached, None).unwrap();
+        assert!(withdraw_assistant_round(&db, &session.id, "attached").is_err());
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import { latestTaskProgress, parseTaskProgressSnapshots, TASK_PROGRESS_TOOL_NAME, type TaskProgressSnapshot, type UiMessage } from "@asterdesk/shared";
+import { isHiddenTaskProgressTool, latestTaskProgress, parseTaskProgressSnapshots, TASK_PROGRESS_TOOL_NAME, type TaskProgressSnapshot, type UiMessage } from "@asterdesk/shared";
 import type { AssistantTurnPart } from "../../../lib/assistant-turns";
 import type { AgentTurnResult } from "../../../stores/app-state";
 
@@ -48,8 +48,7 @@ function isProgressTool(message: UiMessage): boolean {
 export function withoutProgressTools(parts: readonly AssistantTurnPart[]): AssistantTurnPart[] {
   return parts.flatMap<AssistantTurnPart>(part => {
     if (part.kind !== "activity") return [part];
-    const items = part.items.filter(item => item.kind !== "tool" || !isProgressTool(item.message) ||
-      !(latestTaskProgress([item.message]) || (item.message.toolStatus === "running" && !item.message.isError)));
+    const items = part.items.filter(item => item.kind !== "tool" || !isHiddenTaskProgressTool(item.message));
     return items.length ? [{ ...part, items }] : [];
   });
 }

@@ -242,3 +242,31 @@ test("a superseding turn interrupts the old manual row before its API settles", 
   assert.equal(f.get().runningSessions.s, true);
   assert.equal(f.get().isRunning, true);
 });
+
+test("remote-initiated manual compaction on an idle session displays live progress and settles cleanly on desktop", () => {
+  const f = fixture();
+  const startedAt = Date.now();
+  f.emit({ type: "compaction_start", reason: "manual", progress }, "previous", startedAt);
+  assert.equal(f.get().sessionCompactions.s?.[0]?.phase, "running");
+  assert.equal(f.get().runningSessions.s, true);
+  assert.equal(f.get().isRunning, true);
+  assert.equal(f.get().manualCompactions.s?.compactionId, progress.id);
+  f.emit(
+    {
+      type: "compaction_end",
+      reason: "manual",
+      ok: true,
+      mark: { id: progress.id, throughMessageId: "answer", generation: 2, summaryTokens: 5, summarized: true },
+    },
+    "previous",
+    startedAt + 1000,
+  );
+  assert.equal(f.get().sessionCompactions.s[0].phase, undefined);
+  assert.equal(f.get().manualCompactions.s, undefined);
+  assert.equal(f.get().runningSessions.s, false);
+  assert.equal(f.get().isRunning, false);
+  // A late duplicate start from the same or earlier timestamp must not reopen compaction.
+  f.emit({ type: "compaction_start", reason: "manual", progress }, "previous", startedAt);
+  assert.equal(f.get().runningSessions.s, false);
+  assert.equal(f.get().isRunning, false);
+});

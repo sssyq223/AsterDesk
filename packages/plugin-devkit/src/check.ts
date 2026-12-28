@@ -1,5 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { checkExpertResources } from "./expert-resources.js";
 import {
   isLocalNetDomain,
   LEGACY_FS_PERMISSIONS,
@@ -24,10 +25,12 @@ import {
 export const HIGH_RISK_PERMISSIONS = [
   "net.fetch",
   "net.websocket",
+  "net.anyHost",
   "fs.write",
   "fs.delete",
   "agent.prompt.inject",
   "agent.tool.register",
+  "agent.expert",
   "agent.modelContext",
   "projects.read",
   "session.autoTitle",
@@ -364,6 +367,12 @@ export async function check(dirInput: string): Promise<CheckResult> {
   // Measure what `pack` ships, not what sits in the directory: `dist/` and
   // credential files never enter the package (see `selectPackageFiles`).
   const selection = selectPackageFiles(walk.files);
+  if (manifest.contributes?.experts?.length) {
+    const resources = selection.files.map(file => ({
+      path: file.path, size: file.size, read: () => readFile(file.absolutePath),
+    }));
+    errors.push(...await checkExpertResources(manifest.contributes.experts, resources));
+  }
   if (walk.symlinks.length) {
     errors.push({
       code: "package.symlink",

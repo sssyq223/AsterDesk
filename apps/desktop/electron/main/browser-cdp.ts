@@ -2,6 +2,7 @@ import type { WebContents } from "electron";
 import { BrowserAutomationController, parseBrowserAutomation, browserError } from "./browser-automation";
 import { currentAgentCursor, onAgentCursorChanged } from "./agent-accent";
 import { AGENT_CURSOR, AGENT_CURSOR_PATH } from "./agent-cursor";
+import { travelBrowserPointer } from "./browser-pointer-travel";
 
 /** Chrome DevTools Protocol revision attached to the work-panel guest. */
 export const BROWSER_CDP_PROTOCOL = "1.3";
@@ -206,6 +207,10 @@ export class BrowserCdp {
     const args = parseBrowserAutomation(input);
     await this.attach(wc);
     return this.automationController.run(wc, args, {
+      beforePress: () => {
+        guard?.();
+        if (navigation !== this.navigation) throw browserError("UNAVAILABLE", "Browser navigated during key sequence");
+      },
       attached: target => this.isAttached(target), capabilities: target => this.capabilities(target),
       send: (target, method, params) => this.send(target, method, params),
       hover: (target, uid) => this.hover(target, uid),
@@ -303,7 +308,7 @@ export class BrowserCdp {
     };
     wc.debugger.on("message", this.onDebuggerMessage);
     try {
-      await wc.debugger.sendCommand("Runtime.enable");
+      // Runtime commands work without subscribing to events. Only explicit CDP requests opt in.
       await wc.debugger.sendCommand("Console.enable");
       await wc.debugger.sendCommand("Page.enable");
       await wc.debugger.sendCommand("DOM.enable");
@@ -410,7 +415,7 @@ export class BrowserCdp {
     if (this.inputMode(wc) !== mode) throw new Error("Browser input target changed before dispatch");
   }
 
-  async send(wc: WebContents, method: string, params?: unknown): Promise<unknown> {
+  async send(wc: WebContents, method: string, params?: unknown, beforeDispatch?: () => void): Promise<unknown> {
     if (!isAllowedCdpMethod(method)) {
       throw Object.assign(new Error(`CDP method not allowed: ${method}`), {
         code: "PERMISSION_DENIED",
@@ -425,6 +430,7 @@ export class BrowserCdp {
       }
       this.assertInputFocus(wc);
     }
+    beforeDispatch?.();
     return wc.debugger.sendCommand(
       method,
       (params && typeof params === "object" ? params : {}) as Record<string, unknown>,
@@ -476,7 +482,7 @@ export class BrowserCdp {
     return { mimeType: "image/jpeg", data: result.data };
   }
 
-  private async backgroundDomClick(wc: WebContents, uid: string, backendNodeId: number) {
+  private async backgroundDomClick(wc: WebContents, uid: string, backendNodeId: number, beforeDispatch?: () => void) {
     const label = this.labels.get(uid) ?? "";
     const check = () => {
       if (!this.isAttached(wc) || !this.canBackgroundDomClick?.()) {
@@ -489,6 +495,7 @@ export class BrowserCdp {
     try {
       check();
       if (!objectId) throw new Error("Background DOM click could not resolve the snapshot element");
+      beforeDispatch?.();
       const result = await wc.debugger.sendCommand("Runtime.callFunctionOn", {
         objectId, returnByValue: true,
         functionDeclaration: `function () {
@@ -520,10 +527,11 @@ export class BrowserCdp {
   async click(
     wc: WebContents,
     uid: string,
+    beforeDispatch?: () => void,
   ): Promise<{ x: number; y: number; label: string }> {
     await this.attach(wc);
     const backendNodeId = this.requireUid(uid);
-    if (this.canBackgroundDomClick?.()) return this.backgroundDomClick(wc, uid, backendNodeId);
+    if (this.canBackgroundDomClick?.()) return this.backgroundDomClick(wc, uid, backendNodeId, beforeDispatch);
     // Background native input uses target-local emulation, never foregrounding.
     await this.prepareInput(wc);
     await wc.debugger.sendCommand("DOM.scrollIntoViewIfNeeded", { backendNodeId });
@@ -545,7 +553,7 @@ export class BrowserCdp {
       buttons: 1,
       clickCount: 1,
       pointerType: "mouse",
-    });
+    }, beforeDispatch);
     await this.send(wc, "Input.dispatchMouseEvent", {
       type: "mouseReleased",
       x,
@@ -643,9 +651,28 @@ export class BrowserCdp {
         });
         if (type === "mouseReleased") pressed = false;
       };
-      await dispatch("mouseMoved", 0);
+      const target = { x, y };
+      // Read this document's marker rather than retaining coordinates across navigation.
+      const position = this.activeGuest === wc ? await wc.debugger.sendCommand("Runtime.evaluate", {
+        expression: `(() => {
+          const cursor = document.getElementById("__asterdesk_ai_pointer");
+          if (!cursor) return null;
+          return { x: parseFloat(cursor.style.left), y: parseFloat(cursor.style.top) };
+        })()`, returnByValue: true,
+      }) as { result?: { value?: { x: number; y: number } } } : undefined;
       available();
-      await this.movePointer(wc, x, y, input.gesture === "click" ? "press" : "move");
+      const origin = position?.result?.value;
+      const from = origin && Number.isFinite(origin.x) && Number.isFinite(origin.y)
+        && origin.x >= 0 && origin.y >= 0 && inside(origin.x, origin.y) ? origin : undefined;
+      await travelBrowserPointer(from, target, available, async point => {
+        x = point.x;
+        y = point.y;
+        await dispatch("mouseMoved", 0);
+        available();
+        await this.movePointer(wc, x, y, "move");
+      });
+      if (input.gesture === "click") await this.movePointer(wc, x, y, "press");
+      available();
       if (input.gesture === "scroll") {
         await dispatch("mouseWheel", 0, { deltaX: input.deltaX, deltaY: input.deltaY });
       } else if (input.gesture === "click" || input.gesture === "drag") {
@@ -663,8 +690,8 @@ export class BrowserCdp {
         }
         await dispatch("mouseReleased", 0, synthetic && input.gesture === "click" ? { click: 1 } : {});
       }
-      // Short activities otherwise remove the marker before Chromium paints it.
-      if (this.activeGuest === wc && input.gesture !== "drag") await new Promise(resolve => setTimeout(resolve, 120));
+      // Give Chromium one nominal frame to paint before a short activity removes the marker.
+      if (this.activeGuest === wc && input.gesture !== "drag") await new Promise(resolve => setTimeout(resolve, 16));
       return { gesture: input.gesture, x, y, dispatched: true, mode, trusted: !synthetic };
     } finally {
       try {
@@ -987,7 +1014,7 @@ export class BrowserCdp {
     return this.messages.slice(-cap);
   }
 
-  private requireUid(uid: string): number {
+  requireUid(uid: string): number {
     const id = this.uids.get(uid.trim());
     if (typeof id !== "number") {
       throw Object.assign(

@@ -9,6 +9,39 @@ import { useStreamingText } from "@asterdesk/chat-ui/streaming-text";
 
 type RemoteMarkdownComponents = NonNullable<ComponentProps<typeof ChatMarkdown>["components"]>;
 type RemoteRehypePlugins = NonNullable<ComponentProps<typeof ChatMarkdown>["rehypePlugins"]>;
+type RemoteRemarkPlugins = NonNullable<ComponentProps<typeof ChatMarkdown>["remarkPlugins"]>;
+
+type MdastNode = {
+  type?: string;
+  value?: string;
+  children?: MdastNode[];
+};
+
+function transformSoftBreaks(node: MdastNode): void {
+  if (!Array.isArray(node.children)) return;
+  const next: MdastNode[] = [];
+  let changed = false;
+  for (const child of node.children) {
+    if (child.type === "text" && typeof child.value === "string" && child.value.includes("\n")) {
+      const parts = child.value.split(/\r?\n/);
+      for (let i = 0; i < parts.length; i += 1) {
+        if (parts[i]) next.push({ type: "text", value: parts[i] });
+        if (i < parts.length - 1) next.push({ type: "break" });
+      }
+      changed = true;
+    } else {
+      transformSoftBreaks(child);
+      next.push(child);
+    }
+  }
+  if (changed) node.children = next;
+}
+
+const softBreakRemarkPlugins: RemoteRemarkPlugins = [
+  () => (tree: unknown) => {
+    if (tree && typeof tree === "object") transformSoftBreaks(tree as MdastNode);
+  },
+];
 
 const streamingRehypePlugins: RemoteRehypePlugins = [rehypeStreamingTextSegments];
 
@@ -29,9 +62,11 @@ const remoteUrlTransform = (url: string, key: string) =>
 export const RemoteMarkdown = memo(function RemoteMarkdown({
   text,
   streaming = false,
+  breaks = false,
 }: {
   text: string;
   streaming?: boolean;
+  breaks?: boolean;
 }) {
   // A completed answer keeps draining the buffered tail in the row that owned
   // its stream; later non-streaming text updates remain immediate.
@@ -55,6 +90,7 @@ export const RemoteMarkdown = memo(function RemoteMarkdown({
         <ChatMarkdown
           urlTransform={remoteUrlTransform}
           components={remoteComponents}
+          remarkPlugins={breaks ? softBreakRemarkPlugins : undefined}
           rehypePlugins={revealing ? streamingRehypePlugins : undefined}
         >
           {displayed}

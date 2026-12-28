@@ -55,38 +55,76 @@
 
 .tool-row.open .tool-row-head .tool-row-head-copy { display: inline-flex; }
 
+.tool-activity-group.pending-write-activity {
+  margin-block: 0;
+}
+
+.thread-content .tool-activity-group.pending-write-activity > .tool-activity-header {
+  height: var(--chat-transcript-line-height);
+  min-height: var(--chat-transcript-line-height);
+  padding-block: 0;
+}
+
+.write-progress-total,
 .tool-row-header .write-progress-total {
+  display: inline-flex;
+  align-items: center;
   flex: none;
   margin-inline-start: auto;
   font: inherit;
-  white-space: nowrap;
+  font-size: inherit;
+  font-weight: var(--font-weight-normal);
+  line-height: inherit;
+  white-space: pre;
+  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink));
+  font-variant-numeric: tabular-nums;
 }
 
 .write-progress-count {
-  display: inline-block;
-  vertical-align: bottom;
-  overflow: hidden;
-  color: var(--ds-text-secondary);
+  display: inline-flex;
+  align-items: flex-start;
+  color: inherit;
   font-variant-numeric: tabular-nums;
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-normal);
 }
 
-.write-progress-digit { display: block; position: relative; }
+.odo-slot {
+  display: inline-block;
+  vertical-align: top;
+  overflow: hidden;
+  height: 1.3em;
+  line-height: var(--leading-compact);
+  width: 1ch;
+  text-align: center;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18%, #000 82%, transparent 100%);
+          mask-image: linear-gradient(to bottom, transparent 0, #000 18%, #000 82%, transparent 100%);
+}
+
+.odo-strip {
+  display: block;
+  will-change: transform;
+  transition: transform 280ms cubic-bezier(.22, 1, .36, 1);
+}
+
+.odo-strip.no-anim { transition: none; }
+
+.odo-strip > span {
+  display: block;
+  height: 1.3em;
+  line-height: var(--leading-compact);
+}
 
 @media (prefers-reduced-motion: no-preference) {
-  .write-progress-digit[data-previous] {
-    animation: write-progress-roll 150ms ease-out;
-  }
-
-  .write-progress-digit[data-previous]::before {
-    content: attr(data-previous);
-    position: absolute;
-    bottom: 100%;
-    right: 0;
+  .write-progress-count.is-bright {
+    animation: write-progress-brighten 520ms ease-out forwards;
   }
 }
 
-@keyframes write-progress-roll {
-  from { transform: translateY(100%); }
-  to { transform: translateY(0); }
+@media (prefers-reduced-motion: reduce) {
+  .odo-strip { transition: none; }
+}
+
+@keyframes write-progress-brighten {
+  0% { color: var(--ds-text-primary); }
+  100% { color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink)); }
 }

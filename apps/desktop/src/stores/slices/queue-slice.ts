@@ -976,8 +976,9 @@ export function createQueueSlice({
           return false;
         }
         if (!sessionId) {
-          const intent = runtime.beginNavigationIntent();
-          const createdId = await materializeDraftSession(intent);
+          // Let materialization join an explicit New Chat before starting a
+          // navigation intent. Superseding it here would drop the binding.
+          const createdId = await materializeDraftSession();
           if (!createdId) return false;
           sessionId = createdId;
           const key = `session:${createdId}`;

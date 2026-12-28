@@ -79,7 +79,8 @@ describe("on-demand browser and desktop tool routing guidance", () => {
     expect(prompt).toContain("prefer plugin_pi_browser_Browser first");
     expect(prompt).toContain("instead of shell/curl web scraping");
     expect(prompt).toContain("project E2E or CI-reproducible tests");
-    expect(prompt).toContain("network interception, file downloads and complex hover/keyboard flows");
+    expect(prompt).toContain("network interception");
+    expect(prompt).toContain("Keep downloads, hover and keyboard workflows in the built-in browser");
     expect(prompt).toContain("do not use it as a fallback for a built-in browser request");
     expect(prompt).toContain("already-open built-in browser page");
     expect(prompt).toContain("Do not switch to Playwright/Edge, external browsers or desktop automation");
@@ -101,8 +102,13 @@ describe("on-demand browser and desktop tool routing guidance", () => {
     expect(guidance).toContain("BrowserREPL");
     expect(guidance).toContain("tab.mouse");
     expect(guidance).toContain("Do not bypass the UI with evaluate, DOM mutations or app-internal JS hooks");
-    expect(guidance).toContain("Pack related steps, polling and state checks into one REPL call");
+    expect(guidance).toContain("Do not split an already multi-step workflow into single-action Browser calls");
+    expect(guidance).toContain("tab.wait({text");
+    expect(guidance).toContain("setTimeout");
+    expect(guidance).toContain("Do not replay");
     expect(guidance).toContain("single-step");
+    expect(guidance).toContain("start in BrowserREPL, including tab selection");
+    expect(guidance).not.toContain("first use Browser action=tabs");
     expect(guidance).toContain("tab.tabs()");
     expect(guidance).toContain("tab.select(tabId)");
     expect(guidance).toContain("without automatic navigation, reload or external fallback");
@@ -126,11 +132,12 @@ describe("on-demand browser and desktop tool routing guidance", () => {
     expect(prompt).not.toContain("Computer Use");
   });
 
-  it("routes web browsing to Playwright over shell scraping when built-in Browser is absent", () => {
+  it("reserves Playwright for testing and interception when built-in Browser is absent", () => {
     const prompt = onDemandToolRoutingGuidance(new Set([
       "mcp_playwright_browser_navigate",
     ]));
-    expect(prompt).toContain("use Playwright to browse and interact with web pages instead of shell/curl web scraping");
+    expect(prompt).toContain("network interception");
+    expect(prompt).toContain("ordinary browsing is unavailable");
     expect(prompt).not.toContain("plugin_pi_browser_Browser");
   });
 });

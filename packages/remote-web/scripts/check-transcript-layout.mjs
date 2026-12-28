@@ -65,6 +65,56 @@ let socket,closeBrowser;try{
  let ready=false;for(let i=0;i<100;i++){ready=await evaluate('!!window.fixtureReady');if(ready)break;await new Promise(r=>setTimeout(r,50))}assert.ok(ready,'fixture ready '+JSON.stringify(errors));
  const settle=()=>evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))))');
  assert.ok(await evaluate("$('#prompt').getBoundingClientRect().width>180 && !!$('#chatSheet #permissionControl')"));
+ // Losing the provisional thinking step must not depend on a React remount.
+ const displayedSteps=await evaluate(`(()=>{
+  const original={currentSession,activeTurnId,transcript,hasMoreHistory,turnState};
+  const show=(session,body,{next=false,live='live',history='history',finished=false,preview=false,steps=23,reply='reply'}={})=>{
+   const active=!finished&&!preview;
+   currentSession=session;activeTurnId=active?live:null;hasMoreHistory=true;
+   turnState=active?original.turnState:{active:false,startedAt:0,endedAt:0,status:finished?'已完成':'',activity:finished?'turn':''};
+   historyTurns.clear();
+   historyTurns.set(history,{turnId:history,liveTurnId:live,steps,partialBefore:true,partialAfter:false});
+   transcript=new Map();
+   const tool=(id,turnId)=>make(id,'tool','',{turnId,toolCallId:id,toolName:'Read',toolStatus:'success'});
+   transcript.set('last',{...tool('last',history),historyTurnId:history});
+   transcript.set(reply,make(reply,'assistant',body,{turnId:live,thinking:'Checking',status:next||finished?'complete':'streaming'}));
+   if(next)transcript.set('next',tool('next',live));
+   renderTranscript();
+   const label=$('#chat .turn-process-label').innerText;
+   return Number(label.match(/([0-9]+) 个步骤/)?.[1]);
+  };
+  const steps=[show('s',''),show('s','Before')];
+  AsterDeskSidebar.clearTranscript($('#chat'));
+  steps.push(show('other','Other'),show('s','Before + missed'),
+   show('s','Before + missed + after',{next:true}),show('s','New',{live:'new',history:'new-history',steps:1}),
+   show('s',''),show('s','Final',{finished:true}),show('s','',{live:'another'}),
+   show('s','Different reply',{live:'another',reply:'different'}));
+  const mapped=[show('mapped','',{history:'live'})];
+  AsterDeskSidebar.clearTranscript($('#chat'));
+  mapped.push(show('mapped','Preview',{preview:true,history:'live'}),show('mapped','Attached'),
+   show('mapped','Done',{finished:true}),show('mapped','No stale step'),
+   show('mapped',''),show('mapped','Another turn',{live:'other-live'}),
+   show('mapped',''),show('mapped','Corrected',{steps:21}));
+  for(let i=0;i<11;i++)show('cache-'+i,'');
+  const bounded=[show('cache-0','Evicted'),show('cache-1','Retained')];
+  // Simulate a document reload: a fresh transcript element hydrates from sessionStorage.
+  show('reloaded','');
+  const fresh=document.createElement('div');
+  document.body.append(fresh);
+  AsterDeskSidebar.renderTranscript(fresh,{
+   sessionKey:'reloaded',groups:[{turnId:'live',history:{turnId:'history',liveTurnId:'live',steps:23,partialBefore:true,partialAfter:false},request:null,responses:[{id:'reply',role:'assistant',text:'After reload',thinking:'Checking',status:'streaming',turnId:'live'}],metrics:{steps:23,durationMs:0}}],
+   turnState:original.turnState,expandTools:false,showThinking:false,hasMoreHistory:true,loadingHistory:false,
+   displayText:m=>m.text||'',modelLabel:()=>'',timestamp:()=>null,onSource:()=>{},onSideAsk:()=>{},onHistory:()=>{},toolAction:()=>'read',toolLabel:()=>'Read',
+  });
+  const afterReload=Number(fresh.querySelector('.turn-process-label')?.innerText.match(/([0-9]+) 个步骤/)?.[1]);
+  AsterDeskSidebar.clearTranscript(fresh);fresh.remove();
+  historyTurns.clear();({currentSession,activeTurnId,transcript,hasMoreHistory,turnState}=original);renderTranscript();
+  return {steps,mapped,bounded,afterReload};
+ })()`);
+ assert.deepEqual(displayedSteps.steps,[24,24,23,24,25,1,24,23,24,23]);
+ assert.deepEqual(displayedSteps.mapped,[24,24,24,23,23,24,23,24,21]);
+ assert.deepEqual(displayedSteps.bounded,[23,24]);
+ assert.equal(displayedSteps.afterReload,24);
  await evaluate('syncHeaderState()');
  const composerLayout=()=>evaluate(`(()=>{const prompt=$('#prompt').getBoundingClientRect(),model=$('#assistantModel'),attach=$('#attach').getBoundingClientRect(),send=$('#send').getBoundingClientRect();return {model:getComputedStyle(model).display,modelTop:model.getBoundingClientRect().top,promptBottom:prompt.bottom,attach:attach.width,send:send.width}})()`);
  const regularLayout=await composerLayout();

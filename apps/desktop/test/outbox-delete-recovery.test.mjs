@@ -20,7 +20,9 @@ function load(path, imports) {
   }, exports);
   return exports;
 }
-const { registerSessionIpc } = load("../electron/main/ipc/session-ipc.ts", { "@asterdesk/shared": shared });
+const { registerSessionIpc } = load("../electron/main/ipc/session-ipc.ts", {
+  "@asterdesk/shared": shared, "../runtime/session-experts": { expertProcesses: { release: async () => {} } },
+});
 const { registerWorkspaceIpc } = load("../electron/main/ipc/workspace-ipc.ts", {
   "@asterdesk/shared": shared,
   "../git-watch": { GitProjectWatcher: class {} },
@@ -75,7 +77,7 @@ async function fixture(t, mode = "valid") {
     const dependencies = {
       registrar: { handle: (name, fn) => handlers.set(name, fn), handleWithEvent() {} },
       getHost: () => host, getSidecar: () => sidecar, dataDir: dir,
-      activeTurns: new Map(), sessionProjects, persistenceOutbox: outbox,
+      activeTurns: new Map(), acquireSessionOperation: async () => () => {}, sessionProjects, persistenceOutbox: outbox,
       logger: { app() {} }, releaseBrowserSession: () => calls.push("browser.release"),
       currentWorkspacePath: () => null, setCurrentWorkspacePath() {},
     };

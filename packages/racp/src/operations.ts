@@ -40,6 +40,7 @@ export type OperationHandler = (context: OperationContext, params: Record<string
 const SessionGetParams = Type.Object({
   sessionId: Type.String({ minLength: 1 }),
   predictionTurnId: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+  includePrediction: Type.Optional(Type.Boolean()),
 });
 const SessionIdParams = Type.Object({ sessionId: Type.String({ minLength: 1 }) });
 const PromptEnhanceParams = Type.Object({
@@ -204,15 +205,26 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
     catch { throw new RacpError("INTERNAL", "Assistant operation failed. Refresh before retrying."); }
   }
   handlers.set("assistant/snapshot", async (context, params) => {
-    const { chat } = check(Type.Object({ chat: Type.Optional(RemoteAssistantChatSchema) }, { additionalProperties: false }), params);
+    const { chat, settings } = check(Type.Object({
+      chat: Type.Optional(RemoteAssistantChatSchema),
+      settings: Type.Optional(Type.Literal(true)),
+    }, { additionalProperties: false }), params);
     const access = assistant(context);
+    if (chat && settings) throw new RacpError("INVALID_ARGUMENT", "chat and settings cannot be combined");
+    if (settings) {
+      if (!access.settings) throw new RacpError("METHOD_NOT_FOUND", "Assistant settings unavailable");
+      return assistantResult(access.settings());
+    }
     if (!chat) return assistantResult(access.snapshot());
     if (!access.chat) throw new RacpError("METHOD_NOT_FOUND", "Assistant chat unavailable");
     return assistantResult(access.chat(chat));
   });
   handlers.set("assistant/profile", async (context, params) => {
-    const { offset } = check(Type.Object({ offset: Type.Integer({ minimum: 0, maximum: 1000000 }) }, { additionalProperties: false }), params);
-    return assistantResult(assistant(context).profile(offset));
+    const { offset, versionId } = check(Type.Object({
+      offset: Type.Integer({ minimum: 0, maximum: 1000000 }),
+      versionId: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+    }, { additionalProperties: false }), params);
+    return assistantResult(assistant(context).profile(offset, versionId));
   });
   handlers.set("assistant/command", async (context, params) =>
     assistantResult(assistant(context).command(check(RemoteAssistantCommandSchema, params))));
@@ -245,9 +257,19 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
     const summary = (await context.operations.sessions.list()).find((candidate) => candidate.id === input.sessionId);
     if (!summary) throw new RacpError("NOT_FOUND", `session ${input.sessionId} is unknown`);
     const { principal, operations } = context;
-    const prediction = input.predictionTurnId && principal.pairedDevice &&
+    let predictionTurnId = input.predictionTurnId;
+    if (predictionTurnId) {
+      try {
+        const turn = context.agentHost.getTurn(predictionTurnId);
+        if (turn.sessionId === input.sessionId && turn.historyTurnId) predictionTurnId = turn.historyTurnId;
+      } catch {
+        // Callers may supply a durable/history turn id not tracked in active AgentHost state.
+      }
+    }
+    const wantsPrediction = Boolean(predictionTurnId || input.includePrediction === true);
+    const prediction = wantsPrediction && principal.pairedDevice &&
       principal.roles.some(role => role === "controller" || role === "owner")
-      ? await operations.mobilePrediction?.(input.sessionId, input.predictionTurnId) : undefined;
+      ? await operations.mobilePrediction?.(input.sessionId, predictionTurnId) : undefined;
     return { session: context.agentHost.describeSession(summary), ...(prediction !== undefined ? { prediction } : {}) };
   });
   handlers.set("session/create", async (context, params) => {

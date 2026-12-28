@@ -253,7 +253,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     const client = reminderHost();
     const identity = await client.call<{ isAssistant: boolean }>("session.assistant.is", { sessionId });
     if (identity?.isAssistant !== true) throw Error("Reminder owner is no longer an assistant");
-    const result = await client.call<{ session?: { id: string } }>("session.get", { id: sessionId });
+    const result = await client.call<{ session?: { id: string } }>("session.get", { id: sessionId, summaryOnly: true });
     if (result?.session?.id !== sessionId) throw Error("Reminder owner session no longer exists");
   }
   const reminders = new AssistantReminders({
@@ -719,7 +719,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       if (loaded && restartDepth === 0) {
         const existing = state.sessions.find(s => s.sessionId === state.primarySessionId);
         if (existing) {
-          const value = await host().call<{ session?: { id: string } }>("session.get", { id: existing.sessionId, messageLimit: 1, contentLimit: 1 });
+          const value = await host().call<{ session?: { id: string } }>("session.get", { id: existing.sessionId, summaryOnly: true });
           if (value.session && restartDepth === 0 && state.primarySessionId === existing.sessionId) {
             await host().call("session.assistant.register", { sessionId: existing.sessionId });
             if (restartDepth === 0 && state.primarySessionId === existing.sessionId) {
@@ -731,7 +731,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       return serial(async () => {
         await load();
         const existing = state.sessions.find(s => s.sessionId === state.primarySessionId);
-        if (existing) { const value = await host().call<{ session?: { id: string } }>("session.get", { id: existing.sessionId, messageLimit: 1, contentLimit: 1 }); if (value.session) { await host().call("session.assistant.register", {sessionId:existing.sessionId}); return openedAssistant(existing); } throw Error("助手会话已被删除；请先处理关联任务，暂不自动创建替代会话"); }
+        if (existing) { const value = await host().call<{ session?: { id: string } }>("session.get", { id: existing.sessionId, summaryOnly: true }); if (value.session) { await host().call("session.assistant.register", {sessionId:existing.sessionId}); return openedAssistant(existing); } throw Error("助手会话已被删除；请先处理关联任务，暂不自动创建替代会话"); }
         const { session } = await host().call<{ session: { id: string } }>("session.create", { title: "个人助手", mode: "agent", permissionMode: "ask" });
         if (!session?.id) throw Error("创建助手会话失败");
         await host().call("session.assistant.register", {sessionId:session.id});

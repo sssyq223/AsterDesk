@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+- Everyday browsing now favors the built-in browser, including hover, keyboard
+  shortcuts and link downloads. Agents can track and cancel a download while
+  you choose where to save it. Playwright guidance focuses on automated tests
+  and network interception.
+
+- Session experts can declare role-scoped private tools, Skills and MCP access
+  for local Task delegates. Local roles use fresh turn-owned grants; ordinary
+  background agents keep their existing lifecycle and never inherit these grants.
+
+- Session experts can now load private Skills and MCP tools without a JavaScript
+  entry. Resources are isolated to their local primary Agent turn, reauthorized
+  on access and closed on completion, Stop or revocation; MCP calls retain host
+  approval and trusted settings stay outside the model and renderer.
+
+- Keep background subagent cards consistent with their details after the main
+  turn finishes or is stopped. Cards stay running until the child actually
+  completes, fails, or is explicitly stopped.
+
+- Browser coordinate gestures now travel smoothly from the previous visible
+  position before clicking or scrolling. Distance-based timing keeps input
+  and cursor movement together and skips missed frames to reduce delays.
+  Interrupted travel stops before pressing. Held drags retain their timing.
+
+- Plugins can declare versioned session experts for separate approval. The
+  host preserves each binding and private state across restarts and forks.
+  Choose an approved expert beside New Chat on desktop. Executable experts
+  run per session, separate from resident plugins, with permission-checked
+  private tools and persistent state. Idle processes retire after five minutes.
+  Sessions keep their version and remain readable if the expert becomes unavailable.
+
 - On a paired LAN phone, open the same chat on desktop with Tab Prediction
   enabled. Tap a suggestion or press Tab to fill the draft. Use Settings →
   Appearance to choose Aurora, Winter Glass or follow the desktop theme.
@@ -43,6 +73,39 @@
   existing Browser permissions; reset clears JavaScript without closing tabs.
   Stop, timeout and runtime cleanup discard state, not already dispatched actions.
 
+- Aligned mobile Personal Assistant Profile view with desktop's versioned
+  five-chapter Personal Profile Document (`profileHistory` / `profileDocument` /
+  `profileSave`), with version browsing, read-only historical inspection,
+  multi-chapter editing, and a sibling Global Memories tab.
+- Completed mobile Personal Assistant settings, memory transparency, and live
+  sync: added the Assistant Settings page (name, profile card, time awareness,
+  dedicated model/thinking, and permission mode with explicit auto consent),
+  in-chat turn memory tags with view/undo/restore, and real-time `host.changed`
+  push refreshes for assistant tasks, reminders, and chat cards.
+- Aligned high-frequency mobile Personal Assistant features with desktop:
+  recurring reminder creation/editing (daily, weekly with weekday selection,
+  monthly) and failed-reminder retry; scheduled dispatch and candidate-session
+  selection on proposals plus `run_now`, `reschedule`, and candidate-session
+  resume on managed tasks; and in-chat reminder snooze/check-in actions and
+  confirmation quick-reply chips.
+- Polished the mobile web composer and session options: scaled down the
+  composer upload button, context ring, model chip, and send button; added
+  inline thumbnail previews for pending image attachments; enabled keyboard
+  navigation (`ArrowUp`/`ArrowDown`/`Tab`/`Enter`/`Escape`) in the `/` slash
+  command menu; and added a Copy Session Link action to the mobile `···` sheet.
+- Fixed manual `/compact` triggered from mobile showing live compaction
+  progress on desktop as well, and prevented stale failed compaction status
+  snapshots from temporarily relabeling mobile manual compaction as a working
+  turn.
+- Fixed mobile streaming reconnect and session reattach dropping deltas emitted
+  between `session/attach` and `events/subscribe`, and preserved the live
+  thinking step count across full page reloads as well as session switches.
+- Synchronized session model, thinking-level and metadata changes between
+  desktop and mobile LAN/Relay clients in both directions.
+- Expired mobile approval and question cards now automatically yield to queued
+  valid requests and can be dismissed directly when none remain.
+- Aligned `UpdateProgress` step counting across desktop, mobile live metrics
+  and Rust host-core history summaries.
 - Plugins may request the independent high-risk `agent.modelContext` permission
   to contribute bounded, marked untrusted context to managed desktop turns.
   Hooks receive identifiers only; retries reuse a revocation-aware snapshot and

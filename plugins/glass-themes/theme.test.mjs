@@ -138,11 +138,68 @@ test('winter decor dresses the real host chrome without breaking fixed menus', (
   assert.ok(sidebar.includes('linear-gradient(180deg, rgb(22 22 24 / 66%)'));
   assert.ok(!sidebar.includes('backdrop-filter'));
   assert.ok(!css.includes('.sidebar::before'));
-  // Snowball mark before the AsterDesk wordmark; host .brand is a flex row.
-  const ball = css.slice(css.indexOf(`${scope} .sidebar-header > .brand::before {`));
-  assert.ok(ball.includes('border-radius: 50%;'));
-  assert.ok(ball.includes('width: 18px;\n  height: 18px;'));
-  assert.ok(ball.includes('radial-gradient(circle at 34% 30%, #ffffff 0 18%'));
+  // Santa hat mark before the AsterDesk wordmark, lifted from the reference
+  // site's .winter-mark:after artwork (viewBox 0 0 70 49, tilted back 9deg).
+  const hatStart = css.indexOf(`${scope} .sidebar-header > .brand::before {`);
+  const hat = css.slice(hatStart, css.indexOf('/* String lights', hatStart));
+  assert.ok(hat.includes('width: 30px;'));
+  assert.ok(hat.includes('height: 21px;'));
+  assert.ok(hat.includes('transform: rotate(-9deg);'));
+  assert.ok(hat.includes('center / contain no-repeat'));
+  assert.ok(!hat.includes('border-radius: 50%;'));
+  const hatArt = decodedImages.find((svg) => /viewBox=['"]0 0 70 49['"]/.test(svg));
+  assert.ok(hatArt, 'santa hat artwork missing');
+  assert.ok(hatArt.includes('#b52132') && hatArt.includes('#ea4b40') && hatArt.includes('#fffaf1'));
+  assert.ok(hatArt.includes("cx='12'") || hatArt.includes('cx="12"'), 'white pom-pom missing');
+  // String lights hang from the header's lower edge, one repeating tile lifted
+  // from the reference site's .winter-shell .sidebar-header:after.
+  const headerStart = css.indexOf(`${scope} .sidebar-header {`);
+  assert.notEqual(headerStart, -1, 'header rule missing');
+  const headerRule = css.slice(headerStart, css.indexOf('}', headerStart));
+  assert.ok(headerRule.includes('position: relative;'));
+  assert.ok(headerRule.includes('margin-bottom: 28px;'));
+  const garlandStart = css.indexOf(`${scope} .sidebar-header::after {`);
+  assert.notEqual(garlandStart, -1, 'garland rule missing');
+  const garlandRule = css.slice(garlandStart, css.indexOf('}', garlandStart));
+  assert.ok(garlandRule.includes('top: 100%;'));
+  assert.ok(garlandRule.includes('pointer-events: none;'));
+  assert.ok(garlandRule.includes('height: 37px;'));
+  assert.ok(garlandRule.includes('center top / 256px auto repeat-x'));
+  const garland = decodedImages.find((svg) => /viewBox=['"]0 0 256 40['"]/.test(svg));
+  assert.ok(garland, 'garland artwork missing');
+  assert.ok(garland.includes("id='glow'") && garland.includes("id='light'"));
+  assert.ok(garland.includes('#ffde77') && garland.includes('#ffdb83'));
+  assert.ok((garland.match(/href='#light'/g) || []).length >= 5, 'bulb instances missing');
+  assert.ok(!css.includes('.sidebar-header::before'), 'old halo layer rule should be gone');
+  assert.ok(!css.includes('winter-glass-garland-glow'), 'old halo pulse keyframes should be gone');
+  // Village scene above the footer row, full sidebar width so its right edge
+  // meets the sidebar hairline and it scales when the sidebar is resized.
+  // Artwork lifted from the reference site's WinterScene village.
+  const villageStart = css.indexOf(`${scope} .sidebar-footer::before {`);
+  assert.notEqual(villageStart, -1, 'village rule missing');
+  const villageRule = css.slice(villageStart, css.indexOf('}', villageStart));
+  assert.ok(villageRule.includes('left: -8px;'));
+  assert.ok(villageRule.includes('right: -8px;'));
+  assert.ok(villageRule.includes('bottom: calc(100% + 10px);'));
+  assert.ok(villageRule.includes('aspect-ratio: 3 / 2;'));
+  assert.ok(!villageRule.includes('width: min('), 'no fixed cap: the scene must scale with the sidebar');
+  assert.ok(villageRule.includes('pointer-events: none;'));
+  assert.ok(villageRule.includes('filter: brightness(.9);'));
+  assert.ok(villageRule.includes('linear-gradient(90deg, transparent 0, #000 8% 97%, transparent 100%)'));
+  assert.ok(villageRule.includes('linear-gradient(0deg, transparent 0, #000 15%)'), 'bottom fade missing');
+  assert.ok(villageRule.includes('mask-composite: intersect'));
+  // The scrolling list reserves the scene footprint so rows end above it,
+  // and footer hover states keep a dark backing over the artwork.
+  const bodyStart = css.indexOf(`${scope} .sidebar-body {`);
+  assert.notEqual(bodyStart, -1, 'sidebar list reservation missing');
+  const bodyRule = css.slice(bodyStart, css.indexOf('}', bodyStart));
+  assert.ok(bodyRule.includes('margin-bottom: calc(66.667% + 10px);'));
+  assert.ok(css.includes(`${scope} .sidebar-footer .footer-settings:hover,`));
+  assert.ok(css.includes('background: rgb(16 16 18 / 62%);'));
+  const village = decodedImages.find((svg) => /viewBox=['"]0 0 900 600['"]/.test(svg));
+  assert.ok(village, 'village artwork missing');
+  assert.ok(village.includes('id="fir"') && village.includes('id="gift"') && village.includes('id="window"'));
+  assert.ok(village.includes('url(#pine)') && village.includes('#c53031'));
   // Title bar and moon; no trees in the conversation background.
   assert.ok(css.includes(`${scope} .conversation-topbar,\n${scope} .main-titlebar {`));
   assert.ok(css.includes('radial-gradient(circle 46px at 88% 14%'));

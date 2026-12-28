@@ -1,4 +1,4 @@
-// Isolated real Chromium tests for production BrowserCdp. No user profile/model/network.
+// Isolated Chromium with a loopback attachment. No user profile, model or external network.
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdtempSync,writeFileSync,readFileSync} from 'node:fs';
@@ -13,6 +13,9 @@ const source=String.raw`
 import {app,BrowserWindow} from 'electron';
 import assert from 'node:assert/strict';
 import {writeFileSync} from 'node:fs';
+import {createServer} from 'node:http';
+import {readFileSync} from 'node:fs';
+import {BrowserDownloads} from ${JSON.stringify(resolve('electron/main/browser-downloads.ts').replaceAll('\\','/'))};
 import {BrowserCdp} from ${JSON.stringify(resolve('electron/main/browser-cdp.ts').replaceAll('\\','/'))};
 import {BrowserActivity} from ${JSON.stringify(resolve('electron/main/browser-activity.ts').replaceAll('\\','/'))};
 import {setAgentAccentSource} from ${JSON.stringify(resolve('electron/main/agent-accent.ts'))};
@@ -24,12 +27,39 @@ const html='<!doctype html><meta name="viewport" content="width=device-width,ini
 function log(name){checks.push(name);console.log('PASS',name);}
 async function page(){const w=new BrowserWindow({show:false,width:1000,height:760,webPreferences:{sandbox:true,contextIsolation:true,backgroundThrottling:false}});windows.push(w);w.setMenu(null);await w.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));return w.webContents;}
 async function uid(cdp,wc,label){const s=await cdp.snapshot(wc);const entry=[...s.labels].find(([,name])=>name.includes('"'+label+'"'));assert.ok(entry,label+' snapshot missing');return entry[0];}
+async function pointerTravel(cdp,wc) {
+ await cdp.automation(wc,{action:'mouse',gesture:'move',x:200,y:200});
+ await wc.executeJavaScript("window.__travelSamples=[];window.__travelPress=null;window.__sampling=true;const sample=()=>{const c=document.getElementById('__asterdesk_ai_pointer');if(c)__travelSamples.push([parseFloat(c.style.left),parseFloat(c.style.top)]);if(__sampling)requestAnimationFrame(sample);};requestAnimationFrame(sample);addEventListener('mousedown',()=>{const c=document.getElementById('__asterdesk_ai_pointer');__travelPress=[parseFloat(c.style.left),parseFloat(c.style.top)];},{once:true});");
+ await cdp.automation(wc,{action:'mouse',gesture:'click',x:400,y:300});
+ const seen=await wc.executeJavaScript('(__sampling=false,{samples:__travelSamples,press:__travelPress})');
+ assert.ok(seen.samples.some(([x,y])=>x>200&&x<400&&y>200&&y<300),'pointer must paint intermediate positions before clicking: '+JSON.stringify(seen));
+ assert.deepEqual(seen.press,[400,300],'press must follow cursor arrival');
+ // Stop from a real renderer move event, before the destination press.
+ let stopped=false;
+ const stopOnMove=(_event,method,params)=>{if(method==='Console.messageAdded'&&params.message?.text==='__stop_pointer_travel__')stopped=true;};
+ wc.debugger.on('message',stopOnMove);
+ await wc.executeJavaScript("window.__earlyPress=()=>{__travelPress=true;};window.__travelPress=null;addEventListener('mousedown',__earlyPress);addEventListener('mousemove',()=>console.log('__stop_pointer_travel__'),{once:true});");
+ try {
+   await assert.rejects(cdp.automation(wc,{action:'mouse',gesture:'click',x:500,y:400},()=>{if(stopped)throw Error('Stop pointer travel');}),/Stop pointer travel/);
+   assert.equal(await wc.executeJavaScript('__travelPress'),null,'cancelled travel must not press');
+ } finally {
+   wc.debugger.removeListener('message',stopOnMove);
+   await wc.executeJavaScript("removeEventListener('mousedown',__earlyPress)");
+ }
+}
 (async()=>{try{
  await app.whenReady();
  const a=await page(),b=await page();
  const cdp=new BrowserCdp(undefined,()=>false,()=>true,()=>false);
  const other=new BrowserCdp(undefined,()=>false,()=>true,()=>false);
  await cdp.snapshot(a);await other.snapshot(b);
+ assert.equal(await cdp.evaluate(a,'Promise.resolve(42)'),42);
+ await cdp.evaluate(a,'console.warn("ordinary console")');
+ assert.ok(cdp.console().some(m=>m.text==='ordinary console'&&m.type==='warning'),JSON.stringify(cdp.console()));
+ await other.send(b,'Runtime.enable');
+ await other.evaluate(b,'console.log("explicit runtime")');
+ assert.ok(other.console().some(m=>m.text==='explicit runtime'));
+ log('console and evaluation work with and without explicit Runtime events');
  const presence=new BrowserActivity();
  assert.equal(await a.executeJavaScript('!!document.getElementById("__asterdesk_ai_pointer")'),false);
  const cursorContext={sessionId:'A',turnId:'cursor',signal:new AbortController().signal};
@@ -40,6 +70,8 @@ async function uid(cdp,wc,label){const s=await cdp.snapshot(wc);const entry=[...
  assert.equal(await a.executeJavaScript('!!document.getElementById("__asterdesk_ai_pointer")'),true);
  await presence.run(cursorContext,async()=>{presence.touch(a.id,active=>cdp.setAgentActive(a,active));await cdp.automation(a,{action:'mouse',gesture:'move',x:55,y:55});});
  assert.equal(await a.executeJavaScript('!!document.getElementById("__asterdesk_ai_pointer")'),true);
+ await pointerTravel(cdp,a);
+ log('native coordinate clicks paint travel frames before pressing at destination');
  presence.clear('A','cursor');
  await cdp.automation(a,{action:'wait',selector:'#__asterdesk_ai_pointer',state:'hidden'});
  assert.equal(cdp.isAttached(a),true);
@@ -61,6 +93,11 @@ async function uid(cdp,wc,label){const s=await cdp.snapshot(wc);const entry=[...
  assert.equal(await a.executeJavaScript('document.querySelector("#field").value'),'verified 中文');
  assert.deepEqual(await a.executeJavaScript('events'),['input','change']);
  log('native value setter fills framework-controlled fields and emits events');
+ await a.executeJavaScript('document.querySelector("#field").focus()');
+ await cdp.automation(a,{action:'press',key:'a',ctrl:true});
+ await cdp.automation(a,{action:'press',key:'b',repeat:3});
+ assert.equal(await a.executeJavaScript('document.querySelector("#field").value'),'bbb');
+ log('select all and repeated key input replace the focused field');
  await a.executeJavaScript('document.querySelector("#field").readOnly=true');
  await assert.rejects(cdp.fill(a,field,'must not change'),/not editable/);
  const disabled=await uid(cdp,a,'Disabled');
@@ -116,11 +153,12 @@ async function uid(cdp,wc,label){const s=await cdp.snapshot(wc);const entry=[...
  const afterDetach=await a.executeJavaScript('({width:innerWidth,height:innerHeight,touch:navigator.maxTouchPoints})');
  assert.equal(afterDetach.width,base.width);assert.equal(afterDetach.height,base.height);assert.equal(afterDetach.touch,base.touch);
  log('detaching resets device emulation');
- const host=new BrowserWindow({show:false,width:1000,height:760,webPreferences:{sandbox:true,contextIsolation:true,webviewTag:true,backgroundThrottling:false}});
+ const host=new BrowserWindow({show:false,width:1000,height:760,webPreferences:{sandbox:true,contextIsolation:true,webviewTag:true,backgroundThrottling:false,offscreen:true}});
  windows.push(host);host.setMenu(null);
  const attached=new Promise(resolve=>host.webContents.once('did-attach-webview',(_event,guest)=>resolve(guest)));
  await host.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent('<input id="composer" value="unsent draft"><webview style="width:800px;height:600px" src="about:blank"></webview>'));
  const guest=await attached;await guest.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));
+ guest.setBackgroundThrottling(false);
  await host.webContents.executeJavaScript('document.querySelector("#composer").focus()');
  const dom=new BrowserCdp(undefined,()=>false,()=>false,()=>true);
  const domField=await uid(dom,guest,'Field');await dom.fill(guest,domField,'background value');
@@ -147,7 +185,11 @@ async function uid(cdp,wc,label){const s=await cdp.snapshot(wc);const entry=[...
  assert.equal(await guest.executeJavaScript('hits'),2);
  assert.deepEqual(await guest.executeJavaScript('(()=>{const c=document.getElementById("__asterdesk_ai_pointer");return {left:c.style.left,top:c.style.top}})()'),{left:'75px',top:'60px'});
  const clickEvents=await guest.executeJavaScript('__synth.splice(0)');
- assert.deepEqual(clickEvents.map(e=>e[0]),['mousemove','mousedown','mouseup','click']);
+ assert.deepEqual(clickEvents.filter(e=>e[0]!=='mousemove').map(e=>e[0]),['mousedown','mouseup','click']);
+ assert.equal(clickEvents.filter(e=>e[0]==='mousemove').at(-1)[2],75);
+ await pointerTravel(domMouse,guest);
+ await guest.executeJavaScript('__synth.length=0');
+ log('background webview clicks paint travel without stealing host focus');
  assert.ok(clickEvents.every(e=>e[1]===false));
  assert.deepEqual(clickEvents.at(-1).slice(2,4),[75,60]);
  await domMouse.automation(guest,{action:'mouse',gesture:'drag',x:10,y:10,toX:90,toY:10,steps:3});
@@ -196,6 +238,28 @@ async function uid(cdp,wc,label){const s=await cdp.snapshot(wc);const entry=[...
  await domMouse.automation(guest,{action:'wait',selector:'#__asterdesk_ai_pointer',state:'hidden'});
  await domMouse.detach();
  log('real embedded webview background coordinate mouse is synthetic, keeps composer focus, and does not send raw Input');
+ const server=createServer((req,res)=>{
+   if(req.url==='/file'){
+     res.writeHead(200,{'Content-Disposition':'attachment; filename="fixture.txt"','Content-Type':'application/octet-stream'});
+     res.end('fixture download');
+   }else{res.setHeader('Content-Type','text/html');res.end('<a href="/file" download>Export</a>');}
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const dl=new BrowserDownloads();
+ const savePath=${JSON.stringify(join(dir,'fixture.txt'))};
+ const save=(_event,item,source)=>{if(source===guest)item.setSavePath(savePath);};
+ guest.session.on('will-download',save);
+ try{
+   await guest.loadURL('http://127.0.0.1:'+server.address().port+'/');
+   const link=await uid(dom,guest,'Export');
+   const {downloadId}=await dl.run(guest,'test',dom,{action:'download',uid:link},()=>{});
+   const result=await dl.run(guest,'test',dom,{action:'download',operation:'wait',downloadId,timeoutMs:8000},()=>{});
+   assert.equal(result.state,'completed',JSON.stringify(result));
+   assert.equal(result.path,savePath);
+   assert.equal(readFileSync(savePath,'utf8'),'fixture download');
+   log('a real link click downloads a local attachment and reports completion');
+ }finally{guest.session.off('will-download',save);dl.clear();server.close();}
+ await dom.detach();
  writeFileSync(${JSON.stringify(resultFile)},JSON.stringify({ok:true,checks},null,2));
 }catch(error){writeFileSync(${JSON.stringify(resultFile)},JSON.stringify({ok:false,checks,error:String(error.stack||error)},null,2));process.exitCode=1;}
 finally{for(const w of windows)if(!w.isDestroyed())w.destroy();app.quit();}})();

@@ -77,7 +77,7 @@ function actor(kind: "main" | "child", options: {
     activeCompaction?: ContextCompactionRecord; model: typeof model };
   cleanups.push(() => runtime.dispose());
   return { runtime, controller: internal.contextCompaction, entries: internal.fullEntries, model: internal.model, provider, writes,
-    checkpoint: () => internal.activeCompaction, stop: () => runtime.abort(), changeConfig: () => runtime.setCompactionSettings() };
+    checkpoint: () => internal.activeCompaction, stop: () => runtime.abort(), changeConfig: () => runtime.setCompactionSettings({ enabled: false, reserveTokens: 0, keepRecentTokens: 0 }) };
 }
 const turn = { toolResults: [], message: undefined } as unknown as PrepareNextTurnContext;
 
@@ -325,8 +325,29 @@ describe.each(["main", "child"] as const)("%s shared compaction lifecycle", (kin
   });
 });
 
+it.each([false, true])("keeps the same background draft across equivalent settings (ready=%s)", async (ready) => {
+  const entered = deferred<void>(), summary = deferred<Response>();
+  const f = actor("main", { summary: () => { entered.resolve(); return summary.promise; } });
+  if (!f.runtime) throw new Error("Expected main runtime fixture");
+  f.controller.maybeStartBackgroundCompaction();
+  await entered.promise;
+  const job = f.controller.backgroundCompaction!;
+  if (ready) { summary.resolve(response()); await job.promise; }
+  f.runtime.setCompactionSettings({ enabled: true, reserveTokens: 0, keepRecentTokens: 0 });
+  f.runtime.setCompactionSettings();
+  summary.resolve(response());
+  await job.promise;
+  expect(await f.controller.installBackgroundCompactionIfReady(false)).toBe(true);
+  expect(f.writes).toHaveLength(1);
+  expect(f.checkpoint()?.id).toBe(f.writes[0]?.id);
+  expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+});
+
 describe("main extension-delayed compaction ownership", () => {
-  it.each(["stop", "config", "model"] as const)("does not start a summary after %s while session_before_compact awaits", async (change) => {
+  const cases = (["manual", "background"] as const).flatMap((mode) =>
+    (["stop", "config", "model"] as const).map((change) => ({ mode, change })),
+  );
+  it.each(cases)("fences delayed $mode admission after $change", async ({ mode, change }) => {
     const entered = deferred<void>(), release = deferred<void>(), providerStarted = deferred<void>(), providerRelease = deferred<Response>();
     const f = actor("main", { summary: () => { providerStarted.resolve(); return providerRelease.promise; } });
     if (!f.runtime) throw new Error("Expected main runtime fixture");
@@ -339,15 +360,18 @@ describe("main extension-delayed compaction ownership", () => {
       return undefined;
     });
     extensionHost.extensionRunner = runner;
-    const done = f.runtime.compactManually().then(() => "completed" as const, () => "rejected" as const);
+    if (mode === "background") f.controller.maybeStartBackgroundCompaction();
+    const done = mode === "manual"
+      ? f.runtime.compactManually().then(() => "completed" as const, () => "rejected" as const)
+      : f.controller.backgroundCompaction!.promise.then(() => "settled" as const);
     try {
       await entered.promise;
       if (change === "stop") await f.runtime.abort();
-      else if (change === "config") f.runtime.setCompactionSettings();
+      else if (change === "config") f.changeConfig();
       else f.model.contextWindow = 24_000;
       release.resolve();
       const outcome = await Promise.race([done, providerStarted.promise.then(() => "provider-started" as const)]);
-      expect(outcome).toBe("rejected");
+      expect(outcome).toBe(mode === "manual" ? "rejected" : "settled");
       expect(globalThis.fetch).not.toHaveBeenCalled();
       expect(f.checkpoint()).toBeUndefined();
       expect(f.writes).toHaveLength(0);

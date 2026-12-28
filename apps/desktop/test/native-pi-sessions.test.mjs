@@ -49,6 +49,7 @@ register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { IPC } = await import("@asterdesk/shared");
 const { registerAgentIpc } = await import("../electron/main/ipc/agent-ipc.ts");
 const { searchSessionsAcrossSources } = await import("../electron/main/services/session-search.ts");
+const sessionExperts = await import("../electron/main/runtime/session-experts.ts");
 const sessionMemoryEnrollment = await import("../electron/main/services/session-memory-enrollment.ts");
 const { createEventsSlice } = await import("../src/stores/slices/events-slice.ts");
 const { createTranscriptSlice } = await import("../src/stores/slices/transcript-slice.ts");
@@ -193,6 +194,7 @@ test("native prompt only dispatches sidecar and cannot create a host queue entry
   registerAgentIpc({
     registrar: { handle: (channel, handler) => handlers.set(channel, handler) },
     getHost: () => backend, getAgentHostBridge: () => backend, setNotificationViewingSessionId() {},
+    activeTurns: new Map(),
     getSidecar: () => ({ call: async (...args) => { calls.push(args); return { accepted: true, turnId: "native-turn" }; } }),
   });
   await handlers.get(IPC.invoke.agentPrompt)({ sessionId: "native-pi:fixture", content: "prompt", messageId: "optimistic" });
@@ -260,6 +262,7 @@ function forkHarness({ host, sidecar }) {
     "../importers": { convertSession() {}, scanAllSources() {}, scanModelConfigs() {} },
     "../services/session-collaboration": { readSessionCollaboration() {} },
     "../services/session-search": { searchSessionsAcrossSources },
+    "../runtime/session-experts": sessionExperts,
     "../services/session-memory-enrollment": sessionMemoryEnrollment,
   });
   registerSessionIpc({

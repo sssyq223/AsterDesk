@@ -25,7 +25,10 @@ import {createRoot} from ${modulePath(require.resolve("react-dom/client"))};
 import {flushSync} from ${modulePath(require.resolve("react-dom"))};
 import {createInstance} from ${modulePath(require.resolve("i18next"))};
 import {I18nextProvider} from ${modulePath(require.resolve("react-i18next"))};
-import {PendingWriteRows,ToolRow} from ${modulePath(join(root, "src/features/chat/transcript/ToolRow.tsx"))};
+import {ToolRow} from ${modulePath(join(root, "src/features/chat/transcript/ToolRow.tsx"))};
+import {ActivityGroup} from ${modulePath(join(root, "src/features/chat/transcript/ActivityGroup.tsx"))};
+import {PendingWriteActivityRow} from ${modulePath(join(root, "src/features/chat/transcript/WriteProgress.tsx"))};
+import {TurnProcessLabel} from ${modulePath(join(root, "src/features/chat/transcript/TurnProcess.tsx"))};
 import {PermissionCard} from ${modulePath(join(root, "src/components/PermissionCard.tsx"))};
 import {renderInteractions} from ${modulePath(join(root, "../../packages/remote-web/browser/transcript.tsx"))};
 import {useAppStore} from ${modulePath(join(root, "src/stores/app-store.ts"))};
@@ -53,42 +56,81 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
 (async () => {
  await i18n.init({lng:'zh-CN',resources:{'zh-CN':{translation:zhCN}},interpolation:{escapeValue:false}});
  useAppStore.setState({activeSessionId:'fixture',resolvePermission:async (...args) => {decisions.push(args);}});
- const preview = (sessionId, tool) => flushSync(() => rowRoot.render(<I18nextProvider i18n={i18n}>
-   {tool && <ToolRow message={tool}/>}
-   <PendingWriteRows key={sessionId} sessionId={sessionId}/>
- </I18nextProvider>));
+ const renderTree = node => flushSync(() => rowRoot.render(<I18nextProvider i18n={i18n}>{node}</I18nextProvider>));
  const send = event => flushSync(() => useAppStore.getState().handleAgentEvent({sessionId:'fixture',ts:10,event}));
  const assistant = {id:'writing',role:'assistant',status:'streaming',content:'',createdAt:call.startedAt};
  const path = 'dir/' + 'a'.repeat(180) + '.ts';
  const progress = {type:'write_progress',toolName:'Write',toolCallId:'write1',messageId:assistant.id,path,lines:99};
- preview('fixture');
+ const digits = (root = row()) => Array.from(root.querySelectorAll('.write-progress-count .odo-slot')).map(slot => {
+   const raw = slot.querySelector('.odo-strip').style.transform;
+   const em = parseFloat(raw.slice(raw.indexOf('(') + 1));
+   return String(Math.round(-(em || 0) / 1.3) % 10);
+ }).join('');
+ const priorItem = {kind:'tool', message:{...base, id:'prior', toolName:'Read', toolCallId:'prior', toolArgs:{path:'src/App.tsx'}, toolResult:{content:[{type:'text',text:'ok'}],details:{status:'completed',calls:[call]}}}};
+ const renderGroup = (options = {}) => renderTree(<ActivityGroup embedded items={options.items ?? [priorItem]} isActive={options.isActive ?? true} turnActive={options.turnActive ?? true} responseStarted={false}/>);
+ const group = () => row().querySelector('.tool-activity-group');
+ const groupHeader = () => group().querySelector('.tool-activity-header');
+ const liveLabel = () => groupHeader().querySelector('.tool-activity-label');
+ const liveCount = () => groupHeader().querySelector('.write-progress-total');
  send({type:'message_start',message:assistant});
  const before = useAppStore.getState();
+ renderGroup({isActive:false, turnActive:false});
+ const normalLabel = groupHeader().querySelector('.tool-activity-label');
+ const normalColor = getComputedStyle(normalLabel).color;
+ const normalFont = getComputedStyle(normalLabel).fontSize;
+ send({type:'write_progress',toolName:'Write',toolCallId:'write1',messageId:assistant.id,lines:12});
+ renderGroup();
+ check(liveLabel()?.textContent === '正在写入文件' && digits() === '12', 'progress appears in the summary header even before the path streams');
  send(progress);
- const writeHeader = row().querySelector('.tool-row-header');
- const label = writeHeader.querySelector('.tool-row-summary');
- const count = writeHeader.querySelector('.write-progress-total');
- check(label.textContent.includes('aaa') && count.textContent.includes('已生成 99 行') && writeHeader.scrollWidth <= writeHeader.clientWidth + 1, 'long path stays bounded beside live count');
- check(getComputedStyle(label).fontSize === getComputedStyle(count).fontSize && getComputedStyle(label).fontFamily === getComputedStyle(count).fontFamily, 'counter inherits the tool summary font');
- check(writeHeader.getBoundingClientRect().right - count.getBoundingClientRect().right < 12 && label.getBoundingClientRect().right <= count.getBoundingClientRect().left, 'counter occupies the right edge of the tool header');
+ renderGroup();
+ check(liveLabel()?.textContent.startsWith('正在写入') && liveLabel().textContent.includes('aaa') && liveLabel().textContent.endsWith(' 文件'), 'live write label names the file in the existing tool summary row');
+ check(row().querySelectorAll('.tool-activity-group').length === 1 && row().querySelectorAll('.write-progress-total').length === 1 && !row().querySelector('.tool-row.is-tool-running'), 'progress replaces the group summary instead of adding a separate row');
+ const headerRect = groupHeader().getBoundingClientRect();
+ const labelRect = liveLabel().getBoundingClientRect();
+ const caretRect = groupHeader().querySelector('.tool-activity-caret').getBoundingClientRect();
+ const countRect = liveCount().getBoundingClientRect();
+ check(Math.abs(labelRect.top - countRect.top) < 6 && labelRect.right <= caretRect.left + 8 && caretRect.right < countRect.left && Math.abs(headerRect.right - countRect.right) < 4, 'label and disclosure caret stay on one row while the counter right-aligns to the edge');
+ check(liveCount().textContent.startsWith('已生成') && liveCount().textContent.trim().endsWith('行') && digits() === '99', 'live count renders the current generated lines');
+ check(getComputedStyle(liveLabel()).fontSize === normalFont && getComputedStyle(liveCount()).fontSize === normalFont && getComputedStyle(liveCount()).fontFamily === getComputedStyle(liveLabel()).fontFamily, 'counter shares the normal tool summary font');
+ check(getComputedStyle(liveCount()).fontWeight === '400' && getComputedStyle(liveCount()).color === normalColor, 'counter keeps normal weight and the normal tool summary ink');
+ check(group().classList.contains('is-tool-running'), 'the live write summary remains the running row');
+ renderGroup({items:[{kind:'thinking', message:{...assistant, thinking:"Let's write it."}}]});
+ check(liveLabel()?.textContent.startsWith('正在写入') && digits() === '99' && !row().querySelector('.tool-activity-thinking-inline'), 'thinking-only active group hosts live write progress inline on the same row');
+ renderGroup();
  send({...progress,lines:100});
- const digit = row().querySelector('.write-progress-digit');
- check(useAppStore.getState() === before && label === row().querySelector('.tool-row-summary'), 'tick preserves store and file label');
- check(digit.textContent === '100' && digit.dataset.previous === '99' && getComputedStyle(digit).animationName === (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'none' : 'write-progress-roll'), 'counter rolls across digit widths unless motion is reduced');
- preview('other'); check(!row().textContent, 'different session has no preview');
- preview('fixture'); check(row().textContent.includes('100'), 'returning restores current count');
+ await tick();
+ check(useAppStore.getState() === before && liveLabel() !== null, 'tick preserves the store and live summary label');
+ check(digits() === '100' && liveCount().querySelector('.write-progress-count').classList.contains('is-bright'), 'count rolls per digit and brightens after a change');
+ useAppStore.setState({activeSessionId:'other'}); renderGroup(); check(!row().querySelector('.write-progress-total'), 'different session has no preview');
+ useAppStore.setState({activeSessionId:'fixture'}); renderGroup(); check(digits() === '100', 'returning restores the current count');
  send({type:'message_end',message:{...assistant,status:'complete'}});
  send({...progress,lines:101});
- check(row().querySelector('.write-progress-digit')?.textContent === '100', 'message completion freezes the last count');
- const running = {...base,toolName:'Write',toolCallId:'write1',toolStatus:'running',status:'streaming',toolArgs:{path}};
+ check(digits() === '100', 'message completion freezes the last count');
+ const running = {...base,id:'write-run',toolName:'Write',toolCallId:'write1',toolStatus:'running',status:'streaming',toolArgs:{path}};
  send({type:'tool_start',toolName:'Write',toolCallId:'write1',args:{path}});
- preview('fixture',running);
- check(row().querySelectorAll('.tool-row-header').length === 1 && row().querySelector('.write-progress-digit')?.textContent === '100', 'execution takes over the count without a duplicate row');
+ renderGroup({items:[{kind:'tool', message:running}]});
+ check(row().querySelectorAll('.tool-activity-header').length === 1 && row().querySelectorAll('.write-progress-total').length === 1 && digits() === '100', 'execution keeps one count in the summary header without a duplicate row');
  const result = {details:{changeStats:{additions:3,deletions:2}}};
  send({type:'tool_end',toolName:'Write',toolCallId:'write1',result,isError:false});
- preview('fixture',{...running,status:'complete',toolStatus:'success',toolResult:result});
- check(!row().querySelector('.write-progress-total'), 'execution completion removes the live count');
- check(row().querySelector('.diff-count-add')?.textContent === '+3' && row().querySelector('.diff-count-del')?.textContent === '−2', 'successful row shows real change counts instead of generated lines');
+ renderGroup({items:[{kind:'tool', message:{...running,status:'complete',toolStatus:'success',toolResult:result}}]});
+ check(!row().querySelector('.write-progress-total') && !row().querySelector('.tool-row .write-progress-total'), 'execution completion removes the live count from both summary and detail rows');
+ const assistant2 = {id:'writing2',role:'assistant',status:'streaming',content:'',createdAt:call.startedAt};
+ const progress2 = {type:'write_progress',toolName:'Write',toolCallId:'write2',messageId:assistant2.id,path:'src/out.py',lines:12};
+ send({type:'message_start',message:assistant2});
+ send(progress2);
+ renderTree(<TurnProcessLabel timing={{startedAt:Date.now()}} status="running" count={0} liveWriteSessionId="fixture"/>);
+ const fallbackLabel = () => row().querySelector('.turn-process-label');
+ const fallbackCount = () => row().querySelector('.write-progress-total');
+ check(fallbackLabel()?.textContent.includes('out.py') && fallbackCount()?.textContent.startsWith('已生成') && digits() === '12', 'turn summary row hosts progress when no activity group exists');
+ check(row().querySelectorAll('.write-progress-total').length === 1 && !row().querySelector('.tool-row'), 'no standalone pending write row is added to the transcript');
+ renderTree(<>
+   <ActivityGroup embedded items={[priorItem]} isActive={true} hostLiveWrite={false} turnActive={true} responseStarted={true}/>
+   <div className="prose-after-tool">我会另建 demo.html</div>
+   <PendingWriteActivityRow sessionId="fixture"/>
+ </>);
+ const groupsAfterProse = row().querySelectorAll('.tool-activity-group');
+ check(groupsAfterProse.length === 2 && !groupsAfterProse[0].querySelector('.write-progress-total') && groupsAfterProse[1].classList.contains('pending-write-activity') && groupsAfterProse[1].textContent.includes('out.py') && digits(groupsAfterProse[1]) === '12', 'pending write after prose renders at the tail instead of hijacking an earlier tool group');
+ renderTree(null);
  renderRow(base); await tick();
  check(header().getAttribute('aria-expanded') === 'false', 'script starts collapsed');
  check(header().title === code, 'script hover uses the source rather than the compact row summary');
@@ -209,7 +251,7 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
     assert.ok(raw, "browser fixture did not complete");
     const result = JSON.parse(raw.replaceAll("&quot;", '"').replaceAll("&amp;", "&").replaceAll("&gt;", ">").replaceAll("&lt;", "<"));
     assert.equal(result.error, undefined, JSON.stringify(result));
-    assert.equal(result.checks.length, 52);
+    assert.equal(result.checks.length, 60);
   } finally {
     rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   }

@@ -1,6 +1,7 @@
 import { isDelegationStartTool } from "@asterdesk/chat-ui/transcript";
+import { isHiddenTaskProgressTool } from "@asterdesk/shared";
 /** Keep reasoning and tool calls in one activity run; only visible bodies split it. */
-export type ActivityMessage = { id: string; role: string; text?: string; thinking?: string; status?: string; parentToolCallId?: string; toolName?: string; attachments?: unknown[] };
+export type ActivityMessage = { id: string; role: string; text?: string; thinking?: string; status?: string; parentToolCallId?: string; toolName?: string; toolStatus?: string; toolResult?: unknown; isError?: boolean; attachments?: unknown[] };
 export type MobileActivityItem<T> = { kind: "tool" | "thinking"; message: T };
 export type MobileActivityPart<T> =
  | { kind: "activity"; items: MobileActivityItem<T>[]; liveThought?: T }
@@ -14,6 +15,7 @@ export function projectMobileActivityParts<T extends ActivityMessage>(messages: 
   if (message.parentToolCallId) continue;
   if (message.role === "compaction") { flush(); parts.push({kind:"message",message}); continue; }
   if (message.role === "tool") {
+   if (isHiddenTaskProgressTool(message)) continue;
    // A settled history summary already owns the disclosure. Key each tool by
    // its own message, not the first tool of a batch that can grow backwards.
    if (individualTools && !isDelegationStartTool(message.toolName)) {

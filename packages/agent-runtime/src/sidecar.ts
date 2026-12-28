@@ -3,6 +3,7 @@
  * Protocol: NDJSON JSON-RPC on stdio with Electron main.
  * Host access is proxied through main (single host-core process).
  */
+import type { SessionExpertPrompt } from "./session-expert.js";
 import { randomUUID } from "node:crypto";
 import { cleanupSessionResources, type ModelAuth } from "@earendil-works/pi-ai";
 import { ParentHostProxy } from "./parent-host-proxy.js";
@@ -27,6 +28,7 @@ import {
 import { applyNodeNetworkProxy } from "./node-proxy.js";
 import { NATIVE_PI_SESSION_PREFIX, nativePiService } from "./native-pi-session.js";
 import {
+  ErrorCodes,
   isCommandShellOption,
   normalizeMode,
   normalizeNetworkProxy,
@@ -100,6 +102,7 @@ function testRuntimeIdentity(sessionId: string) {
 }
 
 type RuntimeParams = {
+  sessionExpert?: SessionExpertPrompt;
   pluginModelContextEnabled?: boolean;
   sessionId: string;
   mode?: Mode;
@@ -232,6 +235,7 @@ async function runtimeFor(
     });
   }
   const reusable = existing?.matches({
+    sessionExpert: params.sessionExpert,
     pluginModelContextEnabled: params.pluginModelContextEnabled,
     mode,
     behaviorMode: params.behaviorMode,
@@ -284,8 +288,16 @@ async function runtimeFor(
     history = await hydrateAttachmentHistory(detail?.session?.messages ?? [], params);
     compaction = detail?.session?.compaction;
     compactionProgress = detail?.session?.compactionProgress;
-  } catch {
-    // History restore is best-effort; a prompt can still start cleanly.
+  } catch (error) {
+    // Never replace an oversized session with a fresh, empty runtime. The
+    // parent proxy forwards the structured Host error inside RPC data.
+    const failure = error as { data?: { errorCode?: string }; errorCode?: string };
+    if ((failure?.data?.errorCode ?? failure?.errorCode) === ErrorCodes.LIMIT_EXCEEDED) {
+      throw Object.assign(new Error(error instanceof Error ? error.message : String(error)), {
+        errorCode: ErrorCodes.LIMIT_EXCEEDED,
+      });
+    }
+    // Other restoration failures retain the existing best-effort behavior.
   }
   if (currentPrompt !== undefined) {
     const last = history.at(-1);
@@ -298,6 +310,7 @@ async function runtimeFor(
     }
   }
   const runtime = new DesktopAgentRuntime({
+    sessionExpert: params.sessionExpert,
     pluginModelContextEnabled: params.pluginModelContextEnabled,
     host: hostProxy.forSession(sessionId),
     assistantCoordinator: params.assistantCoordinator === true,

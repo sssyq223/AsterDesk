@@ -15,9 +15,9 @@ export type BrowserReplRun = {
 };
 const recovery = " VM reset; browser actions already dispatched are not rolled back. Inspect the page before continuing; no automatic retry.";
 let workers = 0;
-const actions = new Set(["tabs", "selectTab", "navigate", "snapshot", "click", "fill", "evaluate", "console", "capabilities", "wait", "mouse", "hover", "press", "viewport", "cdp"]);
+const actions = new Set(["tabs", "selectTab", "navigate", "snapshot", "click", "fill", "evaluate", "console", "capabilities", "wait", "mouse", "hover", "press", "download", "viewport", "cdp"]);
 // Top-level keys are closed; the native Browser boundary validates action-specific values.
-const fields = new Set(["action", "tabId", "gesture", "x", "y", "toX", "toY", "steps", "deltaY", "deltaX", "title", "url", "path", "uid", "text", "expression", "limit", "snapshotAfter", "selector", "state", "timeoutMs", "waitFor", "key", "shift", "width", "height", "deviceScaleFactor", "mobile", "touch", "reset", "method", "params"]);
+const fields = new Set(["action", "tabId", "gesture", "x", "y", "toX", "toY", "steps", "deltaY", "deltaX", "title", "url", "path", "uid", "text", "expression", "limit", "snapshotAfter", "selector", "state", "timeoutMs", "waitFor", "key", "shift", "ctrl", "alt", "meta", "repeat", "operation", "downloadId", "width", "height", "deviceScaleFactor", "mobile", "touch", "reset", "method", "params"]);
 type Kernel = { worker: Worker; exited: Promise<void> };
 type Active = {
   id: number; controller: AbortController; queue: Promise<void>; pending: number;

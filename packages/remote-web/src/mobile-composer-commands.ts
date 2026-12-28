@@ -7,8 +7,20 @@ const mobileCommands=[
  {name:'goal',label:'切换到目标模式'},
  {name:'agent',label:'切换到代理模式'}
 ];
+let slashMenuIndex=0;
+function updateSlashMenuSelection(){
+ const buttons=[...$('#slashMenu').querySelectorAll('button')];
+ if(!buttons.length){slashMenuIndex=0;return}
+ slashMenuIndex=((slashMenuIndex%buttons.length)+buttons.length)%buttons.length;
+ buttons.forEach((button,index)=>{
+  const active=index===slashMenuIndex;
+  button.classList.toggle('is-active',active);
+  button.setAttribute('aria-selected',String(active));
+  if(active)button.scrollIntoView?.({block:'nearest'});
+ });
+}
 function hideSlashMenu(){
- const menu=$('#slashMenu');menu.hidden=true;menu.replaceChildren();
+ const menu=$('#slashMenu');menu.hidden=true;menu.replaceChildren();slashMenuIndex=0;
 }
 function renderSlashMenu(){
  const menu=$('#slashMenu'),value=$('#prompt').value;
@@ -17,14 +29,16 @@ function renderSlashMenu(){
  const matches=mobileCommands.filter(command=>command.name.startsWith(value.slice(1).toLowerCase()));
  if(!matches.length)return;
  $('#contextPanel').hidden=true;closeControlMenus();
- for(const command of matches){
-  const option=document.createElement('button');option.type='button';option.dataset.command=command.name;
+ matches.forEach((command,index)=>{
+  const option=document.createElement('button');option.type='button';option.dataset.command=command.name;option.setAttribute('role','option');
   const name=document.createElement('strong');name.textContent='/'+command.name;
   const label=document.createElement('span');label.textContent=command.label;
-  option.append(name,label);option.onclick=()=>runComposerCommand(command);
+  option.append(name,label);
+  option.onpointerenter=()=>{slashMenuIndex=index;updateSlashMenuSelection()};
+  option.onclick=()=>runComposerCommand(command);
   menu.appendChild(option);
- }
- menu.hidden=false;menu.scrollTop=0;
+ });
+ menu.hidden=false;menu.scrollTop=0;slashMenuIndex=0;updateSlashMenuSelection();
 }
 function compactionBlocker(){
  if(!currentSession||!currentSessionMeta)return '请先打开已有会话';
@@ -54,7 +68,20 @@ function handleSlashSubmission(value){
 $('#prompt').addEventListener('input',event=>{if(!event.isComposing)renderSlashMenu()});
 $('#prompt').addEventListener('compositionend',renderSlashMenu);
 $('#prompt').addEventListener('focus',renderSlashMenu);
-$('#prompt').addEventListener('keydown',event=>{if(event.key==='Escape'&&!$('#slashMenu').hidden){event.preventDefault();hideSlashMenu()}});
+$('#prompt').addEventListener('keydown',event=>{
+ const menu=$('#slashMenu');
+ if(menu.hidden||event.isComposing)return;
+ if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();hideSlashMenu();return}
+ const buttons=[...menu.querySelectorAll('button')];
+ if(!buttons.length)return;
+ if(event.key==='ArrowDown'){event.preventDefault();event.stopImmediatePropagation();slashMenuIndex+=1;updateSlashMenuSelection();return}
+ if(event.key==='ArrowUp'){event.preventDefault();event.stopImmediatePropagation();slashMenuIndex-=1;updateSlashMenuSelection();return}
+ if((event.key==='Tab'||event.key==='Enter')&&!event.shiftKey&&!event.ctrlKey&&!event.metaKey&&!event.altKey){
+  event.preventDefault();event.stopImmediatePropagation();
+  const chosen=buttons[slashMenuIndex]||buttons[0];
+  chosen?.click();
+ }
+});
 document.addEventListener('click',event=>{if(!$('#slashMenu').hidden&&!event.target.closest('#slashMenu,#prompt,#send'))hideSlashMenu()});
 $('#context').onclick=()=>{
  const panel=$('#contextPanel');panel.hidden=!panel.hidden;

@@ -48,3 +48,25 @@ it.each(["edit", "switch", "attachment", "disconnect", "new turn"])(
     expect(select("#takePrediction").textContent).toBe("");
   },
 );
+
+it("restores the latest prediction on idle attach and keeps it past 60 seconds", async () => {
+  vi.useFakeTimers();
+  const controls = new Map<string, Control>();
+  function select(id: string) {
+    if (!controls.has(id)) controls.set(id, new Control());
+    return controls.get(id)!;
+  }
+  const call = vi.fn(async () => ({ prediction: "apps和packages有什么区别？" }));
+  new Function("$", "call", `
+    let currentSession='a',sessionSelection=1,ws={},pendingAttachments=[],turnState={active:false};
+    ${companionPredictionScript}
+    requestPrediction();
+  `)(select, call);
+  await vi.advanceTimersToNextTimerAsync();
+  expect(call).toHaveBeenCalledWith("session/get", { sessionId: "a", includePrediction: true });
+  expect(select("#predictionBar").hidden).toBe(false);
+  expect(select("#takePrediction").textContent).toBe("apps和packages有什么区别？");
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(select("#predictionBar").hidden).toBe(false);
+  expect(select("#takePrediction").textContent).toBe("apps和packages有什么区别？");
+});

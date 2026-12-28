@@ -18,6 +18,7 @@ async function fixture() {
   ];
   let selected: (typeof tabs)[number] | undefined;
   const browser = {
+    automation: vi.fn(async (input: Record<string, unknown>) => ({ downloadId: "one", operation: input.operation })),
     listTabs: vi.fn(async () => tabs),
     selectTab: vi.fn(async (tabId: string) => {
       const tab = tabs.find(tab => tab.tabId === tabId && tab.available);
@@ -47,6 +48,20 @@ async function fixture() {
 }
 
 describe("bundled Browser tab selection tool", () => {
+  it("keeps chords and download tracking agent-only through the public schema", async () => {
+    const { tool, browser, validate } = await fixture();
+    expect(tool.planSafeActions).not.toContain("download");
+    expect(tool.planSafeActions).not.toContain("press");
+    const key = { action: "press", key: "a", ctrl: true, shift: true, repeat: 2, snapshotAfter: false };
+    await tool.execute(validate(key));
+    expect(browser.automation).toHaveBeenCalledWith(key);
+    const start = await tool.execute(validate({ action: "download", uid: "link" }));
+    expect(start.result).toMatchObject({ downloadId: "one" });
+    const status = { action: "download", operation: "wait", downloadId: "one", timeoutMs: 100 };
+    await tool.execute(validate(status));
+    expect(browser.automation).toHaveBeenCalledWith(expect.objectContaining(status));
+  });
+
   it("lists, selects an exact title/URL match and reads without navigating or reloading", async () => {
     const { tool, browser, validate } = await fixture();
     expect(validate({ action: "tabs" })).toEqual({ action: "tabs" });
@@ -82,6 +97,8 @@ describe("bundled Browser tab selection tool", () => {
     const { tool, validate } = await fixture();
     expect(tool.planSafeActions).toEqual(expect.arrayContaining(["tabs", "selectTab", "navigate", "snapshot", "screenshot", "console"]));
     expect(() => validate({ action: "selectTab", tabId: " padded " })).toThrow();
+    expect(tool.description).toContain("entire task is a single step");
+    expect(tool.description).toContain("stay in BrowserREPL");
     expect(tool.description).toContain("start with tabs");
     expect(tool.description).toContain("title and URL");
     expect(tool.description).toContain("selectTab with its exact tabId");

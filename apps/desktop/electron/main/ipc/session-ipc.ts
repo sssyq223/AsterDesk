@@ -25,7 +25,9 @@ import {
   type ExternalSessionSummary,
   type ExternalSource,
 } from "../importers";
+import type { AgentHostBridge } from "../agent-host-bridge";
 import type { AgentSidecar } from "../agent-sidecar";
+import { expertProcesses, expertSessionInput, listSessionExperts } from "../runtime/session-experts";
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
 import type { PersistenceOutbox } from "../persistence-outbox";
@@ -112,6 +114,7 @@ export type SessionIpcDependencies = {
   releasePluginSession?: (sessionId: string) => void;
   releaseBrowserSession?: (sessionId: string, reason?: "project-move") => void;
   cancelQueuedCollaboration?: (sessionId: string, messageId: string) => Promise<{ sessionId: string; messageId: string; cancelled: boolean }>;
+  getAgentHostBridge?: () => AgentHostBridge | null;
 };
 
 export function registerSessionIpc({
@@ -131,6 +134,7 @@ export function registerSessionIpc({
   releaseBrowserSession,
   releasePluginSession,
   cancelQueuedCollaboration,
+  getAgentHostBridge,
 }: SessionIpcDependencies): void {
   let host: HostProcess | null = null;
   let sidecar: AgentSidecar | null = null;
@@ -170,25 +174,37 @@ export function registerSessionIpc({
       ].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))),
     };
   });
-  handle(IPC.invoke.sessionCreate, async (input = {}) => {
+  const createSession = async (method: "session.create" | "experts.createPromptSession", input: object) => {
     if (!host) throw new Error("host unavailable");
-    const capabilityPromise = sessionCapabilityContext();
-    const res = await host.call<{ session?: (RuntimeSession & { id?: string }) | null }>(
-      "session.create",
-      input,
-    );
+    const owner = host;
+    const [res, { providers, defaults }] = await Promise.all([
+      owner.call<{ session?: (RuntimeSession & { id?: string }) | null }>(method, input),
+      sessionCapabilityContext(),
+    ]);
     logger.app("session", "info", "session created", { sessionId: res.session?.id });
     if (!res.session) return res;
     if (res.session.id) {
-      await enrollNewSessionMemory(host, res.session.id, (error) => {
+      await enrollNewSessionMemory(owner, res.session.id, (error) => {
         logger.app("session", "warn", "failed to auto-enroll new session in memory", {
           sessionId: res.session?.id,
           data: { error: error instanceof Error ? error.message : String(error) },
         });
       });
     }
-    const { providers, defaults } = await capabilityPromise;
+    if (res.session.id) void getAgentHostBridge?.()?.publishSessionChange("session.created", res.session.id);
     return { ...res, session: enrichSession(res.session, providers, defaults) };
+  };
+  handle(IPC.invoke.sessionCreate, (input = {}) => createSession("session.create", input));
+  handle(IPC.invoke.sessionExpertCreate, (input) =>
+    createSession("experts.createPromptSession", expertSessionInput(input)));
+  handle(IPC.invoke.sessionExpertsList, async (input = {}) => {
+    if (!host) throw new Error("host unavailable");
+    return listSessionExperts(host, input.projectPath);
+  });
+  handle(IPC.invoke.sessionExpertResolve, async ({ sessionId }) => {
+    if (!host) throw new Error("host unavailable");
+    if (typeof sessionId !== "string" || !sessionId.trim()) throw new Error("sessionId required");
+    return host.call("experts.resolve", { sessionId });
   });
   handle(
     IPC.invoke.sessionFork,
@@ -285,6 +301,7 @@ export function registerSessionIpc({
             messageBefore?: number;
             messageAround?: string;
             messageLimit?: number;
+            strictHistory?: boolean;
             conversationLimit?: number;
             contentLimit?: number;
             toolContentLimit?: number;
@@ -299,7 +316,7 @@ export function registerSessionIpc({
       if (!id) throw new Error("session id required");
       if (id.startsWith("native-pi:")) {
         if (!sidecar) throw new Error("sidecar unavailable");
-        const { foldedToolDetails: _desktopOnly, ...nativeRequest } = request;
+        const { foldedToolDetails: _desktopOnly, strictHistory: _strict, ...nativeRequest } = request;
         return sidecar.call("native.session.get", { ...nativeRequest, id });
       }
       const [result, { providers, defaults }] = await Promise.all([
@@ -314,6 +331,7 @@ export function registerSessionIpc({
           ...(Number.isInteger(request.conversationLimit) && request.conversationLimit! > 0
             ? { conversationLimit: request.conversationLimit }
             : {}),
+          ...(request.strictHistory === true ? { strictHistory: true } : {}),
           ...(Number.isInteger(request.messageLimit) && request.messageLimit! > 0
             ? { messageLimit: request.messageLimit }
             : {}),
@@ -430,10 +448,15 @@ export function registerSessionIpc({
     let checkpoint = started;
     const timings: Record<string, number> = {};
     const finishStage = () => { const now = performance.now(); timings[`${stage}Ms`] = now - checkpoint; checkpoint = now; };
+    const unlock = await acquireSessionOperation(id);
     try {
       // An unread or unpreserved outbox may replay this session on restart.
       // Refuse before host deletion; admission never flushes pending rows.
       await persistenceOutbox.assertRecoveryReady();
+      if (activeTurns.has(id)) {
+        throw Object.assign(new Error("Cannot delete a running session"), { errorCode: ErrorCodes.AGENT_BUSY });
+      }
+      await expertProcesses.release(id);
       const res = await host.call("session.delete", { id });
       finishStage(); stage = "browser";
       releasePluginSession?.(id);
@@ -455,6 +478,7 @@ export function registerSessionIpc({
       logger.app("session", "info", "session deleted", { sessionId: id });
       return res;
     } finally {
+      unlock();
       if (stage !== "complete") finishStage();
       logger.app("session", "info", "session delete timing", { sessionId: id, data: { stage, ...timings, totalMs: performance.now() - started } });
     }
@@ -468,7 +492,10 @@ export function registerSessionIpc({
     const release = await acquireSessionOperation(sessionId);
     try {
       if (activeTurns.has(sessionId)) throw Object.assign(new Error("Cannot archive a running session"), { errorCode: ErrorCodes.AGENT_BUSY });
-      return await host.call("session.archive", input);
+      const archivedResult = await host.call("session.archive", input);
+      const archived = Reflect.get(input, "archived") !== false;
+      void getAgentHostBridge?.()?.publishSessionChange(archived ? "session.archived" : "session.changed", sessionId);
+      return archivedResult;
     } finally { release(); }
   });
   handle(IPC.invoke.sessionRename, async (id: string, title: string, automatic?: unknown) => {
@@ -485,11 +512,15 @@ export function registerSessionIpc({
       if ((source !== "generated" && source !== "fallback") || typeof expectedTitle !== "string") {
         throw new Error("Invalid automatic title source or expectation");
       }
-      return host.call(source === "fallback" ? "session.deriveTitle" : "session.applyGeneratedTitle", {
+      const renamed = await host.call(source === "fallback" ? "session.deriveTitle" : "session.applyGeneratedTitle", {
         id, title, expectedTitle,
       });
+      void getAgentHostBridge?.()?.publishSessionChange("session.changed", id);
+      return renamed;
     }
-    return host.call("session.rename", { id, title });
+    const renamed = await host.call("session.rename", { id, title });
+    void getAgentHostBridge?.()?.publishSessionChange("session.changed", id);
+    return renamed;
   });
   handle(
     IPC.invoke.sessionMoveProject,
@@ -595,6 +626,33 @@ export function registerSessionIpc({
       }
     },
   );
+  // Conditional rewrites share the prompt lock. Drain durable writes and
+  // release the stopped context before committing any destructive operation.
+  async function mutateIdleTranscript(
+    sessionId: string,
+    mutate: (owner: HostProcess) => Promise<unknown>,
+  ) {
+    const release = await acquireSessionOperation(sessionId);
+    try {
+      const owner = getHost();
+      if (!owner) throw new Error("host unavailable");
+      if (activeTurns.has(sessionId)) {
+        throw Object.assign(new Error("Cannot rewrite a running session"), { errorCode: ErrorCodes.AGENT_BUSY });
+      }
+      await persistenceOutbox.flush(() => owner);
+      if (persistenceOutbox.size(sessionId) > 0) {
+        throw Object.assign(new Error("Session messages are still being saved; transcript was not changed"), { errorCode: ErrorCodes.CONFLICT });
+      }
+      const runtime = getSidecar();
+      if (runtime) {
+        runtime.clearProjectInstructionRoot(sessionId);
+        runtime.clearVendorAuthBindings(sessionId);
+        await runtime.call("agent.disposeSession", { sessionId });
+      }
+      return await mutate(owner);
+    } finally { release(); }
+  }
+
   handle(
     IPC.invoke.sessionReplaceMessages,
     async (input: { sessionId: string; messages?: unknown[]; withdrawLastUserId?: string; smartStop?: SmartStopRequest }) => {
@@ -604,42 +662,15 @@ export function registerSessionIpc({
       rejectNativeMutation(sessionId, "transcript replacement");
       if (input.smartStop !== undefined) {
         const smartStop = validateSmartStopRequest(sessionId, input.smartStop);
-        if (input.withdrawLastUserId) throw new Error("Conflicting transcript mutation modes");
-        const release = await acquireSessionOperation(sessionId);
-        try {
-          if (activeTurns.has(sessionId)) {
-            throw Object.assign(new Error("Cannot undo a prompt in a running session"), { errorCode: ErrorCodes.AGENT_BUSY });
-          }
-          await persistenceOutbox.flush(() => host);
-          if (persistenceOutbox.size(sessionId) > 0) {
-            throw Object.assign(new Error("Session messages are still being saved; smart stop was not applied"), { errorCode: ErrorCodes.CONFLICT });
-          }
-          // Release the stopped runtime before committing a destructive mutation.
-          // A cleanup failure must leave durable history untouched.
-          if (sidecar) {
-            sidecar.clearProjectInstructionRoot(sessionId);
-            sidecar.clearVendorAuthBindings(sessionId);
-            await sidecar.call("agent.disposeSession", { sessionId });
-          }
-          // Host revalidates the exact unanswered suffix under its RPC lock.
-          // Never forward input.messages; a conflicting tail remains untouched.
-          return await host.call("session.replaceMessages", { sessionId, smartStop });
-        } finally { release(); }
+        if (input.withdrawLastUserId !== undefined) throw new Error("Conflicting transcript mutation modes");
+        return mutateIdleTranscript(sessionId, owner =>
+          owner.call("session.replaceMessages", { sessionId, smartStop }));
       }
-      if (input.withdrawLastUserId) {
-        const release = await acquireSessionOperation(sessionId);
-        try {
-          if (activeTurns.has(sessionId)) throw new Error("Cannot withdraw a running conversation");
-          const result = await host.call("session.replaceMessages", {
-            sessionId, messages: [], withdrawLastUserId: input.withdrawLastUserId,
-          });
-          if (sidecar) {
-            sidecar.clearProjectInstructionRoot(sessionId);
-            sidecar.clearVendorAuthBindings(sessionId);
-            await sidecar.call("agent.disposeSession", { sessionId });
-          }
-          return result;
-        } finally { release(); }
+      if (input.withdrawLastUserId !== undefined) {
+        const expected = input.withdrawLastUserId;
+        if (typeof expected !== "string" || !expected.trim()) throw new Error("Invalid withdrawal identity");
+        return mutateIdleTranscript(sessionId, owner =>
+          owner.call("session.replaceMessages", { sessionId, messages: [], withdrawLastUserId: expected }));
       }
       // Drop the live pi-agent so the next prompt reseeds from the truncated
       // transcript instead of replaying the discarded branch in memory.
@@ -692,10 +723,22 @@ export function registerSessionIpc({
       rootUserId: string;
       revisionIndex: number;
       prefix?: unknown[];
+      expectedRootMessageId?: string;
     }) => {
       if (!host) throw new Error("host unavailable");
       const sessionId = String(input?.sessionId || "");
       rejectNativeMutation(sessionId, "revision activation");
+      if (input.expectedRootMessageId !== undefined) {
+        const { expectedRootMessageId, rootUserId, revisionIndex } = input;
+        if (![sessionId, rootUserId, expectedRootMessageId].every(id =>
+          typeof id === "string" && id.trim() && Buffer.byteLength(id) <= 256) ||
+          !Number.isSafeInteger(revisionIndex) || revisionIndex < 1) {
+          throw new Error("Invalid revision identity");
+        }
+        return mutateIdleTranscript(sessionId, owner => owner.call("session.activateRevision", {
+          sessionId, rootUserId, expectedRootMessageId, revisionIndex,
+        }));
+      }
       if (sidecar) {
         sidecar.clearProjectInstructionRoot(sessionId);
         sidecar.clearVendorAuthBindings(sessionId);
@@ -777,6 +820,7 @@ export function registerSessionIpc({
           },
         ]);
       }
+      void getAgentHostBridge?.()?.publishSessionChange("session.changed", id);
       return { ...result, session };
     },
   );

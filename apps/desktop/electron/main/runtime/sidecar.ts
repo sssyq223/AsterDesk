@@ -1,3 +1,5 @@
+import { wireExpertToolBridge } from "./expert-resources";
+import { expertProcesses } from "./expert-supervisor";
 import { ErrorCodes, IPC, type AgentEventEnvelope, type UiMessage } from "@asterdesk/shared";
 import {
   findSubagentProviderSource,
@@ -16,8 +18,8 @@ import { AgentSidecar } from "../agent-sidecar";
 import { OAUTH_AUTH_KIND, type VendorOAuth } from "../oauth";
 import type { AgentExtensionBridge } from "../agent-extensions";
 import type { BrowserHost } from "../browser-host";
-import type { InflightCheckpointer } from "@asterdesk/host-runtime";
-import { summarizeToolResult, type Logger } from "../logger";
+import { formatSidecarExitDiagnostic, type InflightCheckpointer } from "@asterdesk/host-runtime";
+import { redactValue, summarizeToolResult, type Logger } from "../logger";
 import type { ModelsDevCatalog } from "../models-dev-catalog";
 import type { PluginRuntime } from "../plugin-runtime";
 import type { UserMcpRuntime } from "../user-mcp";
@@ -147,6 +149,11 @@ export function createSidecarRuntime({
   const settleCrashedSession = async (
     sessionId: string,
     crashedTurnId: string,
+    exitDiagnostic: {
+      code: number | null;
+      signal: NodeJS.Signals | null;
+      stderrTail?: readonly string[];
+    },
   ): Promise<void> => {
     const executionId = approvedExecutionIdsBySession.get(sessionId);
     if (runtimeState.host) {
@@ -170,13 +177,29 @@ export function createSidecarRuntime({
       return;
     }
     inflightCheckpointer.settle(sessionId);
+    const diagnostic = formatSidecarExitDiagnostic({
+      baseMessage: "Agent runtime exited unexpectedly",
+      code: exitDiagnostic.code,
+      signal: exitDiagnostic.signal,
+      stderrTail: exitDiagnostic.stderrTail,
+      redact: (text) => String(redactValue(text, { maxStringChars: 512 })),
+    });
+    const details =
+      exitDiagnostic.code !== null || exitDiagnostic.signal || diagnostic.stderrTail.length
+        ? {
+            ...(exitDiagnostic.code !== null ? { exitCode: exitDiagnostic.code } : {}),
+            ...(exitDiagnostic.signal ? { signal: exitDiagnostic.signal } : {}),
+            ...(diagnostic.stderrTail.length ? { stderrTail: diagnostic.stderrTail } : {}),
+          }
+        : undefined;
     await finishTurn(sessionId, "aborted", "PLAN_APPROVAL_INTERRUPTED", {
       recoverInflight: true,
       turnId: crashedTurnId,
       terminalError: {
         code: ErrorCodes.AGENT_UNAVAILABLE,
-        message: "Agent runtime exited unexpectedly",
+        message: diagnostic.message,
         retriable: true,
+        ...(details ? { details } : {}),
       },
     });
     if (executionId) {
@@ -283,7 +306,11 @@ export function createSidecarRuntime({
   });
   s.onExit(({ code, signal, intentional, stderrTail, sessionId: crashedSessionId }) => {
     if (runtimeState.sidecar !== s) return;
-    if (crashedSessionId === undefined) s.continuations?.dispose();
+    if (typeof crashedSessionId === "string") void expertProcesses.release(crashedSessionId);
+    if (crashedSessionId === undefined) {
+      void expertProcesses.releaseAll();
+      s.continuations?.dispose();
+    }
     else if (crashedSessionId !== null) s.continuations?.cancel(crashedSessionId);
     logger.flushChild("agent");
     const interruptedToolCalls = [...activeToolCalls.values()].filter(
@@ -324,7 +351,7 @@ export function createSidecarRuntime({
       // late cleanup must not settle or abort that newer turn.
       const crashedTurnId = activeTurns.get(sessionId);
       if (!crashedTurnId) continue;
-      void settleCrashedSession(sessionId, crashedTurnId).catch((error: unknown) => {
+      void settleCrashedSession(sessionId, crashedTurnId, { code, signal, stderrTail }).catch((error: unknown) => {
         // The crash handler cannot await this and the sidecar is already gone:
         // log the failure instead of leaving the rejection unhandled.
         logger.app("runtime", "warn", "crashed-turn settlement failed", {
@@ -567,7 +594,11 @@ export function createSidecarRuntime({
     if (!assistantManagementStatus) throw new Error("Assistant management is unavailable");
     return {ok:true,content:JSON.stringify(await assistantManagementStatus(sessionId, args))};
   });
-  s.setLocalTool("Skill", async ({ args, sessionId }) => {
+  expertProcesses.configureResources({ openMcp: (binding, config, server) => plugins.openExpertMcp(binding, config, server) });
+  wireExpertToolBridge(s, () => {
+    if (runtimeState.sidecar !== s || isQuitting() || !runtimeState.host) throw new Error("Expert runtime unavailable");
+    return runtimeState.host;
+  }, activeTurns, expertProcesses, async ({ args, sessionId }) => {
     const id = String((args as { id?: unknown })?.id ?? "").trim();
     if (!id) {
       return {

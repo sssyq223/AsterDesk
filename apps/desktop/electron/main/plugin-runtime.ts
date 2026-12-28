@@ -1,3 +1,4 @@
+import { expertProcesses } from "./runtime/expert-supervisor";
 import type { ComposerSuggestionOffer, ComposerSuggestionOutcome } from "./services/composer-suggestion";
 import {
   readFileSync,
@@ -2046,6 +2047,7 @@ export class PluginRuntime {
 
   /** Deregister contributions, run `onUnload` in the child, then stop it. */
   async unload(pluginId: string): Promise<void> {
+    await expertProcesses.releasePlugin(pluginId);
     const loaded = this.loaded.get(pluginId);
     if (loaded) {
       loaded.disposing = true;
@@ -2141,6 +2143,7 @@ export class PluginRuntime {
    * `onUnload` must never be the reason the app appears to hang on quit.
    */
   async disposeAll(): Promise<void> {
+    const stopExperts = expertProcesses.shutdown();
     const loadedPlugins = [...this.loaded.values()];
     // Mark first, in one pass: a child that dies while a sibling is still
     // stopping must already be covered by the guard in `handleChildExit`.
@@ -2165,6 +2168,7 @@ export class PluginRuntime {
     }
     this.loaded.clear();
     this.serviceStates.clear();
+    await stopExperts;
   }
 
   /** Stop one plugin's services and run its unload hook, for `disposeAll`. */
@@ -4453,6 +4457,21 @@ export class PluginRuntime {
    * and a development host never writes plugin data into the packaged
    * profile's tree (D236).
    */
+  /** Trusted Main-only resource setup; never starts or publishes a resident plugin. */
+  async openExpertMcp(binding: import("@asterdesk/shared").SessionExpertBinding, config: import("./runtime/expert-resources").ExpertMcp,
+    server: import("@asterdesk/plugin-sdk").PluginMcpServerContrib) {
+    const { expertMcpClient } = await import("./runtime/expert-mcp");
+    const defaults = config.settingsDefaults ?? {};
+    const file = join(this.pluginDataDir(binding.pluginId), "settings.json");
+    let stored: Record<string, unknown> = {};
+    if (existsSync(file)) {
+      try { stored = JSON.parse(readFileSync(file, "utf8")); }
+      catch { throw new Error("Private MCP settings unavailable"); }
+      if (!stored || typeof stored !== "object" || Array.isArray(stored)) throw new Error("Invalid private MCP settings");
+    }
+    return expertMcpClient(binding, config, server, { ...defaults, ...stored }, { audit: this.services.audit, ...this.services.mcp });
+  }
+
   private pluginDataDir(pluginId: string): string {
     const root = desktopDataDir();
     return join(root, "plugins", "data", pluginId.replace(/[^a-zA-Z0-9._-]/g, "_"));

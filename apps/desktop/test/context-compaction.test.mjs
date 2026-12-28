@@ -196,7 +196,8 @@ test("compaction prepares in the background and installs at a safe boundary", ()
   );
   assert.match(runtime, /reduceRequestContext\(durableMessages/);
   assert.match(compactionSummary, /COMPACTION_MEMORY_DECAY_INSTRUCTIONS/);
-  assert.match(checkpointBuilder, /instructions: COMPACTION_MEMORY_DECAY_INSTRUCTIONS/);
+  assert.match(checkpointBuilder, /instructions: compactionSummaryInstructions\(binding\)/);
+  assert.match(compactionSummary, /:\s*COMPACTION_MEMORY_DECAY_INSTRUCTIONS;/);
   // Generation stays separate from installation so a failed build can still
   // fall through to the retained-tail recovery path.
   assert.match(
@@ -204,7 +205,7 @@ test("compaction prepares in the background and installs at a safe boundary", ()
     /private buildCheckpoint\(\s*signal: AbortSignal,\s*retentionMode: CompactionRetentionMode,\s*snapshot\?: CompactionSnapshot,?\s*\)/,
   );
   assert.match(compaction, /async installCheckpoint\(/);
-  assert.match(runtime, /return buildContextCheckpoint\(this\.checkpointInput\(snapshot\), signal, retentionMode\)/);
+  assert.match(runtime, /return buildContextCheckpoint\(\s*this\.checkpointInput\(snapshot, assistantCompactionContext, assistantProfileContext\),\s*signal,\s*retentionMode,?\s*\)/);
   assert.match(compaction, /build = await waitForCompaction\(this\.ports\.build\(signal, retentionMode\), signal\)/);
   assert.match(compaction, /return await this\.installCheckpoint\(build, reason, willRetry, retentionMode\)/);
 });

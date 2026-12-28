@@ -349,24 +349,58 @@ test("a refreshed Task row carries its terminal failure before lifecycle polling
   assert.deepEqual(failures.get("d1"), { code: "PROVIDER_ERROR", message: "provider failed" });
 });
 
-// A live turn is the only thing that owns a delegate. Stop ends the turn and
-// takes its delegates with it, so a leftover `running` row at turn end did not
-// survive: its clock stops with the turn instead of counting on for seconds.
-test("a finished turn settles the delegates it can no longer own", () => {
-  const items = [task("d1", "success", "running")];
-  // A live turn owns its delegate: its own row is the truth.
-  const live = collectDelegationStatuses(items, { turnLive: true });
-  assert.equal(live.get("d1"), undefined);
-  assert.equal(subagentOutcome(items[0].message, live), "running");
-  // The turn is over, so nothing it started is still running.
-  const settled = collectDelegationStatuses(items, { turnLive: false });
-  assert.equal(settled.get("d1"), "aborted");
-  assert.equal(subagentOutcome(items[0].message, settled), "aborted");
-  // Without a turn hint the caller is not claiming liveness either.
-  const hintless = collectDelegationStatuses(items);
-  assert.equal(hintless.get("d1"), undefined);
-  assert.equal(subagentOutcome(items[0].message, hintless), "running");
+for (const parentEnd of ["natural completion", "user Stop"]) {
+  test(parentEnd + " leaves a session-owned background delegate running", () => {
+    const start = task("d1", "success", "running");
+    const items = [start, lifecycle("TaskWait", { status: "interrupted", delegations: [
+      { delegationId: "d1", status: "running" },
+    ] })];
+    const statuses = collectDelegationStatuses(items, { turnLive: false });
+    assert.equal(subagentOutcome(start.message, statuses), "running");
+    assert.deepEqual(summarizeSubagentActivity([start], statuses), {
+      total: 1, finished: 0, running: 1, issues: 0, warnings: 0,
+    });
+    assert.equal(subagentOutcome(start.message, collectDelegationStatuses([start], { turnLive: false })), "running");
+  });
+}
+
+for (const status of ["completed", "failed", "aborted", "timed_out", "stopped"]) {
+  test("background " + status + " survives inactive turns and stale running polling", () => {
+    const start = task("d1", "success", "running");
+    const stale = lifecycle("TaskList", { delegations: [{ delegationId: "d1", status: "running" }] });
+    for (const terminal of [
+      task("d1", "success", status),
+      lifecycle("TaskWait", { delegations: [{ delegationId: "d1", status }] }),
+      lifecycle("TaskStop", { stopped: [{ delegationId: "d1", status }] }),
+    ]) {
+      const items = [start, terminal, stale];
+      const statuses = collectDelegationStatuses(items, { turnLive: false });
+      assert.equal(subagentOutcome(start.message, statuses), status);
+      assert.equal(summarizeSubagentActivity([start], statuses).running, 0);
+    }
+  });
+}
+
+test("explicit TaskStop remains stopped after a stale running poll", () => {
+  const start = task("d1", "success", "running");
+  const statuses = collectDelegationStatuses([start,
+    lifecycle("TaskStop", { stopped: [{ delegationId: "d1", status: "running" }] }),
+    lifecycle("TaskList", { delegations: [{ delegationId: "d1", status: "running" }] }),
+  ], { turnLive: false });
+  assert.equal(subagentOutcome(start.message, statuses), "stopped");
 });
+
+for (const [transport, outcome] of [["error", "failed"], ["denied", "denied"]]) {
+  test("a historical Task with " + transport + " cannot keep its stale running result alive", () => {
+    const interrupted = task("d1", transport, "running");
+    const statuses = collectDelegationStatuses([interrupted,
+      lifecycle("TaskList", { delegations: [{ delegationId: "d1", status: "running" }] }),
+    ], { turnLive: false });
+    assert.equal(subagentOutcome(interrupted.message), outcome);
+    assert.equal(subagentOutcome(interrupted.message, statuses), outcome);
+    assert.equal(subagentOutcome(task("d1", transport, "aborted").message), "aborted");
+  });
+}
 
 test("summarizes partial fan-out without deduplicating repeated agent names", () => {
   assert.deepEqual(

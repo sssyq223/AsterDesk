@@ -77,7 +77,7 @@ export type StartupDependencies = {
   hasSingleInstanceLock: boolean;
   isolatedProfile: boolean;
   state: StartupState;
-  mobilePrediction?: (sessionId: string, turnId: string) => Promise<string | null | undefined>;
+  mobilePrediction?: (sessionId: string, turnId?: string) => Promise<string | null | undefined>;
   dataDir: string;
   logger: Logger;
   updater: AppUpdaterController;
@@ -251,6 +251,9 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       onQueueChange: (event) => {
         sendToRenderer(IPC.event.agentQueueChanged, event);
         deps.onSessionQueueChange?.();
+      },
+      onSessionsChange: (event) => {
+        sendToRenderer(IPC.event.sessionsChanged, event);
       },
       log: (level, message, data) => logger.app("runtime", level, message, { data }),
     });

@@ -136,6 +136,12 @@ impl PermissionManager {
                 // low-risk grant. Medium preserves the normal approval path.
                 _ => Risk::Medium,
             },
+            name if (name.starts_with("expert_")
+                || name.starts_with(crate::session_experts::GRANT_PREFIX))
+                && declared == Some("high") =>
+            {
+                Risk::High
+            }
             name if name.starts_with("mcp_") => Risk::Low,
             _ => Risk::Medium,
         }

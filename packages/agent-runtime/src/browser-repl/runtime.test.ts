@@ -6,7 +6,7 @@ import type { RuntimeHost } from "../host-client.js";
 import { BROWSER_PLUGIN_TOOL_NAME, BROWSER_REPL_TOOL_NAME } from "./tool.js";
 
 const browser = { name: BROWSER_PLUGIN_TOOL_NAME, description: "Offline native browser boundary", risk: "high" as const,
-  parameters: Type.Object({ action: Type.String(), uid: Type.Optional(Type.String()), text: Type.Optional(Type.String()), title: Type.Optional(Type.String()) }, { additionalProperties: false }) };
+  parameters: Type.Object({ action: Type.String(), uid: Type.Optional(Type.String()), text: Type.Optional(Type.String()), timeoutMs: Type.Optional(Type.Integer()), snapshotAfter: Type.Optional(Type.Boolean()), title: Type.Optional(Type.String()) }, { additionalProperties: false }) };
 const runtimes: DesktopAgentRuntime[] = [];
 function fixture(overrides: Partial<AgentRuntimeOptions> = {}) {
   const calls: Array<Record<string, unknown>> = [];
@@ -49,6 +49,21 @@ function stream(tool?: { name: string; args: unknown }, id = "fixture") {
 afterEach(async () => { vi.unstubAllGlobals(); await Promise.all(runtimes.splice(0).map(runtime => runtime.dispose())); });
 
 describe("BrowserREPL real runtime and worker user path", () => {
+  it("executes the advertised action, condition wait and result check in one discovered REPL cell", async () => {
+    const f = fixture();
+    const tool = await f.discover();
+    expect(f.agent.state.systemPrompt).toContain("tab.wait({text");
+    const example = tool.description.match(/Example: `([^`]+)`/);
+    expect(example).not.toBeNull();
+    const result = await tool.execute("batch", { code: example![1] });
+    expect(f.calls.map(call => call.args)).toEqual([
+      { action: "click", uid: "send-1", snapshotAfter: false },
+      { action: "wait", text: "Message sent", timeoutMs: 10000 },
+      { action: "snapshot" },
+    ]);
+    expect(result.content).toEqual([expect.objectContaining({ type: "text", text: expect.stringContaining("snapshot") })]);
+  });
+
   it("discovers on demand, retains functions across cells, dispatches through Host and resets without native actions", async () => {
     const f = fixture();
     expect(f.agent.state.tools.map(tool => tool.name)).not.toContain(BROWSER_REPL_TOOL_NAME);

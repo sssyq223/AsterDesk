@@ -6,6 +6,8 @@ export const explicitPluginGrants: ReadonlySet<string> = new Set([
   "projects.read",
   "session.autoTitle",
   "agent.modelContext",
+  "agent.expert",
+  "net.anyHost",
   "session.artifacts.read",
   "session.artifacts.preview",
 ]);

@@ -85,6 +85,20 @@ describe("decoded tool argument progress", () => {
         .toEqual({ type: "write_progress", messageId: "local", toolCallId: "call", toolName: "Write", lines: 1 });
     }
   });
+
+  it("extracts paths from all supported path argument aliases", () => {
+    for (const key of ["path", "file_path", "filepath", "filePath", "filename", "fileName", "file"]) {
+      expect(new WriteProgress("local").update(delta("Write", { [key]: "src/demo.html", content: "<h1>hi</h1>" }), 0))
+        .toEqual({
+          type: "write_progress",
+          messageId: "local",
+          toolCallId: "call",
+          toolName: "Write",
+          path: "src/demo.html",
+          lines: 1,
+        });
+    }
+  });
 });
 
 const runtimes: DesktopAgentRuntime[] = [];

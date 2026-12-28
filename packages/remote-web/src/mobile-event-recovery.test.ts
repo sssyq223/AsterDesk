@@ -32,12 +32,56 @@ function recoveryHarness(transport:(method:string,params:any)=>Promise<any>){
  ${section('function applyHistoryTurns(', 'async function completeHistoryTurn(')}
  ${section('const submittedPrompts=','function updateQueuedTurn(')}
  ${section('function groupTranscriptTurns(', 'function turnProcessMetrics(')}
+ ${section('const applyMessageUpdate=', 'const chatView=')}
+ ${section('function applyMessageEvent(', 'function applyProviderReconnect(')}
+ ${section('const countTurnProcessSteps=', 'const providerReconnectState=')}
+ ${section('function turnProcessMetrics(', 'let transcriptScrollSignature=')}
+ ${section('function mobileGroupMetrics(', 'function assistantChatAccess(')}
  ${section('function reconcileHistoryCoverage(','function projectLabelFor(')}
- return {sync:force=>reconcileSelectedSession(force),page:applyHistoryTurns,state:()=>({transcript,turnState,activeTurnId,currentSubscription,queuedTurns,historyTurns}),seed:messages=>{transcript=new Map(messages.map(message=>[message.id,message]))},upsert:upsertMessage,event:()=>{selectedSessionSync.revision++;transcript.set('live',{id:'live',role:'assistant',text:'new event'})},switchSession:()=>{currentSession='other';sessionSelection++},hide:()=>document.hidden=true};
+ const groups=()=>groupTranscriptTurns([...transcript.values()]).map(group=>({
+  turnId:group.turnId,history:group.history?.steps,steps:mobileGroupMetrics(group,true).steps,
+ }));
+ return {groups,applyMessageEvent,sync:force=>reconcileSelectedSession(force),page:applyHistoryTurns,state:()=>({transcript,turnState,activeTurnId,currentSubscription,queuedTurns,historyTurns}),seed:messages=>{transcript=new Map(messages.map(message=>[message.id,message]))},upsert:upsertMessage,event:()=>{selectedSessionSync.revision++;transcript.set('live',{id:'live',role:'assistant',text:'new event'})},switchSession:()=>{currentSession='other';sessionSelection++},hide:()=>document.hidden=true};
  `)(transport,{groupHistoryTurns});
 }
 afterEach(()=>vi.useRealTimers());
 describe('mobile event delivery recovery',()=>{
+ it('resumes one streaming reply after the snapshot cursor without restarting the turn clock',async()=>{
+  const startedAt='2026-01-01T00:00:00.000Z';
+  const reply={id:'reply',role:'assistant',thinking:'Checking',status:'streaming',createdAt:'2026-01-01T00:00:02.000Z'};
+  const snapshot={cursor:'first',activeTurn:{id:'live',historyTurnId:'history',status:'running',startedAt},
+   historyTurns:[{turnId:'history',steps:23,partialBefore:true,partialAfter:false}],hasMoreHistory:true,
+   items:[{id:'last',itemType:'tool',turnId:'history',createdAt:'2026-01-01T00:00:01.000Z',content:{toolName:'Read'}}],
+   activeItems:[{id:reply.id,itemType:'message',turnId:'live',status:'streaming',createdAt:reply.createdAt,content:{...reply,content:''}}]};
+  const cursors:string[]=[];
+  const api=recoveryHarness(async(method,params)=>{
+   if(method==='session/attach')return {session:{id:'s',status:'running'},snapshot};
+   if(method==='events/subscribe'){cursors.push(params.after);return {subscriptionId:`sub-${cursors.length}`}}
+   return {};
+  });
+  const delta=(deltaText:string)=>api.applyMessageEvent({type:'message_update',stream:'delta',message:reply,deltaText},'streaming',{turnId:'live'});
+  api.seed([]);
+  await api.sync(true);
+  expect(api.state().turnState.startedAt).toBe(Date.parse(startedAt));
+  expect(api.groups()).toMatchObject([{history:23,steps:24}]);
+  delta('Before');
+  expect(api.state().transcript.get('reply').text).toBe('Before');
+  // The final answer is not a process step once its first text arrives.
+  expect(api.groups()).toMatchObject([{history:23,steps:23}]);
+  snapshot.cursor='recovered';
+  snapshot.activeItems[0].content.content='Before + missed';
+  await api.sync(true);
+  expect(cursors).toEqual(['first','recovered']);
+  expect(api.state().turnState.startedAt).toBe(Date.parse(startedAt));
+  expect(api.state().transcript.get('reply').text).toBe('Before + missed');
+  expect(api.groups()).toMatchObject([{history:23,steps:23}]);
+  delta(' + after');
+  expect(Array.from<{role:string}>(api.state().transcript.values()).filter(row=>row.role==='assistant')).toMatchObject([
+   {id:'reply',text:'Before + missed + after',turnId:'live'},
+  ]);
+  api.applyMessageEvent({type:'tool_start',toolCallId:'next',toolName:'Read',args:{}},'running',{turnId:'live'});
+  expect(api.groups()).toMatchObject([{history:23,steps:25}]);
+ });
  it('sends mobile acknowledgements through the real server validator',async()=>{
   const server=await harness();const {client}=await server.connect(OWNER_TOKEN);
   try{
@@ -174,5 +218,12 @@ describe('mobile event delivery recovery',()=>{
  });
  it('does not apply a delayed snapshot to another session',async()=>{
   let resolve!:(value:any)=>void;const api=recoveryHarness(()=>new Promise(done=>resolve=done));const pending=api.sync(true);api.switchSession();resolve({session:{id:'s',status:'idle'},snapshot:{items:[]}});await pending;expect(api.state().activeTurnId).toBe('old-turn');
+ });
+ it('deduplicates repeated session eventIds and applies catch-up snapshot updates cleanly',()=>{
+  const client=deliveryHarness();
+  client.receive({method:'session/event',params:{scope:'session',sessionId:'s',eventId:'evt-1',kind:'item.delta',payload:{event:{type:'message_update',stream:'delta',message:{id:'m1',role:'assistant'},deltaText:'A'}}}});
+  client.receive({method:'session/event',params:{scope:'session',sessionId:'s',eventId:'evt-1',kind:'item.delta',payload:{event:{type:'message_update',stream:'delta',message:{id:'m1',role:'assistant'},deltaText:'A'}}}});
+  client.receive({method:'session/event',params:{scope:'session',sessionId:'s',eventId:'evt-2',kind:'item.delta',payload:{event:{type:'message_update',stream:'delta',message:{id:'m1',role:'assistant'},deltaText:'B'}}}});
+  expect(client.handled.map((e:any)=>e.eventId)).toEqual(['evt-1','evt-2']);
  });
 });

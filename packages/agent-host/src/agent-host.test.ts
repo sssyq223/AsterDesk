@@ -872,6 +872,47 @@ describe("AgentHost attach and subscribe", () => {
     host.ingest(envelope("s1", "rt_1", { type: "agent_end", messageIds: [] }));
     expect(kinds).toEqual(["session.created", "session.changed"]);
   });
+
+  it("delivers an ephemeral catch-up snapshot when deltas arrive between attach and subscribe", async () => {
+    const { host } = build();
+    const reply = { id: "reply-1", role: "assistant" as const, content: "", status: "streaming" as const, createdAt: "2026-01-01T00:00:00Z" };
+    host.ingest(envelope("s1", "rt_1", { type: "agent_start" }));
+    host.ingest(envelope("s1", "rt_1", { type: "message_start", message: reply }));
+    host.ingest(envelope("s1", "rt_1", { type: "message_update", stream: "delta", message: reply, deltaText: "Hello " }));
+    const attached = await host.attach(viewer, { sessionId: "s1", includeSnapshot: true });
+    expect((attached.snapshot?.activeItems[0]?.content as { content?: string })?.content).toBe("Hello ");
+    // This delta arrives in the RTT window between session/attach and events/subscribe.
+    host.ingest(envelope("s1", "rt_1", { type: "message_update", stream: "delta", message: reply, deltaText: "missed " }));
+    const delivered: RacpEventEnvelope[] = [];
+    const sub = host.subscribe(
+      viewer,
+      { scope: "session", sessionId: "s1", after: attached.snapshot?.cursor },
+      { deliver: (event) => delivered.push(event), close: () => {} },
+    );
+    expect(sub.replayComplete).toBe(true);
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]).toMatchObject({
+      kind: "item.delta",
+      turnId: "rt_1",
+      afterSequence: attached.snapshot?.cursor.sequence,
+      payload: {
+        itemType: "message",
+        itemId: "reply-1",
+        event: { type: "message_update", message: { id: "reply-1", content: "Hello missed " } },
+      },
+    });
+    expect(delivered[0]?.sequence).toBeUndefined();
+    // Subsequent live deltas still flow in order after the catch-up snapshot.
+    host.ingest(envelope("s1", "rt_1", { type: "message_update", stream: "delta", message: reply, deltaText: "world" }));
+    expect(delivered).toHaveLength(2);
+    expect(delivered[1]?.payload).toMatchObject({ event: { type: "message_update", stream: "delta", deltaText: "world" } });
+    // After message_end clears activeItems, a later resume emits no stale catch-up delta.
+    host.ingest(envelope("s1", "rt_1", { type: "message_end", message: { ...reply, content: "Hello missed world", status: "complete" } }));
+    const afterEnd = await host.attach(viewer, { sessionId: "s1", includeSnapshot: true });
+    const later: RacpEventEnvelope[] = [];
+    host.subscribe(viewer, { scope: "session", sessionId: "s1", after: afterEnd.snapshot?.cursor }, { deliver: (e) => later.push(e), close: () => {} });
+    expect(later).toEqual([]);
+  });
 });
 
 describe("AgentHost queue extras", () => {

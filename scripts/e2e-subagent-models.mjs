@@ -57,7 +57,6 @@ const INHERIT_DENY_TOOLS = [
   "EnterPlanMode",
   "EnterGoalMode",
   "asktool",
-  "new_context",
   "ToolSearch",
 ];
 const fixturePluginTools = [
@@ -163,6 +162,12 @@ async function run(id, args, expectedModel, keys = ["fixture/allowed"], sessionI
     subagentProviders: { ...bindings, ...options.bindings }, subagentModelKeys: keys,
   });
   await until(() => events.some((e) => e.sessionId === sessionId && e.turnId === id && e.event.type === "agent_end" && !e.parentToolCallId));
+  // Background delegates can finish after the parent agent_end, especially on fallback.
+  if (expectedModel) {
+    await until(() => events.some((e) => e.sessionId === sessionId && e.turnId === id &&
+      e.event.type === "message_end" && e.event.message.toolName === "Task" &&
+      ["completed", "failed", "aborted"].includes(e.event.message.toolResult?.details?.status)));
+  }
   const captured = requests.slice(before);
   const parent = captured.find((p) => p.tools?.some((t) => t.function?.name === "Task"));
   assert.ok(parent, "parent provider request reached local transport");
@@ -219,6 +224,12 @@ async function run(id, args, expectedModel, keys = ["fixture/allowed"], sessionI
       .filter((message) => message.role === "system")
       .map((message) => String(message.content))
       .join("\n");
+    // SubagentRun adds its own compaction tool after resolving the definition.
+    const declared = /Available tools: ([^\n]+)\./.exec(delegatedSystem)?.[1].split(", ");
+    assert.ok(declared, "delegate lists its resolved definition tools");
+    assert.ok(!declared.includes("new_context"), "parent compaction must not be inherited");
+    assert.deepEqual(delegatedToolNames.filter((name) => name === "new_context"), ["new_context"],
+      "each delegate has exactly one local compaction tool");
     if (args.agent === "worker") {
       assert.match(
         parent.tools.find((tool) => tool.function?.name === "Task").function.description,
@@ -246,7 +257,7 @@ async function run(id, args, expectedModel, keys = ["fixture/allowed"], sessionI
         assert.ok(!delegatedToolNames.includes(denied), `${denied} must not be inherited`);
       }
     } else {
-      assert.deepEqual(delegatedToolNames, ["Read", "Glob", "Grep", "Bash"]);
+      assert.deepEqual(delegatedToolNames, [...builtinExplorerDefinition.tools, "new_context"]);
       assert.ok(!delegatedToolNames.includes("Skill"), "builtin explorer must not inherit Skill");
       assert.ok(!delegatedSystem.includes("# Skills"), "builtin explorer must not receive Skill guidance");
     }

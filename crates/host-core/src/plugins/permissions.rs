@@ -1,5 +1,7 @@
 use super::*;
 
+pub(super) const NET_ANY_HOST: &str = "net.anyHost";
+pub(crate) const AGENT_EXPERT: &str = "agent.expert";
 pub(super) const AGENT_MODEL_CONTEXT: &str = "agent.modelContext";
 pub(super) const PROJECTS_READ: &str = "projects.read";
 pub(super) const SESSION_AUTO_TITLE: &str = "session.autoTitle";
@@ -10,7 +12,9 @@ pub(super) const SESSION_ARTIFACTS_PREVIEW: &str = "session.artifacts.preview";
 pub(super) fn requires_explicit_grant(permission: &str) -> bool {
     matches!(
         permission,
-        AGENT_MODEL_CONTEXT
+        AGENT_EXPERT
+            | NET_ANY_HOST
+            | AGENT_MODEL_CONTEXT
             | PROJECTS_READ
             | SESSION_AUTO_TITLE
             | SESSION_ARTIFACTS_READ

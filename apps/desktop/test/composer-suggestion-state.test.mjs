@@ -677,6 +677,22 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
       check(!line() && readEditorValue(editor) === "文字" && localStorage.getItem("pi.desktop.tabPrediction.v1:b"), "typing hides without consuming");
       type("");
       check(line() === "Look at this image" && !readEditorValue(editor), "erasing reveals the same placeholder");
+      editor.focus();
+      flushSync(() => document.execCommand("insertText", false, "字"));
+      check(!line() && readEditorValue(editor) === "字", "native typing hides the prediction");
+      flushSync(() => document.execCommand("delete"));
+      check(line() === "Look at this image" && !readEditorValue(editor), "native backspace restores prediction");
+      flushSync(() => document.execCommand("undo"));
+      check(!line() && readEditorValue(editor) === "字", "undo restores text");
+      flushSync(() => document.execCommand("redo"));
+      check(line() === "Look at this image" && !readEditorValue(editor), "redo restores prediction");
+      type("a\\n");
+      flushSync(() => {
+        editor.replaceChildren(document.createElement("br"));
+        editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+      });
+      check(!line() && readEditorValue(editor) === "\\n", "preserve an intentional remaining newline");
+      type("");
       press("Escape");
       check(!line() && !localStorage.getItem("pi.desktop.tabPrediction.v1:b"), "dismiss after erasing");
       flushSync(() => slot.clear({ sessionId: "b" }));

@@ -16,6 +16,12 @@ import {
 } from "../../../lib/turn-process";
 import { IconChevronRight } from "../../../components/icons";
 import { useProcessDisclosureMotion } from "../../../lib/use-process-disclosure-motion";
+import {
+  LiveWriteStatus,
+  usePendingWrite,
+  useWritePreview,
+  writeProgressPath,
+} from "./WriteProgress";
 
 function derivedTurnEndedAt(
   parts: readonly AssistantTurnPart[],
@@ -83,14 +89,19 @@ import type { TaskProgressSnapshot } from "@asterdesk/shared";
 
 /** Only this small label ticks. Markdown, tools and the transcript do not. */
 export const TurnProcessLabel = memo(function TurnProcessLabel({
-  timing, status, count = 0, taskProgress = [],
+  timing, status, count = 0, taskProgress = [], liveWriteSessionId,
 }: {
   timing: TurnTiming;
   status: ReturnType<typeof turnProcessStatus>;
   count?: number;
   taskProgress?: readonly TaskProgressSnapshot[];
+  liveWriteSessionId?: string | null;
 }) {
   const { t } = useTranslation();
+  const pendingWrite = usePendingWrite(liveWriteSessionId);
+  const writePreview = useWritePreview(liveWriteSessionId, pendingWrite?.toolCallId);
+  const writePath = writePreview?.path ??
+    (pendingWrite ? writeProgressPath(pendingWrite.toolArgs) : undefined);
   const active = status === "running";
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -129,6 +140,14 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
     : terminalStatus
       ? [terminalStatus, progressCount].filter((value): value is string => Boolean(value))
       : [elapsed, detail].filter((value): value is string => Boolean(value));
+  if (liveWriteSessionId && pendingWrite && writePreview) {
+    return <LiveWriteStatus
+      lines={writePreview.lines}
+      path={writePath}
+      toolName={pendingWrite.toolName}
+      labelClassName="tool-activity-label turn-process-label"
+    />;
+  }
   return <span className="tool-activity-label turn-process-label">
     <SharedChatView kind="summary" elapsed={segments[0]} steps={segments[1]} />
   </span>;
@@ -138,7 +157,8 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
 export function TurnProcess({
   processParts, turnParts, isActive, requestId, turnKey, startedAt,
   thinkingDisplayMode, responseStarted, showThinking = false, stepCountOverride = 0,
-  showHeader = true, hasTaskProgressHistory = false, runtimePhase, processPhase, children,
+  showHeader = true, hasTaskProgressHistory = false, runtimePhase, processPhase,
+  liveWriteSessionId, children,
 }: {
   processParts: readonly AssistantTurnPart[];
   turnParts: readonly AssistantTurnPart[];
@@ -160,6 +180,8 @@ export function TurnProcess({
   runtimePhase?: ReactNode;
   /** Transient runtime status belongs to the collapsible process details. */
   processPhase?: ReactNode;
+  /** Session that owns the summary-row write ticker when no activity group shows it. */
+  liveWriteSessionId?: string | null;
   children: (open: boolean) => ReactNode;
 }) {
   const search = useContext(TranscriptSearchContext);
@@ -205,7 +227,7 @@ export function TurnProcess({
     hasInlineMessages={processParts.some(part => part.kind === "message" && part.message.role === "user")}
     hasBody={hasBody} detailsId={detailsId}
     onToggle={() => { if (hasBody && !isActive) { motion.prepare(); disclosure.toggle(); } }}
-    label={<TurnProcessLabel timing={timing} status={status} count={count} taskProgress={taskProgress} />} caret={<IconChevronRight size={12} />}>
+    label={<TurnProcessLabel timing={timing} status={status} count={count} taskProgress={taskProgress} liveWriteSessionId={liveWriteSessionId} />} caret={<IconChevronRight size={12} />}>
     <TurnProcessDetailsContext.Provider value={true}>
       {processPhase && processOpen ? <div className="transcript-runtime-phase turn-process-runtime-phase" aria-live="polite">{processPhase}</div> : null}
       {children(processOpen)}

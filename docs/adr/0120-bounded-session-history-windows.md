@@ -33,6 +33,17 @@ the full payload had already crossed the process boundary.
 4. The uncapped default remains available to non-renderer callers, so model
    reconstruction and persistence semantics do not depend on UI pagination.
 
+5. Metadata consumers must not request a transcript to discover session or
+   checkpoint identity. Comparing the newest indexed checkpoint ID preserves
+   timeout recovery without moving historical payloads across the transport.
+   Revision changes and undo validate stable identities in the Host, not a
+   renderer-supplied prefix. This keeps lossless rewrites on the owning side
+   of the boundary even when the renderer has only one clipped page.
+6. Model reconstruction remains lossless or fails explicitly. A source
+   budget may reject pathological active windows before decoding them;
+   clipping or replacing them with an empty context would silently change
+   subsequent model behavior. A large archived prefix alone is not a failure.
+
 ## Alternatives considered
 
 - **Only virtualize the message list:** rejected because the expensive full

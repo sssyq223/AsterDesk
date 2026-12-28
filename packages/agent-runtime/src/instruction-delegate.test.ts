@@ -2,6 +2,8 @@ import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Agent, AgentTool } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type AssistantMessage, type Context, type Models } from "@earendil-works/pi-ai";
+import { genericModelConfig } from "./model-capabilities.js";
+import { REQUEST_REDUCTION_SUMMARY_MARKER } from "./request-context-reduction.js";
 import { DesktopAgentRuntime } from "./runtime.js";
 
 const transport = vi.hoisted(() => ({
@@ -109,6 +111,52 @@ describe("delegate instruction visibility through the real Task loop", () => {
       expect(contexts[3].messages).toContainEqual(expect.objectContaining({ role: "toolResult", toolCallId: "delegate-write-1", isError: true }));
       expect(executions).toHaveLength(3); // first Write, clearing Read, resumed Write
       expect(executions.at(-1)).toMatchObject({ params: { toolName: "Write", toolCallId: "delegate-write-4", args } });
+    } finally { await runtime.dispose(); transport.stream = undefined; }
+  });
+
+  it("keeps the resumed delegate's Bash review receipt intact under request reduction", async () => {
+    const rules = "Review the worktree before running commands.\n".repeat(60).trim();
+    const args = { command: "git -C /external/repo status --short" };
+    const shells: unknown[] = [];
+    const call = async (method: string, params: unknown) => {
+      if (method === "project.instructions.resolve") return { entries: (params as { path: string }).path === "/external/repo"
+        ? [{ source: "external/AGENTS.md", content: rules }] : [] };
+      if (method === "tools.execute") {
+        const { toolName } = params as { toolName: string };
+        // Keep the retained Read near the reduction threshold, below hard compaction.
+        if (toolName === "Read") return { ok: true, content: "history ".repeat(2_500) };
+        if (toolName === "Bash") shells.push(params);
+      }
+      return { ok: true, content: "done" };
+    };
+    const runtime = new DesktopAgentRuntime({
+      host: { call: call as never }, sessionId: "pressured-child", mode: "agent", thinkingLevel: "off",
+      provider: { id: "fixture", name: "Fixture", baseUrl: "https://fixture.invalid/v1", modelId: "fixture",
+        apiKey: "", authKind: "none", supportsReasoning: false, supportedThinkingLevels: ["off"],
+        modelConfig: { ...genericModelConfig("fixture", "https://fixture.invalid/v1"), contextWindow: 16_000, maxTokens: 2_000 } },
+      commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
+      scratchDir: "/scratch/pressured-child", onEvent() {},
+      subagents: [{ name: "fixer", description: "Inspect source", tools: ["Read", "Bash"], prompt: "Inspect the authorized target.", source: "builtin" }],
+    });
+    const { toolCatalog } = runtime as unknown as { toolCatalog: Map<string, AgentTool> };
+    let turn = 0;
+    transport.stream = () => {
+      turn++;
+      if (turn === 1) return response([{ type: "toolCall", id: "history", name: "Read", arguments: { path: "/scratch/history" } }], "toolUse");
+      if (turn === 3 || turn === 4) return response([{ type: "toolCall", id: `shell-${turn}`, name: "Bash", arguments: args }], "toolUse");
+      return response([{ type: "text", text: "Inspection finished." }], "stop");
+    };
+    try {
+      const started = await toolCatalog.get("Task")!.execute("start", { agent: "fixer", task: "Read the prior report." });
+      await toolCatalog.get("TaskWait")!.execute("wait", {});
+      const resume = (started.details as { delegationId: string }).delegationId;
+      const resumed = await toolCatalog.get("Task")!.execute("resume", { agent: "fixer", task: "Check the worktree status.", resume });
+      expect(resumed.details).toMatchObject({ resumedFrom: resume });
+      await toolCatalog.get("TaskWait")!.execute("finish", {});
+      const retry = transport.payloads[3].messages;
+      expect(retry).toContainEqual(expect.objectContaining({ role: "tool", tool_call_id: "history", content: expect.stringContaining(REQUEST_REDUCTION_SUMMARY_MARKER) }));
+      expect(retry).toContainEqual(expect.objectContaining({ role: "tool", tool_call_id: "shell-3", content: expect.stringContaining(rules) }));
+      expect(shells).toEqual([expect.objectContaining({ toolCallId: "shell-4", args })]);
     } finally { await runtime.dispose(); transport.stream = undefined; }
   });
 

@@ -702,6 +702,8 @@ fn session_collaboration_sidebar_is_a_data_free_opt_in() {
 #[test]
 fn plugin_session_high_risk_permissions_require_separate_explicit_grants() {
     for permission in [
+        "net.anyHost",
+        "agent.expert",
         "agent.modelContext",
         "session.autoTitle",
         "session.artifacts.read",
@@ -826,6 +828,14 @@ fn plugin_session_auto_title_legacy_rows_need_separate_approval() {
         "sessionAutoTitleApproved",
         "projects.read",
     );
+}
+
+#[test]
+fn plugin_expert_needs_independent_review_even_on_upgrades() {
+    assert_legacy_grant_needs_approval("agent.expert", "agentExpertApproved", "agent.modelContext");
+    assert_update_requires_individual_review("agent.expert");
+    assert_legacy_grant_needs_approval("net.anyHost", "netAnyHostApproved", "agent.expert");
+    assert_update_requires_individual_review("net.anyHost");
 }
 
 #[test]

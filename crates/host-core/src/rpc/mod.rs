@@ -31,6 +31,7 @@ mod project_remove;
 mod project_remove_tests;
 mod request_budget;
 mod session_artifacts_rpc;
+mod session_experts_rpc;
 mod session_links;
 mod session_titles;
 mod sidebar_preferences;
@@ -2377,7 +2378,17 @@ async fn dispatch_request(
                 .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))?;
             Ok(json!({"registered": true}))
         }
-        "session.create" => {
+        "experts.resolve"
+        | "experts.list"
+        | "experts.forTurn"
+        | "experts.resources"
+        | "experts.readSkill"
+        | "experts.state.read"
+        | "experts.state.batch" => {
+            let st = state.lock().await;
+            session_experts_rpc::dispatch(&st, method, params)
+        }
+        "session.create" | "experts.createSession" | "experts.createPromptSession" => {
             let fast_mode = fast_mode_param(&params)?.unwrap_or(false);
             let thinking_level = thinking_level_param(&params)?;
             let permission_parent = permission_parent_param(&params)?;
@@ -2393,36 +2404,37 @@ async fn dispatch_request(
             } else {
                 None
             };
-            let session = sessions::create_session_with_title_source(
-                &st.db,
-                sessions::SessionCreateOptions {
-                    title: params
-                        .get("title")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string),
-                    mode: params
-                        .get("mode")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string),
-                    provider_id: params
-                        .get("providerId")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string),
-                    model_id: params
-                        .get("modelId")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string),
-                    project_path: params
-                        .get("projectPath")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string),
-                    thinking_level,
-                    permission_mode,
-                    fast_mode,
-                },
-                default_title,
-            )
-            .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            let options = sessions::SessionCreateOptions {
+                title: params
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
+                mode: params
+                    .get("mode")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
+                provider_id: params
+                    .get("providerId")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
+                model_id: params
+                    .get("modelId")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
+                project_path: params
+                    .get("projectPath")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
+                thinking_level,
+                permission_mode,
+                fast_mode,
+            };
+            let session = if method == "session.create" {
+                sessions::create_session_with_title_source(&st.db, options, default_title)
+                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+            } else {
+                session_experts_rpc::create(&st, method, params, options, default_title)?
+            };
             Ok(json!({ "session": session }))
         }
         "session.fork" => {
@@ -2507,8 +2519,13 @@ async fn dispatch_request(
                     .map_err(|e| rpc_err(1003, e.to_string(), "SESSION_GET_FAILED"))?;
                 return Ok(json!({ "contextTokens": tokens }));
             }
-            let session = sessions::get_session_context(&st.db, id)
-                .map_err(|e| rpc_err(1003, e.to_string(), "SESSION_GET_FAILED"))?;
+            let session = sessions::get_session_context(&st.db, id).map_err(|e| {
+                if e.is::<crate::transcripts::ContextWindowTooLarge>() {
+                    rpc_err(1002, e.to_string(), "LIMIT_EXCEEDED")
+                } else {
+                    rpc_err(1003, e.to_string(), "SESSION_GET_FAILED")
+                }
+            })?;
             Ok(json!({ "session": session }))
         }
         "session.getMessage" => {
@@ -2605,6 +2622,17 @@ async fn dispatch_request(
                 .get("id")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
+            let include_checkpoint = match params.get("includeCompactionId") {
+                None => false,
+                Some(Value::Bool(value)) if params["summaryOnly"] == true => *value,
+                Some(_) => {
+                    return Err(rpc_err(
+                        1002,
+                        "includeCompactionId requires summaryOnly and a boolean value",
+                        "INVALID_PARAMS",
+                    ))
+                }
+            };
             if let Some(value) = params.get("summaryOnly") {
                 let summary_only = value.as_bool().ok_or_else(|| {
                     rpc_err(1002, "summaryOnly must be boolean", "INVALID_PARAMS")
@@ -2623,7 +2651,15 @@ async fn dispatch_request(
                     let st = state.lock().await;
                     let session = sessions::get_session_summary(&st.db, id)
                         .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
-                    return Ok(json!({ "session": session }));
+                    let mut result = json!({ "session": session });
+                    if include_checkpoint && session.is_some() {
+                        let layout = sessions::session_layout(&st.db, id)
+                            .map_err(|e| rpc_err(1003, e.to_string(), "SESSION_GET_FAILED"))?;
+                        if let Some(id) = layout.latest_compaction_id() {
+                            result["session"]["compaction"] = json!({ "id": id });
+                        }
+                    }
+                    return Ok(result);
                 }
             }
             let options = session_read_options(&params)?;
@@ -2992,6 +3028,22 @@ async fn dispatch_request(
                 .get("revisionIndex")
                 .and_then(|v| v.as_i64())
                 .ok_or_else(|| rpc_err(1002, "revisionIndex required", "INVALID_PARAMS"))?;
+            if let Some(value) = params.get("expectedRootMessageId") {
+                let expected = value
+                    .as_str()
+                    .filter(|id| !id.trim().is_empty() && id.len() <= 256)
+                    .ok_or_else(|| rpc_err(1002, "Invalid live root identity", "INVALID_PARAMS"))?;
+                let st = state.lock().await;
+                sessions::activate_revision_by_id(
+                    &st.db,
+                    session_id,
+                    root_user_id,
+                    revision_index,
+                    expected,
+                )
+                .map_err(|e| rpc_err(1002, e.to_string(), "CONFLICT"))?;
+                return Ok(json!({ "ok": true }));
+            }
             let prefix: Vec<UiMessage> =
                 serde_json::from_value(params.get("prefix").cloned().unwrap_or_else(|| json!([])))
                     .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
@@ -4624,10 +4676,20 @@ async fn dispatch_request(
         "tools.exec.begin" | "tools.exec.end" => {
             exec_reads::scope_request(&state, method, &params).await
         }
-        "tools.execute" => {
+        "tools.execute" | "experts.approveTool" => {
             let call_started = std::time::Instant::now();
-            let mut p: ToolsExecuteParams = serde_json::from_value(params.clone())
-                .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
+            // Approval is a distinct Main-only method, never a caller-selectable
+            // execution flag. Only host-derived expert_* names enter this path.
+            let (mut p, approval) = if method == "experts.approveTool" {
+                let st = state.lock().await;
+                let (p, approval) = session_experts_rpc::prepare_approval(&st, params.clone())?;
+                (p, Some(approval))
+            } else {
+                let p: ToolsExecuteParams = serde_json::from_value(params.clone())
+                    .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
+                session_experts_rpc::require_ordinary_name(&p.tool_name)?;
+                (p, None)
+            };
             if matches!(
                 p.tool_name.as_str(),
                 "memory_search"
@@ -4793,6 +4855,13 @@ async fn dispatch_request(
                         Some(receiver)
                     }
                     Err(error_code) => {
+                        if approval.is_some() {
+                            return Err(rpc_err(
+                                1001,
+                                "Expert tool registration failed",
+                                &error_code,
+                            ));
+                        }
                         let result = shell_failure_result(
                             &p,
                             &error_code,
@@ -4871,8 +4940,12 @@ async fn dispatch_request(
                     // isolated when the renderer switches between project tabs.
                     // The session's project remains the containment root for all
                     // known sessions.
-                    session_links::resolve_read_args(&st, &p.tool_name, &mut p.args)?;
-                    let ws = resolve_tool_workspace_for_call(&st, &p.session_id, &p.args)?;
+                    let ws = if approval.is_some() {
+                        None // No execution workspace or scratch directory for permission-only calls.
+                    } else {
+                        session_links::resolve_read_args(&st, &p.tool_name, &mut p.args)?;
+                        resolve_tool_workspace_for_call(&st, &p.session_id, &p.args)?
+                    };
                     let scratch = scratch::session_dir(&st.data_dir, &p.session_id);
                     let external_path_permission = requires_external_path_permission(
                         ws.as_deref(),
@@ -4886,7 +4959,7 @@ async fn dispatch_request(
                         .evaluate_auto_with_permission_mode_and_risk_and_path(
                             PermissionEvaluationParams {
                                 session_id: &p.session_id,
-                                tool_name: &p.tool_name,
+                                tool_name: approval.as_ref().map_or(&p.tool_name, |a| a.grant()),
                                 mode: &durable_mode,
                                 permission_mode: &effective_pm,
                                 session_grants: &st.session_grants,
@@ -4943,7 +5016,7 @@ async fn dispatch_request(
                                 name if name.starts_with("mcp_") => {
                                     "MCP server tool requires approval"
                                 }
-                                name if name.starts_with("plugin_") => {
+                                name if approval.is_some() || name.starts_with("plugin_") => {
                                     "Plugin-provided tool requires approval"
                                 }
                                 _ => "High-risk tool requires approval",
@@ -5067,13 +5140,12 @@ async fn dispatch_request(
                     if let Some(shell_id) = permission_shell_id.as_deref() {
                         denied_audit["commandShellId"] = json!(shell_id);
                     }
+                    if let Some(approval) = &approval {
+                        denied_audit["role"] = json!(approval.role);
+                    }
                     let _ = audit::append(
                         &st.db,
-                        if cancelled {
-                            "tool_aborted"
-                        } else {
-                            "tool_denied"
-                        },
+                        if cancelled { "tool_aborted" } else { "tool_denied" },
                         Some(&p.session_id),
                         denied_audit,
                     );
@@ -5085,12 +5157,15 @@ async fn dispatch_request(
                         match p.tool_name.as_str() {
                             "Write" => "WRITE_DISABLED_IN_PLAN",
                             "Edit" => "EDIT_DISABLED_IN_PLAN",
-                            name if name.starts_with("plugin_") => "PLUGIN_DISABLED_IN_PLAN",
+                            name if approval.is_some() || name.starts_with("plugin_") => "PLUGIN_DISABLED_IN_PLAN",
                             _ => "TOOL_DISABLED_IN_PLAN",
                         }
                     } else {
                         "TOOL_DENIED"
                     };
+                    if approval.is_some() {
+                        return Err(rpc_err(1003, if cancelled { "tool aborted" } else { "permission denied" }, error_code));
+                    }
                     let mut denied_result = json!({
                         "toolCallId": p.tool_call_id,
                         "ok": false,
@@ -5109,6 +5184,22 @@ async fn dispatch_request(
                     return Ok(denied_result);
                 }
 
+                // Stop before runner admission or dispatch. Revalidate after the
+                // permission wait, before committing even an allow-session grant.
+                if let Some(approval) = &approval {
+                    let mut st = state.lock().await;
+                    if bash_cancellation_requested(&permission_cancellation) {
+                        return Err(rpc_err(1003, "tool aborted", "TOOL_ABORTED"));
+                    }
+                    approval.recheck(&st, &p)?;
+                    if matches!(final_decision, PermissionDecision::AllowSession) {
+                        let grants = st.session_grants.entry(p.session_id.clone()).or_default();
+                        if !grants.iter().any(|g| g == approval.grant()) {
+                            grants.push(approval.grant().into());
+                        }
+                    }
+                    return Ok(json!({"ok":true}));
+                }
                 if exec_scope.is_none() && matches!(final_decision, PermissionDecision::AllowSession) {
                     let mut st = state.lock().await;
                     st.session_grants
@@ -5405,6 +5496,7 @@ async fn dispatch_request(
                 .get("toolName")
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
+            session_experts_rpc::require_ordinary_name(tool_name)?;
             let declared_risk = params.get("declaredRisk").and_then(|v| v.as_str());
             let plan_safe_actions: Option<Vec<String>> = params
                 .get("planSafeActions")
@@ -6333,6 +6425,54 @@ mod tests {
             if case != "replacement" {
                 assert_eq!(LAYOUT_READ_IO.with(|io| io.get()), (0, 0));
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn session_summary_with_checkpoint_identity_omits_history_and_payloads() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = AppState::open(dir.path()).unwrap();
+        app.handshook = true;
+        let session = sessions::create_session(&app.db, None, None, None, None, None).unwrap();
+        let state = Arc::new(Mutex::new(app));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let params = json!({"id": session.id, "summaryOnly": true, "includeCompactionId": true});
+        for id in [None, Some("before"), Some("after")] {
+            if let Some(id) = id {
+                let cp = serde_json::from_value(json!({
+                    "id": id, "throughMessageId": "m", "tokensBefore": 100,
+                    "summary": "private".repeat(10000), "createdAt": "2026-07-26T00:00:02Z"
+                }))
+                .unwrap();
+                crate::transcripts::append_compaction(
+                    dir.path(),
+                    &session.id,
+                    "2026-07-26T00:00:00Z",
+                    &cp,
+                )
+                .unwrap();
+            }
+            let read = handle_request(state.clone(), "session.get", params.clone(), tx.clone())
+                .await
+                .unwrap();
+            let summary = &read["session"];
+            assert_eq!(summary["id"], session.id);
+            assert!(summary.get("messages").is_none());
+            assert!(summary.get("compactions").is_none());
+            assert_eq!(
+                summary.get("compaction").cloned(),
+                id.map(|id| json!({"id":id}))
+            );
+        }
+        for invalid in [
+            json!({"id":session.id,"includeCompactionId":true}),
+            json!({"id":session.id,"summaryOnly":true,"includeCompactionId":1}),
+        ] {
+            assert!(
+                handle_request(state.clone(), "session.get", invalid, tx.clone())
+                    .await
+                    .is_err()
+            );
         }
     }
 
@@ -11196,6 +11336,50 @@ mod tests {
         drop(st);
         let st = state.lock().await;
         sessions::end_turn(&st.db, &first, "aborted", None, None, false).unwrap();
+    }
+
+    #[tokio::test]
+    async fn guarded_revision_rpc_preserves_prefix_and_only_acknowledges_the_switch() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let mut app_state = AppState::open(data_dir.path()).unwrap();
+        app_state.handshook = true;
+        let db = &app_state.db;
+        let id = sessions::create_session(db, None, None, None, None, None)
+            .unwrap()
+            .id;
+        let row = |key: &str, text: &str| -> sessions::UiMessage {
+            serde_json::from_value(json!({"id":key,"role":"user","content":text,
+                "createdAt":"2025-05-01T00:00:00Z"}))
+            .unwrap()
+        };
+        let prefix = row("old", &"long".repeat(65536));
+        let mut current = row("live", "current");
+        current.revision_root_id = Some("root".into());
+        current.active_revision = Some(2);
+        sessions::append_message(db, &id, &prefix, None).unwrap();
+        sessions::append_message(db, &id, &current, None).unwrap();
+        sessions::save_message_revision(db, &id, "root", &[row("root", "first")], true).unwrap();
+        sessions::save_message_revision(db, &id, "root", &[current], true).unwrap();
+        let state = Arc::new(Mutex::new(app_state));
+        let activate = |expected: &str| {
+            handle_request(
+                state.clone(),
+                "session.activateRevision",
+                json!({"sessionId":id,"rootUserId":"root","revisionIndex":1,
+                       "expectedRootMessageId":expected}),
+                mpsc::unbounded_channel().0,
+            )
+        };
+        assert!(activate("stale").await.is_err());
+        assert_eq!(activate("live").await.unwrap(), json!({"ok":true}));
+        assert!(activate("live").await.is_err());
+        let st = state.lock().await;
+        let after = sessions::get_session(&st.db, &id)
+            .unwrap()
+            .unwrap()
+            .messages;
+        assert_eq!(after[0].content, prefix.content);
+        assert_eq!(after[1].content, "first");
     }
 
     #[tokio::test]

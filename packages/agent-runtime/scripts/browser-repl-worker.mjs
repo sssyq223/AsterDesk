@@ -125,6 +125,7 @@ const bootstrap = vm.evalCode(`(() => {
       scroll: (x, y, deltaY, deltaX = 0) => call("mouse", { gesture: "scroll", x, y, deltaY, deltaX }),
     }),
     hover: input => call("hover", input),
+    download: input => call("download", input),
     press: input => call("press", input),
     viewport: input => call("viewport", input),
     cdp: input => call("cdp", input),

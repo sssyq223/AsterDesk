@@ -1,3 +1,4 @@
+import { expertProcesses } from "./runtime/expert-supervisor";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -54,7 +55,10 @@ export class AgentSidecar extends RuntimeAgentSidecar {
   override call<T = unknown>(method: string, params?: unknown): Promise<T> {
     if (method === "agent.disposeSession" || method === "agent.executeApprovedPlan") {
       const sessionId = (params as { sessionId?: unknown } | null)?.sessionId;
-      if (typeof sessionId === "string") this.continuations.cancel(sessionId);
+      if (typeof sessionId === "string") {
+        this.continuations.cancel(sessionId);
+        if (method === "agent.disposeSession") void expertProcesses.release(sessionId);
+      }
     }
     return super.call<T>(method, params);
   }
@@ -75,6 +79,7 @@ export class AgentSidecar extends RuntimeAgentSidecar {
         },
       },
       onStderr: onStderr ?? fallbackStderrLogger,
+      redactDiagnostic: (text) => String(redactValue(text, { maxStringChars: 512 })),
     });
   }
 }

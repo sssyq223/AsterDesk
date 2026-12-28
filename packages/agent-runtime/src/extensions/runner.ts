@@ -486,7 +486,8 @@ export class TrustedExtensionRunner {
     return [...this.diagnostics.values()];
   }
 
-  hasHandlers(event: string): boolean {
+  hasHandlers(event: string, extensionId?: string): boolean {
+    if (extensionId !== undefined) return !!this.loaded.get(extensionId)?.handlers.get(event)?.length;
     for (const extension of this.loaded.values()) {
       if ((extension.handlers.get(event)?.length ?? 0) > 0) return true;
     }
@@ -551,7 +552,7 @@ export class TrustedExtensionRunner {
   async emit<R = unknown>(
     event: TrustedExtensionEventName,
     payload: Record<string, unknown>,
-    fold?: (acc: R | undefined, next: R) => R,
+    fold?: (acc: R | undefined, next: R, extensionId: string) => R,
     onHandlerError?: () => void,
   ): Promise<R | undefined> {
     if (this.disposed) return undefined;
@@ -568,7 +569,7 @@ export class TrustedExtensionRunner {
             ? withTimeout(run, TRUSTED_EXTENSION_HANDLER_TIMEOUT_MS)
             : run)) as R | undefined;
           if (result !== undefined && result !== null) {
-            acc = fold ? fold(acc, result) : result;
+            acc = fold ? fold(acc, result, extension.spec.id) : result;
           }
         } catch (err) {
           const kind: TrustedExtensionDiagnosticKind = /exceeded \d+ms/.test(errorMessage(err))

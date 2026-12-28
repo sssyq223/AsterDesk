@@ -333,11 +333,14 @@ test("mobile reads only the eligible bundled turn and rechecks after authorizati
   assert.equal(await read(), null);
   const pending = relay.offer(offer({ pluginId: "pi.tab-prediction", ttlMs: null }));
   assert.equal(await read(), offer().text);
+  assert.equal(await relay.mobilePrediction(SESSION), offer().text);
   assert.equal(await relay.mobilePrediction(SESSION, "other"), undefined);
   authorize = async () => false;
   assert.equal(await read(), undefined);
+  assert.equal(await relay.mobilePrediction(SESSION), undefined);
   authorize = async () => { relay.noteTurnStarted(SESSION, "turn-2"); return true; };
   assert.equal(await read(), undefined);
+  assert.equal(await relay.mobilePrediction(SESSION), undefined);
   await pending;
   relay.dispose();
 });

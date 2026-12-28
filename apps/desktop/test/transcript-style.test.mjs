@@ -80,11 +80,11 @@ test("tool rows render structured blocks instead of dumping JSON", async () => {
   // No JSON stringify path is left in either surface.
   assert.doesNotMatch(transcriptSource, /getToolSections|hasToolSections/);
   assert.doesNotMatch(permissionSource, /JSON\.stringify|formatToolValue/);
-  assert.match(transcriptSource, /buildToolPresentation\(detailMessage, \{\r?\n\s+hideSummaryArg: true,/);
+  assert.match(transcriptSource, /buildToolPresentation\(detailMessage, \{\r?\n\s+hideSummaryArg: action !== "script",/);
   // Blocks stay behind the open guard so streaming ticks stay cheap.
   assert.match(transcriptSource, /open && hasDetails\s*\?\s*buildToolPresentation/);
   assert.match(transcriptSource, /<ToolChips chips=\{chips\} \/>/);
-  assert.match(transcriptSource, /<ToolDetailBlocks blocks=\{blocks\} plain=\{runHead && action !== "script"\} streaming=\{status === "running" && !failed\} \/>/);
+  assert.match(transcriptSource, /<ToolDetailBlocks[^>]*blocks=\{blocks\}[^>]*plain=\{runHead && action !== "script"\}\s+streaming=\{status === "running" && !failed\}\s*\/>/);
   assert.match(permissionSource, /<ToolDetailBlocks blocks=\{argBlocks\} \/>/);
   // Code bodies share the transcript highlighter rather than a second cache.
   assert.match(detailsSource, /<HighlightedCode code=\{block\.text\} lang=\{block\.lang\} \/>/);
@@ -244,24 +244,16 @@ test("user-message file chips reuse the composer chip node", () => {
 });
 
 test("stopping a turn undoes an unanswered prompt or settles the partial reply", async () => {
-  const storeSource = await readStoreSource();
-  assert.match(storeSource, /const submittedDraft = runtime\.submittedComposerDrafts\.get\(sessionId\)/);
-  assert.match(storeSource, /resolveComposerSmartStop\(state\.messages, submittedDraft\)/);
-  assert.match(storeSource, /composerPrefill:\s*\{ \.\.\.fullStop\.draft, sessionId \}/);
-  assert.match(storeSource, /submittedDraft\?\.resolveAbort\?\.\(true\)/);
-  assert.match(storeSource, /submittedDraft\?\.resolveAbort\?\.\(false\)/);
-  assert.match(storeSource, /submittedComposerDrafts\.delete\(sessionId\)/);
-  assert.match(storeSource, /smartStop\.kind === "restore"/);
-  assert.match(storeSource, /status:\s*"aborted" as const/);
-  // The undo rewrite starts from the full durable transcript merged with the
-  // live rows, never from the renderer's paged, display-capped window (D299).
-  assert.match(storeSource, /if \(!fullMessages \|\| get\(\)\.activeSessionId !== sessionId \|\| !isOriginalTurn\(\)\)/);
-  assert.match(storeSource, /const merged = mergeLiveSessionMessages\(fullMessages, current\.messages\)/);
-  assert.match(storeSource, /resolveComposerSmartStop\(merged, submittedDraft && fullUserIndex >= 0\s*\? \{ \.\.\.submittedDraft, messageCountBeforeSend: fullUserIndex \}\s*: submittedDraft\)/);
-  assert.match(
-    storeSource,
-    /const tail = merged\.slice\(fullStop\.kept\.length\);\s*if \(!stoppedUserId \|\| tail\[0\]\?\.id !== stoppedUserId\) \{\s*throw new Error\("Smart-stop target changed; transcript was not changed"\);\s*\}\s*await api\.replaceSessionMessages\(sessionId, \[\], undefined, \{\s*targetUserId: stoppedUserId,\s*expectedTailIds: tail\.map\(\(message\) => message\.id\),\s*\}\)/,
+  const storeSource = await readFile(
+    new URL("../src/stores/slices/transcript-slice.ts", import.meta.url),
+    "utf8",
   );
+  // Exercise the actual undo, late-output and offline paths in smart-stop-ids
+  // and transcript-action-recovery. Guard the transport boundary here.
+  assert.doesNotMatch(storeSource, /loadFullSessionMessages/);
+  assert.match(storeSource, /strictHistory: true/);
+  assert.match(storeSource, /status:\s*"aborted" as const/);
+  assert.match(storeSource, /targetUserId: stoppedUserId,\s*expectedTailIds:/);
   // Settling a partial reply is renderer-only: the runtime's aborted final row
   // (or its checkpoint) is the durable copy, and a rewrite from this snapshot
   // could delete it.

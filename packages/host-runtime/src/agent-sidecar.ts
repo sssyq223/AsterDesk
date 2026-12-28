@@ -1,13 +1,64 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { enforceAssistantHostPolicy, type AssistantSessionResolver } from "./assistant-host-policy.js";
-import { DEFAULT_RPC_TIMEOUT_MS, readNdjsonLines, rpcTimeoutMs } from "@asterdesk/shared";
+import { DEFAULT_RPC_TIMEOUT_MS, ErrorCodes, readNdjsonLines, rpcTimeoutMs } from "@asterdesk/shared";
 import type { ProcessExitHandler, StderrHandler } from "./host-process.js";
 import { appendExternalInstructions, resolveInstructionTarget } from "./instruction-target.js";
 
 // stderr lines kept per sidecar so an unexpected exit can be reported with the
 // process's last words instead of a bare "agent sidecar exited".
 const SIDECAR_STDERR_TAIL_LINES = 40;
+const SIDECAR_DIAGNOSTIC_LINES = 5;
+const SIDECAR_DIAGNOSTIC_CHARS = 800;
+const ROUTINE_SIDECAR_STDERR_RE = /^\[agent-sidecar\] (?:ready\b|memory\b)/;
+
+function redactFallbackDiagnostic(text: string): string {
+  return text
+    .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, "$1[REDACTED]")
+    .replace(/\b(sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,})\b/g, "[REDACTED]")
+    .replace(/([?&](?:api[_-]?key|token|secret|password|auth)=)[^&\s]+/gi, "$1[REDACTED]")
+    .replace(/((?:https?|socks5h?):\/\/[^/\s:@]+:)[^@\s]+@/gi, "$1[REDACTED]@");
+}
+
+export function formatSidecarExitDiagnostic(input: {
+  baseMessage?: string;
+  code?: number | null;
+  signal?: NodeJS.Signals | null;
+  stderrTail?: readonly string[] | string;
+  redact?: (text: string) => string;
+}): { message: string; stderrTail: string[] } {
+  const base = input.baseMessage ?? "agent sidecar exited";
+  const qualifiers: string[] = [];
+  if (input.code !== null && input.code !== undefined) qualifiers.push(`code ${input.code}`);
+  if (input.signal) qualifiers.push(`signal ${input.signal}`);
+  const header = qualifiers.length ? `${base} (${qualifiers.join(", ")})` : base;
+
+  const sanitize = input.redact ?? redactFallbackDiagnostic;
+  const sourceLines = Array.isArray(input.stderrTail)
+    ? input.stderrTail
+    : typeof input.stderrTail === "string"
+      ? input.stderrTail.split(/\r?\n/)
+      : [];
+  const rawLines = sourceLines
+    .map((line) => String(line).trim())
+    .filter((line) => line.length > 0 && !ROUTINE_SIDECAR_STDERR_RE.test(line));
+  const boundedLines: string[] = [];
+  let totalChars = 0;
+  for (let i = rawLines.length - 1; i >= 0 && boundedLines.length < SIDECAR_DIAGNOSTIC_LINES; i -= 1) {
+    const clean = sanitize(rawLines[i]).trim();
+    if (!clean) continue;
+    const remaining = SIDECAR_DIAGNOSTIC_CHARS - totalChars - (boundedLines.length ? 1 : 0);
+    if (remaining <= 0) break;
+    const clipped = clean.length > remaining ? `${clean.slice(0, Math.max(1, remaining - 1))}…` : clean;
+    boundedLines.unshift(clipped);
+    totalChars += clipped.length + (boundedLines.length > 1 ? 1 : 0);
+  }
+
+  return {
+    message: boundedLines.length ? `${header}\n${boundedLines.join("\n")}` : header,
+    stderrTail: boundedLines,
+  };
+}
 
 export type SidecarNotificationHandler = (method: string, params: unknown) => void;
 
@@ -78,6 +129,7 @@ const HOST_PROXY_ALLOWED = new Set([
   "plans.abort",
   "project.instructions.resolve",
   "project.instructions.cancel",
+  "experts.executeTool",
   "plugins.modelContext.read",
   "provider.resolveAuth",
   "network.resolveProxy",
@@ -132,6 +184,8 @@ export type AgentSidecarOptions = {
   sessionId?: string | null;
   /** Receives raw stderr text as it arrives; the embedding host owns redaction and logging. */
   onStderr: StderrHandler;
+  /** Optional redactor applied to stderr lines surfaced in transport exit errors. */
+  redactDiagnostic?: (text: string) => string;
 };
 
 /**
@@ -144,6 +198,7 @@ export type AgentSidecarOptions = {
 export class AgentSidecar {
   private child: ChildProcessWithoutNullStreams;
   private readonly sessionId: string | null | undefined;
+  private readonly redactDiagnostic?: (text: string) => string;
   private pending = new Map<
     string,
     {
@@ -174,6 +229,7 @@ export class AgentSidecar {
   private projectInstructionRoots = new Map<string, { projectPath?: string }>();
   private instructionRequests = new Map<string, Map<string | symbol, AbortController>>();
   private systemProxyResolver?: (url: string) => Promise<string>;
+  private expertToolHandler?: (params: Record<string, unknown>) => Promise<unknown>;
   private pluginModelContextReader?: (params: Record<string, unknown>) => Promise<unknown>;
   private vendorAuthResolver: VendorAuthResolver | null = null;
   private trustedExtensionBridge: TrustedExtensionSidecarBridge | null = null;
@@ -185,6 +241,7 @@ export class AgentSidecar {
   constructor(options: AgentSidecarOptions) {
     const { launch, onStderr } = options;
     this.sessionId = options.sessionId;
+    this.redactDiagnostic = options.redactDiagnostic;
     this.child = spawn(launch.command, launch.args, {
       stdio: ["pipe", "pipe", "pipe"],
       env: launch.env ?? process.env,
@@ -193,7 +250,10 @@ export class AgentSidecar {
 
     // Pipe failures are transport failures, never uncaught main-process errors.
     this.child.stdin.on("error", (error) => {
-      this.closeTransport(error);
+      const detail = error instanceof Error ? error.message : String(error);
+      this.closeTransport(this.unavailableError(`agent sidecar stdin error: ${detail}`, {
+        stderrTail: this.stderrTail,
+      }));
       this.notifyExit({ code: null, signal: null, intentional: this.disposed });
     });
     this.child.stderr.setEncoding("utf8");
@@ -204,17 +264,54 @@ export class AgentSidecar {
     });
 
     this.child.on("exit", (code, signal) => {
-      this.closeTransport(new Error("agent sidecar exited"));
+      this.closeTransport(this.unavailableError("agent sidecar exited", {
+        code,
+        signal,
+        stderrTail: this.stderrTail,
+      }));
       this.notifyExit({ code, signal, intentional: this.disposed });
     });
     this.child.on("error", (error) => {
-      this.closeTransport(error instanceof Error ? error : new Error(String(error)));
+      const detail = error instanceof Error ? error.message : String(error);
+      this.closeTransport(this.unavailableError(`agent sidecar process error: ${detail}`, {
+        stderrTail: this.stderrTail,
+      }));
       this.notifyExit({ code: null, signal: null, intentional: this.disposed });
     });
 
     this.stdoutReader = readNdjsonLines(this.child.stdout, (line) =>
       void this.onLine(line),
     );
+  }
+
+  private unavailableError(
+    baseMessage: string,
+    details?: {
+      code?: number | null;
+      signal?: NodeJS.Signals | null;
+      stderrTail?: readonly string[];
+      retriable?: boolean;
+    },
+  ): Error & { errorCode: string; data: Record<string, unknown> } {
+    const diagnostic = formatSidecarExitDiagnostic({
+      baseMessage,
+      code: details?.code,
+      signal: details?.signal,
+      stderrTail: details?.stderrTail,
+      redact: this.redactDiagnostic,
+    });
+    const retriable = details?.retriable ?? true;
+    const data: Record<string, unknown> = {
+      errorCode: ErrorCodes.AGENT_UNAVAILABLE,
+      retriable,
+      ...(details?.code !== null && details?.code !== undefined ? { exitCode: details.code } : {}),
+      ...(details?.signal ? { signal: details.signal } : {}),
+      ...(diagnostic.stderrTail.length ? { stderrTail: diagnostic.stderrTail } : {}),
+    };
+    return Object.assign(new Error(diagnostic.message), {
+      errorCode: ErrorCodes.AGENT_UNAVAILABLE,
+      data,
+    });
   }
 
   private recordStderr(text: string) {
@@ -269,7 +366,7 @@ export class AgentSidecar {
   private writeToChild(payload: string): boolean {
     if (this.closed || this.disposed) return false;
     if (this.child.stdin.destroyed || !this.child.stdin.writable) {
-      const failure = new Error("agent sidecar stdin is unavailable");
+      const failure = this.unavailableError("agent sidecar stdin is unavailable");
       this.closeTransport(failure);
       this.notifyExit({ code: null, signal: null, intentional: this.disposed });
       return false;
@@ -277,13 +374,19 @@ export class AgentSidecar {
     try {
       this.child.stdin.write(payload, (error) => {
         if (error) {
-          this.closeTransport(error);
+          const detail = error instanceof Error ? error.message : String(error);
+          this.closeTransport(this.unavailableError(`agent sidecar stdin error: ${detail}`, {
+            stderrTail: this.stderrTail,
+          }));
           this.notifyExit({ code: null, signal: null, intentional: this.disposed });
         }
       });
       return true;
     } catch (error) {
-      const failure = error instanceof Error ? error : new Error(String(error));
+      const detail = error instanceof Error ? error.message : String(error);
+      const failure = this.unavailableError(`agent sidecar stdin error: ${detail}`, {
+        stderrTail: this.stderrTail,
+      });
       this.closeTransport(failure);
       this.notifyExit({ code: null, signal: null, intentional: this.disposed });
       return false;
@@ -326,6 +429,10 @@ export class AgentSidecar {
 
   setLocalTool(name: string, handler: LocalToolHandler): void {
     this.localTools.set(name, handler);
+  }
+
+  setExpertToolHandler(handler: (params: Record<string, unknown>) => Promise<unknown>): void {
+    this.expertToolHandler = handler;
   }
 
   setPluginModelContextReader(read: (params: Record<string, unknown>) => Promise<unknown>): void {
@@ -580,6 +687,15 @@ export class AgentSidecar {
             });
           }
         }
+        if (method === "experts.executeTool") {
+          if (!this.expertToolHandler || !this.sessionId || params.sessionId !== this.sessionId ||
+              this.sessionId.startsWith("native-pi:") || this.sessionId.startsWith("remote:")) {
+            throw Object.assign(new Error("Expert tools require a bound local session"), { code: -32602 });
+          }
+          const result = await this.expertToolHandler(params);
+          this.writeToChild(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\n");
+          return;
+        }
         if (method === "plugins.modelContext.read") {
           if (!this.pluginModelContextReader || typeof this.sessionId !== "string" ||
               !this.sessionId || this.sessionId.startsWith("native-pi:") || params.sessionId !== this.sessionId) {
@@ -757,7 +873,7 @@ export class AgentSidecar {
   }
 
   async call<T = unknown>(method: string, params: unknown = {}): Promise<T> {
-    if (this.closed) throw new Error("agent sidecar is unavailable");
+    if (this.closed) throw this.unavailableError("agent sidecar is unavailable");
     if (method === "agent.abort" || method === "agent.disposeSession") {
       const input = params as { sessionId?: unknown; turnId?: unknown } | null;
       const turnId = typeof input?.turnId === "string" ? input.turnId : undefined;
@@ -787,7 +903,7 @@ export class AgentSidecar {
         settleWith(pending);
       };
       if (!this.writeToChild(payload)) {
-        settle((pending) => pending.reject(new Error("agent sidecar stdin is unavailable")));
+        settle((pending) => pending.reject(this.unavailableError("agent sidecar stdin is unavailable")));
       }
       if (timeoutMs !== undefined) {
         const timer = setTimeout(() => {
@@ -804,7 +920,7 @@ export class AgentSidecar {
     this.disposed = true;
     this.projectInstructionRoots.clear();
     this.vendorAuthBindings.clear();
-    this.closeTransport(new Error("agent sidecar disposed"));
+    this.closeTransport(this.unavailableError("agent sidecar disposed", { retriable: false }));
     this.exitHandlers.clear();
     if (this.child.exitCode !== null || this.child.signalCode !== null) return;
     // Wait for the process to actually leave so quit's settle step is real

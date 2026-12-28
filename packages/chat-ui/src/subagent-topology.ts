@@ -54,7 +54,8 @@ function timestamp(value: unknown): number | undefined {
 function entries(payload: Record<string, unknown>, key: string): unknown[] {
   return Array.isArray(payload[key]) ? payload[key] : [];
 }
-export function collectDelegationStatuses(items: readonly ActivityItem[], options?: { turnLive?: boolean }): ReadonlyMap<string, SubagentOutcome> {
+// Parent-turn liveness is accepted for compatibility, not as child lifecycle evidence.
+export function collectDelegationStatuses(items: readonly ActivityItem[], _options?: { turnLive?: boolean }): ReadonlyMap<string, SubagentOutcome> {
   const result = new Map<string, SubagentOutcome>();
   for (const item of items) {
     if (item.kind !== "tool" || isDelegationActivityItem(item)) continue;
@@ -63,19 +64,15 @@ export function collectDelegationStatuses(items: readonly ActivityItem[], option
     for (const key of ["delegations", "stopped"]) for (const value of entries(payload, key)) {
       const entry = asRecord(value), id = entry?.delegationId;
       const status = key === "stopped" ? stoppedStatus(entry?.status) : statusOf(entry?.status);
-      if (typeof id === "string" && id && status) result.set(id, status);
+      // A delegation id never returns to running; resume creates a new id.
+      if (typeof id === "string" && id && status && (status !== "running" || !result.has(id))) result.set(id, status);
     }
   }
   // A refreshed terminal Task snapshot outranks an older lifecycle snapshot.
   for (const item of items) {
     if (!isDelegationActivityItem(item)) continue;
-    const payload = delegationPayload(item.message), id = payload?.delegationId, status = statusOf(payload?.status);
-    if (typeof id === "string" && id && status && status !== "running") result.set(id, status);
-  }
-  if (options?.turnLive === false) for (const item of items) {
-    if (!isDelegationActivityItem(item)) continue;
-    const id = delegationPayload(item.message)?.delegationId;
-    if (typeof id === "string" && id && (!result.has(id) || result.get(id) === "running")) result.set(id, "aborted");
+    const id = delegationPayload(item.message)?.delegationId, status = subagentOutcome(item.message);
+    if (typeof id === "string" && id && status !== "running") result.set(id, status);
   }
   return result;
 }
@@ -172,10 +169,11 @@ export function subagentOutcome(message: DelegationMessage, known?: ReadonlyMap<
   const settled = typeof id === "string" ? known?.get(id) : undefined;
   if (settled) return settled;
   const status = statusOf(payload?.status);
-  if (status) return status;
-  if (message.toolStatus === "running") return "running";
+  if (status && status !== "running") return status;
+  // Recovery may fail a Task transport while retaining its last running payload.
   if (message.toolStatus === "error") return "failed";
   if (message.toolStatus === "denied") return "denied";
+  if (status === "running" || message.toolStatus === "running") return "running";
   return "completed";
 }
 export function delegationIsCreating(message: DelegationMessage): boolean {

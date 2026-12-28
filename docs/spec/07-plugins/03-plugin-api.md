@@ -1030,18 +1030,41 @@ The additive `pi.browser.automation(input): Promise<unknown>` API accepts:
   +/-10000 pixels, not both zero). Coordinates are finite CSS pixels inside
   the current viewport; positive Y is down. Requires `pointer` or `syntheticPointer`.
   A left-button gesture is one operation, not separate down/up calls. The
-  activity cursor follows the gesture; only clicks pulse. Returns the gesture,
-  final x/y, `mode` (`foreground` or `native-background` with `trusted: true`,
-  or `synthetic-background` with `trusted: false`) and `dispatched: true`, not
-  proof of page outcome. On interruption,
+  activity cursor follows the gesture; only clicks pulse. Within an active
+  document, approach from the last visible cursor position using bounded eased
+  input frames over a distance-based 36–96 ms timeline (up to eight steps).
+  Skip missed intermediate frames when dispatch or timers run late. Always
+  reach the exact endpoint before pressing or scrolling. Unknown origins and
+  moves of at most 8 CSS pixels use immediate placement. Allow one nominal
+  frame for visible feedback after non-drag gestures. Held drag moves retain
+  their explicit pacing. Each
+  approach frame rechecks cancellation, navigation and input admission;
+  interruption never continues to the press or replays input. Returns the
+  gesture, final x/y, `mode` (`foreground` or `native-background` with
+  `trusted: true`, or `synthetic-background` with `trusted: false`) and
+  `dispatched: true`, not proof of page outcome. On interruption,
   the host attempts release off-page on the original attached document only.
   Document listeners may still observe a release or click outside the viewport.
 - `{ action: "hover", uid }`: hover the latest snapshot element using admitted
   pointer input; unavailable for background webviews.
-- `{ action: "press", key, shift? }`: paired key events to the existing active
-  element, using the same foreground/native-background admission as raw Input.
-  Keys: Enter, Tab, Escape, Backspace, Delete, ArrowLeft/Right/Up/Down, Home, End,
-  Space. Fill does not focus the field.
+- `{ action: "press", key, shift?, ctrl?, alt?, meta?, repeat? }` sends 1–32
+  paired presses (default one) to the focused element under raw Input admission.
+  Modifiers are boolean. Keys include Enter, Tab, Escape, Backspace, Delete,
+  ArrowLeft/Right/Up/Down, Home, End, Space, PageUp, PageDown, Insert, F1–F12,
+  letters and digits. Letter names are case-insensitive. Use Shift for capitals.
+  Fill does not focus the field. Repetition stops on cancellation or navigation.
+- `{ action: "download", uid }` starts one direct HTTP(S) or web blob link click
+  with native save confirmation. No URL or filesystem destination override.
+  One active transfer per guest. Only the latest ID is retained per guest.
+  Match the initiating guest and original URL, including across redirects.
+  The same session and tab can use `{ action: "download", downloadId, operation }`
+  with `status`, `cancel` or `wait` (timeoutMs 0–15000, default 5000).
+  Wait returns the current state on timeout. States are pending, progressing,
+  cancelling, completed, cancelled, interrupted and not-started (no matching
+  event within 15 seconds). Report filename and received/total bytes when
+  available, and path only after completion. Closing the guest releases
+  tracking without deleting a user-approved file. No automatic retries.
+  See [decision](../../adr/browser-chords-and-downloads.md).
 - `{ action: "wait", selector?, text?, url?, state?, timeoutMs? }`: AND-combined
   CSS selector visibility, rendered text substring and exact URL. At least one
   condition is required. `state` is visible (default) or hidden (requires selector).
@@ -1090,7 +1113,7 @@ guest without activating or navigating it. User tab switches do not redirect the
 Agent. Closed/evicted targets stop rather than selecting a replacement. See
 [tab selection ADR](../../adr/browser-conversation-tab-selection.md).
 
-The guest page is a host-owned `WebContentsView` (`persist:work-browser`).
+The guest uses `persist:work-browser` in a host-managed webview or native WebContentsView.
 `setBounds` is content-relative to the calling plugin view and is clamped so
 the guest cannot cover chat/composer. `cdp` is deny-by-default; cookie,
 storage, target, and network-interception methods fail with
@@ -1103,6 +1126,11 @@ script errors. The matching turn end or stop clears them; closing the page or
 host also releases them. Standalone calls without a turn id remain call-scoped.
 Retained visibility grants no input authority and does not imply that the
 pointer is moving. Debugger connection and REPL retention alone show no badge.
+
+Ordinary browser actions use the Console domain for buffered log messages.
+They do not subscribe to Runtime events, including during evaluation. An
+explicit `pi.browser.cdp` request for `Runtime.enable` opts the target into
+those events until the debugger disconnects.
 
 Browser automation must preserve the user's keyboard focus, including when
 the agent's own page is visible beside the composer. `fill` writes directly

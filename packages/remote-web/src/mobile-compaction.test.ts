@@ -105,4 +105,21 @@ describe("mobile compaction lifecycle", () => {
   const before=api.rows();api.end('threshold',true,undefined,true);expect(api.rows()).toEqual(before);
   api.end('manual',true,{id:'empty-done'});expect(api.rows()[0].role).toBe('compaction');expect(api.rows()[1].id).toBe('a');
  });
+ it("ignores stale failed compaction status from an earlier attempt without relabeling manual compaction as working", async () => {
+  let resolve!: (value: any) => void;
+  const api = harness(async () => new Promise(done => resolve = done));
+  api.append({ id: 'a', role: 'assistant', text: 'before' });
+  const pending = api.request();
+  expect(api.state()).toMatchObject({ active: true, activity: 'compaction', status: '正在压缩上下文…', standaloneCompaction: true });
+  // Stale status carrying a previous failed attempt's compactionProgress arrives before the new compaction_start.
+  api.sync({ compactionProgress: { id: 'old-failed', throughMessageId: 'a', phase: 'failed', attempt: 1 } });
+  expect(api.state()).toMatchObject({ active: true, activity: 'compaction', status: '正在压缩上下文…', standaloneCompaction: true });
+  // Once the new compaction_start attaches its progress id, a matching failure settles cleanly instead of showing 正在工作.
+  api.start('manual', false, { id: 'new-run', throughMessageId: 'a', phase: 'running' });
+  api.sync({ compactionProgress: { id: 'old-failed', throughMessageId: 'a', phase: 'failed', attempt: 1 } });
+  expect(api.state()).toMatchObject({ active: true, activity: 'compaction', status: '正在压缩上下文…' });
+  api.sync({ compactionProgress: { id: 'new-run', throughMessageId: 'a', phase: 'failed', attempt: 1 } });
+  expect(api.state()).toMatchObject({ active: false, activity: 'compaction', status: '上下文压缩失败' });
+  resolve({ accepted: true }); await pending;
+ });
 });

@@ -5,11 +5,13 @@ import { readFileSync } from "node:fs";
 import { setImmediate } from "node:timers/promises";
 import ts from "typescript";
 import * as shared from "@asterdesk/shared";
+import * as hostRuntime from "@asterdesk/host-runtime";
 const { IPC } = shared;
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 register(new URL("./helpers/agent-host-source-hooks.mjs", import.meta.url));
 const { createPlanRuntime } = await import("../electron/main/runtime/plans.ts");
+const expertSupervisor = await import("../electron/main/runtime/expert-supervisor.ts");
 const { createSessionCoordination } = await import("../electron/main/runtime/session-coordination.ts");
 const { createAgentHostBridge } = await import("../electron/main/agent-host-bridge.ts");
 const { createEventsSlice } = await import("../src/stores/slices/events-slice.ts");
@@ -22,6 +24,9 @@ const compiled = ts.transpileModule(source, { compilerOptions: {
 const exports = {};
 new Function("require", "exports", compiled)((name) => {
   if (name === "@asterdesk/shared") return shared;
+  if (name === "@asterdesk/host-runtime") return hostRuntime;
+  if (name === "./expert-supervisor") return expertSupervisor;
+  if (name === "../logger") return { redactValue: (value) => value, summarizeToolResult: () => ({}) };
   return new Proxy({}, { get: (_, key) => () => { throw new Error(`Unexpected startup dependency: ${name}.${String(key)}`); } });
 }, exports);
 const { createSidecarRuntime } = exports;
@@ -36,6 +41,7 @@ function fixture() {
     runtime: { submittedComposerDrafts: new Map(), liveSessionTranscripts: new Set(), cacheBackgroundTranscriptEvent() {} },
     withoutRecordKey: (record, key) => { const next = { ...record }; delete next[key]; return next; },
     flushPendingSessionConfiguration: async () => {}, triggerAutoTitleSummarization: async () => {} });
+  Object.assign(state, events);
   const activeTurns = new Map();
   const coordination = createSessionCoordination({ activeTurns, getMainWindow: () => null, getViewingSessionId: () => null });
   const writes = [], terminals = [], announcements = [], restarts = [], settlements = [];
@@ -163,13 +169,20 @@ test("sidecar exit clears only matching renderer retry/running/identity and repo
   const f = fixture(); f.start();
   f.state().agentStatuses.other = { isRunning: true, currentTurnId: "unaffected", activity: { phase: "retrying" } };
   f.state().runningSessions.other = true;
-  f.crash(); await f.drain();
+  f.crash({ code: 2147483651, stderrTail: ["[ERROR:base\\i18n\\icu_util.cc:232] Invalid file descriptor to ICU data received."] });
+  await f.drain();
   assert.equal(f.state().runningSessions.s, false);
   assert.equal(f.state().agentStatuses.s.activity, undefined);
   assert.equal(f.state().agentStatuses.s.currentTurnId, undefined);
   assert.equal(f.state().agentStatuses.s.turnStartedAt, undefined);
   assert.equal(f.state().latestTurnResults.s.status, "failed");
   assert.equal(f.terminals[0].event.error.code, "AGENT_UNAVAILABLE");
+  assert.match(f.terminals[0].event.error.message, /code 2147483651/);
+  assert.match(f.terminals[0].event.error.message, /Invalid file descriptor to ICU data received/);
+  assert.deepEqual(f.terminals[0].event.error.details, {
+    exitCode: 2147483651,
+    stderrTail: ["[ERROR:base\\i18n\\icu_util.cc:232] Invalid file descriptor to ICU data received."],
+  });
   assert.equal(f.state().runningSessions.other, true);
   assert.equal(f.writes.length, 1); assert.equal(f.announcements.length, 1);
   assert.equal(f.coordination.isSessionBusy("s"), false);

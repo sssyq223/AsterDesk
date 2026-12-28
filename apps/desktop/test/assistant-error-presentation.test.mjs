@@ -37,6 +37,7 @@ for (const locale of ["en", "zh-CN"]) {
   });
   for (const [code, kind, settings, retriable] of [
     ["INTERNAL", "application", false, false],
+    ["AGENT_UNAVAILABLE", "application", false, true],
     ["UNKNOWN_ERROR", "unknown", false, false],
     ["CONTEXT_COMPACTION_FAILED", "application", false, false],
     ["PROVIDER_QUOTA_EXHAUSTED", "billing", true, false],
