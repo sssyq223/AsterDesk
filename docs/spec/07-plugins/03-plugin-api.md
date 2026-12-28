@@ -1110,6 +1110,11 @@ host also releases them. Standalone calls without a turn id remain call-scoped.
 Retained visibility grants no input authority and does not imply that the
 pointer is moving. Debugger connection and REPL retention alone show no badge.
 
+Ordinary browser actions use the Console domain for buffered log messages.
+They do not subscribe to Runtime events, including during evaluation. An
+explicit `pi.browser.cdp` request for `Runtime.enable` opts the target into
+those events until the debugger disconnects.
+
 Browser automation must preserve the user's keyboard focus, including when
 the agent's own page is visible beside the composer. `fill` writes directly
 to the resolved element and dispatches input/change without calling DOM focus.

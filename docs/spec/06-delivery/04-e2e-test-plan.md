@@ -652,7 +652,9 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   outside the viewport and no effects on the second page. Interrupt a drag
   after a trusted press and verify release without activating the button.
 - From `apps/desktop`, run `node test/browser-automation.electron.mjs` for a real embedded webview
-  beside a focused draft input with fixture pane admission. Check cursor presence
+  beside a focused draft input with fixture pane admission. Verify console logs
+  and evaluation without Runtime event subscription, and explicit Runtime
+  enablement on a separate target. Check cursor presence
   across calls, exact-turn cleanup without debugger detach, and untrusted
   move/click/drag/wheel, cursor cleanup, release on cancellation, unchanged
   focus and draft. Run `browser-session-isolation.test.mjs` for production

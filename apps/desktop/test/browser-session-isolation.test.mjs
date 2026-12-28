@@ -471,7 +471,9 @@ test('real Host/Pane/CDP keep interleaved snapshots, console, evaluate and scree
   assert.notEqual(uidOf(sa), uidOf(sb));
   assert.equal(a.detaches, 0); assert.equal(b.detaches, 0);
   assert.equal(f.pane.getWebContents(), b);
-  a.debugger.emit('message', {}, 'Runtime.consoleAPICalled', { args: [{ value: 'only A' }] });
+  a.debugger.emit('message', {}, 'Console.messageAdded', { message: { level: 'log', text: 'only A' } });
+  await f.host.cdpCommand('Runtime.enable', {}, 'B');
+  assert.ok(b.calls.some(c => c.method === 'Runtime.enable'));
   b.debugger.emit('message', {}, 'Runtime.consoleAPICalled', { args: [{ value: 'only B' }] });
   assert.deepEqual((await f.host.console(10, 'A')).messages.map(m => m.text), ['only A']);
   assert.deepEqual((await f.host.console(10, 'B')).messages.map(m => m.text), ['only B']);
@@ -497,6 +499,7 @@ test('real Host/Pane/CDP keep interleaved snapshots, console, evaluate and scree
   // Foreground input still uses the original focus protection and A's own snapshot.
   f.host.setChromeSession('A', tab('A', local)); f.pane.setVisible(true);
   await f.host.click(uidOf(sa), 'A');
+  assert.equal(a.calls.some(c => c.method === 'Runtime.enable'), false, 'ordinary browser actions must not subscribe to Runtime events');
   assert.equal(a.calls.find(c => c.method === 'DOM.getBoxModel').params.backendNodeId, a.id * 100);
   assert.ok(a.calls.some(c => c.method === 'Input.dispatchMouseEvent'));
   assert.ok(!b.calls.some(c => c.method.startsWith('Input.')));

@@ -304,7 +304,7 @@ export class BrowserCdp {
     };
     wc.debugger.on("message", this.onDebuggerMessage);
     try {
-      await wc.debugger.sendCommand("Runtime.enable");
+      // Runtime commands work without subscribing to events. Only explicit CDP requests opt in.
       await wc.debugger.sendCommand("Console.enable");
       await wc.debugger.sendCommand("Page.enable");
       await wc.debugger.sendCommand("DOM.enable");

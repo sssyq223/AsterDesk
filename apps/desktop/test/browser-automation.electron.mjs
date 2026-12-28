@@ -33,7 +33,7 @@ async function pointerTravel(cdp,wc) {
  assert.deepEqual(seen.press,[400,300],'press must follow cursor arrival');
  // Stop from a real renderer move event, before the destination press.
  let stopped=false;
- const stopOnMove=(_event,method,params)=>{if(method==='Runtime.consoleAPICalled'&&params.args?.[0]?.value==='__stop_pointer_travel__')stopped=true;};
+ const stopOnMove=(_event,method,params)=>{if(method==='Console.messageAdded'&&params.message?.text==='__stop_pointer_travel__')stopped=true;};
  wc.debugger.on('message',stopOnMove);
  await wc.executeJavaScript("window.__earlyPress=()=>{__travelPress=true;};window.__travelPress=null;addEventListener('mousedown',__earlyPress);addEventListener('mousemove',()=>console.log('__stop_pointer_travel__'),{once:true});");
  try {
@@ -50,6 +50,13 @@ async function pointerTravel(cdp,wc) {
  const cdp=new BrowserCdp(undefined,()=>false,()=>true,()=>false);
  const other=new BrowserCdp(undefined,()=>false,()=>true,()=>false);
  await cdp.snapshot(a);await other.snapshot(b);
+ assert.equal(await cdp.evaluate(a,'Promise.resolve(42)'),42);
+ await cdp.evaluate(a,'console.warn("ordinary console")');
+ assert.ok(cdp.console().some(m=>m.text==='ordinary console'&&m.type==='warning'),JSON.stringify(cdp.console()));
+ await other.send(b,'Runtime.enable');
+ await other.evaluate(b,'console.log("explicit runtime")');
+ assert.ok(other.console().some(m=>m.text==='explicit runtime'));
+ log('console and evaluation work with and without explicit Runtime events');
  const presence=new BrowserActivity();
  assert.equal(await a.executeJavaScript('!!document.getElementById("__asterdesk_ai_pointer")'),false);
  const cursorContext={sessionId:'A',turnId:'cursor',signal:new AbortController().signal};
