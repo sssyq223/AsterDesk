@@ -1,3 +1,4 @@
+import { providerRetryHistory } from "./agent-transcript.js";
 import { SubagentContext } from "./subagent-context.js";
 import { delegateEntry, delegateEntryId } from "./delegate-context.js";
 import { ToolCallIdentity } from "./tool-call-identity.js";
@@ -417,10 +418,10 @@ export class SubagentRun {
     if (["INTERNAL", "UNKNOWN_ERROR", "NETWORK_CONFIGURATION_ERROR"].includes(this.streamError.code)) return false;
     if (this.streamError.code === "CONTEXT_COMPACTION_FAILED") return false;
     if (!this.opts.fallbackModels?.length) return false;
-    const failed = this.agent.state.messages.at(-1);
+    const history = providerRetryHistory(this.agent.state.messages);
     // Only a provider's terminal assistant error permits fallback. Host/tool
     // failures, cancellation, and unexpected internal exceptions do not.
-    if (failed?.role !== "assistant" || failed.stopReason !== "error") return false;
+    if (!history) return false;
     this.recordModelFailure(`${this.provider.id}/${this.provider.modelId}`, this.streamError);
     while (this.fallbackIndex < this.opts.fallbackModels.length) {
       const next = this.opts.fallbackModels[this.fallbackIndex++];
@@ -443,7 +444,7 @@ export class SubagentRun {
       this.agent.state.thinkingLevel = binding.agentThinkingLevel;
       this.agent.streamFunction = binding.streamFn;
       this.agent.getApiKey = binding.getApiKey;
-      this.agent.state.messages = this.agent.state.messages.slice(0, -1);
+      this.agent.state.messages = history;
       this.streamError = undefined;
       this.providerTransientRetryAttempt = 0;
       this.providerRateLimitRetryAttempt = 0;
@@ -492,11 +493,10 @@ export class SubagentRun {
     const retryError = this.pendingProviderRetry;
     if (!retryError) return;
     this.pendingProviderRetry = undefined;
-    const messages = [...this.agent.state.messages];
-    if (messages.at(-1)?.role !== "assistant") {
+    const messages = providerRetryHistory(this.agent.state.messages);
+    if (!messages) {
       throw new Error("Cannot retry a subagent provider stream without its failed assistant message");
     }
-    messages.pop();
     this.agent.state.messages = messages;
     this.providerRetryInProgress = true;
     try {

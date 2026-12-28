@@ -15,6 +15,28 @@ function withSystem(messages: AgentMessage[], system: SystemMessage | undefined)
   return system ? [system, ...history] : history;
 }
 
+export function missingFinishReceipt(message: AgentMessage): boolean {
+  return message.role === "assistant" && message.usage == null &&
+    !["stop", "toolUse", "length", "error", "aborted"].includes(message.stopReason);
+}
+
+/** Pi can append system updates after a failed response. Never cross a later turn. */
+export function providerRetryHistory(
+  messages: readonly AgentMessage[],
+  policy: "explicit-error" | "allow-truncated" = "explicit-error",
+): AgentMessage[] | undefined {
+  let index = messages.length - 1;
+  while (messages[index]?.role === "system") index--;
+  const failed = messages[index];
+  if (failed?.role !== "assistant") return undefined;
+  if (failed.stopReason !== "error" && !(policy === "allow-truncated" && missingFinishReceipt(failed))) {
+    return undefined;
+  }
+  const history = messages.slice();
+  history.splice(index, 1);
+  return history;
+}
+
 export function replaceHistory(state: AgentState, messages: AgentMessage[]): void {
   state.messages = projectHistory(state, messages, state.tools);
 }

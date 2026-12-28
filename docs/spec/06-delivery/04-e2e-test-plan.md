@@ -19259,6 +19259,11 @@ tool while the primary request is in flight and fail that model. Confirm
 the secondary request omits the tool and completes. Check that prepared
 turns do not share the child registry array across fallback.
 
+Append a Pi section update after a failed response. Check the main 429
+retry uses the updated instruction. For child 429 and 503 failures, exhaust
+the retry budget and verify fallback retains the update. A later user
+message or aborted reply must prevent removing an earlier error.
+
 Retry a partial 429 response under a named project instruction. Check that
 the retry keeps the section and reuses the assistant bubble. Restore history
 with a conflicting system prompt and a revoked tool. Update the live section

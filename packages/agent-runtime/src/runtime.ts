@@ -3,7 +3,7 @@ import { ExpertDelegates, type ExpertGrant } from "./expert-delegates.js";
 import { taskToolSpec } from "./task-tool.js";
 import { SubagentScheduler } from "./subagent-scheduler.js";
 import { createTaskSendTool } from "./task-send.js";
-import { beginRecovery, replaceHistory, replacePrompt, replaceTools, restoreAgentContext } from "./agent-transcript.js";
+import { beginRecovery, missingFinishReceipt, providerRetryHistory, replaceHistory, replacePrompt, replaceTools, restoreAgentContext } from "./agent-transcript.js";
 import { pluginModelContext } from "./plugin-model-context.js";
 import { AssistantHistory } from "./assistant-history.js";
 import { AssistantToolBudget } from "./assistant-tool-budget.js";
@@ -6737,11 +6737,10 @@ export class DesktopAgentRuntime {
     this.activeProviderRetryAttempt = retryAttempt;
     this.pendingProviderRetry = undefined;
 
-    const messages = [...this.agent.state.messages];
-    if (messages.at(-1)?.role !== "assistant") {
+    const messages = providerRetryHistory(this.agent.state.messages, "allow-truncated");
+    if (!messages) {
       throw new Error("Cannot retry a provider stream without its failed assistant message");
     }
-    messages.pop();
     replaceHistory(this.agent.state, messages);
 
     // Keep the current visible assistant bubble alive across the retry. The
@@ -8054,13 +8053,7 @@ export class DesktopAgentRuntime {
           // retriable stream failure. Requiring the missing usage as well keeps
           // a gateway that merely omits the stop reason from turning every
           // healthy turn into an error card.
-          const terminalStopReasons = ["stop", "toolUse", "length"];
-          const respondedWithoutReceipt =
-            !failed &&
-            !aborted &&
-            !overflow &&
-            !terminalStopReasons.includes(stopReason ?? "") &&
-            (event.message as any).usage == null;
+          const respondedWithoutReceipt = !overflow && missingFinishReceipt(event.message);
           const errorMessage =
             failed &&
             typeof (event.message as any).errorMessage === "string" &&

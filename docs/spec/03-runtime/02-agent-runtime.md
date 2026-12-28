@@ -683,6 +683,12 @@ own executable tools. Each rebuilt turn receives separate message and tool
 arrays. Tool objects retain their execution bindings. A fallback request
 must not advertise a tool revoked before the child context is rebuilt.
 
+Provider retries and child model fallback remove only the last non-system
+message when it is an assistant error. Main-agent retries also accept a
+truncated response without a finish receipt or usage. Preserve trailing Pi system
+updates. Never rewind across newer user input, tool results, cancellation
+or a completed assistant reply. Existing retry budgets still apply.
+
 Provider retries and history replacement replay named system sections from
 the live Pi transcript, including section updates and removals. Ignore system
 messages in the replacement history and rebuild declarations from currently

@@ -785,6 +785,13 @@ describe("SubagentRun retries before fallback", () => {
         ...(primary ? { errorMessage: `${status}: upstream unavailable` } : {}),
       };
       state.messages = [...state.messages, message];
+      if (primary) {
+        state.messages = [...state.messages, {
+          role: "system", content: "", sections: { project: "updated" }, timestamp: 3,
+        }];
+      } else {
+        expect(state.systemPrompt).toContain("updated");
+      }
       run.handleEvent({ type: "message_start", message });
       run.handleEvent({ type: "message_end", message });
     };

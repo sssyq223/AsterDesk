@@ -2,7 +2,7 @@ import { Agent, type AgentMessage, type AgentTool } from "@earendil-works/pi-age
 import { getCurrentTools, toToolDeclaration } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { expect, it } from "vitest";
-import { beginRecovery, replaceHistory, replacePrompt, replaceTools, restoreAgentContext } from "./agent-transcript.js";
+import { beginRecovery, providerRetryHistory, replaceHistory, replacePrompt, replaceTools, restoreAgentContext } from "./agent-transcript.js";
 
 const tool: AgentTool = {
   name: "read", label: "Read", description: "Read a file", parameters: Type.Object({}),
@@ -83,4 +83,22 @@ it("replays only live Pi sections across history replacement and restoration", (
   expect(turn.messages).toEqual([expect.objectContaining({ sections: { project: "current" } }), user]);
   state.messages = [...turn.messages, { role: "system", content: "", sections: { project: "updated" }, timestamp: 3 }];
   expect(state.systemPrompt).toBe("base\n\nhint\n\nupdated");
+});
+
+it("never retries across later input, successful replies or cancellation", () => {
+  const failed: AgentMessage = {
+    role: "assistant", content: [], api: "openai-completions", provider: "local", model: "fixture",
+    stopReason: "error", timestamp: 2,
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+  };
+  const update: AgentMessage = { role: "system", content: "hint", timestamp: 3 };
+  const history = [user, failed, update];
+  expect(providerRetryHistory(history)).toEqual([user, update]);
+  expect(history).toEqual([user, failed, update]);
+  expect(providerRetryHistory([failed, user, update])).toBeUndefined();
+  expect(providerRetryHistory([update])).toBeUndefined();
+  for (const stopReason of ["stop", "aborted", "toolUse"] as const) {
+    expect(providerRetryHistory([user, { ...failed, stopReason }, update])).toBeUndefined();
+  }
 });
