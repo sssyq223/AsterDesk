@@ -19238,3 +19238,25 @@ the desktop output, set `ASTERDESK_TEST_ELECTRON` to an isolated test binary and
 run `expert-process` to preserve executable approval, failure isolation, state
 restoration and idle retirement. The resource tests also cancel a hung real MCP
 handshake and reject late client creation without reopening a stopped lease.
+
+### E2E-session-expert-role-task-isolation
+
+- Run `apps/desktop/test/expert-role-flow.test.mjs` with
+  `ASTERDESK_PROFILE_TEST_HOST` pointing to the freshly built host. Build the
+  runtime and host-runtime packages first. The test uses disposable profiles,
+  a loopback model fixture and a real confined stdio MCP server; no paid provider.
+- Select a no-entry expert, create its session, send a request, spawn its local
+  auditor with Task and await TaskWait. The child sees only its granted Skill
+  and MCP tool; main sees neither. Real host permission approval precedes MCP.
+  The final role report reaches main while configuration/secrets stay private.
+- Give the private Skill a unique body not present in the final report. Assert
+  it never reaches sidecar notifications or runtime history. Pass the emitted
+  events through Main event persistence and its real disk outbox, then flush to
+  the real host: outbox/checkpoint snapshots and reloaded session messages must
+  omit private bodies and intermediate MCP output while keeping the final report.
+  Ordinary delegates must still emit their full tagged messages.
+- Run `expert-roles.test.mjs`, `expert-resources.test.mjs`,
+  `expert-supervisor.test.mjs` and runtime `expert-delegates.test.ts` for forged
+  roles/capabilities, grants omitted/empty, hidden global agents, blocked resume,
+  same-name replacement, Stop, revocation and late replies. Retain ordinary
+  subagent continuation/model-fallback coverage and legacy expert process tests.

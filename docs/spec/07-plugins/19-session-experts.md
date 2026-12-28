@@ -66,7 +66,8 @@ Retry after restoring the plugin, grant, project scope or retained version.
 - Use a nonempty `prompt`, a validated package `promptFile`, a JavaScript
   `entry`, package-local `skills: string[]`, or `privateMcpServers` (the existing
   SDK MCP server declarations). Only JavaScript `privateTools` require an entry.
-  Base modes, subagents, roles and completion checks still reject the whole version.
+  Version-local `subagents` and `roles` are supported; base modes and completion
+  checks still reject the whole version. A local-subagent-only version needs no entry.
 - `experts.forTurn` validates the actual session, activation, grants, package
   and pinned version. Only an explicit null expert means ordinary operation.
   A retained older version still runs. Removal, revocation or a failed read
@@ -124,14 +125,14 @@ replaced by the resident plugin or an unbound chat.
 
 Skills-only and MCP-only experts require neither instructions nor a JavaScript
 entry. Main issues a new opaque invocation capability for each live local Agent
-turn. Only the primary receives Skill summaries and discovered private tool
-schemas; package paths, server configuration, settings, environment and headers
+turn. The primary and explicitly authorized local roles receive only their own
+Skill summaries and discovered private tool schemas; package paths, server configuration, settings, environment and headers
 stay in Main or the confined MCP child. Private resources never enter shared
-plugin catalogs, persisted resource overlays, delegates, assistants, native or
+plugin catalogs, persisted resource overlays, ordinary delegates, assistants, native or
 remote runtimes, or compaction requests. Plan and Goal retain instructions only.
 
-Skill IDs are invocation-local `expert:<index>` values. The primary internally
-adds the capability to Skill reads. Rust checks the current session, project,
+Skill IDs are invocation-local `expert:<index>` values. The owning runtime internally
+adds its role capability to Skill reads. Rust checks the current session, project,
 activation, grants, exact binding/version, Agent mode and live turn at access.
 Reads remain package-local UTF-8 and at most 256 KiB. A changed or revoked
 authority rejects late responses instead of publishing them.
@@ -149,3 +150,53 @@ shutdown retire the owned clients; completed turns also close all MCP clients.
 Late discovery or results cannot revive a closed lease. Mixed JavaScript/MCP
 experts still flush and reuse the JS process with the existing five-minute idle
 clock; the next turn rediscovers MCP using new clients and a new capability.
+
+## Expert roles and local Task delegates
+
+`roles` grants version-private `tools` (declared JS names), `mcp` (server IDs)
+and `skills` (package-relative paths) to `main` or a declared local subagent.
+Omitted or empty `roles` preserves the main role's full declared access. With
+any role entry present, main gets only `roles.main`; omission means no private
+access. A local role receives the union of `roles[name]` and its inline grants,
+never implicit main access. Built-in host tools still obey normal host policy.
+
+```json
+{
+  "skills": ["audit.md"],
+  "roles": { "main": {}, "auditor": { "skills": ["audit.md"] } },
+  "subagents": {
+    "inheritGlobal": false,
+    "local": [{ "name": "auditor", "description": "Audit a change",
+      "prompt": "Check the change using your private manual.",
+      "builtinTools": ["Read", "Glob", "Grep"] }]
+  }
+}
+```
+
+`subagents.inheritGlobal` defaults to true. False hides ordinary agents from
+both Task discovery and invocation. Local role names must not collide after
+normalization with visible ordinary agents or other roles. `builtinTools`
+defaults to Read/Glob/Grep; an empty list means none. Only assignable built-in
+tools are accepted; wildcards, plugin/MCP inheritance, recursive delegation and
+user-interaction tools cannot expand access. Explicit model and thinking
+preferences use the existing delegation model authorization and fallback rules.
+
+Main creates separate opaque capabilities for main and each local role on each
+turn. It derives the role from the capability, checks membership, and supplies
+the trusted role to Rust `experts.approveTool` / `experts.readSkill`. A model's
+role or capability arguments are never authority. Rust independently checks
+live turn, binding, role grant and approvals; pending approvals revalidate before
+execution. MCP discovery skips servers granted to no role. Paths, settings and
+transport configuration stay in Main; private catalogs never become shared tools.
+
+Local roles use Task/TaskWait/TaskStop, but their authority belongs to the parent
+invocation: parent Stop/end/replacement cancels them and rejects late results.
+Unlike ordinary background tasks, these delegates cannot resume or checkpoint
+private context. A later turn must create a fresh Task with a fresh grant.
+Ordinary background tasks retain their existing cross-turn behavior. Public
+reports and status remain visible without persisting capabilities. Role message
+and tool events are not forwarded to the parent event stream or appended to
+runtime history, checkpoints, the persistence outbox or durable transcripts.
+Child-only instructions, private Skill bodies and tool catalogs are not inherited
+by the parent; only its requested final report is returned. Plan/Goal retain only
+the primary expert instructions, with no private role execution.

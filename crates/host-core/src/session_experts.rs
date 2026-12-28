@@ -12,6 +12,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 pub(crate) mod resources;
+mod roles;
 mod state;
 pub(crate) use state::{state_batch, state_read};
 #[cfg(test)]
@@ -98,19 +99,32 @@ struct Declaration {
     extra: serde_json::Map<String, Value>,
 }
 
+struct Admission {
+    prompt: String,
+    execution: Option<Execution>,
+    roles: Option<roles::Roles>,
+}
+
 impl Declaration {
-    fn admission(&self, root: &Path, version: &str) -> Result<(String, Option<Execution>)> {
-        let spec = self
+    fn admission(&self, root: &Path, version: &str) -> Result<Admission> {
+        let declaration = self
             .versions
             .get(version)
-            .and_then(Value::as_object)
             .context("EXPERT_VERSION_STALE: bound version removed")?;
+        let spec = declaration
+            .as_object()
+            .context("EXPERT_UNAVAILABLE: invalid declaration")?;
         let entry = spec.get("entry").and_then(Value::as_str);
         ensure!(
             self.extra.keys().all(|key| key == "avatar")
                 && spec.keys().all(|key| matches!(
                     key.as_str(),
-                    "prompt" | "promptFile" | "skills" | "privateMcpServers"
+                    "prompt"
+                        | "promptFile"
+                        | "skills"
+                        | "privateMcpServers"
+                        | "roles"
+                        | "subagents"
                 ) || (entry.is_some()
                     && matches!(key.as_str(), "entry" | "privateTools"))),
             "EXPERT_UNAVAILABLE: unsupported expert"
@@ -136,7 +150,8 @@ impl Declaration {
                 .and_then(Value::as_array)
                 .is_some_and(|v| !v.is_empty())
         });
-        let prompt = if (execution.is_some() || has_resources)
+        let roles = roles::admit(root, declaration)?;
+        let prompt = if (execution.is_some() || has_resources || roles.is_some())
             && !spec.contains_key("prompt")
             && !spec.contains_key("promptFile")
         {
@@ -149,7 +164,11 @@ impl Declaration {
             )
             .context("EXPERT_UNAVAILABLE: invalid prompt")?
         };
-        Ok((prompt, execution))
+        Ok(Admission {
+            prompt,
+            execution,
+            roles,
+        })
     }
 }
 
@@ -353,12 +372,17 @@ pub(crate) fn for_turn(
     };
     let (root, expert) = declaration(manager, project.as_deref(), &binding)
         .map_err(|reason| anyhow::anyhow!("EXPERT_UNAVAILABLE: {reason}"))?;
-    let (prompt, execution) = expert.admission(&root, &binding.bound_version)?;
+    let Admission {
+        prompt,
+        execution,
+        roles,
+    } = expert.admission(&root, &binding.bound_version)?;
     let resources = resources::admit(
         manager,
         &root,
         &binding,
         &expert.versions[&binding.bound_version],
+        roles,
     )?;
     Ok(Some(TurnExpert {
         binding,
@@ -380,6 +404,20 @@ pub(crate) struct ToolPolicy {
 // truncated) display name. This namespace is not a callable tool name.
 pub(crate) const GRANT_PREFIX: &str = "expert:";
 
+// A session decision for one role must never authorize another. Keep the
+// original main key; '=' cannot appear in a declared JS name or the MCP prefix.
+fn approval_key(binding: &Binding, role: &str, name: &str, risk: &str) -> String {
+    let scope = if role == "main" {
+        String::new()
+    } else {
+        format!("role={role}:")
+    };
+    format!(
+        "{GRANT_PREFIX}{}:{}:{}:{scope}{name}:{risk}",
+        binding.plugin_id, binding.expert_id, binding.bound_version
+    )
+}
+
 pub(crate) fn tool_policy(
     db: &Database,
     manager: &PluginManager,
@@ -387,17 +425,21 @@ pub(crate) fn tool_policy(
     binding: &Binding,
     name: &str,
     turn: &str,
+    role: &str,
 ) -> Result<ToolPolicy> {
     ensure!(
         crate::plans::live_turn_belongs_to_session(db, id, turn)?,
         "PERMISSION_DENIED: active turn required"
     );
     if name.starts_with("mcp:") {
-        return resources::mcp_policy(db, manager, id, binding, name, turn);
+        return resources::mcp_policy(db, manager, id, binding, name, turn, role);
     }
-    let execution = for_turn(db, manager, id)?
+    let expert = for_turn(db, manager, id)?
         .filter(|expert| &expert.binding == binding)
-        .and_then(|expert| expert.execution)
+        .context("PERMISSION_DENIED: expert binding required")?;
+    expert.require_role(role, roles::Resource::Tool(name))?;
+    let execution = expert
+        .execution
         .context("PERMISSION_DENIED: executable expert binding required")?;
     // Mirror sessionExpertTools in the runtime. Manifest IDs are ASCII.
     let mut used = std::collections::HashSet::new();
@@ -419,10 +461,7 @@ pub(crate) fn tool_policy(
             } else {
                 "medium"
             };
-            let grant = format!(
-                "{GRANT_PREFIX}{}:{}:{}:{name}:{risk}",
-                binding.plugin_id, binding.expert_id, binding.bound_version
-            );
+            let grant = approval_key(binding, role, name, risk);
             return Ok(ToolPolicy {
                 wire_name,
                 risk,

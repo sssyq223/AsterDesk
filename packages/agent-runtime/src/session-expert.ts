@@ -13,12 +13,25 @@ type PrivateTool = {
   planSafeActions?: string[];
 };
 
-export type SessionExpertPrompt = {
-  binding: SessionExpertBinding;
-  prompt: string;
+type ExpertResources = {
   invocationId?: string;
   privateTools?: PrivateTool[];
   skills?: PluginSkillDef[];
+};
+
+export type ExpertSubagent = Required<ExpertResources> & {
+  name: string;
+  description: string;
+  prompt: string;
+  builtinTools?: string[];
+  model?: string;
+  thinkingLevel?: string;
+};
+
+export type SessionExpertPrompt = ExpertResources & {
+  binding: SessionExpertBinding;
+  prompt: string;
+  subagents?: { inheritGlobal: boolean; local: ExpertSubagent[] };
 };
 
 /** A development plugin may edit a prompt without changing its version. */
@@ -30,26 +43,28 @@ export function sameExpert(a?: SessionExpertPrompt, b?: SessionExpertPrompt): bo
     && a.prompt === b.prompt
     && a.invocationId === b.invocationId
     && JSON.stringify(a.privateTools) === JSON.stringify(b.privateTools)
-    && JSON.stringify(a.skills) === JSON.stringify(b.skills);
+    && JSON.stringify(a.skills) === JSON.stringify(b.skills)
+    && JSON.stringify(a.subagents) === JSON.stringify(b.subagents);
 }
 
-export function sessionExpertSkills(expert?: SessionExpertPrompt): PluginSkillDef[] {
+export function sessionExpertSkills(expert?: ExpertResources): PluginSkillDef[] {
   return expert?.invocationId ? expert.skills ?? [] : [];
 }
 
-/** Only the primary runtime adds the opaque capability, never a model or delegate. */
-export function expertSkillArgs(expert: SessionExpertPrompt | undefined, args: unknown, primary: boolean): Record<string, unknown> {
+/** Only the runtime adds the opaque capability. Local delegates cannot request public skills. */
+export function expertSkillArgs(expert: ExpertResources | undefined, args: unknown, allowed: boolean, privateOnly = false): Record<string, unknown> {
   const id = args && typeof args === "object" && "id" in args ? args.id : undefined;
-  if (typeof id !== "string" || !id.startsWith("expert:")) return { id };
-  if (!primary || !expert?.invocationId || !sessionExpertSkills(expert).some(skill => skill.id === id)) {
+  if (!privateOnly && (typeof id !== "string" || !id.startsWith("expert:"))) return { id };
+  if (!allowed || typeof id !== "string" || !id.startsWith("expert:") || !expert?.invocationId ||
+      !sessionExpertSkills(expert).some(skill => skill.id === id)) {
     throw new Error("Expert skill unavailable");
   }
   return { id, expertInvocationId: expert.invocationId };
 }
 
-/** Private tools are primary-only, sequential and scoped to a single Main invocation. */
+/** Private tools are sequential and scoped to a single Main invocation. */
 export function sessionExpertTools(
-  expert: SessionExpertPrompt | undefined,
+  expert: ExpertResources | undefined,
   sessionId: string,
   host: RuntimeHost,
   allowed: () => boolean,

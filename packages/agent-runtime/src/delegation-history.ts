@@ -410,6 +410,9 @@ function safeJson(value: unknown): string {
   }
 }
 
+/** A public, non-authorizing receipt namespace survives interrupted Task rows and restarts. */
+export function isExpertDelegation(id: string): boolean { return id.startsWith("expert-"); }
+
 export type RebuiltTaskCall = {
   toolCallId: string;
   delegationId: string;
@@ -469,7 +472,7 @@ export function rebuildChainsFromTranscript(
     // A `Task` row with no delegation id never produced a delegate — the call
     // was rejected (unknown agent, empty brief) and its "result" is the tool
     // error. Such a row is not a chain and must not become one.
-    if (!delegationId) continue;
+    if (!delegationId || isExpertDelegation(delegationId)) continue;
     // `agentName` is compared against the definition name and against the
     // transcript rows' `agentName`, so it is normalized the same way the tool
     // normalizes `Task.agent` (ADR 0279 §12).

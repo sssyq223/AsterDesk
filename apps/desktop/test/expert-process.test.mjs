@@ -15,7 +15,7 @@ test("built expert processes isolate failures, approval and restored state from 
 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "ad-expert-process-"));
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 4 }));
-  for (const [name, output] of [["expert-supervisor", "supervisor.cjs"], ["expert-resources", "expert-resources.js"]]) {
+  for (const [name, output] of [["expert-supervisor", "supervisor.cjs"], ["expert-resources", "expert-resources.js"], ["expert-roles", "expert-roles.js"]]) {
     const source = await readFile(new URL("../electron/main/runtime/" + name + ".ts", import.meta.url), "utf8");
     await writeFile(join(root, output), ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },

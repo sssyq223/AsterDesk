@@ -1,5 +1,6 @@
 import { closeResources, startResources, type ExpertResources, type ExpertResourceOptions, type ResourceLease } from "./expert-resources";
 import { randomUUID } from "node:crypto";
+import { ExpertRoleLease } from "./expert-roles";
 import { join } from "node:path";
 import type { SessionExpertBinding } from "@asterdesk/shared";
 import type { HostProcess } from "../host-process";
@@ -20,7 +21,7 @@ export type ExpertAdmission = {
   resources?: ExpertResources;
 };
 
-type Lease = ResourceLease & { turnId: string; invocationId: string; closing: boolean; tail: Promise<void> };
+type Lease = ResourceLease & { turnId: string; roles: ExpertRoleLease; closing: boolean; tail: Promise<void> };
 type Instance = {
   child?: Child;
   host: Host;
@@ -199,7 +200,7 @@ export class ExpertSupervisor {
       item = created;
     }
     clearTimeout(item.timer);
-    const lease: Lease = { turnId, invocationId: randomUUID(), closing: false, tail: Promise.resolve(), clients: [], mcpTools: new Map() };
+    const lease: Lease = { turnId, roles: new ExpertRoleLease(expert.resources, privateTools), closing: false, tail: Promise.resolve(), clients: [], mcpTools: new Map() };
     item.lease = lease;
     try {
       await this.authorize(item, lease);
@@ -209,8 +210,7 @@ export class ExpertSupervisor {
       if (!this.owns(item) || item.lease !== lease || lease.closing) throw new Error("Expert launch cancelled");
       const mcpTools = await startResources(expert.binding, expert.resources, lease, this.resourceOptions, () => this.authorize(item, lease));
       if (mcpTools.some(tool => privateTools.some(js => js.name === tool.name))) throw new Error("Conflicting expert tool name");
-      return { binding: expert.binding, prompt: expert.prompt, invocationId: lease.invocationId, privateTools: [...privateTools, ...mcpTools],
-        ...(expert.resources ? { skills: expert.resources.skills } : {}) };
+      return { binding: expert.binding, prompt: expert.prompt, ...lease.roles.project(mcpTools, lease) };
     } catch (error) {
       this.destroy(item, new Error("Expert launch failed"));
       throw error;
@@ -221,8 +221,9 @@ export class ExpertSupervisor {
     const { sessionId, invocationId, name, args, toolCallId } = params;
     const item = typeof sessionId === "string" && this.instances.get(sessionId);
     const lease = item && item.lease;
-    if (!item || !lease || lease.closing || item.host !== host || lease.turnId !== turnId || lease.invocationId !== invocationId ||
-        typeof toolCallId !== "string" || !toolCallId.trim() || !record(args) || (!item.expert.execution?.privateTools.some(tool => tool.name === name) && (typeof name !== "string" || !lease.mcpTools.has(name)))) {
+    const invocation = lease && lease.roles.get(invocationId);
+    if (!item || !lease || !invocation || lease.closing || item.host !== host || lease.turnId !== turnId ||
+        typeof toolCallId !== "string" || !toolCallId.trim() || !record(args) || !lease.roles.allowsTool(invocation, name, lease)) {
       throw new Error("Expert tool unavailable");
     }
     return this.enqueue(lease, async () => {
@@ -230,6 +231,7 @@ export class ExpertSupervisor {
       const mcp = typeof name === "string" ? lease.mcpTools.get(name) : undefined;
       const approval = await host.call<{ ok: boolean }>("experts.approveTool", {
         sessionId, binding: item.expert.binding, name: mcp?.approvalName ?? name, args, turnId, toolCallId,
+        ...(invocation.role === "main" ? {} : { role: invocation.role }),
       }).catch(() => {
         if (mcp && this.owns(item) && item.lease === lease) this.destroy(item, new Error("Expert approval failed"));
         throw new Error("Expert tool not approved");
@@ -259,12 +261,14 @@ export class ExpertSupervisor {
 
   async readSkill(host: Host, sessionId: string, turnId: string | undefined, args: Record<string, unknown>) {
     const item = this.instances.get(sessionId), lease = item?.lease;
-    if (!item || !lease || lease.closing || item.host !== host || lease.turnId !== turnId || lease.invocationId !== args.expertInvocationId ||
-        !item.expert.resources?.skills.some(skill => skill.id === args.id)) throw new Error("Expert skill unavailable");
+    const invocation = lease?.roles.get(args.expertInvocationId);
+    if (!item || !lease || !invocation || lease.closing || item.host !== host || lease.turnId !== turnId ||
+        !lease.roles.allowsSkill(invocation, args.id)) throw new Error("Expert skill unavailable");
     await this.authorize(item, lease);
     try {
       const { skill } = await host.call<{ skill: { id: string; name: string; body: string } }>("experts.readSkill", {
         sessionId, binding: item.expert.binding, turnId, id: args.id,
+        ...(invocation.role === "main" ? {} : { role: invocation.role }),
       });
       await this.authorize(item, lease);
       if (!skill || typeof skill.body !== "string" || skill.id !== args.id) throw new Error("Invalid expert skill response");

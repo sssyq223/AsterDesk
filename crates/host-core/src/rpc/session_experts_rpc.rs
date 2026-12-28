@@ -29,9 +29,17 @@ struct ApprovalRequest {
     args: Value,
     turn_id: String,
     tool_call_id: String,
+    // Main supplies the caller from its invocation scope, never from tool args.
+    #[serde(default = "main_role")]
+    role: String,
+}
+
+fn main_role() -> String {
+    "main".into()
 }
 
 pub(super) struct Approval {
+    pub(super) role: String,
     binding: Binding,
     name: String,
     policy: session_experts::ToolPolicy,
@@ -57,6 +65,7 @@ pub(super) fn prepare_approval(
         &req.binding,
         &req.name,
         &req.turn_id,
+        &req.role,
     )
     .map_err(map_error)?;
     let p = ToolsExecuteParams {
@@ -79,6 +88,7 @@ pub(super) fn prepare_approval(
         Approval {
             binding: req.binding,
             name: req.name,
+            role: req.role,
             policy,
         },
     ))
@@ -104,6 +114,7 @@ impl Approval {
             &self.binding,
             &self.name,
             p.turn_id.as_deref().unwrap_or_default(),
+            &self.role,
         )
         .map_err(map_error)?;
         if live != self.policy {
@@ -117,7 +128,9 @@ impl Approval {
                 "PLUGIN_DISABLED_IN_PLAN",
             ));
         }
-        Ok(())
+        audit::append(&st.db, "expert_tool_approved", Some(&p.session_id), json!({
+            "role":self.role,"toolName":p.tool_name,"toolCallId":p.tool_call_id,"turnId":p.turn_id
+        })).map_err(map_error)
     }
 }
 
@@ -198,6 +211,10 @@ pub(super) fn dispatch(st: &AppState, method: &str, params: Value) -> Result<Val
             .ok_or_else(invalid)?;
         if method == "experts.readSkill" {
             let skill_id = params["id"].as_str().ok_or_else(invalid)?;
+            let role = match params.get("role") {
+                None => "main",
+                Some(value) => value.as_str().ok_or_else(invalid)?,
+            };
             let skill = session_experts::resources::read_skill(
                 &st.db,
                 &st.plugins,
@@ -205,6 +222,14 @@ pub(super) fn dispatch(st: &AppState, method: &str, params: Value) -> Result<Val
                 &binding,
                 turn,
                 skill_id,
+                role,
+            )
+            .map_err(map_error)?;
+            audit::append(
+                &st.db,
+                "expert_skill_read",
+                Some(id),
+                json!({"role":role,"skillId":skill_id,"turnId":turn}),
             )
             .map_err(map_error)?;
             return Ok(json!({"skill":skill}));

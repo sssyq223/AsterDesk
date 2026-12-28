@@ -1,17 +1,18 @@
 import type { PluginMcpServerContrib } from "@asterdesk/plugin-sdk";
+import { grantedMcpServers, type ExpertRoles } from "./expert-roles";
 import type { SessionExpertBinding } from "@asterdesk/shared";
 import type { McpServerClient, McpTool } from "../plugin-mcp";
 
 export type ExpertSkill = { id: string; name: string; description?: string };
 export type ExpertMcp = { rootPath: string; servers: PluginMcpServerContrib[]; netDomains: string[]; anyHost?: boolean; settingsDefaults?: Record<string, unknown> };
-export type ExpertResources = { skills: ExpertSkill[]; mcp?: ExpertMcp };
+export type ExpertResources = { skills?: ExpertSkill[]; mcp?: ExpertMcp; roles?: ExpertRoles };
 export type ExpertMcpClient = Pick<McpServerClient, "connect" | "callTool" | "close">;
 export type ExpertResourceOptions = {
   openMcp: (binding: SessionExpertBinding, config: ExpertMcp, server: PluginMcpServerContrib) => Promise<ExpertMcpClient>;
 };
 export type ResourceLease = {
   clients: ExpertMcpClient[];
-  mcpTools: Map<string, { client: ExpertMcpClient; tool: string; approvalName: string }>;
+  mcpTools: Map<string, { client: ExpertMcpClient; tool: string; serverId: string; approvalName: string }>;
 };
 
 function closeClient(client: ExpertMcpClient) {
@@ -32,9 +33,11 @@ export async function startResources(
 ) {
   const declared: { name: string; description: string; schema?: Record<string, unknown> }[] = [];
   const config = resources?.mcp;
-  if (!config) return declared;
-  if (!options) throw new Error("Expert MCP service unavailable");
+  if (!config || !resources) return declared;
+  const allowed = grantedMcpServers(resources);
   for (const [i, server] of config.servers.entries()) {
+    if (allowed && !allowed.has(server.id)) continue;
+    if (!options) throw new Error("Expert MCP service unavailable");
     await authorize();
     const client = await options.openMcp(binding, config, server).catch(() => { throw new Error("Private MCP configuration unavailable"); });
     try { await authorize(); } catch (error) { closeClient(client); throw error; }
@@ -51,7 +54,7 @@ export async function startResources(
       if (!tool.name || tool.name.length > 1024 || /[\x00-\x1f\x7f]/.test(tool.name)) throw new Error("Invalid private MCP tool");
       if (tool.inputSchema != null && (typeof tool.inputSchema !== "object" || Array.isArray(tool.inputSchema))) throw new Error("Invalid private MCP schema");
       const name = "mcp_" + i + "_" + j;
-      lease.mcpTools.set(name, { client, tool: tool.name, approvalName: "mcp:" + server.id + ":" + tool.name });
+      lease.mcpTools.set(name, { client, tool: tool.name, serverId: server.id, approvalName: "mcp:" + server.id + ":" + tool.name });
       declared.push({ name, description: tool.description ?? server.label ?? server.id,
         schema: tool.inputSchema as Record<string, unknown> | undefined });
     }

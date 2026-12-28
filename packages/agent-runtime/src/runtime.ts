@@ -1,4 +1,6 @@
 import { expertSkillArgs, sessionExpertSkills, sameExpert, sessionExpertTools, type SessionExpertPrompt } from "./session-expert.js";
+import { ExpertDelegates, type ExpertGrant } from "./expert-delegates.js";
+import { taskToolSpec } from "./task-tool.js";
 import { SubagentScheduler } from "./subagent-scheduler.js";
 import { createTaskSendTool } from "./task-send.js";
 import { pluginModelContext } from "./plugin-model-context.js";
@@ -148,11 +150,9 @@ import {
   isCommandShellOption,
   isToolsOutputParams,
   MAX_SUBAGENT_CONCURRENCY,
-  normalizeSubagentName,
   proposalKindForMode,
   resolveSubagentToolNames,
   subagentModelKey,
-  subagentToolsLabel,
   type ProposalKind,
   type SubagentPermission,
 } from "@asterdesk/shared";
@@ -198,7 +198,6 @@ import {
 import {
   composeSubagentSystemPrompt,
   subagentToolsPrompt,
-  SUBAGENT_DELEGATION_POLICY,
   SubagentRun,
   SUBAGENT_LIST_TOOL_NAME,
   SUBAGENT_STOP_TOOL_NAME,
@@ -1725,6 +1724,7 @@ export class DesktopAgentRuntime {
   private models: Models;
   private readonly sessionExpert?: SessionExpertPrompt;
   private readonly expertTools: AgentTool[];
+  private readonly expertDelegates: ExpertDelegates;
   private expertResourcesOpen = false;
   private readonly pluginModelContextEnabled: boolean;
   private pluginModelContextActive = false;
@@ -2117,12 +2117,6 @@ export class DesktopAgentRuntime {
     this.thinkingLevel = clampThinkingLevel(opts.provider, opts.thinkingLevel);
     this.fastMode = opts.fastMode === true;
     this.host = opts.host;
-    this.hostCloseUnsubscribe = this.host.onClose?.(() => {
-      this.prediction.invalidate();
-      this.assistantHistory?.clear();
-      for (const wait of this.instructionWaits) wait.abort();
-      this.cleanupActiveToolProgress();
-    });
     this.streamSink = createStreamCoalescer(opts.onEvent);
     this.onEvent = (envelope) => this.streamSink.push(envelope);
     this.pluginTools = opts.pluginTools ?? [];
@@ -2131,10 +2125,11 @@ export class DesktopAgentRuntime {
     if (opts.sessionExpert && this.assistantCoordinator) throw new Error("Coordinator cannot use a session expert");
     this.sessionExpert = opts.sessionId.startsWith("native-pi:") || opts.sessionId.startsWith("remote:")
       ? undefined : structuredClone(opts.sessionExpert);
-    this.expertResourcesOpen = this.mode === "agent" && !!this.sessionExpert?.invocationId;
-    this.expertTools = this.mode === "agent" ? sessionExpertTools(this.sessionExpert, this.sessionId, this.host,
-      () => this.expertTools.length > 0 && this.mode === "agent" && !!this.activeRun && !this.disposed && !this.runCancelled,
-    ) : [];
+    this.expertResourcesOpen = this.mode === "agent" && !!this.sessionExpert?.invocationId?.trim();
+    const live = () => this.expertResourcesOpen && this.mode === "agent" && !!this.activeRun && !this.disposed && !this.runCancelled;
+    this.expertTools = this.expertResourcesOpen ? sessionExpertTools(this.sessionExpert, this.sessionId, this.host, live) : [];
+    this.expertDelegates = new ExpertDelegates(this.sessionExpert, opts.subagents ?? [],
+      this.expertResourcesOpen && opts.allowSubagents !== false, this.sessionId, this.host, live);
     this.pluginModelContextEnabled = opts.pluginModelContextEnabled === true && !this.assistantCoordinator && !opts.sessionId.startsWith("native-pi:");
     if (this.assistantCoordinator) this.assistantToolBudget = new AssistantToolBudget();
     if (this.assistantCoordinator && opts.assistantHistoryRecall === true) this.assistantHistory = new AssistantHistory();
@@ -2144,7 +2139,7 @@ export class DesktopAgentRuntime {
     this.subagents = opts.subagents ?? [];
     this.subagentProviders = opts.subagentProviders ?? {};
     this.subagentModelKeys = new Set(opts.subagentModelKeys ?? []);
-    this.subagentOverrideProviders = {};
+    this.subagentOverrideProviders = Object.create(null);
     if (!isCommandShellOption(opts.commandShell) || !opts.commandShell.available) {
       throw Object.assign(new Error("active command shell is invalid or unavailable"), {
         errorCode: "COMMAND_SHELL_INVALID",
@@ -2449,6 +2444,13 @@ export class DesktopAgentRuntime {
         this.logEventHandlerFailure(event, error);
       }),
     );
+    this.hostCloseUnsubscribe = this.host.onClose?.(() => {
+      this.prediction.invalidate();
+      this.assistantHistory?.clear();
+      this.revokeExpertTools();
+      for (const wait of this.instructionWaits) wait.abort();
+      this.cleanupActiveToolProgress();
+    });
   }
 
   private logEventHandlerFailure(event: AgentEvent, error: unknown): void {
@@ -2512,7 +2514,7 @@ export class DesktopAgentRuntime {
     const memoryPrompt = projectMemoryPrompt(this.projectMemory);
     const optionalToolsPrompt = this.optionalToolsPrompt();
     const resumablePrompt =
-      this.allowSubagents && this.mode !== "goal" && this.availableSubagents().length > 0
+      this.allowSubagents && this.mode !== "goal" && this.expertDelegates.globals.length > 0 && this.availableSubagents().length > 0
         ? this.delegationChains.promptBlock({
             runningDelegationIds: this.runningDelegationIds(),
           })
@@ -2550,7 +2552,7 @@ export class DesktopAgentRuntime {
   /** Refresh resumable delegations and task progress at safe boundaries. A
    * transient recovery nudge owns its exact prompt until its cleanup runs. */
   private refreshResumablePrompt(): void {
-    if (!this.toolCatalog.has(TASK_PROGRESS_TOOL_NAME) && (!this.allowSubagents || this.subagents.length === 0)) return;
+    if (!this.toolCatalog.has(TASK_PROGRESS_TOOL_NAME) && (!this.allowSubagents || this.availableSubagents().length === 0)) return;
     if (!this.agent) return;
     if (this.composedSystemPrompt === undefined) return;
     if (this.agent.state.systemPrompt !== this.composedSystemPrompt) {
@@ -3174,6 +3176,7 @@ export class DesktopAgentRuntime {
     bashScope: "root" | "delegate" = "root",
     researchOnly = false,
     instructionOwner?: string,
+    grant?: ExpertGrant,
   ): AgentTool[] {
     // Shared location/workflow rules live in tool-guidance; descriptions keep
     // each tool's purpose and result contract alongside its parameter schema.
@@ -3537,7 +3540,9 @@ export class DesktopAgentRuntime {
         const hostToolName = hostCall.toolName;
         const hostParams = this.assistantCoordinator && isMemoryTool(hostToolName)
           ? assistantMemoryQuery(hostToolName, hostCall.args)
-          : hostToolName === SKILL_TOOL_NAME ? expertSkillArgs(this.sessionExpert, hostCall.args, this.expertResourcesOpen && bashScope === "root" && this.mode === "agent" && !!this.activeRun && !this.disposed && !this.runCancelled) : hostCall.args;
+          : hostToolName === SKILL_TOOL_NAME ? expertSkillArgs(grant?.resources ?? this.sessionExpert, hostCall.args,
+            grant ? grant.allowed() : bashScope === "root" && this.expertResourcesOpen && this.mode === "agent" &&
+              !!this.activeRun && !this.disposed && !this.runCancelled, !!grant) : hostCall.args;
         const isBash = hostToolName === "Bash";
         const managedBash = isBash && bashScope === "root";
         const commandAction = isRecord(params) ? params.action : undefined;
@@ -3715,7 +3720,7 @@ export class DesktopAgentRuntime {
             }
           } else {
             const execution = executeHost();
-            result = EXEC_READ_TOOL_NAMES.has(hostToolName) || hostToolName === "ViewImage"
+            result = EXEC_READ_TOOL_NAMES.has(hostToolName) || hostToolName === "ViewImage" || (grant && hostToolName === SKILL_TOOL_NAME)
               ? await waitForRead(execution, signal)
               : await execution;
           }
@@ -4152,6 +4157,26 @@ export class DesktopAgentRuntime {
     // Research delegates receive only host-backed builtins, never same-name extensions.
     if (researchOnly) return builtins.filter((tool) => isPlanResearchTool(tool.name));
 
+    // Local roles never resolve a builtin or Skill through a same-name plugin/extension.
+    const skillTools: AgentTool[] =
+      this.mode === "agent" && (grant ? grant.resources.skills.length : this.pluginSkills.length || (bashScope === "root" && this.expertResourcesOpen && sessionExpertSkills(this.sessionExpert).length))
+      ? [
+          {
+            name: SKILL_TOOL_NAME,
+            label: "Skill",
+            description:
+              "Load the full instructions of one skill listed in the Skills section of your system prompt. Pass its exact id (for example \"demo.hello/release-notes\"). Returns the skill document; follow it for the current task.",
+            parameters: Type.Object({
+              id: Type.String({
+                description: "Skill id exactly as listed in the Skills section.",
+              }),
+            }),
+            execute: exec(SKILL_TOOL_NAME).execute,
+          },
+        ]
+      : [];
+    if (grant) return [...builtins, ...skillTools, ...grant.tools];
+
     // Plugins contribute Agent tools by default. Plan/Goal modes only
     // expose plugins that declare plan-safe actions (ADR 0211); the
     // host still enforces the per-action restriction at execute time.
@@ -4187,31 +4212,12 @@ export class DesktopAgentRuntime {
         execute: exec(def.name).execute,
       };
     });
-    // Ordinary catalogs are shared; expert catalogs exist only on the live primary. Main serves
-    // ordinary documents locally and reauthorizes private documents through Rust.
-    const skillTools: AgentTool[] =
-      this.mode === "agent" && (this.pluginSkills.length || (bashScope === "root" && this.expertResourcesOpen && sessionExpertSkills(this.sessionExpert).length))
-      ? [
-          {
-            name: SKILL_TOOL_NAME,
-            label: "Skill",
-            description:
-              "Load the full instructions of one skill listed in the Skills section of your system prompt. Pass its exact id (for example \"demo.hello/release-notes\"). Returns the skill document; follow it for the current task.",
-            parameters: Type.Object({
-              id: Type.String({
-                description: "Skill id exactly as listed in the Skills section.",
-              }),
-            }),
-            execute: exec(SKILL_TOOL_NAME).execute,
-          },
-        ]
-      : [];
     // Operating modes are selected by the user, never by a model tool call.
     const modeTools = this.mode === "agent" ? [] : [this.buildSubmitTool(this.mode)];
     // Plan supports capped research delegates; Goal retains its existing boundary.
     // The global gate removes only Task, not management of existing delegates.
     const subagentTools =
-      this.mode !== "goal" && this.subagents.length
+      this.mode !== "goal" && (this.availableSubagents().length || this.delegations.size)
         ? [
             ...(this.allowSubagents && this.availableSubagents().length > 0 ? [this.buildSubagentTool()] : []),
             this.buildSubagentWaitTool(),
@@ -4325,6 +4331,11 @@ export class DesktopAgentRuntime {
   private revokeExpertTools(): void {
     if (!this.expertResourcesOpen && !this.expertTools.length) return;
     this.expertResourcesOpen = false;
+    this.expertDelegates.close();
+    if (this.sessionExpert?.subagents && this.toolCatalog.has(SUBAGENT_TOOL_NAME)) {
+      if (this.availableSubagents().length) this.toolCatalog.set(SUBAGENT_TOOL_NAME, this.buildSubagentTool());
+      else this.toolCatalog.delete(SUBAGENT_TOOL_NAME);
+    }
     for (const tool of this.expertTools) this.toolCatalog.delete(tool.name);
     this.expertTools.length = 0;
     if (!this.pluginSkills.length) this.toolCatalog.delete(SKILL_TOOL_NAME);
@@ -4515,7 +4526,7 @@ export class DesktopAgentRuntime {
    * inherited tools aligned even when the parent and child use different modes. */
   private subagentToolCatalog(definition: SubagentDefinition, researchOnly = this.mode === "plan", instructionOwner?: string): Map<string, AgentTool> {
     return new Map(
-      this.buildToolDefinitions(this.subagentBehaviorMode(definition), "delegate", researchOnly, instructionOwner).map((tool) => [
+      this.buildToolDefinitions(this.subagentBehaviorMode(definition), "delegate", researchOnly, instructionOwner, this.expertDelegates.grant(definition)).map((tool) => [
         tool.name,
         { ...tool, executionMode: executionModeForTool(tool.name) },
       ]),
@@ -4529,7 +4540,7 @@ export class DesktopAgentRuntime {
     if (researchOnly) definition = planResearchDefinition(definition);
     const catalog = this.subagentToolCatalog(definition, researchOnly);
     const behaviorMode = this.subagentBehaviorMode(definition);
-    const names = resolveSubagentToolNames(definition, [...catalog.keys()]);
+    const names = [...resolveSubagentToolNames(definition, [...catalog.keys()]), ...this.expertDelegates.extraNames(definition)];
     const resolved: string[] = [];
     const add = (name: string) => {
       if (!catalog.has(name) || resolved.includes(name)) return;
@@ -4730,7 +4741,7 @@ export class DesktopAgentRuntime {
     if (tools.has("Bash")) blocks.push(commandShellGuidance(this.commandShell, this.scratchDir, tools), SHELL_INSTRUCTION_TARGET_GUIDANCE);
     if (search || editing || tools.has("Bash")) blocks.push(fileLocationGuidance(this.scratchDir));
     if (tools.has(SKILL_TOOL_NAME)) {
-      const skillsPrompt = pluginSkillsPrompt(this.pluginSkills);
+      const skillsPrompt = pluginSkillsPrompt(this.expertDelegates.grant(definition)?.resources.skills ?? this.pluginSkills);
       if (skillsPrompt) blocks.push(skillsPrompt);
     }
     const projectPrompt = projectInstructionsPrompt(this.projectInstructions);
@@ -4963,69 +4974,14 @@ export class DesktopAgentRuntime {
    */
   private availableSubagents(): SubagentDefinition[] {
     return this.mode === "plan"
-      ? this.subagents.map(planResearchDefinition).filter((definition) => definition.tools.length > 0)
-      : this.subagents;
+      ? this.expertDelegates.globals.map(planResearchDefinition).filter((definition) => definition.tools.length > 0)
+      : this.expertDelegates.available();
   }
   private buildSubagentTool(): AgentTool {
     const available = this.availableSubagents();
-    const names = available.map((definition) => definition.name);
-    const catalog = available
-      .map((definition) => {
-        const defaultModel = definition.model
-          ? `${subagentModelKey(definition.model)}; omit model or repeat this key to keep this default.`
-          : "inherits the session.";
-        return `- ${definition.name} (tools: ${subagentToolsLabel(definition)}): ${definition.description} Default model: ${defaultModel}`;
-      })
-      .join("\n");
+    const names = available.map(definition => definition.name);
     return {
-      name: SUBAGENT_TOOL_NAME,
-      label: "Task",
-      description: [
-        "Start one subagent in the background and return immediately; you keep working while it runs, then converge with TaskWait when you need its report.",
-        ...(this.mode === "plan" ? [PLAN_PARENT_DELEGATION_GUIDANCE] : []),
-        SUBAGENT_DELEGATION_POLICY,
-        ...(this.availableSubagentModelKeys().length
-          ? [
-              "Only pass `model` when deliberately overriding the definition default with a listed delegation model; otherwise omit it. Repeating the definition's own Default model key, or the exact parent provider/model, is the same as omitting `model`.",
-            ]
-          : [
-              "No delegation model overrides are configured. Omit `model` to use the definition's default, or the parent model when no default is pinned. Repeating a definition's own Default model key is the same as omitting `model`; never invent a provider/model key.",
-            ]),
-        "`task` is the delegate's only instruction. It cannot see this conversation, and you cannot correct it while it runs, so state the goal, the paths and facts it cannot infer, and exactly what to report back.",
-        "To run delegates concurrently, emit several Task calls in one assistant message. A message that mixes Task with any other tool runs one call at a time. You may keep working or talk to the user while they run; the runtime delivers their reports when they finish. Call TaskStop only to cancel.",
-        "To continue a previous subagent, pass its `resume` id (the `delegationId` returned by Task). Saying \"reuse\" in prose is not enough. Do not pass `model` when resuming; start a new delegation to change models.",
-        `Available subagents:\n${catalog}`,
-      ].join("\n\n"),
-      parameters: Type.Object({
-        agent: Type.String({
-          description: `Name of the subagent to run: ${names.join(", ")}.`,
-        }),
-        task: Type.String({
-          description:
-            "The complete brief: goal, context the delegate cannot infer, and the exact report you want back.",
-        }),
-        description: Type.Optional(
-          Type.String({
-            description:
-              "Short label for this delegation (3-6 words), shown to the user.",
-          }),
-        ),
-        model: Type.Optional(
-          Type.String({
-            description:
-              "Override the delegate's model for this run, e.g. 'anthropic/claude-sonnet-4-20250514'. Omit to use the subagent's default. Repeating the definition's own Default model key is the same as omitting this parameter. Only choose a different override from the available delegation model catalog. Forbidden when `resume` is set.",
-          }),
-        ),
-        resume: Type.Optional(
-          Type.String({
-            description:
-              "delegationId of a settled subagent in this conversation to continue. Omit to start a new session.",
-          }),
-        ),
-      }),
-      // Set in `rebuildToolCatalog`, which owns every execution mode; repeated
-      // here so the intent survives a tool built outside that path.
-      executionMode: "parallel",
+      ...taskToolSpec(available, this.expertDelegates, this.mode === "plan", this.availableSubagentModelKeys().length > 0),
       execute: async (toolCallId, params, signal) => {
         const admitted = this.delegationLifecycle.capture(signal);
         const cancelled = () => this.subagentToolError(toolCallId, "Delegation cancelled: this execution turn no longer admits tasks.");
@@ -5041,9 +4997,7 @@ export class DesktopAgentRuntime {
           return this.subagentToolError(toolCallId, "Research delegation is available only in Agent or Plan mode.");
         }
         const requested = isRecord(params) ? String(params.agent ?? "") : "";
-        let definition = this.subagents.find(
-          (candidate) => candidate.name === normalizeSubagentName(requested),
-        );
+        let definition = this.expertDelegates.find(requested);
         if (!definition) {
           return this.subagentToolError(
             toolCallId,
@@ -5058,11 +5012,13 @@ export class DesktopAgentRuntime {
           isRecord(params) && typeof params.resume === "string"
             ? params.resume.trim()
             : "";
-        // Model override: Task.model > definition.model pin > session model.
-        const modelOverride =
-          isRecord(params) && typeof params.model === "string"
-            ? params.model.trim()
-            : "";
+        const grant = this.expertDelegates.grant(definition);
+        const authorized = grant ? () => admitted() && grant.allowed() : admitted;
+        if (!authorized()) return cancelled();
+        if (grant && resume) return this.subagentToolError(toolCallId, "Expert subagents require a fresh Task; omit resume.");
+        // Expert preferences use Task.model opt-in, never another definition's private pin.
+        const modelOverride = (isRecord(params) && typeof params.model === "string" ? params.model.trim() : "")
+          || grant?.resources.model?.trim() || "";
         // Resume keeps the chain's model; a new delegation is the way to switch.
         if (resume && modelOverride) {
           return this.subagentToolError(
@@ -5094,7 +5050,7 @@ export class DesktopAgentRuntime {
               : this.subagentOverrideProviders[modelOverride];
             if (!provider) {
               try {
-                provider = await this.resolveSubagentModel(modelOverride, admitted);
+                provider = await this.resolveSubagentModel(modelOverride, authorized);
               } catch {
                 // Resolution failed; fall through to the error below.
               }
@@ -5120,7 +5076,7 @@ export class DesktopAgentRuntime {
             );
           }
         }
-        if (!admitted()) return cancelled();
+        if (!authorized()) return cancelled();
         // Model resolution may await: re-check the live mode before starting anything.
         if (this.getMode() === "goal" || !this.allowSubagents) {
           return this.subagentToolError(toolCallId, "Delegation is no longer available in this turn.");
@@ -5128,7 +5084,7 @@ export class DesktopAgentRuntime {
         const researchOnly = this.mode === "plan";
         if (researchOnly) definition = planResearchDefinition(definition);
         const declaredToolNames = this.resolvedSubagentToolNames(definition, researchOnly);
-        if (declaredToolNames.length === 0) {
+        if (!grant && declaredToolNames.length === 0) {
           return this.subagentToolError(
             toolCallId,
             `The ${definition.name} subagent declares no tool available in this session.`,
@@ -5192,7 +5148,7 @@ export class DesktopAgentRuntime {
             this.noHistoryResumeMessage(resume),
           );
         }
-        const delegationId = randomUUID();
+        const delegationId = grant ? `expert-${randomUUID()}` : randomUUID();
         const controller = new AbortController();
         const thinkingLevel: SubagentThinkingLevel =
           definition.thinkingLevel === "omit"
@@ -5251,6 +5207,7 @@ export class DesktopAgentRuntime {
         record.taskReceiptReady = new Promise<void>((resolve) => { record.resolveTaskReceipt = resolve; });
         // Direct tool execution has no later tool_end finalization event.
         if (!this.activeToolCalls.has(toolCallId)) record.resolveTaskReceipt?.();
+        if (grant) this.expertDelegates.track(record);
         this.delegations.set(delegationId, record);
         this.ownedChildren.add(completion);
         void completion.then(() => this.ownedChildren.delete(completion));
@@ -5267,7 +5224,7 @@ export class DesktopAgentRuntime {
             : tool,
         );
         const child = new SubagentRun({
-          definition,
+          definition, ephemeral: !!grant,
           toolCallIdentity: this.toolCallIdentity,
           sessionId: this.sessionId,
           turnId: this.turnId,
@@ -5302,6 +5259,9 @@ export class DesktopAgentRuntime {
           }),
           tools: scopedTools,
           onEvent: (envelope) => {
+            // Role messages and tool results may contain private resource bodies.
+            // Only the final report is published through the normal completion path.
+            if (grant) return;
             this.noteDelegationActivity(record, envelope);
             this.onEvent(envelope);
           },
@@ -8851,9 +8811,11 @@ export class DesktopAgentRuntime {
       return await run;
     } finally {
       this.delegationLifecycle.close();
+      if (this.activeRun === run) this.revokeExpertTools();
       await this.delegationLifecycle.settlement;
+      const pendingExperts = this.expertDelegates.settlement;
+      if (pendingExperts) await pendingExperts;
       if (this.activeRun === run) {
-        this.revokeExpertTools();
         this.assistantHistory?.clear();
         this.assistantToolBudget?.clear();
         this.activeRun = undefined;
@@ -9437,10 +9399,12 @@ export class DesktopAgentRuntime {
     }
     this.acceptingSteering = false;
     this.delegationLifecycle.close();
+    this.revokeExpertTools();
     this.gracefulStopRequested = true;
     return { requested: true };
   }
   async abort(): Promise<void> {
+    this.revokeExpertTools();
     this.prediction.invalidate();
     this.delegationLifecycle.close();
 
@@ -9470,7 +9434,7 @@ export class DesktopAgentRuntime {
     if (this.compactionInProgress) this.compactionAborted = true;
     this.compactionAbort?.abort();
     if (!this.disposed) this.settleHeldRunEnd();
-    await Promise.all([retirement, this.browserRepl.cancel()]);
+    await Promise.all([retirement, this.browserRepl.cancel(), this.expertDelegates.settlement]);
   }
 
   private emitTurnEnd(): void {
@@ -9500,6 +9464,8 @@ export class DesktopAgentRuntime {
     // enclosing run has unwound; a slow/non-cooperative tool may delay this.
     await this.activeRun?.catch(() => undefined);
     await this.delegationLifecycle.settlement;
+    const pendingExperts = this.expertDelegates.settlement;
+    if (pendingExperts) await pendingExperts;
     await this.pendingCommands.settle();
   }
 

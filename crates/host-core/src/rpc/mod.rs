@@ -5140,13 +5140,12 @@ async fn dispatch_request(
                     if let Some(shell_id) = permission_shell_id.as_deref() {
                         denied_audit["commandShellId"] = json!(shell_id);
                     }
+                    if let Some(approval) = &approval {
+                        denied_audit["role"] = json!(approval.role);
+                    }
                     let _ = audit::append(
                         &st.db,
-                        if cancelled {
-                            "tool_aborted"
-                        } else {
-                            "tool_denied"
-                        },
+                        if cancelled { "tool_aborted" } else { "tool_denied" },
                         Some(&p.session_id),
                         denied_audit,
                     );

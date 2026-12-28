@@ -7,6 +7,10 @@
   you choose where to save it. Playwright guidance focuses on automated tests
   and network interception.
 
+- Session experts can declare role-scoped private tools, Skills and MCP access
+  for local Task delegates. Local roles use fresh turn-owned grants; ordinary
+  background agents keep their existing lifecycle and never inherit these grants.
+
 - Session experts can now load private Skills and MCP tools without a JavaScript
   entry. Resources are isolated to their local primary Agent turn, reauthorized
   on access and closed on completion, Stop or revocation; MCP calls retain host

@@ -168,6 +168,7 @@ export type SubagentRunOptions = {
   initialMessages?: AgentMessage[];
   initialEntries?: MessageEntry[];
   initialCheckpoint?: ContextCompactionRecord;
+  ephemeral?: boolean;
   compactionPolicy?: Readonly<{ enabled: boolean; strategy: CompactionStrategy }>;
   persistCheckpoint?: (checkpoint: ContextCompactionRecord, signal: AbortSignal) => Promise<void>;
   onCheckpointInstalled?: () => void;
@@ -274,7 +275,7 @@ export class SubagentRun {
       initialState: {
         systemPrompt: opts.systemPrompt,
         model: binding.model,
-        tools: [...opts.tools, {
+        tools: opts.ephemeral ? opts.tools : [...opts.tools, {
           name: CONTEXT_COMPACTION_TOOL_NAME, label: "Context", description: CONTEXT_COMPACTION_TOOL_DESCRIPTION,
           parameters: Type.Object({}), execute: async () => {
             this.context.controller.pendingModelCompaction = true;
@@ -296,7 +297,7 @@ export class SubagentRun {
     this.context = new SubagentContext({
       owner: opts.parentToolCallId, sessionId: opts.sessionId, agent: this.agent,
       entries: initialEntries, checkpoint: opts.initialCheckpoint,
-      enabled: opts.compactionPolicy?.enabled ?? compactionEnabled(),
+      enabled: !opts.ephemeral && (opts.compactionPolicy?.enabled ?? compactionEnabled()),
       strategy: opts.compactionPolicy?.strategy ?? resolveCompactionStrategy(),
       binding: () => ({ model: this.binding.model, models: this.binding.models, provider: this.provider, sessionId: opts.sessionId }),
       signal: this.runSignal(), persist: opts.persistCheckpoint, installed: opts.onCheckpointInstalled,
@@ -405,7 +406,7 @@ export class SubagentRun {
         this.opts.onModelContext?.(context);
         return this.opts.requestOptions?.(context, options, model) ?? options;
       },
-      onRequest: (model, context, options) => this.context.capture(model, context, options),
+      onRequest: this.opts.ephemeral ? undefined : (model, context, options) => this.context.capture(model, context, options),
     }, this.retryState);
   }
 

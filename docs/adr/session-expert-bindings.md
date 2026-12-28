@@ -58,5 +58,23 @@ risk. Freeze discovery for the lease and fail on disconnect rather than silently
 reconnecting to changed schemas. This trades reconnect convenience and shared
 transports for auditable session ownership, deterministic cleanup and rejection
 of late or revoked results. Secrets remain in Main/trusted children. Plan/Goal
-and non-primary contexts never acquire these resources. Unsupported declarative
-roles, subagents, checks and base modes still reject atomically.
+and ordinary non-primary contexts never acquire these resources. Explicit local
+roles are admitted through the capability projection below; unsupported checks
+and base modes still reject atomically.
+
+## Role-scoped capabilities on the existing scheduler
+
+Use the existing Task scheduler rather than a second delegation engine. Rust
+resolves the validated role grants; Main holds the full declaration and derives
+per-role opaque capabilities and filtered catalogs. The runtime selects a trusted
+role definition and closes over its capability, never a model-supplied role name.
+Both Main and Rust check access. This keeps process and persistence ownership
+unchanged and does not change resident plugin permissions or public SDK shapes.
+
+Keeping a local role alive after the parent invocation would require a separate
+host-owned authorization lifecycle and durable recovery semantics. This batch
+instead cancels these actors at parent completion/Stop and forbids resume and
+private compaction checkpoints. That intentionally differs from ordinary
+background delegates, whose existing scheduler lifecycle stays intact. Local
+roles must finish through TaskWait before the parent ends. A future independent
+lifetime must be designed explicitly, not obtained by reusing an expired grant.

@@ -4,6 +4,8 @@ use crate::agent_capabilities::parse_front_matter;
 
 #[derive(Debug, Serialize)]
 pub(super) struct Skill {
+    #[serde(skip)]
+    rel: String,
     id: String,
     name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -25,6 +27,10 @@ pub(super) struct Resources {
     skills: Vec<Skill>,
     #[serde(skip_serializing_if = "Option::is_none")]
     mcp: Option<Mcp>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) roles: Option<roles::Roles>,
+    #[serde(skip)]
+    root: PathBuf,
 }
 
 fn paths(spec: &Value) -> Vec<&str> {
@@ -36,6 +42,10 @@ fn paths(spec: &Value) -> Vec<&str> {
         .collect()
 }
 
+pub(super) fn skill_id(index: usize) -> String {
+    format!("expert:{index}")
+}
+
 fn summary(index: usize, rel: &str, text: &str) -> Skill {
     let (front, _) = parse_front_matter(text);
     let fallback = Path::new(rel)
@@ -43,7 +53,8 @@ fn summary(index: usize, rel: &str, text: &str) -> Skill {
         .and_then(|s| s.to_str())
         .unwrap_or("Skill");
     Skill {
-        id: format!("expert:{index}"),
+        id: skill_id(index),
+        rel: rel.to_owned(),
         name: front
             .get("name")
             .filter(|s| !s.trim().is_empty())
@@ -62,6 +73,7 @@ pub(super) fn admit(
     root: &Path,
     binding: &Binding,
     spec: &Value,
+    roles: Option<roles::Roles>,
 ) -> Result<Option<Resources>> {
     let skills = paths(spec)
         .iter()
@@ -77,7 +89,7 @@ pub(super) fn admit(
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    if skills.is_empty() && servers.is_empty() {
+    if skills.is_empty() && servers.is_empty() && roles.is_none() {
         return Ok(None);
     }
     let mcp = if servers.is_empty() {
@@ -120,7 +132,12 @@ pub(super) fn admit(
                 && manifest.permissions.iter().any(|p| p == "net.anyHost"),
         })
     };
-    Ok(Some(Resources { skills, mcp }))
+    Ok(Some(Resources {
+        skills,
+        mcp,
+        roles,
+        root: root.to_owned(),
+    }))
 }
 
 pub(crate) fn authorized(
@@ -150,32 +167,23 @@ pub(crate) fn read_skill(
     binding: &Binding,
     turn: &str,
     skill_id: &str,
+    role: &str,
 ) -> Result<Value> {
-    authorized(db, manager, id, binding, turn)?;
-    let (current, project) =
-        session_binding(db, id)?.context("PERMISSION_DENIED: expert required")?;
-    ensure!(
-        &current == binding,
-        "PERMISSION_DENIED: expert binding changed"
-    );
-    let (root, expert) = declaration(manager, project.as_deref(), binding)
-        .map_err(|_| anyhow::anyhow!("EXPERT_UNAVAILABLE: plugin unavailable"))?;
-    let spec = &expert.versions[&binding.bound_version];
-    let index = skill_id
-        .strip_prefix("expert:")
-        .and_then(|s| s.parse::<usize>().ok())
-        .context("PERMISSION_DENIED: unknown skill")?;
-    ensure!(
-        skill_id == format!("expert:{index}"),
-        "PERMISSION_DENIED: invalid skill"
-    );
-    let rel = paths(spec)
-        .get(index)
-        .copied()
+    let expert = authorized(db, manager, id, binding, turn)?;
+    expert.require_role(role, roles::Resource::Skill(skill_id))?;
+    // Use the exact validated path that supplied this grant, not a second
+    // manifest lookup where the same index could refer to a different file.
+    let resources = expert
+        .resources
+        .context("PERMISSION_DENIED: private skill required")?;
+    let skill = resources
+        .skills
+        .iter()
+        .find(|s| s.id == skill_id)
         .context("PERMISSION_DENIED: undeclared skill")?;
-    let text =
-        PluginManager::expert_skill(&root, rel).context("EXPERT_UNAVAILABLE: invalid skill")?;
-    let mut value = serde_json::to_value(summary(index, rel, &text))?;
+    let text = PluginManager::expert_skill(&resources.root, &skill.rel)
+        .context("EXPERT_UNAVAILABLE: invalid skill")?;
+    let mut value = serde_json::to_value(skill)?;
     value["body"] = Value::String(text);
     Ok(value)
 }
@@ -187,6 +195,7 @@ pub(super) fn mcp_policy(
     binding: &Binding,
     name: &str,
     turn: &str,
+    role: &str,
 ) -> Result<ToolPolicy> {
     let expert = authorized(db, manager, id, binding, turn)?;
     let mut parts = name.splitn(3, ':');
@@ -201,6 +210,7 @@ pub(super) fn mcp_policy(
         .next()
         .filter(|s| !s.trim().is_empty() && s.len() <= 1024 && !s.chars().any(char::is_control))
         .context("PERMISSION_DENIED: MCP tool required")?;
+    expert.require_role(role, roles::Resource::Mcp(server))?;
     let mcp = expert
         .resources
         .and_then(|r| r.mcp)
@@ -223,9 +233,6 @@ pub(super) fn mcp_policy(
     Ok(ToolPolicy {
         wire_name: display,
         risk: "medium",
-        grant: format!(
-            "{GRANT_PREFIX}{}:{}:{}:{name}:medium",
-            binding.plugin_id, binding.expert_id, binding.bound_version
-        ),
+        grant: approval_key(binding, role, name, "medium"),
     })
 }
