@@ -667,6 +667,11 @@ boundary falls, not what survives it. The active-user retention limit is 20,000
 tokens, capped at half the hard budget so retention alone cannot fill a small
 window and leave the summary no room. None of these values are configurable.
 
+Mode changes, expert revocation and extension activation project the same
+active tool set into Pi's executable tools and system declarations. Tool-only
+updates preserve the effective Pi instructions and named sections. History
+restoration discards generated system messages and uses current capabilities.
+
 The desktop uses Pi 1.10 message conversion and compaction token estimates
 for ordinary messages. Excluded shell output costs zero. Truncated commands
 retain the upstream notice even when the full output could not be saved.

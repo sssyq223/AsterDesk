@@ -1,0 +1,38 @@
+import { Agent, type AgentMessage, type AgentTool } from "@earendil-works/pi-agent-core";
+import { getCurrentTools, toToolDeclaration } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
+import { expect, it } from "vitest";
+import { replaceTools, restoreAgentContext } from "./agent-transcript.js";
+
+const tool: AgentTool = {
+  name: "read", label: "Read", description: "Read a file", parameters: Type.Object({}),
+  execute: async () => ({ content: [{ type: "text", text: "ok" }], details: {} }),
+};
+const user: AgentMessage = { role: "user", content: "continue", timestamp: 1 };
+
+it("keeps Pi instructions and sections when replacing only tools", () => {
+  const { state } = new Agent({ streamFn: () => { throw new Error("offline"); }, initialState: { systemPrompt: "base", tools: [tool] } });
+  state.messages = [...state.messages, user, {
+    role: "system", content: "hint", sections: { task: "current" }, timestamp: 2,
+  }];
+  const prompt = state.systemPrompt;
+  const next = { ...tool, name: "inspect" };
+  replaceTools(state, [next]);
+  expect(state.systemPrompt).toBe(prompt);
+  expect(state.messages).toEqual([expect.objectContaining({ sections: { task: "current" } }), user]);
+  expect(getCurrentTools(state.messages)).toEqual([toToolDeclaration(next)]);
+  expect(state.tools).toEqual([next]);
+});
+
+it("restores history under the active prompt and isolates turn arrays", () => {
+  const { state } = new Agent({ streamFn: () => { throw new Error("offline"); }, initialState: { systemPrompt: "active" } });
+  const history: AgentMessage[] = [{ role: "system", content: "obsolete", timestamp: 0 }, user];
+  const turn = restoreAgentContext(state, history, [tool]);
+  expect(turn.messages).toEqual(state.messages);
+  turn.messages.pop();
+  turn.tools?.pop();
+  expect(state.systemPrompt).toBe("active");
+  expect(state.messages).toEqual([expect.objectContaining({ role: "system" }), user]);
+  expect(state.tools).toEqual([tool]);
+  expect(history[0]).toMatchObject({ content: "obsolete" });
+});

@@ -11,6 +11,9 @@ that generated prefix. The provider request keeps it. The public pi-coding-agent
 API converts ordinary messages and estimates their retained-window cost.
 Desktop code supplies the active-turn reminder, system/tool estimate,
 checkpoint projection, tool pairing, selection policy and summary templates.
+Use the agent-transcript helpers when changing tools or restoring history.
+Pi keeps executable tools separate from model-facing system declarations.
+
 Text summaries and their budgets omit assistant thinking as in Pi 1.10.
 Signed provider prefixes and compatible DeepSeek replay remain independent.
 See the [Pi behavior audit](pi-behavior-audit.md).

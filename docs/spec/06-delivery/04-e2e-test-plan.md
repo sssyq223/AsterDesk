@@ -19243,6 +19243,11 @@ Leave a Winter Glass chat and visit Messages, Assistant and Settings. Verify tha
 
 ### Pi 1.10 runtime compatibility
 
+Switch Agent to Plan, then Goal and back to Agent. Compare Pi's effective
+tool declarations with executable tools after each switch. Confirm a captured
+revoked tool still fails. Activate a deferred extension, then restore history
+and verify that stale system messages cannot reintroduce removed tools.
+
 Use the offline fixtures in `packages/agent-runtime/test/fixtures/pi-0.85.1`.
 Continue signed and search histories, activate a deferred tool, restart and
 verify the original call/result pairing and the active tool set. Resume a

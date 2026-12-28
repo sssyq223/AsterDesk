@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { getCurrentTools, toToolDeclaration } from "@earendil-works/pi-ai";
 import type { Agent } from "@earendil-works/pi-agent-core";
 import { DesktopAgentRuntime } from "../runtime.js";
 import type { RuntimeHost } from "../host-client.js";
@@ -61,10 +62,14 @@ describe("exec through the real provider/runtime boundary", () => {
       const exec = agent.state.tools.find((tool) => tool.name === "exec")!;
       for (const mode of ["plan", "goal"] as const) {
         runtime.setMode(mode);
+        const declared = getCurrentTools(agent.state.messages);
+        expect(declared.map(tool => tool.name)).not.toContain("exec");
+        expect(declared).toEqual(agent.state.tools.map(toToolDeclaration));
         expect(agent.state.tools.some((tool) => tool.name === "exec")).toBe(false);
         expect(await exec.execute("stale-exec", { code: 'await tools.Read({path:"a"});' })).toMatchObject({ details: { status: "failed" } });
       }
       runtime.setMode("agent");
+      expect(getCurrentTools(agent.state.messages)).toEqual(agent.state.tools.map(toToolDeclaration));
       expect(agent.state.tools.some((tool) => tool.name === "exec")).toBe(true);
       expect((coordinator as unknown as { agent: Agent }).agent.state.tools.some((tool) => tool.name === "exec")).toBe(false);
     } finally { await runtime.dispose(); await coordinator.dispose(); }

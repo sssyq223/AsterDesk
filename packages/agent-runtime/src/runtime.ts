@@ -3,7 +3,7 @@ import { ExpertDelegates, type ExpertGrant } from "./expert-delegates.js";
 import { taskToolSpec } from "./task-tool.js";
 import { SubagentScheduler } from "./subagent-scheduler.js";
 import { createTaskSendTool } from "./task-send.js";
-import { replaceHistory, replacePrompt } from "./agent-transcript.js";
+import { replaceHistory, replacePrompt, replaceTools, restoreAgentContext } from "./agent-transcript.js";
 import { pluginModelContext } from "./plugin-model-context.js";
 import { AssistantHistory } from "./assistant-history.js";
 import { AssistantToolBudget } from "./assistant-tool-budget.js";
@@ -2484,8 +2484,7 @@ export class DesktopAgentRuntime {
     this.activeDeferredToolNames.clear();
     this.rebuildToolCatalog();
     this.restoreDeferredToolsFromContext();
-    replacePrompt(this.agent.state, this.composeSystemPrompt());
-    this.agent.state.tools = this.activeTools();
+    replaceTools(this.agent.state, this.activeTools(), this.composeSystemPrompt());
     this.setPlanningState(planningState, details);
   }
 
@@ -2501,11 +2500,11 @@ export class DesktopAgentRuntime {
     const livePrompt = this.agent.state.systemPrompt;
     const transient = livePrompt !== this.composedSystemPrompt;
     this.rebuildToolCatalog();
-    this.agent.state.tools = this.activeTools();
+    const tools = this.activeTools();
     const composed = this.composeSystemPrompt();
-    replacePrompt(this.agent.state, transient
+    replaceTools(this.agent.state, tools, transient
       ? withTaskProgressContext(livePrompt, this.fullEntries,
-          this.activeTools().some(tool => tool.name === TASK_PROGRESS_TOOL_NAME), this.transcriptHistory, this.activeCompaction)
+          tools.some(tool => tool.name === TASK_PROGRESS_TOOL_NAME), this.transcriptHistory, this.activeCompaction)
       : composed);
   }
 
@@ -2896,7 +2895,7 @@ export class DesktopAgentRuntime {
     await runner.load();
     if (this.disposed) return;
     this.rebuildToolCatalog();
-    this.agent.state.tools = this.activeTools();
+    replaceTools(this.agent.state, this.activeTools());
   }
 
   /** Run a registered extension slash command in this session (spec 16 §8). */
@@ -3054,7 +3053,7 @@ export class DesktopAgentRuntime {
           if (wanted.has(name)) runtime.activeDeferredToolNames.add(name);
           else runtime.activeDeferredToolNames.delete(name);
         }
-        runtime.agent.state.tools = runtime.activeTools();
+        replaceTools(runtime.agent.state, runtime.activeTools());
       },
       getSessionName: () => runtime.extensionSessionName,
       setSessionName: async (name) => {
@@ -4329,8 +4328,7 @@ export class DesktopAgentRuntime {
     for (const tool of this.expertTools) this.toolCatalog.delete(tool.name);
     this.expertTools.length = 0;
     if (!this.pluginSkills.length) this.toolCatalog.delete(SKILL_TOOL_NAME);
-    this.agent.state.tools = this.activeTools();
-    replacePrompt(this.agent.state, this.composeSystemPrompt());
+    replaceTools(this.agent.state, this.activeTools(), this.composeSystemPrompt());
   }
 
   private isPlanSafePluginTool(name: string): boolean {
@@ -5940,7 +5938,7 @@ export class DesktopAgentRuntime {
   private resetDeferredToolsForPrompt(): void {
     this.activeDeferredToolNames.clear();
     this.restoreDeferredToolsFromContext();
-    this.agent.state.tools = this.activeTools();
+    replaceTools(this.agent.state, this.activeTools());
   }
 
   /**
@@ -7080,7 +7078,7 @@ export class DesktopAgentRuntime {
     }
     this.pendingModelCompaction = false;
     this.rebuildToolCatalog();
-    this.agent.state.tools = this.activeTools();
+    replaceTools(this.agent.state, this.activeTools());
   }
 
   private contextBudget(messages: AgentMessage[], scope: "durable" | "request" = "durable"): ContextBudget {
@@ -7143,14 +7141,7 @@ export class DesktopAgentRuntime {
   ): AgentContext {
     const reduction = this.reduceRequestContext(durableMessages);
     this.requestContextDiagnostics = reduction.diagnostics;
-    const messages = reduction.messages;
-    const tools = this.activeTools();
-    this.agent.state.tools = tools;
-    replaceHistory(this.agent.state, messages);
-    return {
-      messages: this.agent.state.messages.slice(),
-      tools,
-    };
+    return restoreAgentContext(this.agent.state, reduction.messages, this.activeTools());
   }
 
   /**
@@ -8651,7 +8642,7 @@ export class DesktopAgentRuntime {
           this.approvedGoalCriteria = [];
           this.goalCompletionRequested = false;
           this.rebuildToolCatalog();
-          this.agent.state.tools = this.activeTools();
+          replaceTools(this.agent.state, this.activeTools());
         }
         break;
       default:
@@ -8919,7 +8910,7 @@ export class DesktopAgentRuntime {
     // mode; the Goal completion tool still depends on this execution-scoped
     // flag, so refresh the catalog explicitly in that case.
     this.rebuildToolCatalog();
-    this.agent.state.tools = this.activeTools();
+    replaceTools(this.agent.state, this.activeTools());
     this.autonomousExecution = true;
 
     const kind = execution.kind === "goal" ? "goal" : "plan";
@@ -8994,11 +8985,8 @@ export class DesktopAgentRuntime {
     const toolsChanged = enabled !== this.activeMemory;
     this.activeMemory = enabled;
     this.memoryDirectoryPrompt = directory;
-    if (toolsChanged) {
-      this.rebuildToolCatalog();
-      this.agent.state.tools = this.activeTools();
-    }
-    replacePrompt(this.agent.state, this.composeSystemPrompt());
+    if (toolsChanged) this.rebuildToolCatalog();
+    replaceTools(this.agent.state, this.activeTools(), this.composeSystemPrompt());
   }
 
   private async promptInternal(
@@ -9140,7 +9128,8 @@ export class DesktopAgentRuntime {
       // fresh prompt. A failed stream may still be present in pi's in-memory
       // message list; the normalized partial response in `fullEntries` is the
       // continuation-safe representation the next request should receive.
-      replaceHistory(this.agent.state, reducedPromptMessages ?? this.rebuiltAgentContext().messages);
+      if (reducedPromptMessages) replaceHistory(this.agent.state, reducedPromptMessages);
+      else this.rebuiltAgentContext();
       await this.extensionBeforeAgentStart(modelInput);
       if (this.runCancelled) throw turnAbortedError("Turn aborted before provider request");
       if (typeof modelInput === "string") {
