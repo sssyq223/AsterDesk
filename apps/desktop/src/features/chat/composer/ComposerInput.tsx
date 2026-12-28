@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { IconArrowDown, IconArrowUp } from "../../../components/icons";
 import { installComposerDeletionGuard } from "./native-deletion";
@@ -69,12 +69,16 @@ export function ComposerInput({
 }: ComposerInputProps) {
   const { t } = useTranslation();
   const suggestion = useComposerSuggestion(suggestionSource, inputBlocked, pasting);
+  const previousValue = useRef(value);
+  useLayoutEffect(() => {
+    previousValue.current = value;
+  }, [value]);
   const cycle = (delta: -1 | 1) => {
     if (suggestion?.cycle(delta)) inputRef.current?.focus({ preventScroll: true });
   };
   useLayoutEffect(() => {
     const editor = inputRef.current;
-    return editor ? installComposerDeletionGuard(editor) : undefined;
+    return editor ? installComposerDeletionGuard(editor, () => previousValue.current) : undefined;
   }, [inputRef]);
   return (
     <div className="composer-input-wrap">

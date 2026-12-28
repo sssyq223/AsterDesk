@@ -3615,7 +3615,9 @@ on the required platform, retain its status and identify validation still needed
   resampling, even after typing and erasing in A. Repeat with a new turn,
   revoked project access or changed model: no late suggestion.
 - **Draft visibility**: Type then erase before delivery, across delivery and
-  after display. Show the same prediction only when text is empty and IME
+  after display. Use native Backspace on the final character, then undo and redo.
+  A browser placeholder BR must not count as text. Preserve intentional line breaks.
+  Show the same prediction only when text is empty and IME
   composition has ended. Do not sample again or overwrite text. Repeat with
   a late prediction behind two characters and restart: the characters return
   first; erasing reveals the same prediction only after authorization. Clear a
