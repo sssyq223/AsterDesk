@@ -1174,6 +1174,9 @@ isolated Electron test covers this path.
 - Invoke explicit TaskWait with a running child, then steer. The wait returns
   interrupted, the child continues, and its final report is returned later.
   Repeat with input arriving before the wait registers.
+- In the offline agent loop, clear Pi's steering queue after admission and
+  before the response completes. Expect one retained user message, one
+  terminal event and no continuation request.
 - Start a long root Bash command, then steer without a yield. The command still
   owns the wait; the same message with an explicit yield returns a running
   `taskId` and the command keeps going.

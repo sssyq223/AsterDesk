@@ -14,6 +14,10 @@ checkpoint projection, tool pairing, selection policy and summary templates.
 Use the agent-transcript helpers when changing tools or restoring history.
 Pi keeps executable tools separate from model-facing system declarations.
 
+Pi owns steering dispatch. The desktop tracks message identity for receipts,
+wait interruption and history retention. Only continue a settled run when
+Pi's queue preview contains an outstanding desktop steering message.
+
 Text summaries and their budgets omit assistant thinking as in Pi 1.10.
 Signed provider prefixes and compatible DeepSeek replay remain independent.
 See the [Pi behavior audit](pi-behavior-audit.md).

@@ -12985,6 +12985,32 @@ describe("Bash steering wait integration", () => {
 
 
 describe("steering consumption through the real agent loop", () => {
+  it("retains accepted input without continuing when Pi has cleared its queue", async () => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ onEvent });
+    const { agent } = runtime as unknown as { agent: Agent };
+    const resume = vi.spyOn(agent, "continue");
+    agent.streamFunction = () => {
+      const stream = createAssistantMessageEventStream();
+      runtime.steer({ text: "keep this" }, "queue-turn", {
+        id: "extra", role: "user", content: "keep this", status: "complete",
+        createdAt: new Date().toISOString(),
+      });
+      agent.clearSteeringQueue();
+      const message = assistantMessage({ content: [{ type: "text", text: "Done." }] }) as AssistantMessage;
+      queueMicrotask(() => stream.push({ type: "done", reason: "stop", message }));
+      return stream;
+    };
+    try {
+      await runtime.prompt("initial", "first", "queue-turn");
+      expect(resume).not.toHaveBeenCalled();
+      expect(agent.state.messages.filter(m => m.role === "user" && m.content === "keep this")).toHaveLength(1);
+      expect(onEvent.mock.calls.filter(([envelope]) => envelope.event.type === "agent_end")).toHaveLength(1);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it("consumes two user messages while the original Bash RPC is still pending", async () => {
     let finish!: (value: unknown) => void;
     let entered!: () => void;

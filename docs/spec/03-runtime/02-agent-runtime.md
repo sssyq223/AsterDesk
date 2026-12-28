@@ -84,6 +84,11 @@ a second public `agent_start`. Existing context/provider recovery takes
 precedence over that continuation. Steering also wakes a parent that is idle
 waiting for background delegates; it does not cancel those delegates.
 
+At run completion and again after Pi becomes idle, steering continuation
+requires a pending desktop message in Pi's next queue selection. If Pi has
+cleared the queue, preserve accepted messages in history once, in receipt
+order, without starting a request or consuming unrelated follow-ups.
+
 Root Bash releases its wait only for steering that carries an explicit yield
 (`options.yield`); ordinary steering keeps the wait and is consumed after the
 tool batch returns. Explicit TaskWait releases on any accepted steering. Either

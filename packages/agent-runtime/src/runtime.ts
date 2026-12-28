@@ -8602,7 +8602,7 @@ export class DesktopAgentRuntime {
         this.writeProgress = undefined;
         // Input admitted after pi's last queue poll still belongs to this turn.
         // Continue after the current run settles; never wake the follow-up FIFO.
-        if (this.pendingSteering.size && this.acceptingSteering && !this.runCancelled && !this.turnHadError) break;
+        if (this.canContinueSteering()) break;
         if (
           this.suppressOverflowRunEnd ||
           this.suppressProviderRetryRunEnd ||
@@ -9311,10 +9311,22 @@ export class DesktopAgentRuntime {
     return { accepted: true, turnId: this.turnId! };
   }
 
+  private canContinueSteering(): boolean {
+    // A desktop receipt survives cancellation. Only Pi owns runnable input.
+    return this.acceptingSteering && !this.runCancelled && !this.turnHadError &&
+      this.pendingSteering.size > 0 &&
+      this.agent.peekQueuedMessages().some(message => this.pendingSteering.has(message));
+  }
+
   private retainPendingSteering(): void {
     this.agent.clearSteeringQueue();
+    if (this.pendingSteering.size) {
+      const history = this.agent.state.messages;
+      const seen = new Set(history);
+      const missing = [...this.pendingSteering.keys()].filter(message => !seen.has(message));
+      if (missing.length) this.agent.state.messages = [...history, ...missing];
+    }
     for (const [message, id] of this.pendingSteering) {
-      if (!this.agent.state.messages.includes(message)) replaceHistory(this.agent.state, [...this.agent.state.messages, message]);
       this.appendLiveEntry(id, message);
     }
     this.pendingSteering.clear();
@@ -9331,7 +9343,7 @@ export class DesktopAgentRuntime {
     // continuation will consume steering after repairing the context/backoff.
     if (this.suppressOverflowRunEnd || this.suppressProviderRetryRunEnd ||
         this.suppressSilentTurnRunEnd || this.suppressProgressTurnRunEnd) return;
-    while (this.pendingSteering.size && this.acceptingSteering && !this.runCancelled && !this.turnHadError) {
+    while (this.canContinueSteering()) {
       this.steeringContinuation = true;
       try {
         await this.agent.continue();
