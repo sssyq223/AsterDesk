@@ -281,6 +281,18 @@ window.resultPromise=(async()=>{
  const liveMessage=childMessage('live-child','first','Checking first child');
  await emit({type:'message_start',message:liveMessage},'first');
  await editStep('first','first-edit');
+ const childHeader=()=>document.querySelector('[data-testid="subagent-panel"] .turn-process-body .tool-activity-header');
+ const childSummary=childHeader().innerText;
+ const writes=useAppStore.getState().getWriteProgress();
+ flushSync(()=>{
+  writes.observe({sessionId,ts:++tick,event:{type:'message_start',message:{id:'parent-stream',role:'assistant',status:'streaming',content:''}}});
+  writes.observe({sessionId,ts:++tick,event:{type:'write_progress',messageId:'parent-stream',toolCallId:'parent-write',toolName:'Write',path:'parent-only.ts',lines:42}});
+ });
+ await frame();
+ check(writes.getPending(sessionId)?.[0]?.toolCallId==='parent-write' && childSummary.trim() &&
+  childHeader().innerText===childSummary && !panelText().includes('parent-only.ts') && !childHeader().querySelector('.write-progress-total'),
+  'an active delegate retains its own tool summary during a parent write');
+ flushSync(()=>writes.clear(sessionId));
  await emit({type:'message_update',message:{...liveMessage,content:'Checking first child and streaming'},deltaText:' and streaming'},'first');
  check(panelText().includes('Checking first child and streaming'),'mounted panel follows message updates without reopening');
  check(latestCard().querySelector('.subagent-topology-node-steps')?.textContent==='2 个步骤','live card counts child progress and its tool');

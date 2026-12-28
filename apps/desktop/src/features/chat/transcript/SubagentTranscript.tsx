@@ -61,7 +61,7 @@ function SubagentTurn({ entry, isActive }: { entry: AssistantTurnEntry; isActive
           const key = part.kind === "message" ? part.message.id : `activity-${part.items[0].message.id}-${index}`;
           return <ProcessStep key={key} visible={open || isActive || preserveUnfinishedProcess || isFailedAssistantPart(part)}>
             {() => part.kind === "activity" ? (
-              <ActivityGroup embedded items={part.items} endedAt={part.endedAt}
+              <ActivityGroup embedded hostLiveWrite={false} items={part.items} endedAt={part.endedAt}
                 isActive={part === latestActivity} turnActive={isActive && part === latestActivity}
                 responseStarted={responseStarted} />
             ) : <StreamingAssistantMessage message={part.message} isActive={isActive} />}
