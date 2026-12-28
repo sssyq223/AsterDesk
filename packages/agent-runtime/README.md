@@ -18,6 +18,9 @@ Desktop policies decide when to retry silent responses, progress reports
 and incomplete Goals. Use `beginRecovery` and its cleanup in `finally` to
 scope each instruction without flattening Pi's named prompt sections.
 
+History replacement and retries replay live sections via Pi's
+`getCurrentSystemMessage`. Only explicit prompt changes replace the baseline.
+
 Pi owns steering dispatch. The desktop tracks message identity for receipts,
 wait interruption and history retention. Only continue a settled run when
 Pi's queue preview contains an outstanding desktop steering message.

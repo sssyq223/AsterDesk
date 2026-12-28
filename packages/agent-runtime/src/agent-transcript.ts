@@ -16,7 +16,7 @@ function withSystem(messages: AgentMessage[], system: SystemMessage | undefined)
 }
 
 export function replaceHistory(state: AgentState, messages: AgentMessage[]): void {
-  state.messages = requestMessages({ messages, tools: state.tools }, state.systemPrompt);
+  state.messages = projectHistory(state, messages, state.tools);
 }
 
 export function replacePrompt(state: AgentState, prompt: string): void {
@@ -57,12 +57,24 @@ export function beginRecovery(state: AgentState, nudge: string): () => void {
 /** Pi stores executable tools separately from the declarations in its transcript.
  * Project before publishing either list, including when only the tool set changed. */
 export function replaceTools(state: AgentState, tools: AgentState["tools"], prompt?: string): void {
-  const current = prompt === undefined ? getCurrentSystemMessage(state.messages) : undefined;
+  const messages = prompt === undefined
+    ? projectHistory(state, state.messages, tools)
+    : requestMessages({ messages: state.messages, tools }, prompt);
+  install(state, tools, messages);
+}
+
+/** Replay sections from live Pi state only. Imported history cannot grant tools or instructions. */
+function projectHistory(
+  state: AgentState,
+  history: AgentMessage[],
+  tools: AgentState["tools"],
+): AgentMessage[] {
+  const current = getCurrentSystemMessage(state.messages);
   const declarations = tools.map(toToolDeclaration);
   const system = current
     ? { ...current, toolsAdded: declarations }
-    : createInitialSystemMessage(prompt, declarations);
-  install(state, tools, withSystem(state.messages, system));
+    : createInitialSystemMessage(undefined, declarations);
+  return withSystem(history, system);
 }
 
 /** Restore the provider projection and return a turn-local snapshot for Pi's loop. */
@@ -71,7 +83,7 @@ export function restoreAgentContext(
   history: AgentMessage[],
   tools: AgentState["tools"],
 ): AgentContext {
-  const messages = requestMessages({ messages: history, tools }, state.systemPrompt);
+  const messages = projectHistory(state, history, tools);
   install(state, tools, messages);
   return { messages: messages.slice(), tools: tools.slice() };
 }

@@ -19254,6 +19254,11 @@ instruction once. After recovery, verify the original project section is
 still addressable by name. Repeat with a section update and tool change
 during continuation, and confirm both survive cleanup.
 
+Retry a partial 429 response under a named project instruction. Check that
+the retry keeps the section and reuses the assistant bubble. Restore history
+with a conflicting system prompt and a revoked tool. Update the live section
+by name and verify only the new value appears and the tool remains absent.
+
 Switch Agent to Plan, then Goal and back to Agent. Compare Pi's effective
 tool declarations with executable tools after each switch. Confirm a captured
 revoked tool still fails. Activate a deferred extension, then restore history

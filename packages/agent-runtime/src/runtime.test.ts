@@ -5401,6 +5401,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
 
     agent.prompt = vi.fn(async () => {
       agent.state.messages = [
+        { role: "system", content: "base", sections: { project: "active" }, timestamp: 0 },
         { role: "user", content: "hello", timestamp: 1 },
         rateLimitedMessage,
       ];
@@ -5411,6 +5412,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     });
     agent.waitForIdle = vi.fn(async () => undefined);
     agent.continue = vi.fn(async () => {
+      expect(agent.state.messages[0].sections).toEqual({ project: "active" });
       expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system")).toHaveLength(1);
       await handleAgentEvent({ type: "agent_start" });
       await handleAgentEvent({ type: "turn_start" });

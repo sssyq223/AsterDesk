@@ -678,6 +678,11 @@ Remove the retried assistant response from model input only. Cleanup must
 preserve subsequent project instruction updates, tool changes and completed
 messages. A newer system prompt takes precedence over the previous baseline.
 
+Provider retries and history replacement replay named system sections from
+the live Pi transcript, including section updates and removals. Ignore system
+messages in the replacement history and rebuild declarations from currently
+executable tools. Explicit prompt replacement still supersedes prior sections.
+
 Mode changes, expert revocation and extension activation project the same
 active tool set into Pi's executable tools and system declarations. Tool-only
 updates preserve the effective Pi instructions and named sections. History

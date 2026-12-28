@@ -57,11 +57,30 @@ it("removes only the temporary recovery section across Pi updates", () => {
 it("cleans up a flattened recovery prompt but respects a newer prompt", () => {
   const { state } = new Agent({ streamFn: () => { throw new Error("offline"); }, initialState: { systemPrompt: "base" } });
   const restore = beginRecovery(state, "retry");
-  replaceHistory(state, [user]);
+  replacePrompt(state, state.systemPrompt);
   restore();
   expect(state.systemPrompt).toBe("base");
   const finish = beginRecovery(state, "retry");
   replacePrompt(state, "reloaded");
   finish();
   expect(state.systemPrompt).toBe("reloaded");
+});
+
+it("replays only live Pi sections across history replacement and restoration", () => {
+  const { state } = new Agent({ streamFn: () => { throw new Error("offline"); }, initialState: { systemPrompt: "base", tools: [tool] } });
+  state.messages = [...state.messages,
+    { role: "system", content: "", sections: { project: "old", task: "done" }, timestamp: 1 },
+    { role: "system", content: "hint", sections: { project: "current", task: null }, timestamp: 2 },
+  ];
+  const history: AgentMessage[] = [
+    { role: "system", content: "obsolete", sections: { project: "untrusted" }, toolsAdded: [toToolDeclaration(tool)], timestamp: 0 },
+    user,
+  ];
+  replaceHistory(state, history);
+  expect(state.messages[0]).toMatchObject({ sections: { project: "current" } });
+  const turn = restoreAgentContext(state, history, []);
+  expect(getCurrentTools(turn.messages)).toEqual([]);
+  expect(turn.messages).toEqual([expect.objectContaining({ sections: { project: "current" } }), user]);
+  state.messages = [...turn.messages, { role: "system", content: "", sections: { project: "updated" }, timestamp: 3 }];
+  expect(state.systemPrompt).toBe("base\n\nhint\n\nupdated");
 });
