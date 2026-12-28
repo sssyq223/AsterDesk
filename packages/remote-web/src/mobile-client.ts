@@ -1540,7 +1540,10 @@ function handleSessionEvent(envelope){
       const label=envelope.kind==='turn.completed'?'已完成':envelope.kind==='turn.failed'?'运行失败':'已停止';
       finishTimer(label,envelopeTime(envelope));
       if(envelope.kind==='turn.completed')requestPrediction(envelope.turnId);
-    }else scheduleTranscriptRender();
+    }else{
+      scheduleTranscriptRender();
+      if(envelope.kind==='turn.completed'&&!turnState.active)requestPrediction(envelope.turnId);
+    }
     return
   }
   if(envelope.kind==='item.started'&&event?.type==='compaction_start'){startCompaction(envelope,event);return}
@@ -1968,6 +1971,7 @@ async function loadSelectedSession(session,element,options={}){
     if(!isCurrent()){void rpc(socket,'events/unsubscribe',{subscriptionId:subscribed.subscriptionId}).catch(()=>{});return}
     currentSubscription=subscribed.subscriptionId;trackEventSubscription(socket,currentSubscription,'session',session.id);
     $('#composer').hidden=false;$('#main').classList.add('with-composer');applyDraft(loadDraft(session.id));renderComposerControls();renderQueue();renderInteractions();syncComposerInset();scrollToLatest()
+    if(!turnState.active)requestPrediction();
     globalThis.__asterdeskMobileDiagnostics?.record('composer-ready',{sessionId:session.id,turnId:activeTurnId,startedAt:turnState.startedAt,durationMs:Date.now()-loadStarted});
     if(snapshot.contextUsageDeferred)void refreshContextUsage(socket,session.id,isCurrent);
   }catch(error){if(isCurrent()||(sessionLoad?.selection===selection&&socket===ws&&currentSession===session.id)){
@@ -2069,6 +2073,7 @@ async function reconcileSelectedSession(force=false){
    currentSubscription=subscribed.subscriptionId;trackEventSubscription(socket,currentSubscription,'session',sessionId);
    if(previous&&previous!==currentSubscription){eventDelivery.subscriptions.delete(previous);void rpc(socket,'events/unsubscribe',{subscriptionId:previous}).catch(()=>{})}
    selectedSessionSync.lastEventAt=Date.now();
+   if(!turnState.active&&predictionBar.hidden)requestPrediction();
    if(snapshot.contextUsageDeferred)void refreshContextUsage(socket,sessionId,isCurrent);
   }catch(error){
    if(isCurrent()&&error instanceof Error&&error.message.includes('加载超时'))socket.close(1000,'状态同步超时');

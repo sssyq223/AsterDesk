@@ -40,6 +40,7 @@ export type OperationHandler = (context: OperationContext, params: Record<string
 const SessionGetParams = Type.Object({
   sessionId: Type.String({ minLength: 1 }),
   predictionTurnId: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+  includePrediction: Type.Optional(Type.Boolean()),
 });
 const SessionIdParams = Type.Object({ sessionId: Type.String({ minLength: 1 }) });
 const PromptEnhanceParams = Type.Object({
@@ -256,9 +257,19 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
     const summary = (await context.operations.sessions.list()).find((candidate) => candidate.id === input.sessionId);
     if (!summary) throw new RacpError("NOT_FOUND", `session ${input.sessionId} is unknown`);
     const { principal, operations } = context;
-    const prediction = input.predictionTurnId && principal.pairedDevice &&
+    let predictionTurnId = input.predictionTurnId;
+    if (predictionTurnId) {
+      try {
+        const turn = context.agentHost.getTurn(predictionTurnId);
+        if (turn.sessionId === input.sessionId && turn.historyTurnId) predictionTurnId = turn.historyTurnId;
+      } catch {
+        // Callers may supply a durable/history turn id not tracked in active AgentHost state.
+      }
+    }
+    const wantsPrediction = Boolean(predictionTurnId || input.includePrediction === true);
+    const prediction = wantsPrediction && principal.pairedDevice &&
       principal.roles.some(role => role === "controller" || role === "owner")
-      ? await operations.mobilePrediction?.(input.sessionId, input.predictionTurnId) : undefined;
+      ? await operations.mobilePrediction?.(input.sessionId, predictionTurnId) : undefined;
     return { session: context.agentHost.describeSession(summary), ...(prediction !== undefined ? { prediction } : {}) };
   });
   handlers.set("session/create", async (context, params) => {

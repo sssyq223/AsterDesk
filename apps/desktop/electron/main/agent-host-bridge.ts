@@ -50,7 +50,7 @@ type HostLike = {
 };
 
 export type AgentHostBridgeOptions = {
-  mobilePrediction?: (sessionId: string, turnId: string) => Promise<string | null | undefined>;
+  mobilePrediction?: (sessionId: string, turnId?: string) => Promise<string | null | undefined>;
   assistantController?: ReturnType<typeof import("./services/assistant-controller").createAssistantController>;
   invoke: IpcInvoke;
   channels: typeof IPC.invoke;

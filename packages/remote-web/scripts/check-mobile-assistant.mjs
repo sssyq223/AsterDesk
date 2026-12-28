@@ -44,6 +44,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
         return {};
       }
       if(method==='session/get'&&input.predictionTurnId)return {prediction:'Continue <test>'};
+      if(method==='session/get'&&input.includePrediction)return {session:input.sessionId==='w'?worker:primary,prediction:window.restoredPrediction??undefined};
       if(method==='session/get'||method==='session/attach')return {session:input.sessionId==='w'?worker:primary,snapshot:{items:[]}};
       if(method==='turn/start')return {turn:{id:'turn-qr',status:'running'}};
       if(method==='events/subscribe')return {subscriptionId:'test'};
@@ -369,6 +370,11 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
     assert.equal(await evaluate("$('#prompt').value"),action==='Escape'?'':'Continue <test>');
     assert.ok(await evaluate("$('#predictionBar').hidden"));
   }
+  await act("window.restoredPrediction='Restored on attach';$('#prompt').value='';requestPrediction()");
+  for(let i=0;i<80&&await evaluate("$('#predictionBar').hidden");i++)await settle();
+  assert.equal(await evaluate("$('#takePrediction').textContent"),'Restored on attach');
+  await act("window.restoredPrediction=undefined;$('#dropPrediction').click()");
+  assert.ok(await evaluate("$('#predictionBar').hidden"));
 
   // High-frequency personal assistant parity: recurring reminders & failed retry,
   // scheduled proposal confirm & task run_now / reschedule / candidate resume,

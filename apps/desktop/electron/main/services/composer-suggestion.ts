@@ -191,10 +191,11 @@ export function createComposerSuggestionRelay({
     regenerate: targets.regenerate,
     noteVisibleSession,
     predictionTarget,
-    async mobilePrediction(sessionId: string, turnId: string) {
+    async mobilePrediction(sessionId: string, turnId?: string) {
       const turn = latestTurns.get(sessionId);
-      const eligible = () => !!turn && latestTurns.get(sessionId) === turn &&
-        getActiveSession()?.sessionId === sessionId && !!predictionTarget(sessionId, turnId);
+      const targetTurnId = turnId ?? turn?.turnId;
+      const eligible = () => !!turn && !!targetTurnId && latestTurns.get(sessionId) === turn &&
+        getActiveSession()?.sessionId === sessionId && !!predictionTarget(sessionId, targetTurnId);
       if (!eligible() || !await canRestorePrediction?.() || !eligible()) return undefined;
       return turn?.prediction ?? null;
     },

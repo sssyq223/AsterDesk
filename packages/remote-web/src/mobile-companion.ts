@@ -34,25 +34,28 @@ const predictionBar=$('#predictionBar'),takePrediction=$('#takePrediction'),pred
 let predictionTimer, predictionEpoch=0, predictionValid=null;
 function clearPrediction(){
   predictionEpoch++;clearTimeout(predictionTimer);predictionValid=null;
-  predictionBar.hidden=true;takePrediction.textContent=''
+  const wasVisible=!predictionBar.hidden;
+  predictionBar.hidden=true;takePrediction.textContent='';
+  if(wasVisible&&typeof syncComposerInset==='function')syncComposerInset()
 }
 function requestPrediction(turnId){
   clearPrediction();
   const epoch=predictionEpoch,sessionId=currentSession,selection=sessionSelection,socket=ws;
   const valid=()=>epoch===predictionEpoch&&socket===ws&&sessionId===currentSession&&selection===sessionSelection&&
     !turnState.active&&!predictionInput.value&&!pendingAttachments.length;
-  if(!turnId||!socket||!sessionId||!valid())return;
-  const delays=[500,1000,2000,4000,8000];
+  if(!socket||!sessionId||!valid())return;
+  const params=turnId?{sessionId,predictionTurnId:turnId}:{sessionId,includePrediction:true};
+  const delays=turnId?[400,800,1500,2500,4000,6000,8000]:[0,800,1500,3000,5000];
   async function read(){
     if(!valid())return;
     let result;
-    try{result=await call('session/get',{sessionId,predictionTurnId:turnId})}
+    try{result=await call('session/get',params)}
     catch{if(valid())globalThis.__asterdeskMobileDiagnostics?.record('prediction-unavailable',{});return}
     if(!valid())return;
     if(result.prediction===null&&delays.length){predictionTimer=setTimeout(read,delays.shift());return}
     if(typeof result.prediction!=='string'||!result.prediction.trim()||result.prediction.length>2048)return;
     predictionValid=valid;takePrediction.textContent=result.prediction;predictionBar.hidden=false;
-    predictionTimer=setTimeout(clearPrediction,60000)
+    if(typeof syncComposerInset==='function')syncComposerInset()
   }
   predictionTimer=setTimeout(read,delays.shift())
 }
