@@ -4329,8 +4329,8 @@ export class DesktopAgentRuntime {
     for (const tool of this.expertTools) this.toolCatalog.delete(tool.name);
     this.expertTools.length = 0;
     if (!this.pluginSkills.length) this.toolCatalog.delete(SKILL_TOOL_NAME);
-    this.agent.state.systemPrompt = this.composeSystemPrompt();
     this.agent.state.tools = this.activeTools();
+    replacePrompt(this.agent.state, this.composeSystemPrompt());
   }
 
   private isPlanSafePluginTool(name: string): boolean {

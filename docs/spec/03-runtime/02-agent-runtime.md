@@ -2404,3 +2404,7 @@ an ordinary plugin tool. Recheck live authority after approval. Serialize
 calls within one turn; a late permission reply must never dispatch into or
 block a new turn. Normal completion flushes before settlement. Abort, worker
 loss, session disposal and runtime shutdown retire affected instances. See [session experts](../07-plugins/19-session-experts.md).
+
+On Stop, revoke expert grants and refresh executable tools before rebuilding
+the Pi system message. Neither the active transcript nor the next provider
+request may advertise a retired expert-only Task.

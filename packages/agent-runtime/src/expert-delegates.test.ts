@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createAssistantMessageEventStream, type AssistantMessage, type Context } from "@earendil-works/pi-ai";
+import { createAssistantMessageEventStream, getCurrentTools, type AssistantMessage, type Context, type ToolCall } from "@earendil-works/pi-ai";
 import type { AgentEventEnvelope, SubagentDefinition } from "@asterdesk/shared";
 import { DesktopAgentRuntime, type AgentRuntimeOptions } from "./runtime.js";
 import { usageToPi } from "./agent-messages.js";
@@ -39,10 +39,10 @@ function fixture(options: Partial<AgentRuntimeOptions> = {}) {
   runtimes.push(runtime);
   return { runtime, events, call };
 }
-function tool(id: string, name: string, args: Record<string, unknown>) {
+function tool(id: string, name: string, args: ToolCall["arguments"]) {
   return { type: "toolCall" as const, id, name, arguments: args };
 }
-function task(agent = local.name, extra: Record<string, unknown> = {}) {
+function task(agent = local.name, extra: ToolCall["arguments"] = {}) {
   return tool("launch", "Task", { agent, task: "Review this", ...extra });
 }
 function drive(runtime: DesktopAgentRuntime, steps: AssistantMessage["content"][]) {
@@ -142,7 +142,7 @@ describe("invocation-owned expert delegates", () => {
     const parent = drive(runtime, [[task("explorer")], [{ ...task(), id: "retry" }], [wait]]);
     const child = children();
     await runtime.prompt("Check", undefined, "turn");
-    expect(parent[0].tools?.find(t => t.name === "Task")?.description).not.toContain("Global description");
+    expect(getCurrentTools(parent[0].messages).find(t => t.name === "Task")?.description).not.toContain("Global description");
     expect(JSON.stringify(parent[1])).toContain("Unknown subagent");
     expect(child[0]?.tools.map(t => t.function.name).sort()).toEqual(["Grep", "Skill", "expert_inspect"]);
   });
@@ -188,12 +188,13 @@ describe("invocation-owned expert delegates", () => {
       await pending;
       await Promise.all([runtime.abort(), run]);
       expect(runtime.getStatus().runningSubagents).toBeUndefined();
+      expect(getCurrentTools(runtime["agent"].state.messages).map(t => t.name)).not.toContain("Task");
       const record = [...runtime["delegations"].values()][0];
       expect(record.status).toBe("stopped");
       expect(runtime["delegationChains"].lookup(record.delegationId)).toBeUndefined();
     } finally { release(); }
     await runtime.prompt("Continue", undefined, "turn-2");
-    expect(requests.at(-1)?.tools?.some(t => t.name === "Task")).toBe(false);
+    expect(getCurrentTools(requests[requests.length - 1].messages).some(t => t.name === "Task")).toBe(false);
     expect(child).toHaveLength(1);
     expect(JSON.stringify([requests, events, child])).not.toMatch(/retired output|opaque-child/);
   });

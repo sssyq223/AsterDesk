@@ -1,6 +1,6 @@
 import { subagentModelKey, subagentToolsLabel, type SubagentDefinition } from "@asterdesk/shared";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { PLAN_PARENT_DELEGATION_GUIDANCE } from "./plan-delegation.js";
 import { SUBAGENT_DELEGATION_POLICY, SUBAGENT_TOOL_NAME } from "./subagent.js";
 import type { ExpertDelegates } from "./expert-delegates.js";

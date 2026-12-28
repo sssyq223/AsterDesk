@@ -19305,3 +19305,6 @@ handshake and reject late client creation without reopening a stopped lease.
   roles/capabilities, grants omitted/empty, hidden global agents, blocked resume,
   same-name replacement, Stop, revocation and late replies. Retain ordinary
   subagent continuation/model-fallback coverage and legacy expert process tests.
+- Stop a local delegate during a private tool call. Resolve the current tools
+  from Pi messages immediately after Stop and on the next provider request.
+  Verify that Task is absent when no other delegate remains.
