@@ -683,6 +683,11 @@ own executable tools. Each rebuilt turn receives separate message and tool
 arrays. Tool objects retain their execution bindings. A fallback request
 must not advertise a tool revoked before the child context is rebuilt.
 
+Before overflow recovery, discard one trailing assistant response from the
+request even if Pi appended system updates. Replay the live instructions.
+A later user message or tool result prevents removing an earlier response.
+The existing single retry limit and compaction policy still apply.
+
 Manual continuation locates the conversation tail independently of Pi
 system updates. Remove trailing assistant frames from request history
 only, stopping at user input or a tool result. Accepted silent notices

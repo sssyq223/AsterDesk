@@ -19259,6 +19259,11 @@ tool while the primary request is in flight and fail that model. Confirm
 the secondary request omits the tool and completes. Check that prepared
 turns do not share the child registry array across fallback.
 
+Trigger overflow with a failed assistant response, then repeat with a
+trailing Pi section update. Verify the failed response is absent at the
+compaction boundary, live instructions survive and continuation runs once.
+Repeat with newer input and verify recovery does not rewind across it.
+
 Manually continue a failed reply followed by a Pi section update. Verify
 the request contains the original user message once and the live section
 survives. Append a system update after an accepted silent completion notice

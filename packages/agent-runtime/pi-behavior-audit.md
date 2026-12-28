@@ -26,3 +26,32 @@ Verify the same history through the Completions adapter after compaction.
 Cache replay, provider retry, native session projection and historical fixtures
 remain independent regression gates. This audit does not claim live provider
 equivalence, measure summary quality, or authorize a storage migration.
+
+## P3 review against Pi 1.10.0
+
+Scope: the desktop runtime and child runs, based on main `c6a13b898`.
+This review covers the P3.1–P3.7 changes through `3820c5a1c` and the
+P3.8 overflow boundary. It does not change the dependency versions.
+
+| Boundary | Upstream behavior used | Desktop responsibility retained |
+| --- | --- | --- |
+| Prompt and tools | Pi AI replays system updates, named section removals and tool declarations. | `agent-transcript.ts` derives instructions from live state and declarations from executable tools. Imported history cannot restore capabilities. |
+| Active input | Pi Agent owns dispatch, queue preview, continuation and idle settlement. | `runtime.ts` matches receipts, retains cancelled input, handles explicit yield and keeps one durable turn. |
+| Recovery | Pi renders ordered prompt sections and interprets the last message for continuation. | Temporary recovery instructions, Goal evidence, silent notices, manual retries and overflow cleanup are product policies. System updates must survive removal of a response. |
+| Child runs | The same Agent and transcript projection prepare each turn. | Each child owns a separate tool array, permission scope, fallback order and completed tool work. |
+| Provider errors | Pi emits assistant stop reasons and usage. | AsterDesk owns budgets, backoff, cancellation, partial output and the missing-receipt rule. Only explicit provider errors allow child fallback. |
+
+### Remaining differences and upgrade checks
+
+- Preserve patched tool activation and hosted search events until upstream
+  contracts cover both. Do not replace the desktop session owner with a
+  coding-agent session. Rust still owns persistence and rollback safety.
+- Keep DeepSeek reasoning reconstruction, signed replay, asynchronous
+  checkpoint scheduling, summary prompts and desktop token accounting.
+  These paths are outside the P3 migration.
+- On a Pi upgrade, repeat the live-section and steering tests, child
+  fallback over loopback, the overflow and manual continuation tests,
+  and the native downgrade preflight. Check both the wire request and
+  the durable result before retiring a desktop adapter.
+- The offline suites exercise fixtures and isolated Host data. They do not
+  establish live provider equivalence or rendered Electron behavior.

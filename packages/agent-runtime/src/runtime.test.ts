@@ -5010,7 +5010,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     await runtime.dispose();
   });
 
-  it("removes the failed overflow assistant before compacting and retries once", async () => {
+  it.each(["plain", "updates", "newer input"])("preserves the overflow boundary with %s and retries once", async variant => {
     const runtime = createRuntime();
     const agent = (runtime as any).agent;
     const user = { role: "user", content: "hello", timestamp: 1 };
@@ -5020,8 +5020,13 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
       stopReason: "error",
       timestamp: 2,
     };
+    const update = { role: "system", content: "", sections: { project: "updated" }, timestamp: 3 };
+    const later = { ...user, content: "new input", timestamp: 4 };
+    const expected = variant === "newer input" ? [user, failed, later] : [user];
     agent.prompt = vi.fn(async () => {
       agent.state.messages = [user, failed];
+      if (variant === "newer input") agent.state.messages.push(later);
+      if (variant !== "plain") agent.state.messages.push(update);
       (runtime as any).pendingOverflow = true;
       (runtime as any).suppressOverflowRunEnd = true;
     });
@@ -5029,7 +5034,8 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     agent.continue = vi.fn(async () => undefined);
     (runtime as any).automaticCompactionNeeded = vi.fn(() => false);
     (runtime as any).runCompaction = vi.fn(async () => {
-      expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system")).toEqual([user]);
+      expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system")).toEqual(expected);
+      if (variant !== "plain") expect(agent.state.messages[0].sections).toEqual(update.sections);
       return true;
     });
 

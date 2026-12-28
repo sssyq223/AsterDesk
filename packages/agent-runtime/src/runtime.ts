@@ -6842,9 +6842,9 @@ export class DesktopAgentRuntime {
         this.pendingOverflow = false;
         this.suppressOverflowRunEnd = false;
         this.overflowRecoveryAttempted = true;
-        const messages = [...this.agent.state.messages];
-        if (messages.at(-1)?.role === "assistant") messages.pop();
-        replaceHistory(this.agent.state, messages);
+        const messages = this.agent.state.messages;
+        const last = lastConversationIndex(messages);
+        replaceHistory(this.agent.state, messages[last]?.role === "assistant" ? messages.slice(0, last) : messages);
         const compacted = await this.runCompaction(
           "overflow",
           true,
