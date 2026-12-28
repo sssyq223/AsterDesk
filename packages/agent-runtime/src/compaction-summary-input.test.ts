@@ -87,6 +87,41 @@ describe("COMPACTION_SUMMARY_RETRY_POLICY", () => {
   });
 });
 
+describe("text summary thinking policy", () => {
+  it("sizes both history and split prefixes by visible evidence without changing replay", () => {
+    const visible = { type: "text", text: "visible evidence" } as const;
+    const reasoning = { type: "thinking", thinking: "reasoning".repeat(5000) } as const;
+    const mixed = assistant([reasoning, visible]);
+    const plain = assistant([visible]);
+    const original = structuredClone(mixed);
+    for (const split of [false, true]) {
+      const prepare = (message: AgentMessage) => split
+        ? input([user("q")], { isSplitTurn: true, turnPrefixMessages: [message] })
+        : input([message]);
+      expect(estimateSummaryPromptTokens(prepare(mixed))).toBe(estimateSummaryPromptTokens(prepare(plain)));
+    }
+    expect(serializeConversation(convertToLlm([assistant([reasoning])]))).toBe("");
+    const hidden = assistant([reasoning]);
+    const range = [hidden, mixed, hidden];
+    expect(planSummaryChunks(input(range), { summaryInputLimit: 12, reserveTokens: 0 })).toEqual([range]);
+    expect(estimateTokens(mixed)).toBeGreaterThan(estimateTokens(plain));
+    expect(mixed).toEqual(original);
+  });
+
+  it("keeps full tool arguments when only thinking exceeds the chunk budget", () => {
+    const call = { type: "toolCall", id: "t", name: "Read", arguments: { path: "proof.md" } } as const;
+    const mixed = assistant([{ type: "thinking", thinking: "x".repeat(80_000) }, call]);
+    const question = user("inspect");
+    const result = toolResult("evidence", "t");
+    const range = [question, mixed, result];
+    const chunks = planSummaryChunks(input(range), { summaryInputLimit: 1200, reserveTokens: 200 });
+    expect(chunks).toEqual([range]);
+    expect(serializeConversation(convertToLlm(range))).toBe(
+      serializeConversation(convertToLlm([question, assistant([call]), result]))
+    );
+  });
+});
+
 describe("estimateSummaryPromptTokens", () => {
   it("sizes the prompt pi serializes, not the raw messages", () => {
     // pi caps every tool result at 2 000 characters when it serializes the
@@ -152,7 +187,7 @@ describe("non-ASCII summary sizing", () => {
     expect(JSON.stringify(message)).toBe(original);
   });
 
-  it("carries full mixed-language tool arguments and thinking through planned chunks", () => {
+  it("keeps original mixed-language tool calls and thinking in memory across chunks", () => {
     const messages = Array.from({ length: 8 }, (_, index) => assistant([
       { type: "thinking", thinking: "確認した根拠".repeat(20) },
       { type: "toolCall", id: `write-${index}`, name: "Write", arguments: {

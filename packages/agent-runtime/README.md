@@ -10,6 +10,9 @@ leading system message. Runtime history and cached request lineage exclude
 that generated prefix. The provider request keeps it. The runtime owns the
 entry projection, compaction planning and summary rendering removed from
 the public agent-core API. Window selection retains the 0.85.1 heuristic.
+Text summaries and their budgets omit assistant thinking as in Pi 1.10.
+Signed provider prefixes and compatible DeepSeek replay remain independent.
+See the [Pi behavior audit](pi-behavior-audit.md).
 
 The local message, compaction and template modules adapt PI-Desktop
 agent-runtime at c727cbef3e075de65ab85aabdc3d0e6610fe43d4. The AsterDesk

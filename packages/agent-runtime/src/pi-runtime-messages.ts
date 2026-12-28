@@ -187,7 +187,7 @@ function truncateForSummary(text: string, maxChars: number): string {
   return `${text.slice(0, maxChars)}\n\n[... ${text.length - maxChars} more characters truncated]`;
 }
 
-/** Stable plain-text representation used for summary request sizing and input. */
+/** Pi 1.10 text summaries use visible evidence. Replay retains its original blocks. */
 export function serializeConversation(messages: Message[]): string {
   const parts: string[] = [];
   for (const message of messages) {
@@ -197,18 +197,15 @@ export function serializeConversation(messages: Message[]): string {
       continue;
     }
     if (message.role === "assistant") {
-      const thinking: string[] = [];
       const toolCalls: string[] = [];
       for (const block of message.content) {
-        if (block.type === "thinking") thinking.push(block.thinking);
-        else if (block.type === "toolCall") {
+        if (block.type === "toolCall") {
           const args = Object.entries(block.arguments)
             .map(([key, value]) => `${key}=${safeJsonStringify(value)}`)
             .join(", ");
           toolCalls.push(`${block.name}(${args})`);
         }
       }
-      if (thinking.length) parts.push(`[Assistant thinking]: ${thinking.join("\n")}`);
       if (message.content.some((block) => block.type === "text")) {
         parts.push(`[Assistant]: ${textFromContent(message.content)}`);
       }

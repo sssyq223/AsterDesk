@@ -7643,6 +7643,15 @@ Remote/native sessions and subframes must not trigger provider reads.
 
 #### E2E-084: Long tool loop compacts before the provider context limit
 
+- **Thinking compatibility**. Restore a checkpoint with signed thinking and
+  visible evidence. Capture an exact cached prefix, a direct text summary and
+  a cached-to-text fallback. Only the cached prefix carries the thinking block.
+  Repeat with a split turn and oversized thinking. The text budget and chunks
+  match the visible evidence, and tool calls and results survive. Reopen on a
+  strict DeepSeek relay fixture and verify nonempty reasoning fields. Switch
+  to a model without replay and verify no synthetic reasoning is injected.
+  Check the source transcript is unchanged.
+
 - **Preconditions**: Provider configured with known pi-ai context/output
   limits; a fixture can produce repeated tool turns and large capped tool
   results without finishing the agent run. Automatic protection is always on

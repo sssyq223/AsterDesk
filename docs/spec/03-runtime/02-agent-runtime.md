@@ -672,11 +672,15 @@ request. Each automatic summary attempt has a two-minute deadline and retries
 transient provider failures under a bounded pi-ai retry policy (two retries
 after the first attempt, 2s/4s backoff, cancelled by Stop); deterministic
 failures such as quota or auth return at once. The
-preflight guard sizes the prompt pi actually serializes — tool results already
-capped — rather than the raw messages, and when that prompt still exceeds the
-window it tries exactly one reduced input (tool results cut to a short prefix,
-thinking dropped, no message removed) before giving up on the summary (ADR
-0282). If normal compaction still fails during an automatic threshold or
+text summary preflight sizes serialized history and split-turn prefixes
+with capped tool results. Like Pi 1.10, the text projection excludes structured
+assistant thinking, including when a cached request falls back to text. It
+preserves visible text, tool calls, previous summary text and tool evidence.
+Oversized inputs may use bounded rolling summaries (ADR 0301). Chunk sizing
+excludes thinking from its raw cost floor while retaining the image and tool
+output safeguards. This projection never rewrites history, the signed cache
+prefix, live window estimates or retained reasoning for compatible Completions
+providers (ADR 0256). If normal compaction still fails during an automatic threshold or
 overflow recovery, the runtime persists a short recovery checkpoint with the
 previous summary (when available) and an aggressively bounded applicable tail.
 The complete transcript remains durable and visible, while the next model

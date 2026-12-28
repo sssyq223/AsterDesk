@@ -69,6 +69,25 @@ function prompt(context: Context) {
 }
 
 describe("personal assistant compaction", () => {
+  it.each(["text", "cached", "downgrade"])("isolates historical thinking on the %s path", async mode => {
+    const { input, complete, messages } = fixture(true, true);
+    const prior = messages[1];
+    if (prior?.role !== "assistant") throw Error("Missing historical assistant");
+    prior.content.unshift({ type: "thinking", thinking: "signed historical reasoning", thinkingSignature: "signature" });
+    const original = structuredClone(prior);
+    if (mode !== "text") attachCache(input);
+    if (mode === "downgrade") complete.mockResolvedValueOnce({ ...reply(), stopReason: "length" });
+    const result = await buildContextCheckpoint(input, new AbortController().signal, "active_turn");
+    if (!result.ok) throw Error(result.message);
+    const requests = complete.mock.calls
+      .filter(([, context]) => !context.systemPrompt?.includes("five-chapter"))
+      .map(([, context]) => prompt(context));
+    const expected = mode === "downgrade" ? [true, false] : [mode === "cached"];
+    expect(requests.map(text => text.includes("signed historical reasoning"))).toEqual(expected);
+    expect(requests.every(text => text.includes("x".repeat(100)))).toBe(true);
+    expect(prior).toEqual(original);
+  });
+
   it("carries authorized source evidence from profile context into the checkpoint without replaying it as a user quote", async () => {
     const f = fixture(true, true);
     if (!f.input.binding) throw Error("Missing fixture binding");
