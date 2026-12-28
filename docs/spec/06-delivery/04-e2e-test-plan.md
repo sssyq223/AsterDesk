@@ -12675,7 +12675,9 @@ This test plan spec is accepted when:
 - **Steps**: 1) Expand the activity group if needed and click the `explorer`
   topology node. 2) Click the selected `explorer` node again and confirm the
   right-side dock closes, then click it once more to reopen it. 3) Observe the
-  right-side dock while the delegate streams. 4) Scroll the task/process
+  right-side dock while the delegate streams. Start a main-agent file write
+  and verify the delegate keeps its own tool summary without the parent file
+  name or line counter. 4) Scroll the task/process
   conversation upward and then return to the latest output. 5) Switch sessions
   and return to the original session. 6) Let a delegate start and then fail,
   open its node, and read the foot of the dock; repeat with a delegate that

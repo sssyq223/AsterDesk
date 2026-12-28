@@ -2370,6 +2370,8 @@ seconds when non-zero) from one hour onward. Zero-value units are omitted, so
   transcript after completion. Historical groups remain
   collapsed; the latest active group opens automatically and returns to a
   collapsed state when it settles unless the user has interacted with it.
+- Only the main agent can display session-level write progress. Delegate
+  transcripts keep their own tool summaries, even in the same session.
 - Streaming writes already report `write_progress` before tool execution starts.
   When the last visible turn part is an active tool group (no newer assistant
   prose after it), the live summary replaces that group's header with
