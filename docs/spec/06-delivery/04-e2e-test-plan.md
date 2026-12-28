@@ -7643,6 +7643,13 @@ Remote/native sessions and subframes must not trigger provider reads.
 
 #### E2E-084: Long tool loop compacts before the provider context limit
 
+- **Pi projection and boundaries**. Run pi-runtime-alignment.test.ts against
+  the installed SDK. Verify truncation notices, excluded shell cost, an
+  oversized tool result following guidance, branch budget and metadata.
+  Replay an active checkpoint followed by new user input and verify the
+  continuation reminder precedes that input. Run the assistant checkpoint
+  and background lifecycle cases with the existing summary templates.
+
 - **Thinking compatibility**. Restore a checkpoint with signed thinking and
   visible evidence. Capture an exact cached prefix, a direct text summary and
   a cached-to-text fallback. Only the cached prefix carries the thinking block.

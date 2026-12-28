@@ -667,6 +667,19 @@ boundary falls, not what survives it. The active-user retention limit is 20,000
 tokens, capped at half the hard budget so retention alone cannot fill a small
 window and leave the summary no room. None of these values are configurable.
 
+The desktop uses Pi 1.10 message conversion and compaction token estimates
+for ordinary messages. Excluded shell output costs zero. Truncated commands
+retain the upstream notice even when the full output could not be saved.
+Active-turn reminders, tolerant history text extraction and system/tool cost
+accounting remain desktop-specific.
+
+During initial compaction planning, a large trailing result keeps its owning
+assistant call, including across desktop guidance. Nonempty branch summaries
+consume budget and form boundaries. Opaque metadata follows the next visible
+entry without changing which turn owns it. Inline desktop guidance remains
+part of the active goal. The subsequent recent-window reshaping, goal anchors,
+summary templates, cache policy and background scheduling are unchanged.
+
 The incoming user prompt participates in budgeting before the first provider
 request. Each automatic summary attempt has a two-minute deadline and retries
 transient provider failures under a bounded pi-ai retry policy (two retries

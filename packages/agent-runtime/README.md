@@ -7,9 +7,10 @@ host-core and cross the existing `host.proxy` / `tools.execute` boundary.
 
 The agent loop receives system instructions and tool declarations in a
 leading system message. Runtime history and cached request lineage exclude
-that generated prefix. The provider request keeps it. The runtime owns the
-entry projection, compaction planning and summary rendering removed from
-the public agent-core API. Window selection retains the 0.85.1 heuristic.
+that generated prefix. The provider request keeps it. The public pi-coding-agent
+API converts ordinary messages and estimates their retained-window cost.
+Desktop code supplies the active-turn reminder, system/tool estimate,
+checkpoint projection, tool pairing, selection policy and summary templates.
 Text summaries and their budgets omit assistant thinking as in Pi 1.10.
 Signed provider prefixes and compatible DeepSeek replay remain independent.
 See the [Pi behavior audit](pi-behavior-audit.md).

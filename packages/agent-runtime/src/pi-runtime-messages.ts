@@ -1,63 +1,18 @@
 // Adapted from PI-Desktop agent-runtime (pi-runtime-messages.ts), LGPL-3.0.
+import { convertToLlm as convertPiMessages } from "@earendil-works/pi-coding-agent";
 import type { Message } from "@earendil-works/pi-ai";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 
-export type CompactionSummaryMessage = {
-  role: "compactionSummary";
-  summary: string;
+export type CompactionSummaryMessage = Extract<AgentMessage, { role: "compactionSummary" }> & {
   resumeActiveTurn?: true;
-  tokensBefore: number;
-  timestamp: number;
 };
+export type BranchSummaryMessage = Extract<AgentMessage, { role: "branchSummary" }>;
+export type CustomMessage = Extract<AgentMessage, { role: "custom" }>;
 
-export type BranchSummaryMessage = {
-  role: "branchSummary";
-  summary: string;
-  fromId: string | null;
-  timestamp: number;
-};
-
-type BashExecutionMessage = {
-  role: "bashExecution";
-  command: string;
-  output: string;
-  exitCode?: number;
-  cancelled: boolean;
-  truncated: boolean;
-  fullOutputPath?: string;
-  timestamp: number;
-  excludeFromContext?: boolean;
-};
-
-declare module "@earendil-works/pi-agent-core" {
-  interface CustomAgentMessages {
-    custom: CustomMessage;
-    compactionSummary: CompactionSummaryMessage;
-    branchSummary: BranchSummaryMessage;
-    bashExecution: BashExecutionMessage;
-  }
-}
-
-export type CustomMessage = {
-  customType: string;
-  display: boolean;
-  details?: unknown;
-  role: "custom";
-  content: import("@earendil-works/pi-ai").UserMessage["content"];
-  timestamp: number;
-};
-
-export const COMPACTION_SUMMARY_PREFIX =
-  "The conversation history before this point was compacted into the following summary:\n\n<summary>\n";
 const ACTIVE_TURN_SUMMARY_PREFIX =
   "This harness-generated checkpoint is newer than the original request above. " +
   "That request defines the goal, not the current state. Continue from the first unchecked step below; " +
   "do not restart completed work. Follow any newer user message that comes after this checkpoint.\n\n<summary>\n";
-export const COMPACTION_SUMMARY_SUFFIX = "\n</summary>";
-export const BRANCH_SUMMARY_PREFIX =
-  "The following is a summary of a branch that this conversation came back from:\n\n<summary>\n";
-export const BRANCH_SUMMARY_SUFFIX = "</summary>";
-
 function normalizeTimestamp(timestamp: string | number): number {
   return typeof timestamp === "number" ? timestamp : new Date(timestamp).getTime();
 }
@@ -90,76 +45,19 @@ export function createBranchSummaryMessage(
   };
 }
 
-function bashExecutionToText(message: BashExecutionMessage): string {
-  let text = `Ran \`${message.command}\`\n`;
-  if (message.output) text += `\`\`\`\n${message.output}\n\`\`\``;
-  else text += "(no output)";
-  if (message.cancelled) text += "\n\n(command cancelled)";
-  else if (message.exitCode !== undefined && message.exitCode !== 0) {
-    text += `\n\nCommand exited with code ${message.exitCode}`;
-  }
-  if (message.truncated && message.fullOutputPath) {
-    text += `\n\n[Output truncated. Full output: ${message.fullOutputPath}]`;
-  }
-  return text;
-}
-
-/** Convert desktop-only transcript rows into provider messages. */
+/** Only active checkpoints override Pi's provider projection. */
 export function convertToLlm(messages: AgentMessage[]): Message[] {
-  const converted: Message[] = [];
-  for (const runtimeMessage of messages) {
-    switch (runtimeMessage.role) {
-      case "bashExecution":
-        if (runtimeMessage.excludeFromContext) continue;
-        converted.push({
-          role: "user",
-          content: [{ type: "text", text: bashExecutionToText(runtimeMessage) }],
-          timestamp: runtimeMessage.timestamp,
-        });
-        break;
-      case "custom":
-        converted.push({
-          role: "user",
-          content: typeof runtimeMessage.content === "string"
-            ? [{ type: "text", text: runtimeMessage.content }]
-            : runtimeMessage.content,
-          timestamp: runtimeMessage.timestamp,
-        });
-        break;
-      case "branchSummary":
-        converted.push({
-          role: "user",
-          content: [{
-            type: "text",
-            text: `${BRANCH_SUMMARY_PREFIX}${runtimeMessage.summary}${BRANCH_SUMMARY_SUFFIX}`,
-          }],
-          timestamp: runtimeMessage.timestamp,
-        });
-        break;
-      case "compactionSummary": {
-        const prefix = "resumeActiveTurn" in runtimeMessage && runtimeMessage.resumeActiveTurn
-          ? ACTIVE_TURN_SUMMARY_PREFIX : COMPACTION_SUMMARY_PREFIX;
-        converted.push({
-          role: "user",
-          content: [{
-            type: "text",
-            text: `${prefix}${runtimeMessage.summary}${COMPACTION_SUMMARY_SUFFIX}`,
-          }],
-          timestamp: runtimeMessage.timestamp,
-        });
-        break;
-      }
-      case "system":
-      case "user":
-      case "assistant":
-      case "toolResult":
-        converted.push(runtimeMessage);
-        break;
-      default:
-        break;
-    }
-  }
-  return converted;
+  const active = (message: AgentMessage): message is CompactionSummaryMessage & { resumeActiveTurn: true } =>
+    message.role === "compactionSummary" && "resumeActiveTurn" in message && message.resumeActiveTurn === true;
+  if (!messages.some(active)) return convertPiMessages(messages);
+  return convertPiMessages(messages.map((message): AgentMessage => {
+    if (!active(message)) return message;
+    return {
+      role: "user",
+      content: [{ type: "text", text: `${ACTIVE_TURN_SUMMARY_PREFIX}${message.summary}\n</summary>` }],
+      timestamp: message.timestamp,
+    };
+  }));
 }
 
 /** Match pi-ai's `contentText` projection while accepting hosted-search blocks. */
