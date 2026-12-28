@@ -219,8 +219,11 @@ fn unsupported_capabilities_fail_closed_and_atomic() -> Result<()> {
     };
     for (field, value) in [
         ("baseModes", json!({})),
-        ("roles", json!({})),
-        ("subagents", json!({})),
+        ("roles", json!({"unknown":{}})),
+        (
+            "subagents",
+            json!({"local":[{"name":"reader","description":"Read","prompt":"bad\0prompt"}]}),
+        ),
         ("checks", json!([])),
         ("futureCapability", Value::Null),
     ] {
