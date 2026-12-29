@@ -4918,7 +4918,7 @@
   border: 1px solid transparent; border-radius: var(--radius-md);
   background: var(--appearance-user-bg, var(--ds-user-message-bg));
   color: var(--appearance-user-fg, var(--ds-user-message-fg));
-  font: inherit; font-size: var(--text-base); line-height: 1.35;
+  font: inherit; font-size: var(--text-base); line-height: var(--leading-chat);
   text-align: start; cursor: pointer;
   transition: border-color .15s ease, box-shadow .15s ease;
 }
