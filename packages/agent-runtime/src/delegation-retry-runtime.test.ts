@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SubagentRun, type SubagentRunResult } from "./subagent.js";
 import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
 import type { AskToolRequest, AgentEventEnvelope, SubagentDefinition, UiMessage } from "@asterdesk/shared";
@@ -24,14 +23,6 @@ function receipt(messages: AgentMessage[]): string {
   throw new Error("No Task handle in parent context");
 }
 function setup() {
-  const diagnosticResults: unknown[] = [];
-  const realRun = SubagentRun.prototype.run;
-  vi.spyOn(SubagentRun.prototype, "run").mockImplementation(async function (this: SubagentRun): Promise<SubagentRunResult> {
-    const result = await realRun.call(this);
-    const diagnostic = { ...result, reportKind: "diagnostic" };
-    diagnosticResults.push(diagnostic);
-    return diagnostic;
-  });
   const events: AgentEventEnvelope[] = [];
   const questions: AskToolRequest[] = [];
   let onQuestion: (request: AskToolRequest) => void = () => {};
@@ -71,7 +62,7 @@ function setup() {
   ].map(choice => "data: " + JSON.stringify({ id: "child", model: "child", choices: [{ index: 0, ...choice }] }) + "\n\n").join("") + "data: [DONE]\n\n",
   { headers: { "content-type": "text/event-stream" } }));
   vi.stubGlobal("fetch", fetch);
-  return { runtime, internal, events, questions, fetch, host, diagnosticResults,
+  return { runtime, internal, events, questions, fetch, host,
     nextQuestion: () => new Promise<AskToolRequest>(resolve => { onQuestion = resolve; }),
     retryOnNextPrompt: () => { step = 6; },
   };
@@ -118,7 +109,9 @@ describe("repeated delegation failure user path with live settlement", () => {
       expect(request.questions[0].question).toContain("SUBAGENT_NO_REPORT");
       const first = [...s.internal.delegations.values()][0].delegationId;
       expect(s.internal.delegationChains.lookup(first)?.failureStreak?.count).toBe(3);
-      expect(s.diagnosticResults[0]).toHaveProperty("reportKind", "diagnostic");
+      expect(s.internal.delegations.get(first)?.result).toMatchObject({
+        status: "failed", reportKind: "diagnostic", error: { code: "SUBAGENT_NO_REPORT" },
+      });
       const task = s.internal.agent.state.tools.find(tool => tool.name === "Task")!;
       const duplicate = await task.execute("duplicate", { agent: "explorer", task: "Inspect", resume: first });
       expect(duplicate.details).not.toHaveProperty("delegationId");
