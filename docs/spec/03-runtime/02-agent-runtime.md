@@ -1181,8 +1181,11 @@ completed, failed and interrupted attempts. Task receipt updates carry private
 display marks only for that launch. They do not change the parent budget,
 trigger parent warnings or count as execution steps. Keep up to 128 recent
 marks per launch, including the latest checkpoint. Only that checkpoint carries
-the summary. Legacy receipts can show their latest saved generation. Loading
-a truncated receipt uses the existing display-only detail request.
+the summary. Legacy receipts can show their latest saved generation. The Host
+reserves space for recent complete compaction marks in a truncated Task
+preview, newest first within the existing byte limit. The child panel can
+place these rows immediately. The display-only detail request supplies the
+summary and any older marks that did not fit.
 
 **Delegate lifetime (D328, ADR 0308).** The runtime does not idle-timeout or
 duration-timeout a delegate. `idle-timeout` / `max-duration` frontmatter still
