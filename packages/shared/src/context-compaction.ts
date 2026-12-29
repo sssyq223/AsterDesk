@@ -83,7 +83,9 @@ export function compactionPresentation(details: unknown): Pick<ContextCompaction
 
 export function compactionProgressMark(progress: ContextCompactionProgress): ContextCompactionMark {
   return { id: progress.id, throughMessageId: progress.throughMessageId,
-    phase: progress.phase, attempt: progress.attempt, generation: 0, summaryTokens: 0, summarized: false };
+    phase: progress.phase, attempt: progress.attempt,
+    ...(progress.startedAt !== undefined ? { startedAt: progress.startedAt } : {}),
+    generation: 0, summaryTokens: 0, summarized: false };
 }
 
 /** Completed receipts win over delayed progress snapshots of the same row. */

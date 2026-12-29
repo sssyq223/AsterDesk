@@ -116,6 +116,14 @@ describe("estimateSummaryTokens", () => {
 
 describe("stable compaction presentation", () => {
   const progress = { version: 1 as const, id: "slot", throughMessageId: "first-tail", phase: "running" as const, attempt: 1 };
+  it("projects the current attempt timestamp and leaves legacy timestamps absent", () => {
+    const startedAt = "2026-12-29T16:00:00.000Z";
+    const mark = compactionProgressMark({ ...progress, startedAt });
+    expect(mark).toHaveProperty("startedAt", startedAt);
+    expect(transcriptCompactionMarks([], { ...progress, startedAt })).toEqual([mark]);
+    expect(compactionProgressMark(progress)).not.toHaveProperty("startedAt");
+    expect(contextCompactionMark(record())).not.toHaveProperty("startedAt");
+  });
   it("projects the original display anchor without changing model coverage", () => {
     const checkpoint = record({ throughMessageId: "new-tail", firstKeptMessageId: "kept", details: { presentation: progress } });
     const mark = contextCompactionMark(checkpoint);

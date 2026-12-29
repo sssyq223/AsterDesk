@@ -136,6 +136,8 @@ export type ContextCompactionMark = ContextCompactionStatus & {
   /** Missing on legacy/completed rows. Failed attempts keep the same identity. */
   phase?: ContextCompactionProgress["phase"];
   attempt?: number;
+  /** ISO timestamp of the current attempt; absent on legacy rows. */
+  startedAt?: string;
   /** The persisted summary, shown on demand from the transcript row. */
   summary?: string;
   /** Stable display anchor; actual coverage may differ after a failed attempt. */
@@ -159,6 +161,8 @@ export type ContextCompactionProgress = {
   throughMessageId: string;
   phase: "running" | "failed" | "interrupted";
   attempt: number;
+  /** ISO timestamp of the current attempt; absent on legacy progress. */
+  startedAt?: string;
 };
 
 export type ContextCompactionReason = "manual" | "threshold" | "overflow";
