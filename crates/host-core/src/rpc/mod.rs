@@ -9073,21 +9073,53 @@ mod tests {
     }
 
     #[cfg(windows)]
-    fn descendant_marker_bash_command(started: &Path, late: &Path) -> String {
+    fn descendant_marker_bash_command(started: &Path, armed: &Path, late: &Path) -> String {
         format!(
-            "$null = Start-Process -FilePath powershell.exe -ArgumentList @('-NoLogo','-NoProfile','-Command',\"Start-Sleep -Milliseconds 1000; [IO.File]::WriteAllText('{}', 'late')\") -WindowStyle Hidden; [IO.File]::WriteAllText('{}', 'started'); Start-Sleep -Seconds 30",
-            late.display(),
-            started.display()
+            "$null = Start-Process -FilePath powershell.exe -ArgumentList @('-NoLogo','-NoProfile','-Command',\"[IO.File]::WriteAllText('{}', '$PID ' + `$PID); while (-not [IO.File]::Exists('{}')) {{ Start-Sleep -Milliseconds 20 }}; Start-Sleep -Milliseconds 1000; [IO.File]::WriteAllText('{}', 'late'); Start-Sleep -Seconds 30\") -WindowStyle Hidden; Start-Sleep -Seconds 30",
+            started.display().to_string().replace('\'', "''"),
+            armed.display().to_string().replace('\'', "''"),
+            late.display().to_string().replace('\'', "''")
         )
     }
 
     #[cfg(not(windows))]
-    fn descendant_marker_bash_command(started: &Path, late: &Path) -> String {
+    fn descendant_marker_bash_command(started: &Path, armed: &Path, late: &Path) -> String {
         format!(
-            "(sleep 1; printf late > '{}') & printf started > '{}'; sleep 30",
-            late.display(),
-            started.display()
+            "sh -c 'printf \"%s %s\" \"$1\" \"$$\" > \"$2\"; while [ ! -f \"$3\" ]; do sleep 0.02; done; sleep 1; printf late > \"$4\"; sleep 30' sh $$ '{}' '{}' '{}' & wait",
+            started.display().to_string().replace('\'', "'\\''"),
+            armed.display().to_string().replace('\'', "'\\''"),
+            late.display().to_string().replace('\'', "'\\''")
         )
+    }
+
+    #[cfg(windows)]
+    fn bash_test_process_is_running(pid: u32) -> bool {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{
+            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+
+        // Query the actual processes, not the registry or a parent-written marker.
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle.is_null() {
+                return false;
+            }
+            let mut exit_code = 0;
+            let running = GetExitCodeProcess(handle, &mut exit_code) != 0 && exit_code == 259;
+            CloseHandle(handle);
+            running
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn bash_test_process_is_running(pid: u32) -> bool {
+        std::process::Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
     }
 
     #[cfg(windows)]
@@ -10736,7 +10768,9 @@ mod tests {
         .unwrap();
         let state = Arc::new(Mutex::new(app_state));
         let (tx, _rx) = mpsc::unbounded_channel();
-        let started_command = descendant_marker_bash_command(&started_marker, &late_marker);
+        let armed_marker = project.join("armed.txt");
+        let started_command =
+            descendant_marker_bash_command(&started_marker, &armed_marker, &late_marker);
         let session_id = session.id.clone();
         let pending_state = state.clone();
         let pending_task = tokio::spawn(async move {
@@ -10757,16 +10791,24 @@ mod tests {
             .await
         });
         wait_for_bash_registration(&state, &session.id, "abort-during-execution").await;
-        for _ in 0..100 {
-            if started_marker.exists() {
-                break;
+        // Registration precedes startup. Observe the descendant's handshake
+        // and both real processes before exercising cancellation.
+        let started_pids = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            loop {
+                if let Ok(marker) = std::fs::read_to_string(&started_marker) {
+                    let pids: Vec<u32> = marker
+                        .split_whitespace()
+                        .filter_map(|value| value.parse().ok())
+                        .collect();
+                    if pids.len() == 2 && pids.iter().all(|pid| bash_test_process_is_running(*pid))
+                    {
+                        break pids;
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-        assert!(
-            started_marker.exists(),
-            "the command should have started before abort"
-        );
+        })
+        .await;
 
         let aborted = handle_request(
             state.clone(),
@@ -10785,7 +10827,18 @@ mod tests {
             .unwrap()
             .unwrap()
             .unwrap();
+        // Release the probe after abort settles: an escaped descendant would
+        // now write the late marker, independently of startup latency.
+        std::fs::write(&armed_marker, "armed").unwrap();
+        let started_pids =
+            started_pids.expect("parent and descendant should be running before abort");
         assert_eq!(result["errorCode"], "TOOL_ABORTED");
+        for pid in started_pids {
+            assert!(
+                !bash_test_process_is_running(pid),
+                "process {pid} survived abort"
+            );
+        }
         tokio::time::sleep(std::time::Duration::from_millis(1_500)).await;
         assert!(
             !late_marker.exists(),
@@ -10827,7 +10880,9 @@ mod tests {
         let (tx, _rx) = mpsc::unbounded_channel();
         let timeout_started = project.join("timeout-started.txt");
         let timeout_late = project.join("timeout-late.txt");
-        let timeout_command = descendant_marker_bash_command(&timeout_started, &timeout_late);
+        let timeout_armed = project.join("timeout-armed.txt");
+        let timeout_command =
+            descendant_marker_bash_command(&timeout_started, &timeout_armed, &timeout_late);
         let timeout_result = handle_request(
             state.clone(),
             "tools.execute",
@@ -10845,6 +10900,7 @@ mod tests {
         )
         .await
         .unwrap();
+        std::fs::write(&timeout_armed, "armed").unwrap();
         assert_eq!(timeout_result["errorCode"], "TOOL_TIMEOUT");
         tokio::time::sleep(std::time::Duration::from_millis(1_500)).await;
         assert!(
