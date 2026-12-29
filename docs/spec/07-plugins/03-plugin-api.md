@@ -820,8 +820,11 @@ reason, valid confidence and known stop reason when available.
 Never log prompts, drafts, raw replies or provider error details for prediction.
 Restoring unchanged provider replay data must not invalidate prediction on a
 new turn. Changes to the captured history, including signatures, still block it.
-A completed milestone can lead to a grounded read-only follow-up within the
-user's constraints. Do not predict consent, or continue after an explicit stop.
+Predict the single most likely next user message that continues the visible
+work: favor the strongest grounded action or decision, and do not fall back to
+a generic question. Abstain for personal, emotional or quiz-like
+conversations. The draft is never sent automatically; do not predict consent
+or continue after an explicit stop.
 The sample returns a single-line suggestion or null to abstain. Empty strings
 also abstain. Optional numeric confidence in [0, 1] is diagnostic only. Low,
 missing or malformed scores never block otherwise valid text or cause a retry.
