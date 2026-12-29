@@ -561,7 +561,8 @@ async function dispatchApprovedPlan(rawExecution: unknown): Promise<void> {
       {
         ...launch.sidecarParams,
         sessionExpert: (sessionExpert?.execution || sessionExpert?.resources)
-          ? await expertProcesses.begin(runtimeState.host, execution.sessionId, turnId, sessionExpert, launch.sidecarParams.mode) : sessionExpert,
+          ? await expertProcesses.begin(runtimeState.host, execution.sessionId, turnId, sessionExpert,
+            launch.sidecarParams.mode, execution.kind === "goal") : sessionExpert,
         mode: "agent",
         turnId,
         execution,

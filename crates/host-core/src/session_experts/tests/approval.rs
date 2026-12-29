@@ -9,6 +9,9 @@ use tokio::sync::{mpsc, Mutex};
 #[path = "confirmations.rs"]
 mod confirmations;
 
+#[path = "surfaces.rs"]
+mod surfaces;
+
 const APPROVE: &str = "experts.approveTool";
 
 struct Fixture {

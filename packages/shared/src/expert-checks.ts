@@ -24,21 +24,44 @@ export type ExpertCheckAttemptSummary = {
   evidence?: string;
   timestamp: number;
 };
+export type ExpertCheckSurface = "delivery" | "planDraft" | "goalStage";
+export type ExpertCheckCandidate = {
+  assistantText: string;
+  candidateDigest: string;
+  planTitle?: string;
+  planMarkdown?: string;
+  planQuestion?: string;
+  stageSummary?: string;
+  stageArtifacts?: Record<string, string>;
+};
+
+/** Stable, surface-separated input to SHA-256. Delivery keeps its original wire format. */
+export function expertCheckDigestInput(
+  surface: ExpertCheckSurface,
+  candidate: Omit<ExpertCheckCandidate, "candidateDigest">,
+): string {
+  if (surface === "delivery") return `delivery\0${candidate.assistantText}\0\0\0\0`;
+  const artifacts = candidate.stageArtifacts === undefined ? null
+    : Object.entries(candidate.stageArtifacts).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  return JSON.stringify([surface, candidate.assistantText, candidate.planTitle ?? null,
+    candidate.planMarkdown ?? null, candidate.planQuestion ?? null,
+    candidate.stageSummary ?? null, artifacts]);
+}
 export type ExpertBeforeTurnFinishContext = {
   sessionId: string;
   turnId: string;
-  surface: "delivery";
+  surface: ExpertCheckSurface;
   checkId: string;
   revisionCount: number;
   history: ExpertCheckAttemptSummary[];
-  candidate: { assistantText: string; candidateDigest: string };
+  candidate: ExpertCheckCandidate;
   usage: { inputTokens: number; outputTokens: number; elapsedMs: number };
   confirmationReply?: ExpertConfirmationReply;
 };
 
 export type ExpertDeliveryCheck = {
   id: string;
-  appliesTo: ["delivery"];
+  appliesTo: ExpertCheckSurface[];
   required?: boolean;
   timeoutMs?: number;
 };

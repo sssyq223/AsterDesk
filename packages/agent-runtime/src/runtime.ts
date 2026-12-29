@@ -5994,6 +5994,28 @@ export class DesktopAgentRuntime {
     }
   }
 
+  /** Commit checks do not open private resources or change the host-owned mutation. */
+  private async reviewExpertProposal(
+    surface: "planDraft" | "goalStage",
+    candidate: Omit<import("@asterdesk/shared").ExpertCheckCandidate, "candidateDigest">,
+    identityCurrent: () => boolean,
+  ): Promise<Awaited<ReturnType<AgentTool["execute"]>> | undefined> {
+    const gate = this.expertGate;
+    if (!gate || !this.sessionExpert?.checks?.some(check => check.appliesTo.includes(surface))) return undefined;
+    const turn = this.turnId, epoch = this.turnEpoch, mode = this.mode, expert = this.sessionExpert;
+    const current = () => !this.disposed && !this.runCancelled && this.expertGate === gate &&
+      this.turnId === turn && this.turnEpoch === epoch && this.mode === mode && this.sessionExpert === expert && identityCurrent();
+    if (!turn) throw new Error("Expert proposal review requires an active turn");
+    const outcome = await gate.evaluateProposal(turn, surface, candidate, current);
+    if (current() && outcome.action === "accept") return undefined;
+    return {
+      content: [{ type: "text", text: outcome.action === "revise"
+        ? "Expert review requests a revised proposal. Revise it before submitting again."
+        : "Expert review did not authorize this proposal. No changes were committed." }],
+      details: { expertReview: outcome.action === "revise" ? "revise" : "blocked" },
+    };
+  }
+
   private buildGoalCompletionTool(): AgentTool {
     return {
       name: GOAL_COMPLETION_TOOL_NAME,
@@ -6084,6 +6106,11 @@ export class DesktopAgentRuntime {
             isError: true,
           };
         }
+        const executionId = this.approvedGoalExecutionId;
+        const review = await this.reviewExpertProposal("goalStage", {
+          assistantText: JSON.stringify({ executionId, summary, criteria: canonicalCriteria }), stageSummary: summary,
+        }, () => this.approvedGoalExecutionId === executionId);
+        if (review) return review;
         this.goalCompletionRequested = true;
         return {
           content: [{
@@ -6156,6 +6183,11 @@ export class DesktopAgentRuntime {
             isError: true,
           };
         }
+        const review = await this.reviewExpertProposal("planDraft", {
+          assistantText: JSON.stringify({ kind, title, markdown, question }),
+          planTitle: title, planMarkdown: markdown, planQuestion: question,
+        }, () => this.mode === kind);
+        if (review) return review;
         let result: {
           status?: string;
           proposal?: PlanProposal;
@@ -6491,7 +6523,7 @@ export class DesktopAgentRuntime {
   private emit(event: AgentEventEnvelope["event"], turnId?: string, ts = Date.now()) {
     // A streaming snapshot can become durable (including via steering). Publish
     // checked assistants atomically only after their terminal disposition.
-    if (this.expertGate && (event.type === "message_start" || event.type === "message_update" ||
+    if (this.expertGate?.checksDelivery && (event.type === "message_start" || event.type === "message_update" ||
         event.type === "message_end") && event.message.role === "assistant") {
       if (event.type !== "message_end") return;
       this.onEvent({ sessionId: this.sessionId, turnId: turnId ?? this.turnId, ts,
@@ -8525,7 +8557,7 @@ export class DesktopAgentRuntime {
               break;
             }
           }
-          if (gate) {
+          if (gate?.checksDelivery) {
             this.forwardAgentEventToExtensions({ type: "message_start", message: event.message });
             this.forwardAgentEventToExtensions(event);
           }
@@ -8894,6 +8926,15 @@ export class DesktopAgentRuntime {
     });
   }
 
+  private initializeExpertGate(): void {
+    if (this.sessionExpert?.checks?.length) {
+      this.expertGate = new ExpertFinishGate(this.sessionId, this.host, this.sessionExpert, () =>
+        !this.disposed && !this.runCancelled && !this.gracefulStopRequested &&
+        !this.turnHadError && !this.pendingSteering.size && !this.agent.hasQueuedMessages(),
+        () => this.mode === "agent" && !this.approvedGoalExecutionId);
+    }
+  }
+
   /** Track the entire run, including retry sleeps, tools and delegate waits. */
   private async trackRun(start: () => Promise<{ turnId: string }>, user = false): Promise<{ turnId: string }> {
     if (this.activeRun || this.delegationLifecycle.settlement) {
@@ -8906,11 +8947,7 @@ export class DesktopAgentRuntime {
     this.scheduler.begin(user);
     if (user) this.delegationRetry.newUserTurn();
     this.imageRetentionRun = { captureFirstUser: false };
-    if (this.mode === "agent" && this.sessionExpert?.checks?.length) {
-      this.expertGate = new ExpertFinishGate(this.sessionId, this.host, this.sessionExpert, () =>
-        this.mode === "agent" && !this.disposed && !this.runCancelled && !this.gracefulStopRequested &&
-        !this.turnHadError && !this.pendingSteering.size && !this.agent.hasQueuedMessages());
-    }
+    this.initializeExpertGate();
     const run = start();
     this.activeRun = run;
     try {
@@ -9038,6 +9075,8 @@ export class DesktopAgentRuntime {
       await this.restoreGoalProgress(this.approvedGoalExecutionId);
     }
     this.setMode("agent");
+    // Entering execution revokes the draft-mode gate together with private tools.
+    this.initializeExpertGate();
     // setMode is intentionally a no-op when the runtime was already in Agent
     // mode; the Goal completion tool still depends on this execution-scoped
     // flag, so refresh the catalog explicitly in that case.

@@ -43,6 +43,18 @@ fn main_role() -> String {
     "main".into()
 }
 
+fn require_agent_mode(st: &AppState, session: &str) -> Result<(), JsonRpcError> {
+    let mode = sessions::session_mode(&st.db, session).map_err(map_error)?;
+    if mode.as_deref() != Some("agent") {
+        return Err(rpc_err(
+            1003,
+            "Expert tools require Agent mode",
+            "PLUGIN_DISABLED_IN_PLAN",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) struct Approval {
     pub(super) role: String,
     binding: Binding,
@@ -63,6 +75,7 @@ pub(super) fn prepare_approval(
     {
         return Err(invalid());
     }
+    require_agent_mode(st, &req.session_id)?;
     let policy = session_experts::tool_policy(
         &st.db,
         &st.plugins,
@@ -125,14 +138,7 @@ impl Approval {
         if live != self.policy {
             return Err(rpc_err(1003, "Expert tool changed", "PERMISSION_DENIED"));
         }
-        let mode = sessions::session_mode(&st.db, &p.session_id).map_err(map_error)?;
-        if mode.as_deref() != Some("agent") {
-            return Err(rpc_err(
-                1003,
-                "Expert tools require Agent mode",
-                "PLUGIN_DISABLED_IN_PLAN",
-            ));
-        }
+        require_agent_mode(st, &p.session_id)?;
         audit::append(&st.db, "expert_tool_approved", Some(&p.session_id), json!({
             "role":self.role,"toolName":p.tool_name,"toolCallId":p.tool_call_id,"turnId":p.turn_id
         })).map_err(map_error)
@@ -265,7 +271,7 @@ pub(super) fn dispatch(st: &AppState, method: &str, params: Value) -> Result<Val
             return Ok(json!({"skill":skill}));
         }
         let expert =
-            session_experts::resources::authorized(&st.db, &st.plugins, id, &binding, turn)
+            session_experts::resources::authorized_checks(&st.db, &st.plugins, id, &binding, turn)
                 .map_err(map_error)?;
         return Ok(json!({"expert":expert}));
     }

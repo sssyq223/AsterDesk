@@ -225,11 +225,6 @@ fn unsupported_capabilities_fail_closed_and_atomic() -> Result<()> {
             json!({"local":[{"name":"reader","description":"Read","prompt":"bad\0prompt"}]}),
         ),
         ("checks", json!([])),
-        ("checks", json!([{"id":"x","appliesTo":["planDraft"]}])),
-        (
-            "checks",
-            json!([{"id":"x","appliesTo":["delivery","goalStage"]}]),
-        ),
         (
             "checks",
             json!([{"id":"x","appliesTo":["delivery","delivery"]}]),

@@ -77,10 +77,6 @@ async fn delivery_card_is_scoped_and_one_shot_even_in_auto_mode() -> Result<()> 
 
 #[tokio::test]
 async fn delivery_cards_require_valid_configuration_and_safe_user_input() -> Result<()> {
-    for mode in ["plan", "goal"] {
-        let (f, p) = fixture(mode)?;
-        assert!(f.call(CREATE, p).await.is_err());
-    }
     let (f, mut p) = fixture("agent")?;
     for (path, value) in [
         ("/binding/boundVersion", json!("v2")),

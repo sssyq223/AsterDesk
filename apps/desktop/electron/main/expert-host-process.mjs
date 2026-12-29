@@ -117,7 +117,7 @@ async function dispatch({ method, params }) {
   if (method === "check" && exact(params, "context")) {
     const context = params.context;
     const handler = expert.declared.get(context?.checkId);
-    if (!handler || context.surface !== "delivery" || context.sessionId !== expert.ctx.sessionId) {
+    if (!handler || !["delivery", "planDraft", "goalStage"].includes(context.surface) || context.sessionId !== expert.ctx.sessionId) {
       throw new Error("Invalid expert check");
     }
     return invoke(expert, async () => ({ ok: true, decision: copyJson(await handler(copyJson(context), expert.ctx)) }));

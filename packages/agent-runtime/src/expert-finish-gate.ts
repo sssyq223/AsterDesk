@@ -2,6 +2,9 @@
 import { createHash } from "node:crypto";
 import {
   parseExpertDecision,
+  expertCheckDigestInput,
+  type ExpertCheckSurface,
+  type ExpertCheckCandidate,
   type ExpertBeforeTurnFinishContext,
   type ExpertBeforeTurnFinishDecision,
   type ExpertCheckAttemptSummary,
@@ -64,7 +67,8 @@ export class ExpertFinishGate {
   private readonly started = Date.now();
   private readonly tokens = { inputTokens: 0, outputTokens: 0 };
   private attempt = 0;
-  private revisionCount = 0;
+  private readonly revisionCounts = new Map<ExpertCheckSurface, number>();
+  private readonly proposalFeedback: SystemMessage[] = [];
   private revision?: Revision;
   private checking?: AbortController;
   private confirming = false;
@@ -75,13 +79,17 @@ export class ExpertFinishGate {
     private readonly host: RuntimeHost,
     private readonly expert: SessionExpertPrompt,
     private readonly current: () => boolean,
+    private readonly deliveryEnabled: () => boolean = () => true,
   ) {}
+
+  get checksDelivery(): boolean { return this.deliveryEnabled(); }
 
   get confirmationPending(): boolean { return this.confirming; }
 
   invalidate(): void {
     this.checking?.abort();
     this.revision = undefined;
+    this.proposalFeedback.length = 0;
   }
 
   close(): void {
@@ -113,6 +121,7 @@ export class ExpertFinishGate {
 
   /** The runtime releases accepted assistant frames at message_end instead. */
   extensionEvent(event: AgentEvent): AgentEvent | undefined {
+    if (!this.checksDelivery) return event;
     switch (event.type) {
       case "message_start":
       case "message_update":
@@ -135,7 +144,8 @@ export class ExpertFinishGate {
    * after a checkpoint. Never rewrite the leading system prompt or a tool pair. */
   project(context: Context, checkpoint?: string): Context {
     const revision = this.revision;
-    if (!revision) return context;
+    if (!revision) return this.proposalFeedback.length
+      ? { ...context, messages: [...context.messages, ...this.proposalFeedback] } : context;
     const { draft, feedback, firstToolId } = revision;
     const messages = [...context.messages];
     const index = firstToolId ? messages.findIndex(message => message.role === "assistant" &&
@@ -169,7 +179,7 @@ export class ExpertFinishGate {
     try {
       const reply = await waitForRead(this.host.call<ExpertConfirmationReply>("experts.confirmations.request", {
         sessionId: this.sessionId, invocationId: this.expert.invocationId, turnId: context.turnId,
-        checkId, candidateDigest: context.candidate.candidateDigest, confirmation,
+        checkId, surface: context.surface, candidateDigest: context.candidate.candidateDigest, confirmation,
       }), signal);
       const action = confirmation.actions.find(entry => entry.id === reply?.actionId);
       if (!action || typeof reply.confirmationId !== "string" || !reply.confirmationId.trim() ||
@@ -183,21 +193,41 @@ export class ExpertFinishGate {
   }
 
   async evaluate(turnId: string, draft: AssistantMessage, assistantText: string, checkpoint?: string): Promise<Outcome> {
+    if (!this.checksDelivery) return { action: "accept" };
+    return this.evaluateCandidate(turnId, "delivery", { assistantText }, () => true, (checkId, decision) => {
+      this.revision = { draft, feedback: feedback(this.expert.binding, checkId, decision), checkpoint };
+    });
+  }
+
+  /** Proposal feedback lives only in the turn-owned provider projection. */
+  async evaluateProposal(turnId: string, surface: Exclude<ExpertCheckSurface, "delivery">,
+    candidate: Omit<ExpertCheckCandidate, "candidateDigest">, current: () => boolean): Promise<Outcome> {
+    if (this.checking) return blocked("An expert proposal review is already pending");
+    return this.evaluateCandidate(turnId, surface, candidate, current, (checkId, decision) => {
+      this.proposalFeedback.push(feedback(this.expert.binding, checkId, decision));
+      if (this.proposalFeedback.length > MAX_HISTORY) this.proposalFeedback.shift();
+    });
+  }
+
+  private async evaluateCandidate(turnId: string, surface: ExpertCheckSurface,
+    proposal: Omit<ExpertCheckCandidate, "candidateDigest">, current: () => boolean,
+    revise: (checkId: string, decision: Extract<ExpertBeforeTurnFinishDecision, { action: "revise" }>) => void,
+  ): Promise<Outcome> {
     const controller = new AbortController();
     this.checking = controller;
     const { signal } = controller;
-    // Preserve upstream's empty plan path, markdown, stage summary and artifacts slots.
-    const candidateDigest = createHash("sha256").update(`delivery\0${assistantText}\0\0\0\0`).digest("hex");
-    const candidate = { assistantText, candidateDigest };
+    const live = () => !this.stale(signal) && current();
+    const candidateDigest = createHash("sha256").update(expertCheckDigestInput(surface, proposal)).digest("hex");
+    const candidate = { ...proposal, candidateDigest };
     try {
-      if (this.stale(signal)) return { action: "aborted" };
+      if (!live()) return { action: "aborted" };
       if (!this.expert.invocationId?.trim()) return blocked("Missing expert invocation");
       for (const check of this.expert.checks ?? []) {
-        if (!check.appliesTo.includes("delivery") || this.accepted.get(check.id)?.has(candidateDigest)) continue;
-        const decision = await this.runCheck(turnId, check, candidate, signal);
-        if (this.stale(signal)) return { action: "aborted" };
+        if (!check.appliesTo.includes(surface) || this.accepted.get(check.id)?.has(candidateDigest)) continue;
+        const decision = await this.runCheck(turnId, check, candidate, signal, surface, live);
+        if (!live()) return { action: "aborted" };
         if (decision.action === "revise") {
-          this.revision = { draft, feedback: feedback(this.expert.binding, check.id, decision), checkpoint };
+          revise(check.id, decision);
           return { action: "revise" };
         }
         if (decision.action !== "accept") return decision;
@@ -205,26 +235,27 @@ export class ExpertFinishGate {
         verified.add(candidateDigest);
         this.accepted.set(check.id, verified);
       }
-      this.revision = undefined;
+      if (surface === "delivery") this.revision = undefined;
       return { action: "accept" };
     } catch {
       // Never propagate untrusted plugin diagnostics or a user's confirmation note.
-      return this.stale(signal) ? { action: "aborted" } : blocked("Expert confirmation failed");
+      return !live() ? { action: "aborted" } : blocked("Expert confirmation failed");
     } finally {
-      this.checking = undefined;
+      if (this.checking === controller) this.checking = undefined;
     }
   }
 
   private async runCheck(turnId: string, check: ExpertDeliveryCheck,
-    candidate: ExpertBeforeTurnFinishContext["candidate"], signal: AbortSignal): Promise<
+    candidate: ExpertBeforeTurnFinishContext["candidate"], signal: AbortSignal,
+    surface: ExpertCheckSurface, live: () => boolean): Promise<
       Blocked |
       Extract<ExpertBeforeTurnFinishDecision, { action: "accept" | "revise" }>> {
     let confirmationReply: ExpertConfirmationReply | undefined;
     for (let round = 0; round < MAX_CONFIRMATION_ROUNDS; round++) {
-      if (this.stale(signal)) throw new Error("Expert check superseded");
+      if (!live()) throw new Error("Expert check superseded");
       const context: ExpertBeforeTurnFinishContext = {
-        sessionId: this.sessionId, turnId, checkId: check.id, surface: "delivery", candidate,
-        revisionCount: this.revisionCount, history: [...this.history],
+        sessionId: this.sessionId, turnId, checkId: check.id, surface, candidate,
+        revisionCount: this.revisionCounts.get(surface) ?? 0, history: [...this.history],
         usage: { ...this.tokens, elapsedMs: Math.max(0, Date.now() - this.started) },
         ...(confirmationReply ? { confirmationReply } : {}),
       };
@@ -235,11 +266,11 @@ export class ExpertFinishGate {
         }), signal);
         decision = parseExpertDecision(raw);
       } catch {
-        if (this.stale(signal)) throw new Error("Expert check superseded");
+        if (!live()) throw new Error("Expert check superseded");
         if (check.required !== false) return blocked(`Expert check "${check.id}" failed`);
         decision = { action: "accept" };
       }
-      if (this.stale(signal)) throw new Error("Expert check superseded");
+      if (!live()) throw new Error("Expert check superseded");
       this.record(check.id, decision);
       switch (decision.action) {
         case "accept": return decision;
@@ -248,13 +279,16 @@ export class ExpertFinishGate {
           confirmationReply = await this.confirm(context, check.id, decision.confirmation, signal);
           break;
         case "revise": {
-          if (++this.revisionCount % REVISION_LOOP_GUARD === 0) {
+          const revisionCount = (this.revisionCounts.get(surface) ?? 0) + 1;
+          this.revisionCounts.set(surface, revisionCount);
+          if (revisionCount % REVISION_LOOP_GUARD === 0) {
             const reply = await this.confirm(context, "revision_loop_guard", {
-              title: `Suspected revision loop (${this.revisionCount} revisions)`,
-              summary: `Expert ${this.expert.binding.expertId} requested ${this.revisionCount} revisions. Continue revising?`,
+              title: `Suspected revision loop (${revisionCount} revisions)`,
+              summary: `Expert ${this.expert.binding.expertId} requested ${revisionCount} revisions. Continue revising?`,
               actions: [{ id: "continue", label: "Continue revising", variant: "primary" },
                 { id: "stop", label: "Stop revising", variant: "danger" }],
             }, signal);
+            if (!live()) throw new Error("Expert check superseded");
             if (reply.actionId !== "continue") return blocked("Stopped at revision loop guard", "EXPERT_CHECK_BLOCKED");
           }
           return decision;

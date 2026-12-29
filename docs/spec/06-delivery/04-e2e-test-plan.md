@@ -1132,6 +1132,28 @@ stale replies, deadlines and authority loss, and the Rust confirmation tests
 for restart, migration, atomic consumption and revocation. Check the Agent
 runtime suites for compaction, steering, optional failures and loop limits.
 
+For Plan/Goal commit checks, exercise the actual runtime tool entry points:
+`SubmitPlan` and `SubmitGoal` must not call `plans.submit` before acceptance;
+`CompleteGoal` must not request durable completion before acceptance. Revise
+once within the same turn, block once, and require confirmation once. Confirm
+that no-expert paths retain their original result and that accepted requests
+still pass artifact/hash, user approval, task slot and completion audit checks.
+Use a temporary profile and loopback model only; never a running user profile.
+Verify cancellation, turn replacement and binding revocation during a check
+prevent the pending mutation. Alter the proposal question or goal evidence and
+verify the old digest/confirmation cannot authorize the changed candidate.
+Plan/Goal checks-only leases must expose no private tools, Skills, MCP or roles;
+delegate and ordinary sessions must not acquire checks. Run the shared candidate
+identity tests, runtime commit-flow tests, Main child/check tests and Rust
+admission/resources/confirmation tests as the corresponding layered gates.
+Run `apps/desktop/test/expert-surface-flow.test.mjs` against the built test host
+and sidecar for the seven real cross-process scenarios. Approved Goal dispatch
+must switch to Agent, load admitted private resources and retain `goalStage`
+checks; ordinary Agent turns must reject that surface. While completion awaits
+confirmation, `memory.audit` must contain no `goal_completion_audit`; acceptance
+must persist exactly one audit with accepted evidence and no private revision
+content. Repeated confirmation resolution must fail without another audit.
+
 ## Executable expert isolation and recovery
 
 Build desktop and host-core. Set `ASTERDESK_TEST_ELECTRON` and
