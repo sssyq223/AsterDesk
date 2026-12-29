@@ -4,7 +4,7 @@ import { AssistantWorkLinks } from "../../../components/AssistantWorkLinks";
 import { AssistantWaitingBubble } from "./AssistantWaitingBubble";
 import { DecisionQuoteEntry } from "../../../components/DecisionQuoteEntry";
 import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
-import { assistantVisibleParts } from "./assistant-visible-parts";
+import { assistantVisibleParts, splitDecisionMessages } from "./assistant-visible-parts";
 import { shouldShowAssistantWaitingBubble } from "./assistant-bubbles";
 import { AssistantTimeMarker, WorkVisibilityContext } from "./AssistantTimeMarker";
 import {
@@ -559,11 +559,16 @@ export const AssistantTurn = memo(function AssistantTurn({
   // both live and settled turns. Reconnect status changes must never move the
   // same text between a hidden process body and the answer lane.
   const displayParts = withoutProgressTools(entry.parts);
+  // Regular sessions render tool rows inside the collapsible process; the
+  // personal-assistant lane already lifts terminal question rows itself.
+  const { processParts, decisions: processDecisions } = assistant
+    ? { processParts: displayParts, decisions: [] as UiMessage[] }
+    : splitDecisionMessages(displayParts);
   const taskProgressMessages = useMemo(() => entry.parts.flatMap(part =>
     part.kind === "activity" ? part.items.map(item => item.message) : [],
   ), [entry.parts]);
   const hasTaskProgressHistory = progressEnabled && terminalProgressHistory(taskProgressMessages, currentProgressTaskId).length > 0;
-  const { process: rawProcess, responses, trailingMessages } = projectTurnProcess({ ...entry, parts: displayParts });
+  const { process: rawProcess, responses, trailingMessages } = projectTurnProcess({ ...entry, parts: processParts });
   const process = projectThinkingVisibility(rawProcess, showThinking);
   const responseStarted = responses.some((part) =>
     Boolean(part.message.content.trim()),
@@ -680,6 +685,12 @@ export const AssistantTurn = memo(function AssistantTurn({
         {/* Change marker: live process rows and the runtime phase stay under
             one assistant turn so retry/output reconciliation cannot reparent
             the timing lane or shrink the transcript between snapshots. */}
+        {!assistant && processDecisions.map((message) => (
+          <Fragment key={`decision:${decisionSessionId ?? "hidden"}:${message.id}`}>
+            <AssistantTimeMarker messageId={message.id} />
+            <DecisionQuoteEntry sessionId={decisionSessionId} source={message} />
+          </Fragment>
+        ))}
         {assistant ? (
           <>
           <TaskProgressHistory parts={entry.parts} currentTaskId={currentProgressTaskId} />
@@ -805,7 +816,7 @@ export const AssistantTurn = memo(function AssistantTurn({
         ) : (
           <>
             <TaskProgressHistory parts={entry.parts} currentTaskId={currentProgressTaskId} />
-            {projectThinkingVisibility(displayParts, showThinking).map(renderPart)}
+            {projectThinkingVisibility(processParts, showThinking).map(renderPart)}
             {isActive && !tailWriteActivityPart ? (
               <PendingWriteActivityRow sessionId={decisionSessionId} />
             ) : null}

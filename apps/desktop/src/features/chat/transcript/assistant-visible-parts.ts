@@ -148,3 +148,36 @@ export function assistantVisibleParts(
   }
   return visible;
 }
+
+/**
+ * The regular chat transcript renders process rows in a collapsible disclosure.
+ * Lift terminal question rows out of that process so they stay visible as the
+ * user's own quote bubbles, while every other tool row keeps its position.
+ */
+export function splitDecisionMessages(parts: readonly AssistantTurnPart[]): {
+  processParts: AssistantTurnPart[];
+  decisions: UiMessage[];
+} {
+  const processParts: AssistantTurnPart[] = [];
+  const decisions: UiMessage[] = [];
+  const seenIds = new Set<string>();
+  const seenCalls = new Set<string>();
+  for (const part of parts) {
+    if (part.kind !== "activity") {
+      processParts.push(part);
+      continue;
+    }
+    const items = part.items.filter((item) => {
+      const message = item.message;
+      if (!isDecisionMessage(message)) return true;
+      if (!seenIds.has(message.id) && !(message.toolCallId && seenCalls.has(message.toolCallId))) {
+        decisions.push(message);
+      }
+      seenIds.add(message.id);
+      if (message.toolCallId) seenCalls.add(message.toolCallId);
+      return false;
+    });
+    if (items.length) processParts.push({ ...part, items });
+  }
+  return { processParts, decisions };
+}

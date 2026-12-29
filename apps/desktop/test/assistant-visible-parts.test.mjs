@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {register} from "node:module";
 import test from "node:test";
 register(new URL("./helpers/ts-import-hooks.mjs",import.meta.url));
-const {assistantVisibleParts,assistantToolFailure}=await import("../src/features/chat/transcript/assistant-visible-parts.ts");
+const {assistantVisibleParts,assistantToolFailure,splitDecisionMessages}=await import("../src/features/chat/transcript/assistant-visible-parts.ts");
 const reply=(id,content)=>({kind:"message",message:{id,role:"assistant",content}});
 const error=id=>({message:{id,role:"tool",toolStatus:"error",content:JSON.stringify({content:[{type:"text",text:"Cross-project read access is disabled"}],details:{}})}});
 test("tool errors are readable, deduplicated and stay before later replies",()=>{
@@ -88,4 +88,22 @@ test("real user steering survives busy and settled projection without exposing c
  const { entries: early } = buildTranscriptEntries([input, guidance, final]);
  const visible = early.flatMap(entry => entry.kind === "message" ? [entry.message] : assistantVisibleParts(entry.parts).filter(part => part.kind === "message").map(part => part.message));
  assert.deepEqual(visible.map(message => message.id), ["request", "guidance", "final"]);
+});
+
+test("regular chat lifts terminal question rows out of process rows as quote decisions", () => {
+ const ask = decision("ask", { toolResult: { details: { questions: [{ question: "Q?", options: ["A"] }], answers: [["A"]] } } });
+ const bash = { id: "bash", role: "tool", toolName: "Bash", toolStatus: "success" };
+ const activityPart = { kind: "activity", items: [{ message: bash }, { message: ask }] };
+ const replyPart = { kind: "message", message: { id: "reply", role: "assistant", content: "Done" } };
+ const { processParts, decisions } = splitDecisionMessages([activityPart, replyPart]);
+ assert.deepEqual(decisions.map(message => message.id), ["ask"]);
+ assert.deepEqual(processParts[0].items.map(item => item.message.id), ["bash"]);
+ assert.equal(processParts[1], replyPart);
+ const duplicate = splitDecisionMessages([activityPart, { kind: "activity", items: [{ message: { ...ask, id: "ask-copy" } }] }]);
+ assert.deepEqual(duplicate.decisions.map(message => message.id), ["ask"]);
+ assert.equal(duplicate.processParts.length, 1, "an activity part emptied by the lift disappears");
+ const running = { ...ask, id: "running", toolStatus: "running" };
+ const pending = splitDecisionMessages([{ kind: "activity", items: [{ message: running }] }]);
+ assert.deepEqual(pending.decisions, []);
+ assert.deepEqual(pending.processParts[0].items.map(item => item.message.id), ["running"]);
 });
