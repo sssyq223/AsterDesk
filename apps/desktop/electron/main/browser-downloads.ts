@@ -38,24 +38,6 @@ function normalized(raw: string): string | undefined {
   } catch { return undefined; }
 }
 
-async function linkTarget(wc: WebContents, backendNodeId: number) {
-  const resolved = await wc.debugger.sendCommand("DOM.resolveNode", { backendNodeId });
-  const objectId = resolved.object?.objectId;
-  if (!objectId) throw browserError("NOT_FOUND", "Download link is no longer available");
-  try {
-    const response = await wc.debugger.sendCommand("Runtime.callFunctionOn", {
-      objectId, returnByValue: true,
-      functionDeclaration: "function(){return this.closest('a[href]')?.href}",
-    });
-    const href = response.result?.value;
-    const target = typeof href === "string" && normalized(href);
-    if (!target) throw browserError("INVALID_ARGUMENT", "Select a direct HTTP(S) or web blob download link");
-    return target;
-  } finally {
-    if (!wc.isDestroyed() && wc.debugger.isAttached()) await wc.debugger.sendCommand("Runtime.releaseObject", { objectId });
-  }
-}
-
 /** Observe a single click without changing Electron's save prompt or claiming unrelated downloads. */
 class Transfer {
   readonly report: Report = { downloadId: randomUUID(), state: "pending" };
@@ -183,7 +165,9 @@ export class BrowserDownloads {
       return transfer.snapshot();
     }
     const node = cdp.requireUid(args.uid);
-    const target = await linkTarget(wc, node);
+    const href = await cdp.downloadHref(wc, args.uid);
+    const target = typeof href === "string" && normalized(href);
+    if (!target) throw browserError("INVALID_ARGUMENT", "Select a direct HTTP(S) or web blob download link");
     check();
     if (this.transfers.get(wc.id)?.active) throw browserError("BUSY", "A download is already pending on this tab");
     const transfer = new Transfer(owner, wc, target);

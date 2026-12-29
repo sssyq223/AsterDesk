@@ -823,6 +823,7 @@ export const zhCN = {
     compactionRowFailed: "上下文压缩失败",
     compactionRowInterrupted: "上下文压缩已中断",
     compactionRowAttempt: "第 {{count}} 次尝试",
+    compactionRowManual: "上下文手动压缩",
     compactionRow: "上下文自动压缩",
     compactionRowSummary: "摘要 ≈{{tokens}} tokens",
     compactionRowNoSummary: "未生成摘要",

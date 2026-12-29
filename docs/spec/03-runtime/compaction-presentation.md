@@ -56,8 +56,11 @@ if its idle status still carries an old turn ID after the completion event.
 An error-only assistant response still owns a turn process and its historical
 request duration. Its structured error card stays outside that process, with a
 distinct render identity. Manual admission and progress do not restart this
-clock; the manual indicator stays after the answer/error card. Completed terminal
-checkpoints join the next user-triggered assistant process even when a separate
+clock; the manual indicator stays after the answer/error card. Successful manual checkpoints store `details.manual: true`. Their receipt uses
+the completed coverage boundary even when a retry adopted an older slot, stays
+outside the process after the answer or error card, and retains its manual label
+on reload. Manual admission suppresses previous-turn file counts in the composer.
+Automatic and unmarked legacy terminal checkpoints join the next user-triggered assistant process even when a separate
 error card sits between the two turns. The previous failed duration remains
 visible after that continuation starts.
 The mobile process metric retains an empty terminal error as the reply boundary,
@@ -71,7 +74,7 @@ and error feedback. A delayed API response must not settle a newer turn.
 A new user-message boundary relinquishes the old admission before `agent_start`
 arrives. Superseding work interrupts only the old request's running row, so an
 outstanding API failure cannot pause the new turn or leave a live progress row.
-A completed mark (no `phase`) anchored to a user message immediately followed
+For automatic and legacy receipts, a completed mark (no `phase`) anchored to a user message immediately followed
 by an assistant turn is inserted at `parts[0]` of that turn. A completed mark
 anchored to the last message part or last activity item of a turn moves to
 `parts[0]` of the next assistant turn, crossing the intervening user message.

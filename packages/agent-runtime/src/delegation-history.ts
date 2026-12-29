@@ -460,6 +460,25 @@ function chainStatusFromDetail(
 export function rebuildChainsFromTranscript(
   transcript: readonly UiMessage[],
 ): DelegationChain[] {
+  return restoreDelegationHistory(transcript).chains;
+}
+
+// History is queryable but never owns a running child or an undelivered report.
+function historicalReceipt(call: RebuiltTaskCall, status: string) {
+  const interrupted = status === "interrupted";
+  return {
+    delegationId: call.delegationId,
+    agent: call.agentName,
+    status: interrupted ? "aborted" : status,
+    startedAt: call.createdAt,
+    ...(call.modelId ? { modelId: call.modelId } : {}),
+    report: interrupted
+      ? "Execution was interrupted before a terminal receipt was saved. This historical task is not running."
+      : "Historical task status only. No live report is available.",
+  };
+}
+
+export function restoreDelegationHistory(transcript: readonly UiMessage[]) {
   const calls: RebuiltTaskCall[] = [];
   const callIndexByToolCallId = new Map<string, number>();
   for (const row of transcript) {
@@ -572,7 +591,13 @@ export function rebuildChainsFromTranscript(
       lastActivityAt: latest?.createdAt ?? root.createdAt,
     });
   }
-  return chains;
+  const receipts = new Map<string, ReturnType<typeof historicalReceipt>>();
+  for (const call of calls) {
+    if (call.status && ["completed", "failed", "timed_out", "stopped", "aborted", "interrupted"].includes(call.status)) {
+      receipts.set(call.delegationId, historicalReceipt(call, call.status));
+    }
+  }
+  return { chains, receipts };
 }
 
 export function isChainWithinReadBudget(

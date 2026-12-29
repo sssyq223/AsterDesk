@@ -3,9 +3,8 @@ import { BrowserAutomationController, parseBrowserAutomation, browserError } fro
 import { currentAgentCursor, onAgentCursorChanged } from "./agent-accent";
 import { AGENT_CURSOR, AGENT_CURSOR_PATH } from "./agent-cursor";
 import { travelBrowserPointer } from "./browser-pointer-travel";
-
-/** Chrome DevTools Protocol revision attached to the work-panel guest. */
-export const BROWSER_CDP_PROTOCOL = "1.3";
+import { acquireBrowserCdp, type BrowserCdpLease } from "./browser-cdp-connection";
+export { BROWSER_CDP_PROTOCOL } from "./browser-cdp-connection";
 
 /**
  * Deny-by-default CDP methods the public `pi.browser.cdp` API may send.
@@ -40,6 +39,8 @@ export const BROWSER_CDP_ALLOWLIST = new Set([
   "Console.enable",
 ]);
 
+// A replacement controller may acquire this same guest while its predecessor retires.
+const viewportCleanups = new WeakMap<WebContents, Promise<void>>();
 const MAX_EVALUATE_CHARS = 64 * 1024;
 const MAX_CONSOLE_MESSAGES = 100;
 const SCREENSHOT_MAX_WIDTH = 1280;
@@ -205,14 +206,14 @@ export class BrowserCdp {
     guard?.();
     const navigation = this.navigation;
     const args = parseBrowserAutomation(input);
-    await this.attach(wc);
+    const lease = await this.connect(wc);
     return this.automationController.run(wc, args, {
       beforePress: () => {
         guard?.();
         if (navigation !== this.navigation) throw browserError("UNAVAILABLE", "Browser navigated during key sequence");
       },
-      attached: target => this.isAttached(target), capabilities: target => this.capabilities(target),
-      send: (target, method, params) => this.send(target, method, params),
+      attached: target => this.lease === lease && this.isAttached(target), command: lease.send, capabilities: target => this.capabilities(target),
+      send: (target, method, params) => this.dispatch(target, lease, method, params),
       hover: (target, uid) => this.hover(target, uid),
       mouse: (target, gesture, check) => this.mouse(target, gesture, () => {
         guard?.();
@@ -230,13 +231,13 @@ export class BrowserCdp {
     "@keyframes __asterdesk_ai_cursor_in{0%{transform:scale(.7);opacity:0}100%{transform:scale(1);opacity:1}}",
   ].join("");
 
-  private attachedId: number | null = null;
   private attachedGuest: WebContents | null = null;
-  private attachedDebugger: WebContents["debugger"] | null = null;
-  private onDetach?: () => void;
+  private lease?: BrowserCdpLease;
+  private pending?: { token: symbol; wc: WebContents; ready: Promise<BrowserCdpLease> };
   /** Re-installs the presence cursor after the guest commits a navigation. */
   private onGuestNavigate?: () => void;
 
+  private snapshotRequest = 0;
   private static snapshotSequence = 0;
   constructor(
     private readonly activityChanged?: (wc: WebContents, active: boolean) => void,
@@ -250,45 +251,39 @@ export class BrowserCdp {
   /** `role "name"` per uid from the last snapshot, used to narrate actions. */
   private labels = new Map<string, string>();
   private messages: BrowserConsoleMessage[] = [];
-  private onDebuggerMessage?: (
-    event: unknown,
-    method: string,
-    params: unknown,
-  ) => void;
 
   isAttached(wc: WebContents): boolean {
-    return this.attachedId === wc.id && !wc.isDestroyed() && wc.debugger.isAttached();
+    return this.attachedGuest === wc && Boolean(this.lease?.isCurrent());
   }
 
   async attach(wc: WebContents): Promise<void> {
-    if (wc.isDestroyed()) {
-      throw new Error("browser guest is not available");
+    await this.connect(wc);
+  }
+
+  private connect(wc: WebContents): Promise<BrowserCdpLease> {
+    if (this.pending?.wc === wc && (!this.lease || this.isAttached(wc))) return this.pending.ready;
+    const cleanup = this.detach() ?? viewportCleanups.get(wc);
+    const token = Symbol();
+    const ready = this.open(wc, cleanup, token).catch(error => {
+      if (this.pending?.token === token) {
+        this.detach();
+        this.setAgentActive(wc, false);
+      }
+      throw error;
+    });
+    this.pending = { wc, ready, token };
+    return ready;
+  }
+
+  private async open(wc: WebContents, cleanup: void | Promise<void>, token: symbol): Promise<BrowserCdpLease> {
+    while (cleanup) {
+      await cleanup;
+      cleanup = viewportCleanups.get(wc);
+      if (this.pending?.token !== token) throw browserError("UNAVAILABLE", "Browser attachment cancelled");
     }
-    if (this.isAttached(wc)) return;
-    const cleanup = this.detach();
-    if (cleanup) await cleanup;
     if (wc.isDestroyed()) throw browserError("UNAVAILABLE", "Browser target closed while attaching");
-    if (this.isAttached(wc)) return;
-    if (!wc.debugger.isAttached()) {
-      wc.debugger.attach(BROWSER_CDP_PROTOCOL);
-    }
-    this.attachedId = wc.id;
-    this.attachedGuest = wc;
-    this.attachedDebugger = wc.debugger;
-    this.onDetach = () => { if (this.attachedGuest === wc) this.detach(); };
-    wc.debugger.on("detach", this.onDetach);
-    wc.once("destroyed", this.onDetach);
-    // A retained debugger is idle infrastructure, not visible agent activity.
-    if (this.activeGuest === wc) void this.installPointer(wc);
-    this.onGuestNavigate = () => {
-      this.navigation++;
-      this.uids.clear();
-      this.labels.clear();
-      if (this.attachedGuest === wc && this.activeGuest === wc) void this.installPointer(wc);
-    };
-    wc.on("did-navigate", this.onGuestNavigate);
-    wc.on("did-navigate-in-page", this.onGuestNavigate);
-    this.onDebuggerMessage = (_event, method, params) => {
+    const lease = acquireBrowserCdp(wc, (method, params) => {
+      if (this.lease !== lease) return;
       if (method !== "Runtime.consoleAPICalled" && method !== "Console.messageAdded") {
         return;
       }
@@ -305,68 +300,67 @@ export class BrowserCdp {
           : consoleText(record.args);
       this.messages.push({ type, text, timestamp: Date.now() });
       if (this.messages.length > MAX_CONSOLE_MESSAGES) this.messages.shift();
+    }, () => {
+      if (this.lease === lease) this.detach();
+    });
+    this.attachedGuest = wc;
+    this.lease = lease;
+    if (this.activeGuest === wc) void this.installPointer(wc);
+    this.onGuestNavigate = () => {
+      if (this.lease !== lease) return;
+      this.navigation++;
+      this.uids.clear();
+      this.labels.clear();
+      if (this.attachedGuest === wc && this.activeGuest === wc) void this.installPointer(wc);
     };
-    wc.debugger.on("message", this.onDebuggerMessage);
-    try {
-      // Runtime commands work without subscribing to events. Only explicit CDP requests opt in.
-      await wc.debugger.sendCommand("Console.enable");
-      await wc.debugger.sendCommand("Page.enable");
-      await wc.debugger.sendCommand("DOM.enable");
-      await wc.debugger.sendCommand("Accessibility.enable");
-    } catch (error) {
-      if (this.attachedGuest === wc) this.detach();
-      throw error;
-    }
+    wc.on("did-navigate", this.onGuestNavigate);
+    wc.on("did-navigate-in-page", this.onGuestNavigate);
+    await lease.initializeAutomation();
+    if (this.lease !== lease) throw browserError("UNAVAILABLE", "Browser attachment cancelled");
+    return lease;
   }
 
-  detach(_wc?: WebContents): void | Promise<void> {
+  detach(target?: WebContents): void | Promise<void> {
     const wc = this.attachedGuest;
-    if (!wc) return this.detachCleanup;
-    // Electron's native debugger getter throws after WebContents destruction.
-    // Keep the live emitter so destruction can still release our listeners.
-    const debuggerSession = this.attachedDebugger;
-    this.attachedDebugger = null;
+    const lease = this.lease;
+    if (target && target !== (wc ?? this.pending?.wc)) return;
+    this.pending = undefined;
+    if (!wc || !lease) return this.detachCleanup;
     this.setAgentActive(wc, false);
     const clearViewport = this.automationController.hasViewport();
     this.automationController.reset();
     this.attachedGuest = null;
-    if (wc && this.onDetach) {
-      debuggerSession?.off("detach", this.onDetach);
-      wc.removeListener("destroyed", this.onDetach);
-    }
-    if (wc && this.onDebuggerMessage) debuggerSession?.off("message", this.onDebuggerMessage);
-    this.onDetach = undefined;
-    if (wc && this.onGuestNavigate) {
+    this.lease = undefined;
+    if (this.onGuestNavigate) {
       wc.removeListener("did-navigate", this.onGuestNavigate);
       wc.removeListener("did-navigate-in-page", this.onGuestNavigate);
     }
     this.onGuestNavigate = undefined;
-    // Drop the presence cursor with the connection: the page must stop looking
-    // agent-controlled the moment the debugger lets go.
-    if (wc && !wc.isDestroyed()) void this.removePointer(wc);
-    const target = wc && !wc.isDestroyed() ? wc : null;
-    if (target?.debugger.isAttached()) {
-      if (this.onDebuggerMessage) {
-        target.debugger.off("message", this.onDebuggerMessage);
-      }
-      const detach = () => { if (!target.isDestroyed() && target.debugger.isAttached()) target.debugger.detach(); };
-      if (clearViewport) {
-        const cleanup = this.automationController.clearViewport(target)
-          .catch(error => { if (!target.isDestroyed()) console.warn("[browser] viewport cleanup failed", String(error)); })
-          .finally(() => {
-            detach();
-            if (this.detachCleanup === cleanup) this.detachCleanup = undefined;
-          });
-        this.detachCleanup = cleanup;
-      } else { try { detach(); } catch { /* Already detached. */ } }
-    }
-    this.onDebuggerMessage = undefined;
-    this.attachedId = null;
     this.uids.clear();
     this.labels.clear();
     this.messages = [];
     this.focusEmulated = false;
-    return this.detachCleanup;
+    if (clearViewport && lease.isCurrent()) {
+      // Retire the automation lease immediately, keeping only cleanup alive.
+      const cleanupLease = acquireBrowserCdp(wc, () => {}, () => {});
+      lease.release();
+      const cleanup = this.automationController.clearViewport(cleanupLease.send)
+        .catch(error => { if (cleanupLease.isCurrent()) console.warn("[browser] viewport cleanup failed", String(error)); })
+        .finally(() => {
+          cleanupLease.release();
+          if (viewportCleanups.get(wc) === cleanup) viewportCleanups.delete(wc);
+          if (this.detachCleanup === cleanup) this.detachCleanup = undefined;
+        });
+      viewportCleanups.set(wc, cleanup);
+      this.detachCleanup = cleanup;
+      return cleanup;
+    }
+    lease.release();
+  }
+
+  private currentLease(wc: WebContents): BrowserCdpLease {
+    if (this.attachedGuest !== wc || !this.lease?.isCurrent()) throw browserError("UNAVAILABLE", "Browser debugger disconnected");
+    return this.lease;
   }
 
   private inputMode(wc: WebContents): "foreground" | "native-background" {
@@ -377,15 +371,25 @@ export class BrowserCdp {
     throw Object.assign(new Error("Browser input target is unavailable or unsupported; background webview may support synthetic mouse, click and fill, not raw hover or keyboard. Query capabilities; do not retry raw Input or bringToFront."), { code: "BROWSER_INPUT_FOCUS_FAILED" });
   }
 
+  private async inputCommand(lease: BrowserCdpLease, method: string, params: Record<string, unknown>) {
+    try {
+      return await lease.send(method, params);
+    } catch (cause) {
+      if (this.lease === lease && lease.isCurrent()) throw cause;
+      throw Object.assign(browserError("BROWSER_INPUT_FOCUS_FAILED", "Browser input target was disconnected"), { cause });
+    }
+  }
+
   private async prepareInput(wc: WebContents): Promise<"foreground" | "native-background"> {
+    const lease = this.currentLease(wc);
     const mode = this.inputMode(wc);
     if (mode === "native-background") {
       // Target-local protocol focus: never transfer OS/native focus from the user.
-      await wc.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+      await this.inputCommand(lease, "Emulation.setFocusEmulationEnabled", { enabled: true });
       this.focusEmulated = true;
     } else {
       if (this.focusEmulated) {
-        await wc.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false });
+        await this.inputCommand(lease, "Emulation.setFocusEmulationEnabled", { enabled: false });
         this.focusEmulated = false;
       }
       this.assertInputFocus(wc);
@@ -421,7 +425,12 @@ export class BrowserCdp {
         code: "PERMISSION_DENIED",
       });
     }
-    await this.attach(wc);
+    const lease = await this.connect(wc);
+    return this.dispatch(wc, lease, method, params, beforeDispatch);
+  }
+
+  private async dispatch(wc: WebContents, lease: BrowserCdpLease, method: string, params?: unknown, beforeDispatch?: () => void) {
+    if (this.lease !== lease) throw browserError("UNAVAILABLE", "Browser attachment changed");
     if (method.startsWith("Input.")) this.assertInputMode(wc, await this.prepareInput(wc));
     // Bringing a background page forward is not an input capability.
     if (method === "Page.bringToFront") {
@@ -431,17 +440,29 @@ export class BrowserCdp {
       this.assertInputFocus(wc);
     }
     beforeDispatch?.();
-    return wc.debugger.sendCommand(
+    return lease.send(
       method,
       (params && typeof params === "object" ? params : {}) as Record<string, unknown>,
     );
   }
 
   async snapshot(wc: WebContents): Promise<SnapshotResult> {
-    await this.attach(wc);
-    const raw = (await wc.debugger.sendCommand("Accessibility.getFullAXTree")) as {
+    const request = ++this.snapshotRequest;
+    const attachment = await this.connect(wc);
+    // Initial navigation may commit while enabling domains, before we read any AX data.
+    const navigation = this.navigation;
+    const check = () => {
+      if (!this.isAttached(wc) || attachment !== this.lease || navigation !== this.navigation || request !== this.snapshotRequest) {
+        throw browserError("UNAVAILABLE", "Browser snapshot was superseded or the document changed");
+      }
+    };
+    check();
+    const raw = (await attachment.send("Accessibility.getFullAXTree")) as {
       nodes?: AxNode[];
     };
+    check();
+    const capabilities = await this.capabilities(wc);
+    check();
     const flattened = flattenAxTree(Array.isArray(raw?.nodes) ? raw.nodes : [], `e${++BrowserCdp.snapshotSequence}_`);
     this.uids = flattened.uids;
     this.labels = flattened.labels;
@@ -450,7 +471,7 @@ export class BrowserCdp {
       url: wc.getURL(),
       title: wc.getTitle(),
       labels: flattened.labels,
-      capabilities: await this.capabilities(wc),
+      capabilities,
     };
   }
 
@@ -458,10 +479,10 @@ export class BrowserCdp {
     wc: WebContents,
     input: { fullPage?: boolean } = {},
   ): Promise<{ mimeType: string; data: string }> {
-    await this.attach(wc);
+    const lease = await this.connect(wc);
     let clip: { x: number; y: number; width: number; height: number; scale: number } | undefined;
     if (input.fullPage) {
-      const metrics = (await wc.debugger.sendCommand("Page.getLayoutMetrics")) as {
+      const metrics = (await lease.send("Page.getLayoutMetrics")) as {
         contentSize?: { width?: number; height?: number };
         cssContentSize?: { width?: number; height?: number };
       };
@@ -471,7 +492,7 @@ export class BrowserCdp {
       const scale = width > SCREENSHOT_MAX_WIDTH ? SCREENSHOT_MAX_WIDTH / width : 1;
       clip = { x: 0, y: 0, width, height, scale };
     }
-    const result = (await wc.debugger.sendCommand("Page.captureScreenshot", {
+    const result = (await lease.send("Page.captureScreenshot", {
       format: "jpeg",
       quality: 70,
       ...(clip ? { clip, captureBeyondViewport: true } : {}),
@@ -483,6 +504,7 @@ export class BrowserCdp {
   }
 
   private async backgroundDomClick(wc: WebContents, uid: string, backendNodeId: number, beforeDispatch?: () => void) {
+    const lease = this.currentLease(wc);
     const label = this.labels.get(uid) ?? "";
     const check = () => {
       if (!this.isAttached(wc) || !this.canBackgroundDomClick?.()) {
@@ -490,13 +512,13 @@ export class BrowserCdp {
       }
     };
     check();
-    const resolved = await wc.debugger.sendCommand("DOM.resolveNode", { backendNodeId }) as { object?: { objectId?: string } };
+    const resolved = await this.inputCommand(lease, "DOM.resolveNode", { backendNodeId }) as { object?: { objectId?: string } };
     const objectId = resolved.object?.objectId;
     try {
       check();
       if (!objectId) throw new Error("Background DOM click could not resolve the snapshot element");
       beforeDispatch?.();
-      const result = await wc.debugger.sendCommand("Runtime.callFunctionOn", {
+      const result = await this.inputCommand(lease, "Runtime.callFunctionOn", {
         objectId, returnByValue: true,
         functionDeclaration: `function () {
           if (!this.isConnected || typeof this.click !== "function") throw new Error("Unsupported background DOM click element");
@@ -519,7 +541,7 @@ export class BrowserCdp {
     } finally {
       // Release only this target's temporary reference, even after ownership loss.
       if (objectId && this.isAttached(wc)) {
-        try { await wc.debugger.sendCommand("Runtime.releaseObject", { objectId }); }
+        try { await lease.send("Runtime.releaseObject", { objectId }); }
         catch { /* Navigation may already have released this remote object. */ }
       }
     }
@@ -529,23 +551,37 @@ export class BrowserCdp {
     uid: string,
     beforeDispatch?: () => void,
   ): Promise<{ x: number; y: number; label: string }> {
-    await this.attach(wc);
+    const lease = await this.connect(wc);
+    const navigation = this.navigation;
     const backendNodeId = this.requireUid(uid);
-    if (this.canBackgroundDomClick?.()) return this.backgroundDomClick(wc, uid, backendNodeId, beforeDispatch);
+    const check = () => {
+      if (this.lease !== lease || !this.isAttached(wc) || this.navigation !== navigation) {
+        throw browserError("UNAVAILABLE", "Browser click document changed; take a new snapshot");
+      }
+    };
+    const beforePress = () => {
+      beforeDispatch?.();
+      check();
+    };
+    if (this.canBackgroundDomClick?.()) return this.backgroundDomClick(wc, uid, backendNodeId, beforePress);
     // Background native input uses target-local emulation, never foregrounding.
     await this.prepareInput(wc);
-    await wc.debugger.sendCommand("DOM.scrollIntoViewIfNeeded", { backendNodeId });
-    await this.assertActionable(wc, backendNodeId);
-    const model = (await wc.debugger.sendCommand("DOM.getBoxModel", { backendNodeId })) as {
+    check();
+    await lease.send("DOM.scrollIntoViewIfNeeded", { backendNodeId });
+    check();
+    await this.assertActionable(wc, backendNodeId, check);
+    check();
+    const model = (await lease.send("DOM.getBoxModel", { backendNodeId })) as {
       model?: { content?: number[] };
     };
+    check();
     const quad = model.model?.content;
     if (!Array.isArray(quad) || quad.length < 8) {
       throw Object.assign(new Error(`no box model for ${uid}`), { code: "NOT_FOUND" });
     }
     const x = (quad[0] + quad[2] + quad[4] + quad[6]) / 4;
     const y = (quad[1] + quad[3] + quad[5] + quad[7]) / 4;
-    await this.send(wc, "Input.dispatchMouseEvent", {
+    await this.dispatch(wc, lease, "Input.dispatchMouseEvent", {
       type: "mousePressed",
       x,
       y,
@@ -553,8 +589,9 @@ export class BrowserCdp {
       buttons: 1,
       clickCount: 1,
       pointerType: "mouse",
-    }, beforeDispatch);
-    await this.send(wc, "Input.dispatchMouseEvent", {
+    }, beforePress);
+    check();
+    await this.dispatch(wc, lease, "Input.dispatchMouseEvent", {
       type: "mouseReleased",
       x,
       y,
@@ -562,21 +599,25 @@ export class BrowserCdp {
       buttons: 0,
       clickCount: 1,
       pointerType: "mouse",
-    });
+    }, check);
+    check();
     // Leave a pointer at the exact CDP target. Native WebContentsView input has
     // no renderer cursor overlay of its own, so without this the user sees a
     // page react but never learns where the agent clicked.
     const label = this.labels.get(uid) ?? "";
     await this.movePointer(wc, x, y);
+    check();
     return { x: Math.round(x), y: Math.round(y), label };
   }
 
-  private async assertActionable(wc: WebContents, backendNodeId: number): Promise<void> {
-    const node = await wc.debugger.sendCommand("DOM.resolveNode", { backendNodeId }) as { object?: { objectId?: string } };
+  private async assertActionable(wc: WebContents, backendNodeId: number, check?: () => void): Promise<void> {
+    const lease = this.currentLease(wc);
+    const node = await lease.send("DOM.resolveNode", { backendNodeId }) as { object?: { objectId?: string } };
     const objectId = node.object?.objectId;
-    if (!objectId) throw browserError("NOT_FOUND", "Element no longer exists; take a new snapshot");
     try {
-      const result = await wc.debugger.sendCommand("Runtime.callFunctionOn", { objectId, returnByValue: true,
+      check?.();
+      if (!objectId) throw browserError("NOT_FOUND", "Element no longer exists; take a new snapshot");
+      const result = await lease.send("Runtime.callFunctionOn", { objectId, returnByValue: true,
         functionDeclaration: `function () {
           if (!this.isConnected || !this.getClientRects().length || getComputedStyle(this).visibility === 'hidden') throw new Error('Element is not visible');
           if (this.matches(':disabled') || this.closest('[inert], [aria-disabled="true"]')) throw new Error('Element is disabled or inert');
@@ -585,8 +626,9 @@ export class BrowserCdp {
           if (hit !== this && !this.contains(hit)) throw new Error('Element is covered by another element');
         }`,
       }) as { exceptionDetails?: { text?: string; exception?: { description?: string } } };
+      check?.();
       if (result.exceptionDetails) throw browserError("NOT_ACTIONABLE", result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? "Element is not actionable");
-    } finally { if (this.isAttached(wc)) await wc.debugger.sendCommand("Runtime.releaseObject", { objectId }); }
+    } finally { if (objectId && this.lease === lease && lease.isCurrent()) await lease.send("Runtime.releaseObject", { objectId }); }
   }
 
   private async mouse(
@@ -597,13 +639,13 @@ export class BrowserCdp {
     check();
     if (this.mouseBusy) throw browserError("UNAVAILABLE", "A mouse gesture is already active");
     this.mouseBusy = true;
-    const attachment = this.onGuestNavigate;
+    const lease = this.currentLease(wc);
     const navigation = this.navigation;
     let pressed = false;
     let mode: "foreground" | "native-background" | "synthetic-background" | undefined;
     let { x, y } = input;
     try {
-      const metrics = await wc.debugger.sendCommand("Page.getLayoutMetrics") as {
+      const metrics = await lease.send("Page.getLayoutMetrics") as {
         cssVisualViewport?: { clientWidth: number; clientHeight: number };
       };
       check();
@@ -645,7 +687,7 @@ export class BrowserCdp {
         if (current !== mode) throw browserError("BROWSER_INPUT_FOCUS_FAILED", "Browser mouse input mode changed");
         const edge = type === "mousePressed" || type === "mouseReleased";
         if (type === "mousePressed") pressed = true;
-        await wc.debugger.sendCommand("Input.dispatchMouseEvent", {
+        await lease.send("Input.dispatchMouseEvent", {
           type, x, y, buttons, button: edge || buttons ? "left" : "none", pointerType: "mouse",
           ...(edge ? { clickCount: 1 } : {}), ...extra,
         });
@@ -653,7 +695,7 @@ export class BrowserCdp {
       };
       const target = { x, y };
       // Read this document's marker rather than retaining coordinates across navigation.
-      const position = this.activeGuest === wc ? await wc.debugger.sendCommand("Runtime.evaluate", {
+      const position = this.activeGuest === wc ? await lease.send("Runtime.evaluate", {
         expression: `(() => {
           const cursor = document.getElementById("__asterdesk_ai_pointer");
           if (!cursor) return null;
@@ -696,11 +738,11 @@ export class BrowserCdp {
     } finally {
       try {
         // Release off the page on interruption, never reattach or target another document.
-        if (pressed && attachment === this.onGuestNavigate && navigation === this.navigation && this.isAttached(wc)) {
+        if (pressed && lease === this.lease && navigation === this.navigation && this.isAttached(wc)) {
           if (mode === "synthetic-background") {
             if (this.canBackgroundDomGesture?.()) await this.syntheticMouseEvent(wc, "mouseReleased", -1, -1, 0);
           } else {
-            await wc.debugger.sendCommand("Input.dispatchMouseEvent", {
+            await lease.send("Input.dispatchMouseEvent", {
               type: "mouseReleased", x: -1, y: -1, button: "left", buttons: 0, clickCount: 0, pointerType: "mouse",
             });
           }
@@ -723,6 +765,7 @@ export class BrowserCdp {
     buttons: number,
     extra: Record<string, number> = {},
   ): Promise<void> {
+    const lease = this.currentLease(wc);
     const payload = JSON.stringify({
       type, x, y, buttons,
       deltaX: extra.deltaX ?? 0, deltaY: extra.deltaY ?? 0, click: extra.click === 1,
@@ -791,7 +834,7 @@ export class BrowserCdp {
       }
       return true;
     })()`;
-    const result = await wc.debugger.sendCommand("Runtime.evaluate", { expression, returnByValue: true }) as {
+    const result = await lease.send("Runtime.evaluate", { expression, returnByValue: true }) as {
       exceptionDetails?: { text?: string; exception?: { description?: string } };
     };
     if (result?.exceptionDetails) {
@@ -800,15 +843,16 @@ export class BrowserCdp {
   }
 
   private async hover(wc: WebContents, uid: string): Promise<unknown> {
+    const lease = this.currentLease(wc);
     const backendNodeId = this.requireUid(uid);
     await this.prepareInput(wc);
-    await wc.debugger.sendCommand("DOM.scrollIntoViewIfNeeded", { backendNodeId });
+    await lease.send("DOM.scrollIntoViewIfNeeded", { backendNodeId });
     await this.assertActionable(wc, backendNodeId);
-    const result = await wc.debugger.sendCommand("DOM.getBoxModel", { backendNodeId }) as { model?: { content?: number[] } };
+    const result = await lease.send("DOM.getBoxModel", { backendNodeId }) as { model?: { content?: number[] } };
     const q = result.model?.content;
     if (!q || q.length < 8) throw browserError("NOT_FOUND", "Element has no pointer target");
     const x = (q[0] + q[2] + q[4] + q[6]) / 4, y = (q[1] + q[3] + q[5] + q[7]) / 4;
-    await this.send(wc, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none", buttons: 0, pointerType: "mouse" });
+    await this.dispatch(wc, lease, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none", buttons: 0, pointerType: "mouse" });
     return { x, y, label: this.labels.get(uid) ?? "", dispatched: true };
   }
 
@@ -867,7 +911,7 @@ export class BrowserCdp {
   private async installPointer(wc: WebContents): Promise<void> {
     if (wc.isDestroyed() || this.activeGuest !== wc) return;
     try {
-      await wc.debugger.sendCommand("Runtime.evaluate", {
+      await this.currentLease(wc).send("Runtime.evaluate", {
         expression: `(() => { ${this.pointerBootstrap()} ensurePointer(); })()`,
         returnByValue: true,
       });
@@ -879,7 +923,7 @@ export class BrowserCdp {
   /** Drops the cursor once the debugger lets go of the guest. */
   private async removePointer(wc: WebContents): Promise<void> {
     try {
-      await wc.debugger.sendCommand("Runtime.evaluate", {
+      await this.currentLease(wc).send("Runtime.evaluate", {
         expression: `(() => {
           delete window[Symbol.for("asterdesk.browser.syntheticPointer")];
           document.getElementById("__asterdesk_ai_pointer")?.remove();
@@ -929,7 +973,7 @@ export class BrowserCdp {
       ripple.addEventListener("animationend", () => ripple.remove(), { once: true });
     })()`;
     try {
-      await wc.debugger.sendCommand("Runtime.evaluate", {
+      await this.currentLease(wc).send("Runtime.evaluate", {
         expression,
         returnByValue: true,
       });
@@ -945,9 +989,9 @@ export class BrowserCdp {
     text: string,
   ): Promise<{ label: string }> {
     const label = this.labels.get(uid) ?? "";
+    const lease = await this.connect(wc);
     const backendNodeId = this.requireUid(uid);
-    await this.attach(wc);
-    const resolved = (await wc.debugger.sendCommand("DOM.resolveNode", { backendNodeId })) as {
+    const resolved = (await lease.send("DOM.resolveNode", { backendNodeId })) as {
       object?: { objectId?: string };
     };
     const objectId = resolved.object?.objectId;
@@ -955,7 +999,7 @@ export class BrowserCdp {
       throw Object.assign(new Error(`could not resolve ${uid}`), { code: "NOT_FOUND" });
     }
     try {
-      const result = await wc.debugger.sendCommand("Runtime.callFunctionOn", {
+      const result = await lease.send("Runtime.callFunctionOn", {
         objectId,
         functionDeclaration: `function (value) {
           if (!this.isConnected || this.matches(':disabled') || this.readOnly || this.closest('[inert], [aria-disabled="true"]')) throw new Error('Element is not editable');
@@ -977,13 +1021,31 @@ export class BrowserCdp {
         arguments: [{ value: text }],
       }) as { exceptionDetails?: { text?: string; exception?: { description?: string } } };
       if (result.exceptionDetails) throw browserError("NOT_EDITABLE", result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? "Fill failed");
-    } finally { if (this.isAttached(wc)) await wc.debugger.sendCommand("Runtime.releaseObject", { objectId }); }
+    } finally { if (this.lease === lease && lease.isCurrent()) await lease.send("Runtime.releaseObject", { objectId }); }
     return { label };
   }
 
+  async downloadHref(wc: WebContents, uid: string): Promise<unknown> {
+    const lease = this.currentLease(wc);
+    const backendNodeId = this.requireUid(uid);
+    const resolved = await lease.send("DOM.resolveNode", { backendNodeId }) as { object?: { objectId?: string } };
+    const objectId = resolved.object?.objectId;
+    if (!objectId) throw browserError("NOT_FOUND", "Download link is no longer available");
+    try {
+      this.requireUid(uid);
+      const response = await lease.send("Runtime.callFunctionOn", {
+        objectId, returnByValue: true,
+        functionDeclaration: "function(){return this.closest('a[href]')?.href}",
+      }) as { result?: { value?: unknown } };
+      return response.result?.value;
+    } finally {
+      if (lease.isCurrent()) await lease.send("Runtime.releaseObject", { objectId });
+    }
+  }
+
   async evaluate(wc: WebContents, expression: string): Promise<unknown> {
-    await this.attach(wc);
-    const result = (await wc.debugger.sendCommand("Runtime.evaluate", {
+    const lease = await this.connect(wc);
+    const result = (await lease.send("Runtime.evaluate", {
       expression,
       returnByValue: true,
       awaitPromise: true,

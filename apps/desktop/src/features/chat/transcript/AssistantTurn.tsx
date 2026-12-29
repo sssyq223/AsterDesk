@@ -2,9 +2,10 @@ import { VoiceMessageBubble } from "./VoiceMessageBubble";
 import { formatChatTimestamp } from "../../../lib/chat-timestamps";
 import { AssistantWorkLinks } from "../../../components/AssistantWorkLinks";
 import { AssistantWaitingBubble } from "./AssistantWaitingBubble";
-import { DecisionHistory } from "../../../components/DecisionHistory";
+import { isDecisionMessage } from "../../../lib/decision-record";
+import { DecisionQuoteEntry } from "../../../components/DecisionQuoteEntry";
 import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
-import { assistantVisibleParts } from "./assistant-visible-parts";
+import { assistantVisibleParts, splitDecisionMessages } from "./assistant-visible-parts";
 import { shouldShowAssistantWaitingBubble } from "./assistant-bubbles";
 import { AssistantTimeMarker, WorkVisibilityContext } from "./AssistantTimeMarker";
 import {
@@ -559,11 +560,14 @@ export const AssistantTurn = memo(function AssistantTurn({
   // both live and settled turns. Reconnect status changes must never move the
   // same text between a hidden process body and the answer lane.
   const displayParts = withoutProgressTools(entry.parts);
+  // Regular sessions render tool rows inside the collapsible process; the
+  // personal-assistant lane already lifts terminal question rows itself.
+  const processParts = assistant ? displayParts : splitDecisionMessages(displayParts);
   const taskProgressMessages = useMemo(() => entry.parts.flatMap(part =>
     part.kind === "activity" ? part.items.map(item => item.message) : [],
   ), [entry.parts]);
   const hasTaskProgressHistory = progressEnabled && terminalProgressHistory(taskProgressMessages, currentProgressTaskId).length > 0;
-  const { process: rawProcess, responses, trailingMessages } = projectTurnProcess({ ...entry, parts: displayParts });
+  const { process: rawProcess, responses, trailingMessages } = projectTurnProcess({ ...entry, parts: processParts });
   const process = projectThinkingVisibility(rawProcess, showThinking);
   const responseStarted = responses.some((part) =>
     Boolean(part.message.content.trim()),
@@ -622,6 +626,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   const tailWriteActivityPart =
     isActive &&
     tailProcessPart?.kind === "activity" &&
+    !tailProcessPart.items.some(item => isDecisionMessage(item.message)) &&
     hasRenderableActivity(tailProcessPart.items) &&
     !tailProcessPart.items.some(isDelegationActivityItem) &&
     !(showThinking && tailProcessPart.items.every((item) => item.kind === "thinking"))
@@ -631,6 +636,11 @@ export const AssistantTurn = memo(function AssistantTurn({
   const renderPart = (part: AssistantTurnPart) =>
     part.kind === "compaction" ? (
       <CompactionRow key={part.mark.id} mark={part.mark} />
+    ) : part.kind === "activity" && part.items.length === 1 && isDecisionMessage(part.items[0].message) ? (
+      <Fragment key={`decision:${decisionSessionId ?? "hidden"}:${part.items[0].message.id}`}>
+        <AssistantTimeMarker messageId={part.items[0].message.id} />
+        <DecisionQuoteEntry sessionId={decisionSessionId} source={part.items[0].message} />
+      </Fragment>
     ) : part.kind === "activity" &&
       !hasRenderableActivity(part.items)
       ? null
@@ -703,7 +713,7 @@ export const AssistantTurn = memo(function AssistantTurn({
                   ) : part.kind === "decision" ? (
                     <Fragment key={`decision:${decisionSessionId ?? "hidden"}:${part.message.id}`}>
                       <AssistantTimeMarker messageId={part.message.id} />
-                      <DecisionHistory sessionId={decisionSessionId} source={part.message} />
+                      <DecisionQuoteEntry sessionId={decisionSessionId} source={part.message} />
                     </Fragment>
                   ) : part.kind === "voice" ? (
                     <Fragment key={`voice:${part.message.id}`}><AssistantTimeMarker messageId={part.message.id} /><VoiceMessageBubble messageId={part.message.id} sessionId={decisionSessionId} voice={part.voice} /></Fragment>
@@ -805,7 +815,7 @@ export const AssistantTurn = memo(function AssistantTurn({
         ) : (
           <>
             <TaskProgressHistory parts={entry.parts} currentTaskId={currentProgressTaskId} />
-            {projectThinkingVisibility(displayParts, showThinking).map(renderPart)}
+            {projectThinkingVisibility(processParts, showThinking).map(renderPart)}
             {isActive && !tailWriteActivityPart ? (
               <PendingWriteActivityRow sessionId={decisionSessionId} />
             ) : null}
@@ -848,6 +858,7 @@ export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
   const label = mark.phase === "running" ? t("chat.compactionRowRunning")
     : mark.phase === "failed" ? t("chat.compactionRowFailed")
     : mark.phase === "interrupted" ? t("chat.compactionRowInterrupted")
+    : mark.manual ? t("chat.compactionRowManual")
     : t("chat.compactionRow", { times: mark.generation });
   const detail = mark.phase ? t("chat.compactionRowAttempt", { count: mark.attempt ?? 1 }) : mark.fallback
     ? t("chat.compactionRowSummaryFailed")

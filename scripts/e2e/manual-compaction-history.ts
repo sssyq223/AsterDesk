@@ -71,7 +71,7 @@ export async function checkManualCompactionHistory({ width, host, seed, begin, e
       !process.querySelector("[data-compaction-id]"), "manual start must not insert a progress row inside history");
     emit({ type: "compaction_end", reason: "manual", ok: true, willRetry: false,
       mark: contextCompactionMark({ id: `history-checkpoint-${open}`, summary: "Summary", createdAt: new Date().toISOString(),
-        throughMessageId: "history-answer", tokensBefore: 1000, details: { presentation: progress } }) });
+        throughMessageId: "history-answer", tokensBefore: 1000, details: { manual: true, presentation: progress } }) });
     operation.response.resolve({ accepted: true });
     await operation.operation;
     await painted();

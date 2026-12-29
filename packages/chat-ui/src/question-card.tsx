@@ -89,7 +89,7 @@ type QuestionCardStateProps = Omit<QuestionCardProps, "onSubmit" | "onError"> &
     history?: Pick<DecisionReceiptProps, "answers" | "status">;
     initiallyOpen?: boolean;
   };
-function decisionLabel(status: DecisionReceiptProps["status"], t: Translate) {
+export function decisionLabel(status: DecisionReceiptProps["status"], t: Translate) {
   switch (status) {
     case "answered": return t("askTool.decisionAnswered", { defaultValue: "Answered" });
     case "unanswered": return t("askTool.decisionUnanswered", { defaultValue: "Unanswered" });
