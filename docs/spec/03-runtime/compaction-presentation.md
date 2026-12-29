@@ -3,8 +3,11 @@
 This contract supplements `01-ipc-protocol.md` and governs the display position,
 not the checkpoint boundary used to construct model context.
 
-`ContextCompactionProgress` is `{ version: 1, id, throughMessageId, phase, attempt }`.
+`ContextCompactionProgress` is `{ version: 1, id, throughMessageId, phase, attempt, startedAt? }`.
 The phase is `running`, `failed` or `interrupted`; attempt is a positive integer.
+`startedAt` is the current attempt's ISO start timestamp, renewed on every retry
+and preserved by host persistence and progress-to-mark projection. It is optional
+for compatibility with older progress records; no database migration is needed.
 The first start captures the current durable tail. Failure, interruption and later
 retries retain both ID and anchor, even after more messages arrive. A successful
 checkpoint ends this cycle; the next compaction creates a new slot.
@@ -36,6 +39,12 @@ inside once the checkpoint completes.
 While the turn is running, these rows remain visible with its duration disclosure
 collapsed, alongside streamed text, tools and decisions; settled turns fold their
 internal rows with that disclosure.
+Running automatic rows show elapsed time using the same localized duration format
+as manual compaction and refresh once per second. The clock uses `startedAt`, not
+mount time, so returning to a session continues the actual attempt duration. A
+retry resets elapsed time without moving or duplicating the row. Failure,
+interruption, completion and unmount dispose the refresh timer. Missing or invalid
+start timestamps retain the untimed running label; future starts clamp to zero.
 
 Manual `/compact` remains a foreground awaited operation, including reuse of any
 prepared background summary. Admission immediately clears its submitted draft
