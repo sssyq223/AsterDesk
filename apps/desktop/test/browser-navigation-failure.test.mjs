@@ -424,3 +424,49 @@ for (const order of ["download-first", "abort-first"]) {
     assert.equal(session.listenerCount("will-download"), 0);
   });
 }
+
+for (const order of ["abort-first", "download-first"]) {
+  test("initialization replays attachment confirmation: " + order, async t => {
+    let resolveTree;
+    const { tab, leases } = await trackedPane(t, method => method === "Page.getFrameTree"
+      ? new Promise(resolve => { resolveTree = resolve; }) : {});
+    const a = await tab("a");
+    const message = leases[0].message;
+    message("Page.frameStartedNavigating", { frameId: "root", loaderId: "file" });
+    message("Network.requestWillBeSent", { frameId: "root", loaderId: "file", type: "Document", requestId: "file", request: { url: "https://fixture.test/file" } });
+    const abort = () => message("Network.loadingFailed", { requestId: "file", errorText: "net::ERR_ABORTED" });
+    if (order === "abort-first") abort();
+    a.guest.session.emit("will-download", {}, { getURLChain: () => ["https://fixture.test/file"] }, a.guest);
+    if (order === "download-first") abort();
+    resolveTree({ frameTree: { frame: { id: "root" } } });
+    await new Promise(setImmediate);
+    assert.equal(a.available(), true, "confirmed download retains the healthy document");
+  });
+}
+
+test("late same-URL download cannot retire a live successor", async t => {
+  const { tab } = await trackedPane(t);
+  const a = await tab("a");
+  for (const id of ["old", "new"]) {
+    a.start(id);
+    a.emit("Network.requestWillBeSent", { frameId: "root", loaderId: id, type: "Document", requestId: id, request: { url: "https://fixture.test/file" } });
+    if (id === "old") a.emit("Network.loadingFailed", { requestId: id, errorText: "net::ERR_ABORTED" });
+  }
+  a.guest.session.emit("will-download", {}, { getURLChain: () => ["https://fixture.test/file"] }, a.guest);
+  assert.equal(a.available(), false);
+  a.commit("new"); a.load("new");
+  assert.equal(a.available(), true, "successor still owns its commit/load transition");
+});
+
+for (const order of ["abort-first", "download-first"]) {
+  test("healthy attachment waits for abort before restoring readiness: " + order, async t => {
+    const { tab } = await trackedPane(t); const a = await tab("a");
+    a.start("file");
+    a.emit("Network.requestWillBeSent", { frameId: "root", loaderId: "file", type: "Document", requestId: "file", request: { url: "https://fixture.test/file" } });
+    const abort = () => a.emit("Network.loadingFailed", { requestId: "file", errorText: "net::ERR_ABORTED" });
+    if (order === "abort-first") abort();
+    a.guest.session.emit("will-download", {}, { getURLChain: () => ["https://fixture.test/file"] }, a.guest);
+    if (order === "download-first") { assert.equal(a.available(), false); abort(); }
+    assert.equal(a.available(), true);
+  });
+}

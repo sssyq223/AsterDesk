@@ -616,6 +616,11 @@ is unavailable and the previous UID is stale. Release automation, manually reloa
 the same guest and verify availability and a fresh snapshot without an AI cursor.
 Exercise stale loader events, interrupted connections and tab isolation separately
 with the browser navigation and connection regression tests.
+Also exercise attachment abort/confirmation in both orders, including a delayed
+initial frame-tree response. Verify that a late same-URL confirmation cannot
+retire a live successor, that its commit/load still completes, and that a prior
+failure is retained. Use real local attachments with explicit event barriers for
+initialization and delayed-confirmation timing, without arbitrary sleeps.
 
 ### E2E-BROWSER-REPL: persistent browser orchestration
 

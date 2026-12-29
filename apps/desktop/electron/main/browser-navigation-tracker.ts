@@ -2,7 +2,7 @@ import type { WebContents } from "electron";
 import { acquireBrowserCdp } from "./browser-cdp-connection";
 
 type Lease = ReturnType<typeof acquireBrowserCdp>;
-type Loader = { id: string; request?: string; url?: string; committed: boolean; invalidBefore: boolean };
+type Loader = { id: string; request?: string; url?: string; committed: boolean; invalidBefore: boolean; downloadConfirmed?: boolean };
 
 function fields(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? value as Record<string, unknown> : {};
@@ -71,12 +71,24 @@ export class BrowserNavigationTracker {
 
   private readonly download = (_event: unknown, item: { getURLChain(): string[] }, contents: WebContents): void => {
     if (contents !== this.wc) return;
-    const candidate = this.aborted ?? this.loader;
-    if (!candidate || candidate.committed || !candidate.url || !item.getURLChain().includes(candidate.url)) return;
-    this.invalid = candidate.invalidBefore;
-    this.loader = undefined;
-    this.aborted = undefined;
+    const urls = item.getURLChain();
+    if (!this.mainFrame) {
+      this.buffered.push(["downloadConfirmed", { urls }]);
+      return;
+    }
+    this.confirmDownload(urls);
   };
+
+  private confirmDownload(urls: string[]): void {
+    const candidate = this.aborted ?? this.loader;
+    if (!candidate || candidate.committed || !candidate.url || !urls.includes(candidate.url)) return;
+    if (candidate !== this.aborted) {
+      candidate.downloadConfirmed = true;
+      return;
+    }
+    this.invalid = candidate.invalidBefore;
+    this.aborted = undefined;
+  }
 
   private readonly connect = (): void => {
     if (this.disposed || this.wc.isDestroyed() || this.lease?.isCurrent()) return;
@@ -125,6 +137,10 @@ export class BrowserNavigationTracker {
 
   private observe(method: string, p: Record<string, unknown>): void {
     const main = this.mainFrame;
+    if (method === "downloadConfirmed") {
+      if (Array.isArray(p.urls)) this.confirmDownload(p.urls.filter((url): url is string => typeof url === "string"));
+      return;
+    }
     if (!main) {
       if (method === "Page.frameStartedNavigating" || method === "Page.frameNavigated" ||
           method === "Page.lifecycleEvent" || method === "Network.loadingFailed" ||
@@ -151,6 +167,7 @@ export class BrowserNavigationTracker {
       const aborted = p.errorText === "net::ERR_ABORTED" ? loader : undefined;
       this.invalidate();
       this.aborted = aborted;
+      if (aborted?.downloadConfirmed && aborted.url) this.confirmDownload([aborted.url]);
     } else if (method === "Page.frameNavigated") {
       const frame = fields(p.frame);
       if (frame.id !== main || frame.parentId || frame.loaderId !== loader.id) return;
