@@ -1051,6 +1051,8 @@ a stale streaming message flag does not override a terminal tool status.
   `runningSubagents` and `runningDelegationIds` report actual live delegates.
 - `TaskList()` — takes an immediate status snapshot without waiting; use it
   when the user explicitly asks to check progress, not as a polling loop.
+  For a running delegate, `turns` counts model turns started in this run,
+  including the current turn. Child lifecycle events remain private.
 - After a cold restart, TaskList includes the last 100 restored Task
   receipts alongside current records. Explicit TaskWait ids also resolve
   older restored receipts. These status-only results count as settled for

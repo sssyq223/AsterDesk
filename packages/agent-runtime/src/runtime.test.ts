@@ -9556,6 +9556,11 @@ describe("DesktopAgentRuntime subagents", () => {
       const run = runtime.prompt("Delegate a search for matching files.", "limit-user", "limit-events");
       if (kind === "explicit") {
         await vi.waitFor(() => expect(runtime.getStatus().activity?.phase).toBe("waiting-subagents"));
+        await vi.waitFor(() => expect(childRequests).toHaveLength(1));
+        const agent = (runtime as unknown as { agent: Agent }).agent;
+        const list = agent.state.tools.find(tool => tool.name === "TaskList")!;
+        const snapshot = await list.execute("live-progress", {});
+        expect(snapshot.details).toMatchObject({ delegations: [{ status: "running", turns: 1 }] });
         releaseChild();
       }
       await run;

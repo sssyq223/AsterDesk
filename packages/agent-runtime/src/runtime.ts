@@ -5264,6 +5264,12 @@ export class DesktopAgentRuntime {
             toolNames: declaredToolNames,
           }),
           tools: scopedTools,
+          onTurnStart: (turns) => {
+            if (grant) return;
+            record.turns = turns;
+            record.lastActivityAt = Date.now();
+            this.touchDelegationPhase(record, "waiting-model");
+          },
           onEvent: (envelope) => {
             // Role messages and tool results may contain private resource bodies.
             // Only the final report is published through the normal completion path.
@@ -5538,11 +5544,6 @@ export class DesktopAgentRuntime {
   ): void {
     record.lastActivityAt = Date.now();
     const event = envelope.event;
-    if (event.type === "turn_start") {
-      record.turns += 1;
-      this.touchDelegationPhase(record, "waiting-model");
-      return;
-    }
     if (event.type === "tool_start") {
       record.toolCalls += 1;
       this.touchDelegationPhase(record, "tool", event.toolName);
