@@ -608,6 +608,15 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   restart and sidecar reverse-RPC tests. Packaged acceptance additionally uses
   the built runtime and Host with an isolated local provider fixture.
 
+### Browser navigation recovery
+
+Run `node test/browser-refresh.electron.mjs` from `apps/desktop`. In an isolated
+native guest, hold a subresource until navigation times out. Check that the tab
+is unavailable and the previous UID is stale. Release automation, manually reload
+the same guest and verify availability and a fresh snapshot without an AI cursor.
+Exercise stale loader events, interrupted connections and tab isolation separately
+with the browser navigation and connection regression tests.
+
 ### E2E-BROWSER-REPL: persistent browser orchestration
 
 - **Batching**: Discover BrowserREPL through ToolSearch and run its advertised

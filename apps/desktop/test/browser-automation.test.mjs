@@ -20,7 +20,7 @@ function fixture() {
     calls.push({method, params}); return handler(method, params);
   } } };
   const controller = new BrowserAutomationController();
-  const driver = { attached: () => !destroyed, capabilities: () => ({inputMode:'synthetic-background',pointer:false,keyboard:false,syntheticClick:true}),
+  const driver = { command: wc.debugger.sendCommand, attached: () => !destroyed, capabilities: () => ({inputMode:'synthetic-background',pointer:false,keyboard:false,syntheticClick:true}),
     send: (wc, method, params) => wc.debugger.sendCommand(method, params), hover: () => { throw Error('unsupported'); } };
   return {calls, controller, run: input => controller.run(wc, parseBrowserAutomation(input), driver),
     handle: fn => {handler=fn;}, destroy: () => {destroyed=true;} };

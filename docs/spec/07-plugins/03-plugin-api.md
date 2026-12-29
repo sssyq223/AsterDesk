@@ -1113,6 +1113,13 @@ guest without activating or navigating it. User tab switches do not redirect the
 Agent. Closed/evicted targets stop rather than selecting a replacement. See
 [tab selection ADR](../../adr/browser-conversation-tab-selection.md).
 
+A timed-out guest remains unavailable until a new navigation succeeds. A manual
+reload can recover the same guest without reselection. Only a matching main-frame
+start, commit and load can recover it through passive observation; stale events,
+subframes, stopped loads and Chromium error documents do not qualify. Passive
+observation does not indicate agent activity. Snapshot handles expire on navigation
+or disconnect; late snapshots cannot replace a newer handle set.
+
 The guest uses `persist:work-browser` in a host-managed webview or native WebContentsView.
 `setBounds` is content-relative to the calling plugin view and is clamped so
 the guest cannot cover chat/composer. `cdp` is deny-by-default; cookie,
