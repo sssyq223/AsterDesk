@@ -1181,12 +1181,26 @@ v35 backup, preview stamps, quota isolation, soft delete and cascading purge.
     version. Assert public HTML has `Cache-Control: no-store`. Rebuild the shared
     mobile client before deploying the Worker; a desktop update alone does not
     publish the public client.
+13. Change a shared mobile-client input in a pull request and assert the Relay
+    workflow validates it without production credentials. After merge to `main`,
+    assert publication consumes the same commit-scoped validated artifact and
+    the public HTML matches the packaged Worker fingerprint and expected version
+    with no-store caching, even without a version bump. Missing
+    deployment configuration must fail visibly. Manual runs on non-main branches
+    must not deploy; a stale main rerun must fail before publishing. Production
+    deployments must not cancel another deployment mid-flight.
 
 Targeted automated coverage: `apps/relay/src/{pairing,room,index}.test.ts`,
 `packages/remote-web/src/mobile-connection.test.ts`, and
 `apps/desktop/test/relay-remote-service.test.mjs`. Browser recovery coverage uses
 `scripts/e2e-mobile-connection-recovery.mjs` with isolated fixtures, not the
 user's running desktop or a paid provider.
+Release automation coverage: `apps/relay/scripts/relay-workflow.test.mjs`
+parses the workflow and guards triggers, permissions, ordering, artifact identity,
+and stale-candidate rejection. `apps/relay/scripts/check-public-client.test.mjs`
+covers public-page success, stale versions/content, cache policy, network/HTTP
+failures, URL validation, and bounded retries. Run both through the Relay test command;
+actual publication additionally requires GitHub environment configuration.
 
 ## 1. Goals
 

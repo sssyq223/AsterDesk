@@ -1387,6 +1387,14 @@ client; Relay changes the authenticated transport, not the UI or RACP surface.
 The Worker embeds the root package version at build time and serves mobile
 HTML with `Cache-Control: no-store`. Its deployment is independent of desktop
 updates, so a mobile client release must also rebuild and redeploy the Worker.
+The Relay deployment workflow validates shared-client and Worker changes on
+pull requests, then automatically publishes the validated artifact when those
+changes reach `main`. Production deployment is serialized, requires scoped
+Cloudflare credentials, and checks the public HTML fingerprint against the
+packaged Worker as well as the client version and no-store policy. Manual
+publication is restricted to `main` in the workflow. This does
+not upgrade installed desktop hosts; their capabilities still follow the
+installed desktop version.
 
 An unclaimed invitation expires after ten minutes and can be claimed only once.
 Claiming creates a separate device authorization, thirty days by default or the
