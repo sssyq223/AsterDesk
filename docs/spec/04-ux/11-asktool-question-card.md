@@ -94,6 +94,8 @@ to the user bubble's start edge and sharing its background and text colours
 (`--appearance-user-bg` / `--appearance-user-fg`). The question line uses
 `--ds-text-muted` — the same ink as tool/process rows — with no rule, label,
 or pill. A multi-question request renders one bubble per question.
+In regular chat, expand the duration disclosure to see compact, single-line
+question previews in tool order. Collapsing it hides settled quotes too.
 
 Selecting a bubble opens a top-layer read-only dialog containing the full
 question, every option, and the recorded selection, including custom answers

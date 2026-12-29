@@ -149,35 +149,30 @@ export function assistantVisibleParts(
   return visible;
 }
 
-/**
- * The regular chat transcript renders process rows in a collapsible disclosure.
- * Lift terminal question rows out of that process so they stay visible as the
- * user's own quote bubbles, while every other tool row keeps its position.
- */
-export function splitDecisionMessages(parts: readonly AssistantTurnPart[]): {
-  processParts: AssistantTurnPart[];
-  decisions: UiMessage[];
-} {
-  const processParts: AssistantTurnPart[] = [];
-  const decisions: UiMessage[] = [];
-  const seenIds = new Set<string>();
-  const seenCalls = new Set<string>();
+/** Isolate each quote in its own foldable step without reordering tools. */
+export function splitDecisionMessages(parts: readonly AssistantTurnPart[]): AssistantTurnPart[] {
+  const result: AssistantTurnPart[] = [];
+  const ids = new Set<string>();
+  const calls = new Set<string>();
   for (const part of parts) {
     if (part.kind !== "activity") {
-      processParts.push(part);
+      result.push(part);
       continue;
     }
-    const items = part.items.filter((item) => {
+    let start = 0;
+    part.items.forEach((item, index) => {
       const message = item.message;
-      if (!isDecisionMessage(message)) return true;
-      if (!seenIds.has(message.id) && !(message.toolCallId && seenCalls.has(message.toolCallId))) {
-        decisions.push(message);
+      if (!isDecisionMessage(message)) return;
+      if (start < index) result.push({ ...part, items: part.items.slice(start, index) });
+      if (!ids.has(message.id) && !(message.toolCallId && calls.has(message.toolCallId))) {
+        result.push({ ...part, items: [item] });
       }
-      seenIds.add(message.id);
-      if (message.toolCallId) seenCalls.add(message.toolCallId);
-      return false;
+      ids.add(message.id);
+      if (message.toolCallId) calls.add(message.toolCallId);
+      start = index + 1;
     });
-    if (items.length) processParts.push({ ...part, items });
+    if (!start) result.push(part);
+    else if (start < part.items.length) result.push({ ...part, items: part.items.slice(start) });
   }
-  return { processParts, decisions };
+  return result;
 }

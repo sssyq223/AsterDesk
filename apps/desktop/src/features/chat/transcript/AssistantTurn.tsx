@@ -2,6 +2,7 @@ import { VoiceMessageBubble } from "./VoiceMessageBubble";
 import { formatChatTimestamp } from "../../../lib/chat-timestamps";
 import { AssistantWorkLinks } from "../../../components/AssistantWorkLinks";
 import { AssistantWaitingBubble } from "./AssistantWaitingBubble";
+import { isDecisionMessage } from "../../../lib/decision-record";
 import { DecisionQuoteEntry } from "../../../components/DecisionQuoteEntry";
 import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
 import { assistantVisibleParts, splitDecisionMessages } from "./assistant-visible-parts";
@@ -561,9 +562,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   const displayParts = withoutProgressTools(entry.parts);
   // Regular sessions render tool rows inside the collapsible process; the
   // personal-assistant lane already lifts terminal question rows itself.
-  const { processParts, decisions: processDecisions } = assistant
-    ? { processParts: displayParts, decisions: [] as UiMessage[] }
-    : splitDecisionMessages(displayParts);
+  const processParts = assistant ? displayParts : splitDecisionMessages(displayParts);
   const taskProgressMessages = useMemo(() => entry.parts.flatMap(part =>
     part.kind === "activity" ? part.items.map(item => item.message) : [],
   ), [entry.parts]);
@@ -627,6 +626,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   const tailWriteActivityPart =
     isActive &&
     tailProcessPart?.kind === "activity" &&
+    !tailProcessPart.items.some(item => isDecisionMessage(item.message)) &&
     hasRenderableActivity(tailProcessPart.items) &&
     !tailProcessPart.items.some(isDelegationActivityItem) &&
     !(showThinking && tailProcessPart.items.every((item) => item.kind === "thinking"))
@@ -636,6 +636,11 @@ export const AssistantTurn = memo(function AssistantTurn({
   const renderPart = (part: AssistantTurnPart) =>
     part.kind === "compaction" ? (
       <CompactionRow key={part.mark.id} mark={part.mark} />
+    ) : part.kind === "activity" && part.items.length === 1 && isDecisionMessage(part.items[0].message) ? (
+      <Fragment key={`decision:${decisionSessionId ?? "hidden"}:${part.items[0].message.id}`}>
+        <AssistantTimeMarker messageId={part.items[0].message.id} />
+        <DecisionQuoteEntry sessionId={decisionSessionId} source={part.items[0].message} />
+      </Fragment>
     ) : part.kind === "activity" &&
       !hasRenderableActivity(part.items)
       ? null
@@ -685,12 +690,6 @@ export const AssistantTurn = memo(function AssistantTurn({
         {/* Change marker: live process rows and the runtime phase stay under
             one assistant turn so retry/output reconciliation cannot reparent
             the timing lane or shrink the transcript between snapshots. */}
-        {!assistant && processDecisions.map((message) => (
-          <Fragment key={`decision:${decisionSessionId ?? "hidden"}:${message.id}`}>
-            <AssistantTimeMarker messageId={message.id} />
-            <DecisionQuoteEntry sessionId={decisionSessionId} source={message} />
-          </Fragment>
-        ))}
         {assistant ? (
           <>
           <TaskProgressHistory parts={entry.parts} currentTaskId={currentProgressTaskId} />
