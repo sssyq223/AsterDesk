@@ -170,6 +170,8 @@ function clearLocalSessionState(
     const pendingAsks = clearSessionAsks(state.pendingAsks, id);
     const latestTurnResults = withoutRecordKey(state.latestTurnResults, id);
     const planningStates = withoutRecordKey(state.planningStates, id);
+    const taskSlots = withoutRecordKey(state.taskSlots, id);
+    const taskSlotActions = withoutRecordKey(state.taskSlotActions, id);
     const pendingPlans = withoutRecordKey(state.pendingPlans, id);
     const planCheckpoints = withoutRecordKey(state.planCheckpoints, id);
     const sessionCompactions = withoutRecordKey(state.sessionCompactions, id);
@@ -198,6 +200,8 @@ function clearLocalSessionState(
       pendingAsks,
       latestTurnResults,
       planningStates,
+      taskSlots,
+      taskSlotActions,
       pendingPlans,
       planCheckpoints,
       sessionCompactions,

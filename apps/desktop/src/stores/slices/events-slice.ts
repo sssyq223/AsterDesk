@@ -1,4 +1,5 @@
 import i18n from "i18next";
+import { activeTaskExecution, mergeTaskSlot, staleTaskSlot } from "../../lib/task-slot";
 import {
   projectMessageEnd,
   reconcilePersistedUserMessage,
@@ -146,7 +147,8 @@ export function createEventsSlice({
   return {
     getWriteProgress: () => writeProgress,
     handlePlansChanged: (event) => {
-      if (!event?.sessionId) return;
+      if (!event?.sessionId || get().sessionDeletionStates?.[event.sessionId] === "deleted" ||
+        staleTaskSlot(get().taskSlots?.[event.sessionId], event.taskSlot)) return;
       runtime.nextPlanSyncGeneration(event.sessionId);
       set((state) => {
         const previousCheckpoint = state.planCheckpoints[event.sessionId];
@@ -162,10 +164,13 @@ export function createEventsSlice({
           event.state,
           event.kind ?? checkpoint?.kind,
         );
-        const executionActive = isActivePlanExecution(checkpoint);
-        const planExecutionWasActive = isActivePlanExecution(previousCheckpoint);
+        const executionActive = event.taskSlot === undefined
+          ? isActivePlanExecution(checkpoint)
+          : event.taskSlot?.phase === "queued" || event.taskSlot?.phase === "running";
+        const planExecutionWasActive = activeTaskExecution(state, event.sessionId);
         const planExecutionRunChanged = executionActive || planExecutionWasActive;
         return {
+          taskSlots: mergeTaskSlot(state.taskSlots, event.sessionId, event.taskSlot),
           planningStates: {
             ...state.planningStates,
             [event.sessionId]: event.state,
@@ -635,7 +640,10 @@ export function createEventsSlice({
         }
       }
       if (event.type === "planning_state") {
+        // Runtime planning hints have no durable slot identity. Hydrate it from
+        // the host; only plans.changed may authoritatively release a slot.
         runtime.nextPlanSyncGeneration(envelope.sessionId);
+        if (event.state !== "awaiting_approval") void get().restorePendingPlan(envelope.sessionId);
         set((state) => {
           const checkpoint = mergePlanCheckpoint(
             state.planCheckpoints[envelope.sessionId],

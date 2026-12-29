@@ -35,6 +35,7 @@ type UseComposerSubmitOptions = {
   modelReady: boolean;
   sendBlocked: boolean;
   blockedReason?: string;
+  isSteeringBlocked?: () => boolean;
   pasting: boolean;
   waitForPasting: () => Promise<void> | null;
   activeFileReferences: ComposerFileReference[];
@@ -80,6 +81,7 @@ export function useComposerSubmit({
   modelReady,
   sendBlocked,
   blockedReason,
+  isSteeringBlocked,
   pasting,
   waitForPasting,
   activeFileReferences,
@@ -384,6 +386,12 @@ export function useComposerSubmit({
     }
     if (!steering && lane !== "steer" && !modelReady) {
       showToast(t("errors.MODEL_NOT_CONFIGURED"), { variant: "error" });
+      return;
+    }
+    // A confirmation can arrive during paste, image or command resolution.
+    // Leave refused drafts intact without blocking ordinary next-turn queuing.
+    if ((steering || immediate) && typeof isSteeringBlocked === "function" && isSteeringBlocked()) {
+      showToast(t("chat.expertConfirmation.pending"), { variant: "info" });
       return;
     }
     // A prompt accepted by Ctrl+Enter is inserted optimistically before the

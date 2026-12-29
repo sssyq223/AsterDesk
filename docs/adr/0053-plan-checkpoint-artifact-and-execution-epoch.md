@@ -6,6 +6,9 @@
 - Baseline: `0.4.14`
 - Protocol: v9
 - Storage schema: v10
+- Task ownership and explicit recovery extended by
+  [Persistent Plan and Goal task ownership](persistent-plan-goal-task-ownership.md).
+  The restart interruption fence remains; interruption now retains task ownership.
 
 ## Context
 

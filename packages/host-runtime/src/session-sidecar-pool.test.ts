@@ -100,7 +100,18 @@ describe("session process isolation over real stdio", () => {
     expect(await proxy("experts.executeTool", {})).toHaveProperty("error");
     expect(await proxy("experts.approveTool", { sessionId: "A" })).toHaveProperty("error");
     expect(await proxy("experts.state.read", { sessionId: "A" })).toHaveProperty("error");
+    for (const method of ["experts.beforeTurnFinish", "experts.confirmations.request"]) {
+      expect(await proxy(method, { sessionId: "B" })).toHaveProperty("error");
+      expect(await proxy(method, {})).toHaveProperty("error");
+    }
+    for (const op of ["create", "get", "resolve", "dismiss", "interrupt"]) {
+      expect(await proxy(`experts.confirmations.${op}`, { sessionId: "A" })).toHaveProperty("error");
+    }
     expect(expert).not.toHaveBeenCalled();
+    for (const method of ["experts.beforeTurnFinish", "experts.confirmations.request"]) {
+      await proxy(method, { sessionId: "A" });
+      expect(expert).toHaveBeenLastCalledWith({ sessionId: "A" }, method);
+    }
     expect(await proxy("experts.executeTool", { sessionId: "A" })).toMatchObject({ result: { text: "private" } });
     expect(await proxy("tools.execute", { sessionId: "A", toolName: "Local" })).toMatchObject({ result: { content: "local" } });
     expect(await proxy("project.instructions.resolve", { sessionId: "A", path: "file" })).toMatchObject({ result: { projectPath: "bound-root" } });

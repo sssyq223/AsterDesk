@@ -1045,6 +1045,28 @@ revocation, and a persisted restart.
 
 ---
 
+## Combined task and expert database upgrades
+
+Open disposable v36, task-only v37 and expert-only v38 profiles with the
+Host. Check the pre-step backups, slot IDs across restarts, unchanged messages,
+bindings and historical approvals, and interrupted live tasks and confirmations.
+A conflicting pair of live approvals must fail before startup maintenance,
+retain both records in the backup and fail safely again on retry. Run the
+Rust `plan_task_slot_migration` and `expert_confirmations_upgrade` tests.
+
+## Local expert delivery and confirmation
+
+With `ASTERDESK_PROFILE_TEST_HOST` pointing to a built host and the sidecar
+built, run `expert-check-flow.test.mjs` from the repository root. Submit a
+local Agent prompt, revise once against a loopback model, read the pending
+card, answer with a private note and reject a duplicate answer. Verify the
+accepted text alone reaches the outbox and stored assistant history. Run
+`expert-confirmation-renderer.test.mjs` for switching, reload, Stop, queueing,
+note limits and inert interrupted cards. Run `expert-delivery.test.mjs` for
+stale replies, deadlines and authority loss, and the Rust confirmation tests
+for restart, migration, atomic consumption and revocation. Check the Agent
+runtime suites for compaction, steering, optional failures and loop limits.
+
 ## Executable expert isolation and recovery
 
 Build desktop and host-core. Set `ASTERDESK_TEST_ELECTRON` and
@@ -1104,6 +1126,38 @@ v35 backup, preview stamps, quota isolation, soft delete and cascading purge.
    unavailable in the MVP capability response.
 
 ## 1. Goals
+
+### Persistent Plan/Goal task recovery
+
+- Upgrade a populated schema-v36 database with planning, pending, queued and
+  running Plan/Goal sessions. Keep artifacts, approvals, expert bindings and
+  progress. Verify a backup precedes migration; ambiguous multiple live rows
+  roll back with `TASK_SLOT_BACKFILL_CONFLICT` rather than selecting a survivor.
+- Stop an approved execution, reload, and restart Host. The same task remains
+  interrupted, and no old execution is dispatched. A second Plan/Goal is blocked;
+  ordinary Agent conversation and independent background delegates still work.
+- Continue the interrupted task through the registered Main IPC handler and
+  existing dispatcher. Verify fresh proposal/execution IDs, the same approved
+  artifact, current permissions, and one new parent turn. Deliver an old finish
+  callback: the new attempt keeps running. Complete the new attempt: ownership
+  clears explicitly. Goal still requires its durable completion audit.
+- Resume an unapproved task: return only to planning and require fresh approval.
+  After restarting with a pending draft, compare the recovery event with
+  `plans.pending`, switch to Agent for a chat turn, and verify the same task
+  survives. Continue restores the original mode. Stop returns to Agent and
+  emits the same inactive state as `plans.pending`. Cancel while idle releases
+  ownership without cancelling background delegates.
+  Parent-turn admission, stale ID/version, double click, session switching and
+  old hydration responses must not mutate a replacement task or another session.
+- Change an approved artifact or permission mode before Continue: reject without
+  starting execution. Race Stop/Cancel between resume mutation and dispatch:
+  cancellation wins the durable claim and no cancelled execution starts.
+- Automated coverage: Rust `plans::tests::task_slot` and migration tests;
+  `task-slot-renderer.test.mjs` for real component/store interaction;
+  `plan-task-actions.test.mjs` for admission and failure propagation;
+  `task-slot-host-flow.test.mjs` for isolated real Host + registered Main +
+  dispatcher integration (set `ASTERDESK_HOST_BIN` to the candidate binary).
+  No real provider or running user desktop is used.
 
 ### Plan checkpoint preview and rejection queue recovery
 

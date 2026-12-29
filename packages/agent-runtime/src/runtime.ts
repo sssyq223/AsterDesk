@@ -1,5 +1,6 @@
 import { expertSkillArgs, sessionExpertSkills, sameExpert, sessionExpertTools, type SessionExpertPrompt } from "./session-expert.js";
 import { ExpertDelegates, type ExpertGrant } from "./expert-delegates.js";
+import { ExpertFinishGate } from "./expert-finish-gate.js";
 import { taskToolSpec } from "./task-tool.js";
 import { SubagentScheduler } from "./subagent-scheduler.js";
 import { createTaskSendTool } from "./task-send.js";
@@ -1724,6 +1725,7 @@ export class DesktopAgentRuntime {
   private agent: Agent;
   private models: Models;
   private readonly sessionExpert?: SessionExpertPrompt;
+  private expertGate?: ExpertFinishGate;
   private readonly expertTools: AgentTool[];
   private readonly expertDelegates: ExpertDelegates;
   private expertResourcesOpen = false;
@@ -2328,6 +2330,7 @@ export class DesktopAgentRuntime {
           (retryOptions) => {
             const start = (input: typeof projected) => {
               retryOptions.signal?.throwIfAborted();
+              if (this.expertGate) input = this.expertGate.project(input, this.activeCompaction?.id);
               const response = this.thinkingLevel === "omit"
                 ? this.models.stream(omitThinkingModel(m), input, retryOptions)
                 : this.models.streamSimple(m, input, retryOptions);
@@ -2423,6 +2426,7 @@ export class DesktopAgentRuntime {
           await this.abort();
           return { action: "end" };
         }
+        if (this.expertGate?.shouldContinue(turn.message)) return { action: "continue" };
         const dispatch = this.pendingAssistantDispatch;
         this.pendingAssistantDispatch = undefined;
         // The result is already retained. Yield before another model request;
@@ -4319,6 +4323,7 @@ export class DesktopAgentRuntime {
   }
 
   private revokeExpertTools(): void {
+    this.expertGate?.close();
     if (!this.expertResourcesOpen && !this.expertTools.length) return;
     this.expertResourcesOpen = false;
     this.expertDelegates.close();
@@ -6465,6 +6470,14 @@ export class DesktopAgentRuntime {
   }
 
   private emit(event: AgentEventEnvelope["event"], turnId?: string, ts = Date.now()) {
+    // A streaming snapshot can become durable (including via steering). Publish
+    // checked assistants atomically only after their terminal disposition.
+    if (this.expertGate && (event.type === "message_start" || event.type === "message_update" ||
+        event.type === "message_end") && event.message.role === "assistant") {
+      if (event.type !== "message_end") return;
+      this.onEvent({ sessionId: this.sessionId, turnId: turnId ?? this.turnId, ts,
+        event: { type: "message_start", message: { ...event.message, status: "streaming" } } });
+    }
     this.onEvent({
       sessionId: this.sessionId,
       turnId: turnId ?? this.turnId,
@@ -7896,7 +7909,10 @@ export class DesktopAgentRuntime {
   }
 
   private async handleAgentEvent(event: AgentEvent) {
-    this.forwardAgentEventToExtensions(event);
+    const gate = this.expertGate;
+    if (gate?.isRevisionBoundary(event)) return;
+    const extensionEvent = gate ? gate.extensionEvent(event) : event;
+    if (extensionEvent) this.forwardAgentEventToExtensions(extensionEvent);
     switch (event.type) {
       case "agent_start":
         // A resumed parent owns new end events. The swallowed ends belonged to
@@ -8147,6 +8163,7 @@ export class DesktopAgentRuntime {
             );
           }
           const usage = usageFromPi((event.message as any).usage as Usage | undefined);
+          gate?.recordUsage(event.message, usage);
           const hostedSearch = hostedSearchFromMessage({
             content: (event.message as any).content,
             citations: (event.message as any).hostedSearchCitations,
@@ -8420,6 +8437,31 @@ export class DesktopAgentRuntime {
             ...(hostedSearch ? { hostedSearch } : {}),
             providerReplay: captureAssistantProviderReplay(event.message, { content: nextText, thinking: nextThinking }),
           };
+          if (gate && this.turnId && this.currentAssistant.status === "complete" && !exemptSilence &&
+              !messageRequestsTools(event.message) && !this.keepTurnOpenForDelegates()) {
+            const result = await gate.evaluate(this.turnId, event.message, nextText, this.activeCompaction?.id);
+            const superseded = this.pendingSteering.size > 0 || this.runCancelled || this.disposed || this.gracefulStopRequested;
+            if (result.action !== "accept" || superseded) {
+              // pi already appended this frame. A revision is provider-only, not
+              // a live entry, a checkpoint source or a future turn's context.
+              gate.discarded.add(event.message);
+              const messages = this.agent.state.messages;
+              if (messages.at(-1) === event.message) replaceHistory(this.agent.state, messages.slice(0, -1));
+              this.currentAssistant = undefined;
+              this.streamStartedAt = undefined;
+              this.activeProviderRetryAttempt = 0;
+              if (result.action === "blocked" && !superseded) {
+                this.terminateParentTurn();
+                this.finalizeCurrentAssistant("error", result.error);
+                this.emit({ type: "error", error: result.error });
+              }
+              break;
+            }
+          }
+          if (gate) {
+            this.forwardAgentEventToExtensions({ type: "message_start", message: event.message });
+            this.forwardAgentEventToExtensions(event);
+          }
           this.emit({ type: "message_end", message: this.currentAssistant });
           this.activeProviderRetryAttempt = 0;
           this.streamStartedAt = undefined;
@@ -8794,6 +8836,11 @@ export class DesktopAgentRuntime {
     this.delegationLifecycle.begin();
     this.scheduler.begin(user);
     this.imageRetentionRun = { captureFirstUser: false };
+    if (this.mode === "agent" && this.sessionExpert?.checks?.length) {
+      this.expertGate = new ExpertFinishGate(this.sessionId, this.host, this.sessionExpert, () =>
+        this.mode === "agent" && !this.disposed && !this.runCancelled && !this.gracefulStopRequested &&
+        !this.turnHadError && !this.pendingSteering.size && !this.agent.hasQueuedMessages());
+    }
     const run = start();
     this.activeRun = run;
     try {
@@ -8808,6 +8855,7 @@ export class DesktopAgentRuntime {
         this.assistantHistory?.clear();
         this.assistantToolBudget?.clear();
         this.activeRun = undefined;
+        this.expertGate = undefined;
         this.settleHeldRunEnd();
         this.scheduler.finish();
         this.imageRetentionRun = undefined;
@@ -9273,6 +9321,9 @@ export class DesktopAgentRuntime {
 
   /** Resolve attachments against the configuration of the running turn. */
   steeringContext(expectedTurnId: string): { projectPath?: string; supportsVision: boolean } {
+    if (this.expertGate?.confirmationPending && this.turnId === expectedTurnId) {
+      throw Object.assign(new Error("Expert confirmation pending"), { errorCode: "EXPERT_CONFIRMATION_PENDING" });
+    }
     if (
       this.disposed || !this.acceptingSteering || this.runCancelled ||
       this.turnHadError || !this.getStatus().isRunning ||
@@ -9302,6 +9353,7 @@ export class DesktopAgentRuntime {
     const steeringInput = message.sessionMessage
       ? { ...input, text: formatSessionMessage(input.text, message.sessionMessage) } : input;
     const queued: AgentMessage = { role: "user", content: promptContent(steeringInput), timestamp: Date.now() };
+    this.expertGate?.invalidate();
     this.pendingSteering.set(queued, message.id);
     this.agent.steer(queued);
     if (this.currentAssistant) this.currentAssistantHasSteeringAfter = true;
@@ -9316,7 +9368,7 @@ export class DesktopAgentRuntime {
     this.emit({ type: "message_start", message });
     this.emit({
       type: "message_end", message,
-      ...(this.currentAssistant?.status === "streaming"
+      ...(!this.expertGate && this.currentAssistant?.status === "streaming"
         ? { precedingAssistant: { ...this.currentAssistant } } : {}),
     });
     return { accepted: true, turnId: this.turnId! };

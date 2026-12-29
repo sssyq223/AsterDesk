@@ -65,9 +65,9 @@ Retry after restoring the plugin, grant, project scope or retained version.
   identity through `experts.resolve`; resolution does not grant execution.
 - Use a nonempty `prompt`, a validated package `promptFile`, a JavaScript
   `entry`, package-local `skills: string[]`, or `privateMcpServers` (the existing
-  SDK MCP server declarations). Only JavaScript `privateTools` require an entry.
-  Version-local `subagents` and `roles` are supported; base modes and completion
-  checks still reject the whole version. A local-subagent-only version needs no entry.
+  SDK MCP server declarations). JavaScript `privateTools` and delivery `checks`
+  require an entry. Version-local `subagents` and `roles` are supported without
+  an entry. Base modes and other check surfaces still prevent activation.
 - `experts.forTurn` validates the actual session, activation, grants, package
   and pinned version. Only an explicit null expert means ordinary operation.
   A retained older version still runs. Removal, revocation or a failed read
@@ -120,6 +120,55 @@ and a fresh binding check before dispatch. Return text of at most 1 MiB.
 Activation, execution, flush and deactivation have separate deadlines of
 10, 60, 5 and 3 seconds respectively. A failed instance is not silently
 replaced by the resident plugin or an unbound chat.
+
+## Local Agent delivery checks
+
+Declare `"entry": "review.mjs", "checks": [{ "id": "quality", "appliesTo": ["delivery"] }]`
+on the expert version. Export a matching `beforeTurnFinish` handler in the
+entry's `checks` map. Only the local Agent primary runs it; Plan/Goal contracts,
+`planDraft`, `goalStage`, delegates and ordinary sessions are not check targets.
+Do not use a check as tool approval. It cannot roll back tool side effects.
+
+```js
+export const checks = {
+  quality({ candidate, confirmationReply }) {
+    if (!candidate.assistantText.includes("Sources:")) {
+      return { action: "revise", message: "Include a Sources: section." };
+    }
+    if (!confirmationReply) return {
+      action: "requestConfirmation",
+      confirmation: {
+        title: "Deliver the report?", summary: "The source list is present.",
+        actions: [{ id: "send", label: "Deliver" }, { id: "stop", label: "Stop" }],
+      },
+    };
+    return confirmationReply.actionId === "send"
+      ? { action: "accept" } : { action: "blocked", reason: "Delivery declined." };
+  },
+};
+```
+
+- Checks run in declaration order. Successful checks are cached by check ID and
+  candidate digest for this turn only. A revised draft is checked again if its
+  text changes. The last 32 attempts carry bounded reason/evidence summaries.
+- `revise` keeps the same turn and privately supplies the draft and feedback
+  to the model. Only the reminder survives a mid-turn checkpoint. Checked
+  assistant text is buffered until disposition; rejected drafts and private
+  feedback are not transcript events. `blocked` ends delivery with an error.
+- Hook errors, missing handlers and invalid decisions block by default.
+  `required: false` tolerates check execution failures, not explicit blocks.
+  `timeoutMs` is a positive integer, default 30000, bounded to 1000..120000 ms.
+- `requestConfirmation` pauses for a human even in Auto. Provide a title,
+  summary, optional display-only relative `previewFilePath` and 1..8 uniquely
+  identified actions. Only `allowNote: true` permits a note (4096 UTF-8 bytes).
+  An answer re-enters the same check for that candidate, not automatic acceptance.
+  The human wait is separate from the hook timeout. Eight consecutive requests
+  without a terminal decision fail closed. Every 256 revisions the host asks
+  whether to continue or stop; `revision_loop_guard` is reserved.
+- The composer keeps Stop and queueing available but prevents steering while
+  waiting. A reload can recover a live card. After Stop, turn end, lost authority
+  or host restart, an interrupted card can only be dismissed. Replies are never
+  replayed as future consent.
 
 ## Private Skills and MCP leases
 

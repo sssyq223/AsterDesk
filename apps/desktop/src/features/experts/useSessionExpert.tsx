@@ -5,19 +5,27 @@ import { useTranslation } from "react-i18next";
 import { api } from "../../lib/api";
 import { canUseSessionExperts, isLocalExpertSession } from "../../lib/session-experts";
 import { useExpertRead } from "./useExpertRead";
+import { ExpertConfirmation } from "./ExpertConfirmation";
+import { useExpertConfirmation } from "./useExpertConfirmation";
 
 /** Presentation only. The host checks the binding again for each turn. */
-export function useSessionExpert(session: SessionSummary | undefined, assistant: boolean) {
+export function useSessionExpert(
+  session: SessionSummary | undefined, assistant: boolean, running: boolean, stopWithDraft?: () => Promise<void>,
+) {
   const { t } = useTranslation();
   const id = session && !assistant && canUseSessionExperts() && isLocalExpertSession(session) ? session.id : null;
   // Moving an existing session can change its project-scoped grants.
   const read = useMemo(() => id ? () => api.resolveSessionExpert(id) : null, [id, session?.projectPath]);
   const { value, failed, retry } = useExpertRead(read);
   const binding = value && value.status !== "unbound" ? value.binding : null;
+  const confirmation = useExpertConfirmation(
+    session?.mode === "agent" && binding && window.piDesktop?.channels.invoke.expertConfirmationGet ? id : null,
+  );
+  const pending = confirmation.card?.status === "pending";
   const blockedReason = value?.status === "upgraded"
     ? t("nav.expertUpgraded", { version: value.latestVersion })
     : value?.status === "unavailable" ? t("nav.expertUnavailable") : undefined;
-  const notice = (binding || failed) ? (
+  const identity = (binding || failed) ? (
     <div className="session-expert" role={blockedReason || failed ? "alert" : "status"}>
       <GraduationCap size={16} aria-hidden />
       <div>
@@ -27,5 +35,12 @@ export function useSessionExpert(session: SessionSummary | undefined, assistant:
       </div>
     </div>
   ) : null;
-  return { blockedReason, notice };
+  const notice = <>
+    {identity}
+    <ExpertConfirmation {...confirmation} stopWithDraft={stopWithDraft} />
+  </>;
+  return {
+    blockedReason: blockedReason ?? (pending && !running ? t("chat.expertConfirmation.pending") : undefined),
+    notice, pending, isSteeringBlocked: confirmation.isPending,
+  };
 }

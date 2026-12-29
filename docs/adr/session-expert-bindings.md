@@ -62,6 +62,20 @@ and ordinary non-primary contexts never acquire these resources. Explicit local
 roles are admitted through the capability projection below; unsupported checks
 and base modes still reject atomically.
 
+## Gate delivery before publication
+
+Run declared delivery checks inside the existing per-session expert process.
+Buffer checked assistant frames in the primary runtime instead of trying to
+retract visible text after persistence. This sacrifices incremental text for
+checked sessions, but preserves the existing transcript and tool boundaries.
+Keep unresolved feedback in the run, not the static prompt or a user message.
+
+Main binds the check and reply to a live invocation and candidate. Rust owns
+an outstanding card, not a durable authorization or resumable plugin stack.
+This lets renderer reloads recover an interaction while a host restart cannot
+replay approval. Deliberately keep this separate from permission prompts and
+Plan/Goal approval: a business decision must not expand a capability.
+
 ## Role-scoped capabilities on the existing scheduler
 
 Use the existing Task scheduler rather than a second delegation engine. Rust

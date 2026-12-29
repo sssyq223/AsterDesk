@@ -1,4 +1,4 @@
-import type { Risk, SessionExpertBinding } from "@asterdesk/shared";
+import type { ExpertDeliveryCheck, Risk, SessionExpertBinding } from "@asterdesk/shared";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import { waitForRead } from "./exec/read-wait.js";
@@ -30,6 +30,7 @@ export type ExpertSubagent = Required<ExpertResources> & {
 
 export type SessionExpertPrompt = ExpertResources & {
   binding: SessionExpertBinding;
+  checks?: ExpertDeliveryCheck[];
   prompt: string;
   subagents?: { inheritGlobal: boolean; local: ExpertSubagent[] };
 };
@@ -42,6 +43,7 @@ export function sameExpert(a?: SessionExpertPrompt, b?: SessionExpertPrompt): bo
     && a.binding.boundVersion === b.binding.boundVersion
     && a.prompt === b.prompt
     && a.invocationId === b.invocationId
+    && JSON.stringify(a.checks) === JSON.stringify(b.checks)
     && JSON.stringify(a.privateTools) === JSON.stringify(b.privateTools)
     && JSON.stringify(a.skills) === JSON.stringify(b.skills)
     && JSON.stringify(a.subagents) === JSON.stringify(b.subagents);

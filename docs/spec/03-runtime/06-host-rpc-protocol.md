@@ -1,5 +1,20 @@
 # 06. Host RPC Protocol
 
+## Expert delivery and confirmation
+
+The scoped sidecar bridge routes `experts.beforeTurnFinish` and
+`experts.confirmations.request` to Main, not directly to Rust. Both require
+an active primary invocation. Main verifies the turn and candidate digest,
+uses the validated check's own card and supplies only its matching reply.
+
+Main-only Rust methods under `experts.confirmations.` take `sessionId`:
+`create` adds `turnId`, `binding`, `checkId`, `candidateDigest` and
+`confirmation`, returning `{ card }`; `get` returns `{ card }` or `{ card: null }`.
+`resolve` adds `confirmationId`, `actionId`, optional `note` and returns
+`{ reply }` once. `interrupt` adds `turnId`; `dismiss` adds `confirmationId`.
+Both return `{ ok: true }`. The host rechecks live authorization on creation,
+read and reply. A read that detects revocation can interrupt the waiter.
+
 ## 1. Goal
 
 Define the local protocol between:
@@ -770,8 +785,35 @@ contract is being negotiated.
   `plans.finishExecution` — consume and transition execution fields on the
   same approval row; the claimed execution reports its `kind` so the sidecar can
   select the matching execution instruction
-- `plans.abort` — marks pending approval work interrupted; it never replays or
-  changes an already-approved session back to its contract mode
+- `plans.abort` — interrupts the current draft, pending approval or execution,
+  retains task ownership, and returns an interrupted active draft to Agent mode.
+  It never replays or changes an approved session back to its contract mode.
+- `plans.resumeTask` / `plans.cancelTask` — accept `{ sessionId, taskId, version }`
+  and return `{ ok, taskSlot, execution? }`. They require a matching unreleased
+  task/version and idle parent session. Resume is valid only for an interrupted
+  task. Approved interrupted work gets fresh proposal/execution IDs after artifact
+  and current-permission validation; unapproved work returns to its planning
+  kind without executing. Cancel releases ownership and returns to Agent without
+  stopping background delegates.
+
+`plans.pending` with a session ID and every `plans.changed` notification include
+`taskSlot`, an ownership projection independent of the approval or execution
+attempt; null explicitly clears it. The five phases are `planning`,
+`awaiting_approval`, `queued`, `running`, and `interrupted`. Completion and
+explicit cancellation release the slot. Stop, failure, expiry and restart retain
+it. A second Plan/Goal cannot replace an unreleased task, including when the
+session has switched to Agent for ordinary conversation. Old execution callbacks
+cannot mutate a newer task/attempt. Existing approval identities, permission
+checks, expert admission and Goal completion audits still apply.
+
+On startup a draft can retain its original Plan/Goal mode while the task is
+interrupted. The user may switch to Agent chat without losing that task. Only
+Resume can restore the interrupted slot to planning. `plans.changed.state`
+reports the session's planning state, not the slot phase.
+
+Task errors use `TASK_SLOT_OCCUPIED`, `TASK_SLOT_NOT_FOUND`, `TASK_SLOT_STALE`,
+`TASK_SLOT_BUSY`, `TASK_SLOT_NOT_INTERRUPTED`, and `TASK_SLOT_PERMISSION_CHANGED`
+for their corresponding ownership, concurrency, phase and permission failures.
 
 ### Scheduled tasks
 

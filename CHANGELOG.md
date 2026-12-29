@@ -2,10 +2,18 @@
 
 ## Unreleased
 
+- Plan and Goal tasks retain their place after Stop, failure or restart. Continue
+  resumes approved work with a fresh execution attempt and unchanged safeguards;
+  Cancel releases the task. Existing tasks and history are preserved, while normal
+  Agent chat and background delegates keep their existing behavior.
 - Everyday browsing now favors the built-in browser, including hover, keyboard
   shortcuts and link downloads. Agents can track and cancel a download while
   you choose where to save it. Playwright guidance focuses on automated tests
   and network interception.
+
+- Local Agent experts can review an answer before delivery, request a revision,
+  block it or ask for a decision in the composer. Rejected drafts stay out of
+  chat history. Interrupted confirmations never count as approval.
 
 - Session experts can declare role-scoped private tools, Skills and MCP access
   for local Task delegates. Local roles use fresh turn-owned grants; ordinary

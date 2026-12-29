@@ -58,3 +58,35 @@
 
 .session-expert p { margin: 2px 0; color: var(--ds-text-primary); }
 .session-expert button { color: var(--ds-accent); text-decoration: underline; }
+
+.expert-confirmation {
+  margin: 0 10px 6px;
+  padding: 10px 12px;
+  max-height: min(40vh, 380px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+  color: var(--ds-text-primary);
+}
+.expert-confirmation-status, .expert-confirmation-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.expert-confirmation-status { justify-content: space-between; color: var(--ds-text-secondary); }
+.expert-confirmation-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 4px; }
+.expert-confirmation-copy { white-space: pre-wrap; user-select: text; }
+.expert-confirmation-copy p { margin: 3px 0; }
+.expert-confirmation-copy code, .expert-confirmation-body[data-interrupted="true"] .expert-confirmation-copy,
+.expert-confirmation-body small { color: var(--ds-text-secondary); }
+.expert-confirmation textarea { display: block; box-sizing: border-box; resize: vertical; margin-top: 4px; }
+.expert-confirmation .btn { min-width: 0; max-width: 100%; white-space: normal; font-size: var(--text-sm); }
+.expert-confirmation .btn bdi { min-width: 0; overflow-wrap: anywhere; }
+.expert-confirmation .is-danger:not(:disabled), .expert-confirmation [role="alert"] { color: var(--ds-error); }
+.expert-confirmation button:focus-visible, .expert-confirmation textarea:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
+}

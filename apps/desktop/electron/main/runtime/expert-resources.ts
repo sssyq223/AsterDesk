@@ -75,8 +75,11 @@ export function wireExpertToolBridge(
     const skill = await supervisor.readSkill(getHost(), params.sessionId, turns.get(params.sessionId), args);
     return { ok: true, content: "# Skill: " + skill.name + " (" + skill.id + ")\n\n" + skill.body };
   });
-  sidecar.setExpertToolHandler(params => {
+  sidecar.setExpertToolHandler((params, method) => {
     if (typeof params.sessionId !== "string") throw new Error("Expert runtime unavailable");
+    if (method === "experts.beforeTurnFinish" || method === "experts.confirmations.request") {
+      return supervisor.checkDelivery(getHost(), turns.get(params.sessionId), method, params);
+    }
     return supervisor.execute(getHost(), turns.get(params.sessionId), params);
   });
 }

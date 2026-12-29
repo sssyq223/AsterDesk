@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
+pub(crate) mod confirmations;
 pub(crate) mod resources;
 mod roles;
 mod state;
@@ -72,6 +73,25 @@ pub(crate) struct TurnExpert {
 struct Execution {
     entry: String,
     private_tools: Vec<PrivateTool>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    checks: Vec<DeliveryCheck>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DeliveryCheck {
+    id: String,
+    applies_to: [CheckSurface; 1],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    required: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timeout_ms: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum CheckSurface {
+    Delivery,
 }
 
 // Only these validated declaration fields cross the internal execution boundary.
@@ -126,7 +146,7 @@ impl Declaration {
                         | "roles"
                         | "subagents"
                 ) || (entry.is_some()
-                    && matches!(key.as_str(), "entry" | "privateTools"))),
+                    && matches!(key.as_str(), "entry" | "privateTools" | "checks"))),
             "EXPERT_UNAVAILABLE: unsupported expert"
         );
         let execution = if let Some(rel) = entry {
@@ -138,9 +158,24 @@ impl Declaration {
                 .transpose()
                 .context("EXPERT_UNAVAILABLE: invalid private tools")?
                 .unwrap_or_default();
+            // General package validation checks identifiers, uniqueness and count.
+            // Admit only the exact surface supported by this executable host.
+            let mut checks = Vec::new();
+            if let Some(raw) = spec.get("checks") {
+                checks = Vec::<DeliveryCheck>::deserialize(raw)
+                    .context("EXPERT_UNAVAILABLE: invalid delivery checks")?;
+                ensure!(
+                    !checks.is_empty() && checks.iter().all(|c| c.id != confirmations::LOOP_GUARD),
+                    "EXPERT_UNAVAILABLE: invalid delivery checks"
+                );
+                for check in &mut checks {
+                    check.timeout_ms = check.timeout_ms.map(|ms| ms.min(120_000));
+                }
+            }
             Some(Execution {
                 entry,
                 private_tools,
+                checks,
             })
         } else {
             None

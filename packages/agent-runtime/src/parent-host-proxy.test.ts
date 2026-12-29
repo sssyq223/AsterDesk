@@ -32,6 +32,30 @@ describe("ParentHostProxy RPC deadlines", () => {
       stdout.mockRestore();
     }
   });
+  it("keeps only the human expert wait open until reply or teardown", async () => {
+    vi.useFakeTimers();
+    const stdout = stubStdout();
+    const proxy = new ParentHostProxy();
+    try {
+      const host = proxy.forSession("review");
+      const pending = host.call("experts.confirmations.request");
+      const frame = JSON.parse(String(stdout.mock.calls.at(-1)?.[0]));
+      const checking = expect(host.call("experts.beforeTurnFinish")).rejects.toThrow("proxy timeout");
+      expect(vi.getTimerCount()).toBe(1);
+      await vi.advanceTimersByTimeAsync(130_001);
+      await checking;
+      proxy.handleParentMessage({ id: frame.id, result: { actionId: "stop" } });
+      await expect(pending).resolves.toEqual({ actionId: "stop" });
+      const closed = expect(host.call("experts.confirmations.request")).rejects.toThrow("disposed");
+      await proxy.dispose();
+      await closed;
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      await proxy.dispose();
+      stdout.mockRestore();
+    }
+  });
+
   it("honors a per-call timeout", async () => {
     vi.useFakeTimers();
     const stdout = stubStdout();

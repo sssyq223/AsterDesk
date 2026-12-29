@@ -1,6 +1,23 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const de = {
+  taskSlot: {
+    region: "Aktive Plan- oder Goal-Aufgabe",
+    continue: "Fortsetzen",
+    cancel: "Aufgabe abbrechen",
+    resuming: "Wird fortgesetzt…",
+    cancelling: "Wird abgebrochen…",
+    occupied: "Setze die aktuelle Aufgabe fort oder brich sie ab, bevor du einen neuen Plan oder ein neues Goal startest.",
+    actionFailed: "Die Aufgabe wurde geändert oder ist beschäftigt. Prüfe den aktuellen Status und versuche es erneut.",
+    actionError: "Aufgabe konnte nicht aktualisiert werden: {{error}}",
+    phases: {
+      planning: "Planung",
+      awaiting_approval: "Wartet auf Genehmigung",
+      queued: "In Warteschlange",
+      running: "Wird ausgeführt",
+      interrupted: "Unterbrochen",
+    },
+  },
   largeTextPreview: {
     latest: "Neueste",
     previous: "Zurück",
@@ -465,6 +482,17 @@ export const de = {
       "Die Umschreibung hat zu lange gedauert. Erneut versuchen oder in den Einstellungen ein schnelleres Modell wählen.",
     "dismissEnhancementError": "Verbesserungsfehler verwerfen",
     sendWhileRunning: "Folgenachricht senden · {{shortcut}} zum Lenken",
+    expertConfirmation: {
+      label: "Bestätigung für den Experten",
+      pending: "Der Experte benötigt vor der Übergabe deine Bestätigung.",
+      interrupted: "Diese Anfrage wurde unterbrochen. Du kannst nicht mehr antworten.",
+      note: "Notiz an den Experten (optional)",
+      tooLong: "Die Notiz darf höchstens 4.096 UTF-8-Bytes enthalten.",
+      clearNote: "Lösche die Notiz, um eine Aktion ohne Notizen auszuwählen.",
+      readFailed: "Die Bestätigungsanfrage konnte nicht geladen werden.",
+      writeFailed: "Deine Auswahl konnte nicht gespeichert werden. Versuche es erneut.",
+      dismiss: "Schließen",
+    },
     steeringUnavailable: "Diese Runde nimmt keine weiteren Eingaben an. Dein Entwurf wurde behalten.",
     nativeSessionBusy: "Diese native Pi-Sitzung antwortet noch. Stoppe sie oder warte auf die Antwort, bevor du sendest.",
     nativeReadOnly: {

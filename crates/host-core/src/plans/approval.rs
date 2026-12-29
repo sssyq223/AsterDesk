@@ -33,6 +33,13 @@ pub fn expire_pending_approvals(db: &Database) -> Result<()> {
         params![now],
     )?;
     for (proposal_id, session_id, turn_id, tool_call_id) in expired {
+        if let Some(slot) = task_slot::read(&tx, &session_id)? {
+            if slot.phase == "awaiting_approval"
+                && slot.proposal_id.as_deref() == Some(&proposal_id)
+            {
+                task_slot::update(&tx, &slot, "planning", Some(&proposal_id), None)?;
+            }
+        }
         audit::append_tx(
             &tx,
             "plan_approval_expired",
@@ -92,6 +99,9 @@ pub fn gate_session_configure(
     };
     let requested_mode = sessions::normalize_mode(Some(requested_mode));
     let mode_changes = current_mode != requested_mode;
+    if let Some(slot) = task_slot::read(db.conn(), session_id)? {
+        slot.check_mode(&current_mode, &requested_mode)?;
+    }
     let provider_changes = requested_provider_id
         .is_some_and(|provider| current_provider_id.as_deref() != Some(provider));
     let model_changes =
@@ -158,6 +168,9 @@ impl PlanManager {
         let Some(mode) = sessions::session_mode(db, session_id)? else {
             return Err(plan_error("PLAN_SESSION_NOT_FOUND"));
         };
+        if task_slot::read(db.conn(), session_id)?.is_some() {
+            return Err(plan_error("TASK_SLOT_OCCUPIED"));
+        }
         if mode != "agent" {
             return Err(plan_error("PLAN_ALREADY_ACTIVE"));
         }
@@ -180,6 +193,7 @@ impl PlanManager {
         if changed == 0 {
             return Err(plan_error("PLAN_APPROVAL_STALE"));
         }
+        task_slot::acquire(&tx, session_id, kind)?;
         audit::append_tx(
             &tx,
             "plan_entered",
@@ -245,11 +259,13 @@ impl PlanManager {
             return Err(plan_error("PLAN_ALREADY_PENDING"));
         }
 
+        task_slot::require_planning(db.conn(), session_id, kind)?;
         let (artifact, path) = publish_artifact(workspace_root, kind, title, markdown)?;
         let id = Uuid::new_v4().to_string();
         let now = now_ms();
         let insert_result = (|| -> Result<()> {
             let tx = db.conn().unchecked_transaction()?;
+            let slot = task_slot::require_planning(&tx, session_id, kind)?;
             tx.prepare_cached(
                 "INSERT INTO plan_approvals (
                  request_id, session_id, turn_id, tool_call_id, kind, plan_json,
@@ -274,6 +290,7 @@ impl PlanManager {
                 artifact.size_bytes as i64,
                 kind,
             ])?;
+            task_slot::bind_proposal(&tx, &slot, &id)?;
             artifacts::record_tx(
                 &tx,
                 session_id,
@@ -398,6 +415,9 @@ impl PlanManager {
         let Some(current) = get_proposal(db, proposal_id)? else {
             return Err(plan_error("PLAN_NOT_FOUND"));
         };
+        if current.error_code.as_deref() == Some("TASK_CANCELLED") {
+            return Err(plan_error("TASK_SLOT_STALE"));
+        }
         // The stored kind is authoritative: it decides both the artifact
         // directory to verify and the mode the approval must leave behind.
         let kind = normalize_kind(&current.kind).unwrap_or(KIND_PLAN);
@@ -452,6 +472,10 @@ impl PlanManager {
         };
         let execution_id = (action == "approve").then(|| Uuid::new_v4().to_string());
         let tx = db.conn().unchecked_transaction()?;
+        let slot = task_slot::owner(&tx, &current)?;
+        if slot.phase != "awaiting_approval" {
+            return Err(plan_error("TASK_SLOT_STALE"));
+        }
         if action == "approve" {
             let active_execution: bool = tx.query_row(
                 "SELECT EXISTS(
@@ -503,6 +527,17 @@ impl PlanManager {
         if changed != 1 {
             return Err(plan_error("PLAN_APPROVAL_STALE"));
         }
+        task_slot::update(
+            &tx,
+            &slot,
+            if action == "approve" {
+                "queued"
+            } else {
+                "planning"
+            },
+            Some(proposal_id),
+            execution_id.as_deref(),
+        )?;
         audit::append_tx(
             &tx,
             "plan_approval_resolved",
@@ -536,9 +571,6 @@ impl PlanManager {
             let rows = stmt.query_map(params![session_id], |row| row.get(0))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
-        if ids.is_empty() {
-            return Ok(false);
-        }
         let now = now_ms();
         let tx = db.conn().unchecked_transaction()?;
         for id in &ids {
@@ -568,7 +600,8 @@ impl PlanManager {
                 )?;
             }
         }
+        let interrupted = task_slot::interrupt(&tx, session_id)?;
         tx.commit()?;
-        Ok(true)
+        Ok(interrupted || !ids.is_empty())
     }
 }

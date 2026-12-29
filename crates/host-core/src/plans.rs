@@ -21,6 +21,8 @@ mod artifact;
 mod execution;
 mod model;
 mod repository;
+pub(crate) mod task_slot;
+pub use task_slot::PlanTaskSlot;
 
 pub use approval::{expire_pending_approvals, gate_session_configure};
 pub use model::{

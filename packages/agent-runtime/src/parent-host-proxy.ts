@@ -111,7 +111,9 @@ export class ParentHostProxy {
   ): Promise<T> {
     if (this.closed) throw new Error("parent host process is unavailable");
     const id = randomUUID();
-    const deadlineMs = timeoutOverrideMs ?? rpcTimeoutMs(method, params);
+    // Main owns the human wait. Close/dispose still rejects every pending call.
+    const deadlineMs = timeoutOverrideMs ?? (method === "experts.confirmations.request"
+      ? undefined : rpcTimeoutMs(method, params));
     const payload =
       JSON.stringify({
         jsonrpc: "2.0",
@@ -120,7 +122,7 @@ export class ParentHostProxy {
         params: { method, params, ...(sourceSessionId ? { sourceSessionId } : {}) },
       }) + "\n";
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const timer = deadlineMs === undefined ? undefined : setTimeout(() => {
         if (this.pending.has(id)) {
           this.pending.delete(id);
           reject(new Error(`parent host proxy timeout: ${method}`));

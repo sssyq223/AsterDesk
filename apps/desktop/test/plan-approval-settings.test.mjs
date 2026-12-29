@@ -70,7 +70,7 @@ test("approval card omits validity details while the pending gate stays actionab
   assert.match(storeSource, /await api\.pendingPlans\(sessionId\)/);
   assert.match(
     storeSource,
-    /if \(generation !== runtime\.planSyncGeneration\(sessionId\)\) return "unavailable"/,
+    /if \(generation !== runtime\.planSyncGeneration\(sessionId\) \|\|[\s\S]*?staleTaskSlot\(get\(\)\.taskSlots\?\.\[sessionId\], result\.taskSlot\)\) return "unavailable"/,
   );
   assert.doesNotMatch(storeSource, /pendingPlanLoads|pendingPlanLoadGenerations|pendingPlanFollowUps/);
   const resolveBlock = interactionSource.slice(

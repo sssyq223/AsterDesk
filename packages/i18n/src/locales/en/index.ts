@@ -1,4 +1,21 @@
 export const en = {
+  taskSlot: {
+    region: "Active Plan or Goal task",
+    continue: "Continue",
+    cancel: "Cancel task",
+    resuming: "Continuing…",
+    cancelling: "Cancelling…",
+    occupied: "Continue or cancel the current task before starting another Plan or Goal.",
+    actionFailed: "The task changed or is busy. Review its latest state and try again.",
+    actionError: "Could not update the task: {{error}}",
+    phases: {
+      planning: "Planning",
+      awaiting_approval: "Awaiting approval",
+      queued: "Queued",
+      running: "Running",
+      interrupted: "Interrupted",
+    },
+  },
   largeTextPreview: {
     latest: "Latest",
     previous: "Previous",
@@ -641,6 +658,17 @@ export const en = {
       "The rewrite took too long. Try again, or pick a faster enhancement model in Settings.",
     dismissEnhancementError: "Dismiss enhancement error",
     sendWhileRunning: "Send follow-up · {{shortcut}} to steer",
+    expertConfirmation: {
+      label: "Expert confirmation",
+      pending: "The expert needs your confirmation before delivery.",
+      interrupted: "This request was interrupted. You can no longer respond.",
+      note: "Note to the expert (optional)",
+      tooLong: "Keep the note within 4,096 UTF-8 bytes.",
+      clearNote: "Clear the note to choose an action that doesn’t accept notes.",
+      readFailed: "Couldn’t load the confirmation request.",
+      writeFailed: "Couldn’t save your choice. Try again.",
+      dismiss: "Dismiss",
+    },
     steeringUnavailable: "This turn can no longer accept steering. Your draft was kept.",
     nativeSessionBusy: "This native Pi session is still replying. Stop it or wait for the reply to finish before sending.",
     nativeReadOnly: {

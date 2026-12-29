@@ -2,6 +2,19 @@ use super::*;
 use crate::sessions;
 
 mod goal_execution;
+mod task_slot;
+
+#[test]
+fn persistent_task_slot_blocks_mode_replacement() {
+    let (dir, db) = test_db();
+    let session = plan_session(&db, dir.path());
+    let error = sessions::configure_session(&db, &session.id, "goal", None, None).unwrap_err();
+    assert_eq!(error.to_string(), "TASK_SLOT_OCCUPIED");
+    assert_eq!(
+        sessions::session_mode(&db, &session.id).unwrap().as_deref(),
+        Some("plan")
+    );
+}
 
 fn test_db() -> (tempfile::TempDir, Database) {
     let dir = tempfile::tempdir().unwrap();
@@ -572,7 +585,7 @@ fn configure_gate_blocks_pending_and_active_execution_changes() {
         )
         .unwrap_err()
         .to_string(),
-        "PLAN_CONFIGURATION_BLOCKED"
+        "TASK_SLOT_OCCUPIED"
     );
     assert!(gate_session_configure(
         &db,
@@ -660,7 +673,7 @@ fn configure_gate_blocks_pending_and_active_execution_changes() {
         )
         .unwrap_err()
         .to_string(),
-        "PLAN_CONFIGURATION_BLOCKED"
+        "TASK_SLOT_OCCUPIED"
     );
 }
 
@@ -952,7 +965,7 @@ fn entering_goal_mode_writes_the_goal_mode_and_kind() {
             .enter(&db, &session.id, &turn, "enter-plan-call", KIND_PLAN)
             .unwrap_err()
             .to_string(),
-        "PLAN_ALREADY_ACTIVE"
+        "TASK_SLOT_OCCUPIED"
     );
     assert_eq!(
         PlanManager

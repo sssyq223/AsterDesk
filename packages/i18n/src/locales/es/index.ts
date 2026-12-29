@@ -1,6 +1,23 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const es = {
+  taskSlot: {
+    region: "Tarea Plan o Goal activa",
+    continue: "Continuar",
+    cancel: "Cancelar tarea",
+    resuming: "Continuando…",
+    cancelling: "Cancelando…",
+    occupied: "Continúa o cancela la tarea actual antes de iniciar otro Plan o Goal.",
+    actionFailed: "La tarea cambió o está ocupada. Revisa su estado y vuelve a intentarlo.",
+    actionError: "No se pudo actualizar la tarea: {{error}}",
+    phases: {
+      planning: "Planificando",
+      awaiting_approval: "Esperando aprobación",
+      queued: "En cola",
+      running: "En ejecución",
+      interrupted: "Interrumpida",
+    },
+  },
   largeTextPreview: {
     latest: "Más reciente",
     previous: "Anterior",
@@ -465,6 +482,17 @@ export const es = {
       "La reescritura tardó demasiado. Vuelve a intentarlo o elige un modelo más rápido en Ajustes.",
     "dismissEnhancementError": "Descartar error de mejora",
     sendWhileRunning: "Enviar seguimiento · {{shortcut}} para orientar",
+    expertConfirmation: {
+      label: "Confirmación para el experto",
+      pending: "El experto necesita tu confirmación antes de la entrega.",
+      interrupted: "Esta solicitud se interrumpió. Ya no puedes responder.",
+      note: "Nota para el experto (opcional)",
+      tooLong: "La nota no puede superar los 4096 bytes en UTF-8.",
+      clearNote: "Borra la nota para elegir una acción que no admita notas.",
+      readFailed: "No se pudo cargar la solicitud de confirmación.",
+      writeFailed: "No se pudo guardar tu elección. Inténtalo de nuevo.",
+      dismiss: "Descartar",
+    },
     steeringUnavailable: "Este turno ya no acepta indicaciones. Se conservó el borrador.",
     nativeSessionBusy: "Esta sesión nativa de Pi sigue respondiendo. Detenla o espera a que termine antes de enviar.",
     nativeReadOnly: {

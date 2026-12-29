@@ -2,7 +2,9 @@ import { closeResources, startResources, type ExpertResources, type ExpertResour
 import { randomUUID } from "node:crypto";
 import { ExpertRoleLease } from "./expert-roles";
 import { join } from "node:path";
-import type { SessionExpertBinding } from "@asterdesk/shared";
+import type { ExpertDeliveryCheck, SessionExpertBinding } from "@asterdesk/shared";
+import { ExpertConfirmations } from "./expert-confirmations";
+import { ExpertDelivery } from "./expert-delivery";
 import type { HostProcess } from "../host-process";
 
 type Host = Pick<HostProcess, "call">;
@@ -17,11 +19,11 @@ type Tool = {
 export type ExpertAdmission = {
   binding: SessionExpertBinding;
   prompt: string;
-  execution?: { entry: string; privateTools: Tool[] };
+  execution?: { entry: string; privateTools: Tool[]; checks?: ExpertDeliveryCheck[] };
   resources?: ExpertResources;
 };
 
-type Lease = ResourceLease & { turnId: string; roles: ExpertRoleLease; closing: boolean; tail: Promise<void> };
+type Lease = ResourceLease & { delivery?: ExpertDelivery; turnId: string; roles: ExpertRoleLease; closing: boolean; tail: Promise<void> };
 type Instance = {
   child?: Child;
   host: Host;
@@ -59,6 +61,7 @@ function sameExecution(a: ExpertAdmission, b: ExpertAdmission | null) {
 
 /** Main owns all identities. Neither a model argument nor child IPC selects a session or host method. */
 export class ExpertSupervisor {
+  readonly confirmations = new ExpertConfirmations();
   private readonly instances = new Map<string, Instance>();
   private stopped = false;
   private readonly removing = new Set<string>();
@@ -84,7 +87,10 @@ export class ExpertSupervisor {
     if (!this.owns(item)) return;
     this.instances.delete(item.sessionId);
     clearTimeout(item.timer);
-    if (item.lease) closeResources(item.lease);
+    if (item.lease) {
+      this.confirmations.cancel(item.sessionId, item.lease.turnId);
+      closeResources(item.lease);
+    }
     item.lease = undefined;
     item.pending?.settle(error);
     if (!exited) item.child?.kill();
@@ -171,7 +177,7 @@ export class ExpertSupervisor {
       await this.release(sessionId);
       return { binding: expert.binding, prompt: expert.prompt };
     }
-    const { entry, privateTools = [] } = expert.execution ?? {};
+    const { entry, privateTools = [], checks } = expert.execution ?? {};
     if ((expert.execution && !entry) || !Array.isArray(privateTools) || !turnId || this.stopped) throw new Error("Invalid expert launch");
     const existing = this.instances.get(sessionId);
     if (existing?.retiring) {
@@ -201,20 +207,51 @@ export class ExpertSupervisor {
     }
     clearTimeout(item.timer);
     const lease: Lease = { turnId, roles: new ExpertRoleLease(expert.resources, privateTools), closing: false, tail: Promise.resolve(), clients: [], mcpTools: new Map() };
+    if (checks?.length) lease.delivery = new ExpertDelivery();
     item.lease = lease;
     try {
       await this.authorize(item, lease);
       if (activate && entry) await this.request(item, "activate", {
         entry, sessionId, binding: expert.binding, tools: privateTools.map(tool => tool.name),
+        ...(checks?.length ? { checks: checks.map(check => check.id) } : {}),
       }, 10_000);
       if (!this.owns(item) || item.lease !== lease || lease.closing) throw new Error("Expert launch cancelled");
       const mcpTools = await startResources(expert.binding, expert.resources, lease, this.resourceOptions, () => this.authorize(item, lease));
       if (mcpTools.some(tool => privateTools.some(js => js.name === tool.name))) throw new Error("Conflicting expert tool name");
-      return { binding: expert.binding, prompt: expert.prompt, ...lease.roles.project(mcpTools, lease) };
+      return { binding: expert.binding, prompt: expert.prompt, ...lease.roles.project(mcpTools, lease), ...(checks?.length ? { checks } : {}) };
     } catch (error) {
       this.destroy(item, new Error("Expert launch failed"));
       throw error;
     }
+  }
+
+  async checkDelivery(host: Host, turnId: string | undefined, method: string, params: Record<string, unknown>) {
+    const { sessionId, invocationId } = params;
+    const item = typeof sessionId === "string" ? this.instances.get(sessionId) : undefined;
+    const lease = item?.lease;
+    const checks = item?.expert.execution?.checks;
+    const delivery = lease?.delivery;
+    if (!item || !lease || !checks || !delivery || lease.closing || item.host !== host || lease.turnId !== turnId ||
+        lease.roles.get(invocationId)?.role !== "main") throw new Error("Expert delivery unavailable");
+    const authorize = () => this.authorize(item, lease);
+    if (method === "experts.confirmations.request") {
+      const reply = await delivery.confirm(turnId, params, (checkId, candidateDigest, confirmation) =>
+        this.confirmations.request(host, { sessionId: item.sessionId, turnId, binding: item.expert.binding,
+          checkId, candidateDigest, confirmation }, authorize));
+      await authorize();
+      return reply;
+    }
+    if (method !== "experts.beforeTurnFinish") throw new Error("Expert delivery unavailable");
+    this.confirmations.assertSteerable(item.sessionId, turnId);
+    return this.enqueue(lease, async () => {
+      await authorize();
+      const decision = await delivery.check(item.sessionId, turnId, checks, params.context, async (context, timeout) => {
+        try { return await this.request(item, "check", { context }, timeout); }
+        catch { throw new Error("EXPERT_CHECK_FAILED"); }
+      });
+      await authorize();
+      return decision;
+    });
   }
 
   async execute(host: Host, turnId: string | undefined, params: Record<string, unknown>) {
@@ -291,6 +328,7 @@ export class ExpertSupervisor {
     const lease = item?.lease;
     if (!item || !lease || lease.turnId !== turnId || lease.closing) return;
     lease.closing = true;
+    this.confirmations.cancel(sessionId, turnId);
     if (!completed || item.pending) return this.abort(sessionId, turnId);
     try {
       closeResources(lease);
@@ -313,7 +351,11 @@ export class ExpertSupervisor {
     if (!item) return;
     if (item.retiring) return item.retiring;
     clearTimeout(item.timer);
-    if (item.lease) { item.lease.closing = true; closeResources(item.lease); }
+    if (item.lease) {
+      item.lease.closing = true;
+      this.confirmations.cancel(sessionId, item.lease.turnId);
+      closeResources(item.lease);
+    }
     if (!item.child) return this.destroy(item, new Error("Expert session closed"));
     if (item.pending) return this.destroy(item, new Error("Expert session closed"));
     item.retiring = this.request(item, "deactivate", {}, 3_000).then(() => undefined, () => {

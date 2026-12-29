@@ -1711,6 +1711,13 @@ pub(crate) fn create_session_with_title_source(
         Some(id) => db.project_path(id)?,
         None => None,
     };
+    // Expert and worker creation already own a transaction. Join that unit of
+    // work rather than nesting BEGIN or committing the caller's transaction.
+    let tx = db
+        .conn()
+        .is_autocommit()
+        .then(|| db.conn().unchecked_transaction())
+        .transpose()?;
     db.conn()
         .prepare_cached(
             "INSERT INTO sessions (
@@ -1731,6 +1738,12 @@ pub(crate) fn create_session_with_title_source(
             fast_mode,
             if default_title { "default" } else { "manual" }
         ])?;
+    if let Some(kind) = crate::plans::kind_for_mode(&mode) {
+        crate::plans::task_slot::acquire(db.conn(), &id, kind)?;
+    }
+    if let Some(tx) = tx {
+        tx.commit()?;
+    }
     Ok(SessionSummary {
         personal_assistant: false,
         id,
@@ -3003,6 +3016,9 @@ pub fn fork_session_through_with_side_ask_options(
         if inserted == 0 {
             return Err(anyhow!("session not found: {source_id}"));
         }
+        if let Some(kind) = crate::plans::kind_for_mode(&source.mode) {
+            crate::plans::task_slot::acquire(&tx, &id, kind)?;
+        }
         crate::session_experts::copy_for_fork(&tx, source_id, &id)?;
         for (seq, record) in records.iter().enumerate() {
             insert_index_row(&tx, &id, seq as i64, None, record, texts[seq].as_deref())?;
@@ -3125,8 +3141,13 @@ pub fn configure_session_with_fast_mode(
         permission_mode,
         fast_mode,
     )?;
-    let changed = db
-        .conn()
+    let tx = db.conn().unchecked_transaction()?;
+    let slot = crate::plans::task_slot::read(&tx, id)?;
+    if let Some(slot) = &slot {
+        let current = session_mode(db, id)?.unwrap_or_default();
+        slot.check_mode(&current, &mode)?;
+    }
+    let changed = tx
         .prepare_cached(
             "UPDATE sessions
              SET mode = ?2, provider_id = COALESCE(?3, provider_id),
@@ -3148,6 +3169,12 @@ pub fn configure_session_with_fast_mode(
     if changed == 0 {
         return Ok(None);
     }
+    if slot.is_none() {
+        if let Some(kind) = crate::plans::kind_for_mode(&mode) {
+            crate::plans::task_slot::acquire(&tx, id, kind)?;
+        }
+    }
+    tx.commit()?;
     get_session_summary(db, id)
 }
 
@@ -4951,6 +4978,11 @@ pub fn end_turn_settling(
             usage.map(|u| u.to_string()),
             turn_id,
         ])?;
+    if n > 0 && matches!(status, "aborted" | "error") {
+        if let Some(session_id) = session_id.as_deref() {
+            crate::plans::task_slot::interrupt(&tx, session_id)?;
+        }
+    }
     let notification = if n > 0 && create_notification {
         notifications::insert_for_terminal_turn(&tx, turn_id, status, error_code)?
     } else {
@@ -7191,6 +7223,15 @@ mod tests {
             None,
         )
         .unwrap();
+        // The fork now owns an independent planning task. Explicit cancellation
+        // is required before replacing its mode with an ordinary Agent session.
+        let owner = crate::plans::PlanManager
+            .task_slot(&db, &fork.summary.id)
+            .unwrap()
+            .unwrap();
+        crate::plans::PlanManager
+            .cancel_task(&db, &fork.summary.id, &owner.id, owner.version)
+            .unwrap();
         configure_session_with_thinking(
             &db,
             &fork.summary.id,

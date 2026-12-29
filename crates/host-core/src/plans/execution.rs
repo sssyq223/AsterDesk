@@ -222,6 +222,18 @@ impl PlanManager {
     }
 
     fn goal_progress_state(&self, db: &Database, execution_id: &str) -> Result<Value> {
+        let execution_ids: std::collections::HashSet<String> = db
+            .conn()
+            .prepare_cached(
+                "SELECT p.execution_id FROM plan_approvals p
+             JOIN plan_task_proposals history ON history.proposal_id=p.request_id
+             JOIN plan_task_proposals current ON current.task_id=history.task_id
+             JOIN plan_approvals c ON c.request_id=current.proposal_id
+             WHERE c.execution_id=?1 AND p.execution_id IS NOT NULL
+             UNION SELECT ?1",
+            )?
+            .query_map(params![execution_id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         let mut stmt = db.conn().prepare_cached(
             "SELECT payload_json FROM audit_log
              WHERE kind = 'goal_progress'
@@ -238,7 +250,11 @@ impl PlanManager {
             let Ok(value) = serde_json::from_str::<Value>(&payload) else {
                 continue;
             };
-            if value.get("executionId").and_then(Value::as_str) != Some(execution_id) {
+            if !value
+                .get("executionId")
+                .and_then(Value::as_str)
+                .is_some_and(|id| execution_ids.contains(id))
+            {
                 continue;
             }
             continuation_count = continuation_count.max(
@@ -410,6 +426,10 @@ impl PlanManager {
         }
         let now = now_ms();
         let tx = db.conn().unchecked_transaction()?;
+        let slot = task_slot::owner(&tx, &current)?;
+        if slot.phase != "queued" {
+            return Err(plan_error("TASK_SLOT_STALE"));
+        }
         let changed = tx
             .prepare_cached(
                 "UPDATE plan_approvals
@@ -420,6 +440,7 @@ impl PlanManager {
         if changed != 1 {
             return Err(plan_error("PLAN_EXECUTION_STALE"));
         }
+        task_slot::update(&tx, &slot, "running", Some(&current.id), Some(execution_id))?;
         audit::append_tx(
             &tx,
             "plan_execution_claimed",
@@ -476,6 +497,10 @@ impl PlanManager {
         let stored_error = (status == EXECUTION_INTERRUPTED)
             .then(|| error_code.unwrap_or("PLAN_EXECUTION_INTERRUPTED"));
         let tx = db.conn().unchecked_transaction()?;
+        let slot = task_slot::owner(&tx, &current)?;
+        if !matches!(slot.phase.as_str(), "queued" | "running") {
+            return Err(plan_error("TASK_SLOT_STALE"));
+        }
         let changed = tx
             .prepare_cached(
                 "UPDATE plan_approvals
@@ -493,6 +518,17 @@ impl PlanManager {
             ])?;
         if changed != 1 {
             return Err(plan_error("PLAN_EXECUTION_STALE"));
+        }
+        if status == EXECUTION_COMPLETED {
+            task_slot::release(&tx, &slot, "completed")?;
+        } else {
+            task_slot::update(
+                &tx,
+                &slot,
+                "interrupted",
+                Some(&current.id),
+                Some(execution_id),
+            )?;
         }
         audit::append_tx(
             &tx,
