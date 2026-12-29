@@ -131,8 +131,8 @@ test("fork actions commit the child through one durable helper", () => {
   );
   assert.match(
     forkAssistantBlock,
-    /commitForkedSession\(result\.session,\s*\{\s*activate: sideAsk \? false : runtime\.navigationIntentIsCurrent\(intent\)/,
-    "forkAssistantMessage must record the child and gate only activation",
+    /commitForkedSession\(result\.session,\s*\{\s*activate: intent !== undefined && runtime\.navigationIntentIsCurrent\(intent\)/,
+    "forkAssistantMessage records the child without creating a SideAsk navigation intent",
   );
   // A bare early return on a stale intent is what dropped the branch before.
   assert.doesNotMatch(

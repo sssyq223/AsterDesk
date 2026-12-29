@@ -79,7 +79,6 @@ test("work panel keeps a persistent visibility toggle and separate maximize cont
     globalStyles,
     /:root\[data-platform="win32"\] \.main-pane,\s*:root\[data-platform="linux"\] \.main-pane\s*\{\s*--main-pane-chrome-end-reserve:\s*var\(--ds-window-controls-width\);/,
   );
-  assert.match(globalStyles, /\.sideask-panel-toggle\s*\{[^}]*position:\s*fixed;[^}]*right:\s*calc\(\s*var\(--main-pane-chrome-end-inset, 12px\) \+ var\(--ds-titlebar-button-width\)/s);
   // The toggle and window controls now share full-height contiguous hit bands;
   // the dock's in-flow action gap must not be added to the OS control offset.
   const toggleRule = globalStyles.match(/(?:^|\n)\.app-work-panel-toggle \{([^}]*)\}/)?.[1];
@@ -89,7 +88,6 @@ test("work panel keeps a persistent visibility toggle and separate maximize cont
   assert.match(toggleRule, /width: var\(--ds-titlebar-button-width\);/);
   assert.match(toggleRule, /height: var\(--ds-toolbar-height\);/);
   assert.match(toggleRule, /z-index:\s*110;/);
-  assert.match(globalStyles, /\.sideask-panel-toggle\s*\{[^}]*z-index:\s*1201;/s);
   assert.doesNotMatch(appSource, /!workPanelOpen && !presentedWorkPanelOpen && !workPanelExiting \?/);
   assert.match(appSource, /aria-pressed={presentedWorkPanelOpen}/);
   assert.match(appSource, /onClose=\{togglePresentedWorkPanel\}/);

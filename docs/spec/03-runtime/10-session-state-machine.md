@@ -162,11 +162,13 @@ turn that has ended.
    calls are no-ops. Renderer terminal lifecycle events update the transcript
    and turn result card; the sidebar terminal mark is derived only from the
    corresponding unread notification, never from `agent_end` alone.
-10. Fork is allowed only while the source is idle. The child begins idle with
-   no turn or waiting-permission state. Electron returns `AGENT_BUSY` for its
-   active runtime guard and normalizes the host's persisted running-turn
-   `CONFLICT` fallback to the same IPC error. Neither path produces a partial
-   child.
+10. Ordinary Fork/Edit is allowed only while the source is idle. SideAsk may
+   snapshot a completed earlier turn while a later source turn runs; its
+   explicit message anchor expands to the completed turn's last record. Every
+   anchor in the active turn remains forbidden. The host validates this boundary
+   before creating a child. The child begins idle with no inherited turn or
+   waiting-permission state. Unsafe boundaries return `CONFLICT`, normalized to
+   `AGENT_BUSY` at IPC. Neither rejected path produces a partial child.
 11. Supplying `throughMessageId` changes only the snapshot boundary. Assistant
     Fork/Edit still creates a new idle session id with no shared turn,
     permission wait, runtime, or provider-cache state (D134).
@@ -269,8 +271,8 @@ transcript-file line first, index transaction second.
    transcript-event or workspace-root crossover
 5. each unseen completed/failed turn produces exactly one notification record
    while a visible-current result or aborted turn produces none
-6. an idle fork starts as an independent idle session; a busy source cannot
-   produce a child
+6. an idle fork starts as an independent idle session; a busy source rejects
+   ordinary forks but permits SideAsk snapshots of completed earlier turns
 7. a message-scoped fork excludes later rows and begins with no source runtime
    or provider-cache state
 8. a running session can queue removable FIFO prompts per session; Send now

@@ -141,7 +141,7 @@ export function createSessionSlice({
 > {
   // Claim synchronously, before navigation or IPC, across every fork entry point.
   const pendingForks = new Map<string, symbol>();
-  function beginFork(id: string | undefined): (() => void) | undefined {
+  function beginFork(id: string | undefined, sideAsk = false): (() => void) | undefined {
     const state = get();
     if (!id || !state.sessions.some((session) => session.id === id)) {
       state.showToast(i18n.t("errors.sessionNotFound"), { variant: "error" });
@@ -151,8 +151,10 @@ export function createSessionSlice({
       state.showToast(i18n.t("chat.forkPending"), { variant: "info" });
       return;
     }
-    if (state.runningSessions[id] || state.agentStatuses[id]?.isRunning ||
-        (state.activeSessionId === id && state.isRunning)) {
+    // UiMessage has no durable turn id: Host validates completed-turn membership.
+    // A persisted intermediate assistant row is NOT evidence of a settled turn.
+    if (!sideAsk && (state.runningSessions[id] || state.agentStatuses[id]?.isRunning ||
+        (state.activeSessionId === id && state.isRunning))) {
       state.showToast(i18n.t("errors.AGENT_BUSY"), { variant: "info" });
       return;
     }
@@ -186,18 +188,19 @@ export function createSessionSlice({
   ): Promise<boolean> {
     const state = get();
     const sessionId = state.activeSessionId;
-    const release = beginFork(sessionId);
+    const release = beginFork(sessionId, sideAsk);
+    const panelTarget = state.sideAskPanelTarget;
     if (!release || !sessionId) return false;
     try {
       const message = transcriptViewMessages(state.messages, state.transcriptViews[sessionId])
         .find((candidate) => candidate.id === messageId);
       const source = state.sessions.find((session) => session.id === sessionId);
-      if (!message || message.role !== "assistant" || !source) {
+      if (!message || message.role !== "assistant" || message.status === "streaming" || !source) {
         throw new Error(i18n.t("chat.forkTargetMissing"));
       }
       const sideAskQuestion = question?.trim();
       if (sideAsk && !sideAskQuestion) throw new Error(i18n.t("chat.forkTargetMissing"));
-      const intent = runtime.beginNavigationIntent();
+      const intent = sideAsk ? undefined : runtime.beginNavigationIntent();
       const sourceTitle = source.title.trim() || i18n.t("chat.untitledTask");
       const sideAskParent = sideAsk
         ? {
@@ -218,8 +221,8 @@ export function createSessionSlice({
         sideAskParent,
       );
       commitForkedSession(result.session, {
-        activate: sideAsk ? false : runtime.navigationIntentIsCurrent(intent),
-        clearError: true,
+        activate: intent !== undefined && runtime.navigationIntentIsCurrent(intent),
+        clearError: !sideAsk,
         sideAskParent,
       });
       if (!sideAsk) return true;
@@ -228,8 +231,9 @@ export function createSessionSlice({
       // after that state transition so a restart cannot restore it as a normal
       // conversation.
       persistCurrentSidebar();
-      const accepted = await get().sendPrompt(sideAskQuestion!, undefined, result.session.id);
-      if (accepted && runtime.navigationIntentIsCurrent(intent)) {
+      // Publish before Send: first-send failures retry this durable child rather
+      // than forking duplicates. A close or navigation while forking cannot reopen it.
+      if (get().activeSessionId === sessionId && get().sideAskPanelTarget === panelTarget) {
         set({
           sideAskPanelTarget: {
             sessionId,
@@ -241,7 +245,7 @@ export function createSessionSlice({
           },
         });
       }
-      return accepted;
+      return await get().sendPrompt(sideAskQuestion!, undefined, result.session.id);
     } catch (error) {
       reportForkError(error);
       return false;
@@ -919,7 +923,8 @@ export function createSessionSlice({
         runtime.sessionConfigurationFlushes.has(sessionId)
       ) {
         const currentSession = get().sessions.find((session) => session.id === sessionId);
-        if (currentSession && currentSession.mode === config.mode && !currentSession.source &&
+        if (currentSession && currentSession.mode === config.mode &&
+          (!currentSession.source || currentSession.source === "desktop") &&
           !sessionId.startsWith("native-pi:") && config.permissionMode === undefined &&
           config.fastMode === undefined && config.providerId && config.modelId &&
           (config.providerId !== currentSession.providerId || config.modelId !== currentSession.modelId ||

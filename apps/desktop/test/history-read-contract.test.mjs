@@ -19,6 +19,7 @@ function ipcHarness() {
     electron: { shell: {} }, "node:fs": fs, "node:path": path, "@asterdesk/shared": shared,
     "../importers": {}, "../services/session-collaboration": {}, "../services/session-search": {},
     "../services/session-memory-enrollment": load("../electron/main/services/session-memory-enrollment.ts", id => assert.fail(id)),
+    "../runtime/session-experts": {},
   })[id] ?? assert.fail(id));
   registerSessionIpc({
     registrar: { handle: (channel, handler) => handlers.set(channel, handler) },
@@ -37,6 +38,7 @@ function ipcHarness() {
   const { api } = load("../src/lib/api.ts", id => {
     if (id === "@asterdesk/shared") return shared;
     if (id === "./builtin-command-label") return { localizeBuiltinCommand: command => command };
+    if (id === "./composer-suggestion-message") return {};
     return assert.fail(id);
   }, { window: { piDesktop: bridge } });
   return { api, handlers, calls };
@@ -77,7 +79,7 @@ test("inflight history deduplication includes budgets, preview cap and stable ta
   calls.forEach(call => call.resolve({ session: null })); await first;
 });
 test("switch, refresh, earlier/search, and side-ask UI reads retain the old normal-text limit", () => {
-  for (const file of ["../src/stores/slices/session-slice.ts", "../src/stores/slices/transcript-slice.ts", "../src/stores/runtime/transcript-reading-runtime.ts", "../src/components/SideAskPanel.tsx", "../src/components/Sidebar.tsx"]) {
+  for (const file of ["../src/stores/slices/session-slice.ts", "../src/stores/slices/transcript-slice.ts", "../src/stores/runtime/transcript-reading-runtime.ts", "../src/stores/slices/sideask-slice.ts", "../src/components/Sidebar.tsx"]) {
     const source = fs.readFileSync(new URL(file, import.meta.url), "utf8");
     assert.match(source, /toolContentLimit: 4096/);
     assert.match(source, /conversationLimit: (10|TRANSCRIPT_CONVERSATION_PAGE_SIZE)/);

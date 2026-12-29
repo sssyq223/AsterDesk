@@ -1,6 +1,7 @@
 import { mergeCompactionMark } from "@asterdesk/shared";
 import { create } from "zustand";
 import { createTaskSlotSlice } from "./slices/task-slot-slice";
+import { createSideAskSlice } from "./slices/sideask-slice";
 import i18n from "i18next";
 import type {
   AgentEventEnvelope,
@@ -550,12 +551,7 @@ export const useAppStore = create<AppState>((set, get) => {
     interactionRuntime,
   }),
 
-  openSideAskPanel: (messageId, options) => {
-    const sessionId = get().activeSessionId;
-    if (!sessionId || !messageId) return;
-    set({ sideAskPanelTarget: { sessionId, messageId, ...options } });
-  },
-  closeSideAskPanel: () => set({ sideAskPanelTarget: null }),
+  ...createSideAskSlice({ get, set, runtime: sessionRuntime, rememberSessionCompactions }),
 
   bootstrap: async () => {
     let recoveredSettings: AppSettings | undefined;

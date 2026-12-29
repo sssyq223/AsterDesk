@@ -32,7 +32,7 @@ remain unchanged while the new branch can continue independently.
 - Keep the relation in sidebar preferences so it survives renderer restarts;
   the host session format is unchanged for now.
 
-## Third slice
+## Third slice (historical one-shot presentation)
 
 - Open SideAsk from a shell-level button on the right edge of the left sidebar;
   the panel no longer inherits the assistant message row's geometry.
@@ -51,6 +51,14 @@ remain unchanged while the new branch can continue independently.
 - When text is selected in the source reply, the send path injects a focused
   explanation instruction and keeps the user's short question separate from
   the internal prompt.
+
+## Adjacent workspace
+
+The continuous, independently controlled work panel tab supersedes the historical
+floating card above. It shares panel sizing and controls, retains drafts when
+switching tabs, and restores each parent session's own target. See [SideAsk workspace](../../spec/04-ux/08-component-spec.md#_7-5b-sideask-workspace)
+for completed-turn snapshots, concurrent parent/child execution, model/thinking
+selection, history reopening and non-destructive pane closure.
 
 ## Deferred
 

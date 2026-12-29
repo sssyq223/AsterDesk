@@ -119,17 +119,8 @@ export type DraftSessionConfiguration = {
   permissionMode?: PermissionMode;
 };
 
-export type SideAskPanelTarget = {
-  sessionId: string;
-  messageId: string;
-  /** Existing side question selected from the right rail/history. */
-  question?: string;
-  displayQuestion?: string;
-  selectedText?: string;
-  childId?: string;
-  anchorLeft?: number;
-  anchorTop?: number;
-};
+import type { SideAskPanelTarget } from "../lib/work-panel-tabs";
+export type { SideAskPanelTarget } from "../lib/work-panel-tabs";
 
 
 export type AppState = {
@@ -255,6 +246,7 @@ export type AppState = {
     options?: Omit<SideAskPanelTarget, "sessionId" | "messageId">,
   ) => void;
   closeSideAskPanel: () => void;
+  loadSideAskTranscript: (sessionId: string) => Promise<void>;
   configureActiveSession: (config: {
     fastMode?: boolean;
     mode: Mode;

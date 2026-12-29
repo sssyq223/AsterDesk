@@ -504,10 +504,6 @@
   min-width: 0;
 }
 
-.main-pane:has(> .sideask-panel-toggle) .ct-left {
-  --ct-actions-width: calc(2 * var(--ds-titlebar-button-width));
-}
-
 .conversation-topbar .ct-title-wrap {
   display: flex;
   align-items: center;

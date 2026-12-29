@@ -6,7 +6,6 @@ import { IconPanel } from "../../components/icons";
 import { ProjectCreateDialog } from "../../components/ProjectCreateDialog";
 import { SearchDialog } from "../../components/SearchDialog";
 import { Sidebar } from "../../components/Sidebar";
-import { SideAskPanel } from "../../components/SideAskPanel";
 import { ToastHost } from "../../components/Toast";
 import { WallpaperBackground } from "../../components/WallpaperBackground";
 import { UpdateBanner } from "../../components/UpdateBanner";
@@ -182,7 +181,6 @@ export function AppShell() {
                 )}
               </div>
             )}
-            <SideAskPanel />
             <UpdateBanner />
 
             {backendDown && (

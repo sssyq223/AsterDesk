@@ -36,9 +36,18 @@ pass startup handshake and fail only when the new command is invoked.
   child's existing linear revision store, and activates the edited tail. The
   source transcript, revisions, runtime, and provider-cache state remain
   untouched.
-- Fork is available only while the source is idle. Electron exposes
-  `AGENT_BUSY`; the host retains a persisted running-turn `CONFLICT` guard that
-  Electron normalizes at the IPC boundary.
+- Ordinary Fork/Edit remains available only while the source is idle.
+  SideAsk is the narrow exception: an explicit message anchor in a completed
+  earlier turn can be snapshotted while a later source turn runs. The host
+  validates the completed-turn boundary and copies that entire turn, not a
+  partially generated assistant fragment. The active turn remains forbidden.
+  Electron exposes `AGENT_BUSY` and normalizes the host's persisted unsafe
+  boundary `CONFLICT` guard at the IPC boundary.
+- SideAsk retains its existing durable source relation and independent child
+  execution. A renderer-owned adjacent pane binds all transcript, model,
+  thinking, permission and Send/Stop controls to the child session id. Closing
+  the pane neither deletes nor stops the child. Parent messages arriving after
+  the snapshot are never automatically copied into the child.
 - A handled file or index failure removes the child transcript and leaves no
   visible child. Process crashes continue to follow the transcript store's
   existing orphan-file recovery policy.

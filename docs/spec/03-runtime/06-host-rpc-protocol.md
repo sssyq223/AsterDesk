@@ -368,10 +368,15 @@ to later refresh and inference; the vendor picker does not collect them.
   The child inherits project/provider/model/mode/thinking and
   permission configuration, receives new message/tool-call ids, and starts
   without turns, revisions, notifications, artifacts, grants, or scratch data.
-  Missing sources return `NOT_FOUND`; Electron rejects active sources with
-  `AGENT_BUSY` before forwarding and normalizes the host's persisted
-  running-turn `CONFLICT` fallback to `AGENT_BUSY`; an unknown source or
-  `throughMessageId` returns `NOT_FOUND`
+  Missing sources return `NOT_FOUND`. Ordinary Fork/Edit rejects active sources
+  with `AGENT_BUSY`; Electron normalizes the host's persisted `CONFLICT`
+  fallback to that IPC error. SideAsk with an explicit source-message anchor
+  may snapshot a fully completed earlier turn while a later turn runs. The
+  host expands that anchor through the completed turn's final canonical record
+  and rejects every anchor in the running turn, including persisted assistant
+  fragments. The copied prefix and remapped checkpoints are independent: later
+  source messages never synchronize into the child. An unknown source or
+  `throughMessageId` returns `NOT_FOUND`. No new RPC fields are required.
 - `session.getContext` — `{ id }` returns `{ session }` (or `null`) for read-only
   model-context reconstruction. It reads the newest complete checkpoint and the
   full-content transcript suffix from the request containing its boundary. With
@@ -1456,8 +1461,8 @@ Tool outcomes (`TOOL_DENIED`, `TOOL_TIMEOUT`, `PATH_OUTSIDE_WORKSPACE`,
    is never rewritten, and a handled child write/index failure leaves no
    visible session or orphan transcript file. A process crash follows D119's
    existing orphan-transcript recovery policy.
-9. A message-scoped fork is identical except that the canonical snapshot ends
-   inclusively at `throughMessageId`. It still remaps message/tool-call ids and
+9. An ordinary message-scoped fork ends inclusively at `throughMessageId`;
+   SideAsk expands its anchor to the completed turn end. It still remaps message/tool-call ids and
    creates no runtime or revision state, so later child reseed/cache state is
    isolated by the new session id.
 
@@ -1483,8 +1488,9 @@ Tool outcomes (`TOOL_DENIED`, `TOOL_TIMEOUT`, `PATH_OUTSIDE_WORKSPACE`,
 8. Forking an idle session produces an independently mutable child with the
    same active transcript and durable execution configuration while leaving
    the source and its regenerate revisions unchanged
-9. Forking through a message excludes every later source row and rejects an
-   unknown message without creating a child
+9. Ordinary message forks exclude later source rows. SideAsk copies the full
+   selected completed turn and excludes later turns, even while a later source
+   turn runs. Unknown/unsafe anchors create no child
 10. A forged `requestedMode` cannot authorize a tool against the durable mode;
     Plan and Goal deny Write/Edit/plugin/unknown tools and apply permission
     prompts to Bash according to `ask`/`accept-edits`/`auto`

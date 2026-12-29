@@ -1,6 +1,18 @@
+export type SideAskPanelTarget = {
+  sessionId: string;
+  messageId: string;
+  question?: string;
+  displayQuestion?: string;
+  selectedText?: string;
+  childId?: string;
+  anchorLeft?: number;
+  anchorTop?: number;
+};
+
 export type WorkPanelTabKind =
   | "new"
   | "review"
+  | "sideask"
   | "file"
   | "plugin";
 
@@ -26,6 +38,7 @@ export type WorkPanelTabsState = {
 
 export type WorkPanelContext = WorkPanelTabsState & {
   open: boolean;
+  sideAskTarget?: SideAskPanelTarget | null;
   fileRequest: { path: string; seq: number; mimeType?: string } | null;
 };
 
@@ -206,7 +219,7 @@ export function parsePluginViewRef(
 export function isKnownWorkPanelTab(tab: WorkPanelTab): boolean {
   return (
     Boolean(tab) &&
-    (tab.kind === "new" || tab.kind === "review" ||
+    (tab.kind === "new" || tab.kind === "review" || tab.kind === "sideask" ||
       tab.kind === "file" || tab.kind === "plugin")
   );
 }

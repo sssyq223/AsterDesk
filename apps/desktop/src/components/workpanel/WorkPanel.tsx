@@ -51,6 +51,7 @@ import { ReviewTab } from "./ReviewTab";
 import { FilesTab } from "./FilesTab";
 import { PluginViewTab } from "./PluginViewTab";
 import { SubagentPanel } from "./SubagentPanel";
+import { SideAskPanel } from "../SideAskPanel";
 import type { SubagentPanelSelection } from "../../lib/subagent-panel";
 import {
   MAIN_PANE_MIN_WIDTH,
@@ -67,6 +68,7 @@ import {
 const TAB_ICONS = {
   new: IconPlus,
   review: IconDiff,
+  sideask: IconFileText,
   file: IconFileText,
   plugin: IconPlug,
 } as const;
@@ -142,6 +144,7 @@ function tabLabel(
     return view?.title ?? tab.resource ?? t("panel.tabs.plugin");
   }
   if (tab.kind === "new") return t("panel.new.title");
+  if (tab.kind === "sideask") return t("chat.sideAsk");
   if (tab.kind !== "file") return t(`panel.tabs.${tab.kind}`);
   const path = tab.resource ?? "";
   return path.split("/").filter(Boolean).pop() || t("panel.tabs.file");
@@ -1088,6 +1091,18 @@ export function WorkPanel({
         </header>
         <div className="work-panel-body">
           {subagentPanel ? <SubagentPanel selection={subagentPanel} /> : null}
+          {tabs.some((tab) => tab.kind === "sideask") && (
+            <div
+              id="work-panel-surface-sideask"
+              className="work-panel-tabpane"
+              role="tabpanel"
+              aria-labelledby="work-panel-tab-sideask"
+              hidden={Boolean(subagentPanel) || activeTab?.kind !== "sideask"}
+              style={subagentPanel || activeTab?.kind !== "sideask" ? { display: "none" } : undefined}
+            >
+              <SideAskPanel />
+            </div>
+          )}
           {!subagentPanel && activeTab?.kind === "review" && (
             <div
               id={`work-panel-surface-${activeTab.id}`}

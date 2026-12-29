@@ -1274,8 +1274,11 @@ configuration.
 `session/fork` is a protocol-v5 channel that creates an independent
 session from the source session's current active transcript. When optional
 `throughMessageId` is present, the copied snapshot ends at that message; an
-unknown id returns `NOT_FOUND`. Electron rejects
-the request with `AGENT_BUSY` while that source session has an active turn.
+unknown id returns `NOT_FOUND`. Ordinary Fork/Edit rejects active sources with
+`AGENT_BUSY`. SideAsk supplies its existing `sideAskParent` relation and explicit
+message anchor: the Host may copy a completed earlier turn while the parent
+runs, expanding the cutoff to that completed turn end. Every active-turn anchor
+remains forbidden; Host `CONFLICT` is normalized to IPC `AGENT_BUSY`.
 Electron owns localization and supplies the user-facing branch title; the host
 fallback title is reserved for non-UI callers.
 The host assigns a new session id, message ids, and tool-call ids; it copies

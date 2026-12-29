@@ -219,6 +219,11 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
     }
     sessionTranscriptCache.delete(id);
     sessionTranscriptCache.set(id, normalized);
+    // The SideAsk is a second observer of this same canonical background stream.
+    // Do not promote it into the main pane's navigation/retention order.
+    if (get().sideAskPanelTarget?.childId === id) {
+      set(current => ({ retainedTranscripts: { ...current.retainedTranscripts, [id]: normalized } }));
+    }
     if (window) sessionHistoryCache.set(id, window);
     while (sessionTranscriptCache.size > SESSION_TRANSCRIPT_CACHE_LIMIT) {
       const oldestId = sessionTranscriptCache.keys().next().value;
@@ -357,7 +362,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
     }
     const cached = sessionTranscriptCache.get(sessionId);
     if (cached) {
-      sessionTranscriptCache.set(
+      cacheSessionTranscript(
         sessionId,
         upsertLiveSessionMessage(cached, message),
       );
@@ -377,7 +382,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
     }
     const cached = sessionTranscriptCache.get(sessionId);
     if (cached?.includes(message)) {
-      sessionTranscriptCache.set(
+      cacheSessionTranscript(
         sessionId,
         removeLiveSessionMessage(cached, message.id),
       );

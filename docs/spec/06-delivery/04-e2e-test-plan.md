@@ -1,5 +1,33 @@
 # 04. E2E Test Plan
 
+### E2E-SIDEASK-workspace
+
+- **Preconditions**: Fixture-only sessions in temporary Host data; one completed
+  turn with multiple assistant/tool records and a later running parent turn.
+- **Steps**: Open SideAsk at an earlier completed turn, send and stream a reply,
+  continue asking, choose a different child model/thinking level, and stop the
+  child while the main conversation continues. Collapse/reopen and select an
+  older saved side question. Switch work panel tabs and retain the unsent draft;
+  close/reopen SideAsk without aborting the child. Keep the work panel toggle
+  and remove the separate SideAsk toggle; never create a third pane.
+  Attempt every message in the current running turn.
+  Switch parents during delayed load/fork/configuration completion and restart.
+- **Expected**: Full completed-turn prefix copied once with remapped ids and
+  eligible checkpoints; no later parent messages or live synchronization. Every
+  active-turn anchor is rejected, including persisted assistant fragments.
+  Ordinary busy Fork/Edit stays rejected. Parent remains selected; child Send,
+  Stop, thinking, model and permissions use only its session id. Pane closure
+  does not stop/delete the child; history reopens beside the parent. Delayed
+  results do not overwrite a newer pane/draft or navigate away.
+- **Specs linked**: `04-ux/08-component-spec.md` (§7.5a), `03-runtime/06-host-rpc-protocol.md`,
+  `03-runtime/10-session-state-machine.md`, ADR 0023.
+- **Acceptance**: C (chat/sessions), E (permissions), F (persistence), Quality.
+- **Milestone**: M5.
+- **Status**: Implementation verification in progress. Offline process coverage:
+  `node scripts/e2e-sideask-workspace.mjs` covers
+  `E2E-SIDEASK-completed-turn-snapshot`, `E2E-SIDEASK-parallel-isolation` and
+  `E2E-SIDEASK-restart`; renderer interaction checks cover explicit child controls.
+
 ### E2E-live-model-request-boundary
 
 - Use fixture providers and temporary Host data, never real credentials or a
@@ -10831,6 +10859,7 @@ errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.m
 
 | Acceptance | Scenarios |
 |---|---|
+| C / E / F / Quality — SideAsk workspace and completed-turn snapshots | E2E-SIDEASK-workspace |
 | C / F — Ordered continuation and draft recovery | E2E-261 |
 | C / E / F — Readable session handoff, permissions and draft recovery | E2E-SESSION-REFERENCE |
 | C / E / Security / Quality — Read-only exec | E2E-EXEC-read-orchestration |

@@ -14,8 +14,13 @@ use crate::transcripts::{self, CompactionRecord, MessageRecord, RevisionRecord};
 pub mod compaction_progress;
 mod provider_replay;
 pub(crate) mod rounds;
+mod side_ask_boundary;
 mod task_snapshot;
 pub(crate) mod titles;
+
+#[cfg(test)]
+#[path = "sessions/side_ask_fork_tests.rs"]
+mod side_ask_fork_tests;
 
 pub const MODES: [&str; 3] = ["plan", "goal", "agent"];
 
@@ -2876,8 +2881,9 @@ pub enum ForkSessionResult {
 /// Whether the session currently owns a running turn.
 ///
 /// A running turn owns its project's instructions, tools, and working
-/// directory, so an operation that crosses that boundary (fork, move, or the
-/// bulk delete of a project) is refused for as long as the turn lasts.
+/// directory, so an operation that crosses that boundary (whole-session fork,
+/// move, or bulk project deletion) is refused for as long as the turn lasts.
+/// SideAsk may instead snapshot a verified, completed historical turn.
 pub fn session_has_running_turn(db: &Database, id: &str) -> Result<bool> {
     let running: bool = db.conn().query_row(
         "SELECT EXISTS(
@@ -2938,22 +2944,38 @@ pub fn fork_session_through_with_side_ask_options(
     let Some(source) = get_session_summary(db, source_id)? else {
         return Ok(ForkSessionResult::NotFound);
     };
-    if session_has_running_turn(db, source_id)? {
+    let side_ask_parent = side_ask_parent.filter(|value| value.is_object());
+    let boundary = through_message_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    // Only an explicitly bounded SideAsk may snapshot a running source.
+    if session_has_running_turn(db, source_id)? && (side_ask_parent.is_none() || boundary.is_none())
+    {
         return Ok(ForkSessionResult::Busy);
+    }
+    if side_ask_parent.is_some() && through_message_id.is_some() && boundary.is_none() {
+        return Ok(ForkSessionResult::NotFound);
     }
     let read = transcripts::read_transcript_with_compactions(db.data_dir(), source_id)?;
     let mut source_records = dedupe_records(read.messages);
-    if let Some(message_id) = through_message_id
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
+    if let Some(message_id) = boundary {
         let Some(position) = source_records
             .iter()
             .position(|record| record.id == message_id)
         else {
             return Ok(ForkSessionResult::NotFound);
         };
-        source_records.truncate(position + 1);
+        let end = if side_ask_parent.is_some() {
+            let Some(end) =
+                side_ask_boundary::completed_turn_end(db, source_id, &source_records, position)?
+            else {
+                return Ok(ForkSessionResult::Busy);
+            };
+            end
+        } else {
+            position + 1
+        };
+        source_records.truncate(end);
     }
     let (records, message_ids, tool_call_ids) = clone_records_for_fork(source_records);
     if let Some(options) = response_options.as_mut() {
@@ -7335,7 +7357,9 @@ mod tests {
         let source = create_session(&db, Some("Source".into()), None, None, None, None).unwrap();
         let mut assistant = user_msg("assistant-a", "source answer", "2025-05-01T00:00:01Z");
         assistant.role = "assistant".into();
-        append_message(&db, &source.id, &assistant, None).unwrap();
+        let turn = begin_turn(&db, &source.id, None, None).unwrap();
+        append_message(&db, &source.id, &assistant, Some(&turn)).unwrap();
+        end_turn(&db, &turn, "completed", None, None, false).unwrap();
         let parent = json!({
             "sessionId": source.id,
             "messageId": "assistant-a",

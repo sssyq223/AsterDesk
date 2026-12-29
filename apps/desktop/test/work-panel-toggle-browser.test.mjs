@@ -21,7 +21,8 @@
  *  - STUBBED (host/runtime plumbing and peripheral content only): the preload
  *    IPC surface (`src/lib/api.ts`, the real external edge of the renderer),
  *    `capture/renderer-api`, the delegate/tab bodies inside the dock
- *    (`ReviewTab`/`FilesTab`/`PluginViewTab`/`SubagentPanel`), `Markdown`, the
+ *    (`ReviewTab`/`FilesTab`/`PluginViewTab`/`SubagentPanel`), the SideAsk
+ *    transcript body (`SideAskConversation`), `Markdown`, the
  *    route pages, and unrelated shell children (sidebar, chat transcript,
  *    wallpaper, dialogs, toasts, banner, splash). The store is the real store;
  *    only `bootstrap` is replaced so the fixture starts from a ready shell.
@@ -108,9 +109,14 @@ export const api = new Proxy(known, {
   },
 });
 export const fixtureSpies = spies;
+// The real shell publishes active-session context through raw IPC.
+export const invoke = async () => ({ ok: true });
 `],
   ['src/capture/renderer-api.ts', `
 export function installRendererApi() { return () => {}; }
+`],
+  ['src/components/SideAskConversation.tsx', `
+export function SideAskConversation() { return null; }
 `],
   ['src/components/Markdown.tsx', `
 export function Markdown() { return null; }
@@ -255,7 +261,7 @@ const toggleNow = () => document.querySelector('.app-work-panel-toggle');
 const longTitle = 'Workspace layout review and conversation title wrapping across narrow chat panes';
 const checkTitle = () => {
   const title = document.querySelector('.ct-title');
-  const action = document.querySelector('.live-voice-control button') ?? document.querySelector('.sideask-panel-toggle') ?? toggleNow();
+  const action = document.querySelector('.live-voice-control button') ?? toggleNow();
   const gap = rect(action).left - rect(title).right;
   check(near(gap, 12, 1), 'the title ends just before the first visible action, gap: ' + gap);
   const lead = document.querySelector('.ct-lead[aria-hidden="false"]');
@@ -304,7 +310,7 @@ const mount = async ({ platform, theme }) => {
     settings: Object.assign({}, store.settings, { theme }),
     bootstrap: async () => {},
     activeSessionId: 'fixture-session',
-    // Geometry checks require both actions, so give this conversation an ask.
+    // Existing side questions must not restore a standalone chrome toggle.
     sessions: [
       { id: 'fixture-session', title: longTitle },
       {
@@ -359,10 +365,8 @@ const closedChecks = async ({ platform }) => {
     check(band, 'the renderer window control band is mounted on ' + platform);
     check(toggleRect.right <= rect(band).left + 0.5, 'the closed toggle clears the window control band on ' + platform);
   }
-  const sideAsk = document.querySelector('.sideask-panel-toggle');
-  check(sideAsk, 'the SideAsk action is part of the chat chrome');
+  check(!document.querySelector('.sideask-panel-toggle'), 'existing side questions do not add a standalone chat-chrome toggle');
   checkTitle();
-  check(rect(sideAsk).right <= toggleRect.left + 0.5, 'the SideAsk action does not overlap the work-panel toggle');
   const sample = {
     state: 'closed', platform, theme: document.documentElement.dataset.theme,
     inset, paneRight: paneRect.right, toggleRight: toggleRect.right,
@@ -441,12 +445,8 @@ const openChecks = async ({ platform }) => {
   check(near(paneRect.right, dockRect.left, 1.5), 'the main pane ends at the dock edge');
   check(near(toggleRect.right, paneRect.right - 12, 1.5), 'the open toggle tracks the pane/dock boundary, delta ' + Math.round(paneRect.right - toggleRect.right));
   check(toggleRect.right <= dockRect.left + 0.5, 'the open toggle never paints over the dock');
-  const sideAsk = document.querySelector('.sideask-panel-toggle');
-  check(sideAsk, 'the SideAsk action is rendered beside the toggle');
+  check(!document.querySelector('.sideask-panel-toggle'), 'the open workspace does not add a standalone SideAsk toggle');
   checkTitle();
-  const sideAskRect = rect(sideAsk);
-  check(sideAskRect.right <= toggleRect.left + 1, 'SideAsk sits left of the toggle without overlap');
-  check(near(sideAskRect.right, toggleRect.left, 1.5), 'SideAsk is flush against the toggle seat, delta ' + Math.round(toggleRect.left - sideAskRect.right));
   const band = document.querySelector('.window-controls');
   if (platform !== 'darwin') {
     check(band, 'the window control band is still mounted over the dock');
@@ -455,7 +455,7 @@ const openChecks = async ({ platform }) => {
   const sample = {
     state: 'open', platform, theme: document.documentElement.dataset.theme,
     inset, paneRight: paneRect.right, dockLeft: dockRect.left, toggleRight: toggleRect.right,
-    sideAskRight: sideAskRect.right, bandLeft: band ? rect(band).left : null,
+    bandLeft: band ? rect(band).left : null,
   };
   samples.push(sample);
   return sample;
@@ -662,8 +662,7 @@ const closeWithTrace = async ({ platform }) => {
     check(toggle.right <= boundary + 1, 'closing toggle stays outside window controls: ' + JSON.stringify(trace));
     check(near(toggle.right, Math.min(paneRight - 12, boundary), 1),
       'closing toggle follows the pane edge up to the control band: ' + JSON.stringify(trace));
-    check(near(rect(document.querySelector('.sideask-panel-toggle')).right, toggle.left, 1),
-      'SideAsk shares the same closing inset');
+    check(!document.querySelector('.sideask-panel-toggle'), 'closing the workspace does not restore a standalone SideAsk toggle');
     if (trace.length > 1) {
       check(toggle.right >= trace[trace.length - 2].right - 1,
         'closing toggle never rebounds left: ' + JSON.stringify(trace));
@@ -727,7 +726,7 @@ const voiceChecks = async () => {
   update({ settings: { ...original.settings, liveVoice: { enabled: true } } });
   const button = await waitFor(launcher, 'the waveform appears in the top bar');
   checkTitle();
-  const next = document.querySelector('.sideask-panel-toggle') ?? toggleNow();
+  const next = toggleNow();
   check(near(rect(button).right, rect(next).left, 1), 'voice chat clears the other toolbar controls');
   check(button.getAttribute('aria-label') === 'Voice chat' && button.querySelector('svg'), 'the voice entry has a visible icon and accessible name: ' + button.getAttribute('aria-label'));
   button.click();
@@ -776,8 +775,7 @@ const widthSweepChecks = async ({ expectPane }) => {
   check(toggleNow().checkVisibility(), 'the toggle stays visible at a ' + expectPane + 'px pane');
   const band = document.querySelector('.window-controls');
   if (band) check(toggleBox.right <= rect(band).left + 0.5, 'the toggle clears the window control band at a ' + expectPane + 'px pane');
-  const sideAsk = document.querySelector('.sideask-panel-toggle');
-  check(rect(sideAsk).right <= toggleBox.left + 1, 'SideAsk never overlaps the toggle at a ' + expectPane + 'px pane');
+  check(!document.querySelector('.sideask-panel-toggle'), 'no standalone SideAsk toggle at a ' + expectPane + 'px pane');
   await voiceChecks();
   const title = checkTitle();
   if (expectPane === 450) check(title.scrollWidth > title.clientWidth, 'the narrow pane exercises real title overflow');
@@ -851,12 +849,14 @@ test('the work-panel visibility toggle stays in chat chrome, follows the dock ed
     const output = Array.isArray(bundle) ? bundle[0].output : bundle.output;
     const chunk = output.find((item) => item.type === 'chunk');
     assert.ok(chunk?.code, 'the fixture bundle produced no chunk');
+    // Keep bundled HTML-like strings out of the document's script tokenizer.
+    writeFileSync(join(dir, 'fixture.js'), chunk.code);
     const css = await loadStyles();
     const page = join(dir, 'test.html');
     writeFileSync(page, `<!doctype html><html data-platform="win32" data-theme="light"><meta charset="utf-8">
       <style>${css}</style>
       <style>html,body{margin:0;height:100%;overflow:hidden}body{font:14px/1.6 system-ui,sans-serif}#root{height:100%}</style>
-      <div id="root"></div><script>${chunk.code.replaceAll('</script', '<\\/script')}</script></html>`);
+      <div id="root"></div><script src="./fixture.js"></script></html>`);
 
     child = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--disable-background-networking',
       '--remote-debugging-port=0', `--user-data-dir=${join(dir, 'profile')}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });

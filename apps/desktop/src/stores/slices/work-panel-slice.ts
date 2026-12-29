@@ -60,6 +60,7 @@ export function currentWorkPanelContext(state: AppState): WorkPanelContext {
   });
   return {
     open: state.workPanelOpen,
+    sideAskTarget: state.sideAskPanelTarget,
     tabs: tabs.tabs,
     activeTabId: tabs.activeTabId,
     fileRequest: state.workPanelFileRequest,
@@ -76,6 +77,7 @@ export function switchWorkPanelSession(
   | "workPanelTabs"
   | "activeWorkPanelTabId"
   | "workPanelFileRequest"
+  | "sideAskPanelTarget"
 > {
   const switched = switchWorkPanelContextState(
     state.workPanelContexts,
@@ -84,6 +86,7 @@ export function switchWorkPanelSession(
     nextSessionId,
   );
   return {
+    sideAskPanelTarget: switched.visible.sideAskTarget ?? null,
     workPanelContexts: switched.contexts,
     workPanelOpen: switched.visible.open,
     workPanelTabs: switched.visible.tabs,
@@ -193,6 +196,7 @@ export function createWorkPanelSlice({
             }
           : context.fileRequest;
       const nextContext: WorkPanelContext = {
+        ...context,
         open: true,
         tabs: next.tabs,
         activeTabId: next.activeTabId,
@@ -278,6 +282,7 @@ export function createWorkPanelSlice({
             }
           : state.workPanelFileRequest;
       const nextContext: WorkPanelContext = {
+        ...currentWorkPanelContext(state),
         open: true,
         tabs: next.tabs,
         activeTabId: next.activeTabId,

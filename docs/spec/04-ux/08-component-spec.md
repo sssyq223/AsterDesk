@@ -1797,7 +1797,10 @@ storage but compose into one assistant turn until the next user message.
   reading view, including ordinary history and search results, then let the
   host copy canonical records through that ID. They do not hydrate full history
   into the renderer's latest-message or runtime/model caches. Released views,
-  other-session targets, non-assistant rows, and running sources remain guarded.
+  other-session targets and non-assistant rows remain guarded. Ordinary Fork
+  requires an idle source. SideAsk may use an earlier fully completed turn
+  while the parent runs, never a message in the active turn. Its Host snapshot
+  extends to the selected completed turn's end, not an intermediate fragment.
 - Ordinary history and search use one retained-session reading view, shared
   with subagent details. A nested answer reveals its owning Task and opens the
   existing details dock at the answer, even when the parent is outside the page.
@@ -1820,6 +1823,68 @@ storage but compose into one assistant turn until the next user message.
 - Keep page, settings, and command results available. Arrow keys and Enter
   navigate session headings, snippets, Load more, and the existing result
   types. IME composition Enter must not activate a result.
+
+### 7.5b SideAsk workspace
+
+#### Scope
+
+SideAsk is an independent, durable session created by the existing Host fork
+operation. Its adjacent pane is a presentation and interaction surface, not a
+second execution system. This supersedes the one-shot floating-card interaction
+in [F003](../../project/features/F003-sideask-message-branches.md).
+
+#### Creation and context
+
+- Open from an assistant response, optionally retaining the selected excerpt as
+  a reference card. Sending the first question creates the child once.
+- Only a fully completed source turn is eligible. While a later parent turn
+  runs, earlier completed turns remain eligible; every message in the active
+  turn is forbidden, including a persisted intermediate assistant response.
+- The Host resolves the selected message to the completed turn's last canonical
+  record, copies the prefix through that record and remaps message/tool-call
+  identifiers and eligible checkpoints. Display paging never bounds the copy.
+- Model, thinking, project and permissions initially inherit through the existing
+  fork contract. Existing Host checks remain authoritative across UI races.
+- This is a fixed snapshot. Future parent messages are not synchronized to the
+  child; child answers never automatically enter the parent's model context.
+- Ordinary session Fork/Edit retains its idle-only admission and message cutoff.
+
+#### Pane interaction
+
+- Open SideAsk as a tab in the existing work panel beside the main transcript.
+  Reuse work panel sizing, collapse, maximize and tab lifecycle; never add a
+  third pane or a separate SideAsk header toggle. Keep the work panel toggle.
+  Switching tabs preserves the mounted conversation and its unsent draft.
+  Closing the tab does not delete history or stop the child. Preserve theme
+  tokens, keyboard access and accessible control labels.
+- Each side conversation has its own continuous transcript and composer. Live
+  output uses the existing session event/background transcript path rather than
+  polling only the final answer.
+- Bind Send, Stop, model, thinking and pending permission/question actions to
+  the explicit child session id. Never redirect them through whichever session
+  is currently active in the main view.
+- Both sessions may execute concurrently. Child model/thinking changes do not
+  alter the parent; a live change follows the existing next-normal-request rule.
+- Search and reopen saved SideAsk sessions inside the pane, keeping the parent
+  selected. Closing/collapsing the pane does not delete or stop the child.
+- Session switches and delayed loading/configuration/fork results must not move
+  focus, replace a newer child or write into another session's draft.
+- A shared project directory is not file isolation: concurrent agents retain
+  ordinary project permissions and can still contend on the same files.
+
+#### Acceptance mapping
+
+- `E2E-SIDEASK-completed-turn-snapshot`: completed earlier turn creation during a
+  later parent turn; reject every current-turn anchor; include the full selected
+  turn, remap ids and exclude the later parent suffix.
+- `E2E-SIDEASK-parallel-isolation`: independent turns, child stop and subsequent
+  follow-up leave the running parent unchanged; no automatic cross-transcript
+  writes. `E2E-SIDEASK-restart` preserves history and the durable relation.
+- Renderer interaction coverage must exercise create, stream, follow-up, history
+  reopen, collapse, independent model/thinking/Stop, permission actions, failures
+  and stale async completions at a public component/store boundary.
+- Run protocol checks with temporary data and fixture messages using
+  `node scripts/e2e-sideask-workspace.mjs`; no user runtime or paid provider.
 
 ### 7.6 MVP constraints
 
