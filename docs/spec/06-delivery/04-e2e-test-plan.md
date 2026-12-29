@@ -1059,7 +1059,9 @@ revocation, and a persisted restart.
   waits for both and legacy `timeoutSeconds` causes no timed wakeup.
 - Steer a suspended parent with a user message. Verify it resumes to answer the
   request, can take a `TaskList` snapshot when progress was explicitly requested,
-  and the unfinished child remains running. Verify user Stop releases the parent
+  and the unfinished child remains running. Hold the first child response
+  and verify the snapshot reports one started turn before completion.
+  Verify user Stop releases the parent
   while preserving children for a later turn; `TaskStop` cancels children and
   session disposal cleans them up.
 - Open a running background child from its outer topology card. End the parent
