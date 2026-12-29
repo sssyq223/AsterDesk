@@ -10312,16 +10312,19 @@ mod tests {
             .await
         });
         wait_for_bash_registration(&state, &session.id, "abort-during-execution").await;
-        for _ in 0..100 {
-            if started_marker.exists() {
-                break;
+        // Cancellation registration precedes shell startup. Wait for readiness,
+        // not a fixed startup budget that fails on loaded Windows machines.
+        tokio::time::timeout(std::time::Duration::from_secs(15), async {
+            while !started_marker.exists() {
+                assert!(
+                    !pending_task.is_finished(),
+                    "command exited before readiness"
+                );
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-        assert!(
-            started_marker.exists(),
-            "the command should have started before abort"
-        );
+        })
+        .await
+        .expect("the command should have started before abort");
 
         let aborted = handle_request(
             state.clone(),
