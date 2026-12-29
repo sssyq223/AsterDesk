@@ -31,6 +31,7 @@ mod project_remove;
 mod project_remove_tests;
 mod request_budget;
 mod session_artifacts_rpc;
+mod session_configuration;
 mod session_experts_rpc;
 mod session_links;
 mod session_titles;
@@ -1978,8 +1979,10 @@ async fn dispatch_request(
         }
 
         "projects.remove" => {
-            let st = state.lock().await;
-            project_remove::remove(&st, &params)
+            let mut st = state.lock().await;
+            let result = project_remove::remove(&st, &params)?;
+            session_configuration::prune_admissions(&mut st)?;
+            Ok(result)
         }
         "project.memory.get" => {
             let path = params
@@ -2668,6 +2671,10 @@ async fn dispatch_request(
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "session": session }))
         }
+        "session.configureModel" => {
+            let st = state.lock().await;
+            session_configuration::configure(&st, &params)
+        }
         "session.configure" => {
             let id = params
                 .get("id")
@@ -2722,7 +2729,7 @@ async fn dispatch_request(
                 .get("id")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
-            let st = state.lock().await;
+            let mut st = state.lock().await;
             let lock_wait_ms = started.elapsed().as_millis() as u64;
             if crate::assistant_identity::is_assistant(&st.db, id)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
@@ -2738,6 +2745,7 @@ async fn dispatch_request(
             let cleanup_started = std::time::Instant::now();
             if ok {
                 drop_session_side_data(&st, id);
+                session_configuration::prune_admissions(&mut st)?;
             }
             tracing::info!(
                 session_id = id,
@@ -3215,7 +3223,11 @@ async fn dispatch_request(
                 .get("sessionId")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
-            let st = state.lock().await;
+            let mut st = state.lock().await;
+            let execution = params.get("executionId").and_then(Value::as_str);
+            if let Some(execution) = execution {
+                session_configuration::validate_execution(&st, session_id, execution)?;
+            }
             let provider = params.get("providerId").and_then(Value::as_str);
             let model = params.get("modelId").and_then(Value::as_str);
             let turn_id = match params.get("sessionMessageId").and_then(Value::as_str) {
@@ -3225,6 +3237,10 @@ async fn dispatch_request(
                 None => sessions::begin_turn(&st.db, session_id, provider, model),
             }
             .map_err(session_collaboration_rpc_err)?;
+            if let Some(execution) = execution {
+                st.model_execution_turns
+                    .insert(execution.to_owned(), turn_id.clone());
+            }
             Ok(json!({ "turnId": turn_id }))
         }
         "session.endTurn" => {
@@ -3236,7 +3252,7 @@ async fn dispatch_request(
                 .get("status")
                 .and_then(|v| v.as_str())
                 .unwrap_or("completed");
-            let st = state.lock().await;
+            let mut st = state.lock().await;
             let result = sessions::end_turn_settling(
                 &st.db,
                 turn_id,
@@ -3253,6 +3269,7 @@ async fn dispatch_request(
                     .unwrap_or(false),
             )
             .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            st.model_execution_turns.retain(|_, owned| owned != turn_id);
             let mut response = json!({ "ok": result.updated });
             if let Some(notification) = result.notification {
                 response["notification"] = json!(notification);
@@ -3915,15 +3932,18 @@ async fn dispatch_request(
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| rpc_err(1002, "status required", "INVALID_PARAMS"))?;
             let execution = {
-                let st = state.lock().await;
-                st.plans
+                let mut st = state.lock().await;
+                let execution = st
+                    .plans
                     .finish_execution(
                         &st.db,
                         execution_id,
                         status,
                         params.get("errorCode").and_then(|v| v.as_str()),
                     )
-                    .map_err(plan_rpc_err)?
+                    .map_err(plan_rpc_err)?;
+                st.model_execution_turns.remove(execution_id);
+                execution
             };
             emit_notification(
                 &tx,

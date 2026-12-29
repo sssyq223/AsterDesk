@@ -112,6 +112,25 @@ from pi's steering queue so it cannot execute independently on a later turn.
 An ordinary follow-up stays in the separate Host-owned FIFO until durable turn
 finalization. A steering failure must not terminate the active run.
 
+### 4.0.1 Active-turn model selection
+
+`queueModelSelection` accepts a monotonically versioned model/thinking binding
+for the exact live turn. pi-agent-core `prepareRequest` consumes the latest
+pending binding only at a normal request boundary. One logical request retains
+its model, auth, endpoint, headers and options through transport retries and
+outer `agent.continue` recovery. Neither staging nor preparation aborts a stream
+or a started tool batch. Tool results remain in the same durable conversation.
+
+Preparation rebuilds target tools/context and checks its context window before
+adapter dispatch. The post-tool gate previews the queued target before applying
+the old model's context limit; a larger target must not be blocked by an old-model
+checkpoint failure. A smaller target still requires a fitting checkpoint.
+Failure restores the previous effective binding and reports a failed delivery
+without reverting the durable preference. Successful dispatch
+reports applied; terminal settlement clears pending delivery without generating
+another request. Compaction/cache/prediction requests and existing subagents
+retain their separate bindings; their credential grants live until cleanup.
+
 ### 4.1 Session title summarization
 
 The renderer applies a short first-prompt fallback immediately so sending a

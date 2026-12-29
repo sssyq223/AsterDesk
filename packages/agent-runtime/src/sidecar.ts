@@ -353,6 +353,9 @@ async function runtimeFor(
     onSubagentStatus: (runningSubagents, pendingSubagentReports) =>
       notify("subagent.status", { sessionId, runningSubagents, pendingSubagentReports }),
     onEvent: (envelope: AgentEventEnvelope) => notify("agent.event", envelope),
+    onModelBindings: (providerIds, target) => {
+      if (target) notify("agent.modelBindings", { sessionId, providerIds, ...target });
+    },
   });
   runtimes.set(sessionId, runtime);
   if (previousRuntime) {
@@ -466,6 +469,15 @@ async function handle(method: string, params: any, admitted?: () => void): Promi
       taskProgressActivation = { enabled: params.enabled, scope };
       for (const runtime of runtimes.values()) runtime.setTaskProgressEnabled(params.enabled, scope);
       return { ok: true };
+    }
+    case "agent.configureModel": {
+      const runtime = runtimes.get(String(params?.sessionId ?? ""));
+      if (!runtime || !params?.provider || typeof params.turnId !== "string") {
+        throw new Error("Active Desktop runtime and model binding required");
+      }
+      return runtime.queueModelSelection({ turnId: params.turnId, version: params.version,
+        provider: withVendorAuth(runtime.sessionId, params.provider),
+        thinkingLevel: normalizeThinkingLevel(params.thinkingLevel), fastMode: params.fastMode === true });
     }
     case "agent.prompt": {
       const sessionId = String(params.sessionId);

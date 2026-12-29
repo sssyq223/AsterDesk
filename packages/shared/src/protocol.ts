@@ -126,6 +126,7 @@ export const IPC = {
     sessionRename: "asterdesk/session/rename",
     sessionArchive: "asterdesk/session/archive",
     sessionSummarizeTitle: "asterdesk/session/summarizeTitle",
+    sessionConfigureModel: "asterdesk/session/configureModel",
     sessionConfigure: "asterdesk/session/configure",
     sessionImportScan: "asterdesk/session/importScan",
     sessionImportRun: "asterdesk/session/importRun",

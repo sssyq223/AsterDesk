@@ -1,5 +1,39 @@
 # 04. E2E Test Plan
 
+### E2E-live-model-request-boundary
+
+- Use fixture providers and temporary Host data, never real credentials or a
+  running user instance. Start a local pi turn on A and hold its stream/tool.
+  Select B/thinking high through the Composer store action, navigate away and
+  acknowledge the save: the original session alone shows B and queued delivery.
+- Release the tool once. The next normal request uses B and target auth/API,
+  headers, thinking and fast-mode options; A/B replies and usage retain the same
+  durable turn. Existing subagents remain on A. Select B then C before dispatch:
+  only C is requested. Completing A with no continuation creates no B request.
+- Queue B during a 503 retry or a partial-stream recovery: retries stay on A;
+  only a later normal request uses B. Compaction, prediction/cache warming and
+  child requests cannot consume the pending parent selection.
+- Exceed small A's window with a tool result while larger B is queued: B runs in
+  the same turn without an A checkpoint request or replaying the tool. Switch
+  instead to a smaller B: checkpoint first and retain the running child's A
+  binding plus Host-injected historical resumable chains in B's context.
+- Reject validation/persistence without changing saved state or staged policy.
+  Fail preparation after saving B: report failed, keep durable B and restore the
+  effective A binding. Lose the ACK: reconcile the exact turn/version tuple and
+  show unknown rather than replaying an uncertain delivery. Applied/failed events
+  cannot be overwritten by delayed queued ACKs or previous-turn status.
+- Stage Plan/permission/fast mode, save B, edit policy again and settle before
+  acknowledgement. Flush only the latest policy after the save; never send stale
+  A. Reject both rapid B/C saves: restore durable A, preserve unrelated policy,
+  and ensure a later thinking edit submits A rather than unsaved B. Repeat with
+  B saved and C rejected: restore B. Restart Host: saved choice stays,
+  but a persisted running-execution flag cannot authorize a new live selection.
+- Offline coverage: `session-model-selection.test.mjs` runs Composer's public
+  store action with real store/event/flush wiring; `session-model-ipc.test.mjs`
+  covers Main save/delivery/reconciliation; `model-switch-runtime.test.ts` uses
+  the real pi runtime/adapters with mocked network and Host edges;
+  `model_configuration_tests` covers public Host admission/persistence.
+
 ### E2E-missing-terminal-idle-recovery
 
 - Deliver a completed reply and its idle status, withholding only agent_end.

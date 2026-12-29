@@ -739,6 +739,10 @@ export const api = {
       sessionId,
       projectPath,
     }).then((result) => ({ ...result, session: normalizeSession(result.session) })),
+  configureSessionModel: (id: string, config: import("@asterdesk/shared").SessionModelConfiguration) =>
+    invoke<{ session: SessionSummary; modelSwitch?: import("@asterdesk/shared").ModelSwitchStatus }>(
+      IPC.invoke.sessionConfigureModel, id, config,
+    ).then(result => ({ ...result, session: normalizeSession(result.session) })),
   summarizeSessionTitle: (req: SessionSummarizeTitleRequest) =>
     invoke<SessionSummarizeTitleResponse>(IPC.invoke.sessionSummarizeTitle, req, { automatic: true }),
   configureSession: (

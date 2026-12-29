@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Change model or thinking level during a running conversation. The saved choice
+  applies at the next normal model request without interrupting the current
+  response, tools or retries. Delivery status distinguishes queued, failed and
+  uncertain switches; existing subagents keep their own models.
+
 - Everyday browsing now favors the built-in browser, including hover, keyboard
   shortcuts and link downloads. Agents can track and cancel a download while
   you choose where to save it. Playwright guidance focuses on automated tests

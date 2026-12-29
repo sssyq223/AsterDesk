@@ -1,3 +1,4 @@
+import { registerSessionModelIpc, type SessionModelIpcDependencies } from "./session-model-ipc";
 import { join } from "node:path";
 import { markLocalUserPrompt } from "../runtime/subagent-continuations";
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from "electron";
@@ -49,7 +50,7 @@ import type { createTraySessions } from "../tray-sessions";
 import { readTaskProgressActivation } from "../task-progress-plugin";
 import { observeNativeNotificationResolution } from "../native-notification-resolution";
 
-export type RegisterIpcDependencies = {
+export type RegisterIpcDependencies = Pick<SessionModelIpcDependencies, "resolveSessionModel" | "getTurnFinalization"> & {
   bindSessionViewRelease: (release: (sessionId: string) => void) => void;
   ipcMain: IpcMain;
   onTurnStarted: NonNullable<AgentIpcDependencies["onTurnStarted"]>;
@@ -308,6 +309,9 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     drain: dependencies.drainSessionCollaboration,
     onChanged: () => sendToRenderer(IPC.event.sessionsChanged, { reason: "session.collaboration" }),
   });
+  registerSessionModelIpc({ registrar, getHost, getSidecar, activeTurns, acquireSessionOperation,
+    enrichSession, plugins, isTurnDispatchable, approvedExecutionIdsBySession,
+    getTurnFinalization: dependencies.getTurnFinalization, resolveSessionModel: dependencies.resolveSessionModel });
   registerSessionIpc({
     registrar,
     getHost,

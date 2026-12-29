@@ -368,7 +368,7 @@ export function createSessionLaunchRuntime({
     };
   }
 
-  async function resolveAgentRuntimeLaunch(
+  async function resolveSessionModel(
     sessionId: string,
     session: any,
     settings: any,
@@ -382,9 +382,7 @@ export function createSessionLaunchRuntime({
   ) {
     if (!runtimeState.host) throw new Error("host unavailable");
     const assistantCoordinator = await isAssistantSession?.(sessionId) === true;
-    const taskProgressActivation = await readTaskProgressActivation(runtimeState.host);
     await modelsDevCatalog.ensureLoaded();
-    const commandShell = (await resolveEffectiveCommandShell()).effective!;
     const providers = await runtimeState.host!.call<{ providers: RuntimeProvider[] }>(
       "providers.list",
       { includeDisabled: false },
@@ -446,6 +444,35 @@ export function createSessionLaunchRuntime({
       thinkingCapabilities,
       normalizeThinkingLevel(overrides.thinkingLevel ?? session.thinkingLevel),
     );
+    return {
+      assistantCoordinator, providers, provider, modelId, thinkingLevel,
+      fastMode: session.fastMode === true && bindingForModel(provider, modelId)?.fastModeAllowed === true
+        && fastModeSupportedOn(vendorBinding?.apiStyle ?? provider.apiStyle ?? providerConfig.modelConfig?.api),
+      binding: {
+        ...providerConfig,
+        apiKey: secret.value || "",
+        ...optionalProviderHeaders(provider.headers),
+      },
+    };
+  }
+
+  async function resolveAgentRuntimeLaunch(
+    sessionId: string,
+    session: any,
+    settings: any,
+    overrides: {
+      mode?: Mode;
+      turnId?: string;
+      providerId?: string;
+      modelId?: string;
+      thinkingLevel?: SessionThinkingLevel;
+    } = {},
+  ) {
+    if (!runtimeState.host) throw new Error("host unavailable");
+    const { assistantCoordinator, providers, provider, modelId, thinkingLevel, fastMode, binding } =
+      await resolveSessionModel(sessionId, session, settings, overrides);
+    const taskProgressActivation = await readTaskProgressActivation(runtimeState.host);
+    const commandShell = (await resolveEffectiveCommandShell()).effective!;
     const projectPath =
       typeof session.projectPath === "string" && session.projectPath.trim()
         ? session.projectPath.trim()
@@ -699,19 +726,14 @@ export function createSessionLaunchRuntime({
         behaviorMode: settings.behaviorMode === "fast" ? "fast" : "safe",
         ...(overrides.turnId ? { turnId: overrides.turnId } : {}),
         thinkingLevel,
-        fastMode: session.fastMode === true && bindingForModel(provider, modelId)?.fastModeAllowed === true
-          && fastModeSupportedOn(vendorBinding?.apiStyle ?? provider.apiStyle ?? providerConfig.modelConfig?.api),
+        fastMode,
         commandShell,
         scratchDir: join(dataDir, "scratch", sessionId),
         attachmentsDir: join(dataDir, "attachments"),
         projectPath,
         projectInstructions,
         projectMemory,
-        provider: {
-          ...providerConfig,
-          apiKey: secret.value || "",
-          ...optionalProviderHeaders(provider.headers),
-        },
+        provider: binding,
         taskProgressEnabled: !assistantCoordinator && isActiveInProject(taskProgressActivation, projectPath),
         pluginTools: [
           ...(assistantCoordinator ? assistantTools : []),
@@ -770,6 +792,7 @@ export function createSessionLaunchRuntime({
     loadUserSkillBody,
     resolveEffectiveCommandShell,
     resolveAgentRuntimeLaunch,
+    resolveSessionModel,
     resolveContextProvider,
     resolveProfileProvider,
   };
