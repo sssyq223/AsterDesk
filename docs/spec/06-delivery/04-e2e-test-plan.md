@@ -594,6 +594,10 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   step. Expand the settled process after reopening and verify the saved mark
   stays with its original brief across resume. Check interrupted and failed
   attempts do not remain running.
+- Reopen a long Task with a 4096-byte preview and hold the detail response.
+  The latest compaction row must already split the correct activity group.
+  Release the detail response and check the same row gains its summary without
+  duplication. Repeat with a legacy checkpoint and a resumed launch.
 - Hold background summary generation at a hard boundary and Stop. Repeat while
   checkpoint persistence is pending and while disabling or changing models.
   Stop must release waits; late work must not activate or make another request.
