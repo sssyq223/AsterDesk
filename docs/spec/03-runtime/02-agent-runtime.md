@@ -1051,6 +1051,13 @@ a stale streaming message flag does not override a terminal tool status.
   `runningSubagents` and `runningDelegationIds` report actual live delegates.
 - `TaskList()` — takes an immediate status snapshot without waiting; use it
   when the user explicitly asks to check progress, not as a polling loop.
+- After a cold restart, TaskList includes the last 100 restored Task
+  receipts alongside current records. Explicit TaskWait ids also resolve
+  older restored receipts. These status-only results count as settled for
+  any/all and minCompleted. A persisted running receipt with no surviving
+  owner is reported as aborted (interrupted). Live records take precedence.
+  Implicit waits, scheduling, delivery and cancellation use live records only.
+  Historical queries never replay child context or start a resume.
 - `TaskStop(delegationIds?)` — stops running delegations (defaults to all);
   waits for each abort to settle, then persists `status: "stopped"` with
   `completedAt` on `details.stopped[]`. Stopped delegations read as `stopped`.
@@ -1174,8 +1181,11 @@ completed, failed and interrupted attempts. Task receipt updates carry private
 display marks only for that launch. They do not change the parent budget,
 trigger parent warnings or count as execution steps. Keep up to 128 recent
 marks per launch, including the latest checkpoint. Only that checkpoint carries
-the summary. Legacy receipts can show their latest saved generation. Loading
-a truncated receipt uses the existing display-only detail request.
+the summary. Legacy receipts can show their latest saved generation. The Host
+reserves space for recent complete compaction marks in a truncated Task
+preview, newest first within the existing byte limit. The child panel can
+place these rows immediately. The display-only detail request supplies the
+summary and any older marks that did not fit.
 
 **Delegate lifetime (D328, ADR 0308).** The runtime does not idle-timeout or
 duration-timeout a delegate. `idle-timeout` / `max-duration` frontmatter still

@@ -594,6 +594,10 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   step. Expand the settled process after reopening and verify the saved mark
   stays with its original brief across resume. Check interrupted and failed
   attempts do not remain running.
+- Reopen a long Task with a 4096-byte preview and hold the detail response.
+  The latest compaction row must already split the correct activity group.
+  Release the detail response and check the same row gains its summary without
+  duplication. Repeat with a legacy checkpoint and a resumed launch.
 - Hold background summary generation at a hard boundary and Stop. Repeat while
   checkpoint persistence is pending and while disabling or changing models.
   Stop must release waits; late work must not activate or make another request.
@@ -18430,6 +18434,11 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   one handle from the idle session runtime. Verify only that child spins,
   the other card and dock show aborted, and a late failure replaces that
   provisional outcome. A failed status read must leave both unresolved.
+- Restart with a running Task receipt and a completed sibling. TaskList
+  and explicit TaskWait show aborted and completed respectively. Verify an
+  implicit wait sees no running work. Resume the interrupted task and wait
+  on both ids in any mode. Only the new handle is live, and no historical
+  report is auto-delivered or exposes private context.
 - Cover Task terminal snapshots and TaskWait/TaskList/TaskStop rosters, including
   running, failed and stopped outcomes. Preserve identity, timings and bounded
   failure metadata without guessing completion from assistant prose.
