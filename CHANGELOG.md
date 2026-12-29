@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Ask beside the main conversation in a resizable SideAsk pane, with continuous
+  follow-ups and independent model, thinking and Send/Stop controls. Reopening
+  history stays beside the parent; hiding the pane does not stop its task.
+  SideAsk snapshots a completed turn and can start while a later parent turn
+  runs; the active turn is never a valid snapshot boundary.
+
 - Subagent results distinguish final reports, partial work and diagnostics.
   Failed runs preserve usable answer text, while empty successful runs report
   a no-report failure. Task summaries keep these grades across history reloads.

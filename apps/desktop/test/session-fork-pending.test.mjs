@@ -128,6 +128,50 @@ test("SideAsk forks the displayed historical reply and submits only to the child
   assert.deepEqual(f.state().pendingForkSessionIds, {});
 });
 
+test("running-parent SideAsk reaches Host and retains the child on first-send failure", async () => {
+  const f = fixture();
+  f.main.activeTurns.set("source", "current-turn");
+  f.set({ runningSessions: { source: true }, isRunning: true,
+    sideAskPanelTarget: { sessionId: "source", messageId: "answer" },
+    sendPrompt: async (_prompt, _files, targetId) => {
+      assert.equal(targetId, "child");
+      assert.equal(f.state().sideAskPanelTarget.childId, "child", "publish the durable child before sending");
+      return false;
+    },
+  });
+  const messages = f.state().messages;
+  assert.equal(await f.slice.sideAskAssistantMessage("answer", "why?"), false);
+  assert.equal(f.main.calls.length, 1);
+  assert.equal(f.main.calls[0][1].sideAskParent.messageId, "answer");
+  assert.equal(f.state().activeSessionId, "source");
+  assert.equal(f.state().messages, messages);
+  assert.equal(f.state().runningSessions.source, true);
+  assert.equal(f.state().sideAskPanelTarget.childId, "child");
+  assert.deepEqual(f.state().pendingForkSessionIds, {});
+});
+
+test("Main only forwards coherently anchored SideAsk requests while a parent runs", async () => {
+  const main = mainFixture();
+  main.activeTurns.set("source", "current-turn");
+  const relation = { sessionId: "source", messageId: "answer", question: "why?" };
+  for (const input of [
+    {},
+    { throughMessageId: "answer" },
+    { sideAskParent: relation },
+    { throughMessageId: "answer", sideAskParent: {} },
+    { throughMessageId: "answer", sideAskParent: { ...relation, sessionId: "other" } },
+    { throughMessageId: "answer", sideAskParent: { ...relation, messageId: "other-answer" } },
+    { throughMessageId: "answer", sideAskParent: { ...relation, question: "  " } },
+  ]) {
+    await assert.rejects(main.invoke({ sessionId: "source", ...input }), error => error.errorCode === "AGENT_BUSY");
+  }
+  assert.deepEqual(main.calls, []);
+  await main.invoke({ sessionId: "source", throughMessageId: "answer", sideAskParent: relation });
+  assert.deepEqual(main.calls, [["session.fork", {
+    sessionId: "source", title: undefined, throughMessageId: "answer", sideAskParent: relation, ...tail,
+  }]]);
+});
+
 test("history forks still reject non-assistant, released and other-session targets", async () => {
   for (const kind of ["user", "released", "other-session", "running"]) {
     const f = fixture();

@@ -1053,9 +1053,11 @@ export function createQueueSlice({
         runtime.insertOptimisticUserMessage(startedIn, optimisticMessage);
         set((state) => ({
           isRunning: state.activeSessionId === startedIn ? true : state.isRunning,
-          error: null,
-          errorCode: null,
-          errorRetriable: null,
+          ...(state.activeSessionId === startedIn ? {
+            error: null,
+            errorCode: null,
+            errorRetriable: null,
+          } : {}),
           runningSessions: { ...state.runningSessions, [startedIn]: true },
           latestTurnResults: withoutRecordKey(state.latestTurnResults, startedIn),
           sessionOutcomes: withoutRecordKey(state.sessionOutcomes, startedIn),
@@ -1161,6 +1163,10 @@ export function createQueueSlice({
             get().showToast(failure.message, { variant: "error" });
           }
           const errorRow = assistantErrorMessage(messageError);
+          if (get().activeSessionId !== startedIn) {
+            const rows = runtime.sessionTranscriptCache.get(startedIn) ?? get().retainedTranscripts[startedIn] ?? [];
+            runtime.cacheSessionTranscript(startedIn, [...rows, errorRow]);
+          }
           set((state) => {
             const status = state.agentStatuses[startedIn];
             // Submission cleared the preceding result. A result now present was

@@ -249,7 +249,15 @@ export function registerSessionIpc({
           errorCode: ErrorCodes.INVALID_ARGUMENT,
         });
       }
-      if (activeTurns.has(sessionId)) {
+      // Only an anchored SideAsk may ask Host to validate a completed earlier
+      // turn while the parent runs. Normal forks remain idle-only.
+      const relation = input.sideAskParent;
+      const anchoredSideAsk = typeof input.throughMessageId === "string" && Boolean(input.throughMessageId.trim()) &&
+        relation !== null && typeof relation === "object" &&
+        Reflect.get(relation, "sessionId") === sessionId &&
+        Reflect.get(relation, "messageId") === input.throughMessageId &&
+        typeof Reflect.get(relation, "question") === "string" && Boolean(Reflect.get(relation, "question").trim());
+      if (activeTurns.has(sessionId) && !anchoredSideAsk) {
         throw Object.assign(new Error("Cannot fork a running session"), {
           errorCode: ErrorCodes.AGENT_BUSY,
         });

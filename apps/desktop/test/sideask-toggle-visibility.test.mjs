@@ -11,7 +11,7 @@ test("the side-ask toggle is only rendered when the conversation has asks", () =
   // The toggle used to render unconditionally, so an empty conversation showed a
   // dead button. It now appears only when this conversation owns at least one
   // ask, while staying mounted while the panel itself is open so it can close.
-  assert.match(source, /\{count > 0 \|\| open \? \(/);
+  assert.match(source, /\{count > 0 \|\| open \|\| target \? \(/);
   assert.doesNotMatch(source, /\{open \? <TooltipButton/);
 });
 

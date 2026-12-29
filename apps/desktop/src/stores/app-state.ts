@@ -248,6 +248,7 @@ export type AppState = {
     options?: Omit<SideAskPanelTarget, "sessionId" | "messageId">,
   ) => void;
   closeSideAskPanel: () => void;
+  loadSideAskTranscript: (sessionId: string) => Promise<void>;
   configureActiveSession: (config: {
     fastMode?: boolean;
     mode: Mode;

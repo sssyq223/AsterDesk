@@ -175,3 +175,49 @@ test('review: background completion supplies the payload of a retiring displayed
   assert.equal(f.get().transcriptViews.s.messageStart, 40);
   assert.deepEqual(f.runtime.sessionTranscriptCache.get('s'), [prompt]);
 });
+
+
+for (const disposition of ['open', 'closed', 'changed-target']) {
+  test(`SideAsk bounded read cannot replace a completed newer child turn (${disposition})`, async () => {
+    const f = fixture();
+    const parentRows = [message('parent')];
+    const original = [message('earlier-child-prompt')];
+    const otherRows = [message('other-child')];
+    f.set({ activeSessionId: 'parent', messages: parentRows, retainedSessionIds: [],
+      sideAskPanelTarget: { parentId: 'parent', childId: 'child' } });
+    f.runtime.cacheSessionTranscript('child', original, { messageStart: 4, hasMoreBefore: true });
+    const pending = f.runtime.loadSessionDetail('child', { conversationLimit: 10, contentLimit: 65536 });
+    assert.equal(f.reads.length, 1);
+
+    f.set({ runningSessions: { child: true } });
+    f.runtime.insertOptimisticUserMessage('child', message('follow-up'));
+    const answer = { ...message('new-answer'), role: 'assistant', content: 'new completed answer', status: 'complete' };
+    f.runtime.cacheBackgroundTranscriptEvent({ sessionId: 'child', ts: 1,
+      event: { type: 'message_start', message: { ...answer, content: '', status: 'streaming' } } });
+    f.runtime.cacheBackgroundTranscriptEvent({ sessionId: 'child', ts: 2,
+      event: { type: 'message_end', message: answer } });
+    f.set({ runningSessions: { child: false }, agentStatuses: { child: { isRunning: false } } });
+    const completed = f.runtime.sessionTranscriptCache.get('child');
+    assert.deepEqual(completed.map(row => row.id), ['earlier-child-prompt', 'follow-up', 'new-answer']);
+    assert.equal(completed.at(-1).content, answer.content);
+    assert.deepEqual(f.get().retainedTranscripts.child, completed);
+
+    if (disposition === 'closed') f.set({ sideAskPanelTarget: null });
+    if (disposition === 'changed-target') {
+      f.set({ sideAskPanelTarget: { parentId: 'parent', childId: 'other-child' } });
+      f.runtime.cacheSessionTranscript('other-child', otherRows);
+    }
+    const target = f.get().sideAskPanelTarget;
+    f.reads[0].resolve({ session: { id: 'child', messages: original, messageStart: 4, hasMoreBefore: true } });
+    assert.deepEqual(await pending, { session: null, superseded: true });
+    assert.deepEqual(f.runtime.sessionTranscriptCache.get('child'), completed);
+    assert.deepEqual(f.get().retainedTranscripts.child, completed);
+    assert.equal(f.get().sideAskPanelTarget, target);
+    assert.equal(f.get().activeSessionId, 'parent');
+    assert.equal(f.get().messages, parentRows);
+    if (disposition === 'changed-target') {
+      assert.deepEqual(f.get().retainedTranscripts['other-child'], otherRows);
+      assert.deepEqual(f.runtime.sessionTranscriptCache.get('other-child'), otherRows);
+    }
+  });
+}

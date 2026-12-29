@@ -550,10 +550,15 @@ CREATE INDEX idx_session_import_origins_plugin
 - New sessions default to `agent`. Imported legacy `chat` values are normalized
   to `plan`; forked sessions copy the durable mode but never copy pending,
   queued, or running approval rows.
-- A message-scoped fork copies only the canonical prefix through the selected
-  message. Assistant Edit uses that child and records the original/edited
-  response tails in the child's existing `message_revisions` store; the source
-  transcript and source revisions are never rewritten.
+- An ordinary message-scoped fork copies only the canonical prefix through the
+  selected message. SideAsk instead copies through the end of the selected
+  completed turn, excluding all subsequent source turns. Host turn lifecycle
+  data, not the mere presence of assistant text, determines whether that
+  boundary is safe. Source and child remain independent snapshots; neither
+  future messages nor runtime state are automatically synchronized. Assistant
+  Edit uses its ordinary child and records the original/edited response tails
+  in the child's existing `message_revisions` store; source transcript and
+  revisions are never rewritten.
 
 ### 4.6 turns — one row per agent run
 

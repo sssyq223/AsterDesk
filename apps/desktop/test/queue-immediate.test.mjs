@@ -1009,3 +1009,63 @@ test("late terminal cannot release a fresh optimistic send awaiting its first ev
   assert.equal(get().isRunning, true);
   assert.equal(get().latestTurnResults.s1, undefined);
 });
+
+
+async function sideAskSendFixture() {
+  const { createSessionRuntime } = await import('../src/stores/runtime/session-runtime.ts');
+  const f = fixture();
+  Object.assign(f.get(), { runningSessions: {}, queuedPrompts: {}, agentStatuses: {},
+    isRunning: false, latestTurnResults: {}, sessionOutcomes: {}, retainedTranscripts: {},
+    transcriptViews: {}, sessionHistory: {}, sessionMeta: {}, retainedSessionIds: [],
+    sessions: [{ id: 's1' }, { id: 'child' }],
+    sideAskPanelTarget: { parentId: 's1', childId: 'child' } });
+  const runtime = createSessionRuntime(f.deps);
+  const slice = createQueueSlice({ ...f.deps, runtime });
+  Object.assign(f.get(), slice);
+  runtime.cacheSessionTranscript('child', []);
+  return { ...f, slice, runtime };
+}
+
+for (const switchParent of [false, true]) {
+  test(`SideAsk send preserves active parent error and recovery callback (switch=${switchParent})`, async t => {
+    const { get, slice, runtime, deps } = await sideAskSendFixture();
+    let recoveries = 0;
+    const recover = async () => { recoveries++; };
+    const parentError = { error: 'parent needs recovery', errorCode: 'HOST_UNAVAILABLE', errorRetriable: recover };
+    const parentRows = [{ id: 'parent', role: 'user', content: 'parent transcript' }];
+    Object.assign(get(), parentError, { messages: parentRows });
+    let finish;
+    const prompt = t.mock.method(api, 'prompt', () => new Promise(resolve => { finish = resolve; }));
+    const sending = slice.sendPrompt('child follow-up', undefined, 'child');
+    assert.equal(prompt.mock.callCount(), 1);
+    assert.equal(prompt.mock.calls[0].arguments[0].sessionId, 'child');
+    const errorState = () => ({ error: get().error, errorCode: get().errorCode, errorRetriable: get().errorRetriable });
+    const atAdmission = errorState();
+    let expected = parentError;
+    if (switchParent) {
+      expected = { error: 'other parent needs recovery', errorCode: 'APP_DEGRADED', errorRetriable: async () => { recoveries++; } };
+      deps.set({ activeSessionId: 'other-parent', ...expected });
+    }
+    finish({ accepted: true });
+    assert.equal(await sending, true);
+    assert.deepEqual(atAdmission, parentError);
+    assert.deepEqual(errorState(), expected);
+    await get().errorRetriable();
+    assert.equal(recoveries, 1);
+    assert.equal(get().messages, parentRows);
+    assert.equal(get().isRunning, false);
+    assert.equal(get().runningSessions.child, true);
+    assert.equal(runtime.sessionTranscriptCache.get('child').at(-1).content, 'child follow-up');
+  });
+}
+
+test('active-session send still clears its own error and recovery callback', async t => {
+  const { get, slice } = await sideAskSendFixture();
+  Object.assign(get(), { error: 'old failure', errorCode: 'HOST_UNAVAILABLE', errorRetriable: async () => {} });
+  t.mock.method(api, 'prompt', async () => ({ accepted: true }));
+  assert.equal(await slice.sendPrompt('parent retry'), true);
+  assert.equal(get().error, null);
+  assert.equal(get().errorCode, null);
+  assert.equal(get().errorRetriable, null);
+  assert.equal(get().isRunning, true);
+});

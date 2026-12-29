@@ -888,73 +888,51 @@
 
 .sideask-panel {
   position: absolute;
-  top: calc(var(--ds-toolbar-height) + 14px);
-  right: 14px;
+  top: var(--ds-toolbar-height);
+  bottom: 0;
+  right: 0;
   left: auto;
   z-index: 39;
   display: flex;
-  width: min(340px, 34vw);
-  max-height: calc(100% - var(--ds-toolbar-height) - 28px);
+  width: min(var(--sideask-width, 420px), 48%);
+  max-height: none;
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--ds-border-default);
-  border-radius: var(--radius-lg-plus);
+  border-radius: 0;
   background: var(--ds-bg-elevated-opaque);
-  box-shadow: var(--ds-shadow-dialog);
+  box-shadow: none;
 }
 
-.sideask-panel-card {
-  width: min(340px, 34vw);
-  min-height: min(420px, calc(100% - var(--ds-toolbar-height) - 14px));
-  max-height: calc(100% - var(--ds-toolbar-height) - 14px);
+/* The parent remains mounted and owns its own send/stop/model controls. */
+.main-pane.sideask-workspace-open {
+  padding-right: min(var(--sideask-width, 420px), 48%);
 }
-
-.sideask-panel-message-card {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 14px;
+.sideask-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 2;
+}
+.sideask-resize:focus-visible { outline: 2px solid var(--ds-accent); }
+.sideask-conversation {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
-
-.sideask-panel-message-block {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  color: var(--ds-text-muted);
-  font-size: var(--text-xs);
-}
-
-.sideask-panel-message-block strong,
-.sideask-panel-answer {
-  color: var(--ds-text-primary);
-  font-size: var(--text-sm-plus);
-  font-weight: var(--font-weight-normal);
-  line-height: var(--leading-body);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.sideask-panel-answer {
-  padding-left: 9px;
-  border-left: 2px solid var(--ds-border-default);
-  white-space: normal;
-}
-
-.sideask-panel-answer .prose-chat {
-  color: inherit;
-  font-size: inherit;
-  line-height: inherit;
-  letter-spacing: normal;
-}
-
-.sideask-panel-answer .prose-chat > :first-child {
-  margin-top: 0;
-}
-
-.sideask-panel-answer .prose-chat > :last-child {
-  margin-bottom: 0;
-}
+.sideask-conversation .thread-content { padding: 12px; min-height: 0; }
+.sideask-panel-source { margin: 12px 14px; padding-left: 10px; border-left: 2px solid var(--ds-accent); }
+.sideask-model-controls { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 14px; }
+.sideask-model-controls label { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 4px; font-size: var(--text-xs); color: var(--ds-text-muted); }
+.sideask-model-controls select { min-width: 0; width: 100%; background: var(--ds-bg-primary); color: var(--ds-text-primary); border: 1px solid var(--ds-border-default); border-radius: var(--radius-sm); padding: 4px; }
+.sideask-panel-error { padding: 8px 14px; color: var(--ds-text-primary); }
+.sideask-panel-compose { margin-top: auto; flex-shrink: 0; }
+.sideask-panel-history { max-height: 35%; flex-shrink: 0; }
 
 .sideask-panel-header {
   display: flex;
@@ -1184,11 +1162,10 @@
   z-index: 1200;
 }
 
-@media (max-width: 720px) {
-  .sideask-panel {
-    right: 8px;
-    width: min(300px, 42vw);
-  }
+@media (max-width: 1000px) {
+  .main-pane.sideask-workspace-open { padding-right: 0; }
+  .sideask-panel { width: min(var(--sideask-width, 420px), 92%); box-shadow: var(--ds-shadow-dialog); }
+  .sideask-resize { display: none; }
 }
 
 /* Empty chat home: scroll the content while keeping the composer at the bottom. */

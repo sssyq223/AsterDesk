@@ -16,6 +16,7 @@ import { StreamingAssistantMessage } from "./StreamingAssistantMessage";
 import { AssistantErrorMessage } from "./shared";
 import { TurnProcess } from "./TurnProcess";
 import { CollapsibleMessageText } from "./CollapsibleMessageText";
+import { CompactionRow } from "./AssistantTurn";
 
 /** Task briefs share the user's eight-line preview while retaining full text. */
 function TaskBrief({ source, fallback, onDetail }: {
@@ -49,7 +50,7 @@ function ProcessStep({ visible, children }: { visible: boolean; children: () => 
   </div>;
 }
 
-function SubagentTurn({ entry, isActive }: { entry: AssistantTurnEntry; isActive: boolean }) {
+export function ReadonlyAssistantTurn({ entry, isActive }: { entry: AssistantTurnEntry; isActive: boolean }) {
   const thinkingDisplayMode = useAppStore(state => resolveThinkingDisplayMode(state.settings?.thinkingDisplayMode));
   const showThinking = useAppStore(state => state.settings?.showThinking === true);
   const { process, responses, trailingMessages, responseStarted, stepCount } =
@@ -119,7 +120,7 @@ export const SubagentTranscript = memo(function SubagentTranscript({ run, isActi
       if (entry.kind === "message") {
         return <StreamingAssistantMessage key={entry.message.id} message={entry.message} isActive={false} />;
       }
-      return <SubagentTurn key={entry.id} entry={entry} isActive={isActive && entry === lastEntry} />;
+      return <ReadonlyAssistantTurn key={entry.id} entry={entry} isActive={isActive && entry === lastEntry} />;
     })}
   </div>;
 });
