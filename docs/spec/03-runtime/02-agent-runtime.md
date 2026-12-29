@@ -1092,6 +1092,25 @@ keyboard-focus, and reduced-motion checks require available inspection tools
 or project-provided browser tests. Missing checks are reported as unverified.
 These roles report evidence, actual checks and unfinished work without a fixed
 report template. Editor presets and runtime built-ins must remain identical.
+
+**Delegation report quality.** Before adding model-fallback notes or other
+host diagnostics, the runtime grades only assistant answer text produced by
+this run. Replayed history, tool calls/results, tool-use narration, thinking,
+Responses commentary, empty text and error placeholders are not reports.
+A successful answer is `final`; a failed or interrupted answer with usable
+text is `partial` without changing the terminal status. Without usable text
+it is `diagnostic`, and an otherwise successful run becomes `failed` with
+`SUBAGENT_NO_REPORT`. Length stops retain `SUBAGENT_OUTPUT_TRUNCATED` even
+without text; display clipping does not demote a final answer. A recovered
+fallback needs its own successful answer. Stop and wakeup rules are unchanged.
+
+The settled Task snapshot keeps `details.reportKind` and, on failure,
+`details.error.code`. TaskWait exposes them per entry in `details.delegations`.
+Both explicit and automatic parent delivery label each bounded report with
+its status, grade and applicable error code. Error descriptions, including
+fallback diagnostics, come from runtime-owned codes, never raw exceptions or
+provider messages. Running receipts and older snapshots can omit the grade.
+
 A delegate's statuses are `completed`, `failed`,
 `aborted`, `timed_out` and the registry-only `stopped`;
 the terminal ones surface through `TaskWait`, whose text is

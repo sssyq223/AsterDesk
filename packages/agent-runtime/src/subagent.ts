@@ -53,6 +53,7 @@ import {
   type UiMessage,
 } from "@asterdesk/shared";
 import { classifyAgentError } from "./agent-errors.js";
+import { delegationReport, reportText, safeDelegationFailure } from "./delegation-report.js";
 import { withProviderFetchFailure } from "./provider-transport-recovery.js";
 import {
   assistantContent,
@@ -94,9 +95,7 @@ export function subagentToolsPrompt(): string {
   ].join("\n\n");
 }
 
-/** The report is the only thing that enters the parent's context; keep it
- * from becoming the context problem delegation was supposed to avoid. */
-export const MAX_SUBAGENT_REPORT_CHARS = 12_000;
+export { MAX_SUBAGENT_REPORT_CHARS } from "./delegation-report.js";
 const MAX_PENDING_INSTRUCTIONS = 8;
 const MAX_RUN_INSTRUCTIONS = 64;
 
@@ -111,6 +110,7 @@ export type SubagentRunResult = {
   status: SubagentRunStatus;
   /** Text handed back to the parent model. */
   report: string;
+  reportKind?: "final" | "partial" | "diagnostic";
   /** Provider requests the delegate spent. */
   turns: number;
   toolCalls: number;
@@ -212,16 +212,6 @@ export function composeSubagentSystemPrompt(options: {
     .join("\n\n");
 }
 
-function boundedReport(value: string): string {
-  const text = value.trim();
-  if (text.length <= MAX_SUBAGENT_REPORT_CHARS) return text;
-  const marker = "\n\n[subagent report truncated]\n\n";
-  const available = MAX_SUBAGENT_REPORT_CHARS - marker.length;
-  const head = Math.ceil(available / 2);
-  const tail = Math.floor(available / 2);
-  return `${text.slice(0, head)}${marker}${text.slice(-tail)}`;
-}
-
 export { addUsage };
 
 /** One delegate execution. A resumed run is still a new instance; it is
@@ -233,6 +223,9 @@ export class SubagentRun {
   private binding: ReturnType<typeof subagentModelBinding>;
   private currentAssistant?: UiMessage;
   private lastReportText = "";
+  private streamingMessage?: AssistantMessage;
+  private partialOutput = "";
+  private turnAborted = false;
   private outputTruncated = false;
   private turns = 0;
   private toolCalls = 0;
@@ -331,7 +324,7 @@ export class SubagentRun {
   async run(): Promise<SubagentRunResult> {
     const { signal } = this.opts;
     if (signal?.aborted) {
-      return this.result("aborted", "The delegated task was aborted before it started.");
+      return this.result("aborted", "");
     }
     const onAbort = () => {
       this.runAbortController.abort();
@@ -368,33 +361,13 @@ export class SubagentRun {
       this.finalizeCurrentAssistant();
     }
 
-    if (signal?.aborted) {
-      return this.result("aborted", "The delegated task was aborted.");
+    const partial = this.partialOutput || this.lastReportText;
+    if (signal?.aborted || this.turnAborted || (caughtError?.code === "TURN_ABORTED" && !this.outputTruncated)) {
+      return this.result("aborted", partial);
     }
-    if (caughtError && !(this.outputTruncated && caughtError.code === "TURN_ABORTED")) {
-      if (caughtError.code === "TURN_ABORTED") {
-        return this.result("aborted", "The delegated task was aborted.");
-      }
-      return this.result("failed", "", {
-        code: caughtError.code,
-        message: caughtError.message,
-      });
-    }
-    if (this.streamError) {
-      return this.result("failed", "", this.streamError);
-    }
-    if (this.outputTruncated) {
-      return this.result("failed", this.lastReportText, {
-        code: "SUBAGENT_OUTPUT_TRUNCATED",
-        message: "The subagent reached the model output limit before finishing. The partial report is preserved below.",
-      });
-    }
-    if (!this.lastReportText.trim()) {
-      return this.result("failed", "", {
-        code: "SUBAGENT_NO_REPORT",
-        message: "The subagent finished without writing a report.",
-      });
-    }
+    if (this.outputTruncated) return this.result("failed", partial, { code: "SUBAGENT_OUTPUT_TRUNCATED" });
+    const failure = caughtError ?? this.streamError;
+    if (failure) return this.result("failed", partial, failure);
     return this.result("completed", this.lastReportText);
   }
 
@@ -455,7 +428,8 @@ export class SubagentRun {
     return false;
   }
 
-  private recordModelFailure(model: string, error: { code: string; message: string }): void {
+  private recordModelFailure(model: string, cause: { code: string; message: string }): void {
+    const error = safeDelegationFailure(cause.code);
     this.modelFailures.push({ model, ...error });
     this.emit({
       type: "message_end",
@@ -523,43 +497,20 @@ export class SubagentRun {
 
   private result(
     status: SubagentRunStatus,
-    report: string,
-    error?: { code: string; message: string },
+    output: string,
+    error?: { code: string },
   ): SubagentRunResult {
-    const name = this.opts.definition.name;
-    const body = report.trim();
-    const text =
-      status === "completed"
-        ? body
-        : status === "aborted"
-          ? `The ${name} subagent was aborted after ${this.turns} turn(s).`
-          : [
-              `The ${name} subagent failed after ${this.turns} turn(s): ${error?.message ?? "unknown error"}.`,
-              ...(body ? ["Its last output was:", body] : []),
-            ].join("\n\n");
-    const modelFailures = this.modelFailures.map(
-      (failure) => `Model ${failure.model} failed (${failure.code}): ${failure.message}`,
-    );
-    // Keep the current failure at the head and partial output at the tail when bounded.
-    const reportParts = error?.code === "SUBAGENT_OUTPUT_TRUNCATED"
-      ? [
-          `The ${name} subagent failed after ${this.turns} turn(s): ${error.message}`,
-          ...modelFailures,
-          ...(body ? ["Its last output was:", body] : []),
-        ]
-      : [...modelFailures, text];
-    return {
-      agentName: name,
+    const run = {
+      agentName: this.opts.definition.name,
       modelId: this.provider.modelId,
       thinkingLevel: this.thinkingLevel,
       status,
-      report: boundedReport(reportParts.join("\n\n")),
       turns: this.turns,
       toolCalls: this.toolCalls,
       ...(this.usage ? { usage: this.usage } : {}),
       ...(this.modelFailures.length ? { modelFailures: [...this.modelFailures] } : {}),
-      ...(error ? { error } : {}),
     };
+    return { ...run, ...delegationReport(run, output, error) };
   }
 
   /** Parent bookkeeping: host failures and a mutation-failure terminate. */
@@ -643,7 +594,10 @@ export class SubagentRun {
         break;
       case "message_start": {
         if (event.message.role !== "assistant") break;
-        const content = assistantContent((event.message as AssistantMessage).content);
+        // Agent.handleRunFailure can start an empty synthetic error message
+        // before the interrupted frame ever receives its own message_end.
+        this.streamingMessage ??= event.message;
+        const content = assistantContent(event.message.content);
         const retryingAssistant = this.providerRetryInProgress
           ? this.currentAssistant
           : undefined;
@@ -665,7 +619,8 @@ export class SubagentRun {
       }
       case "message_update": {
         if (!this.currentAssistant || event.message.role !== "assistant") break;
-        const content = assistantContent((event.message as AssistantMessage).content);
+        const content = assistantContent(event.message.content);
+        if (content.hasText) this.streamingMessage = event.message;
         const previousText = this.currentAssistant.content;
         const previousThinking = this.currentAssistant.thinking ?? "";
         const nextText = content.hasText ? content.text : previousText;
@@ -743,11 +698,18 @@ export class SubagentRun {
         }
         const messageUsage = usageFromPi(message.usage);
         this.usage = addUsage(this.usage, messageUsage);
-        // The report is the last assistant text; a call-only turn has none and
-        // must not clear the text an earlier turn already produced.
-        if (content.hasText && content.text.trim() && !failed) {
-          this.lastReportText = content.text;
+        // Only live assistant events contribute. A provider may replace the
+        // final frame with an empty placeholder after streaming useful prose.
+        const text = reportText(message);
+        if (failed || stopReason === "aborted" || this.outputTruncated) {
+          if (stopReason === "aborted") this.turnAborted = true;
+          const partial = text || reportText(this.streamingMessage, message.errorMessage);
+          if (partial) this.partialOutput = partial;
+        } else if (text) {
+          this.lastReportText = text;
+          this.partialOutput = "";
         }
+        this.streamingMessage = undefined;
         if (retryAttempt !== undefined) {
           this.currentAssistant = {
             ...(this.currentAssistant ?? this.newAssistantRow()),
@@ -812,9 +774,9 @@ export class SubagentRun {
   /** Close a bubble left streaming when the run died without a message_end. */
   private finalizeCurrentAssistant(): void {
     if (!this.currentAssistant) return;
-    if (this.currentAssistant.content.trim()) {
-      this.lastReportText = this.currentAssistant.content;
-    }
+    this.partialOutput = reportText(this.streamingMessage) || this.partialOutput;
+    this.streamingMessage = undefined;
+    this.streamError ??= safeDelegationFailure("STREAM_FAILED");
     const row: UiMessage = { ...this.currentAssistant, status: "aborted" };
     this.currentAssistant = undefined;
     this.emit({ type: "message_end", message: row });

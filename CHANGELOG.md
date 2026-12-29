@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Subagent results distinguish final reports, partial work and diagnostics.
+  Failed runs preserve usable answer text, while empty successful runs report
+  a no-report failure. Task summaries keep these grades across history reloads.
+
 - Everyday browsing now favors the built-in browser, including hover, keyboard
   shortcuts and link downloads. Agents can track and cancel a download while
   you choose where to save it. Playwright guidance focuses on automated tests

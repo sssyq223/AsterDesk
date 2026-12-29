@@ -9570,6 +9570,8 @@ describe("DesktopAgentRuntime subagents", () => {
       const content = delivered?.content;
       const text = typeof content === "string" ? content : content?.map((part) => part.text).join("\n");
       expect(text).toContain("— failed");
+      expect(text).toContain("reportKind=partial");
+      expect(text).toContain("SUBAGENT_OUTPUT_TRUNCATED");
       expect(text).toContain(message);
       expect(text?.split(message, 2)[1]).toContain(partial);
       const events = onEvent.mock.calls.map(([envelope]) => envelope);
@@ -9588,8 +9590,14 @@ describe("DesktopAgentRuntime subagents", () => {
         event.type === "message_end" && event.message.id === "limit-task",
       );
       expect(settlement).toMatchObject({ message: { toolResult: { details: {
-        status: "failed", turns: 1, error: { code: "SUBAGENT_OUTPUT_TRUNCATED", message },
+        status: "failed", reportKind: "partial", turns: 1, error: { code: "SUBAGENT_OUTPUT_TRUNCATED", message },
       } } } });
+      if (kind === "explicit") {
+        const wait = events.map(({ event }) => event).find(event => event.type === "tool_end" && event.toolCallId === "limit-wait");
+        expect(wait).toMatchObject({ result: { details: { delegations: [{
+          status: "failed", reportKind: "partial", error: { code: "SUBAGENT_OUTPUT_TRUNCATED" },
+        }] } } });
+      }
     } finally {
       releaseChild();
       try {
@@ -9778,6 +9786,27 @@ describe("DesktopAgentRuntime subagents", () => {
     }
   });
 
+  it("rejects a blank completion and retains its diagnostic on the Task snapshot and TaskWait", async () => {
+    const runtime = createRuntime({ subagents: [explorer] });
+    const { agent, delegations } = runtime as unknown as { agent: Agent; delegations: Map<string, DelegationRecord> };
+    subagentRuns.result = { agentName: "explorer", status: "completed", report: "  ", turns: 1, toolCalls: 0 };
+    try {
+      await taskTool(runtime).execute("blank-task", { agent: "explorer", task: "Find it." });
+      const record = [...delegations.values()][0];
+      await record.completion;
+      const expected = { status: "failed", reportKind: "diagnostic", error: { code: "SUBAGENT_NO_REPORT" } };
+      expect(record.result).toMatchObject(expected);
+      expect(record.taskMessage?.toolResult).toMatchObject({ details: expected });
+      const wait = agent.state.tools.find(tool => tool.name === "TaskWait")!;
+      const result = await wait.execute("blank-wait", { delegationIds: [record.delegationId] });
+      expect(result.details).toMatchObject({ delegations: [expected] });
+      expect(JSON.stringify(result.content)).toContain("reportKind=diagnostic");
+    } finally {
+      subagentRuns.result = undefined;
+      await runtime.dispose();
+    }
+  });
+
   it("converges through TaskWait with reports and statuses", async () => {
     const runtime = createRuntime({ subagents: [explorer] });
     subagentRuns.calls.length = 0;
@@ -9812,9 +9841,8 @@ describe("DesktopAgentRuntime subagents", () => {
     });
     expect(converged.content[0].text).toContain("explorer");
     expect(converged.content[0].text).toContain("failed");
-    expect(converged.content[0].text).toContain(
-      "The explorer subagent failed after 1 turn(s): no route.",
-    );
+    expect(converged.content[0].text).toContain("NETWORK_ERROR");
+    expect(JSON.stringify(converged)).not.toContain("no route");
     expect(converged.details).toMatchObject({
       status: "completed",
       delegations: [

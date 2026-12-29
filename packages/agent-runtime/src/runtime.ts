@@ -196,6 +196,7 @@ import {
   restoreDelegateContext,
   type DelegationChain,
 } from "./delegation-history.js";
+import { formatDelegationResults, reportMetadata, safeDelegationFailure, terminalDelegationResult } from "./delegation-report.js";
 import {
   composeSubagentSystemPrompt,
   subagentToolsPrompt,
@@ -589,12 +590,6 @@ async function generateOpenAiImageWithResponses(
  * be re-read by id without re-running it.
  */
 const MAX_RETAINED_DELEGATIONS = 100;
-/**
- * A `TaskWait` result is the parent's context; like a delegate's report, it
- * must not become the context problem delegation exists to avoid.
- */
-const MAX_TASKWAIT_RESULT_CHARS = 50_000;
-
 export type DelegationStatus =
   | "running"
   | SubagentRunStatus
@@ -667,7 +662,7 @@ function delegationSummary(record: DelegationRecord): Record<string, unknown> {
     ...(record.lastToolName ? { lastToolName: record.lastToolName } : {}),
     ...(record.completedAt ? { completedAt: record.completedAt } : {}),
     ...(record.result?.modelFailures ? { modelFailures: record.result.modelFailures } : {}),
-    ...(record.result?.error ? { error: record.result.error } : {}),
+    ...reportMetadata(record.result),
     ...(record.resumedFrom ? { resumedFrom: record.resumedFrom } : {}),
     ...(record.modelChangedFrom
       ? { modelChangedFrom: record.modelChangedFrom }
@@ -729,35 +724,6 @@ function formatDelegationHeartbeat(record: DelegationRecord): string {
 const DELEGATION_RESUME_PROMPT =
   "The following subagents have finished. Integrate their reports and continue the user's original task. If remaining results are needed and no independent work remains, suspend with TaskWait; do not poll or narrate repeated waiting. Call TaskStop only if you have decided a still-running delegate should not continue.";
 
-/** Join delegation results into one bounded text block for the model. */
-function formatDelegationResults(
-  results: Array<{ delegationId: string; agent: string; status: string; report: string }>,
-  note?: string,
-): { text: string; includedDelegationIds: Set<string> } {
-  const parts: string[] = [];
-  const includedDelegationIds = new Set<string>();
-  let total = 0;
-  let omitted = 0;
-  for (const result of results) {
-    const block = `## ${result.agent} (${result.delegationId}) — ${result.status}\n${result.report}`;
-    if (total + block.length > MAX_TASKWAIT_RESULT_CHARS) {
-      omitted += 1;
-      continue;
-    }
-    parts.push(block);
-    includedDelegationIds.add(result.delegationId);
-    total += block.length + 2;
-  }
-  if (omitted > 0) {
-    parts.push(
-      `[${omitted} more result${omitted === 1 ? "" : "s"} omitted to protect this context; call TaskWait with their delegationIds to re-read one.]`,
-    );
-  }
-  return {
-    text: [note, ...parts].filter((part) => part?.trim()).join("\n\n"),
-    includedDelegationIds,
-  };
-}
 
 const COMPACTION_FALLBACK_KEEP_RECENT_RATIO = 0.25;
 /** Keep recovery checkpoints small enough for host IPC while retaining a
@@ -5270,7 +5236,7 @@ export class DesktopAgentRuntime {
             // SubagentRun.run() settles its own errors into results; this
             // guard only keeps an unexpected rejection from leaving the
             // delegation stuck in "running" forever.
-            (error: unknown) => {
+            () => {
               this.settleDelegation(record, {
                 agentName: definition.name,
                 modelId: provider.modelId,
@@ -5279,11 +5245,7 @@ export class DesktopAgentRuntime {
                 report: "",
                 turns: 0,
                 toolCalls: 0,
-                error: {
-                  code: "UNEXPECTED_DELEGATION_REJECTION",
-                  message:
-                    error instanceof Error ? error.message : "unknown error",
-                },
+                error: safeDelegationFailure("UNEXPECTED_DELEGATION_REJECTION"),
               });
             },
           );
@@ -5361,9 +5323,10 @@ export class DesktopAgentRuntime {
   /** Records a settled run and wakes every TaskWait waiting on it. */
   private settleDelegation(
     record: DelegationRecord,
-    result: SubagentRunResult,
+    outcome: SubagentRunResult,
   ): void {
     if (record.status !== "running") return;
+    const result = terminalDelegationResult(outcome);
     record.status =
       record.stopRequested && result.status === "aborted"
         ? "stopped"
@@ -5455,6 +5418,7 @@ export class DesktopAgentRuntime {
     if (!records.length) return;
     const batch = formatDelegationResults(records.map(record => ({
       delegationId: record.delegationId, agent: record.agentName, status: record.status,
+      ...reportMetadata(record.result),
       report: record.result?.report ?? `(${record.status} without a report)`,
     })));
     if (!batch.includedDelegationIds.size) return;
@@ -5756,7 +5720,7 @@ export class DesktopAgentRuntime {
           thinkingLevel: record.thinkingLevel,
           startedAt: record.startedAt,
           ...(record.completedAt ? { completedAt: record.completedAt } : {}),
-          ...(record.result?.error ? { error: record.result.error } : {}),
+          ...reportMetadata(record.result),
           report:
             record.status === "running"
               ? formatDelegationHeartbeat(record)

@@ -125,6 +125,7 @@ describe("subagent model fallback over real transport", () => {
       onModelChange: (provider) => changes.push(provider.modelId),
     });
     expect(result.status).toBe("completed");
+    expect(result.reportKind).toBe("final");
     expect(result.modelId).toBe(chain[failedCount]);
     expect(result.report).toContain("Completed with retained work.");
     expect(result.error).toBeUndefined();
@@ -175,6 +176,7 @@ describe("subagent model fallback over real transport", () => {
       fallbackModels: failedModels.slice(1).map((id) => ({ key: `${id}/${id}`, provider: f.provider(id) })),
     });
     expect(result.status).toBe("failed");
+    expect(result.reportKind).toBe("diagnostic");
     expect(result.modelId).toBe("fourth");
     expect(result.error?.code).toBe("MODEL_NOT_CONFIGURED");
     expect(f.requests.map((request) => request.model)).toEqual(failedModels);

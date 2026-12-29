@@ -18486,6 +18486,26 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   Live application drag verification is separate and must not close user tasks.
 
 
+#### E2E-SUBAGENT-report-kind
+
+- Run Task against a local provider. Compare the settled Task details with
+  TaskWait's delegation entry and the next parent request; repeat without
+  TaskWait for automatic delivery. Each report arrives once with the same
+  status, reportKind and applicable error code. Reload a clipped tool result:
+  the grade and code survive even when the body is not in the preview.
+- Verify successful answers are final. Fail a stream after assistant text and
+  verify failed/partial with the text. Repeat at the model output limit with
+  and without a tool call. A limit without text stays failed/diagnostic with
+  SUBAGENT_OUTPUT_TRUNCATED. A stopped child must not trigger an automatic wake.
+- Resume with old answers and return only tools, thinking, commentary or
+  whitespace: expect failed/diagnostic and SUBAGENT_NO_REPORT. Force provider
+  failures, including an error echo: no raw provider message, stack or fixture
+  secret reaches the report or error fields. A working fallback produces a
+  final answer; exhausted models without text produce only diagnostics.
+- Automated: agent-runtime subagent, subagent-fallback and runtime tests,
+  host-core tool_content_preview_preserves_delegation_lifecycle and the local
+  sidecar suite `pnpm test:e2e:subagent-models`.
+
 #### E2E-SUBAGENT-terminal-snapshot-persistence
 
 - Delegate a short task while the parent continues working without TaskWait.
