@@ -596,3 +596,21 @@ test("a rejected Task call keeps its own row instead of joining the delegation c
     ["spawned"],
   );
 });
+
+test("a restored interrupted wait only spins for children still owned by this session", () => {
+  const tasks = [task("one", "success", "running"), task("two", "success", "running")];
+  const items = [...tasks, lifecycle("TaskWait", {
+    status: "interrupted",
+    delegations: ["one", "two"].map(delegationId => ({ delegationId, status: "running" })),
+  })];
+  const live = { sessionId: "s", isRunning: false, runningSubagents: 1, runningDelegationIds: ["two"] };
+  const project = status => collectDelegationStatuses(items, { sessionId: "s", status });
+  assert.equal(summarizeSubagentActivity(tasks, project(live)).running, 1);
+  assert.equal(subagentOutcome(tasks[0].message, project(live)), "aborted");
+  assert.equal(summarizeSubagentActivity(tasks, project({ sessionId: "s", isRunning: false })).running, 0);
+  for (const status of [undefined, { ...live, sessionId: "other" }, { ...live, runningDelegationIds: undefined }]) {
+    assert.equal(summarizeSubagentActivity(tasks, project(status)).running, 2);
+  }
+  items.push(task("one", "success", "completed"));
+  assert.equal(subagentOutcome(tasks[0].message, project(live)), "completed");
+});

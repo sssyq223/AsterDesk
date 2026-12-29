@@ -18412,6 +18412,10 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   4096-byte tool preview. Switch away/back and reload the conversation: each
   completed card and detail pane must stop spinning, freeze at its completedAt,
   and the topology header must no longer report running children.
+- Restore two running Task cards after an interrupted TaskWait. Return only
+  one handle from the idle session runtime. Verify only that child spins,
+  the other card and dock show aborted, and a late failure replaces that
+  provisional outcome. A failed status read must leave both unresolved.
 - Cover Task terminal snapshots and TaskWait/TaskList/TaskStop rosters, including
   running, failed and stopped outcomes. Preserve identity, timings and bounded
   failure metadata without guessing completion from assistant prose.

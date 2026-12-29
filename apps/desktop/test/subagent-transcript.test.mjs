@@ -66,7 +66,7 @@ test("a delegation card reads its outcome from the lifecycle rows", () => {
   assert.equal(subagentOutcome(task.message, collectDelegationStatuses([task], { turnLive: false })), "running");
   assert.match(
     transcriptSource,
-    /const delegationStatuses =\s*\n?\s*turnDelegationStatuses \?\?\s*\n?\s*collectDelegationStatuses\(items, \{ turnLive: turnActive \}\)/,
+    /const delegationStatuses = useDelegationStatuses\(items, detailSessionId, turnDelegationStatuses\)/,
   );
   // Parent liveness is not child liveness: late Task snapshots and lifecycle
   // rows update the original card even after natural completion or user Stop.

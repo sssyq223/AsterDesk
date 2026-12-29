@@ -3,6 +3,7 @@ import { Fingerprint } from "lucide-react";
 import { ActivityGroupView, ToolActionIcon, ProviderReconnectView, isToolRunning } from "@asterdesk/chat-ui/transcript";
 import { SharedChatView } from "../../../lib/shared-chat-view";
 import { memoryToolDisplay } from "../../../lib/memory-tool-display";
+import { useDelegationStatuses } from "../../../hooks/use-delegation-statuses";
 import {
   Fragment,
   memo,
@@ -35,7 +36,6 @@ import {
   delegationRoster,
   delegationRosterOutcome,
   delegationRosterSummary,
-  collectDelegationStatuses,
   collectDelegationTimings,
   delegationTimingBounds,
   isDelegationActivityItem,
@@ -479,9 +479,11 @@ export const ActivityGroup = memo(function ActivityGroup({
   // Refreshed Task snapshots and TaskWait/TaskList/TaskStop rows carry each
   // delegate's status. The turn-level map shares lifecycle evidence across
   // activity parts, independently of whether the parent turn is still live.
-  const delegationStatuses =
-    turnDelegationStatuses ??
-    collectDelegationStatuses(items, { turnLive: turnActive });
+  const paneSessionId = useContext(ToolDetailSessionContext);
+  const detailSessionId = useAppStore((state) =>
+    paneSessionId === null ? state.activeSessionId : paneSessionId,
+  );
+  const delegationStatuses = useDelegationStatuses(items, detailSessionId, turnDelegationStatuses);
   const delegationTimings =
     turnDelegationTimings ?? collectDelegationTimings(items);
   const subagentSummary = summarizeSubagentActivity(
@@ -584,10 +586,6 @@ export const ActivityGroup = memo(function ActivityGroup({
     (item) => item.kind === "tool" && isToolRunning(item.message),
   );
   const liveLatestTool = runningTools[0] ?? latestTool;
-  const paneSessionId = useContext(ToolDetailSessionContext);
-  const detailSessionId = useAppStore((state) =>
-    paneSessionId === null ? state.activeSessionId : paneSessionId,
-  );
   // Only the trailing live tool group owns the live write ticker; settled groups
   // above newer assistant prose keep their own completed summary.
   const liveWriteSessionId =
