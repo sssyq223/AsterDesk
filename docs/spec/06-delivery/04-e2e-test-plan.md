@@ -18926,8 +18926,9 @@ Provider rejection continuation: send a request that returns only a structured
 At 420px and 1100px, require one error card, the original settled duration before
 and during compaction, and a single manual elapsed indicator after the error
 card. Manual admission must not restart the conversational clock. After
-completion, the checkpoint crosses the separate error card into the continuation
-process, appearing once and folding with that process when settled. The failed
+completion, one manually labelled receipt stays between the error card and the
+Continue prompt even after the next response and reload. Repeat after a turn
+with file edits and verify that manual compaction does not restore edit counts. The failed
 request retains its own duration. Automated coverage:
 `failed-turn-compaction.test.mjs` and `e2e-compaction-presentation.mjs`.
 
@@ -18935,7 +18936,7 @@ Run `node scripts/e2e-compaction-presentation.mjs` against the task candidate.
 This isolated Electron fixture checks the actual event store and transcript at
 wide/narrow widths: start reserves a row, later output follows it, failed retries
 and success at an internal anchor update the same node with unchanged
-height/position, and stale starts do not reopen it. A completed mark anchored to
+height/position, and stale starts do not reopen it. An automatic receipt anchored to
 a user message followed by an assistant turn, or to the prior turn's terminal
 tail followed by a user message and assistant turn, appears at the start of the
 next assistant process. It belongs to that user-triggered turn and is hidden

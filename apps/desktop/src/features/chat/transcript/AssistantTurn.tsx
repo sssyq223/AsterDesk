@@ -858,6 +858,7 @@ export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
   const label = mark.phase === "running" ? t("chat.compactionRowRunning")
     : mark.phase === "failed" ? t("chat.compactionRowFailed")
     : mark.phase === "interrupted" ? t("chat.compactionRowInterrupted")
+    : mark.manual ? t("chat.compactionRowManual")
     : t("chat.compactionRow", { times: mark.generation });
   const detail = mark.phase ? t("chat.compactionRowAttempt", { count: mark.attempt ?? 1 }) : mark.fallback
     ? t("chat.compactionRowSummaryFailed")

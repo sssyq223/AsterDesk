@@ -128,6 +128,8 @@ export type ContextCompactionStatus = {
  * text needed for the optional transcript card, never the retained tail.
  */
 export type ContextCompactionMark = ContextCompactionStatus & {
+  /** Only explicit manual completions carry this flag. */
+  manual?: true;
   /** Actual installed coverage when the display anchor belongs to an earlier attempt. */
   contextThroughMessageId?: string;
   id: string;

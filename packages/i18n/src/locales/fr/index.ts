@@ -652,6 +652,7 @@ export const fr = {
     "compactionRowFailed": "Échec de la compression du contexte",
     "compactionRowInterrupted": "Compression du contexte interrompue",
     "compactionRowAttempt": "Tentative {{count}}",
+    "compactionRowManual": "Contexte compacté manuellement",
     "compactionRow": "Contexte compacté automatiquement",
     "compactionRowSummary": "résumé ≈{{tokens}} jetons",
     "compactionRowNoSummary": "aucun résumé généré",

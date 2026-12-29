@@ -61,6 +61,7 @@ export function contextCompactionMark(
   const presentation = compactionPresentation(record.details);
   return {
     id: presentation?.id ?? record.id,
+    ...((record.details as { manual?: unknown } | null)?.manual === true ? { manual: true as const } : {}),
     ...(presentation ? { contextThroughMessageId: record.throughMessageId } : {}),
     ...(record.summary ? { summary: record.summary } : {}),
     throughMessageId: presentation?.throughMessageId ?? record.throughMessageId,

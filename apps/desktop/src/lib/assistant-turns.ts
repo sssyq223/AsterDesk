@@ -599,10 +599,15 @@ function compactionInsertIndex(
  */
 function insertCompactionRows(
   entries: TranscriptEntry[],
-  compactions: readonly ContextCompactionMark[],
+  marks: readonly ContextCompactionMark[],
   messages: readonly UiMessage[] = [],
 ): TranscriptEntry[] {
-  if (compactions.length === 0) return entries;
+  if (marks.length === 0) return entries;
+  // A manual retry can adopt an older progress slot. Project its receipt at
+  // the completed boundary without changing the durable slot identity.
+  const compactions = marks.map(mark => mark.manual && mark.contextThroughMessageId &&
+    mark.contextThroughMessageId !== mark.throughMessageId
+    ? { ...mark, throughMessageId: mark.contextThroughMessageId } : mark);
   const messageOrder = new Map<string, number>();
   messages.forEach((message, index) => {
     if (!messageOrder.has(message.id)) messageOrder.set(message.id, index);
@@ -645,6 +650,7 @@ function insertCompactionRows(
   const redirectedMarks = new Map<number, ContextCompactionMark[]>();
   const redirectedMarkIds = new Set<string>();
   for (const mark of compactions) {
+    if (mark.manual) continue;
     const anchorId = renderedAnchor(mark);
     const sourceIndex = entries.findIndex((entry) => entryContainsMessage(entry, anchorId));
     if (sourceIndex < 0) continue;
@@ -712,7 +718,13 @@ function insertCompactionRows(
       );
       if (index < 0) continue;
       const segment = segments[index];
-      if (segment.kind === "assistant-turn") {
+      if (mark.manual && segment.kind === "assistant-turn" &&
+          entries[entryIndex + 1]?.kind === "assistant-error" &&
+          entryContainsMessage(entries[entryIndex + 1], renderedAnchor(mark))) {
+        // The same terminal frame is projected again as a separate error card.
+        continue;
+      }
+      if (!mark.manual && segment.kind === "assistant-turn") {
         const withCheckpoint = insertCompactionPart(
           segment,
           renderedAnchor(mark),

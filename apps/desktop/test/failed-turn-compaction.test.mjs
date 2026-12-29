@@ -36,7 +36,7 @@ test("error-only request retains its clock through manual compaction and continu
     const progress = { version: 1, id: "manual-slot", throughMessageId: "error", phase: "running", attempt: 1 };
     const mark = contextCompactionMark({ id: "checkpoint", throughMessageId: "error", summary: "Summary",
       createdAt: new Date(start + 50000).toISOString(), tokensBefore: 1000,
-      details: { presentation: progress } });
+      details: { manual: true, presentation: progress } });
     const elapsed = i18n.t("chat.turnDurationSeconds", { seconds: 38 });
     const assertFailedTurn = html => {
       assert.ok(html.includes(elapsed), "the original request must retain its 38-second clock");
@@ -81,10 +81,10 @@ test("error-only request retains its clock through manual compaction and continu
       const continued = render();
       assertFailedTurn(continued);
       assert.equal(continued.split('data-compaction-id="manual-slot"').length - 1, 1);
-      assert.ok(continued.indexOf('data-compaction-id="manual-slot"') > continued.indexOf("CONTINUE_REQUEST"),
-        "completed checkpoint must join the continuation process across the old error card");
-      assert.ok(continued.indexOf('data-compaction-id="manual-slot"') < continued.indexOf("NEXT_ANSWER"));
-      assert.match(continued, /class="turn-process-step" hidden="" inert=""><button[^>]*data-compaction-id="manual-slot"/);
+      const receipt = continued.indexOf('data-compaction-id="manual-slot"');
+      assert.ok(receipt > continued.indexOf("REQUEST_REJECTED"));
+      assert.ok(receipt < continued.indexOf("CONTINUE_REQUEST"));
+      assert.match(continued, /NEXT_ANSWER/);
 
       // A same-request retry can recover without creating another user row.
       // Its hidden error must not disable normal completed-answer actions.

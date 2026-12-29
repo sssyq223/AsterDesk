@@ -7717,6 +7717,7 @@ export class DesktopAgentRuntime {
       details: {
         ...(isRecord(checkpoint.details) ? checkpoint.details : {}),
         ...(taskProgress ? { taskProgress } : {}),
+        ...(reason === "manual" ? { manual: true } : {}),
         usageInvalidThroughMessageId: this.fullEntries.at(-1)?.id ?? checkpoint.throughMessageId,
         ...(this.usageRequestMessageId || this.currentAssistant?.status === "streaming"
           ? { usageInvalidMessageIds: [this.usageRequestMessageId, this.currentAssistant?.id].filter(Boolean) } : {}),
