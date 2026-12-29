@@ -5,6 +5,9 @@
 - Subagent results distinguish final reports, partial work and diagnostics.
   Failed runs preserve usable answer text, while empty successful runs report
   a no-report failure. Task summaries keep these grades across history reloads.
+- Ask before retrying a subagent chain after three consecutive identical diagnostic
+  failures. Approval is one-shot; skipped, cancelled or expired questions never
+  launch a retry. Background report delivery remains uncapped.
 
 - Everyday browsing now favors the built-in browser, including hover, keyboard
   shortcuts and link downloads. Agents can track and cancel a download while

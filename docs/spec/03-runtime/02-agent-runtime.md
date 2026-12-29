@@ -1197,7 +1197,7 @@ A chain is resumable whenever none of its runs is live, whatever the last run
 ended on: `completed`, `failed`, `timed_out`, `stopped` and `aborted` all
 continue, and so does `interrupted`, which is what a run the app closed mid-flight
 rebuilds as. A stop is a pause, so the chain keeps its transcript, its reads and
-its session. The one gate is an absent runtime — a chain that still has a live run
+its session. A live runtime always blocks resume — a chain that still has a live run
 is refused, and both the live records and the chain's own status must agree that
 nothing is running. A chain whose read-only tool output exceeds `MAX_RESUMABLE_READ_LINES`
 (50000) leaves the reusable list without an in-chain trim, so a resume never
@@ -1206,6 +1206,36 @@ silently drops history. The registry keeps at most
 evicts least-recently-active ones whenever a delegation settles; a chain that is
 still working is never evicted, so the bound counts reusable chains and a live
 chain may sit above it until it settles.
+
+**Repeated diagnostic failures.** After three consecutive settled `failed` or
+`timed_out` runs with the same specific diagnostic code on one chain, `Task`
+resume pauses for the existing AskTool question before any child launch. The
+question names the agent, latest delegation id, code and streak count, never
+raw provider errors. It offers Do not retry or Retry just this once. Only that
+exact single positive choice permits one launch; skipped/custom/negative answers,
+cancellation and five-minute expiry deny it. Parallel resumes through any old id
+share the same settled-run reservation: no duplicate question or reusable approval.
+A new user-started turn may ask again; automatic report continuations may not
+re-ask for the same settled run. Another failed run creates a new snapshot.
+
+The explicit code whitelist is `SUBAGENT_NO_REPORT`, `SUBAGENT_OUTPUT_TRUNCATED`,
+`SUBAGENT_CONTEXT_OVERFLOW`, `MUTATION_RETRY_BUDGET_EXHAUSTED`,
+`PROVIDER_RATE_LIMITED`, `PROVIDER_UNAUTHORIZED`, `MODEL_NOT_CONFIGURED`,
+`CONTEXT_COMPACTION_FAILED`, `CONTEXT_TOO_LARGE`, `SUBAGENT_RUNTIME_INTERRUPTED`,
+`HOST_OVERLOADED`, `HOST_UNAVAILABLE`, `TIMEOUT`, `SUBAGENT_TIMEOUT`,
+`SUBAGENT_IDLE_TIMEOUT` and `SUBAGENT_DURATION_TIMEOUT`. Only `reportKind:
+"diagnostic"` qualifies; legacy receipts without reportKind qualify only for
+`SUBAGENT_NO_REPORT`. Success, partial reports, stopped/aborted/interrupted runs,
+unknown kinds/codes and nonspecific errors clear the streak; a different eligible
+code starts at one. Rebuild uses Task transcript order, deduplicates rewritten
+receipts and resolves resumes through any historic chain id, not DFS order.
+
+Approval never grants file/tool permission or bypasses Agent/Plan AskTool
+availability. Stop, cancel, dispose, mode changes (including switch-back), closed
+turn admission, changed chain snapshots and invalidated history deny a pending
+launch, including after approval while canonical history is loading. File-edit
+retries retain their three-failure limit and Goal retains its eight-continuation
+limit. Automatic subagent report delivery has no eight-turn cap.
 
 Resume is strictly same-session and never queues: resuming a running
 delegation is a tool error telling the parent to converge with `TaskWait`

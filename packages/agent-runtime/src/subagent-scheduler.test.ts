@@ -58,6 +58,29 @@ describe("SubagentScheduler", () => {
     expect(status).toHaveBeenLastCalledWith(0, 1);
   });
 
+  it("keeps issuing distinct receipts beyond eight automatic report turns", () => {
+    const ready = vi.fn();
+    const scheduler = new SubagentScheduler(ready, vi.fn());
+    const tokens = new Set<string>();
+    scheduler.begin(true);
+    for (let i = 0; i < 12; i++) {
+      const item = record(String(i), "completed");
+      scheduler.records.set(item.delegationId, item);
+      scheduler.changed();
+      scheduler.finish();
+      expect(scheduler.pending().ready).toBe(true);
+      tokens.add(scheduler.pending().token);
+      scheduler.begin(false);
+      expect(scheduler.deliverable()).toEqual([item]);
+      item.reportDelivered = true;
+      scheduler.changed();
+    }
+    scheduler.finish();
+    expect(tokens.size).toBe(12);
+    expect(ready).toHaveBeenCalledTimes(12);
+    expect(scheduler.pending().ready).toBe(false);
+  });
+
   it("does not wake while paused, keeps the report, and releases it on the next user turn", () => {
     const ready = vi.fn();
     const scheduler = new SubagentScheduler(ready);

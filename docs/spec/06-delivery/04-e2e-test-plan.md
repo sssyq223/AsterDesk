@@ -717,6 +717,32 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   transcript/approval interactions in `test/exec-tool-row-browser.test.mjs`.
   Real model selection and packaged Electron UI verification remain separate.
 
+### E2E-SUBAGENT-repeated-diagnostic-confirmation
+
+- Start a real parent and delegate with offline provider/Host fixtures. Let three
+  runs of the same chain settle with the same specific diagnostic failure. Resume
+  using the first handle: exactly one AskTool question appears and no fourth
+  child starts before approval. Concurrent resumes through later handles cannot
+  duplicate the question or spend its approval. Approve once: one child launches.
+- Skip, cancel, Stop, dispose or expire the question at five minutes: no launch.
+  Late answers fail as no longer pending. A new user prompt may ask again;
+  automatic report continuation cannot reuse or re-ask the same settled snapshot.
+  Change mode and switch back while pending, and again after approving while
+  canonical history loads; invalidate the chain snapshot too. All deny launch.
+- Reopen transcript history with resumes pointing at earlier ancestors. Rebuild
+  in transcript order, not DFS/timestamp order, counting rewritten receipts once.
+  Different diagnostic codes restart at one; success, partial, stopped, unknown
+  kinds/codes and generic failures clear the streak. Legacy missing reportKind
+  counts only SUBAGENT_NO_REPORT. Never include raw provider errors in the question.
+- Preserve file-edit limit 3 and Goal limit 8. Deliver 12 independent background
+  report batches without introducing an eight-report-continuation cap.
+- Automated offline coverage: `delegation-retry.test.ts`,
+  `delegation-retry-runtime.test.ts`, the restarted-chain cases in `runtime.test.ts`
+  and the beyond-eight case in `subagent-scheduler.test.ts`. Process boundary:
+  build with `pnpm --filter @asterdesk/agent-runtime... build`, then run
+  `node scripts/e2e-delegation-retry.mjs` (live settle/approval/skip/cancel/new turn).
+  No real provider, paid API or running Desktop is used.
+
 ### E2E-SUBAGENT-background-scheduling (UP-11, ADR 0308)
 
 - Start a parent Task through the real runtime/provider loop with fixture-owned

@@ -10856,6 +10856,44 @@ describe("DesktopAgentRuntime subagents", () => {
       await runtime.dispose();
     });
 
+    it.each(["approve", "skip", "cancel"])("guards repeated failures on Task resume after restart: %s", async (action) => {
+      const history = [1, 2, 3].flatMap(index => {
+        const id = "task-" + index;
+        const row = restartedTaskRow(id, "del-" + index, {
+          status: "failed", reportKind: "diagnostic",
+          ...(index > 1 ? { resumedFrom: "del-" + (index - 1) } : {}),
+          error: { code: "PROVIDER_RATE_LIMITED", message: "private payload" },
+        });
+        if (index > 1) row.toolArgs = { agent: "explorer", task: "Check again", resume: "del-" + (index - 1) };
+        return [row, delegateRow("child-" + index, id)];
+      });
+      const onEvent = vi.fn();
+      const runtime = createRuntime({ subagents: [explorer], history, onEvent });
+      subagentRuns.calls.length = 0;
+      subagentRuns.result = undefined;
+      subagentRuns.deferred = false;
+      try {
+        const args = { agent: "explorer", task: "Check again", resume: "del-1" };
+        const first = startTask(runtime, "retry", args);
+        const questions = () => onEvent.mock.calls.map(([e]) => e.event).filter(e => e.type === "asktool_request");
+        expect(questions()).toHaveLength(1);
+        const { request } = questions()[0];
+        expect(request.questions[0].question).toContain("del-3");
+        expect(JSON.stringify(request)).not.toContain("private payload");
+        const duplicate = await startTask(runtime, "duplicate", { ...args, resume: "del-3" });
+        expect(duplicate.details.delegationId).toBeUndefined();
+        expect(questions()).toHaveLength(1);
+        expect(subagentRuns.calls).toHaveLength(0);
+        if (action === "cancel") await runtime.abort();
+        else runtime.resolveAskTool({ sessionId: "session-1", requestId: request.requestId,
+          answers: action === "approve" ? [["Retry just this once"]] : [null] });
+        const result = await first;
+        if (action === "approve") expect(result.details.resumedFrom).toBe("del-1");
+        else expect(result.details.delegationId).toBeUndefined();
+        expect(subagentRuns.calls).toHaveLength(action === "approve" ? 1 : 0);
+      } finally { await runtime.dispose(); }
+    });
+
     it("resumes a chain a restart rebuilt from a stopped Task row", async () => {
       const history: UiMessage[] = [
         restartedTaskRow("task-1", "del-1", { status: "stopped" }),

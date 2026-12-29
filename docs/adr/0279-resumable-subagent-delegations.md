@@ -134,6 +134,13 @@ outcome, with `AgentStatus::Interrupted` as a resumable state of its own rather
 than an error. See `codex-rs/core/src/agent/control/resume.rs` and
 `codex-rs/core/src/agent/status.rs` upstream.
 
+The repeated-diagnostic safeguard now additionally asks for one-shot user
+confirmation after three consecutive identical specific diagnostic failures.
+This does not revoke resumability or change tool permissions; it gates the next
+launch and denies skipped, cancelled, expired or invalidated approval. See the
+[repeated diagnostic failures contract](../spec/03-runtime/02-agent-runtime.md#5f-subagent-delegation-d201-adr-0062-adr-0089)
+for classification, transcript ordering and turn-scoped reservation semantics.
+
 ### 6. One live record per chain, ever
 
 There is no queuing and no message-append. A chain has at most one running

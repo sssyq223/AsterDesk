@@ -41,6 +41,7 @@ import {
 import { toolArguments, toJsonValue, isRecord, timestampMs, usageToPi } from "./agent-messages.js";
 import { restoreAssistantProviderReplay } from "./assistant-provider-replay.js";
 import { repairToolCallHistory } from "./tool-call-history.js";
+import { diagnosticCode, nextFailureStreak, type FailureStreak } from "./delegation-retry.js";
 import {
   apiBindingForProviderModel,
   type RuntimeProviderConfig,
@@ -73,6 +74,7 @@ export type DelegationChain = {
    * resumability gate so pruning finished delegation records cannot make a
    * stopped chain look reusable (ADR 0279). */
   latestStatus?: string;
+  failureStreak?: FailureStreak;
   /** Latest activity timestamp, used for LRU eviction. */
   lastActivityAt: number;
 };
@@ -425,6 +427,7 @@ export type RebuiltTaskCall = {
   createdAt: number;
   /** Settled status this call's `Task` row recorded, when it recorded one. */
   status?: string;
+  diagnosticCode?: string;
 };
 /**
  * Status a rebuilt chain carries after a restart (ADR 0279 §12). The settled
@@ -498,6 +501,7 @@ export function rebuildChainsFromTranscript(
       ...(task ? { task } : {}),
       ...(modelId ? { modelId } : {}),
       status: chainStatusFromDetail(details, row),
+      diagnosticCode: diagnosticCode(details),
       createdAt: timestampMs(row.createdAt) || Date.now(),
     };
     // Settling a delegation rewrites its `Task` row in place, so a transcript
@@ -541,6 +545,10 @@ export function rebuildChainsFromTranscript(
       }
     };
     walk(root);
+    // Resuming an earlier ancestor must not reorder subsequent settlements.
+    ordered.sort((a, b) => (callIndexByToolCallId.get(a.toolCallId) ?? 0) - (callIndexByToolCallId.get(b.toolCallId) ?? 0));
+    let failureStreak: FailureStreak | undefined;
+    for (const call of ordered) failureStreak = nextFailureStreak(failureStreak, call.status, call.diagnosticCode);
     const toolCallIds = ordered.map((call) => call.toolCallId);
     const rows = selectChainRows(transcript, {
       toolCallIds,
@@ -560,6 +568,7 @@ export function rebuildChainsFromTranscript(
       latestObjective: latest?.objective ?? root.objective,
       latestModelId: latest?.modelId,
       latestStatus: latest?.status,
+      ...(failureStreak ? { failureStreak } : {}),
       lastActivityAt: latest?.createdAt ?? root.createdAt,
     });
   }
