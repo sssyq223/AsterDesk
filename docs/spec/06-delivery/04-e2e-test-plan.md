@@ -18907,6 +18907,18 @@ an explicit isolated investigation, not an always-running product feature.
 
 ### Stable compaction rows
 
+Background elapsed timing: run
+`node --test apps/desktop/test/background-compaction-elapsed.test.mjs` with a local
+Edge executable (or `ASTERDESK_TEST_BROWSER`). The isolated browser fixture uses
+the real progress projection, React row and translations with a controlled clock;
+no model or user profile is used. A running attempt started 24 seconds earlier
+must render 24 seconds immediately and tick without new props. Retry resets the
+clock in the same node; switching away and returning retains elapsed time.
+Failure, interruption, completion and unmount stop timers. Legacy/malformed starts
+keep the untimed label and future starts clamp to zero. This covers the elapsed
+contract in `03-runtime/compaction-presentation.md` alongside runtime and host
+persistence tests; it does not replace Electron integration-candidate validation.
+
 Provider rejection continuation: send a request that returns only a structured
 `PROVIDER_REQUEST_INVALID` error, then manually compact and send Continue.
 At 420px and 1100px, require one error card, the original settled duration before

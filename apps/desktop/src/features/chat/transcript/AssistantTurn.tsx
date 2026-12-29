@@ -1,4 +1,5 @@
 import { VoiceMessageBubble } from "./VoiceMessageBubble";
+import { formatElapsedDuration } from "../../../lib/elapsed-duration";
 import { formatChatTimestamp } from "../../../lib/chat-timestamps";
 import { AssistantWorkLinks } from "../../../components/AssistantWorkLinks";
 import { AssistantWaitingBubble } from "./AssistantWaitingBubble";
@@ -855,7 +856,19 @@ export const AssistantTurn = memo(function AssistantTurn({
 export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
   const { t } = useTranslation();
   const [summaryOpen, setSummaryOpen] = useState(false);
-  const label = mark.phase === "running" ? t("chat.compactionRowRunning")
+  const [, refreshClock] = useState(0);
+  const startedAt = mark.startedAt ? Date.parse(mark.startedAt) : Number.NaN;
+  const timed = mark.phase === "running" && Number.isFinite(startedAt);
+  useEffect(() => {
+    if (!timed) return;
+    const timer = window.setInterval(() => refreshClock(tick => tick + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [timed, startedAt, mark.id, mark.attempt]);
+  const label = mark.phase === "running" ? timed
+    ? t("chat.compactingContextElapsed", {
+        time: formatElapsedDuration(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)), t),
+      })
+    : t("chat.compactionRowRunning")
     : mark.phase === "failed" ? t("chat.compactionRowFailed")
     : mark.phase === "interrupted" ? t("chat.compactionRowInterrupted")
     : t("chat.compactionRow", { times: mark.generation });
