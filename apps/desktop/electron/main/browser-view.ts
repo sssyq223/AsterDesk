@@ -1,6 +1,7 @@
 import { app, shell, type BrowserWindow, type Session, type WebContents } from "electron";
 import { workPanelSurfaces, type WorkPanelSurface } from "./work-panel-surface";
 import type { WorkPanelGuestOwner } from "../shared/work-panel-guests";
+import { BrowserNavigationTracker } from "./browser-navigation-tracker";
 import { BrowserHistory } from "./browser-history";
 import { parseBrowserGuestIdentity, type LiveBrowserTab } from "./browser-tab-directory";
 import { watch, type FSWatcher } from "node:fs";
@@ -66,8 +67,9 @@ type PaneEntry = {
   audioMuted?: boolean;
   pendingSessionId?: string;
   pendingLocation?: string;
+  tracker?: BrowserNavigationTracker;
   navigationSequence?: number;
-  navigation?: { sequence: number | undefined; target: string; promise: Promise<void>; pending: boolean };
+  navigation?: { sequence: number | undefined; target: string; promise: Promise<void>; pending: boolean; loaderId?: string };
   failedNavigation?: { url: string; error: Error };
   agentConnected?: boolean;
   view: WorkPanelSurface;
@@ -273,7 +275,7 @@ export class BrowserPane {
       const state = this.stateFor(entry);
       if (!state || state.sessionId !== sessionId) continue;
       tabs.push({ state, active: key === this.activeKey,
-        available: Boolean(state.url && this.getWebContents(key) && !entry.failedNavigation && !this.hasPendingNavigation(key)) });
+        available: Boolean(state.url && this.getWebContents(key) && !entry.failedNavigation && !entry.tracker?.blocked && !this.hasPendingNavigation(key)) });
     }
     return tabs;
   }
@@ -286,6 +288,9 @@ export class BrowserPane {
   assertNavigationReady(tabKey = this.activeKey): void {
     const failure = this.entries.get(tabKey)?.failedNavigation;
     if (failure) throw failure.error;
+    if (this.hasPendingNavigation(tabKey) || this.entries.get(tabKey)?.tracker?.blocked) {
+      throw new Error("Browser navigation is pending or failed");
+    }
   }
 
   setAudioMuted(muted: boolean, tabKey = this.activeKey): boolean {
@@ -316,6 +321,7 @@ export class BrowserPane {
   isInputTarget(guestId: number): boolean {
     const entry = this.activeEntry();
     const wc = this.getWebContents();
+    if (entry?.failedNavigation || entry?.tracker?.blocked || this.hasPendingNavigation()) return false;
     return this.visible && !!this.window?.isFocused() && wc?.id === guestId && wc.isFocused() &&
       Boolean(entry?.view.native || wc.hostWebContents);
   }
@@ -397,6 +403,7 @@ export class BrowserPane {
     const entry = this.entries.get(tabKey);
     if (!entry) return;
     entry.navigationSequence = (entry.navigationSequence ?? 0) + 1;
+    entry.tracker?.invalidate();
     entry.failedNavigation = { url: "", error };
     const wc = entry.view.webContents;
     if (wc && !wc.isDestroyed()) wc.stop();
@@ -426,7 +433,8 @@ export class BrowserPane {
       throw error;
     }
     const entry = background && tabKey ? this.ensureEntry(tabKey) : this.bindTo(tabKey);
-    const retryFailedNavigation = Boolean(entry.failedNavigation);
+    const retryFailedNavigation = Boolean(entry.failedNavigation || entry.tracker?.blocked);
+    entry.tracker?.beginRequest();
     entry.navigationSequence = (entry.navigationSequence ?? 0) + 1;
     entry.failedNavigation = undefined;
     entry.fileRoots = roots;
@@ -458,6 +466,9 @@ export class BrowserPane {
         "Navigation to " + target + " failed: " + detail +
         ". The retained embedded page is not the requested page; this is not evidence of a redirect.",
       ), { code: "BROWSER_NAVIGATION_FAILED" });
+      entry.tracker?.invalidate();
+      // Retire even a still-unsettled loadURL before stop can deliver a late rejection.
+      entry.navigationSequence = sequence + 1;
       entry.failedNavigation = { url: target, error };
       this.clearLiveReload(entry);
       wc?.stop();
@@ -480,10 +491,15 @@ export class BrowserPane {
       const index = history.getActiveIndex() + (action === "back" ? -1 : 1);
       const target = history.getEntryAtIndex(index);
       if (!target || !canLoad(target.url)) return;
+      entry.navigationSequence = (entry.navigationSequence ?? 0) + 1;
+      entry.navigation = undefined;
       history.goToIndex(index);
     } else if (action === "reload" && canLoad(wc.getURL())) {
+      entry.navigationSequence = (entry.navigationSequence ?? 0) + 1;
+      entry.navigation = undefined;
       wc.reload();
     } else if (action === "stop") {
+      if (entry.tracker?.blocked || this.hasPendingNavigation(tabKey)) entry.tracker?.invalidate();
       wc.stop();
     }
   }
@@ -550,6 +566,7 @@ export class BrowserPane {
     entry.fileRoots = [];
     this.clearLiveReload(entry);
     this.removeFromWindow(entry.view);
+    entry.tracker?.dispose();
     entry.view.destroy();
   }
 
@@ -590,6 +607,7 @@ export class BrowserPane {
       this.touch(key);
       return existing;
     }
+    existing?.tracker?.dispose();
     const entry = this.createEntry();
     entry.audioMuted = existing?.audioMuted ?? false;
     if (key === this.activeKey) entry.view.owner = this.activeOwner;
@@ -614,7 +632,7 @@ export class BrowserPane {
   private load(entry: PaneEntry, target: string, force = false): void {
     const sequence = entry.navigationSequence;
     const promise = entry.view.ready.then(async (wc) => {
-      if (entry.view.destroyed || sequence !== entry.navigationSequence) {
+      if (entry.view.destroyed || entry.failedNavigation || sequence !== entry.navigationSequence) {
         throw new Error("Navigation superseded or guest closed");
       }
       if (/^file:/i.test(target) && !isAllowedBrowserFileUrl(target, entry.fileRoots)) {
@@ -709,6 +727,16 @@ export class BrowserPane {
     });
     const allowsFile = (url: string) => isAllowedBrowserFileUrl(url, entry.fileRoots);
     protectFileRequests(wc, allowsFile);
+    entry.tracker = new BrowserNavigationTracker(wc, () => {
+      if (!view.destroyed && !wc.isDestroyed() && view.webContents === wc) entry.failedNavigation = undefined;
+    }, (loaderId) => {
+      const navigation = entry.navigation;
+      if (!navigation?.pending) return;
+      if (!navigation.loaderId) { navigation.loaderId = loaderId; return; }
+      if (navigation.loaderId === loaderId) return;
+      entry.navigationSequence = (entry.navigationSequence ?? 0) + 1;
+      entry.navigation = undefined;
+    });
     const checkNavigation = (event: { url: string; isMainFrame: boolean; preventDefault(): void }) => {
       if (/^file:/i.test(event.url) ? !allowsFile(event.url) : event.isMainFrame && !isAllowedHttpUrl(event.url)) {
         event.preventDefault();

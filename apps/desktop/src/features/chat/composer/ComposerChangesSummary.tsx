@@ -9,7 +9,8 @@ import { useAppStore } from "../../../stores/app-store";
 /** Independent subscription: no draft, attachment or running state is involved. */
 export function ComposerChangesSummary({ compact = false }: { compact?: boolean } = {}) {
   const messages = useAppStore((state) => state.messages);
-  const isRunning = useAppStore((state) => state.isRunning);
+  const isRunning = useAppStore((state) => state.isRunning &&
+    !(state.activeSessionId && state.manualCompactions?.[state.activeSessionId]));
   const sessionId = useAppStore((state) => state.activeSessionId);
   const workspacePath = useAppStore((state) => state.workspace?.path);
   const selectingSessionId = useAppStore((state) => state.selectingSessionId);

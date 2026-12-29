@@ -14,7 +14,7 @@ export class CompactionPresentation {
   begin(throughMessageId: string): ContextCompactionProgress {
     this.current = { version: 1, id: this.current?.id ?? randomUUID(),
       throughMessageId: this.current?.throughMessageId ?? throughMessageId,
-      phase: "running", attempt: (this.current?.attempt ?? 0) + 1 };
+      phase: "running", attempt: (this.current?.attempt ?? 0) + 1, startedAt: new Date().toISOString() };
     this.persist();
     return this.current;
   }

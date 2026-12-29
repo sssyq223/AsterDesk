@@ -13,6 +13,8 @@ pub struct CompactionProgress {
     pub(super) through_message_id: String,
     phase: String,
     attempt: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    started_at: Option<String>,
 }
 
 pub fn read(db: &Database, session_id: &str) -> Result<Option<CompactionProgress>> {
@@ -77,6 +79,40 @@ mod tests {
 
     fn progress(phase: &str, attempt: u32) -> CompactionProgress {
         serde_json::from_value(json!({"version":1,"id":"slot","throughMessageId":"origin","phase":phase,"attempt":attempt})).unwrap()
+    }
+
+    #[test]
+    fn optional_started_at_roundtrips_and_survives_host_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.sqlite");
+        let db = Database::open(&path).unwrap();
+        let session = super::super::create_session(&db, None, None, None, None, None).unwrap();
+        let mut legacy = json!({"version":1,"id":"slot","throughMessageId":"origin","phase":"running","attempt":1});
+        let value: CompactionProgress = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&value).unwrap(), legacy);
+        write(&db, &session.id, value).unwrap();
+        drop(db);
+        let db = Database::open(&path).unwrap();
+        legacy["phase"] = json!("interrupted");
+        assert_eq!(
+            serde_json::to_value(read(&db, &session.id).unwrap()).unwrap(),
+            legacy
+        );
+
+        let mut timestamped = legacy;
+        timestamped["attempt"] = json!(2);
+        timestamped["phase"] = json!("running");
+        timestamped["startedAt"] = json!("2026-12-29T16:01:00.000Z");
+        let value: CompactionProgress = serde_json::from_value(timestamped.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&value).unwrap(), timestamped);
+        write(&db, &session.id, value).unwrap();
+        drop(db);
+        let db = Database::open(&path).unwrap();
+        timestamped["phase"] = json!("interrupted");
+        assert_eq!(
+            serde_json::to_value(read(&db, &session.id).unwrap()).unwrap(),
+            timestamped
+        );
     }
 
     #[test]

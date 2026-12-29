@@ -419,7 +419,7 @@ describe("runtime-owned task progress", () => {
       expect(snapshot(finish[1]).status).toBe("completed");
       expect(await view.persistCheckpoint(build.checkpoint, "manual", false, false)).toBe("persisted");
       const append = host.call.mock.calls.find(([method]) => method === "session.appendCompaction");
-      expect((append?.[1] as { compaction: ContextCompactionRecord }).compaction.details).toMatchObject({ taskProgress: { taskId, status: "completed" } });
+      expect((append?.[1] as { compaction: ContextCompactionRecord }).compaction.details).toMatchObject({ manual: true, taskProgress: { taskId, status: "completed" } });
     } finally { await runtime.dispose(); }
   });
 

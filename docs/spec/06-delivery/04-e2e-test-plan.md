@@ -594,6 +594,10 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   step. Expand the settled process after reopening and verify the saved mark
   stays with its original brief across resume. Check interrupted and failed
   attempts do not remain running.
+- Reopen a long Task with a 4096-byte preview and hold the detail response.
+  The latest compaction row must already split the correct activity group.
+  Release the detail response and check the same row gains its summary without
+  duplication. Repeat with a legacy checkpoint and a resumed launch.
 - Hold background summary generation at a hard boundary and Stop. Repeat while
   checkpoint persistence is pending and while disabling or changing models.
   Stop must release waits; late work must not activate or make another request.
@@ -607,6 +611,20 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
 - Service coverage: shared controller/builder, real child/runtime, Task snapshot
   restart and sidecar reverse-RPC tests. Packaged acceptance additionally uses
   the built runtime and Host with an isolated local provider fixture.
+
+### Browser navigation recovery
+
+Run `node test/browser-refresh.electron.mjs` from `apps/desktop`. In an isolated
+native guest, hold a subresource until navigation times out. Check that the tab
+is unavailable and the previous UID is stale. Release automation, manually reload
+the same guest and verify availability and a fresh snapshot without an AI cursor.
+Exercise stale loader events, interrupted connections and tab isolation separately
+with the browser navigation and connection regression tests.
+Also exercise attachment abort/confirmation in both orders, including a delayed
+initial frame-tree response. Verify that a late same-URL confirmation cannot
+retire a live successor, that its commit/load still completes, and that a prior
+failure is retained. Use real local attachments with explicit event barriers for
+initialization and delayed-confirmation timing, without arbitrary sleeps.
 
 ### E2E-BROWSER-REPL: persistent browser orchestration
 
@@ -1055,7 +1073,9 @@ revocation, and a persisted restart.
   waits for both and legacy `timeoutSeconds` causes no timed wakeup.
 - Steer a suspended parent with a user message. Verify it resumes to answer the
   request, can take a `TaskList` snapshot when progress was explicitly requested,
-  and the unfinished child remains running. Verify user Stop releases the parent
+  and the unfinished child remains running. Hold the first child response
+  and verify the snapshot reports one started turn before completion.
+  Verify user Stop releases the parent
   while preserving children for a later turn; `TaskStop` cancels children and
   session disposal cleans them up.
 - Open a running background child from its outer topology card. End the parent
@@ -18416,6 +18436,11 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   one handle from the idle session runtime. Verify only that child spins,
   the other card and dock show aborted, and a late failure replaces that
   provisional outcome. A failed status read must leave both unresolved.
+- Restart with a running Task receipt and a completed sibling. TaskList
+  and explicit TaskWait show aborted and completed respectively. Verify an
+  implicit wait sees no running work. Resume the interrupted task and wait
+  on both ids in any mode. Only the new handle is live, and no historical
+  report is auto-delivered or exposes private context.
 - Cover Task terminal snapshots and TaskWait/TaskList/TaskStop rosters, including
   running, failed and stopped outcomes. Preserve identity, timings and bounded
   failure metadata without guessing completion from assistant prose.
@@ -18896,13 +18921,26 @@ an explicit isolated investigation, not an always-running product feature.
 
 ### Stable compaction rows
 
+Background elapsed timing: run
+`node --test apps/desktop/test/background-compaction-elapsed.test.mjs` with a local
+Edge executable (or `ASTERDESK_TEST_BROWSER`). The isolated browser fixture uses
+the real progress projection, React row and translations with a controlled clock;
+no model or user profile is used. A running attempt started 24 seconds earlier
+must render 24 seconds immediately and tick without new props. Retry resets the
+clock in the same node; switching away and returning retains elapsed time.
+Failure, interruption, completion and unmount stop timers. Legacy/malformed starts
+keep the untimed label and future starts clamp to zero. This covers the elapsed
+contract in `03-runtime/compaction-presentation.md` alongside runtime and host
+persistence tests; it does not replace Electron integration-candidate validation.
+
 Provider rejection continuation: send a request that returns only a structured
 `PROVIDER_REQUEST_INVALID` error, then manually compact and send Continue.
 At 420px and 1100px, require one error card, the original settled duration before
 and during compaction, and a single manual elapsed indicator after the error
 card. Manual admission must not restart the conversational clock. After
-completion, the checkpoint crosses the separate error card into the continuation
-process, appearing once and folding with that process when settled. The failed
+completion, one manually labelled receipt stays between the error card and the
+Continue prompt even after the next response and reload. Repeat after a turn
+with file edits and verify that manual compaction does not restore edit counts. The failed
 request retains its own duration. Automated coverage:
 `failed-turn-compaction.test.mjs` and `e2e-compaction-presentation.mjs`.
 
@@ -18910,7 +18948,7 @@ Run `node scripts/e2e-compaction-presentation.mjs` against the task candidate.
 This isolated Electron fixture checks the actual event store and transcript at
 wide/narrow widths: start reserves a row, later output follows it, failed retries
 and success at an internal anchor update the same node with unchanged
-height/position, and stale starts do not reopen it. A completed mark anchored to
+height/position, and stale starts do not reopen it. An automatic receipt anchored to
 a user message followed by an assistant turn, or to the prior turn's terminal
 tail followed by a user message and assistant turn, appears at the start of the
 next assistant process. It belongs to that user-triggered turn and is hidden

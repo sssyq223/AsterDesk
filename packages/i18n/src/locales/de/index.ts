@@ -652,6 +652,7 @@ export const de = {
     "compactionRowFailed": "Kontextkomprimierung fehlgeschlagen",
     "compactionRowInterrupted": "Kontextkomprimierung unterbrochen",
     "compactionRowAttempt": "Versuch {{count}}",
+    "compactionRowManual": "Kontext manuell komprimiert",
     "compactionRow": "Kontext automatisch komprimiert",
     "compactionRowSummary": "Zusammenfassung ≈{{tokens}} Token",
     "compactionRowNoSummary": "keine Zusammenfassung generiert",
