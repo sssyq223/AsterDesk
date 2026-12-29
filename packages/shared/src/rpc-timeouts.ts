@@ -39,6 +39,7 @@ export function rpcTimeoutMs(
   method: string,
   params: unknown,
 ): number {
+  if (method === "agent.configureModel") return 5_000;
   if (method === "agent.compact") return AGENT_COMPACT_RPC_TIMEOUT_MS;
   if (method !== "tools.execute") return DEFAULT_RPC_TIMEOUT_MS;
 

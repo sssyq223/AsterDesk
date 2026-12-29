@@ -25,6 +25,7 @@ import {
   IconStop,
   IconUndo2,
 } from "../../../components/icons";
+import { ModelSwitchIndicator } from "./ModelSwitchIndicator";
 import { ComposerModelPicker } from "./ComposerModelPicker";
 import {
   PERMISSION_MODE_I18N_KEYS,
@@ -241,6 +242,7 @@ export function ComposerToolbar({
 
       <div className="composer-right">
         {contextUsage ? <ContextUsageInspector {...contextUsage} /> : null}
+        <ModelSwitchIndicator />
         {!assistantSimple ? <ComposerModelPicker
           t={t}
           controller={modelMenu}

@@ -411,6 +411,68 @@ describe("SubagentRun reporting", () => {
       return { run: run as typeof run & Pick<SubagentRun, "run">, events, prompt };
     }
 
+    it("does not promote resumed history, thinking, tool work or empty assistant output", async () => {
+      const { run } = createRun({ initialMessages: [{
+        role: "assistant", api: "openai-completions", provider: "local", model: "local-model",
+        content: [{ type: "text", text: "Old evidence" }], timestamp: 1, stopReason: "stop",
+        usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+      }] });
+      run.agent.prompt = async () => {
+        for (const message of [
+          assistantMessage({ stopReason: "toolUse", content: [
+            { type: "text", text: "Calling a tool" },
+            { type: "toolCall", name: "Read", id: "child-read", arguments: {} },
+          ] }),
+          { role: "toolResult", toolCallId: "child-read", content: [{ type: "text", text: "Tool evidence" }] },
+          assistantMessage({ content: [{ type: "thinking", thinking: "Private" }, { type: "text", text: "  " }] }),
+        ]) run.handleEvent({ type: "message_end", message });
+      };
+      const result = await run.run();
+      expect(result).toMatchObject({ status: "failed", reportKind: "diagnostic", error: { code: "SUBAGENT_NO_REPORT" } });
+      expect(result.report).not.toMatch(/evidence|Calling a tool|Private/);
+    });
+
+    it.each([true, false])("excludes Responses commentary (final answer: %s)", async (final) => {
+      const content = [{ type: "text", text: "Checking", textSignature: JSON.stringify({ v: 1, id: "a", phase: "commentary" }) }];
+      if (final) content.push({ type: "text", text: "Found it", textSignature: JSON.stringify({ v: 1, id: "b", phase: "final_answer" }) });
+      const { run } = runWithMessages([assistantMessage({ content })]);
+      const result = await run.run();
+      expect(result.report).not.toContain("Checking");
+      expect(result).toMatchObject(final
+        ? { status: "completed", reportKind: "final", report: "Found it" }
+        : { status: "failed", reportKind: "diagnostic", error: { code: "SUBAGENT_NO_REPORT" } });
+    });
+
+    it("does not treat provider error placeholders as partial output", async () => {
+      const errorMessage = "Invalid API key: fixture-private-value";
+      const { run } = runWithMessages([terminalMessage({ text: errorMessage, stopReason: "error", errorMessage })]);
+      const result = await run.run();
+      expect(result).toMatchObject({ status: "failed", reportKind: "diagnostic", error: { code: "PROVIDER_UNAUTHORIZED" } });
+      expect(JSON.stringify(result)).not.toContain("fixture-private-value");
+    });
+
+    it.each(["end", "synthetic", "missing"])("retains streamed output on interruption (%s frame)", async (frame) => {
+      const { run } = createRun();
+      run.agent.prompt = async () => {
+        run.handleEvent({ type: "message_start", message: terminalMessage({ text: "Live evidence", stopReason: "stop" }) });
+        const message = terminalMessage({ text: " ", stopReason: "error", errorMessage: "Invalid API key" });
+        if (frame === "synthetic") run.handleEvent({ type: "message_start", message });
+        if (frame !== "missing") run.handleEvent({ type: "message_end", message });
+      };
+      const result = await run.run();
+      expect(result).toMatchObject({ status: "failed", reportKind: "partial",
+        error: { code: frame === "missing" ? "STREAM_FAILED" : "PROVIDER_UNAUTHORIZED" } });
+      expect(result.report).toContain("Live evidence");
+    });
+
+    it("does not promote text on an aborted assistant frame to success", async () => {
+      const { run } = runWithMessages([terminalMessage({ text: "Unfinished", stopReason: "aborted" })]);
+      const result = await run.run();
+      expect(result).toMatchObject({ status: "aborted", reportKind: "partial", report: expect.stringContaining("Unfinished") });
+      expect(result.error).toBeUndefined();
+    });
+
     it("fails at the output limit and preserves the partial report for the parent", async () => {
       const partial = "I checked the first two modules; remaining modules are";
       const { run, events, prompt } = runWithMessages([
@@ -475,6 +537,7 @@ describe("SubagentRun reporting", () => {
       ]);
       const result = await run.run();
       expect(result.status).toBe("completed");
+      expect(result.reportKind).toBe("final");
       expect(result.report).toBe("Inspection complete.");
       expect(result.error).toBeUndefined();
     });
@@ -486,7 +549,9 @@ describe("SubagentRun reporting", () => {
       const result = await run.run();
       expect(result.status).toBe("failed");
       expect(result.error?.code).toBe("PROVIDER_UNAUTHORIZED");
-      expect(result.report).toContain("Invalid API key");
+      expect(result.reportKind).toBe("partial");
+      expect(result.report).toContain("Some notes");
+      expect(JSON.stringify(result)).not.toContain("Invalid API key");
     });
 
     it("keeps cancellation ahead of an output-limit reply", async () => {
@@ -510,6 +575,7 @@ describe("SubagentRun reporting", () => {
       const result = await run.run();
       expect(result.status).toBe("aborted");
       expect(result.error).toBeUndefined();
+      expect(result.reportKind).toBe("partial");
       expect(result.report).toContain("was aborted");
     });
   });
@@ -528,7 +594,7 @@ describe("SubagentRun reporting", () => {
     expect(
       run.result("failed", "", { code: "NETWORK_ERROR", message: "no route" })
         .report,
-    ).toContain("no route");
+    ).not.toContain("no route");
   });
 
   it("reports no-report as a failure rather than an empty success", async () => {
@@ -598,6 +664,7 @@ describe("SubagentRun provider rate-limit recovery", () => {
 
       expect(continueRun).toHaveBeenCalledTimes(PROVIDER_RATE_LIMIT_MAX_RETRIES);
       expect(result.status).toBe("failed");
+      expect(result.reportKind).toBe("partial");
       expect(result.error?.code).toBe("PROVIDER_RATE_LIMITED");
       expect(events.filter((event) => event.event.type === "message_start")).toHaveLength(1);
       expect(events.filter((event) => event.event.type === "message_end")).toHaveLength(1);
@@ -785,6 +852,13 @@ describe("SubagentRun retries before fallback", () => {
         ...(primary ? { errorMessage: `${status}: upstream unavailable` } : {}),
       };
       state.messages = [...state.messages, message];
+      if (primary) {
+        state.messages = [...state.messages, {
+          role: "system", content: "", sections: { project: "updated" }, timestamp: 3,
+        }];
+      } else {
+        expect(state.systemPrompt).toContain("updated");
+      }
       run.handleEvent({ type: "message_start", message });
       run.handleEvent({ type: "message_end", message });
     };
@@ -802,6 +876,8 @@ describe("SubagentRun retries before fallback", () => {
       const result = await resultPromise;
       expect(result.status).toBe("completed");
       expect(attempts).toEqual([...Array(PROVIDER_TRANSIENT_MAX_RETRIES + 1).fill(provider.modelId), "backup-model"]);
+      expect(result.reportKind).toBe("final");
+      expect(JSON.stringify(result)).not.toMatch(/upstream unavailable|partial/);
       expect(result.modelFailures).toHaveLength(1);
       expect(result.modelId).toBe("backup-model");
     } finally {

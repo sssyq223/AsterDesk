@@ -1,3 +1,4 @@
+import { mergeModelSwitchStatus } from "../../lib/model-switch-status";
 import i18n from "i18next";
 import { activeTaskExecution, mergeTaskSlot, staleTaskSlot } from "../../lib/task-slot";
 import {
@@ -485,6 +486,12 @@ export function createEventsSlice({
               currentTurnId: previous.currentTurnId, turnStartedAt: previous.turnStartedAt,
               activity: previous.activity };
           }
+          const owner = status.currentTurnId ?? incomingTurnId;
+          const prior = previous?.modelSwitch?.turnId === owner ? previous?.modelSwitch : undefined;
+          const selection = status.modelSwitch;
+          const modelSwitch = !status.isRunning || !owner ? undefined : selection && selection.turnId === owner
+            ? mergeModelSwitchStatus(prior, selection) : prior;
+          if (selection !== modelSwitch) status = { ...status, modelSwitch };
           return {
             ...(status.compactionProgress ? { sessionCompactions: { ...state.sessionCompactions,
               [envelope.sessionId]: withCompactionMark(state.sessionCompactions[envelope.sessionId], compactionProgressMark(status.compactionProgress)) } } : {}),

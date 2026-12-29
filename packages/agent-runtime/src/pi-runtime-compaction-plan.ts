@@ -29,9 +29,9 @@ function messageFromEntry(entry: Entry): AgentMessage | undefined {
     case "message":
       return entry.message;
     case "branch_summary":
-      return createBranchSummaryMessage(entry.summary, entry.fromId, entry.timestamp) as AgentMessage;
+      return entry.summary ? createBranchSummaryMessage(entry.summary, entry.fromId, entry.timestamp) : undefined;
     case "compaction":
-      return createCompactionSummaryMessage(entry.summary, entry.tokensBefore, entry.timestamp) as AgentMessage;
+      return createCompactionSummaryMessage(entry.summary, entry.tokensBefore, entry.timestamp);
     case "custom":
       return undefined;
   }
@@ -47,7 +47,7 @@ function findValidCutPoints(entries: Entry[], startIndex: number, endIndex: numb
     const entry = entries[index];
     if (!entry) continue;
     if (entry.type === "branch_summary") {
-      cutPoints.push(index);
+      if (entry.summary) cutPoints.push(index);
       continue;
     }
     if (entry.type !== "message") continue;
@@ -65,14 +65,41 @@ function findValidCutPoints(entries: Entry[], startIndex: number, endIndex: numb
   return cutPoints;
 }
 
+function startsDesktopTurn(entry: Entry): boolean {
+  // Inline guidance and active checkpoint reminders belong to the user's turn.
+  return entry.type === "branch_summary" ? Boolean(entry.summary) :
+    entry.type === "message" && (entry.message.role === "user" || entry.message.role === "bashExecution");
+}
+
 export function findTurnStartIndex(entries: Entry[], entryIndex: number, startIndex: number): number {
   for (let index = entryIndex; index >= startIndex; index--) {
     const entry = entries[index];
-    if (entry?.type === "branch_summary") return index;
-    if (entry?.type !== "message") continue;
-    if (entry.message.role === "user" || entry.message.role === "bashExecution") return index;
+    if (entry && startsDesktopTurn(entry)) return index;
   }
   return -1;
+}
+
+/** Desktop steering can appear between a call and its results. Include the
+ * owning assistant even when guidance is the closest valid Pi cut point. */
+function includeToolOwners(entries: Entry[], start: number, end: number, cut: number): number {
+  const pending = new Map<string, number>();
+  for (let i = end - 1; i >= start && (i >= cut || pending.size > 0); i--) {
+    const entry = entries[i];
+    if (entry?.type === "compaction") break;
+    if (entry?.type !== "message") continue;
+    const message = entry.message;
+    if (message.role === "toolResult" && !pending.has(message.toolCallId)) {
+      pending.set(message.toolCallId, i);
+    }
+    if (message.role !== "assistant" || !pending.size) continue;
+    for (const block of message.content) {
+      if (block.type !== "toolCall") continue;
+      const result = pending.get(block.id);
+      if (result !== undefined && result >= cut) cut = Math.min(cut, i);
+      pending.delete(block.id);
+    }
+  }
+  return cut;
 }
 
 export function findCutPoint(
@@ -89,24 +116,31 @@ export function findCutPoint(
   let cutIndex = cutPoints[0]!;
   for (let index = endIndex - 1; index >= startIndex; index--) {
     const entry = entries[index];
-    if (entry?.type !== "message") continue;
-    accumulatedTokens += estimateTokens(entry.message);
+    if (!entry) continue;
+    const message = messageForSummary(entry);
+    if (!message) continue;
+    const cost = estimateTokens(message);
+    if (!cost) continue;
+    accumulatedTokens += cost;
     if (accumulatedTokens < keepRecentTokens) continue;
-    cutIndex = cutPoints.find((point) => point >= index) ?? cutIndex;
+    // A trailing result can exceed the whole window. Keep its tool call
+    // instead of retaining the entire transcript (Pi 1.10).
+    cutIndex = cutPoints.find((point) => point >= index) ?? cutPoints[cutPoints.length - 1]!;
     break;
   }
+  cutIndex = includeToolOwners(entries, startIndex, endIndex, cutIndex);
+  const startsTurn = startsDesktopTurn(entries[cutIndex]!);
+  const turnStartIndex = startsTurn ? -1 : findTurnStartIndex(entries, cutIndex, startIndex);
+  // Classify the visible boundary before attaching its preceding metadata.
   while (cutIndex > startIndex) {
     const previous = entries[cutIndex - 1];
-    if (previous?.type === "compaction" || previous?.type === "message") break;
+    if (previous?.type !== "custom" && !(previous?.type === "branch_summary" && !previous.summary)) break;
     cutIndex--;
   }
-  const cutEntry = entries[cutIndex];
-  const startsAtUser = cutEntry?.type === "message" && cutEntry.message.role === "user";
-  const turnStartIndex = startsAtUser ? -1 : findTurnStartIndex(entries, cutIndex, startIndex);
   return {
     firstKeptEntryIndex: cutIndex,
     turnStartIndex,
-    isSplitTurn: !startsAtUser && turnStartIndex !== -1,
+    isSplitTurn: !startsTurn && turnStartIndex !== -1,
   };
 }
 

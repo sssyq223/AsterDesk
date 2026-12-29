@@ -7,9 +7,38 @@ host-core and cross the existing `host.proxy` / `tools.execute` boundary.
 
 The agent loop receives system instructions and tool declarations in a
 leading system message. Runtime history and cached request lineage exclude
-that generated prefix. The provider request keeps it. The runtime owns the
-entry projection, compaction planning and summary rendering removed from
-the public agent-core API. Window selection retains the 0.85.1 heuristic.
+that generated prefix. The provider request keeps it. The public pi-coding-agent
+API converts ordinary messages and estimates their retained-window cost.
+Desktop code supplies the active-turn reminder, system/tool estimate,
+checkpoint projection, tool pairing, selection policy and summary templates.
+Use the agent-transcript helpers when changing tools or restoring history.
+Pi keeps executable tools separate from model-facing system declarations.
+
+Desktop policies decide when to retry silent responses, progress reports
+and incomplete Goals. Use `beginRecovery` and its cleanup in `finally` to
+scope each instruction without flattening Pi's named prompt sections.
+
+Main and child agents use `restoreAgentContext` for rebuilt turns. Pass
+the owning agent's tools so each turn receives a separate array without
+changing tool implementations or permission checks.
+
+Use `lastConversationIndex` to locate the response before trailing Pi
+system updates. Replay instructions from live state when replacing history.
+
+Use `providerRetryHistory` for main and child provider retries and child
+fallback. It preserves Pi system updates after a failed assistant response
+without rewinding across newer conversation messages.
+
+History replacement and retries replay live sections via Pi's
+`getCurrentSystemMessage`. Only explicit prompt changes replace the baseline.
+
+Pi owns steering dispatch. The desktop tracks message identity for receipts,
+wait interruption and history retention. Only continue a settled run when
+Pi's queue preview contains an outstanding desktop steering message.
+
+Text summaries and their budgets omit assistant thinking as in Pi 1.10.
+Signed provider prefixes and compatible DeepSeek replay remain independent.
+See the [Pi behavior audit](pi-behavior-audit.md).
 
 The local message, compaction and template modules adapt PI-Desktop
 agent-runtime at c727cbef3e075de65ab85aabdc3d0e6610fe43d4. The AsterDesk

@@ -12,6 +12,7 @@ import {
   RETAINED_REASONING_PROVIDER,
   type ReasoningReplayIdentity,
 } from "./reasoning-replay.js";
+import { summaryRequest } from "./pi-runtime-compaction-summary.js";
 import { buildSessionContext } from "./session-context.js";
 
 const liveIdentity: ReasoningReplayIdentity = {
@@ -266,6 +267,19 @@ describe("retained reasoning reaches convertMessages after compaction", () => {
       [older, compactionEntry, next],
       liveIdentity,
     );
+
+    const switched = buildSessionContext([older, compactionEntry, next], {
+      ...liveIdentity, model: "other", requiresCompletionsReasoningReplay: false,
+    });
+    expect(JSON.stringify(switched.messages)).not.toContain("prior plan");
+    const original = structuredClone(context.messages);
+    const request = summaryRequest(context.messages, model(), 4096, {});
+    const prompt = JSON.stringify(request.context.messages);
+    expect(prompt).toContain("prior answer");
+    expect(prompt).toContain("older work summarized");
+    expect(prompt).not.toContain("prior plan");
+    expect(prompt).not.toContain("prior thinking only");
+    expect(context.messages).toEqual(original);
 
     const wire = convertMessages(
       model(),

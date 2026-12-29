@@ -234,7 +234,7 @@ inspect the page before deciding how to continue after an interruption.
 
 This reuses the existing browser boundary without a public IPC or architecture
 change. See [bounded browser automation](../../adr/browser-bounded-automation.md)
-and [runtime usage](../../../packages/agent-runtime/README.md#browserrepl).
+and [runtime usage](https://github.com/sssyq223/AsterDesk/blob/main/packages/agent-runtime/README.md#browserrepl).
 
 ### Local HTML preview authorization
 

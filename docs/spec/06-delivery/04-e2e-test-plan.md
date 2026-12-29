@@ -1,5 +1,39 @@
 # 04. E2E Test Plan
 
+### E2E-live-model-request-boundary
+
+- Use fixture providers and temporary Host data, never real credentials or a
+  running user instance. Start a local pi turn on A and hold its stream/tool.
+  Select B/thinking high through the Composer store action, navigate away and
+  acknowledge the save: the original session alone shows B and queued delivery.
+- Release the tool once. The next normal request uses B and target auth/API,
+  headers, thinking and fast-mode options; A/B replies and usage retain the same
+  durable turn. Existing subagents remain on A. Select B then C before dispatch:
+  only C is requested. Completing A with no continuation creates no B request.
+- Queue B during a 503 retry or a partial-stream recovery: retries stay on A;
+  only a later normal request uses B. Compaction, prediction/cache warming and
+  child requests cannot consume the pending parent selection.
+- Exceed small A's window with a tool result while larger B is queued: B runs in
+  the same turn without an A checkpoint request or replaying the tool. Switch
+  instead to a smaller B: checkpoint first and retain the running child's A
+  binding plus Host-injected historical resumable chains in B's context.
+- Reject validation/persistence without changing saved state or staged policy.
+  Fail preparation after saving B: report failed, keep durable B and restore the
+  effective A binding. Lose the ACK: reconcile the exact turn/version tuple and
+  show unknown rather than replaying an uncertain delivery. Applied/failed events
+  cannot be overwritten by delayed queued ACKs or previous-turn status.
+- Stage Plan/permission/fast mode, save B, edit policy again and settle before
+  acknowledgement. Flush only the latest policy after the save; never send stale
+  A. Reject both rapid B/C saves: restore durable A, preserve unrelated policy,
+  and ensure a later thinking edit submits A rather than unsaved B. Repeat with
+  B saved and C rejected: restore B. Restart Host: saved choice stays,
+  but a persisted running-execution flag cannot authorize a new live selection.
+- Offline coverage: `session-model-selection.test.mjs` runs Composer's public
+  store action with real store/event/flush wiring; `session-model-ipc.test.mjs`
+  covers Main save/delivery/reconciliation; `model-switch-runtime.test.ts` uses
+  the real pi runtime/adapters with mocked network and Host edges;
+  `model_configuration_tests` covers public Host admission/persistence.
+
 ### E2E-missing-terminal-idle-recovery
 
 - Deliver a completed reply and its idle status, withholding only agent_end.
@@ -610,7 +644,7 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   already dispatched mutation remains dispatched after failure: no rollback
   and no automatic retry; the result directs inspection before continuation.
 - **Specs linked**: [Tools and permissions, BrowserREPL](../03-runtime/03-tools-and-permissions.md#23-persistent-browser-only-javascript-browserrepl),
-  [runtime README](../../../packages/agent-runtime/README.md#browserrepl),
+  [runtime README](https://github.com/sssyq223/AsterDesk/blob/main/packages/agent-runtime/README.md#browserrepl),
   [bounded browser ADR](../../adr/browser-bounded-automation.md).
 - **Acceptance**: C (dependent user path), E (existing permissions), Security
   (session/capability isolation), Quality (retention, bounds and cleanup).
@@ -716,6 +750,32 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   Host permission integration is covered in `rpc/exec_read_tests.rs`, and
   transcript/approval interactions in `test/exec-tool-row-browser.test.mjs`.
   Real model selection and packaged Electron UI verification remain separate.
+
+### E2E-SUBAGENT-repeated-diagnostic-confirmation
+
+- Start a real parent and delegate with offline provider/Host fixtures. Let three
+  runs of the same chain settle with the same specific diagnostic failure. Resume
+  using the first handle: exactly one AskTool question appears and no fourth
+  child starts before approval. Concurrent resumes through later handles cannot
+  duplicate the question or spend its approval. Approve once: one child launches.
+- Skip, cancel, Stop, dispose or expire the question at five minutes: no launch.
+  Late answers fail as no longer pending. A new user prompt may ask again;
+  automatic report continuation cannot reuse or re-ask the same settled snapshot.
+  Change mode and switch back while pending, and again after approving while
+  canonical history loads; invalidate the chain snapshot too. All deny launch.
+- Reopen transcript history with resumes pointing at earlier ancestors. Rebuild
+  in transcript order, not DFS/timestamp order, counting rewritten receipts once.
+  Different diagnostic codes restart at one; success, partial, stopped, unknown
+  kinds/codes and generic failures clear the streak. Legacy missing reportKind
+  counts only SUBAGENT_NO_REPORT. Never include raw provider errors in the question.
+- Preserve file-edit limit 3 and Goal limit 8. Deliver 12 independent background
+  report batches without introducing an eight-report-continuation cap.
+- Automated offline coverage: `delegation-retry.test.ts`,
+  `delegation-retry-runtime.test.ts`, the restarted-chain cases in `runtime.test.ts`
+  and the beyond-eight case in `subagent-scheduler.test.ts`. Process boundary:
+  build with `pnpm --filter @asterdesk/agent-runtime... build`, then run
+  `node scripts/e2e-delegation-retry.mjs` (live settle/approval/skip/cancel/new turn).
+  No real provider, paid API or running Desktop is used.
 
 ### E2E-SUBAGENT-background-scheduling (UP-11, ADR 0308)
 
@@ -1228,6 +1288,9 @@ isolated Electron test covers this path.
 - Invoke explicit TaskWait with a running child, then steer. The wait returns
   interrupted, the child continues, and its final report is returned later.
   Repeat with input arriving before the wait registers.
+- In the offline agent loop, clear Pi's steering queue after admission and
+  before the response completes. Expect one retained user message, one
+  terminal event and no continuation request.
 - Start a long root Bash command, then steer without a yield. The command still
   owns the wait; the same message with an explicit yield returns a running
   `taskId` and the command keeps going.
@@ -7696,6 +7759,22 @@ Remote/native sessions and subframes must not trigger provider reads.
   `assistant-turns.test.mjs`); rendered long-turn scenario Draft
 
 #### E2E-084: Long tool loop compacts before the provider context limit
+
+- **Pi projection and boundaries**. Run pi-runtime-alignment.test.ts against
+  the installed SDK. Verify truncation notices, excluded shell cost, an
+  oversized tool result following guidance, branch budget and metadata.
+  Replay an active checkpoint followed by new user input and verify the
+  continuation reminder precedes that input. Run the assistant checkpoint
+  and background lifecycle cases with the existing summary templates.
+
+- **Thinking compatibility**. Restore a checkpoint with signed thinking and
+  visible evidence. Capture an exact cached prefix, a direct text summary and
+  a cached-to-text fallback. Only the cached prefix carries the thinking block.
+  Repeat with a split turn and oversized thinking. The text budget and chunks
+  match the visible evidence, and tool calls and results survive. Reopen on a
+  strict DeepSeek relay fixture and verify nonempty reasoning fields. Switch
+  to a model without replay and verify no synthetic reasoning is injected.
+  Check the source transcript is unchanged.
 
 - **Preconditions**: Provider configured with known pi-ai context/output
   limits; a fixture can produce repeated tool turns and large capped tool
@@ -18521,6 +18600,26 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   Live application drag verification is separate and must not close user tasks.
 
 
+#### E2E-SUBAGENT-report-kind
+
+- Run Task against a local provider. Compare the settled Task details with
+  TaskWait's delegation entry and the next parent request; repeat without
+  TaskWait for automatic delivery. Each report arrives once with the same
+  status, reportKind and applicable error code. Reload a clipped tool result:
+  the grade and code survive even when the body is not in the preview.
+- Verify successful answers are final. Fail a stream after assistant text and
+  verify failed/partial with the text. Repeat at the model output limit with
+  and without a tool call. A limit without text stays failed/diagnostic with
+  SUBAGENT_OUTPUT_TRUNCATED. A stopped child must not trigger an automatic wake.
+- Resume with old answers and return only tools, thinking, commentary or
+  whitespace: expect failed/diagnostic and SUBAGENT_NO_REPORT. Force provider
+  failures, including an error echo: no raw provider message, stack or fixture
+  secret reaches the report or error fields. A working fallback produces a
+  final answer; exhausted models without text produce only diagnostics.
+- Automated: agent-runtime subagent, subagent-fallback and runtime tests,
+  host-core tool_content_preview_preserves_delegation_lifecycle and the local
+  sidecar suite `pnpm test:e2e:subagent-models`.
+
 #### E2E-SUBAGENT-terminal-snapshot-persistence
 
 - Delegate a short task while the parent continues working without TaskWait.
@@ -19282,6 +19381,42 @@ using a touch event and verify the text remains editable in the composer.
 Leave a Winter Glass chat and visit Messages, Assistant and Settings. Verify that neither chat text nor the composer is visible through the drawer, then return and verify both are visible.
 
 ### Pi 1.10 runtime compatibility
+
+Replay an empty assistant response under named project instructions. Check
+that the next request omits the empty assistant and includes the recovery
+instruction once. After recovery, verify the original project section is
+still addressable by name. Repeat with a section update and tool change
+during continuation, and confirm both survive cleanup.
+
+Use the loopback provider in `subagent-fallback.test.ts`. Revoke the child
+tool while the primary request is in flight and fail that model. Confirm
+the secondary request omits the tool and completes. Check that prepared
+turns do not share the child registry array across fallback.
+
+Trigger overflow with a failed assistant response, then repeat with a
+trailing Pi section update. Verify the failed response is absent at the
+compaction boundary, live instructions survive and continuation runs once.
+Repeat with newer input and verify recovery does not rewind across it.
+
+Manually continue a failed reply followed by a Pi section update. Verify
+the request contains the original user message once and the live section
+survives. Append a system update after an accepted silent completion notice
+and confirm no empty assistant frame reaches the next human turn.
+
+Append a Pi section update after a failed response. Check the main 429
+retry uses the updated instruction. For child 429 and 503 failures, exhaust
+the retry budget and verify fallback retains the update. A later user
+message or aborted reply must prevent removing an earlier error.
+
+Retry a partial 429 response under a named project instruction. Check that
+the retry keeps the section and reuses the assistant bubble. Restore history
+with a conflicting system prompt and a revoked tool. Update the live section
+by name and verify only the new value appears and the tool remains absent.
+
+Switch Agent to Plan, then Goal and back to Agent. Compare Pi's effective
+tool declarations with executable tools after each switch. Confirm a captured
+revoked tool still fails. Activate a deferred extension, then restore history
+and verify that stale system messages cannot reintroduce removed tools.
 
 Use the offline fixtures in `packages/agent-runtime/test/fixtures/pi-0.85.1`.
 Continue signed and search histories, activate a deferred tool, restart and

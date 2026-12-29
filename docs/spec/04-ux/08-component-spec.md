@@ -3333,14 +3333,18 @@ including new file paths whose parent directories do not exist yet.
   permission, and mode triggers in the Composer use compact line-height rather
   than `leading-none` under overflow. The Composer model label ellipsizes long
   IDs.
-- Mode, provider/model, and thinking changes update the active session
-  immediately while idle. During a turn, the renderer applies those selections
-  optimistically as next-turn choices and persists them after `agent_end` or
-  `error`; the host never mutates the running turn's pinned model/runtime
-  configuration. Permission is different: every tool call reads the durable
-  session policy, so a permission change is persisted immediately even during
-  a turn. Switching to Auto also releases that session's queued permission
-  requests. An optimistic model or thinking pin must not keep capability
+- Idle configuration changes persist immediately. During a local pi turn,
+  provider/model and thinking choices save immediately and apply at the next
+  normal provider request, not the current stream, tool batch or retry. The
+  picker shows the saved choice; its status distinguishes queued, failed and
+  unknown delivery, and clears on application or settlement. Navigation cannot
+  redirect an admitted pick to another session. Mode/fast-mode remain next-turn
+  policy, flushed after `agent_end` or `error`; pending policy is serialized with
+  model saves and never resends an old model tuple. A standalone live permission
+  change persists immediately and Auto releases queued permission requests;
+  edits alongside pending policy/model writes retain their latest staged values.
+  The Host turn binding and approved ceiling remain pinned. An optimistic model
+  or thinking pin must not keep capability
   fields computed for an unpinned or previous model. The Composer falls back to
   the selected model's catalog/binding levels whenever the session snapshot has
   no usable thinking menu (`supportsReasoning: false`, a missing level list, or

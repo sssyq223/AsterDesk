@@ -6,6 +6,17 @@
   resumes approved work with a fresh execution attempt and unchanged safeguards;
   Cancel releases the task. Existing tasks and history are preserved, while normal
   Agent chat and background delegates keep their existing behavior.
+- Subagent results distinguish final reports, partial work and diagnostics.
+  Failed runs preserve usable answer text, while empty successful runs report
+  a no-report failure. Task summaries keep these grades across history reloads.
+- Ask before retrying a subagent chain after three consecutive identical diagnostic
+  failures. Approval is one-shot; skipped, cancelled or expired questions never
+  launch a retry. Background report delivery remains uncapped.
+- Change model or thinking level during a running conversation. The saved choice
+  applies at the next normal model request without interrupting the current
+  response, tools or retries. Delivery status distinguishes queued, failed and
+  uncertain switches; existing subagents keep their own models.
+
 - Everyday browsing now favors the built-in browser, including hover, keyboard
   shortcuts and link downloads. Agents can track and cancel a download while
   you choose where to save it. Playwright guidance focuses on automated tests

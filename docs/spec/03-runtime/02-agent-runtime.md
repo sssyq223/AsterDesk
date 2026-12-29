@@ -84,6 +84,11 @@ a second public `agent_start`. Existing context/provider recovery takes
 precedence over that continuation. Steering also wakes a parent that is idle
 waiting for background delegates; it does not cancel those delegates.
 
+At run completion and again after Pi becomes idle, steering continuation
+requires a pending desktop message in Pi's next queue selection. If Pi has
+cleared the queue, preserve accepted messages in history once, in receipt
+order, without starting a request or consuming unrelated follow-ups.
+
 Root Bash releases its wait only for steering that carries an explicit yield
 (`options.yield`); ordinary steering keeps the wait and is consumed after the
 tool batch returns. Explicit TaskWait releases on any accepted steering. Either
@@ -106,6 +111,25 @@ Accepted but unconsumed input remains transcript/context history and is removed
 from pi's steering queue so it cannot execute independently on a later turn.
 An ordinary follow-up stays in the separate Host-owned FIFO until durable turn
 finalization. A steering failure must not terminate the active run.
+
+### 4.0.1 Active-turn model selection
+
+`queueModelSelection` accepts a monotonically versioned model/thinking binding
+for the exact live turn. pi-agent-core `prepareRequest` consumes the latest
+pending binding only at a normal request boundary. One logical request retains
+its model, auth, endpoint, headers and options through transport retries and
+outer `agent.continue` recovery. Neither staging nor preparation aborts a stream
+or a started tool batch. Tool results remain in the same durable conversation.
+
+Preparation rebuilds target tools/context and checks its context window before
+adapter dispatch. The post-tool gate previews the queued target before applying
+the old model's context limit; a larger target must not be blocked by an old-model
+checkpoint failure. A smaller target still requires a fitting checkpoint.
+Failure restores the previous effective binding and reports a failed delivery
+without reverting the durable preference. Successful dispatch
+reports applied; terminal settlement clears pending delivery without generating
+another request. Compaction/cache/prediction requests and existing subagents
+retain their separate bindings; their credential grants live until cleanup.
 
 ### 4.1 Session title summarization
 
@@ -667,16 +691,70 @@ boundary falls, not what survives it. The active-user retention limit is 20,000
 tokens, capped at half the hard budget so retention alone cannot fill a small
 window and leave the summary no room. None of these values are configurable.
 
+Silent-response recovery, progress-only recovery and Goal continuation
+append a temporary named Pi section to the active system instructions.
+Remove the retried assistant response from model input only. Cleanup must
+preserve subsequent project instruction updates, tool changes and completed
+messages. A newer system prompt takes precedence over the previous baseline.
+
+Child agents use the same Pi turn projection as the main agent with their
+own executable tools. Each rebuilt turn receives separate message and tool
+arrays. Tool objects retain their execution bindings. A fallback request
+must not advertise a tool revoked before the child context is rebuilt.
+
+Before overflow recovery, discard one trailing assistant response from the
+request even if Pi appended system updates. Replay the live instructions.
+A later user message or tool result prevents removing an earlier response.
+The existing single retry limit and compaction policy still apply.
+
+Manual continuation locates the conversation tail independently of Pi
+system updates. Remove trailing assistant frames from request history
+only, stopping at user input or a tool result. Accepted silent notices
+remove only the matching final response. Both retain live instructions.
+
+Provider retries and child model fallback remove only the last non-system
+message when it is an assistant error. Main-agent retries also accept a
+truncated response without a finish receipt or usage. Preserve trailing Pi system
+updates. Never rewind across newer user input, tool results, cancellation
+or a completed assistant reply. Existing retry budgets still apply.
+
+Provider retries and history replacement replay named system sections from
+the live Pi transcript, including section updates and removals. Ignore system
+messages in the replacement history and rebuild declarations from currently
+executable tools. Explicit prompt replacement still supersedes prior sections.
+
+Mode changes, expert revocation and extension activation project the same
+active tool set into Pi's executable tools and system declarations. Tool-only
+updates preserve the effective Pi instructions and named sections. History
+restoration discards generated system messages and uses current capabilities.
+
+The desktop uses Pi 1.10 message conversion and compaction token estimates
+for ordinary messages. Excluded shell output costs zero. Truncated commands
+retain the upstream notice even when the full output could not be saved.
+Active-turn reminders, tolerant history text extraction and system/tool cost
+accounting remain desktop-specific.
+
+During initial compaction planning, a large trailing result keeps its owning
+assistant call, including across desktop guidance. Nonempty branch summaries
+consume budget and form boundaries. Opaque metadata follows the next visible
+entry without changing which turn owns it. Inline desktop guidance remains
+part of the active goal. The subsequent recent-window reshaping, goal anchors,
+summary templates, cache policy and background scheduling are unchanged.
+
 The incoming user prompt participates in budgeting before the first provider
 request. Each automatic summary attempt has a two-minute deadline and retries
 transient provider failures under a bounded pi-ai retry policy (two retries
 after the first attempt, 2s/4s backoff, cancelled by Stop); deterministic
 failures such as quota or auth return at once. The
-preflight guard sizes the prompt pi actually serializes — tool results already
-capped — rather than the raw messages, and when that prompt still exceeds the
-window it tries exactly one reduced input (tool results cut to a short prefix,
-thinking dropped, no message removed) before giving up on the summary (ADR
-0282). If normal compaction still fails during an automatic threshold or
+text summary preflight sizes serialized history and split-turn prefixes
+with capped tool results. Like Pi 1.10, the text projection excludes structured
+assistant thinking, including when a cached request falls back to text. It
+preserves visible text, tool calls, previous summary text and tool evidence.
+Oversized inputs may use bounded rolling summaries (ADR 0301). Chunk sizing
+excludes thinking from its raw cost floor while retaining the image and tool
+output safeguards. This projection never rewrites history, the signed cache
+prefix, live window estimates or retained reasoning for compatible Completions
+providers (ADR 0256). If normal compaction still fails during an automatic threshold or
 overflow recovery, the runtime persists a short recovery checkpoint with the
 previous summary (when available) and an aggressively bounded applicable tail.
 The complete transcript remains durable and visible, while the next model
@@ -1033,6 +1111,25 @@ keyboard-focus, and reduced-motion checks require available inspection tools
 or project-provided browser tests. Missing checks are reported as unverified.
 These roles report evidence, actual checks and unfinished work without a fixed
 report template. Editor presets and runtime built-ins must remain identical.
+
+**Delegation report quality.** Before adding model-fallback notes or other
+host diagnostics, the runtime grades only assistant answer text produced by
+this run. Replayed history, tool calls/results, tool-use narration, thinking,
+Responses commentary, empty text and error placeholders are not reports.
+A successful answer is `final`; a failed or interrupted answer with usable
+text is `partial` without changing the terminal status. Without usable text
+it is `diagnostic`, and an otherwise successful run becomes `failed` with
+`SUBAGENT_NO_REPORT`. Length stops retain `SUBAGENT_OUTPUT_TRUNCATED` even
+without text; display clipping does not demote a final answer. A recovered
+fallback needs its own successful answer. Stop and wakeup rules are unchanged.
+
+The settled Task snapshot keeps `details.reportKind` and, on failure,
+`details.error.code`. TaskWait exposes them per entry in `details.delegations`.
+Both explicit and automatic parent delivery label each bounded report with
+its status, grade and applicable error code. Error descriptions, including
+fallback diagnostics, come from runtime-owned codes, never raw exceptions or
+provider messages. Running receipts and older snapshots can omit the grade.
+
 A delegate's statuses are `completed`, `failed`,
 `aborted`, `timed_out` and the registry-only `stopped`;
 the terminal ones surface through `TaskWait`, whose text is
@@ -1119,7 +1216,7 @@ A chain is resumable whenever none of its runs is live, whatever the last run
 ended on: `completed`, `failed`, `timed_out`, `stopped` and `aborted` all
 continue, and so does `interrupted`, which is what a run the app closed mid-flight
 rebuilds as. A stop is a pause, so the chain keeps its transcript, its reads and
-its session. The one gate is an absent runtime — a chain that still has a live run
+its session. A live runtime always blocks resume — a chain that still has a live run
 is refused, and both the live records and the chain's own status must agree that
 nothing is running. A chain whose read-only tool output exceeds `MAX_RESUMABLE_READ_LINES`
 (50000) leaves the reusable list without an in-chain trim, so a resume never
@@ -1128,6 +1225,36 @@ silently drops history. The registry keeps at most
 evicts least-recently-active ones whenever a delegation settles; a chain that is
 still working is never evicted, so the bound counts reusable chains and a live
 chain may sit above it until it settles.
+
+**Repeated diagnostic failures.** After three consecutive settled `failed` or
+`timed_out` runs with the same specific diagnostic code on one chain, `Task`
+resume pauses for the existing AskTool question before any child launch. The
+question names the agent, latest delegation id, code and streak count, never
+raw provider errors. It offers Do not retry or Retry just this once. Only that
+exact single positive choice permits one launch; skipped/custom/negative answers,
+cancellation and five-minute expiry deny it. Parallel resumes through any old id
+share the same settled-run reservation: no duplicate question or reusable approval.
+A new user-started turn may ask again; automatic report continuations may not
+re-ask for the same settled run. Another failed run creates a new snapshot.
+
+The explicit code whitelist is `SUBAGENT_NO_REPORT`, `SUBAGENT_OUTPUT_TRUNCATED`,
+`SUBAGENT_CONTEXT_OVERFLOW`, `MUTATION_RETRY_BUDGET_EXHAUSTED`,
+`PROVIDER_RATE_LIMITED`, `PROVIDER_UNAUTHORIZED`, `MODEL_NOT_CONFIGURED`,
+`CONTEXT_COMPACTION_FAILED`, `CONTEXT_TOO_LARGE`, `SUBAGENT_RUNTIME_INTERRUPTED`,
+`HOST_OVERLOADED`, `HOST_UNAVAILABLE`, `TIMEOUT`, `SUBAGENT_TIMEOUT`,
+`SUBAGENT_IDLE_TIMEOUT` and `SUBAGENT_DURATION_TIMEOUT`. Only `reportKind:
+"diagnostic"` qualifies; legacy receipts without reportKind qualify only for
+`SUBAGENT_NO_REPORT`. Success, partial reports, stopped/aborted/interrupted runs,
+unknown kinds/codes and nonspecific errors clear the streak; a different eligible
+code starts at one. Rebuild uses Task transcript order, deduplicates rewritten
+receipts and resolves resumes through any historic chain id, not DFS order.
+
+Approval never grants file/tool permission or bypasses Agent/Plan AskTool
+availability. Stop, cancel, dispose, mode changes (including switch-back), closed
+turn admission, changed chain snapshots and invalidated history deny a pending
+launch, including after approval while canonical history is loading. File-edit
+retries retain their three-failure limit and Goal retains its eight-continuation
+limit. Automatic subagent report delivery has no eight-turn cap.
 
 Resume is strictly same-session and never queues: resuming a running
 delegation is a tool error telling the parent to converge with `TaskWait`

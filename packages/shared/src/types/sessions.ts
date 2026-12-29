@@ -169,7 +169,25 @@ export type MessageRevisionSummary = {
   messageCount: number;
 };
 
+/** A transient selection for one Desktop-owned durable turn. No credentials. */
+export type ModelSwitchStatus = {
+  turnId: string;
+  version: number;
+  providerId: string;
+  modelId: string;
+  thinkingLevel: SessionThinkingLevel;
+  state: "queued" | "applied" | "failed" | "unknown";
+  error?: string;
+};
+
+export type SessionModelConfiguration = {
+  providerId: string;
+  modelId: string;
+  thinkingLevel?: SessionThinkingLevel;
+};
+
 export type AgentStatus = {
+  modelSwitch?: ModelSwitchStatus;
   sessionId: string;
   compactionProgress?: ContextCompactionProgress;
   isRunning: boolean;

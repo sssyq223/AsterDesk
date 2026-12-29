@@ -9,6 +9,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const sessionRuntime = readStoreModuleSync("runtime/session-runtime.ts");
 const sessionCoordination = readStoreModuleSync("runtime/session-coordination.ts");
 const sessionSlice = readStoreModuleSync("slices/session-slice.ts");
+const modelSelection = readStoreModuleSync("runtime/session-model-selection.ts");
 
 const between = (source, startMarker, endMarker) => {
   const start = source.indexOf(startMarker);
@@ -29,7 +30,7 @@ test("staged next-turn configuration merges per field instead of replacing", () 
   assert.match(merge, /if \(value !== undefined\) merged\[key\] = value;/);
   assert.match(
     sessionSlice,
-    /runtime\.pendingSessionConfigurations\.set\(\n\s*sessionId,\n\s*runtime\.mergeSessionConfiguration\(\n\s*runtime\.pendingSessionConfigurations\.get\(sessionId\),\n\s*config,\n\s*\),\n\s*\)/,
+    /runtime\.pendingSessionConfigurations\.set\(\n\s*sessionId,\n\s*runtime\.mergeSessionConfiguration\(\n\s*runtime\.pendingSessionConfigurations\.get\(sessionId\),\n\s*policy,\n\s*\),\n\s*\)/,
   );
   // The direct (idle) path folds a leftover staged entry under the new fields.
   assert.match(
@@ -75,4 +76,14 @@ test("a live permission change reaches the host immediately and Full access clea
     /clearSessionPermissions\(state\.pendingPermissions, sessionId\)/,
   );
   assert.match(configure, /if \(!changesBeyondPermission\) return;/);
+});
+
+// The full user sequence is executed in session-model-selection.test.mjs.
+test("live model saves use the extracted model owner and share the terminal flush slot", () => {
+  assert.match(sessionSlice, /return configureSessionModel\(\{ get, set, runtime, flushPendingSessionConfiguration \}/);
+  assert.match(modelSelection, /const writes = runtime\.sessionConfigurationFlushes/);
+  assert.match(modelSelection, /await previous\?\.catch/);
+  assert.match(modelSelection, /await api\.configureSessionModel\(sessionId, config\)/);
+  assert.match(modelSelection, /mergeModelSwitchStatus\(status\.modelSwitch, selection\)/);
+  assert.match(modelSelection, /await flushPendingSessionConfiguration\(sessionId\)/);
 });

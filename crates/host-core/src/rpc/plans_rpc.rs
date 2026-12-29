@@ -416,8 +416,8 @@ pub(super) async fn handle(
                 .get("status")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| rpc_err(1002, "status required", "INVALID_PARAMS"))?;
-            let guard = state.lock().await;
-            let st = &*guard;
+            let mut guard = state.lock().await;
+            let st = &mut *guard;
             let execution = {
                 st.plans
                     .finish_execution(
@@ -428,6 +428,7 @@ pub(super) async fn handle(
                     )
                     .map_err(plan_rpc_err)?
             };
+            st.model_execution_turns.remove(execution_id);
             emit_changed(
                 st,
                 tx,

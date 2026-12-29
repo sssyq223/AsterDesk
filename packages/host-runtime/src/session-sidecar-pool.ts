@@ -115,6 +115,12 @@ export class SessionSidecarPool {
     else this.auth.delete(id);
     this.workers.get(id)?.transport.setVendorAuthBindings(id, bindings);
   }
+  /** Never create a worker or carry a live grant across worker replacement. */
+  stageVendorAuthBinding(sessionId: string, providerId: string, target: { turnId: string; version: number }): () => void {
+    const worker = this.workers.get(sessionId);
+    if (!worker || worker.closing) return () => {};
+    return worker.transport.stageVendorAuthBinding(sessionId, providerId, target);
+  }
   clearVendorAuthBindings(sessionId: string): void {
     this.setVendorAuthBindings(sessionId, []);
   }
@@ -274,6 +280,7 @@ export class SessionSidecarPool {
       await owned.closing;
       return { ok: true } as T;
     }
+    if (!worker && method === "agent.configureModel") throw new Error("No active turn for model selection");
     // Status/cancellation polling must not accumulate empty processes.
     if (!worker && key !== null) {
       if (method === "agent.getStatus") return { status: { sessionId: key, isRunning: false, pendingToolConfirmations: 0 } } as T;

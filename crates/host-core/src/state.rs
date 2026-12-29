@@ -33,6 +33,8 @@ pub struct AppState {
     pub permissions: PermissionManager,
     pub exec_reads: crate::exec_reads::ExecReadScopes,
     pub plans: PlanManager,
+    /// Process-local approved execution -> admitted turn; never restored from a database flag.
+    pub model_execution_turns: HashMap<String, String>,
     pub plugins: PluginManager,
     /// MCP servers the user configured directly, without a plugin around them.
     pub mcp_servers: McpServerRegistry,
@@ -128,6 +130,7 @@ impl AppState {
             permissions: PermissionManager::default(),
             exec_reads: crate::exec_reads::ExecReadScopes::default(),
             plans: PlanManager,
+            model_execution_turns: HashMap::new(),
             plugins,
             mcp_servers,
             user_skills,

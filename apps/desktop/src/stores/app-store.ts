@@ -468,7 +468,7 @@ export const useAppStore = create<AppState>((set, get) => {
   ...createTaskSlotSlice({ get, set, runtime: sessionRuntime }),
 
   ...createSessionSlice({
-    get,
+    get, flushPendingSessionConfiguration,
     set,
     runtime: sessionRuntime,
     decorateSessions,

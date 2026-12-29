@@ -1,30 +1,11 @@
+import { estimateTokens as estimatePiTokens } from "@earendil-works/pi-coding-agent";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { calculateContextTokens, estimateMessageTokens } from "@earendil-works/pi-ai/utils/estimate";
 
-// Keep the 0.85.1 window boundaries. The provider estimator now uses
-// 3.5 characters per token, while retained windows use four.
+// Preserve desktop system/tool accounting. Pi's compaction estimator
+// uses the same four-character window heuristic for ordinary messages.
 export function estimateTokens(message: AgentMessage): number {
-  let chars = 0;
-  switch (message.role) {
-    case "system": return estimateMessageTokens(message);
-    case "branchSummary":
-    case "compactionSummary": chars = message.summary.length; break;
-    case "bashExecution": chars = message.command.length + message.output.length; break;
-    case "assistant":
-      for (const part of message.content) {
-        if (part.type === "text") chars += part.text.length;
-        if (part.type === "thinking") chars += part.thinking.length;
-        if (part.type === "toolCall") chars += part.name.length + JSON.stringify(part.arguments).length;
-      }
-      break;
-    default:
-      if (typeof message.content === "string") chars = message.content.length;
-      else for (const part of message.content) {
-        if (part.type === "text") chars += part.text.length;
-        if (part.type === "image") chars += 4800;
-      }
-  }
-  return Math.ceil(chars / 4);
+  return message.role === "system" ? estimateMessageTokens(message) : estimatePiTokens(message);
 }
 
 export function estimateContextTokens(messages: AgentMessage[]) {

@@ -1,6 +1,7 @@
 import { createServer, type ServerResponse } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { SubagentContext } from "./subagent-context.js";
+import type { Agent, AgentTool } from "@earendil-works/pi-agent-core";
 import type { AgentEventEnvelope } from "@asterdesk/shared";
 import { Type } from "typebox";
 import { SubagentRun, type SubagentRunOptions } from "./subagent.js";
@@ -8,7 +9,7 @@ import { genericModelConfig } from "./model-capabilities.js";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
 import { PROVIDER_RATE_LIMIT_MAX_RETRIES, PROVIDER_TRANSIENT_MAX_RETRIES } from "./provider-retry.js";
 
-type Request = { model: string; messages: Array<{ role: string; content: unknown }>; reasoning_effort?: string };
+type Request = { tools?: unknown[]; model: string; messages: Array<{ role: string; content: unknown }>; reasoning_effort?: string };
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 
@@ -68,18 +69,51 @@ async function fixture(options: {
     name: "Edit", label: "Edit", description: "Record a mutation once.", parameters: Type.Object({}),
     execute: async () => { edits++; return { content: [{ type: "text", text: "Saved exactly once" }], details: {} }; },
   };
-  const run = (overrides: Partial<SubagentRunOptions> = {}) => new SubagentRun({
+  const create = (overrides: Partial<SubagentRunOptions> = {}) => new SubagentRun({
     definition: { name: "worker", description: "Fixture", tools: ["Edit"], prompt: "Finish.", source: "user" },
     sessionId: "s", parentToolCallId: "task", task: "Finish the work.", systemPrompt: "Finish the work.",
     provider: provider("primary"), thinkingLevel: "off", tools: [tool],
     fallbackModels: [{ key: "secondary/secondary", provider: provider("secondary") }],
     onEvent: (event) => events.push(event), ...overrides,
-  }).run();
-  return { run, provider, requests, headers, events, edits: () => edits };
+  });
+  const run = (overrides?: Partial<SubagentRunOptions>) => create(overrides).run();
+  return { run, create, provider, requests, headers, events, edits: () => edits };
 }
 
 describe("subagent model fallback over real transport", () => {
   const chain = ["primary", "secondary", "third", "fourth", "unused"];
+
+  it("isolates each prepared turn from the child tool registry", async () => {
+    const f = await fixture();
+    const child = f.create();
+    const { agent, context } = child as unknown as { agent: Agent; context: SubagentContext };
+    const prepare = context.prepare.bind(context);
+    const shared: boolean[] = [];
+    context.prepare = async turn => {
+      const update = await prepare(turn);
+      shared.push(update.context.tools === agent.state.tools);
+      return update;
+    };
+    expect((await child.run()).status).toBe("completed");
+    expect(shared.length).toBeGreaterThan(0);
+    expect(shared).not.toContain(true);
+  });
+
+  it("drops revoked tool declarations before sending a fallback request", async () => {
+    let agent: Agent;
+    const f = await fixture({
+      onRequest(request) {
+        if (request.model === "primary") agent.state.tools = [];
+      },
+    });
+    const child = f.create();
+    agent = (child as unknown as { agent: Agent }).agent;
+    const result = await child.run();
+    expect(result.status).toBe("completed");
+    expect(f.requests.map(request => request.model)).toEqual(["primary", "secondary"]);
+    expect(f.requests[0].tools?.length).toBeGreaterThan(0);
+    expect(f.requests[1].tools ?? []).toEqual([]);
+  });
 
   it.each([0, 1, 2, 3])("succeeds after %i unavailable models and stops at the first working model", async (failedCount) => {
     const failedModels = chain.slice(0, failedCount);
@@ -91,6 +125,7 @@ describe("subagent model fallback over real transport", () => {
       onModelChange: (provider) => changes.push(provider.modelId),
     });
     expect(result.status).toBe("completed");
+    expect(result.reportKind).toBe("final");
     expect(result.modelId).toBe(chain[failedCount]);
     expect(result.report).toContain("Completed with retained work.");
     expect(result.error).toBeUndefined();
@@ -141,6 +176,7 @@ describe("subagent model fallback over real transport", () => {
       fallbackModels: failedModels.slice(1).map((id) => ({ key: `${id}/${id}`, provider: f.provider(id) })),
     });
     expect(result.status).toBe("failed");
+    expect(result.reportKind).toBe("diagnostic");
     expect(result.modelId).toBe("fourth");
     expect(result.error?.code).toBe("MODEL_NOT_CONFIGURED");
     expect(f.requests.map((request) => request.model)).toEqual(failedModels);

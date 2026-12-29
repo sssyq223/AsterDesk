@@ -11,7 +11,7 @@ export { estimatePromptTextTokens } from "./compaction-token-estimate.js";
 /**
  * Sizing and retry policy for the automatic summary request (ADR 0282).
  *
- * pi-agent-core serializes the messages it summarizes into one text prompt and
+ * The runtime serializes the messages it summarizes into one text prompt and
  * caps every tool result at 2 000 characters while doing so. The runtime's
  * budget guard used to add up `estimateTokens` over the raw messages instead,
  * so a session whose bulk was tool output looked several times larger than the
@@ -46,9 +46,8 @@ export const COMPACTION_SUMMARY_RETRY_POLICY: RetryPolicy = {
 };
 
 /**
- * Legacy reduction constants are retained for compatibility with old callers
- * and migration tests. Automatic compaction does not call the reducer: tool
- * results and thinking blocks are sent in full or the request is retried.
+ * Only explicit legacy reductions shorten tool output to this limit.
+ * Automatic text summaries omit thinking at serialization time.
  */
 export const COMPACTION_REDUCED_TOOL_RESULT_CHARS = 500;
 
@@ -118,14 +117,14 @@ function reduceMessage(message: AgentMessage): AgentMessage {
     });
     return changed ? { ...message, content } : message;
   }
-  if (message.role === "assistant") {
-    if (!message.content.some((block) => block.type === "thinking")) return message;
-    return {
-      ...message,
-      content: message.content.filter((block) => block.type !== "thinking"),
-    };
+  return withoutThinking(message);
+}
+
+function withoutThinking(message: AgentMessage): AgentMessage {
+  if (message.role !== "assistant" || !message.content.some(block => block.type === "thinking")) {
+    return message;
   }
-  return message;
+  return { ...message, content: message.content.filter(block => block.type !== "thinking") };
 }
 
 function boundToolResultText(text: string): string {
@@ -156,6 +155,18 @@ export function compactionSummaryInputLimit(input: {
       input.requestHeadroom -
       compactionSummaryOutputBudget(input) -
       COMPACTION_SUMMARY_PROMPT_SAFETY_TOKENS,
+  );
+}
+
+function summaryChunkCost(message: AgentMessage): number {
+  const visible = withoutThinking(message);
+  if (visible.role === "assistant" && visible.content.length === 0) return 0;
+  // Keep the raw floor for images and oversized tool results, but never
+  // charge the rolling summary for thinking absent from its text prompt.
+  return Math.max(
+    1,
+    estimateTokens(visible),
+    estimatePromptTextTokens(serializeConversation(convertToLlm([visible])) + "\n\n"),
   );
 }
 
@@ -196,14 +207,7 @@ export function planSummaryChunks(
   let current: AgentMessage[] = [];
   let tokens = 0;
   for (const message of range) {
-    // Size what the guard actually sends, including separators. Keep pi's raw
-    // estimate as a floor: existing image/oversized-tool-output policy must not
-    // become more permissive just because serialization caps tool results.
-    const cost = Math.max(
-      1,
-      Math.ceil(estimateTokens(message)),
-      estimatePromptTextTokens(serializeConversation(convertToLlm([message])) + "\n\n"),
-    );
+    const cost = summaryChunkCost(message);
     if (current.length > 0 && tokens + cost > budget) {
       chunks.push(current);
       if (chunks.length >= COMPACTION_SUMMARY_MAX_CHUNKS) return undefined;

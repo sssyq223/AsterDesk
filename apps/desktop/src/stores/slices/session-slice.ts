@@ -1,3 +1,4 @@
+import { configureSessionModel } from "../runtime/session-model-selection";
 import { mergePagedSessionMessages } from "../../lib/session-transcript";
 import { mergeTaskSlot, staleTaskSlot } from "../../lib/task-slot";
 import { visibleAfterSessionDeletion } from "../../lib/session-deletion";
@@ -72,6 +73,7 @@ import { switchWorkPanelSession } from "./work-panel-slice";
 
 export type SessionSliceDependencies = StoreAccess & {
   runtime: SessionRuntime;
+  flushPendingSessionConfiguration: (sessionId: string) => Promise<void>;
   decorateSessions: (
     sessions: SessionSummary[],
     meta: Record<string, SessionMeta>,
@@ -112,6 +114,7 @@ export function createSessionSlice({
   get,
   set,
   runtime,
+  flushPendingSessionConfiguration,
   decorateSessions,
   withoutRecordKey,
   sessionModeForPlanningState,
@@ -883,8 +886,8 @@ export function createSessionSlice({
       );
     },
 
-    configureActiveSession: async (config) => {
-      const sessionId = get().activeSessionId;
+    configureActiveSession: async (config, targetSessionId) => {
+      const sessionId = targetSessionId === undefined ? get().activeSessionId : targetSessionId;
       if (!sessionId) {
         set((state) => ({
           draftConfiguration: {
@@ -916,7 +919,25 @@ export function createSessionSlice({
         runtime.sessionConfigurationFlushes.has(sessionId)
       ) {
         const currentSession = get().sessions.find((session) => session.id === sessionId);
-        if (config.permissionMode !== undefined && currentSession) {
+        if (currentSession && currentSession.mode === config.mode && !currentSession.source &&
+          !sessionId.startsWith("native-pi:") && config.permissionMode === undefined &&
+          config.fastMode === undefined && config.providerId && config.modelId &&
+          (config.providerId !== currentSession.providerId || config.modelId !== currentSession.modelId ||
+            (config.thinkingLevel !== undefined && config.thinkingLevel !== currentSession.thinkingLevel))) {
+          return configureSessionModel({ get, set, runtime, flushPendingSessionConfiguration }, sessionId, {
+            providerId: config.providerId, modelId: config.modelId, thinkingLevel: config.thinkingLevel,
+          });
+        }
+        // Policy controls carry the displayed model tuple; it is not a second model pick.
+        // A projected mode or an outstanding model save cannot be sent back as live policy.
+        const deferPermission = runtime.sessionConfigurationFlushes.has(sessionId) ||
+          runtime.pendingSessionConfigurations.has(sessionId) || currentSession?.mode !== config.mode;
+        let policy: SessionConfiguration = {
+          mode: config.mode,
+          ...(config.permissionMode !== undefined ? { permissionMode: config.permissionMode } : {}),
+          ...(config.fastMode !== undefined ? { fastMode: config.fastMode } : {}),
+        };
+        if (config.permissionMode !== undefined && currentSession && !deferPermission) {
           const result = await api.configureSession(sessionId, {
             mode: currentSession.mode,
             permissionMode: config.permissionMode,
@@ -937,27 +958,22 @@ export function createSessionSlice({
                 : state.pendingPermissions,
           }));
           const changesBeyondPermission =
-            (config.fastMode !== undefined && config.fastMode !== currentSession.fastMode) ||
-            config.mode !== currentSession.mode ||
-            (config.providerId !== undefined &&
-              config.providerId !== currentSession.providerId) ||
-            (config.modelId !== undefined && config.modelId !== currentSession.modelId) ||
-            (config.thinkingLevel !== undefined &&
-              config.thinkingLevel !== currentSession.thinkingLevel);
+            (policy.fastMode !== undefined && policy.fastMode !== currentSession.fastMode) ||
+            policy.mode !== currentSession.mode;
           if (!changesBeyondPermission) return;
-          config = { ...config, permissionMode: undefined };
+          policy = { ...policy, permissionMode: undefined };
         }
         runtime.pendingSessionConfigurations.set(
           sessionId,
           runtime.mergeSessionConfiguration(
             runtime.pendingSessionConfigurations.get(sessionId),
-            config,
+            policy,
           ),
         );
         set((state) => ({
           sessions: state.sessions.map((session) =>
             session.id === sessionId
-              ? applyOptimisticSessionConfiguration(session, config)
+              ? applyOptimisticSessionConfiguration(session, policy)
               : session,
           ),
         }));

@@ -1,20 +1,22 @@
 /** Admission belongs to a run, not to the reusable runtime's cancellation flag. */
 export class DelegationLifecycle {
-  private admission = { open: true };
+  private admission = new AbortController();
+
+  get signal(): AbortSignal { return this.admission.signal; }
   private retirement?: Promise<void>;
 
   get settlement(): Promise<void> | undefined { return this.retirement; }
 
   begin(): void {
     this.close();
-    this.admission = { open: true };
+    this.admission = new AbortController();
   }
 
-  close(): void { this.admission.open = false; }
+  close(): void { this.admission.abort(); }
 
   capture(signal?: AbortSignal): () => boolean {
     const admission = this.admission;
-    return () => admission.open && !signal?.aborted;
+    return () => !admission.signal.aborted && !signal?.aborted;
   }
 
   /** Signal first, then join the existing completion that includes cleanup. */

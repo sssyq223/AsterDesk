@@ -186,7 +186,25 @@ Each session stores:
 - `modelId`
 - `thinkingLevel` (`off|minimal|low|medium|high|xhigh|max|omit`)
 
-Changing model or thinking level mid-session affects subsequent turns only.
+Changing model or thinking level in a running local pi session saves the choice
+first, then queues it for the next **normal provider request** in the same turn.
+The current stream, started tools and retries (including outer recovery) keep
+their original binding. Compaction, prediction/cache warming and already-started
+subagents do not consume the selection. Multiple accepted picks coalesce at the
+boundary; no extra request is created if the turn finishes first.
+
+The narrow `session.configureModel` Host RPC changes only model preferences.
+It requires the exact running turn and, for approved execution, process-local
+admission of that execution to that turn. Pending/queued approval remains a
+fence. Mode, permission ceiling, fast mode and the durable turn binding stay
+unchanged. Desktop validates/resolves the target before saving, then reports
+versioned `queued`, `applied`, `failed` or `unknown` delivery for that turn.
+An applied event outranks its delayed queued acknowledgement. A failed save
+restores the last authoritative saved model without dropping staged policy,
+including when consecutive optimistic B/C saves both fail; failure after a
+successful save never undoes the saved choice. Terminal status clears delivery
+state, not the preference. Native/extension-agent sessions retain their existing
+configuration restrictions. Idle picks use the ordinary configuration route.
 The stored thinking preference survives restart; the effective request level
 is clamped against the selected model binding's enabled levels at execution
 time, except `omit`, which is preserved on a reasoning model and sends no

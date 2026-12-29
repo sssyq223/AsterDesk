@@ -93,7 +93,7 @@
   vertical-align: top;
   overflow: hidden;
   height: 1.3em;
-  line-height: 1.3em;
+  line-height: var(--leading-compact);
   width: 1ch;
   text-align: center;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18%, #000 82%, transparent 100%);
@@ -111,7 +111,7 @@
 .odo-strip > span {
   display: block;
   height: 1.3em;
-  line-height: 1.3em;
+  line-height: var(--leading-compact);
 }
 
 @media (prefers-reduced-motion: no-preference) {

@@ -852,6 +852,7 @@ fn preview_tool_result(value: Value, limit: usize) -> (Value, bool) {
                 "modelId",
                 "thinkingLevel",
                 "status",
+                "reportKind",
                 "startedAt",
                 "completedAt",
                 "turns",
@@ -9955,7 +9956,7 @@ mod tests {
             let summary = json!({"delegationId":"delegate-1", "agent":"explorer",
                 "status":"completed", "startedAt":1000, "completedAt":2000,
                 "modelId":"model", "thinkingLevel":"high", "turns":96, "toolCalls":108,
-                "report":report, "error":{"code":"TEST", "message":"Failure details"}});
+                "reportKind":"final", "report":report, "error":{"code":"TEST", "message":"Failure details"}});
             let details = match name {
                 "Task" => summary.clone(),
                 "TaskStop" => json!({"stopped":[summary], "status":"completed"}),
@@ -9992,6 +9993,7 @@ mod tests {
                 );
                 assert_eq!(item["delegationId"], "delegate-1");
                 assert_eq!(item["completedAt"], 2000);
+                assert_eq!(item["reportKind"], "final");
                 assert_eq!(item["error"]["code"], "TEST");
                 assert!(item.get("report").is_none());
                 assert!(serde_json::to_vec(preview).unwrap().len() < 4600);

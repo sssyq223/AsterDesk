@@ -4299,7 +4299,9 @@ describe("DesktopAgentRuntime session collaboration provenance", () => {
     const silent = assistantMessage({ content });
     const respond = async () => {
       // pi appends the reply to its transcript before notifying listeners.
-      agent.state.messages = [...agent.state.messages, silent];
+      agent.state.messages = [...agent.state.messages, silent,
+        { role: "system", content: "", sections: { project: "live" }, timestamp: 4 },
+      ];
       await handle({ type: "agent_start" });
       await handle({ type: "message_start", message: silent });
       await handle({ type: "message_end", message: silent });
@@ -5008,7 +5010,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     await runtime.dispose();
   });
 
-  it("removes the failed overflow assistant before compacting and retries once", async () => {
+  it.each(["plain", "updates", "newer input"])("preserves the overflow boundary with %s and retries once", async variant => {
     const runtime = createRuntime();
     const agent = (runtime as any).agent;
     const user = { role: "user", content: "hello", timestamp: 1 };
@@ -5018,8 +5020,13 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
       stopReason: "error",
       timestamp: 2,
     };
+    const update = { role: "system", content: "", sections: { project: "updated" }, timestamp: 3 };
+    const later = { ...user, content: "new input", timestamp: 4 };
+    const expected = variant === "newer input" ? [user, failed, later] : [user];
     agent.prompt = vi.fn(async () => {
       agent.state.messages = [user, failed];
+      if (variant === "newer input") agent.state.messages.push(later);
+      if (variant !== "plain") agent.state.messages.push(update);
       (runtime as any).pendingOverflow = true;
       (runtime as any).suppressOverflowRunEnd = true;
     });
@@ -5027,7 +5034,8 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     agent.continue = vi.fn(async () => undefined);
     (runtime as any).automaticCompactionNeeded = vi.fn(() => false);
     (runtime as any).runCompaction = vi.fn(async () => {
-      expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system")).toEqual([user]);
+      expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system")).toEqual(expected);
+      if (variant !== "plain") expect(agent.state.messages[0].sections).toEqual(update.sections);
       return true;
     });
 
@@ -5401,8 +5409,10 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
 
     agent.prompt = vi.fn(async () => {
       agent.state.messages = [
+        { role: "system", content: "base", sections: { project: "active" }, timestamp: 0 },
         { role: "user", content: "hello", timestamp: 1 },
         rateLimitedMessage,
+        { role: "system", content: "", sections: { project: "updated" }, timestamp: 3 },
       ];
       await handleAgentEvent({ type: "message_start", message: rateLimitedMessage });
       await handleAgentEvent({ type: "message_end", message: rateLimitedMessage });
@@ -5411,6 +5421,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     });
     agent.waitForIdle = vi.fn(async () => undefined);
     agent.continue = vi.fn(async () => {
+      expect(agent.state.messages[0].sections).toEqual({ project: "updated" });
       expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system")).toHaveLength(1);
       await handleAgentEvent({ type: "agent_start" });
       await handleAgentEvent({ type: "turn_start" });
@@ -5824,6 +5835,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     let promptDuringRerun: string | undefined;
     agent.prompt = vi.fn(async () => {
       agent.state.messages = [
+        { role: "system", content: "base", sections: { project: "original" }, timestamp: 0 },
         { role: "user", content: "which provider?", timestamp: 1 },
         silentMessage,
       ];
@@ -5859,6 +5871,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     expect(promptDuringRerun).toContain("<no_output_recovery>");
     // One-shot: the nudge does not ride along on later prompts.
     expect(agent.state.systemPrompt).not.toContain("<no_output_recovery>");
+    expect(agent.state.messages[0].sections).toEqual({ project: "original" });
     expect(events.some((event) => event.type === "error")).toBe(false);
     // One bubble, and the user never sees the empty turn it replaced.
     expect(events.filter((event) => event.type === "message_start")).toHaveLength(1);
@@ -9557,6 +9570,8 @@ describe("DesktopAgentRuntime subagents", () => {
       const content = delivered?.content;
       const text = typeof content === "string" ? content : content?.map((part) => part.text).join("\n");
       expect(text).toContain("— failed");
+      expect(text).toContain("reportKind=partial");
+      expect(text).toContain("SUBAGENT_OUTPUT_TRUNCATED");
       expect(text).toContain(message);
       expect(text?.split(message, 2)[1]).toContain(partial);
       const events = onEvent.mock.calls.map(([envelope]) => envelope);
@@ -9575,8 +9590,14 @@ describe("DesktopAgentRuntime subagents", () => {
         event.type === "message_end" && event.message.id === "limit-task",
       );
       expect(settlement).toMatchObject({ message: { toolResult: { details: {
-        status: "failed", turns: 1, error: { code: "SUBAGENT_OUTPUT_TRUNCATED", message },
+        status: "failed", reportKind: "partial", turns: 1, error: { code: "SUBAGENT_OUTPUT_TRUNCATED", message },
       } } } });
+      if (kind === "explicit") {
+        const wait = events.map(({ event }) => event).find(event => event.type === "tool_end" && event.toolCallId === "limit-wait");
+        expect(wait).toMatchObject({ result: { details: { delegations: [{
+          status: "failed", reportKind: "partial", error: { code: "SUBAGENT_OUTPUT_TRUNCATED" },
+        }] } } });
+      }
     } finally {
       releaseChild();
       try {
@@ -9765,6 +9786,27 @@ describe("DesktopAgentRuntime subagents", () => {
     }
   });
 
+  it("rejects a blank completion and retains its diagnostic on the Task snapshot and TaskWait", async () => {
+    const runtime = createRuntime({ subagents: [explorer] });
+    const { agent, delegations } = runtime as unknown as { agent: Agent; delegations: Map<string, DelegationRecord> };
+    subagentRuns.result = { agentName: "explorer", status: "completed", report: "  ", turns: 1, toolCalls: 0 };
+    try {
+      await taskTool(runtime).execute("blank-task", { agent: "explorer", task: "Find it." });
+      const record = [...delegations.values()][0];
+      await record.completion;
+      const expected = { status: "failed", reportKind: "diagnostic", error: { code: "SUBAGENT_NO_REPORT" } };
+      expect(record.result).toMatchObject(expected);
+      expect(record.taskMessage?.toolResult).toMatchObject({ details: expected });
+      const wait = agent.state.tools.find(tool => tool.name === "TaskWait")!;
+      const result = await wait.execute("blank-wait", { delegationIds: [record.delegationId] });
+      expect(result.details).toMatchObject({ delegations: [expected] });
+      expect(JSON.stringify(result.content)).toContain("reportKind=diagnostic");
+    } finally {
+      subagentRuns.result = undefined;
+      await runtime.dispose();
+    }
+  });
+
   it("converges through TaskWait with reports and statuses", async () => {
     const runtime = createRuntime({ subagents: [explorer] });
     subagentRuns.calls.length = 0;
@@ -9799,9 +9841,8 @@ describe("DesktopAgentRuntime subagents", () => {
     });
     expect(converged.content[0].text).toContain("explorer");
     expect(converged.content[0].text).toContain("failed");
-    expect(converged.content[0].text).toContain(
-      "The explorer subagent failed after 1 turn(s): no route.",
-    );
+    expect(converged.content[0].text).toContain("NETWORK_ERROR");
+    expect(JSON.stringify(converged)).not.toContain("no route");
     expect(converged.details).toMatchObject({
       status: "completed",
       delegations: [
@@ -10813,6 +10854,44 @@ describe("DesktopAgentRuntime subagents", () => {
 
       subagentRuns.deferred = false;
       await runtime.dispose();
+    });
+
+    it.each(["approve", "skip", "cancel"])("guards repeated failures on Task resume after restart: %s", async (action) => {
+      const history = [1, 2, 3].flatMap(index => {
+        const id = "task-" + index;
+        const row = restartedTaskRow(id, "del-" + index, {
+          status: "failed", reportKind: "diagnostic",
+          ...(index > 1 ? { resumedFrom: "del-" + (index - 1) } : {}),
+          error: { code: "PROVIDER_RATE_LIMITED", message: "private payload" },
+        });
+        if (index > 1) row.toolArgs = { agent: "explorer", task: "Check again", resume: "del-" + (index - 1) };
+        return [row, delegateRow("child-" + index, id)];
+      });
+      const onEvent = vi.fn();
+      const runtime = createRuntime({ subagents: [explorer], history, onEvent });
+      subagentRuns.calls.length = 0;
+      subagentRuns.result = undefined;
+      subagentRuns.deferred = false;
+      try {
+        const args = { agent: "explorer", task: "Check again", resume: "del-1" };
+        const first = startTask(runtime, "retry", args);
+        const questions = () => onEvent.mock.calls.map(([e]) => e.event).filter(e => e.type === "asktool_request");
+        expect(questions()).toHaveLength(1);
+        const { request } = questions()[0];
+        expect(request.questions[0].question).toContain("del-3");
+        expect(JSON.stringify(request)).not.toContain("private payload");
+        const duplicate = await startTask(runtime, "duplicate", { ...args, resume: "del-3" });
+        expect(duplicate.details.delegationId).toBeUndefined();
+        expect(questions()).toHaveLength(1);
+        expect(subagentRuns.calls).toHaveLength(0);
+        if (action === "cancel") await runtime.abort();
+        else runtime.resolveAskTool({ sessionId: "session-1", requestId: request.requestId,
+          answers: action === "approve" ? [["Retry just this once"]] : [null] });
+        const result = await first;
+        if (action === "approve") expect(result.details.resumedFrom).toBe("del-1");
+        else expect(result.details.delegationId).toBeUndefined();
+        expect(subagentRuns.calls).toHaveLength(action === "approve" ? 1 : 0);
+      } finally { await runtime.dispose(); }
     });
 
     it("resumes a chain a restart rebuilt from a stopped Task row", async () => {
@@ -12984,7 +13063,58 @@ describe("Bash steering wait integration", () => {
 });
 
 
+it("manually resumes through trailing Pi instructions without replaying the failed reply", async () => {
+  const runtime = createRuntime();
+  const { agent } = runtime as unknown as { agent: Agent };
+  const requests: string[][] = [];
+  agent.state.messages = [
+    { role: "user", content: "continue here", timestamp: 1 },
+    assistantMessage({ content: [], stopReason: "error" }) as AssistantMessage,
+    { role: "system", content: "", sections: { project: "live" }, timestamp: 3 },
+  ];
+  agent.streamFunction = (_model, context) => {
+    requests.push(context.messages.filter(message => message.role !== "system").map(message => message.role));
+    const stream = createAssistantMessageEventStream();
+    const message = assistantMessage({ content: [{ type: "text", text: "Recovered." }] }) as AssistantMessage;
+    queueMicrotask(() => stream.push({ type: "done", reason: "stop", message }));
+    return stream;
+  };
+  try {
+    await runtime.continueFailedTurn("manual-retry");
+    expect(requests).toEqual([["user"]]);
+    expect(agent.state.systemPrompt).toContain("live");
+  } finally {
+    await runtime.dispose();
+  }
+});
+
 describe("steering consumption through the real agent loop", () => {
+  it("retains accepted input without continuing when Pi has cleared its queue", async () => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ onEvent });
+    const { agent } = runtime as unknown as { agent: Agent };
+    const resume = vi.spyOn(agent, "continue");
+    agent.streamFunction = () => {
+      const stream = createAssistantMessageEventStream();
+      runtime.steer({ text: "keep this" }, "queue-turn", {
+        id: "extra", role: "user", content: "keep this", status: "complete",
+        createdAt: new Date().toISOString(),
+      });
+      agent.clearSteeringQueue();
+      const message = assistantMessage({ content: [{ type: "text", text: "Done." }] }) as AssistantMessage;
+      queueMicrotask(() => stream.push({ type: "done", reason: "stop", message }));
+      return stream;
+    };
+    try {
+      await runtime.prompt("initial", "first", "queue-turn");
+      expect(resume).not.toHaveBeenCalled();
+      expect(agent.state.messages.filter(m => m.role === "user" && m.content === "keep this")).toHaveLength(1);
+      expect(onEvent.mock.calls.filter(([envelope]) => envelope.event.type === "agent_end")).toHaveLength(1);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it("consumes two user messages while the original Bash RPC is still pending", async () => {
     let finish!: (value: unknown) => void;
     let entered!: () => void;

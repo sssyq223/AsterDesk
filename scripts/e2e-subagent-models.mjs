@@ -191,6 +191,8 @@ async function run(id, args, expectedModel, keys = ["fixture/allowed"], sessionI
     const failures = options.expectedAttempts.filter((name) => name.startsWith("unavailable-"));
     assert.equal(settled?.modelId, expectedModel, "settlement keeps the effective model");
     assert.equal(settled?.status, expectedStatus, "the child must settle, not remain running or report false success");
+    assert.equal(settled.reportKind, expectedStatus === "completed" ? "final" : "diagnostic",
+      "fallback diagnostics alone must never count as assistant output");
     assert.deepEqual((settled.modelFailures ?? []).map((failure) => ({ model: failure.model, code: failure.code })),
       failures.map((name) => ({ model: `fixture/${name}`, code: "MODEL_NOT_CONFIGURED" })),
       "settlement preserves every failed model in order");
