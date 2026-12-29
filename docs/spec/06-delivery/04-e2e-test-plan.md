@@ -18416,6 +18416,11 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   one handle from the idle session runtime. Verify only that child spins,
   the other card and dock show aborted, and a late failure replaces that
   provisional outcome. A failed status read must leave both unresolved.
+- Restart with a running Task receipt and a completed sibling. TaskList
+  and explicit TaskWait show aborted and completed respectively. Verify an
+  implicit wait sees no running work. Resume the interrupted task and wait
+  on both ids in any mode. Only the new handle is live, and no historical
+  report is auto-delivered or exposes private context.
 - Cover Task terminal snapshots and TaskWait/TaskList/TaskStop rosters, including
   running, failed and stopped outcomes. Preserve identity, timings and bounded
   failure metadata without guessing completion from assistant prose.
