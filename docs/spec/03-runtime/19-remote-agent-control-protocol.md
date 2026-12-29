@@ -1382,6 +1382,28 @@ inspect or synthesize RACP messages. The full Host link is
 specified here so the contract does not drift; the SSH-tunnel topology does
 not use it.
 
+The LAN and public Relay pages use the same `@asterdesk/remote-web` mobile
+client; Relay changes the authenticated transport, not the UI or RACP surface.
+The Worker embeds the root package version at build time and serves mobile
+HTML with `Cache-Control: no-store`. Its deployment is independent of desktop
+updates, so a mobile client release must also rebuild and redeploy the Worker.
+
+An unclaimed invitation expires after ten minutes and can be claimed only once.
+Claiming creates a separate device authorization, thirty days by default or the
+explicit host-provided deadline. Existing device cookies and local E2EE keys
+allow reopening the page without claiming the invitation again. Legacy paired
+records without a device deadline expire thirty days after `pairedAt`, falling
+back to `createdAt`. Status, socket admission, disconnect handling, and cleanup
+alarms use that device deadline after pairing; reconnecting never extends it.
+Revocation or device expiration requires a new pairing.
+
+An idle host WebSocket is not a RACP client. The desktop starts a fresh logical
+RACP connection only when the first authenticated encrypted frame arrives.
+Guest departure releases that connection without closing the host route;
+reopening the phone initializes a new connection. Temporary host absence keeps
+the saved device identity and uses the mobile client's existing bounded retry
+path. Stale socket callbacks must not mutate the replacement connection.
+
 The Host link is the outbound connection from an Agent Host to a Gateway. It
 is not a third client binding: it multiplexes logical client connections onto
 one authenticated WebSocket so that every RACP rule above applies per logical
