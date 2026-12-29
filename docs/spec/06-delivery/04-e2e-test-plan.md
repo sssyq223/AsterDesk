@@ -610,7 +610,7 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   already dispatched mutation remains dispatched after failure: no rollback
   and no automatic retry; the result directs inspection before continuation.
 - **Specs linked**: [Tools and permissions, BrowserREPL](../03-runtime/03-tools-and-permissions.md#23-persistent-browser-only-javascript-browserrepl),
-  [runtime README](../../../packages/agent-runtime/README.md#browserrepl),
+  [runtime README](https://github.com/sssyq223/AsterDesk/blob/main/packages/agent-runtime/README.md#browserrepl),
   [bounded browser ADR](../../adr/browser-bounded-automation.md).
 - **Acceptance**: C (dependent user path), E (existing permissions), Security
   (session/capability isolation), Quality (retention, bounds and cleanup).

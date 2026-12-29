@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import ts from "typescript";
+import { THINKING_LEVELS } from "@asterdesk/shared";
 
 function load(relative, imports) {
   const { outputText } = ts.transpileModule(readFileSync(new URL(relative, import.meta.url), "utf8"), {
@@ -17,6 +18,7 @@ function load(relative, imports) {
 }
 const { createSessionCollaborationService } = load("../electron/main/services/session-collaboration.ts", {
   "node:crypto": { randomUUID },
+  "@asterdesk/shared": { THINKING_LEVELS },
   "../agent-host-bridge": { DESKTOP_PRINCIPAL: { kind: "desktop" } },
   "../plugin-agent-complete": { listReadyPluginModels: async () => [], parsePluginModelKey: () => undefined },
 });
