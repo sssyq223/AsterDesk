@@ -2,7 +2,7 @@ import { VoiceMessageBubble } from "./VoiceMessageBubble";
 import { formatChatTimestamp } from "../../../lib/chat-timestamps";
 import { AssistantWorkLinks } from "../../../components/AssistantWorkLinks";
 import { AssistantWaitingBubble } from "./AssistantWaitingBubble";
-import { DecisionHistory } from "../../../components/DecisionHistory";
+import { DecisionQuoteEntry } from "../../../components/DecisionQuoteEntry";
 import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
 import { assistantVisibleParts } from "./assistant-visible-parts";
 import { shouldShowAssistantWaitingBubble } from "./assistant-bubbles";
@@ -703,7 +703,7 @@ export const AssistantTurn = memo(function AssistantTurn({
                   ) : part.kind === "decision" ? (
                     <Fragment key={`decision:${decisionSessionId ?? "hidden"}:${part.message.id}`}>
                       <AssistantTimeMarker messageId={part.message.id} />
-                      <DecisionHistory sessionId={decisionSessionId} source={part.message} />
+                      <DecisionQuoteEntry sessionId={decisionSessionId} source={part.message} />
                     </Fragment>
                   ) : part.kind === "voice" ? (
                     <Fragment key={`voice:${part.message.id}`}><AssistantTimeMarker messageId={part.message.id} /><VoiceMessageBubble messageId={part.message.id} sessionId={decisionSessionId} voice={part.voice} /></Fragment>

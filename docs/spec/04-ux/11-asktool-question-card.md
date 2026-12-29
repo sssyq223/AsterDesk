@@ -84,3 +84,20 @@ padding. The question header, question text, custom-reply field, and
 Skip / Next / Submit actions remain visible while the user scrolls through the
 options. This behavior also applies on narrow screens; the card does not rely
 on page-level scrolling.
+
+### Terminal question record
+
+Once the asktool result is terminal, the same transcript row renders a
+read-only user-side quote bubble per question in place of the receipt. Each
+bubble shows the original question line over the recorded selection, aligned
+to the user bubble's start edge and sharing its background and text colours
+(`--appearance-user-bg` / `--appearance-user-fg`). The question line uses
+`--ds-text-muted` — the same ink as tool/process rows — with no rule, label,
+or pill. A multi-question request renders one bubble per question.
+
+Selecting a bubble opens a top-layer read-only dialog containing the full
+question, every option, and the recorded selection, including custom answers
+and the chosen option's description, facts, and source link. Skipped and
+interrupted questions show their status label instead of an answer. Truncated
+or legacy rows without a complete persisted record keep the existing decision
+receipt, so one tool row never renders both.

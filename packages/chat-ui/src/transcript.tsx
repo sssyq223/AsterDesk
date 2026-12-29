@@ -2,6 +2,7 @@ export { ProviderReconnectView } from "./provider-reconnect.js";
 import { Activity, memo, useEffect, useState, type ReactNode, type Ref, type ComponentPropsWithRef } from "react";
 export { SharedChatView } from "./shared-chat-view.js";
 export { QuestionCard, DecisionReceipt, type DecisionReceiptProps } from "./question-card.js";
+export { DecisionQuote, type DecisionQuoteProps, type DecisionQuoteStatus } from "./decision-quote.js";
 export { Button } from "./button.js";
 export { ToolActionIcon } from "./tool-action-icon.js";
 export { QueuedPromptList, QueuedPromptRow, QueuedPromptActionIcon } from "./queued-prompts.js";
