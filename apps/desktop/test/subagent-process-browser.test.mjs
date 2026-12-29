@@ -281,6 +281,19 @@ window.resultPromise=(async()=>{
  const liveMessage=childMessage('live-child','first','Checking first child');
  await emit({type:'message_start',message:liveMessage},'first');
  await editStep('first','first-edit');
+ const showMark=async mark=>{
+  const message=receipt('first');
+  await emit({type:'message_end',message:{...message,toolResult:{details:{
+   ...message.toolResult.details,delegateCompactions:[mark],
+  }}}});
+ };
+ const anchor={id:'child-mark',throughMessageId:'first:tool:first-edit',summaryTokens:0,summarized:false};
+ await showMark({...anchor,generation:0,phase:'running',attempt:1});
+ check(panelText().includes(i18n.t('chat.compactionRowRunning')),'open child panel shows live compaction');
+ await showMark({...anchor,generation:2,summarized:true,summaryTokens:14});
+ check(panelText().includes(i18n.t('chat.compactionRow',{times:2}))&&!panelText().includes(i18n.t('chat.compactionRowRunning')),
+  'completion replaces the live child mark without reopening');
+ check(document.querySelectorAll('[data-compaction-id="child-mark"]').length===1,'child mark stays out of parent transcript');
  const childHeader=()=>document.querySelector('[data-testid="subagent-panel"] .turn-process-body .tool-activity-header');
  const childSummary=childHeader().innerText;
  const writes=useAppStore.getState().getWriteProgress();

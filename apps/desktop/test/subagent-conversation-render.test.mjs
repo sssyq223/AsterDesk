@@ -47,6 +47,15 @@ test("delegate conversation renders ordinary bubbles, Markdown, folded tools and
           createElement(SubagentTranscript, { run, isActive }))));
     };
     initial.settings = { ...settings, showThinking: false };
+    const withDetails = details => ({ ...run, tasks: [{ ...brief, toolResult: { details } }] });
+    const mark = { id: "compact-child", throughMessageId: "call:tool:read", generation: 1, summarized: true, summaryTokens: 9 };
+    const compacting = render(withDetails({ delegateCompactions: [{ ...mark, phase: "running", attempt: 1 }] }), true);
+    assert.ok(compacting.includes(i18n.t("chat.compactionRowRunning")));
+    const saved = render(withDetails({ delegateContext: { version: 1, checkpoint: {
+      id: mark.id, throughMessageId: mark.throughMessageId, summary: "child summary", details: { generation: 1 },
+    } } }), false, true);
+    assert.equal(saved.match(/data-compaction-id="compact-child"/g)?.length, 1);
+    assert.ok(saved.includes(i18n.t("chat.compactionRow", { times: 1 })));
     const cardMessage = { ...brief, toolName: "Task", toolStatus: "success",
       toolResult: { details: { delegationId: "delegate", status: "completed" } } };
     const renderCard = (run, isActive = false) => renderToStaticMarkup(createElement(I18nextProvider, { i18n },

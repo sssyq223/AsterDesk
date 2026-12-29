@@ -1,4 +1,4 @@
-import { currentDisplayedTranscript, isPreservedPageAdvance, preserveHydratedPageBodies, preserveTranscriptPageBridge, transcriptWasRewritten } from "../../lib/transcript-reading";
+import { boundTranscriptToConversationPage, currentDisplayedTranscript, isPreservedPageAdvance, preserveHydratedPageBodies, preserveTranscriptPageBridge, transcriptWasRewritten } from "../../lib/transcript-reading";
 import { mergePagedSessionMessages } from "../../lib/session-transcript";
 import type {
   AgentEventEnvelope,
@@ -255,15 +255,20 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
         const state = get();
         const current = state.activeSessionId === id ? state.messages
           : sessionTranscriptCache.get(id) ?? state.retainedTranscripts[id] ?? [];
-        const changed = source.length !== current.length || source.some((row, index) => row !== current[index]);
+        // An evicted pane can still have cached rows. Its initial reveal may
+        // drop older conversations, but cannot add or replace any row.
+        const baseline = options?.conversationLimit && current.length < source.length &&
+            atStart.activeSessionId !== id && !atStart.retainedSessionIds?.includes(id)
+          ? boundTranscriptToConversationPage(source)
+          : source;
+        const changed = baseline.length !== current.length || baseline.some((row, index) => row !== current[index]);
         // A warm reader can edit/delete/submit while this read is in flight.
         // Never let that older response undo a newer canonical publication.
         // Live append-only changes still merge below; idle durable authority is
         // unchanged when the local projection has not moved since dispatch.
         if (options?.conversationLimit && changed &&
-            (source.length === 0 || atStart.activeSessionId === id || atStart.retainedSessionIds?.includes(id)) &&
             ((!state.runningSessions[id] && !state.agentStatuses[id]?.isRunning) ||
-              transcriptWasRewritten(source, current))) return { session: null, superseded: true };
+              transcriptWasRewritten(baseline, current))) return { session: null, superseded: true };
         let session = detail.session;
         // Normalize before both the eager cache write and the returned selection
         // detail. Normalizing only the cache lets selectSession overwrite it again.
