@@ -3,7 +3,8 @@ import { convertToLlm } from "./pi-runtime-messages.js";
 import { type Agent, type AgentContext, type AgentMessage, type PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
 import { type MessageEntry } from "./pi-runtime-types.js";
 import type { Api, Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
-import { checkpointGeneration, type ContextCompactionRecord } from "@asterdesk/shared";
+import { randomUUID } from "node:crypto";
+import { contextCompactionMark, type ContextCompactionMark, checkpointGeneration, type ContextCompactionRecord } from "@asterdesk/shared";
 import { cloneSnapshot } from "./clone-snapshot.js";
 import { isRecord } from "./agent-messages.js";
 import { captureCompactionRequest, type CompactionRequestSnapshot } from "./compaction-cache.js";
@@ -26,6 +27,8 @@ export class SubagentContext {
   readonly controller: ContextCompactionController;
   private request?: CompactionRequestSnapshot;
   private lineage?: { source: Context["messages"]; sent: Context["messages"] };
+  private marks: ContextCompactionMark[] = [];
+  private pending?: ContextCompactionMark;
   private revision = 0;
   private closed = false;
   private readonly workers = new Set<Promise<unknown>>();
@@ -43,6 +46,7 @@ export class SubagentContext {
     binding(): CompactionBinding;
     signal: AbortSignal;
     persist?: (checkpoint: ContextCompactionRecord, signal: AbortSignal) => Promise<void>;
+    progress?: (marks: ContextCompactionMark[]) => void;
     installed?: () => void;
     preserveToolResultText?: (message: AgentMessage, text: string) => boolean;
   }) {
@@ -60,13 +64,15 @@ export class SubagentContext {
       entries: () => restoredContextEntries(this.entries, this.checkpoint),
       request: () => this.request,
       build: (signal, mode, snapshot) => this.build(signal, mode, snapshot),
-      started: () => {},
-      foregroundStarted: () => {},
-      cancelled: () => {},
+      started: () => this.startProgress(),
+      foregroundStarted: () => this.startProgress(),
+      cancelled: () => this.finishProgress("interrupted"),
       failure: (_reason, _tokens, message) => {
+        this.finishProgress("failed");
         if (this.active()) console.warn("[agent-runtime] Child context compaction:", options.owner, message);
       },
       recover: async (_entries, _budget, _reason, _retry, _preparation, message) => {
+        this.finishProgress("failed");
         if (this.active()) console.warn("[agent-runtime] Child checkpoint unchanged:", options.owner, message);
         return false;
       },
@@ -75,6 +81,29 @@ export class SubagentContext {
       rebuild: (messages) => this.rebuild(messages),
       compact: (reason, retry, mode) => this.controller.runCompaction(reason, retry, mode),
     });
+  }
+
+  private startProgress(): void {
+    if (!this.active()) return;
+    this.pending = {
+      id: this.pending?.id ?? randomUUID(),
+      throughMessageId: this.pending?.throughMessageId ?? this.entries.at(-1)?.id ?? delegateEntryId(this.options.owner, "input"),
+      phase: "running", attempt: (this.pending?.attempt ?? 0) + 1,
+      generation: 0, summarized: false, summaryTokens: 0,
+    };
+    this.options.progress?.([...this.marks, this.pending]);
+  }
+
+  private finishProgress(result: "failed" | "interrupted" | ContextCompactionRecord): void {
+    if (!this.pending && typeof result === "string") return;
+    const mark = typeof result === "string"
+      ? { ...this.pending!, phase: result }
+      : contextCompactionMark(result);
+    this.pending = undefined;
+    // Keep only lightweight anchors. The checkpoint already owns the latest summary.
+    const { summary: _summary, ...anchor } = mark;
+    this.marks = [...this.marks.slice(-127), anchor];
+    this.options.progress?.(this.marks);
   }
 
   private active(): boolean { return !this.closed && !this.signal.aborted; }
@@ -167,7 +196,10 @@ export class SubagentContext {
     const epoch = this.controller.epoch;
     if (checkpointGeneration(checkpoint.details) !== generation + 1) return "failed";
     checkpoint = retainCompactionImages({ ...checkpoint, details: {
-      ...(isRecord(checkpoint.details) ? checkpoint.details : {}), usageInvalidThroughMessageId: this.entries.at(-1)?.id,
+      ...(isRecord(checkpoint.details) ? checkpoint.details : {}),
+      ...(this.pending ? { presentation: { id: this.pending.id, throughMessageId: this.pending.throughMessageId } } : {}),
+      previousDelegateMarks: this.marks.slice(-127),
+      usageInvalidThroughMessageId: this.entries.at(-1)?.id,
     } }, this.entries, checkpoint.throughMessageId, this.checkpoint, delegateEntryId(this.options.owner, "input"));
     const budget = contextBudget(this.options.binding().model, this.context(checkpoint).messages);
     if (mustFit && budget.tokens >= budget.hardLimit) return "oversized";
@@ -194,10 +226,12 @@ export class SubagentContext {
     this.controller.contextReminderClaimed = false;
     this.controller.contextFallbackReminderClaimed = false;
     replaceHistory(this.options.agent.state, this.context().messages);
+    this.finishProgress(checkpoint);
     this.options.installed?.();
     return "persisted";
   }
   invalidate(): void {
+    this.finishProgress("interrupted");
     this.revision++;
     this.controller.invalidate();
     this.request = undefined;

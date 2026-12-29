@@ -121,6 +121,7 @@ import type {
   ContextCompactionFallback,
   CommandShellOption,
   ContextCompactionReason,
+  ContextCompactionMark,
   ContextCompactionRecord,
   ContextCompactionProgress,
   ContextCompactionSettings,
@@ -605,6 +606,7 @@ export type DelegationRecord = {
   delegationId: string;
   /** Task identity retained at launch, refined with tool-end timing and usage. */
   taskMessage?: UiMessage;
+  compactionMarks?: ContextCompactionMark[];
   taskReceiptReady?: Promise<void>;
   resolveTaskReceipt?: () => void;
   send?: (message: string) => boolean;
@@ -5221,6 +5223,11 @@ export class DesktopAgentRuntime {
           task,
           compactionPolicy: Object.freeze({ enabled: this.compactionEnabled, strategy: this.compactionStrategy }),
           persistCheckpoint: (checkpoint, signal) => this.persistDelegateCheckpoint(record, chain, checkpoint, signal),
+          onCompactionProgress: (marks) => {
+            if (grant || this.delegations.get(record.delegationId) !== record || record.status !== "running") return;
+            record.compactionMarks = marks;
+            this.publishDelegationSettlement(record, true);
+          },
           onCheckpointInstalled: () => this.instructionReview.forgetVisible(chain.delegateSessionId),
           preserveToolResultText: (message, text) => message.role === "toolResult" && this.instructionReview.preservesToolResultText(message, text, chain.delegateSessionId),
           provider,
@@ -5395,15 +5402,29 @@ export class DesktopAgentRuntime {
     this.pruneFinishedDelegations();
   }
 
-  private publishDelegationSettlement(record: DelegationRecord): void {
+  private publishDelegationSettlement(record: DelegationRecord, progress = false): void {
     if (!record.taskMessage) return;
     // A fast child can finish before the launch call's tool_end. Publish
     // after that event, so its initial running receipt cannot win the race.
     if (this.activeToolCalls.has(record.taskMessage.id)) return;
     const original = record.taskMessage.toolResult;
     const details = isRecord(original) && isRecord(original.details) ? original.details : undefined;
-    if (record.status === "running" && details?.modelId === record.modelId && details?.thinkingLevel === record.thinkingLevel) return;
-    record.taskMessage = settledDelegationMessage(record.taskMessage, delegationSummary(record));
+    const unchanged = record.status === "running" && details?.modelId === record.modelId &&
+      details?.thinkingLevel === record.thinkingLevel;
+    if (unchanged && !record.compactionMarks) return;
+    if ((progress || unchanged) && isRecord(original) && details) {
+      // Publish a display snapshot without replaying the private checkpoint or
+      // modifying the canonical receipt used for persistence and model replay.
+      const { delegateContext: _context, ...visible } = details;
+      this.emit({ type: "message_end", message: { ...record.taskMessage,
+        toolResult: { ...original, details: { ...visible, delegateCompactions: record.compactionMarks } },
+      } }, record.taskTurnId);
+      return;
+    }
+    record.taskMessage = settledDelegationMessage(record.taskMessage, {
+      ...delegationSummary(record),
+      ...(record.compactionMarks ? { delegateCompactions: record.compactionMarks } : {}),
+    });
     this.retainTaskSnapshot(record.taskMessage);
     this.emit(
       {

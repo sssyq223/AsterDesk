@@ -61,7 +61,7 @@ export function newerDelegateContext(left: DelegateContext | undefined, right: D
 
 /** Strip only the private metadata; public details and visible strings survive. */
 export function publicDelegateResult(value: unknown): unknown {
-  if (!isRecord(value) || !isRecord(value.details) || !("delegateContext" in value.details)) return value;
-  const { delegateContext: _private, ...details } = value.details;
+  if (!isRecord(value) || !isRecord(value.details) || !("delegateContext" in value.details || "delegateCompactions" in value.details)) return value;
+  const { delegateContext: _private, delegateCompactions: _marks, ...details } = value.details;
   return { ...value, details };
 }

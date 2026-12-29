@@ -1,5 +1,6 @@
-import type { UiMessage } from "@asterdesk/shared";
-import { buildTranscriptEntries, type AssistantActivityItem, type AssistantTurnEntry, type SubagentRun } from "./assistant-turns";
+import { anchorDelegateMarks, delegateMarks } from "./subagent-compaction";
+import type { ContextCompactionMark, UiMessage } from "@asterdesk/shared";
+import { buildTranscriptEntries, type AssistantActivityItem, type AssistantTurnEntry, type SubagentRun, type TranscriptEntry } from "./assistant-turns";
 import { projectThinkingVisibility, projectTurnProcess, turnProcessStepCount } from "./turn-process";
 import { delegationIdForMessage } from "./subagent-panel";
 import { isDelegationActivityItem, type DelegationActivityItem } from "./subagent-topology";
@@ -22,7 +23,7 @@ export function findSubagentConversation(messages: UiMessage[], delegationId: st
 
 /** Project each resumed brief and its replies in order without changing durable
  * attribution. A reasoning + answer snapshot appears twice in run.items. */
-export function subagentTranscriptEntries(run: SubagentRun) {
+export function subagentTranscriptEntries(run: SubagentRun, loaded?: ReadonlyMap<UiMessage, ContextCompactionMark[]>) {
   const unique = new Map(run.items.map(({ message }) => [message.id, message]));
   const byCall = new Map<string, UiMessage[]>();
   for (const message of unique.values()) {
@@ -31,23 +32,27 @@ export function subagentTranscriptEntries(run: SubagentRun) {
     messages.push(message);
     byCall.set(call, messages);
   }
-  const ordered: UiMessage[] = [];
+  const entries: TranscriptEntry[] = [];
+  const append = (messages: UiMessage[], marks: ContextCompactionMark[] = []) => {
+    const projected = messages.map(({ parentToolCallId: _parent, ...message }) => message);
+    entries.push(...buildTranscriptEntries(projected, marks).entries);
+  };
   for (const task of run.tasks ?? []) {
+    const ordered: UiMessage[] = [];
     const args = task.toolArgs as { task?: unknown } | undefined;
     if (typeof args?.task === "string" && args.task.trim()) {
       ordered.push({ id: `delegate-task-${task.id}`, role: "user", content: args.task,
         createdAt: task.createdAt, status: "complete" });
     }
     const call = task.toolCallId || task.id;
-    ordered.push(...(byCall.get(call) ?? []));
+    const rows = byCall.get(call) ?? [];
+    // A completed tail mark must not move into the next resume's process.
+    append(ordered.concat(rows), anchorDelegateMarks(task, rows, loaded?.get(task) ?? delegateMarks(task)));
     byCall.delete(call);
   }
   // Older or partially loaded history may not carry every launch receipt.
-  for (const messages of byCall.values()) ordered.push(...messages);
-  return buildTranscriptEntries(ordered.map((message) => {
-    const { parentToolCallId: _parent, ...projected } = message;
-    return projected;
-  })).entries;
+  if (byCall.size) append([...byCall.values()].flat());
+  return entries;
 }
 
 /** The card and detail count the same process; the final report is an answer. */
@@ -62,8 +67,9 @@ export function projectSubagentTurn(entry: AssistantTurnEntry, isActive: boolean
 /** Sum every launch/resume turn from the actual transcript, never row receipts. */
 export function subagentProcessStepCount(run: SubagentRun, isActive: boolean, showThinking: boolean): number {
   const entries = subagentTranscriptEntries(run);
+  const lastEntry = entries.findLast(entry => entry.kind !== "compaction");
   return entries.reduce((total, entry) => entry.kind === "assistant-turn"
-    ? total + projectSubagentTurn(entry, isActive && entry === entries.at(-1), showThinking).stepCount
+    ? total + projectSubagentTurn(entry, isActive && entry === lastEntry, showThinking).stepCount
     : total, 0);
 }
 

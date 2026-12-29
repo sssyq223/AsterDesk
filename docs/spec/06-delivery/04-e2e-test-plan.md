@@ -589,6 +589,11 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   estimation; child budgets use its own model window. Retained tail/tool pairs,
   raw history and actual usage calibration survive, without summary metadata
   entering parent replay, TaskWait/TaskList or visible messages.
+- Open the Task card during compaction. Check that one running row changes
+  to the completed generation in place, without a parent row, warning or extra
+  step. Expand the settled process after reopening and verify the saved mark
+  stays with its original brief across resume. Check interrupted and failed
+  attempts do not remain running.
 - Hold background summary generation at a hard boundary and Stop. Repeat while
   checkpoint persistence is pending and while disabling or changing models.
   Stop must release waits; late work must not activate or make another request.
