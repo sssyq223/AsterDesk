@@ -152,6 +152,8 @@ export type SubagentRunOptions = {
   /** Host-backed tools, built by the session runtime so a delegate's calls
    * take the exact same path as the parent's. */
   tools: AgentTool[];
+  /** Publish progress without forwarding child lifecycle events to the parent stream. */
+  onTurnStart?: (turns: number) => void;
   onEvent: (envelope: AgentEventEnvelope) => void;
   /**
    * Result of the parent's own `afterToolCall` bookkeeping for one call, so a
@@ -593,6 +595,7 @@ export class SubagentRun {
     switch (event.type) {
       case "turn_start":
         this.turns += 1;
+        this.opts.onTurnStart?.(this.turns);
         break;
       case "message_start": {
         if (event.message.role !== "assistant") break;
