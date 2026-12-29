@@ -17,6 +17,7 @@ import {
   type DelegationChain,
   type ResumableChain,
 } from "./delegation-history.js";
+import { nextFailureStreak } from "./delegation-retry.js";
 
 export type ChainLookupError =
   | { kind: "unknown" }
@@ -161,12 +162,13 @@ export class DelegationChainRegistry {
     });
   }
 
-  settle(delegateSessionId: string, status: string): void {
+  settle(delegateSessionId: string, status: string, diagnosticCode?: string): void {
     const chain = this.chains.get(delegateSessionId);
     if (!chain) return;
     this.chains.set(delegateSessionId, {
       ...chain,
       latestStatus: status,
+      failureStreak: nextFailureStreak(chain.failureStreak, status, diagnosticCode),
       lastActivityAt: Date.now(),
     });
     this.evictOverflow();

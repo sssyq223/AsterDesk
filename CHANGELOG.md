@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Ask before retrying a subagent chain after three consecutive identical diagnostic
+  failures. Approval is one-shot; skipped, cancelled or expired questions never
+  launch a retry. Background report delivery remains uncapped.
+
 - Everyday browsing now favors the built-in browser, including hover, keyboard
   shortcuts and link downloads. Agents can track and cancel a download while
   you choose where to save it. Playwright guidance focuses on automated tests

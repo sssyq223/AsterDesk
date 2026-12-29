@@ -45,6 +45,7 @@ import { randomUUID } from "node:crypto";
 import { cloneSnapshot } from "./clone-snapshot.js";
 import { PendingCommands } from "./pending-commands.js";
 import { DelegationLifecycle } from "./delegation-lifecycle.js";
+import { DelegationRetryGate, diagnosticCode } from "./delegation-retry.js";
 import { actualContextTokens, checkpointDisplayUsage, type ContextUsageDisplay } from "./compaction-usage.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -1810,6 +1811,7 @@ export class DesktopAgentRuntime {
   /** Set by `abort` / `dispose` so a finishing delegate cannot restart the parent. */
   private runCancelled = false;
   private readonly delegationLifecycle = new DelegationLifecycle();
+  private readonly delegationRetry = new DelegationRetryGate();
   /**
    * Permission scope of the delegate currently executing one tool call,
    * keyed by actor and tool call id (ADR 0089). The host reads it on `tools.execute` and
@@ -2479,6 +2481,7 @@ export class DesktopAgentRuntime {
     this.prediction.invalidate();
     this.assistantHistory?.clear();
     this.revokeExpertTools();
+    this.delegationRetry.invalidate();
     this.mode = mode;
     if (mode !== "agent") void this.browserRepl.cancel().catch((error: unknown) => console.error("Browser REPL cleanup failed", error));
     this.activeDeferredToolNames.clear();
@@ -4972,6 +4975,8 @@ export class DesktopAgentRuntime {
       ...taskToolSpec(available, this.expertDelegates, this.mode === "plan", this.availableSubagentModelKeys().length > 0),
       execute: async (toolCallId, params, signal) => {
         const admitted = this.delegationLifecycle.capture(signal);
+        const admissionMode = this.mode;
+        const retryValidity = this.delegationRetry.signal;
         const cancelled = () => this.subagentToolError(toolCallId, "Delegation cancelled: this execution turn no longer admits tasks.");
         if (!admitted()) return cancelled();
         // Defense in depth: stale/direct calls, including resume, cannot spawn.
@@ -5001,7 +5006,8 @@ export class DesktopAgentRuntime {
             ? params.resume.trim()
             : "";
         const grant = this.expertDelegates.grant(definition);
-        const authorized = grant ? () => admitted() && grant.allowed() : admitted;
+        const authorized = () => admitted() && !retryValidity.aborted && !this.disposed && this.mode === admissionMode &&
+          this.allowSubagents && (!grant || grant.allowed());
         if (!authorized()) return cancelled();
         if (grant && resume) return this.subagentToolError(toolCallId, "Expert subagents require a fresh Task; omit resume.");
         // Expert preferences use Task.model opt-in, never another definition's private pin.
@@ -5095,6 +5101,19 @@ export class DesktopAgentRuntime {
           return this.subagentToolError(toolCallId, resumeLookup.message);
         }
         const resumedChain = resumeLookup?.ok ? resumeLookup.chain : undefined;
+        if (resumedChain?.failureStreak && resumedChain.failureStreak.count >= 3) {
+          if (!this.activeTools().some((tool) => tool.name === ASK_TOOL_NAME)) {
+            return this.subagentToolError(toolCallId, "Retry confirmation is unavailable in this mode.");
+          }
+          const approved = await this.delegationRetry.approve({
+            chain: resumedChain, sessionId: this.sessionId, toolCallId,
+            signal: AbortSignal.any([this.delegationLifecycle.signal, ...(signal ? [signal] : [])]),
+            ask: (request, askSignal) => this.waitForAskTool(request, askSignal),
+          });
+          if (!approved || !authorized()) {
+            return this.subagentToolError(toolCallId, "Repeated delegation failure: retry was not approved. Stop retrying this chain until the user gives new guidance.");
+          }
+        }
         // A resume keeps the chain's own binding (ADR 0279 §4): changing the
         // parent's session model must not strand a chain, and a delegate must
         // never swap models by accident. When the recorded binding is gone the
@@ -5110,15 +5129,18 @@ export class DesktopAgentRuntime {
             : undefined;
         let initialContext: Awaited<ReturnType<DesktopAgentRuntime["seedResumedDelegate"]>>;
         try {
-          initialContext = resumedChain ? await this.seedResumedDelegate(resumedChain, provider, admitted) : undefined;
+          initialContext = resumedChain ? await this.seedResumedDelegate(resumedChain, provider, authorized) : undefined;
         } catch (error) {
           if (!admitted()) return cancelled();
           return this.subagentToolError(toolCallId, `Unable to restore delegate context: ${error instanceof Error ? error.message : String(error)}`);
         }
-        if (!admitted()) return cancelled();
+        if (!authorized()) return cancelled();
         if (resumedChain) {
           const latest = this.resolveResumeChain(resume, definition.name);
           if (!latest.ok) return this.subagentToolError(toolCallId, latest.message);
+          if (latest.chain !== resumedChain) {
+            return this.subagentToolError(toolCallId, "Delegation changed while restoring history or awaiting confirmation; retry was not launched.");
+          }
         }
         if (this.runningDelegations().length >= MAX_SUBAGENT_CONCURRENCY) {
           return this.subagentToolError(toolCallId, "The subagent concurrency limit was reached while restoring history.");
@@ -5373,7 +5395,7 @@ export class DesktopAgentRuntime {
     if (result.usage) {
       if (this.activeRun && record.startedEpoch === this.turnEpoch && !this.runCancelled) this.turnSubagentUsage = addUsage(this.turnSubagentUsage, result.usage);
     }
-    this.delegationChains.settle(record.delegateSessionId, record.status);
+    this.delegationChains.settle(record.delegateSessionId, record.status, diagnosticCode(result));
     // An aborted call never sends `tool_end`, so a settled run drops whatever
     // its calls left behind rather than pinning those arguments for the session.
     for (const toolCallId of record.pendingToolCallIds ?? []) {
@@ -8749,6 +8771,7 @@ export class DesktopAgentRuntime {
     this.prediction.invalidate();
     this.delegationLifecycle.begin();
     this.scheduler.begin(user);
+    if (user) this.delegationRetry.newUserTurn();
     this.imageRetentionRun = { captureFirstUser: false };
     const run = start();
     this.activeRun = run;
