@@ -16,7 +16,7 @@ export function releaseTurnState(state: AppState, sessionId: string) {
     agentStatuses: status ? {
       ...state.agentStatuses,
       [sessionId]: { ...status, isRunning: false, currentTurnId: undefined,
-        turnStartedAt: undefined, activity: undefined },
+        turnStartedAt: undefined, activity: undefined, modelSwitch: undefined },
     } : state.agentStatuses,
     pendingPermissions: clearRootPermissions(state.pendingPermissions, sessionId),
     pendingAsks: clearSessionAsks(state.pendingAsks, sessionId),

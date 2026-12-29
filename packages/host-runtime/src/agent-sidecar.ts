@@ -236,6 +236,7 @@ export class AgentSidecar {
   // Vendor-account rows this session was launched with. The sidecar can only
   // ask for auth it is already using, and a session that never bound an OAuth
   // row can ask for nothing at all.
+  private modelBindingTargets = new Map<string, { turnId: string; version: number; settled?: true }>();
   private vendorAuthBindings = new Map<string, Set<string>>();
 
   constructor(options: AgentSidecarOptions) {
@@ -540,6 +541,7 @@ export class AgentSidecar {
     bindings: ReadonlyArray<{ providerId: string }>,
   ): void {
     const id = sessionId.trim();
+    this.modelBindingTargets.delete(id);
     if (!id) return;
     const providerIds = new Set<string>();
     for (const binding of bindings) {
@@ -550,8 +552,37 @@ export class AgentSidecar {
     else this.vendorAuthBindings.delete(id);
   }
 
+  addVendorAuthBinding(sessionId: string, providerId: string, target?: { turnId: string; version: number }): boolean {
+    const bindings = this.vendorAuthBindings.get(sessionId) ?? new Set<string>();
+    if (target) this.modelBindingTargets.set(sessionId, target);
+    const added = !bindings.has(providerId);
+    bindings.add(providerId);
+    this.vendorAuthBindings.set(sessionId, bindings);
+    return added;
+  }
+
+  stageVendorAuthBinding(sessionId: string, providerId: string, target: { turnId: string; version: number }): () => void {
+    // A rejected selection must not fence ordinary releases for its predecessor.
+    const previous = this.modelBindingTargets.get(sessionId);
+    const staged = { ...target };
+    const added = this.addVendorAuthBinding(sessionId, providerId, staged);
+    return () => {
+      const current = this.modelBindingTargets.get(sessionId);
+      if (current !== staged || current.settled) return;
+      if (previous) this.modelBindingTargets.set(sessionId, previous);
+      else this.modelBindingTargets.delete(sessionId);
+      if (added) this.removeVendorAuthBinding(sessionId, providerId);
+    };
+  }
+
+  removeVendorAuthBinding(sessionId: string, providerId: string): void {
+    this.vendorAuthBindings.get(sessionId)?.delete(providerId);
+  }
+
   clearVendorAuthBindings(sessionId: string): void {
-    this.vendorAuthBindings.delete(sessionId.trim());
+    const id = sessionId.trim();
+    this.modelBindingTargets.delete(id);
+    this.vendorAuthBindings.delete(id);
   }
 
   setHost(host: SidecarHostLink) {
@@ -648,6 +679,22 @@ export class AgentSidecar {
       console.warn(
         `[RPC] Invalid agent-sidecar NDJSON frame (${Buffer.byteLength(line, "utf8")} bytes)`,
       );
+      return;
+    }
+
+    // Runtime can release granted bindings, never grant new providers itself.
+    if (msg.method === "agent.modelBindings" && typeof msg.params?.sessionId === "string" &&
+        Array.isArray(msg.params?.providerIds) && msg.params.providerIds.every((id: unknown) => typeof id === "string")) {
+      const target = this.modelBindingTargets.get(msg.params.sessionId);
+      const settled = msg.params.settled === true;
+      if (!target || target.turnId !== msg.params.turnId || (target.settled && !settled) || (!settled && target.version !== msg.params.version)) return;
+      if (settled) {
+        if (msg.params.childrenPending === true) target.settled = true;
+        else this.modelBindingTargets.delete(msg.params.sessionId);
+      }
+      const retained = new Set<string>(msg.params.providerIds);
+      const bound = this.vendorAuthBindings.get(msg.params.sessionId);
+      if (bound) for (const id of bound) if (!retained.has(id)) bound.delete(id);
       return;
     }
 
@@ -919,6 +966,7 @@ export class AgentSidecar {
   async dispose(): Promise<void> {
     this.disposed = true;
     this.projectInstructionRoots.clear();
+    this.modelBindingTargets.clear();
     this.vendorAuthBindings.clear();
     this.closeTransport(this.unavailableError("agent sidecar disposed", { retriable: false }));
     this.exitHandlers.clear();

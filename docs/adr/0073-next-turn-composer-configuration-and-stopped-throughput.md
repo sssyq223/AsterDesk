@@ -25,11 +25,14 @@ statistics could not show generation throughput.
    selectors remain editable. Send alone remains disabled and the Stop action
    remains available. A pending Plan/Goal approval continues to block the draft
    and configuration controls because it owns the session decision boundary.
-2. The renderer stores the latest full session configuration per running
-   session and projects it optimistically. On `agent_end`, `error`, or manual
-   compaction completion it submits that configuration through the existing
-   idle-only `session/configure` API. New selections replace older queued ones;
-   they never modify the running runtime.
+2. Mode and fast-mode policy remain optimistic next-turn selections, merged
+   per defined field and flushed after terminal settlement. Local pi model and
+   thinking selections now save through a narrow model-only Host RPC and queue
+   for the next normal provider request in the same durable turn. The current
+   request, its retries, started tools and existing subagents keep their binding.
+   The Host never rewrites the running turn or its approved permission ceiling.
+   Shared configuration serialization prevents a terminal policy flush from
+   overwriting a saved model with an old projected tuple.
 3. Runtime terminal messages preserve `responseDurationMs`. If an aborted
    response has no positive provider-reported output usage, runtime and renderer
    reconciliation estimate visible thinking plus answer text at four Unicode
@@ -53,8 +56,9 @@ statistics could not show generation throughput.
 
 ### Configure the host immediately while running
 
-Rejected. It would either violate idle-only admission or risk changing the
-permission/tool/model configuration already pinned for the active turn.
+Rejected for full configuration. A narrow model-preference update is allowed
+because request-boundary delivery preserves the in-flight request and the Host
+turn/execution policy; full policy mutation still uses its existing admission.
 
 ### Keep controls disabled but allow only draft typing
 

@@ -59,6 +59,7 @@ export function useComposerModelMenu({
   const modelListRef = useRef<HTMLDivElement>(null);
   const thinkingListRef = useRef<HTMLDivElement>(null);
   const thinkingConfigRef = useRef({
+    activeSessionId,
     mode,
     providerId: provider?.id,
     modelId,
@@ -66,6 +67,7 @@ export function useComposerModelMenu({
     showToast,
   });
   thinkingConfigRef.current = {
+    activeSessionId,
     mode,
     providerId: provider?.id,
     modelId,
@@ -84,7 +86,7 @@ export function useComposerModelMenu({
           providerId: current.providerId,
           modelId: current.modelId,
           thinkingLevel: level,
-        });
+        }, current.activeSessionId ?? null);
       },
       onError: (error) => {
         const current = thinkingConfigRef.current;
@@ -281,7 +283,7 @@ export function useComposerModelMenu({
         providerId: candidate.id,
         modelId: nextModelId,
         thinkingLevel: nextThinkingLevel,
-      });
+      }, activeSessionId ?? null);
       setQuery("");
       setView("root");
       setModelHighlight(-1);

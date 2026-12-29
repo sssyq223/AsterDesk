@@ -466,7 +466,7 @@ export const useAppStore = create<AppState>((set, get) => {
   ...transcriptReading.actions,
 
   ...createSessionSlice({
-    get,
+    get, flushPendingSessionConfiguration,
     set,
     runtime: sessionRuntime,
     decorateSessions,

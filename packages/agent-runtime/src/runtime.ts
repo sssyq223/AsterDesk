@@ -1,3 +1,4 @@
+import { ModelSwitchLifecycle, requestModelBinding, type RequestModelBinding } from "./model-switch.js";
 import { expertSkillArgs, sessionExpertSkills, sameExpert, sessionExpertTools, type SessionExpertPrompt } from "./session-expert.js";
 import { ExpertDelegates, type ExpertGrant } from "./expert-delegates.js";
 import { taskToolSpec } from "./task-tool.js";
@@ -1118,6 +1119,7 @@ export type AgentRuntimeOptions = {
   scratchDir?: string;
   /** Legacy launch metadata; ViewImage resolves attachment roots in host-core. */
   attachmentsDir?: string;
+  onModelBindings?: (providerIds: string[], target?: { turnId: string; version: number } | { turnId: string; settled: true; childrenPending?: true }) => void;
   onEvent: (envelope: AgentEventEnvelope) => void;
   /** Built-in Task gate, fixed for this execution runtime. Absent means true. */
   allowSubagents?: boolean;
@@ -1696,6 +1698,8 @@ export class DesktopAgentRuntime {
   private expertResourcesOpen = false;
   private readonly pluginModelContextEnabled: boolean;
   private pluginModelContextActive = false;
+  private readonly modelSwitch = new ModelSwitchLifecycle();
+  private readonly onModelBindings?: AgentRuntimeOptions["onModelBindings"];
   private model: Model<Api>;
   private turnId?: string;
   private hostTurnId?: string;
@@ -2087,6 +2091,7 @@ export class DesktopAgentRuntime {
     this.fastMode = opts.fastMode === true;
     this.host = opts.host;
     this.streamSink = createStreamCoalescer(opts.onEvent);
+    this.onModelBindings = opts.onModelBindings;
     this.onEvent = (envelope) => this.streamSink.push(envelope);
     this.pluginTools = opts.pluginTools ?? [];
     this.taskProgressEnabled = opts.taskProgressEnabled === true;
@@ -2129,7 +2134,6 @@ export class DesktopAgentRuntime {
     const tools = this.activeTools();
     const models = createProviderModels(this.provider, model);
     this.models = models;
-    const runtimeApiKey = providerRequestKey(this.provider);
 
     this.transcriptHistory = [...(opts.history ?? [])];
     this.toolCallIdentity.reserve(this.transcriptHistory);
@@ -2192,11 +2196,12 @@ export class DesktopAgentRuntime {
     if (this.assistantCoordinator) this.baseSystemPrompt += assistantPersonaPrompt(this.assistantPersona);
     this.agent = new Agent({
       streamFn: (m, context, options) => {
+        const binding = this.modelSwitch.active ?? this.currentModelBinding();
         // Retries of this transport keep its context generation, even if a
         // checkpoint is installed while the response is in flight.
         this.usageRequestGeneration = this.activeCompaction ? checkpointGeneration(this.activeCompaction.details) : 0;
         this.usageRequestIdentityRevision = this.contextUsageIdentityRevision;
-        this.usageRequestProvider = { id: this.provider.id, modelId: this.provider.modelId };
+        this.usageRequestProvider = { id: binding.provider.id, modelId: binding.provider.modelId };
         // Reserve the eventual transcript id before the first byte arrives, so
         // a checkpoint can invalidate an older request even without a UI bubble.
         this.usageRequestMessageId = randomUUID();
@@ -2226,7 +2231,13 @@ export class DesktopAgentRuntime {
               // and capture the transport cause of a rejection while the original
               // Error still exists (issue #234).
               fetch: captureProviderResponse(
-                options?.fetch,
+                (input, init) => {
+                  const headers = new Headers(init?.headers);
+                  if (binding.provider.authKind === "none" && headers.get("authorization") === "Bearer asterdesk-no-auth") {
+                    headers.delete("authorization");
+                  }
+                  return (options?.fetch ?? globalThis.fetch)(input, { ...init, headers });
+                },
                 (response, requestBytes, failure) => {
                   this.providerResponseStatus = response?.status;
                   this.providerRequestBytes = requestBytes;
@@ -2254,23 +2265,23 @@ export class DesktopAgentRuntime {
               },
             },
             {
-              ...openCodeEndpointFromProvider(this.provider, m),
+              ...openCodeEndpointFromProvider(binding.provider, m),
               sessionId: this.sessionId,
             },
           ),
           mergeProviderHeaders(
-            copilotRequestHeaders(this.provider, context),
-            this.provider.headers,
+            copilotRequestHeaders(binding.provider, context),
+            binding.provider.headers,
           ),
         );
         const check = this.extensionRunner?.hasHandlers("before_provider_request") ? new PredictionPayloadCheck() : undefined;
         const hookedOptions = this.instructionReview.guardRequest(
-          context, withFastModeOptions(this.withExtensionProviderHooks(requestOptions, m, check), m.api, this.fastMode), undefined, projectInstructionsPrompt(this.projectInstructions),
+          context, withFastModeOptions(this.withExtensionProviderHooks(requestOptions, m, check), m.api, binding.fastMode), undefined, projectInstructionsPrompt(this.projectInstructions),
         );
         try {
           // Cached summaries and predictions replay the original tool schemas.
           this.lastCompactionRequest = this.expertResourcesOpen ? undefined : captureCompactionRequest(
-            this.thinkingLevel === "omit" ? omitThinkingModel(m) : m,
+            binding.thinkingLevel === "omit" ? omitThinkingModel(m) : m,
             context,
             hookedOptions,
             this.compactionRequestLineage,
@@ -2296,9 +2307,10 @@ export class DesktopAgentRuntime {
           (retryOptions) => {
             const start = (input: typeof projected) => {
               retryOptions.signal?.throwIfAborted();
-              const response = this.thinkingLevel === "omit"
-                ? this.models.stream(omitThinkingModel(m), input, retryOptions)
-                : this.models.streamSimple(m, input, retryOptions);
+              const response = binding.thinkingLevel === "omit"
+                ? binding.models.stream(omitThinkingModel(m), input, retryOptions)
+                : binding.models.streamSimple(m, input, retryOptions);
+              if (this.modelSwitch.dispatched(binding)) this.emitContextStatus();
               reports?.accept();
               return response;
             };
@@ -2307,7 +2319,7 @@ export class DesktopAgentRuntime {
             // Plugin context attaches to the real last user message; reports are
             // appended only after plugin context and are never shown to plugins.
             return pluginModelContext(this.host, {sessionId: this.sessionId, turnId,
-              modelKey: `${this.provider.id}/${m.id}`}, baseContext, m, retryOptions.signal, active => {
+              modelKey: `${binding.provider.id}/${m.id}`}, baseContext, m, retryOptions.signal, active => {
                 this.pluginModelContextActive = active;
                 if (active) this.prediction.invalidate();
               }).then(contextWithPlugins => start(withReports(contextWithPlugins)));
@@ -2353,7 +2365,8 @@ export class DesktopAgentRuntime {
       },
       // A vendor account has no long-lived key. Leaving it unset keeps pi-ai
       // from overriding the auth the provider just resolved for this request.
-      getApiKey: async () => runtimeApiKey || undefined,
+      prepareRequest: ({ context }, signal) => this.prepareModelRequest(context, signal),
+      getApiKey: async () => providerRequestKey(this.modelSwitch.active?.provider ?? this.provider) || undefined,
       convertToLlm: (messages) => this.projectMessagesForLlm(messages),
       // prepareNextTurn skips the first request of each run.
       transformContext: (messages) => this.extensionContext(messages),
@@ -5375,6 +5388,7 @@ export class DesktopAgentRuntime {
     this.publishDelegationSettlement(record);
     record.send = undefined;
     this.scheduler.changed();
+    this.publishModelBindings();
     record.resolveCompletion();
     this.refreshDelegationWait();
     this.refreshResumablePrompt();
@@ -6762,6 +6776,7 @@ export class DesktopAgentRuntime {
       // The failed attempt has already finished. Only its lifecycle events
       // are suppressed; the retry must close the visible run normally.
       this.suppressProviderRetryRunEnd = false;
+      this.modelSwitch.recover();
       await this.agent.continue();
       await this.waitForIdleAndSteering();
     } finally {
@@ -6790,6 +6805,7 @@ export class DesktopAgentRuntime {
     this.setAgentActivity({ phase: "recovering", since: Date.now() });
     try {
       if (this.disposed) throw new Error("runtime disposed");
+      this.modelSwitch.recover();
       await this.agent.continue();
       await this.waitForIdleAndSteering();
     } finally {
@@ -6859,6 +6875,7 @@ export class DesktopAgentRuntime {
         }
         this.turnHadError = false;
         this.requestStartedAt = Date.now();
+        this.modelSwitch.recover();
         await this.agent.continue();
         await this.waitForIdleAndSteering();
         continue;
@@ -6894,6 +6911,7 @@ export class DesktopAgentRuntime {
     try {
       if (this.disposed) throw new Error("runtime disposed");
       this.suppressProgressTurnRunEnd = false;
+      this.modelSwitch.recover();
       await this.agent.continue();
       await this.waitForIdleAndSteering();
     } finally {
@@ -7129,7 +7147,94 @@ export class DesktopAgentRuntime {
    * `automaticCompactionNeeded`, because that first turn does not go through
    * this hook.
    */
+  queueModelSelection(input: { turnId: string; version: number; provider: RuntimeProviderConfig;
+    thinkingLevel: SessionThinkingLevel; fastMode: boolean }) {
+    if (this.disposed || this.runCancelled || this.turnId !== input.turnId || !this.activeRun) {
+      throw new Error("Model selection turn is no longer active");
+    }
+    if (input.provider.extensionAgentKey || this.provider.extensionAgentKey) {
+      throw new Error("Active model switching is unavailable for extension agents");
+    }
+    const binding = requestModelBinding(input.provider, input.thinkingLevel, input.fastMode);
+    const selection = this.modelSwitch.stage(input.turnId, input.version, binding);
+    this.prediction.invalidate();
+    this.publishModelBindings();
+    this.emit({ type: "status", status: this.getStatus() });
+    return selection;
+  }
+
+  private publishModelBindings(): void {
+    const children = this.runningDelegations();
+    this.onModelBindings?.([...new Set([this.provider.id, ...this.modelSwitch.providerIds,
+      ...children.flatMap(record => record.providerId ? [record.providerId] : []),
+      ...Object.values(this.subagentProviders).map(provider => provider.id)])], this.modelSwitch.bindingTarget(children.length > 0));
+  }
+
+  private currentModelBinding(): RequestModelBinding {
+    return { provider: this.provider, model: this.model, models: this.models, thinkingLevel: this.thinkingLevel, fastMode: this.fastMode };
+  }
+
+  /** Only Pi's normal request boundary consumes a selection. Recovery reuses its prior binding. */
+  private async prepareModelRequest(context: AgentContext, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const binding = this.modelSwitch.begin(() => this.currentModelBinding());
+    if (!binding.selection || binding.provider === this.provider) return;
+    const previous = this.currentModelBinding();
+    const priorHeaders = this.extensionProviderHeaders;
+    try {
+      this.installModelBinding(binding);
+      const { model, thinkingLevel } = binding;
+      let next: AgentContext = { ...context, tools: this.activeTools() };
+      const budget = contextBudget(model, next.messages, "request");
+      if (budget.tokens >= budget.hardLimit) {
+        if (!this.compactionEnabled) throw new Error("CONTEXT_TOO_LARGE: context exceeds the model context window");
+        const compacted = await this.runCompaction("threshold", false, "active_turn");
+        signal?.throwIfAborted();
+        if (!compacted) throw new Error("CONTEXT_COMPACTION_FAILED: unable to fit the target model");
+        next = this.rebuiltAgentContext(this.liveSessionContext().messages);
+        const remaining = contextBudget(model, next.messages, "request");
+        if (remaining.tokens >= remaining.hardLimit) throw new Error("CONTEXT_TOO_LARGE: checkpoint exceeds the model context window");
+      }
+      this.publishModelBindings();
+      return { context: next, model, thinkingLevel: agentThinkingLevel(thinkingLevel) };
+    } catch (error) {
+      this.installModelBinding(previous);
+      this.extensionProviderHeaders = priorHeaders;
+      if (!signal?.aborted && !this.runCancelled && this.modelSwitch.failed(binding, classifyAgentError(error).code)) {
+        this.emitContextStatus();
+      }
+      throw error;
+    }
+  }
+
+  private installModelBinding(binding: RequestModelBinding): void {
+    this.prediction.invalidate();
+    this.compactionRevision++;
+    this.contextCompaction.invalidate();
+    this.lastCompactionRequest = undefined;
+    this.extensionProviderHeaders = undefined;
+    this.provider = binding.provider;
+    this.models = binding.models;
+    this.model = this.agent.state.model = binding.model;
+    this.thinkingLevel = binding.thinkingLevel;
+    this.agent.state.thinkingLevel = agentThinkingLevel(binding.thinkingLevel);
+    this.fastMode = binding.fastMode;
+    this.contextUsageIdentityRevision++;
+    this.contextUsageDisplay = { contextUsageState: this.activeCompaction ? "awaiting" : "estimated" };
+    this.rebuildToolCatalog();
+    this.refreshResumablePrompt();
+  }
+
   private prepareNextTurn(turn: PrepareNextTurnContext, signal?: AbortSignal): Promise<AgentLoopTurnUpdate> {
+    signal?.throwIfAborted();
+    const binding = this.modelSwitch.preview(() => this.currentModelBinding());
+    if (binding.selection && binding.provider !== this.provider) {
+      // The next normal prepareRequest owns target validation and compaction.
+      // Do not run the old model's context gate first (a larger target can fit),
+      // or mutate a binding while an independent summary is still streaming.
+      // Keep the full history so the target, not A's reducer, chooses its window.
+      return Promise.resolve({ context: { messages: this.liveSessionContext().messages, tools: this.activeTools() } });
+    }
     return this.contextCompaction.prepareNextTurnWithoutExtensions(turn, signal);
   }
   private withContextBudgetReminder(context: AgentContext, budget: ContextBudget): AgentContext {
@@ -8733,6 +8838,7 @@ export class DesktopAgentRuntime {
     }
     if (this.disposed) throw new Error("runtime disposed");
     this.prediction.invalidate();
+    this.modelSwitch.openTurn();
     this.delegationLifecycle.begin();
     this.scheduler.begin(user);
     if (user) this.delegationRetry.newUserTurn();
@@ -8750,6 +8856,10 @@ export class DesktopAgentRuntime {
       if (this.activeRun === run) {
         this.assistantHistory?.clear();
         this.assistantToolBudget?.clear();
+        if (this.turnId) {
+          this.modelSwitch.settle(this.turnId);
+          this.publishModelBindings();
+        }
         this.activeRun = undefined;
         this.settleHeldRunEnd();
         this.scheduler.finish();
@@ -9457,6 +9567,7 @@ export class DesktopAgentRuntime {
       : 0;
     return {
       sessionId: this.sessionId,
+      ...(this.modelSwitch.status ? { modelSwitch: this.modelSwitch.status } : {}),
       ...(this.compactionPresentation.current ? { compactionProgress: this.compactionPresentation.current } : {}),
       isRunning:
         this.delegationLifecycle.settlement !== undefined ||
