@@ -16,7 +16,6 @@ import { StreamingAssistantMessage } from "./StreamingAssistantMessage";
 import { AssistantErrorMessage } from "./shared";
 import { TurnProcess } from "./TurnProcess";
 import { CollapsibleMessageText } from "./CollapsibleMessageText";
-import { CompactionRow } from "./AssistantTurn";
 
 /** Task briefs share the user's eight-line preview while retaining full text. */
 function TaskBrief({ source, fallback, onDetail }: {
