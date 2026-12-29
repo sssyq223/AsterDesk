@@ -7179,6 +7179,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
             throughMessageId: "recent-user",
             phase,
             attempt: 1,
+            startedAt: expect.any(String),
           },
         },
       ]),
@@ -7293,6 +7294,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
             throughMessageId: "recent-user",
             phase,
             attempt: 1,
+            startedAt: expect.any(String),
           },
         },
       ]),
@@ -7352,6 +7354,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
             throughMessageId: "recent-user",
             phase,
             attempt: 1,
+            startedAt: expect.any(String),
           },
         },
       ]),
@@ -7413,6 +7416,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
             throughMessageId: "recent-user",
             phase,
             attempt: 1,
+            startedAt: expect.any(String),
           },
         },
       ]),
@@ -8218,7 +8222,14 @@ describe("DesktopAgentRuntime inline context compaction", () => {
     const starts = onEvent.mock.calls.map(([envelope]) => (envelope as any).event)
       .filter(event => event.type === "compaction_start");
     expect(starts).toHaveLength(2);
-    expect(starts[1].progress).toEqual({ ...starts[0].progress, attempt: 2 });
+    expect(starts[1].progress).toEqual({
+      ...starts[0].progress,
+      attempt: 2,
+      startedAt: expect.any(String),
+    });
+    expect(Date.parse(starts[1].progress.startedAt)).toBeGreaterThanOrEqual(
+      Date.parse(starts[0].progress.startedAt),
+    );
     expect(starts[1].progress.throughMessageId).not.toBe("new-output");
     expect((runtime as any).backgroundCompaction.snapshot.throughMessageId).toBe("new-output");
     expect(failureEventsAfterSettle[0].progress).toEqual({ ...starts[0].progress, phase: "failed" });
