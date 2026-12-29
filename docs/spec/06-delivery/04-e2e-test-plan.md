@@ -3203,7 +3203,9 @@ on the required platform, retain its status and identify validation still needed
   shape but inert so no prompt can reach the session being left; no transcript is
   dimmed at any point. A warm revisit reveals the retained pane immediately at
   its own content and scroll position, then revalidates in place without a
-  visible change. Reduced motion keeps the progress track static and preserves
+  visible change. Reopen a cached session after its pane is evicted, delay
+  its history response, finish a reply and then release the older page. The
+  reply must remain visible and survive switching away and back. Reduced motion keeps the progress track static and preserves
   the same destination without a skeleton remount or animated traversal through
   history.
 - **Specs linked**: `03-runtime/10-session-state-machine.md`,

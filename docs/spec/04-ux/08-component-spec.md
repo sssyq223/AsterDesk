@@ -495,7 +495,9 @@ visually distinct from list content.
   renderer-owned live snapshot and later durable revalidation cannot roll the
   partial or just-finished reply back or move the newest user/assistant rows
   out of chronological order by appending a longer live history after the
-  bounded durable page (D317, D324). A destination with no retained pane (cold switch) leaves
+  bounded durable page (D317, D324). A cached session whose pane was evicted
+  has the same protection against reads that predate a newly completed reply.
+  Clamping the initial cache to a conversation page still permits revalidation. A destination with no retained pane (cold switch) leaves
   the currently visible
   pane showing its own session until the destination commits; only a thin
   progress track marks the wait, and the composer stays non-interactive until the
