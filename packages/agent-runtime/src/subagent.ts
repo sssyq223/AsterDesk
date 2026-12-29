@@ -5,7 +5,7 @@ import { ToolCallIdentity } from "./tool-call-identity.js";
 import { compactionEnabled, resolveCompactionStrategy, CONTEXT_COMPACTION_TOOL_NAME, CONTEXT_COMPACTION_TOOL_DESCRIPTION, CONTEXT_COMPACTION_TOOL_REPLY, type CompactionStrategy } from "./context-compaction-policy.js";
 import { validTaskMessage } from "./task-send.js";
 import { Type } from "typebox";
-import type { ContextCompactionRecord } from "@asterdesk/shared";
+import type { ContextCompactionMark, ContextCompactionRecord } from "@asterdesk/shared";
 import type { MessageEntry } from "./pi-runtime-types.js";
 import type { PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
 /**
@@ -173,6 +173,7 @@ export type SubagentRunOptions = {
   ephemeral?: boolean;
   compactionPolicy?: Readonly<{ enabled: boolean; strategy: CompactionStrategy }>;
   persistCheckpoint?: (checkpoint: ContextCompactionRecord, signal: AbortSignal) => Promise<void>;
+  onCompactionProgress?: (marks: ContextCompactionMark[]) => void;
   onCheckpointInstalled?: () => void;
   preserveToolResultText?: (message: AgentMessage, text: string) => boolean;
 };
@@ -295,6 +296,7 @@ export class SubagentRun {
       enabled: !opts.ephemeral && (opts.compactionPolicy?.enabled ?? compactionEnabled()),
       strategy: opts.compactionPolicy?.strategy ?? resolveCompactionStrategy(),
       binding: () => ({ model: this.binding.model, models: this.binding.models, provider: this.provider, sessionId: opts.sessionId }),
+      progress: opts.onCompactionProgress,
       signal: this.runSignal(), persist: opts.persistCheckpoint, installed: opts.onCheckpointInstalled,
       preserveToolResultText: opts.preserveToolResultText,
     });

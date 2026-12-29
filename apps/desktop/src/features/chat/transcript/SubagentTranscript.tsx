@@ -1,5 +1,7 @@
-import { memo, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
-import type { UiMessage } from "@asterdesk/shared";
+import { memo, useCallback, useState, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { CompactionRow } from "./AssistantTurn";
+import { delegateMarks } from "../../../lib/subagent-compaction";
+import type { ContextCompactionMark, UiMessage } from "@asterdesk/shared";
 import { useTranslation } from "react-i18next";
 import type { AssistantTurnEntry, SubagentRun } from "../../../lib/assistant-turns";
 import { projectSubagentTurn, subagentTranscriptEntries } from "../../../lib/subagent-transcript";
@@ -16,9 +18,15 @@ import { TurnProcess } from "./TurnProcess";
 import { CollapsibleMessageText } from "./CollapsibleMessageText";
 
 /** Task briefs share the user's eight-line preview while retaining full text. */
-function TaskBrief({ source, fallback }: { source: UiMessage; fallback: string }) {
+function TaskBrief({ source, fallback, onDetail }: {
+  source: UiMessage; fallback: string;
+  onDetail: (source: UiMessage, message: UiMessage) => () => void;
+}) {
   const sessionId = useContext(ToolDetailSessionContext);
   const detail = useToolMessageDetail(sessionId ?? undefined, source, true);
+  useLayoutEffect(() => {
+    if (detail.message !== source) return onDetail(source, detail.message);
+  }, [source, detail.message, onDetail]);
   const { t } = useTranslation();
   const args = detail.message.toolArgs as { task?: unknown } | undefined;
   const text = typeof args?.task === "string" ? args.task : fallback;
@@ -57,7 +65,12 @@ function SubagentTurn({ entry, isActive }: { entry: AssistantTurnEntry; isActive
         thinkingDisplayMode={thinkingDisplayMode} responseStarted={responseStarted}
         showThinking={showThinking} stepCountOverride={stepCount}>
         {open => process.map((part, index) => {
-          if (part.kind === "compaction") return null;
+          if (part.kind === "compaction") {
+            const visible = open || isActive || part.mark.phase === "running";
+            return <div key={part.mark.id} className="turn-process-step" hidden={!visible} inert={!visible}>
+              <CompactionRow mark={part.mark} />
+            </div>;
+          }
           const key = part.kind === "message" ? part.message.id : `activity-${part.items[0].message.id}-${index}`;
           return <ProcessStep key={key} visible={open || isActive || preserveUnfinishedProcess || isFailedAssistantPart(part)}>
             {() => part.kind === "activity" ? (
@@ -79,17 +92,29 @@ export const SubagentTranscript = memo(function SubagentTranscript({ run, isActi
   run: SubagentRun;
   isActive: boolean;
 }) {
-  const entries = useMemo(() => subagentTranscriptEntries(run), [run]);
-  const lastEntry = entries.at(-1);
+  const [loaded, setLoaded] = useState(() => new Map<UiMessage, ContextCompactionMark[]>());
+  const onDetail = useCallback((source: UiMessage, message: UiMessage) => {
+    const marks = delegateMarks(message);
+    if (marks.length) setLoaded(previous => new Map(previous).set(source, marks));
+    return () => {
+      if (marks.length) setLoaded(previous => {
+        const next = new Map(previous);
+        next.delete(source);
+        return next;
+      });
+    };
+  }, []);
+  const entries = useMemo(() => subagentTranscriptEntries(run, loaded), [run, loaded]);
+  const lastEntry = entries.findLast(entry => entry.kind !== "compaction");
   return <div className="thread-content subagent-transcript">
     {entries.map((entry) => {
-      if (entry.kind === "compaction") return null;
+      if (entry.kind === "compaction") return <CompactionRow key={entry.mark.id} mark={entry.mark} />;
       if (entry.kind === "assistant-error") {
         return <AssistantErrorMessage key={entry.message.id} message={entry.message} />;
       }
       if (entry.kind === "message" && entry.message.role === "user") {
         const task = run.tasks?.find(task => `delegate-task-${task.id}` === entry.message.id);
-        return <TaskBrief key={entry.message.id} source={task ?? entry.message} fallback={entry.message.content} />;
+        return <TaskBrief onDetail={onDetail} key={entry.message.id} source={task ?? entry.message} fallback={entry.message.content} />;
       }
       if (entry.kind === "message") {
         return <StreamingAssistantMessage key={entry.message.id} message={entry.message} isActive={false} />;

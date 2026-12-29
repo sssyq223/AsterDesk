@@ -1169,6 +1169,14 @@ prevents late activation/provider continuation, and retains the UP-11 retirement
 contract; no stopped delegate wakes automatically. Children share the parent's
 file workspace unless a separate worktree was explicitly assigned.
 
+The child transcript uses the main transcript's compaction rows for running,
+completed, failed and interrupted attempts. Task receipt updates carry private
+display marks only for that launch. They do not change the parent budget,
+trigger parent warnings or count as execution steps. Keep up to 128 recent
+marks per launch, including the latest checkpoint. Only that checkpoint carries
+the summary. Legacy receipts can show their latest saved generation. Loading
+a truncated receipt uses the existing display-only detail request.
+
 **Delegate lifetime (D328, ADR 0308).** The runtime does not idle-timeout or
 duration-timeout a delegate. `idle-timeout` / `max-duration` frontmatter still
 parses so old documents load, but those values are not armed. A delegate runs

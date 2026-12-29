@@ -193,3 +193,18 @@ test("step totals count one running tool receipt through settlement and respect 
   assert.equal(subagentProcessStepCount(makeRun([{ kind: "tool", message: tool }]), true, false), 1);
   assert.equal(subagentProcessStepCount(makeRun([{ kind: "tool", message: { ...tool, toolStatus: "success" } }]), false, false), 1);
 });
+test("a completed checkpoint at a launch boundary stays before the resumed brief", () => {
+  const first = task("one", "First brief");
+  first.toolResult.details.delegateCompactions = [
+    { id: "checkpoint", throughMessageId: "one:tool:read", generation: 2, summaryTokens: 4, summarized: true },
+  ];
+  const entries = subagentTranscriptEntries({
+    tasks: [first, task("two", "Next brief", "del-one")],
+    items: [
+      { kind: "tool", message: message("read", "tool", "", { toolName: "Read", parentToolCallId: "one" }) },
+      { kind: "answer", message: child("report", "two", "Done") },
+    ],
+  });
+  const brief = entries.findIndex(entry => entry.kind === "message" && entry.message.content === "Next brief");
+  assert.equal(entries[brief - 1].mark?.id, "checkpoint");
+});
