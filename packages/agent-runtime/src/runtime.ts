@@ -195,7 +195,7 @@ import {
   extractReadFiles,
   isReadOnlyToolName,
   originalTaskFromTranscript,
-  rebuildChainsFromTranscript,
+  restoreDelegationHistory,
   selectChainRows,
   restoreDelegateContext,
   type DelegationChain,
@@ -1759,6 +1759,7 @@ export class DesktopAgentRuntime {
    * returns; `TaskWait`/`TaskList`/`TaskStop` drive it afterwards.
    */
   private readonly scheduler: SubagentScheduler;
+  private readonly historicalTasks: ReturnType<typeof restoreDelegationHistory>["receipts"];
   private get delegations() { return this.scheduler.records; }
   private detached = false;
   private readonly ownedChildren = new Set<Promise<void>>();
@@ -2148,9 +2149,13 @@ export class DesktopAgentRuntime {
       opts.compactionProgress,
     );
     this.contextUsageDisplay = restoredUsageDisplay(this.transcriptHistory, opts.compaction, this.provider, model);
-    if (!prior) this.delegationChains.hydrate(
-      rebuildChainsFromTranscript(this.transcriptHistory),
-    );
+    if (prior) {
+      this.historicalTasks = prior.historicalTasks;
+    } else {
+      const history = restoreDelegationHistory(this.transcriptHistory);
+      this.delegationChains.hydrate(history.chains);
+      this.historicalTasks = history.receipts;
+    }
     const skillsPrompt = pluginSkillsPrompt(this.pluginSkills);
     const nativeToolCallGuidance =
       "Call tools through the native tool-call interface only. Never write a tool call as text, and never emit a `multi_tool_use.parallel` / `{\"tool_uses\": [...]}` wrapper — there is no such tool here, and a call written as prose does not run. When exec is available, all file reads and searches run inside exec as tools.Read, tools.ReadContext, tools.Glob or tools.Grep; independent calls use Promise.all or Promise.allSettled. Other tools retain their native interfaces.";
@@ -5746,7 +5751,12 @@ export class DesktopAgentRuntime {
               .map((id) => this.delegations.get(id))
               .filter((record): record is DelegationRecord => record !== undefined)
           : this.runningDelegations();
-        if (targets.length === 0) {
+        const restored = ids.flatMap(id => {
+          const receipt = !this.delegations.has(id) && this.historicalTasks.get(id);
+          return receipt ? [receipt] : [];
+        });
+        const total = targets.length + restored.length;
+        if (total === 0) {
           const text = ids.length
             ? "None of the requested delegation ids exist in this session. Use delegation ids returned by Task."
             : "No subagents are currently running.";
@@ -5755,25 +5765,22 @@ export class DesktopAgentRuntime {
             details: { delegations: [] },
           };
         }
-        const unknownIds = ids.filter((id) => !this.delegations.has(id));
-        const targetCompleted =
-          mode === "all"
-            ? targets.length
-            : Math.min(Math.max(minCompleted, 1), targets.length);
-        this.beginDelegationWait(targets);
+        const unknownIds = ids.filter(id => !this.delegations.has(id) && !this.historicalTasks.has(id));
+        const targetCompleted = (mode === "all" ? total : Math.min(minCompleted, total)) - restored.length;
+        if (targetCompleted > 0) this.beginDelegationWait(targets);
         const wait = this.toolSteeringWait(signal);
         try {
           await this.waitForDelegations(targets, targetCompleted, wait.signal);
         } finally {
           wait.dispose();
-          this.endDelegationWait();
+          if (targetCompleted > 0) this.endDelegationWait();
         }
         // A settled report included in this bounded result reached the parent;
         // the idle resume must not deliver it a second time. Omitted reports
         // stay pending so the idle resume can deliver them later. Running
         // delegates keep their shot: interruption or early `any` convergence has
         // not consumed it.
-        const results = targets.map((record) => ({
+        const liveResults = targets.map((record) => ({
           delegationId: record.delegationId,
           agent: record.agentName,
           status: record.status,
@@ -5788,6 +5795,11 @@ export class DesktopAgentRuntime {
               ? formatDelegationHeartbeat(record)
               : (record.result?.report ?? `(${record.status} without a report)`),
         }));
+        const results = [...liveResults, ...restored];
+        if (restored.length && liveResults.length) {
+          const order = new Map(ids.map((id, index) => [id, index]));
+          results.sort((a, b) => (order.get(a.delegationId) ?? 0) - (order.get(b.delegationId) ?? 0));
+        }
         const interrupted = wait.signal.aborted;
         const userMessage = interrupted && !signal?.aborted && this.pendingSteering.size > 0;
         const note = interrupted
@@ -5795,7 +5807,7 @@ export class DesktopAgentRuntime {
             ? "User input arrived. Handle it now; unfinished delegates are still running. This is not a failure. Use TaskList only if the user asks for progress, or TaskWait again when results are needed."
             : "The wait was interrupted; no completion is implied for unfinished delegates."
           : mode === "any"
-            ? `Converged after ${results.filter((r) => r.status !== "running").length} of ${targets.length} finished.`
+            ? `Converged after ${results.filter((r) => r.status !== "running").length} of ${total} finished.`
             : undefined;
         const unknownNote =
           unknownIds.length > 0
@@ -5878,15 +5890,17 @@ export class DesktopAgentRuntime {
         const delegations = [...this.delegations.values()].sort(
           (left, right) => left.startedAt - right.startedAt,
         );
-        const text =
-          delegations.length === 0
-            ? "No subagents have been started in this session."
-            : delegations
-                .map((record) => `- ${formatDelegationHeartbeat(record)}`)
-                .join("\n");
+        const restored = [...this.historicalTasks.values()]
+          .filter(row => !this.delegations.has(row.delegationId))
+          .slice(-MAX_RETAINED_DELEGATIONS);
+        const lines = [
+          ...delegations.map(record => `- ${formatDelegationHeartbeat(record)}`),
+          ...restored.map(row => `- ${row.agent} (${row.delegationId}), ${row.status}. ${row.report}`),
+        ];
+        const text = lines.join("\n") || "No subagents have been started in this session.";
         return {
           content: [{ type: "text", text }],
-          details: { delegations: delegations.map(delegationSummary) },
+          details: { delegations: [...delegations.map(delegationSummary), ...restored] },
         };
       },
     };

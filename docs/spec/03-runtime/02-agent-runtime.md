@@ -1051,6 +1051,13 @@ a stale streaming message flag does not override a terminal tool status.
   `runningSubagents` and `runningDelegationIds` report actual live delegates.
 - `TaskList()` — takes an immediate status snapshot without waiting; use it
   when the user explicitly asks to check progress, not as a polling loop.
+- After a cold restart, TaskList includes the last 100 restored Task
+  receipts alongside current records. Explicit TaskWait ids also resolve
+  older restored receipts. These status-only results count as settled for
+  any/all and minCompleted. A persisted running receipt with no surviving
+  owner is reported as aborted (interrupted). Live records take precedence.
+  Implicit waits, scheduling, delivery and cancellation use live records only.
+  Historical queries never replay child context or start a resume.
 - `TaskStop(delegationIds?)` — stops running delegations (defaults to all);
   waits for each abort to settle, then persists `status: "stopped"` with
   `completedAt` on `details.stopped[]`. Stopped delegations read as `stopped`.
