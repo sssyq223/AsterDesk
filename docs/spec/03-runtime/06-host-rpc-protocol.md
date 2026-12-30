@@ -382,10 +382,11 @@ to later refresh and inference; the vendor picker does not collect them.
   full-content transcript suffix from the request containing its boundary. With
   no checkpoint or a missing boundary it falls back to full message restoration,
   never a truncated renderer page; older heavy checkpoint payloads are skipped.
-  Reject an active message source span over 256 MiB with LIMIT_EXCEEDED
-  before materializing the messages. This conservative source span includes
-  intervening checkpoint lines, not archived bytes before the containing
-  request. The runtime must propagate overflow rather than start empty.
+  Reject restores over 256 MiB with LIMIT_EXCEEDED before materializing
+  messages. Count the full physical message suffix and the newest selected
+  checkpoint once. Exclude intervening archived checkpoint bodies skipped by
+  the indexed reader, even within a single long request. The runtime must
+  propagate overflow rather than start empty.
   It does not construct an Agent, run tools, request a model, or mutate history.
   Desktop cold status estimation shares the runtime restoration/token estimator;
   concurrent reads are deduplicated and live status/session changes take precedence.

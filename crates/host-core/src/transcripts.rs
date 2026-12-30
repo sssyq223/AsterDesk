@@ -261,6 +261,36 @@ impl TranscriptLayout {
                 .is_some_and(|ids| ids.len() == self.message_count())
     }
 
+    /// A checkpoint ends at the next indexed record, including when several
+    /// checkpoints are appended without an intervening message.
+    fn checkpoint_source_bytes(&self, offset: u64) -> u64 {
+        let next = |offsets: &[u64]| {
+            offsets
+                .get(offsets.partition_point(|&position| position <= offset))
+                .copied()
+                .unwrap_or(self.file_len)
+        };
+        next(&self.message_offsets)
+            .min(next(&self.compaction_offsets))
+            .saturating_sub(offset)
+    }
+
+    /// Context reads seek past all checkpoint lines. The selected checkpoint
+    /// has its own charge, independent of where the request starts.
+    fn context_message_bytes(&self, start: usize) -> u64 {
+        let Some(&first) = self.message_offsets.get(start) else {
+            return 0;
+        };
+        let from = self
+            .compaction_offsets
+            .partition_point(|&offset| offset < first);
+        self.compaction_offsets[from..]
+            .iter()
+            .fold(self.file_len.saturating_sub(first), |bytes, &offset| {
+                bytes.saturating_sub(self.checkpoint_source_bytes(offset))
+            })
+    }
+
     /// Source span for physical message lines, without reading their bodies.
     /// Intervening/trailing checkpoint lines are conservatively included.
     pub fn message_source_bytes(&self, start: usize, end: usize) -> u64 {
@@ -1125,6 +1155,22 @@ pub fn read_context_with_layout(
     session_id: &str,
     layout: &TranscriptLayout,
 ) -> Result<TranscriptRead> {
+    read_context_with_budget(data_dir, session_id, layout, MAX_CONTEXT_SOURCE_BYTES)
+}
+
+fn read_context_with_budget(
+    data_dir: &Path,
+    session_id: &str,
+    layout: &TranscriptLayout,
+    budget: u64,
+) -> Result<TranscriptRead> {
+    let checkpoint_bytes = layout
+        .compaction_previews
+        .last()
+        .map_or(0, |(offset, _)| layout.checkpoint_source_bytes(*offset));
+    let message_budget = budget
+        .checked_sub(checkpoint_bytes)
+        .ok_or(ContextWindowTooLarge)?;
     let mut latest = read_transcript_page_with_layout(
         data_dir,
         session_id,
@@ -1148,7 +1194,7 @@ pub fn read_context_with_layout(
                 .unwrap_or(0);
         }
     }
-    if layout.message_source_bytes(start, layout.message_count()) > MAX_CONTEXT_SOURCE_BYTES {
+    if layout.context_message_bytes(start) > message_budget {
         return Err(ContextWindowTooLarge.into());
     }
     let mut read = read_transcript_messages_with_layout(data_dir, session_id, layout, start, None)?;
@@ -3246,6 +3292,35 @@ mod tests {
         let layout = refresh_layout(dir.path(), "cold", layout).unwrap();
         let read = read_context_with_layout(dir.path(), "cold", &layout).unwrap();
         assert_eq!(read.messages.len(), 3);
+    }
+
+    #[test]
+    fn cold_context_charges_messages_and_only_the_restored_checkpoint() {
+        let dir = tempdir().unwrap();
+        let created = "2026-07-26T00:00:00Z";
+        let append = |message| append_message(dir.path(), "long", created, &message).unwrap();
+        append(record("m1", "request"));
+        let mut answer = record("m2", "answer");
+        answer.role = "assistant".into();
+        append(answer);
+        let mut cp = compaction();
+        append_compaction(dir.path(), "long", created, &cp).unwrap();
+        cp.id = "latest".into();
+        append_compaction(dir.path(), "long", created, &cp).unwrap();
+        append(record("m3", "continue"));
+        let layout = refresh_layout(dir.path(), "long", TranscriptLayout::default()).unwrap();
+        let archived = layout.compaction_offsets[1] - layout.compaction_offsets[0];
+        let active = layout.file_len - layout.message_offsets[0] - archived;
+        let restore = |limit| read_context_with_budget(dir.path(), "long", &layout, limit);
+        assert!(restore(0).err().unwrap().is::<ContextWindowTooLarge>());
+        let read = restore(active).unwrap();
+        assert_eq!(read.messages.len(), 3);
+        assert_eq!(read.compactions.len(), 1);
+        assert_eq!(read.compactions[0].id, "latest");
+        assert!(restore(active - 1)
+            .err()
+            .unwrap()
+            .is::<ContextWindowTooLarge>());
     }
 
     #[test]
