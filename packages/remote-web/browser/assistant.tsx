@@ -65,7 +65,16 @@ function ReminderEditor({ row, execute, close }: { row?: Reminder; execute: Exec
   const toggleWeekday = (day: number) => setWeekdays(prev => prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day].sort((a, b) => a - b));
   const buildRecurrence = (): AssistantReminderRecurrence | undefined => {
     if (!frequency) return undefined;
-    if (frequency === "weekly" && weekdays.length > 0) return { frequency: "weekly", weekdays };
+    const prevRule = row?.recurrence && typeof row.recurrence === "object" ? row.recurrence : undefined;
+    const sameFreq = prevRule?.frequency === frequency;
+    const interval = sameFreq && prevRule?.interval && prevRule.interval > 1 ? prevRule.interval : undefined;
+    const monthDays = frequency === "monthly" && sameFreq && prevRule?.monthDays?.length ? prevRule.monthDays : undefined;
+    if (frequency === "weekly" && (weekdays.length > 0 || interval)) {
+      return { frequency: "weekly", ...(interval ? { interval } : {}), ...(weekdays.length > 0 ? { weekdays } : {}) };
+    }
+    if (interval || monthDays) {
+      return { frequency, ...(interval ? { interval } : {}), ...(monthDays ? { monthDays } : {}) };
+    }
     return frequency;
   };
   async function save() {

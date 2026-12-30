@@ -7779,14 +7779,6 @@ export class DesktopAgentRuntime {
         } : {}),
       },
     };
-    const reconciliation = await this.reconcileAssistantMemory(checkpoint);
-    checkpoint = {
-      ...checkpoint,
-      details: {
-        ...(isRecord(checkpoint.details) ? checkpoint.details : {}),
-        ...(reconciliation.status !== "skipped" ? { assistantMemoryReconciliation: toJsonValue(reconciliation) } : {}),
-      },
-    };
     checkpoint = retainCompactionImages(checkpoint, this.fullEntries, checkpoint.throughMessageId, this.activeCompaction,
       // Before the initial append, or on a restored/manual continuation, the
       // run origin is unknown: explicit unresolved identity protects all images.
@@ -7800,6 +7792,15 @@ export class DesktopAgentRuntime {
     ) {
       return "oversized";
     }
+    if (!current()) return "failed";
+    const reconciliation = await this.reconcileAssistantMemory(checkpoint);
+    checkpoint = {
+      ...checkpoint,
+      details: {
+        ...(isRecord(checkpoint.details) ? checkpoint.details : {}),
+        ...(reconciliation.status !== "skipped" ? { assistantMemoryReconciliation: toJsonValue(reconciliation) } : {}),
+      },
+    };
     try {
       await this.compactionPresentation.beforeCheckpoint();
       if (!current()) return "failed";

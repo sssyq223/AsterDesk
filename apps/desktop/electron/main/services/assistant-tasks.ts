@@ -1,6 +1,6 @@
 import { THINKING_LEVELS, type AssistantReminderRecurrence, type AssistantTaskView } from "@asterdesk/shared";
 import { catalogs, resolveLocale } from "@asterdesk/i18n";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import { readTaskStatus, type TaskLookup } from "./assistant-reads";
@@ -182,6 +182,13 @@ export class AssistantTasks {
     next.version = LEDGER_VERSION;
     await this.store.save(next); this.ledger = next; return copy(task);
   }
+  private dispatchKeyFor(id: string, occurrence: number | undefined, attempt: number): string {
+    const suffix = occurrence ? `:occ${occurrence}:${attempt}` : `:${attempt}`;
+    const candidate = `${id}${suffix}`;
+    if (candidate.length <= 80) return candidate;
+    const prefix = createHash("sha256").update(id).digest("hex").slice(0, 80 - suffix.length);
+    return `${prefix}${suffix}`;
+  }
   private transition(task: AssistantTask, state: TaskState, note: string) {
     task.state = state; task.reason = note.slice(0, 2000);
     task.events.push({ at: this.ports.now(), state, note: task.reason });
@@ -229,7 +236,7 @@ export class AssistantTasks {
         ...(input.permissionCeiling ? { permissionCeiling: input.permissionCeiling } : {}),
         ...(input.directMessage ? { directMessage: true } : {}),
         ...(input.initialSessionId !== undefined ? { initialSessionId: input.initialSessionId } : {}),
-        state: initialState, attempt: 0, dispatchKey: `${id}:0`, createdAt: now, updatedAt: now,
+        state: initialState, attempt: 0, dispatchKey: this.dispatchKeyFor(id, recurrence ? 0 : undefined, 0), createdAt: now, updatedAt: now,
         ...(input.reportAt !== undefined ? { reportAt: input.reportAt } : {}),
         reason: initialNote,
         events: [{ at: now, state: initialState, note: initialNote }],
@@ -284,7 +291,7 @@ export class AssistantTasks {
       if (decision.action === "reschedule") {
         const canReschedule = task.state === "scheduled" ||
           (task.state === "paused" && task.pausedState === "scheduled") ||
-          (task.state === "needs_confirmation" && task.resumeState === "pending" && !task.receipt);
+          (task.state === "needs_confirmation" && ((task.resumeState === "pending" && !task.receipt) || Boolean(task.recurrence)));
         if (!canReschedule) throw new Error("Only unstarted scheduled tasks can be rescheduled");
         if (typeof decision.startAt !== "number" || !Number.isFinite(decision.startAt) || decision.startAt <= this.ports.now()) {
           throw new Error("Reschedule time must be in the future");
@@ -305,6 +312,15 @@ export class AssistantTasks {
             row.recurrence = nextRecurrence;
             if (row.occurrence === undefined) row.occurrence = 0;
           }
+          if (row.receipt) {
+            const nextOccurrence = (row.occurrence ?? 0) + 1;
+            row.occurrence = nextOccurrence;
+            row.receipt = undefined;
+            row.attempt = 0;
+            row.dispatchKey = this.dispatchKeyFor(row.id, nextOccurrence, 0);
+            row.selectedSessionId = undefined;
+            row.notifiedChatKey = undefined;
+          }
           row.pausedState = undefined; row.pausedReason = undefined; row.resumeState = undefined;
           row.transportFailures = 0; row.transportRetryAt = undefined;
           this.transition(row, "scheduled", `已改期至 ${new Date(nextStart).toLocaleString()}`);
@@ -317,7 +333,23 @@ export class AssistantTasks {
       if (task.resumeState) {
         return this.update(id, row => { const state = row.resumeState!; row.resumeState = undefined; row.transportFailures = 0; row.transportRetryAt = undefined; this.transition(row, state, decision.note); });
       }
-      if (task.receipt) throw new Error("Resolve the worker's approval or cancellation before resuming");
+      if (task.receipt) {
+        // Active permission waits (waiting_user) must be resolved in the worker session;
+        // only failed or interrupted receipts can be explicitly retried by resuming.
+        const waitingApproval = task.resumeState === undefined && task.lastError !== "failed" && task.lastError !== "interrupted";
+        if (waitingApproval) throw new Error("Resolve the worker's approval or cancellation before resuming");
+        return this.update(id, row => {
+          const priorSession = row.receipt?.sessionId;
+          row.receipt = undefined;
+          row.attempt++;
+          row.dispatchKey = this.dispatchKeyFor(row.id, row.occurrence, row.attempt);
+          row.selectedSessionId = decision.sessionId ?? row.selectedSessionId ?? priorSession;
+          row.candidates = undefined;
+          row.lastError = undefined;
+          row.transportFailures = 0; row.transportRetryAt = undefined;
+          this.transition(row, "dispatching", decision.note);
+        });
+      }
       if (decision.sessionId && !task.candidates?.some(row => row.sessionId === decision.sessionId && row.reusable)) throw new Error("Session is not an eligible candidate");
       return this.update(id, row => {
         row.selectedSessionId = decision.sessionId; row.candidates = undefined;
@@ -431,7 +463,7 @@ export class AssistantTasks {
           row.startAt = nextStart;
           row.receipt = undefined;
           row.attempt = 0;
-          row.dispatchKey = `${row.id}:occ${nextOccurrence}:0`;
+          row.dispatchKey = this.dispatchKeyFor(row.id, nextOccurrence, 0);
           row.selectedSessionId = undefined;
           row.notifiedChatKey = undefined;
           row.transportFailures = 0;
@@ -452,7 +484,7 @@ export class AssistantTasks {
     if (outcome.status === "failed" && outcome.retryable === true && task.attempt < 3) {
       await this.update(task.id, row => {
         row.attempt++; row.retryAt = this.ports.now() + Math.min(30 * 60_000, 60_000 * 2 ** (row.attempt - 1));
-        row.receipt = undefined; row.selectedSessionId = task.receipt?.sessionId; row.dispatchKey = `${row.id}:${row.attempt}`;
+        row.receipt = undefined; row.selectedSessionId = task.receipt?.sessionId; row.dispatchKey = this.dispatchKeyFor(row.id, row.occurrence, row.attempt);
         this.transition(row, "retry_wait", "模型暂时不可用，任务已保存，等待重试");
       }); return;
     }
@@ -468,7 +500,7 @@ export class AssistantTasks {
           row.startAt = nextStart;
           row.receipt = undefined;
           row.attempt = 0;
-          row.dispatchKey = `${row.id}:work:occ${nextOccurrence}:0`;
+          row.dispatchKey = this.dispatchKeyFor(row.id, nextOccurrence, 0);
           row.selectedSessionId = undefined;
           row.notifiedChatKey = undefined;
           row.transportFailures = 0;
@@ -485,7 +517,14 @@ export class AssistantTasks {
       ? "工作会话等待用户确认；不自动批准" : `执行${outcome.status}，需要用户处理`)).slice(0, 2000);
     // A repeated observation of the current receipt must not append another event.
     if (task.state === "needs_confirmation" && task.reason === reason) return;
-    await this.update(task.id, row => this.transition(row, "needs_confirmation", reason), row => ({
+    await this.update(task.id, row => {
+      if (outcome.status === "failed" || outcome.status === "interrupted") {
+        row.lastError = outcome.status;
+      } else {
+        row.lastError = undefined;
+      }
+      this.transition(row, "needs_confirmation", reason);
+    }, row => ({
       kind: "needs_attention", task: row, idempotencyKey: `task-notice:${task.id}:attention:${row.attempt}:${outcome.status}`,
     }));
   }
