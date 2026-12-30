@@ -16,6 +16,21 @@
 - Preserve `fs.openDefault`/`fs.reveal` behavior and existing tab ownership.
   Use temporary profiles and fixture files; no real desktop or remote service.
 
+### E2E-compaction-summary-reader
+
+- Open a completed compaction receipt with nested and duplicate headings, long
+  paths, fenced code and a wide table. Verify the dialog stays inside the viewport
+  and the table/code scroll without squeezing the prose or widening the dialog.
+- Follow an outline entry and verify its heading receives focus. Switch to
+  Markdown source, verify exact text (including HTML-looking strings), then return
+  to reading and navigate again. Heading-free summaries omit the outline.
+- Repeat at narrow width: outline and content stack, remain reachable by keyboard,
+  and do not overflow the page. Close with the close button, backdrop and Escape;
+  existing receipt metadata and fallback notices remain visible when applicable.
+- Use the real reader/Markdown renderer in an isolated browser fixture and a
+  temporary browser profile for layout/navigation coverage. Do not attach to the
+  user's Desktop or run `verify:ui:*` without explicit authorization.
+
 ### E2E-plugin-effective-any-host-egress
 
 - Load a temporary plugin against loopback HTTP/WebSocket fixtures. With the

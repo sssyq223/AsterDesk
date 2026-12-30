@@ -3,6 +3,30 @@
 This contract supplements `01-ipc-protocol.md` and governs the display position,
 not the checkpoint boundary used to construct model context.
 
+## Summary reader
+
+The Desktop compaction receipt opens a wide, viewport-bounded summary dialog.
+Its reader uses the existing safe Markdown renderer with diagrams disabled; it
+never rewrites, summarizes, or persists a modified version of the checkpoint.
+Reading and Markdown-source views share the exact original summary string.
+Source view renders text, not HTML.
+
+When the rendered document contains multiple headings, an outline preserves
+heading order and nesting. Selecting an entry scrolls to and focuses its heading;
+duplicate heading labels have distinct targets. Wide layouts place the outline
+beside independently scrollable content. Narrow layouts stack a bounded outline
+above the content. Long inline paths wrap, fenced code and wide tables scroll
+horizontally, and table cells retain readable widths without expanding the dialog.
+These styles are scoped to the summary reader, not ordinary chat Markdown.
+Existing fallback notices, receipt metadata, backdrop dismissal, Escape handling,
+and blocking-overlay ownership are preserved.
+
+Regression acceptance: open a summary with nested/duplicate headings, a long
+path, fenced code and a wide table; follow an outline entry and verify focus;
+switch to source and verify exact text; return to reading and verify navigation;
+repeat at narrow width and verify the page and dialog do not overflow. Verify
+heading-free summaries omit the outline and updated summaries replace its targets.
+
 `ContextCompactionProgress` is `{ version: 1, id, throughMessageId, phase, attempt, startedAt? }`.
 The phase is `running`, `failed` or `interrupted`; attempt is a positive integer.
 `startedAt` is the current attempt's ISO start timestamp, renewed on every retry

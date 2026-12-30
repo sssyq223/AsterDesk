@@ -4,6 +4,29 @@
 
 本契约补充 `01-ipc-protocol.md`，规定显示位置，而不是构建模型上下文时使用的检查点边界。
 
+## Summary reader
+
+The Desktop compaction receipt opens a wide, viewport-bounded summary dialog.
+Its reader uses the existing safe Markdown renderer with diagrams disabled; it
+never rewrites, summarizes, or persists a modified version of the checkpoint.
+Reading and Markdown-source views share the exact original summary string.
+Source view renders text, not HTML.
+
+When the rendered document contains multiple headings, an outline preserves
+heading order and nesting. Selecting an entry scrolls to and focuses its heading;
+duplicate heading labels have distinct targets. Wide layouts place the outline
+beside independently scrollable content. Narrow layouts stack a bounded outline
+above the content. Long inline paths wrap, fenced code and wide tables scroll
+horizontally, and table cells retain readable widths without expanding the dialog.
+These styles are scoped to the summary reader, not ordinary chat Markdown.
+Existing fallback notices, receipt metadata, backdrop dismissal, Escape handling,
+and blocking-overlay ownership are preserved.
+
+Regression acceptance: open a summary with nested/duplicate headings, a long
+path, fenced code and a wide table; follow an outline entry and verify focus;
+switch to source and verify exact text; return to reading and verify navigation;
+repeat at narrow width and verify the page and dialog do not overflow. Verify
+heading-free summaries omit the outline and updated summaries replace its targets.
 The mobile process metric retains an empty terminal error as the reply boundary,
 so earlier progress text remains a process step, matching Desktop. The empty
 error itself contributes no step; a later successful reply remains the final
