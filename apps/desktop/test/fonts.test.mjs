@@ -76,7 +76,14 @@ test('composer uses Latin-first default metrics without overriding explicit font
   const css = await read('../src/styles/composer.css');
   const tokens = await read('../src/styles/tokens.css');
   const shell = await read('../src/features/app/useAppShellRuntime.tsx');
-  assert.match(css, /\.composer-input \{[^}]*font-family: var\(--font-composer\)/);
+  // Match exact members of selector lists, not a prefix or an unrelated rule.
+  const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+  for (const selector of [".composer-input", ".composer-textarea"]) {
+    const fontRules = rules.filter(([, selectors, body]) =>
+      selectors.split(",").some(value => value.trim() === selector) && /font-family\s*:/.test(body));
+    assert.ok(fontRules.length, `${selector} must declare its composer font`);
+    assert.match(fontRules.at(-1)[2], /font-family:\s*var\(--font-composer\)\s*;/);
+  }
   assert.match(tokens, /--font-composer: -apple-system, BlinkMacSystemFont, "Segoe UI", var\(--font-sans\)/);
   assert.match(shell, /setProperty\("--font-composer", settings.fontFamily\)/);
   assert.match(shell, /removeProperty\("--font-composer"\)/);

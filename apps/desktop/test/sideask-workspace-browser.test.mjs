@@ -210,32 +210,40 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
       editor.focus();
       const shell = editor.closest(".sideask-panel-compose");
       const toolbar = shell.querySelector(".composer-toolbar");
-      const send = toolbar.querySelector("button");
+      const send = toolbar.querySelector(".send-btn:not(.stop)");
       // Compare both surfaces under the same theme, width and focus state.
       const reference = document.createElement("div");
       reference.className = "composer-shell";
       reference.style.cssText = "position:fixed;left:-3000px;width:" + shell.offsetWidth + "px";
-      reference.innerHTML = '<div class="composer-input-wrap"><div class="composer-input-stage"><div contenteditable="true" class="composer-input"></div></div></div><div class="composer-footer"><div class="composer-toolbar"><div class="composer-mode-switch"><button class="composer-tool-btn composer-mode-btn" disabled><svg width="14" height="14"></svg></button></div><button class="icon-btn composer-model-thinking-chip">A</button></div><div class="composer-send-wrap"><button class="composer-send-btn" disabled><svg width="16" height="16"></svg></button></div></div>';
+      reference.innerHTML = '<div class="composer-input-wrap"><div class="composer-input-stage"><div contenteditable="true" class="composer-input"></div></div></div><div class="composer-toolbar"><div class="composer-left"><button class="icon-btn icon-btn-square" disabled></button></div><div class="composer-right"><button class="icon-btn composer-model-thinking-chip">A</button><button class="send-btn" disabled><svg width="16" height="16"></svg></button></div></div>';
       const noMotion = document.createElement("style");
       noMotion.textContent = ".composer-shell { transition: none !important; }";
       document.body.append(reference, noMotion);
       const style = (element, keys) => keys.map((key) => getComputedStyle(element)[key]);
       const measure = (card, input, bar, action) => ({
-        card: style(card, ["backgroundColor", "borderRadius", "borderWidth", "boxShadow", "height"]),
-        input: style(input, ["fontFamily", "fontSize", "lineHeight", "padding", "height", "resize", "outlineStyle"]),
+        card: style(card, ["backgroundColor", "borderRadius", "borderWidth", "boxShadow"]),
+        input: style(input, ["fontFamily", "fontSize", "lineHeight", "resize", "outlineStyle"]),
         bar: style(bar, ["padding", "height"]),
         action: style(action, ["height", "width", "borderRadius", "backgroundColor"]),
       });
       const actual = measure(shell, editor, toolbar, send);
       const mainEditor = reference.querySelector(".composer-input");
       mainEditor.focus();
-      const expected = measure(reference, mainEditor, reference.querySelector(".composer-toolbar"), reference.querySelector("button"));
+      const expected = measure(reference, mainEditor, reference.querySelector(".composer-toolbar"), reference.querySelector(".send-btn"));
+      const compact = {
+        height: editor.getBoundingClientRect().height, padding: getComputedStyle(editor).padding,
+        shellHeight: shell.getBoundingClientRect().height, mainHeight: reference.getBoundingClientRect().height,
+      };
       reference.remove();
       noMotion.remove();
       editor.focus();
-      return { actual, expected };
+      return { actual, expected, compact };
     });
-    assert.deepEqual(geometry.actual, geometry.expected, "SideAsk and main composer share input and footer geometry");
+    assert.deepEqual(geometry.actual, geometry.expected, "SideAsk shares main composer typography, chrome, and footer geometry");
+    assert.equal(geometry.compact.height, 28, "the compact SideAsk input starts at one control row");
+    assert.equal(geometry.compact.padding, "0px");
+    assert.ok(geometry.compact.shellHeight < geometry.compact.mainHeight, "the empty SideAsk card is more compact than the main composer");
+    assert.deepEqual(geometry.actual.action.slice(0, 2), ["28px", "28px"]);
     const draftSize = () => page.evaluate(() => {
       const editor = document.querySelector(".sideask-panel-input");
       return { height: editor.clientHeight, content: editor.scrollHeight };
@@ -246,7 +254,7 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
     assert.ok(expanded.height > initial.height && expanded.content > expanded.height);
     await draft.fill("");
     assert.equal((await draftSize()).height, initial.height);
-    assert.equal(await page.locator(".sideask-panel-compose .composer-send-btn svg").count(), 1);
+    assert.equal(await page.locator(".sideask-panel-compose .send-btn:not(.stop) svg").count(), 1);
     await draft.fill("draft");
     const keyboard = await page.evaluate(() => {
       const editor = document.querySelector(".sideask-panel-input");
@@ -315,8 +323,8 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
     assert.equal(await page.evaluate(() => {
       const panel = document.querySelector('.sideask-panel').getBoundingClientRect();
       const input = document.querySelector('.sideask-panel-input').getBoundingClientRect();
-      const footer = document.querySelector('.sideask-panel-compose .composer-footer').getBoundingClientRect();
-      const controls = [...document.querySelectorAll('.sideask-panel-compose .composer-send-btn, .sideask-model-controls .composer-model-thinking-chip')];
+      const footer = document.querySelector('.sideask-panel-compose .composer-toolbar').getBoundingClientRect();
+      const controls = [...document.querySelectorAll('.sideask-panel-compose .send-btn.stop, .sideask-model-controls .composer-model-thinking-chip')];
       return input.bottom <= footer.top && controls.length === 2 && controls.every(node => {
         const rect = node.getBoundingClientRect();
         return rect.width > 0 && rect.left >= panel.left && rect.right <= Math.min(panel.right, window.innerWidth) + 1;
@@ -378,7 +386,7 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
       ),
       "child-question",
     );
-    assert.equal(await page.locator(".sideask-panel-compose .composer-stop-btn svg").count(), 1);
+    assert.equal(await page.locator(".sideask-panel-compose .send-btn.stop svg").count(), 1);
     await page.getByRole("button", { name: "Stop generating", exact: true }).click();
     assert.equal(
       await page.evaluate(

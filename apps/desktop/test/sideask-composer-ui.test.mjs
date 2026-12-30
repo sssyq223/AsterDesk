@@ -84,8 +84,8 @@ createRoot(document.getElementById('root')).render(<App/>);
     const input = page.locator(".sideask-panel-input");
 
     await input.fill("Raw child question");
-    await page.getByRole("button", { name: "settings.modeGoal", exact: true }).click();
-    await page.waitForFunction(() => window.__sideask.calls.config.length === 1 && !document.querySelector(".sideask-panel-input").disabled);
+    assert.equal(await page.locator(".composer-mode-switch").count(), 0);
+    assert.equal(await fixture("f.calls.config.length"), 0);
     await page.locator(".composer-model-thinking-chip").click();
     await page.locator(".composer-menu-entry").click();
     await page.waitForSelector(".composer-model-group-toggle");
@@ -113,7 +113,7 @@ createRoot(document.getElementById('root')).render(<App/>);
     assert.equal(sent[1], "Raw child question");
     assert.deepEqual(sent.at(-1).attachments, [{ path: "notes.txt", name: "notes.txt", kind: "file", mimeType: "text/plain" }]);
     assert.deepEqual(await fixture("({modelId:f.state.sessions[0].modelId,mode:f.state.sessions[0].mode,running:f.state.runningSessions})"), { modelId: "a", mode: "agent", running: {parent:true} });
-    assert.ok((await fixture("f.calls.config")).every(call => call.id === "child"));
+    assert.ok((await fixture("f.calls.config")).every(call => call.id === "child" && call.config.mode === undefined));
     assert.ok((await fixture("f.calls.status")).every(id => id === "child"));
 
     await fixture("f.setSendResult(false)");

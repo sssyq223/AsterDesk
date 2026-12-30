@@ -8,6 +8,7 @@ import {
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { stripTypeScriptTypes } from "node:module";
 import { loadStyles } from "./helpers/styles.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
@@ -376,11 +377,33 @@ test("the transcript shows one row per compaction, the inspector the newest", ()
   assert.match(styles, /\.run-activity-indicator\[data-phase="compacting"\] \{[\s\S]*?gap: 8px;/);
   assert.doesNotMatch(styles, /\.run-activity-indicator\[data-phase="compacting"\] \.working-indicator-label,[\s\S]*?clip: rect/);
   assert.match(styles, /\.transcript-compaction-card \{/);
-  // The inspector keeps its own line, now fed by the newest row.
-  assert.match(
-    inspector,
-    /state\.sessionCompactions\[state\.activeSessionId\]\?\.findLast\(mark => !mark\.phase\)/,
-  );
+  // Execute the production selector: an explicit child must never read its parent's marks.
+  const selection = inspector.match(/const compaction = useAppStore\(([\s\S]*?)\n  \);/);
+  assert.ok(selection, "the inspector must select its compaction from the store");
+  const select = new Function("state", "sessionId",
+    stripTypeScriptTypes(`const selector = (${selection[1].trim().replace(/,$/, "")});`) + "\nreturn selector(state);");
+  const older = { id: "older", summary: "old summary" };
+  const newest = { id: "newest", summary: "latest summary" };
+  const child = { id: "child", summary: "child summary" };
+  const state = {
+    activeSessionId: "parent",
+    sessionCompactions: {
+      parent: [older, newest, { phase: "preparing" }],
+      child: [child, { phase: "compacting" }],
+      pending: [{ phase: "preparing" }],
+    },
+  };
+  assert.equal(select(state, undefined), newest);
+  assert.equal(select(state, "child"), child);
+  state.activeSessionId = "child";
+  assert.equal(select(state, undefined), child, "follow the newly selected session");
+  assert.equal(select(state, "parent"), newest, "explicit session remains independent");
+  assert.equal(select(state, null), undefined, "null must not fall back to the active session");
+  assert.equal(select(state, "missing"), undefined);
+  assert.equal(select(state, "pending"), undefined);
+  state.activeSessionId = undefined;
+  assert.equal(select(state, undefined), undefined);
+  assert.equal(select(state, "child"), child);
   assert.match(inspector, /chat\.usageCompaction/);
   assert.match(enLocale, /usageCompaction:/);
   assert.match(enLocale, /compactionRow:/);

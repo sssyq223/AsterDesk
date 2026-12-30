@@ -2,6 +2,7 @@ import { readAppSource } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { isRemoteProjectPath } from "../src/lib/sidebar-session-groups.ts";
 import { loadStyles } from "./helpers/styles.mjs";
 
 const sidebarSource = await readFile(
@@ -350,12 +351,25 @@ test("project rows expose folder actions and full-path hover", () => {
   assert.doesNotMatch(sidebarSource, /api\.openSessionFolder\(/);
   assert.match(
     sidebarSource,
-    /className="sidebar-session-group-title project-toggle"[\s\S]*?tooltip=\{entry\.path\}[\s\S]*?tooltipDelayMs=\{500\}[\s\S]*?aria-describedby=\{`\$\{projectId\}-path-description`\}/,
+    /className="sidebar-session-group-title project-toggle"[\s\S]*?tooltip=\{isRemoteProjectPath\(entry\.path\) \? t\("project\.remoteReadOnly"\) : entry\.path\}[\s\S]*?tooltipDelayMs=\{500\}[\s\S]*?aria-describedby=\{`\$\{projectId\}-path-description`\}/,
   );
   assert.match(sidebarSource, /<TooltipButton/);
   assert.match(globalStyles, /\.ui-tooltip-path\s*\{[^}]*width:\s*max-content/);
   assert.match(globalStyles, /\.ui-tooltip-path\s*\{[^}]*max-width:\s*min\(420px,\s*calc\(100vw - 16px\)\)/);
-  assert.match(sidebarSource, /className="sr-only">\s*\{entry\.path\}/);
+  const description = sidebarSource.match(/<span id=\{`\$\{projectId\}-path-description`\} className="sr-only">\s*\{([^{}]+)\}/);
+  assert.ok(description, "the title's accessible description must exist");
+  const tooltip = sidebarSource.match(/className="sidebar-session-group-title project-toggle"\s+tooltip=\{([^{}]+)\}/);
+  assert.ok(tooltip);
+  const t = key => {
+    assert.equal(key, "project.remoteReadOnly");
+    return "Localized remote read-only workspace";
+  };
+  for (const expression of [tooltip[1], description[1]]) {
+    const label = new Function("entry", "t", "isRemoteProjectPath", `return (${expression});`);
+    const localPath = "D:/Projects/full path/项目";
+    assert.equal(label({ path: localPath }, t, isRemoteProjectPath), localPath);
+    assert.equal(label({ path: "remote-project:opaque" }, t, isRemoteProjectPath), t("project.remoteReadOnly"));
+  }
 });
 
 test("sidebar row menus omit project reassignment and switching actions", () => {

@@ -1,100 +1,38 @@
-import { spawn } from "node:child_process";
-import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { createRequire } from "node:module";
-const require = createRequire(import.meta.url);
-const WebSocket = require(require.resolve("ws", { paths: [require.resolve("vite")] }));
+import { connectCdp, edgeExecutable, startEdge } from "../fixtures/mobile-connection-browser.mjs";
 
-/** A temporary-profile Edge page, independent of Electron and user browser state. */
+/** A temporary-profile Chromium page, independent of Electron and user browser state. */
 export async function launchIsolatedBrowser(directory) {
-  const executable =
-    process.env.ASTERDESK_TEST_BROWSER ??
-    "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
-  if (!existsSync(executable)) throw new Error(`Test browser missing: ${executable}`);
-  const profile = join(directory, "profile");
-  const child = spawn(
-    executable,
-    [
-      "--headless=new",
-      "--disable-gpu",
-      "--no-first-run",
-      "--no-default-browser-check",
-      "--remote-debugging-port=0",
-      "--user-data-dir=" + profile,
-      "--window-size=1500,900",
-      "about:blank",
-    ],
-    { stdio: ["ignore", "ignore", "pipe"] },
-  );
-  child.stderr.resume();
-  let socket;
-  let sessionId;
-  const pending = new Map();
-  let sequence = 0;
+  const explicit = process.env.ASTERDESK_TEST_BROWSER;
+  let executable;
   try {
-    let endpoint;
-    for (let attempt = 0; attempt < 200 && !endpoint; attempt++) {
-      try {
-        const [port, path] = readFileSync(join(profile, "DevToolsActivePort"), "utf8")
-          .trim()
-          .split(/\r?\n/);
-        endpoint = `ws://127.0.0.1:${port}${path}`;
-      } catch (error) {
-        if (error.code !== "ENOENT") throw error;
-      }
-      if (!endpoint) await delay(50);
-    }
-    if (!endpoint) throw new Error("Isolated browser did not publish debugging port");
-    socket = new WebSocket(endpoint);
-    await new Promise((resolve, reject) => {
-      socket.once("open", resolve);
-      socket.once("error", reject);
+    executable = await edgeExecutable(explicit);
+  } catch (error) {
+    throw new Error(`Test browser missing: ${explicit ?? "installed Chrome/Chromium"}; set ASTERDESK_TEST_BROWSER to an installed browser`, { cause: error });
+  }
+  const browser = await startEdge(executable, join(directory, "profile"));
+  let page;
+  const close = async () => {
+    page?.close();
+    await browser.stop();
+  };
+  try {
+    const targets = await (await fetch(`http://127.0.0.1:${browser.port}/json/list`)).json();
+    const target = targets.find(row => row.type === "page" && row.url === "about:blank");
+    if (!target) throw new Error("Isolated browser did not open a blank page");
+    page = await connectCdp(target.webSocketDebuggerUrl);
+    const { send } = page;
+    await send("Runtime.enable");
+    await send("Page.enable");
+    await send("Emulation.setDeviceMetricsOverride", {
+      width: 1500, height: 900, deviceScaleFactor: 1, mobile: false,
     });
-    socket.on("message", (raw) => {
-      const result = JSON.parse(raw);
-      if (!result.id) return;
-      const waiter = pending.get(result.id);
-      if (!waiter) return;
-      pending.delete(result.id);
-      if (result.error) waiter.reject(new Error(JSON.stringify(result.error)));
-      else waiter.resolve(result.result);
-    });
-    const send = (method, params = {}, session) =>
-      new Promise((resolve, reject) => {
-        const id = ++sequence;
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          reject(new Error("CDP timeout: " + method));
-        }, 10000);
-        pending.set(id, {
-          resolve: (value) => {
-            clearTimeout(timer);
-            resolve(value);
-          },
-          reject: (error) => {
-            clearTimeout(timer);
-            reject(error);
-          },
-        });
-        socket.send(
-          JSON.stringify({ id, method, params, ...(session ? { sessionId: session } : {}) }),
-        );
-      });
-    const { targetInfos } = await send("Target.getTargets");
-    const target = targetInfos.find((row) => row.type === "page");
-    ({ sessionId } = await send("Target.attachToTarget", {
-      targetId: target.targetId,
-      flatten: true,
-    }));
-    await send("Runtime.enable", {}, sessionId);
-    await send("Page.enable", {}, sessionId);
     const evaluate = async (fn, arg) => {
       const expression = `(${fn.toString()})(${JSON.stringify(arg)})`;
       const result = await send(
         "Runtime.evaluate",
         { expression, awaitPromise: true, returnByValue: true, userGesture: true },
-        sessionId,
       );
       if (result.exceptionDetails)
         throw new Error(
@@ -188,40 +126,26 @@ export async function launchIsolatedBrowser(directory) {
         evaluate,
         waitForFunction,
         locator: locate,
-        send: (method, params) => send(method, params, sessionId),
+        send,
         getByRole: (role, options = {}) => locate({ role, name: options.name }),
         getByText: (text) => locate({ text }),
         getByLabel: (label) => locate({ label }),
         getByTestId: (testId) => locate({ testId }),
         on: (event, callback) => {
           if (event === "pageerror")
-            socket.on("message", (raw) => {
-              const message = JSON.parse(raw);
+            page.on((message) => {
               if (message.method === "Runtime.exceptionThrown")
                 callback(new Error(message.params.exceptionDetails.exception?.description));
             });
         },
         goto: async (url) => {
-          await send("Page.navigate", { url }, sessionId);
+          await send("Page.navigate", { url });
         },
       }),
-      close: async () => {
-        try {
-          await send("Browser.close");
-        } catch {}
-        socket.close();
-        if (child.exitCode === null)
-          await Promise.race([
-            new Promise((resolve) => child.once("exit", resolve)),
-            delay(3000).then(() => {
-              if (child.exitCode === null) child.kill();
-            }),
-          ]);
-      },
+      close,
     };
   } catch (error) {
-    socket?.close();
-    child.kill();
+    await close();
     throw error;
   }
 }
