@@ -266,7 +266,7 @@
    is unsupported, reduced motion is requested, or details hide it. */
 @supports (background-clip: text) {
   @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-    .thread-content .tool-activity-group.is-tool-running:not(.open) > .tool-activity-header > .tool-activity-label,
+    .thread-content .tool-activity-group.is-tool-running:not(.open) > .tool-activity-header > .tool-activity-label:not(.write-progress-label),
     .thread-content .tool-row.is-tool-running:not(.open):not(.subagent-topology-node) > .tool-row-head > .tool-row-header {
       --tool-sweep-peak: color-mix(in srgb, var(--gray-0) 85%, var(--chat-tool-ink));
       background-image: linear-gradient(105deg,
@@ -281,7 +281,7 @@
 
     /* The gradient only reaches the glyphs whose own ink is transparent. The
        icon, agent chip, caret and status keep their paint and stay legible. */
-    .thread-content .tool-activity-group.is-tool-running:not(.open) > .tool-activity-header > .tool-activity-label,
+    .thread-content .tool-activity-group.is-tool-running:not(.open) > .tool-activity-header > .tool-activity-label:not(.write-progress-label),
     .thread-content .tool-row.is-tool-running:not(.open):not(.subagent-topology-node) > .tool-row-head > .tool-row-header > :is(.tool-row-name, .tool-row-summary) {
       color: transparent;
     }

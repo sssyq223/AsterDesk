@@ -100,7 +100,20 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
  send({...progress,lines:100});
  await tick();
  check(useAppStore.getState() === before && liveLabel() !== null, 'tick preserves the store and live summary label');
- check(digits() === '100' && liveCount().querySelector('.write-progress-count').classList.contains('is-bright'), 'count rolls per digit and brightens after a change');
+ check(digits() === '100', 'count carries across digit places');
+ check([liveLabel(), liveCount().querySelector('.write-progress-count')].every(node => getComputedStyle(node).animationName === 'none' && getComputedStyle(node).color === normalColor), 'write label and count keep steady ink without sweep or pulse');
+ send({...progress, lines:238});
+ await tick();
+ const strips = [...liveCount().querySelectorAll('.odo-strip')];
+ for (const strip of strips) for (const animation of strip.getAnimations()) animation.finish();
+ const visibleDigits = strips.map(strip => {
+   const slot = strip.parentElement.getBoundingClientRect();
+   const digit = [...strip.children].find(child => Math.abs(child.getBoundingClientRect().top - slot.top) < 0.1);
+   return Number.isInteger(slot.height) ? digit?.textContent : undefined;
+ });
+ check(visibleDigits.join('') === '238', 'settled units align with the other digits');
+ send({...progress, lines:100});
+ await tick();
  useAppStore.setState({activeSessionId:'other'}); renderGroup(); check(!row().querySelector('.write-progress-total'), 'different session has no preview');
  useAppStore.setState({activeSessionId:'fixture'}); renderGroup(); check(digits() === '100', 'returning restores the current count');
  send({type:'message_end',message:{...assistant,status:'complete'}});
@@ -258,7 +271,7 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
     assert.ok(raw, "browser fixture did not complete");
     const result = JSON.parse(raw.replaceAll("&quot;", '"').replaceAll("&amp;", "&").replaceAll("&gt;", ">").replaceAll("&lt;", "<"));
     assert.equal(result.error, undefined, JSON.stringify(result));
-    assert.equal(result.checks.length, 62);
+    assert.equal(result.checks.length, 64);
   } finally {
     rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   }

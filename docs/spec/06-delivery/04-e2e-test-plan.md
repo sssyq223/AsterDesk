@@ -1688,7 +1688,8 @@ isolated Electron test covers this path.
   paint loop. These checks require no provider request or user session.
 - Stream a large Write, Edit or PatchEdit in a fixture session. Verify that the
   generated count stays right-aligned in the collapsed header in the summary
-  font even with a long path. Only the number rolls (at most five updates per
+  font even with a long path. Check that all digits align after a carry and
+  that neither the label nor the count flashes or sweeps. Only the number rolls (at most five updates per
   second); reduced motion swaps counts immediately. Switch sessions and check
   isolation. For two calls on the same path, verify each frozen count follows
   its own call into execution without a duplicate row. Retry or stop mid-stream

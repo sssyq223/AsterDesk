@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import type { UiMessage } from "@asterdesk/shared";
 import { useAppStore } from "../../../stores/app-store";
@@ -8,8 +8,6 @@ import { ToolActionIcon } from "./shared";
 /** Rows in each digit strip, so a wrap-around can roll forward and snap back. */
 const STRIP_ROWS = 20;
 const ROW_PERCENT = 100 / STRIP_ROWS;
-/** Brightening pulse duration after a roll, in milliseconds. */
-const BRIGHT_MS = 520;
 
 type Slot = { position: number };
 
@@ -101,9 +99,6 @@ function RollingCount({ lines }: { lines: number }) {
   const slotsRef = useRef<Slot[]>([]);
   const stripsRef = useRef<(HTMLSpanElement | null)[]>([]);
   const shownRef = useRef<number | undefined>(undefined);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const [bright, setBright] = useState(false);
-
   useLayoutEffect(() => {
     const changed = shownRef.current !== undefined && shownRef.current !== lines;
     const first = shownRef.current === undefined;
@@ -132,22 +127,10 @@ function RollingCount({ lines }: { lines: number }) {
       strip.style.transform = `translateY(${-next * ROW_PERCENT}%)`;
       slot.position = next;
     }
-
-    if (!changed) return;
-    setBright(true);
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => setBright(false), BRIGHT_MS);
   }, [lines, text]);
 
-  useEffect(() => () => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-  }, []);
-
   return (
-    <span
-      className={`write-progress-count odo${bright ? " is-bright" : ""}`}
-      aria-hidden="true"
-    >
+    <span className="write-progress-count odo" aria-hidden="true">
       {Array.from({ length: text.length }, (_, index) => {
         const place = text.length - 1 - index;
         return (
@@ -171,10 +154,7 @@ function RollingCount({ lines }: { lines: number }) {
   );
 }
 
-/**
- * Live generated-line counter for one tool call. Digits roll position by
- * position; a finished roll only brightens, never recolors.
- */
+/** Live generated-line counter for one tool call. */
 export function WriteProgress({
   sessionId,
   toolCallId,
@@ -215,7 +195,7 @@ export function LiveWriteLabel({
   const text = path
     ? t("chat.toolWritingFile", { file: fileNameOf(path) })
     : t(toolName === "Edit" || toolName === "PatchEdit" ? "chat.toolEditing" : "chat.toolWriting");
-  return <span className={className}>{text}</span>;
+  return <span className={`${className} write-progress-label`}>{text}</span>;
 }
 
 /**

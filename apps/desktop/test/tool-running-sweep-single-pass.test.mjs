@@ -55,7 +55,7 @@ test("the collapsed group label still sweeps its own single-element sentence", (
   // The collapsed group joins the action and the live detail into one span, so
   // it needs no shared parent and must keep working unchanged.
   const group = ruleBody(
-    /\.tool-activity-group\.is-tool-running:not\(\.open\) > \.tool-activity-header > \.tool-activity-label,\n\s*\.thread-content \.tool-row[\s\S]*?\{([^}]*)\}/,
+    /\.tool-activity-group\.is-tool-running:not\(\.open\) > \.tool-activity-header > \.tool-activity-label:not\(\.write-progress-label\),\n\s*\.thread-content \.tool-row[\s\S]*?\{([^}]*)\}/,
   );
   assert.match(group, /background-image:\s*linear-gradient/);
   assert.match(group, /animation:\s*tool-running-text-sweep/);
