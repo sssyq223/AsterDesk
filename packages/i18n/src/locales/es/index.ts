@@ -30,6 +30,7 @@ export const es = {
     profileVersion: "v{{major}}.{{minor}}",
     profileLatest: "Actual",
     profileCompaction: "Compactación",
+    profileDaily: "Actualización diaria",
     profileManual: "Edición manual",
     profileUnversioned: "Sin versión",
     profileReturnLatest: "Volver a la versión actual",

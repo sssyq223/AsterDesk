@@ -29,6 +29,7 @@ export const zhTW = {
     profileVersion: "v{{major}}.{{minor}}",
     profileLatest: "最新",
     profileCompaction: "壓縮產生",
+    profileDaily: "每日擷取",
     profileManual: "手動編輯",
     profileUnversioned: "尚無版本",
     profileReturnLatest: "返回最新版本",

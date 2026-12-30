@@ -460,7 +460,7 @@ fn profile_document_v32_migration_is_additive_backed_up_and_idempotent() {
         )
         .unwrap();
         db.conn
-            .execute_batch("DROP TABLE profile_document_versions;")
+            .execute_batch("DROP VIEW profile_history; DROP TABLE daily_profile_versions; DROP TABLE profile_document_versions;")
             .unwrap();
         if version == 31 {
             db.conn
@@ -723,4 +723,28 @@ fn profile_document_finalizer_requires_live_enabled_assistant_in_agent_mode() {
         .unwrap();
     crate::sessions::append_compaction(&db, "assistant", &cp).unwrap();
     assert_eq!(current(&db)["major"], 1);
+}
+
+#[test]
+fn profile_document_v38_upgrade_keeps_manual_history_and_backs_up() {
+    let (dir, db) = fixture();
+    db.memory_manage(&save_input(Value::Null, blank_sections()))
+        .unwrap();
+    let before = current(&db);
+    db.conn
+        .execute_batch(
+            "DROP VIEW profile_history; DROP TABLE daily_profile_versions; PRAGMA user_version=38;",
+        )
+        .unwrap();
+    drop(db);
+    let path = dir.path().join("pi.sqlite");
+    let db = Database::open(&path).unwrap();
+    assert_eq!(current(&db), before);
+    assert!(crate::db::migration_backup_path(&path, 38).exists());
+    assert_eq!(
+        db.conn
+            .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        crate::db::SCHEMA_VERSION
+    );
 }

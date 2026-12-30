@@ -30,6 +30,7 @@ export const tr = {
     profileVersion: "v{{major}}.{{minor}}",
     profileLatest: "Güncel",
     profileCompaction: "Sıkıştırma",
+    profileDaily: "Günlük güncelleme",
     profileManual: "Elle düzenleme",
     profileUnversioned: "Sürüm yok",
     profileReturnLatest: "Güncel sürüme dön",

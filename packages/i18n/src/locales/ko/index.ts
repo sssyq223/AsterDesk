@@ -30,6 +30,7 @@ export const ko = {
     profileVersion: "v{{major}}.{{minor}}",
     profileLatest: "최신",
     profileCompaction: "압축 생성",
+    profileDaily: "일일 업데이트",
     profileManual: "수동 편집",
     profileUnversioned: "버전 없음",
     profileReturnLatest: "최신 버전으로 돌아가기",

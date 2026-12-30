@@ -3470,7 +3470,11 @@ export class DesktopAgentRuntime {
         pinned: Type.Optional(Type.Boolean()),
       },
       memory_list: {
-        view: Type.Optional(Type.Union([Type.Literal("directory"), Type.Literal("records")])),
+        view: Type.Optional(this.assistantCoordinator
+          ? Type.Union([Type.Literal("directory"), Type.Literal("records"), Type.Literal("profile")], {
+            description: "profile reads only current focus and recent activity, including their version and update time.",
+          })
+          : Type.Union([Type.Literal("directory"), Type.Literal("records")])),
         offset: Type.Optional(Type.Integer({ minimum: 0, description: "Directory nextOffset for the selected scope/date." })),
         date: Type.Optional(Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "Daily memory date in host local time; omitted means today." })),
         scope: Type.Optional(Type.Union([

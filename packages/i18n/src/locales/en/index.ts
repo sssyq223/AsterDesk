@@ -27,6 +27,7 @@ export const en = {
     profileVersion: "v{{major}}.{{minor}}",
     profileLatest: "Latest",
     profileCompaction: "Compaction",
+    profileDaily: "Daily update",
     profileManual: "Manual edit",
     profileUnversioned: "Unversioned records",
     profileReturnLatest: "Return to latest",

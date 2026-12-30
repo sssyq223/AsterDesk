@@ -13,6 +13,7 @@ export type AssistantProfileInput = {
   binding: Pick<CompactionBinding, "models" | "model" | "provider" | "sessionId">;
   /** Original pre-compaction transcript, NOT projected context or summaries. */
   messages: readonly AgentMessage[];
+  dailyDate?: string;
   context?: AssistantProfileContext;
   budget?: { hardLimit: number; requestHeadroom: number };
 };
@@ -72,8 +73,10 @@ export async function generateAssistantProfile(input: AssistantProfileInput, sig
     provider: { ...cloneSnapshot(providerData), ...(resolveAuth ? { resolveAuth } : {}) } };
   const budget = input.budget ?? { hardLimit: binding.model.contextWindow * 0.9, requestHeadroom: binding.model.contextWindow * 0.1 };
   const maxTokens = compactionSummaryOutputBudget({ ...budget, modelMaxTokens: binding.model.maxTokens });
+  const instructions = input.dailyDate ? ASSISTANT_PROFILE_INSTRUCTIONS +
+    "\nDaily update for local date " + input.dailyDate + ". Only report meaningful new facts for current_focus and recent_activity from this day's Worker daily records. Project records provide context only. Use the dated record as evidence. Never infer user intent from a one-off task. Skip unchanged topics. Leave the other chapters and openItems empty." : ASSISTANT_PROFILE_INSTRUCTIONS;
   const available = Math.floor((compactionSummaryInputLimit({ ...budget, modelMaxTokens: binding.model.maxTokens }) -
-    estimatePromptTextTokens(ASSISTANT_PROFILE_INSTRUCTIONS) - 128) * 0.9);
+    estimatePromptTextTokens(instructions) - 128) * 0.9);
   const hostContext = fitProfileContext(hostSnapshot, Math.max(0, Math.floor(available / 4)));
   const hostText = hostContext ? JSON.stringify(hostContext) : "{}";
   const limit = available - estimatePromptTextTokens(hostText);
@@ -104,7 +107,7 @@ export async function generateAssistantProfile(input: AssistantProfileInput, sig
   };
   for (const chunk of chunks) {
     signal.throwIfAborted();
-    const context: Context = { systemPrompt: ASSISTANT_PROFILE_INSTRUCTIONS,
+    const context: Context = { systemPrompt: instructions,
       messages: [{ role: "user", content: `{"originalConversation":[${chunk.join(",\n")}],"hostMemory":${hostText}}`, timestamp: 0 }] };
     let received = false;
     try {

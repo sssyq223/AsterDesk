@@ -1,3 +1,4 @@
+import { DailyProfile, type DailyExtraction } from "./daily-profile";
 import { page, parseStatus, reminderRead, scheduleStatus } from "./assistant-reads";
 import { prepareProgressReport, readOwnedReportReceipt } from "./assistant-progress-report";
 import { AssistantReminders, normalizeRecurrence, parseReminderCommand } from "./assistant-reminders";
@@ -21,6 +22,7 @@ type Proposal = { input: Input; createdAt: number; candidates?: Candidate[]; can
 type State = { version: 1 | 2; restartRequestId?: string; primarySessionId?: string; sessions: { projectPath?: string; sessionId: string }[]; registrations: Registration[]; proposals?: Proposal[]; reports: (TaskReport & { key: string })[] };
 const CONTROLLER_VERSION: State["version"] = 2;
 export type AssistantControllerDependencies = {
+  extractDaily?: DailyExtraction;
   getLocale?: () => string;
   reminderDelivered?: (sessionId: string, message: UiMessage) => void;
   readReportStatus?: (sessionId: string, messageId?: string) => Promise<SessionCollaborationSummary>;
@@ -100,6 +102,7 @@ const canonical = async (path: string) => { const value = (await realpath(path))
 
 /** Single main-process owner. No renderer/model payload can select ledger paths or grant identities. */
 export function createAssistantController(deps: AssistantControllerDependencies) {
+  const daily = deps.extractDaily && new DailyProfile(deps.extractDaily, deps.log, deps.changed);
   const now = deps.now ?? Date.now;
   const path = join(deps.dataDir, "assistant", "controller.json");
   let state: State = { version: 1, sessions: [], registrations: [], reports: [] }, loaded = false, restartDepth = 0;
@@ -857,6 +860,10 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         await reminders.tick();
         const available = deps.available();
         if (available) {
+          const primary = state.primarySessionId;
+          const activeHost = deps.host();
+          if (primary && activeHost) void daily?.tick(primary, activeHost, now(), () =>
+            !stopped && !restartDepth && state.primarySessionId === primary && deps.available() && deps.host() === activeHost);
           for (const r of state.registrations.filter(r => !r.activated && !r.cancelled && (r.retryAt ?? 0) <= now())) {
             try {
               if (r.expiresAt <= now()) throw Error("登记授权已过期，请取消后重新登记");
@@ -880,7 +887,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       }
     }),
     start() { if (timer || stopped) return; const next = () => { timer=setTimeout(()=>{timer=undefined;void api.tick().catch(deps.log).finally(()=>{if(!stopped)next()})},3000); timer.unref?.(); }; next(); },
-    async stop() { stopped=true;if(timer)clearTimeout(timer);timer=undefined;await tail; },
+    async stop() { stopped=true;if(timer)clearTimeout(timer);timer=undefined;await daily?.stop();await tail; },
   };
   return api;
 }

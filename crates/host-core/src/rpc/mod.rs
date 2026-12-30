@@ -3711,6 +3711,12 @@ async fn dispatch_request_inner(
                 .assistant_project_pulse_memories(session_id, project_path, limit)
                 .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))
         }
+        "memory.dailyProfile" => {
+            let st = state.lock().await;
+            st.db
+                .daily_profile(&params)
+                .map_err(|e| rpc_err(1002, e.to_string(), "DAILY_PROFILE_FAILED"))
+        }
         "memory.assistantProfileContext" => {
             let st = state.lock().await;
             st.db

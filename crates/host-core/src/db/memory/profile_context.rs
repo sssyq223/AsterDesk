@@ -134,7 +134,7 @@ impl Database {
     }
 }
 
-fn append_record(
+pub(super) fn append_record(
     target: &mut Vec<Value>,
     record: &MemoryRecord,
     remaining: &mut usize,

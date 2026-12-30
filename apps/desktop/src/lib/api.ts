@@ -570,7 +570,7 @@ export type ProfileSection = NonNullable<DurableMemory["profileSection"]>;
 export type PersonalProfileSectionContent = { section: ProfileSection; content: string };
 export type PersonalProfileVersion = {
   id: string; major: number; minor: number; createdAt: number;
-  source: "compaction" | "manual";
+  day?: string | null; source: "compaction" | "manual" | "daily";
 };
 export type PersonalProfileDocument = PersonalProfileVersion & {
   sections: PersonalProfileSectionContent[];

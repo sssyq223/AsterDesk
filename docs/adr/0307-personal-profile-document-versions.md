@@ -144,3 +144,14 @@ and additive v31/v32 migration with backup preservation.
 The parent task must validate the Runtime-to-Host success envelope and desktop
 history/read/edit flow on the actual integration candidate; these Host fixtures
 make no claim about live model extraction quality.
+
+## Addendum — daily versions
+
+Short chats can run for months between compactions. Tie background refresh
+to completed local dates, preserving the checkpoint and manual numbering
+contract. A separate session/day table avoids rewriting prior snapshots
+or manufacturing transcript checkpoints. This costs a full snapshot per
+processed day and requires a merged history view. The existing reconciliation
+path checks quoted evidence without accepting chat claims in a dated job.
+The desktop scheduler owns timing and uses the selected assistant model.
+Reading the dynamic chapters on demand keeps changes out of the chat prefix.

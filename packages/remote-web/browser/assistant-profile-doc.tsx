@@ -105,7 +105,7 @@ export function PersonalProfileDocView({
         {!state.versions.length && <option value="">尚无版本</option>}
         {state.versions.map((v) => (
           <option key={v.id} value={v.id}>
-            {`v${v.major}.${v.minor} · ${v.source === "compaction" ? "压缩生成" : "手动编辑"}${v.id === state.currentVersionId ? " · 最新" : ""}`}
+            {`${v.source === "daily" ? v.day : `v${v.major}.${v.minor}`} · ${v.source === "daily" ? "每日提取" : v.source === "compaction" ? "压缩生成" : "手动编辑"}${v.id === state.currentVersionId ? " · 最新" : ""}`}
           </option>
         ))}
       </select>

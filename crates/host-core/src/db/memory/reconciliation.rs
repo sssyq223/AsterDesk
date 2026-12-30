@@ -134,6 +134,25 @@ impl Database {
             .optional()?;
         let boundary = boundary
             .ok_or_else(|| anyhow!("compaction boundary does not belong to this session"))?;
+        let result = self.admit_profile_candidates(
+            &tx,
+            session_id,
+            checkpoint_id,
+            Some((through_message_id, boundary)),
+            raw_candidates,
+        )?;
+        tx.commit()?;
+        Ok(result)
+    }
+    pub(super) fn admit_profile_candidates(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        session_id: &str,
+        checkpoint_id: &str,
+        transcript: Option<(&str, i64)>,
+        raw_candidates: &[Value],
+    ) -> Result<Value> {
+        let through_message_id = transcript.map(|t| t.0);
         let project_path: Option<String> = tx.query_row(
             "SELECT p.path FROM sessions s LEFT JOIN projects p ON p.id=s.project_id WHERE s.id=?1 AND s.deleted_at IS NULL",
             params![session_id], |row| row.get::<_, Option<String>>(0),
@@ -271,6 +290,10 @@ impl Database {
                     "scope":record.scope,"scopeKey":record.scope_key,"quote":evidence})),
                 )
             } else {
+                let Some((_, boundary)) = transcript else {
+                    reject("missing_memory_evidence");
+                    continue;
+                };
                 let evidence_source: Option<(String, Option<String>, i64)> = tx
                     .query_row(
                         "SELECT m.id,m.turn_id,m.created_at FROM messages m
@@ -427,7 +450,7 @@ impl Database {
                 params![PROVENANCE_NS, entity_id, provenance.to_string(), now_ms()],
             )?;
             crate::audit::append_tx(
-                &tx,
+                tx,
                 "memory_compaction_reconciled",
                 Some(session_id),
                 json!({"checkpointId":checkpoint_id,"throughMessageId":through_message_id,
@@ -435,7 +458,6 @@ impl Database {
             )?;
             accepted.push(entity_id);
         }
-        tx.commit()?;
         Ok(
             json!({"ok":true,"saved":saved,"candidates":candidates,"rejected":rejected,
                 "duplicates":duplicates,"rejectionReasons":rejection_reasons,"ids":accepted}),

@@ -112,6 +112,8 @@ import { createSessionCollaborationWatchdog } from "./services/session-collabora
 import { wirePluginThemeRuntimeServices } from "./plugin-theme-services";
 import { WallpaperEngineService } from "./wallpaper-engine";
 import { createSessionCollaborationService } from "./services/session-collaboration";
+import { extractDailyProfile, type RuntimeProviderConfig } from "@asterdesk/agent-runtime";
+import { OAUTH_AUTH_KIND } from "./oauth";
 import { createAssistantController } from "./services/assistant-controller";
 import { readSessionCollaboration } from "./services/session-collaboration";
 import {
@@ -843,6 +845,20 @@ const sessionCollaboration = createSessionCollaborationService({
 });
 
 const assistantController = createAssistantController({
+  async extractDaily(sessionId, job, signal) {
+    const host = state.host;
+    if (!host) throw Error("Host unavailable");
+    const { session } = await host.call<{ session?: { id: string } }>("session.get", { id: sessionId, summaryOnly: true });
+    if (session?.id !== sessionId) throw Error("Missing assistant");
+    const settings = await host.call("settings.get");
+    const { binding, provider, assistantCoordinator } = await createdSessionLaunchRuntime.resolveSessionModel(sessionId, session, settings);
+    signal.throwIfAborted();
+    if (!assistantCoordinator || host !== state.host) throw Error("Stale assistant");
+    const runtimeProvider = binding as RuntimeProviderConfig;
+    return extractDailyProfile(runtimeProvider.authKind === OAUTH_AUTH_KIND
+      ? { ...runtimeProvider, resolveAuth: () => vendorOAuth.resolveAuth(provider.id) }
+      : runtimeProvider, sessionId, job.day, job.context, signal);
+  },
   getLocale: () => state.updaterLocale,
   readReportStatus: (sessionId, messageId) => {
     if (!state.host) throw new Error("Local Host unavailable");

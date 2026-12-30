@@ -1168,3 +1168,15 @@ test('unchanged Enter, blur and reverted edits close without writing a profile v
   assert.equal(versionField(h).props.value, 'v1');
   assert.equal(h.calls.some(call => call.action === 'profileSave'), false);
 }));
+
+test('daily profile uses the evidence date and leaves earlier numbered versions readable', () => run({
+  sessionId: 'assistant', profileOnly: true,
+  documents: [{ ...profileVersion('day', 1, 0), source: 'daily', day: '2026-12-28' }, profileVersion('v1', 1, 0, 'Before update')],
+}, async h => {
+  const option = h.nodes().find(n => n.type === 'option' && n.props.value === 'day');
+  assert.match(h.text(option), /2026-12-28/);
+  assert.doesNotMatch(h.text(option), /v1\.0/);
+  await h.change('Version history', 'v1');
+  assert.equal(h.reading(), 'Before update');
+  assert.ok(h.button('Edit').props.disabled);
+}));

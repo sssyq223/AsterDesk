@@ -88,7 +88,7 @@ export const RemoteAssistantCommandSchema = Type.Union([
 export type RemoteAssistantCommand = Type.Static<typeof RemoteAssistantCommandSchema>;
 export type RemoteProfileSection = Type.Static<typeof profileSection>;
 export type RemoteProfileSectionContent = { section: RemoteProfileSection; content: string };
-export type RemoteProfileVersion = { id: string; major: number; minor: number; createdAt: number; source: "compaction" | "manual" };
+export type RemoteProfileVersion = { id: string; major: number; minor: number; createdAt: number; day?: string | null; source: "compaction" | "manual" | "daily" };
 export type RemoteProfileDocument = RemoteProfileVersion & { sections: RemoteProfileSectionContent[] };
 export type RemoteProfileDocumentState = {
   versions: RemoteProfileVersion[];

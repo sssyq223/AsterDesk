@@ -148,7 +148,7 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
             });
             if (getHost() !== host) throw Error("Host changed");
             profile = {
-              versions: history.versions.map(({ id, major, minor, createdAt, source }) => ({ id, major, minor, createdAt, source })),
+              versions: history.versions.map(({ id, major, minor, createdAt, source, day }) => ({ id, major, minor, createdAt, source, ...(day ? { day } : {}) })),
               currentVersionId: history.currentVersionId,
               document: docRes?.document ? {
                 id: docRes.document.id,
@@ -156,6 +156,7 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
                 minor: docRes.document.minor,
                 createdAt: docRes.document.createdAt,
                 source: docRes.document.source,
+                ...(docRes.document.day ? { day: docRes.document.day } : {}),
                 sections: docRes.document.sections.map(({ section, content }) => ({ section, content })),
               } : null,
             };

@@ -46,3 +46,40 @@ pub(super) fn migrate(conn: &Connection, path: &Path, version: i64) -> Result<()
     })?;
     Ok(())
 }
+
+pub(super) const DAILY_SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS daily_profile_versions (
+ seq INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL,
+ session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+ day TEXT NOT NULL, major INTEGER NOT NULL, minor INTEGER NOT NULL,
+ created_at INTEGER NOT NULL, sections_json TEXT NOT NULL CHECK(json_valid(sections_json)),
+ UNIQUE(session_id,day)
+);
+CREATE VIEW IF NOT EXISTS profile_history AS
+ SELECT id,session_id,major,minor,created_at,source,sections_json,NULL AS day,0 AS seq FROM profile_document_versions
+ UNION ALL
+ SELECT id,session_id,major,minor,created_at,'daily',sections_json,day,seq FROM daily_profile_versions;";
+
+pub(super) fn migrate_daily(conn: &Connection, path: &Path) -> Result<()> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if !matches!(version, 29 | 30 | 38) {
+        return Ok(());
+    }
+    if version != 38
+        && conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='daily_profile_versions')",
+            [],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
+        return Ok(());
+    }
+    let backup = create_migration_backup(conn, path, version)?;
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(DAILY_SCHEMA)?;
+    if version == 38 {
+        tx.pragma_update(None, "user_version", 39)?;
+    }
+    tx.commit()
+        .with_context(|| format!("commit daily profiles; backup {} remains", backup.display()))
+}

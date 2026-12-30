@@ -5,6 +5,11 @@
 - TaskList now shows running subagents by default. Request specific tasks
   with `delegationIds` or include past work with `includeHistory: true`.
 
+- With assistant memory and cross-project reading enabled, the primary
+  assistant uses its configured model to refresh Current focus and Recent
+  activity after midnight on days with eligible Worker notes. Dated versions
+  appear in profile history. The assistant reads them on demand.
+
 - Plugin compatibility: support `net.fetch.maxResponseBytes` alongside `maxBytes`
   (the stricter supplied limit wins), expose `appearance.fontScale` alongside
   `typography.fontScale`, and declare the existing `onModelContext` module hook.

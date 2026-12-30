@@ -137,7 +137,7 @@ impl Database {
         let profile_clause = if allow_profile {
             ""
         } else {
-            " AND source != 'assistant-profile'"
+            " AND source != 'assistant-profile' AND COALESCE(profile_section,'') NOT IN ('current_focus','recent_activity')"
         };
         let mut groups = Vec::new();
         // Reserve ample space for bounded group headers. Count UTF-8 bytes,
@@ -699,6 +699,9 @@ impl Database {
             return self.assistant_memory_read(tool_name, args, session_id);
         }
         let allow_profile = crate::assistant_identity::is_assistant(self, session_id)?;
+        if tool_name == "memory_list" && args["view"] == "profile" {
+            return self.dynamic_profile(session_id);
+        }
         let directory = args.get("view").and_then(Value::as_str) == Some("directory")
             || (args.get("view").is_none()
                 && args.get("scope").is_none()

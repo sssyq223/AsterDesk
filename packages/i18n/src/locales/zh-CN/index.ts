@@ -29,6 +29,7 @@ export const zhCN = {
     profileVersion: "v{{major}}.{{minor}}",
     profileLatest: "最新",
     profileCompaction: "压缩生成",
+    profileDaily: "每日提取",
     profileManual: "手动编辑",
     profileUnversioned: "尚无版本",
     profileReturnLatest: "返回最新版本",

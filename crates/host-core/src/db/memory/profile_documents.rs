@@ -3,6 +3,7 @@ use super::*;
 use serde::Deserialize;
 use serde_json::json;
 
+mod daily;
 const CHAPTER_LIMIT: usize = 20_000;
 const DOCUMENT_LIMIT: usize = 80_000;
 
@@ -62,9 +63,9 @@ impl Database {
         let row = self
             .conn
             .query_row(
-                "SELECT id,major,minor,created_at,source,sections_json
-             FROM profile_document_versions WHERE session_id=?1 AND (?2 IS NULL OR id=?2)
-             ORDER BY major DESC,minor DESC LIMIT 1",
+                "SELECT id,major,minor,created_at,source,sections_json,day
+             FROM profile_history WHERE session_id=?1 AND (?2 IS NULL OR id=?2)
+             ORDER BY major DESC,minor DESC,seq DESC LIMIT 1",
                 params![session, version],
                 |r| {
                     Ok((
@@ -74,16 +75,19 @@ impl Database {
                         r.get::<_, i64>(3)?,
                         r.get::<_, String>(4)?,
                         r.get::<_, String>(5)?,
+                        r.get::<_, Option<String>>(6)?,
                     ))
                 },
             )
             .optional()?;
-        row.map(|(id, major, minor, created, source, sections)| {
+        row.map(|(id, major, minor, created, source, sections, day)| {
             let sections: Vec<Section> = serde_json::from_str(&sections)?;
-            Ok(
-                json!({"id":id,"major":major,"minor":minor,"createdAt":created,
-                "source":source,"sections":sections}),
-            )
+            let mut doc = json!({"id":id,"major":major,"minor":minor,"createdAt":created,
+                "source":source,"sections":sections});
+            if let Some(day) = day {
+                doc["day"] = json!(day);
+            }
+            Ok(doc)
         })
         .transpose()
     }
@@ -100,16 +104,16 @@ impl Database {
                         .ok_or_else(|| anyhow!("profile history limit must be 1..200"))?,
                 };
                 let mut stmt = self.conn.prepare(
-                    "SELECT id,major,minor,created_at,source FROM profile_document_versions
-                     WHERE session_id=?1 ORDER BY major DESC,minor DESC LIMIT ?2",
+                    "SELECT id,major,minor,created_at,source,day FROM profile_history
+                     WHERE session_id=?1 ORDER BY major DESC,minor DESC,seq DESC LIMIT ?2",
                 )?;
                 let versions = stmt
                     .query_map(params![session, limit], |r| {
-                        Ok(
-                            json!({"id":r.get::<_,String>(0)?,"major":r.get::<_,i64>(1)?,
+                        let mut version=json!({"id":r.get::<_,String>(0)?,"major":r.get::<_,i64>(1)?,
                         "minor":r.get::<_,i64>(2)?,"createdAt":r.get::<_,i64>(3)?,
-                        "source":r.get::<_,String>(4)?}),
-                        )
+                        "source":r.get::<_,String>(4)?});
+                        if let Some(day)=r.get::<_,Option<String>>(5)? {version["day"]=json!(day);}
+                        Ok(version)
                     })?
                     .collect::<rusqlite::Result<Vec<_>>>()?;
                 let current = versions
@@ -307,6 +311,16 @@ impl Database {
             return Ok(());
         }
         let previous = self.profile_snapshot(session, None)?;
+        let sections = self.record_sections(session)?;
+        let major = previous
+            .as_ref()
+            .and_then(|p| p["major"].as_i64())
+            .unwrap_or(0)
+            + 1;
+        self.insert_profile_snapshot(session, major, 0, "compaction", Some(checkpoint), &sections)?;
+        Ok(())
+    }
+    fn record_sections(&self, session: &str) -> Result<Vec<Section>> {
         let mut sections = PROFILE_SECTIONS
             .iter()
             .map(|name| Section {
@@ -356,12 +370,6 @@ impl Database {
                 total += added;
             }
         }
-        let major = previous
-            .as_ref()
-            .and_then(|p| p["major"].as_i64())
-            .unwrap_or(0)
-            + 1;
-        self.insert_profile_snapshot(session, major, 0, "compaction", Some(checkpoint), &sections)?;
-        Ok(())
+        Ok(sections)
     }
 }
