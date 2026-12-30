@@ -81,15 +81,17 @@ with blank lines. Only whole record contents that fit the chapter/document limit
 are included; overflow skips whole entries rather than clipping qualifications.
 All original records and evidence remain available through existing memory APIs.
 
-**Each successful compaction regenerates the whole document.** Manual saves are
-complete immutable snapshots, not persistent chapter overrides. The next completed
-checkpoint rebuilds all five chapters from eligible memory records with major+1
-and minor 0. Manual text, including intentionally blank chapters, does not freeze,
-seed or merge into this regeneration. Manual versions remain unchanged and readable
-in history. This also applies to a manual v0.1 baseline: the first completed
-compaction creates a fresh v1.0. Only the previous version number is inherited;
-there is no chapter-pinning metadata. A manual edit never modifies or promotes
-underlying memory records, so it is not new evidence for future compactions.
+**Compaction preserves manual profile edits as its merge base.** When the latest
+profile version is a manual save (`source: "manual"` or `minor > 0`), the next
+completed compaction starts from that manual document's five chapters and
+merges only newly created/updated active memory records (`updated_at > manual.createdAt`)
+whose text is not already present in the chapter, recording a new major version
+(`major + 1, minor: 0`). The latest manual document is also projected into
+`existingProfile` inside `memory.assistantProfileContext` so the assistant and
+future synthesis observe user edits directly. When no manual edit has occurred
+since the prior compaction, all five chapters regenerate cleanly from eligible
+memory records. Manual edits remain immutable in history and never directly
+mutate underlying `memory_records` provenance.
 
 ### Security and persistence
 

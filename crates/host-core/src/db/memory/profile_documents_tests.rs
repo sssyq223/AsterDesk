@@ -186,12 +186,20 @@ fn profile_document_lifecycle_regenerates_all_chapters_and_keeps_manual_history_
         (json!(2), json!(0))
     );
     assert!(content(&second, "work_learning").contains("New evidence-backed education"));
-    assert!(content(&second, "work_learning").contains("Studied literature"));
-    assert_eq!(content(&second, "personal"), "Paris");
-    assert_eq!(content(&second, "stable_preferences"), "Short replies");
-    assert!(!second.to_string().contains("User-authored prose"));
-    assert_eq!(content(&second, "recent_activity"), "New activity");
-    assert_eq!(content(&second, "current_focus"), "AsterDesk");
+    assert!(content(&second, "work_learning").contains("User-authored prose"));
+    assert!(content(&second, "personal").contains("Paris"));
+    assert!(content(&second, "personal").contains("User-authored prose"));
+    assert_eq!(
+        content(&second, "stable_preferences"),
+        "User-authored prose"
+    );
+    assert!(content(&second, "recent_activity").contains("New activity"));
+    assert!(content(&second, "recent_activity").contains("User-authored prose"));
+    assert_eq!(content(&second, "current_focus"), "");
+    let ctx = db.assistant_profile_context("assistant").unwrap();
+    assert!(ctx["existingProfile"]
+        .to_string()
+        .contains("User-authored prose"));
     reconcile_and_append(&db, &first_request).unwrap();
     reconcile_and_append(&db, &next).unwrap();
     let full = history(&db);
@@ -252,7 +260,7 @@ fn profile_document_manual_baseline_and_successful_empty_compaction_numbering() 
         (next["major"].clone(), next["minor"].clone()),
         (json!(1), json!(0))
     );
-    assert_eq!(content(&next, "work_learning"), "");
+    assert_eq!(content(&next, "work_learning"), "Manual baseline");
     assert_eq!(content(&next, "personal"), "");
     reconcile_and_append(
         &db,
@@ -266,7 +274,8 @@ fn profile_document_manual_baseline_and_successful_empty_compaction_numbering() 
     )
     .unwrap();
     assert_eq!(current(&db)["major"], 2);
-    assert_eq!(content(&current(&db), "work_learning"), "Fresh education");
+    assert!(content(&current(&db), "work_learning").contains("Fresh education"));
+    assert!(content(&current(&db), "work_learning").contains("Manual baseline"));
     assert_eq!(content(&current(&db), "current_focus"), "Fresh focus");
     let old = db.memory_manage(&json!({"action":"profileDocument","profileSessionId":"assistant","versionId":first["id"]})).unwrap();
     assert_eq!(old["document"], first);

@@ -286,7 +286,7 @@ impl Database {
             cross_project,
             allow_profile,
         )?;
-        let directory = serde_json::json!({
+        let mut directory = serde_json::json!({
             "version": 1,
             "today": today.to_string(),
             "projectAvailable": project.is_some(),
@@ -301,8 +301,25 @@ impl Database {
             "readWith": "memory_get",
             "browseWith": "memory_list"
         });
-        if serde_json::to_vec(&directory)?.len() > 16_000 {
-            return Err(anyhow!("memory directory budget exceeded"));
+        // Gracefully trim trailing group entries instead of throwing an error that
+        // disables all memory tools for the turn.
+        while serde_json::to_vec(&directory)?.len() > 16_000 {
+            let mut trimmed = false;
+            if let Some(arr) = directory.get_mut("groups").and_then(Value::as_array_mut) {
+                for group in arr.iter_mut().rev() {
+                    if let Some(entries) = group.get_mut("entries").and_then(Value::as_array_mut) {
+                        if entries.pop().is_some() {
+                            group["hasMore"] = serde_json::json!(true);
+                            directory["truncated"] = serde_json::json!(true);
+                            trimmed = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if !trimmed {
+                break;
+            }
         }
         crate::audit::append(
             self,
@@ -671,10 +688,46 @@ impl Database {
                 AND (m.scope!='daily' OR NOT json_valid(m.scope_key) \
                      OR instr(COALESCE(json_extract(m.scope_key, '$[0]'), ''), 'assistant-memory:')!=1 \
                      OR json_extract(m.scope_key, '$[0]')=('assistant-memory:' || ?3)))";
-            self.search_memory_index(query, scope_clause, scope, session_id, date, limit)?
-                .into_iter()
-                .map(|result| result.memory)
-                .collect()
+            let mut hits = self.search_memory_index(
+                query,
+                scope_clause,
+                scope,
+                session_id,
+                date,
+                if tool == "memory_recall" {
+                    (limit * 3).min(MAX_MEMORY_RESULTS)
+                } else {
+                    limit
+                },
+            )?;
+            if tool == "memory_recall" {
+                let now = now_ms();
+                hits.sort_by(|a, b| {
+                    let rank = |hit: &MemorySearchResult| -> f64 {
+                        let m = &hit.memory;
+                        let pinned = if m.pinned { 1.0 } else { 0.0 };
+                        let age_days = ((now - m.updated_at).max(0) as f64) / 86_400_000.0;
+                        let recency = 1.0 / (1.0 + age_days / 14.0);
+                        let status_boost = match m.status.as_str() {
+                            "active" => 0.08,
+                            "waiting" => 0.05,
+                            "reference" => 0.02,
+                            _ => 0.0,
+                        };
+                        hit.recall_relevance * 0.55
+                            + pinned * 0.12
+                            + m.confidence.unwrap_or(0.5).clamp(0.0, 1.0) * 0.15
+                            + recency * 0.07
+                            + status_boost
+                    };
+                    rank(b)
+                        .partial_cmp(&rank(a))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then_with(|| b.memory.updated_at.cmp(&a.memory.updated_at))
+                });
+                hits.truncate(limit);
+            }
+            hits.into_iter().map(|result| result.memory).collect()
         };
         for record in &records {
             self.conn.execute(

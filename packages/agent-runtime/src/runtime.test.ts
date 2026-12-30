@@ -639,7 +639,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
       const index = requests.length;
       const reason = index <= 2 ? "toolUse" : "stop";
       const message = assistantMessage({
-        content: index === 1 ? [{ type: "toolCall", name: "ToolSearch", id: "find", arguments: { query: "AssistantReminder" } }]
+        content: index === 1 ? [{ type: "toolCall", name: "ToolSearch", id: "find", arguments: { query: "语音" } }]
           : index === 2 ? [{ type: "toolCall", name: "AssistantReminder", id: "list", arguments: { action: "list" } }]
           : [{ type: "text", text: "Checked reminders." }],
         stopReason: reason,
@@ -651,8 +651,8 @@ describe("DesktopAgentRuntime configuration matching", () => {
     };
     try {
       await runtime.prompt("List reminders.");
-      expect(requests[0].sort()).toEqual(["AssistantProposeTask", "Read", "ToolSearch", "asktool"]);
-      expect(requests[1].sort()).toEqual([...requests[0], "AssistantReminder"].sort());
+      expect(requests[0].sort()).toEqual(["AssistantHistory", "AssistantProposeTask", "AssistantReminder", "Read", "ToolSearch", "asktool"]);
+      expect(requests[1].sort()).toEqual([...requests[0], "send_voice"].sort());
       expect(call.mock.calls.filter(([method]) => method === "tools.execute").map(([, params]) => params))
         .toMatchObject([{ toolName: "AssistantReminder" }]);
       for (const query of ["Bash", "evil_execution"]) {
@@ -11962,10 +11962,11 @@ describe("opt-in active memory", () => {
         for (const marker of ["<untrusted_memory_directory>", entry.id, entry.title, entry.preview]) {
           expect(request.includes(marker)).toBe(enabled && assistantCoordinator);
         }
-        for (const name of ["memory_save", "memory_recall", "memory_search", "memory_list", "memory_get"]) {
-          expect(request.includes(`"name":"${name}"`)).toBe(enabled && !assistantCoordinator);
-          if (assistantCoordinator) expect(request.includes(`- ${name}:`)).toBe(enabled);
+        for (const name of ["memory_save", "memory_recall", "memory_list", "memory_get"]) {
+          expect(request.includes(`"name":"${name}"`)).toBe(enabled);
         }
+        expect(request.includes(`"name":"memory_search"`)).toBe(enabled && !assistantCoordinator);
+        if (assistantCoordinator) expect(request.includes(`- memory_search:`)).toBe(enabled);
       }
     } finally { await runtime.dispose(); }
   });

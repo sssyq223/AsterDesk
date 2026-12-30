@@ -32,6 +32,10 @@ describe("assistant source recall", () => {
     expect(projected.match(/second option/g)).toHaveLength(1);
     expect(projected).toContain(new Date(match.createdAt).toISOString());
     expect(JSON.stringify(context)).not.toContain("Cedar");
+    // Within the same turn, multi-step tool calls still retain the expanded history
+    // until clear() resets the turn state.
+    expect(JSON.stringify(f.history.project(context))).toContain("Oak or Cedar");
+    f.history.clear();
     expect(f.history.project(context)).toBe(context);
   });
   it.each([{ hits: [], hasMore: true }, { hits: [], hasMore: false }])("distinguishes incomplete and empty pages", async page => {
@@ -39,8 +43,13 @@ describe("assistant source recall", () => {
     expect(result.content).toEqual([{ type: "text", text: JSON.stringify(page) }]);
   });
   it.each([{ ...match, role: "toolResult" }, { ...match, messageId: "wrong" }, { ...match, revision: "" },
-    { ...match, text: "z".repeat(601) }, { ...match, createdAt: NaN }])("rejects corrupt or foreign evidence", async row => {
+    { ...match, text: "z".repeat(4001) }, { ...match, createdAt: NaN }])("rejects corrupt or foreign evidence", async row => {
     await expect(fixture({ hits: [{ match: row }], hasMore: false }).run({ messageId: "choice" })).rejects.toThrow("history_unavailable");
+  });
+  it("rejects >600-char hits on query search while allowing up to 4000-char messageId reads", async () => {
+    const longHit = { ...match, text: "z".repeat(601) };
+    await expect(fixture({ hits: [{ match: longHit }], hasMore: false }).run({ query: "z" })).rejects.toThrow("history_unavailable");
+    await expect(fixture({ hits: [{ match: longHit }], hasMore: false }).run({ messageId: "choice" })).resolves.toBeDefined();
   });
   it("returns classified errors without exposing arbitrary Host details", async () => {
     const f = fixture();

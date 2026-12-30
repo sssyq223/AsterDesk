@@ -5972,9 +5972,27 @@ export class DesktopAgentRuntime {
   }
 
   private findDeferredTools(query: string): string[] {
-    const normalizedQuery = query.toLowerCase();
+    const normalizedQuery = query.toLowerCase().trim();
     if (!normalizedQuery) return [];
-    const terms = normalizedQuery.split(/[\s,;|/]+/).filter(Boolean);
+    const rawTerms = normalizedQuery.split(/[\s,;|/]+/).filter(Boolean);
+    const zhAliases: [string, string[]][] = [
+      ["提醒", ["reminder", "assistantreminder"]],
+      ["记忆", ["memory", "recall", "search", "forget", "restore", "update"]],
+      ["历史", ["history", "assistanthistory"]],
+      ["语音", ["voice", "send_voice", "speech"]],
+      ["任务", ["task", "sessiontask", "propose", "status"]],
+      ["搜索", ["search", "grep", "recall"]],
+      ["忘记", ["forget", "memory_forget"]],
+      ["删除", ["forget", "memory_forget"]],
+      ["恢复", ["restore", "memory_restore"]],
+      ["更新", ["update", "memory_update"]],
+      ["浏览器", ["browser", "browserpreview", "browserrepl"]],
+      ["画像", ["profile", "memory_list"]],
+    ];
+    const terms = [...rawTerms];
+    for (const [zh, en] of zhAliases) {
+      if (normalizedQuery.includes(zh)) terms.push(...en);
+    }
     return [...this.deferredToolNames]
       .map((name) => {
         const tool = this.toolCatalog.get(name);
@@ -5991,7 +6009,7 @@ export class DesktopAgentRuntime {
       })
       .filter((candidate) => candidate.score > 0)
       .sort((left, right) => right.score - left.score)
-      .slice(0, 4)
+      .slice(0, 8)
       .map((candidate) => candidate.name);
   }
 

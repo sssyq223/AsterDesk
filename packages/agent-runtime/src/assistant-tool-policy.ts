@@ -20,5 +20,11 @@ export const ASSISTANT_CORE_TOOL_NAMES = new Set<string>([
   "asktool",
   "AssistantStatus",
   "AssistantProposeTask",
+  "AssistantReminder",
+  "AssistantHistory",
+  "memory_get",
+  "memory_recall",
+  "memory_list",
+  "memory_save",
   "plugin_pi_session_orchestrator_SessionTask",
 ]);

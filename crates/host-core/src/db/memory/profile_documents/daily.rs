@@ -129,7 +129,10 @@ impl Database {
             rusqlite::TransactionBehavior::Immediate,
         )?;
         let job = self.next_profile_day(session)?;
-        if job.is_null() || job != input["job"] {
+        if job.is_null()
+            || job["day"] != input["job"]["day"]
+            || job["versionId"] != input["job"]["versionId"]
+        {
             return Err(anyhow!("stale daily profile"));
         }
         let day = job["day"].as_str().ok_or_else(|| anyhow!("missing day"))?;
@@ -156,6 +159,8 @@ impl Database {
         if result["rejected"] != 0 {
             return Err(anyhow!("daily evidence rejected"));
         }
+        const DYNAMIC_CHAPTER_MAX_PARAGRAPHS: usize = 30;
+        const DYNAMIC_CHAPTER_SOFT_CHARS: usize = 6_000;
         for section in sections.iter_mut().filter(|s| dynamic(&s.section)) {
             let mut lines = Vec::new();
             for entity in result["ids"].as_array().into_iter().flatten() {
@@ -169,12 +174,17 @@ impl Database {
             }
             if !lines.is_empty() {
                 let mut content = lines.join("\n\n");
+                let mut paragraph_count = lines.len();
                 for paragraph in section.content.split("\n\n").filter(|p| !p.is_empty()) {
-                    if content.chars().count() + paragraph.chars().count() + 2 > CHAPTER_LIMIT {
+                    if paragraph_count >= DYNAMIC_CHAPTER_MAX_PARAGRAPHS
+                        || content.chars().count() + paragraph.chars().count() + 2
+                            > DYNAMIC_CHAPTER_SOFT_CHARS.min(CHAPTER_LIMIT)
+                    {
                         break;
                     }
                     content.push_str("\n\n");
                     content.push_str(paragraph);
+                    paragraph_count += 1;
                 }
                 section.content = content;
             }

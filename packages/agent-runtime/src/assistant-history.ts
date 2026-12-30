@@ -11,6 +11,7 @@ const MAX_BYTES = 24 * 1024;
 const schema = Type.Object({
   query: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
   messageId: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+  beforeSeq: Type.Optional(Type.Integer({ minimum: 1 })),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 5 })),
 }, { additionalProperties: false });
 
@@ -20,18 +21,25 @@ function token(value: unknown, length: number): value is string {
 }
 
 function request(value: unknown) {
-  if (!isRecord(value) || Object.keys(value).some(k => !["query", "messageId", "limit"].includes(k)) ||
+  if (!isRecord(value) || Object.keys(value).some(k => !["query", "messageId", "beforeSeq", "limit"].includes(k)) ||
       ("query" in value) === ("messageId" in value)) return undefined;
   const limit = value.limit === undefined ? 3 : value.limit;
   if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 5) return undefined;
-  if ("query" in value) return token(value.query, 128) ? { query: value.query, limit } : undefined;
+  const beforeSeq = value.beforeSeq;
+  if (beforeSeq !== undefined && (typeof beforeSeq !== "number" || !Number.isSafeInteger(beforeSeq) || beforeSeq < 1)) return undefined;
+  if ("query" in value) {
+    return token(value.query, 128)
+      ? { query: value.query, limit, ...(beforeSeq !== undefined ? { beforeSeq } : {}) }
+      : undefined;
+  }
+  if (beforeSeq !== undefined) return undefined;
   return token(value.messageId, 256) ? { messageId: value.messageId, limit } : undefined;
 }
 
-function source(value: unknown) {
+function source(value: unknown, maxChars = 600) {
   if (!isRecord(value) || !token(value.messageId, 256) ||
       (value.role !== "user" && value.role !== "assistant") ||
-      typeof value.text !== "string" || !value.text || value.text.length > 1200 || Array.from(value.text).length > 600 ||
+      typeof value.text !== "string" || !value.text || value.text.length > maxChars * 2 || Array.from(value.text).length > maxChars ||
       typeof value.revision !== "string" || !/^[0-9a-f]{64}$/.test(value.revision) ||
       typeof value.createdAt !== "number" || !Number.isSafeInteger(value.createdAt) ||
       !Number.isFinite(new Date(value.createdAt).getTime()) || typeof value.truncated !== "boolean" ||
@@ -46,11 +54,16 @@ function source(value: unknown) {
 function page(value: unknown, input: NonNullable<ReturnType<typeof request>>) {
   if (!isRecord(value) || !Array.isArray(value.hits) || value.hits.length > input.limit ||
       typeof value.hasMore !== "boolean") throw new Error("Invalid history page");
+  const nextBeforeSeq = value.nextBeforeSeq;
+  if (nextBeforeSeq !== undefined && (typeof nextBeforeSeq !== "number" || !Number.isSafeInteger(nextBeforeSeq) || nextBeforeSeq < 1)) {
+    throw new Error("Invalid history page");
+  }
+  const matchMaxChars = "messageId" in input && input.messageId ? 4_000 : 600;
   const seen = new Map<string, string>();
   const hits = value.hits.map((hit: unknown) => {
     if (!isRecord(hit)) throw new Error("Invalid history hit");
-    const match = source(hit.match);
-    if (input.messageId && input.messageId !== match.messageId) throw new Error("Mismatched history reference");
+    const match = source(hit.match, matchMaxChars);
+    if ("messageId" in input && input.messageId && input.messageId !== match.messageId) throw new Error("Mismatched history reference");
     const before = hit.before === undefined ? undefined : source(hit.before);
     const after = hit.after === undefined ? undefined : source(hit.after);
     for (const item of [match, before, after]) {
@@ -69,7 +82,11 @@ function page(value: unknown, input: NonNullable<ReturnType<typeof request>>) {
     emitted.add(item.messageId);
     return item;
   }
-  return { hits: hits.map(({ match, before, after }) => ({ match: once(match), before: once(before), after: once(after) })), hasMore: value.hasMore };
+  return {
+    hits: hits.map(({ match, before, after }) => ({ match: once(match), before: once(before), after: once(after) })),
+    hasMore: value.hasMore,
+    ...(nextBeforeSeq !== undefined ? { nextBeforeSeq } : {}),
+  };
 }
 
 function result(payload: object, isError = false): AgentToolResult<undefined> {
@@ -119,8 +136,13 @@ export class AssistantHistory {
           const cost = Buffer.byteLength(text) + Buffer.byteLength(JSON.stringify(input));
           if (cost > this.remaining) return result({ limited: "history_budget", hasMore: true });
           this.remaining -= cost;
-          const receipt = JSON.stringify({ sourceIds: response.hits.map(hit => hit.match?.messageId),
-            hasMore: response.hasMore, referenceOnly: true, receiptId: randomUUID() });
+          const receipt = JSON.stringify({
+            sourceIds: response.hits.map(hit => hit.match?.messageId),
+            hasMore: response.hasMore,
+            ...(response.nextBeforeSeq !== undefined ? { nextBeforeSeq: response.nextBeforeSeq } : {}),
+            referenceOnly: true,
+            receiptId: randomUUID(),
+          });
           this.pending.set(id, { receipt, text });
           return { content: [{ type: "text", text: receipt }], details: undefined };
         } catch (error) {
@@ -138,15 +160,15 @@ export class AssistantHistory {
 
   project(context: Context): Context {
     if (!this.pending.size) return context;
+    // Keep recalled history expanded across multi-step tool calls within the
+    // same turn; clear() resets pending entries once the turn finishes.
     const messages = context.messages.map((message): Context["messages"][number] => {
       if (message.role !== "toolResult" || message.isError || message.toolName !== NAME) return message;
       const match = this.pending.get(message.toolCallId);
       const [block] = message.content;
       if (!match || block?.type !== "text" || block.text !== match.receipt) return message;
-      this.pending.delete(message.toolCallId);
       return { ...message, content: [{ type: "text", text: match.text }] };
     });
-    this.pending.clear();
     return { ...context, messages };
   }
 }
