@@ -245,7 +245,8 @@ Root Agent Safe and Fast sessions expose reads and searches exclusively through
 `exec`, including single operations. Independent reads/searches use one script
 with `Promise.all` or `Promise.allSettled`. Native read implementations remain
 internal and ToolSearch cannot activate direct read/search entries.
-This does not change delegate grants, path validation, write/command ordering,
+Ordinary Agent delegates retain direct tools and may use `exec` to batch
+their own eligible native reads. This preserves path validation, write/command ordering,
 or Plan/Goal negotiation. See [tools §2.2](03-tools-and-permissions.md#22-read-only-javascript-orchestration).
 
 Ordinary parent runtimes in both profiles briefly state the goal once at the

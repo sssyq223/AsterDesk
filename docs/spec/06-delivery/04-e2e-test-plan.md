@@ -829,9 +829,14 @@ initialization and delayed-confirmation timing, without arbitrary sleeps.
   and outcomes, then a final answer. Existing native validation, instruction and
   permission paths remain in use. No writes/commands or host APIs enter the VM.
   Stop waits for cleanup; failed scripts are tool errors. The bundle works
-  outside the repository without node_modules. Non-Agent/coordinator/delegate
+  outside the repository without node_modules. Launch an Agent delegate
+  with only Read authorized for scripts and batch two reads. Verify the Host
+  receives the child's scope on both without a root exec lease. Check Grep,
+  Bash and Write are absent inside the script. Repeat with inherited reads
+  and a Host denial, then switch to Plan and reject a stale script.
+  Command-only delegates receive no exec. Non-Agent/coordinator
   tool grants remain unchanged.
-  Project reads do not prompt. External reads share one invocation-only decision;
+  For root exec, project reads do not prompt. External reads share one invocation-only decision;
   rejection is shared, cancellation revokes it, and the next script asks again.
   Full access stays automatic across scripts. The approval explains its lifetime
   and offers no session grant. Script details retain outcomes, arguments and times.

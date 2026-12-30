@@ -70,7 +70,10 @@ Nested reads retain native argument preparation/validation, extension hooks,
 instruction preflight, permissions, path containment, and native output budgets.
 
 The root Agent exposes exec in both behavior profiles. Plan/Goal negotiation,
-the personal-assistant coordinator, and delegates do not gain it. There are
+the personal-assistant coordinator and private expert roles do not gain it.
+Ordinary Agent delegates with native reads also receive exec. It batches
+only their resolved Read, ReadContext, Glob and Grep grants, retaining
+direct tools and per-read Host checks without a root approval lease. There are
 no Node, network, import, or timer APIs in the VM. Writes, commands, plugin
 tools and recursive exec remain outside this surface.
 

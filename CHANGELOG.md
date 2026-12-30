@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Agent subagents can batch authorized native reads in `exec`. Each
+  read keeps the subagent's permissions and path checks.
+
 - TaskList now shows running subagents by default. Request specific tasks
   with `delegationIds` or include past work with `includeHistory: true`.
 

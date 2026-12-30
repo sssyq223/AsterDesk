@@ -229,6 +229,7 @@ async function run(id, args, expectedModel, keys = ["fixture/allowed"], sessionI
     // SubagentRun adds its own compaction tool after resolving the definition.
     const declared = /Available tools: ([^\n]+)\./.exec(delegatedSystem)?.[1].split(", ");
     assert.ok(declared, "delegate lists its resolved definition tools");
+    assert.ok(declared.includes("exec") && delegatedToolNames.includes("exec"), "read-capable delegates can batch reads");
     assert.ok(!declared.includes("new_context"), "parent compaction must not be inherited");
     assert.deepEqual(delegatedToolNames.filter((name) => name === "new_context"), ["new_context"],
       "each delegate has exactly one local compaction tool");
@@ -259,7 +260,7 @@ async function run(id, args, expectedModel, keys = ["fixture/allowed"], sessionI
         assert.ok(!delegatedToolNames.includes(denied), `${denied} must not be inherited`);
       }
     } else {
-      assert.deepEqual(delegatedToolNames, [...builtinExplorerDefinition.tools, "new_context"]);
+      assert.deepEqual(delegatedToolNames, [...builtinExplorerDefinition.tools, "exec", "new_context"]);
       assert.ok(!delegatedToolNames.includes("Skill"), "builtin explorer must not inherit Skill");
       assert.ok(!delegatedSystem.includes("# Skills"), "builtin explorer must not receive Skill guidance");
     }

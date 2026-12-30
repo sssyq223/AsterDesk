@@ -3662,7 +3662,7 @@ export class DesktopAgentRuntime {
               toolCallId,
               toolName: hostToolName,
               args: hostParams,
-              ...(this.execPermissions?.scope(toolCallId) ? { execScope: this.execPermissions.scope(toolCallId) } : {}),
+              ...(instructionOwner === undefined && this.execPermissions?.scope(toolCallId) ? { execScope: this.execPermissions.scope(toolCallId) } : {}),
               mode: this.mode,
               ...(isShellStart || isBash
                 ? {
@@ -4219,10 +4219,13 @@ export class DesktopAgentRuntime {
     // Trusted extension tools are non-core: the per-mode allowlist and
     // ToolSearch deferral treat them like plugin tools (spec 16 §7).
     const extensionTools = this.extensionRunner?.getAgentTools() ?? [];
+    // Never let a delegate's script resolve a native read name to an extension.
+    const availableToActor = (tool: AgentTool) => bashScope !== "delegate" ||
+      (tool.name !== EXEC_TOOL_NAME && !EXEC_READ_TOOL_NAMES.has(tool.name));
     return [
       ...builtins,
       askTool,
-      ...pluginTools,
+      ...pluginTools.filter(availableToActor),
       ...skillTools,
       ...(this.taskProgressEnabled && this.mode === "agent" && bashScope === "root"
         ? [buildTaskProgressTool(() => this.fullEntries,
@@ -4236,7 +4239,7 @@ export class DesktopAgentRuntime {
       ...modeTools,
       ...subagentTools,
       ...contextTools,
-      ...extensionTools.filter(tool => tool.name !== TASK_PROGRESS_TOOL_NAME && tool.name !== "AssistantHistory"),
+      ...extensionTools.filter(tool => availableToActor(tool) && tool.name !== TASK_PROGRESS_TOOL_NAME && tool.name !== "AssistantHistory"),
       ...(this.assistantHistory && this.mode === "agent" && bashScope === "root"
         ? [this.assistantHistory.tool(this.host, this.sessionId,
           () => this.mode === "agent" && !this.disposed && !this.runCancelled)] : []),
@@ -5224,6 +5227,8 @@ export class DesktopAgentRuntime {
             ? { ...tool, description: commandShellToolDescription(this.commandShell, availableToolNames) }
             : tool,
         );
+        const enableExec = !grant && !researchOnly && !this.assistantCoordinator &&
+          scopedTools.some(tool => EXEC_READ_TOOL_NAMES.has(tool.name));
         const child = new SubagentRun({
           definition, ephemeral: !!grant,
           toolCallIdentity: this.toolCallIdentity,
@@ -5261,9 +5266,14 @@ export class DesktopAgentRuntime {
           systemPrompt: composeSubagentSystemPrompt({
             definition,
             guidance: this.subagentGuidance(definition, researchOnly),
-            toolNames: declaredToolNames,
+            toolNames: enableExec ? [...declaredToolNames, EXEC_TOOL_NAME] : declaredToolNames,
           }),
           tools: scopedTools,
+          exec: enableExec ? {
+            allowed: () => this.mode === "agent" && !this.disposed && !abortSignal.aborted &&
+              record.status === "running" && !record.stopRequested,
+            onFailure: id => { this.failedHostToolCalls.add(chain.delegateSessionId + "\u0000" + id); },
+          } : undefined,
           onTurnStart: (turns) => {
             if (grant) return;
             record.turns = turns;

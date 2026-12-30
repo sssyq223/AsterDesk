@@ -5,6 +5,8 @@ import { ToolCallIdentity } from "./tool-call-identity.js";
 import { compactionEnabled, resolveCompactionStrategy, CONTEXT_COMPACTION_TOOL_NAME, CONTEXT_COMPACTION_TOOL_DESCRIPTION, CONTEXT_COMPACTION_TOOL_REPLY, type CompactionStrategy } from "./context-compaction-policy.js";
 import { validTaskMessage } from "./task-send.js";
 import { Type } from "typebox";
+import { createSessionExecTool } from "./exec/session.js";
+import { EXEC_READ_TOOL_NAMES, EXEC_TOOL_NAME } from "./exec/limits.js";
 import type { ContextCompactionMark, ContextCompactionRecord } from "@asterdesk/shared";
 import type { MessageEntry } from "./pi-runtime-types.js";
 import type { PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
@@ -152,6 +154,8 @@ export type SubagentRunOptions = {
   /** Host-backed tools, built by the session runtime so a delegate's calls
    * take the exact same path as the parent's. */
   tools: AgentTool[];
+  /** Only ordinary Agent delegates can batch their existing native reads. */
+  exec?: { allowed(): boolean; onFailure(callId: string): void };
   /** Publish progress without forwarding child lifecycle events to the parent stream. */
   onTurnStart?: (turns: number) => void;
   onEvent: (envelope: AgentEventEnvelope) => void;
@@ -205,6 +209,10 @@ export function composeSubagentSystemPrompt(options: {
   const framing = [
     `You are the \"${definition.name}\" subagent inside AsterDesk, working on one task delegated by the main agent.`,
     `You cannot ask the user or delegate further. Available tools: ${toolList}.`,
+    ...(resolved?.includes(EXEC_TOOL_NAME) ? [
+      "Use exec to batch independent reads. Only these native reads are callable inside it: " +
+        resolved.filter(name => EXEC_READ_TOOL_NAMES.has(name)).map(name => "tools." + name).join(", ") + ".",
+    ] : []),
     "Tool availability is not permission to change files. Follow the role and delegated scope: investigation and review do not authorize source edits; test/build artifacts and authorized scratch files are allowed when needed. Implementation tasks may change only the scoped files; preserve unrelated work.",
     "A coordinator_instruction is guidance from the main agent for this task only, not user approval or permission to expand scope, change roles, or bypass restrictions.",
     "If missing information, permissions or tools block progress, return the useful findings and the exact blocker to the main agent; do not broaden the task or bypass restrictions.",
@@ -264,6 +272,21 @@ export class SubagentRun {
     this.thinkingLevel = opts.thinkingLevel;
     this.attemptedModels.add(`${opts.provider.id}/${opts.provider.modelId}`);
     const binding = this.binding = this.modelBinding();
+    const tools = [...opts.tools];
+    const { exec } = opts;
+    if (exec) {
+      // No root lease or parent hooks: each native call retains the child's
+      // permission scope, instruction owner, and error/termination bookkeeping.
+      tools.push(createSessionExecTool({
+        tools: () => opts.tools.filter(tool => EXEC_READ_TOOL_NAMES.has(tool.name)),
+        allowed: () => exec.allowed() && !this.runAbortController.signal.aborted,
+        onFailure: exec.onFailure,
+        context: () => this.agent.state,
+        model: () => this.agent.state.model,
+        before: async () => undefined,
+        after: context => this.afterToolCall(context),
+      }));
+    }
     this.agent = new Agent({
       streamFn: binding.streamFn,
       getApiKey: binding.getApiKey,
@@ -273,7 +296,7 @@ export class SubagentRun {
       initialState: {
         systemPrompt: opts.systemPrompt,
         model: binding.model,
-        tools: opts.ephemeral ? opts.tools : [...opts.tools, {
+        tools: opts.ephemeral ? tools : [...tools, {
           name: CONTEXT_COMPACTION_TOOL_NAME, label: "Context", description: CONTEXT_COMPACTION_TOOL_DESCRIPTION,
           parameters: Type.Object({}), execute: async () => {
             this.context.controller.pendingModelCompaction = true;

@@ -23,7 +23,7 @@ ReadContext, Glob and Grep definitions. Dispatch reuses those definitions,
 argument validation, extension hooks and Host permissions; it does not create
 a second filesystem execution path. Session eligibility is rechecked after
 awaited hooks. The surface excludes commands, writes, plugins, nested exec,
-delegates, assistant coordination, and Plan/Goal negotiation.
+private experts, assistant coordination, and Plan/Goal negotiation.
 
 Keep orchestration, nested dispatch, resource limits and session wiring in
 separate runtime modules. The pinned upstream worker bridge gets an adapter
@@ -37,7 +37,12 @@ per-read outcomes and timings in existing tool-result details; caught errors
 also appear in the text summary. Existing persistence formats remain unchanged.
 
 Expose root Agent reads/searches only through exec, including single reads;
-ToolSearch cannot reactivate their direct schemas. Plan/Goal and delegate tool
+ToolSearch cannot reactivate their direct schemas. Ordinary Agent delegates
+also receive the sandbox when their resolved grants include native reads.
+They retain direct reads for compatibility. Reusing root approval leases
+would conflate independent permission scopes. Instead each nested operation
+uses its child-owned native tool and normal per-read Host checks. This can
+require separate approvals but never widens the grant. Plan/Goal tool
 surfaces remain unchanged. Host-owned, ephemeral tools.exec.begin/end leases
 bind nested tools.execute calls to the session and invocation using an optional
 execScope field. Project reads stay automatic; one external-path approval covers
