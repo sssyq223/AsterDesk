@@ -271,7 +271,7 @@ describe("active task model selection", () => {
         if (archive && parentRequests === 3) return sse("B", false, 10, 0, "Checkpoint while the child is active.");
         if (archive && parentRequests === 4) {
           expect(f.checkpoints).toHaveLength(1);
-          return sse("B", { name: "TaskList", args: {} });
+          return sse("B", { name: "TaskList", args: { includeHistory: true } });
         }
         if (body.model === "B") parentSwitched.resolve();
         return sse(String(body.model));

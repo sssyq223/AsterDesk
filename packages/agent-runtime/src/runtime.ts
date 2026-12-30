@@ -5884,21 +5884,36 @@ export class DesktopAgentRuntime {
       name: SUBAGENT_LIST_TOOL_NAME,
       label: "Task List",
       description:
-        "Take a current snapshot of this session's subagents and their status without waiting. Use only when the user explicitly asks for progress; do not poll.",
-      parameters: Type.Object({}),
+        "Take a current snapshot of running subagents in this session. Pass delegationIds to select specific tasks in any state, or includeHistory: true to include settled tasks. Use only when the user explicitly asks for progress; do not poll.",
+      parameters: Type.Object({
+        delegationIds: Type.Optional(Type.Array(Type.String(), {
+          description: "Only these Task IDs, regardless of status. Overrides includeHistory.",
+        })),
+        includeHistory: Type.Optional(Type.Boolean({
+          description: "Include settled and restored tasks. Defaults to false.",
+        })),
+      }),
       executionMode: "sequential",
-      execute: async () => {
-        const delegations = [...this.delegations.values()].sort(
-          (left, right) => left.startedAt - right.startedAt,
-        );
-        const restored = [...this.historicalTasks.values()]
-          .filter(row => !this.delegations.has(row.delegationId))
-          .slice(-MAX_RETAINED_DELEGATIONS);
+      execute: async (_toolCallId, params) => {
+        const ids = isRecord(params) && Array.isArray(params.delegationIds)
+          ? new Set(params.delegationIds)
+          : undefined;
+        const includeHistory = isRecord(params) && params.includeHistory === true;
+        const delegations = [...this.delegations.values()]
+          .filter(record => ids ? ids.has(record.delegationId) : includeHistory || record.status === "running")
+          .sort((left, right) => left.startedAt - right.startedAt);
+        const restored = ids || includeHistory
+          ? [...this.historicalTasks.values()]
+              .filter(row => !this.delegations.has(row.delegationId) && (!ids || ids.has(row.delegationId)))
+              .slice(ids ? 0 : -MAX_RETAINED_DELEGATIONS)
+          : [];
         const lines = [
           ...delegations.map(record => `- ${formatDelegationHeartbeat(record)}`),
           ...restored.map(row => `- ${row.agent} (${row.delegationId}), ${row.status}. ${row.report}`),
         ];
-        const text = lines.join("\n") || "No subagents have been started in this session.";
+        const text = lines.join("\n") || (ids
+          ? "No matching subagents in this session."
+          : includeHistory ? "No subagents have been started in this session." : "No subagents are running.");
         return {
           content: [{ type: "text", text }],
           details: { delegations: [...delegations.map(delegationSummary), ...restored] },

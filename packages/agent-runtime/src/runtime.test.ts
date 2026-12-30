@@ -10381,12 +10381,25 @@ describe("DesktopAgentRuntime subagents", () => {
       agent: "explorer",
       task: "Find it.",
     });
+    const other = await list.execute("other", { delegationIds: ["missing"] });
+    expect(other.details).toEqual({ delegations: [] });
     const listed = await list.execute("list-1", {});
     expect(listed.content[0].text).toContain("running");
     expect(listed.content[0].text).toContain("explorer");
     expect(listed.content[0].text).toContain(
       (started.details as { delegationId: string }).delegationId,
     );
+
+    const delegationIds = [(started.details as { delegationId: string }).delegationId];
+    subagentRuns.resolveRun!({
+      agentName: "explorer", status: "completed", report: "Found it.", turns: 1, toolCalls: 1,
+    });
+    await internalTool(runtime, "TaskWait").execute("wait", { delegationIds });
+    const settled = await list.execute("active", {});
+    expect(settled.details).toEqual({ delegations: [] });
+    expect(settled.content[0].text).not.toContain(delegationIds[0]);
+    const selected = await list.execute("selected", { delegationIds });
+    expect(selected.details).toMatchObject({ delegations: [{ status: "completed" }] });
 
     subagentRuns.deferred = false;
     await runtime.dispose();
@@ -10958,7 +10971,16 @@ describe("DesktopAgentRuntime subagents", () => {
       ];
       const runtime = createRuntime({ subagents: [explorer], history });
       try {
-        const list = await internalTool(runtime, "TaskList").execute("list", {});
+        const tool = internalTool(runtime, "TaskList");
+        const active = await tool.execute("active", {});
+        expect(active.details).toEqual({ delegations: [] });
+        expect(JSON.stringify(active.content)).not.toContain("del-");
+        const selected = await tool.execute("selected", { delegationIds: ["del-2", "del-2"] });
+        expect(selected.details).toMatchObject({ delegations: [{ delegationId: "del-2", status: "completed" }] });
+        expect(JSON.stringify(selected.content)).not.toContain("del-1");
+        const missing = await tool.execute("missing", { delegationIds: ["missing"], includeHistory: true });
+        expect(missing.details).toEqual({ delegations: [] });
+        const list = await tool.execute("list", { includeHistory: true });
         const rows = [{ delegationId: "del-1", status: "aborted" }, { delegationId: "del-2", status: "completed" }];
         expect(list.details).toMatchObject({ delegations: rows });
         expect(JSON.stringify(list)).not.toContain("private-context");

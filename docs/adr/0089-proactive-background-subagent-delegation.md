@@ -41,7 +41,11 @@ tool set beside `Task`:
   on running delegations (all by default) and returns their reports;
   `mode: "any"` + `minCompleted` converges as soon as the first N finish, and
   settled delegations return immediately so reports can be re-read by id.
-- `TaskList()` reports the session's delegations with status.
+- `TaskList()` reports running delegations. To keep long sessions from
+  replaying settled work on every progress request, callers opt into the
+  combined snapshot with `includeHistory: true` or select `delegationIds`
+  across statuses. This changes the default view while preserving access
+  to retained results.
 - `TaskStop(delegationIds?)` stops running delegations; stopped reads as
   `stopped`.
 
