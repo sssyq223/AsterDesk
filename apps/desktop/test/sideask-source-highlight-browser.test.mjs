@@ -94,6 +94,10 @@ async function rangeGeometry(page, text, occurrence = 0) {
 async function mouse(page, type, x, y, extra = {}) {
   await page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1, ...extra });
 }
+async function cursorAt(page, { x, y }) {
+  await mouse(page, "mouseMoved", x, y, { button: "none", clickCount: 0 });
+  return page.evaluate(({ x, y }) => getComputedStyle(document.elementFromPoint(x, y)).cursor, { x, y });
+}
 async function clickText(page, text, occurrence = 0) {
   const { x, y } = await rangeGeometry(page, text, occurrence);
   await mouse(page, "mousePressed", x, y);
@@ -181,8 +185,14 @@ test("saved exact source text survives close, navigation and reload and reopens 
     await clickText(page, "untouched tail");
     await assertPanelClosed(page);
     const mark = await rangeGeometry(page, "PocketShop", 1);
+    assert.equal(await cursorAt(page, mark), "pointer");
+    assert.notEqual(await cursorAt(page, await rangeGeometry(page, "PocketShop")), "pointer");
+    assert.equal(await cursorAt(page, mark), "pointer");
+    assert.notEqual(await cursorAt(page, await rangeGeometry(page, "untouched tail")), "pointer");
+    assert.equal(await cursorAt(page, mark), "pointer");
     await mouse(page, "mousePressed", mark.x, mark.y);
     await mouse(page, "mouseMoved", mark.endX, mark.endY, { buttons: 1 });
+    assert.notEqual(await page.evaluate(({ x, y }) => getComputedStyle(document.elementFromPoint(x, y)).cursor, mark), "pointer");
     await mouse(page, "mouseReleased", mark.endX, mark.endY);
     assert.ok(await page.evaluate(() => getSelection().toString().length > 0));
     await assertPanelClosed(page);

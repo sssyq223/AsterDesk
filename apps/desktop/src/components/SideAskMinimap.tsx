@@ -179,8 +179,17 @@ export const SideAskMinimap = memo(function SideAskMinimap({
     if (!scroll || !cssHighlights || !HighlightConstructor) return;
     const name = "sideask-source-selected";
     let highlight: Highlight | undefined;
-    let ranges: { range: Range; marker?: SideAskMarker }[] = [];
+    let ranges: { bubble: HTMLElement; range: Range; marker?: SideAskMarker }[] = [];
+    let pointerTarget: Element | undefined;
+    const setPointer = (next?: Element) => {
+      if (next === pointerTarget) return;
+      pointerTarget?.classList.remove("sideask-source-pointer");
+      pointerTarget = next;
+      pointerTarget?.classList.add("sideask-source-pointer");
+    };
+    const clearPointer = () => setPointer();
     const clear = () => {
+      clearPointer();
       for (const { range } of ranges) highlight?.delete(range);
       if (highlight?.size === 0 && cssHighlights.get(name) === highlight) cssHighlights.delete(name);
       ranges = [];
@@ -194,7 +203,7 @@ export const SideAskMinimap = memo(function SideAskMinimap({
         if (!bubble) return;
         const text = resolveSideAskSelection(bubble.textContent || "", question, selectedText);
         const range = text ? findTextRange(bubble, text, occurrence) : null;
-        if (range) ranges.push({ range, marker });
+        if (range) ranges.push({ bubble, range, marker });
       };
       for (const marker of markers) {
         add(marker.parentMessageId, marker.displayQuestion || marker.question, marker.selectedText, marker);
@@ -215,29 +224,38 @@ export const SideAskMinimap = memo(function SideAskMinimap({
 
     const interactive = (event: MouseEvent) => event.target instanceof Element &&
       Boolean(event.target.closest("a, button, input, textarea, select, [contenteditable], [role='button']"));
-    const hit = (x: number, y: number) => ranges.find(({ range, marker }) => marker &&
-      Array.from(range.getClientRects()).some((rect) =>
-        x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom,
-      ));
+    const hit = (event: MouseEvent) => {
+      const { target, clientX: x, clientY: y } = event;
+      if (!(target instanceof Element) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || interactive(event)) return;
+      return ranges.find(({ bubble, range, marker }) => marker && bubble.contains(target) &&
+        Array.from(range.getClientRects()).some((rect) =>
+          x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom,
+        ))?.marker;
+    };
     let press: { x: number; y: number; childId: string; dragged: boolean } | undefined;
     const onDown = (event: PointerEvent) => {
       press = undefined;
-      if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || interactive(event)) return;
-      const marker = hit(event.clientX, event.clientY)?.marker;
+      clearPointer();
+      if (event.button !== 0) return;
+      const marker = hit(event);
       if (marker) press = { x: event.clientX, y: event.clientY, childId: marker.childId, dragged: false };
     };
     const onMove = (event: PointerEvent) => {
       if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 4) press.dragged = true;
+      const overSource = !event.buttons && event.pointerType !== "touch" && hit(event);
+      setPointer(overSource && event.target instanceof Element ? event.target : undefined);
     };
-    const onCancel = () => { press = undefined; };
+    const onCancel = () => {
+      press = undefined;
+      clearPointer();
+    };
     const onClick = (event: MouseEvent) => {
       const start = press;
       press = undefined;
       if (!start || start.dragged || event.defaultPrevented || event.button !== 0 ||
-          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || interactive(event) ||
           Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4 ||
           !window.getSelection()?.isCollapsed) return;
-      const marker = hit(event.clientX, event.clientY)?.marker;
+      const marker = hit(event);
       if (!marker || marker.childId !== start.childId) return;
       setSelectedId(marker.childId);
       setHovered(null);
@@ -254,12 +272,16 @@ export const SideAskMinimap = memo(function SideAskMinimap({
     scroll.addEventListener("pointerdown", onDown);
     scroll.addEventListener("pointermove", onMove);
     scroll.addEventListener("pointercancel", onCancel);
+    scroll.addEventListener("pointerleave", clearPointer);
+    scroll.addEventListener("scroll", clearPointer, true);
     scroll.addEventListener("click", onClick);
     return () => {
       observer.disconnect();
       scroll.removeEventListener("pointerdown", onDown);
       scroll.removeEventListener("pointermove", onMove);
       scroll.removeEventListener("pointercancel", onCancel);
+      scroll.removeEventListener("pointerleave", clearPointer);
+      scroll.removeEventListener("scroll", clearPointer, true);
       scroll.removeEventListener("click", onClick);
       clear();
     };

@@ -15,8 +15,10 @@
   older saved side question. Switch work panel tabs and retain the unsent draft;
   close/reopen SideAsk without aborting the child. Keep the work panel toggle
   and remove the separate SideAsk toggle; never create a third pane.
-  Close a saved side question and click its purple source text to reopen the
-  same child without another fork. Switch away and back, then restore saved
+  Close a saved side question. Hover its purple source text: the cursor becomes
+  a hand, but not over unmarked duplicates, adjacent text or while dragging.
+  Click the marked text to reopen the same child without another fork.
+  Switch away and back, then restore saved
   sessions: source markers and rail/history entries remain available. Check
   selections across Markdown nodes at 320, 360, 480 and 600px: purple paint
   stops at the selected glyphs, never filling the paragraph or line remainder.

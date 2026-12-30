@@ -1910,6 +1910,8 @@ in [F003](../../project/features/F003-sideask-message-branches.md).
   For repeated text, store the zero-based match as optional
   `selectedTextOccurrence` on the source relation. Legacy records default to
   the first match. A missing indexed match must not mark a different match.
+  Show a hand cursor only over the exact text that can reopen a saved child.
+  Restore the native cursor when leaving the range or dragging a selection.
   Clicking marked text reopens its existing child beside the parent without a
   new fork. Preserve ordinary text selection, dragging and link activation.
   Without exact-range highlighting support, retain rail/history access rather

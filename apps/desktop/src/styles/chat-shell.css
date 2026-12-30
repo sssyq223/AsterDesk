@@ -810,6 +810,10 @@
   margin-top: 10px;
 }
 
+.sideask-source-pointer {
+  cursor: pointer;
+}
+
 ::highlight(sideask-source-selected) {
   color: inherit;
   background: color-mix(in srgb, #8b5cf6 18%, transparent);
