@@ -1,6 +1,7 @@
 export * from "./choice-options.js";
 export * from "./activation.js";
 export * from "./protocol.js";
+export * from "./expert-checks.js";
 export * from "./errors.js";
 export * from "./error-presentation.js";
 export * from "./types.js";

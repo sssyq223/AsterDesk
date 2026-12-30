@@ -1,6 +1,23 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const ko = {
+  taskSlot: {
+    region: "진행 중인 Plan 또는 Goal 작업",
+    continue: "계속",
+    cancel: "작업 취소",
+    resuming: "계속하는 중…",
+    cancelling: "취소 중…",
+    occupied: "새 Plan 또는 Goal을 시작하기 전에 현재 작업을 계속하거나 취소하세요.",
+    actionFailed: "작업이 변경되었거나 실행 중입니다. 최신 상태를 확인하고 다시 시도하세요.",
+    actionError: "작업을 업데이트하지 못했습니다: {{error}}",
+    phases: {
+      planning: "계획 중",
+      awaiting_approval: "승인 대기",
+      queued: "대기 중",
+      running: "실행 중",
+      interrupted: "중단됨",
+    },
+  },
   largeTextPreview: {
     latest: "최신",
     previous: "이전",
@@ -478,6 +495,17 @@ export const ko = {
       "재작성 시간이 초과되었습니다. 다시 시도하거나 설정에서 더 빠른 향상 모델로 바꾸세요.",
     dismissEnhancementError: "프롬프트 개선 오류 닫기",
     sendWhileRunning: "후속 메시지 보내기 · {{shortcut}}로 방향 수정",
+    expertConfirmation: {
+      label: "전문가 확인 요청",
+      pending: "전문가가 결과를 전달하기 전에 확인이 필요합니다.",
+      interrupted: "요청이 중단되어 더 이상 응답할 수 없습니다.",
+      note: "전문가에게 보낼 메모(선택 사항)",
+      tooLong: "메모는 UTF-8 기준 4,096바이트 이하여야 합니다.",
+      clearNote: "메모를 받지 않는 작업을 선택하려면 메모를 지우세요.",
+      readFailed: "확인 요청을 불러올 수 없습니다.",
+      writeFailed: "선택을 저장하지 못했습니다. 다시 시도하세요.",
+      dismiss: "닫기",
+    },
     steeringUnavailable: "현재 턴에 지시를 추가할 수 없습니다. 초안은 유지됩니다.",
     nativeSessionBusy: "이 네이티브 Pi 세션이 아직 응답 중입니다. 중지하거나 응답이 끝난 뒤 보내세요.",
     nativeReadOnly: {
@@ -633,6 +661,7 @@ export const ko = {
     compactionRowFailed: "컨텍스트 압축 실패 · 재시도 대기",
     compactionRowInterrupted: "컨텍스트 압축 중단 · 재시도 대기",
     compactionRowAttempt: "시도 {{count}}",
+    compactionRowManual: "컨텍스트 수동 압축",
     compactionRow: "컨텍스트 자동 압축",
     compactionRowSummary: "요약 약 {{tokens}}토큰",
     compactionRowNoSummary: "생성된 요약 없음",

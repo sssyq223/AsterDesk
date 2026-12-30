@@ -40,10 +40,12 @@ function reply(data) {
   else reject(new Error("Invalid expert state reply"));
 }
 
-async function load({ entry, sessionId, binding, tools }) {
+async function load({ entry, sessionId, binding, tools, checks = [] }) {
   if (typeof entry !== "string" || !isAbsolute(entry) || !/\.[cm]?js$/i.test(entry)
     || !exact(binding, "pluginId", "expertId", "boundVersion")
     || ![sessionId, ...Object.values(binding)].every(s => typeof s === "string" && s.trim())
+    || !Array.isArray(checks) || checks.length > 16 || new Set(checks).size !== checks.length
+    || !checks.every(s => typeof s === "string" && /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(s))
     || !Array.isArray(tools) || tools.length > 32 || new Set(tools).size !== tools.length
     || !tools.every(s => typeof s === "string" && /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(s))) {
     throw new Error("Invalid expert activation");
@@ -62,9 +64,15 @@ async function load({ entry, sessionId, binding, tools }) {
     if (typeof handler !== "function") throw new Error(`Missing expert tool: ${name}`);
     allowed.set(name, handler);
   }
+  const declared = new Map();
+  const hooks = checks.length ? exported("checks") : undefined;
+  for (const id of checks) {
+    const handler = isRecord(hooks) && Object.hasOwn(hooks, id) && hooks[id];
+    if (typeof handler === "function") declared.set(id, handler);
+  }
   const storage = createExpertState(request);
   const ctx = Object.freeze({ sessionId, binding: Object.freeze({ ...binding }), state: storage.state });
-  return { ctx, storage, allowed, onActivate, onDeactivate };
+  return { ctx, storage, allowed, declared, onActivate, onDeactivate };
 }
 
 let started = false;
@@ -86,7 +94,8 @@ async function invoke(expert, run, closing = false) {
 }
 
 async function dispatch({ method, params }) {
-  if (method === "activate" && exact(params, "entry", "sessionId", "binding", "tools")) {
+  if (method === "activate" && (exact(params, "entry", "sessionId", "binding", "tools") ||
+      exact(params, "entry", "sessionId", "binding", "tools", "checks"))) {
     if (started) throw new Error("Expert process already bound");
     started = true;
     const expert = await load(params);
@@ -105,6 +114,14 @@ async function dispatch({ method, params }) {
   }
   if (!active) throw new Error("Expert is not active");
   const expert = active;
+  if (method === "check" && exact(params, "context")) {
+    const context = params.context;
+    const handler = expert.declared.get(context?.checkId);
+    if (!handler || !["delivery", "planDraft", "goalStage"].includes(context.surface) || context.sessionId !== expert.ctx.sessionId) {
+      throw new Error("Invalid expert check");
+    }
+    return invoke(expert, async () => ({ ok: true, decision: copyJson(await handler(copyJson(context), expert.ctx)) }));
+  }
   if (method === "execute" && exact(params, "name", "args")) {
     const tool = expert.allowed.get(params.name);
     if (!tool) throw new Error("Undeclared expert tool");

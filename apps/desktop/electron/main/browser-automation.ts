@@ -115,6 +115,7 @@ export function parseBrowserAutomation(input: unknown) {
 export type BrowserAutomation = ReturnType<typeof parseBrowserAutomation>;
 type Viewport = Extract<BrowserAutomation, { action: "viewport"; reset: false }>;
 export interface BrowserAutomationDriver {
+  command(method: string, params?: Record<string, unknown>): Promise<unknown>;
   beforePress?(): void;
   attached(wc: WebContents): boolean;
   capabilities(wc: WebContents): Promise<{
@@ -134,9 +135,9 @@ export class BrowserAutomationController {
   private viewportDirty = false;
   private viewportKnown = true;
   hasViewport(): boolean { return this.viewportDirty || this.changingViewport; }
-  async clearViewport(wc: WebContents): Promise<void> {
-    await wc.debugger.sendCommand("Emulation.clearDeviceMetricsOverride");
-    if (!wc.isDestroyed() && wc.debugger.isAttached()) await wc.debugger.sendCommand("Emulation.setTouchEmulationEnabled", { enabled: false });
+  async clearViewport(send: BrowserAutomationDriver["command"]): Promise<void> {
+    await send("Emulation.clearDeviceMetricsOverride");
+    await send("Emulation.setTouchEmulationEnabled", { enabled: false });
   }
   reset(): void { this.viewport = null; this.viewportDirty = false; this.viewportKnown = true; this.generation++; }
 
@@ -188,19 +189,21 @@ export class BrowserAutomationController {
       const previous = this.viewport;
       const apply = async (viewport: Viewport | null) => {
         check();
-        await wc.debugger.sendCommand(viewport ? "Emulation.setDeviceMetricsOverride" : "Emulation.clearDeviceMetricsOverride", viewport ? {
+        await driver.command(viewport ? "Emulation.setDeviceMetricsOverride" : "Emulation.clearDeviceMetricsOverride", viewport ? {
           width: viewport.width, height: viewport.height, deviceScaleFactor: viewport.deviceScaleFactor,
           mobile: viewport.mobile, screenWidth: viewport.width, screenHeight: viewport.height,
           dontSetVisibleSize: true,
         } : {});
         check();
-        await wc.debugger.sendCommand("Emulation.setTouchEmulationEnabled", { enabled: viewport?.touch ?? false });
+        await driver.command("Emulation.setTouchEmulationEnabled", { enabled: viewport?.touch ?? false });
         check();
       };
       try { await apply(input.reset ? null : input); }
       catch (error) {
+        check();
         try { await apply(previous); this.viewportDirty = previous !== null; }
         catch (rollbackError) {
+          check();
           this.viewportKnown = false;
           throw browserError("VIEWPORT_FAILED", `Viewport change and restoration failed; reset the viewport before continuing: ${String(error)}; ${String(rollbackError)}`);
         }
@@ -217,7 +220,7 @@ export class BrowserAutomationController {
     // Each read is bounded; mutation is never retried.
     while (true) {
       check();
-      const result = await wc.debugger.sendCommand("Runtime.evaluate", {
+      const result = await driver.command("Runtime.evaluate", {
         expression: `(() => {
           const q = ${JSON.stringify(input)};
           const el = q.selector ? document.querySelector(q.selector) : null;

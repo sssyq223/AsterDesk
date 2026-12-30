@@ -589,6 +589,15 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   estimation; child budgets use its own model window. Retained tail/tool pairs,
   raw history and actual usage calibration survive, without summary metadata
   entering parent replay, TaskWait/TaskList or visible messages.
+- Open the Task card during compaction. Check that one running row changes
+  to the completed generation in place, without a parent row, warning or extra
+  step. Expand the settled process after reopening and verify the saved mark
+  stays with its original brief across resume. Check interrupted and failed
+  attempts do not remain running.
+- Reopen a long Task with a 4096-byte preview and hold the detail response.
+  The latest compaction row must already split the correct activity group.
+  Release the detail response and check the same row gains its summary without
+  duplication. Repeat with a legacy checkpoint and a resumed launch.
 - Hold background summary generation at a hard boundary and Stop. Repeat while
   checkpoint persistence is pending and while disabling or changing models.
   Stop must release waits; late work must not activate or make another request.
@@ -602,6 +611,20 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
 - Service coverage: shared controller/builder, real child/runtime, Task snapshot
   restart and sidecar reverse-RPC tests. Packaged acceptance additionally uses
   the built runtime and Host with an isolated local provider fixture.
+
+### Browser navigation recovery
+
+Run `node test/browser-refresh.electron.mjs` from `apps/desktop`. In an isolated
+native guest, hold a subresource until navigation times out. Check that the tab
+is unavailable and the previous UID is stale. Release automation, manually reload
+the same guest and verify availability and a fresh snapshot without an AI cursor.
+Exercise stale loader events, interrupted connections and tab isolation separately
+with the browser navigation and connection regression tests.
+Also exercise attachment abort/confirmation in both orders, including a delayed
+initial frame-tree response. Verify that a late same-URL confirmation cannot
+retire a live successor, that its commit/load still completes, and that a prior
+failure is retained. Use real local attachments with explicit event barriers for
+initialization and delayed-confirmation timing, without arbitrary sleeps.
 
 ### E2E-BROWSER-REPL: persistent browser orchestration
 
@@ -1050,7 +1073,9 @@ revocation, and a persisted restart.
   waits for both and legacy `timeoutSeconds` causes no timed wakeup.
 - Steer a suspended parent with a user message. Verify it resumes to answer the
   request, can take a `TaskList` snapshot when progress was explicitly requested,
-  and the unfinished child remains running. Verify user Stop releases the parent
+  and the unfinished child remains running. Hold the first child response
+  and verify the snapshot reports one started turn before completion.
+  Verify user Stop releases the parent
   while preserving children for a later turn; `TaskStop` cancels children and
   session disposal cleans them up.
 - Open a running background child from its outer topology card. End the parent
@@ -1104,6 +1129,50 @@ revocation, and a persisted restart.
 > over conflicting delivery guidance; product scenarios remain acceptance criteria.
 
 ---
+
+## Combined task and expert database upgrades
+
+Open disposable v36, task-only v37 and expert-only v38 profiles with the
+Host. Check the pre-step backups, slot IDs across restarts, unchanged messages,
+bindings and historical approvals, and interrupted live tasks and confirmations.
+A conflicting pair of live approvals must fail before startup maintenance,
+retain both records in the backup and fail safely again on retry. Run the
+Rust `plan_task_slot_migration` and `expert_confirmations_upgrade` tests.
+
+## Local expert delivery and confirmation
+
+With `ASTERDESK_PROFILE_TEST_HOST` pointing to a built host and the sidecar
+built, run `expert-check-flow.test.mjs` from the repository root. Submit a
+local Agent prompt, revise once against a loopback model, read the pending
+card, answer with a private note and reject a duplicate answer. Verify the
+accepted text alone reaches the outbox and stored assistant history. Run
+`expert-confirmation-renderer.test.mjs` for switching, reload, Stop, queueing,
+note limits and inert interrupted cards. Run `expert-delivery.test.mjs` for
+stale replies, deadlines and authority loss, and the Rust confirmation tests
+for restart, migration, atomic consumption and revocation. Check the Agent
+runtime suites for compaction, steering, optional failures and loop limits.
+
+For Plan/Goal commit checks, exercise the actual runtime tool entry points:
+`SubmitPlan` and `SubmitGoal` must not call `plans.submit` before acceptance;
+`CompleteGoal` must not request durable completion before acceptance. Revise
+once within the same turn, block once, and require confirmation once. Confirm
+that no-expert paths retain their original result and that accepted requests
+still pass artifact/hash, user approval, task slot and completion audit checks.
+Use a temporary profile and loopback model only; never a running user profile.
+Verify cancellation, turn replacement and binding revocation during a check
+prevent the pending mutation. Alter the proposal question or goal evidence and
+verify the old digest/confirmation cannot authorize the changed candidate.
+Plan/Goal checks-only leases must expose no private tools, Skills, MCP or roles;
+delegate and ordinary sessions must not acquire checks. Run the shared candidate
+identity tests, runtime commit-flow tests, Main child/check tests and Rust
+admission/resources/confirmation tests as the corresponding layered gates.
+Run `apps/desktop/test/expert-surface-flow.test.mjs` against the built test host
+and sidecar for the seven real cross-process scenarios. Approved Goal dispatch
+must switch to Agent, load admitted private resources and retain `goalStage`
+checks; ordinary Agent turns must reject that surface. While completion awaits
+confirmation, `memory.audit` must contain no `goal_completion_audit`; acceptance
+must persist exactly one audit with accepted evidence and no private revision
+content. Repeated confirmation resolution must fail without another audit.
 
 ## Executable expert isolation and recovery
 
@@ -1203,6 +1272,38 @@ failures, URL validation, and bounded retries. Run both through the Relay test c
 actual publication additionally requires GitHub environment configuration.
 
 ## 1. Goals
+
+### Persistent Plan/Goal task recovery
+
+- Upgrade a populated schema-v36 database with planning, pending, queued and
+  running Plan/Goal sessions. Keep artifacts, approvals, expert bindings and
+  progress. Verify a backup precedes migration; ambiguous multiple live rows
+  roll back with `TASK_SLOT_BACKFILL_CONFLICT` rather than selecting a survivor.
+- Stop an approved execution, reload, and restart Host. The same task remains
+  interrupted, and no old execution is dispatched. A second Plan/Goal is blocked;
+  ordinary Agent conversation and independent background delegates still work.
+- Continue the interrupted task through the registered Main IPC handler and
+  existing dispatcher. Verify fresh proposal/execution IDs, the same approved
+  artifact, current permissions, and one new parent turn. Deliver an old finish
+  callback: the new attempt keeps running. Complete the new attempt: ownership
+  clears explicitly. Goal still requires its durable completion audit.
+- Resume an unapproved task: return only to planning and require fresh approval.
+  After restarting with a pending draft, compare the recovery event with
+  `plans.pending`, switch to Agent for a chat turn, and verify the same task
+  survives. Continue restores the original mode. Stop returns to Agent and
+  emits the same inactive state as `plans.pending`. Cancel while idle releases
+  ownership without cancelling background delegates.
+  Parent-turn admission, stale ID/version, double click, session switching and
+  old hydration responses must not mutate a replacement task or another session.
+- Change an approved artifact or permission mode before Continue: reject without
+  starting execution. Race Stop/Cancel between resume mutation and dispatch:
+  cancellation wins the durable claim and no cancelled execution starts.
+- Automated coverage: Rust `plans::tests::task_slot` and migration tests;
+  `task-slot-renderer.test.mjs` for real component/store interaction;
+  `plan-task-actions.test.mjs` for admission and failure propagation;
+  `task-slot-host-flow.test.mjs` for isolated real Host + registered Main +
+  dispatcher integration (set `ASTERDESK_HOST_BIN` to the candidate binary).
+  No real provider or running user desktop is used.
 
 ### Plan checkpoint preview and rejection queue recovery
 
@@ -3242,7 +3343,9 @@ on the required platform, retain its status and identify validation still needed
   shape but inert so no prompt can reach the session being left; no transcript is
   dimmed at any point. A warm revisit reveals the retained pane immediately at
   its own content and scroll position, then revalidates in place without a
-  visible change. Reduced motion keeps the progress track static and preserves
+  visible change. Reopen a cached session after its pane is evicted, delay
+  its history response, finish a reply and then release the older page. The
+  reply must remain visible and survive switching away and back. Reduced motion keeps the progress track static and preserves
   the same destination without a skeleton remount or animated traversal through
   history.
 - **Specs linked**: `03-runtime/10-session-state-machine.md`,
@@ -18390,6 +18493,15 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   4096-byte tool preview. Switch away/back and reload the conversation: each
   completed card and detail pane must stop spinning, freeze at its completedAt,
   and the topology header must no longer report running children.
+- Restore two running Task cards after an interrupted TaskWait. Return only
+  one handle from the idle session runtime. Verify only that child spins,
+  the other card and dock show aborted, and a late failure replaces that
+  provisional outcome. A failed status read must leave both unresolved.
+- Restart with a running Task receipt and a completed sibling. TaskList
+  and explicit TaskWait show aborted and completed respectively. Verify an
+  implicit wait sees no running work. Resume the interrupted task and wait
+  on both ids in any mode. Only the new handle is live, and no historical
+  report is auto-delivered or exposes private context.
 - Cover Task terminal snapshots and TaskWait/TaskList/TaskStop rosters, including
   running, failed and stopped outcomes. Preserve identity, timings and bounded
   failure metadata without guessing completion from assistant prose.
@@ -18870,13 +18982,26 @@ an explicit isolated investigation, not an always-running product feature.
 
 ### Stable compaction rows
 
+Background elapsed timing: run
+`node --test apps/desktop/test/background-compaction-elapsed.test.mjs` with a local
+Edge executable (or `ASTERDESK_TEST_BROWSER`). The isolated browser fixture uses
+the real progress projection, React row and translations with a controlled clock;
+no model or user profile is used. A running attempt started 24 seconds earlier
+must render 24 seconds immediately and tick without new props. Retry resets the
+clock in the same node; switching away and returning retains elapsed time.
+Failure, interruption, completion and unmount stop timers. Legacy/malformed starts
+keep the untimed label and future starts clamp to zero. This covers the elapsed
+contract in `03-runtime/compaction-presentation.md` alongside runtime and host
+persistence tests; it does not replace Electron integration-candidate validation.
+
 Provider rejection continuation: send a request that returns only a structured
 `PROVIDER_REQUEST_INVALID` error, then manually compact and send Continue.
 At 420px and 1100px, require one error card, the original settled duration before
 and during compaction, and a single manual elapsed indicator after the error
 card. Manual admission must not restart the conversational clock. After
-completion, the checkpoint crosses the separate error card into the continuation
-process, appearing once and folding with that process when settled. The failed
+completion, one manually labelled receipt stays between the error card and the
+Continue prompt even after the next response and reload. Repeat after a turn
+with file edits and verify that manual compaction does not restore edit counts. The failed
 request retains its own duration. Automated coverage:
 `failed-turn-compaction.test.mjs` and `e2e-compaction-presentation.mjs`.
 
@@ -18884,7 +19009,7 @@ Run `node scripts/e2e-compaction-presentation.mjs` against the task candidate.
 This isolated Electron fixture checks the actual event store and transcript at
 wide/narrow widths: start reserves a row, later output follows it, failed retries
 and success at an internal anchor update the same node with unchanged
-height/position, and stale starts do not reopen it. A completed mark anchored to
+height/position, and stale starts do not reopen it. An automatic receipt anchored to
 a user message followed by an assistant turn, or to the prior turn's terminal
 tail followed by a user message and assistant turn, appears at the start of the
 next assistant process. It belongs to that user-triggered turn and is hidden

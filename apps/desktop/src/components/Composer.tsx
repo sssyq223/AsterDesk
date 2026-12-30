@@ -20,7 +20,7 @@ import {
 } from "@asterdesk/shared";
 import { useAppStore } from "../stores/app-store";
 import { composerContextStyle, latestTurnContextInspector } from "../lib/latest-turn-context";
-import { isActivePlanExecution } from "../lib/plan-mode-state";
+import { activeTaskExecution } from "../lib/task-slot";
 import { publishComposerDockHeight } from "../lib/composer-dock-height";
 import { headAsk, queuedAskCount } from "../lib/pending-asks";
 import { headPermission } from "../lib/pending-permissions";
@@ -73,7 +73,7 @@ import { useSessionExpert } from "../features/experts/useSessionExpert";
 import { NativeSessionNotice } from "../features/chat/composer/NativeSessionNotice";
 import { ComposerChangesSummary } from "../features/chat/composer/ComposerChangesSummary";
 import { ComposerProgressRow } from "../features/chat/task-progress/ComposerProgressRow";
-import { GoalStatusBar } from "./GoalStatusBar";
+import { PlanTaskStatusBar } from "./PlanTaskStatusBar";
 
 const EMPTY_QUEUED_PROMPTS: QueuedPrompt[] = [];
 
@@ -221,7 +221,9 @@ export function Composer({
     handleInput,
   } = draft;
 
-  const cardPending =
+  const hasDraftContent = Boolean(value.trim() || activeFileReferences.length);
+  const expert = useSessionExpert(activeSessionSummary, assistant, isRunning, hasDraftContent ? abort : undefined);
+  const cardPending = expert.pending ||
     Boolean(pendingAsk) ||
     planCheckpoint?.status === "pending" ||
     Boolean(pendingPermission);
@@ -262,7 +264,7 @@ export function Composer({
     dismissDroppedDirectories,
     droppedDirectories,
   } = attachments;
-  const executionActive = isActivePlanExecution(planCheckpoint);
+  const executionActive = useAppStore((s) => activeTaskExecution(s, s.activeSessionId));
   const runActive = isRunning || executionActive;
   // Clipboard images paint immediately and persist in the background. Keep the
   // editor writable during that IO; only sending and attachment mutations wait.
@@ -292,7 +294,6 @@ export function Composer({
 
   const controlsBlocked = approvalPending || nativeSession;
   const attachmentControlsBlocked = inputBlocked || pasting;
-  const expert = useSessionExpert(activeSessionSummary, assistant);
   const sendBlocked = approvalPending || nativeInputBlocked || !!expert.blockedReason;
   const enhancementDraft = stripInlineComposerFileReferenceTokens(
     value,
@@ -459,7 +460,6 @@ export function Composer({
       !!modelId &&
       (provider.hasSecret || provider.authKind === "none");
   const enterToSend = settings?.enterToSend ?? true;
-  const hasDraftContent = Boolean(value.trim() || activeFileReferences.length);
 
   useEffect(() => {
     if (!controlsBlocked) return;
@@ -476,6 +476,7 @@ export function Composer({
     modelReady,
     sendBlocked,
     blockedReason: expert.blockedReason,
+    isSteeringBlocked: expert.isSteeringBlocked,
     pasting,
     waitForPasting,
     activeFileReferences,
@@ -575,7 +576,7 @@ export function Composer({
     >
       <div className="composer-stack">
         <ComposerProgressRow changes={<ComposerChangesSummary compact />} />
-        <GoalStatusBar />
+        <PlanTaskStatusBar />
         {planCheckpoint?.status === "pending" ? (
           <PlanApprovalBar
             proposal={planCheckpoint}
@@ -600,7 +601,7 @@ export function Composer({
           moveQueuedPrompt={moveQueuedPrompt}
           editQueuedPrompt={handleEditQueuedPrompt}
           sendQueuedNow={sendQueuedNow}
-          approvalPending={approvalPending}
+          approvalPending={approvalPending || expert.pending}
           enhancementError={enhancementError}
           clearEnhancementError={clearEnhancementError}
           droppedDirectories={droppedDirectories}
@@ -706,7 +707,8 @@ export function Composer({
             enhancePrompt={enhancePrompt}
             undoPromptEnhancement={undoPromptEnhancement}
             clearEnhancementError={clearEnhancementError}
-            runActive={runActive}
+            runActive={runActive || expert.pending}
+            steeringBlocked={expert.pending}
             hasDraftContent={hasDraftContent}
             abort={abort}
             submit={submit}

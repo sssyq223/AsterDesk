@@ -1,27 +1,39 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CompactionPresentation } from "./compaction-presentation.js";
 import type { ContextCompactionProgress } from "@asterdesk/shared";
 
 describe("compaction presentation lifecycle", () => {
+  afterEach(() => { vi.useRealTimers(); });
   it("keeps the first anchor through failures, newer messages and runtime reload", async () => {
+    vi.useFakeTimers();
+    const firstStart = "2026-12-29T16:00:00.000Z";
+    const retryStart = "2026-12-29T16:01:00.000Z";
+    const restoredStart = "2026-12-29T16:02:00.000Z";
+    vi.setSystemTime(new Date(firstStart));
     const saved: ContextCompactionProgress[] = [];
     const save = async (p: ContextCompactionProgress) => { saved.push(p); };
     const slot = new CompactionPresentation(save);
     const first = slot.begin("first-tail");
-    slot.fail();
+    expect(first).toHaveProperty("startedAt", firstStart);
+    vi.setSystemTime(new Date(retryStart));
+    expect(slot.fail()).toEqual({ ...first, phase: "failed" });
     const retry = slot.begin("newer-tail");
-    expect(retry).toEqual({ ...first, attempt: 2 });
+    expect(retry).toEqual({ ...first, attempt: 2, startedAt: retryStart });
     await slot.beforeCheckpoint();
-    expect(saved.map(p => [p.phase, p.attempt])).toEqual([["running", 1], ["failed", 1], ["running", 2]]);
+    expect(saved.map(p => [p.phase, p.attempt, p.startedAt])).toEqual([
+      ["running", 1, firstStart], ["failed", 1, firstStart], ["running", 2, retryStart],
+    ]);
     const restored = new CompactionPresentation(save, saved.at(-1));
-    expect(restored.current?.phase).toBe("interrupted");
-    expect(restored.begin("even-newer-tail")).toEqual({ ...first, attempt: 3 });
+    expect(restored.current).toEqual({ ...retry, phase: "interrupted" });
+    vi.setSystemTime(new Date(restoredStart));
+    expect(restored.begin("even-newer-tail")).toEqual({ ...first, attempt: 3, startedAt: restoredStart });
     await restored.beforeCheckpoint();
     restored.complete();
     const next = restored.begin("next-cycle");
     expect(next.id).not.toBe(first.id);
     expect(next.throughMessageId).toBe("next-cycle");
     expect(next.attempt).toBe(1);
+    expect(next).toHaveProperty("startedAt", restoredStart);
     await restored.beforeCheckpoint();
   });
 

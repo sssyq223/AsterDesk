@@ -190,3 +190,13 @@ test("the anchored menu appears at rest instead of sliding into its measured pla
   const fade = stylesSource.match(/@keyframes composer-menu-fade-in\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
   assert.doesNotMatch(fade, /transform|translate|scale/);
 });
+
+test("Sticky provider headings keep the menu surface under hover and keyboard focus", () => {
+  const heading = stylesSource.match(/\.composer-model-group-toggle\s*\{([^}]*)\}/)?.[1] ?? "";
+  assert.match(heading, /background:\s*var\(--ds-bg-popover\)/);
+  for (const state of ["hover", "focus-visible"]) {
+    const rule = stylesSource.match(new RegExp(`\\.composer-model-group-toggle:${state}[^{}]*\\{([^}]*)\\}`))?.[1] ?? "";
+    assert.doesNotMatch(rule, /background(?:-color)?:/);
+    assert.match(rule, /background-image:.*var\(--ds-bg-hover\)/);
+  }
+});

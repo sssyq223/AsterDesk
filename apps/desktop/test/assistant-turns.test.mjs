@@ -886,6 +886,19 @@ test("hidden compaction splits a command group without dropping tools or timing"
   assert.ok(parts[2].endedAt);
 });
 
+test("manual receipt remains between turns after the next response and reload", () => {
+  const messages = [message("u", "user", "Run"), message("a", "assistant", "Done"),
+    message("u2", "user", "Again"), message("a2", "assistant", "Next")];
+  const receipt = contextCompactionMark({ id: "manual", throughMessageId: "a", summary: "Summary",
+    details: { manual: true, presentation: { id: "slot", throughMessageId: "u" } } });
+  for (const length of [2, 3, 4]) {
+    const { entries } = buildTranscriptEntries(messages.slice(0, length), [receipt]);
+    assert.deepEqual(entries.map(entry => entry.kind),
+      ["message", "assistant-turn", "compaction", "message", "assistant-turn"].slice(0, length + 1));
+    assert.equal(entries[2].mark.id, "slot");
+  }
+});
+
 test("a loaded hidden covered anchor wins over the retained-tail fallback", () => {
   const { entries } = buildTranscriptEntries([
     message("user", "user", "Run"),

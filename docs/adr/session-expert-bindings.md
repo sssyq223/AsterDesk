@@ -59,8 +59,42 @@ reconnecting to changed schemas. This trades reconnect convenience and shared
 transports for auditable session ownership, deterministic cleanup and rejection
 of late or revoked results. Secrets remain in Main/trusted children. Plan/Goal
 and ordinary non-primary contexts never acquire these resources. Explicit local
-roles are admitted through the capability projection below; unsupported checks
-and base modes still reject atomically.
+roles are admitted through the capability projection below; unsupported base
+modes still reject atomically.
+
+## Gate delivery before publication
+
+Run declared delivery checks inside the existing per-session expert process.
+Buffer checked assistant frames in the primary runtime instead of trying to
+retract visible text after persistence. This sacrifices incremental text for
+checked sessions, but preserves the existing transcript and tool boundaries.
+Keep unresolved feedback in the run, not the static prompt or a user message.
+
+Main binds the check and reply to a live invocation and candidate. Rust owns
+an outstanding card, not a durable authorization or resumable plugin stack.
+This lets renderer reloads recover an interaction while a host restart cannot
+replay approval. Deliberately keep this separate from permission prompts and
+Plan/Goal approval: a business decision must not expand a capability.
+
+## Reuse the gate at Plan and Goal commit boundaries
+
+A final reply is not the mutation boundary for Plan/Goal: proposals and goal
+completion are persisted by tools before that reply. Run `planDraft` before
+`SubmitPlan` / `SubmitGoal`, and `goalStage` before `CompleteGoal`. Reuse the
+same check engine, private feedback, cancellation fence and durable confirmation
+cards rather than introducing a second review protocol. Keep ordinary sessions
+and delegates unchanged.
+
+Give these modes a checks-only lease, not the Agent resource projection. Rust
+revalidates the manifest, binding and live turn; Main retains the opaque lease;
+private tool/MCP/Skill/role grants remain Agent-only. An accepted check permits
+only the original tool path to continue: proposal artifacts, user approval,
+exclusive task ownership and durable goal audits remain authoritative.
+
+Include the commit surface and all pending inputs in candidate identity.
+Canonicalize criterion order, but bind every criterion and evidence value.
+Retain the old delivery digest for compatibility. This prevents successful
+checks or confirmation replies being reused for a different mutation.
 
 ## Role-scoped capabilities on the existing scheduler
 

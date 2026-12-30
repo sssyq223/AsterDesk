@@ -495,7 +495,9 @@ visually distinct from list content.
   renderer-owned live snapshot and later durable revalidation cannot roll the
   partial or just-finished reply back or move the newest user/assistant rows
   out of chronological order by appending a longer live history after the
-  bounded durable page (D317, D324). A destination with no retained pane (cold switch) leaves
+  bounded durable page (D317, D324). A cached session whose pane was evicted
+  has the same protection against reads that predate a newly completed reply.
+  Clamping the initial cache to a conversation page still permits revalidation. A destination with no retained pane (cold switch) leaves
   the currently visible
   pane showing its own session until the destination commits; only a thin
   progress track marks the wait, and the composer stays non-interactive until the
@@ -2719,6 +2721,10 @@ in place:
   revive a recorded terminal outcome. Live transcript upserts retain terminal
   evidence for the same message/call/delegation identity; new invocations and
   resumed delegation handles remain independently eligible to run.
+  On desktop, verify unresolved historical handles against a fresh idle
+  session status. A complete roster excluding a handle projects it as aborted
+  in the card and dock without rewriting history. Missing or inconsistent
+  status cannot settle a child. A later terminal receipt takes precedence.
   Historical failed/denied Task receipts still settle even when their payload
   retains an obsolete running snapshot.
 - While delegates are running, the same header shows live elapsed time even

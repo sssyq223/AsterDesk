@@ -5,7 +5,7 @@ import { ToolCallIdentity } from "./tool-call-identity.js";
 import { compactionEnabled, resolveCompactionStrategy, CONTEXT_COMPACTION_TOOL_NAME, CONTEXT_COMPACTION_TOOL_DESCRIPTION, CONTEXT_COMPACTION_TOOL_REPLY, type CompactionStrategy } from "./context-compaction-policy.js";
 import { validTaskMessage } from "./task-send.js";
 import { Type } from "typebox";
-import type { ContextCompactionRecord } from "@asterdesk/shared";
+import type { ContextCompactionMark, ContextCompactionRecord } from "@asterdesk/shared";
 import type { MessageEntry } from "./pi-runtime-types.js";
 import type { PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
 /**
@@ -152,6 +152,8 @@ export type SubagentRunOptions = {
   /** Host-backed tools, built by the session runtime so a delegate's calls
    * take the exact same path as the parent's. */
   tools: AgentTool[];
+  /** Publish progress without forwarding child lifecycle events to the parent stream. */
+  onTurnStart?: (turns: number) => void;
   onEvent: (envelope: AgentEventEnvelope) => void;
   /**
    * Result of the parent's own `afterToolCall` bookkeeping for one call, so a
@@ -173,6 +175,7 @@ export type SubagentRunOptions = {
   ephemeral?: boolean;
   compactionPolicy?: Readonly<{ enabled: boolean; strategy: CompactionStrategy }>;
   persistCheckpoint?: (checkpoint: ContextCompactionRecord, signal: AbortSignal) => Promise<void>;
+  onCompactionProgress?: (marks: ContextCompactionMark[]) => void;
   onCheckpointInstalled?: () => void;
   preserveToolResultText?: (message: AgentMessage, text: string) => boolean;
 };
@@ -295,6 +298,7 @@ export class SubagentRun {
       enabled: !opts.ephemeral && (opts.compactionPolicy?.enabled ?? compactionEnabled()),
       strategy: opts.compactionPolicy?.strategy ?? resolveCompactionStrategy(),
       binding: () => ({ model: this.binding.model, models: this.binding.models, provider: this.provider, sessionId: opts.sessionId }),
+      progress: opts.onCompactionProgress,
       signal: this.runSignal(), persist: opts.persistCheckpoint, installed: opts.onCheckpointInstalled,
       preserveToolResultText: opts.preserveToolResultText,
     });
@@ -591,6 +595,7 @@ export class SubagentRun {
     switch (event.type) {
       case "turn_start":
         this.turns += 1;
+        this.opts.onTurnStart?.(this.turns);
         break;
       case "message_start": {
         if (event.message.role !== "assistant") break;

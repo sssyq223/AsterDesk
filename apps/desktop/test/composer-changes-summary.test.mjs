@@ -224,6 +224,7 @@ test("SSR shows the running turn's first files, with real counts and truthful sc
   assert.match(runningHtml, /<ul/);
   assert.match(runningHtml, /src\/a.ts/);
   for (const extra of [{ messages: [] }, { messages: [message({ state: "rolledBack" })] },
+    { manualCompactions: { "session-a": { requestId: 1 } } },
     { isRunning: false }, { activeSessionId: undefined }, { selectingSessionId: "session-b" }]) {
     const hidden = fixture(extra, true);
     assert.equal(renderToStaticMarkup(React.createElement(hidden.Component)), "");
@@ -282,13 +283,13 @@ test("navigation guards stale Review callbacks and immutable tool completions up
   assert.deepEqual(f.calls, []);
 });
 
-test("composer mounts the compact session changes card above the goal status", () => {
+test("composer mounts the compact session changes card above the task status", () => {
   const composer = read("../src/components/Composer.tsx");
   const changesIndex = composer.indexOf("<ComposerChangesSummary compact />");
-  const goalIndex = composer.indexOf("<GoalStatusBar />");
+  const taskIndex = composer.indexOf("<PlanTaskStatusBar />");
   assert.notEqual(changesIndex, -1);
-  assert.notEqual(goalIndex, -1);
-  assert.ok(changesIndex < goalIndex, "file changes should render above the goal status");
+  assert.notEqual(taskIndex, -1);
+  assert.ok(changesIndex < taskIndex, "file changes should render above the task status");
   assert.doesNotMatch(source, /AnchoredMenu/);
   assert.match(source, /isRunning/);
 });

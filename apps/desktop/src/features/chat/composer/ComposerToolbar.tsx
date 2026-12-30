@@ -66,6 +66,7 @@ export type ComposerToolbarProps = {
   undoPromptEnhancement: () => void;
   clearEnhancementError: () => void;
   runActive: boolean;
+  steeringBlocked?: boolean;
   hasDraftContent: boolean;
   abort: AppState["abort"];
   submit: () => Promise<void>;
@@ -105,6 +106,7 @@ export function ComposerToolbar({
   undoPromptEnhancement,
   clearEnhancementError,
   runActive,
+  steeringBlocked,
   hasDraftContent,
   abort,
   submit,
@@ -308,7 +310,7 @@ export function ComposerToolbar({
             className="send-btn"
             ariaLabel={modelReady ? t("chat.send") : t("settings.addProvider")}
             tooltip={
-              runActive
+              runActive && !steeringBlocked
                 ? t("chat.sendWhileRunning", { shortcut: steeringShortcut })
                 : modelReady
                   ? t("chat.send")

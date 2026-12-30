@@ -197,6 +197,18 @@ export function registerSessionIpc({
   handle(IPC.invoke.sessionCreate, (input = {}) => createSession("session.create", input));
   handle(IPC.invoke.sessionExpertCreate, (input) =>
     createSession("experts.createPromptSession", expertSessionInput(input)));
+  handle(IPC.invoke.expertConfirmationGet, async ({ sessionId }) => {
+    if (!host) throw new Error("Host unavailable");
+    return expertProcesses.confirmations.get(host, sessionId);
+  });
+  handle(IPC.invoke.expertConfirmationResolve, async (input) => {
+    if (!host) throw new Error("Host unavailable");
+    return expertProcesses.confirmations.resolve(host, input);
+  });
+  handle(IPC.invoke.expertConfirmationDismiss, async ({ sessionId, confirmationId }) => {
+    if (!host) throw new Error("Host unavailable");
+    return expertProcesses.confirmations.dismiss(host, sessionId, confirmationId);
+  });
   handle(IPC.invoke.sessionExpertsList, async (input = {}) => {
     if (!host) throw new Error("host unavailable");
     return listSessionExperts(host, input.projectPath);

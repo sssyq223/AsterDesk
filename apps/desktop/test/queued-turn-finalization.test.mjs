@@ -484,14 +484,15 @@ test("only positive local renderer prompt completion reaches the resume hook, ne
   }).outputText;
   const renderer = new Map();
   const resumed = [];
+  const marked = [];
   const local = Symbol("local");
   let route = local;
   const host = {};
-  const registrar = new Function("ipcMain", "traySessions", "getBackendRouter", "ROUTE_LOCAL", "wrap", "getAgentHostBridge", "IPC", "getHost", "observeNativeNotificationResolution", "dependencies", compiled)(
+  const registrar = new Function("ipcMain", "traySessions", "getBackendRouter", "ROUTE_LOCAL", "wrap", "getAgentHostBridge", "IPC", "getHost", "observeNativeNotificationResolution", "dependencies", "markLocalUserPrompt", compiled)(
     { handle: (channel, fn) => renderer.set(channel, fn) }, { observeInvoke() {} },
     () => ({ route: async () => route }), local, (fn) => fn(),
     () => ({ acceptLocalPrompt: (req, result) => { if (result?.accepted === true && result.turnId) resumed.push(req.sessionId); } }), IPC,
-    () => host, () => {}, {},
+    () => host, () => {}, {}, (request) => marked.push(request),
   );
   const request = { sessionId: SESSION, content: "continue" };
   let ack = { accepted: true, turnId: "continued" };
@@ -501,6 +502,7 @@ test("only positive local renderer prompt completion reaches the resume hook, ne
   route = { value: ack };
   await renderer.get(IPC.invoke.agentPrompt)({}, request);
   assert.deepEqual(resumed, [], "remote routing cannot resume local work");
+  assert.deepEqual(marked, [], "internal and remote invokes never mark a local user prompt");
   route = local;
   ack = { accepted: false, turnId: "continued" };
   await renderer.get(IPC.invoke.agentPrompt)({}, request);
@@ -511,6 +513,7 @@ test("only positive local renderer prompt completion reaches the resume hook, ne
   registrar.handle(IPC.invoke.agentPrompt, async () => ({ accepted: true, turnId: "continued" }));
   await renderer.get(IPC.invoke.agentPrompt)({}, request);
   assert.deepEqual(resumed, [SESSION]);
+  assert.deepEqual(marked, [request, request, request], "all local renderer attempts are marked before their outcomes settle");
 });
 
 test("bridge projects receipts and rejects queue cancellation before touching delivered collaboration content", async () => {

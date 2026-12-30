@@ -130,6 +130,8 @@ const HOST_PROXY_ALLOWED = new Set([
   "project.instructions.resolve",
   "project.instructions.cancel",
   "experts.executeTool",
+  "experts.beforeTurnFinish",
+  "experts.confirmations.request",
   "plugins.modelContext.read",
   "provider.resolveAuth",
   "network.resolveProxy",
@@ -229,7 +231,7 @@ export class AgentSidecar {
   private projectInstructionRoots = new Map<string, { projectPath?: string }>();
   private instructionRequests = new Map<string, Map<string | symbol, AbortController>>();
   private systemProxyResolver?: (url: string) => Promise<string>;
-  private expertToolHandler?: (params: Record<string, unknown>) => Promise<unknown>;
+  private expertToolHandler?: (params: Record<string, unknown>, method?: string) => Promise<unknown>;
   private pluginModelContextReader?: (params: Record<string, unknown>) => Promise<unknown>;
   private vendorAuthResolver: VendorAuthResolver | null = null;
   private trustedExtensionBridge: TrustedExtensionSidecarBridge | null = null;
@@ -432,7 +434,7 @@ export class AgentSidecar {
     this.localTools.set(name, handler);
   }
 
-  setExpertToolHandler(handler: (params: Record<string, unknown>) => Promise<unknown>): void {
+  setExpertToolHandler(handler: (params: Record<string, unknown>, method?: string) => Promise<unknown>): void {
     this.expertToolHandler = handler;
   }
 
@@ -734,12 +736,12 @@ export class AgentSidecar {
             });
           }
         }
-        if (method === "experts.executeTool") {
+        if (method === "experts.executeTool" || method === "experts.beforeTurnFinish" || method === "experts.confirmations.request") {
           if (!this.expertToolHandler || !this.sessionId || params.sessionId !== this.sessionId ||
               this.sessionId.startsWith("native-pi:") || this.sessionId.startsWith("remote:")) {
             throw Object.assign(new Error("Expert tools require a bound local session"), { code: -32602 });
           }
-          const result = await this.expertToolHandler(params);
+          const result = await this.expertToolHandler(params, method);
           this.writeToChild(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\n");
           return;
         }

@@ -1,0 +1,27 @@
+.task-slot-copy {
+  display: flex;
+  flex: 1 1 180px;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: var(--text-sm);
+}
+.task-slot-copy strong { color: var(--ds-text-primary); font-weight: var(--font-weight-medium); }
+.task-slot-copy > span { overflow-wrap: anywhere; }
+.task-slot-title { flex-basis: 100%; color: var(--ds-text-muted); }
+.task-slot-actions { display: flex; flex: 0 1 auto; min-width: 0; flex-wrap: wrap; gap: 4px; }
+.task-slot-actions button {
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.task-slot-actions button:not(:disabled):hover { background: var(--ds-bg-hover); }
+.task-slot-actions button:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 2px; }
+.task-slot-actions button:disabled { opacity: 0.5; cursor: default; }

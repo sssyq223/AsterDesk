@@ -14,6 +14,7 @@ use crate::transcripts::{self, CompactionRecord, MessageRecord, RevisionRecord};
 pub mod compaction_progress;
 mod provider_replay;
 pub(crate) mod rounds;
+mod task_preview;
 mod task_snapshot;
 pub(crate) mod titles;
 
@@ -943,7 +944,16 @@ fn preview_tool_result(value: Value, limit: usize) -> (Value, bool) {
     if reserved >= limit {
         return preview_value(value, limit);
     }
-    let (mut preview, truncated) = preview_value(value, limit - reserved);
+    // Protect complete anchors before clipping an oversized Task report.
+    let mut reserved = reserved;
+    if details.get("delegationId").is_some_and(Value::is_string) {
+        let marks = task_preview::compactions(details, limit - reserved);
+        if !marks.is_empty() {
+            protected.get_mut("details").unwrap()["delegateCompactions"] = Value::Array(marks);
+            reserved = serde_json::to_vec(&protected).map_or(limit, |bytes| bytes.len());
+        }
+    }
+    let (mut preview, truncated) = preview_value(value, limit.saturating_sub(reserved));
     if !truncated {
         return (preview, false);
     }
@@ -951,6 +961,11 @@ fn preview_tool_result(value: Value, limit: usize) -> (Value, bool) {
         for (key, value) in protected {
             if key == "details" {
                 if let Some(existing) = object.get_mut(&key).and_then(Value::as_object_mut) {
+                    // Partial checkpoints can overwrite a complete preview mark
+                    // with clipped text. Only the detail request owns the summary.
+                    if value.get("delegateCompactions").is_some() {
+                        existing.remove("delegateContext");
+                    }
                     existing.extend(value.as_object().unwrap().clone());
                     continue;
                 }
@@ -1712,6 +1727,13 @@ pub(crate) fn create_session_with_title_source(
         Some(id) => db.project_path(id)?,
         None => None,
     };
+    // Expert and worker creation already own a transaction. Join that unit of
+    // work rather than nesting BEGIN or committing the caller's transaction.
+    let tx = db
+        .conn()
+        .is_autocommit()
+        .then(|| db.conn().unchecked_transaction())
+        .transpose()?;
     db.conn()
         .prepare_cached(
             "INSERT INTO sessions (
@@ -1732,6 +1754,12 @@ pub(crate) fn create_session_with_title_source(
             fast_mode,
             if default_title { "default" } else { "manual" }
         ])?;
+    if let Some(kind) = crate::plans::kind_for_mode(&mode) {
+        crate::plans::task_slot::acquire(db.conn(), &id, kind)?;
+    }
+    if let Some(tx) = tx {
+        tx.commit()?;
+    }
     Ok(SessionSummary {
         personal_assistant: false,
         id,
@@ -3004,6 +3032,9 @@ pub fn fork_session_through_with_side_ask_options(
         if inserted == 0 {
             return Err(anyhow!("session not found: {source_id}"));
         }
+        if let Some(kind) = crate::plans::kind_for_mode(&source.mode) {
+            crate::plans::task_slot::acquire(&tx, &id, kind)?;
+        }
         crate::session_experts::copy_for_fork(&tx, source_id, &id)?;
         for (seq, record) in records.iter().enumerate() {
             insert_index_row(&tx, &id, seq as i64, None, record, texts[seq].as_deref())?;
@@ -3126,8 +3157,13 @@ pub fn configure_session_with_fast_mode(
         permission_mode,
         fast_mode,
     )?;
-    let changed = db
-        .conn()
+    let tx = db.conn().unchecked_transaction()?;
+    let slot = crate::plans::task_slot::read(&tx, id)?;
+    if let Some(slot) = &slot {
+        let current = session_mode(db, id)?.unwrap_or_default();
+        slot.check_mode(&current, &mode)?;
+    }
+    let changed = tx
         .prepare_cached(
             "UPDATE sessions
              SET mode = ?2, provider_id = COALESCE(?3, provider_id),
@@ -3149,6 +3185,12 @@ pub fn configure_session_with_fast_mode(
     if changed == 0 {
         return Ok(None);
     }
+    if slot.is_none() {
+        if let Some(kind) = crate::plans::kind_for_mode(&mode) {
+            crate::plans::task_slot::acquire(&tx, id, kind)?;
+        }
+    }
+    tx.commit()?;
     get_session_summary(db, id)
 }
 
@@ -4952,6 +4994,11 @@ pub fn end_turn_settling(
             usage.map(|u| u.to_string()),
             turn_id,
         ])?;
+    if n > 0 && matches!(status, "aborted" | "error") {
+        if let Some(session_id) = session_id.as_deref() {
+            crate::plans::task_slot::interrupt(&tx, session_id)?;
+        }
+    }
     let notification = if n > 0 && create_notification {
         notifications::insert_for_terminal_turn(&tx, turn_id, status, error_code)?
     } else {
@@ -7192,6 +7239,15 @@ mod tests {
             None,
         )
         .unwrap();
+        // The fork now owns an independent planning task. Explicit cancellation
+        // is required before replacing its mode with an ordinary Agent session.
+        let owner = crate::plans::PlanManager
+            .task_slot(&db, &fork.summary.id)
+            .unwrap()
+            .unwrap();
+        crate::plans::PlanManager
+            .cancel_task(&db, &fork.summary.id, &owner.id, owner.version)
+            .unwrap();
         configure_session_with_thinking(
             &db,
             &fork.summary.id,
@@ -9904,6 +9960,75 @@ mod tests {
             .messages
             .iter()
             .any(|m| m.parent_tool_call_id.is_some()));
+    }
+
+    #[test]
+    fn task_preview_shows_compaction_before_detail_load() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let mut messages = budget_messages(&[100_000]);
+        messages[1].tool_name = Some("Task".into());
+        let result = json!({"content":[{"text":"report".repeat(2000)}],"details":{
+            "delegationId":"child","status":"completed",
+            "delegateContext":{"version":1,"delegateSessionId":"child","checkpoint":{
+                "id":"cp","throughMessageId":"call:tool:read","summary":"private".repeat(3000),
+                "retainedTail":[{"text":"private"}],"details":{"generation":5}
+            }}
+        }});
+        messages[1].tool_result = Some(result.clone());
+        replace_messages(&db, &session.id, &messages).unwrap();
+        for _ in 0..2 {
+            let page = get_session_with_options(
+                &db,
+                &session.id,
+                SessionReadOptions {
+                    folded_tool_details: true,
+                    tool_content_limit: Some(4096),
+                    ..ui_history_options()
+                },
+            )
+            .unwrap()
+            .unwrap();
+            let row = &page.messages[1];
+            assert!(row.display_truncated);
+            let details = &row.tool_result.as_ref().unwrap()["details"];
+            assert_eq!(
+                details["delegateCompactions"][0],
+                json!({
+                    "id":"cp","throughMessageId":"call:tool:read","generation":5,
+                    "summarized":true,"summaryTokens":5250
+                })
+            );
+            assert!(details.get("delegateContext").is_none());
+        }
+        let full = get_session_message(&db, &session.id, &messages[1].id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(full.tool_result, Some(result));
+    }
+
+    #[test]
+    fn task_preview_prefers_recent_complete_marks_within_budget() {
+        let marks: Vec<_> = (1..=128)
+            .map(|generation| {
+                json!({
+                    "id": format!("mark-{generation}"),"throughMessageId":"call:tool:read",
+                    "generation":generation,"summaryTokens":8,"summarized":true,"summary":"private"
+                })
+            })
+            .collect();
+        let result = json!({"details":{"delegationId":"child","status":"completed",
+            "delegateCompactions":marks,"delegateContext":{"version":1,"checkpoint":{"summary":"private".repeat(2000)}}}});
+        let (preview, clipped) = preview_tool_result(result, 4096);
+        assert!(clipped);
+        let details = &preview["details"];
+        assert_eq!(details["status"], "completed");
+        let marks = details["delegateCompactions"].as_array().unwrap();
+        assert!(marks.len() > 1 && marks.len() < 128);
+        assert_eq!(marks.last().unwrap()["generation"], 128);
+        assert!(marks.iter().all(|mark| mark.get("summary").is_none()));
+        assert!(details.get("delegateContext").is_none());
+        assert!(serde_json::to_vec(&preview).unwrap().len() < 4600);
     }
 
     #[test]

@@ -1,6 +1,23 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const zhTW = {
+  taskSlot: {
+    region: "目前的 Plan 或 Goal 任務",
+    continue: "繼續",
+    cancel: "取消任務",
+    resuming: "繼續中…",
+    cancelling: "取消中…",
+    occupied: "請先繼續或取消目前任務，再啟動新的 Plan 或 Goal。",
+    actionFailed: "任務已變更或正在執行，請檢查最新狀態後重試。",
+    actionError: "無法更新任務：{{error}}",
+    phases: {
+      planning: "規劃中",
+      awaiting_approval: "等待核准",
+      queued: "排隊中",
+      running: "執行中",
+      interrupted: "已中斷",
+    },
+  },
   largeTextPreview: {
     latest: "最新",
     previous: "上一頁",
@@ -644,6 +661,17 @@ export const zhTW = {
     enhancementTimeout: "改寫逾時。請重試，或在設定中改用更快的增強模型。",
     dismissEnhancementError: "關閉增強錯誤",
     sendWhileRunning: "傳送後續訊息 · {{shortcut}} 立即轉向",
+    expertConfirmation: {
+      label: "專家確認",
+      pending: "交付前，專家需要你確認。",
+      interrupted: "請求已中斷，無法再回覆。",
+      note: "給專家的備註（選填）",
+      tooLong: "備註不得超過 4096 個 UTF-8 位元組。",
+      clearNote: "清空備註後即可選擇不接受備註的操作。",
+      readFailed: "無法載入確認請求。",
+      writeFailed: "無法儲存你的選擇，請再試一次。",
+      dismiss: "關閉",
+    },
     steeringUnavailable: "目前回合已無法接收轉向輸入，草稿已保留。",
     nativeSessionBusy: "此原生 Pi 工作階段仍在回覆中，請先停止或等待回覆結束後再傳送。",
     nativeReadOnly: {
@@ -799,6 +827,7 @@ export const zhTW = {
     compactionRowFailed: "上下文壓縮失敗",
     compactionRowInterrupted: "上下文壓縮已中斷",
     compactionRowAttempt: "第 {{count}} 次嘗試",
+    compactionRowManual: "上下文手動壓縮",
     compactionRow: "上下文自動壓縮",
     compactionRowSummary: "摘要 ≈{{tokens}} tokens",
     compactionRowNoSummary: "未生成摘要",

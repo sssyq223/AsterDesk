@@ -7,7 +7,7 @@ import vm from "node:vm";
 import ts from "typescript";
 
 const nativeRequire = createRequire(import.meta.url);
-function fixture() {
+function fixture(surface = {}, connection) {
   const opened = [];
   const electron = { app: {}, WebContentsView: class {}, shell: {
     async openExternal(url) { opened.push(url); },
@@ -19,7 +19,7 @@ function fixture() {
     const code = ts.transpileModule(readFileSync(file, "utf8"), { compilerOptions: {
       target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true,
     } }).outputText;
-    const require = (name) => name === "./work-panel-surface" ? { workPanelSurfaces: {} } : name === "electron" ? electron : name.startsWith(".")
+    const require = (name) => name === "./browser-cdp-connection" ? connection : name === "./work-panel-surface" ? { workPanelSurfaces: surface } : name === "electron" ? electron : name.startsWith(".")
       ? load(resolve(dirname(file), name + ".ts")) : nativeRequire(name);
     vm.runInThisContext(`(function(require,module,exports){${code}\n})`, { filename: file })(require, mod, mod.exports);
     return mod.exports;
@@ -164,3 +164,309 @@ test("explicit web URLs and normal host addresses still load in the embedded gue
   }
   assert.deepEqual(f.opened, []);
 });
+
+async function trackedPane(t, send) {
+  const { EventEmitter } = await import("node:events");
+  const leases = [];
+  const surface = {};
+  const { pane, wc } = fixture(surface, {
+    acquireBrowserCdp(_wc, message, disconnect) {
+      const lease = {
+        message, disconnect, released: false,
+        isCurrent: () => !lease.released,
+        release() { lease.released = true; },
+        async send(method) {
+          if (send) return send(method);
+          if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "root" } } };
+        },
+      };
+      leases.push(lease);
+      return lease;
+    },
+  });
+  pane.entries.clear();
+  delete pane.stateFor;
+  let id = 0;
+  surface.create = () => {
+    const guest = Object.assign(new EventEmitter(), wc, {
+      id: ++id, setWindowOpenHandler() {}, reload() {}, isFocused: () => true,
+      session: Object.assign(new EventEmitter(), { setPermissionRequestHandler() {}, webRequest: { onBeforeRequest() {} } }),
+    });
+    return { webContents: guest, native: { webContents: guest }, ready: Promise.resolve(guest),
+      setVisible() {}, setBounds() {}, destroy() { this.destroyed = true; } };
+  };
+  pane.window = { isFocused: () => true };
+  t.after(() => pane.dispose());
+  const tab = async (name) => {
+    const key = `session:a:plugin:pi.browser/browser:${name}`;
+    pane.setTabId(key, { sessionId: "a", tabId: key });
+    await pane.navigateAndWait(target);
+    await new Promise(setImmediate);
+    const guest = pane.getWebContents(key);
+    const emit = (method, params) => leases[guest.id - 1]?.message(method, params);
+    return { key, guest, emit,
+      available: () => pane.getSessionTabs("a").find(x => x.state.tabId === key).available,
+      start: loaderId => emit("Page.frameStartedNavigating", { frameId: "root", loaderId }),
+      commit: (loaderId, extra) => emit("Page.frameNavigated", { frame: { id: "root", loaderId, url: target, ...extra } }),
+      load: (loaderId, frameId = "root") => emit("Page.lifecycleEvent", { name: "load", loaderId, frameId }),
+    };
+  };
+  return { pane, tab, leases };
+}
+
+test("manual refresh after timeout needs a new main-frame loader, commit and load", async t => {
+  const { pane, tab, leases } = await trackedPane(t);
+  const b = await tab("b");
+  const a = await tab("a");
+  let rejectLate;
+  a.guest.loadURL = () => { a.start("timeout"); return new Promise((_, reject) => { rejectLate = reject; }); };
+  await assert.rejects(pane.navigateAndWait("https://timeout.test/", [], 5), /timed out/);
+  a.commit("timeout"); a.load("timeout");
+  assert.equal(a.available(), false);
+  pane.action("reload");
+  a.start("old"); a.start("new"); a.commit("old"); a.load("old"); a.load("new");
+  assert.equal(a.available(), false);
+  a.commit("new"); a.load("new", "child");
+  assert.equal(a.available(), false);
+  a.load("new");
+  rejectLate(new Error("ERR_ABORTED"));
+  await new Promise(setImmediate);
+  assert.equal(a.available(), true);
+  pane.assertNavigationReady();
+  a.start("pending");
+  assert.equal(pane.isInputTarget(a.guest.id), false);
+  assert.throws(() => pane.isBackgroundInputTarget(a.guest.id), /pending/);
+  assert.throws(() => pane.assertNavigationReady());
+  assert.equal(b.available(), true);
+  assert.equal(pane.getState().agentConnected, false);
+  pane.disposeTab(a.key);
+  assert.equal(leases[1].released, true);
+});
+
+test("error documents, aborted requests and stop never recover via lifecycle load", async t => {
+  const { pane, tab } = await trackedPane(t);
+  const a = await tab("a");
+  for (const id of ["error", "unreachable", "abort", "stop"]) {
+    a.start(id);
+    if (id === "stop") pane.action("stop");
+    if (id === "abort") {
+      a.emit("Network.requestWillBeSent", { type: "Document", frameId: "root", loaderId: id, requestId: "req" });
+      a.emit("Network.loadingFailed", { requestId: "req", canceled: true });
+    }
+    a.commit(id, id === "error" ? { url: "chrome-error://chromewebdata/" } : id === "unreachable" ? { unreachableUrl: target } : {});
+    a.load(id);
+    assert.equal(a.available(), false, id);
+    a.start(id + "retry"); a.commit(id + "retry"); a.load(id + "retry");
+    assert.equal(a.available(), true);
+  }
+});
+
+test("reconnecting loses in-flight evidence and ignores the retired lease", async t => {
+  const { tab, leases } = await trackedPane(t);
+  const a = await tab("a");
+  for (const navigationType of ["sameDocument", "historySameDocument"]) {
+    a.emit("Page.frameStartedNavigating", { frameId: "root", loaderId: "fragment", navigationType });
+  }
+  assert.equal(a.available(), true);
+  a.start("pending"); a.commit("pending");
+  leases[0].disconnect();
+  await new Promise(setImmediate);
+  a.load("pending");
+  const message = leases[1].message;
+  message("Page.lifecycleEvent", { name: "load", frameId: "root", loaderId: "pending" });
+  assert.equal(a.available(), false);
+  message("Page.frameStartedNavigating", { frameId: "root", loaderId: "fresh" });
+  message("Page.frameNavigated", { frame: { id: "root", loaderId: "fresh", url: target } });
+  message("Page.lifecycleEvent", { name: "load", frameId: "root", loaderId: "fresh" });
+  assert.equal(a.available(), true);
+});
+
+
+test("navigation initialization replays a completed refresh in the frame-tree response gap", async t => {
+  let resolveTree;
+  let hold = false;
+  const { pane, tab, leases } = await trackedPane(t, method => {
+    if (method !== "Page.getFrameTree") return {};
+    if (hold) return new Promise(resolve => { resolveTree = resolve; });
+    return { frameTree: { frame: { id: "root" } } };
+  });
+  const a = await tab("a");
+  a.guest.loadURL = () => new Promise(() => {});
+  await assert.rejects(pane.navigateAndWait("https://timeout.test/", [], 5), /timed out/);
+  hold = true;
+  leases[0].disconnect();
+  await new Promise(setImmediate);
+  const message = leases[1].message;
+  message("Page.frameStartedNavigating", { frameId: "root", loaderId: "gap-refresh" });
+  message("Page.frameNavigated", { frame: { id: "root", loaderId: "gap-refresh", url: target } });
+  message("Page.lifecycleEvent", { name: "load", frameId: "root", loaderId: "gap-refresh" });
+  assert.equal(a.available(), false);
+  resolveTree({ frameTree: { frame: { id: "root" } } });
+  await new Promise(setImmediate);
+  assert.equal(a.available(), true);
+});
+
+test("manual refresh supersedes an awaited navigation without stopping the successor", async t => {
+  const { pane, tab } = await trackedPane(t);
+  const a = await tab("a");
+  let rejectOld;
+  let stopped = 0;
+  a.guest.stop = () => { stopped++; };
+  a.guest.loadURL = () => new Promise((_, reject) => { rejectOld = reject; });
+  const old = pane.navigateAndWait("https://slow.test/");
+  const rejected = assert.rejects(old, /ERR_ABORTED|superseded/i);
+  await new Promise(setImmediate);
+  a.start("old");
+  a.start("manual-reload"); a.commit("manual-reload"); a.load("manual-reload");
+  rejectOld(new Error("ERR_ABORTED"));
+  await rejected;
+  assert.equal(stopped, 0);
+  assert.equal(a.available(), true);
+});
+
+test("attachment abort requires the matching guest download before restoring the retained document", async t => {
+  const { pane, tab } = await trackedPane(t);
+  const a = await tab("a");
+  const session = a.guest.session;
+  const download = { getURLChain: () => ["https://example.com/file"] };
+  a.start("file");
+  a.emit("Network.requestWillBeSent", { frameId: "root", loaderId: "file", type: "Document", requestId: "download", request: { url: "https://example.com/file" } });
+  a.emit("Network.loadingFailed", { requestId: "download", errorText: "net::ERR_ABORTED" });
+  assert.equal(a.available(), false);
+  session.emit("will-download", {}, download, {});
+  assert.equal(a.available(), false);
+  session.emit("will-download", {}, { getURLChain: () => ["https://example.com/other"] }, a.guest);
+  assert.equal(a.available(), false);
+  session.emit("will-download", {}, download, a.guest);
+  assert.equal(a.available(), true);
+  pane.dispose();
+  assert.equal(session.listenerCount("will-download"), 0);
+});
+
+for (const [name, frame, expected] of [
+  ["matching commit", { id: "root", loaderId: "gap", url: target }, true],
+  ["old loader", { id: "root", loaderId: "old", url: target }, false],
+  ["error document", { id: "root", loaderId: "gap", url: "chrome-error://chromewebdata/" }, false],
+  ["unreachable URL", { id: "root", loaderId: "gap", url: target, unreachableUrl: target }, false],
+]) {
+  test("initial frame-tree evidence requires " + name, async t => {
+    let resolveTree;
+    let hold = false;
+    const { pane, tab, leases } = await trackedPane(t, method => {
+      if (method !== "Page.getFrameTree") return {};
+      if (hold) return new Promise(resolve => { resolveTree = resolve; });
+      return { frameTree: { frame: { id: "root" } } };
+    });
+    const a = await tab("a");
+    hold = true;
+    leases[0].disconnect();
+    await new Promise(setImmediate);
+    const message = leases[1].message;
+    message("Page.frameStartedNavigating", { frameId: "root", loaderId: "gap" });
+    message("Page.lifecycleEvent", { name: "load", frameId: "root", loaderId: "gap" });
+    resolveTree({ frameTree: { frame } });
+    await new Promise(setImmediate);
+    assert.equal(a.available(), expected);
+  });
+}
+
+test("timeout retires buffered initialization evidence before the frame-tree response", async t => {
+  let resolveTree;
+  let hold = false;
+  const { pane, tab, leases } = await trackedPane(t, method => {
+    if (method !== "Page.getFrameTree") return {};
+    if (hold) return new Promise(resolve => { resolveTree = resolve; });
+    return { frameTree: { frame: { id: "root" } } };
+  });
+  const a = await tab("a");
+  hold = true;
+  leases[0].disconnect();
+  await new Promise(setImmediate);
+  a.guest.loadURL = () => {
+    leases[1].message("Page.frameStartedNavigating", { frameId: "root", loaderId: "expired" });
+    return new Promise(() => {});
+  };
+  await assert.rejects(pane.navigateAndWait("https://timeout.test/", [], 5), /timed out/);
+  leases[1].message("Page.lifecycleEvent", { name: "load", frameId: "root", loaderId: "expired" });
+  resolveTree({ frameTree: { frame: { id: "root", loaderId: "expired", url: target } } });
+  await new Promise(setImmediate);
+  assert.equal(a.available(), false);
+});
+
+for (const order of ["download-first", "abort-first"]) {
+  test("attachment confirmation preserves prior failure and retires on a new navigation: " + order, async t => {
+    const { pane, tab } = await trackedPane(t);
+    const a = await tab("a");
+    a.guest.loadURL = () => new Promise(() => {});
+    await assert.rejects(pane.navigateAndWait("https://timeout.test/", [], 5), /timed out/);
+    const session = a.guest.session;
+    const item = { getURLChain: () => ["https://fixture.test/file"] };
+    const start = id => {
+      a.start(id);
+      a.emit("Network.requestWillBeSent", { frameId: "root", loaderId: id, type: "Document", requestId: id, request: { url: "https://fixture.test/file" } });
+    };
+    const abort = id => a.emit("Network.loadingFailed", { requestId: id, errorText: "net::ERR_ABORTED" });
+    start("file");
+    if (order === "abort-first") abort("file");
+    session.emit("will-download", {}, item, a.guest);
+    if (order === "download-first") abort("file");
+    assert.equal(a.available(), false, "download must not clear the prior timeout");
+    a.start("retry"); a.commit("retry"); a.load("retry");
+    assert.equal(a.available(), true);
+    start("late-file"); abort("late-file");
+    a.start("new");
+    session.emit("will-download", {}, item, a.guest);
+    assert.equal(a.available(), false, "old download cannot clear a newer pending page");
+    a.commit("new"); a.load("new");
+    assert.equal(a.available(), true);
+    a.guest.isDestroyed = () => true;
+    a.guest.emit("destroyed");
+    assert.equal(session.listenerCount("will-download"), 0);
+  });
+}
+
+for (const order of ["abort-first", "download-first"]) {
+  test("initialization replays attachment confirmation: " + order, async t => {
+    let resolveTree;
+    const { tab, leases } = await trackedPane(t, method => method === "Page.getFrameTree"
+      ? new Promise(resolve => { resolveTree = resolve; }) : {});
+    const a = await tab("a");
+    const message = leases[0].message;
+    message("Page.frameStartedNavigating", { frameId: "root", loaderId: "file" });
+    message("Network.requestWillBeSent", { frameId: "root", loaderId: "file", type: "Document", requestId: "file", request: { url: "https://fixture.test/file" } });
+    const abort = () => message("Network.loadingFailed", { requestId: "file", errorText: "net::ERR_ABORTED" });
+    if (order === "abort-first") abort();
+    a.guest.session.emit("will-download", {}, { getURLChain: () => ["https://fixture.test/file"] }, a.guest);
+    if (order === "download-first") abort();
+    resolveTree({ frameTree: { frame: { id: "root" } } });
+    await new Promise(setImmediate);
+    assert.equal(a.available(), true, "confirmed download retains the healthy document");
+  });
+}
+
+test("late same-URL download cannot retire a live successor", async t => {
+  const { tab } = await trackedPane(t);
+  const a = await tab("a");
+  for (const id of ["old", "new"]) {
+    a.start(id);
+    a.emit("Network.requestWillBeSent", { frameId: "root", loaderId: id, type: "Document", requestId: id, request: { url: "https://fixture.test/file" } });
+    if (id === "old") a.emit("Network.loadingFailed", { requestId: id, errorText: "net::ERR_ABORTED" });
+  }
+  a.guest.session.emit("will-download", {}, { getURLChain: () => ["https://fixture.test/file"] }, a.guest);
+  assert.equal(a.available(), false);
+  a.commit("new"); a.load("new");
+  assert.equal(a.available(), true, "successor still owns its commit/load transition");
+});
+
+for (const order of ["abort-first", "download-first"]) {
+  test("healthy attachment waits for abort before restoring readiness: " + order, async t => {
+    const { tab } = await trackedPane(t); const a = await tab("a");
+    a.start("file");
+    a.emit("Network.requestWillBeSent", { frameId: "root", loaderId: "file", type: "Document", requestId: "file", request: { url: "https://fixture.test/file" } });
+    const abort = () => a.emit("Network.loadingFailed", { requestId: "file", errorText: "net::ERR_ABORTED" });
+    if (order === "abort-first") abort();
+    a.guest.session.emit("will-download", {}, { getURLChain: () => ["https://fixture.test/file"] }, a.guest);
+    if (order === "download-first") { assert.equal(a.available(), false); abort(); }
+    assert.equal(a.available(), true);
+  });
+}

@@ -109,6 +109,9 @@ export const IPC = {
     sessionExpertsList: "asterdesk/session/experts/list",
     sessionExpertResolve: "asterdesk/session/experts/resolve",
     sessionExpertCreate: "asterdesk/session/experts/create",
+    expertConfirmationGet: "asterdesk/session/experts/confirmation/get",
+    expertConfirmationResolve: "asterdesk/session/experts/confirmation/resolve",
+    expertConfirmationDismiss: "asterdesk/session/experts/confirmation/dismiss",
     sessionFork: "asterdesk/session/fork",
     sessionMoveProject: "asterdesk/session/moveProject",
     sessionSearch: "asterdesk/session/search",
@@ -213,6 +216,8 @@ export const IPC = {
     askToolResolve: "asterdesk/agent/askTool/resolve",
     plansPending: "asterdesk/plans/pending",
     plansResolve: "asterdesk/plans/resolve",
+    plansResumeTask: "asterdesk/plans/resumeTask",
+    plansCancelTask: "asterdesk/plans/cancelTask",
     /**
      * List every paired remote `pi-host` this desktop knows, redacted so no
      * device token reaches the renderer. See ADR 0286 (R2b pairing UX).
@@ -419,6 +424,7 @@ export const IPC = {
     assistantReminderDelivered: "asterdesk/assistant/reminderDelivered",
     assistantTasksChanged: "asterdesk/assistant/event/tasksChanged",
     notificationActivated: "asterdesk/notification/event/activated",
+    expertConfirmationChanged: "asterdesk/session/experts/confirmation/changed",
     plansChanged: "asterdesk/plans/event/changed",
     providersOauth: "asterdesk/providers/oauth/event",
     mcpOauth: "asterdesk/mcp/oauth/event",

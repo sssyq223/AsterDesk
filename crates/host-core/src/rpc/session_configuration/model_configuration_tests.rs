@@ -592,13 +592,13 @@ async fn model_admission_survives_failed_terminal_transitions_and_noop_plan_abor
         .unwrap()["ok"]
         .as_bool()
         .unwrap());
-    for _ in 0..2 {
-        // plans.abort only interrupts pending approvals, never a live execution.
+    for expected_changed in [true, false] {
+        // Aborting interrupts the task slot once, not its live execution or admission.
         let result = f
             .rpc("plans.abort", json!({ "sessionId": f.session }))
             .await
             .unwrap();
-        assert_eq!(result["changed"], false);
+        assert_eq!(result["changed"], expected_changed);
         f.assert_admitted(&execution, &turn).await;
     }
     {

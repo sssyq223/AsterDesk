@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
+pub(crate) mod confirmations;
 pub(crate) mod resources;
 mod roles;
 mod state;
@@ -66,12 +67,46 @@ pub(crate) struct TurnExpert {
     #[serde(skip_serializing_if = "Option::is_none")]
     resources: Option<resources::Resources>,
 }
+impl Admission {
+    /// Contract modes admit the expert check module, never its private resources.
+    fn retain_checks_only(&mut self) {
+        self.roles = None;
+        if let Some(execution) = self.execution.as_mut() {
+            if execution.checks.is_empty() {
+                self.execution = None;
+            } else {
+                execution.private_tools.clear();
+            }
+        }
+    }
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Execution {
     entry: String,
     private_tools: Vec<PrivateTool>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    checks: Vec<DeliveryCheck>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DeliveryCheck {
+    id: String,
+    applies_to: Vec<CheckSurface>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    required: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timeout_ms: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+enum CheckSurface {
+    Delivery,
+    PlanDraft,
+    GoalStage,
 }
 
 // Only these validated declaration fields cross the internal execution boundary.
@@ -126,7 +161,7 @@ impl Declaration {
                         | "roles"
                         | "subagents"
                 ) || (entry.is_some()
-                    && matches!(key.as_str(), "entry" | "privateTools"))),
+                    && matches!(key.as_str(), "entry" | "privateTools" | "checks"))),
             "EXPERT_UNAVAILABLE: unsupported expert"
         );
         let execution = if let Some(rel) = entry {
@@ -138,9 +173,34 @@ impl Declaration {
                 .transpose()
                 .context("EXPERT_UNAVAILABLE: invalid private tools")?
                 .unwrap_or_default();
+            // General package validation checks identifiers, uniqueness and count.
+            // Admit only the exact surface supported by this executable host.
+            let mut checks = Vec::new();
+            if let Some(raw) = spec.get("checks") {
+                checks = Vec::<DeliveryCheck>::deserialize(raw)
+                    .context("EXPERT_UNAVAILABLE: invalid delivery checks")?;
+                ensure!(
+                    !checks.is_empty()
+                        && checks.iter().all(|c| {
+                            c.id != confirmations::LOOP_GUARD
+                                && !c.applies_to.is_empty()
+                                && c.applies_to
+                                    .iter()
+                                    .collect::<std::collections::HashSet<_>>()
+                                    .len()
+                                    == c.applies_to.len()
+                                && c.timeout_ms != Some(0)
+                        }),
+                    "EXPERT_UNAVAILABLE: invalid delivery checks"
+                );
+                for check in &mut checks {
+                    check.timeout_ms = check.timeout_ms.map(|ms| ms.min(120_000));
+                }
+            }
             Some(Execution {
                 entry,
                 private_tools,
+                checks,
             })
         } else {
             None
@@ -372,18 +432,30 @@ pub(crate) fn for_turn(
     };
     let (root, expert) = declaration(manager, project.as_deref(), &binding)
         .map_err(|reason| anyhow::anyhow!("EXPERT_UNAVAILABLE: {reason}"))?;
+    let mut admission = expert.admission(&root, &binding.bound_version)?;
+    let checks_only = matches!(
+        sessions::session_mode(db, id)?.as_deref(),
+        Some("plan" | "goal")
+    );
+    if checks_only {
+        admission.retain_checks_only();
+    }
     let Admission {
         prompt,
         execution,
         roles,
-    } = expert.admission(&root, &binding.bound_version)?;
-    let resources = resources::admit(
-        manager,
-        &root,
-        &binding,
-        &expert.versions[&binding.bound_version],
-        roles,
-    )?;
+    } = admission;
+    let resources = if checks_only {
+        None
+    } else {
+        resources::admit(
+            manager,
+            &root,
+            &binding,
+            &expert.versions[&binding.bound_version],
+            roles,
+        )?
+    };
     Ok(Some(TurnExpert {
         binding,
         label: expert.label,

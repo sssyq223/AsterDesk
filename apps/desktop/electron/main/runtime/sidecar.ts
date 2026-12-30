@@ -594,6 +594,7 @@ export function createSidecarRuntime({
     if (!assistantManagementStatus) throw new Error("Assistant management is unavailable");
     return {ok:true,content:JSON.stringify(await assistantManagementStatus(sessionId, args))};
   });
+  expertProcesses.confirmations.onChange = payload => sendToRenderer(IPC.event.expertConfirmationChanged, payload);
   expertProcesses.configureResources({ openMcp: (binding, config, server) => plugins.openExpertMcp(binding, config, server) });
   wireExpertToolBridge(s, () => {
     if (runtimeState.sidecar !== s || isQuitting() || !runtimeState.host) throw new Error("Expert runtime unavailable");

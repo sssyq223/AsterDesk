@@ -91,8 +91,9 @@ export type PluginExpertPrivateToolContrib = {
 export type PluginExpertPrivateMcpContrib = PluginMcpServerContrib;
 
 /**
- * Pre-completion check registration evaluated by the host at the configured
- * irreversible commit surfaces (`delivery`, `planDraft`, `goalStage`).
+ * Pre-completion check registration for a local primary with a JavaScript entry.
+ * Plan/Goal admit commit checks without granting private resources or local roles.
+ * Checks supplement, and never replace, host approval and completion auditing.
  */
 export type PluginExpertCheckContrib = {
   /** Check identifier matching `EXPERT_IDENTIFIER_PATTERN`, unique within this version. */
@@ -231,7 +232,60 @@ export type PluginExpertTool = (args: PluginExpertJsonObject, ctx: PluginExpertC
 
 /** Default export or equivalent named exports of a session expert entry module. */
 export type PluginExpertModule = {
+  checks?: Record<string, ExpertBeforeTurnFinishHandler>;
   onActivate?(ctx: PluginExpertContext): void | Promise<void>;
   onDeactivate?(ctx: PluginExpertContext): void | Promise<void>;
   tools?: Record<string, PluginExpertTool>;
 };
+
+export type ExpertConfirmationAction = {
+  id: string;
+  label: string;
+  variant?: "primary" | "secondary" | "danger";
+  allowNote?: boolean;
+};
+export type ExpertConfirmationSpec = {
+  title: string;
+  summary: string;
+  previewFilePath?: string;
+  actions: ExpertConfirmationAction[];
+};
+export type ExpertConfirmationReply = { confirmationId: string; actionId: string; note?: string };
+export type ExpertBeforeTurnFinishDecision =
+  | { action: "accept"; summary?: string; evidence?: string }
+  | { action: "revise"; message: string; reason?: string; evidence?: string }
+  | { action: "blocked"; reason: string; details?: string }
+  | { action: "requestConfirmation"; confirmation: ExpertConfirmationSpec };
+export type ExpertCheckAttemptSummary = {
+  attempt: number;
+  checkId: string;
+  action: ExpertBeforeTurnFinishDecision["action"];
+  reason?: string;
+  evidence?: string;
+  timestamp: number;
+};
+export type ExpertBeforeTurnFinishContext = {
+  sessionId: string;
+  turnId: string;
+  surface: ExpertCheckSurface;
+  checkId: string;
+  revisionCount: number;
+  history: ExpertCheckAttemptSummary[];
+  candidate: {
+    assistantText: string;
+    candidateDigest: string;
+    /** Exact pending SubmitPlan/SubmitGoal inputs; present on planDraft. */
+    planTitle?: string;
+    planMarkdown?: string;
+    planQuestion?: string;
+    /** Pending CompleteGoal summary and criterion-to-evidence map. */
+    stageSummary?: string;
+    stageArtifacts?: Record<string, string>;
+  };
+  usage: { inputTokens: number; outputTokens: number; elapsedMs: number };
+  confirmationReply?: ExpertConfirmationReply;
+};
+export type ExpertBeforeTurnFinishHandler = (
+  context: ExpertBeforeTurnFinishContext,
+  ctx: PluginExpertContext,
+) => ExpertBeforeTurnFinishDecision | Promise<ExpertBeforeTurnFinishDecision>;

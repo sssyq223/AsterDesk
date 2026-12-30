@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
+import { EventEmitter } from "node:events";
+import ts from "typescript";
 
 const cdpSource = readFileSync(
   resolve("electron/main/browser-cdp.ts"),
@@ -16,6 +18,161 @@ const paneSource = readFileSync(
   resolve("electron/main/browser-view.ts"),
   "utf8",
 );
+
+function loadClickModule(file, imports = {}) {
+  const source = readFileSync(new URL(file, import.meta.url), "utf8");
+  const code = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const module = { exports: {} };
+  new Function("require", "module", "exports", code)(name => {
+    assert.ok(name in imports, `Unexpected dependency: ${name}`);
+    return imports[name];
+  }, module, module.exports);
+  return module.exports;
+}
+const { BrowserCdp } = loadClickModule("../electron/main/browser-cdp.ts", {
+  "./browser-automation": loadClickModule("../electron/main/browser-automation.ts"),
+  "./browser-cdp-connection": loadClickModule("../electron/main/browser-cdp-connection.ts"),
+  "./browser-pointer-travel": loadClickModule("../electron/main/browser-pointer-travel.ts"),
+  "./agent-accent": { currentAgentCursor: () => ({ fill: "#123456" }), onAgentCursorChanged: () => () => {} },
+  "./agent-cursor": loadClickModule("../electron/main/agent-cursor.ts", {
+    "../../../../plugins/computer-use/cursor-style.json": {
+      default: JSON.parse(readFileSync(new URL("../../../plugins/computer-use/cursor-style.json", import.meta.url), "utf8")),
+    },
+  }),
+});
+
+async function clickFixture(mode = "foreground") {
+  const wc = new EventEmitter();
+  const debuggerSession = new EventEmitter();
+  let attached = false;
+  let document = 0;
+  const sent = [];
+  Object.assign(debuggerSession, {
+    isAttached: () => attached,
+    attach: () => { attached = true; },
+    detach: () => { attached = false; debuggerSession.emit("detach"); },
+    sendCommand: async (method, params) => {
+      sent.push({ method, params, document });
+      if (method === "Accessibility.getFullAXTree") return {
+        nodes: [{ nodeId: "1", backendDOMNodeId: 42, role: { value: "button" }, name: { value: "Submit" } }],
+      };
+      if (method === "DOM.resolveNode") return { object: { objectId: "button-42" } };
+      if (method === "DOM.getBoxModel") return { model: { content: [10, 20, 110, 20, 110, 60, 10, 60] } };
+      if (method === "Runtime.callFunctionOn") return { result: { value: { x: 60, y: 40 } } };
+      return {};
+    },
+  });
+  Object.assign(wc, {
+    id: 101, debugger: debuggerSession, isDestroyed: () => false,
+    isFocused: () => mode === "foreground", getURL: () => `https://fixture.test/${document}`,
+    getTitle: () => "Click fixture",
+    hostWebContents: { isDestroyed: () => false, executeJavaScript: async () => mode === "foreground" ? "focused" : "background" },
+  });
+  const cdp = new BrowserCdp(undefined, undefined, () => mode === "native-background", () => mode === "synthetic-background");
+  const snapshot = await cdp.snapshot(wc);
+  const uid = [...snapshot.labels.keys()][0];
+  sent.length = 0;
+  return {
+    wc, cdp, uid, sent,
+    navigate(event = "did-navigate") { document++; wc.emit(event); },
+    async close() { await cdp.detach(); },
+  };
+}
+
+function pauseClickAwait(target, key, match = () => true) {
+  const original = target[key];
+  const entered = Promise.withResolvers();
+  const resumed = Promise.withResolvers();
+  target[key] = async (...args) => {
+    if (!match(...args)) return original(...args);
+    target[key] = original;
+    const result = await original(...args);
+    entered.resolve();
+    await resumed.promise;
+    return result;
+  };
+  return { entered: entered.promise, resume: resumed.resolve };
+}
+
+const clickBoundaries = [
+  ["initial focus", "focus", 1],
+  ["scroll", "command", "DOM.scrollIntoViewIfNeeded"],
+  ["node resolution", "command", "DOM.resolveNode"],
+  ["actionability", "command", "Runtime.callFunctionOn"],
+  ["object release", "command", "Runtime.releaseObject"],
+  ["box model", "command", "DOM.getBoxModel"],
+  ["press focus", "focus", 2],
+  ["release focus", "focus", 3],
+  ["press acknowledgement", "command", "Input.dispatchMouseEvent"],
+  ["native background initial focus", "native-focus", 1],
+  ["native background press focus", "native-focus", 2],
+  ["native background release focus", "native-focus", 3],
+  ["in-page box model", "in-page", "DOM.getBoxModel"],
+];
+for (const [name, kind, boundary] of clickBoundaries) {
+  test(`UID click rejects navigation during ${name} without input in the new document`, { timeout: 5000 }, async () => {
+    const fixture = await clickFixture(kind === "native-focus" ? "native-background" : "foreground");
+    const { wc, cdp, uid, sent } = fixture;
+    let count = 0;
+    const gate = kind === "focus"
+      ? pauseClickAwait(wc.hostWebContents, "executeJavaScript", () => ++count === boundary)
+      : pauseClickAwait(wc.debugger, "sendCommand", method => kind === "native-focus"
+        ? method === "Emulation.setFocusEmulationEnabled" && ++count === boundary
+        : method === boundary);
+    try {
+      const pending = cdp.click(wc, uid);
+      const rejected = assert.rejects(pending, { code: "UNAVAILABLE" });
+      await gate.entered;
+      fixture.navigate(kind === "in-page" ? "did-navigate-in-page" : "did-navigate");
+      gate.resume();
+      await rejected;
+      assert.deepEqual(sent.filter(call => call.method.startsWith("Input.") && call.document > 0), []);
+    } finally { gate.resume(); await fixture.close(); }
+  });
+}
+
+for (const mode of ["foreground", "native-background"]) {
+  test(`snapshot UID click succeeds with ${mode} input and retains its label and cursor feedback`, async () => {
+    const fixture = await clickFixture(mode);
+    const { wc, cdp, uid, sent } = fixture;
+    try {
+      cdp.setAgentActive(wc, true);
+      let beforePress = 0;
+      const result = await cdp.click(wc, uid, () => { beforePress++; });
+      assert.deepEqual(result, { x: 60, y: 40, label: 'button "Submit"' });
+      assert.equal(beforePress, 1);
+      assert.deepEqual(sent.filter(call => call.method.startsWith("Input.")).map(call => call.params), [
+        { type: "mousePressed", x: 60, y: 40, button: "left", buttons: 1, clickCount: 1, pointerType: "mouse" },
+        { type: "mouseReleased", x: 60, y: 40, button: "left", buttons: 0, clickCount: 1, pointerType: "mouse" },
+      ]);
+      assert.ok(sent.some(call => call.method === "Runtime.evaluate" && call.params.expression.includes('cursor.style.left = "60px"')));
+      if (mode === "native-background") assert.ok(sent.some(call => call.method === "Emulation.setFocusEmulationEnabled" && call.params.enabled));
+    } finally { await fixture.close(); }
+  });
+}
+
+test("UID click rechecks its document after the before-press callback", async () => {
+  const fixture = await clickFixture();
+  try {
+    await assert.rejects(fixture.cdp.click(fixture.wc, fixture.uid, () => fixture.navigate()), { code: "UNAVAILABLE" });
+    assert.deepEqual(fixture.sent.filter(call => call.method.startsWith("Input.")), []);
+  } finally { await fixture.close(); }
+});
+
+test("UID click retains focus failure semantics after awaiting host focus", async () => {
+  const fixture = await clickFixture();
+  const gate = pauseClickAwait(fixture.wc.hostWebContents, "executeJavaScript");
+  try {
+    const rejected = assert.rejects(fixture.cdp.click(fixture.wc, fixture.uid), { code: "BROWSER_INPUT_FOCUS_FAILED" });
+    await gate.entered;
+    fixture.wc.isFocused = () => false;
+    gate.resume();
+    await rejected;
+    assert.deepEqual(fixture.sent.filter(call => call.method.startsWith("Input.")), []);
+  } finally { gate.resume(); await fixture.close(); }
+});
 
 function clampGuestBounds(view, hole) {
   const x = Math.max(view.x, view.x + hole.x);

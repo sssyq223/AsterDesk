@@ -1,6 +1,7 @@
 import { ModelSwitchLifecycle, requestModelBinding, type RequestModelBinding } from "./model-switch.js";
 import { expertSkillArgs, sessionExpertSkills, sameExpert, sessionExpertTools, type SessionExpertPrompt } from "./session-expert.js";
 import { ExpertDelegates, type ExpertGrant } from "./expert-delegates.js";
+import { ExpertFinishGate } from "./expert-finish-gate.js";
 import { taskToolSpec } from "./task-tool.js";
 import { SubagentScheduler } from "./subagent-scheduler.js";
 import { createTaskSendTool } from "./task-send.js";
@@ -121,6 +122,7 @@ import type {
   ContextCompactionFallback,
   CommandShellOption,
   ContextCompactionReason,
+  ContextCompactionMark,
   ContextCompactionRecord,
   ContextCompactionProgress,
   ContextCompactionSettings,
@@ -193,7 +195,7 @@ import {
   extractReadFiles,
   isReadOnlyToolName,
   originalTaskFromTranscript,
-  rebuildChainsFromTranscript,
+  restoreDelegationHistory,
   selectChainRows,
   restoreDelegateContext,
   type DelegationChain,
@@ -605,6 +607,7 @@ export type DelegationRecord = {
   delegationId: string;
   /** Task identity retained at launch, refined with tool-end timing and usage. */
   taskMessage?: UiMessage;
+  compactionMarks?: ContextCompactionMark[];
   taskReceiptReady?: Promise<void>;
   resolveTaskReceipt?: () => void;
   send?: (message: string) => boolean;
@@ -1693,6 +1696,7 @@ export class DesktopAgentRuntime {
   private agent: Agent;
   private models: Models;
   private readonly sessionExpert?: SessionExpertPrompt;
+  private expertGate?: ExpertFinishGate;
   private readonly expertTools: AgentTool[];
   private readonly expertDelegates: ExpertDelegates;
   private expertResourcesOpen = false;
@@ -1755,6 +1759,7 @@ export class DesktopAgentRuntime {
    * returns; `TaskWait`/`TaskList`/`TaskStop` drive it afterwards.
    */
   private readonly scheduler: SubagentScheduler;
+  private readonly historicalTasks: ReturnType<typeof restoreDelegationHistory>["receipts"];
   private get delegations() { return this.scheduler.records; }
   private detached = false;
   private readonly ownedChildren = new Set<Promise<void>>();
@@ -2144,9 +2149,13 @@ export class DesktopAgentRuntime {
       opts.compactionProgress,
     );
     this.contextUsageDisplay = restoredUsageDisplay(this.transcriptHistory, opts.compaction, this.provider, model);
-    if (!prior) this.delegationChains.hydrate(
-      rebuildChainsFromTranscript(this.transcriptHistory),
-    );
+    if (prior) {
+      this.historicalTasks = prior.historicalTasks;
+    } else {
+      const history = restoreDelegationHistory(this.transcriptHistory);
+      this.delegationChains.hydrate(history.chains);
+      this.historicalTasks = history.receipts;
+    }
     const skillsPrompt = pluginSkillsPrompt(this.pluginSkills);
     const nativeToolCallGuidance =
       "Call tools through the native tool-call interface only. Never write a tool call as text, and never emit a `multi_tool_use.parallel` / `{\"tool_uses\": [...]}` wrapper — there is no such tool here, and a call written as prose does not run. When exec is available, all file reads and searches run inside exec as tools.Read, tools.ReadContext, tools.Glob or tools.Grep; independent calls use Promise.all or Promise.allSettled. Other tools retain their native interfaces.";
@@ -2307,6 +2316,7 @@ export class DesktopAgentRuntime {
           (retryOptions) => {
             const start = (input: typeof projected) => {
               retryOptions.signal?.throwIfAborted();
+              if (this.expertGate) input = this.expertGate.project(input, this.activeCompaction?.id);
               const response = binding.thinkingLevel === "omit"
                 ? binding.models.stream(omitThinkingModel(m), input, retryOptions)
                 : binding.models.streamSimple(m, input, retryOptions);
@@ -2404,6 +2414,7 @@ export class DesktopAgentRuntime {
           await this.abort();
           return { action: "end" };
         }
+        if (this.expertGate?.shouldContinue(turn.message)) return { action: "continue" };
         const dispatch = this.pendingAssistantDispatch;
         this.pendingAssistantDispatch = undefined;
         // The result is already retained. Yield before another model request;
@@ -4300,6 +4311,7 @@ export class DesktopAgentRuntime {
   }
 
   private revokeExpertTools(): void {
+    this.expertGate?.close();
     if (!this.expertResourcesOpen && !this.expertTools.length) return;
     this.expertResourcesOpen = false;
     this.expertDelegates.close();
@@ -5221,6 +5233,11 @@ export class DesktopAgentRuntime {
           task,
           compactionPolicy: Object.freeze({ enabled: this.compactionEnabled, strategy: this.compactionStrategy }),
           persistCheckpoint: (checkpoint, signal) => this.persistDelegateCheckpoint(record, chain, checkpoint, signal),
+          onCompactionProgress: (marks) => {
+            if (grant || this.delegations.get(record.delegationId) !== record || record.status !== "running") return;
+            record.compactionMarks = marks;
+            this.publishDelegationSettlement(record, true);
+          },
           onCheckpointInstalled: () => this.instructionReview.forgetVisible(chain.delegateSessionId),
           preserveToolResultText: (message, text) => message.role === "toolResult" && this.instructionReview.preservesToolResultText(message, text, chain.delegateSessionId),
           provider,
@@ -5247,6 +5264,12 @@ export class DesktopAgentRuntime {
             toolNames: declaredToolNames,
           }),
           tools: scopedTools,
+          onTurnStart: (turns) => {
+            if (grant) return;
+            record.turns = turns;
+            record.lastActivityAt = Date.now();
+            this.touchDelegationPhase(record, "waiting-model");
+          },
           onEvent: (envelope) => {
             // Role messages and tool results may contain private resource bodies.
             // Only the final report is published through the normal completion path.
@@ -5395,15 +5418,29 @@ export class DesktopAgentRuntime {
     this.pruneFinishedDelegations();
   }
 
-  private publishDelegationSettlement(record: DelegationRecord): void {
+  private publishDelegationSettlement(record: DelegationRecord, progress = false): void {
     if (!record.taskMessage) return;
     // A fast child can finish before the launch call's tool_end. Publish
     // after that event, so its initial running receipt cannot win the race.
     if (this.activeToolCalls.has(record.taskMessage.id)) return;
     const original = record.taskMessage.toolResult;
     const details = isRecord(original) && isRecord(original.details) ? original.details : undefined;
-    if (record.status === "running" && details?.modelId === record.modelId && details?.thinkingLevel === record.thinkingLevel) return;
-    record.taskMessage = settledDelegationMessage(record.taskMessage, delegationSummary(record));
+    const unchanged = record.status === "running" && details?.modelId === record.modelId &&
+      details?.thinkingLevel === record.thinkingLevel;
+    if (unchanged && !record.compactionMarks) return;
+    if ((progress || unchanged) && isRecord(original) && details) {
+      // Publish a display snapshot without replaying the private checkpoint or
+      // modifying the canonical receipt used for persistence and model replay.
+      const { delegateContext: _context, ...visible } = details;
+      this.emit({ type: "message_end", message: { ...record.taskMessage,
+        toolResult: { ...original, details: { ...visible, delegateCompactions: record.compactionMarks } },
+      } }, record.taskTurnId);
+      return;
+    }
+    record.taskMessage = settledDelegationMessage(record.taskMessage, {
+      ...delegationSummary(record),
+      ...(record.compactionMarks ? { delegateCompactions: record.compactionMarks } : {}),
+    });
     this.retainTaskSnapshot(record.taskMessage);
     this.emit(
       {
@@ -5507,11 +5544,6 @@ export class DesktopAgentRuntime {
   ): void {
     record.lastActivityAt = Date.now();
     const event = envelope.event;
-    if (event.type === "turn_start") {
-      record.turns += 1;
-      this.touchDelegationPhase(record, "waiting-model");
-      return;
-    }
     if (event.type === "tool_start") {
       record.toolCalls += 1;
       this.touchDelegationPhase(record, "tool", event.toolName);
@@ -5720,7 +5752,12 @@ export class DesktopAgentRuntime {
               .map((id) => this.delegations.get(id))
               .filter((record): record is DelegationRecord => record !== undefined)
           : this.runningDelegations();
-        if (targets.length === 0) {
+        const restored = ids.flatMap(id => {
+          const receipt = !this.delegations.has(id) && this.historicalTasks.get(id);
+          return receipt ? [receipt] : [];
+        });
+        const total = targets.length + restored.length;
+        if (total === 0) {
           const text = ids.length
             ? "None of the requested delegation ids exist in this session. Use delegation ids returned by Task."
             : "No subagents are currently running.";
@@ -5729,25 +5766,22 @@ export class DesktopAgentRuntime {
             details: { delegations: [] },
           };
         }
-        const unknownIds = ids.filter((id) => !this.delegations.has(id));
-        const targetCompleted =
-          mode === "all"
-            ? targets.length
-            : Math.min(Math.max(minCompleted, 1), targets.length);
-        this.beginDelegationWait(targets);
+        const unknownIds = ids.filter(id => !this.delegations.has(id) && !this.historicalTasks.has(id));
+        const targetCompleted = (mode === "all" ? total : Math.min(minCompleted, total)) - restored.length;
+        if (targetCompleted > 0) this.beginDelegationWait(targets);
         const wait = this.toolSteeringWait(signal);
         try {
           await this.waitForDelegations(targets, targetCompleted, wait.signal);
         } finally {
           wait.dispose();
-          this.endDelegationWait();
+          if (targetCompleted > 0) this.endDelegationWait();
         }
         // A settled report included in this bounded result reached the parent;
         // the idle resume must not deliver it a second time. Omitted reports
         // stay pending so the idle resume can deliver them later. Running
         // delegates keep their shot: interruption or early `any` convergence has
         // not consumed it.
-        const results = targets.map((record) => ({
+        const liveResults = targets.map((record) => ({
           delegationId: record.delegationId,
           agent: record.agentName,
           status: record.status,
@@ -5762,6 +5796,11 @@ export class DesktopAgentRuntime {
               ? formatDelegationHeartbeat(record)
               : (record.result?.report ?? `(${record.status} without a report)`),
         }));
+        const results = [...liveResults, ...restored];
+        if (restored.length && liveResults.length) {
+          const order = new Map(ids.map((id, index) => [id, index]));
+          results.sort((a, b) => (order.get(a.delegationId) ?? 0) - (order.get(b.delegationId) ?? 0));
+        }
         const interrupted = wait.signal.aborted;
         const userMessage = interrupted && !signal?.aborted && this.pendingSteering.size > 0;
         const note = interrupted
@@ -5769,7 +5808,7 @@ export class DesktopAgentRuntime {
             ? "User input arrived. Handle it now; unfinished delegates are still running. This is not a failure. Use TaskList only if the user asks for progress, or TaskWait again when results are needed."
             : "The wait was interrupted; no completion is implied for unfinished delegates."
           : mode === "any"
-            ? `Converged after ${results.filter((r) => r.status !== "running").length} of ${targets.length} finished.`
+            ? `Converged after ${results.filter((r) => r.status !== "running").length} of ${total} finished.`
             : undefined;
         const unknownNote =
           unknownIds.length > 0
@@ -5852,15 +5891,17 @@ export class DesktopAgentRuntime {
         const delegations = [...this.delegations.values()].sort(
           (left, right) => left.startedAt - right.startedAt,
         );
-        const text =
-          delegations.length === 0
-            ? "No subagents have been started in this session."
-            : delegations
-                .map((record) => `- ${formatDelegationHeartbeat(record)}`)
-                .join("\n");
+        const restored = [...this.historicalTasks.values()]
+          .filter(row => !this.delegations.has(row.delegationId))
+          .slice(-MAX_RETAINED_DELEGATIONS);
+        const lines = [
+          ...delegations.map(record => `- ${formatDelegationHeartbeat(record)}`),
+          ...restored.map(row => `- ${row.agent} (${row.delegationId}), ${row.status}. ${row.report}`),
+        ];
+        const text = lines.join("\n") || "No subagents have been started in this session.";
         return {
           content: [{ type: "text", text }],
-          details: { delegations: delegations.map(delegationSummary) },
+          details: { delegations: [...delegations.map(delegationSummary), ...restored] },
         };
       },
     };
@@ -5968,6 +6009,28 @@ export class DesktopAgentRuntime {
     }
   }
 
+  /** Commit checks do not open private resources or change the host-owned mutation. */
+  private async reviewExpertProposal(
+    surface: "planDraft" | "goalStage",
+    candidate: Omit<import("@asterdesk/shared").ExpertCheckCandidate, "candidateDigest">,
+    identityCurrent: () => boolean,
+  ): Promise<Awaited<ReturnType<AgentTool["execute"]>> | undefined> {
+    const gate = this.expertGate;
+    if (!gate || !this.sessionExpert?.checks?.some(check => check.appliesTo.includes(surface))) return undefined;
+    const turn = this.turnId, epoch = this.turnEpoch, mode = this.mode, expert = this.sessionExpert;
+    const current = () => !this.disposed && !this.runCancelled && this.expertGate === gate &&
+      this.turnId === turn && this.turnEpoch === epoch && this.mode === mode && this.sessionExpert === expert && identityCurrent();
+    if (!turn) throw new Error("Expert proposal review requires an active turn");
+    const outcome = await gate.evaluateProposal(turn, surface, candidate, current);
+    if (current() && outcome.action === "accept") return undefined;
+    return {
+      content: [{ type: "text", text: outcome.action === "revise"
+        ? "Expert review requests a revised proposal. Revise it before submitting again."
+        : "Expert review did not authorize this proposal. No changes were committed." }],
+      details: { expertReview: outcome.action === "revise" ? "revise" : "blocked" },
+    };
+  }
+
   private buildGoalCompletionTool(): AgentTool {
     return {
       name: GOAL_COMPLETION_TOOL_NAME,
@@ -6058,6 +6121,11 @@ export class DesktopAgentRuntime {
             isError: true,
           };
         }
+        const executionId = this.approvedGoalExecutionId;
+        const review = await this.reviewExpertProposal("goalStage", {
+          assistantText: JSON.stringify({ executionId, summary, criteria: canonicalCriteria }), stageSummary: summary,
+        }, () => this.approvedGoalExecutionId === executionId);
+        if (review) return review;
         this.goalCompletionRequested = true;
         return {
           content: [{
@@ -6130,6 +6198,11 @@ export class DesktopAgentRuntime {
             isError: true,
           };
         }
+        const review = await this.reviewExpertProposal("planDraft", {
+          assistantText: JSON.stringify({ kind, title, markdown, question }),
+          planTitle: title, planMarkdown: markdown, planQuestion: question,
+        }, () => this.mode === kind);
+        if (review) return review;
         let result: {
           status?: string;
           proposal?: PlanProposal;
@@ -6463,6 +6536,14 @@ export class DesktopAgentRuntime {
   }
 
   private emit(event: AgentEventEnvelope["event"], turnId?: string, ts = Date.now()) {
+    // A streaming snapshot can become durable (including via steering). Publish
+    // checked assistants atomically only after their terminal disposition.
+    if (this.expertGate?.checksDelivery && (event.type === "message_start" || event.type === "message_update" ||
+        event.type === "message_end") && event.message.role === "assistant") {
+      if (event.type !== "message_end") return;
+      this.onEvent({ sessionId: this.sessionId, turnId: turnId ?? this.turnId, ts,
+        event: { type: "message_start", message: { ...event.message, status: "streaming" } } });
+    }
     this.onEvent({
       sessionId: this.sessionId,
       turnId: turnId ?? this.turnId,
@@ -7668,6 +7749,7 @@ export class DesktopAgentRuntime {
       details: {
         ...(isRecord(checkpoint.details) ? checkpoint.details : {}),
         ...(taskProgress ? { taskProgress } : {}),
+        ...(reason === "manual" ? { manual: true } : {}),
         usageInvalidThroughMessageId: this.fullEntries.at(-1)?.id ?? checkpoint.throughMessageId,
         ...(this.usageRequestMessageId || this.currentAssistant?.status === "streaming"
           ? { usageInvalidMessageIds: [this.usageRequestMessageId, this.currentAssistant?.id].filter(Boolean) } : {}),
@@ -7948,7 +8030,10 @@ export class DesktopAgentRuntime {
   }
 
   private async handleAgentEvent(event: AgentEvent) {
-    this.forwardAgentEventToExtensions(event);
+    const gate = this.expertGate;
+    if (gate?.isRevisionBoundary(event)) return;
+    const extensionEvent = gate ? gate.extensionEvent(event) : event;
+    if (extensionEvent) this.forwardAgentEventToExtensions(extensionEvent);
     switch (event.type) {
       case "agent_start":
         // A resumed parent owns new end events. The swallowed ends belonged to
@@ -8193,6 +8278,7 @@ export class DesktopAgentRuntime {
             );
           }
           const usage = usageFromPi((event.message as any).usage as Usage | undefined);
+          gate?.recordUsage(event.message, usage);
           const hostedSearch = hostedSearchFromMessage({
             content: (event.message as any).content,
             citations: (event.message as any).hostedSearchCitations,
@@ -8466,6 +8552,31 @@ export class DesktopAgentRuntime {
             ...(hostedSearch ? { hostedSearch } : {}),
             providerReplay: captureAssistantProviderReplay(event.message, { content: nextText, thinking: nextThinking }),
           };
+          if (gate && this.turnId && this.currentAssistant.status === "complete" && !exemptSilence &&
+              !messageRequestsTools(event.message) && !this.keepTurnOpenForDelegates()) {
+            const result = await gate.evaluate(this.turnId, event.message, nextText, this.activeCompaction?.id);
+            const superseded = this.pendingSteering.size > 0 || this.runCancelled || this.disposed || this.gracefulStopRequested;
+            if (result.action !== "accept" || superseded) {
+              // pi already appended this frame. A revision is provider-only, not
+              // a live entry, a checkpoint source or a future turn's context.
+              gate.discarded.add(event.message);
+              const messages = this.agent.state.messages;
+              if (messages.at(-1) === event.message) replaceHistory(this.agent.state, messages.slice(0, -1));
+              this.currentAssistant = undefined;
+              this.streamStartedAt = undefined;
+              this.activeProviderRetryAttempt = 0;
+              if (result.action === "blocked" && !superseded) {
+                this.terminateParentTurn();
+                this.finalizeCurrentAssistant("error", result.error);
+                this.emit({ type: "error", error: result.error });
+              }
+              break;
+            }
+          }
+          if (gate?.checksDelivery) {
+            this.forwardAgentEventToExtensions({ type: "message_start", message: event.message });
+            this.forwardAgentEventToExtensions(event);
+          }
           this.emit({ type: "message_end", message: this.currentAssistant });
           this.activeProviderRetryAttempt = 0;
           this.streamStartedAt = undefined;
@@ -8831,6 +8942,15 @@ export class DesktopAgentRuntime {
     });
   }
 
+  private initializeExpertGate(): void {
+    if (this.sessionExpert?.checks?.length) {
+      this.expertGate = new ExpertFinishGate(this.sessionId, this.host, this.sessionExpert, () =>
+        !this.disposed && !this.runCancelled && !this.gracefulStopRequested &&
+        !this.turnHadError && !this.pendingSteering.size && !this.agent.hasQueuedMessages(),
+        () => this.mode === "agent" && !this.approvedGoalExecutionId);
+    }
+  }
+
   /** Track the entire run, including retry sleeps, tools and delegate waits. */
   private async trackRun(start: () => Promise<{ turnId: string }>, user = false): Promise<{ turnId: string }> {
     if (this.activeRun || this.delegationLifecycle.settlement) {
@@ -8843,6 +8963,7 @@ export class DesktopAgentRuntime {
     this.scheduler.begin(user);
     if (user) this.delegationRetry.newUserTurn();
     this.imageRetentionRun = { captureFirstUser: false };
+    this.initializeExpertGate();
     const run = start();
     this.activeRun = run;
     try {
@@ -8861,6 +8982,7 @@ export class DesktopAgentRuntime {
           this.publishModelBindings();
         }
         this.activeRun = undefined;
+        this.expertGate = undefined;
         this.settleHeldRunEnd();
         this.scheduler.finish();
         this.imageRetentionRun = undefined;
@@ -8969,6 +9091,8 @@ export class DesktopAgentRuntime {
       await this.restoreGoalProgress(this.approvedGoalExecutionId);
     }
     this.setMode("agent");
+    // Entering execution revokes the draft-mode gate together with private tools.
+    this.initializeExpertGate();
     // setMode is intentionally a no-op when the runtime was already in Agent
     // mode; the Goal completion tool still depends on this execution-scoped
     // flag, so refresh the catalog explicitly in that case.
@@ -9325,6 +9449,9 @@ export class DesktopAgentRuntime {
 
   /** Resolve attachments against the configuration of the running turn. */
   steeringContext(expectedTurnId: string): { projectPath?: string; supportsVision: boolean } {
+    if (this.expertGate?.confirmationPending && this.turnId === expectedTurnId) {
+      throw Object.assign(new Error("Expert confirmation pending"), { errorCode: "EXPERT_CONFIRMATION_PENDING" });
+    }
     if (
       this.disposed || !this.acceptingSteering || this.runCancelled ||
       this.turnHadError || !this.getStatus().isRunning ||
@@ -9354,6 +9481,7 @@ export class DesktopAgentRuntime {
     const steeringInput = message.sessionMessage
       ? { ...input, text: formatSessionMessage(input.text, message.sessionMessage) } : input;
     const queued: AgentMessage = { role: "user", content: promptContent(steeringInput), timestamp: Date.now() };
+    this.expertGate?.invalidate();
     this.pendingSteering.set(queued, message.id);
     this.agent.steer(queued);
     if (this.currentAssistant) this.currentAssistantHasSteeringAfter = true;
@@ -9368,7 +9496,7 @@ export class DesktopAgentRuntime {
     this.emit({ type: "message_start", message });
     this.emit({
       type: "message_end", message,
-      ...(this.currentAssistant?.status === "streaming"
+      ...(!this.expertGate && this.currentAssistant?.status === "streaming"
         ? { precedingAssistant: { ...this.currentAssistant } } : {}),
     });
     return { accepted: true, turnId: this.turnId! };

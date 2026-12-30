@@ -65,9 +65,9 @@ Retry after restoring the plugin, grant, project scope or retained version.
   identity through `experts.resolve`; resolution does not grant execution.
 - Use a nonempty `prompt`, a validated package `promptFile`, a JavaScript
   `entry`, package-local `skills: string[]`, or `privateMcpServers` (the existing
-  SDK MCP server declarations). Only JavaScript `privateTools` require an entry.
-  Version-local `subagents` and `roles` are supported; base modes and completion
-  checks still reject the whole version. A local-subagent-only version needs no entry.
+  SDK MCP server declarations). JavaScript `privateTools` and commit `checks`
+  require an entry. Version-local `subagents` and `roles` are supported without
+  an entry. Unsupported base modes still prevent activation.
 - `experts.forTurn` validates the actual session, activation, grants, package
   and pinned version. Only an explicit null expert means ordinary operation.
   A retained older version still runs. Removal, revocation or a failed read
@@ -77,10 +77,16 @@ Retry after restoring the plugin, grant, project scope or retained version.
 
 ## Executable experts
 
-Only a managed local primary in Agent mode starts an executable expert.
-Plan and Goal retain instructions without loading code or exposing private
-tools. Prompt-only experts never need another process. An approved plugin
-is trusted Node code: the separate process isolates failures, not OS access.
+A managed local primary in Agent mode may load all admitted expert resources.
+Plan and Goal may start a checks-only executable lease: no private tools, Skills,
+MCP servers, subagents or roles. Prompt-only experts never need another process.
+Approved Goal execution switches to Agent mode and retains both `delivery` and
+`goalStage` checks, alongside normal Agent private resources. Ordinary Agent
+turns admit only `delivery`; Plan admits `planDraft`, and Goal negotiation admits
+`planDraft` and `goalStage`. Approval remains the existing user-owned boundary.
+
+An approved plugin is trusted Node code: the separate process isolates failures,
+not OS access.
 It receives no resident `pi` bridge. Export named functions and a `tools`
 object or a default object with the same members. Each declared tool must
 exist. For example, declare `count` in the version's `privateTools`:
@@ -121,6 +127,71 @@ Activation, execution, flush and deactivation have separate deadlines of
 10, 60, 5 and 3 seconds respectively. A failed instance is not silently
 replaced by the resident plugin or an unbound chat.
 
+## Local primary commit checks
+
+Declare `"entry": "review.mjs", "checks": [{ "id": "quality", "appliesTo": ["delivery"] }]`
+on the expert version. Export a matching `beforeTurnFinish` handler in the
+entry's `checks` map. `appliesTo` is a nonempty unique list of `delivery`,
+`planDraft`, and `goalStage`. Delegates and ordinary sessions are not check targets.
+Do not use a check as tool approval. It cannot roll back tool side effects.
+
+- `delivery` checks the Agent primary's final assistant text.
+- `planDraft` checks exact `SubmitPlan` / `SubmitGoal` title, Markdown and approval
+  question before `plans.submit`. Acceptance does not skip artifact hashing,
+  proposal validation, user approval, or the exclusive task slot.
+- `goalStage` checks the Goal primary's `CompleteGoal` summary and criterion
+  evidence before durable completion. The host still audits the approved goal,
+  required evidence, live execution and completion transition.
+- Context includes `surface` and `candidate`. `assistantText` and
+  `candidateDigest` are always present; plan drafts add `planTitle`,
+  `planMarkdown`, `planQuestion`; goal completion adds `stageSummary` and
+  `stageArtifacts` (criterion ID to evidence). These are pending inputs, not
+  proof that the host accepted the mutation.
+- Digests bind the surface and exact candidate fields; goal criterion ordering
+  is canonical. The Agent delivery digest remains backward-compatible.
+  Confirmation replies and successful checks cannot cross surfaces/candidates.
+
+```js
+export const checks = {
+  quality({ candidate, confirmationReply }) {
+    if (!candidate.assistantText.includes("Sources:")) {
+      return { action: "revise", message: "Include a Sources: section." };
+    }
+    if (!confirmationReply) return {
+      action: "requestConfirmation",
+      confirmation: {
+        title: "Deliver the report?", summary: "The source list is present.",
+        actions: [{ id: "send", label: "Deliver" }, { id: "stop", label: "Stop" }],
+      },
+    };
+    return confirmationReply.actionId === "send"
+      ? { action: "accept" } : { action: "blocked", reason: "Delivery declined." };
+  },
+};
+```
+
+- Checks run in declaration order. Successful checks are cached by check ID and
+  surface-separated candidate digest for this turn only. Changed inputs are
+  checked again. The last 32 attempts carry bounded reason/evidence summaries.
+- `revise` keeps the same turn and privately supplies the draft and feedback
+  to the model. Only the reminder survives a mid-turn checkpoint. Checked
+  assistant text is buffered until disposition; rejected drafts and private
+  feedback are not transcript events. `blocked` ends delivery with an error.
+- Hook errors, missing handlers and invalid decisions block by default.
+  `required: false` tolerates check execution failures, not explicit blocks.
+  `timeoutMs` is a positive integer, default 30000, bounded to 1000..120000 ms.
+- `requestConfirmation` pauses for a human even in Auto. Provide a title,
+  summary, optional display-only relative `previewFilePath` and 1..8 uniquely
+  identified actions. Only `allowNote: true` permits a note (4096 UTF-8 bytes).
+  An answer re-enters the same check for that candidate, not automatic acceptance.
+  The human wait is separate from the hook timeout. Eight consecutive requests
+  without a terminal decision fail closed. Every 256 revisions the host asks
+  whether to continue or stop; `revision_loop_guard` is reserved.
+- The composer keeps Stop and queueing available but prevents steering while
+  waiting. A reload can recover a live card. After Stop, turn end, lost authority
+  or host restart, an interrupted card can only be dismissed. Replies are never
+  replayed as future consent.
+
 ## Private Skills and MCP leases
 
 Skills-only and MCP-only experts require neither instructions nor a JavaScript
@@ -129,7 +200,8 @@ turn. The primary and explicitly authorized local roles receive only their own
 Skill summaries and discovered private tool schemas; package paths, server configuration, settings, environment and headers
 stay in Main or the confined MCP child. Private resources never enter shared
 plugin catalogs, persisted resource overlays, ordinary delegates, assistants, native or
-remote runtimes, or compaction requests. Plan and Goal retain instructions only.
+remote runtimes, or compaction requests. Plan and Goal retain instructions and
+checks-only leases; they do not acquire these private resources.
 
 Skill IDs are invocation-local `expert:<index>` values. The owning runtime internally
 adds its role capability to Skill reads. Rust checks the current session, project,
@@ -198,5 +270,5 @@ reports and status remain visible without persisting capabilities. Role message
 and tool events are not forwarded to the parent event stream or appended to
 runtime history, checkpoints, the persistence outbox or durable transcripts.
 Child-only instructions, private Skill bodies and tool catalogs are not inherited
-by the parent; only its requested final report is returned. Plan/Goal retain only
-the primary expert instructions, with no private role execution.
+by the parent; only its requested final report is returned. Plan/Goal retain
+primary instructions and commit checks, with no private role execution.

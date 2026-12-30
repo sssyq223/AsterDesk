@@ -1,6 +1,23 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const tr = {
+  taskSlot: {
+    region: "Etkin Plan veya Goal görevi",
+    continue: "Devam et",
+    cancel: "Görevi iptal et",
+    resuming: "Devam ediliyor…",
+    cancelling: "İptal ediliyor…",
+    occupied: "Yeni bir Plan veya Goal başlatmadan önce mevcut göreve devam edin veya görevi iptal edin.",
+    actionFailed: "Görev değişti veya meşgul. Son durumunu kontrol edip tekrar deneyin.",
+    actionError: "Görev güncellenemedi: {{error}}",
+    phases: {
+      planning: "Planlanıyor",
+      awaiting_approval: "Onay bekliyor",
+      queued: "Sırada",
+      running: "Çalışıyor",
+      interrupted: "Kesintiye uğradı",
+    },
+  },
   largeTextPreview: {
     latest: "En son",
     previous: "Önceki",
@@ -478,6 +495,17 @@ export const tr = {
       "Yeniden yazma zaman aşımına uğradı. Yeniden deneyin veya Ayarlar'dan daha hızlı bir iyileştirme modeli seçin.",
     dismissEnhancementError: "İyileştirme hatasını kapat",
     sendWhileRunning: "Takip mesajı gönder · {{shortcut}} ile yönlendir",
+    expertConfirmation: {
+      label: "Uzman onayı",
+      pending: "Uzman, teslimden önce onayınızı bekliyor.",
+      interrupted: "Bu istek kesintiye uğradı. Artık yanıt veremezsiniz.",
+      note: "Uzmana not (isteğe bağlı)",
+      tooLong: "Not, UTF-8 biçiminde 4096 baytı aşamaz.",
+      clearNote: "Not kabul etmeyen bir eylemi seçmek için notu temizleyin.",
+      readFailed: "Onay isteği yüklenemedi.",
+      writeFailed: "Seçiminiz kaydedilemedi. Tekrar deneyin.",
+      dismiss: "Kapat",
+    },
     steeringUnavailable: "Bu tur artık yönlendirme kabul edemiyor. Taslağınız korundu.",
     nativeSessionBusy: "Bu yerel Pi oturumu hâlâ yanıtlıyor. Göndermeden önce durdurun veya yanıtın bitmesini bekleyin.",
     nativeReadOnly: {
@@ -633,6 +661,7 @@ export const tr = {
     compactionRowFailed: "Bağlam sıkıştırılamadı · yeniden deneme bekleniyor",
     compactionRowInterrupted: "Bağlam sıkıştırma kesildi · yeniden deneme bekleniyor",
     compactionRowAttempt: "Deneme {{count}}",
+    compactionRowManual: "Bağlam elle sıkıştırıldı",
     compactionRow: "Bağlam otomatik olarak sıkıştırıldı",
     compactionRowSummary: "özet ≈{{tokens}} token",
     compactionRowNoSummary: "özet oluşturulmadı",

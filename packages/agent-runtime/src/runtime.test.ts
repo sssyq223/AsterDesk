@@ -7179,6 +7179,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
             throughMessageId: "recent-user",
             phase,
             attempt: 1,
+            startedAt: expect.any(String),
           },
         },
       ]),
@@ -7293,6 +7294,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
             throughMessageId: "recent-user",
             phase,
             attempt: 1,
+            startedAt: expect.any(String),
           },
         },
       ]),
@@ -7352,6 +7354,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
             throughMessageId: "recent-user",
             phase,
             attempt: 1,
+            startedAt: expect.any(String),
           },
         },
       ]),
@@ -7413,6 +7416,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
             throughMessageId: "recent-user",
             phase,
             attempt: 1,
+            startedAt: expect.any(String),
           },
         },
       ]),
@@ -8218,7 +8222,14 @@ describe("DesktopAgentRuntime inline context compaction", () => {
     const starts = onEvent.mock.calls.map(([envelope]) => (envelope as any).event)
       .filter(event => event.type === "compaction_start");
     expect(starts).toHaveLength(2);
-    expect(starts[1].progress).toEqual({ ...starts[0].progress, attempt: 2 });
+    expect(starts[1].progress).toEqual({
+      ...starts[0].progress,
+      attempt: 2,
+      startedAt: expect.any(String),
+    });
+    expect(Date.parse(starts[1].progress.startedAt)).toBeGreaterThanOrEqual(
+      Date.parse(starts[0].progress.startedAt),
+    );
     expect(starts[1].progress.throughMessageId).not.toBe("new-output");
     expect((runtime as any).backgroundCompaction.snapshot.throughMessageId).toBe("new-output");
     expect(failureEventsAfterSettle[0].progress).toEqual({ ...starts[0].progress, phase: "failed" });
@@ -9556,6 +9567,11 @@ describe("DesktopAgentRuntime subagents", () => {
       const run = runtime.prompt("Delegate a search for matching files.", "limit-user", "limit-events");
       if (kind === "explicit") {
         await vi.waitFor(() => expect(runtime.getStatus().activity?.phase).toBe("waiting-subagents"));
+        await vi.waitFor(() => expect(childRequests).toHaveLength(1));
+        const agent = (runtime as unknown as { agent: Agent }).agent;
+        const list = agent.state.tools.find(tool => tool.name === "TaskList")!;
+        const snapshot = await list.execute("live-progress", {});
+        expect(snapshot.details).toMatchObject({ delegations: [{ status: "running", turns: 1 }] });
         releaseChild();
       }
       await run;
@@ -10892,6 +10908,52 @@ describe("DesktopAgentRuntime subagents", () => {
         else expect(result.details.delegationId).toBeUndefined();
         expect(subagentRuns.calls).toHaveLength(action === "approve" ? 1 : 0);
       } finally { await runtime.dispose(); }
+    });
+
+    it("lists and waits on restored Task receipts without reviving children or replaying private context", async () => {
+      const history = [
+        restartedTaskRow("task-1", "del-1", { status: "running", delegateContext: { secret: "private-context" } }),
+        delegateRow("child-1", "task-1"),
+        restartedTaskRow("task-2", "del-2", { status: "completed" }),
+        restartedTaskRow("task-3", "expert-hidden", { status: "running" }),
+      ];
+      const runtime = createRuntime({ subagents: [explorer], history });
+      try {
+        const list = await internalTool(runtime, "TaskList").execute("list", {});
+        const rows = [{ delegationId: "del-1", status: "aborted" }, { delegationId: "del-2", status: "completed" }];
+        expect(list.details).toMatchObject({ delegations: rows });
+        expect(JSON.stringify(list)).not.toContain("private-context");
+        const wait = internalTool(runtime, "TaskWait");
+        const result = await wait.execute("wait", { delegationIds: ["del-1", "missing", "del-2"], mode: "all" });
+        expect(result.details).toMatchObject({ status: "completed", unknownIds: ["missing"], delegations: rows });
+        expect(JSON.stringify(result)).not.toContain("private-context");
+        expect(JSON.stringify(result.content)).toContain("interrupted");
+        expect((await wait.execute("implicit", {})).details).toEqual({ delegations: [] });
+        expect(runtime.getStatus().runningSubagents).toBeUndefined();
+        expect(runtime.pendingSubagentReports().ready).toBe(false);
+      } finally {
+        await runtime.dispose();
+      }
+    });
+
+    it("counts restored receipts for any while keeping a newly resumed child live", async () => {
+      const runtime = createRuntime({ subagents: [explorer], history: [
+        restartedTaskRow("task-1", "del-1", { status: "running" }), delegateRow("child-1", "task-1"),
+      ] });
+      subagentRuns.deferred = true;
+      try {
+        const started = await startTask(runtime, "task-2", { agent: "explorer", task: "Continue.", resume: "del-1" });
+        const id = (started.details as { delegationId: string }).delegationId;
+        expect(id).toBeTruthy();
+        const result = await internalTool(runtime, "TaskWait").execute("wait", { delegationIds: ["del-1", id] });
+        expect(result.details).toMatchObject({ delegations: [
+          { delegationId: "del-1", status: "aborted" }, { delegationId: id, status: "running" },
+        ] });
+        expect(runtime.getStatus().runningDelegationIds).toEqual([id]);
+      } finally {
+        subagentRuns.deferred = false;
+        await runtime.dispose();
+      }
     });
 
     it("resumes a chain a restart rebuilt from a stopped Task row", async () => {

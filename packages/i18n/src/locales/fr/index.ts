@@ -1,6 +1,23 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const fr = {
+  taskSlot: {
+    region: "Tâche Plan ou Goal active",
+    continue: "Continuer",
+    cancel: "Annuler la tâche",
+    resuming: "Reprise…",
+    cancelling: "Annulation…",
+    occupied: "Continuez ou annulez la tâche actuelle avant de lancer un autre Plan ou Goal.",
+    actionFailed: "La tâche a changé ou est occupée. Vérifiez son état puis réessayez.",
+    actionError: "Impossible de mettre à jour la tâche : {{error}}",
+    phases: {
+      planning: "Planification",
+      awaiting_approval: "En attente d’approbation",
+      queued: "En file d’attente",
+      running: "En cours",
+      interrupted: "Interrompue",
+    },
+  },
   largeTextPreview: {
     latest: "Dernière page",
     previous: "Précédent",
@@ -469,6 +486,17 @@ export const fr = {
       "La réécriture a pris trop de temps. Réessayez, ou choisissez un modèle plus rapide dans les réglages.",
     "dismissEnhancementError": "Ignorer l'erreur d'amélioration",
     sendWhileRunning: "Envoyer à la suite · {{shortcut}} pour réorienter",
+    expertConfirmation: {
+      label: "Confirmation pour l’expert",
+      pending: "L’expert attend votre confirmation avant la livraison.",
+      interrupted: "Cette demande a été interrompue. Vous ne pouvez plus répondre.",
+      note: "Note à l’expert (facultative)",
+      tooLong: "La note ne doit pas dépasser 4 096 octets en UTF-8.",
+      clearNote: "Effacez la note pour choisir une action qui n’accepte pas de notes.",
+      readFailed: "Impossible de charger la demande de confirmation.",
+      writeFailed: "Impossible d’enregistrer votre choix. Réessayez.",
+      dismiss: "Fermer",
+    },
     steeringUnavailable: "Ce tour ne peut plus recevoir de consignes. Votre brouillon a été conservé.",
     nativeSessionBusy: "Cette session Pi native répond encore. Arrêtez-la ou attendez la fin de la réponse avant d'envoyer.",
     nativeReadOnly: {
@@ -624,6 +652,7 @@ export const fr = {
     "compactionRowFailed": "Échec de la compression du contexte",
     "compactionRowInterrupted": "Compression du contexte interrompue",
     "compactionRowAttempt": "Tentative {{count}}",
+    "compactionRowManual": "Contexte compacté manuellement",
     "compactionRow": "Contexte compacté automatiquement",
     "compactionRowSummary": "résumé ≈{{tokens}} jetons",
     "compactionRowNoSummary": "aucun résumé généré",

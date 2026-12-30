@@ -8,6 +8,7 @@ import type { PluginSessionUserMessagePersisted } from "@asterdesk/plugin-sdk";
 import type { FinishTurn } from "../runtime/plans";
 import { expandSlashInvocation, enhancePromptDraft, summarizeSessionTitle, visionFromModelConfig, type ComposerTemplate, type RuntimeProviderConfig } from "@asterdesk/agent-runtime";
 import { OAUTH_AUTH_KIND, type VendorOAuth } from "../oauth";
+import { createPlanTaskActions } from "./plan-task-actions";
 import { appendPromptFallbackPaths, durableUserMessageId, preparePromptAttachments, type PreparedPromptAttachment } from "../prompt-attachments";
 import { executionFromResponse, resolveSessionMessageInput, resolveSessionSteeringInput } from "@asterdesk/host-runtime";
 import type { AgentExtensionBridge } from "../agent-extensions";
@@ -342,6 +343,7 @@ export function registerAgentIpc({
       };
       // Revalidate inside the runtime after all file/host IO. A stale target must
       // never turn into a normal prompt or alter the next turn's configuration.
+      expertProcesses.confirmations.assertSteerable(req.sessionId, req.expectedTurnId);
       return sidecar.call<{ accepted: boolean; turnId: string }>("agent.steer", {
         sessionId: req.sessionId, expectedTurnId: req.expectedTurnId, message,
         yield: req.yield === true,
@@ -1091,6 +1093,17 @@ export function registerAgentIpc({
     });
   });
 
+  const taskActions = createPlanTaskActions({
+    request: (method, params) => {
+      if (!host) throw new Error("host unavailable");
+      return host.call(method, params);
+    },
+    acquireSessionOperation,
+    isSessionBusy: (sessionId) => activeTurns.has(sessionId),
+    dispatchExecutionForProposal,
+  });
+  handle(IPC.invoke.plansResumeTask, taskActions.resume);
+  handle(IPC.invoke.plansCancelTask, taskActions.cancel);
   handle(IPC.invoke.plansResolve, async (resolution: PlanResolveRequest) => {
     if (!host) throw new Error("host unavailable");
     const proposalId = String(resolution?.proposalId ?? "").trim();

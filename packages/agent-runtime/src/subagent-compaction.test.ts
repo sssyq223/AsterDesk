@@ -119,6 +119,7 @@ async function runtimeFixture(options: {
 async function standalone(options: {
   cache?: boolean; summary?: (request: Request) => Promise<Response>; signal?: AbortSignal;
   persist?: SubagentRunOptions["persistCheckpoint"]; installed?: () => void;
+  progress?: SubagentRunOptions["onCompactionProgress"];
   firstWindow?: number; fallback?: boolean;
 } = {}) {
   const requests: Request[] = [], summaries: Request[] = [], checkpoints: ContextCompactionRecord[] = [];
@@ -139,6 +140,7 @@ async function standalone(options: {
     onEvent: (event) => events.push(event), signal: options.signal,
     requestOptions: (_context, opts) => ({ ...opts, cacheRetention: options.cache === false ? "none" : "long" }),
     persistCheckpoint: async (checkpoint, signal) => { await options.persist?.(checkpoint, signal); checkpoints.push(checkpoint); },
+    onCompactionProgress: options.progress,
     onCheckpointInstalled: options.installed,
     ...(options.fallback ? { fallbackModels: [{ key: "fixture/small", provider: provider("small", 24_000) }], onModelChange: () => { changes++; } } : {}),
   });
@@ -287,6 +289,11 @@ describe("UP12 real child context lifecycle", () => {
     const carrier = f.stored.get("task")!;
     expect(carrier).toBeDefined();
     const metadata = (carrier.toolResult as { details: { delegateContext: { checkpoint: ContextCompactionRecord } } }).details.delegateContext;
+    const snapshots = f.events.flatMap(({ event }) => event.type === "message_end" && event.message.toolName === "Task"
+      ? [(event.message.toolResult as { details: { delegateCompactions?: { phase?: string; generation: number }[] } }).details.delegateCompactions] : []);
+    expect(snapshots.some(marks => marks?.some(mark => mark.phase === "running"))).toBe(true);
+    expect(snapshots.some(marks => marks?.some(mark => !mark.phase && mark.generation === 1))).toBe(true);
+    expect(f.events.some(({ event }) => event.type === "compaction_start" || event.type === "compaction_end")).toBe(false);
     expect(metadata.checkpoint.summary).toContain("Durable child summary");
     expect(carrier.content).not.toContain("delegateContext");
     expect(f.internal.activeCompaction).toBeUndefined();
@@ -295,6 +302,8 @@ describe("UP12 real child context lifecycle", () => {
     expect(f.reads()).toBe(12);
     const receipt = f.internal.transcriptHistory.find((row) => row.toolName === "Task")!;
     expect(receipt.content).not.toContain("delegateContext");
+    expect(receipt.content).not.toContain("delegateCompactions");
+    expect(JSON.stringify(publicDelegateResult(receipt.toolResult))).not.toContain("delegateCompactions");
     expect(JSON.stringify(publicDelegateResult(receipt.toolResult))).not.toContain("delegateContext");
     const history = JSON.parse(JSON.stringify(f.internal.transcriptHistory)) as UiMessage[];
     // Host adds the known session prefix; internal checkpoint ids remain stable.
@@ -319,9 +328,11 @@ describe("UP12 real child context lifecycle", () => {
     const entered = deferred<void>(), release = deferred<void>();
     const controller = new AbortController();
     let installed = 0, settled = false;
-    const f = await standalone({ signal: controller.signal, installed: () => installed++, summary: async () => {
-      entered.resolve(); await release.promise; return response("Late old summary");
-    } });
+    const phases: (string | undefined)[] = [];
+    const f = await standalone({ signal: controller.signal, progress: marks => phases.push(marks.at(-1)?.phase),
+      installed: () => installed++, summary: async () => {
+        entered.resolve(); await release.promise; return response("Late old summary");
+      } });
     const done = f.run.run().then((result) => { settled = true; return result; });
     try {
       await entered.promise;
@@ -329,6 +340,7 @@ describe("UP12 real child context lifecycle", () => {
       await Promise.resolve(); await Promise.resolve();
       expect((await done).status).toBe("aborted");
       expect(settled).toBe(true);
+      expect(phases.at(-1)).toBe("interrupted");
       release.resolve();
       expect(installed).toBe(0);
       expect(f.checkpoints).toHaveLength(0);

@@ -100,6 +100,7 @@ import type {
   SessionSearchPage,
   SessionSearchContext,
   SessionSearchContextRequest,
+  ExpertConfirmationCard,
   SessionExpertBinding,
   SessionExpertResolution,
   SessionSummary,
@@ -668,6 +669,15 @@ export const api = {
     ),
   resolveSessionExpert: (sessionId: string) =>
     invoke<SessionExpertResolution>(IPC.invoke.sessionExpertResolve, { sessionId }),
+  getExpertConfirmation: (sessionId: string) =>
+    invoke<{ card: ExpertConfirmationCard | null }>(IPC.invoke.expertConfirmationGet, { sessionId }),
+  resolveExpertConfirmation: (input: { sessionId: string; confirmationId: string; actionId: string; note?: string }) =>
+    invoke<{ ok: true }>(IPC.invoke.expertConfirmationResolve, input),
+  dismissExpertConfirmation: (input: { sessionId: string; confirmationId: string }) =>
+    invoke<{ ok: true }>(IPC.invoke.expertConfirmationDismiss, input),
+  onExpertConfirmationChanged: (listener: (event: { sessionId: string; card: ExpertConfirmationCard | null }) => void) =>
+    window.piDesktop?.on(IPC.event.expertConfirmationChanged, event => listener(event as Parameters<typeof listener>[0]))
+      ?? (() => undefined),
   createSession: (
     input?: Partial<SessionSummary> & { defaultTitle?: boolean },
     binding?: SessionExpertBinding,
@@ -1135,6 +1145,10 @@ export const api = {
     ).then(normalizePendingPlans),
   resolvePlan: (resolution: PlanResolveRequest) =>
     invoke<PlanResolutionResult>(IPC.invoke.plansResolve, resolution),
+  plansResumeTask: (request: import("@asterdesk/shared").PlanTaskActionRequest) =>
+    invoke<import("@asterdesk/shared").PlanTaskActionResult>(IPC.invoke.plansResumeTask, request),
+  plansCancelTask: (request: import("@asterdesk/shared").PlanTaskActionRequest) =>
+    invoke<import("@asterdesk/shared").PlanTaskActionResult>(IPC.invoke.plansCancelTask, request),
   listPlugins: () =>
     invoke<{ plugins: PluginSummary[] }>(IPC.invoke.pluginList),
   /**

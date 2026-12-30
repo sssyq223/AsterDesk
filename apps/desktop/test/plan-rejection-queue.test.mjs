@@ -8,7 +8,6 @@ import * as shared from "@asterdesk/shared";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const hostPorts = await import("../../../packages/host-runtime/src/host-ports.ts");
-const planExecution = await import("../../../packages/host-runtime/src/plan-execution.ts");
 const steering = await import("../electron/main/steering-not-dispatched-error.ts");
 
 function load(relative, imports) {
@@ -37,17 +36,7 @@ const { createHostRuntime } = load("../electron/main/runtime/host.ts", {
   "../host-process": {},
   "../persistence-outbox": await import("../electron/main/persistence-outbox.ts"),
 });
-const { registerAgentIpc } = load("../electron/main/ipc/agent-ipc.ts", {
-  "../runtime/context-status": { createContextStatusReader: () => () => assert.fail("unexpected status read") },
-  "../runtime/prompt-admission": {},
-  "@asterdesk/shared": shared,
-  "@asterdesk/agent-runtime": {},
-  "../oauth": {},
-  "../prompt-attachments": {},
-  "@asterdesk/host-runtime": planExecution,
-  "../prompt-enhancement-timeout": {},
-  "../steering-not-dispatched-error": steering,
-});
+const { registerAgentIpc } = await import("../electron/main/ipc/agent-ipc.ts");
 const { IPC } = shared;
 const flush = () => new Promise(setImmediate);
 

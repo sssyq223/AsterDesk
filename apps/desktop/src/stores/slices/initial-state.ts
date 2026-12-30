@@ -75,6 +75,8 @@ export function createInitialState(): AppStateData {
     pendingAsks: {},
     queuedPrompts: {},
     planningStates: {},
+    taskSlots: {},
+    taskSlotActions: {},
     pendingPlans: {},
     planCheckpoints: {},
     page: "chat",

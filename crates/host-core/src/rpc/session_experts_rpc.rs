@@ -16,6 +16,11 @@ fn map_error(error: anyhow::Error) -> JsonRpcError {
             rpc_err(1008, "Expert selection is stale", "EXPERT_VERSION_STALE")
         }
         Some("EXPERT_UNAVAILABLE") => rpc_err(1003, "Expert unavailable", "EXPERT_UNAVAILABLE"),
+        Some("EXPERT_CONFIRMATION_PENDING") => rpc_err(
+            1008,
+            "An expert confirmation is pending",
+            "EXPERT_CONFIRMATION_PENDING",
+        ),
         _ => rpc_err(1000, "Session expert operation failed", "INTERNAL"),
     }
 }
@@ -38,6 +43,18 @@ fn main_role() -> String {
     "main".into()
 }
 
+fn require_agent_mode(st: &AppState, session: &str) -> Result<(), JsonRpcError> {
+    let mode = sessions::session_mode(&st.db, session).map_err(map_error)?;
+    if mode.as_deref() != Some("agent") {
+        return Err(rpc_err(
+            1003,
+            "Expert tools require Agent mode",
+            "PLUGIN_DISABLED_IN_PLAN",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) struct Approval {
     pub(super) role: String,
     binding: Binding,
@@ -58,6 +75,7 @@ pub(super) fn prepare_approval(
     {
         return Err(invalid());
     }
+    require_agent_mode(st, &req.session_id)?;
     let policy = session_experts::tool_policy(
         &st.db,
         &st.plugins,
@@ -120,14 +138,7 @@ impl Approval {
         if live != self.policy {
             return Err(rpc_err(1003, "Expert tool changed", "PERMISSION_DENIED"));
         }
-        let mode = sessions::session_mode(&st.db, &p.session_id).map_err(map_error)?;
-        if mode.as_deref() != Some("agent") {
-            return Err(rpc_err(
-                1003,
-                "Expert tools require Agent mode",
-                "PLUGIN_DISABLED_IN_PLAN",
-            ));
-        }
+        require_agent_mode(st, &p.session_id)?;
         audit::append(&st.db, "expert_tool_approved", Some(&p.session_id), json!({
             "role":self.role,"toolName":p.tool_name,"toolCallId":p.tool_call_id,"turnId":p.turn_id
         })).map_err(map_error)
@@ -170,6 +181,24 @@ pub(super) fn create(
         .map_err(map_error)
 }
 
+pub(super) fn handles(method: &str) -> bool {
+    matches!(
+        method,
+        "experts.resolve"
+            | "experts.list"
+            | "experts.forTurn"
+            | "experts.resources"
+            | "experts.readSkill"
+            | "experts.state.read"
+            | "experts.state.batch"
+            | "experts.confirmations.create"
+            | "experts.confirmations.get"
+            | "experts.confirmations.resolve"
+            | "experts.confirmations.interrupt"
+            | "experts.confirmations.dismiss"
+    )
+}
+
 pub(super) fn dispatch(st: &AppState, method: &str, params: Value) -> Result<Value, JsonRpcError> {
     if method == "experts.list" {
         let project = match params.get("projectId") {
@@ -184,6 +213,13 @@ pub(super) fn dispatch(st: &AppState, method: &str, params: Value) -> Result<Val
         .as_str()
         .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
+    if let Some(operation) = method.strip_prefix("experts.confirmations.") {
+        if st.shutting_down {
+            return Err(rpc_err(1001, "host is shutting down", "HOST_SHUTTING_DOWN"));
+        }
+        return session_experts::confirmations::handle(&st.db, &st.plugins, id, operation, &params)
+            .map_err(map_error);
+    }
     if matches!(method, "experts.state.read" | "experts.state.batch") {
         let invalid = || rpc_err(1002, "Invalid expert state request", "INVALID_PARAMS");
         if params.as_object().map(|obj| obj.len()) != Some(3) || !params["binding"].is_object() {
@@ -235,7 +271,7 @@ pub(super) fn dispatch(st: &AppState, method: &str, params: Value) -> Result<Val
             return Ok(json!({"skill":skill}));
         }
         let expert =
-            session_experts::resources::authorized(&st.db, &st.plugins, id, &binding, turn)
+            session_experts::resources::authorized_checks(&st.db, &st.plugins, id, &binding, turn)
                 .map_err(map_error)?;
         return Ok(json!({"expert":expert}));
     }

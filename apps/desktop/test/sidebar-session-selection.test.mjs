@@ -1170,3 +1170,39 @@ test('verified assistant entry still respects navigation cancellation before ope
   assert.equal(f.get().activeSessionId, 'old');
   assert.equal(f.get().notifications[0].readAt, null);
 });
+
+test("a delayed page cannot remove a completed reply after reopening a cached unmounted session", async () => {
+  const f = fixture();
+  f.connectTranscriptLifecycle();
+  const rows = [message("prompt"), { ...message("tool"), role: "tool", status: "complete" }];
+  f.runtime.cacheSessionTranscript("a", rows);
+  f.set({ runningSessions: {} });
+  const pending = f.request("a");
+  const opening = f.get().selectSession("a");
+  assert.deepEqual(f.get().messages, rows);
+  const completed = [...rows, { ...message("answer"), role: "assistant", status: "complete" }];
+  f.set({ messages: completed, runningSessions: { a: true } });
+  f.set({ runningSessions: {} });
+  const start = f.snapshots.length;
+  pending.resolve(detail("a", rows));
+  await opening;
+  assert.deepEqual(f.get().messages, completed);
+  assert.deepEqual(f.runtime.sessionTranscriptCache.get("a"), completed);
+  assert.ok(f.snapshots.slice(start).every(state => state.messages.at(-1)?.id === "answer"));
+  assert.equal(f.get().selectingSessionId, undefined);
+});
+
+test("clamping an unmounted cache still allows the durable page to replace it", async () => {
+  const f = fixture();
+  f.connectTranscriptLifecycle();
+  const rows = Array.from({ length: 30 }, (_, i) => message(String(i)));
+  f.runtime.cacheSessionTranscript("a", rows);
+  const pending = f.request("a");
+  const opening = f.get().selectSession("a");
+  assert.ok(f.get().messages.length < rows.length);
+  const fresh = [message("replacement")];
+  pending.resolve(detail("a", fresh));
+  await opening;
+  assert.deepEqual(f.get().messages, fresh);
+  assert.deepEqual(f.runtime.sessionTranscriptCache.get("a"), fresh);
+});

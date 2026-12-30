@@ -120,7 +120,7 @@ test("host ordering uses a fresh monotonic token-checked read", () => {
   const restoreBlock = sessionSource.slice(sessionSource.indexOf("restorePendingPlan: async"));
   assert.match(restoreBlock, /const generation = runtime\.nextPlanSyncGeneration\(sessionId\)/);
   assert.match(restoreBlock, /await api\.pendingPlans\(sessionId\)/);
-  assert.match(restoreBlock, /if \(generation !== runtime\.planSyncGeneration\(sessionId\)\) return "unavailable"/);
+  assert.match(restoreBlock, /if \(generation !== runtime\.planSyncGeneration\(sessionId\) \|\|[\s\S]*?staleTaskSlot\(get\(\)\.taskSlots\?\.\[sessionId\], result\.taskSlot\)\) return "unavailable"/);
   assert.match(restoreBlock, /return activeProposal \? "pending" : "terminal"/);
   const hostBlock = eventsSource.slice(eventsSource.indexOf("handlePlansChanged: (event) =>"));
   assert.match(hostBlock, /runtime\.nextPlanSyncGeneration\(event\.sessionId\)/);
@@ -246,7 +246,7 @@ test("pending approval keeps the draft while gating every composer control", () 
   assert.match(composerSource, /enabled: !inputBlocked/);
   assert.match(composerSource, /disabled=\{controlsBlocked\}/);
   assert.match(composerSource, /const controlsBlocked = approvalPending \|\| nativeSession;/);
-  assert.match(composerSource, /const sendBlocked = approvalPending \|\| nativeInputBlocked;/);
+  assert.match(composerSource, /const sendBlocked = approvalPending \|\| nativeInputBlocked \|\| !!expert\.blockedReason;/);
   assert.match(storeSource, /pendingPlans\[sessionId\]\?\.status === "pending"[\s\S]*config\.permissionMode === undefined/);
 });
 

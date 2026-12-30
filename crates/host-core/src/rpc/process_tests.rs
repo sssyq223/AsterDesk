@@ -59,6 +59,10 @@ async fn process_rpc_enforces_permissions_shell_identity_and_cancellation_owners
     assert_eq!(denied["denied"], true);
     {
         let st = state.lock().await;
+        let slot = st.plans.task_slot(&st.db, &session.id).unwrap().unwrap();
+        st.plans
+            .cancel_task(&st.db, &session.id, &slot.id, slot.version)
+            .unwrap();
         sessions::configure_session_with_thinking(
             &st.db,
             &session.id,

@@ -140,7 +140,8 @@ pub(super) fn admit(
     }))
 }
 
-pub(crate) fn authorized(
+// Check execution uses the same live binding, but never grants private resources.
+pub(crate) fn authorized_checks(
     db: &Database,
     manager: &PluginManager,
     id: &str,
@@ -152,12 +153,30 @@ pub(crate) fn authorized(
         "PERMISSION_DENIED: active turn required"
     );
     ensure!(
-        sessions::session_mode(db, id)?.as_deref() == Some("agent"),
-        "PERMISSION_DENIED: Agent mode required"
+        matches!(
+            sessions::session_mode(db, id)?.as_deref(),
+            Some("agent" | "plan" | "goal")
+        ),
+        "PERMISSION_DENIED: expert check mode required"
     );
     for_turn(db, manager, id)?
         .filter(|e| &e.binding == binding)
         .context("PERMISSION_DENIED: expert binding required")
+}
+
+pub(crate) fn authorized(
+    db: &Database,
+    manager: &PluginManager,
+    id: &str,
+    binding: &Binding,
+    turn: &str,
+) -> Result<TurnExpert> {
+    let expert = authorized_checks(db, manager, id, binding, turn)?;
+    ensure!(
+        sessions::session_mode(db, id)?.as_deref() == Some("agent"),
+        "PERMISSION_DENIED: Agent mode required"
+    );
+    Ok(expert)
 }
 
 pub(crate) fn read_skill(

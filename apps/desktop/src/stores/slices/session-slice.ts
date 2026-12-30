@@ -1,5 +1,6 @@
 import { configureSessionModel } from "../runtime/session-model-selection";
 import { mergePagedSessionMessages } from "../../lib/session-transcript";
+import { mergeTaskSlot, staleTaskSlot } from "../../lib/task-slot";
 import { visibleAfterSessionDeletion } from "../../lib/session-deletion";
 import { hasContextEstimate } from "../../lib/context-usage-snapshot";
 import {
@@ -292,7 +293,9 @@ export function createSessionSlice({
       const generation = runtime.nextPlanSyncGeneration(sessionId);
       try {
         const result = await api.pendingPlans(sessionId);
-        if (generation !== runtime.planSyncGeneration(sessionId)) return "unavailable";
+        if (generation !== runtime.planSyncGeneration(sessionId) ||
+          !get().sessions.some((session) => session.id === sessionId) ||
+          staleTaskSlot(get().taskSlots?.[sessionId], result.taskSlot)) return "unavailable";
         const existingCheckpoint = get().planCheckpoints[sessionId];
         const wasPending = existingCheckpoint?.status === "pending";
         const proposal =
@@ -323,9 +326,14 @@ export function createSessionSlice({
           nextState === "awaiting_approval" && isPendingPlan(checkpoint)
             ? checkpoint
             : undefined;
-        const executionActive = isActivePlanExecution(checkpoint);
-        const planRunSettled = Boolean(activeProposal || executionActive || wasPending);
+        const executionActive = result.taskSlot === undefined
+          ? isActivePlanExecution(checkpoint)
+          : result.taskSlot?.phase === "queued" || result.taskSlot?.phase === "running";
+        const previousSlot = get().taskSlots?.[sessionId];
+        const planRunSettled = Boolean(activeProposal || executionActive || wasPending ||
+          previousSlot?.phase === "queued" || previousSlot?.phase === "running");
         set((state) => ({
+          taskSlots: mergeTaskSlot(state.taskSlots, sessionId, result.taskSlot),
           planningStates: {
             ...state.planningStates,
             [sessionId]: nextState,
@@ -893,6 +901,13 @@ export function createSessionSlice({
             fastMode: config.fastMode ?? state.draftConfiguration?.fastMode,
           },
         }));
+        return;
+      }
+      const occupied = get().taskSlots?.[sessionId];
+      const currentMode = get().sessions.find((session) => session.id === sessionId)?.mode;
+      if (occupied && config.mode !== "agent" &&
+        (config.mode !== currentMode || config.mode !== occupied.kind)) {
+        get().showToast(i18n.t("taskSlot.occupied"), { variant: "warning" });
         return;
       }
       if (
