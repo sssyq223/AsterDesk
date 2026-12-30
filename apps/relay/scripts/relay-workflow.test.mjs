@@ -43,6 +43,13 @@ test("validation builds real dependencies and exercises mobile and Worker behavi
   }
 });
 
+test("mobile recovery tests have the RACP harness dependencies on a clean runner", () => {
+  const steps = validation.steps;
+  const build = steps.findIndex(step => step.run?.includes("--filter '@asterdesk/agent-host...'") && step.run.includes("run build"));
+  const tests = steps.findIndex(step => step.run?.includes("pnpm --filter @asterdesk/remote-web test"));
+  assert.ok(build >= 0 && build < tests, "Build agent-host before running mobile recovery tests");
+});
+
 test("publication consumes the same commit-scoped artifact without rebuilding", () => {
   const upload = validation.steps.find(step => step.uses?.startsWith("actions/upload-artifact@"));
   const download = deployment.steps.find(step => step.uses?.startsWith("actions/download-artifact@"));
