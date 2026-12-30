@@ -237,14 +237,11 @@ test("the open work-panel toggle retains the transparent chrome seat", () => {
 });
 
 test("titlebar actions fill the band without enlarging internal toolbar controls", () => {
-  for (const selector of ["sideask-panel-toggle", "app-work-panel-toggle"]) {
-    // Anchored to the start of a line: an unanchored match lands on the tail of
-    // the longer ".main-pane > .app-work-panel-toggle" selector list and reads
-    // that rule's ink instead of this control's geometry.
-    const rule = styles.match(new RegExp(`(?:^|\\n)\\.${selector}\\s*\\{[^}]*\\}`))?.[0] ?? "";
-    assert.match(rule, /height:\s*var\(--ds-toolbar-height\);/);
-    assert.match(rule, /width:\s*var\(--ds-titlebar-button-width\);/);
-  }
+  // Anchor the standalone rule, not the longer shared selector list.
+  const workspaceToggle = styles.match(/(?:^|\n)\.app-work-panel-toggle\s*\{[^}]*\}/)?.[0] ?? "";
+  assert.match(workspaceToggle, /height:\s*var\(--ds-toolbar-height\);/);
+  assert.match(workspaceToggle, /width:\s*var\(--ds-titlebar-button-width\);/);
+  assert.match(workspaceToggle, /min-width:\s*var\(--ds-titlebar-button-width\);/);
   // The window controls keep the same band but paint an inset rounded key, so
   // their wash matches the sidebar glyphs instead of filling the whole band.
   const windowBtn = styles.match(/\.window-control-btn\s*\{[^}]*\}/)?.[0] ?? "";
@@ -258,9 +255,8 @@ test("titlebar actions fill the band without enlarging internal toolbar controls
   assert.match(sharedChromeControlRule(), /height:\s*var\(--ds-work-panel-toggle-size\);/);
   assert.match(styles, /--ds-titlebar-button-width:\s*44px;/);
   assert.match(styles, /--ds-toolbar-height:\s*46px;/);
-  const sideAsk = styles.match(/\.sideask-panel-toggle\s*\{[^}]*\}/)?.[0] ?? "";
-  assert.match(sideAsk, /top:\s*0;/);
-  assert.match(sideAsk, /var\(--main-pane-chrome-end-inset, 12px\) \+ var\(--ds-titlebar-button-width\)/);
+  assert.match(workspaceToggle, /top:\s*0;/);
+  assert.match(workspaceToggle, /right:\s*var\(--main-pane-chrome-end-inset, 12px\);/);
 });
 
 test("native window buttons form a full-height contiguous band to the right edge", () => {
