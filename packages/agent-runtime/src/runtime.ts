@@ -414,7 +414,7 @@ function mutationTerminationAdvice(
   return "Re-read the live file, regenerate a narrower Edit, and avoid repeating the same payload.";
 }
 export const TOOL_SEARCH_NAME = "ToolSearch";
-import { assistantToolAllowed, restrictAssistantTools } from "./assistant-tool-policy.js";
+import { ASSISTANT_CORE_TOOL_NAMES, assistantToolAllowed, restrictAssistantTools } from "./assistant-tool-policy.js";
 import { waitForRead } from "./exec/read-wait.js";
 import { EXEC_TOOL_NAME, EXEC_READ_TOOL_NAMES } from "./exec/limits.js";
 import { EXEC_GUIDANCE } from "./exec/tool.js";
@@ -4357,7 +4357,7 @@ export class DesktopAgentRuntime {
   }
 
   private isCoreTool(name: string): boolean {
-    if (this.assistantCoordinator) return assistantToolAllowed(name);
+    if (this.assistantCoordinator) return ASSISTANT_CORE_TOOL_NAMES.has(name);
     return (
       this.expertTools.some(tool => tool.name === name) ||
       name === CONTEXT_COMPACTION_TOOL_NAME ||

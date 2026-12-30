@@ -1,5 +1,15 @@
 # 04. E2E Test Plan
 
+
+## Assistant tool discovery
+
+Start a fresh coordinator with reminders, memory and an unapproved plugin.
+Check that status and local ToolSearch are available while reminder and memory
+schemas are absent. Search for AssistantReminder, then list reminders in the
+next model request. Verify memory stays deferred and searches for Bash and
+the unapproved plugin activate nothing. With only core tools registered,
+verify ToolSearch is absent.
+
 ## Plugin compatibility acceptance
 
 - Invoke a real process plugin panel with `maxResponseBytes`: a response over

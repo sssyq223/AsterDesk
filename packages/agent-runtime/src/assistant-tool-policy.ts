@@ -13,3 +13,12 @@ export function assistantToolAllowed(name: string): boolean {
 export function restrictAssistantTools<T extends { name: string }>(tools: T[], coordinator: boolean): T[] {
   return tools.filter(tool => coordinator ? assistantToolAllowed(tool.name) : tool.name !== "send_voice");
 }
+
+// Visibility only. Registration and host execution still require the allowlist.
+export const ASSISTANT_CORE_TOOL_NAMES = new Set<string>([
+  "Read",
+  "asktool",
+  "AssistantStatus",
+  "AssistantProposeTask",
+  "plugin_pi_session_orchestrator_SessionTask",
+]);

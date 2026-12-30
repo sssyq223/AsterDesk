@@ -58,6 +58,13 @@ their existing foreground command lifetime. No arbitrary PID control is exposed.
 
 ### 2.1 Deferred ancillary tools (D185, ADR 0048)
 
+The assistant coordinator filters registrations through its allowlist before
+applying the same deferred activation and context restoration as workers.
+Only registered Read, asktool, AssistantStatus, AssistantProposeTask and
+plugin_pi_session_orchestrator_SessionTask are initially active. History,
+reminders, voice and memory tools load on demand. The runtime adds local
+ToolSearch only when deferred tools exist. Host dispatch remains allowlisted.
+
 The first root Agent request includes `exec`, `Bash`, and `Write` as its
 file/shell core, alongside the other always-active runtime tools.
 Safe mode uses `Edit`; Fast mode uses `PatchEdit` and reads with ReadContext
