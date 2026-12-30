@@ -203,6 +203,7 @@ export async function startRelayRemoteService(options: {
     }
     sockets.set(pair.pairId, socket);
     socket.once("open", () => {
+      if (stopped || sockets.get(pair.pairId) !== socket) return;
       const connectedAt = new Date().toISOString();
       pair.lastSeenAt = connectedAt;
       lastConnectedAt = connectedAt;
@@ -214,41 +215,64 @@ export async function startRelayRemoteService(options: {
       void persistPair(pair, secret);
       let onMessage: (frame: string, byteLength: number) => void = () => undefined;
       let onClose: () => void = () => undefined;
-      const transport: ServerConnectionTransport = {
-        send: (frame) => socket.send(encryptRelayFrame(key, frame)),
-        close: (code, reason) => socket.close(code, reason),
-        onMessage: (handler) => { onMessage = handler; },
-        onClose: (handler) => { onClose = handler; },
+      let sessionGeneration = 0;
+      let sessionActive = false;
+      const endSession = () => {
+        sessionGeneration += 1;
+        sessionActive = false;
+        const close = onClose;
+        onMessage = () => undefined;
+        onClose = () => undefined;
+        close();
+      };
+      const startSession = () => {
+        if (sessionActive) return;
+        sessionActive = true;
+        const generation = ++sessionGeneration;
+        const isCurrent = () => sessionActive && generation === sessionGeneration;
+        const transport: ServerConnectionTransport = {
+          send: (frame) => { if (isCurrent()) socket.send(encryptRelayFrame(key, frame)); },
+          close: (code, reason) => { if (isCurrent()) socket.close(code, reason); },
+          onMessage: (handler) => { if (isCurrent()) onMessage = handler; },
+          onClose: (handler) => { if (isCurrent()) onClose = handler; },
+        };
+        const auth: ConnectionAuth = {
+          kind: "device",
+          principal: { subject: pair.pairId, roles: pair.roles, pairedDevice: true, connectionId: pair.pairId },
+          device: { deviceId: pair.pairId, label: pair.label, roles: pair.roles, tokenHash: "", createdAt: pair.createdAt, lastSeenAt: pair.lastSeenAt },
+        };
+        server.accept(auth, transport);
       };
       socket.on("message", (data: RawData) => {
+        if (stopped || sockets.get(pair.pairId) !== socket) return;
         try {
           const raw = typeof data === "string" ? data : data.toString("utf8");
           const peerEvent = readRelayPeerEvent(raw);
           if (peerEvent) {
             mobilePresence.set(pair.pairId, peerEvent === "online");
+            if (peerEvent !== "online") endSession();
             if (peerEvent === "revoked") void revokeDevice(pair.pairId).catch(rememberError);
             return;
           }
           const frame = decryptRelayFrame(key, raw);
-          if (frame !== null) onMessage(frame, Buffer.byteLength(frame));
+          if (frame !== null) {
+            startSession();
+            onMessage(frame, Buffer.byteLength(frame));
+          }
         } catch (error) {
           options.log("warn", "relay encrypted frame rejected", { pairId: pair.pairId, error: String(error) });
         }
       });
-      socket.once("close", () => onClose());
-      const auth: ConnectionAuth = {
-        kind: "device",
-        principal: { subject: pair.pairId, roles: pair.roles, pairedDevice: true, connectionId: pair.pairId },
-        device: { deviceId: pair.pairId, label: pair.label, roles: pair.roles, tokenHash: "", createdAt: pair.createdAt, lastSeenAt: pair.lastSeenAt },
-      };
-      server.accept(auth, transport);
+      socket.once("close", endSession);
     });
     socket.once("error", (error) => {
+      if (stopped || sockets.get(pair.pairId) !== socket) return;
       rememberError(error);
       options.log("warn", "relay websocket failed", { pairId: pair.pairId, error: String(error) });
     });
     socket.once("close", () => {
-      if (sockets.get(pair.pairId) === socket) sockets.delete(pair.pairId);
+      if (sockets.get(pair.pairId) !== socket) return;
+      sockets.delete(pair.pairId);
       mobilePresence.set(pair.pairId, false);
       lastDisconnectedAt = new Date().toISOString();
       if (!stopped && state.pairs.some((item) => item.pairId === pair.pairId)) {

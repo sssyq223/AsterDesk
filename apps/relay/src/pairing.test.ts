@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   claimPair,
@@ -10,6 +10,8 @@ import {
 } from "./pairing";
 
 describe("relay pairing", () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(1_000); });
+  afterEach(() => vi.useRealTimers());
   it("allows one guest to claim a live pair", async () => {
     const hostTokenHash = await hashToken("host-token");
     const guestTokenHash = await hashToken("guest-token");
@@ -93,5 +95,54 @@ describe("relay pairing", () => {
     expect(claimed.ok).toBe(true);
     if (!claimed.ok) return;
     await expect(tokenValid(claimed.state, "guest", token)).resolves.toBe(false);
+  });
+});
+
+
+describe("paired device retention", () => {
+  const retention = 30 * 24 * 60 * 60 * 1000;
+  const pairedAt = Date.UTC(2026, 11, 1);
+  afterEach(() => vi.useRealTimers());
+
+  async function paired(deviceExpiresAt?: number) {
+    return {
+      ...createPairState({ hostPublicKey: "host-key", hostTokenHash: await hashToken("host-token"), now: pairedAt - 1_000 }),
+      phase: "paired" as const,
+      pairedAt,
+      guestPublicKey: "guest-key",
+      guestTokenHash: await hashToken("guest-token"),
+      ...(deviceExpiresAt === undefined ? {} : { deviceExpiresAt }),
+    };
+  }
+
+  it.each(["explicit", "legacy"])("reopens %s paired devices after invitation expiry, but not at retention expiry", async (kind) => {
+    vi.useFakeTimers();
+    const state = await paired(kind === "explicit" ? pairedAt + retention : undefined);
+    vi.setSystemTime(pairedAt + 11 * 60 * 1000);
+    expect(pairingExpired(state)).toBe(false);
+    await expect(tokenValid(state, "host", "host-token")).resolves.toBe(true);
+    await expect(tokenValid(state, "guest", "guest-token")).resolves.toBe(true);
+    vi.setSystemTime(pairedAt + retention);
+    expect(pairingExpired(state)).toBe(true);
+    await expect(tokenValid(state, "host", "host-token")).resolves.toBe(false);
+    await expect(tokenValid(state, "guest", "guest-token")).resolves.toBe(false);
+  });
+
+  it("uses explicit device expiry rather than extending it to the legacy fallback", async () => {
+    const state = await paired(pairedAt + 60_000);
+    expect(pairingExpired(state, pairedAt + 60_000)).toBe(true);
+  });
+
+  it("assigns a bounded default retention on the first claim", async () => {
+    const pending = createPairState({ hostPublicKey: "host-key", hostTokenHash: "host-hash", now: pairedAt });
+    const result = claimPair(pending, { guestPublicKey: "guest-key", guestTokenHash: "guest-hash", deviceName: "phone", now: pairedAt + 1_000 });
+    expect(result).toMatchObject({ ok: true, state: { deviceExpiresAt: pairedAt + 1_000 + retention } });
+  });
+
+  it("rejects a repeated claim after invitation expiry without mutating the paired credentials", async () => {
+    const state = await paired();
+    const original = structuredClone(state);
+    expect(claimPair(state, { guestPublicKey: "other-key", guestTokenHash: "other-hash", deviceName: "other", now: pairedAt + 11 * 60 * 1000 })).toMatchObject({ ok: false, status: 409 });
+    expect(state).toEqual(original);
   });
 });

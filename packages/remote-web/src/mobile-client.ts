@@ -1766,6 +1766,7 @@ async function establishMobileConnection(generation){
             try{control=JSON.parse(event.data)}catch{}
             if(control?.relay==='asterdesk-relay.v1'){
               if(control.type==='peer.online'||control.type==='peer.joined')resolveRelayPeer();
+              if(control.type==='peer.offline'||control.type==='peer.left')fail(socket,new Error('桌面暂时离线'));
               if(control.type==='pair.revoked'||control.type==='pair.expired')fail(socket,connectionAuthError(),true);
               return;
             }

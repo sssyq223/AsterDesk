@@ -88,12 +88,13 @@
   font-weight: var(--font-weight-normal);
 }
 
+/* Keep each step on a whole pixel so strip offsets cannot accumulate rounding. */
 .odo-slot {
+  line-height: round(nearest, 1.3em, 1px);
   display: inline-block;
   vertical-align: top;
   overflow: hidden;
-  height: 1.3em;
-  line-height: var(--leading-compact);
+  height: 1lh;
   width: 1ch;
   text-align: center;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18%, #000 82%, transparent 100%);
@@ -102,7 +103,6 @@
 
 .odo-strip {
   display: block;
-  will-change: transform;
   transition: transform 280ms steps(1, end);
 }
 
@@ -110,21 +110,9 @@
 
 .odo-strip > span {
   display: block;
-  height: 1.3em;
-  line-height: var(--leading-compact);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .write-progress-count.is-bright {
-    animation: write-progress-brighten 520ms ease-out forwards;
-  }
+  height: 1lh;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .odo-strip { transition: none; }
-}
-
-@keyframes write-progress-brighten {
-  0% { color: var(--ds-text-primary); }
-  100% { color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink)); }
 }

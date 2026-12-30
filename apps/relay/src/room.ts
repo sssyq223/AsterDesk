@@ -6,6 +6,7 @@ import {
   createPairState,
   hashToken,
   MAX_FRAME_BYTES,
+  pairingDeadline,
   pairingExpired,
   RELAY_PROTOCOL,
   tokenValid,
@@ -121,7 +122,8 @@ export class PairRoom extends DurableObject<RelayEnv> {
     const token = bearerToken(request);
     const hostHash = token ? await hashToken(token) : "";
     if (!token || !constantTimeTextEqual(state.hostTokenHash, hostHash)) return json({ error: "unauthorized" }, 401);
-    if (pairingExpired(state)) return json({ state: "expired", expiresAt: state.expiresAt }, 410);
+    const deviceExpiry = state.phase === "paired" ? { deviceExpiresAt: pairingDeadline(state) } : {};
+    if (pairingExpired(state)) return json({ state: "expired", expiresAt: state.expiresAt, ...deviceExpiry }, 410);
     return json({
       state: state.phase,
       expiresAt: state.expiresAt,
@@ -129,7 +131,7 @@ export class PairRoom extends DurableObject<RelayEnv> {
       ...(state.deviceName ? { deviceName: state.deviceName } : {}),
       ...(state.clientDeviceId ? { clientDeviceId: state.clientDeviceId } : {}),
       ...(state.previousPairId ? { previousPairId: state.previousPairId } : {}),
-      ...(state.deviceExpiresAt ? { deviceExpiresAt: state.deviceExpiresAt } : {}),
+      ...deviceExpiry,
       ...(state.pairedAt ? { pairedAt: state.pairedAt } : {}),
     });
   }
@@ -156,12 +158,10 @@ export class PairRoom extends DurableObject<RelayEnv> {
     });
     if (!result.ok) return json({ error: result.error }, result.status);
     await this.ctx.storage.put("state", result.state);
-    if (result.state.deviceExpiresAt) await this.ctx.storage.setAlarm(result.state.deviceExpiresAt);
-    else await this.ctx.storage.deleteAlarm();
+    const deadline = pairingDeadline(result.state);
+    await this.ctx.storage.setAlarm(deadline);
     const cookieName = `asterdesk_relay_${pairId}`;
-    const maxAge = result.state.deviceExpiresAt
-      ? Math.max(1, Math.floor((result.state.deviceExpiresAt - Date.now()) / 1000))
-      : 31536000;
+    const maxAge = Math.max(1, Math.floor((deadline - Date.now()) / 1000));
     const cookie = `${cookieName}=${encodeURIComponent(guestToken)}; Path=/v1/pair/${encodeURIComponent(pairId)}; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
     return json({ pairId, state: "paired" }, 200, { "set-cookie": cookie });
   }
@@ -253,10 +253,10 @@ export class PairRoom extends DurableObject<RelayEnv> {
     }
     const state = await this.ctx.storage.get<PairState>("state");
     if (!state) return;
-    const expired = state.phase === "pending"
-      ? state.expiresAt <= Date.now()
-      : state.deviceExpiresAt !== undefined && state.deviceExpiresAt <= Date.now();
-    if (!expired) return;
+    if (!pairingExpired(state)) {
+      await this.ctx.storage.setAlarm(pairingDeadline(state));
+      return;
+    }
     this.broadcastAll({ relay: RELAY_PROTOCOL, type: state.phase === "pending" ? "pair.expired" : "pair.revoked" });
     for (const socket of this.ctx.getWebSockets()) socket.close(1008, "pairing expired");
     await this.ctx.storage.deleteAll();

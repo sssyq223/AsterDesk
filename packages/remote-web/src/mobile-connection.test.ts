@@ -10,6 +10,36 @@ describe("mobile transport connection recovery", () => {
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-01-01")); vi.spyOn(Math, "random").mockReturnValue(0.5); });
   afterEach(() => { for (const h of fixtures.splice(0)) h.dispose(); vi.clearAllTimers(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
+  it("retries a saved relay pairing until the desktop becomes available", async () => {
+    const h = make({ mode: "relay", autoOpen: false });
+    const attempt = h.connect().catch(error => error);
+    await vi.advanceTimersByTimeAsync(0);
+    const socket = h.sockets[0];
+    socket.readyState = 1;
+    void socket.onopen?.();
+    socket.onmessage?.({ data: JSON.stringify({ relay: "asterdesk-relay.v1", type: "peer.offline" }) });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.state()).toMatchObject({ state: "unreachable", blocked: false, connectionReady: false });
+    expect(await attempt).toBeInstanceOf(Error);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(h.sockets).toHaveLength(2);
+    h.sockets[1].open();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.state()).toMatchObject({ connectionReady: true, blocked: false });
+  });
+
+  it("starts a fresh relay handshake after the desktop peer leaves", async () => {
+    const h = make({ mode: "relay" });
+    await h.connect();
+    expect(h.state().connectionReady).toBe(true);
+    h.sockets[0].onmessage?.({ data: JSON.stringify({ relay: "asterdesk-relay.v1", type: "peer.left" }) });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.state().connectionReady).toBe(false);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(h.sockets).toHaveLength(2);
+    expect(h.state()).toMatchObject({ connectionReady: true, blocked: false });
+  });
+
   it("renders transient disconnection without telling the user to pair again", () => {
     const script = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1" }).match(/<script>([\s\S]*)<\/script>/)![1];
     const source = script.slice(script.indexOf("function renderDisconnectedHome(){"), script.indexOf("function renderProjectSelect(){"));

@@ -41,7 +41,11 @@ describe("mobile subagent presentation", () => {
     expect(render([failed] as typeof task[], false)).toContain("执行遇到问题");
     const stop = { ...task, id: "stop", toolName: "TaskStop", toolResult: { details: { stopped: [{ delegationId: "d1", status: "running" }] } } };
     expect(render([task, stop] as typeof task[])).toContain("已停止");
-    expect(render([task], false)).toContain("已中断");
+    const aborted = { ...task, toolResult: { details: { ...task.toolResult.details, status: "aborted", completedAt: 3000 } } };
+    expect(render([aborted] as typeof task[], false)).toContain("已中断");
+    const background = render([task], false);
+    expect(background).toContain("运行中");
+    expect(background).not.toContain("已中断");
   });
   it("keeps delegate rows out of the parent parts and separates workspace tools", () => {
     const child = { id: "child", role: "assistant", text: "child-only answer", parentToolCallId: "call" };

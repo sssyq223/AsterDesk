@@ -1267,6 +1267,45 @@ v35 backup, preview stamps, quota isolation, soft delete and cascading purge.
 6. Revoke the pair and assert both sockets close and subsequent upgrades fail.
 7. Assert the Relay rejects a frame over 1 MiB and that attachments remain
    unavailable in the MVP capability response.
+8. Leave an invitation unclaimed for ten minutes and assert claim fails. With a
+   separately claimed device, advance beyond the invitation deadline and assert
+   authenticated status and socket upgrades still succeed until the device
+   deadline. Verify an old invitation alarm reschedules to the device deadline.
+9. Close and reopen the paired phone repeatedly using its existing cookie and
+   local E2EE key; no new code or claim is required. Keep the host route idle
+   longer than the RACP initialization timeout before reopening. Each reopening
+   starts a fresh handshake, preserves viewer authorization, and does not replay
+   earlier requests. Guest departure releases only its logical connection.
+10. Open a saved pairing while the desktop is offline, then reconnect the host.
+    The phone retains its identity and retries. Restart the desktop and repeat;
+    late events from the replaced socket must not mark the new connection offline.
+11. At the device deadline, assert host and guest upgrades fail and the alarm
+    deletes the record and closes its sockets. A repeated claim must fail even
+    while device authorization is valid; reconnects must not extend its deadline.
+12. Verify LAN and Relay render the shared mobile client and current build
+    version. Assert public HTML has `Cache-Control: no-store`. Rebuild the shared
+    mobile client before deploying the Worker; a desktop update alone does not
+    publish the public client.
+13. Change a shared mobile-client input in a pull request and assert the Relay
+    workflow validates it without production credentials. After merge to `main`,
+    assert publication consumes the same commit-scoped validated artifact and
+    the public HTML matches the packaged Worker fingerprint and expected version
+    with no-store caching, even without a version bump. Missing
+    deployment configuration must fail visibly. Manual runs on non-main branches
+    must not deploy; a stale main rerun must fail before publishing. Production
+    deployments must not cancel another deployment mid-flight.
+
+Targeted automated coverage: `apps/relay/src/{pairing,room,index}.test.ts`,
+`packages/remote-web/src/mobile-connection.test.ts`, and
+`apps/desktop/test/relay-remote-service.test.mjs`. Browser recovery coverage uses
+`scripts/e2e-mobile-connection-recovery.mjs` with isolated fixtures, not the
+user's running desktop or a paid provider.
+Release automation coverage: `apps/relay/scripts/relay-workflow.test.mjs`
+parses the workflow and guards triggers, permissions, ordering, artifact identity,
+and stale-candidate rejection. `apps/relay/scripts/check-public-client.test.mjs`
+covers public-page success, stale versions/content, cache policy, network/HTTP
+failures, URL validation, and bounded retries. Run both through the Relay test command;
+actual publication additionally requires GitHub environment configuration.
 
 ## 1. Goals
 
@@ -1685,7 +1724,8 @@ isolated Electron test covers this path.
   paint loop. These checks require no provider request or user session.
 - Stream a large Write, Edit or PatchEdit in a fixture session. Verify that the
   generated count stays right-aligned in the collapsed header in the summary
-  font even with a long path. Only the number rolls (at most five updates per
+  font even with a long path. Check that all digits align after a carry and
+  that neither the label nor the count flashes or sweeps. Only the number rolls (at most five updates per
   second); reduced motion swaps counts immediately. Switch sessions and check
   isolation. For two calls on the same path, verify each frozen count follows
   its own call into execution without a duplicate row. Retry or stop mid-stream
