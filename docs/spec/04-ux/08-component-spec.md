@@ -1836,7 +1836,10 @@ in [F003](../../project/features/F003-sideask-message-branches.md).
 #### Creation and context
 
 - Open from an assistant response, optionally retaining the selected excerpt as
-  a reference card. Sending the first question creates the child once.
+  a reference card. Sending the first question creates the child once. Submit
+  the original question without explanation instructions or a selection prefix;
+  the excerpt is relation metadata, not an extra model instruction. Existing
+  persisted messages remain unchanged.
 - Only a fully completed source turn is eligible. While a later parent turn
   runs, earlier completed turns remain eligible; every message in the active
   turn is forbidden, including a persisted intermediate assistant response.
@@ -1865,8 +1868,15 @@ in [F003](../../project/features/F003-sideask-message-branches.md).
   is currently active in the main view.
 - Both sessions may execute concurrently. Child model/thinking changes do not
   alter the parent; a live change follows the existing next-normal-request rule.
-- Search and reopen saved SideAsk sessions inside the pane, keeping the parent
-  selected. Closing/collapsing the pane does not delete or stop the child.
+- Keep the conversation header compact: no repeated title, explanatory subtitle
+  or reserved empty history area below the work panel tabs. Render the source
+  excerpt as a single-line reference card with ellipsis and full-text hover.
+- Reuse the main composer model/thinking pickers in a compact footer, including
+  their keyboard interaction and narrow-pane behavior, rather than native selects.
+- Search and reopen saved SideAsk sessions in a modal dialog, keeping the parent
+  selected. Escape, backdrop and the close action dismiss it; focus returns to
+  the search trigger. Picking a result closes the dialog. History never expands
+  inline above the transcript. Closing/collapsing the pane does not stop the child.
 - Session switches and delayed loading/configuration/fork results must not move
   focus, replace a newer child or write into another session's draft.
 - A shared project directory is not file isolation: concurrent agents retain

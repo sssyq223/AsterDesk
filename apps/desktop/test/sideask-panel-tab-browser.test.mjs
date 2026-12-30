@@ -13,7 +13,7 @@ const { build } = require(require.resolve("esbuild", { paths: [require.resolve("
 const root = fileURLToPath(new URL("..", import.meta.url));
 const modulePath = (path) => JSON.stringify(path.replaceAll("\\", "/"));
 
-test("SideAsk source disclosure, hidden draft and narrow composer stay usable", {
+test("SideAsk source quote, hidden draft and narrow composer stay usable", {
   timeout: 120000,
 }, async (t) => {
   const dir = mkdtempSync(join(process.env.PI_SCRATCH_DIR || tmpdir(), "sideask-panel-tab-"));
@@ -33,6 +33,7 @@ import { WorkPanel } from ${modulePath(join(root, "src/components/workpanel/Work
 import { switchWorkPanelSession } from ${modulePath(join(root, "src/stores/slices/work-panel-slice.ts"))};
 import ${modulePath(join(root, "src/styles/chat-shell.css"))};
 import ${modulePath(join(root, "src/styles/work-panel.css"))};
+import ${modulePath(join(root, "src/styles/composer-menus.css"))};
 await i18n.use(initReactI18next).init({ lng: 'en', resources: { en: { translation: en } }, interpolation: { escapeValue: false } });
 const calls = [];
 const source = { id: 'parent', title: 'Parent', mode: 'agent', projectId: 'project', providerId: 'provider', modelId: 'A', thinkingLevel: 'off', permissionMode: 'ask', createdAt: '2026-01-01', updatedAt: '2026-01-01', messages: [
@@ -149,31 +150,12 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
       await page.locator(".sideask-panel-toggle,.sideask-resize,.sideask-panel-close").count(),
       0,
     );
-    assert.equal(
-      await page.evaluate(() => document.querySelector("details.sideask-panel-source").open),
-      false,
-    );
-    await page.waitForFunction(() => document.activeElement === document.querySelector(".sideask-panel-input"));
-    await page.evaluate(() => document.querySelector(".sideask-panel-source summary").focus());
-    assert.equal(await page.evaluate(() => document.activeElement.tagName), "SUMMARY");
-    await page.send("Input.dispatchKeyEvent", {
-      type: "keyDown",
-      text: "\r",
-      key: "Enter",
-      code: "Enter",
-      windowsVirtualKeyCode: 13,
-    });
-    await page.send("Input.dispatchKeyEvent", {
-      type: "keyUp",
-      key: "Enter",
-      code: "Enter",
-      windowsVirtualKeyCode: 13,
-    });
-    await page.waitForFunction(() => document.querySelector("details.sideask-panel-source").open);
-    assert.match(
-      await page.locator(".sideask-panel-source blockquote").textContent(),
-      /long-source/,
-    );
+    assert.equal(await page.locator('.sideask-panel-source details, details.sideask-panel-source, .sideask-panel-source summary').count(), 0);
+    assert.equal(await page.evaluate(() => {
+      const quote = document.querySelector('.sideask-panel-source');
+      return quote.title.includes('long-source') && quote.textContent.trim() === quote.title && quote.getAttribute('aria-label').includes(quote.title) && getComputedStyle(quote).whiteSpace === 'nowrap' && getComputedStyle(quote).textOverflow === 'ellipsis' && quote.scrollWidth > quote.clientWidth;
+    }), true);
+    await page.waitForFunction(() => document.activeElement === document.querySelector('.sideask-panel-input'));
     await page.locator(".sideask-panel-input").fill("keep this draft");
     await page.evaluate(() => {
       window.fixture.inputNode = document.querySelector(".sideask-panel-input");
@@ -204,7 +186,7 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
     assert.ok(await page.evaluate(() => document.querySelector(".sideask-panel").getBoundingClientRect().width <= 320));
     const layout = await page.evaluate(() => {
       const panel = document.querySelector(".sideask-panel"),
-        button = panel.querySelector(".sideask-panel-actions button");
+        button = panel.querySelector(".sideask-panel-actions > button");
       const p = panel.getBoundingClientRect(),
         b = button.getBoundingClientRect();
       return {
@@ -232,7 +214,7 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
       ),
       1,
     );
-    await page.locator(".sideask-panel-actions button").click();
+    await page.locator(".sideask-panel-actions > button").click();
     await page.waitForFunction(() =>
       window.fixture.calls.some((c) => c.channel === window.fixture.IPC.invoke.agentAbort),
     );

@@ -851,26 +851,9 @@
 .sideask-panel-header {
   display: flex;
   flex: 0 0 auto;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--ds-border-subtle);
-}
-
-.sideask-panel-heading {
-  flex: 1;
-  min-width: 0;
-}
-.sideask-panel-title {
-  font-size: var(--text-sm);
-  font-weight: var(--font-weight-semibold);
-}
-.sideask-panel-subtitle {
-  margin-top: 4px;
-  color: var(--ds-text-muted);
-  font-size: var(--text-xs);
-  line-height: var(--leading-normal);
-  overflow-wrap: anywhere;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 0;
 }
 
 .sideask-panel-history-toggle {
@@ -893,20 +876,38 @@
   color: var(--ds-text-primary);
 }
 
+.sideask-history-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  padding: 12px;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-lg);
+  background: var(--ds-bg-primary);
+  color: var(--ds-text-primary);
+  box-shadow: var(--ds-shadow-dialog);
+}
+.overlay.central-dialog-overlay > .sideask-history-dialog { width: min(560px, 100%); }
+.sideask-history-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.sideask-history-dialog-head h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
 .sideask-panel-history {
   display: flex;
   flex-direction: column;
-  flex: 0 1 auto;
   gap: 6px;
   min-height: 0;
-  max-height: 34%;
   overflow-y: auto;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--ds-border-subtle);
-}
-.sideask-panel-history.is-empty-target {
-  flex: 1;
-  max-height: none;
+  overscroll-behavior: contain;
 }
 .sideask-panel-search {
   display: flex;
@@ -993,30 +994,19 @@
   min-height: 0;
 }
 .sideask-panel-source {
-  flex-shrink: 0;
-  max-height: 35%;
-  overflow: auto;
-  margin-bottom: 14px;
-  padding: 8px 10px;
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  padding: 7px 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   border: 1px solid var(--ds-border-subtle);
   border-radius: var(--radius-md);
+  background: var(--ds-bg-hover);
   color: var(--ds-text-secondary);
-}
-.sideask-panel-source summary {
-  cursor: pointer;
   font-size: var(--text-xs);
   line-height: var(--leading-relaxed);
-}
-.sideask-panel-source blockquote {
-  max-height: 160px;
-  margin: 10px 0 0;
-  padding-left: 10px;
-  overflow: auto;
-  border-left: 2px solid var(--ds-border-default);
-  font-size: var(--text-sm);
-  line-height: var(--leading-relaxed);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 .sideask-panel-status {
   margin-bottom: 12px;
@@ -1087,14 +1077,6 @@
   align-items: center;
   gap: 8px;
 }
-.sideask-panel-actions > span {
-  flex: 1 1 120px;
-  min-width: 0;
-  color: var(--ds-text-muted);
-  font-size: var(--text-xs);
-  line-height: var(--leading-normal);
-  overflow-wrap: anywhere;
-}
 .sideask-panel-actions > button {
   flex-shrink: 0;
   margin-left: auto;
@@ -1108,35 +1090,22 @@
 }
 .sideask-model-controls {
   display: flex;
-  flex-shrink: 0;
+  flex: 1 1 0;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
 }
-.sideask-model-controls label {
-  display: flex;
-  flex: 1 1 120px;
-  min-width: 0;
-  flex-direction: column;
-  gap: 4px;
-  font-size: var(--text-xs);
+.sideask-model-controls .composer-model-thinking { max-width: 100%; }
+.sideask-model-controls .composer-model-thinking-chip { max-width: 100%; }
+.sideask-model-controls small {
+  flex-basis: 100%;
   color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
 }
-.sideask-model-controls select {
-  width: 100%;
-  min-width: 0;
-  padding: 4px;
-  border: 1px solid var(--ds-border-default);
-  border-radius: var(--radius-sm);
-  color: var(--ds-text-primary);
-  background: var(--ds-bg-primary);
-}
-.sideask-model-controls select:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-.sideask-panel :is(button, summary, textarea, select):focus-visible {
+.sideask-panel :is(button, textarea):focus-visible,
+.sideask-history-dialog button:focus-visible {
   outline: 2px solid var(--ds-accent);
   outline-offset: 2px;
 }

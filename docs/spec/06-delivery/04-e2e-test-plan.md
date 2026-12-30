@@ -10,6 +10,11 @@
   older saved side question. Switch work panel tabs and retain the unsent draft;
   close/reopen SideAsk without aborting the child. Keep the work panel toggle
   and remove the separate SideAsk toggle; never create a third pane.
+  With selected source text, submit the original question without any instruction
+  prefix. Check the compact header and single-line ellipsized reference card.
+  Open history in a dialog, search/reopen a result, dismiss with Escape, backdrop
+  and the close action, and verify focus restoration. Exercise the shared compact
+  model/thinking pickers in a narrow pane without changing the parent.
   Attempt every message in the current running turn.
   Switch parents during delayed load/fork/configuration completion and restart.
 - **Expected**: Full completed-turn prefix copied once with remapped ids and

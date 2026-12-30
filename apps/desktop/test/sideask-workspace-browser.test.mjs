@@ -33,10 +33,11 @@ import { WorkPanel } from ${modulePath(join(root, "src/components/workpanel/Work
 import { switchWorkPanelSession } from ${modulePath(join(root, "src/stores/slices/work-panel-slice.ts"))};
 import ${modulePath(join(root, "src/styles/chat-shell.css"))};
 import ${modulePath(join(root, "src/styles/work-panel.css"))};
+import ${modulePath(join(root, "src/styles/composer-menus.css"))};
 await i18n.use(initReactI18next).init({ lng: 'en', resources: { en: { translation: en } }, interpolation: { escapeValue: false } });
 const calls = [];
 const source = { id: 'parent', title: 'Parent', mode: 'agent', projectId: 'project', providerId: 'provider', modelId: 'A', thinkingLevel: 'off', permissionMode: 'ask', createdAt: '2026-01-01', updatedAt: '2026-01-01', messages: [
- { id: 'old-user', role: 'user', content: 'old task' }, { id: 'old', role: 'assistant', content: 'completed earlier answer', status: 'complete' },
+ { id: 'old-user', role: 'user', content: 'old task' }, { id: 'old', role: 'assistant', content: 'completed earlier answer ' + 'long source '.repeat(80), status: 'complete' },
  { id: 'new-user', role: 'user', content: 'new task' }, { id: 'current', role: 'assistant', content: 'persisted intermediate answer', status: 'complete' }
 ] };
 const other = { ...source, id: 'other', title: 'Other parent', messages: [] };
@@ -169,6 +170,36 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
       return { role: surface.getAttribute("role"), label: tab.textContent.trim(), controls: tab.getAttribute("aria-controls") };
     }), { role: "tabpanel", label: "Ask about the selected content", controls: "work-panel-surface-sideask" });
     assert.equal(await page.getByTestId("parent").textContent(), "Parent stays mounted");
+    assert.equal(await page.locator('.sideask-panel details').count(), 0);
+    assert.equal(await page.evaluate(() => document.querySelector('.sideask-panel-source').title), 'earlier answer');
+    await page.locator('.sideask-panel-history-toggle').click();
+    await page.waitForFunction(() => document.activeElement === document.querySelector('.sideask-history-dialog input'));
+    assert.equal(await page.evaluate(() => document.querySelector('[role="dialog"]').getAttribute('aria-modal')), 'true');
+    await page.evaluate(() => {
+      const close = document.querySelector('.sideask-history-dialog-head button');
+      close.focus();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+    });
+    assert.equal(await page.evaluate(() => document.activeElement === document.querySelector('.sideask-history-dialog input')), true);
+    await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })));
+    assert.equal(await page.evaluate(() => document.activeElement === document.querySelector('.sideask-history-dialog-head button')), true);
+    await page.locator('.sideask-history-dialog-head button').click();
+    await page.waitForFunction(() => !document.querySelector('[role="dialog"]'));
+    assert.equal(await page.evaluate(() => document.activeElement === document.querySelector('.sideask-panel-history-toggle')), true);
+    await page.locator('.sideask-panel-history-toggle').click();
+    await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    await page.waitForFunction(() => !document.querySelector('[role="dialog"]'));
+    await page.locator('.sideask-panel-history-toggle').click();
+    await page.evaluate(() => document.querySelector('.central-dialog-overlay').click());
+    await page.waitForFunction(() => !document.querySelector('[role="dialog"]'));
+    // Real target text must truncate visually while retaining its complete accessible copy.
+    await page.evaluate(() => window.fixture.store.getState().openSideAskPanel('old', { selectedText: 'long source '.repeat(80).trim() }));
+    await page.waitForFunction(() => document.querySelector('.sideask-panel-source').title.startsWith('long source'));
+    assert.deepEqual(await page.evaluate(() => {
+      const quote = document.querySelector('.sideask-panel-source');
+      return { text: quote.title, nowrap: getComputedStyle(quote).whiteSpace, ellipsis: getComputedStyle(quote).textOverflow, truncated: quote.scrollWidth > quote.clientWidth, accessible: quote.getAttribute('aria-label').includes(quote.title) };
+    }), { text: 'long source '.repeat(80).trim(), nowrap: 'nowrap', ellipsis: 'ellipsis', truncated: true, accessible: true });
+    await page.evaluate(() => window.fixture.open());
     await page.locator(".sideask-panel-input").fill("first question");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await page.waitForFunction(
@@ -178,6 +209,8 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
       await page.evaluate(() => window.fixture.store.getState().activeSessionId),
       "parent",
     );
+    await page.waitForFunction(() => window.fixture.calls.some(call => call.channel === window.fixture.IPC.invoke.agentPrompt));
+    assert.equal(await page.evaluate(() => window.fixture.calls.find(call => call.channel === window.fixture.IPC.invoke.agentPrompt).args[0].content), "first question");
     await page.evaluate(() => {
       window.fixture.event({
         type: "status",
@@ -209,7 +242,32 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
     await page.waitForFunction(() =>
       window.fixture.store.getState().retainedTranscripts.child.some((row) => row.id === "tool"),
     );
-    await page.getByLabel("SideAsk model", { exact: true }).selectOption({ label: "B" });
+    assert.equal(await page.locator(".sideask-model-controls select").count(), 0);
+    // The real picker keeps both footer actions reachable with a long model name.
+    // WorkPanel deliberately collapses at narrow app-window widths; constrain its tab instead.
+    await page.evaluate(() => {
+      const panel = document.querySelector('.sideask-panel');
+      panel.style.width = '320px';
+      panel.style.maxWidth = '320px';
+      panel.style.flex = '0 0 auto';
+    });
+    await page.evaluate(() => window.fixture.store.setState(state => ({ providerModels: { ...state.providerModels, provider: state.providerModels.provider.map(model => model.modelId === 'A' ? { ...model, displayName: 'A very long fixture model name '.repeat(12) } : model) } })));
+    await page.waitForFunction(() => Boolean(document.querySelector('.composer-model-thinking-chip')?.textContent.includes('very long')));
+    assert.equal(await page.evaluate(() => {
+      const panel = document.querySelector('.sideask-panel').getBoundingClientRect();
+      const input = document.querySelector('.sideask-panel-input').getBoundingClientRect();
+      const footer = document.querySelector('.sideask-panel-actions').getBoundingClientRect();
+      const controls = [...document.querySelectorAll('.sideask-panel-actions > button, .sideask-model-controls .composer-model-thinking-chip')];
+      return input.bottom <= footer.top && controls.length === 2 && controls.every(node => {
+        const rect = node.getBoundingClientRect();
+        return rect.width > 0 && rect.left >= panel.left && rect.right <= Math.min(panel.right, window.innerWidth) + 1;
+      });
+    }), true);
+    await page.locator(".sideask-model-controls .composer-model-thinking-chip").click();
+    await page.locator('.composer-menu-entry[role="menuitem"]').click();
+    await page.getByLabel("Search models").fill("B");
+    await page.waitForFunction(() => Boolean(document.querySelector('[role="menuitemradio"]')));
+    await page.locator('[role="menuitemradio"][title="B"]').click();
     await page.waitForFunction(() =>
       window.fixture.calls.some(
         (call) => call.channel === window.fixture.IPC.invoke.sessionConfigureModel,
@@ -230,10 +288,13 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
       ),
       "A",
     );
-    await page.waitForFunction(
-      () => !document.querySelector('select[aria-label="SideAsk thinking"]').disabled,
-    );
-    await page.getByLabel("SideAsk thinking", { exact: true }).selectOption({ label: "High" });
+
+    await page.waitForFunction(() => Boolean(document.querySelector('[role="slider"]')));
+    await page.evaluate(() => {
+      const slider = document.querySelector('[role="slider"]');
+      slider.focus();
+      slider.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    });
     await page.waitForFunction(
       () =>
         window.fixture.calls.filter(
@@ -248,6 +309,13 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
       ),
       ["child", "child"],
     );
+    assert.equal(await page.evaluate(() => window.fixture.store.getState().sessions.find(row => row.id === "child").thinkingLevel), "high");
+    assert.equal(await page.evaluate(() => window.fixture.store.getState().sessions.find(row => row.id === "parent").thinkingLevel), "off");
+    await page.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await page.waitForFunction(() => !document.querySelector('[role="menu"]'));
+    await page.evaluate(() => { document.querySelector('.sideask-panel').removeAttribute('style'); });
+    await page.waitForFunction(() => window.fixture.store.getState().sessions.find(row => row.id === "child").thinkingLevel === "high");
+    await page.waitForFunction(() => document.activeElement === document.querySelector(".composer-model-thinking-chip"));
     await page.evaluate(() => {
       window.fixture.event({
         type: "tool_permission_request",
@@ -426,7 +494,13 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
     await page.evaluate(() => window.fixture.reopen());
     await pane.waitFor();
     await page.getByRole("button", { name: "Side questions", exact: true }).click();
+    await page.waitForFunction(() => document.activeElement === document.querySelector('.sideask-history-dialog input'));
+    await page.locator('.sideask-history-dialog input').fill('no matching side question fixture');
+    await page.waitForFunction(() => !document.querySelector('.sideask-panel-entry'));
+    assert.equal(await page.locator('.sideask-history-dialog .sideask-panel-empty').count(), 1);
+    await page.locator('.sideask-history-dialog input').fill('first question');
     await page.locator(".sideask-panel-entry").click();
+    await page.waitForFunction(() => !document.querySelector('.sideask-history-dialog'));
     await page.locator(".sideask-model-controls").waitFor();
     await page.getByText("streamed first answer", { exact: false }).waitFor();
     assert.equal(await page.evaluate(() => window.fixture.store.getState().activeSessionId), "parent");

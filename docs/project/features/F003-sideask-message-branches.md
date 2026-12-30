@@ -60,6 +60,13 @@ switching tabs, and restores each parent session's own target. See [SideAsk work
 for completed-turn snapshots, concurrent parent/child execution, model/thinking
 selection, history reopening and non-destructive pane closure.
 
+New SideAsk messages are ordinary branch questions: selected text remains source
+metadata and no explanation instruction is prepended. The historical one-shot
+selection wrapper above no longer applies; existing messages are not rewritten.
+Use a compact conversation header, one-line source reference and the shared
+composer pickers. Open saved-question search in a modal dialog rather than an
+inline list above the transcript.
+
 ## Deferred
 
 - Provider cache reuse measurements for anchored branches.

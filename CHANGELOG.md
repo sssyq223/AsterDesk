@@ -11,6 +11,9 @@
   history stays beside the parent; hiding the pane does not stop its task.
   SideAsk snapshots a completed turn and can start while a later parent turn
   runs; the active turn is never a valid snapshot boundary.
+- SideAsk now sends the original branch question without a hidden explanation
+  prefix. Its compact conversation header, one-line source reference, shared
+  composer pickers and modal history search leave more room for the conversation.
 
 - Subagent results distinguish final reports, partial work and diagnostics.
   Failed runs preserve usable answer text, while empty successful runs report

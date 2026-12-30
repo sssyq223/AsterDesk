@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { resolveSideAskSelection } from "../lib/sideask";
 import { transcriptViewMessages } from "../lib/transcript-reading";
 import { useAppStore } from "../stores/app-store";
-import { IconChevronRight, IconSearch } from "./icons";
+import { IconChevronRight, IconClose, IconSearch } from "./icons";
+import { CentralDialog } from "./CentralDialog";
 import { SideAskConversation } from "./SideAskConversation";
 import { SideAskModelControls } from "./SideAskModelControls";
 
@@ -35,6 +36,10 @@ export function SideAskPanel() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const historyButtonRef = useRef<HTMLButtonElement>(null);
+  const historyDialogRef = useRef<HTMLDivElement>(null);
+  const historyInputRef = useRef<HTMLInputElement>(null);
+  const visible = useAppStore((state) => state.workPanelOpen && state.activeWorkPanelTabId === "sideask");
   const sending = useRef(false);
   const previousSession = useRef(activeSessionId);
   const previousTarget = useRef(target);
@@ -119,6 +124,44 @@ export function SideAskPanel() {
       current = false;
     };
   }, [load, target?.childId]);
+  useEffect(() => {
+    if (!visible) setHistory(false);
+  }, [visible]);
+  useEffect(() => {
+    if (!history) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    historyInputRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setHistory(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const elements = historyDialogRef.current?.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled])");
+      if (!elements?.length) return;
+      const first = elements[0];
+      const last = elements[elements.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      document.body.style.overflow = overflow;
+      const restore = historyButtonRef.current ?? previous;
+      if (restore?.isConnected && restore.getClientRects().length) restore.focus();
+    };
+  }, [history]);
+  const sourceText = selectedText || source?.content || target?.displayQuestion || target?.question || "";
   const submit = async () => {
     const text = question.trim();
     const captured = target;
@@ -135,9 +178,7 @@ export function SideAskPanel() {
     setSubmitting(true);
     setError("");
     try {
-      const prompt = selectedText
-        ? `${t("chat.sideAskDefaultPrompt", { selection: selectedText })}\n\n${t("chat.sideAskUserQuestion", { question: text })}`
-        : text;
+      const prompt = text;
       const accepted = captured.childId
         ? await send(text, undefined, captured.childId)
         : await create(captured.messageId, prompt, selectedText, text);
@@ -167,78 +208,76 @@ export function SideAskPanel() {
   return (
     <section className="sideask-panel no-drag" aria-label={t("chat.sideAsk")}>
       <div className="sideask-panel-header">
-        <div className="sideask-panel-heading">
-          <div className="sideask-panel-title">{t("chat.sideAsk")}</div>
-          <div className="sideask-panel-subtitle">{t("chat.sideAskPanelHint")}</div>
-        </div>
         {target ? (
-          <button
-            type="button"
-            className="sideask-panel-history-toggle"
-            aria-label={t("chat.sideAskHistory")}
-            aria-expanded={history}
-            onClick={() => setHistory((value) => !value)}
-          >
-            <IconSearch size={15} />
-            <span>{sideAskSessions.length}</span>
-          </button>
-        ) : null}
+          <blockquote className="sideask-panel-source" title={sourceText} aria-label={t("chat.sideAskReply") + ": " + sourceText}>
+            {sourceText}
+          </blockquote>
+        ) : <span className="sideask-panel-empty">{t("chat.sideAskNoResults")}</span>}
+        <button
+          ref={historyButtonRef}
+          type="button"
+          className="sideask-panel-history-toggle"
+          aria-label={t("chat.sideAskHistory")}
+          aria-haspopup="dialog"
+          aria-expanded={history}
+          onClick={() => setHistory(true)}
+        >
+          <IconSearch size={15} aria-hidden />
+        </button>
       </div>
-      {history || !target ? (
-        <div className={`sideask-panel-history${!target ? " is-empty-target" : ""}`}>
-          <label className="sideask-panel-search">
-            <IconSearch size={13} />
-            <input
-              type="search"
-              value={historyQuery}
-              onChange={(event) => setHistoryQuery(event.target.value)}
-              placeholder={t("chat.sideAskSearch")}
-              aria-label={t("chat.sideAskSearch")}
-            />
-          </label>
-          {filtered.map(({ session, parent }) => (
-            <button
-              type="button"
-              className="sideask-panel-entry"
-              key={session.id}
-              aria-current={target?.childId === session.id ? "true" : undefined}
-              onClick={() => {
-                if (parent?.messageId)
-                  openSideAskPanel(parent.messageId, {
-                    childId: session.id,
-                    question: parent.question,
-                    displayQuestion: parent.displayQuestion,
-                    selectedText: parent.selectedText,
-                  });
-              }}
-            >
-              <span className="sideask-panel-entry-copy">
-                <span>{parent?.displayQuestion || parent?.question}</span>
-                <small>{session.title}</small>
-              </span>
-              <IconChevronRight size={14} />
-            </button>
-          ))}
-          {!filtered.length ? (
-            <div className="sideask-panel-empty">{t("chat.sideAskNoResults")}</div>
-          ) : null}
-        </div>
+      {history ? (
+        <CentralDialog onClose={() => setHistory(false)}>
+          <div ref={historyDialogRef} className="dialog sideask-history-dialog" role="dialog" aria-modal="true" aria-label={t("chat.sideAskHistory")}>
+            <div className="sideask-history-dialog-head">
+              <h2>{t("chat.sideAskHistory")}</h2>
+              <button type="button" className="icon-btn" aria-label={t("common.close")} onClick={() => setHistory(false)}><IconClose size={16} aria-hidden /></button>
+            </div>
+            <div className="sideask-panel-history">
+              <label className="sideask-panel-search">
+                <IconSearch size={13} />
+                <input
+                  ref={historyInputRef}
+                  type="search"
+                  value={historyQuery}
+                  onChange={(event) => setHistoryQuery(event.target.value)}
+                  placeholder={t("chat.sideAskSearch")}
+                  aria-label={t("chat.sideAskSearch")}
+                />
+              </label>
+              {filtered.map(({ session, parent }) => (
+                <button
+                  type="button"
+                  className="sideask-panel-entry"
+                  key={session.id}
+                  aria-current={target?.childId === session.id ? "true" : undefined}
+                  onClick={() => {
+                    setHistory(false);
+                    if (parent?.messageId)
+                      openSideAskPanel(parent.messageId, {
+                        childId: session.id,
+                        question: parent.question,
+                        displayQuestion: parent.displayQuestion,
+                        selectedText: parent.selectedText,
+                      });
+                  }}
+                >
+                  <span className="sideask-panel-entry-copy">
+                    <span>{parent?.displayQuestion || parent?.question}</span>
+                    <small>{session.title}</small>
+                  </span>
+                  <IconChevronRight size={14} />
+                </button>
+              ))}
+              {!filtered.length ? (
+                <div className="sideask-panel-empty">{t("chat.sideAskNoResults")}</div>
+              ) : null}
+            </div>
+          </div>
+        </CentralDialog>
       ) : null}
       {target ? (
         <>
           <div className="sideask-panel-thread">
-            <details
-              className="sideask-panel-source"
-              key={`${target.sessionId}:${target.messageId}`}
-            >
-              <summary>{t("chat.sideAskReply")}</summary>
-              <blockquote>
-                {selectedText ||
-                  source?.content?.slice(0, 1000) ||
-                  target.displayQuestion ||
-                  target.question}
-              </blockquote>
-            </details>
             {target.childId ? (
               <>
                 {loading ? (
@@ -283,9 +322,6 @@ export function SideAskPanel() {
             </div>
           ) : null}
           <div className="sideask-panel-compose">
-            {target.childId ? (
-              <SideAskModelControls key={`model:${target.childId}`} sessionId={target.childId} />
-            ) : null}
             <textarea
               ref={inputRef}
               className="sideask-panel-input"
@@ -306,7 +342,9 @@ export function SideAskPanel() {
               }}
             />
             <div className="sideask-panel-actions">
-              <span>{t("chat.sideAskHint")}</span>
+              {target.childId ? (
+                <SideAskModelControls key={`model:${target.childId}`} sessionId={target.childId} />
+              ) : null}
               {running && target.childId ? (
                 <button
                   type="button"
