@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Worktree Display is now a bundled plugin enabled by default. Disable it
+  in Plugins to hide the composer chip without hiding live file changes.
+
 - Agent subagents can batch authorized native reads in `exec`. Each
   read keeps the subagent's permissions and path checks.
 

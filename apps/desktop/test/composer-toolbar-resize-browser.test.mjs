@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
@@ -11,6 +11,7 @@ import tailwindcss from "@tailwindcss/vite";
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL("../", import.meta.url));
+const worktreeManifest = JSON.parse(readFileSync(join(root, "resources/plugins/pi.worktree-display/manifest.json"), "utf8"));
 const browser = process.env.ASTERDESK_TEST_BROWSER ?? "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const modulePath = value => JSON.stringify(value.replaceAll("\\", "/"));
 const widths = [560, 640, 641, 760, 761, 980, 760, 640, 560, 450, 410, 402, 401, 400, 399, 320, 450, 560, 640, 760, 980];
@@ -45,6 +46,7 @@ export const api = new Proxy({
 import React, { act, useState } from ${modulePath(require.resolve("react"))};
 import { createRoot } from ${modulePath(require.resolve("react-dom/client"))};
 import ${modulePath(join(root, "src/styles/globals.css"))};
+import { ComposerChangesSummary } from ${modulePath(join(root, "src/features/chat/composer/ComposerChangesSummary.tsx"))};
 import { ComposerToolbar } from ${modulePath(join(root, "src/features/chat/composer/ComposerToolbar.tsx"))};
 import { zhCN } from ${modulePath(join(root, "../../packages/i18n/src/locales/zh-CN/index.ts"))};
 const widths = ${JSON.stringify(widths)};
@@ -73,10 +75,13 @@ globalThis.workspaceEvidence = {
       present: true, files: 1, additions: 12, deletions: 3 },
   ],
 };
+const manifest = ${JSON.stringify(worktreeManifest)};
+const plugin = { id: manifest.id, enabled: manifest.enabledByDefault, bundled: true, source: 'builtin', permissions: [] };
 globalThis.fixtureState = {
+  plugins: [plugin], workspace: { path: workspacePath },
   activeSessionId: 'toolbar-resize', selectingSessionId: null, providers: [], sessions: [],
   sessionHistory: { 'toolbar-resize': { messageStart: 0, hasMoreBefore: false } },
-  sessionCompactions: {}, settings: { contextUsageDisplay: 'used' },
+  agentStatuses: {}, runningSessions: {}, sessionCompactions: {}, settings: { contextUsageDisplay: 'used' },
 };
 const messages = [otherPath, worktreePath].map((path, index) => ({
   id: 'write-' + index, role: 'tool', toolName: 'Write', toolStatus: 'success',
@@ -273,6 +278,27 @@ async function remount(variant, width, layout, labelProfile = longLabelProfile) 
     input.touched.length !== 2 || !input.touched.some(file => file.path === worktreePath + '/src/changed.ts' && file.additions === 38))) {
     fatal('Expected realistic successful-write requests at the isolated external API boundary');
   }
+  Object.assign(fixtureState, { messages, isRunning: true });
+  async function toggle(plugins) {
+    fixtureState.plugins = plugins;
+    await act(async () => app.render(<><ComposerChangesSummary compact />
+      <Fixture variant="stop" width={980} layout="docked" /></>));
+    const heading = query('.composer-changes-heading').textContent;
+    if (!heading.includes('2 个文件已更改') || !heading.includes('+50') || !heading.includes('−10') ||
+        document.querySelectorAll('.composer-changes-files li').length !== 2) fatal('Changed file summary lost: ' + heading);
+  }
+  await toggle([plugin]);
+  await act(async () => query('.composer-worktree-chip').click());
+  const beforeDisable = evidenceRequests.length;
+  for (const inactive of [[{ ...plugin, enabled: false }], [], [{ ...plugin, source: 'local' }],
+    [{ ...plugin, scope: { mode: 'projects', projects: ['D:/elsewhere'] } }]]) {
+    await toggle(inactive);
+    if (document.querySelector('.composer-worktree') || evidenceRequests.length !== beforeDisable)
+      fatal('Inactive plugin retained the chip or queried Git');
+  }
+  await toggle([plugin]);
+  if (query('.composer-worktree-chip').getAttribute('aria-expanded') !== 'false' ||
+      evidenceRequests.length <= beforeDisable) fatal('Re-enabling did not refresh the chip');
   await act(async () => app.unmount());
   document.getElementById('results').textContent = JSON.stringify({ snapshots, modelIdChecks, requests: evidenceRequests.length });
 })().catch(error => {

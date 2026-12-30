@@ -3259,6 +3259,12 @@ reasoning-level control.
 
 #### 11.3.1 Session worktree chip
 
+The bundled Worktree Display plugin (`pi.worktree-display`) is enabled by
+default. Only the active builtin in the current project mounts the host chip.
+Disabling it closes the popover and stops new chip queries. Re-enabling it
+refreshes the evidence. The live turn file count, line totals and file list
+remain independent. No session or filesystem data is sent to plugin code.
+
 The toolbar chip beside permission mode describes successful file operations in
 loaded session history, including workspace-relative project writes and absolute
 external writes. Workspace-relative paths use that session's launch directory;

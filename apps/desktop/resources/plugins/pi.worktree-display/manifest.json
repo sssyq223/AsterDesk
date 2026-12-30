@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "pi.worktree-display",
+  "name": "Worktree Display",
+  "version": "1.0.0",
+  "description": "Show the most recently edited worktree and other touched checkouts in the composer.",
+  "i18n": {
+    "en": {
+      "name": "Worktree Display",
+      "description": "Show the most recently edited worktree and other touched checkouts in the composer."
+    },
+    "zh-CN": {
+      "name": "工作树显示",
+      "description": "在输入框中显示会话最近编辑的工作树，展开可查看其他已修改的工作树。"
+    }
+  },
+  "author": "AsterDesk",
+  "main": "main.js",
+  "enabledByDefault": true,
+  "permissions": [],
+  "engines": {
+    "piDesktop": ">=0.17.1"
+  }
+}

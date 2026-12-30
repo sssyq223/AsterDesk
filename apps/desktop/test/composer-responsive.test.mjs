@@ -25,6 +25,7 @@ function loadTs(url) {
   } }).outputText;
   new Function("require", "exports", code)((specifier) => {
     if (specifier.endsWith("/stores/app-store")) return { useAppStore: (select) => select({
+      plugins: [{ id: "pi.worktree-display", enabled: true, bundled: true, source: "builtin" }],
       settings: {}, providers: [], sessions: [], activeSessionId: null, draftConfiguration: undefined,
     }) };
     if (specifier === "./ComposerWorktreeChip") {

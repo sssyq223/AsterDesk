@@ -1,13 +1,14 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { TFunction } from "i18next";
 import {
+  isActiveInProject,
   keybindingDisplayParts,
   type Mode,
   type PermissionMode,
   type ShortcutPlatform,
   type SessionThinkingLevel,
 } from "@asterdesk/shared";
-import type { AppState } from "../../../stores/app-store";
+import { useAppStore, type AppState } from "../../../stores/app-store";
 import { AnchoredMenu } from "../../../components/settings/AnchoredMenu";
 import { ContextUsageInspector } from "../../../components/ContextUsageInspector";
 import { TooltipButton } from "../../../components/ui";
@@ -115,6 +116,9 @@ export function ComposerToolbar({
   transformSource,
   assistantSimple = false,
 }: ComposerToolbarProps) {
+  const showWorktree = useAppStore(state => state.plugins?.some(plugin =>
+    plugin.id === "pi.worktree-display" && plugin.bundled === true &&
+    plugin.source === "builtin" && isActiveInProject(plugin, workspacePath)));
   const platform = (window.piDesktop?.platform ?? "darwin") as ShortcutPlatform;
   const steeringShortcut = keybindingDisplayParts("Alt+Enter", platform).join("+");
   return (
@@ -235,7 +239,7 @@ export function ComposerToolbar({
         {/* After the permission chip, not before it: the rail reads as
             provenance (+), then the two session-scoped switches — how far the
             agent may go, and where the work is happening. */}
-        {!assistantSimple ? (
+        {!assistantSimple && showWorktree ? (
           <ComposerWorktreeChip messages={sessionMessages} workspacePath={workspacePath} />
         ) : null}
       </div>

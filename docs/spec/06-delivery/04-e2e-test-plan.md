@@ -4061,6 +4061,12 @@ on the required platform, retain its status and identify validation still needed
 
 #### E2E-088c: Session worktree chip follows writes, removal and session switches
 
+- **Plugin lifecycle**: With Worktree Display enabled by default, open the
+  chip during a turn with two file edits. Disable it in Plugins. Verify the
+  chip and popover disappear, while the file count, line totals and both
+  file rows remain. Re-enable it and verify fresh evidence and a closed
+  popover. Excluding this project must also suppress the chip.
+
 - **Preconditions**: Isolated temporary Git repository with a main checkout and
   two linked worktrees, plus an empty non-Git scratch directory. No live profile,
   provider or network connection is required.
