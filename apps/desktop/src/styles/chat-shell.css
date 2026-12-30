@@ -1054,13 +1054,27 @@
   min-width: 0;
   width: 100%;
   max-width: 100%;
+  height: 28px;
+  min-height: 28px;
+  max-height: 12lh;
+  padding-top: 0;
+  padding-bottom: 0;
 }
-.sideask-panel-compose .composer-toolbar,
-.sideask-panel-compose .sideask-panel-actions {
-  flex-wrap: wrap;
+.sideask-panel-compose .composer-placeholder {
+  top: 0;
 }
-.sideask-panel-compose .sideask-panel-actions {
-  flex: 1 1 auto;
+.sideask-panel-compose .composer-toolbar {
+  flex-wrap: nowrap;
+}
+.sideask-panel-compose .composer-mode-switch {
+  display: flex;
+  align-items: center;
+}
+.sideask-panel-compose .composer-left {
+  gap: 6px;
+}
+.sideask-panel-compose .sideask-model-controls {
+  flex-wrap: nowrap;
 }
 .sideask-panel-conversation {
   min-width: 0;

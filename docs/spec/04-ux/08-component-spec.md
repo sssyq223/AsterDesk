@@ -1873,6 +1873,10 @@ in [F003](../../project/features/F003-sideask-message-branches.md).
 - Share the main composer shell, focus shadow, editor typography, placeholder,
   growing input and toolbar spacing. Use the same round Send and Stop icons and
   model/thinking pickers, with accessible labels and narrow-pane behavior.
+  Keep attachment and Agent/Plan/Goal actions on the left, and child context,
+  model and Send/Stop on the right in one row. Send/Stop uses the shared 28px
+  control. Empty placeholder text stays on one ellipsized line; entered text
+  grows with content and pane width, scrolls at the limit and shrinks on clear.
   Keep draft, focus, submission and cancellation scoped to the branch.
 - Bind Agent/Plan/Goal mode, context inspection and imported file/image
   attachments to the explicit child too. Do not read or mutate the primary
@@ -1885,7 +1889,8 @@ in [F003](../../project/features/F003-sideask-message-branches.md).
   actions immediately, including after reopening, without aborting the child.
 - Include horizontal margins in the SideAsk composer width. Resizing the actual
   work panel from 600px to 320px keeps the input and send/stop controls inside
-  clipping ancestors; toolbar controls wrap instead of overflowing.
+  clipping ancestors; toolbar controls stay on one row and the model label
+  truncates before displacing the actions.
 - Search and reopen saved SideAsk sessions in a modal dialog, keeping the parent
   selected. Escape, backdrop and the close action dismiss it; focus returns to
   the search trigger. Picking a result closes the dialog. History never expands

@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../lib/api";
 import { useReferencedImageDataUrl } from "../lib/use-referenced-image-data-url";
 import { useAppStore } from "../stores/app-store";
-import { MODE_CYCLE, MODE_LABEL_KEYS, type ComposerFileReference } from "../features/chat/composer/model";
+import { COMPOSER_MIN_HEIGHT_PX, MODE_CYCLE, MODE_LABEL_KEYS, type ComposerFileReference } from "../features/chat/composer/model";
 import { ModeIcon } from "../features/chat/composer/ComposerModeIcon";
 import { IconArrowUp, IconClose, IconFileText, IconPlus, IconStop } from "./icons";
 import { SideAskModelControls } from "./SideAskModelControls";
@@ -81,6 +81,24 @@ function ChildComposer({ parentSessionId, messageId, childSessionId, selectedTex
     }
     previousChild.current = childSessionId;
   }, [childSessionId]);
+  useLayoutEffect(() => {
+    const editor = input.current;
+    if (!editor || !visible) return;
+    const resize = () => {
+      editor.style.height = "0px";
+      editor.style.height = `${Math.max(COMPOSER_MIN_HEIGHT_PX, editor.scrollHeight)}px`;
+    };
+    resize();
+    let width = editor.getBoundingClientRect().width;
+    const observer = new ResizeObserver(() => {
+      const nextWidth = editor.getBoundingClientRect().width;
+      if (nextWidth === width) return;
+      width = nextWidth;
+      resize();
+    });
+    observer.observe(editor);
+    return () => observer.disconnect();
+  }, [question, visible]);
   useEffect(() => { if (visible) input.current?.focus(); }, [visible]);
   const blocked = pending || loading || running;
   const report = (reason: unknown) => {
@@ -152,34 +170,35 @@ function ChildComposer({ parentSessionId, messageId, childSessionId, selectedTex
       </div>}
       <div className="composer-input-wrap"><div className="composer-input-stage">
         <textarea ref={input} className="composer-textarea sideask-panel-input" value={question}
-          placeholder={placeholder} aria-label={placeholder} rows={1}
+          aria-label={placeholder} rows={1}
           onChange={event => { revision.current += 1; setQuestion(event.target.value); }}
           onKeyDown={event => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault(); void submit();
             }
           }} />
+        {!question && <span className="composer-placeholder" aria-hidden="true">{placeholder}</span>}
       </div></div>
-      <div className="composer-footer">
-        <div className="composer-toolbar">
+      <div className="composer-toolbar">
+        <div className="composer-left">
+          <button type="button" className="icon-btn icon-btn-square" title={t("chat.addFiles")}
+            aria-label={t("chat.addFiles")} disabled={blocked}
+            onClick={() => { void attach(); }}><IconPlus size={14} /></button>
           <div className="composer-mode-switch" role="group" aria-label={t(MODE_LABEL_KEYS[child?.mode ?? "agent"])}>
-            {MODE_CYCLE.map(mode => <button key={mode} type="button" className="composer-tool-btn composer-mode-btn"
+            {MODE_CYCLE.map(mode => <button key={mode} type="button" className="icon-btn icon-btn-square composer-mode-btn"
               aria-label={t(MODE_LABEL_KEYS[mode])} title={t(MODE_LABEL_KEYS[mode])}
               aria-pressed={(child?.mode ?? "agent") === mode} disabled={blocked}
               onClick={() => { void changeConfiguration({ mode }); }}><ModeIcon mode={mode} /></button>)}
           </div>
+        </div>
+        <div className="composer-right">
+          {childSessionId && visible && <SideAskContextUsage sessionId={childSessionId} />}
           <SideAskModelControls ownsTab={ownsTab} key={childSessionId ?? "new"} sessionId={childSessionId}
             parentSessionId={parentSessionId} messageId={messageId} disabled={blocked || !visible}
             onConfigure={changeConfiguration} />
-          {childSessionId && visible && <SideAskContextUsage sessionId={childSessionId} />}
-          <button type="button" className="composer-tool-btn" title={t("chat.addFiles")}
-            aria-label={t("chat.addFiles")} disabled={blocked}
-            onClick={() => { void attach(); }}><IconPlus size={14} /></button>
-        </div>
-        <div className="composer-send-wrap">
-          {running && childSessionId ? <button type="button" className="composer-send-btn composer-stop-btn"
-            aria-label={t("chat.stopGenerating")} onClick={() => { void abort(childSessionId).catch(report); }}><IconStop size={14} /></button>
-            : <button type="button" className="composer-send-btn" aria-label={t("chat.send")}
+          {running && childSessionId ? <button type="button" className="send-btn stop"
+            aria-label={t("chat.stopGenerating")} onClick={() => { void abort(childSessionId).catch(report); }}><IconStop size={16} /></button>
+            : <button type="button" className="send-btn" aria-label={t("chat.send")}
               disabled={blocked || !question.trim()} onClick={() => { void submit(); }}><IconArrowUp size={16} /></button>}
         </div>
       </div>

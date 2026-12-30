@@ -60,14 +60,39 @@ createRoot(document.getElementById('root')).render(<App/>);
  b.onResolve({filter:/(?:^|[\\/])api(?:\.ts)?$/},a=>({path:a.path,namespace:'mock-api'}));
  b.onLoad({filter:/.*/,namespace:'mock-api'},()=>({loader:'js',contents:'export const api=new Proxy({}, {get:(_,key)=>(...args)=>{const fn=window.__real?.api[key];if(!fn)throw Error("Unexpected API: "+String(key));return fn(...args)}});'}));
  }}]});
- server=createServer((req,res)=>{res.setHeader('Content-Type',req.url==='/bundle.js'?'text/javascript':'text/html');res.end(req.url==='/bundle.js'?readFileSync(bundle):'<div id="root"></div><script type="module" src="/bundle.js"></script>')});
+ server=createServer((req,res)=>{res.setHeader('Content-Type',req.url==='/bundle.js'?'text/javascript':'text/html');res.end(req.url==='/bundle.js'?readFileSync(bundle):'<style>'+['tokens.css','base.css','chat-shell.css','composer.css','composer-menus.css','responsive.css'].map(name=>readFileSync(join(root,'src/styles',name),'utf8')).join('')+'</style><div id="root"></div><script type="module" src="/bundle.js"></script>')});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));browser=await launchIsolatedBrowser(temp);const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(String(e)));
  await page.goto('http://127.0.0.1:'+server.address().port);try{await page.waitForFunction(()=>!!document.querySelector('.sideask-panel-input'))}catch(e){throw Error(JSON.stringify({errors,body:await page.evaluate(()=>({html:document.body.innerHTML,fixture:!!window.__real,state:window.__real&&JSON.stringify({target:window.__real.useAppStore.getState().sideAskPanelTarget,tabs:window.__real.useAppStore.getState().workPanelTabs,toasts:window.__real.useAppStore.getState().toasts})}))}))}
+ for (const width of [600,480,360,320]) {
+  const layout=await page.evaluate((width)=>{
+   document.getElementById('root').style.width=width+'px';
+   const shell=document.querySelector('.sideask-panel-compose');
+   const box=(element)=>{const r=element.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height}};
+   return {shell:box(shell),attachment:box(shell.querySelector('[aria-label="Add files"]')),send:box(shell.querySelector('[aria-label="Send"]')),model:box(shell.querySelector('.composer-model-thinking-chip'))};
+  },width);
+  assert.ok(layout.attachment.left<layout.model.left,'attachment precedes model at '+width);
+  assert.ok(layout.model.right<=layout.send.left,'send is rightmost at '+width);
+  assert.ok(Math.abs((layout.attachment.top+layout.attachment.bottom-layout.send.top-layout.send.bottom)/2)<2,'actions share one row at '+width);
+  assert.equal(layout.send.width,28,'main composer send size');
+  assert.equal(layout.send.height,28,'main composer send height');
+  assert.ok(layout.shell.height<=125,'compact empty composer at '+width);
+  assert.ok(layout.send.right<=layout.shell.right,'send stays inside composer at '+width);
+ }
+ await page.evaluate(()=>{document.getElementById('root').style.width='600px'});
  const f=code=>page.evaluate(code=>Function('f','with(f){return ('+code+')}')(window.__real),code);
  const value=()=>page.evaluate(()=>document.querySelector('.sideask-panel-input')?.value);
  const rendered=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))));
  const wait=fn=>page.waitForFunction(`()=>Boolean((${fn.toString()})())`);
  const input=page.locator('.sideask-panel-input');
+ const emptyHeight=await page.evaluate(()=>document.querySelector('.sideask-panel-input').clientHeight);
+ await input.fill('First line\nSecond line\nThird line');await rendered();
+ const multiline=await page.evaluate(()=>{const e=document.querySelector('.sideask-panel-input');return {height:e.clientHeight,content:e.scrollHeight}});
+ assert.ok(multiline.height>emptyHeight,'multiline text expands the composer');
+ assert.ok(multiline.content<=multiline.height+1,'three lines remain visible without scrolling');
+ await input.fill('');await rendered();
+ assert.equal(await page.evaluate(()=>document.querySelector('.sideask-panel-input').clientHeight),emptyHeight,'clearing text restores compact height');
+ const placeholder=await page.evaluate(()=>{const e=document.querySelector('.sideask-panel-compose .composer-placeholder');if(!e)return null;const s=getComputedStyle(e);return {whiteSpace:s.whiteSpace,overflow:s.overflow,textOverflow:s.textOverflow}});
+ assert.deepEqual(placeholder,{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'},'placeholder shares the main single-line treatment');
  await input.fill('First question');await page.getByRole('button',{name:'Add files',exact:true}).click();
  try{await wait(()=>window.__real.calls.imports.length===1)}catch(e){throw Error(JSON.stringify(await page.evaluate(()=>({calls:window.__real.calls,html:document.body.innerHTML,target:window.__real.useAppStore.getState().sideAskPanelTarget}))))}
  await wait(()=>document.querySelector('.composer-file-reference'));
@@ -80,6 +105,23 @@ createRoot(document.getElementById('root')).render(<App/>);
  await wait(()=>window.__real.calls.config.some(c=>c.config.modelId==='b'));
  await wait(()=>document.querySelector('.context-inspector-trigger'));await page.locator('.context-inspector-trigger').click();await wait(()=>document.querySelector('.context-inspector-popover'));
  assert.ok((await f('calls.status')).every(id=>id==='child'));
+ await page.locator('.context-inspector-trigger').click();
+ await f("useAppStore.setState({providerModels:{p:useAppStore.getState().providerModels.p.map(m=>({...m,displayName:'A very long child model name for narrow panel layout'}))}})");await rendered();
+ for (const width of [600,480,360,320]) {
+  await page.evaluate(width=>{document.getElementById('root').style.width=width+'px'},width);await rendered();
+  const crowded=await page.evaluate(()=>{
+   const shell=document.querySelector('.sideask-panel-compose');
+   const box=s=>{const r=shell.querySelector(s).getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height}};
+   return {left:box('.composer-left'),context:box('.context-inspector-trigger'),model:box('.composer-model-thinking-chip'),send:box('[aria-label="Send"]'),right:shell.getBoundingClientRect().right,overflow:shell.scrollWidth>shell.clientWidth};
+  });
+  assert.ok(crowded.left.right<=crowded.context.left,'context follows all mode actions at '+width);
+  assert.ok(crowded.context.right<=crowded.model.left,'context precedes model at '+width);
+  assert.ok(crowded.model.right<=crowded.send.left,'long model leaves Send rightmost at '+width);
+  assert.ok(crowded.model.width>0,'model picker remains visible at '+width);
+  assert.ok(crowded.send.right<=crowded.right&&!crowded.overflow,'child context and long model fit at '+width);
+  assert.ok(Math.abs(crowded.send.top-crowded.context.top)<2,'context and Send share a row at '+width);
+ }
+ await page.evaluate(()=>{document.getElementById('root').style.width='600px'});await rendered();
  await page.getByRole('button',{name:'Send',exact:true}).click();await wait(()=>document.querySelector('.sideask-panel-input')?.value==='');
  assert.equal(await f('calls.prompts.at(-1).content'),'First question');assert.equal(await f('calls.prompts.at(-1).sessionId'),'child');assert.equal(await f('calls.prompts.at(-1).attachments[0].name'),'notes.txt');
  assert.deepEqual(await f('useAppStore.getState().sessions.find(s=>s.id==="parent")'),await f('({...parent,pinned:false,archived:false})'));

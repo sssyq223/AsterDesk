@@ -26,8 +26,11 @@
   during delayed creation, configuration and import; no stale result reopens the
   tab or changes its draft. Hiding the tab alone retains valid pending work.
   Resize the actual WorkPanel through 600, 480, 360 and 320px with production
-  styles and a long model label. Keep the input, picker and Send/Stop controls
-  inside all clipping ancestors without hidden horizontal overflow.
+  styles, visible child context and a long model label. Keep attachment and all
+  three mode actions on the left, context/model on the right and 28px Send/Stop
+  rightmost in the same row. Verify the empty placeholder ellipsizes on one line.
+  Keep the input, picker and Send/Stop controls inside all clipping ancestors
+  without hidden horizontal overflow.
   Attempt every message in the current running turn.
   Switch parents during delayed load/fork/configuration completion and restart.
 - **Expected**: Full completed-turn prefix copied once with remapped ids and
