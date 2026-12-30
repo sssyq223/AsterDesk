@@ -185,3 +185,26 @@ test("workspace branch enrichment preserves identity and lookup fallbacks", asyn
     await rm(path, { recursive: true, force: true });
   }
 });
+
+test("remote create/select/restore metadata keeps identity separate from remote roots", async () => {
+  const identity = "remote-project:97788b83-0439-4f59-a8ae-646aee8b7eba";
+  const remoteGroup = { ...group, id: "remote-group", name: "Remote", primaryPath: identity,
+    roots: [{ path: identity, name: "Remote", position: 0 }],
+    remote: { hostKey: "host-a", path: "/Work/CaseSensitive" } };
+  const host = { isAvailable: () => true, call: async (method) => {
+    assert.equal(method, "project.groups.list");
+    return { groups: JSON.parse(JSON.stringify([remoteGroup])) };
+  }};
+  await refreshProjectGroups(host);
+  const info = pluginWorkspaceInfo(identity);
+  assert.deepEqual(info.remote, { path: remoteGroup.remote.path, readOnly: true });
+  assert.equal(info.path, identity);
+  assert.equal(info.name, "Remote");
+  assert.deepEqual(info.roots, [{ path: "/Work/CaseSensitive", name: "Remote", primary: true }]);
+  assert.deepEqual(projectFolderPaths(identity), []);
+  assert.deepEqual(workspaceRootsFor(identity.toUpperCase()), {});
+  rememberProjectGroups(null);
+  await refreshProjectGroups(host);
+  assert.deepEqual(pluginWorkspaceInfo(identity).remote, { path: remoteGroup.remote.path, readOnly: true });
+  assert.deepEqual(await withGitBranch(info), info);
+});

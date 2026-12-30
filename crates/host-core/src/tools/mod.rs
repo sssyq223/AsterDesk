@@ -232,7 +232,10 @@ fn validate_runner_config(config: &ToolRunnerStartConfig) -> Result<(), String> 
     if config.program.as_os_str().is_empty() || path_has_nul(&config.program) {
         return Err("runner config has an invalid shell program".into());
     }
-    if config.workspace.as_os_str().is_empty() || path_has_nul(&config.workspace) {
+    if config.workspace.as_os_str().is_empty()
+        || path_has_nul(&config.workspace)
+        || crate::workspace::is_remote_project(&config.workspace.to_string_lossy())
+    {
         return Err("runner config has an invalid workspace path".into());
     }
     if config.args.iter().any(|argument| argument.contains('\0')) {
@@ -1189,6 +1192,12 @@ pub async fn execute_tool_with_path_access(
 }
 
 fn require_workspace(workspace: Option<&Path>) -> Result<&Path, (String, String)> {
+    if workspace.is_some_and(|root| crate::workspace::is_remote_project(&root.to_string_lossy())) {
+        return Err((
+            "TOOL_DENIED".into(),
+            "Remote projects cannot be used as local workspaces".into(),
+        ));
+    }
     workspace.ok_or_else(|| ("WORKSPACE_REQUIRED".into(), "No workspace is open".into()))
 }
 
@@ -3137,6 +3146,22 @@ mod tests {
         assert!(validate_bash_timeout_ms(MAX_BASH_TIMEOUT_MS).is_ok());
         assert!(validate_bash_timeout_ms(MIN_BASH_TIMEOUT_MS - 1).is_err());
         assert!(validate_bash_timeout_ms(MAX_BASH_TIMEOUT_MS + 1).is_err());
+    }
+
+    #[test]
+    fn remote_project_cannot_be_a_tool_or_shell_working_directory() {
+        let config = ToolRunnerStartConfig {
+            program: PathBuf::from("resolved-shell"),
+            args: vec![],
+            workspace: PathBuf::from("remote-project:opaque"),
+            scratch_dir: None,
+            env_path: None,
+        };
+        assert_eq!(
+            require_workspace(Some(&config.workspace)).unwrap_err().0,
+            "TOOL_DENIED"
+        );
+        assert!(encode_runner_config(&config).is_err());
     }
 
     #[test]

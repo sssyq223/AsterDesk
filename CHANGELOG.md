@@ -8,6 +8,10 @@
 - TaskList now shows running subagents by default. Request specific tasks
   with `delegationIds` or include past work with `includeHistory: true`.
 
+- Add workspace identity guards to plugin filesystem listing/preview and expose
+  persisted remote workspace metadata, with read-only remote plugin file access
+  over the existing paired-host connection.
+
 - Plugin compatibility: support `net.fetch.maxResponseBytes` alongside `maxBytes`
   (the stricter supplied limit wins), expose `appearance.fontScale` alongside
   `typography.fontScale`, and declare the existing `onModelContext` module hook.

@@ -187,6 +187,7 @@ export const IPC = {
     projectMemorySave: "asterdesk/project/memory/save",
     projectGroupList: "asterdesk/project-group/list",
     projectGroupCreate: "asterdesk/project-group/create",
+    projectGroupCreateRemote: "asterdesk/project-group/create-remote",
     projectGroupRename: "asterdesk/project-group/rename",
     projectGroupUpdate: "asterdesk/project-group/update",
     projectGroupMemoryGet: "asterdesk/project-group/memory/get",

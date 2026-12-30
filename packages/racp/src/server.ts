@@ -178,6 +178,7 @@ export class RacpServer {
       hostEvents: true,
       history: true,
       remoteHostProfile: true,
+      workspacePluginFiles: Boolean(options.operations.workspacePluginFiles),
       toolRelay: false,
       terminal: Boolean(options.operations.terminal),
       notifications: false,

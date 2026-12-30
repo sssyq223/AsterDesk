@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import { useBlockingOverlayActive } from "../../lib/blocking-overlay";
 import type { BrowserState, PluginViewMeta } from "@asterdesk/shared";
 import { api } from "../../lib/api";
+import { isRemoteProjectPath } from "../../lib/sidebar-session-groups";
 import {
   workPanelTabReorderInsertAfter,
   workPanelTabReorderScrollDelta,
@@ -251,6 +252,7 @@ export function WorkPanel({
 }) {
   const { t } = useTranslation();
   const blockingOverlayActive = useBlockingOverlayActive();
+  const remoteProject = useAppStore((s) => isRemoteProjectPath(s.workspace?.path));
   const liveTabs = useAppStore((s) => s.workPanelTabs);
   const liveTabId = useAppStore((s) => s.activeWorkPanelTabId);
   const liveSessionId = useAppStore((s) => s.activeSessionId);
@@ -1106,7 +1108,7 @@ export function WorkPanel({
               role="tabpanel"
               aria-labelledby={`work-panel-tab-${activeTab.id}`}
             >
-              <FilesTab />
+              {remoteProject ? <p role="status">{t("project.remoteReadOnly")}</p> : <FilesTab />}
             </div>
           )}
           {!subagentPanel &&

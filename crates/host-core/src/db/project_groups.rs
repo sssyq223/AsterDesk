@@ -1,4 +1,5 @@
 use super::*;
+use crate::workspace::{is_remote_project, REMOTE_PROJECT_PREFIX};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -7,6 +8,13 @@ use super::repositories::{
     canonical_project_path, normalize_project_memory_entries, project_display_name,
     render_project_memory_entries, MAX_PROJECT_MEMORY_BYTES,
 };
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWorkspace {
+    pub host_key: String,
+    pub path: String,
+}
 
 const GROUP_NAMESPACE: &str = "projectGroups";
 const GROUP_MEMORY_NAMESPACE: &str = "projectGroupMemory";
@@ -25,6 +33,8 @@ pub struct ProjectGroupRoot {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectGroupRecord {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<RemoteWorkspace>,
     pub id: String,
     pub name: String,
     pub primary_path: String,
@@ -49,8 +59,7 @@ pub struct ProjectGroupContextRecord {
     pub memory: ProjectMemoryRecord,
 }
 
-fn group_from_value(raw: &str) -> Result<ProjectGroupRecord> {
-    let group: ProjectGroupRecord = serde_json::from_str(raw)?;
+fn validated_group(group: ProjectGroupRecord) -> Result<ProjectGroupRecord> {
     if group.id.trim().is_empty() || group.name.trim().is_empty() {
         return Err(anyhow!("project group record is missing an id or name"));
     }
@@ -59,6 +68,16 @@ fn group_from_value(raw: &str) -> Result<ProjectGroupRecord> {
     }
     if group.roots[0].path != group.primary_path {
         return Err(anyhow!("project group primary root must be first"));
+    }
+    if group.remote.is_some() {
+        if group.legacy
+            || group.roots.len() != 1
+            || group.primary_path != format!("{REMOTE_PROJECT_PREFIX}{}", group.id)
+        {
+            return Err(anyhow!("invalid remote project identity"));
+        }
+    } else if group.roots.iter().any(|root| is_remote_project(&root.path)) {
+        return Err(anyhow!("remote project root requires a binding"));
     }
     Ok(group)
 }
@@ -77,6 +96,7 @@ fn legacy_group(project: &ProjectRecord) -> ProjectGroupRecord {
         updated_at: project.last_opened_at,
         pinned: project.pinned,
         last_opened_at: project.last_opened_at,
+        remote: None,
         legacy: true,
         detached_paths: Vec::new(),
     }
@@ -88,7 +108,8 @@ impl Database {
             .conn
             .prepare_cached("SELECT value_json FROM kv WHERE ns = ?1 ORDER BY key")?;
         let rows = stmt.query_map(params![GROUP_NAMESPACE], |row| row.get::<_, String>(0))?;
-        rows.map(|row| group_from_value(&row?)).collect()
+        rows.map(|row| validated_group(serde_json::from_str(&row?)?))
+            .collect()
     }
 
     fn group_by_id(&self, id: &str) -> Result<Option<ProjectGroupRecord>> {
@@ -118,7 +139,7 @@ impl Database {
             groups.push(group);
         }
         for project in projects {
-            if !used_paths.contains(&project.path) {
+            if !is_remote_project(&project.path) && !used_paths.contains(&project.path) {
                 groups.push(legacy_group(&project));
             }
         }
@@ -136,6 +157,14 @@ impl Database {
         let Some(canonical) = canonical_project_path(path) else {
             return Ok(None);
         };
+        if let Some(id) = canonical.strip_prefix(REMOTE_PROJECT_PREFIX) {
+            // Resolve the binding by its KV key, without probing unrelated local roots.
+            let Some(value) = self.kv_get(GROUP_NAMESPACE, id)? else {
+                return Ok(None);
+            };
+            let group = validated_group(serde_json::from_value(value)?)?;
+            return Ok((group.remote.is_some() && group.primary_path == canonical).then_some(group));
+        }
         Ok(self
             .list_project_groups()?
             .into_iter()
@@ -161,6 +190,64 @@ impl Database {
         Ok(())
     }
 
+    /// Store opaque local identity separately from the remote filesystem path.
+    /// Optional KV metadata is additive: old project/group records remain valid.
+    pub fn create_remote_project_group(
+        &self,
+        name: &str,
+        host_key: &str,
+        path: &str,
+    ) -> Result<ProjectGroupRecord> {
+        let name = name.trim();
+        let host_key = host_key.trim();
+        let path = path.trim();
+        let bytes = path.as_bytes();
+        let absolute = path.starts_with('/')
+            || (bytes.len() > 2
+                && bytes[0].is_ascii_alphabetic()
+                && bytes[1] == b':'
+                && (bytes[2] == b'/' || bytes[2] == b'\\'));
+        if name.is_empty()
+            || name.chars().count() > MAX_PROJECT_GROUP_NAME_CHARS
+            || host_key.is_empty()
+            || !absolute
+            || path.contains('\0')
+            || host_key.contains('\0')
+        {
+            return Err(anyhow!(
+                "valid name, hostKey and absolute remote path required"
+            ));
+        }
+        let id = Uuid::new_v4().to_string();
+        let identity = format!("{REMOTE_PROJECT_PREFIX}{id}");
+        let now = now_ms();
+        let group = ProjectGroupRecord {
+            id,
+            name: name.to_string(),
+            primary_path: identity.clone(),
+            roots: vec![ProjectGroupRoot {
+                path: identity.clone(),
+                name: name.to_string(),
+                position: 0,
+            }],
+            created_at: now,
+            updated_at: now,
+            pinned: false,
+            last_opened_at: now,
+            legacy: false,
+            detached_paths: vec![],
+            remote: Some(RemoteWorkspace {
+                host_key: host_key.to_string(),
+                path: path.to_string(),
+            }),
+        };
+        let tx = self.conn.unchecked_transaction()?;
+        self.kv_set(GROUP_NAMESPACE, &group.id, &serde_json::to_value(&group)?)?;
+        self.ensure_project(&identity, true)?;
+        tx.commit()?;
+        Ok(group)
+    }
+
     pub fn create_project_group(&self, name: &str, paths: &[String]) -> Result<ProjectGroupRecord> {
         let name = name.trim();
         if name.is_empty() {
@@ -175,7 +262,7 @@ impl Database {
         for raw in paths {
             let path = canonical_project_path(raw)
                 .ok_or_else(|| anyhow!("project group root path must not be blank"))?;
-            if !Path::new(&path).is_dir() {
+            if is_remote_project(&path) || !Path::new(&path).is_dir() {
                 return Err(anyhow!("project group root is not a directory: {path}"));
             }
             if canonical_paths.iter().any(|candidate| candidate == &path) {
@@ -215,6 +302,7 @@ impl Database {
             updated_at: now,
             pinned: false,
             last_opened_at: now,
+            remote: None,
             legacy: false,
             detached_paths: Vec::new(),
         };
@@ -235,13 +323,19 @@ impl Database {
         let Some(current) = self.group_by_id(id.trim())? else {
             return Err(anyhow!("project group not found"));
         };
+        if current.remote.is_some() {
+            if paths.len() != 1 || paths[0] != current.primary_path {
+                return Err(anyhow!("remote project roots cannot be changed"));
+            }
+            return self.rename_project_group(&current.id, name);
+        }
         let primary = canonical_project_path(&current.primary_path)
             .ok_or_else(|| anyhow!("project group primary path is invalid"))?;
         let mut selected = Vec::with_capacity(paths.len());
         for raw in paths {
             let path = canonical_project_path(raw)
                 .ok_or_else(|| anyhow!("project group root path must not be blank"))?;
-            if !Path::new(&path).is_dir() {
+            if is_remote_project(&path) || !Path::new(&path).is_dir() {
                 return Err(anyhow!("project group root is not a directory: {path}"));
             }
             if selected.iter().any(|candidate| candidate == &path) {
@@ -326,6 +420,7 @@ impl Database {
             updated_at: now,
             pinned: current.pinned,
             last_opened_at: current.last_opened_at,
+            remote: None,
             legacy: false,
             detached_paths,
         };
@@ -384,6 +479,9 @@ impl Database {
                 .execute(params![name, group.primary_path])?;
         } else {
             group.name = name.to_string();
+            if group.remote.is_some() {
+                group.roots[0].name = name.to_owned();
+            }
             group.updated_at = now_ms();
             self.kv_set(GROUP_NAMESPACE, &group.id, &serde_json::to_value(&group)?)?;
         }

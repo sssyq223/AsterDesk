@@ -1,6 +1,13 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Component, Path, PathBuf};
 
+pub(crate) const REMOTE_PROJECT_PREFIX: &str = "remote-project:";
+
+/// Opaque project identities must never fall through to relative local paths.
+pub(crate) fn is_remote_project(path: &str) -> bool {
+    path.trim_start().starts_with(REMOTE_PROJECT_PREFIX)
+}
+
 /// Canonicalize a path, stripping the Windows extended-length prefix (`\\?\`)
 /// when the result is a simple drive-letter path (e.g. `C:\...`). This keeps
 /// paths compatible with shell APIs (`ShellExecuteW`) that reject `\\?\`.
@@ -10,6 +17,12 @@ use std::path::{Component, Path, PathBuf};
 /// same way — std `Path::canonicalize` keeps the `\\?\` prefix on Windows and
 /// would never match.
 pub(crate) fn simple_canonicalize(path: &Path) -> std::io::Result<PathBuf> {
+    if is_remote_project(&path.to_string_lossy()) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "remote project is not a local path",
+        ));
+    }
     let canonical = path.canonicalize()?;
     #[cfg(windows)]
     {
@@ -44,6 +57,15 @@ impl WorkspaceState {
                 name: name.clone(),
             }),
             _ => None,
+        }
+    }
+
+    pub fn set_remote(&mut self, identity: String, name: String) -> ProjectWorkspace {
+        self.path = Some(identity.clone());
+        self.name = Some(name.clone());
+        ProjectWorkspace {
+            path: identity,
+            name,
         }
     }
 
@@ -186,6 +208,9 @@ fn resolve_with_existing_ancestor(normalized: PathBuf) -> Result<PathBuf, String
 /// 2. Canonicalization of the deepest existing ancestor, so symlinks inside
 ///    the workspace cannot smuggle a target outside it.
 pub fn resolve_in_workspace(workspace_root: &Path, input: &str) -> Result<PathBuf, String> {
+    if is_remote_project(input) {
+        return Err("remote project is not a local path".into());
+    }
     let root = simple_canonicalize(workspace_root)
         .map_err(|e| format!("workspace canonicalize failed: {e}"))?;
     let candidate = if Path::new(input).is_absolute() {
@@ -213,6 +238,9 @@ pub fn resolve_in_workspace(workspace_root: &Path, input: &str) -> Result<PathBu
 /// containment. Relative paths still use the session workspace as their base;
 /// only the permission decision can opt a tool into this resolver.
 pub fn resolve_external_path(workspace_root: &Path, input: &str) -> Result<PathBuf, String> {
+    if is_remote_project(input) {
+        return Err("remote project is not a local path".into());
+    }
     let root = simple_canonicalize(workspace_root)
         .map_err(|e| format!("workspace canonicalize failed: {e}"))?;
     let candidate = if Path::new(input).is_absolute() {
@@ -233,6 +261,9 @@ pub fn resolve_tool_path(
     scratch_root: Option<&Path>,
     input: &str,
 ) -> Result<(PathBuf, ToolRoot), String> {
+    if is_remote_project(&workspace_root.to_string_lossy()) {
+        return Err("remote project is not a local workspace".into());
+    }
     let workspace_err = match resolve_in_workspace(workspace_root, input) {
         Ok(path) => return Ok((path, ToolRoot::Workspace)),
         Err(e) => e,
@@ -294,6 +325,24 @@ mod tests {
     use super::*;
     use std::fs;
     use tempfile::tempdir;
+
+    #[test]
+    fn remote_project_never_resolves_as_a_local_path_or_falls_back_to_scratch() {
+        let dir = tempdir().unwrap();
+        let identity = "remote-project:opaque";
+        let remote = Path::new(identity);
+        let scratch = dir.path().join("out.txt");
+        assert!(resolve_in_workspace(dir.path(), identity).is_err());
+        assert!(resolve_external_path(dir.path(), identity).is_err());
+        assert!(resolve_in_workspace(remote, "file").is_err());
+        assert!(resolve_tool_path_with_external(
+            remote,
+            Some(dir.path()),
+            scratch.to_str().unwrap(),
+            true,
+        )
+        .is_err());
+    }
 
     #[test]
     fn blocks_escape() {

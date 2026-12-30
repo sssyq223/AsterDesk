@@ -12,12 +12,13 @@ import {
   IconFolder,
   IconMonitor,
   IconNewProject,
+  IconServer,
   IconStar,
   IconX,
 } from "./icons";
 
-/** The Create project dialog creates from local folders or one git checkout. */
-type ProjectSource = "local" | "git";
+type ProjectSource = "local" | "git" | "remote";
+type PairedHost = { hostKey: string; label: string };
 
 function pathParts(path: string) {
   return path.split(/[\\/]/).filter(Boolean);
@@ -45,6 +46,11 @@ export function ProjectCreateDialog() {
   const createProjectFromGit = useAppStore(
     (state) => state.createProjectFromGit,
   );
+  const createProjectFromRemote = useAppStore((state) => state.createProjectFromRemote);
+  const [hosts, setHosts] = useState<PairedHost[] | null>(null);
+  const [hostError, setHostError] = useState(false);
+  const [hostKey, setHostKey] = useState("");
+  const [remotePath, setRemotePath] = useState("");
   const showToast = useAppStore((state) => state.showToast);
   const [source, setSource] = useState<ProjectSource>("local");
   const [name, setName] = useState("");
@@ -66,6 +72,7 @@ export function ProjectCreateDialog() {
     setFolders([]);
     setGitUrl("");
     setCloneParent("");
+    setRemotePath("");
     busyRef.current = false;
     nameTouchedRef.current = false;
     setBusy(false);
@@ -82,7 +89,7 @@ export function ProjectCreateDialog() {
       }
       if (event.key !== "Tab") return;
       const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
-        'input:not([disabled]), button:not([disabled])',
+        'input:not([disabled]), select:not([disabled]), button:not([disabled])',
       );
       if (!focusable?.length) return;
       const first = focusable[0];
@@ -103,6 +110,20 @@ export function ProjectCreateDialog() {
       if (previouslyFocused?.isConnected) previouslyFocused.focus();
     };
   }, [close, open]);
+
+  useEffect(() => {
+    if (!open || source !== "remote") return;
+    let current = true;
+    setHosts(null);
+    setHostKey("");
+    setHostError(false);
+    void api.listRemoteHosts().then(({ hosts }) => {
+      if (current) setHosts(hosts.map(({ hostKey, label }) => ({ hostKey, label })));
+    }).catch(() => {
+      if (current) setHostError(true);
+    });
+    return () => { current = false; };
+  }, [open, source]);
 
   // A pasted repository URL names the project without stealing a typed name.
   useEffect(() => {
@@ -143,18 +164,25 @@ export function ProjectCreateDialog() {
     }
   };
 
+  const remoteReady = hosts?.some((host) => host.hostKey === hostKey) &&
+    /^(?:\/|[a-z]:[\\/])/i.test(remotePath.trim());
+
   const submit = async () => {
     const trimmedName = name.trim();
     if (!trimmedName || busyRef.current) return;
     if (source === "git") {
       if (!cloneTarget || !cloneParent) return;
+    } else if (source === "remote") {
+      if (!remoteReady) return;
     } else if (folders.length === 0) {
       return;
     }
     busyRef.current = true;
     setBusy(true);
     try {
-      if (source === "git" && cloneTarget) {
+      if (source === "remote") {
+        await createProjectFromRemote({ name: trimmedName, hostKey, path: remotePath.trim() });
+      } else if (source === "git" && cloneTarget) {
         await createProjectFromGit({
           name: trimmedName,
           url: cloneTarget.url,
@@ -296,10 +324,55 @@ export function ProjectCreateDialog() {
                   <IconBranchLine size={15} aria-hidden />
                   {t("project.createSourceGit")}
                 </button>
+                <button
+                  type="button"
+                  className={`project-create-dialog-source-option${source === "remote" ? " is-active" : ""}`}
+                  data-project-source="remote"
+                  aria-pressed={source === "remote"}
+                  disabled={busy}
+                  onClick={() => setSource("remote")}
+                >
+                  <IconServer size={15} aria-hidden />
+                  {t("project.createSourceRemote")}
+                </button>
               </div>
             </section>
 
-            {source === "local" ? (
+            {source === "remote" ? (
+              <section className="project-create-dialog-section project-create-dialog-clone">
+                <label className="project-create-dialog-section-title" htmlFor="project-create-host">
+                  {t("settings.remoteHosts.title")}
+                </label>
+                <select
+                  id="project-create-host"
+                  className="field-input project-create-dialog-url-field"
+                  value={hostKey}
+                  onChange={(event) => setHostKey(event.target.value)}
+                  disabled={busy || !hosts?.length}
+                >
+                  <option value="" disabled>{t("project.selectRemoteHost")}</option>
+                  {hosts?.map((host) => (
+                    <option key={host.hostKey} value={host.hostKey}>{host.label}</option>
+                  ))}
+                </select>
+                <input
+                  className="field-input project-create-dialog-url-field"
+                  value={remotePath}
+                  placeholder={t("project.remotePath")}
+                  aria-label={t("project.remotePath")}
+                  disabled={busy || !hostKey}
+                  spellCheck={false}
+                  autoComplete="off"
+                  onChange={(event) => setRemotePath(event.target.value)}
+                />
+                <p className="project-create-dialog-clone-hint" role="status">
+                  {hostError ? t("settings.remoteHosts.listError")
+                    : !hosts ? t("settings.remoteHosts.loading")
+                    : !hosts.length ? t("project.pairRemoteHost")
+                    : t("project.remoteReadOnly")}
+                </p>
+              </section>
+            ) : source === "local" ? (
               <section
                 className="project-create-dialog-section project-create-dialog-folders"
                 aria-labelledby="project-create-folders-heading"
@@ -444,7 +517,9 @@ export function ProjectCreateDialog() {
               disabled={
                 source === "git"
                   ? !name.trim() || !cloneTarget || !cloneParent || busy
-                  : !name.trim() || folders.length === 0 || busy
+                  : source === "remote"
+                    ? !name.trim() || !remoteReady || busy
+                    : !name.trim() || folders.length === 0 || busy
               }
             >
               {busy

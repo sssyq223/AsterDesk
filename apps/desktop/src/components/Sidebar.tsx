@@ -29,6 +29,7 @@ import { useSessionHoverCard } from "../features/sessions/useSessionHoverCard";
 import { isDefaultSessionTitle, useAppStore } from "../stores/app-store";
 import {
   getGlobalPinnedSessions,
+  isRemoteProjectPath,
   normalizeProjectPath,
   sessionArchived,
   sessionPinned,
@@ -1597,6 +1598,7 @@ export function Sidebar({
     event: ReactDragEvent<HTMLElement>,
     entry: ProjectEntry,
   ) => {
+    if (isRemoteProjectPath(entry.path)) return;
     const sessionId = sessionIdForDragOver(event.dataTransfer, draggingSessionId);
     if (!sessionId) return;
     const dragged = sessions.find((item) => item.id === sessionId);
@@ -1627,6 +1629,7 @@ export function Sidebar({
     if (!dragged) return;
     event.preventDefault();
     event.stopPropagation();
+    if (isRemoteProjectPath(entry.path)) return;
     void moveSessionToProject(dragged.id, entry.path, entry.name);
   };
 
@@ -1864,7 +1867,7 @@ export function Sidebar({
             type="button"
             id={projectId}
             className="sidebar-session-group-title project-toggle"
-            tooltip={entry.path}
+            tooltip={isRemoteProjectPath(entry.path) ? t("project.remoteReadOnly") : entry.path}
             tooltipDelayMs={500}
             tooltipClassName="ui-tooltip-path"
             ariaLabel={entry.name}
@@ -1900,7 +1903,7 @@ export function Sidebar({
             )} />
           </TooltipButton>
           <span id={`${projectId}-path-description`} className="sr-only">
-            {entry.path}
+            {isRemoteProjectPath(entry.path) ? t("project.remoteReadOnly") : entry.path}
             {". "}
             {t("project.reorder", { name: entry.name, defaultValue: "Reorder {{name}}" })}
           </span>
@@ -1925,15 +1928,17 @@ export function Sidebar({
               <IconMore size={14} />
             </TooltipButton>
           </div>
-          <TooltipButton
-            type="button"
-            className="sidebar-session-group-add"
-            tooltip={entry.active ? t("project.newTask") : t("project.openAndNewTask", { defaultValue: "Open project and create task" })}
-            ariaLabel={entry.active ? t("project.newTask") : t("project.openAndNewTask", { defaultValue: "Open project and create task" })}
-            onClick={() => void createProjectSession(entry.path)}
-          >
-            <IconPlus size={15} />
-          </TooltipButton>
+          {!isRemoteProjectPath(entry.path) && (
+            <TooltipButton
+              type="button"
+              className="sidebar-session-group-add"
+              tooltip={entry.active ? t("project.newTask") : t("project.openAndNewTask", { defaultValue: "Open project and create task" })}
+              ariaLabel={entry.active ? t("project.newTask") : t("project.openAndNewTask", { defaultValue: "Open project and create task" })}
+              onClick={() => void createProjectSession(entry.path)}
+            >
+              <IconPlus size={15} />
+            </TooltipButton>
+          )}
         </div>
         <div
           id={`${projectId}-sessions`}
@@ -2038,6 +2043,7 @@ export function Sidebar({
       ? projectEntries.find((item) => item.key === projectMenu)
       : undefined;
     if (!session && !entry) return null;
+    const remoteProject = isRemoteProjectPath(entry?.path);
     return createPortal(
       <div
         className={`sidebar-row-menu sidebar-floating-menu${session ? " sidebar-session-menu" : ""}`}
@@ -2145,7 +2151,8 @@ export function Sidebar({
         {entry ? (
           <>
             <button
-              ref={menuFirstItemRef}
+              ref={remoteProject ? undefined : menuFirstItemRef}
+              disabled={remoteProject}
               type="button"
               role="menuitem"
               data-action="open-project-folder"
@@ -2157,6 +2164,7 @@ export function Sidebar({
             <button
               type="button"
               role="menuitem"
+              disabled={remoteProject}
               data-action="edit-project"
               onClick={() => {
                 closeMenus(false);
@@ -2169,6 +2177,7 @@ export function Sidebar({
             <button
               type="button"
               role="menuitem"
+              ref={remoteProject ? menuFirstItemRef : undefined}
               data-action="toggle-project-pin"
               onClick={() => toggleProjectPin(entry)}
             >
@@ -2278,11 +2287,13 @@ export function Sidebar({
             <IconPlus size={14} aria-hidden />
             <span>{t("nav.newChat")}</span>
           </button>
-          <ExpertPicker
-            projectPath={activeProjectPathState ?? workspace?.path ?? null}
-            session={activeSession}
-            assistant={!!activeSessionId && assistantSessionIds.has(activeSessionId)}
-          />
+          {!isRemoteProjectPath(activeProjectPath) && (
+            <ExpertPicker
+              projectPath={activeProjectPathState ?? workspace?.path ?? null}
+              session={activeSession}
+              assistant={!!activeSessionId && assistantSessionIds.has(activeSessionId)}
+            />
+          )}
         </div>
         <div className="sidebar-assistant-entry">
           <button type="button" className="sidebar-primary-action" data-nav="assistant" aria-disabled={assistantOpening} aria-busy={assistantOpening} onClick={() => void openAssistantChat()}><IconAssistantMascot size={14} aria-hidden /><span>{t("nav.personalAssistant")}</span>

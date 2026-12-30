@@ -23,6 +23,8 @@ import type {
   RemoteHostBootstrapResult,
   RemoteHostSshMetadata,
   RemoteHostSummary,
+  WorkspacePluginFilesRequest,
+  WorkspacePluginFilesResult,
   RemoteHostTransport,
 } from "@asterdesk/shared";
 import { assertSshArgument } from "../remote/ssh-transport.js";
@@ -85,6 +87,8 @@ export interface RemoteHostsBoot {
   removeHost(hostKey: string): Promise<void>;
   /** The underlying registry, exposed for pairing flows that write directly. */
   readonly registry: RemoteHostRegistry;
+  /** Read plugin workspace files only through the currently connected host. */
+  readWorkspacePluginFiles(hostKey: string, request: WorkspacePluginFilesRequest): Promise<WorkspacePluginFilesResult>;
 }
 
 /**
@@ -348,6 +352,13 @@ export function createRemoteHostsBoot(
   };
 
   return {
+    async readWorkspacePluginFiles(hostKey, request) {
+      const host = opened.find((candidate) => candidate.hostKey === hostKey);
+      if (!host || host.adapter.state() !== "connected") throw new Error("Remote host is disconnected");
+      const result = await host.adapter.client.request<WorkspacePluginFilesResult>("workspace/pluginFiles", request);
+      if (!opened.includes(host) || host.adapter.state() !== "connected") throw new Error("Remote host disconnected during read");
+      return result;
+    },
     registry,
     async open() {
       let records: RemoteHostRecord[];

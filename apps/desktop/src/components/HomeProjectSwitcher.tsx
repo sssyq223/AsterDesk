@@ -6,6 +6,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { isRemoteProjectPath } from "../lib/sidebar-session-groups";
 import { parseGitCloneUrl } from "../lib/git-clone-url";
 import {
   filterSwitcherProjects,
@@ -92,6 +93,10 @@ export function HomeProjectSwitcher({
       if (!nextKey || nextKey === activeKey) return;
       setBusy(true);
       try {
+        if (isRemoteProjectPath(nextPath)) {
+          await useAppStore.getState().switchProjectPath(nextPath);
+          return;
+        }
         await newSession({ projectPath: nextPath });
       } catch (error) {
         reportError(error);

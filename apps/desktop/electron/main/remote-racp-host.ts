@@ -41,7 +41,7 @@ export async function listRemoteModels(bridge: AgentHostBridge): Promise<RacpMod
   });
 }
 
-export function bridgeOperations(bridge: AgentHostBridge, revokeDevice: (deviceId: string) => Promise<boolean>) {
+export function bridgeOperations(bridge: AgentHostBridge, revokeDevice: (deviceId: string) => Promise<boolean>, dataDir?: string) {
   void installMobilePerformanceDiagnostics().catch(() => undefined);
   const measuredHosts = new WeakMap<HostRpc, HostRpc>();
   const getHost = (): HostRpc | null => {
@@ -57,6 +57,7 @@ export function bridgeOperations(bridge: AgentHostBridge, revokeDevice: (deviceI
   };
   const hostOps = createHostOperations({
     getHost,
+    ...(dataDir !== undefined ? { dataDir } : {}),
     runtime: {
       isBusy: bridge.isSessionBusy ?? (() => false),
       compact: (sessionId) => bridge.invoke(bridge.channels.agentCompact, [{ sessionId }]) as Promise<{ accepted: boolean }>,

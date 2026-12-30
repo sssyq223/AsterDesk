@@ -77,7 +77,8 @@ impl Database {
         let mut result = self.memory_manage_inner(input)?;
         tx.commit()?;
         for project in projects {
-            if std::path::Path::new(&project).is_dir()
+            if !crate::workspace::is_remote_project(&project)
+                && std::path::Path::new(&project).is_dir()
                 && self.memory_sync_project_markdown(&project).is_err()
             {
                 result["exportWarning"] = json!(true);

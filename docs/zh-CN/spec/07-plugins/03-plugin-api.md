@@ -226,6 +226,20 @@ the calling conversation's selected Browser tab, and waits for visibility. It
 does not navigate or reload. An expired/cancelled tool binding never falls back
 to the selected UI conversation. Existing `fs.openDefault`, `fs.reveal`, and
 `browser.openExternal` semantics are unchanged.
+
+`PluginFsReadOptions` is `{ workspacePath: string }`. The optional argument on
+`list` and `readPreview` must match the call's current root exactly: it guards
+identity/staleness, never selects a root or grants access. Malformed options fail
+with `INVALID_ARGUMENT`, stale identities with `WORKSPACE_CHANGED`; existing
+single-argument local calls retain their behavior.
+
+Persisted remote projects expose an opaque `remote-project:` identity in `path`
+and their bound remote root in `remote.path`. Only listing and classified preview
+use the paired remote host's capability-negotiated read-only plugin-files channel.
+Other filesystem operations reject remote identities without local fallback.
+Read grants, scopes, sensitive-file denial, canonical containment, bounded output,
+response validation and post-await lifetime/workspace/authorization checks apply.
+Older or unavailable hosts fail explicitly instead of returning empty success.
 ### 工作区/fs
 ```ts
 pi.workspace.get(): Promise<{
@@ -233,10 +247,11 @@ pi.workspace.get(): Promise<{
   name: string;
   projectId?: string;
   roots?: Array<{ path: string; name: string; primary: boolean }>;
+  remote?: { path: string; readOnly: true };
 } | null>
 
 pi.fs.readText(pathFromRoot: string): Promise<string>
-pi.fs.readPreview(pathFromRoot: string): Promise<{
+pi.fs.readPreview(pathFromRoot: string, options?: PluginFsReadOptions): Promise<{
   kind: "text" | "image" | "binary" | "tooLarge"
   content?: string     // UTF-8 when kind is "text"
   dataUrl?: string     // data URL when kind is "image"
@@ -246,7 +261,7 @@ pi.fs.openDefault(pathFromRoot: string): Promise<void>
 pi.fs.reveal(pathFromRoot: string): Promise<void>
 pi.fs.writeText(pathFromRoot: string, content: string): Promise<void>
 pi.fs.glob(pattern: string): Promise<string[]>
-pi.fs.list(pathFromRoot: string): Promise<Array<{
+pi.fs.list(pathFromRoot: string, options?: PluginFsReadOptions): Promise<Array<{
   name: string;
   path: string;        // 相对 root，可直接用于 readText / list
   isDirectory: boolean;

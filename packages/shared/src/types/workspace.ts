@@ -25,6 +25,8 @@ export type NotificationListResult = {
   unreadCount: number;
 };
 
+export type RemoteWorkspace = { hostKey: string; path: string };
+
 export type ProjectWorkspace = {
   path: string;
   name: string;
@@ -51,6 +53,7 @@ export type ProjectGroupRecord = {
   id: string;
   name: string;
   primaryPath: string;
+  remote?: RemoteWorkspace;
   roots: ProjectGroupRoot[];
   createdAt: number;
   updatedAt: number;

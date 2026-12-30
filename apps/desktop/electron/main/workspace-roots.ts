@@ -2,6 +2,7 @@ import type {
   PluginWorkspaceInfo,
   PluginWorkspaceRoot,
   ProjectGroupRecord,
+  RemoteWorkspace,
 } from "@asterdesk/shared";
 
 /**
@@ -36,13 +37,20 @@ export function knownProjectGroups(): ProjectGroupRecord[] | null {
  * practice and the stored spelling of a picked folder is not guaranteed to
  * match the spelling the workspace reports.
  */
+export function remoteWorkspaceFor(path: string | null): RemoteWorkspace | undefined {
+  const remote = groups?.find((group) => group.primaryPath === path)?.remote;
+  return remote ? { ...remote } : undefined;
+}
+
 function comparable(path: string): string {
+  if (/^remote-project:/i.test(path)) return path;
   return path.replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
 }
 
 /** The roots of `path`'s group in group order, primary first. */
 function rootsOf(group: ProjectGroupRecord): PluginWorkspaceRoot[] {
   const primary = comparable(group.primaryPath);
+  if (group.remote) return [{ path: group.remote.path, name: group.name, primary: true }];
   return [...group.roots]
     .sort((left, right) => left.position - right.position)
     .map((root) => ({
@@ -76,6 +84,7 @@ export function workspaceRootsFor(
  * containment family rather than the plugin-facing shape.
  */
 export function projectFolderPaths(path: string | null): string[] {
+  if (path && /^remote-project:/i.test(path)) return [];
   const { roots } = workspaceRootsFor(path);
   if (roots && roots.length > 0) return roots.map((root) => root.path);
   return path ? [path] : [];
@@ -120,6 +129,11 @@ export async function refreshProjectGroups(
 export function pluginWorkspaceInfo(path: string | null): PluginWorkspaceInfo | null {
   if (!path) return null;
   const name = path.split(/[\\/]/).filter(Boolean).at(-1) || path;
+  const remote = remoteWorkspaceFor(path);
+  if (remote) {
+    const group = groups?.find((group) => group.primaryPath === path);
+    return { path, name: group?.name ?? name, remote: { path: remote.path, readOnly: true }, ...workspaceRootsFor(path) };
+  }
   return { path, name, ...workspaceRootsFor(path) };
 }
 
@@ -127,7 +141,7 @@ export function pluginWorkspaceInfo(path: string | null): PluginWorkspaceInfo | 
 export async function withGitBranch<T extends { path?: string; name?: string } | null | undefined>(
   workspace: T,
 ): Promise<T> {
-  if (!workspace || !workspace.path) return workspace;
+  if (!workspace || !workspace.path || /^remote-project:/i.test(workspace.path)) return workspace;
   try {
     const { readFile } = await import("node:fs/promises");
     const { join } = await import("node:path");

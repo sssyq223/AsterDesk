@@ -12,6 +12,7 @@ import { OnboardingChecklist } from "./OnboardingChecklist";
 import { SessionPane } from "./SessionPane";
 import { ConversationWidthHandles } from "./ConversationWidthHandles";
 import { useAppStore } from "../stores/app-store";
+import { isRemoteProjectPath } from "../lib/sidebar-session-groups";
 import { headPermission } from "../lib/pending-permissions";
 import { headAsk } from "../lib/pending-asks";
 import { assistantErrorRecovery } from "../lib/assistant-error-recovery";
@@ -160,6 +161,18 @@ export const ChatSurface = memo(function ChatSurface() {
     !hasTranscript &&
     !sessionHydrating &&
     (!visibleSessionId || visibleSessionId === activeSessionId);
+  if (workspace && isRemoteProjectPath(workspace.path) && !activeSessionId) {
+    return (
+      <div className="chat-surface route-surface">
+        <div className="home-main-content">
+          <div className="empty-hero">
+            <h1><HomeProjectSwitcher name={workspace.name} path={workspace.path} /></h1>
+            <p role="status">{t("project.remoteReadOnly")}</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div
       className={`chat-surface route-surface${assistant ? " assistant-chat-surface" : ""}${sessionSwitching ? " session-switching" : ""}`}

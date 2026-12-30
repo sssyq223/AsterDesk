@@ -18,6 +18,7 @@ import {
   type ComposerTemplate,
 } from "@asterdesk/agent-runtime";
 import { cloneGitRepository } from "../git-clone";
+import { getActiveRemoteHostsBoot } from "../bootstrap/remote-hosts";
 import { readGitProjectDetails } from "../git-project";
 import { collectSessionWorkspaceEvidence } from "../session-workspace-evidence";
 import {
@@ -60,11 +61,27 @@ import type { IpcRegistrar } from "./types";
 
 type WorkspaceRecord = { path: string; name: string };
 
+function isRemote(path: string): boolean {
+  return /^remote-project:/i.test(path);
+}
+
+function localFolder(path: string): string {
+  if (isRemote(path)) {
+    throw Object.assign(new Error("Remote projects do not have a local directory"), { code: "UNSUPPORTED" });
+  }
+  return resolve(path);
+}
+
+function projectIdentity(path: string): string {
+  return isRemote(path) ? path : resolve(path);
+}
+
 export function createComposerTemplateLoader(
   logger: Pick<Logger, "app">,
 ): (root: string | null) => Promise<ComposerTemplate[]> {
   let cache: { key: string; at: number; templates: ComposerTemplate[] } | null = null;
   return async (root) => {
+    if (root && isRemote(root)) root = null;
     const key = root ?? "";
     const now = Date.now();
     if (cache && cache.key === key && now - cache.at < 5000) {
@@ -151,13 +168,13 @@ export function registerWorkspaceIpc({
         errorCode: ErrorCodes.INVALID_ARGUMENT,
       });
     }
-    const projectPath = resolve(requestedPath);
+    const projectPath = localFolder(requestedPath);
     const listed = (await host.call("projects.list")) as {
       projects?: Array<{ path?: string }>;
     };
     const known = (listed.projects ?? []).some((project) => {
       const candidate = String(project?.path ?? "").trim();
-      return candidate && resolve(candidate) === projectPath;
+      return candidate && projectIdentity(candidate) === projectPath;
     });
     if (!known) {
       throw Object.assign(new Error("project not found"), {
@@ -208,6 +225,31 @@ export function registerWorkspaceIpc({
     rememberProjectGroups(result?.groups ?? null);
     return result;
   });
+  handleWithEvent(IPC.invoke.projectGroupCreateRemote, async (event, input: unknown) => {
+    assertMainWindowSender(event);
+    const owner = getHost();
+    const paired = getActiveRemoteHostsBoot();
+    if (!owner || !paired) throw new Error("Remote project service unavailable");
+    const field = (key: string) => {
+      const value: unknown = input && typeof input === "object" ? Reflect.get(input, key) : undefined;
+      if (typeof value !== "string" || !value.trim() || /[\u0000-\u001f]/.test(value)) {
+        throw Object.assign(new Error(`Invalid remote project ${key}`), { errorCode: ErrorCodes.INVALID_ARGUMENT });
+      }
+      return value.trim();
+    };
+    const name = field("name"), hostKey = field("hostKey"), path = field("path");
+    if (path.length > 4096 || !/^(?:\/|[a-zA-Z]:[\\/])/.test(path)) {
+      throw Object.assign(new Error("Absolute remote path required"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
+    }
+    const hosts = await paired.list();
+    if (getHost() !== owner || paired !== getActiveRemoteHostsBoot() || !hosts.some(h => h.hostKey === hostKey)) {
+      throw Object.assign(new Error("Remote host is not paired"), { errorCode: ErrorCodes.NOT_FOUND });
+    }
+    const created = await owner.call("project.group.createRemote", { name, hostKey, path });
+    if (getHost() !== owner) throw new Error("Project host changed during creation");
+    await refreshProjectGroups(owner);
+    return created;
+  });
   handle(
     IPC.invoke.projectGroupCreate,
     async (input: { name?: unknown; folders?: unknown } = {}) => {
@@ -226,7 +268,7 @@ export function registerWorkspaceIpc({
           folders
             .map((path) => path.trim())
             .filter((path) => path.length > 0)
-            .map((path) => resolve(path)),
+            .map(localFolder),
         ),
       ];
       if (safeFolders.some((path) => !existsSync(path) || !statSync(path).isDirectory())) {
@@ -261,7 +303,7 @@ export function registerWorkspaceIpc({
           folders
             .map((path) => path.trim())
             .filter((path) => path.length > 0)
-            .map((path) => resolve(path)),
+            .map(localFolder),
         ),
       ];
       if (safeFolders.some((path) => !existsSync(path) || !statSync(path).isDirectory())) {
@@ -346,10 +388,10 @@ export function registerWorkspaceIpc({
     const listed = (await host.call("projects.list")) as {
       projects?: Array<{ path?: string }>;
     };
-    const projectPath = resolve(requestedPath);
+    const projectPath = localFolder(requestedPath);
     const known = (listed.projects ?? []).some((project) => {
       const candidate = String(project?.path ?? "").trim();
-      return candidate && resolve(candidate) === projectPath;
+      return candidate && projectIdentity(candidate) === projectPath;
     });
     if (!known) {
       throw Object.assign(new Error("project not found"), {
@@ -431,8 +473,9 @@ export function registerWorkspaceIpc({
     return { folders: result.filePaths, canceled: false };
   });
   handle(IPC.invoke.projectClone, async (input: { url?: string } = {}) => {
-    const parentDefault = currentWorkspacePath()
-      ? dirname(currentWorkspacePath()!)
+    const current = currentWorkspacePath();
+    const parentDefault = current && !isRemote(current)
+      ? dirname(current)
       : homedir();
     const picked = await dialog.showOpenDialog({
       defaultPath: parentDefault,
@@ -464,6 +507,7 @@ export function registerWorkspaceIpc({
           { errorCode: ErrorCodes.INVALID_ARGUMENT },
         );
       }
+      localFolder(parentPath);
       // Clone only. The renderer still creates the logical project group, so
       // the active host workspace stays untouched until activation.
       const dest = await cloneGitRepository({ url, parentPath });
@@ -475,10 +519,12 @@ export function registerWorkspaceIpc({
   );
   handle(IPC.invoke.projectSet, async (path: string) => {
     if (!host) throw new Error("host unavailable");
-    setCurrentWorkspacePath(path);
-    const res = (await host.call("workspace.set", { path })) as {
+    const owner = host;
+    const res = (await owner.call("workspace.set", { path })) as {
       workspace: { path: string; name: string } | null;
     };
+    if (owner !== getHost()) throw new Error("Project host changed during selection");
+    setCurrentWorkspacePath(res.workspace?.path ?? null);
     return { workspace: await withGitBranch(res.workspace) };
   });
   handle(IPC.invoke.projectClear, async () => {
@@ -497,7 +543,7 @@ export function registerWorkspaceIpc({
     if (!host) throw new Error("host unavailable");
     // Deletion only touches host records, so a project whose folder was moved
     // or deleted on disk stays deletable: deliberately no existence check.
-    const projectPath = resolve(requestedPath);
+    const projectPath = projectIdentity(requestedPath);
     // Project removal deletes its sessions too. Unknown recovery rows must not
     // resurrect them after this destructive operation.
     await persistenceOutbox.assertRecoveryReady();
@@ -506,8 +552,9 @@ export function registerWorkspaceIpc({
     })) as { removed?: boolean; sessionsRemoved?: number };
     const removed = Boolean(result?.removed);
     if (removed) releasePluginProject?.(projectPath);
+    if (removed && isRemote(projectPath)) await refreshProjectGroups(host);
     const workspacePath = currentWorkspacePath();
-    if (removed && workspacePath && resolve(workspacePath) === projectPath) {
+    if (removed && workspacePath && projectIdentity(workspacePath) === projectPath) {
       // Leaving the host bound to a deleted project would re-create it on boot.
       setCurrentWorkspacePath(null);
       await host.call("workspace.clear");
@@ -715,7 +762,7 @@ export function registerWorkspaceIpc({
       workspace: { path: string } | null;
     };
     const cwd = res.workspace?.path;
-    if (!cwd) {
+    if (!cwd || isRemote(cwd)) {
       return { repo: false, clean: true, files: [] };
     }
     return collectWorkspaceDiff(cwd);
@@ -814,6 +861,7 @@ export function registerWorkspaceIpc({
         errorCode: ErrorCodes.INVALID_ARGUMENT,
       });
     }
+    if (isRemote(root)) throw Object.assign(new Error("Remote projects are plugin read-only"), { code: "UNSUPPORTED" });
     return root;
   };
 

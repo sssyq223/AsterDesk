@@ -1,5 +1,6 @@
 import { type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { isRemoteProjectPath } from "../../lib/sidebar-session-groups";
 import { Button, TooltipButton } from "../../components/ui";
 import {
   IconChat,
@@ -62,6 +63,7 @@ export function ProjectDetailPanel({
           size="sm"
           variant="ghost"
           className="projects-detail-new"
+          disabled={isRemoteProjectPath(project.path)}
           onClick={onNewTask}
         >
           <IconPlus size={13} />

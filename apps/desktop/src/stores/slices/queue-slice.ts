@@ -9,6 +9,7 @@ import type {
   QueuedTurnSummary,
 } from "@asterdesk/shared";
 import { api } from "../../lib/api";
+import { isRemoteProjectPath } from "../../lib/sidebar-session-groups";
 import {
   enqueueQueuedPrompt,
   canReorderQueuedPrompt,
@@ -957,6 +958,7 @@ export function createQueueSlice({
     },
 
     sendPrompt: async (content, draft, requestedSessionId, immediate = false) => {
+      if (isRemoteProjectPath(get().workspace?.path)) return false;
       if (!draftAttachmentsReady(draft)) return false;
       let sessionId = requestedSessionId ?? get().activeSessionId;
       const submissionKey = sessionId ? `session:${sessionId}` : "draft";

@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 
 import { RacpError, type Principal, type SessionSummary } from "@asterdesk/agent-host";
 import { collectWorkspaceDiff } from "./workspace-diff.js";
+import { createWorkspacePluginFiles } from "./plugin-workspace-files.js";
 import { listDir, readWorkspaceFile } from "./workspace-files.js";
 import { toSessionSummary, type HostRpc, type HostSessionRecord } from "./host-ports.js";
 import type { RuntimeService } from "./runtime-service.js";
@@ -42,6 +43,8 @@ export type HostOperationsDeps = {
   removeProjectPath?: (path: string) => Promise<{ removed?: boolean; sessionsRemoved?: number }>;
   /** Root the folder picker may not leave; defaults to the user's home directory. */
   browseRoot?: string;
+  /** Host credentials and persistence must never be exposed through plugin reads. */
+  dataDir?: string;
 };
 
 function requireHost(getHost: () => HostRpc | null): HostRpc {
@@ -58,6 +61,7 @@ export function createSessionCatalog(deps: HostOperationsDeps): RacpSessionCatal
     const { projects } = await host.call<{ projects: ProjectRow[] }>("projects.list", {});
     const project = projects.find((row) => String(row.id) === projectId);
     if (!project) throw new RacpError("NOT_FOUND", `project ${projectId} is unknown`);
+    if (project.path.startsWith("remote-project:")) throw new RacpError("CONFLICT", "remote project is read-only");
     return project.path;
   }
   /**
@@ -245,6 +249,7 @@ export function createWorkspaceAccess(deps: HostOperationsDeps): RacpWorkspaceAc
     if (!result.session) throw new RacpError("NOT_FOUND", `session ${sessionId} is unknown`);
     const root = result.session.projectPath?.trim();
     if (!root) throw new RacpError("CONFLICT", "the session has no project root");
+    if (root.startsWith("remote-project:")) throw new RacpError("CONFLICT", "remote project is not a local root");
     return root;
   }
   const forbidden = (error: unknown): never => {
@@ -270,10 +275,29 @@ export function createWorkspaceAccess(deps: HostOperationsDeps): RacpWorkspaceAc
 }
 
 export function createHostOperations(deps: HostOperationsDeps): Omit<RacpHostOperations, "terminal"> {
+  const browseRoot = deps.browseRoot ?? homedir();
+  const isRegisteredRoot = async (root: string): Promise<boolean> => {
+    const result = await requireHost(deps.getHost)
+      .call<{ projects: ProjectRow[] }>("projects.list", {}).catch(hostError);
+    for (const project of result.projects ?? []) {
+      if (!isAbsolute(project.path)) continue;
+      try {
+        if (await realpath(project.path) === root) return true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }
+    return false;
+  };
   return {
     sessions: createSessionCatalog(deps),
     projects: createProjectCatalog(deps),
     workspace: createWorkspaceAccess(deps),
+    workspacePluginFiles: createWorkspacePluginFiles({
+      browseRoot,
+      protectedPaths: [deps.dataDir ?? join(homedir(), ".asterdesk")],
+      isRegisteredRoot,
+    }),
     ...(deps.revokeDevice ? { revokeDevice: deps.revokeDevice } : {}),
   };
 }

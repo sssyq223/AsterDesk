@@ -40,6 +40,7 @@ import {
   type SessionSort,
 } from "../../lib/sidebar-preferences";
 import {
+  isRemoteProjectPath,
   normalizeProjectPath,
   sessionMatchesProject,
 } from "../../lib/sidebar-session-groups";
@@ -108,8 +109,18 @@ async function createNamedProjectGroup(
   ];
   const intent = runtime.beginNavigationIntent();
   const created = await api.createProjectGroup(normalizedName, orderedFolders);
+  await activateCreatedProject(
+    { get, set, runtime }, intent, created.group.primaryPath || primary, normalizedName,
+  );
+}
+
+async function activateCreatedProject(
+  { get, set, runtime }: Pick<ProjectSliceDependencies, "get" | "set" | "runtime">,
+  intent: number,
+  groupPrimary: string,
+  normalizedName: string,
+): Promise<void> {
   if (!runtime.navigationIntentIsCurrent(intent)) return;
-  const groupPrimary = created.group.primaryPath || primary;
   const workspace = await get().activateProject(groupPrimary, {
     navigationIntent: intent,
   });
@@ -236,6 +247,7 @@ export function createProjectSlice({
   | "closeProjectDialog"
   | "createProjectFromFolders"
   | "createProjectFromGit"
+  | "createProjectFromRemote"
   | "clearProject"
   | "deleteProject"
   | "toggleSessionPinned"
@@ -277,6 +289,9 @@ export function createProjectSlice({
         ? withProjectDisplayName(result.workspace, get().projectMeta)
         : null;
       if (!workspace?.path) return null;
+      if (isRemoteProjectPath(requestedPath) && workspace.path !== requestedPath) {
+        throw new Error(i18n.t("errors.workspaceActivationFailed"));
+      }
       if (
         normalizeProjectPath(get().activeProjectPath) !==
           normalizeProjectPath(workspace.path) &&
@@ -398,6 +413,15 @@ export function createProjectSlice({
         { get, set, runtime },
         { name, folders, primaryPath },
       ),
+    createProjectFromRemote: async ({ name, hostKey, path }) => {
+      const intent = runtime.beginNavigationIntent();
+      const { group } = await api.createRemoteProjectGroup(name.trim(), hostKey, path.trim());
+      if (!runtime.navigationIntentIsCurrent(intent)) return;
+      if (!isRemoteProjectPath(group.primaryPath)) {
+        throw new Error(i18n.t("errors.workspaceActivationFailed"));
+      }
+      await activateCreatedProject({ get, set, runtime }, intent, group.primaryPath, group.name);
+    },
     createProjectFromGit: async ({ name, url, parentPath }) => {
       // Clone first, then create the project through the same group path, so a
       // checkout and a folder pick produce identical project semantics.
@@ -550,6 +574,7 @@ export function createProjectSlice({
     },
 
     moveSessionProject: async (id, projectPath) => {
+      if (isRemoteProjectPath(projectPath)) return false;
       const destinationKey = normalizeProjectPath(projectPath);
       const state = get();
       const session = state.sessions.find((item) => item.id === id);

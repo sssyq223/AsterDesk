@@ -9,6 +9,8 @@ import type {
   PromptEnhancementRequest,
   PromptEnhancementResponse,
   WorkspaceDiff,
+  WorkspacePluginFilesRequest,
+  WorkspacePluginFilesResult,
 } from "@asterdesk/shared";
 
 /**
@@ -124,6 +126,7 @@ export type RacpHostOperations = {
   attachments?: RacpAttachmentAccess;
   attachmentPreviews?: { read(input: { sessionId: string; messageId: string; attachmentIndex: number }): Promise<{ dataUrl: string }> };
   workspace: RacpWorkspaceAccess;
+  workspacePluginFiles?: { read(input: WorkspacePluginFilesRequest): Promise<WorkspacePluginFilesResult> };
   terminal?: RacpTerminalAccess;
   /** Owner-only: revoke a paired device (spec `session/revoke`). */
   revokeDevice?: (deviceId: string) => Promise<boolean>;

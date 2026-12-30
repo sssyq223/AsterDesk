@@ -759,6 +759,9 @@ impl Database {
     /// Rebuild the human-readable project projection from SQLite's active records.
     /// SQLite remains authoritative; this file is never read for authorization.
     pub fn memory_sync_project_markdown(&self, project_path: &str) -> Result<()> {
+        if crate::workspace::is_remote_project(project_path) {
+            return Err(anyhow!("remote projects have no local memory file"));
+        }
         let project_path = PathBuf::from(
             crate::db::canonical_project_path(project_path)
                 .ok_or_else(|| anyhow!("project path is not a directory"))?,

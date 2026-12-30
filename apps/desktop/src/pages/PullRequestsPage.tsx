@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { PullRequestSummary } from "@asterdesk/shared";
 import { useAppStore } from "../stores/app-store";
 import { api } from "../lib/api";
+import { isRemoteProjectPath } from "../lib/sidebar-session-groups";
 import { Badge, Button, TooltipButton, Panel } from "../components/ui";
 import { IconExternal, IconPullRequest } from "../components/icons";
 
@@ -10,7 +11,7 @@ type Filter = "open" | "draft" | "all";
 
 export function PullRequestsPage() {
   const { t } = useTranslation();
-  const workspace = useAppStore((s) => s.workspace);
+  const workspace = useAppStore((s) => isRemoteProjectPath(s.workspace?.path) ? null : s.workspace);
   const openProject = useAppStore((s) => s.openProject);
   const newSession = useAppStore((s) => s.newSession);
   const setPage = useAppStore((s) => s.setPage);
@@ -35,6 +36,7 @@ export function PullRequestsPage() {
   };
 
   useEffect(() => {
+    if (!workspace?.path) return;
     void refresh();
   }, [workspace?.path]);
 
@@ -61,7 +63,7 @@ export function PullRequestsPage() {
             <h1 className="page-title">{t("pulls.title")}</h1>
           </div>
           <div className="flex gap-2">
-            <Button variant="secondary" disabled={loading} onClick={() => void refresh()}>
+            <Button variant="secondary" disabled={loading || !workspace?.path} onClick={() => void refresh()}>
               {loading ? "…" : t("pulls.refresh")}
             </Button>
             {workspace?.path ? (

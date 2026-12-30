@@ -1,6 +1,11 @@
 import type { SessionSummary } from "@asterdesk/shared";
 import type { ProjectMeta, SessionMeta } from "./sidebar-preferences";
 
+/** Retained tabs only store identity, not the remote host or its filesystem path. */
+export function isRemoteProjectPath(path?: string | null): boolean {
+  return /^remote-project:/i.test(path?.trim() ?? "");
+}
+
 export function normalizeProjectPath(projectPath?: string | null): string | null {
   const value = projectPath?.trim();
   if (!value) return null;

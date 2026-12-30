@@ -20,6 +20,7 @@
   "dependencies": {
     "@asterdesk/agent-host": "workspace:*",
     "@asterdesk/agent-runtime": "workspace:*",
+    "@asterdesk/plugin-sdk": "workspace:*",
     "@asterdesk/racp": "workspace:*",
     "@asterdesk/shared": "workspace:*"
   },

@@ -10,6 +10,22 @@ next model request. Verify memory stays deferred and searches for Bash and
 the unapproved plugin activate nothing. With only core tools registered,
 verify ToolSearch is absent.
 
+## Remote workspace plugin-file acceptance
+
+- Create a remote project through the public project workflow, select it, restart
+  an isolated profile, and verify the opaque project identity and host/root binding
+  survive without changing existing local projects or sessions.
+- A real plugin process and a panel receive the same workspace metadata. Listing
+  and preview accept the matching optional workspace identity; old local
+  single-argument calls remain valid. Invalid options and stale identities fail.
+- The paired host performs read-only listing/preview with bounded results. Test
+  unavailable/older hosts, scope denial, protected files, traversal, escaping
+  symlinks and malformed remote responses; no remote identity reaches local I/O.
+- Switch sessions/workspaces or revoke read authorization while a read is pending,
+  and unload the plugin: late results must not expose data. Verify the successful
+  create/select/list/preview path through real internal wiring and only mock the
+  actual remote transport edge. Use temporary databases and roots, never user data.
+
 ## Plugin compatibility acceptance
 
 - Invoke a real process plugin panel with `maxResponseBytes`: a response over

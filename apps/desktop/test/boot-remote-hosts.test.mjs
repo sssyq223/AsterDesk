@@ -42,15 +42,16 @@ async function tmpDir() {
 function fakeAdapter(options = {}) {
   const listeners = new Set();
   const requests = [];
+  let state = "disconnected";
   return {
     requests,
-    state: "disconnected",
+    state: () => state,
     async connect() {
       if (options.connectRejects) throw options.connectRejects;
-      this.state = "connected";
+      state = "connected";
     },
     async close() {
-      this.state = "disconnected";
+      state = "disconnected";
       listeners.clear();
     },
     push(envelope) {
@@ -153,7 +154,7 @@ test("open connects each paired host and registers a backend per listed session"
 
   await boot.closeAll();
   for (const adapter of adaptersByHost.values()) {
-    assert.equal(adapter.state, "disconnected");
+    assert.equal(adapter.state(), "disconnected");
   }
   await cleanup();
 });
@@ -204,4 +205,48 @@ test("closeAll is idempotent and safe to call before open", async () => {
   await boot.closeAll();
   await boot.closeAll();
   await cleanup();
+});
+
+test("remote workspace reads reject disconnected and replaced transports", async () => {
+  const { dir, cleanup } = await tmpDir();
+  const adapters = [];
+  const boot = createRemoteHostsBoot({
+    dataDir: dir, encryption: reversibleEncryption(), router: createBackendRouter(),
+    emit: () => undefined, clientInfo: { name: "test", version: "0.18.0" },
+    buildAdapter: () => {
+      const adapter = fakeAdapter();
+      adapters.push(adapter);
+      return adapter;
+    },
+  });
+  const record = { hostKey: "host-a", label: "A", url: "wss://fake", deviceToken: "fixture" };
+  const request = { path: "/Work/CaseSensitive", operation: "preview", ref: "README.md", scope: ["**"] };
+  try {
+    await assert.rejects(boot.readWorkspacePluginFiles(record.hostKey, request), /disconnected/);
+    await boot.addHost(record);
+    const adapter = adapters[0];
+    const baseRequest = adapter.client.request;
+    const result = { kind: "text", content: "remote content", size: 14, mtimeMs: 0 };
+    adapter.client.request = async (method, params) => {
+      if (method !== "workspace/pluginFiles") return baseRequest(method, params);
+      assert.deepEqual(params, request);
+      return result;
+    };
+    assert.deepEqual(await boot.readWorkspacePluginFiles(record.hostKey, request), result);
+    await adapter.close();
+    await assert.rejects(boot.readWorkspacePluginFiles(record.hostKey, request), /disconnected/);
+    await adapter.connect();
+    let release;
+    const pending = new Promise((resolve) => { release = resolve; });
+    adapter.client.request = async () => pending;
+    const reading = boot.readWorkspacePluginFiles(record.hostKey, request);
+    await boot.addHost(record);
+    release(result);
+    await assert.rejects(reading, /disconnected/);
+    await boot.closeAll();
+    await assert.rejects(boot.readWorkspacePluginFiles(record.hostKey, request), /disconnected/);
+  } finally {
+    await boot.closeAll();
+    await cleanup();
+  }
 });
