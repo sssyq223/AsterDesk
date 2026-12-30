@@ -25,7 +25,8 @@ test('chat readability uses scalable sizes and keeps transcript English typograp
   assert.match(css, /--chat-tool-meta-ink: var\(--ds-tool-meta-ink, var\(--ds-text-secondary\)\)/);
   assert.match(css, /--chat-tool-heading: var\(--ds-tool-meta-ink, var\(--ds-text-secondary\)\)/);
   assert.match(css, /\.thread-content :is\(\.tool-row-name, \.tool-activity-label\)\s*\{[\s\S]*?color: var\(--chat-tool-meta-ink\);[\s\S]*?font-weight: var\(--font-weight-normal\)/);
-  assert.match(css, /\.thread-content \.tool-row-name\.running\s*\{[\s\S]*?color: var\(--ds-text-muted\);/);
+  assert.match(css, /\.thread-content \.tool-row-name\.running\s*\{[\s\S]*?color: var\(--chat-tool-meta-ink\);/);
+  assert.match(css, /\.thread-content \.tool-activity-thinking-summary\s*\{[\s\S]*?color: var\(--chat-tool-meta-ink\);/);
   assert.match(css, /\.thread-content \.tool-activity-label\s*\{[\s\S]*?font-weight: var\(--font-weight-normal\)/);
   assert.match(css, /\.tool-row-content\.is-error[\s\S]*color: var\(--ds-error\)/);
   assert.match(
@@ -144,4 +145,42 @@ test('the delegate tone dot centres on the text ink instead of a hand-tuned pixe
   assert.match(dot, /width:\s*var\(--subagent-dot-size\);/);
   assert.match(dot, /height:\s*var\(--subagent-dot-size\);/);
   assert.doesNotMatch(dot, /vertical-align:\s*[\d.]+px;/);
+});
+
+test('subagent waiting rows and secondary text ramps stay neutral gray without blue cast', () => {
+  const messages = readFileSync(
+    new URL('../../../packages/chat-ui/src/messages.css', import.meta.url),
+    'utf8',
+  );
+  const tokens = readFileSync(new URL('../src/styles/tokens.css', import.meta.url), 'utf8');
+
+  for (const selector of ['.subagent-status-base', '.subagent-status-action']) {
+    const body = messages.match(new RegExp(`${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`))?.[1];
+    assert.ok(body, `${selector} rule missing`);
+    assert.match(body, /color:\s*var\(--chat-tool-meta-ink, var\(--ds-tool-meta-ink\)\);/);
+  }
+
+  const assertNeutralHex = (label, value) => {
+    const hex = value.match(/^#([0-9a-f]{6})$/i)?.[1];
+    if (!hex) return;
+    const r = parseInt(hex.slice(0, 2), 16);
+    const g = parseInt(hex.slice(2, 4), 16);
+    const b = parseInt(hex.slice(4, 6), 16);
+    assert.ok(r === g && g === b, `${label} must be neutral gray, got ${value}`);
+  };
+
+  for (const selector of [
+    ':root[data-theme="light"]',
+    ':root[data-wallpaper-polarity="dark"]',
+    ':root[data-wallpaper-polarity="light"]',
+  ]) {
+    const start = tokens.indexOf(`${selector} {`);
+    assert.notEqual(start, -1, `${selector} block missing`);
+    const block = tokens.slice(start, tokens.indexOf('}', start));
+    for (const token of ['--ds-text-secondary', '--ds-text-muted', '--ds-text-faint']) {
+      const value = block.match(new RegExp(`${token}:\\s*([^;]+);`))?.[1]?.trim();
+      assert.ok(value, `${selector} missing ${token}`);
+      assertNeutralHex(`${selector} ${token}`, value);
+    }
+  }
 });

@@ -14,7 +14,7 @@
   width: fit-content;
   padding: 3px 4px;
   cursor: pointer;
-  color: var(--ds-text-muted);
+  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink));
   font-size: var(--text-xs);
   border-radius: var(--radius-xs);
 }
@@ -50,7 +50,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--ds-text-muted);
+  color: var(--chat-tool-meta-ink, var(--ds-tool-meta-ink));
 }
 
 .tool-row.open .tool-row-head .tool-row-head-copy { display: inline-flex; }

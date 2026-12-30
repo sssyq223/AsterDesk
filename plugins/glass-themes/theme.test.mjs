@@ -49,6 +49,19 @@ test('decorative selectors are scoped, pointer-transparent, and motion-aware', (
   assert.ok(css.includes('prefers-reduced-motion: reduce'));
   assert.ok(!css.includes('winter-glass-accumulate'));
 });
+test('winter-night text tokens stay neutral gray and match tool-meta ink', () => {
+  const scope = ':root[data-plugin-theme="plugin:local.glass-themes:winter-night"] {';
+  const start = css.indexOf(scope);
+  assert.notEqual(start, -1);
+  const root = css.slice(start, css.indexOf('}', start));
+  for (const token of ['--ds-text-primary', '--ds-text-secondary', '--ds-text-muted', '--ds-text-faint']) {
+    const value = root.match(new RegExp(`${token}:\\s*#([0-9a-f]{6});`, 'i'))?.[1];
+    assert.ok(value, `missing hex for ${token}`);
+    assert.equal(value.slice(0, 2), value.slice(2, 4), `${token} has chroma: #${value}`);
+    assert.equal(value.slice(2, 4), value.slice(4, 6), `${token} has chroma: #${value}`);
+  }
+  assert.match(root, /--ds-text-muted:\s*#afafaf;/i);
+});
 test('snow uses dense irregular depth fields with independently paced foreground', () => {
   assert.ok(css.includes('winter-glass-snow-depth 64s linear infinite'));
   assert.ok(css.includes('winter-glass-snow-near 14s linear infinite'));
