@@ -122,6 +122,16 @@ Automated coverage: `plugin-net-fetch.test.mjs`,
 - Preserve `fs.openDefault`/`fs.reveal` behavior and existing tab ownership.
   Use temporary profiles and fixture files; no real desktop or remote service.
 
+### E2E-long-turn-manual-compaction
+
+- Reopen a session with a single long request spanning multiple checkpoints.
+  Use archived checkpoints that push the physical span above 256 MiB while
+  the request messages and latest checkpoint together fit. Trigger manual
+  compaction with a fixture provider. Verify the new checkpoint persists,
+  retained context survives reopen, and the original history stays intact.
+- With the active input alone over 256 MiB, expect LIMIT_EXCEEDED before
+  model invocation and no new checkpoint.
+
 ### E2E-compaction-summary-reader
 
 - Open a completed compaction receipt with nested and duplicate headings, long
