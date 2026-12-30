@@ -70,6 +70,11 @@ retry resets elapsed time without moving or duplicating the row. Failure,
 interruption, completion and unmount dispose the refresh timer. Missing or invalid
 start timestamps retain the untimed running label; future starts clamp to zero.
 
+When the owning turn settles before a background checkpoint is installed,
+unmount its running process row and timer, even with the process expanded.
+Preparation may be waiting for the next safe installation boundary. Preserve
+pending progress and render subsequent failures or receipts at their usual anchors.
+
 Manual `/compact` remains a foreground awaited operation, including reuse of any
 prepared background summary. Admission immediately clears its submitted draft
 and displays a session-scoped pending indicator before the runtime start event.

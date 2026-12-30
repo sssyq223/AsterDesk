@@ -576,7 +576,11 @@ export const AssistantTurn = memo(function AssistantTurn({
   // Keep the trailing assistant answer outside the collapsible process for
   // both live and settled turns. Reconnect status changes must never move the
   // same text between a hidden process body and the answer lane.
-  const displayParts = withoutProgressTools(entry.parts);
+  // Background preparation can remain pending until the next request. Retire
+  // its clock with the owning turn without claiming the checkpoint was installed.
+  const displayParts = withoutProgressTools(isActive ? entry.parts : entry.parts.filter(
+    part => part.kind !== "compaction" || part.mark.phase !== "running",
+  ));
   // Regular sessions render tool rows inside the collapsible process; the
   // personal-assistant lane already lifts terminal question rows itself.
   const processParts = assistant ? displayParts : splitDecisionMessages(displayParts);
@@ -809,7 +813,7 @@ export const AssistantTurn = memo(function AssistantTurn({
                 // visible even when the duration disclosure is collapsed, so the
                 // progress anchor tracks the work instead of disappearing.
                 const showStep = part.kind === "compaction"
-                  ? isActive || open || part.mark.phase === "running"
+                  ? isActive || open
                   : open || isFailedAssistantPart(part) ||
                     ((isActive || preserveUnfinishedProcess) &&
                       (part.kind === "activity" || hasVisibleMessage));

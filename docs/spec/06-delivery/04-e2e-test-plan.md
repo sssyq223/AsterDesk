@@ -19198,6 +19198,9 @@ with file edits and verify that manual compaction does not restore edit counts. 
 request retains its own duration. Automated coverage:
 `failed-turn-compaction.test.mjs` and `e2e-compaction-presentation.mjs`.
 
+End a turn after its answer arrives but before background installation. Verify
+the running clock unmounts while the pending slot remains available for completion.
+
 Run `node scripts/e2e-compaction-presentation.mjs` against the task candidate.
 This isolated Electron fixture checks the actual event store and transcript at
 wide/narrow widths: start reserves a row, later output follows it, failed retries
