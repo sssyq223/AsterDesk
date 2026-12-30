@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain, Menu, session, systemPreferences } from "electr
 import { pathToFileURL } from "node:url";
 import { join, resolve } from "node:path";
 import { catalogs, resolveLocale } from "@asterdesk/i18n";
-import { isNetUrlAllowed, THEME_ASSET_SCHEME } from "@asterdesk/plugin-sdk";
+import { isNetUrlAllowedWithGrant, THEME_ASSET_SCHEME } from "@asterdesk/plugin-sdk";
 import { builtinWindowBackground, type LauncherPayload } from "@asterdesk/shared";
 import { installWallpaperEngineProtocolForSession, WALLPAPER_SCHEME, type WallpaperEngineService } from "./wallpaper-engine";
 import { suppressLinuxFramelessSystemMenu } from "./frameless-system-menu";
@@ -47,6 +47,8 @@ export type PluginPanelOpenRequest = {
    * an unmetered outbound channel that bypasses the `net.fetch` permission.
    */
   netDomains?: readonly string[];
+  /** Effective host grant, never inferred from the manifest alone. */
+  netAnyHost?: boolean;
   /** Allows microphone audio for plugins with the explicit ui.microphone grant. */
   allowMicrophone?: boolean;
   /** Adds a development-only reminder for the non-clickable drag band. */
@@ -88,7 +90,7 @@ export type PluginPanelBlockedRequest = (input: {
 }) => void;
 
 /**
- * Confine everything a plugin's web contents can reach to its declared domains.
+ * Confine a plugin's web contents to its effective egress grant.
  *
  * Shared by the detached panel window and the docked work-panel view: both are
  * full web pages under the same plugin identity, so one policy governs both.
@@ -101,11 +103,12 @@ export function applyPluginEgressPolicy(
   input: {
     pluginId: string;
     netDomains?: readonly string[];
+    netAnyHost?: boolean;
     allowMicrophone?: boolean;
     onBlockedRequest?: PluginPanelBlockedRequest;
   },
 ): void {
-  const domains = input.netDomains ?? [];
+  const grant = { domains: input.netDomains ?? [], anyHost: input.netAnyHost === true };
   ses.webRequest.onBeforeRequest({ urls: ["<all_urls>"] }, (details, callback) => {
     let scheme = "";
     try {
@@ -119,7 +122,7 @@ export function applyPluginEgressPolicy(
       callback({ cancel: false });
       return;
     }
-    if (isNetUrlAllowed(details.url, domains)) {
+    if (isNetUrlAllowedWithGrant(details.url, grant)) {
       callback({ cancel: false });
       return;
     }
@@ -425,6 +428,7 @@ export class PluginPanelHost {
     applyPluginEgressPolicy(ses, {
       pluginId: request.pluginId,
       netDomains: request.netDomains,
+      netAnyHost: request.netAnyHost,
       allowMicrophone: request.allowMicrophone,
       onBlockedRequest: this.onBlockedRequest,
     });

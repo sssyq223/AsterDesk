@@ -363,6 +363,7 @@ export function registerPluginUiIpc({
         theme: getPluginPanelTheme(),
         htmlPath,
         netDomains: loaded.manifest.net?.domains?.map((domain) => String(domain)),
+        netAnyHost: loaded.permissions.has("net.anyHost"),
         // Browser history belongs to the tab, not the shared chrome page.
         ...(isBrowserView || !location ? {} : { location }),
         ...(text === undefined ? {} : { selection: { sessionId, text, current, projectPath } }),

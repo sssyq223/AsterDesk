@@ -2425,10 +2425,14 @@ export {
   isLocalNetDomain,
   isMetadataNetHost,
   isNetHostAllowed,
+  isNetHostAllowedWithGrant,
   isNetUrlAllowed,
+  isNetUrlAllowedWithGrant,
   isNetSocketUrlAllowed,
+  isNetSocketUrlAllowedWithGrant,
   parseNetDomains,
   type PluginNetDomain,
+  type PluginNetEgressGrant,
 } from "./net-policy.js";
 export {
   fsGlobIgnoresCase,

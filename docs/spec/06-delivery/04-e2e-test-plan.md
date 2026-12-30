@@ -1,5 +1,18 @@
 # 04. E2E Test Plan
 
+### E2E-plugin-effective-any-host-egress
+
+- Load a temporary plugin against loopback HTTP/WebSocket fixtures. With the
+  operation permission and an effective `net.anyHost` grant, an absent or
+  non-matching domain allowlist must not block its requests.
+- Repeat with the same manifest but without the effective grant: reject before
+  transport. A declaration alone must not authorize arbitrary destinations.
+- Keep normal allowlists working; `net.anyHost` must not grant fetch,
+  WebSocket or remote MCP operation permissions, admit invalid protocols or
+  expose cloud metadata addresses. Check redirects as well as initial URLs.
+- Apply the same effective grant to panel/view request interception and remote
+  MCP endpoints. Use isolated sessions, temporary files and fixture servers;
+  do not connect to user profiles, production services or real providers.
 ### E2E-live-model-request-boundary
 
 - Use fixture providers and temporary Host data, never real credentials or a
