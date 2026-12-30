@@ -21,12 +21,14 @@
    to three lines inside the title block is what pushed the header band to 113px
    for two short rows. It ellipsizes at the dialog's narrow end. */
 .memory-manager-dialog .dialog-header p { margin: 4px 0 0; font-size: 12px; line-height: 1.5; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.memory-manager-dialog p, .memory-manager-dialog small, .memory-manager-meta { color: var(--ds-text-secondary); }
+:where(.memory-manager-dialog) :where(p, small) { color: var(--ds-tool-meta-ink); }
+.memory-manager-meta { color: var(--ds-tool-meta-ink); }
+:where(.memory-manager-dialog) .btn-ghost { color: var(--ds-tool-meta-ink); }
 .memory-manager-header-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 16px; padding-top: 2px; font-size: 12px; }
-.memory-manager-switch { display: flex; align-items: center; gap: 8px; max-width: 320px; line-height: 1.4; color: var(--ds-text-secondary); cursor: pointer; }
+.memory-manager-switch { display: flex; align-items: center; gap: 8px; max-width: 320px; line-height: 1.4; color: var(--ds-tool-meta-ink); cursor: pointer; }
 .memory-manager-switch input { flex: 0 0 auto; }
 .memory-manager-switch:has(input:disabled) { cursor: default; opacity: .6; }
-.memory-manager-paused { margin: 0; max-width: 240px; color: var(--ds-text-secondary); font-size: 11px; line-height: 1.45; }
+.memory-manager-paused { margin: 0; max-width: 240px; color: var(--ds-tool-meta-ink); font-size: 11px; line-height: 1.45; }
 .memory-manager-filters label, .memory-manager-check { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .memory-manager-filters input[type="checkbox"] { flex: 0 0 auto; }
 .memory-manager-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 6px 24px 10px; border-bottom: 1px solid var(--ds-border-default); }
@@ -36,30 +38,30 @@
 .memory-manager-search button { flex-shrink: 0; white-space: nowrap; }
 .memory-manager-toast { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 20; display: inline-flex; align-items: center; gap: 10px; max-width: min(520px, calc(100% - 48px)); padding: 8px 14px; border-radius: var(--radius-lg); border: 1px solid var(--ds-border-default); background: var(--ds-bg-elevated, var(--ds-bg-primary)); color: var(--ds-text-primary); box-shadow: var(--ds-shadow-popover); font-size: var(--text-xs); line-height: 1.45; }
 .memory-manager-toast[role="alert"] { border-color: var(--ds-error); color: var(--ds-error); }
-.memory-manager-toast-close { flex: 0 0 auto; border: 0; background: transparent; color: var(--ds-text-secondary); font: inherit; font-size: var(--text-sm); line-height: 1; padding: 2px 4px; cursor: pointer; border-radius: var(--radius-sm); }
+.memory-manager-toast-close { flex: 0 0 auto; border: 0; background: transparent; color: var(--ds-tool-meta-ink); font: inherit; font-size: var(--text-sm); line-height: 1; padding: 2px 4px; cursor: pointer; border-radius: var(--radius-sm); }
 .memory-manager-toast-close:hover { background: var(--ds-bg-hover); color: var(--ds-text-primary); }
 .memory-manager-body { flex: 1 1 0; display: grid; grid-template-columns: 174px minmax(230px, .85fr) minmax(0, 1.5fr); min-height: 0; overflow: hidden; }
 .memory-manager-categories { display: flex; flex-direction: column; gap: 4px; padding: 18px 10px; min-width: 0; overflow: auto; border-inline-end: 1px solid var(--ds-border-default); background: var(--ds-bg-secondary); }
-.memory-manager-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--ds-text-secondary); }
+.memory-manager-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--ds-tool-meta-ink); }
 .memory-manager-categories > .memory-manager-eyebrow { padding: 4px 10px; margin-top: 14px; }
 .memory-manager-categories > .memory-manager-eyebrow:first-child { margin-top: 0; }
-.memory-manager-categories button { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 9px 10px; border: 1px solid transparent; border-radius: var(--radius-md); text-align: start; font: inherit; font-size: 12px; line-height: 1.4; color: var(--ds-text-secondary); background: transparent; cursor: pointer; overflow-wrap: anywhere; }
+.memory-manager-categories button { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 9px 10px; border: 1px solid transparent; border-radius: var(--radius-md); text-align: start; font: inherit; font-size: 12px; line-height: 1.4; color: var(--ds-tool-meta-ink); background: transparent; cursor: pointer; overflow-wrap: anywhere; }
 .memory-manager-categories button:hover, .memory-manager-row:hover { background: var(--ds-bg-hover); }
 .memory-manager-categories button[aria-current="page"] { color: var(--ds-text-primary); background: var(--ds-bg-primary); border-color: var(--ds-border-default); font-weight: 600; }
 .memory-manager-categories button > span { font-variant-numeric: tabular-nums; font-size: 11px; }
 .memory-manager-dialog button:disabled { cursor: default; opacity: .5; }
-.memory-manager-dialog :is(button, summary, select, input, textarea):focus-visible { outline: 2px solid var(--ds-text-secondary); outline-offset: 2px; }
+.memory-manager-dialog :is(button, summary, select, input, textarea):focus-visible { outline: 2px solid var(--ds-tool-meta-ink); outline-offset: 2px; }
 .memory-manager-list-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-inline-end: 1px solid var(--ds-border-default); }
 .memory-manager-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 18px 16px 10px; }
 .memory-manager-list-heading h3 { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
-.memory-manager-list-heading > span { color: var(--ds-text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
-.memory-manager-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; font-size: var(--text-xs); color: var(--ds-text-secondary); }
+.memory-manager-list-heading > span { color: var(--ds-tool-meta-ink); font-size: 12px; font-variant-numeric: tabular-nums; }
+.memory-manager-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; font-size: var(--text-xs); color: var(--ds-tool-meta-ink); }
 .memory-manager-dialog select { min-width: 0; max-width: 100%; padding: 5px 28px 5px 10px; color: var(--ds-text-primary); background-color: var(--ds-bg-secondary); border: 1px solid var(--ds-border-default); border-radius: var(--radius-md); font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .memory-manager-filters select { width: auto; max-width: 148px; font-size: var(--text-xs); }
 .memory-manager-list { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 8px; gap: 6px; }
 .memory-manager-list > p { padding: 12px; font-size: 12px; }
 .memory-manager-row { flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px 12px; text-align: start; color: var(--ds-text-primary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); cursor: pointer; overflow-wrap: anywhere; }
-.memory-profile-help { flex: 1 1 260px; margin: 0; font-size: 12px; line-height: 1.5; color: var(--ds-text-secondary); }
+.memory-profile-help { flex: 1 1 260px; margin: 0; font-size: 12px; line-height: 1.5; color: var(--ds-tool-meta-ink); }
 .memory-manager-profile-open { grid-template-columns: 174px minmax(0, 1fr); }
 .memory-profile-document { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 32px 40px 48px; }
 .memory-profile-paper { max-width: 760px; margin-inline: auto; }
@@ -68,11 +70,6 @@
 .memory-profile-section h4 { margin: 0 0 16px; padding-bottom: 10px; border-bottom: 1px solid var(--ds-border-default); font-size: 17px; line-height: 1.5; font-weight: 600; }
 .memory-profile-entry + .memory-profile-entry { margin-top: 20px; }
 .memory-profile-section-empty { font-size: 13px; line-height: 1.7; }
-.memory-profile-record-tools { display: flex; align-items: flex-start; gap: 12px; margin-top: 8px; }
-.memory-profile-record-tools > button { flex: 0 0 auto; font-size: 12px; }
-.memory-profile-record-info { flex: 1; min-width: 0; font-size: 12px; color: var(--ds-text-secondary); }
-.memory-profile-record-info summary { width: fit-content; padding: 6px 0; cursor: pointer; }
-.memory-profile-record-info .memory-manager-facts { margin-top: 8px; }
 .memory-manager-profile-open .memory-manager-editor { grid-column: 2; }
 .memory-manager-row strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.5; font-weight: 500; }
 .memory-manager-row small { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 10px; line-height: 1.4; }
@@ -80,7 +77,7 @@
 .memory-manager-row-select { display: flex; align-items: flex-start; gap: 6px; }
 .memory-manager-row-select > input[type="checkbox"] { flex: 0 0 auto; margin-top: 13px; margin-inline-start: 4px; }
 .memory-manager-row-select > .memory-manager-row { flex: 1 1 auto; }
-.memory-manager-badge { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: var(--radius-full); border: 1px solid var(--ds-border-default); background: var(--ds-bg-secondary); color: var(--ds-text-secondary); font-size: var(--text-2xs); font-weight: var(--font-weight-medium); line-height: 1.4; }
+.memory-manager-badge { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: var(--radius-full); border: 1px solid var(--ds-border-default); background: var(--ds-bg-secondary); color: var(--ds-tool-meta-ink); font-size: var(--text-2xs); font-weight: var(--font-weight-medium); line-height: 1.4; }
 .memory-manager-badge[data-status="active"] { color: var(--ds-text-primary); }
 .memory-manager-badge[data-status="waiting"] { color: var(--ds-warning); border-color: var(--ds-warning); }
 .memory-manager-badge[data-status="reference"] { color: var(--ds-accent); }
@@ -89,28 +86,29 @@
 .memory-manager-danger-confirm { color: var(--ds-error); border-color: var(--ds-error); }
 .memory-manager-list-heading-actions { display: flex; align-items: center; gap: 6px; }
 .memory-manager-pages { display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto; gap: 2px; min-height: 52px; padding: 8px; border-top: 1px solid var(--ds-border-default); background: var(--ds-bg-primary); }
-.memory-manager-pages > span { white-space: nowrap; font-size: 11px; color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }
+.memory-manager-pages > span { white-space: nowrap; font-size: 11px; color: var(--ds-tool-meta-ink); font-variant-numeric: tabular-nums; }
 .memory-manager-pages > button { min-width: 0; padding-inline: 8px; font-size: 11px; }
 .memory-manager-editor { display: flex; flex-direction: column; align-items: stretch; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 24px 28px 0; gap: 18px; }
 .memory-manager-editor > * { flex-shrink: 0; }
 .memory-manager-detail-header h3 { margin: 8px 0; font-size: 23px; line-height: 1.4; font-weight: 600; overflow-wrap: anywhere; }
 .memory-manager-detail-header h3:focus { outline: none; }
 .memory-manager-meta { margin: 0; font-size: 11px; }
-.memory-manager-reading { min-width: 0; line-height: 1.75; font-size: 14px; overflow-wrap: anywhere; }
+.memory-manager-reading { min-width: 0; color: var(--ds-text-primary); line-height: 1.75; font-size: 14px; overflow-wrap: anywhere; }
+.memory-manager-reading :where(p, small) { color: inherit; }
 .memory-manager-reading > :first-child { margin-top: 0; }
 .memory-manager-reading :is(pre, table) { max-width: 100%; overflow-x: auto; }
 .memory-manager-reading table { display: block; }
 .memory-manager-reading :is(img, svg, video) { max-width: 100%; height: auto; }
 .memory-manager-candidate-notice { margin: 0; padding: 10px 12px; border-inline-start: 2px solid var(--ds-border-default); background: var(--ds-bg-secondary); font-size: 12px; line-height: 1.6; }
 .memory-manager-fields { display: flex; flex-direction: column; gap: 16px; border: 0; padding: 0; margin: 0; min-width: 0; }
-.memory-manager-fields label { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: var(--ds-text-secondary); font-size: 12px; }
+.memory-manager-fields label { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: var(--ds-tool-meta-ink); font-size: 12px; }
 .memory-manager-fields input:not([type="checkbox"]), .memory-manager-fields textarea, .memory-manager-fields select { width: 100%; min-width: 0; }
 .memory-manager-fields textarea { min-height: 220px; resize: vertical; line-height: 1.65; }
 .memory-manager-fields .memory-manager-check { flex-direction: row; }
 .memory-manager-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-content: start; gap: 8px 28px; margin: 20px 0 0; padding-top: 12px; border-top: 1px solid var(--ds-border-default); font-size: 12px; line-height: 1.55; }
 .memory-manager-facts > div { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 10px; min-width: 0; }
 .memory-manager-facts > .memory-manager-fact-wide { grid-column: 1 / -1; }
-.memory-manager-facts dt { white-space: nowrap; font-size: 11px; color: var(--ds-text-secondary); }
+.memory-manager-facts dt { white-space: nowrap; font-size: 11px; color: var(--ds-tool-meta-ink); }
 .memory-manager-facts dd { margin: 0; overflow-wrap: anywhere; }
 .memory-manager-fields-extra { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 20px; }
 .memory-manager-fields-extra > label { flex: 0 1 170px; }
@@ -124,7 +122,7 @@
 .memory-manager-audit-pane { grid-column: 2 / -1; border-inline-end: 0; }
 .memory-manager-audit { padding: 0 12px; }
 .memory-manager-audit article { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 14px 4px; border-bottom: 1px solid var(--ds-border-default); font-size: 12px; }
-.memory-manager-audit time { color: var(--ds-text-secondary); font-size: 11px; }
+.memory-manager-audit time { color: var(--ds-tool-meta-ink); font-size: 11px; }
 @media (max-width: 960px) and (min-width: 761px) {
   .memory-manager-body { grid-template-columns: 140px minmax(210px, .9fr) minmax(0, 1.2fr); }
   .memory-manager-editor { padding: 20px 18px 0; }
@@ -151,7 +149,7 @@
   .memory-manager-detail-open { grid-template-rows: minmax(0, 1fr); }
   .memory-manager-detail-open > :is(.memory-manager-categories, .memory-manager-list-pane) { display: none; }
   .memory-manager-detail-open > .memory-manager-editor { display: flex; }
-  .memory-manager-back { display: block; align-self: flex-start; max-width: 100%; border: 0; padding: 4px 0; background: transparent; color: var(--ds-text-secondary); font: inherit; font-size: 12px; cursor: pointer; }
+  .memory-manager-back { display: block; align-self: flex-start; max-width: 100%; border: 0; padding: 4px 0; background: transparent; color: var(--ds-tool-meta-ink); font: inherit; font-size: 12px; cursor: pointer; }
   .memory-manager-audit-pane { grid-column: 1; }
   .memory-manager-profile-open .memory-manager-editor { grid-column: 1; }
   .memory-profile-document { padding: 24px 18px 32px; }

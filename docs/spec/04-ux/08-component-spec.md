@@ -818,10 +818,12 @@ scopes; it does not classify old records by inferred meaning or move data.
   toolbar is shown. Save the complete five-chapter snapshot atomically, retaining
   other chapter bodies. Unchanged edits create no version. Duplicate Enter/blur
   events cannot submit twice. Keep the latest input and expected version on error.
-  One default-closed disclosure in the
-  document footer holds live source/record details with origin, scope, source and
-  timestamps. Session activity remains labeled session memory. Automatic global
-  writes must not be presented as user-confirmed; editing prose never changes or
+  Personal profile omits the collapsible source/record footer disclosure so the
+  document stays focused on the five prose chapters; underlying evidence records
+  remain inspectable in the regular memory categories. Markdown reading surfaces
+  keep primary text ink (`--ds-text-primary`), while non-Markdown helper, label,
+  and metadata copy uses neutral tool-message gray (`--ds-tool-meta-ink`).
+  Automatic global writes must not be presented as user-confirmed; editing prose never changes or
   promotes underlying evidence records. Keep immutable document snapshots in Host:
   successful compaction regenerates all chapters into a new major version (first
   v1.0); it never permanently pins manually edited chapters. Whole-document manual

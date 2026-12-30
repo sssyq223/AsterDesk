@@ -43,7 +43,6 @@ export const ko = {
     profileTooLong: "프로필이 너무 깁니다. 장당 20,000자, 전체 80,000자 이하로 줄이세요.",
     profileSaveFailed: "저장하지 못했습니다. 초안은 유지됩니다. 새 버전이 있다면 취소하고 최신 버전을 다시 불러온 후 편집하세요.",
     profileLoadFailed: "프로필 버전을 불러오지 못했습니다. 최신 문서를 불러오려면 다시 시도하세요.",
-    profileLiveSources: "현재 기억 기록이며 이 문서 버전에 저장된 근거가 아닙니다.",
   },
   assistantPanel: {
     ...en.assistantPanel,

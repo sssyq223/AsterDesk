@@ -43,7 +43,6 @@ export const fr = {
     profileTooLong: "Profil trop long. Maximum de 20 000 caractères par chapitre et 80 000 au total.",
     profileSaveFailed: "Échec de l’enregistrement. Le brouillon est conservé. Si une nouvelle version existe, annulez et rechargez la version actuelle avant de modifier.",
     profileLoadFailed: "Impossible de charger les versions. Réessayez pour charger le document actuel.",
-    profileLiveSources: "Ce sont les souvenirs actuels, pas les preuves enregistrées avec cette version.",
   },
   assistantPanel: {
     ...en.assistantPanel,

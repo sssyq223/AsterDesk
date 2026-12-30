@@ -198,9 +198,9 @@ function harness({ records = [fixture()], candidates = [], entries = [], interce
   const profileComponent = profileOnly ? require('./PersonalProfileDocument').PersonalProfileDocument : null;
   function render() {
     cursor = 0;
-    tree = profileComponent ? profileComponent({ ...props, refreshKey: props.refreshKey ?? 0, memories: records, origins: [], loading: false, loaded: true, busy: false,
+    tree = profileComponent ? profileComponent({ ...props, refreshKey: props.refreshKey ?? 0, memories: records, loading: false, loaded: true, busy: false,
       labelSection: section => translate(({ work_learning: 'memoryManager.profileWorkLearning', personal: 'memoryManager.profilePersonal', stable_preferences: 'memoryManager.profileStablePreferences', current_focus: 'memoryManager.profileCurrentFocus', recent_activity: 'memoryManager.profileRecentActivity' })[section]),
-      labelOrigin: () => 'Source conversation', renderTimestamp: value => String(value) }) : exported.UnifiedMemoryManager(props);
+      renderTimestamp: value => String(value) }) : exported.UnifiedMemoryManager(props);
     return tree;
   }
   async function flush() {
@@ -442,7 +442,7 @@ test('assistant profile edits a document without altering legacy memory; records
   assert.equal(h.rows().length, 0);
   assert.ok(h.nodes().some(n => n.props.className === 'memory-profile-document'));
   assert.equal(h.reading(), 'Use short replies.');
-  assert.ok(h.nodes().some(n => n.type === 'dd' && h.text(n) === 'Source conversation'));
+  assert.equal(h.nodes().some(n => n.type === 'footer' || n.type === 'details'), false);
   await editChapter(h);
   assert.equal(h.nodes().filter(node => node.type === 'Textarea').length, 1);
   assert.ok(!h.nodes().some(node => node.props['aria-label'] === 'Type'));
@@ -473,7 +473,7 @@ test('assistant profile edits a document without altering legacy memory; records
   await h.click('Personal profile');
   assert.equal(h.rows().length, 0);
   assert.equal(h.nodes().filter(n => n.type === 'Markdown').length, 1);
-  assert.ok(h.nodes().some(n => n.type === 'footer' && /Rule pending/.test(h.text(n))));
+  assert.equal(h.nodes().some(n => n.type === 'footer' || n.type === 'details'), false);
 }));
 
 test('profile includes this assistant focus and discussion without promoting them to global facts', () => run({
@@ -499,9 +499,7 @@ test('profile includes this assistant focus and discussion without promoting the
   const activity = h.nodes().find(n => n.props.className === 'memory-profile-entry'
     && within(n).some(child => child.type === 'Markdown' && child.props.source === 'Discussed iOS and App Store.'));
   assert.ok(activity);
-  const sources = h.nodes().find(n => n.type === 'footer');
-  assert.match(h.text(sources), /Session memory/);
-  assert.ok(!h.text(sources).includes('ConfirmedYes'));
+  assert.equal(h.nodes().some(n => n.type === 'footer' || n.type === 'details'), false);
   await editChapter(h, 'recent_activity');
   assert.equal(h.nodes().filter(n => n.type === 'Textarea').length, 1);
   await h.change('Recent activity', 'Discussed App Store review requirements.');
@@ -739,20 +737,13 @@ test('profile refresh and edit cancellation retain the complete unfiltered docum
 }));
 
 
-test('profile keeps provenance in one closed footer and edits one chapter while preserving the atomic document', () => run({
+test('profile omits source and record footer details and edits one chapter while preserving the atomic document', () => run({
   sessionId: 'assistant', settings: { assistant: true },
   records: [fixture('personal', { scope: 'global', scopeKey: '', kind: 'fact', profileSection: 'personal', content: 'Uses an iPhone.' }),
     fixture('focus', { scope: 'session', scopeKey: 'assistant', kind: 'fact', profileSection: 'current_focus', content: 'Exploring iOS distribution.' })],
 }, async h => {
   await h.click('Personal profile');
-  const disclosures = h.nodes().filter(n => n.type === 'details');
-  assert.equal(disclosures.length, 1);
-  assert.ok(!disclosures[0].props.open);
-  const footer = h.nodes().find(n => n.type === 'footer');
-  assert.ok(footer);
-  assert.ok(h.text(footer).includes('Rule personal'));
-  assert.ok(h.text(footer).includes('Rule focus'));
-  assert.ok(!h.text(footer).includes('Confirmed'));
+  assert.equal(h.nodes().some(n => n.type === 'details' || n.type === 'footer'), false);
   const entry = h.nodes().find(n => n.props.className === 'memory-profile-entry');
   assert.equal(entry.props.children.props.children.props.source, 'Uses an iPhone.');
   await editChapter(h);
@@ -1168,3 +1159,15 @@ test('unchanged Enter, blur and reverted edits close without writing a profile v
   assert.equal(versionField(h).props.value, 'v1');
   assert.equal(h.calls.some(call => call.action === 'profileSave'), false);
 }));
+
+test('memory manager keeps Markdown prose in primary ink and non-Markdown copy in neutral tool-meta gray', () => {
+  const managerCss = readFileSync(new URL('../src/styles/memory-manager.css', import.meta.url), 'utf8');
+  const profileCss = readFileSync(new URL('../src/components/PersonalProfileDocument.css', import.meta.url), 'utf8');
+  assert.match(managerCss, /\.memory-manager-reading\s*\{[^}]*color:\s*var\(--ds-text-primary\)/);
+  assert.match(managerCss, /\.memory-manager-reading\s+:where\(p,\s*small\)\s*\{\s*color:\s*inherit;\s*\}/);
+  assert.match(managerCss, /:where\(\.memory-manager-dialog\)\s+:where\(p,\s*small\)\s*\{\s*color:\s*var\(--ds-tool-meta-ink\);\s*\}/);
+  assert.doesNotMatch(managerCss, /var\(--ds-text-secondary\)/);
+  assert.doesNotMatch(profileCss, /var\(--ds-text-secondary\)/);
+  assert.doesNotMatch(managerCss, /\.memory-profile-record-info/);
+  assert.match(profileCss, /\.memory-profile-inline-help\s*\{[^}]*color:\s*var\(--ds-tool-meta-ink\)/);
+});

@@ -219,8 +219,8 @@ test("personal profile opens as one complete five-section document", () => {
     await h.flush();
     assert.equal(h.nodes().filter(node => node.type === "Textarea").length, 0);
     assert.equal(h.rows().length, 0);
-    assert.ok(h.nodes().some(node => node.type === "time" && node.props.dateTime === new Date(updatedAt).toISOString()));
-    assert.ok(h.nodes().some(node => text(node).includes("Original evidence")));
+    assert.equal(h.nodes().some(node => node.type === "footer" || node.type === "details"), false);
+    assert.equal(h.nodes().some(node => text(node).includes("Original evidence")), false);
     await h.click("All memories");
     assert.equal(h.rows().length, 5, "other memory categories keep their existing list");
   });
@@ -255,5 +255,6 @@ test('profile includes full content beyond 10 and 50 records with legacy section
   assert.equal(passages.length, 61);
   assert.ok(passages.some(n => n.props.source.startsWith('Full passage 60:') && n.props.source.length > 240));
   assert.deepEqual(h.calls.filter(c => c.status === 'active').map(c => c.offset), [0, 50]);
-  assert.equal(h.nodes().filter(n => n.type === 'time').length, 122);
+  assert.equal(h.nodes().some(n => n.type === 'footer' || n.type === 'details'), false);
+  assert.equal(h.nodes().filter(n => n.type === 'time').length, 0);
 }));

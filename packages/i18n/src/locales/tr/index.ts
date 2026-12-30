@@ -43,7 +43,6 @@ export const tr = {
     profileTooLong: "Profil çok uzun. Her bölümü 20.000, toplamı 80.000 karaktere indirin.",
     profileSaveFailed: "Kaydedilemedi. Taslağınız korundu. Yeni bir sürüm varsa iptal edip düzenlemeden önce güncel sürümü yeniden yükleyin.",
     profileLoadFailed: "Profil sürümleri yüklenemedi. Güncel belgeyi yüklemek için yeniden deneyin.",
-    profileLiveSources: "Bunlar güncel bellek kayıtlarıdır; bu belge sürümüyle kaydedilen kanıtlar değildir.",
   },
   assistantPanel: {
     ...en.assistantPanel,

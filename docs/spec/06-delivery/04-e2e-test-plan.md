@@ -132,8 +132,9 @@ Automated coverage: `plugin-net-fetch.test.mjs`,
   Repeat a checkpoint append/reconciliation without another version. Failed
   profile extraction, rejected evidence or transaction rollback must not create
   an empty/partial version or interfere with continuation compaction.
-- Select an old version: it is read-only, its text is not paired with live-source
-  metadata, and returning to latest restores editing. Other memory categories
+- Select an old version: it is read-only and returning to latest restores
+  editing; Personal profile omits the source/record footer disclosure across
+  both latest and historical views. Other memory categories
   retain their existing single-record workflow and confirmation requirements.
 - Submit simultaneous edits with the same expected version id: one succeeds and
   one conflicts, retaining the losing editor's draft. Reject missing/duplicate
