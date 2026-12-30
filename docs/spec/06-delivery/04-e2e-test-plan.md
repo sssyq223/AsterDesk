@@ -1155,6 +1155,11 @@ revocation, and a persisted restart.
   Complete or fail the child, or explicitly `TaskStop` it, and verify the outer
   card and detail settle together without reviving the parent. Replay stale
   running polling rows after terminal evidence; they must not revive the child.
+  In a long session, settle a reserved streaming reply after steering and
+  replay its final event. Verify a single final reply, intact later messages
+  and identical checkpoint positions on reload. Host regression coverage:
+  `append_message_finalizes_without_rereading_unrelated_history` and
+  `indexed_reply_keeps_checkpoint_offsets_and_rejects_stale_or_duplicate_layouts`.
   With no terminal polling rows, replace a Task receipt running -> completed,
   failed, or stopped, then replay its old running message_end snapshot. The
   only terminal receipt and its projected outcome must survive, both while the

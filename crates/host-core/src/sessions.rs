@@ -3332,8 +3332,7 @@ pub fn append_message_with_receipt(
             && message.status.as_deref() != Some("streaming")
             && streaming_assistant_indexed(db, session_id, &record.id)?
         {
-            invalidate_transcript_layout(session_id);
-            if !transcripts::update_message(db.data_dir(), session_id, &record)? {
+            if !replace_reply(db, session_id, &record)? {
                 return Err(anyhow!(
                     "streaming assistant is missing from its transcript"
                 ));
@@ -3455,33 +3454,34 @@ fn transcript_contains_id(db: &Database, session_id: &str, message_id: &str) -> 
 
 fn streaming_assistant_indexed(db: &Database, session_id: &str, message_id: &str) -> Result<bool> {
     let layout = session_layout(db, session_id)?;
-    let mut end = layout.message_count();
-    while end > 0 {
-        let start = end.saturating_sub(64);
-        let window = transcripts::read_transcript_window_with_layout(
-            db.data_dir(),
-            session_id,
-            &layout,
-            start,
-            Some(end - start),
-        )?;
-        if let Some(record) = window
-            .messages
-            .iter()
-            .rev()
-            .find(|record| record.id == message_id)
-        {
-            return Ok(record.role == "assistant"
-                && record
-                    .meta
-                    .as_ref()
-                    .and_then(|meta| meta.get("status"))
-                    .and_then(Value::as_str)
-                    == Some("streaming"));
-        }
-        end = start;
+    let Some(position) =
+        transcripts::find_message_position(db.data_dir(), session_id, &layout, message_id)?
+    else {
+        return Ok(false);
+    };
+    let Some(mut reader) = transcripts::MessageLineReader::open(db.data_dir(), session_id)? else {
+        return Ok(false);
+    };
+    Ok(reader.message_at(&layout, position)?.is_some_and(|record| {
+        record.id == message_id
+            && record.role == "assistant"
+            && record
+                .meta
+                .as_ref()
+                .and_then(|meta| meta.get("status"))
+                .and_then(Value::as_str)
+                == Some("streaming")
+    }))
+}
+
+fn replace_reply(db: &Database, session_id: &str, record: &MessageRecord) -> Result<bool> {
+    let mut layout = cached_session_layout(session_id);
+    if transcripts::replace_indexed_reply(db.data_dir(), session_id, &mut layout, record)? {
+        store_transcript_layout(session_id, layout);
+        return Ok(true);
     }
-    Ok(false)
+    invalidate_transcript_layout(session_id);
+    transcripts::update_message(db.data_dir(), session_id, record)
 }
 
 /// Append one canonical record: transcript line first, then the index row.
@@ -6109,6 +6109,44 @@ mod tests {
             )
             .unwrap();
         assert_eq!(last_seq, 2);
+    }
+
+    #[test]
+    fn append_message_finalizes_without_rereading_unrelated_history() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let id = &session.id;
+        let ts = "2026-09-16T15:42:41Z";
+        let older = user_msg("older", &"x".repeat(1024 * 1024), ts);
+        append_message(&db, id, &older, None).unwrap();
+        let mut reply = user_msg("reply", "partial", ts);
+        reply.role = "assistant".into();
+        reply.status = Some("streaming".into());
+        append_message(&db, id, &reply, None).unwrap();
+        append_message(&db, id, &user_msg("later", "keep", ts), None).unwrap();
+        session_layout(&db, id).unwrap();
+        transcripts::LAYOUT_READ_IO.with(|io| io.set((0, 0)));
+        reply.status = Some("complete".into());
+        reply.content = "longer final answer".into();
+        append_message(&db, id, &reply, None).unwrap();
+        append_message(&db, id, &reply, None).unwrap();
+        let layout = session_layout(&db, id).unwrap();
+        assert_eq!(layout.message_count(), 3);
+        let mut reader = transcripts::MessageLineReader::open(db.data_dir(), id)
+            .unwrap()
+            .unwrap();
+        for (position, text) in [(1, "longer final answer"), (2, "keep")] {
+            let record = reader.message_at(&layout, position).unwrap().unwrap();
+            assert_eq!(record_to_ui(record).content, text);
+        }
+        let bytes = transcripts::LAYOUT_READ_IO.with(|io| io.get().1);
+        assert!(bytes < 8192, "decoded {bytes} bytes");
+        assert_eq!(
+            layout.message_offsets,
+            transcripts::refresh_layout(db.data_dir(), id, Default::default())
+                .unwrap()
+                .message_offsets
+        );
     }
 
     #[test]

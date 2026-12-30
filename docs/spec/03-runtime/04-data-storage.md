@@ -102,8 +102,8 @@ An indexed `Task` launch receipt is an exception to duplicate append no-ops:
 `session.appendMessage` may replace its `running` result with the same
 delegation's terminal snapshot. The session, stored message ID, tool call,
 Task name, arguments and delegation ID must match. Preserve the original
-position, creation time, call duration and attribution; invalidate cached
-transcript layouts after replacement. Replayed running receipts and terminal
+position, creation time, call duration and attribution. Refresh or invalidate
+the layout after replacement. Replayed running receipts and terminal
 duplicates cannot reopen or append a completed delegation. Other tool results
 retain their existing duplicate-write behavior. This applies to namespaced
 tool IDs after cross-session collisions as well.
@@ -1332,6 +1332,11 @@ is proportional to the window rather than to the conversation. Consequences:
   carries the entry forward: it removes one contiguous run of lines, so the
   surviving offsets shift by a known amount and the caller stores the layout it
   just derived rather than rescanning a history that did not change.
+- Finalizing a streaming assistant or refreshing a Task receipt with a complete,
+  unique ID index copies unrelated bytes without decoding their payloads. After
+  replacement, shift later message and compaction offsets, update file length
+  and refresh the row metric. Duplicate IDs, torn tails and stale lengths use
+  the canonical rewrite and invalidate the layout.
 - A torn trailing line (crash mid-append) is excluded from both the offsets and
   `file_len`, so a later refresh picks it up once the writer completes it.
 - Line classification reads the `type` discriminator with a single depth-aware
