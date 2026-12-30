@@ -1392,6 +1392,11 @@ actual publication additionally requires GitHub environment configuration.
   unchanged permissions and no approved-execution dispatch. Cover notification
   plus response, response-only recovery, failed rejection, stale runtime frames,
   replacement proposals, and old host responses after restart.
+- End the submitting turn with a Plan still pending. Verify the approval
+  remains available and Send now stays blocked until the Host reports expiry
+  or interruption. Stale events must not reopen it. A late response returns
+  the recorded expired or canceled outcome without another resolution or
+  execution. Send now can then start the queued revision exactly once.
 - Automated coverage: `plan-preview-flow.test.mjs` executes the real approval
   button and filesystem IPC handler against isolated files;
   `files-tab-workspace-free.test.mjs` checks rendered Markdown and session

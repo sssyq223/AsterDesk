@@ -158,14 +158,23 @@ test("a replacement remains pending despite late old rejection, status and plann
   assert.deepEqual(f.dispatches, []);
 });
 
-for (const status of ["expired", "interrupted"]) {
-  test(`authoritative ${status} notification clears a canceled/expired broker entry without approving`, async () => {
+for (const [status, outcome] of [["expired", "expired"], ["interrupted", "canceled"]]) {
+  test(`host ${status} notification settles a plan that outlived its submitting turn`, async () => {
     const f = fixture();
     const id = await f.prepare();
-    // Turn completion canceled the broker request, but the host proposal still gates the session.
-    assert.equal(f.bridge.agentHost.pendingApprovals("s1").length, 0);
+    const { agentHost } = f.bridge;
+    assert.deepEqual(agentHost.pendingApprovals("s1").map((request) => request.id), ["p1"]);
+    await assert.rejects(f.bridge.queue.prioritize(id, true, null), /resolve the pending plan/);
     f.changed({ sessionId: "s1", state: "planning", proposalId: "p1", proposal: proposal("p1", status) });
+    assert.deepEqual(agentHost.pendingApprovals("s1"), []);
     f.stale();
+    assert.equal(agentHost.describeSession(f.session).planningState, "planning");
+    assert.deepEqual(agentHost.pendingApprovals("s1"), []);
+    const late = await agentHost.respondApproval(DESKTOP_PRINCIPAL, {
+      approvalId: "p1", decision: "reject", context: { requestId: "late-reject" },
+    });
+    assert.equal(late.alreadyResolved, true);
+    assert.equal(late.status, outcome);
     assert.equal((await f.bridge.queue.prioritize(id, true, null)).delivery, "started");
     await flush();
     assert.equal(f.prompts.length, 1);
@@ -187,7 +196,6 @@ test("a failed rejection never unlocks the pending plan", async () => {
 
 test("remote rejection uses the same IPC authority without double execution", async () => {
   const f = fixture();
-  // Keep the submitting turn live so its broker approval remains respondable.
   f.announce(proposal("p1"));
   const result = await f.bridge.agentHost.respondApproval(DESKTOP_PRINCIPAL, {
     approvalId: "p1", decision: "reject", context: { requestId: "remote-reject" },
