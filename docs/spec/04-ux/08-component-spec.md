@@ -286,11 +286,11 @@ palette / application menu, not the top bar.)
 ### 2.2 Anatomy
 
 ```text
-[Sidebar toggle] [Task title]                 [SideAsk] [Work panel]
+[Sidebar toggle] [Task title]                           [Work panel]
 ```
 
 The sidebar toggle appears here only when the sidebar is collapsed. SideAsk
-appears when the conversation has side questions or its SideAsk panel is open.
+opens inside work panel tabs; it has no separate topbar toggle.
 
 The conversation top bar renders for the chat route only; Pull requests, Scheduled,
 Plugins, and Settings keep the frameless drag band. It owns the task title and
@@ -309,8 +309,8 @@ combined model × reasoning selection (§11).
   `no-drag` on interactive controls; macOS reserves the left 88px for traffic
   lights (only when the sidebar is collapsed), Windows/Linux reserve the right
   `--ds-window-controls-width` for the three window buttons. When the work
-  panel opens, its header reserves this band. The work-panel toggle and
-  optional SideAsk button stay at the conversation edge in split view.
+  panel opens, its header reserves this band. The work-panel toggle
+  stays at the conversation edge in split view.
   In preview mode the header's left border box starts after the shell actions
   plus an 8px gap, including expanded-sidebar New Task, on every platform.
   The left inset is 8px except collapsed-sidebar windowed macOS (88px through
@@ -337,8 +337,8 @@ combined model × reasoning selection (§11).
   native drag rectangle is the border box. The control band continues the
   titlebar's `border-subtle` bottom rule and uses the same token for its
   leading divider.
-- The sidebar toggle uses a 28px square. SideAsk and the work-panel toggle
-  each use `--ds-titlebar-button-width` (44px) and the full toolbar height.
+- The sidebar toggle uses a 28px square. The work-panel toggle
+  uses `--ds-titlebar-button-width` (44px) and the full toolbar height.
   The work-panel visibility toggle uses the same arrow-free panel glyph
   and ordinary ink in both states; `aria-pressed` and its show/hide tooltip report
   visibility without a persistent fill. No control in this family paints a filled
@@ -363,7 +363,7 @@ combined model × reasoning selection (§11).
 | Element | Default | Running | Error | No workspace |
 |---|---|---|---|---|
 | Task title | Session title (or untitled), ellipsized to fit | same | same | same |
-| SideAsk / Work panel | Icon buttons as described above | same | same | same |
+| Work panel | Icon button as described above | same | same | same |
 | Composer stop control | hidden | visible only when the running composer draft is empty | hidden | hidden |
 | Project name | title tooltip only | same | same | omitted |
 
@@ -1874,6 +1874,18 @@ in [F003](../../project/features/F003-sideask-message-branches.md).
   growing input and toolbar spacing. Use the same round Send and Stop icons and
   model/thinking pickers, with accessible labels and narrow-pane behavior.
   Keep draft, focus, submission and cancellation scoped to the branch.
+- Bind Agent/Plan/Goal mode, context inspection and imported file/image
+  attachments to the explicit child too. Do not read or mutate the primary
+  composer configuration or draft. Picking/importing captures the child owner;
+  stale completions cannot enter another draft. Failed sends retain the draft
+  and attachments.
+- The first model/mode change or file import may create the child without a
+  prompt; later Send reuses it. Concurrent first actions share one child. Hiding
+  the tab retains draft and valid work; closing it invalidates pending composer
+  actions immediately, including after reopening, without aborting the child.
+- Include horizontal margins in the SideAsk composer width. Resizing the actual
+  work panel from 600px to 320px keeps the input and send/stop controls inside
+  clipping ancestors; toolbar controls wrap instead of overflowing.
 - Search and reopen saved SideAsk sessions in a modal dialog, keeping the parent
   selected. Escape, backdrop and the close action dismiss it; focus returns to
   the search trigger. Picking a result closes the dialog. History never expands

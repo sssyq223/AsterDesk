@@ -31,9 +31,14 @@ import { IPC } from '@asterdesk/shared';
 import { useAppStore } from ${modulePath(join(root, "src/stores/app-store.ts"))};
 import { WorkPanel } from ${modulePath(join(root, "src/components/workpanel/WorkPanel.tsx"))};
 import { switchWorkPanelSession } from ${modulePath(join(root, "src/stores/slices/work-panel-slice.ts"))};
+import ${modulePath(join(root, "src/styles/tokens.css"))};
+import ${modulePath(join(root, "src/styles/base.css"))};
 import ${modulePath(join(root, "src/styles/chat-shell.css"))};
-import ${modulePath(join(root, "src/styles/work-panel.css"))};
+import ${modulePath(join(root, "src/styles/composer.css"))};
+import ${modulePath(join(root, "src/styles/ui-kit.css"))};
+
 import ${modulePath(join(root, "src/styles/composer-menus.css"))};
+import ${modulePath(join(root, "src/styles/work-panel.css"))};
 await i18n.use(initReactI18next).init({ lng: 'en', resources: { en: { translation: en } }, interpolation: { escapeValue: false } });
 const calls = [];
 const source = { id: 'parent', title: 'Parent', mode: 'agent', projectId: 'project', providerId: 'provider', modelId: 'A', thinkingLevel: 'off', permissionMode: 'ask', createdAt: '2026-01-01', updatedAt: '2026-01-01', messages: [
@@ -68,7 +73,7 @@ window.piDesktop = { on: () => () => {}, invoke: async (channel, ...args) => {
 useAppStore.setState({ activeSessionId: 'parent', sessions: [source, other], messages: source.messages, page: 'chat',
  workPanelOpen: false, workPanelTabs: [], activeWorkPanelTabId: null, workPanelContexts: {}, workPanelWidth: 560,
  providers: [{ id: 'provider', name: 'Fixture', enabled: true, hasSecret: true, authKind: 'api-key', apiKind: 'openai-completions', models: ['A', 'B'].map(id => ({ id, enabled: true, thinkingLevels: ['off', 'low', 'high'] })) }],
- providerModels: { provider: ['A', 'B'].map(modelId => ({ modelId, name: modelId, reasoning: true, capabilities: ['reasoning'] })) },
+ providerModels: { provider: ['A', 'B'].map(modelId => ({ modelId, name: modelId + "-very-long-unbroken-model-identifier".repeat(6), reasoning: true, capabilities: ['reasoning'] })) },
  runningSessions: { parent: true }, agentStatuses: { parent: { isRunning: true, turnId: 'parent-turn' } }, isRunning: true });
 window.fixture = { store: useAppStore, calls, IPC,
  open: (id = 'old') => useAppStore.getState().openSideAskPanel(id, { selectedText: '' }),
@@ -176,29 +181,56 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
       ),
       true,
     );
-    // Constrain the tab surface without triggering WorkPanel's app-wide narrow-window policy.
-    await page.evaluate(() => {
-      const panel = document.querySelector(".sideask-panel");
-      panel.style.width = "320px";
-      panel.style.maxWidth = "320px";
-      panel.style.flex = "0 0 auto";
-    });
-    assert.ok(await page.evaluate(() => document.querySelector(".sideask-panel").getBoundingClientRect().width <= 320));
-    const layout = await page.evaluate(() => {
-      const panel = document.querySelector(".sideask-panel"),
-        button = panel.querySelector(".sideask-panel-actions > button");
-      const p = panel.getBoundingClientRect(),
-        b = button.getBoundingClientRect();
-      return {
-        width: p.width,
-        scrollWidth: panel.scrollWidth,
-        clientWidth: panel.clientWidth,
-        reachable: b.bottom <= p.bottom && b.left >= p.left && b.right <= p.right,
-      };
-    });
-    assert.ok(layout.width > 0 && layout.width < 500, JSON.stringify(layout));
-    assert.ok(layout.scrollWidth <= layout.clientWidth + 1, JSON.stringify(layout));
-    assert.ok(layout.reachable, JSON.stringify(layout));
+    async function assertResponsiveComposer(expectModel) {
+      // Resize the real dock ancestor, not SideAsk itself: its clipping main/surface
+      // must not conceal an oversized composer during a panel drag or flex shrink.
+      for (const width of [600, 480, 360, 320]) {
+        await page.evaluate((width) => {
+          const dock = document.querySelector(".work-panel");
+          dock.style.width = `${width}px`;
+          dock.style.maxWidth = `${width}px`;
+          dock.style.animation = "none";
+          dock.style.flex = `0 0 ${width}px`;
+        }, width);
+        await page.waitForFunction((width) =>
+          Math.abs(document.querySelector(".work-panel").getBoundingClientRect().width - width) < 1,
+        width);
+        const layout = await page.evaluate(() => {
+          const composer = document.querySelector(".sideask-panel-compose");
+          const input = composer.querySelector("textarea");
+          const controls = [...composer.querySelectorAll("textarea, button")]
+            .filter((node) => node.getClientRects().length);
+          const failures = [];
+          for (const control of controls) {
+            const rect = control.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) failures.push(`${control.className}: empty`);
+            // Check every ancestor, including overflow:hidden on work-panel-main.
+            for (let ancestor = control.parentElement; ancestor; ancestor = ancestor.parentElement) {
+              const bounds = ancestor.getBoundingClientRect();
+              if (rect.left < bounds.left - 1 || rect.right > bounds.right + 1 ||
+                  rect.top < bounds.top - 1 || rect.bottom > bounds.bottom + 1) {
+                failures.push(`${control.className} clipped by ${ancestor.className}`);
+              }
+              if (ancestor.scrollWidth > ancestor.clientWidth + 1) {
+                failures.push(`${ancestor.className}: horizontal overflow ${ancestor.scrollWidth}/${ancestor.clientWidth}`);
+              }
+              if (ancestor.classList.contains("work-panel-main")) break;
+            }
+          }
+          const inputRect = input.getBoundingClientRect();
+          const stageRect = input.parentElement.getBoundingClientRect();
+          return {
+            failures,
+            modelCount: composer.querySelectorAll(".sideask-model-controls button").length,
+            inputFillsStage: Math.abs(inputRect.width - stageRect.width) < 1,
+          };
+        });
+        assert.deepEqual(layout.failures, [], `SideAsk responsive layout at ${width}px: ${JSON.stringify(layout)}`);
+        assert.equal(layout.inputFillsStage, true, `Textarea must fill its shrinking stage at ${width}px`);
+        if (expectModel) assert.ok(layout.modelCount > 0, "Real child model controls must be visible");
+      }
+    }
+    await assertResponsiveComposer(false);
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await page.waitForFunction(
       () =>
@@ -214,7 +246,8 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
       ),
       1,
     );
-    await page.locator(".sideask-panel-actions > button").click();
+    await assertResponsiveComposer(true);
+    await page.getByRole("button", { name: "Stop generating" }).click();
     await page.waitForFunction(() =>
       window.fixture.calls.some((c) => c.channel === window.fixture.IPC.invoke.agentAbort),
     );
@@ -226,6 +259,10 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
       ),
       1,
     );
+    await page.evaluate(() => window.fixture.finish());
+    await page.getByRole("button", { name: "Send", exact: true }).waitFor();
+    await page.locator(".sideask-panel-input").fill("follow-up " + "unbroken".repeat(100));
+    await assertResponsiveComposer(true);
     assert.equal(await page.getByTestId("parent").textContent(), "Parent stays mounted");
     assert.equal(await page.evaluate(() => document.querySelector(".main-pane").style.width), "");
     assert.deepEqual(errors, []);

@@ -41,7 +41,7 @@ export function ContextUsageInspector(props: Parameters<typeof SessionContextUsa
   return <SessionContextUsageInspector key={sessionId ?? "home"} {...props} />;
 }
 
-function SessionContextUsageInspector({
+export function SessionContextUsageInspector({
   usage,
   turnUsage,
   contextWindow,
@@ -53,7 +53,9 @@ function SessionContextUsageInspector({
   responseGenerationTokens,
   responseOutputEstimated = false,
   contextDiagnostics,
+  sessionId,
 }: {
+  sessionId?: string | null;
   usage?: MessageUsage;
   turnUsage?: MessageUsage;
   contextWindow: number;
@@ -72,8 +74,8 @@ function SessionContextUsageInspector({
   // The transcript shows one row per compaction; the inspector adds what those
   // rows cannot — how much of the model context the newest summary occupies.
   const compaction = useAppStore((state) =>
-    state.activeSessionId
-      ? state.sessionCompactions[state.activeSessionId]?.findLast(mark => !mark.phase)
+    (sessionId === undefined ? state.activeSessionId : sessionId)
+      ? state.sessionCompactions[(sessionId === undefined ? state.activeSessionId : sessionId)!]?.findLast(mark => !mark.phase)
       : undefined,
   );
   const triggerRef = useRef<HTMLButtonElement>(null);

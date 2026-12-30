@@ -27,6 +27,7 @@ export type ComposerModelPickerProps = {
   selectedProviderId?: string;
   selectedModelId?: string;
   controlsBlocked: boolean;
+  sessionId?: string | null;
   onCloseOtherMenus: () => void;
 };
 
@@ -41,6 +42,7 @@ export function ComposerModelPicker({
   selectedModelId,
   controlsBlocked,
   onCloseOtherMenus,
+  sessionId,
 }: ComposerModelPickerProps) {
   const {
     open,
@@ -63,7 +65,9 @@ export function ComposerModelPicker({
   } = controller;
   const fast = useAppStore(state => sessionFastModeActive(
     state.providers.find(provider => provider.id === selectedProviderId), selectedModelId,
-    state.activeSessionId ? state.sessions.find(session => session.id === state.activeSessionId) : state.draftConfiguration,
+    sessionId === undefined
+      ? state.activeSessionId ? state.sessions.find(session => session.id === state.activeSessionId) : state.draftConfiguration
+      : state.sessions.find(session => session.id === sessionId),
   ));
   const groupId = useId();
 

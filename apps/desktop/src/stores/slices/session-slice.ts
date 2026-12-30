@@ -1,3 +1,4 @@
+import type { ComposerDraftSnapshot } from "../../lib/composer-smart-stop";
 import { configureSessionModel } from "../runtime/session-model-selection";
 import { mergePagedSessionMessages } from "../../lib/session-transcript";
 import { mergeTaskSlot, staleTaskSlot } from "../../lib/task-slot";
@@ -135,6 +136,7 @@ export function createSessionSlice({
   | "forkSession"
   | "forkAssistantMessage"
   | "sideAskAssistantMessage"
+  | "configureSideAsk"
   | "configureActiveSession"
   | "abortSession"
   | "retryNow"
@@ -179,17 +181,84 @@ export function createSessionSlice({
         : error instanceof Error ? error.message : String(error);
     get().showToast(message, { variant: "error" });
   }
-  async function forkAssistantMessageIntoBranch(
+  // Share materialization across configuration, upload preparation and sending.
+  const pendingSideAskChildren = new Map<string, {
+    target: AppState["sideAskPanelTarget"];
+    promise: Promise<string>;
+  }>();
+  const pendingSideAskConfigurations = new Map<string, Promise<void>>();
+  async function ensureSideAskChild(
     messageId: string,
-    sideAsk: boolean,
-    question?: string,
+    question = "",
     selectedText?: string,
     displayQuestion?: string,
-  ): Promise<boolean> {
+  ): Promise<string> {
     const state = get();
     const sessionId = state.activeSessionId;
-    const release = beginFork(sessionId, sideAsk);
-    const panelTarget = state.sideAskPanelTarget;
+    const target = state.sideAskPanelTarget;
+    const matchesTarget = target?.sessionId === sessionId && target?.messageId === messageId;
+    if (matchesTarget && target.childId) {
+      const child = state.sessions.find((session) => session.id === target.childId);
+      const relation = child?.sideAskParent ?? state.sessionMeta[target.childId]?.sideAskParent;
+      if (!child || !relation || relation.sessionId !== sessionId || relation.messageId !== messageId) {
+        throw new Error(i18n.t("chat.forkTargetMissing"));
+      }
+      return child.id;
+    }
+    const key = JSON.stringify([sessionId, messageId]);
+    const pending = pendingSideAskChildren.get(key);
+    if (pending) {
+      if (pending.target !== target) throw new Error(i18n.t("chat.forkPending"));
+      return pending.promise;
+    }
+    const message = transcriptViewMessages(state.messages, sessionId ? state.transcriptViews[sessionId] : undefined).find((entry) => entry.id === messageId);
+    if (!sessionId || !message || message.role !== "assistant" || message.status === "streaming") {
+      throw new Error(i18n.t("chat.forkTargetMissing"));
+    }
+    const release = beginFork(sessionId, true);
+    if (!release) throw new Error(i18n.t("chat.forkTargetMissing"));
+    const panelTab = state.workPanelTabs.find((tab) => tab.kind === "sideask");
+    const sourceTitle = state.sessions.find((session) => session.id === sessionId)?.title.trim() || i18n.t("chat.untitledTask");
+    const sourceSelection = selectedText ?? (matchesTarget ? target.selectedText : undefined);
+    const sourceDisplay = displayQuestion ?? (matchesTarget ? target.displayQuestion : undefined);
+    const relation = {
+      sessionId,
+      messageId,
+      question: question.trim(),
+      title: sourceTitle,
+      ...(sourceSelection ? { selectedText: sourceSelection } : {}),
+      ...(sourceDisplay ? { displayQuestion: sourceDisplay } : {}),
+    };
+    const promise = (async () => {
+      try {
+        const result = await api.forkSession(
+          sessionId,
+          i18n.t("chat.sideAskTitle", { title: sourceTitle }),
+          messageId,
+          relation,
+        );
+        commitForkedSession(result.session, { activate: false, sideAskParent: relation });
+        persistCurrentSidebar();
+        // Close/reopen replaces the tab object even though its ID is stable.
+        // Collapsing or selecting another tab retains the original owner.
+        if (get().activeSessionId === sessionId && get().sideAskPanelTarget === target &&
+          (!panelTab || get().workPanelTabs.includes(panelTab))) {
+          set({ sideAskPanelTarget: { ...relation, childId: result.session.id } });
+        }
+        return result.session.id;
+      } finally {
+        pendingSideAskChildren.delete(key);
+        release();
+      }
+    })();
+    pendingSideAskChildren.set(key, { target, promise });
+    return promise;
+  }
+
+  async function forkAssistantMessageIntoBranch(messageId: string): Promise<boolean> {
+    const state = get();
+    const sessionId = state.activeSessionId;
+    const release = beginFork(sessionId);
     if (!release || !sessionId) return false;
     try {
       const message = transcriptViewMessages(state.messages, state.transcriptViews[sessionId])
@@ -198,54 +267,16 @@ export function createSessionSlice({
       if (!message || message.role !== "assistant" || message.status === "streaming" || !source) {
         throw new Error(i18n.t("chat.forkTargetMissing"));
       }
-      const sideAskQuestion = question?.trim();
-      if (sideAsk && !sideAskQuestion) throw new Error(i18n.t("chat.forkTargetMissing"));
-      const intent = sideAsk ? undefined : runtime.beginNavigationIntent();
+      const intent = runtime.beginNavigationIntent();
       const sourceTitle = source.title.trim() || i18n.t("chat.untitledTask");
-      const sideAskParent = sideAsk
-        ? {
-            sessionId,
-            messageId,
-            question: sideAskQuestion,
-            ...(displayQuestion ? { displayQuestion } : {}),
-            ...(selectedText ? { selectedText } : {}),
-            title: sourceTitle,
-          }
-        : undefined;
       const result = await api.forkSession(
-        sessionId,
-        sideAsk
-          ? i18n.t("chat.sideAskTitle", { title: sourceTitle })
-          : i18n.t("nav.branchTitle", { title: sourceTitle }),
-        messageId,
-        sideAskParent,
+        sessionId, i18n.t("nav.branchTitle", { title: sourceTitle }), messageId,
       );
       commitForkedSession(result.session, {
-        activate: intent !== undefined && runtime.navigationIntentIsCurrent(intent),
-        clearError: !sideAsk,
-        sideAskParent,
+        activate: runtime.navigationIntentIsCurrent(intent),
+        clearError: true,
       });
-      if (!sideAsk) return true;
-
-      // The child and its relation were committed atomically above. Persist
-      // after that state transition so a restart cannot restore it as a normal
-      // conversation.
-      persistCurrentSidebar();
-      // Publish before Send: first-send failures retry this durable child rather
-      // than forking duplicates. A close or navigation while forking cannot reopen it.
-      if (get().activeSessionId === sessionId && get().sideAskPanelTarget === panelTarget) {
-        set({
-          sideAskPanelTarget: {
-            sessionId,
-            messageId,
-            childId: result.session.id,
-            question: sideAskQuestion,
-            ...(displayQuestion ? { displayQuestion } : {}),
-            ...(selectedText ? { selectedText } : {}),
-          },
-        });
-      }
-      return await get().sendPrompt(sideAskQuestion!, undefined, result.session.id);
+      return true;
     } catch (error) {
       reportForkError(error);
       return false;
@@ -253,7 +284,6 @@ export function createSessionSlice({
       release();
     }
   }
-
   const refreshSessionList = createRefreshCoordinator(async () => {
     const result = await api.listSessions();
     let importedSideAskMeta = false;
@@ -877,19 +907,80 @@ export function createSessionSlice({
     },
 
     forkAssistantMessage: async (messageId) => {
-      await forkAssistantMessageIntoBranch(messageId, false);
+      await forkAssistantMessageIntoBranch(messageId);
     },
 
-    sideAskAssistantMessage: async (messageId, question, selectedText, displayQuestion) => {
-      return forkAssistantMessageIntoBranch(
-        messageId,
-        true,
-        question,
-        selectedText,
-        displayQuestion,
-      );
+    sideAskAssistantMessage: async (messageId, question, selectedText, displayQuestion, options) => {
+      // Snapshot files before any async work; navigation cannot retarget a send.
+      const draft = options?.attachments?.length
+        ? { text: question, fileReferences: options.attachments.map((attachment) => ({ ...attachment })) }
+        : undefined;
+      try {
+        if (!question.trim()) throw new Error(i18n.t("chat.forkTargetMissing"));
+        const parentId = get().activeSessionId;
+        const childId = await ensureSideAskChild(messageId, question, selectedText, displayQuestion);
+        // A model/mode pick may have started before the child existed.
+        if (parentId) await pendingSideAskConfigurations.get(parentId);
+        await pendingSideAskConfigurations.get(childId);
+        return await get().sendPrompt(question, draft, childId);
+      } catch (error) {
+        reportForkError(error);
+        return false;
+      }
     },
 
+    configureSideAsk: (sessionId, config) => {
+      const ownerId = sessionId;
+      const previous = pendingSideAskConfigurations.get(ownerId);
+      const operation = (async () => {
+        // Bind the child before waiting: navigation must not retarget queued configuration.
+        let state = get();
+        let child = state.sessions.find((session) => session.id === sessionId);
+        let relation = child?.sideAskParent ?? state.sessionMeta[sessionId]?.sideAskParent;
+        if (!relation) {
+          const target = state.sideAskPanelTarget;
+          if (state.activeSessionId !== sessionId || target?.sessionId !== sessionId ||
+            !state.workPanelTabs.some((tab) => tab.kind === "sideask")) {
+            const error = new Error(i18n.t("chat.forkTargetMissing"));
+            reportForkError(error);
+            throw error;
+          }
+          try {
+            sessionId = await ensureSideAskChild(target.messageId);
+          } catch (error) {
+            reportForkError(error);
+            throw error;
+          }
+          // Upload preparation must not reset a concurrent configuration.
+          if (!config) {
+            if (previous) await previous;
+            return;
+          }
+        }
+        if (previous) await previous;
+        state = get();
+        child = state.sessions.find((session) => session.id === sessionId);
+        relation = child?.sideAskParent ?? state.sessionMeta[sessionId]?.sideAskParent;
+        if (!child || !relation || relation.sessionId === sessionId) {
+          throw new Error(i18n.t("chat.forkTargetMissing"));
+        }
+        // Reuse task-slot, pending-plan, security and running-session policy rules.
+        // Omitting permission/fast mode preserves the child's current settings.
+        await state.configureActiveSession({
+          mode: config?.mode ?? child.mode,
+          providerId: config?.providerId ?? child.providerId,
+          modelId: config?.modelId ?? child.modelId,
+          thinkingLevel: config?.thinkingLevel ?? child.thinkingLevel ?? "off",
+        }, sessionId);
+      })();
+      const pending = operation.finally(() => {
+        if (pendingSideAskConfigurations.get(ownerId) === pending) {
+          pendingSideAskConfigurations.delete(ownerId);
+        }
+      });
+      pendingSideAskConfigurations.set(ownerId, pending);
+      return pending;
+    },
     configureActiveSession: async (config, targetSessionId) => {
       const sessionId = targetSessionId === undefined ? get().activeSessionId : targetSessionId;
       if (!sessionId) {

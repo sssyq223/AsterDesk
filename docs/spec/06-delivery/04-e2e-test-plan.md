@@ -17,7 +17,17 @@
   model/thinking pickers in a narrow pane without changing the parent.
   Compare the focused input card and toolbar with the main composer at equal
   width. Verify multiline growth, scrolling, shrink on clear and child-only
-  icon actions for Send and Stop.
+  icon actions for Send and Stop. Select child Agent/Plan/Goal mode and inspect
+  child context usage. Pick, preview, remove and send image/file attachments;
+  verify the parent model, mode, context and draft remain unchanged. Failed sends
+  retain the child draft; delayed picker/import results cannot move branches.
+  Start with mode/model selection or upload before any message: create one child
+  with no prompt, retain the draft, then reuse that child for Send. Close/reopen
+  during delayed creation, configuration and import; no stale result reopens the
+  tab or changes its draft. Hiding the tab alone retains valid pending work.
+  Resize the actual WorkPanel through 600, 480, 360 and 320px with production
+  styles and a long model label. Keep the input, picker and Send/Stop controls
+  inside all clipping ancestors without hidden horizontal overflow.
   Attempt every message in the current running turn.
   Switch parents during delayed load/fork/configuration completion and restart.
 - **Expected**: Full completed-turn prefix copied once with remapped ids and

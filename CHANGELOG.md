@@ -17,6 +17,9 @@
 - SideAsk input cards now share the main composer typography, focus shadow,
   growing editor, compact footer and icon Send/Stop controls while preserving
   branch-only draft, submission and cancellation.
+- Keep the SideAsk composer inside a resized work panel and wrap toolbar controls
+  instead of clipping the input. Add child-owned Agent/Plan/Goal mode, context
+  usage and file/image attachment controls without changing the parent draft.
 - SideAsk now sends the original branch question without a hidden explanation
   prefix. Its compact conversation header, one-line source reference, shared
   composer pickers and modal history search leave more room for the conversation.

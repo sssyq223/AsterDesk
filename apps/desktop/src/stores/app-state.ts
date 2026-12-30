@@ -1,5 +1,6 @@
 import type {
   AgentEventEnvelope,
+  AgentPromptAttachment,
   AgentQueueChangedEvent,
   AgentStatus,
   AppNotification,
@@ -52,6 +53,11 @@ import type { SidebarSessionOutcome } from "../lib/sidebar-session-status";
 import type { WorkPanelContext, WorkPanelTab } from "../lib/work-panel-tabs";
 
 export type { WorkPanelTab } from "../lib/work-panel-tabs";
+
+/** Structured attachments; SideAsk never rewrites the raw question. */
+export type SendPromptOptions = {
+  attachments?: AgentPromptAttachment[];
+};
 
 export type ToastVariant = "info" | "success" | "warning" | "error";
 
@@ -240,6 +246,7 @@ export type AppState = {
     question: string,
     selectedText?: string,
     displayQuestion?: string,
+    options?: SendPromptOptions,
   ) => Promise<boolean>;
   openSideAskPanel: (
     messageId: string,
@@ -247,6 +254,13 @@ export type AppState = {
   ) => void;
   closeSideAskPanel: () => void;
   loadSideAskTranscript: (sessionId: string) => Promise<void>;
+  /** Configure an existing child, or materialize the active parent target without prompting. */
+  configureSideAsk: (sessionId: string, config?: {
+    mode?: Mode;
+    providerId?: string;
+    modelId?: string;
+    thinkingLevel?: SessionThinkingLevel;
+  }) => Promise<void>;
   configureActiveSession: (config: {
     fastMode?: boolean;
     mode: Mode;

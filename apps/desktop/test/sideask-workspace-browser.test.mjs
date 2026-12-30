@@ -215,7 +215,7 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
       const reference = document.createElement("div");
       reference.className = "composer-shell";
       reference.style.cssText = "position:fixed;left:-3000px;width:" + shell.offsetWidth + "px";
-      reference.innerHTML = '<div class="composer-input-wrap"><div class="composer-input-stage"><div contenteditable="true" class="composer-input"></div></div></div><div class="composer-toolbar"><div class="composer-right"><button class="send-btn" disabled></button></div></div>';
+      reference.innerHTML = '<div class="composer-input-wrap"><div class="composer-input-stage"><div contenteditable="true" class="composer-input"></div></div></div><div class="composer-footer"><div class="composer-toolbar"><div class="composer-mode-switch"><button class="composer-tool-btn composer-mode-btn" disabled><svg width="14" height="14"></svg></button></div><button class="icon-btn composer-model-thinking-chip">A</button></div><div class="composer-send-wrap"><button class="composer-send-btn" disabled><svg width="16" height="16"></svg></button></div></div>';
       const noMotion = document.createElement("style");
       noMotion.textContent = ".composer-shell { transition: none !important; }";
       document.body.append(reference, noMotion);
@@ -246,7 +246,7 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
     assert.ok(expanded.height > initial.height && expanded.content > expanded.height);
     await draft.fill("");
     assert.equal((await draftSize()).height, initial.height);
-    assert.equal(await page.locator(".sideask-panel-actions .send-btn svg").count(), 1);
+    assert.equal(await page.locator(".sideask-panel-compose .composer-send-btn svg").count(), 1);
     await draft.fill("draft");
     const keyboard = await page.evaluate(() => {
       const editor = document.querySelector(".sideask-panel-input");
@@ -315,66 +315,15 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
     assert.equal(await page.evaluate(() => {
       const panel = document.querySelector('.sideask-panel').getBoundingClientRect();
       const input = document.querySelector('.sideask-panel-input').getBoundingClientRect();
-      const footer = document.querySelector('.sideask-panel-actions').getBoundingClientRect();
-      const controls = [...document.querySelectorAll('.sideask-panel-actions > button, .sideask-model-controls .composer-model-thinking-chip')];
+      const footer = document.querySelector('.sideask-panel-compose .composer-footer').getBoundingClientRect();
+      const controls = [...document.querySelectorAll('.sideask-panel-compose .composer-send-btn, .sideask-model-controls .composer-model-thinking-chip')];
       return input.bottom <= footer.top && controls.length === 2 && controls.every(node => {
         const rect = node.getBoundingClientRect();
         return rect.width > 0 && rect.left >= panel.left && rect.right <= Math.min(panel.right, window.innerWidth) + 1;
       });
     }), true);
-    await page.locator(".sideask-model-controls .composer-model-thinking-chip").click();
-    await page.locator('.composer-menu-entry[role="menuitem"]').click();
-    await page.getByLabel("Search models").fill("B");
-    await page.waitForFunction(() => Boolean(document.querySelector('[role="menuitemradio"]')));
-    await page.locator('[role="menuitemradio"][title="B"]').click();
-    await page.waitForFunction(() =>
-      window.fixture.calls.some(
-        (call) => call.channel === window.fixture.IPC.invoke.sessionConfigureModel,
-      ),
-    );
-    assert.equal(
-      await page.evaluate(
-        () =>
-          window.fixture.calls.find(
-            (call) => call.channel === window.fixture.IPC.invoke.sessionConfigureModel,
-          ).args[0],
-      ),
-      "child",
-    );
-    assert.equal(
-      await page.evaluate(
-        () => window.fixture.store.getState().sessions.find((row) => row.id === "parent").modelId,
-      ),
-      "A",
-    );
-
-    await page.waitForFunction(() => Boolean(document.querySelector('[role="slider"]')));
-    await page.evaluate(() => {
-      const slider = document.querySelector('[role="slider"]');
-      slider.focus();
-      slider.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
-    });
-    await page.waitForFunction(
-      () =>
-        window.fixture.calls.filter(
-          (call) => call.channel === window.fixture.IPC.invoke.sessionConfigureModel,
-        ).length === 2,
-    );
-    assert.deepEqual(
-      await page.evaluate(() =>
-        window.fixture.calls
-          .filter((call) => call.channel === window.fixture.IPC.invoke.sessionConfigureModel)
-          .map((call) => call.args[0]),
-      ),
-      ["child", "child"],
-    );
-    assert.equal(await page.evaluate(() => window.fixture.store.getState().sessions.find(row => row.id === "child").thinkingLevel), "high");
-    assert.equal(await page.evaluate(() => window.fixture.store.getState().sessions.find(row => row.id === "parent").thinkingLevel), "off");
-    await page.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-    await page.waitForFunction(() => !document.querySelector('[role="menu"]'));
-    await page.evaluate(() => { document.querySelector('.sideask-panel').removeAttribute('style'); });
-    await page.waitForFunction(() => window.fixture.store.getState().sessions.find(row => row.id === "child").thinkingLevel === "high");
-    await page.waitForFunction(() => document.activeElement === document.querySelector(".composer-model-thinking-chip"));
+    // Configuration is unavailable while the child is streaming.
+    assert.equal(await page.evaluate(() => document.querySelector(".sideask-model-controls .composer-model-thinking-chip").disabled), true);
     await page.evaluate(() => {
       window.fixture.event({
         type: "tool_permission_request",
@@ -429,7 +378,7 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
       ),
       "child-question",
     );
-    assert.equal(await page.locator(".sideask-panel-actions .stop-btn svg").count(), 1);
+    assert.equal(await page.locator(".sideask-panel-compose .composer-stop-btn svg").count(), 1);
     await page.getByRole("button", { name: "Stop generating", exact: true }).click();
     assert.equal(
       await page.evaluate(
@@ -441,6 +390,73 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
       "child",
     );
     await page.evaluate(() => window.fixture.finish());
+    // Configure the stopped child while the parent continues running.
+    await page.waitForFunction(() => !document.querySelector(".sideask-model-controls .composer-model-thinking-chip").disabled);
+    await page.locator(".sideask-model-controls .composer-model-thinking-chip").click();
+    await page.locator('.composer-menu-entry[role="menuitem"]').waitFor();
+    await page.locator('.composer-menu-entry[role="menuitem"]').click();
+    await page.getByLabel("Search models").waitFor();
+    await page.getByLabel("Search models").fill("B");
+    await page.waitForFunction(() => Boolean(document.querySelector('[role="menuitemradio"]')));
+    await page.locator('[role="menuitemradio"][title="B"]').click();
+    await page.waitForFunction(() =>
+      window.fixture.calls.some(
+        (call) => call.channel === window.fixture.IPC.invoke.sessionConfigure && call.args[1].modelId === "B",
+      ),
+    );
+    assert.equal(
+      await page.evaluate(
+        () =>
+          window.fixture.calls.find(
+            (call) => call.channel === window.fixture.IPC.invoke.sessionConfigure && call.args[1].modelId === "B",
+          ).args[0],
+      ),
+      "child",
+    );
+    assert.equal(
+      await page.evaluate(
+        () => window.fixture.store.getState().sessions.find((row) => row.id === "parent").modelId,
+      ),
+      "A",
+    );
+
+    await page.waitForFunction(() => !document.querySelector(".sideask-model-controls .composer-model-thinking-chip").disabled && !document.querySelector('[role="menu"]'));
+    await page.locator(".sideask-model-controls .composer-model-thinking-chip").click();
+    await page.waitForFunction(() => Boolean(document.querySelector('[role="slider"]')));
+    await page.evaluate(() => {
+      const slider = document.querySelector('[role="slider"]');
+      slider.focus();
+      slider.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    });
+    await page.waitForFunction(
+      () =>
+        window.fixture.calls.filter(
+          (call) => call.channel === window.fixture.IPC.invoke.sessionConfigure,
+        ).length === 2,
+    );
+    assert.deepEqual(
+      await page.evaluate(() =>
+        window.fixture.calls
+          .filter((call) => call.channel === window.fixture.IPC.invoke.sessionConfigure)
+          .map((call) => call.args[0]),
+      ),
+      ["child", "child"],
+    );
+    assert.equal(await page.evaluate(() => window.fixture.store.getState().sessions.find(row => row.id === "child").thinkingLevel), "high");
+    assert.equal(await page.evaluate(() => window.fixture.store.getState().sessions.find(row => row.id === "parent").thinkingLevel), "off");
+    // Committing thinking closes the menu while configuration is pending.
+    await page.waitForFunction(() => !document.querySelector(".sideask-model-controls .composer-model-thinking-chip").disabled);
+    await page.locator(".sideask-model-controls .composer-model-thinking-chip").click();
+    await page.waitForFunction(() => Boolean(document.querySelector('[role="slider"]')));
+    await page.evaluate(() => {
+      const slider = document.querySelector('[role="slider"]');
+      slider.focus();
+      slider.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    await page.waitForFunction(() => !document.querySelector('[role="menu"]'));
+    await page.evaluate(() => { document.querySelector('.sideask-panel').removeAttribute('style'); });
+    await page.waitForFunction(() => window.fixture.store.getState().sessions.find(row => row.id === "child").thinkingLevel === "high");
+    await page.waitForFunction(() => document.activeElement === document.querySelector(".composer-model-thinking-chip"));
     await page.locator(".sideask-panel-input").fill("continuous followup");
     assert.equal(await page.evaluate(() => {
       const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });

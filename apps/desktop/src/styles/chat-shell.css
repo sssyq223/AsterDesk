@@ -1033,15 +1033,33 @@
 .sideask-panel-error > button {
   flex-shrink: 0;
 }
-.sideask-panel-compose {
+/* Outrank the later main-composer shell width: its 100% excludes our margins. */
+.composer-shell.sideask-panel-compose {
   flex: 0 1 auto;
+  min-width: 0;
   min-height: 0;
   max-height: 65%;
   width: auto;
   margin: 0 12px 12px;
   overflow: auto;
 }
-.sideask-panel-actions {
+.sideask-panel-compose .composer-input-wrap,
+.sideask-panel-compose .composer-input-stage {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+}
+.sideask-panel-compose .sideask-panel-input {
+  /* Do not let textarea cols/content sizing set the dock's intrinsic width. */
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+.sideask-panel-compose .composer-toolbar,
+.sideask-panel-compose .sideask-panel-actions {
+  flex-wrap: wrap;
+}
+.sideask-panel-compose .sideask-panel-actions {
   flex: 1 1 auto;
 }
 .sideask-panel-conversation {

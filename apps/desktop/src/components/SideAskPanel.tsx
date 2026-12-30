@@ -3,10 +3,10 @@ import { useTranslation } from "react-i18next";
 import { resolveSideAskSelection } from "../lib/sideask";
 import { transcriptViewMessages } from "../lib/transcript-reading";
 import { useAppStore } from "../stores/app-store";
-import { IconArrowUp, IconChevronRight, IconClose, IconSearch, IconStop } from "./icons";
+import { IconChevronRight, IconClose, IconSearch } from "./icons";
 import { CentralDialog } from "./CentralDialog";
 import { SideAskConversation } from "./SideAskConversation";
-import { SideAskModelControls } from "./SideAskModelControls";
+import { SideAskComposer } from "./SideAskComposer";
 
 /** Tab content; WorkPanel owns visibility, sizing and close actions. */
 export function SideAskPanel() {
@@ -19,28 +19,15 @@ export function SideAskPanel() {
   const storedTarget = useAppStore((state) => state.sideAskPanelTarget);
   const target = storedTarget?.sessionId === activeSessionId ? storedTarget : null;
   const openSideAskPanel = useAppStore((state) => state.openSideAskPanel);
-  const create = useAppStore((state) => state.sideAskAssistantMessage);
-  const send = useAppStore((state) => state.sendPrompt);
-  const abort = useAppStore((state) => state.abortSession);
   const load = useAppStore((state) => state.loadSideAskTranscript);
-  const running = useAppStore((state) =>
-    Boolean(
-      target?.childId &&
-        (state.runningSessions[target.childId] || state.agentStatuses[target.childId]?.isRunning),
-    ),
-  );
   const [history, setHistory] = useState(false);
-  const [question, setQuestion] = useState("");
   const [historyQuery, setHistoryQuery] = useState("");
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
   const historyButtonRef = useRef<HTMLButtonElement>(null);
   const historyDialogRef = useRef<HTMLDivElement>(null);
   const historyInputRef = useRef<HTMLInputElement>(null);
   const visible = useAppStore((state) => state.workPanelOpen && state.activeWorkPanelTabId === "sideask");
-  const sending = useRef(false);
   const previousSession = useRef(activeSessionId);
   const previousTarget = useRef(target);
   const sideAskSessions = useMemo(
@@ -88,19 +75,12 @@ export function SideAskPanel() {
       return;
     setHistory(false);
     setError("");
-    setQuestion("");
-    const frame = requestAnimationFrame(() => {
-      const input = inputRef.current;
-      if (input?.getClientRects().length) input.focus({ preventScroll: true });
-    });
-    return () => cancelAnimationFrame(frame);
   }, [target, activeSessionId]);
   useEffect(() => {
     if (previousSession.current === activeSessionId) return;
     previousSession.current = activeSessionId;
     previousTarget.current = null;
     setHistoryQuery("");
-    setQuestion("");
     setError("");
     setHistory(false);
   }, [activeSessionId]);
@@ -162,49 +142,6 @@ export function SideAskPanel() {
     };
   }, [history]);
   const sourceText = selectedText || source?.content || target?.displayQuestion || target?.question || "";
-  const submit = async () => {
-    const text = question.trim();
-    const captured = target;
-    if (
-      !captured ||
-      !text ||
-      sending.current ||
-      running ||
-      loading ||
-      captured.sessionId !== useAppStore.getState().activeSessionId
-    )
-      return;
-    sending.current = true;
-    setSubmitting(true);
-    setError("");
-    try {
-      const prompt = text;
-      const accepted = captured.childId
-        ? await send(text, undefined, captured.childId)
-        : await create(captured.messageId, prompt, selectedText, text);
-      if (useAppStore.getState().activeSessionId !== captured.sessionId) return;
-      const current = useAppStore.getState().sideAskPanelTarget;
-      if (
-        current !== captured &&
-        !(
-          current?.childId &&
-          current.sessionId === captured.sessionId &&
-          current.messageId === captured.messageId &&
-          current.question === prompt &&
-          !captured.childId
-        )
-      )
-        return;
-      if (accepted) setQuestion((value) => (value === question ? "" : value));
-      else setError(t("chat.sideAskSendFailed"));
-    } catch (reason) {
-      if (useAppStore.getState().sideAskPanelTarget === captured)
-        setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      sending.current = false;
-      setSubmitting(false);
-    }
-  };
   return (
     <section className="sideask-panel no-drag" aria-label={t("chat.sideAsk")}>
       <div className="sideask-panel-header">
@@ -321,68 +258,14 @@ export function SideAskPanel() {
               </button>
             </div>
           ) : null}
-          <div className="composer-shell sideask-panel-compose">
-            <div className="composer-input-wrap">
-              <div className="composer-input-stage">
-                <textarea
-                  ref={inputRef}
-                  className="composer-textarea sideask-panel-input"
-                  value={question}
-                  onChange={(event) => setQuestion(event.target.value)}
-                  aria-label={t(
-                    target.childId ? "chat.sideAskFollowUpPlaceholder" : "chat.sideAskPlaceholder",
-                  )}
-                  rows={1}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                      event.preventDefault();
-                      void submit();
-                    }
-                  }}
-                />
-                {!question && (
-                  <span className="composer-placeholder" aria-hidden="true">
-                    {t(target.childId ? "chat.sideAskFollowUpPlaceholder" : "chat.sideAskPlaceholder")}
-                  </span>
-                )}
-              </div>
-            </div>
-            <div className="composer-toolbar">
-              <div className="composer-right sideask-panel-actions">
-                {target.childId ? (
-                  <SideAskModelControls key={`model:${target.childId}`} sessionId={target.childId} />
-                ) : null}
-                {running && target.childId ? (
-                  <button
-                    type="button"
-                    className="stop-btn"
-                    aria-label={t("chat.stopGenerating")}
-                    title={t("chat.stopGenerating")}
-                    onClick={() => {
-                      const captured = target;
-                      void abort(captured.childId!).catch((reason) => {
-                        if (useAppStore.getState().sideAskPanelTarget === captured)
-                          setError(reason instanceof Error ? reason.message : String(reason));
-                      });
-                    }}
-                  >
-                    <IconStop size={11} aria-hidden="true" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="send-btn"
-                    aria-label={submitting ? t("chat.sideAskSending") : t("chat.send")}
-                    title={submitting ? t("chat.sideAskSending") : t("chat.send")}
-                    disabled={!question.trim() || submitting || loading}
-                    onClick={() => void submit()}
-                  >
-                    <IconArrowUp size={15} aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
+          <SideAskComposer
+            parentSessionId={target.sessionId}
+            messageId={target.messageId}
+            childSessionId={target.childId ?? null}
+            selectedText={selectedText}
+            loading={loading}
+            visible={visible}
+          />
         </>
       ) : null}
     </section>
