@@ -90,7 +90,7 @@
 
 /* Keep each step on a whole pixel so strip offsets cannot accumulate rounding. */
 .odo-slot {
-  line-height: round(nearest, 1.3em, 1px);
+  line-height: var(--leading-write-digit);
   display: inline-block;
   vertical-align: top;
   overflow: hidden;
