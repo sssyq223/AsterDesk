@@ -1421,6 +1421,96 @@ fn swap_into_place(tmp: &Path, path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Replace a single non-user row under the host lock. A duplicate or torn
+/// history needs the canonical rewrite, which handles every copy of the ID.
+pub(crate) fn replace_indexed_reply(
+    data_dir: &Path,
+    session_id: &str,
+    layout: &mut TranscriptLayout,
+    record: &MessageRecord,
+) -> Result<bool> {
+    use std::io::Read;
+    if !layout.has_unique_complete_positions() || layout.metrics.len() != layout.message_count() {
+        return Ok(false);
+    }
+    let Some(position) = find_message_position(data_dir, session_id, layout, &record.id)? else {
+        return Ok(false);
+    };
+    let path = transcript_path(data_dir, session_id)?;
+    let mut source = BufReader::with_capacity(256 * 1024, File::open(&path)?);
+    if source.get_ref().metadata()?.len() != layout.file_len {
+        return Ok(false);
+    }
+    let start = layout.message_offsets[position];
+    source.seek(SeekFrom::Start(start))?;
+    let mut line = String::new();
+    let old_len = source.read_line(&mut line)? as u64;
+    #[cfg(test)]
+    record_layout_read(line.len());
+    let previous: MessageRecord = serde_json::from_str(&line)?;
+    if previous.id != record.id
+        || previous.role != record.role
+        || !matches!(record.role.as_str(), "assistant" | "tool")
+    {
+        return Ok(false);
+    }
+    let mut replacement = tagged("message", record)?;
+    replacement.push('\n');
+    if replacement == line {
+        return Ok(true);
+    }
+    let end = start + old_len;
+    let tmp = path.with_extension("jsonl.tmp");
+    source.rewind()?;
+    let write = || -> Result<()> {
+        let mut sink = BufWriter::with_capacity(256 * 1024, File::create(&tmp)?);
+        if std::io::copy(&mut source.by_ref().take(start), &mut sink)? != start {
+            anyhow::bail!("short transcript prefix");
+        }
+        sink.write_all(replacement.as_bytes())?;
+        source.seek(SeekFrom::Start(end))?;
+        if std::io::copy(&mut source, &mut sink)? != layout.file_len - end {
+            anyhow::bail!("transcript changed during replacement");
+        }
+        sink.flush()?;
+        sink.get_ref().sync_data()?;
+        drop(sink);
+        drop(source);
+        if fs::metadata(&path)?.len() != layout.file_len {
+            anyhow::bail!("transcript changed before replacement");
+        }
+        fs::rename(&tmp, &path)?;
+        Ok(())
+    };
+    if let Err(error) = write() {
+        if let Err(cleanup) = fs::remove_file(&tmp) {
+            if cleanup.kind() != std::io::ErrorKind::NotFound {
+                tracing::warn!(%cleanup, "could not remove transcript temporary file");
+            }
+        }
+        return Err(error);
+    }
+    // Only byte coordinates and the replaced row's metrics can change.
+    // User boundaries, revision positions and all IDs retain their ordinals.
+    let shift = |offset: &mut u64| {
+        if *offset >= end {
+            *offset = *offset - old_len + replacement.len() as u64;
+        }
+    };
+    layout
+        .message_offsets
+        .iter_mut()
+        .skip(position + 1)
+        .for_each(shift);
+    layout.compaction_offsets.iter_mut().for_each(shift);
+    for (offset, _) in &mut layout.compaction_previews {
+        shift(offset);
+    }
+    shift(&mut layout.file_len);
+    Arc::make_mut(&mut layout.metrics)[position] = RowMetric::from_record(record);
+    Ok(true)
+}
+
 /// Rewrite exactly one message line, copying every other line through
 /// verbatim. Returns false when the id is not in the file.
 ///
@@ -2531,6 +2621,41 @@ mod tests {
             vec!["m1", "m2"],
             "the record after a torn tail must survive"
         );
+    }
+
+    #[test]
+    fn indexed_reply_keeps_checkpoint_offsets_and_rejects_stale_or_duplicate_layouts() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        let id = "indexed";
+        let mut reply = record("m1", "partial");
+        reply.role = "assistant".into();
+        append_message(root, id, &reply.created_at, &reply).unwrap();
+        append_compaction(root, id, &reply.created_at, &compaction()).unwrap();
+        let mut layout = refresh_layout(root, id, Default::default()).unwrap();
+        append_message(root, id, &reply.created_at, &record("m2", "keep")).unwrap();
+        assert!(!replace_indexed_reply(root, id, &mut layout, &reply).unwrap());
+        layout = refresh_layout(root, id, layout).unwrap();
+        for text in ["longer final message", "x"] {
+            reply.blocks = record("m1", text).blocks;
+            assert!(replace_indexed_reply(root, id, &mut layout, &reply).unwrap());
+            let cold = refresh_layout(root, id, Default::default()).unwrap();
+            assert_eq!(layout.message_offsets, cold.message_offsets);
+            assert_eq!(layout.compaction_offsets, cold.compaction_offsets);
+            assert_eq!(
+                layout.compaction_previews[0].0,
+                cold.compaction_previews[0].0
+            );
+
+            assert_eq!(layout.file_len, cold.file_len);
+            let rows = read_transcript_window_with_layout(root, id, &layout, 0, None).unwrap();
+            assert_eq!(rows.messages[0].blocks, reply.blocks);
+            assert_eq!(rows.messages[1].id, "m2");
+            assert_eq!(rows.compactions[0].id, "compact-1");
+        }
+        append_message(root, id, &reply.created_at, &reply).unwrap();
+        layout = refresh_layout(root, id, layout).unwrap();
+        assert!(!replace_indexed_reply(root, id, &mut layout, &reply).unwrap());
     }
 
     fn record(id: &str, text: &str) -> MessageRecord {

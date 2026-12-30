@@ -258,12 +258,22 @@ describe("public mobile transcript rendering", () => {
  it.each([
   {connected:false,busy:false,expiresAt:'2099-01-01T00:00:00Z',reason:'连接已断开'},
   {connected:true,busy:true,expiresAt:'2099-01-01T00:00:00Z',reason:'正在提交'},
-  {connected:true,busy:false,expiresAt:'2000-01-01T00:00:00Z',reason:'请求已过期'},
  ])('explains disabled question cards: $reason', ({reason,expiresAt,...state}) => {
   const element=root();
   renderInteractions(element,{...state,queued:0,item:{key:'input:q',type:'input',request:{id:'q',expiresAt,questions:[{question:'Continue?',options:['Continue']}] }},resolve:async()=>false,onError:vi.fn()});
   expect(markup(element)).toContain(reason);
   expect(markup(element)).toContain('disabled=""');
+ });
+
+ it("allows a pending question with a legacy deadline but closes expired approvals", () => {
+  const element=root(), expiresAt='2000-01-01T00:00:00Z';
+  const state={connected:true,busy:false,queued:0,resolve:async()=>false,dismiss:vi.fn(),onError:vi.fn()};
+  renderInteractions(element,{...state,item:{key:'input:q',type:'input',request:{id:'q',expiresAt,questions:[{question:'Continue?',options:['Continue']}]}}});
+  expect(markup(element)).toContain('Continue?');
+  expect(markup(element)).not.toContain('请求已过期');
+  renderInteractions(element,{...state,item:{key:'approval:a',type:'approval',request:{id:'a',expiresAt,toolName:'Bash',allowedDecisions:['allow-once']}}});
+  expect(markup(element)).toContain('已过期');
+  expect(markup(element)).not.toContain('允许一次');
  });
 
  it("keeps settled process bodies lazy and preserves finals and chronological compaction markers", () => {

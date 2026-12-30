@@ -253,7 +253,7 @@
    Keep the elapsed/turn label rule separate: that label is the live clock,
    while this selector owns the file/search/bash action text. */
 .thread-content .tool-row-name.running {
-  color: var(--ds-text-muted);
+  color: var(--chat-tool-meta-ink);
 }
 
 /* A quiet sweep across the currently executing tool's text. The gradient has
@@ -299,7 +299,7 @@
 }
 
 .thread-content .tool-activity-thinking-summary {
-  color: var(--ds-text-muted);
+  color: var(--chat-tool-meta-ink);
   font-weight: var(--font-weight-normal);
 }
 

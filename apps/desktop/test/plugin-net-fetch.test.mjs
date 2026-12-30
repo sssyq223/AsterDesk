@@ -43,6 +43,22 @@ test("plugin fetch always omits ambient credentials and bypasses shared cache", 
   assert.equal(new Headers(seen[0].headers).get("cookie"),"account=explicit");
 });
 
+test("response size aliases enforce the stricter limit through the plugin panel", async t => {
+  const {call}=await fixture(t,(_req,res)=>res.end("123456"));
+  for (const input of [
+    {maxResponseBytes:3},
+    {maxBytes:3,maxResponseBytes:10},
+    {maxBytes:10,maxResponseBytes:3},
+    {responseType:"base64",maxResponseBytes:3},
+  ]) await assert.rejects(call(input), e=>e.code==="LIMIT_EXCEEDED");
+  assert.equal((await call({maxResponseBytes:6})).bodyText,"123456");
+  for (const value of [0,-1,1.5,"3",null,NaN,Infinity,Number.MAX_SAFE_INTEGER+1]) {
+    await assert.rejects(call({maxResponseBytes:value}), e=>e.code==="INVALID_ARGUMENT");
+    await assert.rejects(call({maxBytes:6,maxResponseBytes:value}), e=>e.code==="INVALID_ARGUMENT");
+    await assert.rejects(call({maxBytes:value,maxResponseBytes:6}), e=>e.code==="INVALID_ARGUMENT");
+  }
+});
+
 test("panel redirect modes refuse or expose redirects without following them", async t => {
   const hits=[];
   const {call,url}=await fixture(t,(req,res)=>{hits.push(req.url);if(req.url==="/account")res.writeHead(302,{location:"/target"}).end();else res.end("target");});
@@ -90,6 +106,17 @@ test("real child plugin uses the same bounded account-request path", async t => 
   const {runtime,url}=await fixture(t,(req,res)=>{assert.equal(req.headers.cookie,"account=explicit");res.end('{"loggedIn":true}');});
   await runtime.getCommands().find(command=>command.id==="net.fixture.run").run();
   assert.ok(url.startsWith("http://127.0.0.1:"));
+});
+
+test("real child plugin forwards response size aliases without dropping either limit", async t => {
+  const {runtime}=await fixture(t,(_req,res)=>res.end("123456"),{},url=>
+    'module.exports={async onLoad(){pi.commands.register({id:"net.fixture.aliases",title:"Aliases",async run(){'+
+    'const url='+JSON.stringify(url+'/account')+';'+
+    'for(const input of [{maxResponseBytes:3},{maxBytes:3,maxResponseBytes:10},{maxBytes:10,maxResponseBytes:3},{responseType:"base64",maxResponseBytes:3}]){'+
+    'let rejected=false;try{await pi.net.fetch({url,...input})}catch(error){if(error.code!=="LIMIT_EXCEEDED")throw error;rejected=true}if(!rejected)throw Error("response limit ignored");}'+
+    'const result=await pi.net.fetch({url,maxResponseBytes:6});if(result.bodyText!=="123456")throw Error("exact limit rejected");'+
+    '}});}};');
+  await runtime.getCommands().find(command=>command.id==="net.fixture.aliases").run();
 });
 
 

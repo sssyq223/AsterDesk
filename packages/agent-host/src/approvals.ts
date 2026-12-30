@@ -57,15 +57,27 @@ export class ApprovalBroker {
     private readonly clock: Clock,
   ) {}
 
+  private deadline(id: string, absolute: string | undefined, fallbackMs: number): number {
+    const existing = this.pending.get(id);
+    if (absolute === undefined) return existing?.expiresAtMs ?? this.clock.now() + fallbackMs;
+    // An invalid host deadline must never open a fresh approval window.
+    const parsed = Date.parse(absolute);
+    const deadline = Number.isFinite(parsed) ? parsed : 0;
+    if (existing && deadline !== existing.expiresAtMs) {
+      existing.expiresAtMs = deadline;
+      // Do not mutate the original event retained for replay.
+      existing.request = { ...existing.request, expiresAt: new Date(deadline).toISOString() };
+    }
+    return deadline;
+  }
+
   fromToolPermission(
     request: ToolPermissionRequest,
     context: { turnId: string; revision: number; lifetimeMs: number; allowSession: boolean; expiresAt?: string },
   ): RacpApprovalRequest {
+    const expiresAtMs = this.deadline(request.requestId, context.expiresAt ?? request.expiresAt, context.lifetimeMs);
     const existing = this.pending.get(request.requestId);
     if (existing) return existing.request;
-    const expiresAtMs = context.expiresAt
-      ? Date.parse(context.expiresAt)
-      : this.clock.now() + context.lifetimeMs;
     const approval: RacpApprovalRequest = {
       id: request.requestId,
       sessionId: request.sessionId,
@@ -92,9 +104,9 @@ export class ApprovalBroker {
     context: { turnId: string; revision: number; lifetimeMs: number },
   ): RacpApprovalRequest | null {
     if (event.state !== "awaiting_approval" || !event.proposalId) return null;
+    const expiresAtMs = this.deadline(event.proposalId, event.proposal?.expiresAt, context.lifetimeMs);
     const existing = this.pending.get(event.proposalId);
     if (existing) return existing.request;
-    const expiresAtMs = this.clock.now() + context.lifetimeMs;
     const approval: RacpApprovalRequest = {
       id: event.proposalId,
       sessionId: event.sessionId,
@@ -241,11 +253,11 @@ export class ApprovalBroker {
     return closed;
   }
 
-  /** Close only root approvals; delegate cards outlive the parent turn. */
+  /** Delegate tools and session-level Plan/Goal approvals outlive the parent turn. */
   cancelRootApprovals(sessionId: string, revision: number): RacpApprovalResult[] {
     const closed: RacpApprovalResult[] = [];
     for (const entry of [...this.pending.values()]) {
-      if (entry.request.sessionId !== sessionId || entry.request.parentToolCallId) continue;
+      if (entry.request.sessionId !== sessionId || entry.request.kind !== "tool" || entry.request.parentToolCallId) continue;
       closed.push(this.settle(entry.request.id, { status: "canceled", revision }));
     }
     return closed;

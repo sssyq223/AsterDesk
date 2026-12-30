@@ -1,10 +1,10 @@
 /* Winter Glass — local.glass-themes / winter-night */
 :root[data-plugin-theme="plugin:local.glass-themes:winter-night"] {
   color-scheme: dark;
-  --ds-text-primary: #e8edf2;
-  --ds-text-secondary: #b8c5ce;
-  --ds-text-muted: #91a1ac;
-  --ds-text-faint: #70808a;
+  --ds-text-primary: #ededed;
+  --ds-text-secondary: #c4c4c4;
+  --ds-text-muted: #afafaf;
+  --ds-text-faint: #7d7d7d;
   --ds-border-default: rgb(190 218 238 / 14%);
   --ds-border-subtle: rgb(190 218 238 / 9%);
   --ds-border-strong: rgb(190 218 238 / 24%);

@@ -1,4 +1,4 @@
-use super::{invalidate_transcript_layout, record_to_ui, session_layout, ui_to_record, UiMessage};
+use super::{record_to_ui, replace_reply, session_layout, ui_to_record, UiMessage};
 use crate::{db::Database, transcripts};
 use anyhow::{anyhow, bail, Result};
 use chrono::{DateTime, FixedOffset};
@@ -213,12 +213,11 @@ pub(super) fn refresh(
             .ok_or_else(|| anyhow!("Missing Task receipt details"))?;
         result_details.insert("delegateContext".into(), context);
     }
-    invalidate_transcript_layout(session_id);
-    if !transcripts::update_message(db.data_dir(), session_id, &record)? {
+    if !replace_reply(db, session_id, &record)? {
         return Err(anyhow!("Task receipt is missing from its transcript"));
     }
     // Tool payloads stay in JSONL; SQLite identity, sequence, text and outcome
-    // are unchanged. Invalidation makes the updated payload visible on reload.
+    // are unchanged.
     Ok(())
 }
 

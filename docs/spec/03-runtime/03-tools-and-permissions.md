@@ -58,6 +58,13 @@ their existing foreground command lifetime. No arbitrary PID control is exposed.
 
 ### 2.1 Deferred ancillary tools (D185, ADR 0048)
 
+The assistant coordinator filters registrations through its allowlist before
+applying the same deferred activation and context restoration as workers.
+Only registered Read, asktool, AssistantStatus, AssistantProposeTask and
+plugin_pi_session_orchestrator_SessionTask are initially active. History,
+reminders, voice and memory tools load on demand. The runtime adds local
+ToolSearch only when deferred tools exist. Host dispatch remains allowlisted.
+
 The first root Agent request includes `exec`, `Bash`, and `Write` as its
 file/shell core, alongside the other always-active runtime tools.
 Safe mode uses `Edit`; Fast mode uses `PatchEdit` and reads with ReadContext
@@ -95,19 +102,28 @@ Root Agent mode exposes `exec({ code })` in both Safe and Fast profiles, using
 a fresh QuickJS/WASM worker. Prefer `Promise.all` / `Promise.allSettled` for
 independent reads within one model round. Every read/search, including a single
 operation, uses this entry point. Native implementations remain internal.
-Plan/Goal negotiation, the assistant coordinator and delegates do not expose
+Plan/Goal negotiation, the assistant coordinator and private expert roles do not expose
 exec. The surface never grants capabilities based on model family or API.
+
+Ordinary Agent delegates with at least one resolved native read also get
+`exec` alongside their direct tools. It is derived after profile and grant
+resolution, including inheritance. It cannot be granted separately. Each
+nested read uses the same child-owned tool as a direct call, with its own
+permission scope, instruction checks and error handling. No root lease or
+parent context is shared. Same-name plugins and extensions cannot replace
+these builtins. Stop, disposal or leaving Agent mode disables further script
+dispatch. Plan launches stay capped after a mode switch.
 
 Only currently eligible Read, ReadContext, Glob and Grep are injected under
 `tools`. They resolve to native text results and reject on error. ALL_TOOLS
 lists the names and descriptions; `await describeTool(name)` returns the native
 argument schema. Each nested call runs argument preparation/validation,
-extension hooks, instruction preflight and the existing Host permission/path
+the actor's normal hooks, instruction preflight and existing Host permission/path
 checks. Eligibility is checked again after awaited hooks. Commands, writes,
 plugin tools, recursive exec, Node globals, networking, imports and timers are
 unavailable inside the VM.
 
-Host-issued `tools.exec.begin` / `tools.exec.end` capabilities group external
+For the root Agent, Host-issued `tools.exec.begin` / `tools.exec.end` capabilities group external
 read permissions for one invocation. Nested `tools.execute` calls carry an
 opaque `execScope` bound to their durable Agent session and parent call ID.
 Project and scratch reads remain automatic. The first external read in Ask or

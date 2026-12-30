@@ -1,22 +1,20 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { DurableMemory, MemoryOrigin } from "../lib/api";
+import type { DurableMemory } from "../lib/api";
 import { Markdown } from "./Markdown";
 import { Button, Textarea } from "./ui";
 import { PROFILE_SECTIONS } from "./personal-profile";
 import { PROFILE_CHAPTER_LIMIT, profileCharacterCount, usePersonalProfileDocument } from "./use-personal-profile-document";
 import "./PersonalProfileDocument.css";
 
-export function PersonalProfileDocument({ sessionId, refreshKey, memories, origins, loading, loaded, busy, labelSection, labelOrigin, renderTimestamp }: {
+export function PersonalProfileDocument({ sessionId, refreshKey, memories, loading, loaded, busy, labelSection, renderTimestamp }: {
   sessionId: string;
   refreshKey: number;
   memories: DurableMemory[];
-  origins: MemoryOrigin[];
   loading: boolean;
   loaded: boolean;
   busy: boolean;
   labelSection: (section: string) => string;
-  labelOrigin: (origin?: MemoryOrigin | null) => string;
   renderTimestamp: (value: number) => ReactNode;
 }) {
   const { t } = useTranslation();
@@ -107,22 +105,6 @@ export function PersonalProfileDocument({ sessionId, refreshKey, memories, origi
             </div>}
           </section>;
         })}
-        {!historical && loaded && memories.length > 0 && <footer>
-          <details className="memory-profile-record-info">
-            <summary>{t("memoryManager.profileRecordInfo")}</summary>
-            {profile.document && <p>{t("memoryManager.profileLiveSources")}</p>}
-            {memories.map(memory => <section key={memory.id} aria-label={memory.title}>
-              <h5>{memory.title}</h5>
-              <dl className="memory-manager-facts">
-                <div className="memory-manager-fact-wide"><dt>{t("memoryManager.sourceConversation")}</dt><dd>{labelOrigin(origins.find(origin => origin.entityId === memory.id))}</dd></div>
-                <div><dt>{t("memoryManager.createdAt")}</dt><dd>{renderTimestamp(memory.createdAt)}</dd></div>
-                <div><dt>{t("memoryManager.updatedAt")}</dt><dd>{renderTimestamp(memory.updatedAt)}</dd></div>
-                <div><dt>{t("memoryManager.source")}</dt><dd>{memory.source}</dd></div>
-                <div><dt>{t("memoryManager.partition")}</dt><dd>{t(memory.scope === "session" ? "memoryManager.scopeSession" : "memoryManager.scopeGlobal")}</dd></div>
-              </dl>
-            </section>)}
-          </details>
-        </footer>}
       </>}
     </div>
   </article>;

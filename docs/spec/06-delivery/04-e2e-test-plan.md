@@ -62,6 +62,32 @@
   `E2E-SIDEASK-completed-turn-snapshot`, `E2E-SIDEASK-parallel-isolation` and
   `E2E-SIDEASK-restart`; renderer interaction checks cover explicit child controls.
 
+## Assistant tool discovery
+
+Start a fresh coordinator with reminders, memory and an unapproved plugin.
+Check that status and local ToolSearch are available while reminder and memory
+schemas are absent. Search for AssistantReminder, then list reminders in the
+next model request. Verify memory stays deferred and searches for Bash and
+the unapproved plugin activate nothing. With only core tools registered,
+verify ToolSearch is absent.
+
+## Plugin compatibility acceptance
+
+- Invoke a real process plugin panel with `maxResponseBytes`: a response over
+  the limit fails, an exact-size response succeeds, and either alias can impose
+  the stricter limit. Invalid values in either supplied alias are rejected.
+  Text and base64 paths retain their existing defaults and binary cap.
+- Read appearance and change typography preferences: top-level `fontScale`
+  equals `typography.fontScale` on initial reads and live panel/process updates,
+  including default and migrated preferences. Docked views are not scaled twice.
+- Compile a plugin exporting `onModelContext` against the SDK, then run the
+  existing model-context user path, permission, cancellation, and isolation tests.
+
+Automated coverage: `plugin-net-fetch.test.mjs`,
+`plugin-appearance-preferences.test.mjs`, `plugin-appearance-lifecycle.test.mjs`,
+`plugin-model-context.test.mjs`, `plugin-model-context-flow.test.mjs`, and SDK
+`plugin-api-compat.test.ts` plus typecheck. No live desktop profile is required.
+
 ### E2E-plugin-directory-and-browser
 
 - A temporary plugin with workspace-root `fs.read`, but no history permission,
@@ -169,8 +195,9 @@
   Repeat a checkpoint append/reconciliation without another version. Failed
   profile extraction, rejected evidence or transaction rollback must not create
   an empty/partial version or interfere with continuation compaction.
-- Select an old version: it is read-only, its text is not paired with live-source
-  metadata, and returning to latest restores editing. Other memory categories
+- Select an old version: it is read-only and returning to latest restores
+  editing; Personal profile omits the source/record footer disclosure across
+  both latest and historical views. Other memory categories
   retain their existing single-record workflow and confirmation requirements.
 - Submit simultaneous edits with the same expected version id: one succeeds and
   one conflicts, retaining the losing editor's draft. Reject missing/duplicate
@@ -865,9 +892,14 @@ initialization and delayed-confirmation timing, without arbitrary sleeps.
   and outcomes, then a final answer. Existing native validation, instruction and
   permission paths remain in use. No writes/commands or host APIs enter the VM.
   Stop waits for cleanup; failed scripts are tool errors. The bundle works
-  outside the repository without node_modules. Non-Agent/coordinator/delegate
+  outside the repository without node_modules. Launch an Agent delegate
+  with only Read authorized for scripts and batch two reads. Verify the Host
+  receives the child's scope on both without a root exec lease. Check Grep,
+  Bash and Write are absent inside the script. Repeat with inherited reads
+  and a Host denial, then switch to Plan and reject a stale script.
+  Command-only delegates receive no exec. Non-Agent/coordinator
   tool grants remain unchanged.
-  Project reads do not prompt. External reads share one invocation-only decision;
+  For root exec, project reads do not prompt. External reads share one invocation-only decision;
   rejection is shared, cancellation revokes it, and the next script asks again.
   Full access stays automatic across scripts. The approval explains its lifetime
   and offers no session grant. Script details retain outcomes, arguments and times.
@@ -1192,6 +1224,11 @@ revocation, and a persisted restart.
   Complete or fail the child, or explicitly `TaskStop` it, and verify the outer
   card and detail settle together without reviving the parent. Replay stale
   running polling rows after terminal evidence; they must not revive the child.
+  In a long session, settle a reserved streaming reply after steering and
+  replay its final event. Verify a single final reply, intact later messages
+  and identical checkpoint positions on reload. Host regression coverage:
+  `append_message_finalizes_without_rereading_unrelated_history` and
+  `indexed_reply_keeps_checkpoint_offsets_and_rejects_stale_or_duplicate_layouts`.
   With no terminal polling rows, replace a Task receipt running -> completed,
   failed, or stopped, then replay its old running message_end snapshot. The
   only terminal receipt and its projected outcome must survive, both while the
@@ -1424,6 +1461,11 @@ actual publication additionally requires GitHub environment configuration.
   unchanged permissions and no approved-execution dispatch. Cover notification
   plus response, response-only recovery, failed rejection, stale runtime frames,
   replacement proposals, and old host responses after restart.
+- End the submitting turn with a Plan still pending. Verify the approval
+  remains available and Send now stays blocked until the Host reports expiry
+  or interruption. Stale events must not reopen it. A late response returns
+  the recorded expired or canceled outcome without another resolution or
+  execution. Send now can then start the queued revision exactly once.
 - Automated coverage: `plan-preview-flow.test.mjs` executes the real approval
   button and filesystem IPC handler against isolated files;
   `files-tab-workspace-free.test.mjs` checks rendered Markdown and session
@@ -15404,6 +15446,9 @@ browser milestones are scheduled.
   with `permissionMode: "accept-edits"`. 7) Answer the input request with one
   multi-select answer and one `null`. 8) Repeat step 4 after expiry.
   9) Start a turn on the `auto` Session from a controller without `approver`.
+  10) Ask a question before mobile subscribes. Attach after 121 seconds,
+  reconnect after 30 minutes, then answer on mobile. Repeat with a desktop
+  answer. Compare live and reattached tool and Plan/Goal approval deadlines.
 - **Expected**: The viewer and stale responses fail closed with `FORBIDDEN`
   and `APPROVAL_STALE`; `allow-session` resumes the turn and a later call of
   the same tool in that Session needs no approval; the late client's snapshot
@@ -15413,7 +15458,10 @@ browser milestones are scheduled.
   asktool answers reach the Agent as the local `AskToolResolution`; expiry
   returns `APPROVAL_EXPIRED` and never executes the tool; and the `auto`
   Session turn reports `effectivePermissionMode: "ask"` and raises an approval
-  while the durable session mode stays `auto`.
+  while the durable session mode stays `auto`. A pending question stays
+  answerable until settled and disappears on both clients after either
+  answers. Tool deadlines match `permissions.pending`; Plan/Goal survives
+  the submitting turn until its durable deadline or a decision.
 - **Specs linked**: `03-runtime/19-remote-agent-control-protocol.md` §§5.5,
   7.3, 7.5, and 9, `05-security/02-remote-control-security.md` §§4 and 7,
   `03-runtime/10-session-state-machine.md`
@@ -18606,7 +18654,9 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   one handle from the idle session runtime. Verify only that child spins,
   the other card and dock show aborted, and a late failure replaces that
   provisional outcome. A failed status read must leave both unresolved.
-- Restart with a running Task receipt and a completed sibling. TaskList
+- Restart with a running Task receipt and a completed sibling. Default
+  TaskList returns no rows. Query the completed ID and verify only that
+  sibling appears in text and details. TaskList with `includeHistory: true`
   and explicit TaskWait show aborted and completed respectively. Verify an
   implicit wait sees no running work. Resume the interrupted task and wait
   on both ids in any mode. Only the new handle is live, and no historical

@@ -43,7 +43,6 @@ export const de = {
     profileTooLong: "Profil zu lang. Höchstens 20.000 Zeichen je Kapitel und 80.000 insgesamt.",
     profileSaveFailed: "Speichern fehlgeschlagen. Der Entwurf bleibt erhalten. Bei einer neueren Version abbrechen und die aktuelle Version neu laden.",
     profileLoadFailed: "Profilversionen konnten nicht geladen werden. Erneut versuchen, um das aktuelle Dokument zu laden.",
-    profileLiveSources: "Dies sind aktuelle Speichereinträge, nicht die Belege dieser Dokumentversion.",
   },
   assistantPanel: {
     ...en.assistantPanel,

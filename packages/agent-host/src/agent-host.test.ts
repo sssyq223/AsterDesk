@@ -810,6 +810,76 @@ describe("AgentHost approvals and inputs", () => {
     expect(approvals.contract).toEqual([{ proposalId: "prop_1", sessionId: "s1", action: "approve", permissionMode: "accept-edits", version: 3 }]);
   });
 
+  it("keeps a desktop question answerable across late attach and reconnect until the runtime settles it", async () => {
+    const { host, runtime, clock, sub } = build();
+    host.unsubscribe(sub.subscriptionId, "s1");
+    host.ingest(envelope("s1", "rt_1", { type: "agent_start" }));
+    host.ingest(envelope("s1", "rt_1", {
+      type: "asktool_request",
+      request: { requestId: "q", sessionId: "s1", toolCallId: "c", questions: [{ question: "Continue?", options: ["Yes"] }] },
+    }));
+    for (const delay of [121_000, 1_800_000]) {
+      clock.current += delay;
+      const { snapshot } = await host.attach(controller, { sessionId: "s1" });
+      expect(snapshot?.pendingInputs).toMatchObject([{ id: "q", expiresAt: "" }]);
+    }
+    await host.respondInput(controller, { inputId: "q", answers: [["Yes"]], context: { requestId: "answer" } });
+    expect(runtime.inputs).toEqual([{ sessionId: "s1", requestId: "q", answers: [["Yes"]] }]);
+    expect((await host.snapshot("s1")).pendingInputs).toEqual([]);
+  });
+
+  it("closes only the matching question when the desktop finishes its tool", async () => {
+    const { host, received, runtime } = build();
+    host.ingest(envelope("s1", "rt_1", { type: "agent_start" }));
+    for (const id of ["a", "b"]) {
+      host.ingest(envelope("s1", "rt_1", { type: "asktool_request",
+        request: { requestId: id, sessionId: "s1", toolCallId: id, questions: [{ question: "Go?", options: ["Yes"] }] } }));
+    }
+    host.ingest(envelope("s1", "rt_1", { type: "tool_end", toolCallId: "a", result: "done" }));
+    expect((await host.snapshot("s1")).pendingInputs.map(input => input.id)).toEqual(["b"]);
+    expect(host.getTurn("rt_1").status).toBe("waiting_input");
+    expect(received).toContainEqual(expect.objectContaining({ kind: "input.resolved", payload: expect.objectContaining({ inputId: "a" }) }));
+    await expect(host.respondInput(controller, { inputId: "a", answers: [["Yes"]], context: { requestId: "late" } }))
+      .rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(runtime.inputs).toEqual([]);
+  });
+
+  it("uses the host tool deadline live and reconciles an older notification on attach", async () => {
+    const { host, approvals, clock, received } = build();
+    host.ingest(envelope("s1", "rt_1", { type: "agent_start" }));
+    const expiresAt = new Date(clock.current + 90_000).toISOString();
+    const live = permission("live");
+    host.ingest(envelope("s1", "rt_1", { ...live, request: { ...live.request, expiresAt } }));
+    expect(received.at(-1)?.payload).toMatchObject({ expiresAt });
+    const legacy = permission("legacy");
+    host.ingest(envelope("s1", "rt_1", legacy));
+    approvals.pending = [live, legacy].map(({ request }) => ({ ...request, createdAt: new Date(clock.current - 30_000).toISOString(), expiresAt }));
+    const { snapshot } = await host.attach(approver, { sessionId: "s1" });
+    expect(snapshot?.pendingApprovals.map(item => item.expiresAt)).toEqual([expiresAt, expiresAt]);
+    clock.current += 90_000;
+    expect(host.pendingApprovals("s1")).toEqual([]);
+    await expect(host.respondApproval(approver, { approvalId: "live", decision: "allow-once", context: { requestId: "late" } }))
+      .rejects.toMatchObject({ code: "APPROVAL_EXPIRED" });
+    expect(approvals.tool).toEqual([]);
+  });
+
+  it("keeps the durable plan deadline after the submitting turn ends", async () => {
+    const { host, clock, sub } = build();
+    host.unsubscribe(sub.subscriptionId, "s1");
+    host.ingest(envelope("s1", "t", { type: "agent_start" }));
+    const createdAt = new Date(clock.current).toISOString();
+    const expiresAt = new Date(clock.current + 1_800_000).toISOString();
+    host.syncPlanningState({ sessionId: "s1", state: "awaiting_approval", kind: "plan", proposal: {
+      id: "p", sessionId: "s1", turnId: "t", toolCallId: "c", kind: "plan", title: "Plan", question: "Go?",
+      markdown: "Work", plan: "Work", status: "pending", version: 1, createdAt, updatedAt: createdAt, expiresAt,
+    } });
+    host.ingest(envelope("s1", "t", { type: "agent_end", messageIds: [] }));
+    clock.current += 121_000;
+    expect((await host.attach(approver, { sessionId: "s1" })).snapshot?.pendingApprovals).toMatchObject([{ id: "p", expiresAt }]);
+    clock.current += 1_679_000;
+    expect(host.pendingApprovals("s1")).toEqual([]);
+  });
+
   it("relays asktool answers with skip semantics", async () => {
     const { host, runtime, received } = build();
     host.ingest(envelope("s1", "rt_1", { type: "agent_start" }));

@@ -245,7 +245,8 @@ Root Agent Safe and Fast sessions expose reads and searches exclusively through
 `exec`, including single operations. Independent reads/searches use one script
 with `Promise.all` or `Promise.allSettled`. Native read implementations remain
 internal and ToolSearch cannot activate direct read/search entries.
-This does not change delegate grants, path validation, write/command ordering,
+Ordinary Agent delegates retain direct tools and may use `exec` to batch
+their own eligible native reads. This preserves path validation, write/command ordering,
 or Plan/Goal negotiation. See [tools §2.2](03-tools-and-permissions.md#22-read-only-javascript-orchestration).
 
 Ordinary parent runtimes in both profiles briefly state the goal once at the
@@ -1049,12 +1050,15 @@ a stale streaming message flag does not override a terminal tool status.
   tool/process cleanup remains part of their completion. Managed background
   Bash/Process ownership and explicit-stop semantics are unchanged.
   `runningSubagents` and `runningDelegationIds` report actual live delegates.
-- `TaskList()` — takes an immediate status snapshot without waiting; use it
+- `TaskList({ delegationIds?, includeHistory? })` returns running tasks only
+  by default. Set `includeHistory: true` for the previous combined snapshot.
+  An explicit ID list takes precedence and selects only matching tasks in
+  any state, once per ID. Empty or unknown IDs return no matches. Use it
   when the user explicitly asks to check progress, not as a polling loop.
   For a running delegate, `turns` counts model turns started in this run,
   including the current turn. Child lifecycle events remain private.
-- After a cold restart, TaskList includes the last 100 restored Task
-  receipts alongside current records. Explicit TaskWait ids also resolve
+- After a cold restart, TaskList with history includes the last 100 restored Task
+  receipts alongside current records. Explicit TaskList and TaskWait ids also resolve
   older restored receipts. These status-only results count as settled for
   any/all and minCompleted. A persisted running receipt with no surviving
   owner is reported as aborted (interrupted). Live records take precedence.

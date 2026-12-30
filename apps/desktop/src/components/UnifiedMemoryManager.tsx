@@ -404,8 +404,8 @@ export function UnifiedMemoryManager({
         </nav>
         {profile && sessionId && <PersonalProfileDocument
           key={sessionId} sessionId={sessionId} refreshKey={revision}
-          memories={profileLoaded ? data.memories : []} origins={data.origins} loading={loading} loaded={profileLoaded} busy={busy}
-          labelSection={labelProfileSection} labelOrigin={labelOrigin} renderTimestamp={renderTimestamp}
+          memories={profileLoaded ? data.memories : []} loading={loading} loaded={profileLoaded} busy={busy}
+          labelSection={labelProfileSection} renderTimestamp={renderTimestamp}
         />}
         {!profile && <div className={`memory-manager-list-pane${tab === "audit" ? " memory-manager-audit-pane" : ""}`}>
           <div className="memory-manager-list-heading">

@@ -43,7 +43,6 @@ export const es = {
     profileTooLong: "El perfil es demasiado largo. Máximo 20.000 caracteres por capítulo y 80.000 en total.",
     profileSaveFailed: "No se pudo guardar. Se conserva el borrador. Si hay una versión nueva, cancela y recarga la actual antes de editar.",
     profileLoadFailed: "No se pudieron cargar las versiones. Reintenta para cargar el documento actual.",
-    profileLiveSources: "Estos son los registros actuales, no las pruebas guardadas con esta versión.",
   },
   assistantPanel: {
     ...en.assistantPanel,

@@ -64,6 +64,7 @@ pub struct PermissionRequest {
     pub args_preview: serde_json::Value,
     pub reason: String,
     pub timeout_ms: u64,
+    pub expires_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command_shell_id: Option<String>,
 }
@@ -113,7 +114,6 @@ pub struct PendingPermission {
     #[serde(flatten)]
     pub request: PermissionRequest,
     pub created_at: String,
-    pub expires_at: String,
     pub remaining_ms: u64,
 }
 
@@ -315,6 +315,7 @@ impl PermissionManager {
             command_shell_id,
         } = params;
         let request_id = Uuid::new_v4().to_string();
+        let created_at_ms = now_ms();
         let request = PermissionRequest {
             request_id: request_id.clone(),
             session_id: session_id.to_string(),
@@ -324,6 +325,7 @@ impl PermissionManager {
             args_preview: preview_value(&args_preview),
             reason: reason.to_string(),
             timeout_ms: PERMISSION_TIMEOUT_MS,
+            expires_at: ms_to_ts(created_at_ms + PERMISSION_TIMEOUT_MS as i64),
             command_shell_id: command_shell_id.map(str::to_string),
         };
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -332,7 +334,7 @@ impl PermissionManager {
             request_id,
             Pending {
                 created_at: Instant::now(),
-                created_at_ms: now_ms(),
+                created_at_ms,
                 sequence: self.next_sequence,
                 session_id: session_id.to_string(),
                 tool_call_id: tool_call_id.to_string(),
@@ -361,7 +363,6 @@ impl PermissionManager {
                 PendingPermission {
                     request: pending.request.clone(),
                     created_at: ms_to_ts(pending.created_at_ms),
-                    expires_at: ms_to_ts(pending.created_at_ms + PERMISSION_TIMEOUT_MS as i64),
                     remaining_ms: timeout.saturating_sub(elapsed).as_millis() as u64,
                 }
             })
@@ -461,7 +462,7 @@ mod tests {
         assert_eq!(all[0].request.request_id, first.request_id);
         assert_eq!(all[0].request.tool_name, "Bash");
         assert!(all[0].remaining_ms <= PERMISSION_TIMEOUT_MS);
-        assert!(all[0].expires_at > all[0].created_at);
+        assert!(all[0].request.expires_at > all[0].created_at);
         let scoped = pm.pending_requests(Some("session-b"));
         assert_eq!(scoped.len(), 1);
         assert_eq!(scoped[0].request.request_id, second.request_id);

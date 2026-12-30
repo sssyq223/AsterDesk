@@ -414,7 +414,7 @@ function mutationTerminationAdvice(
   return "Re-read the live file, regenerate a narrower Edit, and avoid repeating the same payload.";
 }
 export const TOOL_SEARCH_NAME = "ToolSearch";
-import { assistantToolAllowed, restrictAssistantTools } from "./assistant-tool-policy.js";
+import { ASSISTANT_CORE_TOOL_NAMES, assistantToolAllowed, restrictAssistantTools } from "./assistant-tool-policy.js";
 import { waitForRead } from "./exec/read-wait.js";
 import { EXEC_TOOL_NAME, EXEC_READ_TOOL_NAMES } from "./exec/limits.js";
 import { EXEC_GUIDANCE } from "./exec/tool.js";
@@ -3662,7 +3662,7 @@ export class DesktopAgentRuntime {
               toolCallId,
               toolName: hostToolName,
               args: hostParams,
-              ...(this.execPermissions?.scope(toolCallId) ? { execScope: this.execPermissions.scope(toolCallId) } : {}),
+              ...(instructionOwner === undefined && this.execPermissions?.scope(toolCallId) ? { execScope: this.execPermissions.scope(toolCallId) } : {}),
               mode: this.mode,
               ...(isShellStart || isBash
                 ? {
@@ -4219,10 +4219,13 @@ export class DesktopAgentRuntime {
     // Trusted extension tools are non-core: the per-mode allowlist and
     // ToolSearch deferral treat them like plugin tools (spec 16 §7).
     const extensionTools = this.extensionRunner?.getAgentTools() ?? [];
+    // Never let a delegate's script resolve a native read name to an extension.
+    const availableToActor = (tool: AgentTool) => bashScope !== "delegate" ||
+      (tool.name !== EXEC_TOOL_NAME && !EXEC_READ_TOOL_NAMES.has(tool.name));
     return [
       ...builtins,
       askTool,
-      ...pluginTools,
+      ...pluginTools.filter(availableToActor),
       ...skillTools,
       ...(this.taskProgressEnabled && this.mode === "agent" && bashScope === "root"
         ? [buildTaskProgressTool(() => this.fullEntries,
@@ -4236,7 +4239,7 @@ export class DesktopAgentRuntime {
       ...modeTools,
       ...subagentTools,
       ...contextTools,
-      ...extensionTools.filter(tool => tool.name !== TASK_PROGRESS_TOOL_NAME && tool.name !== "AssistantHistory"),
+      ...extensionTools.filter(tool => availableToActor(tool) && tool.name !== TASK_PROGRESS_TOOL_NAME && tool.name !== "AssistantHistory"),
       ...(this.assistantHistory && this.mode === "agent" && bashScope === "root"
         ? [this.assistantHistory.tool(this.host, this.sessionId,
           () => this.mode === "agent" && !this.disposed && !this.runCancelled)] : []),
@@ -4357,7 +4360,7 @@ export class DesktopAgentRuntime {
   }
 
   private isCoreTool(name: string): boolean {
-    if (this.assistantCoordinator) return assistantToolAllowed(name);
+    if (this.assistantCoordinator) return ASSISTANT_CORE_TOOL_NAMES.has(name);
     return (
       this.expertTools.some(tool => tool.name === name) ||
       name === CONTEXT_COMPACTION_TOOL_NAME ||
@@ -5224,6 +5227,8 @@ export class DesktopAgentRuntime {
             ? { ...tool, description: commandShellToolDescription(this.commandShell, availableToolNames) }
             : tool,
         );
+        const enableExec = !grant && !researchOnly && !this.assistantCoordinator &&
+          scopedTools.some(tool => EXEC_READ_TOOL_NAMES.has(tool.name));
         const child = new SubagentRun({
           definition, ephemeral: !!grant,
           toolCallIdentity: this.toolCallIdentity,
@@ -5261,9 +5266,14 @@ export class DesktopAgentRuntime {
           systemPrompt: composeSubagentSystemPrompt({
             definition,
             guidance: this.subagentGuidance(definition, researchOnly),
-            toolNames: declaredToolNames,
+            toolNames: enableExec ? [...declaredToolNames, EXEC_TOOL_NAME] : declaredToolNames,
           }),
           tools: scopedTools,
+          exec: enableExec ? {
+            allowed: () => this.mode === "agent" && !this.disposed && !abortSignal.aborted &&
+              record.status === "running" && !record.stopRequested,
+            onFailure: id => { this.failedHostToolCalls.add(chain.delegateSessionId + "\u0000" + id); },
+          } : undefined,
           onTurnStart: (turns) => {
             if (grant) return;
             record.turns = turns;
@@ -5884,21 +5894,36 @@ export class DesktopAgentRuntime {
       name: SUBAGENT_LIST_TOOL_NAME,
       label: "Task List",
       description:
-        "Take a current snapshot of this session's subagents and their status without waiting. Use only when the user explicitly asks for progress; do not poll.",
-      parameters: Type.Object({}),
+        "Take a current snapshot of running subagents in this session. Pass delegationIds to select specific tasks in any state, or includeHistory: true to include settled tasks. Use only when the user explicitly asks for progress; do not poll.",
+      parameters: Type.Object({
+        delegationIds: Type.Optional(Type.Array(Type.String(), {
+          description: "Only these Task IDs, regardless of status. Overrides includeHistory.",
+        })),
+        includeHistory: Type.Optional(Type.Boolean({
+          description: "Include settled and restored tasks. Defaults to false.",
+        })),
+      }),
       executionMode: "sequential",
-      execute: async () => {
-        const delegations = [...this.delegations.values()].sort(
-          (left, right) => left.startedAt - right.startedAt,
-        );
-        const restored = [...this.historicalTasks.values()]
-          .filter(row => !this.delegations.has(row.delegationId))
-          .slice(-MAX_RETAINED_DELEGATIONS);
+      execute: async (_toolCallId, params) => {
+        const ids = isRecord(params) && Array.isArray(params.delegationIds)
+          ? new Set(params.delegationIds)
+          : undefined;
+        const includeHistory = isRecord(params) && params.includeHistory === true;
+        const delegations = [...this.delegations.values()]
+          .filter(record => ids ? ids.has(record.delegationId) : includeHistory || record.status === "running")
+          .sort((left, right) => left.startedAt - right.startedAt);
+        const restored = ids || includeHistory
+          ? [...this.historicalTasks.values()]
+              .filter(row => !this.delegations.has(row.delegationId) && (!ids || ids.has(row.delegationId)))
+              .slice(ids ? 0 : -MAX_RETAINED_DELEGATIONS)
+          : [];
         const lines = [
           ...delegations.map(record => `- ${formatDelegationHeartbeat(record)}`),
           ...restored.map(row => `- ${row.agent} (${row.delegationId}), ${row.status}. ${row.report}`),
         ];
-        const text = lines.join("\n") || "No subagents have been started in this session.";
+        const text = lines.join("\n") || (ids
+          ? "No matching subagents in this session."
+          : includeHistory ? "No subagents have been started in this session." : "No subagents are running.");
         return {
           content: [{ type: "text", text }],
           details: { delegations: [...delegations.map(delegationSummary), ...restored] },

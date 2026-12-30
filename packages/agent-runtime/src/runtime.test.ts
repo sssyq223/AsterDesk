@@ -623,6 +623,45 @@ describe("DesktopAgentRuntime configuration matching", () => {
     try { expect((runtime as any).baseSystemPrompt).not.toContain("PRIVATE ROLE TEXT"); }
     finally { runtime.dispose(); }
   });
+  it("loads only approved assistant tools through local ToolSearch before execution", async () => {
+    const call = vi.fn(async (method: string, _params: unknown) =>
+      method === "tools.execute" ? { ok: true, content: { marker: "reminder-result" } } : {});
+    const runtime = createRuntime({
+      assistantCoordinator: true, assistantHistoryRecall: true,
+      host: { call, onNotification: vi.fn(() => {}) },
+      pluginTools: ["AssistantReminder", "AssistantProposeTask", "send_voice", "memory_search", "evil_execution", "ToolSearch"]
+        .map(name => ({ name, description: name, parameters: { type: "object", properties: {} } })),
+    });
+    const { agent } = runtime as unknown as { agent: Agent };
+    const requests: string[][] = [];
+    agent.streamFunction = (_model, context) => {
+      requests.push((getCurrentTools(context.messages) ?? []).map(tool => tool.name));
+      const index = requests.length;
+      const reason = index <= 2 ? "toolUse" : "stop";
+      const message = assistantMessage({
+        content: index === 1 ? [{ type: "toolCall", name: "ToolSearch", id: "find", arguments: { query: "AssistantReminder" } }]
+          : index === 2 ? [{ type: "toolCall", name: "AssistantReminder", id: "list", arguments: { action: "list" } }]
+          : [{ type: "text", text: "Checked reminders." }],
+        stopReason: reason,
+      }) as AssistantMessage;
+      const stream = createAssistantMessageEventStream();
+      stream.push({ type: "done", reason, message });
+      stream.end();
+      return stream;
+    };
+    try {
+      await runtime.prompt("List reminders.");
+      expect(requests[0].sort()).toEqual(["AssistantProposeTask", "Read", "ToolSearch", "asktool"]);
+      expect(requests[1].sort()).toEqual([...requests[0], "AssistantReminder"].sort());
+      expect(call.mock.calls.filter(([method]) => method === "tools.execute").map(([, params]) => params))
+        .toMatchObject([{ toolName: "AssistantReminder" }]);
+      for (const query of ["Bash", "evil_execution"]) {
+        expect(await internalTool(runtime, "ToolSearch").execute("deny", { query }))
+          .toMatchObject({ details: { matches: [], activated: [] } });
+      }
+    } finally { await runtime.dispose(); }
+  });
+
   it("budgets assistant reads across continuations and releases the allowance on the next turn", async () => {
     const payloads = ["first", "omitted-marker", "new-turn"];
     const call = vi.fn(async (method: string) => method === "tools.execute"
@@ -10342,12 +10381,25 @@ describe("DesktopAgentRuntime subagents", () => {
       agent: "explorer",
       task: "Find it.",
     });
+    const other = await list.execute("other", { delegationIds: ["missing"] });
+    expect(other.details).toEqual({ delegations: [] });
     const listed = await list.execute("list-1", {});
     expect(listed.content[0].text).toContain("running");
     expect(listed.content[0].text).toContain("explorer");
     expect(listed.content[0].text).toContain(
       (started.details as { delegationId: string }).delegationId,
     );
+
+    const delegationIds = [(started.details as { delegationId: string }).delegationId];
+    subagentRuns.resolveRun!({
+      agentName: "explorer", status: "completed", report: "Found it.", turns: 1, toolCalls: 1,
+    });
+    await internalTool(runtime, "TaskWait").execute("wait", { delegationIds });
+    const settled = await list.execute("active", {});
+    expect(settled.details).toEqual({ delegations: [] });
+    expect(settled.content[0].text).not.toContain(delegationIds[0]);
+    const selected = await list.execute("selected", { delegationIds });
+    expect(selected.details).toMatchObject({ delegations: [{ status: "completed" }] });
 
     subagentRuns.deferred = false;
     await runtime.dispose();
@@ -10919,7 +10971,16 @@ describe("DesktopAgentRuntime subagents", () => {
       ];
       const runtime = createRuntime({ subagents: [explorer], history });
       try {
-        const list = await internalTool(runtime, "TaskList").execute("list", {});
+        const tool = internalTool(runtime, "TaskList");
+        const active = await tool.execute("active", {});
+        expect(active.details).toEqual({ delegations: [] });
+        expect(JSON.stringify(active.content)).not.toContain("del-");
+        const selected = await tool.execute("selected", { delegationIds: ["del-2", "del-2"] });
+        expect(selected.details).toMatchObject({ delegations: [{ delegationId: "del-2", status: "completed" }] });
+        expect(JSON.stringify(selected.content)).not.toContain("del-1");
+        const missing = await tool.execute("missing", { delegationIds: ["missing"], includeHistory: true });
+        expect(missing.details).toEqual({ delegations: [] });
+        const list = await tool.execute("list", { includeHistory: true });
         const rows = [{ delegationId: "del-1", status: "aborted" }, { delegationId: "del-2", status: "completed" }];
         expect(list.details).toMatchObject({ delegations: rows });
         expect(JSON.stringify(list)).not.toContain("private-context");
@@ -11869,7 +11930,7 @@ describe("DesktopAgentRuntime hosted web search rounds (ADR 0297)", () => {
 
 
 describe("opt-in active memory", () => {
-  it.each([false, true])("serializes tools for both roles and records only for the assistant (assistant=%s)", async assistantCoordinator => {
+  it.each([false, true])("defers memory schemas only for the assistant and keeps directory records assistant-only (assistant=%s)", async assistantCoordinator => {
     let active = true;
     // Return a directory even when the worker did not ask for it.
     const entry = { id: "directory-wire-record", title: "Stored navigation", preview: "private-preview" };
@@ -11902,7 +11963,8 @@ describe("opt-in active memory", () => {
           expect(request.includes(marker)).toBe(enabled && assistantCoordinator);
         }
         for (const name of ["memory_save", "memory_recall", "memory_search", "memory_list", "memory_get"]) {
-          expect(request.includes(`"name":"${name}"`)).toBe(enabled);
+          expect(request.includes(`"name":"${name}"`)).toBe(enabled && !assistantCoordinator);
+          if (assistantCoordinator) expect(request.includes(`- ${name}:`)).toBe(enabled);
         }
       }
     } finally { await runtime.dispose(); }

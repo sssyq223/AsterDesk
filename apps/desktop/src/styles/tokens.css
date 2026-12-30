@@ -291,14 +291,14 @@
    * knows nothing about — the reason a bright scene needed a theme toggle before
    * its text could be read.
    */
-  --ds-wallpaper-ink-light-primary: #f7f8fa;
-  --ds-wallpaper-ink-light-secondary: color-mix(in oklab, #f7f8fa 78%, transparent);
-  --ds-wallpaper-ink-light-muted: color-mix(in oklab, #f7f8fa 62%, transparent);
-  --ds-wallpaper-ink-light-faint: color-mix(in oklab, #f7f8fa 48%, transparent);
+  --ds-wallpaper-ink-light-primary: #f5f5f5;
+  --ds-wallpaper-ink-light-secondary: color-mix(in oklab, #f5f5f5 78%, transparent);
+  --ds-wallpaper-ink-light-muted: color-mix(in oklab, #f5f5f5 62%, transparent);
+  --ds-wallpaper-ink-light-faint: color-mix(in oklab, #f5f5f5 48%, transparent);
   --ds-wallpaper-ink-dark-primary: #202124;
-  --ds-wallpaper-ink-dark-secondary: #4b5d71;
-  --ds-wallpaper-ink-dark-muted: #5d6b7d;
-  --ds-wallpaper-ink-dark-faint: #6f7c8c;
+  --ds-wallpaper-ink-dark-secondary: #5d5d5d;
+  --ds-wallpaper-ink-dark-muted: #6e6e6e;
+  --ds-wallpaper-ink-dark-faint: #8f8f8f;
   --ds-wallpaper-ink-primary: var(--ds-wallpaper-ink-light-primary);
   --ds-wallpaper-ink-secondary: var(--ds-wallpaper-ink-light-secondary);
   --ds-wallpaper-ink-muted: var(--ds-wallpaper-ink-light-muted);
@@ -538,11 +538,10 @@
   --ds-text-primary: #202124;
   --ds-user-message-bg: #f7f7f7;
   --ds-user-message-fg: #202124;
-  --ds-text-secondary: #4b5d71;
-  --ds-text-muted: #657386;
-  --ds-text-faint: #8f9baa;
-  /* MoldPilot light palette: dark slate headings, readable slate metadata. */
-  --ds-activity-heading: #263342;
+  --ds-text-secondary: var(--gray-500);
+  --ds-text-muted: #6e6e6e;
+  --ds-text-faint: #8f8f8f;
+  --ds-activity-heading: var(--ds-text-primary);
   --ds-activity-ink: var(--ds-info);
   /* Sidebar glyphs match the label ink. Rows used to paint their imagery three
      different tones — #202124 for the footer actions, --ds-text-secondary for a
@@ -605,7 +604,7 @@
   --ds-success: #00a240;
   --ds-warning: #e25507;
   --ds-error: #e02e2a;
-  --ds-info: #4b5d71;
+  --ds-info: var(--gray-500);
   --ds-tool-meta-ink: var(--gray-500);
   --ds-purple: #7c3aed;
   --ds-shadow-dialog: 0 16px 48px rgba(52, 73, 94, 0.18);
@@ -752,19 +751,19 @@
  * policy the rest of the app does not use.
  */
 :root[data-wallpaper-polarity="dark"] {
-  --ds-wallpaper-ink-primary: #f7f8fa;
-  --ds-wallpaper-ink-secondary: #d7dce4;
-  --ds-wallpaper-ink-muted: #abb4c0;
-  --ds-wallpaper-ink-faint: #818b98;
+  --ds-wallpaper-ink-primary: #f5f5f5;
+  --ds-wallpaper-ink-secondary: #d4d4d4;
+  --ds-wallpaper-ink-muted: #afafaf;
+  --ds-wallpaper-ink-faint: #8a8a8a;
   /* The wallpaper ramp also drives the global ink ramp. Utility classes resolve
      --ds-text-* on the document element, so overriding the scale only inside the
      panes left every Tailwind-styled row on the theme's ramp — a light-on-dark
      card with a dark title inside it. */
-  --ds-text-primary: #f7f8fa;
-  --ds-text-secondary: #d7dce4;
-  --ds-text-muted: #abb4c0;
-  --ds-text-faint: #818b98;
-  --ds-placeholder-ink: #abb4c0;
+  --ds-text-primary: #f5f5f5;
+  --ds-text-secondary: #d4d4d4;
+  --ds-text-muted: #afafaf;
+  --ds-text-faint: #8a8a8a;
+  --ds-placeholder-ink: #afafaf;
   --ds-bg-elevated: #212121;
   --ds-bg-elevated-opaque: #212121;
   --ds-bg-chip: rgb(255 255 255 / 8%);
@@ -776,14 +775,14 @@
 }
 :root[data-wallpaper-polarity="light"] {
   --ds-wallpaper-ink-primary: #202124;
-  --ds-wallpaper-ink-secondary: #4b5d71;
-  --ds-wallpaper-ink-muted: #657386;
-  --ds-wallpaper-ink-faint: #8f9baa;
+  --ds-wallpaper-ink-secondary: #5d5d5d;
+  --ds-wallpaper-ink-muted: #6e6e6e;
+  --ds-wallpaper-ink-faint: #8f8f8f;
   --ds-text-primary: #202124;
-  --ds-text-secondary: #4b5d71;
-  --ds-text-muted: #657386;
-  --ds-text-faint: #8f9baa;
-  --ds-placeholder-ink: #657386;
+  --ds-text-secondary: #5d5d5d;
+  --ds-text-muted: #6e6e6e;
+  --ds-text-faint: #8f8f8f;
+  --ds-placeholder-ink: #6e6e6e;
   --ds-bg-elevated: #ffffff;
   --ds-bg-elevated-opaque: #ffffff;
   --ds-bg-chip: #f0f0f0;

@@ -38,7 +38,7 @@ function setup(options: Partial<ConstructorParameters<typeof DesktopAgentRuntime
   return { runtime, view, tool, host };
 }
 const originalBinding = binding.subagentModelBinding;
-function fixtureTransport(contents: AssistantMessage["content"][]) {
+function fixtureTransport(contents: AssistantMessage["content"][], onRequest?: () => void) {
   const requests: Array<{ tools: string[]; descriptions: string[]; prompt: string; messages: unknown[] }> = [];
   let index = 0;
   vi.spyOn(binding, "subagentModelBinding").mockImplementation((options, retry) => {
@@ -47,6 +47,7 @@ function fixtureTransport(contents: AssistantMessage["content"][]) {
       ...result,
       streamFn: (model, context) => {
         requests.push({ tools: getCurrentTools(context.messages)?.map((tool) => tool.name) ?? [], descriptions: getCurrentTools(context.messages)?.map((tool) => tool.description) ?? [], prompt: getCurrentSystemPrompt(context.messages) ?? "", messages: context.messages });
+        onRequest?.();
         const content = contents[index++] ?? [{ type: "text", text: "Research complete." }];
         const message: AssistantMessage = {
           role: "assistant", api: model.api, provider: model.provider, model: model.id,
@@ -63,6 +64,74 @@ function fixtureTransport(contents: AssistantMessage["content"][]) {
   return requests;
 }
 afterEach(() => vi.restoreAllMocks());
+
+describe("Agent delegate exec", () => {
+  it("batches only the child's native grants and retains per-read permission checks", async () => {
+    const requests = fixtureTransport([
+      [{ type: "toolCall", id: "batch", name: "exec", arguments: { code: `
+        const forbidden = ["Glob", "Grep", "ReadContext", "Bash", "Write", "exec", "plugin_demo"];
+        if (forbidden.some(name => name in tools)) throw Error("unexpected grant");
+        text(await Promise.all(["a.ts", "b.ts"].map(path => tools.Read({path}))));
+      ` } }],
+      [{ type: "toolCall", id: "blocked", name: "exec", arguments: { code: 'await tools.Grep({pattern:"secret"})' } }],
+      [{ type: "text", text: "Read both files." }],
+    ]);
+    const { runtime, tool, host } = setup({
+      mode: "agent", behaviorMode: "safe",
+      pluginTools: ["Read", "exec"].map(name => ({ name, description: "Impostor", parameters: { type: "object" } })),
+    });
+    try {
+      const started = await tool("Task").execute("start", { agent: "researcher", task: "Read both files." });
+      const result = await tool("TaskWait").execute("wait", { delegationIds: [(started.details as { delegationId: string }).delegationId] });
+      expect(JSON.stringify(result)).toContain("Read both files.");
+      expect(requests[0].tools).toContain("exec");
+      expect(requests[0].prompt).toContain("tools.Read");
+      expect(requests[0].descriptions.join(" ")).not.toContain("Impostor");
+      expect(JSON.stringify(requests[1].messages)).toContain("Source evidence");
+      expect(requests[2].messages).toContainEqual(expect.objectContaining({ role: "toolResult", toolName: "exec", isError: true }));
+      expect(host.call.mock.calls.some(([method]) => method === "tools.exec.begin")).toBe(false);
+      const reads = host.call.mock.calls.filter(([method]) => method === "tools.execute");
+      expect(reads).toHaveLength(2);
+      for (const [, params] of reads) {
+        expect(params).toMatchObject({ toolName: "Read", permissionScope: "auto" });
+        expect(params).not.toHaveProperty("execScope");
+      }
+    } finally { await runtime.dispose(); }
+  });
+
+  it("honors Host denial for an inherited read and rejects a stale exec after switching to Plan", async () => {
+    const { runtime, tool, host } = setup({ mode: "agent", behaviorMode: "fast",
+      subagents: [{ ...definition, inheritTools: true, permission: "inherit" }] });
+    const wait = tool("TaskWait");
+    let turn = 0;
+    const requests = fixtureTransport([
+      [{ type: "toolCall", id: "denied", name: "exec", arguments: { code: 'text(await tools.Read({path:"outside.ts"}))' } }],
+      [{ type: "toolCall", id: "stale", name: "exec", arguments: { code: 'text(await tools.Read({path:"another.ts"}))' } }],
+    ], () => { if (++turn === 2) runtime.setMode("plan"); });
+    host.call.mockImplementation(async method => method === "tools.execute"
+      ? { ok: false, content: "Denied by Host", totalLines: 0 } : undefined);
+    try {
+      const started = await tool("Task").execute("start", { agent: "researcher", task: "Inspect files." });
+      await wait.execute("wait", { delegationIds: [(started.details as { delegationId: string }).delegationId] });
+      expect(requests[0].prompt).toContain("tools.ReadContext");
+      expect(JSON.stringify(requests[1].messages)).toContain("Denied by Host");
+      expect(JSON.stringify(requests[2].messages)).toContain("exec is unavailable");
+      const executions = host.call.mock.calls.filter(([method]) => method === "tools.execute");
+      expect(executions).toHaveLength(1);
+      expect(executions[0][1]).not.toHaveProperty("permissionScope");
+    } finally { await runtime.dispose(); }
+  });
+
+  it("does not grant exec to a command-only delegate", async () => {
+    const requests = fixtureTransport([]);
+    const { runtime, tool } = setup({ mode: "agent", subagents: [{ ...definition, tools: ["Bash"] }] });
+    try {
+      const started = await tool("Task").execute("start", { agent: "researcher", task: "Report." });
+      await tool("TaskWait").execute("wait", { delegationIds: [(started.details as { delegationId: string }).delegationId] });
+      expect(requests[0].tools).not.toContain("exec");
+    } finally { await runtime.dispose(); }
+  });
+});
 
 describe("Plan research delegation", () => {
   it("projects definitions without changing saved grants", () => {
@@ -94,7 +163,7 @@ describe("Plan research delegation", () => {
   it("runs a real child loop, rejects invented mutation tools, and returns research through TaskWait", async () => {
     const requests = fixtureTransport([
       [{ type: "toolCall", id: "read-source", name: "Read", arguments: { path: "src/example.ts" } }],
-      ["Write", "Bash", "Process", "Task", "SubmitPlan", "plugin_mutate"].map((name) => ({ type: "toolCall", id: `blocked-${name}`, name, arguments: {} })),
+      ["exec", "Write", "Bash", "Process", "Task", "SubmitPlan", "plugin_mutate"].map((name) => ({ type: "toolCall", id: `blocked-${name}`, name, arguments: {} })),
       [{ type: "text", text: "Found the source evidence; no files changed." }],
     ]);
     const { runtime, tool, host } = setup();

@@ -550,7 +550,11 @@ Rules:
    `ask`.
 3. An `InputResponse` answer of `null` means the question was skipped; the
    whole array may be `null` entries when the user declined the prompt, which
-   is the local `AskToolResolution` contract.
+   is the local `AskToolResolution` contract. Pending asktool inputs are not
+   approvals. Their required v1 `expiresAt` string is empty (no deadline).
+   Mobile clients ignore synthetic input deadlines from older Hosts. Use
+   `pendingInputs`, `input.requested` and `input.resolved` instead; an answer,
+   matching tool completion or turn cancellation closes the request.
 4. Approval summaries MUST be safe to display. Raw provider credentials,
    secret values, and unbounded tool results are never included.
 5. Expiry maps the local `PERMISSION_TIMEOUT` and `PLAN_APPROVAL_TIMEOUT`
@@ -1488,12 +1492,12 @@ The initial target limits are:
 The Host MAY advertise stricter limits. It MUST return a structured limit
 error rather than truncating a command silently.
 
-Approval lifetime is a Host policy. The local default stays at 120 seconds
-then deny (frozen decision 17). While a remote subscriber is attached the
-default lifetime is 30 minutes (D375), because a remote approver is rarely at
-the keyboard; the Host operator may shorten or lengthen it within a bound, the
-tool call stays blocked for that lifetime unless a local or remote decision
-arrives earlier, and a disconnect never extends it.
+The issuing Host owns the absolute approval deadline. `permissions.request`
+and `permissions.pending` use the same `expiresAt` (120 seconds then deny
+for host-core). Plan/Goal uses the durable proposal deadline, even after the
+submitting turn ends. The remote approval policy (D375) is a fallback for
+requests without an explicit deadline, not an extension of an existing one.
+Neither subscription nor reconnect restarts a countdown.
 
 ## 13. Errors
 

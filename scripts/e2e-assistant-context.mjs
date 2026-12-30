@@ -43,7 +43,7 @@ const server = createServer(async (req, res) => {
     assert.ok(next, "unexpected retry or extra model turn");
     const delta = typeof next === "string" ? { content: next } : {
       tool_calls: [{ index: 0, id: randomUUID(), type: "function",
-        function: { name: "AssistantHistory", arguments: JSON.stringify(next) } }],
+        function: { name: next.name, arguments: JSON.stringify(next.args) } }],
     };
     const base = { id: randomUUID(), object: "chat.completion.chunk", created: 1, model: request.model };
     const frame = (delta, finish_reason) => {
@@ -111,7 +111,9 @@ async function exercise(outputs, run) {
 
 async function prompt(sessionId, calls, assistant = true) {
   const reply = "Fixture final answer";
-  const wire = await exercise([...calls, reply], async () => {
+  const steps = calls.map(args => ({ name: "AssistantHistory", args }));
+  if (steps.length) steps.unshift({ name: "ToolSearch", args: { query: "AssistantHistory" } });
+  const wire = await exercise([...steps, reply], async () => {
     let done;
     const ended = new Promise(resolve => { done = resolve; });
     const events = [];
@@ -126,15 +128,24 @@ async function prompt(sessionId, calls, assistant = true) {
     assert.equal(response.accepted, true);
     await ended;
     const emittedResults = events.filter(e => e.type === "tool_end");
-    assert.equal(emittedResults.length, calls.length);
+    assert.equal(emittedResults.length, steps.length);
     assert.ok(!JSON.stringify(emittedResults).includes("Cedar-9427"), "quoted source leaked to durable tool results");
     assert.ok(events.some(e => e.type === "message_end" && e.message?.content === reply),
       "final model answer did not reach the bound sidecar");
   });
   const tools = wire[0].tools.map(t => t.function.name);
-  assert.equal(tools.includes("AssistantHistory"), assistant);
+  assert.ok(!tools.includes("AssistantHistory"));
+  if (assistant) {
+    assert.ok(tools.includes("ToolSearch"));
+    assert.ok(!tools.includes("Bash"));
+  }
+  if (steps.length) {
+    assert.ok(wire[1].tools.some(t => t.function.name === "AssistantHistory"));
+    assert.ok(!wire[1].tools.some(t => t.function.name === "Bash"));
+  }
   assert.ok(!tools.includes("search.sessions"));
-  return wire;
+  // Keep result indices relative to history calls, excluding discovery.
+  return steps.length ? [wire[0], ...wire.slice(2)] : wire;
 }
 
 async function append(sessionId, id, role, content) {
