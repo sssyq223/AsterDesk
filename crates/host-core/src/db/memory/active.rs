@@ -60,30 +60,40 @@ impl Database {
         let cross_project = self.assistant_cross_project_read_allowed(session_id)?;
         let selected_scope = scope.or(if date.is_some() { Some("daily") } else { None });
         if cross_project {
-            // Authorization expands navigation as well as search/get, not mutations.
+            // Authorization expands navigation to projects and non-foreign daily partitions,
+            // while keeping session and other assistants' daily partitions strictly isolated.
             if let Some(scope) = selected_scope {
                 if !["global", "project", "session", "daily"].contains(&scope) {
                     return Err(anyhow!("invalid directory scope"));
                 }
-                let day = if scope == "daily" {
-                    let day = date
-                        .map(str::to_string)
-                        .unwrap_or_else(|| today.to_string());
-                    self.session_daily_memory_key(session_id, project.as_deref(), Some(&day))?;
-                    Some(day)
-                } else {
-                    None
+                let (key, day) = match scope {
+                    "session" => (session_id.to_string(), None),
+                    "daily" => {
+                        let day = date
+                            .map(str::to_string)
+                            .unwrap_or_else(|| today.to_string());
+                        (
+                            self.session_daily_memory_key(
+                                session_id,
+                                project.as_deref(),
+                                Some(&day),
+                            )?,
+                            Some(day),
+                        )
+                    }
+                    _ => (String::new(), None),
                 };
-                partitions.push((scope.to_string(), String::new(), day));
+                partitions.push((scope.to_string(), key, day));
             } else {
-                for scope in ["global", "project", "session"] {
-                    partitions.push((scope.to_string(), String::new(), None));
-                }
+                partitions.push(("global".to_string(), String::new(), None));
+                partitions.push(("project".to_string(), String::new(), None));
+                partitions.push(("session".to_string(), session_id.to_string(), None));
                 for days in 0..7 {
+                    let day = (today - chrono::Duration::days(days)).to_string();
                     partitions.push((
                         "daily".to_string(),
-                        String::new(),
-                        Some((today - chrono::Duration::days(days)).to_string()),
+                        self.session_daily_memory_key(session_id, project.as_deref(), Some(&day))?,
+                        Some(day),
                     ));
                 }
             }
@@ -175,14 +185,14 @@ impl Database {
             let page_size = base_limit.min(group_cap);
             let total: i64 = self.conn.query_row(
                 &format!(
-                    "SELECT COUNT(*) FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND (?1!='daily' OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4))) AND deleted_at IS NULL{status_clause}{profile_clause}"
+                    "SELECT COUNT(*) FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND ?1!='session' AND (?1!='daily' OR (json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4 AND (instr(COALESCE(json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[0]'), ''), 'assistant-memory:')!=1 OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[0]') IS json_extract(CASE WHEN json_valid(?2) THEN ?2 ELSE '[]' END, '$[0]')))))) AND deleted_at IS NULL{status_clause}{profile_clause}"
                 ),
                 params![scope, key, cross_project, day.as_deref().unwrap_or("")],
                 |row| row.get(0),
             )?;
             let mut stmt = self.conn.prepare(&format!(
                 "SELECT id, substr(title,1,80), substr(content,1,120), kind, updated_at, revision, status, topic_key, project_tag
-                 FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND (?1!='daily' OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4))) AND deleted_at IS NULL{status_clause}{profile_clause}
+                 FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND ?1!='session' AND (?1!='daily' OR (json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4 AND (instr(COALESCE(json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[0]'), ''), 'assistant-memory:')!=1 OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[0]') IS json_extract(CASE WHEN json_valid(?2) THEN ?2 ELSE '[]' END, '$[0]')))))) AND deleted_at IS NULL{status_clause}{profile_clause}
                  ORDER BY pinned DESC,
                           CASE status WHEN 'active' THEN 0 WHEN 'waiting' THEN 1 ELSE 2 END ASC,
                           CASE WHEN topic_key IS NOT NULL THEN 0 ELSE 1 END ASC,
@@ -225,7 +235,8 @@ impl Database {
                 self.session_daily_memory_key(session_id, project.as_deref(), None)?;
             let older_where = "scope='daily' AND topic_key IS NOT NULL AND status IN ('active', 'waiting') AND deleted_at IS NULL
                 AND json_valid(scope_key) AND json_extract(scope_key, '$[1]') < ?1
-                AND (?2=1 OR json_extract(scope_key, '$[0]') IS json_extract(?3, '$[0]'))";
+                AND (json_extract(scope_key, '$[0]') IS json_extract(?3, '$[0]')
+                     OR (?2=1 AND instr(COALESCE(json_extract(scope_key, '$[0]'), ''), 'assistant-memory:') != 1))";
             let older_total: i64 = self.conn.query_row(
                 &format!("SELECT COUNT(*) FROM memory_records WHERE {older_where}"),
                 params![cutoff_day, cross_project, sample_daily_key],
@@ -592,14 +603,45 @@ impl Database {
         Ok(serde_json::json!({"days": day_groups, "daysRequested": day_count, "limit": cap}))
     }
 
+    fn assistant_cross_project_record_allowed(
+        session_id: &str,
+        scope: &str,
+        scope_key: &str,
+    ) -> bool {
+        match scope {
+            "global" | "project" => true,
+            "session" => scope_key == session_id,
+            "daily" => {
+                let Ok(parsed) = serde_json::from_str::<Value>(scope_key) else {
+                    return false;
+                };
+                match parsed.get(0).and_then(Value::as_str) {
+                    Some(partition) if partition.starts_with("assistant-memory:") => {
+                        partition == format!("assistant-memory:{session_id}")
+                    }
+                    _ => true,
+                }
+            }
+            _ => false,
+        }
+    }
+
     fn assistant_memory_read(&self, tool: &str, args: &Value, session_id: &str) -> Result<Value> {
         let records: Vec<MemoryRecord> = if tool == "memory_get" {
-            vec![self
+            let record = self
                 .memory_get(
                     args.get("id").and_then(Value::as_str).unwrap_or_default(),
                     false,
                 )?
-                .ok_or_else(|| anyhow!("memory not found"))?]
+                .ok_or_else(|| anyhow!("memory not found"))?;
+            if !Self::assistant_cross_project_record_allowed(
+                session_id,
+                &record.scope,
+                &record.scope_key,
+            ) {
+                return Err(anyhow!("memory not found"));
+            }
+            vec![record]
         } else {
             let query = args
                 .get("query")
@@ -622,8 +664,14 @@ impl Database {
                 .and_then(Value::as_u64)
                 .unwrap_or(8)
                 .clamp(1, MAX_MEMORY_RESULTS as u64) as usize;
-            // The grant changes readable scope, not query semantics or ranking.
-            self.search_memory_index(query, "(?2='' OR m.scope=?2)", scope, "", date, limit)?
+            // The grant expands readable project/daily scopes while keeping
+            // session records and other assistants' private daily partitions isolated.
+            let scope_clause = "((?2='' OR m.scope=?2) \
+                AND (m.scope!='session' OR m.scope_key=?3) \
+                AND (m.scope!='daily' OR NOT json_valid(m.scope_key) \
+                     OR instr(COALESCE(json_extract(m.scope_key, '$[0]'), ''), 'assistant-memory:')!=1 \
+                     OR json_extract(m.scope_key, '$[0]')=('assistant-memory:' || ?3)))";
+            self.search_memory_index(query, scope_clause, scope, session_id, date, limit)?
                 .into_iter()
                 .map(|result| result.memory)
                 .collect()

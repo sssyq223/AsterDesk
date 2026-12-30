@@ -113,6 +113,17 @@ export function createSessionCatalog(deps: HostOperationsDeps): RacpSessionCatal
     async configure(sessionId, input) {
       const host = requireHost(getHost);
       const current = await get(host, sessionId);
+      if (current.personalAssistant) {
+        if (input.mode !== undefined && input.mode !== "agent") {
+          throw new RacpError("INVALID_ARGUMENT", "Personal assistants must stay in agent mode");
+        }
+        if (input.permissionMode !== undefined && input.permissionMode !== current.permissionMode && input.permissionMode === "auto") {
+          throw new RacpError("FORBIDDEN", "Use assistant settings with explicit consent to elevate assistant permission mode");
+        }
+        if (deps.runtime.isBusy(sessionId)) {
+          throw new RacpError("CONFLICT", "the session has an active turn");
+        }
+      }
       const changesActiveTurnFields =
         (input.mode !== undefined && input.mode !== current.mode) ||
         (input.providerId !== undefined && input.providerId !== current.providerId) ||

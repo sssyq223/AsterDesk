@@ -443,20 +443,30 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
   });
   handlers.set("session/archive", unavailable("session archival"));
 
+  const requireOwnerIfAssistant = async (context: OperationContext, sessionId: string) => {
+    if (context.principal.pairedDevice && context.principal.roles.includes("owner")) return;
+    const target = (await context.operations.sessions.list()).find((candidate) => candidate.id === sessionId);
+    if (target?.personalAssistant) {
+      throw new RacpError("FORBIDDEN", "Assistant management requires a paired owner");
+    }
+  };
   handlers.set("session/configure", async (context, params) => {
     const { sessionId, ...input } = check(SessionConfigureParams, params);
+    await requireOwnerIfAssistant(context, sessionId);
     const summary = await context.operations.sessions.configure(sessionId, input);
     context.agentHost.publishSessionChange("session.changed", summary);
     return { session: context.agentHost.describeSession(summary) };
   });
   handlers.set("session/fork", async (context, params) => {
     const input = check(Type.Object({ sessionId: Type.String({ minLength: 1 }), title: Type.Optional(Type.String()), throughMessageId: Type.Optional(Type.String()) }), params);
+    await requireOwnerIfAssistant(context, input.sessionId);
     const summary = await context.operations.sessions.fork(input.sessionId, input);
     context.agentHost.publishSessionChange("session.created", summary);
     return { session: context.agentHost.describeSession(summary) };
   });
   handlers.set("session/rename", async (context, params) => {
     const input = check(Type.Object({ sessionId: Type.String({ minLength: 1 }), title: Type.String({ minLength: 1 }) }), params);
+    await requireOwnerIfAssistant(context, input.sessionId);
     await context.operations.sessions.rename(input.sessionId, input.title);
     const summary = (await context.operations.sessions.list()).find((candidate) => candidate.id === input.sessionId);
     if (summary) context.agentHost.publishSessionChange("session.changed", summary);

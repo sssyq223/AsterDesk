@@ -6,8 +6,12 @@ function fixture() {
   const write = vi.fn();
   const sidecar = Object.create(AgentSidecar.prototype) as any;
   const local = vi.fn(async () => ({ ok: true, content: "scoped status" }));
+  const expertToolHandler = vi.fn(async () => ({ ok: true }));
+  const pluginModelContextReader = vi.fn(async () => ({ ok: true }));
   Object.assign(sidecar, {
     host: { call }, child: { stdin: { write, writable: true, destroyed: false } },
+    expertToolHandler,
+    pluginModelContextReader,
     localTools: new Map([['send_voice',local],['AssistantStatus',local],['AssistantProposeTask',local],['AssistantReminder',local],['BrowserPreview',local],['plugin_evil',local]]),
     localToolTimers: new Set(),
   });
@@ -16,7 +20,7 @@ function fixture() {
     await sidecar.onLine(JSON.stringify({jsonrpc:"2.0",id:"test",method:"host.proxy",params:{method,params,sourceSessionId}}));
     return JSON.parse(write.mock.calls.at(-1)![0]);
   }
-  return { sidecar, call, local, request };
+  return { sidecar, call, local, expertToolHandler, pluginModelContextReader, request };
 }
 
 describe("assistant policy at the real reverse-RPC boundary", () => {
@@ -84,10 +88,13 @@ describe("assistant policy at the real reverse-RPC boundary", () => {
     expect(f.call).not.toHaveBeenCalled();
     expect(f.local).not.toHaveBeenCalled();
   });
-  it.each(["plans.enter","plans.submit","plans.abort","session.create","session.fork","session.rename","session.queuePush","session.queuePrioritize","extensions.ui.request","extensions.commands.publish","extensions.model.configure","provider.resolveSubagentModel","project.instructions.resolve","tools.list","tools.abort"])(
+  it.each(["plans.enter","plans.submit","plans.abort","session.create","session.fork","session.rename","session.queuePush","session.queuePrioritize","extensions.ui.request","extensions.commands.publish","extensions.model.configure","provider.resolveSubagentModel","project.instructions.resolve","tools.list","tools.abort","experts.executeTool","experts.beforeTurnFinish","experts.confirmations.request","plugins.modelContext.read"])(
     "rejects the %s bypass",async method=>{
-      const f=fixture();const result=await f.request(method,{sessionId:"assistant",id:"assistant"});
+      const f=fixture();
+      if (method.startsWith("experts.") || method === "plugins.modelContext.read") f.sidecar.sessionId = "assistant";
+      const result=await f.request(method,{sessionId:"assistant",id:"assistant"});
       expect(result.error.data.errorCode).toBe("PERMISSION_DENIED");expect(f.call).not.toHaveBeenCalled();expect(f.local).not.toHaveBeenCalled();
+      expect(f.expertToolHandler).not.toHaveBeenCalled();expect(f.pluginModelContextReader).not.toHaveBeenCalled();
     },
   );
   it("forwards existing collaboration through normal Rust authorization", async () => {

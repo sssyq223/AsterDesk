@@ -151,6 +151,143 @@ fn assistant_cross_project_grant_is_read_only_bounded_and_revocable() {
 }
 
 #[test]
+fn assistant_cross_project_read_isolates_foreign_sessions_and_other_assistants() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let db = enabled_db(&dir.path().join("iso.sqlite"));
+    for sid in ["assistant-a", "assistant-b"] {
+        db.conn
+            .execute(
+                "INSERT INTO sessions(id,title,mode,created_at,updated_at) VALUES(?1,?1,'agent',1,1)",
+                [sid],
+            )
+            .unwrap();
+        crate::assistant_identity::register(&db, sid).unwrap();
+    }
+    db.set_setting(
+        "activeMemory",
+        &json!({"enabled":true,"sessionIds":["pilot"],"assistantCrossProjectRead":true}),
+    )
+    .unwrap();
+    let other_session = db
+        .execute_memory_tool(
+            "memory_save",
+            &json!({"title":"SecretSession","content":"SecretSession private worker note","scope":"session"}),
+            "pilot",
+            project.to_str(),
+        )
+        .unwrap();
+    let other_assistant_daily = db
+        .execute_memory_tool(
+            "memory_save",
+            &json!({"title":"OtherAssistantDaily","content":"OtherAssistantDaily private diary","scope":"daily"}),
+            "assistant-b",
+            None,
+        )
+        .unwrap();
+    let own_session = db
+        .execute_memory_tool(
+            "memory_save",
+            &json!({"title":"OwnSession","content":"OwnSession commitment","scope":"session"}),
+            "assistant-a",
+            None,
+        )
+        .unwrap();
+    let own_daily = db
+        .execute_memory_tool(
+            "memory_save",
+            &json!({"title":"OwnDaily","content":"OwnDaily note","scope":"daily"}),
+            "assistant-a",
+            None,
+        )
+        .unwrap();
+    let project_daily = db
+        .execute_memory_tool(
+            "memory_save",
+            &json!({"title":"ProjectDaily","content":"ProjectDaily worker progress","scope":"daily"}),
+            "pilot",
+            project.to_str(),
+        )
+        .unwrap();
+
+    // Foreign session and foreign assistant daily records must be inaccessible.
+    assert!(db
+        .execute_memory_tool(
+            "memory_get",
+            &json!({"id":other_session["id"]}),
+            "assistant-a",
+            None
+        )
+        .is_err());
+    assert!(db
+        .execute_memory_tool(
+            "memory_get",
+            &json!({"id":other_assistant_daily["id"]}),
+            "assistant-a",
+            None
+        )
+        .is_err());
+    assert!(db
+        .execute_memory_tool(
+            "memory_search",
+            &json!({"query":"SecretSession"}),
+            "assistant-a",
+            None
+        )
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert!(db
+        .execute_memory_tool(
+            "memory_search",
+            &json!({"query":"OtherAssistantDaily"}),
+            "assistant-a",
+            None
+        )
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .is_empty());
+    let dir_json = db
+        .active_memory_directory("assistant-a", None, None, 0, 20)
+        .unwrap()
+        .to_string();
+    assert!(!dir_json.contains("SecretSession"));
+    assert!(!dir_json.contains("OtherAssistantDaily"));
+
+    // Own session/daily and worker project daily records remain readable.
+    assert!(db
+        .execute_memory_tool(
+            "memory_get",
+            &json!({"id":own_session["id"]}),
+            "assistant-a",
+            None
+        )
+        .is_ok());
+    assert!(db
+        .execute_memory_tool(
+            "memory_get",
+            &json!({"id":own_daily["id"]}),
+            "assistant-a",
+            None
+        )
+        .is_ok());
+    assert!(db
+        .execute_memory_tool(
+            "memory_get",
+            &json!({"id":project_daily["id"]}),
+            "assistant-a",
+            None
+        )
+        .is_ok());
+    assert!(dir_json.contains("OwnSession"));
+    assert!(dir_json.contains("OwnDaily"));
+    assert!(dir_json.contains("ProjectDaily"));
+}
+
+#[test]
 fn assistant_directory_is_opt_in_paginated_metadata_not_progress() {
     let dir = tempfile::tempdir().unwrap();
     let db = enabled_db(&dir.path().join("directory.sqlite"));
