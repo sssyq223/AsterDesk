@@ -56,15 +56,15 @@ test("the compact dispatch row keeps its shared shell", () => {
   // The shared shell now encloses both the link and any continuation action.
   assert.match(pill, /display:\s*inline-flex/);
   assert.match(pill, /max-width:\s*100%/);
-  assert.match(pill, /border-radius:\s*24px/);
+  assert.match(pill, /border-radius:\s*var\(--radius-2xl\)/);
   assert.match(pill, /border:\s*1px solid var\(--ds-border-subtle\)/);
   assert.match(pill, /background:\s*var\(--ds-bg-primary\)/);
   assert.match(pill, /overflow:\s*hidden/);
   assert.match(link, /border:\s*0/);
-  assert.match(link, /border-radius:\s*0/);
-  assert.match(link, /gap:\s*6px/);
-  assert.match(link, /padding:\s*5px 11px/);
-  assert.match(link, /font-size:\s*14px/);
+  assert.match(link, /border-radius:\s*inherit/);
+  assert.match(link, /gap:\s*9px/);
+  assert.match(link, /padding:\s*9px 14px/);
+  assert.match(link, /font-size:\s*var\(--text-base\)/);
   assert.match(title, /max-width:\s*340px/);
   assert.match(title, /text-overflow:\s*ellipsis/);
 

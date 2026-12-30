@@ -24,6 +24,7 @@ test('draft owner switch publishes text and attachments before later commit effe
     const previous = key.current;
     const pendingStates = [];
     vm.runInNewContext(effect, {
+      editRevision: { current: 0 }, composerSuggestion: { draftRevision: () => 0 },
       draftKeyRef: key, valueRef: text, fileReferencesRef: refs,
       referenceByTokenRef: { current: new Map() }, composingRef: { current: false },
       pendingEditorCaretRef: { current: null }, ref: { current: null },

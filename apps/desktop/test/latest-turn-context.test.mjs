@@ -109,14 +109,14 @@ test("stopped throughput uses the output estimate when provider usage reports ze
       status: "aborted",
       usage: { inputTokens: 100, outputTokens: 0, totalTokens: 100 },
       responseDurationMs: 2_000,
-      responseGenerationTokens: 20,
+      responseOutputTokens: 20,
     }),
   ], providerModels, providers);
 
   assert.equal(inspector?.usage.outputTokens, 0);
   assert.equal(inspector?.responseGenerationTokens, 20);
   assert.equal(inspector?.responseOutputEstimated, true);
-  assert.equal(calculateTokenRate(inspector.responseOutputTokens, inspector.responseDurationMs), 10);
+  assert.equal(calculateTokenRate(inspector.responseGenerationTokens, inspector.responseDurationMs), 10);
 });
 
 test("latest turn inspector ignores later subagent usage", () => {

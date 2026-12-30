@@ -124,6 +124,7 @@ HTTP 404 只有存在模型证据时才使用 `MODEL_NOT_CONFIGURED`。HTTP 认�
 | `GOAL_COMPLETION_AUDIT_INVALID` | 是 | `CompleteGoal` 遗漏、重复了某个已批准标准，将其标为未满足，或未提供具体证据 |
 | `GOAL_PROGRESS_INVALID` | 否 | Goal 进度检查点缺少执行身份、回合尝试或受支持的进展结果 |
 | `MEMORY_MANAGEMENT_FAILED` | 否 | 主机拥有的记忆管理失败；重试前应检查返回的错误和当前状态 |
+| `MEMORY_RECONCILIATION_REJECTED` | 否 | 宿主拒绝了 `memory.compactionReconcile` 请求。重试前请检查请求和当前记忆状态 |
 | `PROMPT_ENHANCEMENT_EMPTY` | 不 | 一次性增强模型没有返回任何文本 |
 | `SPEECH_NOT_CONFIGURED` | 不 | 设置里没有绑定转写或朗读 |
 | `SPEECH_PROTOCOL_UNSUPPORTED` | 不 | 语音协议未知或不支持该角色 |

@@ -38,7 +38,7 @@ test("real sidebar follows controller identity without opening the assistant", a
       createdAt: date, updatedAt: date,
     }));
     const seed = {
-      sessions, sessionMeta: { legacy: { pinned: true } }, projectMeta: {},
+      sessions, sessionMeta: { legacy: { pinned: true } }, projectMeta: { "/project": { collapsed: false } },
       openProjectPaths: ["/project"], openProjects: [], workspace: null,
       activeProjectPath: null, activeSessionId: null, selectingSessionId: null,
       page: "chat", projectCollapsed: {}, sessionView: { sort: "recent", archived: false },

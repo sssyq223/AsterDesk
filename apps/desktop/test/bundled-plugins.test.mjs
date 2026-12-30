@@ -136,10 +136,10 @@ test("Browser declares plan-safe actions for Plan-mode URL inspection (ADR 0211)
   const browserMain = read("resources/plugins/pi.browser/main.js");
   // The planSafeActions list must be declared on the registered tool.
   assert.match(browserMain, /planSafeActions\s*:\s*PLAN_SAFE_ACTIONS/);
-  // The list itself must declare the four read-only actions the user needs.
+  // The list itself must declare the six plan-safe actions the user needs.
   assert.match(
     browserMain,
-    /PLAN_SAFE_ACTIONS\s*=\s*\[\s*"navigate"\s*,\s*"snapshot"\s*,\s*"screenshot"\s*,\s*"console"\s*\]/,
+    /PLAN_SAFE_ACTIONS\s*=\s*\[\s*"tabs"\s*,\s*"selectTab"\s*,\s*"navigate"\s*,\s*"snapshot"\s*,\s*"screenshot"\s*,\s*"console"\s*\]/,
   );
   // The mutating actions must NOT appear in PLAN_SAFE_ACTIONS, otherwise
   // Plan mode would be able to click/fill/evaluate arbitrary pages.

@@ -409,7 +409,7 @@ test("real embedded activity and ToolDetailBlocks keep the DOM targeted by the w
     const subagentSource = await readFile(new URL("../src/features/chat/transcript/SubagentTranscript.tsx", import.meta.url), "utf8");
     const activitySource = await readFile(new URL("../src/features/chat/transcript/ActivityGroup.tsx", import.meta.url), "utf8");
     assert.match(rowSource, /<SubagentTranscript run=\{run\} isActive=\{isActive\} \/>/);
-    assert.match(subagentSource, /<ActivityGroup embedded items=\{part\.items\}/);
+    assert.match(subagentSource, /<ActivityGroup embedded hostLiveWrite=\{false\} items=\{part\.items\}/);
     assert.match(activitySource, /<ToolRow\s+message=\{item\.message\}\s+onUserInteraction=\{claimDisclosure\}/);
   } finally { await server.close(); }
 });

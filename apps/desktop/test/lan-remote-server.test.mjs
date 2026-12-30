@@ -241,7 +241,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
     assert.match(script, /modelLabel'\)\.textContent=chosen\?formatModelDisplayName/, "the compact composer model label should use the formatted name");
     assert.match(script, /menuOption\(formatModelDisplayName\(model\.label\|\|model\.modelId\)/, "the mobile model menu should use the same display name");
     assert.match(page, /\.message-meta-time\{[^}]*font-variant-numeric:tabular-nums/, "message times should use the quiet desktop metadata treatment");
-    assert.match(script, /function scrollRoot\(\)\{return \$\('\.conversation'\)\}/, "mobile transcript should scroll its dedicated conversation viewport");
+    assert.match(script, /function scrollRoot\(\)\{return \$\('\.conversation-scroll'\)\}/, "mobile transcript should scroll its dedicated conversation viewport");
     const selectionStart = script.indexOf("async function selectSession(");
     const loadStart = script.indexOf("async function loadSelectedSession(", selectionStart);
     const loadEnd = script.indexOf("function projectLabelFor(", loadStart);
@@ -420,7 +420,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
     assert.match(script, /call\('turn\/reorder'/, "mobile queue controls should reorder waiting turns");
     assert.match(script, /call\('turn\/send-now'/, "mobile queue controls should send a waiting turn immediately through its own operation");
     assert.match(script, /call\('turn\/cancel'/, "mobile queue controls should cancel a waiting turn");
-    assert.match(script, /snapshot\.queuedTurns\|\|\[\]/, "mobile client should restore queued turns");
+    assert.match(script, /applyQueuedTurns\(snapshot\.queuedTurns,true\)/, "mobile client should restore queued turns");
     // Queued state and history button labels are asserted on actual React output.
     assert.match(script, /DRAFT_KEY_PREFIX/, "mobile text drafts should persist per session");
     assert.match(script, /saveCurrentDraft\(\)/, "mobile client should save a draft before switching sessions");

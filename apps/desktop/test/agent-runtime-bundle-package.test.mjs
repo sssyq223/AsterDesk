@@ -79,6 +79,7 @@ test("agent-runtime bundler produces a standalone ESM package", async (t) => {
       );
     }
     await copyFile(new URL("src/browser-repl/sandbox.ts", runtimeRoot), join(fixtureRoot, "src/sandbox.ts"));
+    await copyFile(new URL("src/browser-repl/tab-selection.ts", runtimeRoot), join(fixtureRoot, "src/tab-selection.ts"));
     await writeFile(join(fixtureRoot, "src/sidecar.ts"),
       fixtureEntry("sidecar") + 'export { BrowserReplSandbox } from "./sandbox.js";\n');
     await writeFile(join(fixtureRoot, "scripts/exec-worker.mjs"), fixtureEntry("exec-worker"));

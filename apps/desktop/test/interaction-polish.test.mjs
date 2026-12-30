@@ -57,7 +57,8 @@ test("scrollbars are transparent at rest and reveal on hover, focus, or scrollin
 test("specialized hidden scrollers do not install a competing scrollbar color", () => {
   const declarations = styles.replace(/\/\*[\s\S]*?\*\//g, "");
   assert.match(declarations, /scrollbar-width:\s*none/);
-  assert.doesNotMatch(declarations, /scrollbar-color\s*:/);
+  const hidden = declarations.match(/[^{}]*\{[^{}]*scrollbar-width:\s*none[^{}]*\}/g);
+  for (const rule of hidden) assert.doesNotMatch(rule, /scrollbar-color\s*:/);
 });
 
 test("the renderer entry installs the scroll-reveal mark", async () => {

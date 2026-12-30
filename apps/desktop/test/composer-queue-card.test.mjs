@@ -40,6 +40,7 @@ function fixture(items = [prompt("q1"), prompt("q2")], extra = {}) {
     if (id.endsWith("/ui")) return { TooltipButton };
     if (id.endsWith("/icons")) return new Proxy({}, { get: (_target, name) => (props) => React.createElement("svg", { ...props, "data-icon": name }) });
     if (id.endsWith("/queued-prompts")) return queuedPrompts;
+    if (id === "./hooks/useQueuedCollaborationMessages") return { useQueuedCollaborationMessages: () => ({ items: [], cancellingIds: new Set() }) };
     return require(id);
   }, exports);
   const props = {

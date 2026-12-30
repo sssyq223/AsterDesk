@@ -44,6 +44,7 @@ function fixture() {
     },
   };
   const modules = {
+    "../runtime/session-experts": { expertProcesses: { async release() {} } },
     "@asterdesk/shared": shared, "@asterdesk/plugin-sdk": sdk,
     "node:fs": { existsSync: () => true }, "node:path": { join: resolve, resolve },
     electron: { session: { fromPartition: () => ({}) } },

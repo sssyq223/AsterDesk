@@ -179,6 +179,7 @@ test("real Settings rail renders embedded management, preserves extension destin
   const h = hooks();
   const extension = { ref: "fixture:scenic", label: "Fixture scenery", keywords: [], icon: "palette" };
   const { SettingsPage } = load("features/settings/SettingsPage.tsx", {
+    "../voice/live/useVoicePlugin": { useVoicePlugin: () => false },
     react: h.react,
     "react-i18next": { useTranslation: () => ({ t: (key) => key }) },
     "../../stores/app-store": { useAppStore: f.store },

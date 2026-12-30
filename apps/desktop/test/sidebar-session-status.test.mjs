@@ -162,7 +162,7 @@ test("production badge renders localized text instead of a running dot", async (
   assert.match(renderToStaticMarkup(render("running")),/thread-item-status running/);
   assert.match(text,/const pendingAsks = useAppStore\(\(s\) => s\.pendingAsks\)/);
   assert.match(text,/hasPendingAsk: \(pendingAsks\[session\.id\]\?\.length/);
-  assert.match(text,/hasPendingAsk: \(pendingAsks\[assistantSessionId\]\?\.length/);
+  assert.match(text,/assistantUnreadCount > 0 \? <span className="assistant-report-unread"/);
   assert.match(text,/<\/button>\s*\{status \? renderSessionStatus\(status\) : null\}\s*<div className="sidebar-row-actions">/);
   const styles=loadStylesSync();const rule=styles.match(/\.thread-item-confirmation\s*\{([^}]+)\}/)?.[1];
   assert.ok(rule);assert.match(rule,/white-space:\s*nowrap/);assert.match(rule,/text-overflow:\s*ellipsis/);

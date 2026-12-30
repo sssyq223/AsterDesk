@@ -128,6 +128,7 @@ code descriptions. These changes do not rewrite historical error records.
 | `GOAL_COMPLETION_AUDIT_INVALID` | yes | `CompleteGoal` omitted an approved criterion, repeated one, marked one unmet, or supplied no concrete evidence |
 | `GOAL_PROGRESS_INVALID` | no | a Goal progress checkpoint omitted its execution identity, turn attempt, or supported progress outcome |
 | `MEMORY_MANAGEMENT_FAILED` | no | host-owned memory management failed; inspect the returned error and current state before retrying |
+| `MEMORY_RECONCILIATION_REJECTED` | no | the host rejected `memory.compactionReconcile`. Check the request and current memory state before retrying |
 | `PROMPT_ENHANCEMENT_EMPTY` | no | the one-shot enhancement model returned no text |
 | `SPEECH_NOT_CONFIGURED` | no | host speech ASR or TTS is not bound in settings |
 | `SPEECH_PROTOCOL_UNSUPPORTED` | no | the speech protocol is unknown or does not support this role |

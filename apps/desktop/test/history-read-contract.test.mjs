@@ -18,6 +18,7 @@ function ipcHarness() {
   const { registerSessionIpc } = load("../electron/main/ipc/session-ipc.ts", id => ({
     electron: { shell: {} }, "node:fs": fs, "node:path": path, "@asterdesk/shared": shared,
     "../importers": {}, "../services/session-collaboration": {}, "../services/session-search": {},
+    "../runtime/session-experts": {},
     "../services/session-memory-enrollment": load("../electron/main/services/session-memory-enrollment.ts", id => assert.fail(id)),
   })[id] ?? assert.fail(id));
   registerSessionIpc({
@@ -36,6 +37,7 @@ function ipcHarness() {
   })[id] ?? assert.fail(id));
   const { api } = load("../src/lib/api.ts", id => {
     if (id === "@asterdesk/shared") return shared;
+    if (id === "./composer-suggestion-message") return {};
     if (id === "./builtin-command-label") return { localizeBuiltinCommand: command => command };
     return assert.fail(id);
   }, { window: { piDesktop: bridge } });

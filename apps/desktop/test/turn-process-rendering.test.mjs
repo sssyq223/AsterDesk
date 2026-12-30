@@ -91,7 +91,8 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.match(plainHtml,/PLAIN_REPLY/);
     assert.doesNotMatch(plainHtml,/message-action-timestamp/);
     assert.match(plainHtml,/assistant-chat-bubble" title="[^"]*\d{2}:\d{2}:\d{2}/);
-    assert.doesNotMatch(plainHtml,/<button/);
+    assert.match(plainHtml,/class="assistant-reaction-btn"/);
+    assert.doesNotMatch(plainHtml,/assistant-execution-details/);
     const { MessageRow } = await server.ssrLoadModule("/src/features/chat/transcript/MessageRow.tsx");
     const userHtml = renderToStaticMarkup(h(I18nextProvider, {i18n}, h(AssistantPresentationContext.Provider, {value:true}, h(MessageRow, {message:plainMessages[0],isRunning:false}))));
     assert.doesNotMatch(userHtml,/message-action-timestamp/);

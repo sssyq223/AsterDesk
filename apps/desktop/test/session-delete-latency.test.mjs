@@ -23,7 +23,7 @@ function fixture() {
   getItem:key=>rows.get(key)??null,setItem:(key,value)=>rows.set(key,value),removeItem:key=>rows.delete(key),
  });
  for(const id of ['old','other']) tabPredictionCache.save(id,{turnId:'turn',text:id});
- const records=['runningSessions','agentStatuses','sessionOutcomes','queuedPrompts','workPanelContexts','pendingPermissions','pendingAsks','latestTurnResults','planningStates','pendingPlans','planCheckpoints','sessionCompactions','sessionHistory','sessionMeta'];
+ const records=['runningSessions','agentStatuses','sessionOutcomes','queuedPrompts','workPanelContexts','pendingPermissions','pendingAsks','latestTurnResults','planningStates','taskSlots','taskSlotActions','pendingPlans','planCheckpoints','sessionCompactions','sessionHistory','sessionMeta'];
  let state={sessions:[{id:'old',title:'Original'},{id:'other',title:'Other'}],sessionDeletionStates:{},page:'chat',activeSessionId:'old',messages:['draft transcript'],navStack:[{page:'chat',sessionId:'old'}],navIndex:0,resetWorkPanelContext(){calls.push('reset')},refreshSessions(){throw Error('unnecessary refresh')}};
  for(const key of records)state[key]={old:'keep until confirmed',other:'keep'};
  const runtime=Object.fromEntries(['pendingSessionConfigurations','sessionTranscriptCache','sessionHistoryCache','liveSessionTranscripts'].map(key=>[key,new Map([['old','cached'],['other','cached']])]));

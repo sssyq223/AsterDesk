@@ -95,7 +95,7 @@ test("composer renders atomic inline chips and serializes paths on send", () => 
     composer,
     /serializeComposerFileReferences\(text, submitReferences\)/,
   );
-  assert.match(composer, /sendPrompt\(inlineContent, submittedDraft, undefined, immediate\)/);
+  assert.match(composer, /sendPrompt\(outgoingContent, submittedDraft, undefined, immediate\)/);
   assert.match(composer, /serializeInlineComposerFileReferences\(/);
   assert.match(composer, /current\.filter\(/);
   assert.match(

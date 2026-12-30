@@ -51,6 +51,9 @@ function harness({ role = "user", sessionMessage, assistant = false, running = f
   };
   const jsx = (type, props) => ({ type, props });
   const modules = {
+    "../HostUiSlots": { HostUiSlots: "host-ui-slots" },
+    "./AssistantReadReceipt": { AssistantReadReceipt: "assistant-receipt", AssistantReadReceiptContext: {} },
+    "../../../lib/chat-timestamps": { formatChatTimestamp: () => "" },
     react, "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
     "react-i18next": { useTranslation: () => ({ t: key => key }) },
     "../../../stores/app-store": { useAppStore: store },

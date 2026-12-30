@@ -33,7 +33,7 @@ test("background requests deduplicate, preserve failed answers and retire succes
   try {
     const state = {
       activeSessionId: "viewed", sessions: [{ id: "background", title: "Work" }],
-      pendingPermissions: {}, pendingAsks: {}, agentStatuses: {}, latestTurnResults: {},
+      runningSessions: {}, retainedTranscripts: {}, sessionHistory: {}, pendingPermissions: {}, pendingAsks: {}, agentStatuses: {}, latestTurnResults: {},
       planCheckpoints: {}, planningStates: {}, pendingPlans: {},
       restorePendingPlan: async () => {}, refreshSessions: async () => {},
     };

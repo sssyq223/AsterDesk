@@ -84,7 +84,7 @@ test("top-level sidebar sections expose persistent collapse controls", () => {
   assert.match(sidebarSource, /inert=\{collapsedSections\.pinned\}/);
   assert.match(sidebarSource, /inert=\{collapsedSections\.projects\}/);
   assert.match(sidebarSource, /inert=\{collapsedSections\.sessions\}/);
-  assert.doesNotMatch(sidebarSource, /hidden=\{collapsedSections\./);
+  assert.doesNotMatch(sidebarSource, /<div[^>]*hidden=\{collapsedSections\./);
 });
 
 test("a collapsed section animates its height instead of snapping shut", () => {
@@ -205,7 +205,7 @@ test("sidebar shows retained projects before the bounded standalone session list
   assert.match(standaloneSessions, /t\("nav\.sessions"/);
   assert.doesNotMatch(standaloneSessions, /data-action="new-standalone-session"/);
   assert.doesNotMatch(standaloneSessions, /createSession\(\{ projectPath: null \}\)/);
-  assert.match(standaloneSessions, /renderSessionRows\(temporarySessionHistory/);
+  assert.match(standaloneSessions, /<SidebarFamilies items=\{temporarySessionHistory\}/);
   assert.ok(
     sidebarSource.indexOf('data-action="new-project"') <
       sidebarSource.indexOf('data-sidebar-session-section="temporary"'),

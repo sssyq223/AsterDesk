@@ -437,6 +437,7 @@ test("capability badges include every declared plugin capability", () => {
     "panel",
     "views",
     "commands",
+    "composerTransform",
     "tools",
     "agentExtension",
     "skills",

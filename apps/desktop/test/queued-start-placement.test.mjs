@@ -26,7 +26,7 @@ function fixture(initialRunning = false) {
   const ref = current => ({ current });
   let placements = 0, clears = 0;
   const scope = {
-    sessionId: 's1', paneVisible: true, readingWindow: false, sessionLoading: false,
+    sessionId: 's1', paneVisible: true, disableSubmittedRunway: false, readingWindow: false, sessionLoading: false,
     messages: [], startingQueuedUserId: undefined, presentingTurn: initialRunning,
     queuedStartupRef: ref({ sessionId: 's1', userId: undefined, messages: [], acceptingSubmission: true }), wasRunningRef: ref(initialRunning),
     submittedTurnActiveRef: ref(false), positionedSubmittedUserIdRef: ref(undefined),

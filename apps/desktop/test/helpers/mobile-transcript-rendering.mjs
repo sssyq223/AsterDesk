@@ -216,7 +216,7 @@ export async function assertMobileTranscriptRendering(script) {
     for (const mode of ['lan', 'relay']) {
       const runtime = new Function(
         mobileSection(script, "// These shared presentation", "const PINNED_SESSIONS_KEY=") +
-        "const text=value=>value==null?'':String(value);let currentSession='s',activeTurnId='t',timerHandle=null,turnState={active:true,startedAt:1000,endedAt:0,status:'正在工作'},transcript=new Map(),hasMoreHistory=false;const clearInterval=()=>{},renderTranscript=()=>{},renderComposerControls=()=>{},removeQueuedTurn=()=>{},applyRemoteContextUsage=()=>{},renderContext=()=>{};" +
+        "const text=value=>value==null?'':String(value);let currentSession='s',currentSessionMeta=null,requestPrediction=()=>{},activeTurnId='t',timerHandle=null,turnState={active:true,startedAt:1000,endedAt:0,status:'正在工作'},transcript=new Map(),hasMoreHistory=false;const clearInterval=()=>{},renderTranscript=()=>{},renderComposerControls=()=>{},removeQueuedTurn=()=>{},applyRemoteContextUsage=()=>{},renderContext=()=>{};" +
         mobileSection(script, 'function messageText(', 'function formatElapsed(') +
         mobileSection(script, 'function envelopeTime(', 'function startTimer(') +
         mobileSection(script, 'function finishTimer(', 'function rpc(') +

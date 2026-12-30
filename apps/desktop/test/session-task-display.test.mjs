@@ -37,7 +37,8 @@ function run(code, values = {}) {
   vm.runInContext(ts.transpileModule(code, {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText, context);
   return context;
 }
-const group = run(groupCode);
+const { transcriptToolSummary } = await import("../src/lib/tool-presentation.ts");
+const group = run(groupCode, { transcriptToolSummary });
 const row = (args, status = "running") => ({id:"task",role:"tool",toolName,toolArgs:args,toolStatus:status});
 
 test("reported model and spawn rows read as prose instead of structured arguments", () => {

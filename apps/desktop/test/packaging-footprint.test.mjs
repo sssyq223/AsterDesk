@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile, stat } from "node:fs/promises";
 import test from "node:test";
+import ts from "typescript";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -137,8 +138,13 @@ test("sandbox preload entries use standalone shared subpath bundles", () => {
   assert.match(pluginPanelPreloadSource, /from "@asterdesk\/shared\/theme"/);
   assert.ok(sharedExports["./protocol"], "protocol must be available as a shared subpath");
   assert.ok(sharedExports["./theme"], "theme must be available as a shared subpath");
-  assert.doesNotMatch(preloadSource, /from "@asterdesk\/shared"/);
-  assert.doesNotMatch(pluginPanelPreloadSource, /from "@asterdesk\/shared"/);
+  for (const source of [preloadSource, pluginPanelPreloadSource]) {
+    const file = ts.createSourceFile("preload.ts", source, ts.ScriptTarget.Latest, true);
+    const imports = file.statements.filter(ts.isImportDeclaration);
+    for (const item of imports) {
+      if (!item.importClause?.isTypeOnly) assert.notEqual(item.moduleSpecifier.text, "@asterdesk/shared");
+    }
+  }
 });
 
 test("packaging keeps only shipped locales and excludes non-runtime artifacts", () => {

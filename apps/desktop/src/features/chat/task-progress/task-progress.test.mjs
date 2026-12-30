@@ -119,11 +119,13 @@ test("real composer feature: hover, focus, lifecycle, history and mobile layout"
   const store = join(directory, "store.js");
   const api = join(directory, "api.js");
   writeFileSync(store, `import { create } from ${modulePath(require.resolve("zustand"))};
-export const useAppStore = create(() => ({messages:[],activeSessionId:'a',sessions:[{id:'a'},{id:'b'}],
+import { createWriteProgress } from ${modulePath(join(desktop, "src/stores/runtime/write-progress.ts"))};
+const progress = createWriteProgress();
+export const useAppStore = create(() => ({getWriteProgress:()=>progress,messages:[],activeSessionId:'a',sessions:[{id:'a'},{id:'b'}],
   runningSessions:{},latestTurnResults:{},pendingPermissions:{},pendingAsks:{},pendingPlans:{},pluginViews:[],workspace:{path:'D:/fixture'},
   plugins:[${JSON.stringify(progressPlugin)}],pendingForkSessionIds:{},settings:{thinkingDisplayMode:'compact'},renderTurns:false,
   openWorkPanelTabForSession(){},openFileInWorkPanel(){},showToast(){}}));`);
-  writeFileSync(api, "export const api = new Proxy({}, {get(){return () => Promise.reject(Error('Live API forbidden in component test'));}});");
+  writeFileSync(api, "export const invoke = () => Promise.reject(Error('Live IPC forbidden in component test')); export const api = new Proxy({}, {get(){return () => Promise.reject(Error('Live API forbidden in component test'));}});");
   writeFileSync(entry, `
 import React, { act } from ${modulePath(require.resolve("react"))};
 import { createRoot } from ${modulePath(require.resolve("react-dom/client"))};
@@ -632,7 +634,8 @@ test("composer integration retains native gates and filters progress before answ
   const turn = readFileSync(join(desktop, "src/features/chat/transcript/AssistantTurn.tsx"), "utf8");
   assert.match(turn, /<TaskProgressHistory parts=\{entry.parts\} currentTaskId=\{currentProgressTaskId\} \/>/);
   assert.match(turn, /const displayParts = withoutProgressTools\(entry.parts\);/);
-  assert.match(turn, /projectTurnProcess\(\{ \.\.\.entry, parts: displayParts \}\)/);
+  assert.match(turn, /const processParts = assistant \? displayParts : splitDecisionMessages\(displayParts\)/);
+  assert.match(turn, /projectTurnProcess\(\{ \.\.\.entry, parts: processParts \}\)/);
   const transcript = readFileSync(join(desktop, "src/features/chat/transcript/ChatTranscript.tsx"), "utf8");
   assert.match(transcript, /latestProgressTaskId = useAppStore\(\(state\) => \{/);
   assert.match(transcript, /state\.retainedTranscripts\[props\.sessionId\]/);
