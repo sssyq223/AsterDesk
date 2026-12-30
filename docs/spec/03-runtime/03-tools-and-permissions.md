@@ -1,4 +1,4 @@
-﻿# 03. Tools and Permissions
+# 03. Tools and Permissions
 
 > Decisions applied: D003, D004, D005, D006, D013, D015, D093, D114, D115, D181, D186,
 > D189, D190, D195 (ADR 0057), D315, D384 (ADR 0211), ADR 0087
