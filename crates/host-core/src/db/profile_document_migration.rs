@@ -1,4 +1,5 @@
-use super::{create_migration_backup, Connection, Context, Path, Result};
+use super::migrations::verify_migration_backup;
+use super::{create_migration_backup, migration_backup_path, Connection, Context, Path, Result};
 
 pub(super) const SCHEMA: &str = "
 CREATE TABLE profile_document_versions (
@@ -28,7 +29,13 @@ pub(super) fn migrate(conn: &Connection, path: &Path, version: i64) -> Result<()
     if present && version != 32 {
         return Ok(());
     }
-    let backup = create_migration_backup(conn, path, version)?;
+    let existing_backup = migration_backup_path(path, version);
+    let backup =
+        if existing_backup.exists() && verify_migration_backup(&existing_backup, version).is_ok() {
+            existing_backup
+        } else {
+            create_migration_backup(conn, path, version)?
+        };
     let tx = conn.unchecked_transaction()?;
     if !present {
         tx.execute_batch(SCHEMA).with_context(|| {
@@ -74,7 +81,13 @@ pub(super) fn migrate_daily(conn: &Connection, path: &Path) -> Result<()> {
     {
         return Ok(());
     }
-    let backup = create_migration_backup(conn, path, version)?;
+    let existing_backup = migration_backup_path(path, version);
+    let backup =
+        if existing_backup.exists() && verify_migration_backup(&existing_backup, version).is_ok() {
+            existing_backup
+        } else {
+            create_migration_backup(conn, path, version)?
+        };
     let tx = conn.unchecked_transaction()?;
     tx.execute_batch(DAILY_SCHEMA)?;
     if version == 38 {

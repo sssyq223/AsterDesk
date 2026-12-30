@@ -174,8 +174,9 @@ impl Database {
             }
             if !lines.is_empty() {
                 let mut content = lines.join("\n\n");
-                let mut paragraph_count = lines.len();
-                for paragraph in section.content.split("\n\n").filter(|p| !p.is_empty()) {
+                for (paragraph_count, paragraph) in
+                    (lines.len()..).zip(section.content.split("\n\n").filter(|p| !p.is_empty()))
+                {
                     if paragraph_count >= DYNAMIC_CHAPTER_MAX_PARAGRAPHS
                         || content.chars().count() + paragraph.chars().count() + 2
                             > DYNAMIC_CHAPTER_SOFT_CHARS.min(CHAPTER_LIMIT)
@@ -184,7 +185,6 @@ impl Database {
                     }
                     content.push_str("\n\n");
                     content.push_str(paragraph);
-                    paragraph_count += 1;
                 }
                 section.content = content;
             }
