@@ -115,6 +115,7 @@ function cleanSessionMeta(value: unknown): Record<string, SessionMeta> {
           question: boundedString(raw.sideAskParent.question, 4000),
           displayQuestion: boundedString(raw.sideAskParent.displayQuestion, 1000),
           selectedText: boundedString(raw.sideAskParent.selectedText, 1000),
+          selectedTextOccurrence: raw.sideAskParent.selectedTextOccurrence,
           title: boundedString(raw.sideAskParent.title, 240),
         }
       : undefined;
@@ -129,6 +130,9 @@ function cleanSessionMeta(value: unknown): Record<string, SessionMeta> {
         ...(parent.question ? { question: parent.question } : {}),
         ...(parent.displayQuestion ? { displayQuestion: parent.displayQuestion } : {}),
         ...(parent.selectedText ? { selectedText: parent.selectedText } : {}),
+        ...(parent.selectedText && typeof parent.selectedTextOccurrence === "number" &&
+          Number.isSafeInteger(parent.selectedTextOccurrence) && parent.selectedTextOccurrence >= 0
+          ? { selectedTextOccurrence: parent.selectedTextOccurrence } : {}),
         ...(parent.title ? { title: parent.title } : {}),
       };
     }

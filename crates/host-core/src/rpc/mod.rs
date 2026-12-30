@@ -2466,13 +2466,14 @@ async fn dispatch_request_inner(
             let side_ask_parent = params
                 .get("sideAskParent")
                 .filter(|value| value.is_object());
-            // Validate before writing a child. Omitted options retain the legacy
-            // full response; UI callers opt into the same window as session.get.
+            // Validate before writing a child. Ordinary forks retain the legacy
+            // full response when options are omitted; SideAsk responses are UI-only.
             let response_options = SESSION_READ_OPTION_KEYS
                 .iter()
                 .any(|key| params.get(*key).is_some())
                 .then(|| session_read_options(&params))
                 .transpose()?;
+            let project_side_ask_response = side_ask_parent.is_some() && response_options.is_none();
             let st = state.lock().await;
             let session = match sessions::fork_session_through_with_side_ask_options(
                 &st.db,
@@ -2491,6 +2492,19 @@ async fn dispatch_request_inner(
                 sessions::ForkSessionResult::Busy => {
                     return Err(rpc_err(1008, "session is running", "CONFLICT"))
                 }
+            };
+            let session = if project_side_ask_response {
+                Box::new(
+                    sessions::get_session_for_display(
+                        &st.db,
+                        &session.summary.id,
+                        sessions::SessionReadOptions::default(),
+                    )
+                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+                    .ok_or_else(|| rpc_err(1007, "session not found", "NOT_FOUND"))?,
+                )
+            } else {
+                session
             };
             Ok(json!({ "session": session }))
         }
@@ -2683,7 +2697,7 @@ async fn dispatch_request_inner(
             }
             let options = session_read_options(&params)?;
             let st = state.lock().await;
-            let session = sessions::get_session_with_options(&st.db, id, options)
+            let session = sessions::get_session_for_display(&st.db, id, options)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "session": session }))
         }
@@ -6200,6 +6214,121 @@ mod tests {
                 1024
             );
         }
+    }
+
+    #[tokio::test]
+    async fn session_fork_rpc_side_ask_without_options_projects_display_but_keeps_canonical_history(
+    ) {
+        let root = std::env::var_os("PI_SCRATCH_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = tempfile::tempdir_in(root).unwrap();
+        let mut app = AppState::open(dir.path()).unwrap();
+        app.handshook = true;
+        let source = sessions::create_session(&app.db, None, None, None, None, None).unwrap();
+        let turn = sessions::begin_turn(&app.db, &source.id, None, None).unwrap();
+        for (id, role) in [("prompt", "user"), ("answer", "assistant")] {
+            let row = serde_json::from_value(
+                json!({"id":id,"role":role,"content":id,"createdAt":"2026-12-29T00:00:00Z"}),
+            )
+            .unwrap();
+            sessions::append_message(&app.db, &source.id, &row, Some(&turn)).unwrap();
+        }
+        sessions::end_turn(&app.db, &turn, "completed", None, None, false).unwrap();
+        let state = Arc::new(Mutex::new(app));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let fork = handle_request(
+            state.clone(),
+            "session.fork",
+            json!({
+                "sessionId":source.id, "throughMessageId":"answer",
+                "sideAskParent":{"sessionId":source.id,"messageId":"answer"}
+            }),
+            tx.clone(),
+        )
+        .await
+        .unwrap();
+        assert!(fork["session"]["messages"].as_array().unwrap().is_empty());
+        let child = fork["session"]["id"].as_str().unwrap();
+        {
+            let app = state.lock().await;
+            for canonical in [
+                sessions::get_session(&app.db, child).unwrap().unwrap(),
+                sessions::get_session_context(&app.db, child)
+                    .unwrap()
+                    .unwrap(),
+            ] {
+                assert_eq!(canonical.messages.len(), 2);
+                assert_eq!(canonical.messages[0].content, "prompt");
+                assert_eq!(canonical.messages[1].content, "answer");
+            }
+        }
+        let empty = handle_request(
+            state.clone(),
+            "session.get",
+            json!({"id":child}),
+            tx.clone(),
+        )
+        .await
+        .unwrap();
+        assert!(empty["session"]["messages"].as_array().unwrap().is_empty());
+        let page = handle_request(
+            state.clone(),
+            "session.get",
+            json!({"id":child,"messageLimit":2,"strictHistory":true}),
+            tx.clone(),
+        )
+        .await
+        .unwrap();
+        assert!(page["session"]["messages"].as_array().unwrap().is_empty());
+        assert_eq!(page["session"]["messageStart"], 2);
+        assert_eq!(page["session"]["hasMoreBefore"], false);
+        {
+            let app = state.lock().await;
+            let turn = sessions::begin_turn(&app.db, child, None, None).unwrap();
+            for (id, role) in [("child-prompt", "user"), ("child-answer", "assistant")] {
+                let row = serde_json::from_value(
+                    json!({"id":id,"role":role,"content":id,"createdAt":"2026-12-29T00:00:00Z"}),
+                )
+                .unwrap();
+                sessions::append_message(&app.db, child, &row, Some(&turn)).unwrap();
+            }
+            sessions::end_turn(&app.db, &turn, "completed", None, None, false).unwrap();
+            assert_eq!(
+                sessions::get_session_context(&app.db, child)
+                    .unwrap()
+                    .unwrap()
+                    .messages
+                    .len(),
+                4
+            );
+        }
+        let full_display = handle_request(
+            state.clone(),
+            "session.get",
+            json!({"id":child}),
+            tx.clone(),
+        )
+        .await
+        .unwrap();
+        let messages = full_display["session"]["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0]["content"], "child-prompt");
+        assert_eq!(messages[1]["content"], "child-answer");
+        let page = handle_request(
+            state.clone(),
+            "session.get",
+            json!({"id":child,"messageLimit":1,"strictHistory":true}),
+            tx.clone(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(page["session"]["messages"][0]["content"], "child-answer");
+        assert_eq!(page["session"]["hasMoreBefore"], true);
+        let older = handle_request(state, "session.get", json!({"id":child,"messageLimit":1,"strictHistory":true,"messageBefore":page["session"]["messageStart"]}), tx).await.unwrap();
+        assert_eq!(older["session"]["messages"][0]["content"], "child-prompt");
+        assert_eq!(older["session"]["messageStart"], 2);
+        assert_eq!(older["session"]["hasMoreBefore"], false);
     }
 
     #[tokio::test]

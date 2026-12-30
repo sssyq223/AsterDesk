@@ -1873,17 +1873,23 @@ in [F003](../../project/features/F003-sideask-message-branches.md).
 - Share the main composer shell, focus shadow, editor typography, placeholder,
   growing input and toolbar spacing. Use the same round Send and Stop icons and
   model/thinking pickers, with accessible labels and narrow-pane behavior.
-  Keep attachment and Agent/Plan/Goal actions on the left, and child context,
+  Keep attachment alone on the left, and child context,
   model and Send/Stop on the right in one row. Send/Stop uses the shared 28px
   control. Empty placeholder text stays on one ellipsized line; entered text
   grows with content and pane width, scrolls at the limit and shrinks on clear.
   Keep draft, focus, submission and cancellation scoped to the branch.
-- Bind Agent/Plan/Goal mode, context inspection and imported file/image
+- SideAsk is ordinary branch chat without Agent/Plan/Goal controls. New children
+  start in Agent mode even from Plan/Goal parents; parent mode/task and saved
+  child modes remain unchanged.
+- UI history starts at the first child-owned turn, including after no-prompt
+  materialization, pagination and reload. The inherited completed-turn snapshot
+  stays available to the model but is never repeated in the child UI.
+- Bind context inspection and imported file/image
   attachments to the explicit child too. Do not read or mutate the primary
   composer configuration or draft. Picking/importing captures the child owner;
   stale completions cannot enter another draft. Failed sends retain the draft
   and attachments.
-- The first model/mode change or file import may create the child without a
+- The first model change or file import may create the child without a
   prompt; later Send reuses it. Concurrent first actions share one child. Hiding
   the tab retains draft and valid work; closing it invalidates pending composer
   actions immediately, including after reopening, without aborting the child.
@@ -1895,6 +1901,17 @@ in [F003](../../project/features/F003-sideask-message-branches.md).
   selected. Escape, backdrop and the close action dismiss it; focus returns to
   the search trigger. Picking a result closes the dialog. History never expands
   inline above the transcript. Closing/collapsing the pane does not stop the child.
+- Persist saved SideAsk source markers independently of the open tab. Paint
+  only the exact selected text range, including selections across Markdown
+  nodes; never tint the paragraph, message row or trailing line space. Closing
+  the tab, switching sessions or restoring saved sessions keeps these markers.
+  For repeated text, store the zero-based match as optional
+  `selectedTextOccurrence` on the source relation. Legacy records default to
+  the first match. A missing indexed match must not mark a different match.
+  Clicking marked text reopens its existing child beside the parent without a
+  new fork. Preserve ordinary text selection, dragging and link activation.
+  Without exact-range highlighting support, retain rail/history access rather
+  than applying an ancestor background.
 - Session switches and delayed loading/configuration/fork results must not move
   focus, replace a newer child or write into another session's draft.
 - A shared project directory is not file isolation: concurrent agents retain

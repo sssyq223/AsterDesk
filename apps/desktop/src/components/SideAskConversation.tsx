@@ -18,15 +18,12 @@ const EMPTY: UiMessage[] = [];
 /** Read-only rows reuse the Agent process/tool UI without main-session mutation actions. */
 export function SideAskConversation({
   sessionId,
-  question,
-  parentMessageId,
 }: {
   sessionId: string;
-  question?: string;
-  parentMessageId: string;
 }) {
   const { t } = useTranslation();
-  const rows = useAppStore((state) => state.retainedTranscripts[sessionId] ?? EMPTY);
+  // Host UI history already excludes the inherited snapshot, including paged reads.
+  const messages = useAppStore((state) => state.retainedTranscripts[sessionId] ?? EMPTY);
   const running = useAppStore((state) =>
     Boolean(state.runningSessions[sessionId] || state.agentStatuses[sessionId]?.isRunning),
   );
@@ -41,18 +38,6 @@ export function SideAskConversation({
   const globalPermission = useAppStore((state) => state.settings?.defaultPermissionMode ?? "ask");
   const permissionMode =
     sessionPermission && sessionPermission !== "inherit" ? sessionPermission : globalPermission;
-  const messages = useMemo(() => {
-    // Hide the inherited snapshot without requiring the first child prompt to
-    // remain in a bounded history page (or to match after a rejected send).
-    const parentIndex = rows.findIndex((row) => row.id === parentMessageId);
-    const start =
-      parentIndex >= 0
-        ? rows.findIndex((row, index) => index > parentIndex && row.role === "user")
-        : question
-          ? rows.findIndex((row) => row.role === "user" && row.content.trim() === question.trim())
-          : -1;
-    return start >= 0 ? rows.slice(start) : parentIndex >= 0 ? EMPTY : rows;
-  }, [rows, question, parentMessageId]);
   const entries = useMemo(
     () => buildTranscriptEntries(messages, compactions).entries,
     [messages, compactions],
@@ -61,7 +46,7 @@ export function SideAskConversation({
   const follow = useRef(true);
   useEffect(() => {
     if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [rows, running, asks, permissions]);
+  }, [messages, running, asks, permissions]);
   return (
     <ToolDetailSessionContext.Provider value={sessionId}>
       <div

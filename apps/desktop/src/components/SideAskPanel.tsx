@@ -225,8 +225,6 @@ export function SideAskPanel() {
                 <SideAskConversation
                   key={target.childId}
                   sessionId={target.childId}
-                  question={target.question}
-                  parentMessageId={target.messageId}
                 />
               </>
             ) : null}

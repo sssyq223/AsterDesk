@@ -3,8 +3,7 @@ import { useTranslation } from "react-i18next";
 import { api } from "../lib/api";
 import { useReferencedImageDataUrl } from "../lib/use-referenced-image-data-url";
 import { useAppStore } from "../stores/app-store";
-import { COMPOSER_MIN_HEIGHT_PX, MODE_CYCLE, MODE_LABEL_KEYS, type ComposerFileReference } from "../features/chat/composer/model";
-import { ModeIcon } from "../features/chat/composer/ComposerModeIcon";
+import { COMPOSER_MIN_HEIGHT_PX, type ComposerFileReference } from "../features/chat/composer/model";
 import { IconArrowUp, IconClose, IconFileText, IconPlus, IconStop } from "./icons";
 import { SideAskModelControls } from "./SideAskModelControls";
 import { SideAskContextUsage } from "./SideAskContextUsage";
@@ -48,7 +47,6 @@ function ChildComposer({ parentSessionId, messageId, childSessionId, selectedTex
   const send = useAppStore(s => s.sideAskAssistantMessage);
   const configure = useAppStore(s => s.configureSideAsk);
   const abort = useAppStore(s => s.abortSession);
-  const child = useAppStore(s => s.sessions.find(row => row.id === (childSessionId ?? parentSessionId)));
   const running = useAppStore(s => childSessionId ? !!(s.runningSessions[childSessionId] || s.agentStatuses[childSessionId]?.isRunning) : false);
   const [question, setQuestion] = useState("");
   const [files, setFiles] = useState<ComposerFileReference[]>([]);
@@ -184,12 +182,6 @@ function ChildComposer({ parentSessionId, messageId, childSessionId, selectedTex
           <button type="button" className="icon-btn icon-btn-square" title={t("chat.addFiles")}
             aria-label={t("chat.addFiles")} disabled={blocked}
             onClick={() => { void attach(); }}><IconPlus size={14} /></button>
-          <div className="composer-mode-switch" role="group" aria-label={t(MODE_LABEL_KEYS[child?.mode ?? "agent"])}>
-            {MODE_CYCLE.map(mode => <button key={mode} type="button" className="icon-btn icon-btn-square composer-mode-btn"
-              aria-label={t(MODE_LABEL_KEYS[mode])} title={t(MODE_LABEL_KEYS[mode])}
-              aria-pressed={(child?.mode ?? "agent") === mode} disabled={blocked}
-              onClick={() => { void changeConfiguration({ mode }); }}><ModeIcon mode={mode} /></button>)}
-          </div>
         </div>
         <div className="composer-right">
           {childSessionId && visible && <SideAskContextUsage sessionId={childSessionId} />}

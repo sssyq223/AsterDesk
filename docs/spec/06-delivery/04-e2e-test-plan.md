@@ -4,12 +4,25 @@
 
 - **Preconditions**: Fixture-only sessions in temporary Host data; one completed
   turn with multiple assistant/tool records and a later running parent turn.
-- **Steps**: Open SideAsk at an earlier completed turn, send and stream a reply,
+- **Steps**: First configure a model or import an attachment without sending: the
+  materialized child shows no inherited messages even though fork remaps IDs.
+  Send, paginate and restart: only child-owned turns and later records display;
+  model context still includes the inherited completed-turn snapshot. New children
+  from Plan/Goal parents use Agent; parent mode/task and saved child modes stay
+  unchanged. Open SideAsk at an earlier completed turn, send and stream a reply,
   continue asking, choose a different child model/thinking level, and stop the
   child while the main conversation continues. Collapse/reopen and select an
   older saved side question. Switch work panel tabs and retain the unsent draft;
   close/reopen SideAsk without aborting the child. Keep the work panel toggle
   and remove the separate SideAsk toggle; never create a third pane.
+  Close a saved side question and click its purple source text to reopen the
+  same child without another fork. Switch away and back, then restore saved
+  sessions: source markers and rail/history entries remain available. Check
+  selections across Markdown nodes at 320, 360, 480 and 600px: purple paint
+  stops at the selected glyphs, never filling the paragraph or line remainder.
+  When the text repeats, select the second occurrence; only that occurrence
+  may reopen the original child after close, session switch and reload.
+  Drag-select marked text and activate source links without reopening a child.
   With selected source text, submit the original question without any instruction
   prefix. Check the compact header and single-line ellipsized reference card.
   Open history in a dialog, search/reopen a result, dismiss with Escape, backdrop
@@ -17,17 +30,17 @@
   model/thinking pickers in a narrow pane without changing the parent.
   Compare the focused input card and toolbar with the main composer at equal
   width. Verify multiline growth, scrolling, shrink on clear and child-only
-  icon actions for Send and Stop. Select child Agent/Plan/Goal mode and inspect
+  icon actions for Send and Stop. Verify no child mode controls and inspect
   child context usage. Pick, preview, remove and send image/file attachments;
   verify the parent model, mode, context and draft remain unchanged. Failed sends
   retain the child draft; delayed picker/import results cannot move branches.
-  Start with mode/model selection or upload before any message: create one child
+  Start with model selection or upload before any message: create one child
   with no prompt, retain the draft, then reuse that child for Send. Close/reopen
   during delayed creation, configuration and import; no stale result reopens the
   tab or changes its draft. Hiding the tab alone retains valid pending work.
   Resize the actual WorkPanel through 600, 480, 360 and 320px with production
-  styles, visible child context and a long model label. Keep attachment and all
-  three mode actions on the left, context/model on the right and 28px Send/Stop
+  styles, visible child context and a long model label. Keep attachment alone
+  on the left, context/model on the right and 28px Send/Stop
   rightmost in the same row. Verify the empty placeholder ellipsizes on one line.
   Keep the input, picker and Send/Stop controls inside all clipping ancestors
   without hidden horizontal overflow.

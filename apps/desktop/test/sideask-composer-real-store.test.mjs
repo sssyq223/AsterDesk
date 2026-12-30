@@ -27,7 +27,7 @@ const parent={id:'parent',title:'Parent',providerId:'p',modelId:'a',mode:'goal',
 const calls={fork:[],config:[],imports:[],queue:[],prompts:[],status:[],picked:0,imported:0,forked:0};
 let picked={canceled:false,token:'pick'}, heldImport=false, heldFork=false, rejectQueue=false;
 let releasePicker,releaseImport,releaseFork;
-const child=(id='child')=>({...parent,id,title:'Child',fastMode:false,sideAskParent:{sessionId:'parent',messageId:'answer'},messages:[]});
+const child=(id='child')=>({...parent,id,title:'Child',mode:'agent',fastMode:false,sideAskParent:{sessionId:'parent',messageId:'answer'},messages:[]});
 const api={
  forkSession:async(...args)=>{calls.fork.push(args);if(heldFork)await new Promise(r=>releaseFork=r);calls.forked++;return {session:child(),sessions:[parent,child()]};},
  configureSession:async(id,config)=>{calls.config.push({id,config});return {session:{...useAppStore.getState().sessions.find(s=>s.id===id),...config}};},
@@ -79,6 +79,7 @@ createRoot(document.getElementById('root')).render(<App/>);
   assert.ok(layout.send.right<=layout.shell.right,'send stays inside composer at '+width);
  }
  await page.evaluate(()=>{document.getElementById('root').style.width='600px'});
+ assert.equal(await page.evaluate(()=>document.querySelectorAll('.sideask-panel-compose .composer-mode-switch').length),0,'SideAsk is ordinary chat without Agent/Plan/Goal mode controls');
  const f=code=>page.evaluate(code=>Function('f','with(f){return ('+code+')}')(window.__real),code);
  const value=()=>page.evaluate(()=>document.querySelector('.sideask-panel-input')?.value);
  const rendered=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))));
@@ -99,8 +100,7 @@ createRoot(document.getElementById('root')).render(<App/>);
  assert.equal(await value(),'First question');assert.equal(await f('calls.imports[0].id'),'child');
  assert.equal(await f('calls.fork.length'),1);assert.equal(await f('calls.prompts.length'),0);assert.equal(await value(),'First question');
  assert.equal(await f('useAppStore.getState().activeSessionId'),'parent');
- await page.getByRole('button',{name:'Agent',exact:true}).click();
- await wait(()=>window.__real.calls.config.some(c=>c.config.mode==='agent'));
+ assert.equal(await f('useAppStore.getState().sessions.find(s=>s.id==="child").mode'),'agent');
  await page.locator('.composer-model-thinking-chip').click();await page.locator('.composer-menu-entry').click();await page.locator('.composer-model-group-toggle').click();await page.locator('.composer-model-option[data-model-index="1"]').click();
  await wait(()=>window.__real.calls.config.some(c=>c.config.modelId==='b'));
  await wait(()=>document.querySelector('.context-inspector-trigger'));await page.locator('.context-inspector-trigger').click();await wait(()=>document.querySelector('.context-inspector-popover'));
@@ -114,7 +114,7 @@ createRoot(document.getElementById('root')).render(<App/>);
    const box=s=>{const r=shell.querySelector(s).getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height}};
    return {left:box('.composer-left'),context:box('.context-inspector-trigger'),model:box('.composer-model-thinking-chip'),send:box('[aria-label="Send"]'),right:shell.getBoundingClientRect().right,overflow:shell.scrollWidth>shell.clientWidth};
   });
-  assert.ok(crowded.left.right<=crowded.context.left,'context follows all mode actions at '+width);
+  assert.ok(crowded.left.right<=crowded.context.left,'context follows attachment action at '+width);
   assert.ok(crowded.context.right<=crowded.model.left,'context precedes model at '+width);
   assert.ok(crowded.model.right<=crowded.send.left,'long model leaves Send rightmost at '+width);
   assert.ok(crowded.model.width>0,'model picker remains visible at '+width);
@@ -139,13 +139,14 @@ createRoot(document.getElementById('root')).render(<App/>);
  await f('(close(),reopen(),resolveImport())');await wait(`()=>window.__real.calls.imported===${imported+1}`);await rendered();await wait(()=>!!document.querySelector('.sideask-panel-input'));assert.equal(await page.evaluate(()=>document.querySelectorAll('.composer-file-reference').length),0);
  await f('reset()');await f('holdFork()');const forks=await f('calls.fork.length');await input.fill('Close during materialization');await page.getByRole('button',{name:'Send',exact:true}).click();await page.waitForFunction(n=>window.__real.calls.fork.length>n,forks);await f('close()');await f('resolveFork()');await wait(`()=>window.__real.calls.forked===${forks+1}`);await rendered();await wait(()=>!window.__real.useAppStore.getState().workPanelTabs.some(t=>t.id==='sideask'));assert.equal(await f('calls.imports.length'),imports+1);
  await f('reset()');await wait(()=>!!document.querySelector('.sideask-panel-input'));
- const modeForks=await f('calls.fork.length');const modePrompts=await f('calls.prompts.length');
- await page.getByRole('button',{name:'Agent',exact:true}).click();
- await wait(()=>window.__real.useAppStore.getState().sessions.find(s=>s.id==='child')?.mode==='agent');
- assert.equal(await f('calls.fork.length'),modeForks+1);assert.equal(await f('calls.prompts.length'),modePrompts);
+ const modelForks=await f('calls.fork.length');const modelPrompts=await f('calls.prompts.length');
+ await page.locator('.composer-model-thinking-chip').click();await page.locator('.composer-menu-entry').click();await page.locator('.composer-model-group-toggle').click();await page.locator('.composer-model-option[data-model-index="1"]').click();
+ await wait(()=>window.__real.useAppStore.getState().sessions.find(s=>s.id==='child')?.modelId==='b');
+ assert.equal(await f('calls.fork.length'),modelForks+1);assert.equal(await f('calls.prompts.length'),modelPrompts);
+ assert.equal(await f('useAppStore.getState().sessions.find(s=>s.id==="child").mode'),'agent');
  assert.equal(await f('useAppStore.getState().sessions.find(s=>s.id==="parent").mode'),'goal');
- await f('reset()');await f('holdFork()');const closingModeForks=await f('calls.fork.length');
- await page.getByRole('button',{name:'Agent',exact:true}).click();await wait(`()=>window.__real.calls.fork.length===${closingModeForks+1}`);await f('(close(),resolveFork())');await rendered();assert.equal(await f('useAppStore.getState().workPanelTabs.some(t=>t.id==="sideask")'),false);
+ await f('reset()');await f('holdFork()');const closingModelForks=await f('calls.fork.length');
+ await page.locator('.composer-model-thinking-chip').click();await page.locator('.composer-menu-entry').click();await page.locator('.composer-model-group-toggle').click();await page.locator('.composer-model-option[data-model-index="1"]').click();await wait(`()=>window.__real.calls.fork.length===${closingModelForks+1}`);await f('(close(),resolveFork())');await rendered();assert.equal(await f('useAppStore.getState().workPanelTabs.some(t=>t.id==="sideask")'),false);
  assert.deepEqual(errors,[]);
  }finally{await browser?.close();if(server)await new Promise(r=>server.close(r));rmSync(temp,{recursive:true,force:true});}
 });

@@ -12,9 +12,13 @@ use std::sync::{Mutex, OnceLock};
 use crate::transcripts::{self, CompactionRecord, MessageRecord, RevisionRecord};
 
 pub mod compaction_progress;
+mod history;
 mod provider_replay;
 pub(crate) mod rounds;
 mod side_ask_boundary;
+
+pub use history::get_session_for_display;
+use history::get_session_read;
 mod task_preview;
 mod task_snapshot;
 pub(crate) mod titles;
@@ -1902,6 +1906,7 @@ fn conversation_window(
     id: &str,
     layout: &transcripts::TranscriptLayout,
     options: &SessionReadOptions,
+    history_start: usize,
 ) -> Result<(usize, usize)> {
     let total = layout.message_count();
     if total == 0 {
@@ -1913,9 +1918,12 @@ fn conversation_window(
         .query_map(params![id], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     let mut seen_turns = std::collections::HashSet::new();
-    let mut starts = vec![0];
+    let mut starts = vec![history_start];
     let mut first = true;
     for (position, message_id) in &layout.request_boundaries {
+        if *position < history_start {
+            continue;
+        }
         if let Some(turn) = turns.get(message_id) {
             if !seen_turns.insert(turn) {
                 continue;
@@ -1932,7 +1940,7 @@ fn conversation_window(
         .message_before
         .map(|value| value.max(0) as usize)
         .unwrap_or(total)
-        .min(total);
+        .clamp(history_start, total);
     let end = starts
         .iter()
         .copied()
@@ -2029,12 +2037,12 @@ pub fn get_session_with_options(
     id: &str,
     options: SessionReadOptions,
 ) -> Result<Option<SessionDetail>> {
-    get_session_read(db, id, options, false)
+    get_session_read(db, id, options, false, false)
 }
 
 /// Restores only the current model context, without UI truncation or old checkpoint payloads.
 pub fn get_session_context(db: &Database, id: &str) -> Result<Option<SessionDetail>> {
-    get_session_read(db, id, SessionReadOptions::default(), true)
+    get_session_read(db, id, SessionReadOptions::default(), true, false)
 }
 
 /// A usage-only read normally follows a strict page. Reuse its verified index;
@@ -2460,195 +2468,6 @@ fn persisted_turn_ids(
     Ok(turns)
 }
 
-/// Read one strictly bounded page.
-///
-/// `None` means the `messageAround` anchor does not exist, matching the legacy
-/// message window contract. Rows are decided newest first while the serialized
-/// allowance lasts, so neither the page nor a single row can grow unbounded.
-fn strict_history_read(
-    db: &Database,
-    id: &str,
-    options: &SessionReadOptions,
-    layout: &transcripts::TranscriptLayout,
-) -> Result<Option<StrictHistoryRead>> {
-    let total = layout.message_count();
-    let limit = options
-        .message_limit
-        .unwrap_or(0)
-        .clamp(0, STRICT_HISTORY_MAX_MESSAGE_LIMIT) as usize;
-    let limit = options
-        .history_record_budget
-        .map_or(limit, |budget| limit.min(budget as usize))
-        .max(1);
-    let before = if let Some(message_id) = options.message_around.as_deref() {
-        let Some(position) =
-            transcripts::find_message_position(db.data_dir(), id, layout, message_id)?
-        else {
-            return Ok(None);
-        };
-        (position + limit / 2 + 1).min(total)
-    } else {
-        options
-            .message_before
-            .map(|value| (value.max(0) as usize).min(total))
-            .unwrap_or(total)
-    };
-    let start = before.saturating_sub(limit);
-
-    let budget = options
-        .history_byte_budget
-        .unwrap_or(STRICT_HISTORY_DEFAULT_BYTE_BUDGET)
-        .clamp(
-            STRICT_HISTORY_MIN_BYTE_BUDGET,
-            STRICT_HISTORY_MAX_BYTE_BUDGET,
-        ) as usize;
-    // The envelope and summary are fixed overhead; what remains is shared by
-    // rows and anchors. Anchors are reserved up front so a page made of one
-    // huge turn always has room to report the request that opened it.
-    let working = budget
-        .saturating_sub(STRICT_ENVELOPE_RESERVE)
-        .max(STRICT_MIN_ROW_BYTES);
-    let anchor_reserve = (working / 4).clamp(STRICT_MIN_ANCHOR_BYTES, STRICT_MAX_ANCHOR_BYTES);
-    let row_budget = working.saturating_sub(anchor_reserve);
-    let row_cap = (row_budget / 4).clamp(STRICT_MIN_ROW_BYTES, STRICT_MAX_ROW_BYTES);
-
-    // Resolve turn ownership from the SQLite index for the requests this window
-    // can reach, and fall back to the request id for older sessions.
-    let mut anchor_indexes: Vec<usize> = Vec::new();
-    for position in start..before {
-        if let Some(anchor) = request_anchor(&layout.request_boundaries, position) {
-            if anchor_indexes.last().copied() != Some(anchor) {
-                anchor_indexes.push(anchor);
-            }
-        }
-    }
-    let anchor_ids = anchor_indexes
-        .iter()
-        .map(|index| layout.request_boundaries[*index].1.clone())
-        .collect::<Vec<_>>();
-    let persisted = persisted_turn_ids(db, id, &anchor_ids)?;
-    let turn_for_anchor = |index: usize| -> String {
-        let anchor_id = &layout.request_boundaries[index].1;
-        persisted
-            .get(anchor_id)
-            .cloned()
-            .unwrap_or_else(|| anchor_id.clone())
-    };
-
-    let mut messages: Vec<(usize, UiMessage)> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    // Physical progress cursor: every consumed line moves it, so duplicates,
-    // invalid lines and an exhausted budget all advance the next older page.
-    let mut cursor = before;
-    let mut used = 0usize;
-    if let Some(mut reader) = transcripts::MessageLineReader::open(db.data_dir(), id)? {
-        for position in (start..before).rev() {
-            cursor = position;
-            let Some(record) = reader.message_at(layout, position)? else {
-                continue;
-            };
-            // Newest valid write wins inside the page; an older rewrite of the
-            // same id is not re-sent.
-            if !seen.insert(record.id.clone()) {
-                continue;
-            }
-            if !messages.is_empty() && used + STRICT_MIN_ROW_BYTES > row_budget {
-                break;
-            }
-            let anchor = request_anchor(&layout.request_boundaries, position);
-            let turn_id = anchor.map(&turn_for_anchor);
-            let remaining = row_budget.saturating_sub(used).max(STRICT_MIN_ROW_BYTES);
-            let (message, size) =
-                strict_history_message(record, remaining.min(row_cap), turn_id, options);
-            used = used.saturating_add(size);
-            messages.push((position, message));
-            if used >= row_budget {
-                break;
-            }
-        }
-    }
-    messages.reverse();
-    let oldest = messages.first().map_or(cursor, |(position, _)| *position);
-
-    // Group the user requests that open the turns covered by this page. The
-    // grouping only walks the request index, so a long turn is never rescanned.
-    let boundaries = &layout.request_boundaries;
-    let mut groups: Vec<(String, usize, usize)> = Vec::new();
-    let mut group_anchors: Vec<usize> = Vec::new();
-    if before > oldest && !boundaries.is_empty() {
-        let first = boundaries
-            .partition_point(|(at, _)| *at <= oldest)
-            .saturating_sub(1);
-        let last = boundaries
-            .partition_point(|(at, _)| *at < before)
-            .saturating_sub(1);
-        for index in first..=last {
-            let turn_id = turn_for_anchor(index);
-            let turn_end = boundaries.get(index + 1).map_or(total, |(at, _)| *at);
-            match groups.last_mut() {
-                Some(group) if group.0 == turn_id => group.2 = turn_end,
-                _ => {
-                    groups.push((turn_id, boundaries[index].0, turn_end));
-                    group_anchors.push(index);
-                }
-            }
-        }
-    }
-
-    // Anchors share what the rows left over, so the whole response stays inside
-    // one budget. At least one anchor fits whenever a turn is covered at all.
-    let anchor_total = working.saturating_sub(used);
-    let per_anchor = (anchor_total / groups.len().max(1))
-        .clamp(STRICT_MIN_ANCHOR_BYTES, STRICT_MAX_ANCHOR_BYTES);
-    let mut anchor_used = 0usize;
-    let mut turns = Vec::with_capacity(groups.len());
-    let mut anchor_reader = transcripts::MessageLineReader::open(db.data_dir(), id)?;
-    for ((turn_id, request_position, turn_end), anchor_index) in
-        groups.into_iter().zip(group_anchors)
-    {
-        let partial_before = request_position < oldest;
-        let partial_after = turn_end > before;
-        let totals = layout.turn_metrics(request_position, turn_end);
-        let request = if anchor_used + STRICT_MIN_ANCHOR_BYTES <= anchor_total {
-            let target = per_anchor.min(anchor_total - anchor_used);
-            let record = match anchor_reader.as_mut() {
-                Some(reader) => reader.message_at(layout, boundaries[anchor_index].0)?,
-                None => None,
-            };
-            record.map(|record| {
-                let (message, size) = strict_history_message(
-                    record,
-                    target.max(STRICT_MIN_ANCHOR_BYTES),
-                    Some(turn_id.clone()),
-                    options,
-                );
-                anchor_used = anchor_used.saturating_add(size);
-                message
-            })
-        } else {
-            None
-        };
-        turns.push(HistoryTurn {
-            turn_id,
-            request,
-            partial_before,
-            partial_after,
-            steps: totals.as_ref().map(|t| t.steps),
-            duration_ms: totals.as_ref().and_then(|t| t.duration_ms),
-            tool_actions: totals.map(|t| t.tool_actions),
-        });
-    }
-
-    Ok(Some(StrictHistoryRead {
-        messages: messages.into_iter().map(|(_, message)| message).collect(),
-        turns,
-        message_start: oldest as i64,
-        message_end: before as i64,
-        has_more_before: oldest > 0,
-        has_more_after: before < total,
-    }))
-}
-
 /// Include every field in the final transport budget, including headers and a
 /// navigation parent outside the physical page. Shrinking changes display
 /// payloads only: cursor coordinates and lookup identities stay intact.
@@ -2679,209 +2498,6 @@ fn fit_strict_detail(mut detail: SessionDetail, budget: usize) -> Result<Session
         size = next_size;
     }
     Ok(detail)
-}
-
-fn get_session_read(
-    db: &Database,
-    id: &str,
-    options: SessionReadOptions,
-    context_only: bool,
-) -> Result<Option<SessionDetail>> {
-    let summary = get_session_summary(db, id)?;
-    let Some(summary) = summary else {
-        return Ok(None);
-    };
-
-    let mut strict_messages: Option<Vec<UiMessage>> = None;
-    let mut history_turns: Vec<HistoryTurn> = Vec::new();
-    let (records, compactions, message_start, has_more_before, message_end, has_more_after) =
-        if context_only {
-            let layout = session_layout(db, id)?;
-            let read = transcripts::read_context_with_layout(db.data_dir(), id, &layout)?;
-            (
-                dedupe_records(read.messages),
-                read.compactions,
-                None,
-                None,
-                None,
-                None,
-            )
-        } else if options.strict_history {
-            let layout = session_layout(db, id)?;
-            let Some(page) = strict_history_read(db, id, &options, &layout)? else {
-                return Ok(None);
-            };
-            // A strict page carries no checkpoint payload: the viewer only needs
-            // the rows and anchors, and old compaction bodies are the largest
-            // values in a long transcript.
-            history_turns = page.turns;
-            strict_messages = Some(page.messages);
-            (
-                Vec::new(),
-                Vec::new(),
-                Some(page.message_start),
-                Some(page.has_more_before),
-                Some(page.message_end),
-                Some(page.has_more_after),
-            )
-        } else if options.conversation_limit.is_some_and(|limit| limit > 0) {
-            let layout = session_layout_for_read(db, id, !options.folded_tool_details)?;
-            let (start, end) = conversation_window(db, id, &layout, &options)?;
-            let read = transcripts::read_transcript_page_with_layout(
-                db.data_dir(),
-                id,
-                &layout,
-                start,
-                Some(end.saturating_sub(start)),
-            )?;
-            (
-                dedupe_records(read.messages),
-                read.compactions,
-                Some(start as i64),
-                Some(start > 0),
-                Some(end as i64),
-                Some(end < layout.message_count()),
-            )
-        } else if let Some(raw_limit) = options.message_limit.filter(|limit| *limit > 0) {
-            let limit = raw_limit.min(1_000) as usize;
-            // Window coordinates are physical transcript lines, so they must be
-            // clamped against the file layout rather than against `last_seq`.
-            // The index counter is a deduplicated logical count: a retried
-            // append leaves two lines with one id, and mixing the two spaces
-            // silently dropped the newest messages of a long session.
-            let layout = session_layout(db, id)?;
-            let total = layout.message_count();
-            let before = if let Some(message_id) = options.message_around.as_deref() {
-                let Some(position) =
-                    transcripts::find_message_position(db.data_dir(), id, &layout, message_id)?
-                else {
-                    return Ok(None);
-                };
-                (position + limit / 2 + 1).min(total)
-            } else {
-                match options.message_before {
-                    Some(value) => (value.max(0) as usize).min(total),
-                    None => total,
-                }
-            };
-            let mut start = before.saturating_sub(limit);
-            let read = transcripts::read_transcript_page_with_layout(
-                db.data_dir(),
-                id,
-                &layout,
-                start,
-                Some(before.saturating_sub(start)),
-            )?;
-            let mut messages = read.messages;
-            // The page size is a minimum for the first/latest page and for
-            // every older page. Extend its start backwards until the first
-            // top-level user/system row is present, so one logical turn is
-            // never split across two renderer pages. A single long turn may
-            // therefore exceed `message_limit`, which is preferable to
-            // publishing partial elapsed/step aggregates.
-            if options.message_around.is_none() {
-                while start > 0 && !page_starts_turn_boundary(&messages) {
-                    let prefix_start = start.saturating_sub(limit);
-                    let prefix = transcripts::read_transcript_messages_with_layout(
-                        db.data_dir(),
-                        id,
-                        &layout,
-                        prefix_start,
-                        Some(start.saturating_sub(prefix_start)),
-                    )?;
-                    if prefix.messages.is_empty() {
-                        break;
-                    }
-                    let mut combined = prefix.messages;
-                    combined.extend(messages);
-                    messages = combined;
-                    start = prefix_start;
-                }
-            }
-            (
-                dedupe_records(messages),
-                read.compactions,
-                Some(start as i64),
-                Some(start > 0),
-                Some(before as i64),
-                Some(before < total),
-            )
-        } else {
-            let read = transcripts::read_transcript_with_compactions(db.data_dir(), id)?;
-            (
-                dedupe_records(read.messages),
-                read.compactions,
-                None,
-                None,
-                None,
-                None,
-            )
-        };
-    // Content comes from the transcript file; SQLite only indexes it. A
-    // renderer window may additionally request a display cap so a single
-    // pasted or tool-produced multi-megabyte message never crosses the UI IPC
-    // boundary. The uncapped path remains lossless for model reconstruction.
-    // A strict page is already projected under its byte budget.
-    let messages: Vec<UiMessage> = match strict_messages {
-        Some(messages) => messages,
-        None => records
-            .into_iter()
-            .map(|record| record_to_ui_with_options(record, &options))
-            .collect(),
-    };
-    let parent_call_id = options.message_around.as_deref().and_then(|target| {
-        messages
-            .iter()
-            .find(|message| message.id == target)
-            .and_then(|message| message.parent_tool_call_id.as_deref())
-    });
-    let navigation_parent = match parent_call_id {
-        Some(call_id) => {
-            transcripts::read_tool_call(db.data_dir(), id, &session_layout(db, id)?, call_id)?
-                .map(|record| record_to_ui_with_options(record, &options))
-        }
-        None => None,
-    };
-    // Recover an interrupted append/cleanup pair without resurrecting a completed slot.
-    let mut progress = compaction_progress::read(db, id)?;
-    if progress.as_ref().is_some_and(|progress| {
-        compactions.iter().any(|record| {
-            record
-                .details
-                .as_ref()
-                .and_then(|d| d.get("presentation"))
-                .and_then(|p| p.get("id"))
-                .and_then(Value::as_str)
-                == Some(progress.id.as_str())
-        })
-    }) {
-        compaction_progress::clear(db, id)?;
-        progress = None;
-    }
-    let detail = SessionDetail {
-        compaction_progress: progress,
-        summary,
-        navigation_parent,
-        message_start,
-        message_end,
-        has_more_after,
-        has_more_before,
-        messages,
-        compaction: compactions.last().cloned(),
-        compactions,
-        history_turns,
-    };
-    if options.strict_history && !context_only {
-        let budget = options
-            .history_byte_budget
-            .unwrap_or(STRICT_HISTORY_DEFAULT_BYTE_BUDGET)
-            .clamp(
-                STRICT_HISTORY_MIN_BYTE_BUDGET,
-                STRICT_HISTORY_MAX_BYTE_BUDGET,
-            ) as usize;
-        return fit_strict_detail(detail, budget).map(Some);
-    }
-    Ok(Some(detail))
 }
 
 /// Create an independent session from the source session's current canonical
@@ -3016,6 +2632,11 @@ pub fn fork_session_through_with_side_ask_options(
     let title = requested_title
         .map(|value| value.chars().take(100).collect::<String>())
         .unwrap_or_else(|| format!("{} (branch)", source.title));
+    let child_mode = if side_ask_parent.is_some() {
+        "agent"
+    } else {
+        source.mode.as_str()
+    };
     let side_ask_parent_json = side_ask_parent
         .filter(|value| value.is_object())
         .map(serde_json::to_string)
@@ -3039,7 +2660,7 @@ pub fn fork_session_through_with_side_ask_options(
                     permission_mode, fast_mode, source, side_ask_parent_json, pinned, last_seq,
                     created_at, updated_at
                  )
-                 SELECT ?1, ?2, project_id, provider_id, model_id, mode, thinking_level,
+                 SELECT ?1, ?2, project_id, provider_id, model_id, ?7, thinking_level,
                         permission_mode, fast_mode, NULL, ?3, 0, ?4, ?5, ?5
                  FROM sessions WHERE id = ?6",
             )?
@@ -3049,12 +2670,13 @@ pub fn fork_session_through_with_side_ask_options(
                 side_ask_parent_json,
                 records.len() as i64,
                 now,
-                source_id
+                source_id,
+                child_mode
             ])?;
         if inserted == 0 {
             return Err(anyhow!("session not found: {source_id}"));
         }
-        if let Some(kind) = crate::plans::kind_for_mode(&source.mode) {
+        if let Some(kind) = crate::plans::kind_for_mode(child_mode) {
             crate::plans::task_slot::acquire(&tx, &id, kind)?;
         }
         crate::session_experts::copy_for_fork(&tx, source_id, &id)?;
@@ -3089,7 +2711,7 @@ pub fn fork_session_through_with_side_ask_options(
         project_path: source.project_path,
         model_id: source.model_id,
         provider_id: source.provider_id,
-        mode: source.mode,
+        mode: child_mode.to_string(),
         thinking_level: source.thinking_level,
         permission_mode: source.permission_mode,
         side_ask_parent: side_ask_parent.cloned(),
@@ -3533,6 +3155,7 @@ fn append_record(
         return Err(anyhow!("session not found: {session_id}"));
     };
     insert_index_row(&tx, session_id, seq - 1, turn_id, record, text)?;
+    side_ask_boundary::remember_question(&tx, session_id, record, text)?;
     tx.commit()?;
     Ok(())
 }

@@ -10,6 +10,7 @@ type SideAskMarker = {
   question: string;
   displayQuestion?: string;
   selectedText?: string;
+  selectedTextOccurrence?: number;
   sourceContent?: string;
   title?: string;
 };
@@ -17,7 +18,7 @@ type SideAskMarker = {
 const MARKER_HEIGHT = 8;
 const POPOVER_HEIGHT = 180;
 
-function findTextRange(root: HTMLElement, text: string): Range | null {
+function findTextRange(root: HTMLElement, text: string, occurrence = 0): Range | null {
   const needle = text.trim();
   if (!needle || typeof document === "undefined") return null;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -30,8 +31,12 @@ function findTextRange(root: HTMLElement, text: string): Range | null {
     fullText += node.data;
     nodes.push({ node, start, end: fullText.length });
   }
-  const startIndex = fullText.indexOf(needle);
-  if (startIndex < 0) return null;
+  if (!Number.isSafeInteger(occurrence) || occurrence < 0) return null;
+  let startIndex = -1;
+  for (let index = 0; index <= occurrence; index += 1) {
+    startIndex = fullText.indexOf(needle, startIndex + 1);
+    if (startIndex < 0) return null;
+  }
   const endIndex = startIndex + needle.length;
   const startNode = nodes.find((entry) => startIndex >= entry.start && startIndex < entry.end);
   const endNode = nodes.find((entry) => endIndex > entry.start && endIndex <= entry.end);
@@ -42,21 +47,6 @@ function findTextRange(root: HTMLElement, text: string): Range | null {
   return range;
 }
 
-function findSelectionHost(root: HTMLElement, text: string): HTMLElement | null {
-  const needle = text.trim();
-  if (!needle) return null;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  let current: Node | null;
-  while ((current = walker.nextNode())) {
-    const node = current as Text;
-    if (!node.data.includes(needle)) continue;
-    // Markdown puts product names such as PocketShop in a <code> node. Use
-    // that smallest inline host for the fallback paint so the whole answer is
-    // never tinted when the Custom Highlight API is unavailable.
-    return node.parentElement?.closest("code, a, strong, em, span, p, li") ?? node.parentElement;
-  }
-  return null;
-}
 
 function parentFor(meta: SessionMeta | undefined) {
   return meta?.sideAskParent;
@@ -87,14 +77,15 @@ export const SideAskMinimap = memo(function SideAskMinimap({
     if (!sessionId) return [];
     return sessions
       .map((session): SideAskMarker | null => {
-        const parent = parentFor(sessionMeta[session.id]);
-        if (!parent || parent.sessionId !== sessionId || !parent.question) return null;
+        const parent = session.sideAskParent ?? parentFor(sessionMeta[session.id]);
+        if (!parent || parent.sessionId !== sessionId || !(parent.selectedText || parent.displayQuestion || parent.question)) return null;
         return {
           childId: session.id,
           parentMessageId: parent.messageId,
-          question: parent.question,
+          question: parent.question ?? "",
           displayQuestion: parent.displayQuestion,
           selectedText: parent.selectedText,
+          selectedTextOccurrence: parent.selectedTextOccurrence,
           sourceContent: messages.find((message) => message.id === parent.messageId)?.content,
           title: parent.title,
         };
@@ -179,64 +170,100 @@ export const SideAskMinimap = memo(function SideAskMinimap({
     };
   }, [markerKey, measure, markers.length, scrollRef]);
 
-  // Give the source assistant row a Word-comment-like selected state while
-  // its SideAsk card is open. The class is applied to the owning row because
-  // message rendering is split across several transcript components.
+  // Saved source ranges outlive the tab. Never paint an ancestor as a fallback:
+  // browsers without Custom Highlights still have the rail and history entries.
   useEffect(() => {
-    const rows = Array.from(
-      scrollRef.current?.querySelectorAll<HTMLElement>("[data-message-id]") ?? [],
-    ).map((node) => node.closest<HTMLElement>(".message-row") ?? node);
-    const selectedNode = target && target.sessionId === sessionId
-      ? Array.from(
-          scrollRef.current?.querySelectorAll<HTMLElement>("[data-message-id]") ?? [],
-        ).find((node) => node.dataset.messageId === target.messageId)
-      : undefined;
-    const selectedRow = selectedNode?.closest<HTMLElement>(".message-row") ?? selectedNode;
-    const selectedBubble = selectedNode?.closest<HTMLElement>(".message-bubble") ?? selectedNode;
-    const selectedText = selectedBubble
-      ? resolveSideAskSelection(
-          selectedBubble.textContent || "",
-          target?.displayQuestion || target?.question,
-          target?.selectedText,
-        )
-      : undefined;
-    const cssHighlights = typeof CSS !== "undefined"
-      ? (CSS as typeof CSS & {
-          highlights?: { set: (name: string, value: unknown) => void; delete: (name: string) => void };
-        }).highlights
-      : undefined;
-    const HighlightConstructor = typeof window !== "undefined"
-      ? (window as typeof window & { Highlight?: new (...ranges: Range[]) => unknown }).Highlight
-      : undefined;
-    const selectedRange = selectedBubble && selectedText
-      ? findTextRange(selectedBubble, selectedText)
-      : null;
-    const selectionHost = selectedBubble && selectedText
-      ? findSelectionHost(selectedBubble, selectedText)
-      : null;
-    if (selectedRange && cssHighlights && HighlightConstructor) {
-      const range = selectedRange;
-      if (range) {
-        cssHighlights.set("sideask-source-selected", new HighlightConstructor(range));
-      }
-    }
-    selectionHost?.classList.add("sideask-text-selected");
-    for (const row of rows) {
-      // Do not tint the whole assistant answer when the historical record has
-      // no precise selection. The exact text highlight is the source state.
-      row.classList.toggle(
-        "sideask-source-selected",
-        row === selectedRow && Boolean(selectedText && (selectedRange || selectionHost)),
-      );
-    }
-    // If an older Chromium build lacks CSS Highlights, the row accent remains
-    // as a safe fallback; modern Electron gets an exact text-only highlight.
-    return () => {
-      for (const row of rows) row.classList.remove("sideask-source-selected");
-      selectionHost?.classList.remove("sideask-text-selected");
-      cssHighlights?.delete("sideask-source-selected");
+    const scroll = scrollRef.current;
+    const cssHighlights = typeof CSS !== "undefined" ? CSS.highlights : undefined;
+    const HighlightConstructor = typeof Highlight !== "undefined" ? Highlight : undefined;
+    if (!scroll || !cssHighlights || !HighlightConstructor) return;
+    const name = "sideask-source-selected";
+    let highlight: Highlight | undefined;
+    let ranges: { range: Range; marker?: SideAskMarker }[] = [];
+    const clear = () => {
+      for (const { range } of ranges) highlight?.delete(range);
+      if (highlight?.size === 0 && cssHighlights.get(name) === highlight) cssHighlights.delete(name);
+      ranges = [];
     };
-  }, [scrollRef, sessionId, target]);
+    const refresh = () => {
+      clear();
+      const rows = Array.from(scroll.querySelectorAll<HTMLElement>("[data-message-id]"));
+      const add = (messageId: string, question?: string, selectedText?: string, marker?: SideAskMarker, occurrence = marker?.selectedTextOccurrence) => {
+        const node = rows.find((row) => row.dataset.messageId === messageId);
+        const bubble = node?.closest<HTMLElement>(".message-bubble") ?? node;
+        if (!bubble) return;
+        const text = resolveSideAskSelection(bubble.textContent || "", question, selectedText);
+        const range = text ? findTextRange(bubble, text, occurrence) : null;
+        if (range) ranges.push({ range, marker });
+      };
+      for (const marker of markers) {
+        add(marker.parentMessageId, marker.displayQuestion || marker.question, marker.selectedText, marker);
+      }
+      if (target && target.sessionId === sessionId && !markers.some((marker) => marker.childId === target.childId)) {
+        add(target.messageId, target.displayQuestion || target.question, target.selectedText, undefined, target.selectedTextOccurrence);
+      }
+      if (!ranges.length) return;
+      // Retained transcript panes share the named Highlight; dispose only this
+      // pane's ranges so hiding/unmounting another pane cannot erase them.
+      highlight = cssHighlights.get(name) ?? new HighlightConstructor();
+      for (const { range } of ranges) highlight.add(range);
+      cssHighlights.set(name, highlight);
+    };
+    refresh();
+    const observer = new MutationObserver(refresh);
+    observer.observe(scroll, { childList: true, characterData: true, subtree: true });
+
+    const interactive = (event: MouseEvent) => event.target instanceof Element &&
+      Boolean(event.target.closest("a, button, input, textarea, select, [contenteditable], [role='button']"));
+    const hit = (x: number, y: number) => ranges.find(({ range, marker }) => marker &&
+      Array.from(range.getClientRects()).some((rect) =>
+        x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom,
+      ));
+    let press: { x: number; y: number; childId: string; dragged: boolean } | undefined;
+    const onDown = (event: PointerEvent) => {
+      press = undefined;
+      if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || interactive(event)) return;
+      const marker = hit(event.clientX, event.clientY)?.marker;
+      if (marker) press = { x: event.clientX, y: event.clientY, childId: marker.childId, dragged: false };
+    };
+    const onMove = (event: PointerEvent) => {
+      if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 4) press.dragged = true;
+    };
+    const onCancel = () => { press = undefined; };
+    const onClick = (event: MouseEvent) => {
+      const start = press;
+      press = undefined;
+      if (!start || start.dragged || event.defaultPrevented || event.button !== 0 ||
+          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || interactive(event) ||
+          Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4 ||
+          !window.getSelection()?.isCollapsed) return;
+      const marker = hit(event.clientX, event.clientY)?.marker;
+      if (!marker || marker.childId !== start.childId) return;
+      setSelectedId(marker.childId);
+      setHovered(null);
+      openSideAskPanel(marker.parentMessageId, {
+        childId: marker.childId,
+        question: marker.question,
+        displayQuestion: marker.displayQuestion,
+        selectedText: marker.selectedText,
+        selectedTextOccurrence: marker.selectedTextOccurrence,
+        anchorLeft: event.clientX,
+        anchorTop: event.clientY,
+      });
+    };
+    scroll.addEventListener("pointerdown", onDown);
+    scroll.addEventListener("pointermove", onMove);
+    scroll.addEventListener("pointercancel", onCancel);
+    scroll.addEventListener("click", onClick);
+    return () => {
+      observer.disconnect();
+      scroll.removeEventListener("pointerdown", onDown);
+      scroll.removeEventListener("pointermove", onMove);
+      scroll.removeEventListener("pointercancel", onCancel);
+      scroll.removeEventListener("click", onClick);
+      clear();
+    };
+  }, [markers, openSideAskPanel, scrollRef, sessionId, target]);
 
   if (!markers.length) return null;
   return (
@@ -295,6 +322,7 @@ export const SideAskMinimap = memo(function SideAskMinimap({
               question: marker.question,
               displayQuestion: marker.displayQuestion,
               selectedText: marker.selectedText,
+              selectedTextOccurrence: marker.selectedTextOccurrence,
               anchorLeft: rect.left,
               anchorTop: rect.top,
             });

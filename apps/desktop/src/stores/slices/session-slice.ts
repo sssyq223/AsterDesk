@@ -227,6 +227,8 @@ export function createSessionSlice({
       question: question.trim(),
       title: sourceTitle,
       ...(sourceSelection ? { selectedText: sourceSelection } : {}),
+      ...(sourceSelection && matchesTarget && target.selectedText === sourceSelection && target.selectedTextOccurrence != null
+        ? { selectedTextOccurrence: target.selectedTextOccurrence } : {}),
       ...(sourceDisplay ? { displayQuestion: sourceDisplay } : {}),
     };
     const promise = (async () => {

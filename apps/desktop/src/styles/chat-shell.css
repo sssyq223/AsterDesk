@@ -810,13 +810,6 @@
   margin-top: 10px;
 }
 
-.message-row.sideask-source-selected {
-  /* The exact selected range/inline host carries the highlight. Keep the row
-     marker class layout-neutral so a selected word never paints the whole
-     assistant reply. */
-  position: relative;
-}
-
 ::highlight(sideask-source-selected) {
   color: inherit;
   background: color-mix(in srgb, #8b5cf6 18%, transparent);
@@ -824,15 +817,6 @@
   text-decoration-color: color-mix(in srgb, #8b5cf6 82%, transparent);
   text-decoration-thickness: 2px;
   text-underline-offset: 2px;
-}
-
-/* Chromium's Custom Highlight API paints the exact Range. This inline
- * fallback covers older embedded Chromium builds and also gives code spans a
- * visible selected state when the range crosses Markdown nodes. */
-.sideask-text-selected {
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, #8b5cf6 20%, transparent);
-  box-shadow: inset 0 -1px 0 color-mix(in srgb, #8b5cf6 72%, transparent);
 }
 
 /* SideAsk is tab content; WorkPanel owns its width and visibility. */
@@ -931,9 +915,7 @@
   font-size: var(--text-sm);
 }
 .sideask-panel-search:focus-within {
-  border-color: var(--ds-accent);
-  outline: 2px solid var(--ds-accent);
-  outline-offset: 1px;
+  border-color: var(--ds-border-strong);
 }
 .sideask-panel-entry {
   display: flex;

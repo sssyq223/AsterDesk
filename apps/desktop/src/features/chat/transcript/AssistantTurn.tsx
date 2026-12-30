@@ -113,7 +113,9 @@ function FoldedProcessStep({ visible, message, children }: {
   </div>;
 }
 
-function selectedTextWithin(root: HTMLElement | null): string | undefined {
+type AssistantSelection = { selectedText: string; selectedTextOccurrence?: number };
+
+function selectedTextWithin(root: HTMLElement | null): AssistantSelection | undefined {
   if (!root || typeof window === "undefined") return undefined;
   const selection = window.getSelection();
   if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return undefined;
@@ -123,13 +125,29 @@ function selectedTextWithin(root: HTMLElement | null): string | undefined {
   if (!root.contains(selection.anchorNode) || !root.contains(selection.focusNode)) {
     return undefined;
   }
-  const text = selection.toString().trim();
-  return text ? text.slice(0, 1000) : undefined;
+  const raw = selection.toString();
+  const selectedText = raw.trim().slice(0, 1000);
+  if (!selectedText) return undefined;
+  const range = selection.getRangeAt(0);
+  const bubble = root.querySelector<HTMLElement>(".message-bubble") ?? root;
+  if (!bubble.contains(range.commonAncestorContainer)) return { selectedText };
+  // Range and textContent both concatenate text nodes, including inline Markdown.
+  const prefix = document.createRange();
+  prefix.selectNodeContents(bubble);
+  prefix.setEnd(range.startContainer, range.startOffset);
+  const start = prefix.toString().length + raw.length - raw.trimStart().length;
+  const content = bubble.textContent ?? "";
+  if (!content.startsWith(selectedText, start)) return { selectedText };
+  let selectedTextOccurrence = 0;
+  for (let pos = content.indexOf(selectedText); pos >= 0 && pos < start; pos = content.indexOf(selectedText, pos + 1)) {
+    selectedTextOccurrence += 1;
+  }
+  return { selectedText, selectedTextOccurrence };
 }
 
-let lastAssistantSelection: { root: HTMLElement; text: string } | null = null;
+let lastAssistantSelection: { root: HTMLElement; text: AssistantSelection } | null = null;
 
-function rememberAssistantSelection(root: HTMLElement | null): string | undefined {
+function rememberAssistantSelection(root: HTMLElement | null): AssistantSelection | undefined {
   const selected = selectedTextWithin(root);
   if (selected && root) lastAssistantSelection = { root, text: selected };
   return selected ?? (root && lastAssistantSelection?.root === root
@@ -375,7 +393,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   const forkAssistantMessage = useAppStore((s) => s.forkAssistantMessage);
   const forkPending = useAppStore((s) => Boolean(decisionSessionId && s.pendingForkSessionIds[decisionSessionId]));
   const openSideAskPanel = useAppStore((s) => s.openSideAskPanel);
-  const sideAskSelectionRef = useRef<string | undefined>(undefined);
+  const sideAskSelectionRef = useRef<AssistantSelection | undefined>(undefined);
   const assistantRowRef = useRef<HTMLDivElement | null>(null);
   const hadLiveTurnProcessRef = useRef(false);
   if (isActive) hadLiveTurnProcessRef.current = true;
@@ -447,11 +465,11 @@ export const AssistantTurn = memo(function AssistantTurn({
               );
             }}
             onClick={(event) => {
-              openSideAskPanel(actionMessage!.id, {
-                selectedText:
-                  sideAskSelectionRef.current ??
+              openSideAskPanel(
+                actionMessage!.id,
+                sideAskSelectionRef.current ??
                   rememberAssistantSelection(event.currentTarget.closest<HTMLElement>(".message-row")),
-              });
+              );
             }}
           >
             <IconChat size={13} />
@@ -503,12 +521,10 @@ export const AssistantTurn = memo(function AssistantTurn({
         },
         onSideAsk: () => {
           if (actionMessage) {
-            openSideAskPanel(actionMessage.id, {
-              selectedText:
-                contextSelectedText ??
-                sideAskSelectionRef.current ??
-                rememberAssistantSelection(event.currentTarget),
-            });
+            openSideAskPanel(
+              actionMessage.id,
+              contextSelectedText ?? sideAskSelectionRef.current ?? rememberAssistantSelection(event.currentTarget),
+            );
           }
         },
       }),

@@ -53,7 +53,7 @@ window.piDesktop = { on: () => () => {}, invoke: async (channel, ...args) => {
  let data = {};
  if (channel === IPC.invoke.sessionFork) {
    if (rejectFork || args[0].throughMessageId === 'current') return { ok: false, error: { code: 'INVALID_ARGUMENT', message: 'Only completed earlier turns can be used' } };
-   child = { ...source, id: 'child', title: 'Side question', messages: source.messages.slice(0, 2), sideAskParent: args[0].sideAskParent };
+   child = { ...source, id: 'child', title: 'Side question', messages: [], sideAskParent: args[0].sideAskParent };
    if (holdFork) await new Promise(resolve => { resolveFork = resolve; });
    data = { session: child };
  } else if (channel === IPC.invoke.sessionGet) {
@@ -231,6 +231,11 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
       }
     }
     await assertResponsiveComposer(false);
+    // No-prompt materialization uses the Host UI projection, not inherited rows.
+    await page.evaluate(() => window.fixture.store.getState().configureSideAsk("parent", { providerId: "p", modelId: "m2" }));
+    await page.waitForFunction(() => window.fixture.store.getState().sideAskPanelTarget?.childId === "child");
+    assert.equal(await page.evaluate(() => document.querySelectorAll(".sideask-conversation [data-message-id]").length), 0);
+    assert.equal(await page.evaluate(() => document.querySelector(".sideask-conversation").textContent.includes("old task")), false);
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await page.waitForFunction(
       () =>
@@ -246,7 +251,12 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
       ),
       1,
     );
+    // Deliver the accepted message through the same external event boundary as Host.
+    await page.evaluate(() => window.fixture.event({ type: "message_end", message: { id: "child-u", role: "user", content: "raw question" } }));
+    await page.waitForFunction(() => document.querySelector(".sideask-conversation").textContent.includes("raw question"));
     await assertResponsiveComposer(true);
+    assert.equal(await page.evaluate(() => document.querySelector(".sideask-conversation").textContent.includes("old task")), false);
+    assert.equal(await page.evaluate(() => document.querySelector(".sideask-conversation").textContent.includes("raw question")), true);
     await page.getByRole("button", { name: "Stop generating" }).click();
     await page.waitForFunction(() =>
       window.fixture.calls.some((c) => c.channel === window.fixture.IPC.invoke.agentAbort),

@@ -4,6 +4,8 @@ export type SideAskPanelTarget = {
   question?: string;
   displayQuestion?: string;
   selectedText?: string;
+  /** Zero-based match in the rendered message. Older records use the first match. */
+  selectedTextOccurrence?: number;
   childId?: string;
   anchorLeft?: number;
   anchorTop?: number;

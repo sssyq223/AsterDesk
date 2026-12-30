@@ -37,6 +37,13 @@ fn valid_metadata(value: &Value, project: bool) -> bool {
                     "question" => 4000,
                     "displayQuestion" | "selectedText" => 1000,
                     "title" => 240,
+                    "selectedTextOccurrence" => {
+                        return value.as_u64().is_some_and(|n| n <= 9_007_199_254_740_991)
+                            && parent
+                                .get("selectedText")
+                                .and_then(Value::as_str)
+                                .is_some_and(|text| !text.trim().is_empty());
+                    }
                     _ => return false,
                 };
                 value.as_str().is_some_and(|s| s.chars().count() <= limit)
@@ -44,6 +51,33 @@ fn valid_metadata(value: &Value, project: bool) -> bool {
         }),
         _ => false,
     })
+}
+
+#[test]
+fn side_ask_metadata_accepts_only_safe_source_occurrences() {
+    let mut meta = serde_json::json!({"sideAskParent": {
+        "sessionId": "parent", "messageId": "answer", "selectedText": "fragment"
+    }});
+    assert!(valid_metadata(&meta, false));
+    for index in [0, 1, 9_007_199_254_740_991_u64] {
+        meta["sideAskParent"]["selectedTextOccurrence"] = index.into();
+        assert!(valid_metadata(&meta, false));
+    }
+    for invalid in serde_json::json!([-1, 1.5, "1", null, 9_007_199_254_740_992_u64])
+        .as_array()
+        .unwrap()
+    {
+        meta["sideAskParent"]["selectedTextOccurrence"] = invalid.clone();
+        assert!(!valid_metadata(&meta, false));
+    }
+    meta["sideAskParent"]["selectedTextOccurrence"] = 1.into();
+    meta["sideAskParent"]["selectedText"] = " ".into();
+    assert!(!valid_metadata(&meta, false));
+    meta["sideAskParent"]
+        .as_object_mut()
+        .unwrap()
+        .remove("selectedText");
+    assert!(!valid_metadata(&meta, false));
 }
 
 fn validate(value: &Value) -> Result<(), JsonRpcError> {
