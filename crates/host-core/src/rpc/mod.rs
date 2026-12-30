@@ -1207,6 +1207,35 @@ fn plan_rpc_err(error: impl ToString) -> JsonRpcError {
     rpc_err(1015, message, &error_code)
 }
 
+fn workspace_for_project(
+    state: &AppState,
+    path: &str,
+) -> Result<workspace::WorkspaceState, JsonRpcError> {
+    let mut candidate = workspace::WorkspaceState::default();
+    if workspace::is_remote_project(path) {
+        let group = state
+            .db
+            .project_group_for_path(path)
+            .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+            .ok_or_else(|| rpc_err(1002, "unknown remote project", "INVALID_PARAMS"))?;
+        candidate.set_remote(group.primary_path, group.name);
+    } else {
+        candidate.set(path);
+    }
+    Ok(candidate)
+}
+
+fn require_local_project(path: &str) -> Result<(), JsonRpcError> {
+    if workspace::is_remote_project(path) {
+        return Err(rpc_err(
+            1003,
+            "Remote projects cannot be used as local workspaces",
+            "PERMISSION_DENIED",
+        ));
+    }
+    Ok(())
+}
+
 fn resolve_tool_workspace(
     state: &AppState,
     session_id: &str,
@@ -1214,6 +1243,7 @@ fn resolve_tool_workspace(
     match sessions::get_session_summary(&state.db, session_id) {
         Ok(Some(summary)) => {
             if let Some(project_path) = summary.project_path {
+                require_local_project(&project_path)?;
                 return Ok(Some(project_path));
             }
             let scratch = scratch::session_dir(&state.data_dir, session_id)
@@ -1319,6 +1349,7 @@ fn resolve_plan_workspace(state: &AppState, session_id: &str) -> Result<PathBuf,
     match sessions::get_session_summary(&state.db, session_id) {
         Ok(Some(summary)) => {
             if let Some(project_path) = summary.project_path {
+                require_local_project(&project_path)?;
                 return Ok(PathBuf::from(project_path));
             }
             let scratch = scratch::session_dir(&state.data_dir, session_id)
@@ -1787,7 +1818,16 @@ async fn dispatch_request_inner(
                 if let Some(pid) = pid {
                     if let Ok(Some(path)) = st.db.project_path(pid) {
                         if !path.is_empty() {
-                            st.workspace.set(PathBuf::from(path));
+                            match workspace_for_project(&st, &path) {
+                                Ok(workspace) => st.workspace = workspace,
+                                Err(error) => {
+                                    st.workspace.clear();
+                                    eprintln!(
+                                        "Could not restore project workspace: {}",
+                                        error.message
+                                    );
+                                }
+                            }
                         }
                     }
                 }
@@ -1854,6 +1894,17 @@ async fn dispatch_request_inner(
                 .list_project_groups()
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "groups": groups }))
+        }
+        "project.group.createRemote" => {
+            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+            let host_key = params.get("hostKey").and_then(Value::as_str).unwrap_or("");
+            let path = params.get("path").and_then(Value::as_str).unwrap_or("");
+            let st = state.lock().await;
+            let group = st
+                .db
+                .create_remote_project_group(name, host_key, path)
+                .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
+            Ok(json!({ "group": group }))
         }
         "project.group.create" => {
             let name = params
@@ -2047,8 +2098,10 @@ async fn dispatch_request_inner(
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| rpc_err(1002, "path required", "INVALID_PARAMS"))?;
             let mut st = state.lock().await;
-            st.hashline.drop_all();
-            let ws = st.workspace.set(PathBuf::from(path));
+            let candidate = workspace_for_project(&st, path)?;
+            let ws = candidate
+                .get()
+                .ok_or_else(|| rpc_err(1000, "workspace missing", "INTERNAL"))?;
             let pid = st
                 .db
                 .ensure_project(&ws.path, true)
@@ -2056,6 +2109,8 @@ async fn dispatch_request_inner(
             st.db
                 .kv_set("app", "currentProjectId", &json!(pid))
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            st.hashline.drop_all();
+            st.workspace = candidate;
             Ok(json!({ "workspace": ws }))
         }
         "workspace.clear" => {
@@ -7155,6 +7210,86 @@ mod tests {
             error.data.as_ref().and_then(|data| data.get("errorCode")),
             Some(&json!("MODEL_ALIAS_TOO_LONG"))
         );
+    }
+
+    #[tokio::test]
+    async fn remote_project_create_select_and_restore_preserves_local_sessions() {
+        type State = Arc<Mutex<AppState>>;
+        async fn rpc(
+            state: &State,
+            method: &str,
+            params: Value,
+        ) -> Result<Value, super::JsonRpcError> {
+            handle_request(state.clone(), method, params, mpsc::unbounded_channel().0).await
+        }
+        async fn open(dir: &std::path::Path) -> State {
+            let state = Arc::new(Mutex::new(AppState::open(dir).unwrap()));
+            rpc(
+                &state,
+                "app.handshake",
+                json!({"protocolVersion": super::PROTOCOL_VERSION}),
+            )
+            .await
+            .unwrap();
+            state
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let local = dir.path().join("local");
+        fs::create_dir(&local).unwrap();
+        let state = open(dir.path()).await;
+        let old = rpc(&state, "session.create", json!({"projectPath": local}))
+            .await
+            .unwrap();
+        let created = rpc(
+            &state,
+            "project.group.createRemote",
+            json!({
+                "name":"Remote", "hostKey":"host-a", "path":"/Work/Repo"
+            }),
+        )
+        .await
+        .unwrap();
+        let group = &created["group"];
+        let identity = group["primaryPath"].as_str().unwrap();
+        assert_eq!(
+            group["remote"],
+            json!({"hostKey":"host-a", "path":"/Work/Repo"})
+        );
+        assert!(rpc(&state, "workspace.get", json!({})).await.unwrap()["workspace"].is_null());
+        let selected = rpc(&state, "workspace.set", json!({"path":identity}))
+            .await
+            .unwrap();
+        assert_eq!(
+            selected,
+            json!({"workspace":{"path":identity,"name":"Remote"}})
+        );
+        let unknown = format!("remote-project:{}", uuid::Uuid::new_v4());
+        for method in ["workspace.set", "projects.create"] {
+            assert!(rpc(&state, method, json!({"path":unknown})).await.is_err());
+        }
+        let remote = rpc(&state, "session.create", json!({"projectPath":identity}))
+            .await
+            .unwrap();
+        drop(state);
+
+        let state = open(dir.path()).await;
+        assert_eq!(
+            rpc(&state, "workspace.get", json!({})).await.unwrap(),
+            selected
+        );
+        let groups = rpc(&state, "project.groups.list", json!({})).await.unwrap();
+        let groups = groups["groups"].as_array().unwrap();
+        assert_eq!(groups.len(), 2);
+        assert!(groups.contains(group));
+        let state = state.lock().await;
+        let old_id = old["session"]["id"].as_str().unwrap();
+        assert_eq!(
+            resolve_tool_workspace(&state, old_id).unwrap().unwrap(),
+            old["session"]["projectPath"]
+        );
+        let id = remote["session"]["id"].as_str().unwrap();
+        assert_eq!(resolve_tool_workspace(&state, id).unwrap_err().code, 1003);
+        assert_eq!(resolve_plan_workspace(&state, id).unwrap_err().code, 1003);
     }
 
     #[tokio::test]

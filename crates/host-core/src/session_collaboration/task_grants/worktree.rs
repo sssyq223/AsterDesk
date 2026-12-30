@@ -24,6 +24,9 @@ fn pointer(path: &Path) -> Option<String> {
 }
 
 fn common_directory(root: &Path) -> Option<PathBuf> {
+    if crate::workspace::is_remote_project(&root.to_string_lossy()) {
+        return None;
+    }
     let root = fs::canonicalize(root).ok()?;
     if !root.is_dir() {
         return None;

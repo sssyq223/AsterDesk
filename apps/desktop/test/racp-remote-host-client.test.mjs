@@ -41,6 +41,9 @@ test("adapter connects, request delegates to RacpClient, close is clean", async 
   assert.equal(adapter.state(), "disconnected");
   await adapter.connect();
   assert.equal(adapter.state(), "connected");
+  await assert.rejects(adapter.client.request("workspace/pluginFiles", {
+    path: "/workspace", operation: "list", scope: ["**"], ref: "",
+  }), { code: "UNSUPPORTED" });
   const result = await adapter.client.request("session/list");
   assert.ok(Array.isArray(result.sessions));
   assert.ok(result.sessions.some((session) => session.id === "s1"));

@@ -13,6 +13,7 @@ import {
 import type { Stats } from "node:fs";
 import { open as openFile } from "node:fs/promises";
 import { createPluginFileOpenActions } from "./plugin-fs-open";
+import { assertLocalPluginRoot, createPluginFileReads, pluginFsReadOptions, type PluginRemoteFilesRead } from "./plugin-remote-files";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { currentAgentAccent, currentAgentCursor } from "./agent-accent";
@@ -102,7 +103,6 @@ import {
   BUILTIN_SPEECH_PROTOCOL_IDS,
 } from "@asterdesk/shared";
 import {
-  previewFile,
   resolveRealPathForCreateWithinRoot,
   resolveRealPathWithinRoot,
   resolveWithinRoot,
@@ -309,7 +309,8 @@ export type PluginHostServices = DesktopSessionScopeServices & {
    * The workspace plus the project group behind it, when the caller can supply
    * it. Additive: `workspace.get` falls back to `getWorkspacePath` alone.
    */
-  getWorkspaceInfo?: () => PluginWorkspaceInfo | null;
+  getWorkspaceInfo?: (effectiveRoot?: string | null) => PluginWorkspaceInfo | null;
+  readRemoteWorkspaceFiles?: PluginRemoteFilesRead;
   listProjects?: (pluginId: string) => Promise<PluginProjectInfo[]>;
   /**
    * The project the tool session behind this call belongs to, when the host
@@ -749,7 +750,6 @@ export const MAX_COMPLETE_MESSAGE_CHARS = 200_000;
 /** Kept from the pre-scope implementation: a listing is not a search index. */
 const MAX_GLOB_MATCHES = 500;
 /** Entries returned for one directory. A tree is walked lazily, not dumped. */
-const MAX_LIST_ENTRIES = 1000;
 /** Maximum bytes one plugin range call may cross the broker with. */
 const MAX_FS_READ_RANGE_BYTES = 8 * 1024 * 1024;
 /** Directories `pi.fs.glob` never walks into; they are noise and are denied anyway. */
@@ -2338,7 +2338,8 @@ export class PluginRuntime {
           context?.droppedPath,
         );
       case "fs.readPreview":
-        return api.fs.readPreview(String(payload?.path ?? ""));
+        return api.fs.readPreview(String(payload?.path ?? ""), pluginFsReadOptions(payload?.options !== undefined
+          ? payload.options : payload?.workspacePath !== undefined ? { workspacePath: payload.workspacePath } : undefined));
       case "fs.openDefault":
         await api.fs.openDefault(String(payload?.path ?? ""));
         return { ok: true };
@@ -2354,7 +2355,8 @@ export class PluginRuntime {
       case "fs.glob":
         return api.fs.glob(String(payload?.pattern ?? "*"));
       case "fs.list":
-        return api.fs.list(String(payload?.path ?? ""));
+        return api.fs.list(String(payload?.path ?? ""), pluginFsReadOptions(payload?.options !== undefined
+          ? payload.options : payload?.workspacePath !== undefined ? { workspacePath: payload.workspacePath } : undefined));
       // Deleting is not reachable from a panel; choosing a directory is, and
       // has to be, because a "pick a folder" button is panel UI by nature.
       case "fs.requestDirectory":
@@ -4681,6 +4683,36 @@ export class PluginRuntime {
     return scoped ?? this.services.getWorkspacePath();
   }
 
+  /** Capture one read's invocation, selection, root and policy before any await. */
+  private prepareFsRead(loaded: LoadedPlugin) {
+    const pluginId = loaded.manifest.id;
+    const invocation = this.inFlightTool(pluginId);
+    const visible = invocation ? undefined : this.services.visibleSession?.snapshot();
+    const rule: PluginFsRule = structuredClone(loaded.fsPolicy.read ?? { root: "workspace", scope: [] });
+    const root = this.fsRoot(loaded, rule);
+    const policy = JSON.stringify(loaded.fsPolicy);
+    const version = scopeVersion(loaded);
+    const isActive = () => this.loaded.get(pluginId) === loaded && !loaded.disposing;
+    const assertCurrent = () => {
+      if (!isActive()) throw apiError("PLUGIN_UNLOADED", "Plugin is no longer active");
+      this.assertPermission(loaded, "fs.read");
+      if (this.inFlightTool(pluginId) !== invocation || invocation?.signal.aborted) {
+        throw apiError("PLUGIN_TOOL_ABORTED", "File read invocation is no longer active");
+      }
+      if (this.fsRoot(loaded, rule) !== root || (!invocation && this.services.visibleSession?.snapshot() !== visible)) {
+        throw apiError("WORKSPACE_CHANGED", "The file view's workspace has changed");
+      }
+      if (JSON.stringify(loaded.fsPolicy) !== policy || scopeVersion(loaded) !== version ||
+        this.services.pluginActiveInProject?.(pluginId, root) === false) {
+        throw apiError("PERMISSION_DENIED", "Filesystem authorization changed during the read");
+      }
+    };
+    assertCurrent();
+    return { workspacePath: root, currentWorkspacePath: () => this.fsRoot(loaded, rule), isActive,
+      assertCurrent, scope: rule.scope, rule, read: this.services.readRemoteWorkspaceFiles,
+      audit: (entry: Record<string, unknown>) => this.services.audit?.({ ...entry, pluginId }) };
+  }
+
   /**
    * Resolve one file request and decide whether it may proceed.
    *
@@ -4736,6 +4768,7 @@ export class PluginRuntime {
     }
     const rule: PluginFsRule = loaded.fsPolicy[mode] ?? { root: "workspace", scope: [] };
     const root = this.fsRoot(loaded, rule);
+    assertLocalPluginRoot(root);
     if (!root) {
       throw apiError(
         "NOT_FOUND",
@@ -4815,6 +4848,7 @@ export class PluginRuntime {
   ): Promise<{ full: string; rel: string; root: string } | null> {
     if (!isAbsolute(String(requestPath ?? ""))) return null;
     const rule: PluginFsRule = loaded.fsPolicy.read ?? { root: "workspace", scope: [] };
+    assertLocalPluginRoot(this.fsRoot(loaded, rule));
     if (rule.root !== "workspace") return null;
     const roots = (this.services.getWorkspaceInfo?.()?.roots ?? [])
       .map((entry) => entry?.path)
@@ -5478,10 +5512,12 @@ export class PluginRuntime {
           // The enriched payload carries the project group behind the visible
           // workspace (ADR 0263); the path-only fallback keeps `get` working for
           // any caller whose services never bound the richer provider.
-          const info = this.services.getWorkspaceInfo?.();
-          if (info !== undefined) return info;
-          const path = this.services.getWorkspacePath();
+          const path = this.fsRoot(loaded, { root: "workspace", scope: [] });
           if (!path) return null;
+          const info = this.services.getWorkspaceInfo?.(path);
+          if (info?.path === path) {
+            return { ...info, ...(info.remote ? { remote: { path: info.remote.path, readOnly: true as const } } : {}) };
+          }
           return { path, name: path.split(/[\\/]/).filter(Boolean).at(-1) || path };
         },
       },
@@ -5718,34 +5754,11 @@ export class PluginRuntime {
             await handle.close().catch(() => {});
           }
         },
-        readPreview: async (pathFromRoot: string) => {
-          const { full, rel } = await this.resolveFsRequest(
-            loaded,
-            "read",
-            pathFromRoot,
-          );
-          if (!statSync(full).isFile()) {
-            this.services.audit?.({
-              pluginId,
-              api: "fs.readPreview",
-              ok: false,
-              errorCode: "INVALID_ARGUMENT",
-              ts: Date.now(),
-              path: rel,
-            });
-            throw apiError("INVALID_ARGUMENT", "only files can be previewed");
-          }
-          const preview = await previewFile(full, rel);
-          this.services.audit?.({
-            pluginId,
-            api: "fs.readPreview",
-            ok: true,
-            ts: Date.now(),
-            path: rel,
-            data: { kind: preview.kind, size: preview.size },
-          });
-          return preview;
-        },
+        ...createPluginFileReads({
+          prepare: () => this.prepareFsRead(loaded),
+          resolve: (path) => this.resolveFsRequest(loaded, "read", path),
+          isProtected: (path) => this.isProtectedPath(path),
+        }),
         ...createPluginFileOpenActions({
           pluginId,
           resolve: async (path) => (await this.resolveRegisteredFolderRequest(loaded, path)) ??
@@ -5760,6 +5773,7 @@ export class PluginRuntime {
             const policy = JSON.stringify(loaded.fsPolicy);
             const readRule = loaded.fsPolicy.read ?? { root: "workspace" as const, scope: [] };
             const root = this.fsRoot(loaded, readRule);
+            assertLocalPluginRoot(root);
             const openInBrowser = this.services.openInBrowser;
             if (!sessionId || !openInBrowser) throw apiError("UNAVAILABLE", "Browser preview requires an active local session");
             const assertCurrent = () => {
@@ -5784,81 +5798,6 @@ export class PluginRuntime {
           },
           audit: this.services.audit,
         }),
-        /**
-         * One directory's entries, so a plugin can walk a tree lazily instead
-         * of pulling a whole-repo glob it then has to reassemble.
-         *
-         * The guards match `fs.glob` exactly — declared read scope, protected
-         * paths, denied names, skipped heavy directories — because a listing is
-         * a read: what a plugin may not open, it may not learn the name of.
-         */
-        list: async (pathFromRoot: string) => {
-          this.assertPermission(loaded, "fs.read");
-          const rule = loaded.fsPolicy.read ?? { root: "workspace", scope: [] };
-          const root = this.fsRoot(loaded, rule);
-          if (!root) throw apiError("NOT_FOUND", "No workspace is open");
-          const rel = normalizeFsPath(String(pathFromRoot ?? ""));
-          if (rel.split("/").includes("..")) {
-            throw apiError("INVALID_ARGUMENT", "path must stay inside the root");
-          }
-          const base = realpathOrSelf(root);
-          const dir = rel ? join(base, rel) : base;
-          if (this.isProtectedPath(dir)) {
-            throw apiError("PERMISSION_DENIED", "path is protected");
-          }
-          let names: string[] = [];
-          try {
-            names = readdirSync(dir);
-          } catch {
-            throw apiError("NOT_FOUND", `cannot list ${rel || "."}`);
-          }
-          const entries: Array<{
-            name: string;
-            path: string;
-            isDirectory: boolean;
-            size?: number;
-            mtimeMs?: number;
-          }> = [];
-          for (const name of names.sort()) {
-            if (entries.length >= MAX_LIST_ENTRIES) break;
-            const childRel = rel ? `${rel}/${name}` : name;
-            const full = join(dir, name);
-            if (isDeniedFsPath(childRel)) continue;
-            if (this.isProtectedPath(full)) continue;
-            let st: ReturnType<typeof statSync>;
-            try {
-              st = statSync(full);
-            } catch {
-              continue;
-            }
-            if (st.isDirectory()) {
-              if (GLOB_SKIP_DIRS.has(name)) continue;
-              // A directory is offered whenever anything under it could be in
-              // scope, so a narrow scope still yields a navigable tree.
-              entries.push({ name, path: childRel, isDirectory: true });
-              continue;
-            }
-            if (rule.root !== "userSelected" && !isFsPathInScope(childRel, rule.scope)) {
-              continue;
-            }
-            entries.push({
-              name,
-              path: childRel,
-              isDirectory: false,
-              size: st.size,
-              mtimeMs: st.mtimeMs,
-            });
-          }
-          this.services.audit?.({
-            pluginId,
-            api: "fs.list",
-            ok: true,
-            ts: Date.now(),
-            path: rel,
-            data: { entries: entries.length },
-          });
-          return entries;
-        },
         writeText: async (pathFromRoot: string, content: string) => {
           const { full, rel } = await this.resolveFsRequest(
             loaded,
@@ -5883,6 +5822,7 @@ export class PluginRuntime {
           this.assertPermission(loaded, "fs.read");
           const rule = loaded.fsPolicy.read ?? { root: "workspace", scope: [] };
           const root = this.fsRoot(loaded, rule);
+          assertLocalPluginRoot(root);
           if (!root) throw apiError("NOT_FOUND", "No workspace is open");
           const matches: string[] = [];
           const visit = (dir: string, rel = "") => {
@@ -5974,6 +5914,7 @@ export class PluginRuntime {
         },
         requestDirectory: async () => {
           this.assertPermission(loaded, "fs.read");
+          assertLocalPluginRoot(this.fsRoot(loaded, loaded.fsPolicy.read ?? { root: "workspace", scope: [] }));
           const picker = this.services.pickDirectory;
           if (!picker) throw apiError("UNSUPPORTED", "no directory picker is available");
           const picked = await picker({ pluginId, pluginName: loaded.manifest.name });

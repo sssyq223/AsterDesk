@@ -47,6 +47,7 @@ const { registerWorkspaceIpc } = load('../electron/main/ipc/workspace-ipc.ts', {
   electron: { shell: { showItemInFolder: path => revealed.push(path) } }, 'node:path': require('node:path'), 'node:os': require('node:os'), 'node:fs': require('node:fs'),
   '@asterdesk/shared': shared, '@asterdesk/agent-runtime': {}, '@asterdesk/host-runtime': files,
   '../git-clone': {}, '../git-project': {}, '../composer-paste': {}, '../composer-picker': {},
+  '../bootstrap/remote-hosts': { getActiveRemoteHostsBoot: () => null },
   '../safe-open-external': {}, '../chat-ref-resolve': chatRefs, '../session-file-preview': preview,
   '../session-link-recovery': linkRecovery, '../fs-index': {},
   '../workspace-roots': workspaceRoots, '../browser-host': {},

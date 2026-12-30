@@ -325,6 +325,11 @@ export type AppState = {
     folders: string[];
     primaryPath: string;
   }) => Promise<void>;
+  createProjectFromRemote: (input: {
+    name: string;
+    hostKey: string;
+    path: string;
+  }) => Promise<void>;
   /** Clone a public git remote into a chosen folder, then create its project. */
   createProjectFromGit: (input: {
     name: string;

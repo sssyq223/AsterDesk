@@ -155,7 +155,7 @@ export async function startRelayRemoteService(options: {
 
   const server = new RacpServer({
     agentHost: options.bridge.agentHost,
-    operations: bridgeOperations(options.bridge, async (pairId) => revokeDevice(pairId)),
+    operations: bridgeOperations(options.bridge, async (pairId) => revokeDevice(pairId), options.dataDir),
     authenticator: new DeviceTokenAuthenticator(new MemoryCredentialStore()),
     hostId: "asterdesk-relay-host",
     serverName: "asterdesk-desktop-relay",

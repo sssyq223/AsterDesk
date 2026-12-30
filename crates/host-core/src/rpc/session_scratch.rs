@@ -21,7 +21,7 @@ pub(super) fn ensure(state: &AppState, params: &Value) -> Result<Value, JsonRpcE
         return Ok(json!({"path": null}));
     };
     if session.project_path.as_deref() != project
-        || project.is_some_and(|path| path.starts_with("remote-project:"))
+        || project.is_some_and(crate::workspace::is_remote_project)
         || !scratch::ensure_directory(&path)
             .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?
     {

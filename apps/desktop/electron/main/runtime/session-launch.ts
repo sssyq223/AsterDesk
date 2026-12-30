@@ -469,6 +469,9 @@ export function createSessionLaunchRuntime({
     } = {},
   ) {
     if (!runtimeState.host) throw new Error("host unavailable");
+    if (typeof session.projectPath === "string" && /^remote-project:/i.test(session.projectPath.trim())) {
+      throw Object.assign(new Error("Remote workspaces cannot launch a local agent"), { code: "UNSUPPORTED" });
+    }
     const { assistantCoordinator, providers, provider, modelId, thinkingLevel, fastMode, binding } =
       await resolveSessionModel(sessionId, session, settings, overrides);
     const taskProgressActivation = await readTaskProgressActivation(runtimeState.host);

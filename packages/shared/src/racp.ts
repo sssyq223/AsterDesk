@@ -19,6 +19,31 @@ import type { AgentEvent } from "./types.js";
 type Static<T extends Type.TSchema> = Type.Static<T>;
 
 // ---------------------------------------------------------------------------
+/** Plugin reads carry the admitted read scope; no remote write operation exists. */
+export const WorkspacePluginFilesRequestSchema = Type.Object({
+  path: Type.String({ minLength: 1, maxLength: 4096 }),
+  ref: Type.String({ maxLength: 4096 }),
+  operation: Type.Union([Type.Literal("list"), Type.Literal("preview")]),
+  scope: Type.Array(Type.String()),
+}, { additionalProperties: false });
+export type WorkspacePluginFilesRequest = Static<typeof WorkspacePluginFilesRequestSchema>;
+
+const PluginFileEntrySchema = Type.Object({
+  name: Type.String({ minLength: 1 }),
+  path: Type.String({ minLength: 1 }),
+  isDirectory: Type.Boolean(),
+  size: Type.Optional(Type.Integer({ minimum: 0 })),
+  mtimeMs: Type.Optional(Type.Number()),
+}, { additionalProperties: false });
+const PluginPreviewMetadata = { size: Type.Integer({ minimum: 0 }), mtimeMs: Type.Number() };
+export const WorkspacePluginFilesResultSchema = Type.Union([
+  Type.Object({ kind: Type.Literal("list"), entries: Type.Array(PluginFileEntrySchema) }, { additionalProperties: false }),
+  Type.Object({ kind: Type.Literal("text"), content: Type.String(), ...PluginPreviewMetadata }, { additionalProperties: false }),
+  Type.Object({ kind: Type.Literal("image"), dataUrl: Type.String({ pattern: "^data:image/[a-zA-Z0-9.+-]+;base64," }), ...PluginPreviewMetadata }, { additionalProperties: false }),
+  Type.Object({ kind: Type.Union([Type.Literal("binary"), Type.Literal("tooLarge")]), ...PluginPreviewMetadata }, { additionalProperties: false }),
+]);
+export type WorkspacePluginFilesResult = Static<typeof WorkspacePluginFilesResultSchema>;
+
 // Versions, bindings, roles
 // ---------------------------------------------------------------------------
 
@@ -488,6 +513,7 @@ export const RacpServerCapabilitiesSchema = Type.Object({
   hostEvents: Type.Boolean(),
   history: Type.Boolean(),
   remoteHostProfile: Type.Boolean(),
+  workspacePluginFiles: Type.Optional(Type.Boolean()),
   toolRelay: Type.Boolean(),
   terminal: Type.Boolean(),
   notifications: Type.Boolean(),
@@ -647,6 +673,7 @@ export const RACP_OPERATIONS = {
   "session/delete": { role: "owner", profile: "remote-host", mutation: true },
   "session/compact": { role: "controller", profile: "remote-host", mutation: true },
   "session/retry-now": { role: "controller", profile: "remote-host", mutation: true },
+  "workspace/pluginFiles": { role: "owner", profile: "remote-host", mutation: false },
   "workspace/list": { role: "viewer", profile: "remote-host", mutation: false },
   "workspace/read": { role: "viewer", profile: "remote-host", mutation: false },
   "workspace/diff": { role: "viewer", profile: "remote-host", mutation: false },
@@ -931,6 +958,8 @@ export function racpErrorIsRegistered(code: RacpErrorCode): boolean {
 // ---------------------------------------------------------------------------
 
 export const RACP_SCHEMAS = {
+  WorkspacePluginFilesRequest: WorkspacePluginFilesRequestSchema,
+  WorkspacePluginFilesResult: WorkspacePluginFilesResultSchema,
   RequestContext: RacpRequestContextSchema,
   Session: RacpSessionSchema,
   Turn: RacpTurnSchema,

@@ -425,6 +425,7 @@ pi.workspace.get(): Promise<{
   name: string;
   projectId?: string;
   roots?: Array<{ path: string; name: string; primary: boolean }>;
+  remote?: { path: string; readOnly: true };
 } | null>
 
 pi.fs.readText(pathFromRoot: string): Promise<string>
@@ -438,7 +439,7 @@ pi.fs.readRange(
   length: number,
   grantId?: string,
 ): Promise<{ bytes: Uint8Array; totalSize: number }>
-pi.fs.readPreview(pathFromRoot: string): Promise<{
+pi.fs.readPreview(pathFromRoot: string, options?: PluginFsReadOptions): Promise<{
   kind: "text" | "image" | "binary" | "tooLarge"
   content?: string     // UTF-8 when kind is "text"
   dataUrl?: string     // data URL when kind is "image"
@@ -448,7 +449,7 @@ pi.fs.openDefault(pathFromRoot: string): Promise<void>
 pi.fs.reveal(pathFromRoot: string): Promise<void>
 pi.fs.writeText(pathFromRoot: string, content: string): Promise<void>
 pi.fs.glob(pattern: string): Promise<string[]>
-pi.fs.list(pathFromRoot: string): Promise<Array<{
+pi.fs.list(pathFromRoot: string, options?: PluginFsReadOptions): Promise<Array<{
   name: string;
   path: string;        // root-relative, usable directly with readText / list
   isDirectory: boolean;
@@ -468,6 +469,22 @@ records, so the event and the pull cannot disagree. A host that cannot resolve
 the group omits `projectId` and `roots` — the same `{ path, name }` a plugin
 already handles — and reading this metadata needs no new permission and adds no
 SDK method.
+
+`PluginFsReadOptions` is `{ workspacePath: string }`. The optional second argument
+on `list` and `readPreview` must match the call's current filesystem root exactly;
+it is an identity/staleness guard, not a root selector or permission grant.
+Malformed options fail with `INVALID_ARGUMENT`; a stale identity fails with
+`WORKSPACE_CHANGED`. Existing single-argument local calls keep their behavior.
+
+A persisted remote project keeps its opaque `remote-project:` identity in `path`;
+`remote.path` describes the bound remote root, never a local filesystem path.
+Only `list` and `readPreview` support that binding, using the paired remote host's
+capability-negotiated, read-only plugin-files operation. Other filesystem calls
+reject remote identities rather than falling back to local I/O. Read permission,
+plugin scopes, credential denial, canonical containment and bounded responses
+still apply. Desktop validates responses and rechecks plugin lifetime, workspace
+identity and read authorization after asynchronous work. Unavailable or older
+remote hosts fail explicitly; they do not produce a successful empty result.
 
 `fs.readPreview` classifies one existing readable file for in-app display. It
 uses the same `fs.read` checks as `fs.readText`, rejects directories, and

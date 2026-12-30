@@ -16,6 +16,7 @@ import {
   normalizeMode,
 } from "@asterdesk/shared";
 import { api } from "../../lib/api";
+import { isRemoteProjectPath } from "../../lib/sidebar-session-groups";
 import { scheduleHomeDraftAdopt } from "../../lib/composer-draft-cache";
 import {
   commitForkedSessionState,
@@ -376,6 +377,7 @@ export function createSessionCoordination({
       options && "projectPath" in options
         ? options.projectPath
         : state.workspace?.path ?? null;
+    if (isRemoteProjectPath(projectPath)) return null;
     const draftConfig =
       options && "draftConfiguration" in options
         ? options.draftConfiguration

@@ -428,6 +428,8 @@ export type PluginWorkspaceInfo = {
   name: string;
   /** Stable id of the project group this workspace belongs to. */
   projectId?: string;
+  /** Remote display path. The outer path remains the workspace identity. */
+  remote?: { path: string; readOnly: true };
   /** Every registered folder of that group, primary first. */
   roots?: PluginWorkspaceRoot[];
 };

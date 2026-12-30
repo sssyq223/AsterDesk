@@ -4,6 +4,7 @@ import { RacpError } from "@asterdesk/agent-host";
 import {
   RemoteAssistantCommandSchema, RemoteAssistantChatSchema,
   RacpApprovalResponseSchema,
+  WorkspacePluginFilesRequestSchema,
   RacpCursorSchema,
   RacpInputResponseSchema,
   RacpRequestContextSchema,
@@ -478,6 +479,12 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
     return sessions.retryNow(input.sessionId);
   });
 
+  handlers.set("workspace/pluginFiles", async (context, params) => {
+    if (!context.operations.workspacePluginFiles || !context.capabilities.workspacePluginFiles) {
+      throw new RacpError("CAPABILITY_UNAVAILABLE", "this Host does not offer plugin workspace reads");
+    }
+    return context.operations.workspacePluginFiles.read(check(WorkspacePluginFilesRequestSchema, params));
+  });
   handlers.set("workspace/list", async (context, params) => {
     const input = check(WorkspacePathParams, params);
     return context.operations.workspace.list(input.sessionId, input.path ?? "");

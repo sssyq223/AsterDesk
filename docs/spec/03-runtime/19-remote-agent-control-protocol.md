@@ -1,5 +1,18 @@
 # 19. Remote Agent Control Protocol
 
+## Read-only plugin workspace files
+
+`workspace/pluginFiles` is an owner-only, `remote-host` profile operation and is
+not a mutation. Hosts advertise the optional `workspacePluginFiles` capability;
+older hosts remain compatible and Desktop reports unsupported access explicitly.
+The request contains the persisted bound root `path`, `operation` (`list` or
+`preview`), root-relative `ref`, and the plugin's read `scope`. Desktop resolves
+the host/root from the opaque project identity, never from a plugin-selected host.
+The result is schema-validated classified preview or a bounded direct-child list.
+The remote host enforces scope, credential denial and canonical containment for
+requested and resolved paths. No remote write operation is added. Connection
+failure, capability absence and invalid results must not become empty success.
+
 - Protocol name: `PI Remote Agent Control Protocol` (`RACP`)
 - Version: `1.0`
 - Status: Target specification; post-MVP

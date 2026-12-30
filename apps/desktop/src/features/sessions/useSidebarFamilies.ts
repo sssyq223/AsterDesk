@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PluginSummary, SessionSummary } from "@asterdesk/shared";
 import { api } from "../../lib/api";
-import { buildFamilies, createLinkReader, eligibleSidebarIds, FAMILY_PAGE_SIZE, type Parents } from "../../lib/sidebar-families";
+import { buildFamilies, createLinkReader, eligibleSidebarIds, type Parents } from "../../lib/sidebar-families";
 
 export function useSidebarLinks(sessions: SessionSummary[], plugins: PluginSummary[],
   pinned: ReadonlySet<string>, archived: (session: SessionSummary) => boolean) {
@@ -36,7 +36,7 @@ export function useSidebarDestination(selected: string | null | undefined,
   useLayoutEffect(() => {
     if (!id || !section) return;
     open({ section, project });
-    // History pages own scrolling once their ancestors have mounted.
+    // History lists own scrolling once their ancestors have mounted.
     const shortcut = section === "pinned" && !project;
     if (!focus && !shortcut) return;
     const frame = requestAnimationFrame(() => {
@@ -52,20 +52,15 @@ export function useSidebarDestination(selected: string | null | undefined,
   return { target: id, restorePinFocus: (id: string) => setPin({ id, selection: selected }) };
 }
 
-export function useFamilyPage(items: SessionSummary[], links: ReturnType<typeof useSidebarLinks>,
+export function useSidebarFamilyTree(items: SessionSummary[], links: ReturnType<typeof useSidebarLinks>,
   attention: (id: string) => "failed" | "permission" | undefined, target?: string | null) {
   const { roots, nodes } = useMemo(() => buildFamilies(items, links.parents, links.eligible, attention),
     [items, links.parents, links.eligible, attention]);
-  const [limit, setLimit] = useState(FAMILY_PAGE_SIZE);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const match = target ? nodes.get(target) : undefined;
-  const required = match ? (Math.floor(match.rootIndex / FAMILY_PAGE_SIZE) + 1) * FAMILY_PAGE_SIZE : 0;
   const ancestors: string[] = [];
   for (let parent = match?.parent; parent; parent = parent.parent) ancestors.push(parent.session.id);
   const route = match ? JSON.stringify([target, ancestors]) : "";
-  useLayoutEffect(() => {
-    if (required > limit) setLimit(required);
-  }, [required, limit]);
   useLayoutEffect(() => {
     if (!route) return;
     if (ancestors.length) setExpanded(current => new Set([...current, ...ancestors]));
@@ -82,5 +77,5 @@ export function useFamilyPage(items: SessionSummary[], links: ReturnType<typeof 
       return next;
     });
   }
-  return { roots, limit, expanded, toggle, more: () => setLimit(value => value + FAMILY_PAGE_SIZE) };
+  return { roots, expanded, toggle };
 }

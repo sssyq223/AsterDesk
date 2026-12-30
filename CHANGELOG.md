@@ -5,8 +5,15 @@
 - Agent subagents can batch authorized native reads in `exec`. Each
   read keeps the subagent's permissions and path checks.
 
+- Sidebar project and standalone histories show every root conversation without
+  Load more pagination, while preserving collaboration grouping and disclosure.
+
 - TaskList now shows running subagents by default. Request specific tasks
   with `delegationIds` or include past work with `includeHistory: true`.
+
+- Add workspace identity guards to plugin filesystem listing/preview and expose
+  persisted remote workspace metadata, with read-only remote plugin file access
+  over the existing paired-host connection.
 
 - Plugin compatibility: support `net.fetch.maxResponseBytes` alongside `maxBytes`
   (the stricter supplied limit wins), expose `appearance.fontScale` alongside

@@ -285,6 +285,9 @@ pub fn capability_dir(
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
                 .ok_or_else(|| anyhow::anyhow!("CAPABILITY_INVALID: projectPath is required"))?;
+            if crate::workspace::is_remote_project(path) {
+                bail!("CAPABILITY_INVALID: remote projects have no local capability directory");
+            }
             Ok(PathBuf::from(path).join(AGENTS_DIR).join(leaf))
         }
     }

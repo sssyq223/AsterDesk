@@ -73,6 +73,22 @@ next model request. Verify memory stays deferred and searches for Bash and
 the unapproved plugin activate nothing. With only core tools registered,
 verify ToolSearch is absent.
 
+## Remote workspace plugin-file acceptance
+
+- Create a remote project through the public project workflow, select it, restart
+  an isolated profile, and verify the opaque project identity and host/root binding
+  survive without changing existing local projects or sessions.
+- A real plugin process and a panel receive the same workspace metadata. Listing
+  and preview accept the matching optional workspace identity; old local
+  single-argument calls remain valid. Invalid options and stale identities fail.
+- The paired host performs read-only listing/preview with bounded results. Test
+  unavailable/older hosts, scope denial, protected files, traversal, escaping
+  symlinks and malformed remote responses; no remote identity reaches local I/O.
+- Switch sessions/workspaces or revoke read authorization while a read is pending,
+  and unload the plugin: late results must not expose data. Verify the successful
+  create/select/list/preview path through real internal wiring and only mock the
+  actual remote transport edge. Use temporary databases and roots, never user data.
+
 ## Plugin compatibility acceptance
 
 - Invoke a real process plugin panel with `maxResponseBytes`: a response over
@@ -19596,11 +19612,14 @@ This scenario requires a dedicated test provider and microphone-capable environm
 1. Enable an in-scope ready contributor. Include an old creation link outside
    the most recent 100 exchanges and a creator in another 500-ID batch. Check
    that existing workers group without opening chat transcripts or summaries.
-2. Check ten roots per project and standalone page, expand a nested group and
-   load another page. Check failure and permission counts. Fold the group and
-   refresh activity: it stays folded. Reordering alone issues no new link read.
-3. Select an off-page worker in a folded project. Check its section, project,
-   page and ancestors open and it scrolls into view. Pin then unpin it and
+2. Include more than ten roots in project, pinned-project and standalone
+   histories. Check every root is visible without a Load more control, both
+   with and without an active contributor. Expand a nested group and check
+   all roots remain visible, along with failure and permission counts. Fold
+   the group and refresh activity: it stays folded. Reordering alone issues
+   no new link read.
+3. Select a worker under a later root in a folded project. Check its section,
+   project and ancestors open and it scrolls into view. Pin then unpin it and
    check that only one row exists and its menu regains focus. Switch quickly
    between chats; the last selection wins. Reorder projects and drag a worker
    to another project; it must no longer nest under the old creator.

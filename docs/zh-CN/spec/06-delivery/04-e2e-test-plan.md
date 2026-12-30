@@ -1,5 +1,20 @@
 # 04. E2E 测试 Plan
 
+## Remote workspace plugin-file acceptance
+
+- Create/select a remote project through the public workflow and restart an
+  isolated profile. Verify opaque identity and the host/root binding survive,
+  while existing local projects and sessions remain intact.
+- Verify real plugin-process and panel metadata plus matching optional workspace
+  guards for listing/preview. Preserve single-argument local calls; reject
+  malformed options and stale identities.
+- Cover unavailable/older hosts, scopes, protected files, traversal, escaping
+  symlinks, bounded output and malformed responses. Remote identities never reach
+  local filesystem fallback; only list/preview are remotely supported.
+- Switch session/workspace, revoke reads and unload during pending work. Late
+  results must not expose data. Exercise create/select/list/preview through real
+  internal wiring, mocking only remote transport and using temporary data.
+
 ## Plugin compatibility acceptance
 
 - A real process plugin panel enforces `maxResponseBytes` for text and base64,

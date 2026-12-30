@@ -26,6 +26,7 @@ Each ADR includes:
 | host-rpc-deadlines | [Host RPC deadlines](host-rpc-deadlines.md) | Recorded implementation decision, original approval status unstated |
 | persistent-plan-goal-task-ownership | [Persistent Plan and Goal task ownership](persistent-plan-goal-task-ownership.md) | Accepted |
 | plugin-model-context | [Process-only per-turn plugin model context](plugin-model-context.md) | Accepted |
+| remote-workspace-plugin-files | [Persisted remote workspaces and read-only plugin files](remote-workspace-plugin-files.md) | Accepted |
 | session-expert-bindings | [Versioned session expert bindings](session-expert-bindings.md) | Accepted |
 | sidebar-session-families | [Host-rendered collaboration families in the sidebar](sidebar-session-families.md) | Recorded implementation decision, original approval status unstated |
 | session-artifacts | [Keep versioned deliverables local to a session](session-artifacts.md) | Accepted |

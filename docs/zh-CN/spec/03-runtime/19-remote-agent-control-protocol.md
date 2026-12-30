@@ -1,5 +1,17 @@
 # 19. 远程 Agent 控制协议
 
+## Read-only plugin workspace files
+
+`workspace/pluginFiles` requires the owner role and `remote-host` profile, is not
+a mutation, and is advertised by optional `workspacePluginFiles`. Older hosts
+remain compatible; absent capability fails explicitly. Requests carry persisted
+root `path`, `operation` (`list`/`preview`), root-relative `ref` and plugin read
+`scope`. Desktop selects the paired host/root from the opaque project identity,
+not from a plugin-selected host. Results are schema-validated classified previews
+or bounded direct-child lists. Remote reads enforce scope, protected-file denial
+and canonical containment on requested and resolved paths. No remote writes or
+local fallback are added; errors never become successful empty responses.
+
 - 协议：`PI Remote Agent Control Protocol`（`RACP`）
 - 版本：`1.0`
 - 状态：目标规格，属于 MVP 之后

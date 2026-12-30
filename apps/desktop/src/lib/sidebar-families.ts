@@ -15,7 +15,6 @@ export function eligibleSidebarIds(sessions: SessionSummary[], plugins: PluginSu
   return ids;
 }
 
-export const FAMILY_PAGE_SIZE = 10;
 export type Parents = ReadonlyMap<string, string | null>;
 type ReadLinks = (sessionIds: string[]) => Promise<{ links: { sessionId: string; creatorSessionId: string }[] }>;
 
@@ -74,7 +73,6 @@ export interface FamilyNode {
   session: SessionSummary;
   parent?: FamilyNode;
   children: FamilyNode[];
-  rootIndex: number;
   failed: number;
   permission: number;
 }
@@ -86,7 +84,7 @@ export function buildFamilies(items: SessionSummary[], parents: Parents,
   const nodes = new Map<string, FamilyNode>();
   for (const session of items) {
     const status = attention(session.id);
-    nodes.set(session.id, { session, children: [], rootIndex: -1,
+    nodes.set(session.id, { session, children: [],
       failed: Number(status === "failed"), permission: Number(status === "permission") });
   }
   for (const [id, node] of nodes) {
@@ -114,12 +112,11 @@ export function buildFamilies(items: SessionSummary[], parents: Parents,
   const roots: FamilyNode[] = [];
   for (const node of nodes.values()) {
     if (node.parent) node.parent.children.push(node);
-    else { node.rootIndex = roots.length; roots.push(node); }
+    else roots.push(node);
   }
   const ordered = [...roots];
   for (const node of ordered) {
     for (const child of node.children) {
-      child.rootIndex = node.rootIndex;
       ordered.push(child);
     }
   }
@@ -131,8 +128,8 @@ export function buildFamilies(items: SessionSummary[], parents: Parents,
   return { roots, nodes };
 }
 
-export function visibleFamilyRows(roots: FamilyNode[], limit: number, expanded: ReadonlySet<string>) {
-  const stack = roots.slice(0, limit).reverse().map(node => ({ node, depth: 0 }));
+export function visibleFamilyRows(roots: FamilyNode[], expanded: ReadonlySet<string>) {
+  const stack = roots.slice().reverse().map(node => ({ node, depth: 0 }));
   const rows: typeof stack = [];
   while (stack.length) {
     const row = stack.pop()!;

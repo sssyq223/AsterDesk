@@ -26,7 +26,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const ids = ${JSON.stringify(ids)};
 const parents = { worker: "root-1", approval: "worker", branch: "root-22", target: "branch" };
 // Only the preload boundary is synthetic. Provider activation, link reads,
-// grouping, pagination and disclosure all run through the renderer.
+// grouping and disclosure all run through the renderer.
 window.piDesktop = {
   async invoke(channel, { sessionIds }) {
     if (channel !== "asterdesk/session/collaboration/links") throw new Error(channel);
@@ -88,16 +88,13 @@ async function exercise() {
   await render({});
   const first = toggle("root-1");
   result.initial = rows();
-  result.more = more()?.innerText;
+  result.initialHasMore = !!more();
   result.expanded = first?.ariaExpanded;
   result.summary = first?.ariaLabel;
   result.badges = first?.innerText;
   await click(first);
   await click(toggle("worker"));
   result.opened = rows();
-  await click(more());
-  result.loaded = rows();
-  result.remaining = more()?.innerText;
 
   await render({ target: "target" });
   result.revealed = rows();
@@ -170,7 +167,7 @@ exercise().then(result => {
 });
 `;
 
-test("sidebar pages roots, reveals a selected descendant once, and ungroups on disable", {
+test("sidebar shows all roots, reveals a selected descendant once, and ungroups on disable", {
   skip: !process.env.ASTERDESK_TEST_BROWSER && !existsSync(browser) &&
     "Set ASTERDESK_TEST_BROWSER to an installed Chromium browser",
   timeout: 90000,
@@ -204,8 +201,8 @@ test("sidebar pages roots, reveals a selected descendant once, and ungroups on d
     const result = JSON.parse(raw);
     assert.equal(result.error, undefined, result.error);
 
-    assert.deepEqual(result.initial, roots.slice(0, 10));
-    assert.match(result.more, /Load 10 more/);
+    assert.deepEqual(result.initial, roots, "all 23 roots render without pagination");
+    assert.equal(result.initialHasMore, false);
     assert.equal(result.expanded, "false");
     assert.match(result.summary, /Child chats: 1/);
     assert.match(result.summary, /Waiting for permission: 1/);
@@ -221,9 +218,7 @@ test("sidebar pages roots, reveals a selected descendant once, and ungroups on d
     assert.equal(result.staleFocus, false);
     assert.match(result.badges, /!1/);
     assert.match(result.badges, /×1/);
-    assert.deepEqual(result.opened, ids.slice(0, 12), "descendants do not consume root slots");
-    assert.deepEqual(result.loaded, ids.slice(0, 22), "load exactly ten more roots");
-    assert.match(result.remaining, /Load 3 more/);
+    assert.deepEqual(result.opened, ids.slice(0, -2), "expanding descendants retains every root");
 
     const revealed = [...ids.slice(0, 24), "branch", "target", "root-23"];
     assert.deepEqual(result.revealed, revealed);

@@ -1923,3 +1923,88 @@ fn memory_recall_is_ranked_and_does_not_cross_projects() {
     assert!(recalled.iter().any(|item| item.source_scope == "global"));
     assert!(recalled.iter().all(|item| !item.sort_reason.is_empty()));
 }
+
+#[test]
+fn remote_project_binding_survives_existing_database_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("remote.sqlite");
+    let local = dir.path().join("local");
+    std::fs::create_dir(&local).unwrap();
+    let identity;
+    let local_id;
+    {
+        let db = Database::open(&file).unwrap();
+        let local_group = db
+            .create_project_group("Local", &[local.to_string_lossy().into_owned()])
+            .unwrap();
+        let old_record = db
+            .kv_get("projectGroups", &local_group.id)
+            .unwrap()
+            .unwrap();
+        assert!(old_record.get("remote").is_none());
+        local_id = db.ensure_project(local.to_str().unwrap(), true).unwrap();
+        db.kv_set("app", "keep", &serde_json::json!({"value": 42}))
+            .unwrap();
+        drop(db);
+    }
+    {
+        let db = Database::open(&file).unwrap();
+        let local_group = db.list_project_groups().unwrap().pop().unwrap();
+        assert_eq!(local_group.name, "Local");
+        assert!(local_group.remote.is_none());
+        let group = db
+            .create_remote_project_group("Remote", "host-a", "/Work/CaseSensitive")
+            .unwrap();
+        identity = group.primary_path.clone();
+        assert!(identity.starts_with("remote-project:"));
+        assert!(uuid::Uuid::parse_str(identity.trim_start_matches("remote-project:")).is_ok());
+        assert_ne!(identity, "/Work/CaseSensitive");
+        assert_eq!(group.roots[0].path, identity);
+        assert!(db.get_project(local_id).unwrap().is_some());
+        assert!(db
+            .create_remote_project_group("Invalid", "", "/tmp")
+            .is_err());
+        assert!(db
+            .create_remote_project_group("Invalid", "host-a", "relative")
+            .is_err());
+        assert!(db
+            .create_project_group("Local", std::slice::from_ref(&identity))
+            .is_err());
+        let renamed = db
+            .update_project_group(&group.id, "Renamed", std::slice::from_ref(&identity))
+            .unwrap();
+        assert_eq!(renamed.name, "Renamed");
+        assert_eq!(renamed.remote.as_ref().unwrap().path, "/Work/CaseSensitive");
+        assert!(db.update_project_group(&group.id, "Invalid", &[]).is_err());
+        assert!(db
+            .update_project_group(&group.id, "Invalid", &[local.to_str().unwrap().to_string()])
+            .is_err());
+        assert!(db
+            .update_project_group(
+                &local_group.id,
+                "Invalid",
+                &[local_group.primary_path, identity.clone()]
+            )
+            .is_err());
+        assert!(db
+            .memory_sync_project_markdown(&identity)
+            .unwrap_err()
+            .to_string()
+            .contains("remote projects"));
+        assert!(crate::agent_capabilities::capability_dir(
+            crate::agent_capabilities::CapabilityLevel::Project,
+            Some(&identity),
+            "skills"
+        )
+        .is_err());
+    }
+    let db = Database::open(&file).unwrap();
+    let group = db.project_group_for_path(&identity).unwrap().unwrap();
+    let remote = group.remote.unwrap();
+    assert_eq!(remote.host_key, "host-a");
+    assert_eq!(remote.path, "/Work/CaseSensitive");
+    assert_eq!(group.primary_path, identity);
+    assert_eq!(db.kv_get("app", "keep").unwrap().unwrap()["value"], 42);
+    assert_eq!(db.list_projects().unwrap().len(), 2);
+    assert_eq!(db.list_project_groups().unwrap().len(), 2);
+}

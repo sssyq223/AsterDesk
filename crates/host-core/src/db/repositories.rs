@@ -42,6 +42,11 @@ pub(crate) fn normalize_project_path(path: &str) -> Option<String> {
 /// directory exists (matching `WorkspaceState::set`), then normalize
 /// separators/trailing slashes.
 pub(crate) fn canonical_project_path(path: &str) -> Option<String> {
+    if crate::workspace::is_remote_project(path) {
+        let id = path.strip_prefix(crate::workspace::REMOTE_PROJECT_PREFIX)?;
+        let uuid = uuid::Uuid::parse_str(id).ok()?;
+        return (uuid.to_string() == id).then(|| path.to_owned());
+    }
     let canonical = std::path::Path::new(path).canonicalize().ok().map(|p| {
         let s = p.to_string_lossy().to_string();
         // Strip Windows extended-length prefix `\\?\X:\...` → `X:\...`
@@ -408,6 +413,10 @@ impl Database {
     /// exists on disk (matching `WorkspaceState::set`) so symlinked spellings
     /// of the same directory share one row.
     pub fn ensure_project(&self, path: &str, touch: bool) -> Result<i64> {
+        if crate::workspace::is_remote_project(path) && self.project_group_for_path(path)?.is_none()
+        {
+            return Err(anyhow!("unknown remote project"));
+        }
         upsert_project_row(&self.conn, path, touch)?
             .ok_or_else(|| anyhow!("project path must not be blank"))
     }

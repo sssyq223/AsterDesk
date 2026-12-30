@@ -41,6 +41,7 @@ import {
 } from "@asterdesk/agent-runtime";
 import { createFsConsentService } from "../plugin-fs-consent";
 import { pluginWorkspaceInfo, projectFolderPaths } from "../workspace-roots";
+import { createRemoteWorkspaceFilesReader } from "./plugin-remote-workspace-files";
 import { createDesktopConsentService } from "../plugin-desktop-consent";
 import { PluginRuntime } from "../plugin-runtime";
 import { createPluginSessionProjectResolver, createPluginSessionProjectPathsResolver } from "../plugin-desktop-session-scope";
@@ -719,7 +720,10 @@ export function createPluginServices({
      * `workspace:changed` event both expose the open project's folder roots
      * (ADR 0263) instead of the bare primary path.
      */
-    getWorkspaceInfo: () => pluginWorkspaceInfo(getWorkspacePath()),
+    getWorkspaceInfo: (workspacePath) => pluginWorkspaceInfo(
+      workspacePath === undefined ? getWorkspacePath() : workspacePath,
+    ),
+    readRemoteWorkspaceFiles: createRemoteWorkspaceFilesReader(),
     /**
      * The project each live session belongs to, so an fs call made by one
      * session's tool follows that session instead of whichever project the

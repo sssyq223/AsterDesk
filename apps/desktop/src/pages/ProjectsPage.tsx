@@ -22,7 +22,7 @@ import {
 } from "../components/icons";
 import { loadRecentProjects, type RecentProject } from "../lib/recent-projects";
 import { collectSessionProjects } from "../lib/session-projects";
-import { normalizeProjectPath } from "../lib/sidebar-session-groups";
+import { isRemoteProjectPath, normalizeProjectPath } from "../lib/sidebar-session-groups";
 import { ProjectInstructionsDialog } from "../components/ProjectInstructionsDialog";
 import { ProjectMemoryDialog } from "../components/ProjectMemoryDialog";
 import { MemoryManagerDialog } from "../components/MemoryManagerDialog";
@@ -344,6 +344,7 @@ export function ProjectsPage() {
       (path) => normalizeProjectPath(path) === normalizeProjectPath(project.path),
     );
   const selectedArchived = project?.archived === true;
+  const selectedRemote = isRemoteProjectPath(project?.path);
 
   /*
     The index is one selectable list, so the arrow keys walk it and Enter takes
@@ -527,7 +528,7 @@ export function ProjectsPage() {
                       [project.path]: INITIAL_VISIBLE_SESSION_COUNT,
                     }))
                   }
-                  onOpenFolder={() =>
+                  onOpenFolder={selectedRemote ? undefined : () =>
                     void api.openProjectFolder(project.path).catch((error) =>
                       showToast(error instanceof Error ? error.message : String(error), {
                         variant: "error",
@@ -573,6 +574,7 @@ export function ProjectsPage() {
                         <button
                           type="button"
                           role="menuitem"
+                          disabled={selectedRemote}
                           onClick={() => {
                             setMenuFor(null);
                             void startTask(project.path);
@@ -584,6 +586,7 @@ export function ProjectsPage() {
                         <button
                           type="button"
                           role="menuitem"
+                          disabled={selectedRemote}
                           onClick={() => {
                             setMenuFor(null);
                             setInstructionsFor({
@@ -600,6 +603,7 @@ export function ProjectsPage() {
                         <button
                           type="button"
                           role="menuitem"
+                          disabled={selectedRemote}
                           onClick={() => {
                             setMenuFor(null);
                             setMemoryFor({
@@ -617,6 +621,7 @@ export function ProjectsPage() {
                         <button
                           type="button"
                           role="menuitem"
+                          disabled={selectedRemote}
                           data-action="edit-project"
                           onClick={() => {
                             setMenuFor(null);

@@ -37,6 +37,7 @@ import {
   retainSessionPane,
 } from "../../lib/session-panes";
 import {
+  isRemoteProjectPath,
   normalizeProjectPath,
   projectPathsForNewSessions,
   sessionMatchesProject,
@@ -807,6 +808,7 @@ export function createSessionSlice({
         options && "projectPath" in options
           ? options.projectPath ?? null
           : null;
+      if (isRemoteProjectPath(requestedProjectPath)) return;
       const scopeKey = runtime.newSessionScopeKey(requestedProjectPath);
       const binding = options?.binding;
       if (binding && !canUseSessionExperts()) throw new Error(i18n.t("nav.expertCreateFailed"));

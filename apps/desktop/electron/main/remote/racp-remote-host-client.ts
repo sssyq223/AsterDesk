@@ -116,7 +116,14 @@ export function createRacpRemoteHostClient(
     ...(options.log ? { log: options.log } : {}),
   });
   const client: RemoteHostClient = {
-    request: (method, params) => racp.request(method, params),
+    request: (method, params) => {
+      if (method === "workspace/pluginFiles" && racp.initialized?.capabilities.workspacePluginFiles !== true) {
+        return Promise.reject(Object.assign(new Error("Remote host does not support plugin file reads"), {
+          code: "UNSUPPORTED",
+        }));
+      }
+      return racp.request(method, params);
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => {

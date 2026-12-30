@@ -1096,6 +1096,8 @@ export type PluginWebSocketErrorEvent = {
   message: string;
 };
 
+/** Guards a read against a workspace switch; never selects a different root. */
+export type PluginFsReadOptions = { workspacePath: string };
 /** Classified preview returned by `fs.readPreview`. */
 export type PluginFsPreview = {
   kind: "text" | "image" | "binary" | "tooLarge";
@@ -1231,7 +1233,7 @@ export type PluginHostApi = {
     clearSuggestion: (input?: PluginComposerClearSuggestionInput) => Promise<{ ok: true }>;
   };
   workspace: {
-    get: () => Promise<{ path: string; name: string } | null>;
+    get: () => Promise<{ path: string; name: string; remote?: { path: string; readOnly: true } } | null>;
   };
   /** Reviewed host operations shared with the local MCP control plane. */
   desktop: {
@@ -1290,7 +1292,7 @@ export type PluginHostApi = {
      * a data URL; text is capped; binary and oversized files are reported
      * without dumping their bytes.
      */
-    readPreview: (pathFromRoot: string) => Promise<PluginFsPreview>;
+    readPreview: (pathFromRoot: string, options?: PluginFsReadOptions) => Promise<PluginFsPreview>;
     /** Open an existing readable file with the operating system's default app. */
     openDefault: (pathFromRoot: string) => Promise<void>;
     /** Open an existing readable HTML file in the host's embedded Browser. */
@@ -1305,7 +1307,7 @@ export type PluginHostApi = {
      * are always listed so the tree stays navigable; files are filtered by the
      * declared read scope, and heavy or protected directories are skipped.
      */
-    list: (pathFromRoot: string) => Promise<PluginFsEntry[]>;
+    list: (pathFromRoot?: string, options?: PluginFsReadOptions) => Promise<PluginFsEntry[]>;
     remove: (pathFromRoot: string) => Promise<void>;
     /**
      * Ask the user to point at a directory, which becomes the root for this

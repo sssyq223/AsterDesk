@@ -168,7 +168,7 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
   const hostId = await loadOrCreateLanHostId(options.dataDir);
   const attachments = new LanRemoteAttachmentStore(options.dataDir, RACP_DEFAULT_LIMITS.maxAttachmentBytes);
   const operations = {
-    ...bridgeOperations(options.bridge, revokeDevice),
+    ...bridgeOperations(options.bridge, revokeDevice, options.dataDir),
     mobilePrediction: options.bridge.mobilePrediction,
     attachments,
   };
