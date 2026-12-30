@@ -20,6 +20,14 @@ Each ADR includes:
 
 | ID | Title | Status |
 |---|---|---|
+| assistant-mobile-receipts | [Mobile assistant receipt projection](assistant-mobile-receipts.md) | Accepted for the paired owner interface |
+| browser-chords-and-downloads | [Keep keyboard chords and download observation in the retained browser](browser-chords-and-downloads.md) | Recorded implementation decision, original approval status unstated |
+| browser-conversation-tab-selection | [Conversation-owned browser tab selection](browser-conversation-tab-selection.md) | Accepted |
+| host-rpc-deadlines | [Host RPC deadlines](host-rpc-deadlines.md) | Recorded implementation decision, original approval status unstated |
+| persistent-plan-goal-task-ownership | [Persistent Plan and Goal task ownership](persistent-plan-goal-task-ownership.md) | Accepted |
+| plugin-model-context | [Process-only per-turn plugin model context](plugin-model-context.md) | Accepted |
+| session-expert-bindings | [Versioned session expert bindings](session-expert-bindings.md) | Accepted |
+| sidebar-session-families | [Host-rendered collaboration families in the sidebar](sidebar-session-families.md) | Recorded implementation decision, original approval status unstated |
 | session-artifacts | [Keep versioned deliverables local to a session](session-artifacts.md) | Accepted |
 | plugin-auto-title | [Authorize bounded first-turn titles separately from session editing](plugin-auto-title.md) | Accepted |
 | plugin-project-list | [Scope plugin project discovery to explicitly approved roots](plugin-project-list.md) | Accepted |
@@ -357,6 +365,8 @@ Each ADR includes:
 | 0304 | [Session-scoped agent sidecar processes](0304-session-sidecar-process-isolation.md) | Accepted for implementation |
 | 0305 | [Plugin appearance preferences and durable session archival](0305-plugin-appearance-and-session-archival.md) | Implemented on request branch |
 | 0306 | [Built-in Fish Audio speech protocol and assistant voice replies](0306-fish-audio-speech-reply.md) | Accepted for implementation |
+| 0307 | [Personal profile document versions](0307-personal-profile-document-versions.md) | Accepted for implementation |
+| 0308 | [Independent background subagent scheduling](0308-background-subagent-scheduling.md) | Accepted for implementation |
 | turn-process-and-thinking-display | [Turn process and thinking presentation](turn-process-and-thinking-display.md) | Accepted |
 | user-controlled-operating-modes | [User-controlled operating modes](user-controlled-operating-modes.md) | Accepted |
 | task-and-session-routing | [Task delegation and independent-session routing](task-and-session-routing.md) | Accepted |

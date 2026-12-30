@@ -1,6 +1,6 @@
-# Session-scoped plugin context cards
+# ADR: Session-scoped plugin context cards
 
-Status: Accepted
+- Status: Accepted
 
 ## Context
 

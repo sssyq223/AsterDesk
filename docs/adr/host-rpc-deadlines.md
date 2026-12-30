@@ -1,4 +1,6 @@
-# Host RPC deadlines
+# ADR: Host RPC deadlines
+
+- Status: Recorded implementation decision, original approval status unstated
 
 ## Context
 

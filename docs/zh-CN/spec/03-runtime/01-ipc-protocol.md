@@ -453,6 +453,40 @@ Electron 将每个主机 `plans.changed` 通知原封不动地转发到
 主机拥有的截止日期失败，并出现稳定的 Plan/Goal 批准错误。没有
 请求更改操作。
 
+#### Plan 和 Goal 的持久任务槽
+
+预加载层提供以下方法。
+
+- `asterdesk/plans/pending({ sessionId? }) -> PlansPendingResult`
+- `asterdesk/plans/resolve(PlanResolveRequest) -> PlanResolutionResult`
+- `asterdesk/plans/resumeTask(PlanTaskActionRequest) -> PlanTaskActionResult`
+- `asterdesk/plans/cancelTask(PlanTaskActionRequest) -> PlanTaskActionResult`
+
+```ts
+type PlanTaskSlot = {
+  id: string;
+  sessionId: string;
+  kind: "plan" | "goal";
+  phase: "planning" | "awaiting_approval" | "queued" | "running" | "interrupted";
+  version: number;
+  proposalId?: string;
+  executionId?: string;
+};
+type PlanTaskActionRequest = { sessionId: string; taskId: string; version: number };
+type PlanTaskActionResult = {
+  ok: boolean;
+  taskSlot: PlanTaskSlot | null;
+  execution?: PlanExecution;
+};
+```
+
+`PlansPendingResult` 和 `PlanningStateEvent` 还可携带 `taskSlot: PlanTaskSlot | null`。
+值为 `null` 时清除任务归属，省略该字段则保留已有投影。事件仅由宿主通知产生。
+继续和取消都要求任务 ID、版本匹配，且父会话空闲。主进程将这两种操作与普通轮次准入串行处理，
+释放操作锁后通过现有调度器分发返回的排队执行项。调度器会重新核验持久化的执行权。
+停止操作可以在分发前中断排队任务，随后可取消并释放空闲任务，无需启动执行。
+后台委派任务不计入父轮次，取消任务也不会使其停止。
+
 ### 5.5 getStatus
 
 ```ts

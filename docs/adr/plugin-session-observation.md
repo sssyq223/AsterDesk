@@ -1,6 +1,6 @@
-# Process-only session observations
+# ADR: Process-only session observations
 
-Status: Accepted
+- Status: Accepted
 
 ## Context
 

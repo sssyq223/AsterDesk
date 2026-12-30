@@ -5529,8 +5529,10 @@ history, reject paths and foreign windows, and retain visible failure feedback.
 
 | 验收 | 应用场景 |
 |---|---|
+| C / F — 按序续接和草稿恢复 | E2E-261 |
 | C / E / F — 可读的会话交接、权限与草稿恢复 | E2E-SESSION-REFERENCE |
 | C / E / 安全 / 质量 — 只读 exec | E2E-EXEC-read-orchestration |
+| C / E / 安全 / 质量 — 仅限浏览器的持久脚本 | E2E-BROWSER-REPL |
 | C / D / E / Security — Image reads follow Host permissions | E2E-VIEW-IMAGE-host-authorization |
 | C / Quality — Completed user guidance density | E2E-CHAT-completed-guidance-density |
 | 插件捕获正确性 / 坐标完整性 | E2E-CUA-WGC |
@@ -5570,6 +5572,7 @@ history, reject paths and foreign windows, and retain visible failure feedback.
 | 品质（项目文件夹根） | E2E-PLUGIN-file-view-switches-folder-per-project |
 | G——插件（导入可见性） | E2E-257 |
 | 品质（导入可见性） | E2E-257 |
+| C / F / G / 安全 — 插件会话历史与编辑 | E2E-262 |
 | G——插件（Session Orchestrator） | E2E-PLUGIN-session-orchestrator-real-workers |
 | 安全性（Session Orchestrator） | E2E-PLUGIN-session-orchestrator-real-workers |
 | 品质（Session Orchestrator） | E2E-PLUGIN-session-orchestrator-real-workers |
@@ -5587,6 +5590,7 @@ history, reject paths and foreign windows, and retain visible failure feedback.
 | F — 持久化（删除项目） | E2E-PROJECT-delete-removes-project-and-owned-sessions |
 | 品质（删除项目） | E2E-PROJECT-delete-removes-project-and-owned-sessions |
 | 品质（两步删除） | E2E-SESSION-two-click-delete-arms-first |
+| F — 持久化 / 质量（会话级联删除） | E2E-session-delete-cascade-indexes |
 | Security (plugin real-time capabilities) | E2E-PLUGIN-global-shortcut-owns-only-its-own-command、E2E-PLUGIN-permission-gate-for-real-time-capabilities、E2E-PLUGIN-background-audio-and-realtime-connection |
 | C — 对话与流式（展开详情保持阅读位置） | E2E-CHAT-disclosure-toggle-keeps-reading-position |
 | E — 工具与权限（展开详情保持阅读位置） | E2E-CHAT-disclosure-toggle-keeps-reading-position |
@@ -5607,6 +5611,7 @@ history, reject paths and foreign windows, and retain visible failure feedback.
 | M5（Skill 常驻） | E2E-254 |
 | M6 | E2E-104、E2E-105、E2E-106、E2E-107、E2E-108、E2E-109、E2E-110、E2E-111、E2E-112、E2E-113、E2E-114、E2E-115、E2E-116、E2E-117、 E2E-118、E2E-119、E2E-120、E2E-103 |
 | M6+ | E2E-121、E2E-122、E2E-123、E2E-142、E2E-148、E2E-150、E2E-151、E2E-168、E2E-199、E2E-200、E2E-202、E2E-203、E2E-209、E2E-211、E2E-212、E2E-213、E2E-214、E2E-215、E2E-216、E2E-217、E2E-257、E2E-166、E2E-SUBAGENT-resume-a-settled-delegation |
+| M6+（插件会话历史与编辑） | E2E-262 |
 | M6+（Session Orchestrator） | E2E-PLUGIN-session-orchestrator-real-workers |
 | M6+（已选模型顺序） | E2E-MODEL-selected-order-persists |
 | M6+（会话列表响应性） | E2E-SESSION-list-refresh-keeps-desktop-responsive |
@@ -5621,6 +5626,7 @@ history, reject paths and foreign windows, and retain visible failure feedback.
 | 受信任扩展（R7 v1） | E2E-241、E2E-242、E2E-243、E2E-244、E2E-245、E2E-PLUGIN-imported-pi-package-skills、E2E-PLUGIN-import-extension-installs-dependencies、E2E-PLUGIN-import-extension-reports-missing-dependency、E2E-PLUGIN-declared-provider-appears-in-the-native-provider-list |
 | M6+（删除项目） | E2E-PROJECT-delete-removes-project-and-owned-sessions |
 | M6+（两步删除） | E2E-SESSION-two-click-delete-arms-first |
+| 维护（会话级联删除） | E2E-session-delete-cascade-indexes |
 | C — 对话和直播（模型回退） | E2E-SUBAGENT-ordered-model-fallback-preserves-work |
 | 品质（模型回退隔离） | E2E-SUBAGENT-ordered-model-fallback-preserves-work |
 | C — 对话和直播（旧版子代理回合上限） | E2E-SUBAGENT-legacy-turn-limit-frontmatter-is-ignored |

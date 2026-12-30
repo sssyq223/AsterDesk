@@ -1,5 +1,7 @@
 # ADR: Keep keyboard chords and download observation in the retained browser
 
+- Status: Recorded implementation decision, original approval status unstated
+
 ## Context
 
 Switching browsers loses the selected session and page. A raw keyboard stream

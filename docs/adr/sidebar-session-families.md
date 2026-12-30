@@ -1,4 +1,6 @@
-# Host-rendered collaboration families in the sidebar
+# ADR: Host-rendered collaboration families in the sidebar
+
+- Status: Recorded implementation decision, original approval status unstated
 
 ## Context
 

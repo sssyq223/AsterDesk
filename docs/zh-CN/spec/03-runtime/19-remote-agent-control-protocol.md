@@ -172,6 +172,9 @@ Host 队列；持久事件使用每 epoch 递增且不复用的 `sequence`；附
 | `connection/ping` | authenticated | 返回连接健康和服务器时间 |
 | `host/list` | authenticated | 列出主体可见的 Host，仅 Gateway 部署 |
 | `project/list` | viewer | 列出主体可在其下创建会话的项目 |
+| `assistant/snapshot` | paired owner | 读取任务、提案、注册项、报告和提醒的投影 |
+| `assistant/profile` | paired owner | 按偏移量分页读取已确认且有效的全局记忆 |
+| `assistant/command` | paired owner | 打开主助手或提交经过校验的管理命令 |
 | `session/list` | viewer | 列出主体可见会话 |
 | `session/get` | viewer | 返回会话元数据和状态 |
 | `session/create` | controller | 在授权项目 id 下创建会话 |
@@ -206,6 +209,7 @@ owner，工作区读取都按会话持久根、Host 忽略规则和 `PATH_OUTSID
 | `session/rename` | controller | 重命名会话 |
 | `session/delete` | owner | 删除会话及其在 Host 上的 transcript |
 | `session/compact` | controller | 对活动会话执行手动上下文检查点 |
+| `session/retry-now` | controller | 请求立即重试会话中等待重连的服务商连接。接受 `{ sessionId }`，返回 `{ requested: boolean }`，与桌面端共用重试流程 |
 | `model/list` | viewer | 列出已配置且就绪的模型及其非秘密标签、上下文窗口、视觉/推理标志、支持的思考等级和默认标记 |
 | `workspace/list` | viewer | 有界列出会话根下的条目，遵守 Host 忽略规则 |
 | `workspace/read` | viewer | 读取会话根下的一个有界文件，图片以 data URL 返回 |
@@ -217,7 +221,6 @@ owner，工作区读取都按会话持久根、Host 忽略规则和 `PATH_OUTSID
 | `connection/pair` | authenticated | 用升级请求携带的一次性配对令牌换取设备凭证（安全规格 §3.4）；仅在配对连接上有效（D448） |
 | `project/register` | owner | 将 Host 上的目录注册为项目：Host 规范化并校验路径，返回项目 id（D448） |
 | `project/delete` | owner | 删除项目记录及其关联会话，但不删除项目目录中的文件 |
-| `project/delete` | owner | 删除项目记录及其关联会话，不删除项目目录中的文件 |
 | `project/browse` | owner | 列出 Host 某路径下的目录，有界，供远程目录选择器使用（D448） |
 
 仍推迟的本地操作：

@@ -1,4 +1,4 @@
-# Persistent Plan and Goal task ownership
+# ADR: Persistent Plan and Goal task ownership
 
 - Status: Accepted
 - Date: 2026-12-28

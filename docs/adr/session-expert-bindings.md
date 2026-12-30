@@ -1,8 +1,13 @@
-# Versioned session expert bindings
+# ADR: Versioned session expert bindings
 
-Status: Accepted
+- Status: Accepted
+
+## Context
 
 A mutable plugin package must not silently change a conversation's identity.
+
+## Decision
+
 Keep existing AsterDesk modes, plans and history. Bind a plugin ID, expert ID
 and explicit version only while creating a local session. Resolve against the
 live registry and validated package; never treat a stored identity as current

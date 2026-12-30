@@ -1,6 +1,6 @@
-# Host-rendered plugin controls
+# ADR: Host-rendered plugin controls
 
-Status: Accepted
+- Status: Accepted
 
 ## Context
 

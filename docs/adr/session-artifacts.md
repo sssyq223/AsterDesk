@@ -1,6 +1,6 @@
-# Session artifacts belong to the local session, not to the plugin
+# ADR: Session artifacts belong to the local session, not to the plugin
 
-Status: Accepted
+- Status: Accepted
 
 ## Context
 
