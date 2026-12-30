@@ -2,6 +2,15 @@
 
 ## Compatibility aliases
 
+With `responseType: "base64"`, `net.fetch` returns `contentType` from
+Content-Type (fallback `application/octet-stream`) and `byteLength` from the
+actual bytes read before encoding (zero for empty bodies), not Content-Length.
+Text responses omit both fields.
+
+`PluginFsPreview.mtimeMs?` is the modification time in Unix epoch milliseconds
+when supplied by the host. `PluginModelContextResult` names the existing
+`{ text: string }` result; asynchronous hooks can still return nothing.
+
 `PluginNetFetchInput.maxResponseBytes` is a positive safe-integer byte limit on
 the decoded response stream. `maxBytes` remains supported. Each supplied value
 is validated independently; when both are supplied, the smaller limit wins.

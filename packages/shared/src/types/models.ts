@@ -124,6 +124,10 @@ export type ModelBinding = {
   nativeWebSearch?: boolean;
   /** User opt-in for per-session priority requests on Responses wires. */
   fastModeAllowed?: boolean;
+  /** Override Chat Completions reasoning_effort support; absent follows the endpoint. */
+  supportsReasoningEffort?: boolean | null;
+  /** Allow unsigned thinking replay on Anthropic-compatible relays. */
+  allowEmptyThinkingSignature?: boolean;
 };
 
 export const MODEL_MODALITIES = ["text", "image", "audio", "video", "pdf"] as const;

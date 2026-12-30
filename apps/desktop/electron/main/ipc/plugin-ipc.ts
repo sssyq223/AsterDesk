@@ -1,5 +1,5 @@
 import { expertProcesses } from "../runtime/expert-supervisor";
-import { resolvePluginLocalizedString } from "@asterdesk/plugin-sdk";
+import { resolvePluginLocalizedString, type PluginManifest } from "@asterdesk/plugin-sdk";
 import { composerTransformMetadata } from "../plugin-composer-transforms";
 import { dialog } from "electron";
 import { LIVE_VOICE_PLUGIN_ID } from "../../shared/live-voice-plugin";
@@ -18,6 +18,21 @@ import {
 } from "../plugin-runtime";
 import { PluginViewHost } from "../plugin-view-host";
 import type { IpcRegistrar } from "./types";
+
+function providerMetadata(manifest: PluginManifest, locale: string): PluginSummary["providerCatalog"] {
+  const entries = manifest.contributes?.providers
+    ?.filter(provider => (provider.authKind ?? "api_key") === "api_key" && provider.baseUrl &&
+      (provider.category || provider.description))
+    .map(provider => ({
+      pluginId: manifest.id,
+      pluginName: manifest.name,
+      providerId: `plugin:${manifest.id}:${provider.id}`,
+      category: resolvePluginLocalizedString(provider.category, locale, manifest.name),
+      ...(provider.description ? { description: resolvePluginLocalizedString(provider.description, locale, "") } : {}),
+    }));
+  return entries?.length ? entries.sort((a, b) =>
+    a.category.localeCompare(b.category) || a.providerId.localeCompare(b.providerId)) : undefined;
+}
 
 export type PluginIpcDependencies = {
   installLocal: ReturnType<typeof import("../services/plugin-local-install").createLocalPluginInstaller>;
@@ -197,6 +212,8 @@ export function registerPluginIpc({
         ...plugin,
         scope,
         uiSlots,
+        providerCatalog: loaded?.ready && !loaded.disposing && loaded.manifest.contributes?.providers?.length &&
+          loaded.permissions.has("provider.register") ? providerMetadata(loaded.manifest, getUpdaterLocale()) : undefined,
         composerTransforms,
         hasContextCards: hasContextCards ? true : undefined,
         ...(sidebar ? { sessionCollaborationSidebar: true as const } : {}),

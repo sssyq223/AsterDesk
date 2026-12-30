@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Plugin providers can show localized categories and descriptions and declare
+  model thinking levels and adapter options. Binary fetches report the content
+  type and byte count. The SDK types preview timestamps and model context results.
+
 - Worktree Display is now a bundled plugin enabled by default. Disable it
   in Plugins to hide the composer chip without hiding live file changes.
 

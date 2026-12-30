@@ -172,6 +172,8 @@ fn model_bindings_roundtrip_and_legacy_model_migrates_on_read() {
                     available_for_subagents: Some(true),
                     native_web_search: None,
                     fast_mode_allowed: Some(true),
+                    supports_reasoning_effort: None,
+                    allow_empty_thinking_signature: None,
                 },
                 ModelBinding {
                     id: "plain-model".into(),
@@ -186,6 +188,8 @@ fn model_bindings_roundtrip_and_legacy_model_migrates_on_read() {
                     available_for_subagents: None,
                     native_web_search: None,
                     fast_mode_allowed: None,
+                    supports_reasoning_effort: None,
+                    allow_empty_thinking_signature: None,
                 },
             ]),
             default_model_id: None,
@@ -292,6 +296,8 @@ fn binding_with_alias(id: &str, alias: Option<&str>) -> ModelBinding {
         available_for_subagents: None,
         native_web_search: None,
         fast_mode_allowed: None,
+        supports_reasoning_effort: None,
+        allow_empty_thinking_signature: None,
     }
 }
 

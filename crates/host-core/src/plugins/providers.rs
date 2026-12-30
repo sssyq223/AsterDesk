@@ -119,6 +119,22 @@ pub(crate) fn declared_providers(manifest: &PluginManifest) -> Vec<DeclaredPlugi
                             if model_id.is_empty() {
                                 return None;
                             }
+                            let levels: Vec<String> = model
+                                .get("thinkingLevels")
+                                .and_then(Value::as_array)
+                                .into_iter()
+                                .flatten()
+                                .filter_map(Value::as_str)
+                                .map(str::to_owned)
+                                .collect();
+                            let thinking_levels = providers::normalize_thinking_levels(&levels);
+                            let default_thinking_level = model
+                                .get("defaultThinkingLevel")
+                                .and_then(Value::as_str)
+                                .and_then(|name| {
+                                    thinking_levels.iter().find(|level| *level == name.trim())
+                                })
+                                .cloned();
                             Some(ModelBinding {
                                 id: model_id,
                                 alias: model
@@ -138,8 +154,14 @@ pub(crate) fn declared_providers(manifest: &PluginManifest) -> Vec<DeclaredPlugi
                                     .and_then(Value::as_u64)
                                     .and_then(|value| u32::try_from(value).ok())
                                     .unwrap_or(0),
-                                thinking_levels: Vec::new(),
-                                default_thinking_level: None,
+                                thinking_levels,
+                                default_thinking_level,
+                                supports_reasoning_effort: model
+                                    .get("supportsReasoningEffort")
+                                    .and_then(Value::as_bool),
+                                allow_empty_thinking_signature: model
+                                    .get("allowEmptyThinkingSignature")
+                                    .and_then(Value::as_bool),
                                 supports_images: model
                                     .get("supportsImages")
                                     .and_then(Value::as_bool),

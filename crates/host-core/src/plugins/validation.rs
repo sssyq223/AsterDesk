@@ -4,6 +4,7 @@ mod composer_transforms;
 mod context_cards;
 mod experts;
 mod launcher_triggers;
+mod provider_fields;
 mod ui_label;
 mod ui_slots;
 
@@ -296,6 +297,7 @@ fn validate_package_contributions(
             {
                 bail!("PLUGIN_INVALID: provider {id} requires a name");
             }
+            provider_fields::validate_catalog(id, obj)?;
             if let Some(style) = obj.get("apiStyle") {
                 let style = style.as_str().ok_or_else(|| {
                     anyhow!("PLUGIN_INVALID: provider {id} apiStyle must be a string")
@@ -348,6 +350,7 @@ fn validate_package_contributions(
                     .ok_or_else(|| {
                         anyhow!("PLUGIN_INVALID: provider {id} has a model without a valid id")
                     })?;
+                provider_fields::validate_model(id, model_id, model)?;
                 if seen_models.contains(&model_id) {
                     bail!("PLUGIN_INVALID: provider {id} declares model {model_id} twice");
                 }

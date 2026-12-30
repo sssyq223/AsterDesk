@@ -28,6 +28,9 @@
 
 ## Plugin compatibility acceptance
 
+- 验证空响应、错误响应和错误长度声明下的二进制类型及字节数；文本响应保持原样。验证远程只读预览保留修改时间，上下文钩子允许返回文本或空结果。
+- 声明带中英文文案的 Provider，切换语言后刷新插件列表，再撤销权限或停用插件，确认设置页清除文案。同步模型并校验两种适配器的请求，覆盖开关省略、开启、关闭和旧配置保留。
+
 - A real process plugin panel enforces `maxResponseBytes` for text and base64,
   accepts an exact-size response, uses the smaller supplied alias, and rejects
   invalid values in either alias. Existing defaults and binary caps remain.

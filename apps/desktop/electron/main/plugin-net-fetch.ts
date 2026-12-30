@@ -61,8 +61,14 @@ async function readBody(
   limit: number | undefined,
   signal: AbortSignal,
   responseType: "text" | "base64",
-): Promise<Pick<PluginNetFetchResult, "bodyText" | "bodyBase64">> {
-  if (!response.body) return responseType === "base64" ? { bodyText: "", bodyBase64: "" } : { bodyText: "" };
+): Promise<Pick<PluginNetFetchResult, "bodyText" | "bodyBase64" | "byteLength" | "contentType">> {
+  const binary = (chunks: Buffer[], byteLength: number) => ({
+    bodyText: "",
+    bodyBase64: Buffer.concat(chunks, byteLength).toString("base64"),
+    contentType: response.headers.get("content-type") ?? "application/octet-stream",
+    byteLength,
+  });
+  if (!response.body) return responseType === "base64" ? binary([], 0) : { bodyText: "" };
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   const parts: string[] = [];
@@ -78,7 +84,7 @@ async function readBody(
       if (responseType === "base64") chunks.push(Buffer.from(chunk.value));
       else parts.push(decoder.decode(chunk.value, { stream: true }));
     }
-    if (responseType === "base64") return { bodyText: "", bodyBase64: Buffer.concat(chunks, bytes).toString("base64") };
+    if (responseType === "base64") return binary(chunks, bytes);
     parts.push(decoder.decode());
     return { bodyText: parts.join("") };
   } finally {

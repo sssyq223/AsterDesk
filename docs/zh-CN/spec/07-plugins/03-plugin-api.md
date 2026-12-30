@@ -2,6 +2,10 @@
 
 ## Compatibility aliases
 
+`net.fetch` 使用 `responseType: "base64"` 时，`contentType` 取响应的 Content-Type，缺失时为 `application/octet-stream`；`byteLength` 是编码前实际读到的字节数（空响应为 0），不采信 Content-Length。文本响应不新增这两个字段。
+
+`PluginFsPreview.mtimeMs?` 为宿主提供的修改时间（Unix 纪元毫秒），可能缺失。`PluginModelContextResult` 是 `{ text: string }` 的导出类型，异步钩子仍可不返回内容。
+
 `PluginNetFetchInput.maxResponseBytes` limits decoded response-stream bytes and
 must be a positive safe integer. `maxBytes` remains supported. Both supplied
 values are validated independently and the smaller limit wins. Omitting both

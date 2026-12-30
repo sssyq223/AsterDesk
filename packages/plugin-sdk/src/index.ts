@@ -593,6 +593,12 @@ export type PluginProviderModelContrib = {
   maxTokens?: number;
   /** Whether the model accepts image input. */
   supportsImages?: boolean;
+  /** Reasoning levels advertised by this model. */
+  thinkingLevels?: string[];
+  /** Preferred starting level when present in the supported levels. */
+  defaultThinkingLevel?: string;
+  supportsReasoningEffort?: boolean;
+  allowEmptyThinkingSignature?: boolean;
 };
 
 /**
@@ -606,6 +612,10 @@ export type PluginProviderContrib = {
   id: string;
   /** Display name for the provider row; required and non-empty. */
   name: string;
+  /** Catalog label, up to 128 characters in each locale. */
+  category?: string | PluginLocalizedString;
+  /** Short catalog description, up to 280 characters in each locale. */
+  description?: string | PluginLocalizedString;
   /** Vendor the row is attributed to; `custom` when omitted. */
   vendorKey?: string;
   /** Endpoint the runtime reaches; must be an absolute http(s) URL. */
@@ -1061,6 +1071,10 @@ export type PluginNetFetchResult = {
   bodyText: string;
   /** Present only in base64 mode, including for an empty response. */
   bodyBase64?: string;
+  /** Response Content-Type, defaulting to application/octet-stream in base64 mode. */
+  contentType?: string;
+  /** Bytes read before base64 encoding, not the declared Content-Length. */
+  byteLength?: number;
   /** Effective URL tracked by the host, including allowed redirects. */
   finalUrl: string;
 };
@@ -1106,6 +1120,8 @@ export type PluginFsPreview = {
   /** Base64 data URL when kind is `"image"`. */
   dataUrl?: string;
   size: number;
+  /** Modification time in milliseconds when supplied by the remote host. */
+  mtimeMs?: number;
 };
 
 /**
@@ -1590,11 +1606,13 @@ export type PluginModelContextInput = {
   modelKey?: string;
 };
 
+export type PluginModelContextResult = { text: string };
+
 /** Process hook contract; renderer plugin APIs are never available here. */
 export type PluginModelContextHook = (
   input: PluginModelContextInput,
   context: { signal: AbortSignal },
-) => Promise<{ text: string } | void>;
+) => Promise<PluginModelContextResult | void>;
 
 export type PluginPermission = (typeof PLUGIN_PERMISSIONS)[number];
 
@@ -1995,6 +2013,17 @@ export function validateContributions(
     if (typeof provider.name !== "string" || !provider.name.trim()) {
       return `provider "${provider.id}" requires a name`;
     }
+    for (const [key, limit] of [["category", 128], ["description", 280]] as const) {
+      const value = provider[key];
+      if (value === undefined) continue;
+      const field = `provider "${provider.id}" ${key}`;
+      const error = localizedStringError(value, field);
+      if (error) return error;
+      const labels = typeof value === "string" ? [value] : [value.en, value["zh-CN"]];
+      if (labels.some((label) => !label.trim() || label.length > limit)) {
+        return `${field} must be 1..${limit} characters per locale`;
+      }
+    }
     if (
       provider.vendorKey !== undefined &&
       (typeof provider.vendorKey !== "string" || !provider.vendorKey.trim())
@@ -2063,6 +2092,18 @@ export function validateContributions(
       }
       if (model.supportsImages !== undefined && typeof model.supportsImages !== "boolean") {
         return `provider "${provider.id}" model ${modelId} supportsImages must be a boolean`;
+      }
+      if (model.thinkingLevels !== undefined && (!Array.isArray(model.thinkingLevels) ||
+        model.thinkingLevels.some((level: unknown) => typeof level !== "string"))) {
+        return `provider "${provider.id}" model ${modelId} thinkingLevels must be an array of strings`;
+      }
+      if (model.defaultThinkingLevel !== undefined && typeof model.defaultThinkingLevel !== "string") {
+        return `provider "${provider.id}" model ${modelId} defaultThinkingLevel must be a string`;
+      }
+      for (const key of ["supportsReasoningEffort", "allowEmptyThinkingSignature"] as const) {
+        if (model[key] !== undefined && typeof model[key] !== "boolean") {
+          return `provider "${provider.id}" model ${modelId} ${key} must be a boolean`;
+        }
       }
     }
   }

@@ -91,6 +91,14 @@ verify ToolSearch is absent.
 
 ## Plugin compatibility acceptance
 
+- Check empty, error and misleading-length binary responses against local
+  HTTP fixtures, and unchanged text output. Check remote read-only preview
+  timestamps and both text and void context-hook results.
+- Register a localized provider, change locale and refresh the list. Revoke the
+  grant or disable it and verify Settings drops the metadata. Sync models and
+  inspect both adapters' fixture requests with omitted, true and false flags;
+  preserve existing user settings.
+
 - Invoke a real process plugin panel with `maxResponseBytes`: a response over
   the limit fails, an exact-size response succeeds, and either alias can impose
   the stricter limit. Invalid values in either supplied alias are rejected.

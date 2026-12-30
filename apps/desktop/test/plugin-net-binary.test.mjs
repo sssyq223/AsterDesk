@@ -28,6 +28,18 @@ test("empty binary bodies and null response streams have explicit empty base64",
     return new Response(null, {status: 204});
   });
   assert.equal(result.bodyBase64, ""); assert.equal(result.bodyText, "");
+  assert.equal(result.byteLength, 0);
+  assert.equal(result.contentType, "application/octet-stream");
+});
+
+test("binary metadata uses the received bytes and media type, not the declared length", async () => {
+  const response = () => new Response(bytes, { headers: { "content-type": "image/png", "content-length": "999" } });
+  const binary = await fetchPluginNetwork({ url, responseType: "base64" }, allow, async () => response());
+  assert.equal(binary.contentType, "image/png");
+  assert.equal(binary.byteLength, bytes.length);
+  const text = await fetchPluginNetwork({ url }, allow, async () => response());
+  assert.equal("contentType" in text, false);
+  assert.equal("byteLength" in text, false);
 });
 
 test("text mode stays the default including split UTF8 and empty bodies", async () => {

@@ -16,10 +16,22 @@ import {
   type PluginArtifactVersion,
   type PluginSessionMessageInput,
   type PluginProviderContrib,
+  type PluginFsPreview,
+  type PluginNetFetchResult,
+  type PluginModelContextHook,
+  type PluginModelContextResult,
   type PluginViewSelection,
 } from "./index.js";
 
 const base = { schemaVersion: 1, id: "demo.x", name: "X", version: "0.1.0", main: "main.js" };
+
+it("exposes additive preview, binary response and model context contracts", () => {
+  expectTypeOf<PluginFsPreview["mtimeMs"]>().toEqualTypeOf<number | undefined>();
+  expectTypeOf<PluginNetFetchResult["byteLength"]>().toEqualTypeOf<number | undefined>();
+  expectTypeOf<PluginNetFetchResult["contentType"]>().toEqualTypeOf<string | undefined>();
+  expectTypeOf<PluginModelContextResult>().toEqualTypeOf<{ text: string }>();
+  expectTypeOf<ReturnType<PluginModelContextHook>>().toEqualTypeOf<Promise<PluginModelContextResult | void>>();
+});
 
 describe("validateManifest", () => {
   it("accepts only an explicit data-free opt-in to the session collaboration sidebar", () => {
@@ -917,6 +929,31 @@ describe("contributes.providers", () => {
       { id: "demo-small" },
     ],
   };
+
+  it("preserves provider display metadata and model reasoning hints", () => {
+    const enriched: PluginProviderContrib = {
+      ...provider,
+      category: { en: "Custom", "zh-CN": "自定义" },
+      description: "Demo provider",
+      models: [{ id: "demo", thinkingLevels: ["low", "high"], defaultThinkingLevel: "high",
+        supportsReasoningEffort: false, allowEmptyThinkingSignature: true }],
+    };
+    const result = validateManifest({ ...base, permissions: ["provider.register"], contributes: { providers: [enriched] } });
+    expect(result.manifest?.contributes?.providers).toEqual([enriched]);
+  });
+
+  it.each([
+    { category: " " }, { category: "a".repeat(129) }, { description: "a".repeat(281) },
+    { category: { en: "Custom" } }, { description: { en: "Demo", "zh-CN": "a".repeat(281) } },
+    { models: [{ id: "demo", thinkingLevels: [1] }] },
+    { models: [{ id: "demo", defaultThinkingLevel: true }] },
+    { models: [{ id: "demo", supportsReasoningEffort: 1 }] },
+    { models: [{ id: "demo", allowEmptyThinkingSignature: "false" }] },
+  ])("rejects invalid provider metadata: %j", (invalid) => {
+    const result = validateManifest({ ...base, permissions: ["provider.register"],
+      contributes: { providers: [{ ...provider, ...invalid }] } });
+    expect(result.ok).toBe(false);
+  });
 
   it("accepts a declaration when provider.register is declared", () => {
     const result = validateManifest({
