@@ -26,6 +26,7 @@ import type {
   PluginNativeNotificationResult,
   PluginNotificationPermission,
 } from "@asterdesk/plugin-sdk";
+import { createPluginSessionDirectory } from "./plugin-session-directory";
 import {
   asPluginThinkingLevel,
   listReadyPluginModels,
@@ -596,6 +597,7 @@ export function createPluginServices({
   pluginPanels.addSenderResolver((senderId) => pluginViews.pluginIdForSender(senderId));
   const browserHost = new BrowserHost({
     pane: browserPane,
+    onRevealView: (sessionId, tabId) => sendToRenderer(IPC.event.browserPreview, { sessionId, tabId, reveal: true }),
     isPluginLoaded: (pluginId) => Boolean(plugins.getLoaded(pluginId)),
     getFileRoots: async (sessionId) => {
       const scratch = join(dataDir, "scratch");
@@ -640,6 +642,11 @@ export function createPluginServices({
   };
   const visibleSession = createVisibleSession(getHost, (pluginId, projectPath) =>
     isActiveInProject({ enabled: true, scope: pluginScopes.get(pluginId) }, projectPath));
+  const getActiveDirectory = createPluginSessionDirectory({
+    dataDir, getHost, pluginSession: visibleSession,
+    pluginActiveInProject: (pluginId, projectPath) => pluginScopes.has(pluginId) &&
+      isActiveInProject({ enabled: true, scope: pluginScopes.get(pluginId) }, projectPath),
+  });
   const composerSuggestion = createComposerSuggestionRelay({
     sendToRenderer,
     getActiveSession: visibleSession.snapshot,
@@ -726,6 +733,25 @@ export function createPluginServices({
       isActiveInProject({ enabled: true, scope: pluginScopes.get(pluginId) }, projectPath),
     agentExtensionsChanged: () =>
       sendToRenderer(IPC.event.pluginChanged, { reason: "agentExtensions" }),
+    getActiveDirectory,
+    openInBrowser: async (fullPath, sessionId, assertCurrent) => {
+      assertCurrent?.();
+      const host = getHost();
+      if (!host) throw Object.assign(new Error("Host is unavailable"), { code: "UNAVAILABLE" });
+      if (!/^[a-z0-9_-]+$/i.test(sessionId)) throw Object.assign(new Error("Browser preview requires a local session"), { code: "UNAVAILABLE" });
+      const summary = await host.call<{ session: { id: string; remote?: boolean } | null }>("session.get", { id: sessionId, summaryOnly: true });
+      assertCurrent?.();
+      if (getHost() !== host || !summary.session || summary.session.id !== sessionId || summary.session.remote) {
+        throw Object.assign(new Error("Browser preview requires a local session"), { code: "UNAVAILABLE" });
+      }
+      const preview = await browserHost.previewWorkspaceFile(fullPath, sessionId);
+      assertCurrent?.();
+      if (getHost() !== host) throw Object.assign(new Error("Host changed during browser preview"), { code: "UNAVAILABLE" });
+      if (!preview.ok) throw Object.assign(new Error(preview.content), { code: "UNAVAILABLE" });
+      assertCurrent?.();
+      sendToRenderer(IPC.event.browserPreview, { sessionId, path: fullPath, url: preview.location });
+      await browserHost.reveal(sessionId);
+    },
     browser: {
       setAudioMutedFromChrome: createBrowserMuteControl(pluginViews, browserHost),
       listTabs: (sessionId) => browserHost.listTabs(sessionId),
@@ -736,6 +762,7 @@ export function createPluginServices({
       setVisible: (pluginId, visible) => browserHost.setGuestVisible(pluginId, visible),
       getState: (sessionId) => browserHost.getState(sessionId),
       getHistory: () => browserHost.getHistory(),
+      reveal: (sessionId) => browserHost.reveal(sessionId),
       removeHistory: (url) => browserHost.removeHistory(url),
       clearHistory: () => browserHost.clearHistory(),
       openExternal: (sessionId) => browserHost.openExternal(sessionId),

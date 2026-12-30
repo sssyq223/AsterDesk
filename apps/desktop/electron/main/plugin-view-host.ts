@@ -137,6 +137,7 @@ export class PluginViewHost {
       viewId: string;
       visible: boolean;
       bounds: PluginViewBounds;
+      surfaceView: WorkPanelSurface;
     } | null,
   ) => void;
 
@@ -399,6 +400,7 @@ export class PluginViewHost {
       viewId: entry.viewId,
       visible: true,
       bounds: this.bounds,
+      surfaceView: entry.view,
     });
   }
 

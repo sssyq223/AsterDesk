@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import type { Stats } from "node:fs";
 import { open as openFile } from "node:fs/promises";
+import { createPluginFileOpenActions } from "./plugin-fs-open";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { currentAgentAccent, currentAgentCursor } from "./agent-accent";
@@ -73,6 +74,7 @@ import {
   type PluginProjectInfo,
   type PluginNetFetchInput,
   type PluginNetEgressGrant,
+  type PluginSessionDirectory,
   type PluginNativeNotificationInput,
   type PluginNativeNotificationResult,
   type PluginNotificationPermission,
@@ -357,6 +359,10 @@ export type PluginHostServices = DesktopSessionScopeServices & {
   openPath: (fullPath: string) => Promise<void>;
   /** Reveal one already-authorized file in the OS file manager. */
   revealPath?: (fullPath: string) => Promise<void>;
+  /** Open an authorized HTML file in a session-owned embedded Browser tab. */
+  openInBrowser?: (fullPath: string, sessionId: string, assertCurrent?: () => void) => Promise<void>;
+  /** Selected local session scratch directory, with host-owned validation. */
+  getActiveDirectory?: (pluginId: string) => Promise<PluginSessionDirectory | null>;
   readClipboard: () => Promise<string>;
   writeClipboard: (text: string) => Promise<void>;
   readClipboardHistory: () => Promise<ClipboardHistoryEntry[]>;
@@ -434,6 +440,7 @@ export type PluginHostServices = DesktopSessionScopeServices & {
   }) => void;
   /** Work-panel guest + CDP, gated by `browser.cdp` in the runtime. */
   browser?: {
+    reveal?: (sessionId?: string) => Promise<void>;
     setAudioMutedFromChrome?: (senderId: number | undefined, input?: Record<string, unknown>) => { ok: boolean };
     listTabs: (sessionId?: string) => unknown;
     selectTab: (tabId: string, sessionId?: string) => unknown;
@@ -547,6 +554,7 @@ const HOST_API_ALLOWLIST = new Set([
   "fs.readRange",
   "fs.readPreview",
   "fs.openDefault",
+  "fs.openInBrowser",
   "fs.reveal",
   "fs.writeText",
   "fs.glob",
@@ -563,6 +571,7 @@ const HOST_API_ALLOWLIST = new Set([
   "bus.subscribe",
   "bus.unsubscribe",
   "browser.navigate",
+  "browser.reveal",
   "browser.action",
   "browser.setBounds",
   "browser.setVisible",
@@ -597,6 +606,7 @@ const HOST_API_ALLOWLIST = new Set([
   "composer.suggestCandidates",
   "composer.clearSuggestion",
   "session.getActive",
+  "session.getActiveDirectory",
   ...artifactChannels,
   "session.getAutoTitleContext",
   "session.setAutoTitle",
@@ -2282,6 +2292,7 @@ export class PluginRuntime {
       );
     }
     const api = this.hostApi(loaded);
+    if (channel === "session.getActiveDirectory") return this.dispatchHostCall(loaded, channel, []);
     switch (channel) {
       case "ui.showToast":
         await api.ui.showToast(String(payload?.message ?? ""), payload?.level as any);
@@ -2330,6 +2341,9 @@ export class PluginRuntime {
         return api.fs.readPreview(String(payload?.path ?? ""));
       case "fs.openDefault":
         await api.fs.openDefault(String(payload?.path ?? ""));
+        return { ok: true };
+      case "fs.openInBrowser":
+        await api.fs.openInBrowser(String(payload?.path ?? ""));
         return { ok: true };
       case "fs.reveal":
         await api.fs.reveal(String(payload?.path ?? ""));
@@ -2424,6 +2438,9 @@ export class PluginRuntime {
         if (loaded.manifest.id !== "pi.browser") throw apiError("PERMISSION_DENIED", "browser mute is private");
         if (context?.senderIsMainFrame !== true) return { ok: false };
         return this.services.browser?.setAudioMutedFromChrome?.(context?.senderId, payload) ?? { ok: false };
+      case "browser.reveal":
+        await this.hostApi(loaded).browser.reveal();
+        return { ok: true };
       case "browser.navigate":
         return this.invokeBrowser(loaded, "navigate", payload);
       case "browser.action":
@@ -2980,6 +2997,16 @@ export class PluginRuntime {
       case "session.getActive": {
         this.assertPermission(loaded, "session.read.all");
         return this.services.visibleSession?.getActive(pluginId) ?? null;
+      }
+      case "session.getActiveDirectory": {
+        this.assertPermission(loaded, "fs.read");
+        if ((loaded.fsPolicy.read?.root ?? "workspace") !== "workspace") {
+          throw apiError("PERMISSION_DENIED", "Session directory requires workspace-root fs.read");
+        }
+        const result = await this.services.getActiveDirectory?.(pluginId) ?? null;
+        this.assertPermission(loaded, "fs.read");
+        if (this.loaded.get(pluginId) !== loaded || loaded.disposing) throw apiError("PLUGIN_UNLOADED", "Plugin is no longer active");
+        return result;
       }
       case "session.getLlmContext": {
         return this.readSessionContext(loaded);
@@ -5717,89 +5744,44 @@ export class PluginRuntime {
           });
           return preview;
         },
-        openDefault: async (pathFromRoot: string) => {
-          const { full, rel } =
-            (await this.resolveRegisteredFolderRequest(loaded, pathFromRoot)) ??
-            (await this.resolveFsRequest(loaded, "read", pathFromRoot));
-          if (!statSync(full).isFile()) {
-            this.services.audit?.({
-              pluginId,
-              api: "fs.openDefault",
-              ok: false,
-              errorCode: "INVALID_ARGUMENT",
-              ts: Date.now(),
-              path: rel,
-            });
-            throw apiError("INVALID_ARGUMENT", "only files can be opened with the default app");
-          }
-          try {
-            await this.services.openPath(full);
-          } catch (error) {
-            this.services.audit?.({
-              pluginId,
-              api: "fs.openDefault",
-              ok: false,
-              errorCode: "OPEN_FAILED",
-              ts: Date.now(),
-              path: rel,
-            });
-            throw apiError("OPEN_FAILED", error instanceof Error ? error.message : String(error));
-          }
-          this.services.audit?.({
-            pluginId,
-            api: "fs.openDefault",
-            ok: true,
-            ts: Date.now(),
-            path: rel,
-          });
-        },
-        reveal: async (pathFromRoot: string) => {
-          const { full, rel } =
-            (await this.resolveRegisteredFolderRequest(loaded, pathFromRoot)) ??
-            (await this.resolveFsRequest(loaded, "read", pathFromRoot));
-          if (!statSync(full).isFile()) {
-            this.services.audit?.({
-              pluginId,
-              api: "fs.reveal",
-              ok: false,
-              errorCode: "INVALID_ARGUMENT",
-              ts: Date.now(),
-              path: rel,
-            });
-            throw apiError("INVALID_ARGUMENT", "only files can be revealed in the file manager");
-          }
-          if (!this.services.revealPath) {
-            this.services.audit?.({
-              pluginId,
-              api: "fs.reveal",
-              ok: false,
-              errorCode: "UNSUPPORTED",
-              ts: Date.now(),
-              path: rel,
-            });
-            throw apiError("UNSUPPORTED", "revealPath service missing");
-          }
-          try {
-            await this.services.revealPath(full);
-          } catch (error) {
-            this.services.audit?.({
-              pluginId,
-              api: "fs.reveal",
-              ok: false,
-              errorCode: "REVEAL_FAILED",
-              ts: Date.now(),
-              path: rel,
-            });
-            throw apiError("REVEAL_FAILED", error instanceof Error ? error.message : String(error));
-          }
-          this.services.audit?.({
-            pluginId,
-            api: "fs.reveal",
-            ok: true,
-            ts: Date.now(),
-            path: rel,
-          });
-        },
+        ...createPluginFileOpenActions({
+          pluginId,
+          resolve: async (path) => (await this.resolveRegisteredFolderRequest(loaded, path)) ??
+            await this.resolveFsRequest(loaded, "read", path),
+          openPath: (path) => this.services.openPath(path),
+          revealPath: this.services.revealPath,
+          prepareOpenInBrowser: () => {
+            const invocation = this.inFlightTool(pluginId);
+            const boundSessionId = this.browserSessionId(pluginId);
+            const visible = invocation ? undefined : this.services.visibleSession?.snapshot();
+            const sessionId = boundSessionId ?? visible?.sessionId;
+            const policy = JSON.stringify(loaded.fsPolicy);
+            const readRule = loaded.fsPolicy.read ?? { root: "workspace" as const, scope: [] };
+            const root = this.fsRoot(loaded, readRule);
+            const openInBrowser = this.services.openInBrowser;
+            if (!sessionId || !openInBrowser) throw apiError("UNAVAILABLE", "Browser preview requires an active local session");
+            const assertCurrent = () => {
+              this.assertPermission(loaded, "fs.read");
+              if (this.loaded.get(pluginId) !== loaded || loaded.disposing) throw apiError("PLUGIN_UNLOADED", "Plugin is no longer active");
+              if (JSON.stringify(loaded.fsPolicy) !== policy || this.fsRoot(loaded, readRule) !== root) {
+                throw apiError("PERMISSION_DENIED", "Filesystem scope changed during preview");
+              }
+              if (invocation) {
+                if (this.inFlightTool(pluginId) !== invocation || this.browserSessionId(pluginId) !== sessionId) {
+                  throw apiError("CANCELLED", "Browser preview invocation is no longer active");
+                }
+              } else if (this.inFlightTool(pluginId) || this.services.visibleSession?.snapshot() !== visible) {
+                throw apiError("UNAVAILABLE", "Selected session changed during preview");
+              }
+            };
+            assertCurrent();
+            return async (path) => {
+              assertCurrent();
+              await openInBrowser(path, sessionId, assertCurrent);
+            };
+          },
+          audit: this.services.audit,
+        }),
         /**
          * One directory's entries, so a plugin can walk a tree lazily instead
          * of pulling a whole-repo glob it then has to reassemble.
@@ -6120,6 +6102,12 @@ export class PluginRuntime {
           this.busUnsubscribe(loaded, subscriptionId),
       },
       browser: {
+        reveal: async () => {
+          this.assertPermission(loaded, "browser.cdp");
+          if (!this.services.browser?.reveal) throw apiError("UNAVAILABLE", "browser host missing");
+          await this.services.browser.reveal(this.browserSessionId(pluginId));
+          this.services.audit?.({ pluginId, api: "browser.reveal", ok: true, ts: Date.now() });
+        },
         listTabs: async () => {
           this.assertPermission(loaded, "browser.cdp");
           if (!this.services.browser) throw apiError("UNAVAILABLE", "browser host missing");

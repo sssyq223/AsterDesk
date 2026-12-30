@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Plugins can query the selected local session's scratch directory, preview
+  authorized HTML files in the embedded Browser, and reveal the calling
+  conversation's existing Browser without navigating or reloading it.
 - Granted `net.anyHost` now consistently lifts plugin domain allowlists for
   HTTP, WebSocket, remote MCP and embedded views without bypassing operation
   permissions, protocol validation or cloud metadata protections.

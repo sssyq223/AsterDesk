@@ -3,6 +3,13 @@
 > **翻译说明：** 本页是与 [英文源规格](/spec/07-plugins/13-plugin-permissions-matrix) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
+The additive directory/Browser APIs reuse existing effective grants:
+`session.getActiveDirectory()` requires workspace-root `fs.read` and selected
+local-session project scope, not history access; it returns scratch metadata or
+`null`. `fs.openInBrowser()` requires the same read resolver and an authorized
+local HTML file, not `browser.cdp`. `browser.reveal()` requires `browser.cdp`,
+retains calling-session ownership, and waits for the selected tab to be visible
+without navigation or reload. None grants additional filesystem access.
 ## 1. 目标
 
 提供权限-能力-风险-默认策略参考表，供 UI 复制和验证重用。

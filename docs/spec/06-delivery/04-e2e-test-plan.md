@@ -1,5 +1,21 @@
 # 04. E2E Test Plan
 
+### E2E-plugin-directory-and-browser
+
+- A temporary plugin with workspace-root `fs.read`, but no history permission,
+  queries the selected local session directory. Tool binding must not change the
+  directory query target. Selection/scope/host changes and remote sessions must
+  not leak the previous directory; symlinked scratch paths must be refused.
+- Open an authorized HTML file through `fs.openInBrowser`: a tool targets its
+  bound session, a panel targets the selected session. Check `.html`, `.htm`,
+  `.xhtml`, non-HTML/directory/traversal denial, and missing read permission.
+- With `browser.cdp`, reveal the existing selected Browser tab without navigation
+  or reload. The promise resolves only after the correct session chrome is
+  visible. Wrong-session, timeout and disposal paths must settle without leaking
+  waiters; stale/cancelled bindings never fall back to a different conversation.
+- Preserve `fs.openDefault`/`fs.reveal` behavior and existing tab ownership.
+  Use temporary profiles and fixture files; no real desktop or remote service.
+
 ### E2E-plugin-effective-any-host-egress
 
 - Load a temporary plugin against loopback HTTP/WebSocket fixtures. With the

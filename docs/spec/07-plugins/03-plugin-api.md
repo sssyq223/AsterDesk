@@ -372,6 +372,33 @@ lookup of groups fails the host returns single roots. Remote identities remain
 opaque. Discard results when activation changes or the host is replaced.
 Discovery neither switches the workspace nor authorizes creation, imports,
 file access or history. See the [decision](../../adr/plugin-project-list.md).
+
+### Selected session directory and embedded Browser
+
+`pi.session.getActiveDirectory?(): Promise<PluginSessionDirectory | null>` returns
+`{ sessionId, projectPath: string | null, path }` for the selected **local**
+conversation. It requires effective `fs.read` with a workspace-root read policy,
+not `session.read.all`; plugin project activation still applies. Host-core creates
+its scratch directory. No selection, remote sessions, or a selection/scope/host
+change during the operation returns `null`. It does not authorize later file
+reads, which retain their own path and scope checks.
+
+`pi.fs.openInBrowser(pathFromRoot: string): Promise<void>` opens an existing
+readable `.html`, `.htm`, or `.xhtml` file (case-insensitive) in the embedded
+Browser. It retains filesystem scope and symlink protections, and does not use
+the operating system's default browser. A tool invocation targets its bound
+session; a panel invocation captures the selected session before file resolution.
+Cancellation, unloading, changed effective filesystem policy/root, or a changed
+panel selection prevents dispatch after asynchronous work. Remote or unavailable
+sessions are refused. No `browser.cdp` grant is needed to preview an authorized
+file. The operation waits for a live, visible Browser surface with positive bounds.
+
+`pi.browser.reveal(): Promise<void>` requires effective `browser.cdp`, surfaces
+the calling conversation's selected Browser tab, and waits for visibility. It
+does not navigate or reload. An expired/cancelled tool binding never falls back
+to the selected UI conversation. Existing `fs.openDefault`, `fs.reveal`, and
+`browser.openExternal` semantics are unchanged.
+
 ### workspace / fs
 ```ts
 pi.workspace.get(): Promise<{

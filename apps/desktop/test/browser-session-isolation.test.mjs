@@ -12,7 +12,7 @@ import * as appearanceColors from '@asterdesk/shared/appearance-colors';
 import * as shared from '@asterdesk/shared';
 
 const nativeRequire = createRequire(import.meta.url);
-function fixture(modules = {}, deferGuestReady = false) {
+function fixture(modules = {}, deferGuestReady = false, hostDeps = {}) {
   let id = 0;
   let beforeRequest;
   const opened = [], openedPaths = [], visibility = [];
@@ -89,6 +89,7 @@ function fixture(modules = {}, deferGuestReady = false) {
     getFileRoots: (...args) => root(...args), onState: state => states.push(state),
     onNavigationError: error => restoreErrors.push(error),
     onNavigate: (session, url) => announcements.push({ session, url }),
+    ...hostDeps,
   });
   return { load, pane, host, states, announcements, restoreErrors, opened, openedPaths, visibility, createdSurfaces, setRoot: fn => { root = fn; },
     request: (wc, url) => {
@@ -1476,3 +1477,263 @@ test('closing a page, session or host releases retained turn presence without re
   f.host.endActivity('A','t2');assert.equal(f.states.at(-1).agentConnected,false);
  }
 });
+
+
+const revealChrome = (visible = true, pluginId = 'pi.browser', viewId = 'browser') => ({
+  pluginId, viewId, visible, bounds: { x: 0, y: 0, width: 800, height: 600 },
+  surfaceView: { visible, destroyed: false, webContents: { isDestroyed: () => false },
+    bounds: { x: 0, y: 0, width: 800, height: 600 } },
+});
+
+test('reveal routes to the explicitly selected retained tab without navigation, focus or target changes', async t => {
+  const routes = [];
+  const f = fixture({}, false, { onRevealView: (...args) => routes.push(args) });
+  t.after(() => f.host.disposeGuest());
+  const first = await agentPage(f, 'A', local);
+  const secondUrl = local + 'second';
+  await f.host.navigate({ url: secondUrl, newTab: true }, 'A');
+  f.host.setChromeSession('A', tab('A', secondUrl));
+  const second = f.pane.getWebContents();
+  f.host.selectTab(tab('A', local), 'A');
+  f.host.setChromeSession('B', tab('B'));
+  f.host.setChromeSurface(revealChrome());
+  const loads = [first.loads, second.loads];
+  const announcements = f.announcements.length;
+  let settled = false;
+  const revealing = f.host.reveal(' A ').then(() => { settled = true; });
+  assert.deepEqual(routes, [['A', tab('A', local)]]);
+  assert.equal(f.pane.getWebContents(), null, 'routing is owned by the renderer callback');
+  f.host.setChromeSession('A', tab('A', secondUrl));
+  await Promise.resolve();
+  assert.equal(settled, false, 'another visible tab in the same session is not readiness');
+  f.host.setChromeSurface(revealChrome(false));
+  f.host.setChromeSession('A', tab('A', local));
+  await Promise.resolve();
+  assert.equal(settled, false, 'correct owner while hidden is not readiness');
+  f.host.setChromeSurface(revealChrome());
+  await revealing;
+  assert.equal(f.pane.getWebContents(), first);
+  assert.equal((await f.host.evaluate('location.href', 'A')), local);
+  assert.deepEqual([first.loads, second.loads], loads);
+  assert.equal(f.announcements.length, announcements);
+  assert.equal(first.focuses + second.focuses, 0);
+  assert.equal(f.host.listTabs('A').find(tab => tab.selected).tabId, tab('A', local));
+  await f.host.reveal('A');
+  assert.equal(routes.length, 1, 'already visible selected tab is a no-op');
+});
+
+test('reveal supports an empty browser and either renderer notification order, ignoring foreign surfaces', async t => {
+  for (const sessionFirst of [false, true]) {
+    const routes = [];
+    const f = fixture({}, false, { onRevealView: (...args) => routes.push(args) });
+    t.after(() => f.host.disposeGuest());
+    let settled = false;
+    const pending = f.host.reveal('A').then(() => { settled = true; });
+    assert.deepEqual(routes, [['A', undefined]]);
+    f.host.setChromeSession('B', tab('B'));
+    f.host.setChromeSurface(revealChrome(true, 'pi.files', 'files'));
+    f.host.setChromeSession('A', tab('A'));
+    await eventually();
+    assert.equal(settled, false, 'foreign plugin cannot satisfy readiness');
+    f.host.setChromeSurface(revealChrome(true, 'pi.browser', 'other'));
+    await eventually();
+    assert.equal(settled, false);
+    f.host.setChromeSurface(null);
+
+    if (sessionFirst) f.host.setChromeSurface(revealChrome());
+    else {
+      f.host.setChromeSession('B', tab('B'));
+      f.host.setChromeSurface(revealChrome());
+      await Promise.resolve();
+      assert.equal(settled, false);
+      f.host.setChromeSession('A', tab('A'));
+    }
+    await pending;
+    assert.equal(f.createdSurfaces.length, 0, 'revealing chrome must not create/navigate a guest');
+    assert.deepEqual(f.announcements, []);
+  }
+});
+
+test('reveal reuses an existing manual page in a background session without binding an automation target', async t => {
+  const routes = [];
+  const f = fixture({}, false, { onRevealView: (...args) => routes.push(args) });
+  t.after(() => f.host.disposeGuest());
+  f.host.setChromeSession('A', tab('A', local));
+  await f.host.navigate({ url: local }, undefined, false);
+  const guest = f.pane.getWebContents();
+  f.host.setChromeSession('B', tab('B'));
+  f.host.setChromeSurface(revealChrome());
+  const pending = f.host.reveal('A');
+  assert.deepEqual(routes, [['A', tab('A', local)]]);
+  f.host.setChromeSession('A', tab('A', local));
+  await pending;
+  assert.equal(f.pane.getWebContents(), guest);
+  assert.equal(guest.loads, 1);
+  assert.equal(f.host.listTabs('A').some(tab => tab.selected), false);
+});
+
+test('reveal waits for pending guest adoption without exposing a private pending key', async t => {
+  const routes = [];
+  const f = fixture({}, false, { onRevealView: (...args) => routes.push(args) });
+  t.after(() => f.host.disposeGuest());
+  f.host.setChromeSession('B', tab('B'));
+  await f.host.navigate({ url: local }, 'A');
+  const guest = f.createdSurfaces[0].webContents;
+  const pending = f.host.reveal('A');
+  assert.deepEqual(routes, [['A', undefined]]);
+  f.host.setChromeSurface(revealChrome());
+  f.host.setChromeSession('A', tab('A', local));
+  await pending;
+  assert.equal(f.pane.getWebContents(), guest);
+  assert.equal(guest.loads, 1);
+});
+
+test('reveal handles synchronous renderer routing and propagates callback failure without timer leaks', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const failure = new Error('routing fixture failed');
+  let route = () => { throw failure; };
+  const f = fixture({}, false, { onRevealView: (...args) => route(...args) });
+  t.after(() => f.host.disposeGuest());
+  await assert.rejects(f.host.reveal('A'), error => error === failure);
+  t.mock.timers.tick(5000);
+  route = session => {
+    f.host.setChromeSession(session, tab(session));
+    f.host.setChromeSurface(revealChrome());
+  };
+  await f.host.reveal('A');
+  t.mock.timers.tick(5000);
+});
+
+test('reveal rejects missing sessions, disabled plugins and unavailable routing without side effects', async t => {
+  let loaded = false;
+  const f = fixture({}, false, { isPluginLoaded: () => loaded });
+  t.after(() => f.host.disposeGuest());
+  const unavailable = error => error.code === 'UNAVAILABLE';
+  await assert.rejects(f.host.reveal(), unavailable);
+  await assert.rejects(f.host.reveal('  '), unavailable);
+  await assert.rejects(f.host.reveal('A'), unavailable);
+  loaded = true;
+  await assert.rejects(f.host.reveal('A'), unavailable);
+  f.host.setChromeSession('A', tab('A'));
+  f.host.setChromeSurface(revealChrome());
+  await f.host.reveal('A');
+  loaded = false;
+  await assert.rejects(f.host.reveal('A'), unavailable);
+  assert.equal(f.createdSurfaces.length, 0);
+});
+
+test('reveal timeout is bounded and late visibility cannot revive or poison later requests', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture({}, false, { onRevealView() {} });
+  t.after(() => f.host.disposeGuest());
+  let settled = false;
+  const pending = f.host.reveal('A');
+  const rejected = assert.rejects(pending, error => { settled = true; return error.code === 'UNAVAILABLE'; });
+  t.mock.timers.tick(4999);
+  await Promise.resolve();
+  assert.equal(settled, false);
+  t.mock.timers.tick(1);
+  await rejected;
+  const later = f.host.reveal('A');
+  f.host.setChromeSession('A', tab('A'));
+  f.host.setChromeSurface(revealChrome());
+  await later;
+  t.mock.timers.tick(5000);
+});
+
+for (const close of ['tab', 'session', 'project-move', 'host', 'unload']) {
+  test('pending reveal cleans up on ' + close + ' and leaves unrelated sessions intact', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let loaded = true;
+    const f = fixture({}, false, { isPluginLoaded: () => loaded, onRevealView() {} });
+    t.after(() => f.host.disposeGuest());
+    await agentPage(f, 'A', local);
+    f.host.setChromeSurface(revealChrome(false));
+    const a = f.host.reveal('A');
+    const duplicate = f.host.reveal('A');
+    const rejectedA = assert.rejects(a, error => error.code === 'UNAVAILABLE');
+    const rejectedDuplicate = assert.rejects(duplicate, error => error.code === 'UNAVAILABLE');
+    const b = f.host.reveal('B');
+    const all = close === 'host' || close === 'unload';
+    const rejectedB = all ? assert.rejects(b, error => error.code === 'UNAVAILABLE') : undefined;
+    if (close === 'tab') f.host.disposeTab(tab('A', local));
+    else if (close === 'session' || close === 'project-move') f.host.disposeSession('A', close === 'project-move' ? close : undefined);
+    else { if (close === 'unload') loaded = false; f.host.disposeGuest(); }
+    await rejectedA;
+    await rejectedDuplicate;
+    if (all) await rejectedB;
+    else {
+      f.host.setChromeSession('B', tab('B'));
+      f.host.setChromeSurface(revealChrome());
+      await b;
+    }
+    t.mock.timers.tick(5000);
+    loaded = true;
+    f.host.setChromeSurface(null);
+    const reopened = f.host.reveal('A');
+    f.host.setChromeSession('A', all ? tab('A', local) : tab('A'));
+    f.host.setChromeSurface(revealChrome());
+    await reopened;
+  });
+}
+
+for (const source of ['chrome', 'surface']) {
+  for (const dimension of ['width', 'height']) {
+    test(`reveal waits for positive ${source} ${dimension} before completing`, async t => {
+      const f = fixture({}, false, { onRevealView() {} });
+      t.after(() => f.host.disposeGuest());
+      f.host.setChromeSession('A', tab('A'));
+      const chrome = revealChrome();
+      const bounds = source === 'chrome' ? chrome.bounds : chrome.surfaceView.bounds;
+      bounds[dimension] = 0;
+      f.host.setChromeSurface(chrome);
+      let settled = false;
+      const pending = f.host.reveal('A').then(() => { settled = true; });
+      await eventually();
+      assert.equal(settled, false);
+      bounds[dimension] = 600;
+      f.host.setChromeSurface(chrome);
+      await pending;
+      assert.equal(settled, true);
+    });
+  }
+}
+
+test('reveal waits for the actual surface attachment after positive bounds and visibility', async t => {
+  const routes = [];
+  const f = fixture({}, false, { onRevealView: (...args) => routes.push(args) });
+  t.after(() => f.host.disposeGuest());
+  f.host.setChromeSession('A', tab('A'));
+  const chrome = revealChrome();
+  const attached = chrome.surfaceView.webContents;
+  chrome.surfaceView.webContents = null;
+  f.host.setChromeSurface(chrome);
+  let settled = false;
+  const pending = f.host.reveal('A').then(() => { settled = true; });
+  await eventually();
+  assert.equal(settled, false);
+  assert.deepEqual(routes, [['A', tab('A')]]);
+  chrome.surfaceView.webContents = attached;
+  f.host.setChromeSurface(chrome);
+  await pending;
+  assert.equal(settled, true);
+  assert.equal(f.createdSurfaces.length, 0, 'revealing an empty browser never navigates a page');
+});
+
+for (const invalid of ['missing', 'hidden', 'disposed', 'destroyed']) {
+  test(`reveal rejects a ${invalid} actual surface even with visible positive chrome bounds`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const f = fixture({}, false, { onRevealView() {} });
+    t.after(() => f.host.disposeGuest());
+    f.host.setChromeSession('A', tab('A'));
+    const chrome = revealChrome();
+    if (invalid === 'missing') delete chrome.surfaceView;
+    else if (invalid === 'hidden') chrome.surfaceView.visible = false;
+    else if (invalid === 'disposed') chrome.surfaceView.destroyed = true;
+    else chrome.surfaceView.webContents.isDestroyed = () => true;
+    f.host.setChromeSurface(chrome);
+    const pending = assert.rejects(f.host.reveal('A'), { code: 'UNAVAILABLE' });
+    t.mock.timers.tick(5000);
+    await pending;
+  });
+}

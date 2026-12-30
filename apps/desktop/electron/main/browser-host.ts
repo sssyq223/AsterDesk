@@ -1,7 +1,8 @@
 import type { BrowserState } from "@asterdesk/shared";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { BrowserTabDirectory, type BrowserTabInfo } from "./browser-tab-directory";
+import { BrowserTabDirectory, parseBrowserGuestIdentity, type BrowserTabInfo } from "./browser-tab-directory";
 import type { BrowserPane } from "./browser-view";
+import type { WorkPanelSurface } from "./work-panel-surface";
 import { resolveBrowserTarget, resolveLocalFile, type BrowserFileRoot } from "./browser-file-target";
 import { BrowserDownloads } from "./browser-downloads";
 import { BrowserCdp } from "./browser-cdp";
@@ -18,6 +19,7 @@ import { join } from "node:path";
 
 export const BROWSER_PLUGIN_ID = "pi.browser";
 export const BROWSER_VIEW_ID = "browser";
+const BROWSER_REVEAL_TIMEOUT_MS = 5_000;
 
 export type BrowserRect = {
   x: number;
@@ -81,6 +83,8 @@ export type BrowserHostDeps = {
   onState: (state: BrowserState) => void;
   /** Agent navigations can materialize a distinct work-panel browser tab. */
   onNavigate?: (sessionId: string | undefined, location: string) => void;
+  /** Request host-owned renderer routing only; reveal never supplies a new location. */
+  onRevealView?: (sessionId: string, tabId?: string) => void;
 };
 
 type ChromeSurface = {
@@ -88,6 +92,16 @@ type ChromeSurface = {
   viewId: string;
   visible: boolean;
   bounds: BrowserRect;
+  surfaceView?: Pick<WorkPanelSurface, "webContents" | "bounds" | "visible" | "destroyed">;
+};
+
+type BrowserRevealWaiter = {
+  sessionId: string;
+  tabId?: string;
+  guest?: NonNullable<ReturnType<BrowserPane["getWebContents"]>>;
+  resolve: () => void;
+  reject: (error: unknown) => void;
+  timeout: ReturnType<typeof setTimeout>;
 };
 
 /**
@@ -154,10 +168,76 @@ export class BrowserHost {
   private chromeNavigationSequence = 0;
   private restoreSequence = 0;
   private readonly sessionVersions = new Map<string, number>();
+  private readonly revealWaiters = new Set<BrowserRevealWaiter>();
 
   constructor(deps: BrowserHostDeps) {
     this.deps = deps;
     this.pane = deps.pane;
+  }
+
+  /** Reveal this session's selected/existing tab without navigating or changing automation ownership. */
+  async reveal(sessionId?: string): Promise<void> {
+    const owner = sessionId?.trim();
+    if (!owner) throw this.revealError("Browser reveal requires an active session.");
+    if (!this.deps.isPluginLoaded(BROWSER_PLUGIN_ID)) throw this.revealError("The Browser plugin is unavailable.");
+    const tabs = this.listTabs(owner);
+    const tabId = this.agentTabs.get(owner) ??
+      (this.chromeSessionId === owner ? this.chromeTabId ?? undefined : undefined) ??
+      tabs.find(tab => tab.available)?.tabId ?? tabs[0]?.tabId;
+    const guest = tabId ? this.pane.getWebContents(tabId) ?? undefined : undefined;
+    const target = { sessionId: owner, tabId, guest };
+    if (this.isRevealVisible(target)) return;
+    const request = this.deps.onRevealView;
+    if (!request) throw this.revealError("Browser view cannot be opened by this host.");
+    return new Promise<void>((resolve, reject) => {
+      const waiter: BrowserRevealWaiter = {
+        ...target, resolve, reject,
+        timeout: setTimeout(() => this.finishReveal(waiter, this.revealError(
+          "Browser view did not become visible for the calling session. Switch to that session and retry.",
+        )), BROWSER_REVEAL_TIMEOUT_MS),
+      };
+      this.revealWaiters.add(waiter);
+      try {
+        // Pending guest keys are private to the pane. The renderer will adopt
+        // that guest under its own tab identity; readiness follows the guest.
+        request(owner, tabId ? parseBrowserGuestIdentity(tabId)?.tabId : undefined);
+      } catch (error) {
+        this.finishReveal(waiter, error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+  }
+
+  private revealError(message: string): Error & { code: string } {
+    return Object.assign(new Error(message), { code: "UNAVAILABLE" });
+  }
+
+  private revealTab(target: Pick<BrowserRevealWaiter, "tabId" | "guest">): string | undefined {
+    return target.guest ? this.pane.keyForWebContents(target.guest) : target.tabId;
+  }
+
+  private isRevealVisible(target: Pick<BrowserRevealWaiter, "sessionId" | "tabId" | "guest">): boolean {
+    const tab = this.revealTab(target);
+    const view = this.chrome?.surfaceView;
+    return this.deps.isPluginLoaded(BROWSER_PLUGIN_ID) && this.chrome?.visible === true &&
+      this.chrome.pluginId === BROWSER_PLUGIN_ID && this.chrome.viewId === BROWSER_VIEW_ID &&
+      this.chrome.bounds.width > 0 && this.chrome.bounds.height > 0 &&
+      Boolean(view?.visible && !view.destroyed && view.webContents && !view.webContents.isDestroyed() &&
+        view.bounds.width > 0 && view.bounds.height > 0) &&
+      this.chromeSessionId === target.sessionId &&
+      (!target.tabId || (tab === this.chromeTabId && (!target.guest || !target.guest.isDestroyed())));
+  }
+
+  private finishReveal(waiter: BrowserRevealWaiter, error?: unknown): void {
+    if (!this.revealWaiters.delete(waiter)) return;
+    clearTimeout(waiter.timeout);
+    if (error !== undefined) waiter.reject(error);
+    else waiter.resolve();
+  }
+
+  private resolveReveals(): void {
+    for (const waiter of this.revealWaiters) {
+      if (this.isRevealVisible(waiter)) this.finishReveal(waiter);
+    }
   }
 
   setChromeSurface(surface: ChromeSurface | null): void {
@@ -182,6 +262,7 @@ export class BrowserHost {
       const state = this.pane.getState();
       if (state) this.deps.onState(state);
     }
+    this.resolveReveals();
   }
 
   /** True while any session or tab still claims the shared chrome. */
@@ -225,6 +306,7 @@ export class BrowserHost {
     this.pane.setTabId(paneKey, paneKey ? { sessionId: next, tabId: nextTab ?? paneKey } : undefined);
     this.started = this.pane.hasPage();
     this.applyGuest();
+    this.resolveReveals();
     const key = nextTab ?? next;
     if (key && (!adopted || refresh)) {
       void this.rebindLocation(key, next ?? undefined, refresh).catch((error: unknown) => {
@@ -518,6 +600,9 @@ export class BrowserHost {
   }
 
   disposeGuest(): void {
+    for (const waiter of this.revealWaiters) {
+      this.finishReveal(waiter, this.revealError("Browser view was closed before it became visible."));
+    }
     this.activity.clear();
     this.guestGeneration++;
     this.sessionVersions.clear();
@@ -539,6 +624,9 @@ export class BrowserHost {
   disposeSession(sessionId: string, reason?: "project-move"): void {
     this.activity.clear(sessionId);
     const owner = this.requireSession(sessionId);
+    for (const waiter of this.revealWaiters) {
+      if (waiter.sessionId === owner) this.finishReveal(waiter, this.revealError("Browser session was closed before it became visible."));
+    }
     this.downloads.clear(owner);
     const keepChrome = reason === "project-move" && this.chromeSessionId === owner;
     const chromeTab = keepChrome ? this.chromeTabId : null;
@@ -572,6 +660,9 @@ export class BrowserHost {
 
   /** Release one closed tab's page; the other tabs keep their live state. */
   disposeTab(tabId: string): void {
+    for (const waiter of this.revealWaiters) {
+      if (this.revealTab(waiter) === tabId.trim()) this.finishReveal(waiter, this.revealError("Browser tab was closed before it became visible."));
+    }
     this.tabDirectory.removeTab(tabId.trim());
     this.pane.disposeTab(tabId);
     this.locations.delete(tabId.trim());
