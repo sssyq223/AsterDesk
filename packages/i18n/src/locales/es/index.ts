@@ -657,6 +657,7 @@ export const es = {
     "compactionRowFailed": "Error al compactar el contexto",
     "compactionRowInterrupted": "Compactación del contexto interrumpida",
     "compactionRowAttempt": "Intento {{count}}",
+    "compactionRowManual": "Contexto compactado manualmente",
     "compactionRow": "Contexto compactado automáticamente",
     "compactionRowSummary": "resumen ≈{{tokens}} tokens",
     "compactionRowNoSummary": "no se generó ningún resumen",

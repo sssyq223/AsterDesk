@@ -96,16 +96,20 @@ describe("live next-message prediction", () => {
     }
   });
 
-  it("keeps a read-only follow-up available after a milestone without implying approval", async () => {
+  it("asks for the strongest grounded next step after a milestone", async () => {
     const { runtime, complete } = fixture();
     await runtime.prompt("Plan the migration first. No changes yet.", undefined, "plan");
-    const draft = "Which dependencies should we check first, without making changes?";
+    const draft = "按这个方案进入 P0，先分析项目结构和技术栈。";
     complete.mockImplementationOnce(async model => reply(model, [{ type: "text", text: scoredReply(draft, 0.52) }]));
     expect(await runtime.predictNextMessage("plan")).toEqual({ text: draft });
     const instructions = JSON.stringify(complete.mock.calls[0][1].messages.at(-1));
-    expect(instructions).toMatch(/milestone.*read-only/i);
+    expect(instructions).toMatch(/app-generated request for a suggested next user message/i);
+    expect(instructions).toMatch(/rather than a generally useful follow-up/i);
+    expect(instructions).toMatch(/choose the strongest grounded move/i);
+    expect(instructions).toMatch(/personal, emotional, or interpersonal/i);
     expect(instructions).toMatch(/never invent.*approvals/i);
-    expect(instructions).toMatch(/explicitly ends.*only.*approval/i);
+    expect(instructions).toMatch(/do not predict consent or continue after an explicit stop/i);
+    expect(instructions).not.toMatch(/read-only question|grounded clarification/i);
   });
 
   it("forks the last effective request after a real tool result and appends only the native final reply and prediction tail", async () => {
@@ -128,7 +132,7 @@ describe("live next-message prediction", () => {
     expect(branch.messages.slice(0, -2)).toEqual(prefix.messages);
     expect(branch.messages.at(-2)).toEqual({ ...reply(model, answer), thinkingLevel: "high" });
     expect(branch.messages.at(-1)).toMatchObject({ role: "user", content: [
-      { type: "text", text: expect.stringMatching(/Predict the next message[\s\S]*"confidence"[\s\S]*"suggestion":null[\s\S]*Prefer a question\.$/) },
+      { type: "text", text: expect.stringMatching(/app-generated request[\s\S]*"suggestion"[\s\S]*"confidence"[\s\S]*Prefer a question\.$/) },
     ] });
     expect(JSON.stringify(branch.messages.at(-1))).not.toContain("Summarize");
     expect(request?.disableContinuation).not.toBe(true);

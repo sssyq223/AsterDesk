@@ -31,6 +31,7 @@ function fixture(modules = {}, deferGuestReady = false) {
         this.calls.push({ method, params });
         if (method === 'Accessibility.getFullAXTree') return { nodes: [{ nodeId: '1', backendDOMNodeId: this.id * 100,
           role: { value: 'button' }, name: { value: this.url } }] };
+        if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: String(this.id) } } };
         if (method === 'Page.captureScreenshot') return { data: String(this.id) };
         if (method === 'Runtime.evaluate') return { result: { value: this.url } };
         if (method === 'DOM.getBoxModel') return { model: { content: [0, 0, 10, 0, 10, 10, 0, 10] } };
@@ -466,6 +467,7 @@ const uidOf = snapshot => snapshot.tree.match(/- (\S+) /)[1];
 test('download deadlines release the observer and a stopped click never presses', async t => {
   const f=fixture(), a=await agentPage(f,'A',local);
   const uid=uidOf(await f.host.snapshot('A'));
+  const passiveListeners=a.session.listenerCount('will-download');
   const run=args=>f.host.automation({action:'download',...args},'A');
   const original=a.debugger.sendCommand;
   const stop=new AbortController();
@@ -476,12 +478,12 @@ test('download deadlines release the observer and a stopped click never presses'
   };
   await assert.rejects(f.host.withActivity({sessionId:'A',signal:stop.signal},()=>run({uid})),{name:'AbortError'});
   assert.ok(!a.calls.some(c=>c.params?.type==='mousePressed'));
-  assert.equal(a.session.listenerCount('will-download'),0);
+  assert.equal(a.session.listenerCount('will-download'),passiveListeners);
   t.mock.timers.enable({apis:['setTimeout']});
   const {downloadId}=await run({uid});
   t.mock.timers.tick(15000);
   assert.equal((await run({downloadId,operation:'status'})).state,'not-started');
-  assert.equal(a.session.listenerCount('will-download'),0);
+  assert.equal(a.session.listenerCount('will-download'),passiveListeners);
 });
 
 test('downloads bind one click to one session, guest and URL, with explicit wait and cancellation', async () => {
@@ -538,6 +540,8 @@ test('downloads bind one click to one session, guest and URL, with explicit wait
   href=local+'report.csv';
   await run({uid});
   f.host.disposeSession('A');
+  assert.equal(a.session.listenerCount('will-download'),1); // B still owns its passive observer.
+  f.host.disposeSession('B');
   assert.equal(a.session.listenerCount('will-download'),0);
 });
 

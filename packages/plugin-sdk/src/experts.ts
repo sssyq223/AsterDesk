@@ -91,9 +91,9 @@ export type PluginExpertPrivateToolContrib = {
 export type PluginExpertPrivateMcpContrib = PluginMcpServerContrib;
 
 /**
- * Pre-completion check registration. Local desktop execution currently admits
- * only ["delivery"] on an Agent primary with a JavaScript entry. Other commit
- * surfaces remain declaration-only and prevent activation on this host.
+ * Pre-completion check registration for a local primary with a JavaScript entry.
+ * Plan/Goal admit commit checks without granting private resources or local roles.
+ * Checks supplement, and never replace, host approval and completion auditing.
  */
 export type PluginExpertCheckContrib = {
   /** Check identifier matching `EXPERT_IDENTIFIER_PATTERN`, unique within this version. */
@@ -267,11 +267,21 @@ export type ExpertCheckAttemptSummary = {
 export type ExpertBeforeTurnFinishContext = {
   sessionId: string;
   turnId: string;
-  surface: "delivery";
+  surface: ExpertCheckSurface;
   checkId: string;
   revisionCount: number;
   history: ExpertCheckAttemptSummary[];
-  candidate: { assistantText: string; candidateDigest: string };
+  candidate: {
+    assistantText: string;
+    candidateDigest: string;
+    /** Exact pending SubmitPlan/SubmitGoal inputs; present on planDraft. */
+    planTitle?: string;
+    planMarkdown?: string;
+    planQuestion?: string;
+    /** Pending CompleteGoal summary and criterion-to-evidence map. */
+    stageSummary?: string;
+    stageArtifacts?: Record<string, string>;
+  };
   usage: { inputTokens: number; outputTokens: number; elapsedMs: number };
   confirmationReply?: ExpertConfirmationReply;
 };

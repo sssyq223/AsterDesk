@@ -85,7 +85,7 @@ describe("primary expert delivery", () => {
       sessionId: "session", invocationId: "opaque-main", context: checks[0],
     });
     expect(call).toHaveBeenCalledWith("experts.confirmations.request", { sessionId: "session", invocationId: "opaque-main",
-      turnId: turn, checkId: "verify", candidateDigest: digest, confirmation });
+      turnId: turn, checkId: "verify", surface: "delivery", candidateDigest: digest, confirmation });
     expect(checks[1]).toMatchObject({ confirmationReply: reply, candidate: checks[0].candidate });
     expect(checks[2]).toMatchObject({ turnId: turn, candidate: { assistantText: "Final answer" }, revisionCount: 1,
       usage: { inputTokens: 6, outputTokens: 9 }, history: [{ action: "requestConfirmation" }, { action: "revise" }] });

@@ -820,8 +820,11 @@ reason, valid confidence and known stop reason when available.
 Never log prompts, drafts, raw replies or provider error details for prediction.
 Restoring unchanged provider replay data must not invalidate prediction on a
 new turn. Changes to the captured history, including signatures, still block it.
-A completed milestone can lead to a grounded read-only follow-up within the
-user's constraints. Do not predict consent, or continue after an explicit stop.
+Predict the single most likely next user message that continues the visible
+work: favor the strongest grounded action or decision, and do not fall back to
+a generic question. Abstain for personal, emotional or quiz-like
+conversations. The draft is never sent automatically; do not predict consent
+or continue after an explicit stop.
 The sample returns a single-line suggestion or null to abstain. Empty strings
 also abstain. Optional numeric confidence in [0, 1] is diagnostic only. Low,
 missing or malformed scores never block otherwise valid text or cause a retry.
@@ -1112,6 +1115,18 @@ selected and available. List never loads a page; select binds only a live loaded
 guest without activating or navigating it. User tab switches do not redirect the
 Agent. Closed/evicted targets stop rather than selecting a replacement. See
 [tab selection ADR](../../adr/browser-conversation-tab-selection.md).
+
+A timed-out guest remains unavailable until a new navigation succeeds. A manual
+reload can recover the same guest without reselection. Only a matching main-frame
+start, commit and load can recover it through passive observation; stale events,
+subframes, stopped loads and Chromium error documents do not qualify. Passive
+observation does not indicate agent activity. Snapshot handles expire on navigation
+or disconnect; late snapshots cannot replace a newer handle set.
+Downloads restore only the retained document's prior readiness: a same-guest
+URL-chain confirmation and the matching Document request's `net::ERR_ABORTED`
+are both required. Confirmation received before abort cannot retire a live loader
+or clear a prior failure. During observer initialization, confirmations replay
+in order with protocol events; a successor navigation retires the old candidate.
 
 The guest uses `persist:work-browser` in a host-managed webview or native WebContentsView.
 `setBounds` is content-relative to the calling plugin view and is clamped so

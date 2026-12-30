@@ -67,6 +67,19 @@ pub(crate) struct TurnExpert {
     #[serde(skip_serializing_if = "Option::is_none")]
     resources: Option<resources::Resources>,
 }
+impl Admission {
+    /// Contract modes admit the expert check module, never its private resources.
+    fn retain_checks_only(&mut self) {
+        self.roles = None;
+        if let Some(execution) = self.execution.as_mut() {
+            if execution.checks.is_empty() {
+                self.execution = None;
+            } else {
+                execution.private_tools.clear();
+            }
+        }
+    }
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -81,17 +94,19 @@ struct Execution {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DeliveryCheck {
     id: String,
-    applies_to: [CheckSurface; 1],
+    applies_to: Vec<CheckSurface>,
     #[serde(skip_serializing_if = "Option::is_none")]
     required: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     timeout_ms: Option<u64>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "camelCase")]
 enum CheckSurface {
     Delivery,
+    PlanDraft,
+    GoalStage,
 }
 
 // Only these validated declaration fields cross the internal execution boundary.
@@ -165,7 +180,17 @@ impl Declaration {
                 checks = Vec::<DeliveryCheck>::deserialize(raw)
                     .context("EXPERT_UNAVAILABLE: invalid delivery checks")?;
                 ensure!(
-                    !checks.is_empty() && checks.iter().all(|c| c.id != confirmations::LOOP_GUARD),
+                    !checks.is_empty()
+                        && checks.iter().all(|c| {
+                            c.id != confirmations::LOOP_GUARD
+                                && !c.applies_to.is_empty()
+                                && c.applies_to
+                                    .iter()
+                                    .collect::<std::collections::HashSet<_>>()
+                                    .len()
+                                    == c.applies_to.len()
+                                && c.timeout_ms != Some(0)
+                        }),
                     "EXPERT_UNAVAILABLE: invalid delivery checks"
                 );
                 for check in &mut checks {
@@ -407,18 +432,30 @@ pub(crate) fn for_turn(
     };
     let (root, expert) = declaration(manager, project.as_deref(), &binding)
         .map_err(|reason| anyhow::anyhow!("EXPERT_UNAVAILABLE: {reason}"))?;
+    let mut admission = expert.admission(&root, &binding.bound_version)?;
+    let checks_only = matches!(
+        sessions::session_mode(db, id)?.as_deref(),
+        Some("plan" | "goal")
+    );
+    if checks_only {
+        admission.retain_checks_only();
+    }
     let Admission {
         prompt,
         execution,
         roles,
-    } = expert.admission(&root, &binding.bound_version)?;
-    let resources = resources::admit(
-        manager,
-        &root,
-        &binding,
-        &expert.versions[&binding.bound_version],
-        roles,
-    )?;
+    } = admission;
+    let resources = if checks_only {
+        None
+    } else {
+        resources::admit(
+            manager,
+            &root,
+            &binding,
+            &expert.versions[&binding.bound_version],
+            roles,
+        )?
+    };
     Ok(Some(TurnExpert {
         binding,
         label: expert.label,

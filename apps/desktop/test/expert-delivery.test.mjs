@@ -19,30 +19,43 @@ const input = { sessionId, confirmationId: card.confirmationId, actionId: "yes",
 const context = { sessionId, turnId, checkId: "verify", revisionCount: 0, surface: "delivery", history: [],
   candidate: { assistantText: "draft", candidateDigest }, usage: { inputTokens: 1, outputTokens: 1, elapsedMs: 1 } };
 
-async function scenario(t) {
+async function scenario(t, { mode = "agent", surface = "delivery", approvedGoalExecution = false, ctx = context, req = request } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "expert-delivery-"));
   const entry = join(dir, "entry.mjs");
   await writeFile(entry, `export const checks = { verify(context, api) {
-    if (api.sessionId !== context.sessionId || context.candidate.assistantText !== 'draft') return null;
+    if (api.sessionId !== context.sessionId || context.candidate.assistantText !== 'draft' || context.surface !== ${JSON.stringify(surface)}) return null;
+    const expected = ${JSON.stringify(ctx.candidate)};
+    if (Object.keys(context.candidate).length !== Object.keys(expected).length ||
+        Object.keys(expected).some(key => JSON.stringify(context.candidate[key]) !== JSON.stringify(expected[key]))) return null;
     if (!context.confirmationReply) return {action:'requestConfirmation', confirmation:${JSON.stringify(confirmation)}};
     return context.confirmationReply.note === 'ok' ? {action:'accept'} : {action:'blocked',reason:'tampered'};
   } };`);
-  const expert = { binding, prompt: "Check", execution: { entry, privateTools: [], checks: [{id:"verify",appliesTo:["delivery"]}] } };
-  const host = { async call(method, args) {
-    if (method === "experts.forTurn") return { expert };
-    if (method === "experts.confirmations.create") { assert.deepEqual(args, { ...request, binding }); return { card }; }
+  const expert = { binding, prompt: "Check", execution: { entry,
+    privateTools: mode === "agent" ? [] : [{ name: "secret", description: "private", inputSchema: { type: "object" } }],
+    checks: [{id:"verify",appliesTo:["delivery", "planDraft", "goalStage"]}] },
+    ...(mode === "agent" ? {} : { resources: {
+      skills: [{ id: "secret", name: "secret" }],
+      mcp: { rootPath: "/private", servers: [{ id: "private", transport: { type: "stdio", command: "never-run" } }], netDomains: [] },
+      roles: { main: { tools: ["secret"], mcp: ["private"], skills: ["secret"] }, inheritGlobal: true, local: [] },
+    } }) };
+  const calls = [];
+  const host = { revoked: false, async call(method, args) {
+    calls.push({ method, args });
+    if (method === "experts.forTurn" || method === "experts.resources") return { expert: this.revoked ? null : expert };
+    if (method === "experts.confirmations.create") { assert.deepEqual(args, { ...req, binding }); return { card: { ...card, ...req } }; }
     if (method === "experts.confirmations.resolve") return { reply: { confirmationId: card.confirmationId, actionId: "yes", note: "ok" } };
     if (method === "experts.confirmations.get") return { card: null };
     if (method === "experts.confirmations.interrupt") return { ok: true };
     throw new Error(method);
   }};
-  const supervisor = new ExpertSupervisor(child);
+  const supervisor = new ExpertSupervisor(child, 300_000, 60_000,
+    { openMcp() { throw new Error("CHECKS-only lease started MCP"); } });
   t.after(async () => { await supervisor.shutdown(); await rm(dir, {recursive:true, force:true}); });
-  const prepared = await supervisor.begin(host, sessionId, turnId, expert);
+  const prepared = await supervisor.begin(host, sessionId, turnId, expert, mode, approvedGoalExecution);
   assert.deepEqual(prepared.checks, expert.execution.checks);
-  const run = (extra = {}) => supervisor.checkDelivery(host, turnId, "experts.beforeTurnFinish", { sessionId, invocationId: prepared.invocationId, context, ...extra });
-  const confirm = (extra = {}) => supervisor.checkDelivery(host, turnId, "experts.confirmations.request", { invocationId: prepared.invocationId, ...request, ...extra });
-  return { supervisor, run, confirm, host };
+  const run = (extra = {}) => supervisor.checkDelivery(host, turnId, "experts.beforeTurnFinish", { sessionId, invocationId: prepared.invocationId, context: ctx, ...extra });
+  const confirm = (extra = {}) => supervisor.checkDelivery(host, turnId, "experts.confirmations.request", { invocationId: prepared.invocationId, ...req, ...extra });
+  return { supervisor, run, confirm, host, prepared, calls };
 }
 
 test("the expert check deadline defaults to 30s and stays in the 1s to 120s window", async () => {
@@ -137,3 +150,82 @@ test("stop wins over an in-flight confirmation reply without accepting a stale c
   await assert.rejects(click);
   controller.assertSteerable(sessionId, turnId);
 });
+
+for (const [mode, surface] of [["plan", "planDraft"], ["goal", "planDraft"], ["goal", "goalStage"]]) {
+  test(surface + " runs in a checks-only child and keeps confirmations candidate-bound", async t => {
+    const fields = surface === "planDraft"
+      ? { planTitle: "Draft", planMarkdown: "Steps", planQuestion: "Which scope?" }
+      : { stageSummary: "Done", stageArtifacts: { z: "last", a: "first" } };
+    const candidate = { assistantText: "draft", ...fields };
+    const digest = createHash("sha256").update(JSON.stringify([surface, candidate.assistantText,
+      candidate.planTitle ?? null, candidate.planMarkdown ?? null, candidate.planQuestion ?? null,
+      candidate.stageSummary ?? null, candidate.stageArtifacts ? [["a", "first"], ["z", "last"]] : null])).digest("hex");
+    const ctx = { ...context, surface, candidate: { ...candidate, candidateDigest: digest } };
+    const req = { ...request, candidateDigest: digest };
+    const f = await scenario(t, { mode, surface, ctx, req });
+    assert.ok(f.prepared.invocationId);
+    assert.deepEqual(Object.keys(f.prepared).sort(), ["binding", "checks", "invocationId", "prompt"]);
+    await assert.rejects(f.supervisor.execute(f.host, turnId, { sessionId, invocationId: f.prepared.invocationId,
+      name: "secret", args: {}, toolCallId: "private" }));
+    await assert.rejects(f.supervisor.readSkill(f.host, sessionId, turnId,
+      { expertInvocationId: f.prepared.invocationId, id: "secret" }));
+    await assert.rejects(f.run({ context: { ...ctx, surface: "delivery" } }));
+    await assert.rejects(f.run({ context: { ...ctx, candidate: { ...ctx.candidate, assistantText: "changed" } } }));
+    const invalidFields = surface === "planDraft"
+      ? [{ planTitle: 1 }, { planMarkdown: null }, { planQuestion: [] }]
+      : [{ stageSummary: false }, { stageArtifacts: [] }, { stageArtifacts: { bad: 1 } }];
+    for (const fields of invalidFields) await assert.rejects(f.run({ context: { ...ctx,
+      candidate: { ...ctx.candidate, ...fields } } }));
+    const changed = surface === "planDraft" ? { planQuestion: "changed" } : { stageArtifacts: { a: "changed" } };
+    await assert.rejects(f.run({ context: { ...ctx, candidate: { ...ctx.candidate, ...changed } } }));
+    const irrelevant = surface === "planDraft" ? { stageSummary: "leak" } : { planTitle: "leak" };
+    await assert.rejects(f.run({ context: { ...ctx, candidate: { ...ctx.candidate, ...irrelevant } } }));
+    assert.deepEqual(await f.run(), { action: "requestConfirmation", confirmation });
+    await assert.rejects(f.confirm({ surface: "delivery" }));
+    const shown = Promise.withResolvers();
+    f.supervisor.confirmations.onChange = payload => shown.resolve(payload);
+    const waiting = f.confirm({ surface });
+    await Promise.race([shown.promise, waiting]);
+    await f.supervisor.confirmations.resolve(f.host, input);
+    const reply = await waiting;
+    assert.deepEqual(await f.run({ context: { ...ctx, confirmationReply: { ...reply, note: "fake" } } }), { action: "accept" });
+    await assert.rejects(f.run({ context: { ...ctx, confirmationReply: reply } }));
+    assert.ok(!f.calls.some(call => call.method === "experts.approveTool"));
+    const originalCall = f.host.call;
+    let authorizations = 0;
+    f.host.call = async function(method, args) {
+      if (method === "experts.resources" && ++authorizations === 2) this.revoked = true;
+      return originalCall.call(this, method, args);
+    };
+    await assert.rejects(f.run());
+    assert.equal(authorizations, 2);
+  });
+}
+
+for (const approvedGoalExecution of [false, true]) {
+  test(`Agent goalStage admission requires approved Goal execution: ${approvedGoalExecution}`, async t => {
+    const surface = "goalStage";
+    const candidate = { assistantText: "draft", stageSummary: "All criteria verified" };
+    const digest = createHash("sha256").update(JSON.stringify([
+      surface, candidate.assistantText, null, null, null, candidate.stageSummary, null,
+    ])).digest("hex");
+    const ctx = { ...context, surface, candidate: { ...candidate, candidateDigest: digest } };
+    const req = { ...request, candidateDigest: digest };
+    const f = await scenario(t, { surface, approvedGoalExecution, ctx, req });
+    assert.ok(f.prepared.invocationId);
+    if (approvedGoalExecution) {
+      assert.deepEqual(await f.run(), { action: "requestConfirmation", confirmation });
+      await assert.rejects(f.run({ context: { ...ctx, surface: "planDraft" } }));
+      const shown = Promise.withResolvers();
+      f.supervisor.confirmations.onChange = payload => shown.resolve(payload);
+      const waiting = f.confirm({ surface });
+      await Promise.race([shown.promise, waiting]);
+      await f.supervisor.confirmations.resolve(f.host, input);
+      const reply = await waiting;
+      assert.deepEqual(await f.run({ context: { ...ctx, confirmationReply: reply } }), { action: "accept" });
+    } else {
+      await assert.rejects(f.run());
+      await assert.rejects(f.confirm({ surface }));
+    }
+  });
+}

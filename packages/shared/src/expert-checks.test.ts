@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseExpertConfirmation, parseExpertDecision } from "./expert-checks.js";
+import { expertCheckDigestInput, parseExpertConfirmation, parseExpertDecision } from "./expert-checks.js";
 
 const action = { id: "send", variant: "primary", label: "Send", allowNote: true };
 const confirmation = { title: "Send?", summary: "Review", actions: [action] };
@@ -25,5 +25,30 @@ describe("expert delivery boundary", () => {
     for (const path of ["/private", "../test", "C:/tmp", "https://host", "a/../b", "x:stream", "a\\..\\b"]) {
       expect(() => parseExpertConfirmation({ ...confirmation, previewFilePath: path })).toThrow();
     }
+  });
+});
+
+describe("expert commit candidate identity", () => {
+  const plan = { assistantText: "", planTitle: "Plan", planMarkdown: "# Plan", planQuestion: "Approve?" };
+  it("preserves delivery identity and separates every commit surface", () => {
+    expect(expertCheckDigestInput("delivery", { assistantText: "done" })).toBe("delivery\0done\0\0\0\0");
+    expect(new Set(["delivery", "planDraft", "goalStage"].map(surface =>
+      expertCheckDigestInput(surface as "delivery" | "planDraft" | "goalStage", plan))).size).toBe(3);
+  });
+  it("binds all plan fields and resists delimiter collisions", () => {
+    const original = expertCheckDigestInput("planDraft", plan);
+    for (const key of Object.keys(plan) as (keyof typeof plan)[]) {
+      expect(expertCheckDigestInput("planDraft", { ...plan, [key]: `${plan[key]}!` })).not.toBe(original);
+    }
+    expect(expertCheckDigestInput("planDraft", { ...plan, planTitle: "a\0b", planMarkdown: "c" }))
+      .not.toBe(expertCheckDigestInput("planDraft", { ...plan, planTitle: "a", planMarkdown: "b\0c" }));
+  });
+  it("canonicalizes criterion order but binds each goal criterion and summary", () => {
+    const stage = { assistantText: "", stageSummary: "Done", stageArtifacts: { B: "two", A: "one" } };
+    const original = expertCheckDigestInput("goalStage", stage);
+    expect(expertCheckDigestInput("goalStage", { ...stage, stageArtifacts: { A: "one", B: "two" } })).toBe(original);
+    expect(expertCheckDigestInput("goalStage", { ...stage, stageArtifacts: { A: "one", B: "changed" } })).not.toBe(original);
+    expect(expertCheckDigestInput("goalStage", { ...stage, stageSummary: "Changed" })).not.toBe(original);
+    expect(expertCheckDigestInput("goalStage", { assistantText: "", stageSummary: "Done" })).not.toBe(original);
   });
 });

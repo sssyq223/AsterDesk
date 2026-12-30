@@ -63,7 +63,7 @@ test("the side panel renders the live conversation process", () => {
 test("the side panel re-finds live rows instead of storing a stale render snapshot", () => {
   assert.match(panelSource, /selection\.delegationId/);
   assert.match(panelSource, /useTranscriptView\(selection\.sessionId\)/);
-  assert.match(panelSource, /collectDelegationStatuses\(selected\.turnActivityItems/);
+  assert.match(panelSource, /useDelegationStatuses\(selected\?\.turnActivityItems.*selection\.sessionId/);
   assert.match(panelSource, /collectDelegationTimings\(selected\.turnActivityItems\)/);
   assert.match(panelSource, /<SubagentDetail/);
   assert.match(panelSource, /data-testid="subagent-panel"/);

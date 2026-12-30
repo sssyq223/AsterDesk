@@ -666,6 +666,7 @@ export const tr = {
     compactionRowFailed: "Bağlam sıkıştırılamadı · yeniden deneme bekleniyor",
     compactionRowInterrupted: "Bağlam sıkıştırma kesildi · yeniden deneme bekleniyor",
     compactionRowAttempt: "Deneme {{count}}",
+    compactionRowManual: "Bağlam elle sıkıştırıldı",
     compactionRow: "Bağlam otomatik olarak sıkıştırıldı",
     compactionRowSummary: "özet ≈{{tokens}} token",
     compactionRowNoSummary: "özet oluşturulmadı",

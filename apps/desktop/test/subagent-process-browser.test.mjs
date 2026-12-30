@@ -380,6 +380,7 @@ window.resultPromise=(async()=>{
    cardRoot.render(<I18nextProvider i18n={i18n}><BackgroundCards key={String(stopped)}/></I18nextProvider>);
   });
   const id=stopped?'background-stop':'background-natural';
+  api.getStatus=async()=>({status:{sessionId,isRunning:false,runningSubagents:1,runningDelegationIds:['del-'+id]}});
   parentTurnId='parent-'+id;
   await emit({type:'message_end',message:{id:'user-'+id,role:'user',content:'Start background work',
    status:'complete',createdAt:new Date(tick).toISOString()}});
@@ -401,6 +402,17 @@ window.resultPromise=(async()=>{
   check(document.querySelector('[data-testid="subagent-panel"]')===mountedPanel&&
    findSubagentConversation(useAppStore.getState().messages,'del-'+id)?.item.delegate?.items.some(({message})=>message.id===late.id),
    'inactive parent retains the mounted dock and receives late child progress after '+id);
+  if(stopped){
+   api.getStatus=async()=>({status:{sessionId,isRunning:false}});
+   flushSync(()=>useAppStore.setState({agentStatuses:{[sessionId]:{sessionId,isRunning:false,runningSubagents:0}}}));
+   await frame();await frame();
+   check(!!document.querySelector('#card .subagent-topology-node.outcome-aborted'),'missing child stops spinning after runtime loss');
+   check(!!document.querySelector('#root .subagent-detail-badge.outcome-aborted'),'dock agrees after runtime loss');
+   flushSync(()=>useAppStore.setState({runningSessions:{[sessionId]:true}}));
+   await frame();
+   check(!document.querySelector('#card .subagent-topology-node.outcome-running'),'new parent work cannot revive a missing child');
+   flushSync(()=>useAppStore.setState({runningSessions:{}}));
+  }
   const status=stopped?'failed':'completed',message=receipt(id);
   await emit({type:'message_end',message:{...message,toolResult:{details:{delegationId:'del-'+id,status,
    startedAt:tick-100,completedAt:tick}}}});

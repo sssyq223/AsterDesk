@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expert checks now run before Plan/Goal proposal submission and Goal completion,
+  with same-turn revision, durable confirmation and checks-only Plan/Goal leases.
+  Existing user approval, private-resource permissions and completion audits remain unchanged.
 - Plan and Goal tasks retain their place after Stop, failure or restart. Continue
   resumes approved work with a fresh execution attempt and unchanged safeguards;
   Cancel releases the task. Existing tasks and history are preserved, while normal

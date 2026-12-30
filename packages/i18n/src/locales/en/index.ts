@@ -834,6 +834,7 @@ export const en = {
     compactionRowFailed: "Context compaction failed",
     compactionRowInterrupted: "Context compaction interrupted",
     compactionRowAttempt: "Attempt {{count}}",
+    compactionRowManual: "Context manually compacted",
     compactionRow: "Context automatically compacted",
     compactionRowSummary: "summary ≈{{tokens}} tokens",
     compactionRowNoSummary: "no summary generated",

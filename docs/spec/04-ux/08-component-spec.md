@@ -2796,6 +2796,10 @@ in place:
   revive a recorded terminal outcome. Live transcript upserts retain terminal
   evidence for the same message/call/delegation identity; new invocations and
   resumed delegation handles remain independently eligible to run.
+  On desktop, verify unresolved historical handles against a fresh idle
+  session status. A complete roster excluding a handle projects it as aborted
+  in the card and dock without rewriting history. Missing or inconsistent
+  status cannot settle a child. A later terminal receipt takes precedence.
   Historical failed/denied Task receipts still settle even when their payload
   retains an obsolete running snapshot.
 - While delegates are running, the same header shows live elapsed time even

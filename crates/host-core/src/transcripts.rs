@@ -110,7 +110,7 @@ fn read_compaction_display_details<'de, D: serde::Deserializer<'de>>(
             while let Some(key) = map.next_key::<String>()? {
                 if matches!(
                     key.as_str(),
-                    "generation" | "strategy" | "fallback" | "presentation"
+                    "generation" | "strategy" | "fallback" | "presentation" | "manual"
                 ) {
                     fields.insert(key, map.next_value::<Value>()?);
                 } else {
@@ -2426,7 +2426,7 @@ mod tests {
                 tokens_before: 100, provider_id: None, model_id: None, created_at: "t1".into(),
                 retained_tail: Some(serde_json::json!([{ "role": "user", "content": "x".repeat(100_000) }])),
                 details: Some(serde_json::json!({ "generation": generation, "strategy": "recent_window",
-                    "fallback": { "used": true }, "presentation": {"id": format!("slot{generation}"), "throughMessageId": "m1"},
+                    "manual": true, "fallback": { "used": true }, "presentation": {"id": format!("slot{generation}"), "throughMessageId": "m1"},
                     "retainedUserMessages": ["y".repeat(100_000)] })),
                 usage: Some(serde_json::json!({"input": 20})),
             }).unwrap();
@@ -2447,6 +2447,7 @@ mod tests {
                 .unwrap()
                 .get("retainedUserMessages")
                 .is_none());
+            assert_eq!(preview.details.as_ref().unwrap()["manual"], true);
             assert_eq!(
                 preview.details.as_ref().unwrap()["presentation"]["throughMessageId"],
                 "m1"

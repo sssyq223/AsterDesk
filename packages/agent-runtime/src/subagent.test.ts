@@ -327,14 +327,19 @@ describe("SubagentRun event forwarding", () => {
   });
 
   it("keeps turn and agent lifecycle events inside the delegate", () => {
-    const { run, events } = createRun();
+    const counts: number[] = [];
+    const { run, events } = createRun({ onTurnStart: count => counts.push(count) });
 
     run.handleEvent({ type: "turn_start" });
+    expect(counts).toEqual([1]);
+    run.handleEvent({ type: "turn_end" });
+    run.handleEvent({ type: "turn_start" });
+    expect(counts).toEqual([1, 2]);
     run.handleEvent({ type: "turn_end" });
     run.handleEvent({ type: "agent_end", messages: [] });
 
     expect(events).toEqual([]);
-    expect(run.turns).toBe(1);
+    expect(run.turns).toBe(2);
   });
 });
 

@@ -224,6 +224,7 @@ test("SSR shows the running turn's first files, with real counts and truthful sc
   assert.match(runningHtml, /<ul/);
   assert.match(runningHtml, /src\/a.ts/);
   for (const extra of [{ messages: [] }, { messages: [message({ state: "rolledBack" })] },
+    { manualCompactions: { "session-a": { requestId: 1 } } },
     { isRunning: false }, { activeSessionId: undefined }, { selectingSessionId: "session-b" }]) {
     const hidden = fixture(extra, true);
     assert.equal(renderToStaticMarkup(React.createElement(hidden.Component)), "");

@@ -61,9 +61,10 @@ test("manual compaction stays at the tail without reviving folded history carryi
         // Completion can beat the idle status/poll that drops the old runtime id,
         // including sessions restored without an in-memory terminal result.
         state.sessionCompactions = { [sessionId]: [contextCompactionMark({ id: "checkpoint", throughMessageId: "answer",
-          summary: "Summary", createdAt: new Date().toISOString(), tokensBefore: 1000, details: { presentation: progress } })] };
+          summary: "Summary", createdAt: new Date().toISOString(), tokensBefore: 1000, details: { manual: true, presentation: progress } })] };
         const completed = render();
         assertFolded(completed);
+        assert.match(completed, /Context manually compacted/);
         assert.doesNotMatch(completed, /data-manual-compaction-pending/);
         assert.equal((completed.match(/data-compaction-id="manual-slot"/g) ?? []).length, 1);
       }

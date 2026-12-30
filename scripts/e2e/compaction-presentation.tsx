@@ -113,7 +113,7 @@ async function manualCompactionPresentationProbe() {
         const request = useAppStore.getState().manualCompactions[sessionId];
         assert(request && Number.isFinite(request.requestId) && Number.isFinite(request.requestedAt),
           "manual compact must synchronously record the request identity and admission timestamp");
-        return { operation, response: currentResponse, finished: () => finished };
+        return { operation, requestedAt: request.requestedAt, response: currentResponse, finished: () => finished };
       };
       const assertPending = () => {
         const pending = host.querySelector<HTMLElement>("[data-manual-compaction-pending]");
@@ -153,7 +153,7 @@ async function manualCompactionPresentationProbe() {
         console.info(`[compaction-probe] ${sessionId}: running row painted`);
         const mark = contextCompactionMark({
           id: "manual-checkpoint", summary: "Project review summary", tokensBefore: 1000, createdAt,
-          throughMessageId: "manual-answer", firstKeptMessageId: "manual-answer", details: { presentation: running },
+          throughMessageId: "manual-answer", firstKeptMessageId: "manual-answer", details: { manual: true, presentation: running },
         });
         emit({ type: "compaction_end", reason: "manual", ok: true, willRetry: false, mark });
         await painted();
@@ -169,7 +169,7 @@ async function manualCompactionPresentationProbe() {
         console.info(`[compaction-probe] ${sessionId}: API returned`);
         assertCleared();
         const completedMarks = useAppStore.getState().sessionCompactions[sessionId];
-        emit({ type: "compaction_start", reason: "manual", progress: progress("stale-after-success") });
+        emit({ type: "compaction_start", reason: "manual", progress: progress("stale-after-success") }, { ts: successful.requestedAt });
         await painted();
         assertCleared();
         assert(useAppStore.getState().sessionCompactions[sessionId] === completedMarks && host.querySelectorAll("[data-compaction-id]").length === 1,
@@ -206,7 +206,7 @@ async function manualCompactionPresentationProbe() {
           "manual progress must preserve one error card and the original clock");
         emit({ type: "compaction_end", reason: "manual", ok: true, willRetry: false,
           mark: contextCompactionMark({ id: "error-checkpoint", summary: "Summary", createdAt, tokensBefore: 1000,
-            throughMessageId: "manual-answer", details: { presentation: errorProgress } }) });
+            throughMessageId: "manual-answer", details: { manual: true, presentation: errorProgress } }) });
         compactFailed.response.resolve({ accepted: true });
         await compactFailed.operation;
         await painted();
@@ -220,12 +220,14 @@ async function manualCompactionPresentationProbe() {
         await painted();
         const continuedRow = host.querySelector<HTMLElement>('[data-compaction-id="manual-error-slot"]');
         const continuedProcess = host.querySelector<HTMLElement>('[data-message-id="continue-answer"]')?.closest(".assistant-turn");
-        assert(continuedRow && continuedProcess?.contains(continuedRow),
-          "completed checkpoint must join the continuation process across the prior error card");
+        assert(continuedRow && continuedProcess && !continuedRow.closest(".assistant-turn") &&
+          continuedRow.getBoundingClientRect().top >= host.querySelector(".message-error")!.getBoundingClientRect().bottom &&
+          continuedRow.getBoundingClientRect().bottom <= host.querySelector('[data-message-id="continue-user"]')!.getBoundingClientRect().top,
+          "manual checkpoint must stay between the prior error and the continuation prompt");
         assert(host.querySelector(".turn-process-label")?.textContent === originalClock &&
           host.querySelectorAll(".message-error").length === 1 && host.querySelectorAll('[data-compaction-id="manual-error-slot"]').length === 1,
           "continuation must retain the failed clock and one copy of its error and checkpoint");
-        results.push({ width, scenario: "manual-after-provider-rejection", failedClockPreserved: true, progressAtTail: true, continuationOwnsCheckpoint: true });
+        results.push({ width, scenario: "manual-after-provider-rejection", failedClockPreserved: true, progressAtTail: true, receiptBeforeContinuation: true });
 
         results.push(...await checkManualCompactionHistory({ width, host, seed, begin, emit, painted }));
 
@@ -239,7 +241,7 @@ async function manualCompactionPresentationProbe() {
         await painted();
         assertCleared();
         assert(!host.querySelector("[data-compaction-id]"), "no-event success must not leave a fabricated progress mark");
-        emit({ type: "compaction_start", reason: "manual", progress: progress("stale-after-no-events") });
+        emit({ type: "compaction_start", reason: "manual", progress: progress("stale-after-no-events") }, { ts: noEvents.requestedAt });
         await painted();
         assertCleared();
         assert(!host.querySelector("[data-compaction-id]"), "a late start after no-event API completion must stay filtered");

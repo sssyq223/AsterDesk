@@ -148,3 +148,31 @@ export function assistantVisibleParts(
   }
   return visible;
 }
+
+/** Isolate each quote in its own foldable step without reordering tools. */
+export function splitDecisionMessages(parts: readonly AssistantTurnPart[]): AssistantTurnPart[] {
+  const result: AssistantTurnPart[] = [];
+  const ids = new Set<string>();
+  const calls = new Set<string>();
+  for (const part of parts) {
+    if (part.kind !== "activity") {
+      result.push(part);
+      continue;
+    }
+    let start = 0;
+    part.items.forEach((item, index) => {
+      const message = item.message;
+      if (!isDecisionMessage(message)) return;
+      if (start < index) result.push({ ...part, items: part.items.slice(start, index) });
+      if (!ids.has(message.id) && !(message.toolCallId && calls.has(message.toolCallId))) {
+        result.push({ ...part, items: [item] });
+      }
+      ids.add(message.id);
+      if (message.toolCallId) calls.add(message.toolCallId);
+      start = index + 1;
+    });
+    if (!start) result.push(part);
+    else if (start < part.items.length) result.push({ ...part, items: part.items.slice(start) });
+  }
+  return result;
+}

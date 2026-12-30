@@ -15,6 +15,7 @@ pub mod compaction_progress;
 mod provider_replay;
 pub(crate) mod rounds;
 mod side_ask_boundary;
+mod task_preview;
 mod task_snapshot;
 pub(crate) mod titles;
 
@@ -948,7 +949,16 @@ fn preview_tool_result(value: Value, limit: usize) -> (Value, bool) {
     if reserved >= limit {
         return preview_value(value, limit);
     }
-    let (mut preview, truncated) = preview_value(value, limit - reserved);
+    // Protect complete anchors before clipping an oversized Task report.
+    let mut reserved = reserved;
+    if details.get("delegationId").is_some_and(Value::is_string) {
+        let marks = task_preview::compactions(details, limit - reserved);
+        if !marks.is_empty() {
+            protected.get_mut("details").unwrap()["delegateCompactions"] = Value::Array(marks);
+            reserved = serde_json::to_vec(&protected).map_or(limit, |bytes| bytes.len());
+        }
+    }
+    let (mut preview, truncated) = preview_value(value, limit.saturating_sub(reserved));
     if !truncated {
         return (preview, false);
     }
@@ -956,6 +966,11 @@ fn preview_tool_result(value: Value, limit: usize) -> (Value, bool) {
         for (key, value) in protected {
             if key == "details" {
                 if let Some(existing) = object.get_mut(&key).and_then(Value::as_object_mut) {
+                    // Partial checkpoints can overwrite a complete preview mark
+                    // with clipped text. Only the detail request owns the summary.
+                    if value.get("delegateCompactions").is_some() {
+                        existing.remove("delegateContext");
+                    }
                     existing.extend(value.as_object().unwrap().clone());
                     continue;
                 }
@@ -9969,6 +9984,75 @@ mod tests {
             .messages
             .iter()
             .any(|m| m.parent_tool_call_id.is_some()));
+    }
+
+    #[test]
+    fn task_preview_shows_compaction_before_detail_load() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let mut messages = budget_messages(&[100_000]);
+        messages[1].tool_name = Some("Task".into());
+        let result = json!({"content":[{"text":"report".repeat(2000)}],"details":{
+            "delegationId":"child","status":"completed",
+            "delegateContext":{"version":1,"delegateSessionId":"child","checkpoint":{
+                "id":"cp","throughMessageId":"call:tool:read","summary":"private".repeat(3000),
+                "retainedTail":[{"text":"private"}],"details":{"generation":5}
+            }}
+        }});
+        messages[1].tool_result = Some(result.clone());
+        replace_messages(&db, &session.id, &messages).unwrap();
+        for _ in 0..2 {
+            let page = get_session_with_options(
+                &db,
+                &session.id,
+                SessionReadOptions {
+                    folded_tool_details: true,
+                    tool_content_limit: Some(4096),
+                    ..ui_history_options()
+                },
+            )
+            .unwrap()
+            .unwrap();
+            let row = &page.messages[1];
+            assert!(row.display_truncated);
+            let details = &row.tool_result.as_ref().unwrap()["details"];
+            assert_eq!(
+                details["delegateCompactions"][0],
+                json!({
+                    "id":"cp","throughMessageId":"call:tool:read","generation":5,
+                    "summarized":true,"summaryTokens":5250
+                })
+            );
+            assert!(details.get("delegateContext").is_none());
+        }
+        let full = get_session_message(&db, &session.id, &messages[1].id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(full.tool_result, Some(result));
+    }
+
+    #[test]
+    fn task_preview_prefers_recent_complete_marks_within_budget() {
+        let marks: Vec<_> = (1..=128)
+            .map(|generation| {
+                json!({
+                    "id": format!("mark-{generation}"),"throughMessageId":"call:tool:read",
+                    "generation":generation,"summaryTokens":8,"summarized":true,"summary":"private"
+                })
+            })
+            .collect();
+        let result = json!({"details":{"delegationId":"child","status":"completed",
+            "delegateCompactions":marks,"delegateContext":{"version":1,"checkpoint":{"summary":"private".repeat(2000)}}}});
+        let (preview, clipped) = preview_tool_result(result, 4096);
+        assert!(clipped);
+        let details = &preview["details"];
+        assert_eq!(details["status"], "completed");
+        let marks = details["delegateCompactions"].as_array().unwrap();
+        assert!(marks.len() > 1 && marks.len() < 128);
+        assert_eq!(marks.last().unwrap()["generation"], 128);
+        assert!(marks.iter().all(|mark| mark.get("summary").is_none()));
+        assert!(details.get("delegateContext").is_none());
+        assert!(serde_json::to_vec(&preview).unwrap().len() < 4600);
     }
 
     #[test]

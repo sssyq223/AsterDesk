@@ -832,6 +832,7 @@ export const zhTW = {
     compactionRowFailed: "上下文壓縮失敗",
     compactionRowInterrupted: "上下文壓縮已中斷",
     compactionRowAttempt: "第 {{count}} 次嘗試",
+    compactionRowManual: "上下文手動壓縮",
     compactionRow: "上下文自動壓縮",
     compactionRowSummary: "摘要 ≈{{tokens}} tokens",
     compactionRowNoSummary: "未生成摘要",

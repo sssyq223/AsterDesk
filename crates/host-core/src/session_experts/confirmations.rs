@@ -93,9 +93,10 @@ impl Card {
     }
 
     fn authorize(&self, db: &Database, manager: &PluginManager, session: &str) -> Result<()> {
-        let execution = resources::authorized(db, manager, session, &self.binding, &self.turn)?
-            .execution
-            .context("PERMISSION_DENIED: executable expert required")?;
+        let execution =
+            resources::authorized_checks(db, manager, session, &self.binding, &self.turn)?
+                .execution
+                .context("PERMISSION_DENIED: executable expert required")?;
         ensure!(
             execution
                 .checks

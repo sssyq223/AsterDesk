@@ -18,7 +18,9 @@ test('production browser fill preserves composer DOM focus and selection across 
     const code = ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
     const automationSource = readFileSync(new URL('../electron/main/browser-automation.ts',import.meta.url),'utf8');
     const automationCode = ts.transpileModule(automationSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-    const script = 'const automationExports = {};\n(function(exports){'+automationCode+'})(automationExports);\nconst require = () => automationExports; const exports = {};\n'+code+String.raw`
+    const connectionSource = readFileSync(new URL('../electron/main/browser-cdp-connection.ts',import.meta.url),'utf8');
+    const connectionCode = ts.transpileModule(connectionSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+    const script = 'const automationExports = {};\n(function(exports){'+automationCode+'})(automationExports);\nconst connection = {}; (function(exports){'+connectionCode+'})(connection); const require = name => name === "./browser-cdp-connection" ? connection : automationExports; const exports = {};\n'+code+String.raw`
 const checks = [];
 const composer = document.getElementById('composer');
 // Real DOM and Chromium focus behavior; only the Electron debugger bridge is

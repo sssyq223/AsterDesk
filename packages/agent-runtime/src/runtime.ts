@@ -195,7 +195,7 @@ import {
   extractReadFiles,
   isReadOnlyToolName,
   originalTaskFromTranscript,
-  rebuildChainsFromTranscript,
+  restoreDelegationHistory,
   selectChainRows,
   restoreDelegateContext,
   type DelegationChain,
@@ -1759,6 +1759,7 @@ export class DesktopAgentRuntime {
    * returns; `TaskWait`/`TaskList`/`TaskStop` drive it afterwards.
    */
   private readonly scheduler: SubagentScheduler;
+  private readonly historicalTasks: ReturnType<typeof restoreDelegationHistory>["receipts"];
   private get delegations() { return this.scheduler.records; }
   private detached = false;
   private readonly ownedChildren = new Set<Promise<void>>();
@@ -2148,9 +2149,13 @@ export class DesktopAgentRuntime {
       opts.compactionProgress,
     );
     this.contextUsageDisplay = restoredUsageDisplay(this.transcriptHistory, opts.compaction, this.provider, model);
-    if (!prior) this.delegationChains.hydrate(
-      rebuildChainsFromTranscript(this.transcriptHistory),
-    );
+    if (prior) {
+      this.historicalTasks = prior.historicalTasks;
+    } else {
+      const history = restoreDelegationHistory(this.transcriptHistory);
+      this.delegationChains.hydrate(history.chains);
+      this.historicalTasks = history.receipts;
+    }
     const skillsPrompt = pluginSkillsPrompt(this.pluginSkills);
     const nativeToolCallGuidance =
       "Call tools through the native tool-call interface only. Never write a tool call as text, and never emit a `multi_tool_use.parallel` / `{\"tool_uses\": [...]}` wrapper — there is no such tool here, and a call written as prose does not run. When exec is available, all file reads and searches run inside exec as tools.Read, tools.ReadContext, tools.Glob or tools.Grep; independent calls use Promise.all or Promise.allSettled. Other tools retain their native interfaces.";
@@ -5259,6 +5264,12 @@ export class DesktopAgentRuntime {
             toolNames: declaredToolNames,
           }),
           tools: scopedTools,
+          onTurnStart: (turns) => {
+            if (grant) return;
+            record.turns = turns;
+            record.lastActivityAt = Date.now();
+            this.touchDelegationPhase(record, "waiting-model");
+          },
           onEvent: (envelope) => {
             // Role messages and tool results may contain private resource bodies.
             // Only the final report is published through the normal completion path.
@@ -5533,11 +5544,6 @@ export class DesktopAgentRuntime {
   ): void {
     record.lastActivityAt = Date.now();
     const event = envelope.event;
-    if (event.type === "turn_start") {
-      record.turns += 1;
-      this.touchDelegationPhase(record, "waiting-model");
-      return;
-    }
     if (event.type === "tool_start") {
       record.toolCalls += 1;
       this.touchDelegationPhase(record, "tool", event.toolName);
@@ -5746,7 +5752,12 @@ export class DesktopAgentRuntime {
               .map((id) => this.delegations.get(id))
               .filter((record): record is DelegationRecord => record !== undefined)
           : this.runningDelegations();
-        if (targets.length === 0) {
+        const restored = ids.flatMap(id => {
+          const receipt = !this.delegations.has(id) && this.historicalTasks.get(id);
+          return receipt ? [receipt] : [];
+        });
+        const total = targets.length + restored.length;
+        if (total === 0) {
           const text = ids.length
             ? "None of the requested delegation ids exist in this session. Use delegation ids returned by Task."
             : "No subagents are currently running.";
@@ -5755,25 +5766,22 @@ export class DesktopAgentRuntime {
             details: { delegations: [] },
           };
         }
-        const unknownIds = ids.filter((id) => !this.delegations.has(id));
-        const targetCompleted =
-          mode === "all"
-            ? targets.length
-            : Math.min(Math.max(minCompleted, 1), targets.length);
-        this.beginDelegationWait(targets);
+        const unknownIds = ids.filter(id => !this.delegations.has(id) && !this.historicalTasks.has(id));
+        const targetCompleted = (mode === "all" ? total : Math.min(minCompleted, total)) - restored.length;
+        if (targetCompleted > 0) this.beginDelegationWait(targets);
         const wait = this.toolSteeringWait(signal);
         try {
           await this.waitForDelegations(targets, targetCompleted, wait.signal);
         } finally {
           wait.dispose();
-          this.endDelegationWait();
+          if (targetCompleted > 0) this.endDelegationWait();
         }
         // A settled report included in this bounded result reached the parent;
         // the idle resume must not deliver it a second time. Omitted reports
         // stay pending so the idle resume can deliver them later. Running
         // delegates keep their shot: interruption or early `any` convergence has
         // not consumed it.
-        const results = targets.map((record) => ({
+        const liveResults = targets.map((record) => ({
           delegationId: record.delegationId,
           agent: record.agentName,
           status: record.status,
@@ -5788,6 +5796,11 @@ export class DesktopAgentRuntime {
               ? formatDelegationHeartbeat(record)
               : (record.result?.report ?? `(${record.status} without a report)`),
         }));
+        const results = [...liveResults, ...restored];
+        if (restored.length && liveResults.length) {
+          const order = new Map(ids.map((id, index) => [id, index]));
+          results.sort((a, b) => (order.get(a.delegationId) ?? 0) - (order.get(b.delegationId) ?? 0));
+        }
         const interrupted = wait.signal.aborted;
         const userMessage = interrupted && !signal?.aborted && this.pendingSteering.size > 0;
         const note = interrupted
@@ -5795,7 +5808,7 @@ export class DesktopAgentRuntime {
             ? "User input arrived. Handle it now; unfinished delegates are still running. This is not a failure. Use TaskList only if the user asks for progress, or TaskWait again when results are needed."
             : "The wait was interrupted; no completion is implied for unfinished delegates."
           : mode === "any"
-            ? `Converged after ${results.filter((r) => r.status !== "running").length} of ${targets.length} finished.`
+            ? `Converged after ${results.filter((r) => r.status !== "running").length} of ${total} finished.`
             : undefined;
         const unknownNote =
           unknownIds.length > 0
@@ -5878,15 +5891,17 @@ export class DesktopAgentRuntime {
         const delegations = [...this.delegations.values()].sort(
           (left, right) => left.startedAt - right.startedAt,
         );
-        const text =
-          delegations.length === 0
-            ? "No subagents have been started in this session."
-            : delegations
-                .map((record) => `- ${formatDelegationHeartbeat(record)}`)
-                .join("\n");
+        const restored = [...this.historicalTasks.values()]
+          .filter(row => !this.delegations.has(row.delegationId))
+          .slice(-MAX_RETAINED_DELEGATIONS);
+        const lines = [
+          ...delegations.map(record => `- ${formatDelegationHeartbeat(record)}`),
+          ...restored.map(row => `- ${row.agent} (${row.delegationId}), ${row.status}. ${row.report}`),
+        ];
+        const text = lines.join("\n") || "No subagents have been started in this session.";
         return {
           content: [{ type: "text", text }],
-          details: { delegations: delegations.map(delegationSummary) },
+          details: { delegations: [...delegations.map(delegationSummary), ...restored] },
         };
       },
     };
@@ -5994,6 +6009,28 @@ export class DesktopAgentRuntime {
     }
   }
 
+  /** Commit checks do not open private resources or change the host-owned mutation. */
+  private async reviewExpertProposal(
+    surface: "planDraft" | "goalStage",
+    candidate: Omit<import("@asterdesk/shared").ExpertCheckCandidate, "candidateDigest">,
+    identityCurrent: () => boolean,
+  ): Promise<Awaited<ReturnType<AgentTool["execute"]>> | undefined> {
+    const gate = this.expertGate;
+    if (!gate || !this.sessionExpert?.checks?.some(check => check.appliesTo.includes(surface))) return undefined;
+    const turn = this.turnId, epoch = this.turnEpoch, mode = this.mode, expert = this.sessionExpert;
+    const current = () => !this.disposed && !this.runCancelled && this.expertGate === gate &&
+      this.turnId === turn && this.turnEpoch === epoch && this.mode === mode && this.sessionExpert === expert && identityCurrent();
+    if (!turn) throw new Error("Expert proposal review requires an active turn");
+    const outcome = await gate.evaluateProposal(turn, surface, candidate, current);
+    if (current() && outcome.action === "accept") return undefined;
+    return {
+      content: [{ type: "text", text: outcome.action === "revise"
+        ? "Expert review requests a revised proposal. Revise it before submitting again."
+        : "Expert review did not authorize this proposal. No changes were committed." }],
+      details: { expertReview: outcome.action === "revise" ? "revise" : "blocked" },
+    };
+  }
+
   private buildGoalCompletionTool(): AgentTool {
     return {
       name: GOAL_COMPLETION_TOOL_NAME,
@@ -6084,6 +6121,11 @@ export class DesktopAgentRuntime {
             isError: true,
           };
         }
+        const executionId = this.approvedGoalExecutionId;
+        const review = await this.reviewExpertProposal("goalStage", {
+          assistantText: JSON.stringify({ executionId, summary, criteria: canonicalCriteria }), stageSummary: summary,
+        }, () => this.approvedGoalExecutionId === executionId);
+        if (review) return review;
         this.goalCompletionRequested = true;
         return {
           content: [{
@@ -6156,6 +6198,11 @@ export class DesktopAgentRuntime {
             isError: true,
           };
         }
+        const review = await this.reviewExpertProposal("planDraft", {
+          assistantText: JSON.stringify({ kind, title, markdown, question }),
+          planTitle: title, planMarkdown: markdown, planQuestion: question,
+        }, () => this.mode === kind);
+        if (review) return review;
         let result: {
           status?: string;
           proposal?: PlanProposal;
@@ -6491,7 +6538,7 @@ export class DesktopAgentRuntime {
   private emit(event: AgentEventEnvelope["event"], turnId?: string, ts = Date.now()) {
     // A streaming snapshot can become durable (including via steering). Publish
     // checked assistants atomically only after their terminal disposition.
-    if (this.expertGate && (event.type === "message_start" || event.type === "message_update" ||
+    if (this.expertGate?.checksDelivery && (event.type === "message_start" || event.type === "message_update" ||
         event.type === "message_end") && event.message.role === "assistant") {
       if (event.type !== "message_end") return;
       this.onEvent({ sessionId: this.sessionId, turnId: turnId ?? this.turnId, ts,
@@ -7702,6 +7749,7 @@ export class DesktopAgentRuntime {
       details: {
         ...(isRecord(checkpoint.details) ? checkpoint.details : {}),
         ...(taskProgress ? { taskProgress } : {}),
+        ...(reason === "manual" ? { manual: true } : {}),
         usageInvalidThroughMessageId: this.fullEntries.at(-1)?.id ?? checkpoint.throughMessageId,
         ...(this.usageRequestMessageId || this.currentAssistant?.status === "streaming"
           ? { usageInvalidMessageIds: [this.usageRequestMessageId, this.currentAssistant?.id].filter(Boolean) } : {}),
@@ -8525,7 +8573,7 @@ export class DesktopAgentRuntime {
               break;
             }
           }
-          if (gate) {
+          if (gate?.checksDelivery) {
             this.forwardAgentEventToExtensions({ type: "message_start", message: event.message });
             this.forwardAgentEventToExtensions(event);
           }
@@ -8894,6 +8942,15 @@ export class DesktopAgentRuntime {
     });
   }
 
+  private initializeExpertGate(): void {
+    if (this.sessionExpert?.checks?.length) {
+      this.expertGate = new ExpertFinishGate(this.sessionId, this.host, this.sessionExpert, () =>
+        !this.disposed && !this.runCancelled && !this.gracefulStopRequested &&
+        !this.turnHadError && !this.pendingSteering.size && !this.agent.hasQueuedMessages(),
+        () => this.mode === "agent" && !this.approvedGoalExecutionId);
+    }
+  }
+
   /** Track the entire run, including retry sleeps, tools and delegate waits. */
   private async trackRun(start: () => Promise<{ turnId: string }>, user = false): Promise<{ turnId: string }> {
     if (this.activeRun || this.delegationLifecycle.settlement) {
@@ -8906,11 +8963,7 @@ export class DesktopAgentRuntime {
     this.scheduler.begin(user);
     if (user) this.delegationRetry.newUserTurn();
     this.imageRetentionRun = { captureFirstUser: false };
-    if (this.mode === "agent" && this.sessionExpert?.checks?.length) {
-      this.expertGate = new ExpertFinishGate(this.sessionId, this.host, this.sessionExpert, () =>
-        this.mode === "agent" && !this.disposed && !this.runCancelled && !this.gracefulStopRequested &&
-        !this.turnHadError && !this.pendingSteering.size && !this.agent.hasQueuedMessages());
-    }
+    this.initializeExpertGate();
     const run = start();
     this.activeRun = run;
     try {
@@ -9038,6 +9091,8 @@ export class DesktopAgentRuntime {
       await this.restoreGoalProgress(this.approvedGoalExecutionId);
     }
     this.setMode("agent");
+    // Entering execution revokes the draft-mode gate together with private tools.
+    this.initializeExpertGate();
     // setMode is intentionally a no-op when the runtime was already in Agent
     // mode; the Goal completion tool still depends on this execution-scoped
     // flag, so refresh the catalog explicitly in that case.

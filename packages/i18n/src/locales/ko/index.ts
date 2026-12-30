@@ -666,6 +666,7 @@ export const ko = {
     compactionRowFailed: "컨텍스트 압축 실패 · 재시도 대기",
     compactionRowInterrupted: "컨텍스트 압축 중단 · 재시도 대기",
     compactionRowAttempt: "시도 {{count}}",
+    compactionRowManual: "컨텍스트 수동 압축",
     compactionRow: "컨텍스트 자동 압축",
     compactionRowSummary: "요약 약 {{tokens}}토큰",
     compactionRowNoSummary: "생성된 요약 없음",
