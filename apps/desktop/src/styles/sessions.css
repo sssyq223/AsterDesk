@@ -1658,7 +1658,7 @@
   min-width: 0;
 }
 .sidebar-family-row > .thread-item { flex: 1; min-width: 0; }
-.sidebar-family-toggle, .sidebar-family-more {
+.sidebar-family-toggle {
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -1670,7 +1670,6 @@
   cursor: pointer;
   font-size: var(--text-2xs);
 }
-.sidebar-family-more { align-self: flex-start; margin-inline-start: 12px; }
-.sidebar-family-toggle:hover, .sidebar-family-more:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
+.sidebar-family-toggle:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
 .sidebar-family-toggle .family-pending { color: var(--warning, #bf801c); }
 .sidebar-family-toggle .family-failed { color: var(--danger, #cf4545); }

@@ -5,6 +5,9 @@
 - Agent subagents can batch authorized native reads in `exec`. Each
   read keeps the subagent's permissions and path checks.
 
+- Sidebar project and standalone histories show every root conversation without
+  Load more pagination, while preserving collaboration grouping and disclosure.
+
 - TaskList now shows running subagents by default. Request specific tasks
   with `delegationIds` or include past work with `includeHistory: true`.
 

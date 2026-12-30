@@ -35,8 +35,8 @@ test("historical links span 500-ID batches; reordering, misses and new arrivals 
   assert.equal(parents.size, ids.length);
   const { roots, nodes } = buildFamilies(items(ids), parents, new Set(ids), noAttention);
   assert.equal(roots.length, 502);
-  assert.equal(nodes.get("s0").rootIndex, 501);
-  assert.deepEqual(idsOf(visibleFamilyRows(roots, 502, new Set(["s502"]))).slice(-2), ["s502", "s0"]);
+  assert.equal(nodes.get("s0").parent.session.id, "s502");
+  assert.deepEqual(idsOf(visibleFamilyRows(roots, new Set(["s502"]))).slice(-2), ["s502", "s0"]);
   output = Promise.withResolvers();
   reader.update([...ids].reverse());
   reader.update([...ids, "new"]);
@@ -90,7 +90,7 @@ test("archiving and restoring a parent regroups a cached child without a rescan"
     const eligible = eligibleSidebarIds(all, plugins, new Set(), s => archived && s.id === "parent");
     reader.update([...eligible]);
     const { roots } = buildFamilies(all.filter(s => eligible.has(s.id)), await next.promise, eligible, noAttention);
-    return idsOf(visibleFamilyRows(roots, 10, new Set()));
+    return idsOf(visibleFamilyRows(roots, new Set()));
   }
   assert.deepEqual(await project(true), ["child"]);
   assert.deepEqual(await project(false), ["parent"]);
@@ -117,17 +117,17 @@ test("failed batches are not cached as missing links", async t => {
   reader.dispose();
 });
 
-test("nested descendants stay on the root page and roll up distinct attention states", () => {
+test("nested descendants retain all roots and roll up distinct attention states", () => {
   const ids = ["grandchild", "child", "sibling", "first", "parent", "last"];
   const links = new Map([["grandchild", "child"], ["child", "parent"], ["sibling", "parent"]]);
   const { roots, nodes } = buildFamilies(items(ids), links, new Set(ids),
     id => ({ grandchild: "failed", sibling: "permission" })[id]);
   assert.equal(nodes.get("parent").failed, 1);
   assert.equal(nodes.get("parent").permission, 1);
-  assert.deepEqual(idsOf(visibleFamilyRows(roots, 2, new Set())), ["first", "parent"]);
-  const rows = visibleFamilyRows(roots, 2, new Set(ids));
-  assert.deepEqual(idsOf(rows), ["first", "parent", "child", "grandchild", "sibling"]);
-  assert.deepEqual(rows.map(row => row.depth), [0, 0, 1, 2, 1]);
+  assert.deepEqual(idsOf(visibleFamilyRows(roots, new Set())), ["first", "parent", "last"]);
+  const rows = visibleFamilyRows(roots, new Set(ids));
+  assert.deepEqual(idsOf(rows), ["first", "parent", "child", "grandchild", "sibling", "last"]);
+  assert.deepEqual(rows.map(row => row.depth), [0, 0, 1, 2, 1, 0]);
 });
 
 test("cycles, missing creators, other projects and ineligible endpoints never swallow rows", () => {
@@ -137,5 +137,5 @@ test("cycles, missing creators, other projects and ineligible endpoints never sw
   const eligible = new Set([...ids, "other-project"]);
   eligible.delete("pin");
   const { roots } = buildFamilies(items(ids), links, eligible, noAttention);
-  assert.deepEqual(idsOf(visibleFamilyRows(roots, 10, new Set())), ids);
+  assert.deepEqual(idsOf(visibleFamilyRows(roots, new Set())), ids);
 });

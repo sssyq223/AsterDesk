@@ -8,7 +8,7 @@ import { I18nextProvider } from "react-i18next";
 import { catalogs } from "@asterdesk/i18n";
 import { createServer } from "vite";
 
-test("sidebar renders global pins once, outside project folding and history limits", async () => {
+test("sidebar renders global pins once, outside project folding with complete histories", async () => {
   const previousDocument = globalThis.document;
   const server = await createServer({
     root: fileURLToPath(new URL("..", import.meta.url)),
@@ -43,10 +43,12 @@ test("sidebar renders global pins once, outside project folding and history limi
     const normal = Array.from({ length: 11 }, (_, index) =>
       session(`normal-${String(index).padStart(2, "0")}`, "/open", new Date(now - index * 86_400_000).toISOString()),
     );
+    const temporary = Array.from({ length: 12 }, (_, index) =>
+      session(`temporary-extra-${String(index).padStart(2, "0")}`, null));
     const meta = Object.fromEntries(pins.map(({ id }) => [id, { pinned: true }]));
     meta["archived-pin"].archived = true;
     const seed = {
-      sessions: [...pins, ...normal, session("temporary-normal", null)],
+      sessions: [...pins, ...normal, session("temporary-normal", null), ...temporary],
       sessionMeta: meta,
       projectMeta: {
         "/open": { collapsed: false },
@@ -124,11 +126,12 @@ test("sidebar renders global pins once, outside project folding and history limi
         html.indexOf('data-sidebar-session-section="temporary"'),
     );
     assert.equal(rows(html).length, new Set(rows(html)).size, "pins have no duplicate rows");
-    // Time buckets form one continuous page without headers.
+    // Time buckets form one complete list without headers or pagination.
     assert.doesNotMatch(html, /sidebar-time-group-header/);
     assert.deepEqual(rows(html).filter((id) => id.startsWith("normal-")),
-      Array.from({ length: 10 }, (_, index) => `normal-${String(index).padStart(2, "0")}`));
-    assert.match(html, /sidebar-family-more/);
+      Array.from({ length: 11 }, (_, index) => `normal-${String(index).padStart(2, "0")}`));
+    assert.doesNotMatch(html, /sidebar-family-more/);
+    assert.deepEqual(rows(html).filter(id => id.startsWith("temporary-extra-")), temporary.map(item => item.id));
     assert.ok(rows(html).includes("temporary-normal"));
     assert.ok(!rows(html).includes("archived-pin"));
     assert.ok(!rows(html).includes("archived-project-pin"));

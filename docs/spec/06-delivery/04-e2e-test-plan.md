@@ -19546,11 +19546,14 @@ This scenario requires a dedicated test provider and microphone-capable environm
 1. Enable an in-scope ready contributor. Include an old creation link outside
    the most recent 100 exchanges and a creator in another 500-ID batch. Check
    that existing workers group without opening chat transcripts or summaries.
-2. Check ten roots per project and standalone page, expand a nested group and
-   load another page. Check failure and permission counts. Fold the group and
-   refresh activity: it stays folded. Reordering alone issues no new link read.
-3. Select an off-page worker in a folded project. Check its section, project,
-   page and ancestors open and it scrolls into view. Pin then unpin it and
+2. Include more than ten roots in project, pinned-project and standalone
+   histories. Check every root is visible without a Load more control, both
+   with and without an active contributor. Expand a nested group and check
+   all roots remain visible, along with failure and permission counts. Fold
+   the group and refresh activity: it stays folded. Reordering alone issues
+   no new link read.
+3. Select a worker under a later root in a folded project. Check its section,
+   project and ancestors open and it scrolls into view. Pin then unpin it and
    check that only one row exists and its menu regains focus. Switch quickly
    between chats; the last selection wins. Reorder projects and drag a worker
    to another project; it must no longer nest under the old creator.
