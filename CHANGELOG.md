@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Plugin compatibility: support `net.fetch.maxResponseBytes` alongside `maxBytes`
+  (the stricter supplied limit wins), expose `appearance.fontScale` alongside
+  `typography.fontScale`, and declare the existing `onModelContext` module hook.
 - Plugins can query the selected local session's scratch directory, preview
   authorized HTML files in the embedded Browser, and reveal the calling
   conversation's existing Browser without navigating or reloading it.

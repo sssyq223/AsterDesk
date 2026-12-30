@@ -39,10 +39,14 @@ test("settings changes reach initial appearance reads and live plugin broadcasts
     broadcastPluginPanelEvent: (...args) => broadcasts.push(args),
     applyPluginLauncherShortcut() {}, applyToggleWindowShortcut() {},
   });
+  const defaults = lifecycle.resolveAppearance();
+  assert.equal(defaults.fontScale, 1);
+  assert.equal(defaults.fontScale, defaults.typography.fontScale);
   const settings = { language: "zh-CN", theme: theme.id, keybindings: {}, fontFamily: "Arial", fontScale: 1.25, shellColor: "green" };
   lifecycle.applyApplicationMenuSettings(settings);
   const first = lifecycle.resolveAppearance();
   assert.deepEqual(first.typography, { fontFamily: "Arial", fontScale: 1.25 });
+  assert.equal(first.fontScale, 1.25);
   assert.equal(first.colors.shell, "#DDF3E5");
   assert.equal(first.pluginTheme.css, `${theme.css}\n${theme.variablesCss}`);
   assert.deepEqual(broadcasts.at(-1), ["appearance:changed", first]);
@@ -52,5 +56,18 @@ test("settings changes reach initial appearance reads and live plugin broadcasts
   assert.equal(broadcasts.length, count);
   lifecycle.applyApplicationMenuSettings({ ...settings, fontScale: 1.5 });
   assert.equal(broadcasts.length, count + 1);
-  assert.equal(broadcasts.at(-1)[1].typography.fontScale, 1.5);
+  const changed = lifecycle.resolveAppearance();
+  assert.equal(changed.fontScale, 1.5);
+  assert.equal(changed.fontScale, changed.typography.fontScale);
+  assert.deepEqual(broadcasts.at(-1), ["appearance:changed", changed]);
+  assert.deepEqual(processEvents.at(-1), ["appearance:changed", [changed]]);
+  lifecycle.applyApplicationMenuSettings({ ...settings, fontScale: 9 });
+  assert.equal(lifecycle.resolveAppearance().fontScale, 1.5);
+  assert.equal(broadcasts.length, count + 1);
+  lifecycle.applyApplicationMenuSettings({ ...settings, fontScale: undefined, fontSize: 14 });
+  const legacy = lifecycle.resolveAppearance();
+  assert.equal(legacy.fontScale, 1);
+  assert.equal(legacy.fontScale, legacy.typography.fontScale);
+  assert.deepEqual(broadcasts.at(-1), ["appearance:changed", legacy]);
+  assert.deepEqual(processEvents.at(-1), ["appearance:changed", [legacy]]);
 });

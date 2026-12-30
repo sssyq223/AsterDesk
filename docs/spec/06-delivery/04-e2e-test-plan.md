@@ -1,5 +1,21 @@
 # 04. E2E Test Plan
 
+## Plugin compatibility acceptance
+
+- Invoke a real process plugin panel with `maxResponseBytes`: a response over
+  the limit fails, an exact-size response succeeds, and either alias can impose
+  the stricter limit. Invalid values in either supplied alias are rejected.
+  Text and base64 paths retain their existing defaults and binary cap.
+- Read appearance and change typography preferences: top-level `fontScale`
+  equals `typography.fontScale` on initial reads and live panel/process updates,
+  including default and migrated preferences. Docked views are not scaled twice.
+- Compile a plugin exporting `onModelContext` against the SDK, then run the
+  existing model-context user path, permission, cancellation, and isolation tests.
+
+Automated coverage: `plugin-net-fetch.test.mjs`,
+`plugin-appearance-preferences.test.mjs`, `plugin-appearance-lifecycle.test.mjs`,
+`plugin-model-context.test.mjs`, `plugin-model-context-flow.test.mjs`, and SDK
+`plugin-api-compat.test.ts` plus typecheck. No live desktop profile is required.
 ### E2E-plugin-directory-and-browser
 
 - A temporary plugin with workspace-root `fs.read`, but no history permission,

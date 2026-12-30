@@ -1048,7 +1048,9 @@ export type PluginNetFetchInput = {
   timeoutMs?: number;
   /** Follow (default), return a 3xx response, or refuse a redirect. */
   redirect?: "follow" | "manual" | "error";
-  /** Optional positive integer limit on decoded response-stream bytes. */
+  /** Positive integer response-stream byte limit; the smaller alias wins when both are set. */
+  maxResponseBytes?: number;
+  /** Backward-compatible alias for maxResponseBytes. */
   maxBytes?: number;
 };
 
@@ -1111,6 +1113,8 @@ export type PluginFsPreview = {
 export type PluginAppearance = {
   /** Optional on hosts predating appearance preference forwarding. */
   typography?: { fontFamily: string | null; fontScale: number };
+  /** Host type scale; docked views are already scaled, so do not scale CSS again. */
+  fontScale?: number;
   colors?: { shell: string | null; userBackground: string | null; userForeground: string | null };
 
   /** Literal user-bubble palette for agent pointers; absent on older hosts. */
@@ -1498,6 +1502,8 @@ export type PluginHostApi = {
 export type PluginModule = PluginContextCardHooks & {
   onLoad?: () => Promise<void> | void;
   onUnload?: () => Promise<void> | void;
+  /** Process-only per-turn model context hook; requires agent.modelContext. */
+  onModelContext?: PluginModelContextHook;
   /** Return replacement text for an explicitly invoked composer action. */
   onComposerTransform?: (input: PluginComposerTransformInput) => string | Promise<string>;
   /** Optional fixed-channel operations for an isolated plugin panel. */

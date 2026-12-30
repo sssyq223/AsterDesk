@@ -14,10 +14,12 @@ export function pluginAppearancePreferences(settings?: {
 } | null) {
   const font = settings?.fontFamily;
   const user = typeof settings?.userMessageColor === "string" ? settings.userMessageColor : undefined;
+  const fontScale = resolveFontScale(settings ?? {});
   return {
+    fontScale,
     typography: {
       fontFamily: typeof font === "string" && font.length <= 200 && !/[\x00-\x1f;{}]/.test(font) ? font : null,
-      fontScale: resolveFontScale(settings ?? {}),
+      fontScale,
     },
     colors: {
       shell: resolveAppearanceColor(typeof settings?.shellColor === "string" ? settings.shellColor : undefined),

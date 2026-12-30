@@ -98,13 +98,15 @@ export async function fetchPluginNetwork(
   const timeoutMs = input.timeoutMs ?? 15000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2147483647) throw failure("INVALID_ARGUMENT", "invalid plugin timeoutMs");
   if (input.maxBytes !== undefined && (!Number.isSafeInteger(input.maxBytes) || input.maxBytes <= 0)) throw failure("INVALID_ARGUMENT", "invalid plugin maxBytes");
+  if (input.maxResponseBytes !== undefined && (!Number.isSafeInteger(input.maxResponseBytes) || input.maxResponseBytes <= 0)) throw failure("INVALID_ARGUMENT", "invalid plugin maxResponseBytes");
   let url = parseUrl(input.url);
   let method = input.method ?? "GET";
   const standardMethod = method.toUpperCase();
   if (["DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT"].includes(standardMethod)) method = standardMethod;
   const responseType = input.responseType === undefined ? "text" : input.responseType;
   if (responseType !== "text" && responseType !== "base64") throw failure("INVALID_ARGUMENT", "invalid plugin responseType");
-  const responseLimit = responseType === "base64" ? Math.min(input.maxBytes ?? MAX_BINARY_BYTES, MAX_BINARY_BYTES) : input.maxBytes;
+  const requestedLimit = input.maxBytes === undefined ? input.maxResponseBytes : input.maxResponseBytes === undefined ? input.maxBytes : Math.min(input.maxBytes, input.maxResponseBytes);
+  const responseLimit = responseType === "base64" ? Math.min(requestedLimit ?? MAX_BINARY_BYTES, MAX_BINARY_BYTES) : requestedLimit;
   let body = requestBody(input);
   let headers: Headers;
   try { headers = new Headers(input.headers); } catch { throw failure("INVALID_ARGUMENT", "invalid plugin request headers"); }

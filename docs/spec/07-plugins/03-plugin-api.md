@@ -1,5 +1,23 @@
 # 03. Plugin API
 
+## Compatibility aliases
+
+`PluginNetFetchInput.maxResponseBytes` is a positive safe-integer byte limit on
+the decoded response stream. `maxBytes` remains supported. Each supplied value
+is validated independently; when both are supplied, the smaller limit wins.
+Omitting both preserves existing defaults, including the binary response cap.
+These aliases do not change network permission or destination checks.
+
+`PluginAppearance.fontScale` exposes the same normalized value as
+`typography.fontScale`, for initial reads and appearance-change broadcasts.
+The default is `1`. Docked plugin pages are already scaled by the host: do not
+multiply CSS font sizes or page zoom again. The value is useful for canvas,
+PDF, or image rendering logic. Existing typography fields remain supported.
+
+`PluginModule.onModelContext` uses `PluginModelContextHook`, including its
+abort signal and asynchronous `{ text } | void` result. This declaration uses
+the existing process-only `agent.modelContext` permission and execution path;
+it does not expose conversation content or introduce another hook channel.
 ## Theme variables
 
 `pi.themes.setVariables(themeId, values)` requires `ui.theme`. The host accepts
@@ -82,6 +100,7 @@ type PluginAppearance = {
   pluginTheme: { id: string; base: "light" | "dark"; css: string } | null
   agentCursor?: { fill: string; stroke: string } // literal user-bubble HEX palette; older hosts omit it
   typography?: { fontFamily: string | null; fontScale: number }
+  fontScale?: number // alias of typography.fontScale; do not rescale docked pages
   colors?: { shell: string | null; userBackground: string | null; userForeground: string | null }
 }
 ```
@@ -1248,6 +1267,7 @@ pi.net.fetch(input: {
  timeoutMs?: number
  redirect?: "follow" | "manual" | "error"
  maxBytes?: number
+ maxResponseBytes?: number
 }): Promise<{ status: number; headers: Record<string, string>; bodyText: string; bodyBase64?: string; finalUrl: string }>
 ```
 
@@ -1263,10 +1283,11 @@ The existing Chromium proxy configuration is unchanged. Plugins must not assume
 that this API borrows their host browser's login state.
 
 The default 15000ms timeout covers all hops and reading the whole body. timeoutMs
-must be a positive integer no greater than 2147483647. maxBytes is an optional
-positive safe integer limit on decoded response-stream bytes; overflow cancels
-the stream and rejects with LIMIT_EXCEEDED without returning a partial body.
-Omitting maxBytes preserves the previous unbounded response behavior in text mode.
+must be a positive integer no greater than 2147483647. maxResponseBytes and its
+compatible alias maxBytes are optional positive safe integer limits on decoded
+response-stream bytes. Each supplied limit is validated; the smaller wins.
+Overflow cancels the stream and rejects with LIMIT_EXCEEDED without returning
+a partial body. Omitting both preserves unbounded response behavior in text mode.
 
 For arbitrary bytes, supply bodyBase64 instead of body and select
 responseType: "base64". bodyBase64 must be canonical standard padded Base64
@@ -1274,8 +1295,8 @@ responseType: "base64". bodyBase64 must be canonical standard padded Base64
 when either value is empty. Invalid types, encodings or modes reject with
 INVALID_ARGUMENT before transport. Binary requests are capped at 16 MiB of
 decoded bytes, checked before allocating the decoded body. Binary responses
-have a 16 MiB ceiling even without maxBytes; a smaller maxBytes takes precedence
-and a larger value cannot raise the ceiling. Exceeding either cap rejects with
+have a 16 MiB ceiling even without either response-size alias; a smaller supplied
+limit takes precedence and cannot raise the ceiling. Exceeding either cap rejects with
 LIMIT_EXCEEDED. Response limits count decompressed stream bytes before Base64
 encoding, not Base64 characters.
 

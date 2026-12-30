@@ -2380,6 +2380,7 @@ export class PluginRuntime {
           timeoutMs: payload?.timeoutMs as number | undefined,
           redirect: payload?.redirect as PluginNetFetchInput["redirect"],
           maxBytes: payload?.maxBytes as number | undefined,
+          maxResponseBytes: payload?.maxResponseBytes as number | undefined,
         });
       case "wallpapers.list":
         this.assertPermission(loaded, "ui.wallpaper");
@@ -5162,6 +5163,7 @@ export class PluginRuntime {
             base: "system",
             locale: this.services.getLocale?.() ?? "en",
             pluginTheme: null,
+            fontScale: 1,
           },
         setTheme: async (themeId: string) => {
           this.assertPermission(loaded, "ui.theme");

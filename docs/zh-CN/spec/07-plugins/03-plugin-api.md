@@ -1,5 +1,20 @@
 # 03. 插件 API
 
+## Compatibility aliases
+
+`PluginNetFetchInput.maxResponseBytes` limits decoded response-stream bytes and
+must be a positive safe integer. `maxBytes` remains supported. Both supplied
+values are validated independently and the smaller limit wins. Omitting both
+preserves existing defaults and the binary cap. Permissions remain unchanged.
+
+`PluginAppearance.fontScale` equals normalized `typography.fontScale` for reads
+and change broadcasts, defaulting to `1`. Docked pages are already scaled by
+the host; do not apply this factor to CSS font sizes or page zoom again.
+Use it only where rendering logic such as canvas, PDF, or images needs it.
+
+`PluginModule.onModelContext` uses the existing `PluginModelContextHook` abort
+signal and asynchronous `{ text } | void` result. It retains the process-only
+`agent.modelContext` permission and existing execution path.
 > **翻译说明：** 本页是与 [英文源规格](/spec/07-plugins/03-plugin-api) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 

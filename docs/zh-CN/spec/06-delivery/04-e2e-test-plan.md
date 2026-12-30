@@ -1,5 +1,20 @@
 # 04. E2E 测试 Plan
 
+## Plugin compatibility acceptance
+
+- A real process plugin panel enforces `maxResponseBytes` for text and base64,
+  accepts an exact-size response, uses the smaller supplied alias, and rejects
+  invalid values in either alias. Existing defaults and binary caps remain.
+- Initial appearance reads and live panel/process updates expose equal
+  `fontScale` and `typography.fontScale`, including defaults and migration.
+  Docked views must not apply the host scale twice.
+- SDK typecheck accepts `PluginModule.onModelContext`; existing model-context
+  user-path, permission, cancellation, and isolation tests remain green.
+
+Coverage: desktop `plugin-net-fetch`, `plugin-appearance-preferences`,
+`plugin-appearance-lifecycle`, `plugin-model-context`, and
+`plugin-model-context-flow` tests; SDK `plugin-api-compat.test.ts` and typecheck.
+No live desktop profile is required.
 ### E2E-plugin-directory-and-browser
 
 - A temporary plugin with workspace-root `fs.read`, but no history permission,
