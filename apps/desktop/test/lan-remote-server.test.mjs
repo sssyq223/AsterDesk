@@ -320,7 +320,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", { ti
     assert.match(script, /activeCompaction=foregroundItems\.find\(item=>item\.itemType==='compaction'\)/, "reattaching restores foreground compaction after background items are filtered out");
     assert.match(script, /startCompaction\(\{occurredAt:new Date\(\)\.toISOString\(\)\},\{reason:'manual'\}\)/, "manual compaction should show its pending row immediately before the RPC completes");
     const timingApi = new Script(`
-      let turnState={active:true,startedAt:1000,endedAt:0,visibleEndedAt:0,status:'',activity:'turn'},activeTurnId='turn',timerHandle;
+      let turnState={active:true,startedAt:1000,endedAt:0,visibleEndedAt:0,status:'',activity:'turn'},activeTurnId='turn',currentSessionMeta=null,timerHandle;
       const renderTranscript=()=>{},renderComposerControls=()=>{},clearInterval=()=>{};
       ${mobileSection(script, "function envelopeTime(envelope)", "function applyMessageEvent")}
       trackVisibleTurnBoundary({type:'message_end',message:{role:'assistant'}},{occurredAt:'1970-01-01T00:00:03.000Z'});

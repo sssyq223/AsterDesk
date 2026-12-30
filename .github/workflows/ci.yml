@@ -61,13 +61,16 @@ jobs:
           apps/desktop/test/remote-pairing-card-layout.test.mjs
 
       - name: Prepare sandboxed Electron fixtures
-        working-directory: apps/desktop
         run: |
-          # Use the runner's installed Chrome helper, never grant setuid to a workspace binary.
-          helper=/opt/google/chrome/chrome-sandbox
-          test "$(stat -c '%u:%a' "$helper")" = 0:4755
-          electron=$(node -p "require('electron')")
-          ln -sf "$helper" "$(dirname "$electron")/chrome-sandbox"
+          # Ubuntu restricts user namespaces. Allow only the installed Electron
+          # executable to create its Chromium sandbox on this ephemeral runner.
+          sudo apparmor_parser -r <<'PROFILE'
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile asterdesk-electron /home/runner/work/*/*/node_modules/.pnpm/electron@*/node_modules/electron/dist/electron flags=(unconfined) {
+            userns,
+          }
+          PROFILE
 
       - name: Unit tests
         run: xvfb-run -a pnpm -r --if-present test
