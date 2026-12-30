@@ -303,6 +303,12 @@ A permission cannot express "read broadly but leak nothing", so the range lives
 in the manifest: `net.domains` is a single per-plugin hostname allowlist and every
 outbound path the host owns answers to it.
 
+An explicitly approved, effective `net.anyHost` grant lifts this hostname
+allowlist across HTTP, WebSocket, panel/view sessions and remote MCP. A manifest
+declaration alone does not lift it. Operation-specific permissions, protocol
+validation, redirect protections and cloud metadata blocking remain mandatory.
+Statements below about absent domains apply when this effective grant is absent.
+
 - **Panel sessions.** `sandbox: true` removes Node, not the network, so a panel
   was previously a full browser that never consulted `net.fetch`. The session now
   runs a `webRequest` filter, refuses every device permission, and denies
@@ -333,9 +339,10 @@ outbound path the host owns answers to it.
   instead of being buffered, and a send queue above 4 MiB is refused rather
   than grown. Frames are addressed to the owning plugin only.
 
-An absent, empty, or malformed list means no egress at all, and a bare `*` is
-refused at install so nobody declares their way out. This is what makes a
-generous `fs.read` scope affordable (§6).
+Without an effective `net.anyHost` grant, an absent, empty, or malformed list
+means no egress at all. A bare `*` remains refused at install; arbitrary-host
+access requires its own explicit grant. This keeps the default range bounded
+when a plugin receives a generous `fs.read` scope (§6).
 
 Still open, tracked separately: `agent.prompt.inject` (skill text can ask a
 shell-capable agent to do the carrying), `shell.openExternal`, a `bus.publish`

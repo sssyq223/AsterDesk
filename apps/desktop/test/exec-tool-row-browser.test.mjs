@@ -109,7 +109,8 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
  const visibleDigits = strips.map(strip => {
    const slot = strip.parentElement.getBoundingClientRect();
    const digit = [...strip.children].find(child => Math.abs(child.getBoundingClientRect().top - slot.top) < 0.1);
-   return Number.isInteger(slot.height) ? digit?.textContent : undefined;
+   const fontSize = parseFloat(getComputedStyle(strip.parentElement).fontSize);
+   return slot.height === Math.round(fontSize * 1.3) ? digit?.textContent : undefined;
  });
  check(visibleDigits.join('') === '238', 'settled units align with the other digits');
  send({...progress, lines:100});
@@ -261,8 +262,9 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
     });
     const output = Array.isArray(bundle) ? bundle[0].output : bundle.output;
     const script = output.find((item) => item.type === "chunk").code;
+    const styles = (await loadStyles()).replace(/^@theme\s*\{/gm, ":root {");
     const page = join(directory, "test.html");
-    writeFileSync(page, `<!doctype html><html data-theme="light"><meta charset="utf-8"><style>${await loadStyles()}</style><div id="row" class="thread-content"></div><div id="permission"></div><pre id="results"></pre><script>${script.replaceAll("</script", "<\\/script")}</script></html>`);
+    writeFileSync(page, `<!doctype html><html data-theme="light"><meta charset="utf-8"><style>${styles}</style><div id="row" class="thread-content"></div><div id="permission"></div><pre id="results"></pre><script>${script.replaceAll("</script", "<\\/script")}</script></html>`);
     const dom = execFileSync(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking",
       `--user-data-dir=${join(directory, "profile")}`, "--virtual-time-budget=5000", "--dump-dom", pathToFileURL(page).href], {
       encoding: "utf8", timeout: 45_000, maxBuffer: 12 * 1024 * 1024, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],

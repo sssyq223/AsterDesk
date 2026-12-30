@@ -166,6 +166,26 @@ pi.project.create(input: { path: string }): Promise<{
 `project.create`；省略 `projectId` 的导入会保持未绑定，`projectPath` 只是历史来源
 元数据，本身不会创建项目。
 
+### 项目发现（需要 `projects.read`）
+
+`await pi.projects.list()` 与面板桥通道 `projects.list` 都要求用户明确授予 `projects.read`。
+旧宿主可能没有 `pi.projects`。调用方不能通过参数指定项目、身份或激活范围。
+缺少权限时返回 `PERMISSION_DENIED`，目录不可用或作用域未知时返回 `[]`。
+
+```ts
+type PluginProjectInfo = {
+  projectId: string; // decimal projects.id, not the workspace group ID
+  name: string;
+  primaryPath: string;
+  roots: Array<{ path: string; name: string; primary: boolean }>;
+};
+```
+
+每个作用域内的持久项目对应一项。按最近打开时间降序、数字 ID 升序排列，置顶不改变顺序。
+只有项目组主记录使用组显示名和有序的附加根目录。每个根目录都必须满足激活范围，主根目录始终排在首位。
+查询项目组失败时，宿主仅返回单个根目录。远程身份保持不透明。激活状态改变或宿主被替换后应丢弃结果。
+列出项目不会切换工作区，也不授予创建、导入、文件访问或历史访问权。详见[项目发现决策](/adr/plugin-project-list)。
+
 ### 工作区/fs
 ```ts
 pi.workspace.get(): Promise<{
@@ -357,6 +377,58 @@ pi.session.delete(input: {
 同时删除两者并允许重新导入。读取、重命名和删除均按归属限制；未声明来源返回
 `PERMISSION_DENIED`。
 
+### 跨项目会话历史和编辑
+
+以下插件进程权限各自独立，均要求用户明确同意且插件在全局激活。仅在清单中声明不足以获得权限。
+
+| 授权 | `pi.session` 方法 |
+|---|---|
+| `session.read.history` | `list`、`get`、`listMessages`，沿用上文签名 |
+| `session.update.all` | `rename`、`appendMessage`、`replaceMessages` |
+| `session.delete.all` | `delete`（默认移至 `trash`，可选永久 `purge`）、`deleteMessage`、`truncateFrom` |
+
+每项权限覆盖各项目中符合条件的桌面会话和所有插件导入的会话，排除私有会话、助手会话和原生 CLI 会话。
+回收站中的会话仅在永久删除时可见。访问范围外的会话返回 `NOT_FOUND`。每次调用都由代理层确定 `pluginId` 和作用域。
+更广的授权只优先用于其对应方法，其他方法仍按单独授予的 `.own` 权限或可见会话权限处理。
+未获授权时返回 `PERMISSION_DENIED`。失去全局激活资格后，待处理的历史读取失效。
+这些权限都不包含 `getActive`、`getLlmContext`、导入权限或其他授权。
+
+`list` 和 `listMessages` 返回 `{ items, nextCursor? }`。逐页传回游标，直到响应不再包含游标。
+每页最多 200 个会话或 500 条消息。消息内容默认限制为 64,000 个字符，最多 512,000 个字符，需检查 `contentTruncated`。
+
+```ts
+type PluginSessionMessageInput = {
+  id?: string
+  role: "user" | "assistant"
+  content: string
+  createdAt: string // RFC3339, oldest first within a write
+  modelId?: string
+  providerId?: string
+}
+
+pi.session.appendMessage(input: {
+  sessionId: string; message: PluginSessionMessageInput
+}): Promise<{ messageId: string }>
+pi.session.replaceMessages(input: {
+  sessionId: string; messages: PluginSessionMessageInput[]
+}): Promise<{ messageCount: number }>
+pi.session.deleteMessage(input: {
+  sessionId: string; messageId: string
+}): Promise<{ deleted: boolean; deletedCount: number }>
+pi.session.truncateFrom(input: {
+  sessionId: string; fromMessageId?: string; keepCount?: number
+}): Promise<{ keptCount: number; discardedCount: number }>
+```
+
+- 编辑只接受用户或助手文本及可选的 ID、模型和服务商标识符。工具行与控制元数据会被拒绝。
+  省略 `id` 时自动生成。用同一 ID 重试完全相同的追加操作不会重复写入，内容冲突则返回 `CONFLICT`。
+- `replaceMessages` 替换**全部**对话记录，最多 2,000 行。空数组清空记录，不得用单页历史替换整个会话。
+- 删除用户提示词会同时删除其回复。找不到消息时返回 `{ deleted: false, deletedCount: 0 }`。
+  截断时必须二选一。`fromMessageId` 丢弃指定消息及后续消息，`keepCount` 保留前若干条消息，可为零。
+- 轮次正在执行或结算时，所有写入均返回 `TURN_RUNNING`，追加也不例外。编辑记录或删除会话还要求持久化已经完成。
+  每个插件的四种消息写入共享每分钟 60 次限额，删除会话每分钟最多 20 次。消息上限 512 KiB，载荷上限 32 MiB，JSON 深度上限为 8。
+- 变更成功后由 Electron 主进程发出 `sessionsChanged`。外壳可依据可选的 `sessionId` 同时刷新会话列表和受影响的对话记录，无需切换项目。插件不得自行发送该事件。
+
 ### 当前可见会话与输入框建议
 
 新增权限 `session.read.all` 提供 `pi.session.getActive()`，返回当前会话和模型，
@@ -401,6 +473,27 @@ pi.composer.clearSuggestion(input?: { sessionId?: string }): Promise<{ ok: true 
 结束组词且草稿文字为空时显示同一条预测，不再次请求模型。
 接受建议、按 Esc、开始新回合、删除会话或关闭预测会清除建议。
 
+#### 随会话保留的建议
+
+使用 `composer.suggest` 时，应在探测阶段检查 `composerSessionSuggestions`，不能等到交付建议时才检查。
+若该能力缺失或值为 false，则在支持时使用普通建议组。插件加载时注册一次刷新处理函数，轮次结束后调用 `offer({ sessionId, turnId })`。
+
+```js
+async function offer({ sessionId, turnId, requestId }) {
+  const target = await pi.composer.getSuggestionTarget({
+    sessionId, turnId, retainForSession: true, replaceRequestId: requestId,
+  });
+  if (!target) return;
+  const candidates = await writeFollowUps(sessionId);
+  if (candidates.length) return pi.composer.suggestCandidates({
+    target, candidates, controls: { navigate: true, regenerate: true },
+  });
+}
+if ((await pi.app.getCapabilities?.())?.composerSessionSuggestions) {
+  pi.events.on("composer:suggestionRegenerate", offer);
+}
+```
+
 当会话显式绑定项目时，`projectId` 和 `bound.workspace` 报告该绑定，
 `get().projectPath` 解析为绑定项目的当前路径；原始导入的 `projectPath` 保留在
 `get().history` 中。
@@ -413,7 +506,7 @@ Projects 页面也会据此刷新持久项目索引；插件不需要、也不�
 主机限制每会话 2,000 条消息、每批 100 个会话、每条消息 512 KiB、每个工具值
 256 KiB、每个 payload 32 MiB、JSON 深度 8。每个插件每分钟最多 10 次单条导入、
 5 次批量导入和 20 次删除。写入前会移除工具 `__pi*` 与 `piDesktop.*` 对象键。
-P2/P3（会话创建、消息变更、任意重新绑定、provider/model 绑定、批量删除、标签）不属于本次接口。
+这些导入接口不提供会话创建、任意重新绑定、服务商或模型绑定、批量删除或标签功能。消息编辑须使用上文单独授权的接口。
 
 ### 用量（需要 `usage.read`）
 
@@ -792,6 +885,25 @@ type PluginGlobalShortcut = {
 未知 id 时什么都不做；`listGlobalShortcuts` 列出宿主当前为调用插件持有的
 条目。禁用、卸载和崩溃时全部释放，注册 / 注销都会记入审计。
 
+### 每轮模型上下文（`agent.modelContext`）
+
+声明 `contributes.modelContext: true` 并获得 `agent.modelContext` 明确授权后，处于作用域内且已启用的进程插件可以导出以下钩子。
+
+```ts
+export async function onModelContext(
+  input: { sessionId: string; turnId: string; projectId?: string; modelKey?: string },
+  context: { signal: AbortSignal },
+): Promise<{ text: string } | void> { /* bounded, low-trust supplemental text */ }
+```
+
+首次实际模型请求按 ID 排序，最多选取 8 个符合条件的插件。每个插件限时 250 毫秒，返回内容最多 4,096 个 UTF-8 字节。
+空值、格式错误、失败或迟到的答复均被忽略。当前省略项目 ID，钩子收不到消息、草稿或路径。
+后续步骤、重试和模型切换均复用已接受的文本，每次请求都重新检查授权、进程和激活代次。已移除的条目在本轮内不会恢复。
+
+标记为不可信的文本块仅加入本轮最后一条用户消息发往模型的副本，不改变历史、系统指令、界面或子智能体。
+独立 `agent.complete`、原生 Pi、助手协调和压缩请求不使用这些文本。
+此权限不包含对话记录访问权、`session.observe`、`agent.complete` 或其他权限，也不提供跨轮次的会话上下文窗口。
+
 ## 4. 错误模型
 
 ```ts
@@ -914,6 +1026,50 @@ window.pluginBridge.on(event, handler)
   已经从入口 URL 拿到它；这个事件投递的是之后的 location。
 - `session:turnEnded` —— 与 §5 的插件进程事件同一载荷，在宿主回合到达终止状态
   时发送。
+
+### 启动器触发器
+
+在[插件清单](02-plugin-manifest-schema.md)的 `contributes.launcherTriggers` 中声明规则，例如
+`{ "id": "issue", "pattern": "#[0-9]+", "title": "Open issue" }`。
+全局启动器在本地检查已启用且就绪的面板。对每个插件，采用首个完整匹配去除首尾空白后查询的模式。
+空文本或超过 256 个 UTF-16 码元的文本不会触发匹配。匹配项排在普通名称结果之前。
+输入或确认输入法组词不会发送内容，只有按回车或点击匹配行才会将输入发送给对应面板。
+
+页面初始化时即可同步调用 `window.pluginBridge.consumeLauncherPayload()`。
+它只返回一次 `LauncherPayload = { triggerId: string; payload: string }`，下次启动前均返回 `null`。
+载荷为去除首尾空白后的完整文本。已打开的面板收到不带数据的 `launcher:payload` 信号。两种情况使用同一读取函数。
+
+```js
+function readInput() {
+  const input = window.pluginBridge.consumeLauncherPayload();
+  if (input?.triggerId === "issue") {
+    document.querySelector("#issue").textContent = input.payload;
+  }
+}
+window.pluginBridge.on("launcher:payload", readInput);
+readInput();
+```
+
+每个面板仅在内存中保留最新的未读输入。常规打开、导航或关闭都会清空输入。宿主不会将查询写入面板 URL、启动器历史或置顶项。
+
+### 对话记录选区
+
+在 `contributes.views[]` 条目中设置 `acceptsTranscriptSelection: true` 后，用户可以在当前本地桌面会话的一条消息内选取非空文本，
+右键按本地化标题和图标选择目标视图。选区的 UTF-8 长度必须小于 64 KiB（65,536 字节）。
+仅选中文本、打开菜单或常规打开视图都不会发送内容。
+
+宿主按 `global`、`project` 或 `session` 范围打开或聚焦对应视图。
+只有该页面接收 `view:selection`，唯一参数类型为 `PluginViewSelection = { sessionId: string; text: string }`。
+应在页面初始化时注册监听器，并按纯文本处理摘录。
+
+```js
+window.pluginBridge.on("view:selection", ({ text }) => {
+  document.querySelector("#excerpt").textContent = text;
+});
+```
+
+加载期间仅在内存中保留最后一次待发送的选区。切换离开后立即丢弃，即使随后复用同一页面也不会恢复。
+加载后宿主再次检查当前会话、`ui.view` 授权和项目激活状态，验证通过后只发送一次。过期或未授权的选区会被丢弃。
 
 ## 7. 通话审计
 

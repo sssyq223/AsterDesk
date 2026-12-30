@@ -32,8 +32,8 @@ import {
   isFsPathInScope,
   isValidBusTopic,
   isValidBusTopicPattern,
-  isNetUrlAllowed,
-  isNetSocketUrlAllowed,
+  isNetUrlAllowedWithGrant,
+  isNetSocketUrlAllowedWithGrant,
   matchesBusTopic,
   matchFsGlob,
   normalizeFsPath,
@@ -72,6 +72,7 @@ import {
   type PluginModelInfo,
   type PluginProjectInfo,
   type PluginNetFetchInput,
+  type PluginNetEgressGrant,
   type PluginNativeNotificationInput,
   type PluginNativeNotificationResult,
   type PluginNotificationPermission,
@@ -237,8 +238,10 @@ export type PluginPanelRequest = {
   alwaysOnTop?: boolean;
   /** Overrides the per-shape default: panels are resizable, widgets are not. */
   resizable?: boolean;
-  /** The plugin's egress allowlist; the panel session is confined to it. */
+  /** The plugin's scoped egress allowlist. */
   netDomains?: readonly string[];
+  /** Effective host grant, never inferred from the manifest alone. */
+  netAnyHost?: boolean;
   /** Allows the isolated panel to request microphone audio, never camera access. */
   allowMicrophone?: boolean;
   /** Development panels show the host drag-band reminder in their chrome. */
@@ -1729,6 +1732,7 @@ export class PluginRuntime {
       title: resolvePluginLocalizedString(view.title, this.services.getLocale?.(), loaded.manifest.name),
       width: 900, height: 720, htmlPath,
       netDomains: this.netDomains(loaded),
+      netAnyHost: loaded.permissions.has("net.anyHost"),
       allowMicrophone: loaded.permissions.has("ui.microphone"),
     });
     this.services.audit?.({ pluginId, api: "ui.openSettings", ok: true, ts: Date.now() });
@@ -3777,7 +3781,7 @@ export class PluginRuntime {
       // answers to the same allowlist rather than to its permission alone.
       if (server.transport === "http") {
         const url = String(server.url ?? "");
-        if (!isNetUrlAllowed(url, this.netDomains(loaded))) {
+        if (!isNetUrlAllowedWithGrant(url, this.netEgressGrant(loaded))) {
           this.skipMcpServer(
             pluginId,
             server.id,
@@ -4160,7 +4164,7 @@ export class PluginRuntime {
 
   /**
    * The plugin's egress allowlist. A malformed `net.domains` degrades to "no
-   * egress" rather than "all egress": validateManifest already rejects it at
+   * scoped egress" rather than "all egress": validateManifest already rejects it at
    * install, so reaching this fallback means the manifest changed underneath us.
    */
   private netDomains(loaded: LoadedPlugin): string[] {
@@ -4168,15 +4172,19 @@ export class PluginRuntime {
     return parsed.ok ? (parsed.domains ?? []) : [];
   }
 
-  /**
-   * Confine one outbound URL to the allowlist. Reading a secret only becomes a
-   * leak when it can leave, so every host-owned egress path funnels through
-   * here — and an undeclared `net.domains` means nothing leaves at all.
-   */
+  /** Domain scope and the user's effective broad-host consent are independent. */
+  private netEgressGrant(loaded: LoadedPlugin): PluginNetEgressGrant {
+    return {
+      domains: this.netDomains(loaded),
+      anyHost: loaded.permissions.has("net.anyHost"),
+    };
+  }
+
+  /** Confine host-owned outbound URLs to the effective grant. */
   private assertEgress(loaded: LoadedPlugin, url: string, api: string): void {
-    const domains = this.netDomains(loaded);
-    if (isNetUrlAllowed(url, domains)) return;
-    this.refuseEgress(loaded, url, api, domains);
+    const grant = this.netEgressGrant(loaded);
+    if (isNetUrlAllowedWithGrant(url, grant)) return;
+    this.refuseEgress(loaded, url, api, grant.domains);
   }
 
   /**
@@ -4185,9 +4193,9 @@ export class PluginRuntime {
    * the transport never opens a connection to an undeclared host.
    */
   private assertSocketEgress(loaded: LoadedPlugin, url: string): void {
-    const domains = this.netDomains(loaded);
-    if (isNetSocketUrlAllowed(url, domains)) return;
-    this.refuseEgress(loaded, url, "net.websocket.connect", domains);
+    const grant = this.netEgressGrant(loaded);
+    if (isNetSocketUrlAllowedWithGrant(url, grant)) return;
+    this.refuseEgress(loaded, url, "net.websocket.connect", grant.domains);
   }
 
   /** One refusal path for both schemes: same audit shape, same message. */
@@ -5341,6 +5349,7 @@ export class PluginRuntime {
             height: loaded.manifest.ui?.height ?? 360,
             htmlPath,
             netDomains: this.netDomains(loaded),
+            netAnyHost: loaded.permissions.has("net.anyHost"),
             allowMicrophone: loaded.permissions.has("ui.microphone"),
             ...(loaded.development ? { development: true } : {}),
           });

@@ -25,8 +25,9 @@ Provide a permission–capability–risk–default-policy reference table for re
 | `agent.prompt.inject` | high | Inject a system prompt; activates `contributes.skills` | Deny by default / strong confirmation | Easily leads to behavior hijacking |
 | `agent.extension` | high | Run `contributes.agentExtensions` modules inside the agent process | Explicit confirmation; local imports and development plugins only in v1.1 | Same access as the agent's own tools; the plugin sandbox does not apply (spec 16) |
 | `provider.register` | high | `contributes.providers` become rows in the native provider list, owned by the plugin and refreshed from the manifest on load | Explicit confirmation; local imports and development plugins only in v1.1, matching `agent.extension` | The user path refuses the row (`PROVIDER_OWNED_BY_PLUGIN`); credentials stay in the Host secret store under the usual provider refs; `oauth` declarations are not enabled yet |
-| `net.fetch` | high | `net.fetch` | Deny by default | Confined to `manifest.net.domains`; an empty or malformed list means no egress (§2A) |
-| `net.websocket` | high | `pi.net.websocket.connect` / `send` / `close` (host-owned sockets; at most 4 per plugin, 1 MiB frames) | Deny by default | Confined to `manifest.net.domains` like `net.fetch`; a refused host never reaches the transport, and every socket is closed when the plugin unloads, is disabled, or crashes |
+| `net.fetch` | high | `net.fetch` | Deny by default | Confined to `manifest.net.domains` unless `net.anyHost` is effectively granted (§2A) |
+| `net.websocket` | high | `pi.net.websocket.connect` / `send` / `close` (host-owned sockets; at most 4 per plugin, 1 MiB frames) | Deny by default | Same effective egress grant as `net.fetch`; refused hosts never reach the transport, and sockets close on unload, disable or crash |
+| `net.anyHost` | high | Lift domain allowlists for host-owned plugin egress | Explicit grant; declaration alone is insufficient | HTTP, WebSocket, remote MCP and embedded views retain operation permissions, protocol checks and cloud metadata blocking |
 | `shell.openExternal` | medium | Open external link | Confirm on first use | Prevents phishing links |
 | `mcp.server.local` | high | Spawn a `transport: "stdio"` MCP server declared in the manifest | Deny by default | Runs a local executable; its tools reach the agent |
 | `mcp.server.remote` | high | Connect a `transport: "http"` MCP server | Deny by default | Sends tool arguments to a third-party endpoint; non-loopback HTTP is unencrypted |
@@ -76,12 +77,17 @@ install time.
 
 | Field | Bounds | Absent or empty means |
 |---|---|---|
-| `net.domains` | Every host-owned egress path: the panel session, `pi.net.fetch`, remote HTTP MCP endpoints | No egress at all, whatever `net.fetch` says |
+| `net.domains` | Every host-owned egress path: panel/view sessions, `pi.net.fetch`, WebSocket and remote HTTP MCP endpoints | No egress unless `net.anyHost` is effectively granted; operation-specific permissions remain required |
 | `fs.read` / `fs.write` / `fs.delete` | Which paths that file mode may touch | No standing reach; every access falls to a confirmation |
 
 Failing closed on an absent field is what makes the two safe to omit: a
 manifest that says nothing grants nothing. See
 [04-plugin-security.md](04-plugin-security.md) §6 and §8.1, and ADR 0088.
+
+An effective, explicitly approved `net.anyHost` grant is the network exception:
+it lifts the domain range only, never the operation permission, allowed URL
+protocols or cloud metadata protections. Manifest declaration alone is not a
+grant. Every host-owned egress path uses the same effective decision.
 
 The two are also linked. `fs.read` may declare the whole tree because a read
 only becomes a leak when the bytes can leave, and `net.domains` closes that

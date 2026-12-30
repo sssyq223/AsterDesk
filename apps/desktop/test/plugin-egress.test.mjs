@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fork } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { register } from "node:module";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire, register } from "node:module";
+import ts from "typescript";
+import { WebSocketServer } from "ws";
+import * as sdk from "@asterdesk/plugin-sdk";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -12,8 +15,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = join(here, "..");
 const hostProcessEntry = join(desktopRoot, "electron/main/plugin-host-process.mjs");
 
+const fixtureRoot = mkdtempSync(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), "pi-egress-"));
+process.env.ASTERDESK_DATA_DIR = join(fixtureRoot, "data");
+test.after(() => rmSync(fixtureRoot, { recursive: true, force: true }));
+
 register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
 const { PluginRuntime } = await import("../electron/main/plugin-runtime.ts");
+const { PluginWebSocketRegistry } = await import("../electron/main/plugin-websocket.ts");
 
 const panelHostSrc = readFileSync(
   join(desktopRoot, "electron/main/plugin-panel-host.ts"),
@@ -36,7 +44,7 @@ function forkPluginProcess({ entry }) {
   };
 }
 
-function createRuntime(t) {
+function createRuntime(t, services = {}) {
   const audits = [];
   const panels = [];
   const runtime = new PluginRuntime({
@@ -44,6 +52,7 @@ function createRuntime(t) {
     spawnProcess: forkPluginProcess,
     audit: (entry) => audits.push(entry),
     openPanel: async (request) => panels.push(request),
+    ...services,
   });
   t.after(async () => {
     for (const loaded of runtime.listLoaded()) await runtime.unload(loaded.manifest.id);
@@ -52,8 +61,8 @@ function createRuntime(t) {
 }
 
 /** A plugin whose only job is to exist so the host API can be exercised. */
-function writePlugin({ id, permissions = ["net.fetch"], net, ui, main }) {
-  const dir = mkdtempSync(join(tmpdir(), "pi-egress-plugin-"));
+function writePlugin({ id, permissions = ["net.fetch"], net, ui, main, contributes }) {
+  const dir = mkdtempSync(join(fixtureRoot, "plugin-"));
   const manifest = {
     schemaVersion: 1,
     id,
@@ -63,6 +72,7 @@ function writePlugin({ id, permissions = ["net.fetch"], net, ui, main }) {
     permissions,
     ...(net ? { net } : {}),
     ...(ui ? { ui } : {}),
+    ...(contributes ? { contributes } : {}),
   };
   writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest), "utf8");
   writeFileSync(join(dir, "main.js"), main ?? "module.exports = {};", "utf8");
@@ -273,7 +283,7 @@ test("the panel session filters requests and refuses device permissions", () => 
   // `sandbox: true` removes Node, not the network. Without a webRequest filter
   // the panel is an exfiltration channel that never consults net.fetch.
   assert.match(panelHostSrc, /webRequest\.onBeforeRequest/);
-  assert.match(panelHostSrc, /isNetUrlAllowed\(details\.url, domains\)/);
+  assert.match(panelHostSrc, /isNetUrlAllowedWithGrant\(details\.url, grant\)/);
   assert.match(panelHostSrc, /cancel: true/);
   assert.match(panelHostSrc, /setPermissionRequestHandler/);
   assert.match(panelHostSrc, /setPermissionCheckHandler/);
@@ -285,7 +295,7 @@ test("remote MCP endpoints answer to the same allowlist", () => {
   assert.match(runtimeSrc, /endpoint not in manifest\.net\.domains/);
   assert.match(
     runtimeSrc,
-    /if \(server\.transport === "http"\) \{[\s\S]*?isNetUrlAllowed\(url, this\.netDomains\(loaded\)\)/,
+    /if \(server\.transport === "http"\) \{[\s\S]*?isNetUrlAllowedWithGrant\(url, this\.netEgressGrant\(loaded\)\)/,
   );
 });
 
@@ -294,3 +304,248 @@ test("a malformed allowlist fails closed", () => {
   // manifest changed underneath us -- it must mean "no egress", not "all".
   assert.match(runtimeSrc, /return parsed\.ok \? \(parsed\.domains \?\? \[\]\) : \[\]/);
 });
+
+
+for (const net of [undefined, { domains: ["other.example.com"] }]) {
+  test(`effective net.anyHost permits fetch and redirects with ${net ? "other" : "no"} domains`, async (t) => {
+    const server = await listenOnce((req, res) => {
+      if (req.url === "/start") {
+        res.writeHead(302, { location: "/ok" }).end();
+      } else res.writeHead(200).end("any-host-ok");
+    });
+    t.after(() => server.close());
+    const { runtime } = createRuntime(t);
+    const dir = writePlugin({ id: "egress.any", permissions: ["net.fetch", "net.anyHost"], net });
+    await runtime.loadFromPath(dir, ["net.fetch", "net.anyHost"]);
+    const result = await runtime.invokePanelBridge("egress.any", "net.fetch", {
+      url: `http://127.0.0.1:${server.port}/start`,
+    });
+    assert.equal(result.status, 200);
+    assert.equal(result.bodyText, "any-host-ok");
+    for (const url of ["ftp://127.0.0.1/file", "http://169.254.169.254/latest/meta-data/", "http://metadata.google.internal/"]) {
+      await assert.rejects(() => runtime.invokePanelBridge("egress.any", "net.fetch", { url }), {
+        code: url.startsWith("ftp:") ? "INVALID_ARGUMENT" : "PERMISSION_DENIED",
+      });
+    }
+  });
+}
+
+test("effective anyHost follows a cross-host redirect through the real plugin API", { timeout: 15000 }, async (t) => {
+  const hits = [];
+  const server = await listenOnce((req, res) => {
+    hits.push({ host: req.headers.host, path: req.url });
+    if (req.url === "/start") {
+      res.writeHead(302, { location: `http://localhost:${server.port}/finish` }).end();
+    } else res.writeHead(200).end("cross-host-ok");
+  });
+  t.after(() => server.close());
+  const { runtime } = createRuntime(t);
+  const dir = writePlugin({
+    id: "egress.cross-host", permissions: ["net.fetch", "net.anyHost"],
+    net: { domains: ["127.0.0.1"] },
+    main: `module.exports = { async onLoad() {
+      const result = await pi.net.fetch({ url: "http://127.0.0.1:${server.port}/start", timeoutMs: 5000 });
+      if (result.status !== 200 || result.bodyText !== "cross-host-ok") throw new Error("cross-host redirect failed");
+    } };`,
+  });
+  await runtime.loadFromPath(dir, ["net.fetch", "net.anyHost"]);
+  assert.deepEqual(hits, [
+    { host: `127.0.0.1:${server.port}`, path: "/start" },
+    { host: `localhost:${server.port}`, path: "/finish" },
+  ]);
+});
+
+test("effective anyHost refuses a metadata redirect before transport", { timeout: 15000 }, async (t) => {
+  let hits = 0;
+  const metadataUrl = "http://169.254.169.254/latest/meta-data/";
+  const server = await listenOnce((_req, res) => {
+    hits++;
+    res.writeHead(302, { location: metadataUrl }).end();
+  });
+  t.after(() => server.close());
+  const initialUrl = `http://127.0.0.1:${server.port}/start`;
+  const transported = [];
+  const { runtime, audits } = createRuntime(t, {
+    fetch: (url, init) => {
+      transported.push(url);
+      // Fail closed at the external boundary even if redirect validation regresses.
+      // Only the loopback fixture may ever reach the actual network transport.
+      assert.equal(url, initialUrl, "redirect target must be rejected before transport");
+      assert.equal(init.redirect, "manual");
+      return globalThis.fetch(url, init);
+    },
+  });
+  const dir = writePlugin({
+    id: "egress.metadata-redirect", permissions: ["net.fetch", "net.anyHost"],
+    net: { domains: ["127.0.0.1"] },
+    main: `module.exports = { async onLoad() {
+      let denied = false;
+      try { await pi.net.fetch({ url: "${initialUrl}", timeoutMs: 5000 }); }
+      catch (error) { if (error.code !== "PERMISSION_DENIED") throw error; denied = true; }
+      if (!denied) throw new Error("metadata redirect was not denied");
+    } };`,
+  });
+  await runtime.loadFromPath(dir, ["net.fetch", "net.anyHost"]);
+  assert.equal(hits, 1);
+  assert.deepEqual(transported, [initialUrl]);
+  assert.ok(audits.some((entry) => entry.api === "net.fetch" && entry.errorCode === "PERMISSION_DENIED"));
+});
+
+for (const granted of [undefined, ["net.fetch"], ["net.anyHost"]]) {
+  test(`net.anyHost fetch authority respects effective grants: ${JSON.stringify(granted)}`, async (t) => {
+    let hits = 0;
+    const server = await listenOnce((_req, res) => { hits++; res.end("unexpected"); });
+    t.after(() => server.close());
+    const { runtime } = createRuntime(t);
+    const dir = writePlugin({ id: "egress.grants", permissions: ["net.fetch", "net.anyHost"] });
+    await runtime.loadFromPath(dir, granted);
+    await assert.rejects(() => runtime.invokePanelBridge("egress.grants", "net.fetch", {
+      url: `http://127.0.0.1:${server.port}/`,
+    }), { code: "PERMISSION_DENIED" });
+    assert.equal(hits, 0);
+  });
+}
+
+test("anyHost cannot be granted when undeclared", async (t) => {
+  const { runtime } = createRuntime(t);
+  const dir = writePlugin({ id: "egress.undeclared" });
+  await runtime.loadFromPath(dir, ["net.fetch", "net.anyHost"]);
+  await assert.rejects(() => runtime.invokePanelBridge("egress.undeclared", "net.fetch", {
+    url: "http://127.0.0.1/",
+  }), { code: "PERMISSION_DENIED" });
+});
+
+for (const granted of [undefined, ["ui.panel"], ["ui.panel", "net.anyHost"]]) {
+  test(`panels receive effective anyHost, not the manifest: ${JSON.stringify(granted)}`, async (t) => {
+    const { runtime, panels } = createRuntime(t);
+    const dir = writePlugin({
+      id: "egress.any-panel", permissions: ["ui.panel", "net.anyHost"],
+      ui: { panel: "panel.html" },
+      main: "module.exports = { async onLoad() { await pi.ui.openPanel(); } };",
+    });
+    await runtime.loadFromPath(dir, granted);
+    assert.equal(panels.length, 1);
+    assert.equal(panels[0].netAnyHost, granted?.includes("net.anyHost") ?? false);
+  });
+}
+
+// Load the production policy without launching Electron. Only native/UI edges
+// are stubbed; the actual SDK policy and complete panel module are executed.
+const require = createRequire(import.meta.url);
+const panelExports = {};
+const nativeModules = new Set(["electron", "@asterdesk/i18n", "@asterdesk/shared",
+  "./frameless-system-menu", "../shared/plugin-panel-chrome"]);
+new Function("require", "exports", ts.transpileModule(panelHostSrc, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText)((id) => {
+  if (id === "@asterdesk/plugin-sdk") return sdk;
+  if (id === "./wallpaper-engine") return { WALLPAPER_SCHEME: "wallpaper" };
+  if (nativeModules.has(id)) return {};
+  if (id.startsWith("node:")) return require(id);
+  throw new Error(`Unexpected panel dependency: ${id}`);
+}, panelExports);
+
+test("panel/view session anyHost policy preserves schemes, metadata and device fences", () => {
+  let intercept;
+  let permissionRequest;
+  let permissionCheck;
+  const blocked = [];
+  const session = {
+    webRequest: { onBeforeRequest: (_filter, handler) => { intercept = handler; } },
+    setPermissionRequestHandler: (handler) => { permissionRequest = handler; },
+    setPermissionCheckHandler: (handler) => { permissionCheck = handler; },
+  };
+  const policy = (netAnyHost, netDomains = []) => panelExports.applyPluginEgressPolicy(session, {
+    pluginId: "egress.policy", netAnyHost, netDomains, onBlockedRequest: (event) => blocked.push(event),
+  });
+  const allowed = (url) => {
+    let result;
+    intercept({ url }, (value) => { result = value; });
+    return !result.cancel;
+  };
+  policy(true, ["other.example.com"]);
+  assert.equal(allowed("https://unlisted.example.com/"), true);
+  assert.equal(allowed("http://127.0.0.1/"), true);
+  for (const url of ["ftp://example.com/a", "ws://example.com/", "not a url", "http://169.254.169.254/", "http://metadata.google.internal/"]) {
+    assert.equal(allowed(url), false, url);
+  }
+  assert.equal(allowed("file:///plugin/panel.html"), true);
+  permissionRequest(null, "media", (value) => assert.equal(value, false), { mediaTypes: ["audio"] });
+  assert.equal(permissionCheck(null, "media", "", { mediaType: "video" }), false);
+  policy(false, ["allowed.example.com"]);
+  assert.equal(allowed("https://unlisted.example.com/"), false);
+  assert.equal(allowed("https://allowed.example.com/"), true);
+  policy(undefined);
+  assert.equal(allowed("https://allowed.example.com/"), false);
+  assert.ok(blocked.length >= 5);
+});
+
+for (const net of [undefined, { domains: ["other.example.com"] }]) {
+  test(`effective anyHost opens a real socket with ${net ? "other" : "no"} domains`, async (t) => {
+    const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+    await new Promise((resolve) => server.once("listening", resolve));
+    t.after(() => { for (const client of server.clients) client.terminate(); return new Promise(resolve => server.close(resolve)); });
+    const registry = new PluginWebSocketRegistry({ onEvent: () => {}, connectTimeoutMs: 2000 });
+    const { runtime } = createRuntime(t, { pluginSockets: registry });
+    const dir = writePlugin({
+      id: "egress.any-ws", permissions: ["net.websocket", "net.anyHost"], net,
+      main: `module.exports = { async onLoad() {
+        const connected = await pi.net.websocket.connect({ url: "ws://127.0.0.1:${server.address().port}/" });
+        if (typeof connected.socketId !== "string") throw new Error("missing socket id");
+        for (const url of ["http://127.0.0.1/", "ws://169.254.169.254/"]) {
+          let denied = false;
+          try { await pi.net.websocket.connect({ url }); }
+          catch (error) { if (error.code !== "PERMISSION_DENIED") throw error; denied = true; }
+          if (!denied) throw new Error("unexpected connection: " + url);
+        }
+      } };`,
+    });
+    await runtime.loadFromPath(dir, ["net.websocket", "net.anyHost"]);
+    assert.equal(registry.list("egress.any-ws").length, 1);
+  });
+}
+
+for (const granted of [undefined, ["net.websocket"], ["net.anyHost"]]) {
+  test(`socket authority respects operation and anyHost grants: ${JSON.stringify(granted)}`, async (t) => {
+    const registry = new PluginWebSocketRegistry({ onEvent: () => {} });
+    const { runtime } = createRuntime(t, { pluginSockets: registry });
+    const dir = writePlugin({
+      id: "egress.denied-ws", permissions: ["net.websocket", "net.anyHost"],
+      main: `module.exports = { async onLoad() {
+        let denied = false;
+        try { await pi.net.websocket.connect({ url: "ws://127.0.0.1/" }); }
+        catch (error) { if (error.code !== "PERMISSION_DENIED") throw error; denied = true; }
+        if (!denied) throw new Error("unexpected connection");
+      } };`,
+    });
+    await runtime.loadFromPath(dir, granted);
+    assert.equal(registry.list("egress.denied-ws").length, 0);
+  });
+}
+
+for (const granted of [["mcp.server.remote", "net.anyHost"], ["mcp.server.remote"], ["net.anyHost"]]) {
+  test(`remote MCP honors effective anyHost and its operation grant: ${JSON.stringify(granted)}`, async (t) => {
+    const methods = [];
+    const server = await listenOnce(async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      const message = JSON.parse(body);
+      methods.push(message.method);
+      if (message.id === undefined) { res.writeHead(202).end(); return; }
+      const result = message.method === "initialize"
+        ? { protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "egress", version: "1" } }
+        : { tools: [{ name: "ping", inputSchema: { type: "object" } }] };
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+    });
+    t.after(() => server.close());
+    const { runtime } = createRuntime(t);
+    const dir = writePlugin({
+      id: "egress.any-mcp", permissions: ["mcp.server.remote", "net.anyHost"],
+      contributes: { mcpServers: [{ id: "local", transport: "http", url: `http://127.0.0.1:${server.port}/mcp` }] },
+    });
+    await runtime.loadFromPath(dir, granted);
+    const permitted = granted.includes("mcp.server.remote") && granted.includes("net.anyHost");
+    assert.equal(runtime.getTools().length, permitted ? 1 : 0);
+    assert.equal(methods.includes("tools/list"), permitted);
+  });
+}

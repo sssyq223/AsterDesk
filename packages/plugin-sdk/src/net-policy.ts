@@ -3,14 +3,20 @@
  *
  * Reading a secret is only half of an exfiltration; the other half is an
  * outbound request. Permissions cannot express "read broadly but leak nothing",
- * so the host keeps a single per-plugin domain allowlist and enforces it at
- * every egress chokepoint it owns: the panel session, `pi.net.fetch`, and
- * remote MCP endpoints. Absent `manifest.net.domains`, a plugin gets no egress
- * at all — which is what makes a generous `fs.read` grant affordable.
+ * so the host enforces one effective egress grant across panel/view sessions,
+ * `pi.net.fetch`, WebSocket and remote MCP endpoints. Without an effective
+ * `net.anyHost` grant, absent `manifest.net.domains` means no egress. Broad-host
+ * grants never bypass operation permissions, protocols or metadata blocking.
  */
 
 /** Hostname, or `*.suffix` for "this domain and its subdomains". */
 export type PluginNetDomain = string;
+
+/** Effective host-approved egress authority, not a manifest declaration. */
+export interface PluginNetEgressGrant {
+  domains: readonly string[];
+  anyHost?: boolean;
+}
 
 const HOSTNAME = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
 
@@ -142,4 +148,36 @@ export function isNetSocketUrlAllowed(url: string, domains: readonly string[]): 
   }
   if (parsed.protocol !== "wss:" && parsed.protocol !== "ws:") return false;
   return isNetHostAllowed(parsed.hostname, domains);
+}
+
+/** Match a canonical hostname against the grant, always excluding metadata hosts. */
+export function isNetHostAllowedWithGrant(host: string, grant: PluginNetEgressGrant): boolean {
+  const value = host.trim().toLowerCase().replace(/\.$/, "");
+  if (!value || isMetadataNetHost(value)) return false;
+  return grant.anyHost === true || isNetHostAllowed(value, grant.domains);
+}
+
+function isNetUrlAllowedWithProtocols(
+  url: string,
+  grant: PluginNetEgressGrant,
+  protocols: readonly string[],
+): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (!protocols.includes(parsed.protocol)) return false;
+  return isNetHostAllowedWithGrant(parsed.hostname, grant);
+}
+
+/** Only HTTP(S) URLs covered by the effective grant, excluding metadata hosts. */
+export function isNetUrlAllowedWithGrant(url: string, grant: PluginNetEgressGrant): boolean {
+  return isNetUrlAllowedWithProtocols(url, grant, ["https:", "http:"]);
+}
+
+/** Only WS(S) URLs covered by the effective grant, excluding metadata hosts. */
+export function isNetSocketUrlAllowedWithGrant(url: string, grant: PluginNetEgressGrant): boolean {
+  return isNetUrlAllowedWithProtocols(url, grant, ["wss:", "ws:"]);
 }

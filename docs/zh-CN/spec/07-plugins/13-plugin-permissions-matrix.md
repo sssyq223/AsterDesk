@@ -30,6 +30,7 @@
 | `provider.register` | 高 | `contributes.providers` 成为原生 Provider 列表中的行，归插件所有并在每次加载时按 manifest 刷新 | 显式确认；v1.1 仅限本地导入和开发插件，与 `agent.extension` 一致 | 用户路径拒绝该行（`PROVIDER_OWNED_BY_PLUGIN`）；凭据仍存放在 Host secret store 的常规 provider 引用下；暂不启用 `oauth` 声明 |
 | `net.fetch` | 高 | `net.fetch` | 默认拒绝 | 限定在 `manifest.net.domains` 之内；列表为空或非法即完全不放行出网（§2A） |
 | `net.websocket` | 高 | `pi.net.websocket.connect` / `send` / `close`（套接字由宿主持有；每个插件最多 4 个，帧封顶 1 MiB） | 默认拒绝 | 与 `net.fetch` 一样被限制在 `manifest.net.domains` 之内；被拒绝的主机永远到不了传输层，插件卸载、被禁用或崩溃时每个套接字都会被关闭 |
+| `net.anyHost` | 高 | 解除宿主管理的插件出站连接的域名白名单限制 | 需明确授权，仅声明无效 | HTTP、WebSocket、远程 MCP 和嵌入视图仍须通过操作权限和协议检查，仍禁止访问云元数据地址 |
 | `shell.openExternal` | 中等 | 打开外部链接 | 首次使用时确认 | 防止网络钓鱼链接 |
 | `mcp.server.local` | 高 | 生成清单中声明的 `transport: "stdio"` MCP 服务器 | 默认拒绝 | 运行本地可执行文件；其工具到达代理 |
 | `mcp.server.remote` | 高 | 连接 `transport: "http"` MCP 服务器 | 默认拒绝 | 将工具参数发送到第三方端点；非回环 HTTP 不加密 |
@@ -41,12 +42,22 @@
 | `ui.microphone` | 中等 | 在插件的隔离面板内调用 `navigator.mediaDevices.getUserMedia({ audio: true })` | 安装时确认 | 仅音频；摄像头和其他所有设备权限仍被拒绝；插件拿不到原生句柄或宿主密钥 |
 | `audio.capture.background` | 高 | `pi.audio.getInputDevices`、`openInput`、`closeInput`、`getCaptureState`、`onInputFrame` / `offInputFrame`（已注册在插件 API 中并由该权限把关；两个同步注册辅助函数同步抛出带错误码的拒绝） | 默认拒绝 | 设备由宿主持有；只交换 PCM16 帧，没有设备句柄或 `MediaStream`。宿主目前还没有设备后端，所以获得授权的调用会以带错误码的 `UNSUPPORTED` 拒绝并记入审计；不会打开任何设备 |
 | `audio.playback.background` | 中等 | `pi.audio.openOutput`、`writeOutput`、`stopOutput`、`closeOutput`（已注册在插件 API 中并由该权限把关） | 安装时确认 | 播放队列由宿主持有，仅 PCM16。宿主目前还没有设备后端，所以获得授权的调用会以带错误码的 `UNSUPPORTED` 拒绝并记入审计；不会打开任何设备 |
+| `ui.contextCards` | 低 | `contributes.contextCards`、`pi.ui.refreshContextCard`、卡片读取和点击 | 安装时确认 | 仅提供当前本地会话 ID 和语言区域，不授予消息、文件、工具调用或页面执行权限 |
 | `keyboard.globalShortcut` | 中等 | `pi.keyboard.registerGlobalShortcut`、`unregisterGlobalShortcut`、`listGlobalShortcuts`；`contributes.globalShortcuts` | 安装时确认 | 宿主持有 Electron 的 `globalShortcut`；快捷键只能运行插件自己的命令；冲突会被拒绝（`SHORTCUT_CONFLICT` / `SHORTCUT_UNAVAILABLE` / `INVALID_ACCELERATOR` / `LIMIT_EXCEEDED`，每个插件最多 8 条）；卸载、禁用或崩溃时释放 |
 | `models.list` | 中等 | `pi.models.list` | 安装时确认 | 仅已就绪的 provider/model 行；不含密钥 |
 | `project.create` | 高 | `pi.project.create` 及会话导入中的显式 `projectId` | 安装时确认 | 创建或复用持久项目记录但不激活工作区；只有显式传入 id 的导入会绑定项目 |
+| `projects.read` | 高 | `pi.projects.list()` 和面板通道 `projects.list` | 明确同意 | 仅提供作用域内的项目名称、ID 和根路径，不包含文件系统访问、激活、创建或会话权限 |
+| `session.artifacts.read` | 高 | `pi.session.artifacts.list`、`reveal`、`session:artifactsChanged` | 明确同意 | 仅限所选本地桌面会话的元数据和原始文件位置，不提供内容或发现用户选择的能力 |
+| `session.artifacts.preview` | 高 | `pi.session.artifacts.preview`、`saveAs` | 明确同意 | 还须授予 `session.artifacts.read`，仅返回不可变字节或打开原生另存为对话框，禁止覆盖 |
+| `session.autoTitle` | 高 | `pi.session.getAutoTitleContext`、`setAutoTitle` | 明确同意 | 仅限作用域内仍使用默认标题的本地新会话。首轮提示词和回复分别限 1,000 和 500 个字符。调用模型需另获 `agent.complete` 授权 |
 | `session.read` | 高 | `pi.session.getLlmContext` | 安装时确认 | 仅限进行中的工具会话；带 compaction 的投影（D019 / D336） |
 | `session.import` | 高 | `pi.session.import`、`pi.session.importBatch` | 安装时确认 | 只能导入插件声明来源；有大小和频率限制 |
+| `session.observe` | 中等 | `session:turnStarted`、`session:userMessagePersisted` | 安装时确认 | 仅向插件进程提供作用域内的标识符，不提供历史、消息正文或修改权限 |
+| `session.read.history` | 高 | `pi.session.list`、`get`、`listMessages` | 明确同意并全局激活 | 跨项目分页读取桌面会话和插件导入会话的完整历史，不包含 `getActive` |
+| `session.update.all` | 高 | `pi.session.rename`、`appendMessage`、`replaceMessages` | 明确同意并全局激活 | 重命名会话、追加消息或替换完整记录，含其他插件导入的会话 |
+| `session.delete.all` | 高 | `pi.session.delete`、`deleteMessage`、`truncateFrom` | 明确同意并全局激活 | 将会话移至回收站或永久删除、删除消息及回复、截断后续记录 |
 | `session.read.all` | 高 | `pi.session.getActive`、原生会话 `listMessages` | 启用时确认 | 仅当前可见且处于插件项目内的会话，最多 6 条、每条 400 字的正文 |
+| `composer.transform` | 中等 | `contributes.composerTransforms`、`onComposerTransform` | 启用时确认 | 仅在用户明确点击时接收草稿文本和可选模型键，不提供发送、历史或附件权限 |
 | `composer.suggest` | 中等 | `pi.composer.suggest`、`clearSuggestion` | 启用时确认 | 可取消的灰字建议；接受只写入草稿 |
 | `session.read.own` | 中等 | `pi.session.list`、`pi.session.get`、`pi.session.listMessages` | 安装时确认 | 只能读取本插件导入的会话；不能跨插件访问 |
 | `session.update.own` | 中等 | `pi.session.rename` | 安装时确认 | 只能重命名本插件拥有的活动导入会话 |
@@ -143,9 +154,18 @@ Agent，在 Plan 中不可见。主机返回 `PLUGIN_DISABLED_IN_PLAN`
 | `bus.subscribe` | 接收来自其他插件的消息 | 接收其他插件的消息 |
 | `browser.cdp` | Control the work-panel browser | 控制工作面板浏览器 |
 | `models.list` | List authenticated models | 列出已登录的模型 |
+| `projects.read` | List in-scope projects and folder paths | 列出作用域内的项目和文件夹路径 |
+| `session.artifacts.read` | List and locate files delivered in the selected conversation | 列出并定位所选会话中交付的文件 |
+| `session.artifacts.preview` | Preview or save copies of delivered files | 预览交付的文件或保存副本 |
+| `session.autoTitle` | Name new conversations from bounded first-turn text | 根据长度受限的首轮文本为新会话命名 |
 | `session.read` | Read the current conversation sent to the model | 读取当前发给模型的对话 |
 | `session.import` | Import bounded session history into your declared sources | 导入受限的会话历史到已声明的数据源 |
+| `session.observe` | Observe session activity | 监听会话活动 |
+| `session.read.history` | Read all conversation history | 读取所有会话历史 |
+| `session.update.all` | Edit any conversation | 编辑任意会话 |
+| `session.delete.all` | Delete conversations and messages | 删除会话和消息 |
 | `session.read.all` | Read recent text in the visible conversation | 读取当前可见会话的最近正文 |
+| `composer.transform` | Rewrite a draft on request | 按需改写草稿 |
 | `composer.suggest` | Offer a Composer suggestion | 在输入框提供建议 |
 | `session.read.own` | Read sessions imported by this plugin | 读取此插件导入的会话 |
 | `session.update.own` | Rename sessions imported by this plugin | 重命名此插件导入的会话 |
@@ -199,4 +219,22 @@ assertFsAccess(pluginId, mode, requestedPath, sessionId) {
 6. root 之内指向外部的软链不能把访问带出去
 7. 删除进系统回收站、拒绝非空目录，并在滚动一分钟内超过 50 次后被打断
 8. 只声明旧权限名 `fs.*.workspace` 的插件会失去写入与删除的可达范围，
+
+### 会话专家声明
+
+| 权限 | 风险 | API 范围 | 审批 |
+| --- | --- | --- | --- |
+| `agent.expert` | 高 | 声明带版本的会话专家，不授予执行或读取聊天历史的权限 | 单独明确授权 |
+| `net.anyHost` | 高 | 允许声明 `net.domains` 之外的专家私有 HTTP MCP 端点，不增加网络运行能力 | 单独明确授权 |
+
+两项授权互不包含。即使旧记录中已有权限名称，注册表仍要求每项权限各有独立的批准标记。详见[会话专家](19-session-experts.md)。
+
+### 每轮模型上下文
+
+| 权限 | 风险 | API 范围 | 审批 |
+| --- | --- | --- | --- |
+| `agent.modelContext` | 高 | `contributes.modelContext` 和插件进程的 `onModelContext` | 安装、开发加载或更新时须明确批准，不继承已有授权 |
+
+钩子仅接收标识符和可选的模型元数据。返回文本有长度限制，标记为不可信，仅在当前受管理的桌面轮次内有效，每次请求都重新核验。
+不向钩子暴露历史、草稿、项目路径、系统提示词或子智能体。
    插件页面会把这件事说出来

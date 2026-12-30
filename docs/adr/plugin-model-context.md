@@ -1,6 +1,6 @@
-# Process-only per-turn plugin model context
+# ADR: Process-only per-turn plugin model context
 
-Status: Accepted
+- Status: Accepted
 
 ## Context
 

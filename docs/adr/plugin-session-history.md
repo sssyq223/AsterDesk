@@ -7,8 +7,8 @@
 ## Context
 
 History tools need access to desktop conversations and other plugins' imports.
-Upstream ADR 0340 uses `session.read.all` for this. AsterDesk already issued
-that grant for [visible excerpts](plugin-composer-suggestion.md); reusing it
+The upstream project's decision record 0340 uses `session.read.all` for this.
+AsterDesk already issued that grant for [visible excerpts](plugin-composer-suggestion.md); reusing it
 would expose entire histories without fresh consent.
 
 ## Decision

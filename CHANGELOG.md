@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Granted `net.anyHost` now consistently lifts plugin domain allowlists for
+  HTTP, WebSocket, remote MCP and embedded views without bypassing operation
+  permissions, protocol validation or cloud metadata protections.
 - Expert checks now run before Plan/Goal proposal submission and Goal completion,
   with same-turn revision, durable confirmation and checks-only Plan/Goal leases.
   Existing user approval, private-resource permissions and completion audits remain unchanged.

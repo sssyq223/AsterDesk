@@ -1,6 +1,6 @@
-# User-invoked composer transforms
+# ADR: User-invoked composer transforms
 
-Status: Accepted
+- Status: Accepted
 
 ## Context
 

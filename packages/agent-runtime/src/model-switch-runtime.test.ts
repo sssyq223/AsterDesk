@@ -256,8 +256,7 @@ describe("active task model selection", () => {
     const f = fixture({
       onEvent: ({ event }) => { if (event.type === "error") parentFailed.resolve(); },
       compaction: archive, result: archive ? "Inventory record. ".repeat(8_000) : undefined,
-      // Host supplies persisted history when starting the runtime; TaskList
-      // reports in-memory delegates rather than fetching transcript pages.
+      // TaskList combines live delegates with receipts restored at startup.
       history: archive ? [oldTask] : undefined,
       subagents: [{ name: "reader", description: "Read sample files", tools: ["Read"],
         prompt: "Inspect the sample files and report.", source: "builtin" }],
@@ -295,7 +294,10 @@ describe("active task model selection", () => {
         const list = f.events.find(({ event }) => event.type === "tool_end" &&
           taskList?.type === "tool_start" && event.toolCallId === taskList.toolCallId)?.event;
         expect(list).toMatchObject({ type: "tool_end", isError: false, result: { details: {
-          delegations: [expect.objectContaining({ agent: "reader", modelId: "A", status: "running" })],
+          delegations: [
+            { agent: "reader", modelId: "A", status: "running" },
+            { agent: "reader", delegationId: "archived-delegation", status: "completed" },
+          ],
         } } });
         expect(messages).toContain("archived-delegation");
         expect(messages).toContain("Checkpoint while the child is active.");

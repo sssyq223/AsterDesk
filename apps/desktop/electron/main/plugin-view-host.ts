@@ -61,6 +61,8 @@ export type PluginViewOpenRequest = {
   htmlPath: string;
   /** Egress allowlist from `manifest.net.domains`. */
   netDomains?: readonly string[];
+  /** Effective host grant, never inferred from the manifest alone. */
+  netAnyHost?: boolean;
   /**
    * What this view should show, when the opener knows (D320 follow-up).
    *
@@ -419,6 +421,7 @@ export class PluginViewHost {
     applyPluginEgressPolicy(ses, {
       pluginId: request.pluginId,
       netDomains: request.netDomains,
+      netAnyHost: request.netAnyHost,
       onBlockedRequest: this.onBlockedRequest,
     });
 

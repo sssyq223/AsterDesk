@@ -1,4 +1,4 @@
-# Conversation-owned browser tab selection
+# ADR: Conversation-owned browser tab selection
 
 - Status: Accepted
 - Date: 2026-12-27
