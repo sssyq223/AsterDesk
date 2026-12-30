@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { resolveSideAskSelection } from "../lib/sideask";
 import { transcriptViewMessages } from "../lib/transcript-reading";
 import { useAppStore } from "../stores/app-store";
-import { IconChevronRight, IconClose, IconSearch } from "./icons";
+import { IconArrowUp, IconChevronRight, IconClose, IconSearch, IconStop } from "./icons";
 import { CentralDialog } from "./CentralDialog";
 import { SideAskConversation } from "./SideAskConversation";
 import { SideAskModelControls } from "./SideAskModelControls";
@@ -321,54 +321,66 @@ export function SideAskPanel() {
               </button>
             </div>
           ) : null}
-          <div className="sideask-panel-compose">
-            <textarea
-              ref={inputRef}
-              className="sideask-panel-input"
-              value={question}
-              onChange={(event) => setQuestion(event.target.value)}
-              aria-label={t(
-                target.childId ? "chat.sideAskFollowUpPlaceholder" : "chat.sideAskPlaceholder",
-              )}
-              placeholder={t(
-                target.childId ? "chat.sideAskFollowUpPlaceholder" : "chat.sideAskPlaceholder",
-              )}
-              rows={3}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                  event.preventDefault();
-                  void submit();
-                }
-              }}
-            />
-            <div className="sideask-panel-actions">
-              {target.childId ? (
-                <SideAskModelControls key={`model:${target.childId}`} sessionId={target.childId} />
-              ) : null}
-              {running && target.childId ? (
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    const captured = target;
-                    void abort(captured.childId!).catch((reason) => {
-                      if (useAppStore.getState().sideAskPanelTarget === captured)
-                        setError(reason instanceof Error ? reason.message : String(reason));
-                    });
+          <div className="composer-shell sideask-panel-compose">
+            <div className="composer-input-wrap">
+              <div className="composer-input-stage">
+                <textarea
+                  ref={inputRef}
+                  className="composer-textarea sideask-panel-input"
+                  value={question}
+                  onChange={(event) => setQuestion(event.target.value)}
+                  aria-label={t(
+                    target.childId ? "chat.sideAskFollowUpPlaceholder" : "chat.sideAskPlaceholder",
+                  )}
+                  rows={1}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      void submit();
+                    }
                   }}
-                >
-                  {t("chat.stopGenerating")}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn primary"
-                  disabled={!question.trim() || submitting || loading}
-                  onClick={() => void submit()}
-                >
-                  {submitting ? t("chat.sideAskSending") : t("chat.send")}
-                </button>
-              )}
+                />
+                {!question && (
+                  <span className="composer-placeholder" aria-hidden="true">
+                    {t(target.childId ? "chat.sideAskFollowUpPlaceholder" : "chat.sideAskPlaceholder")}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="composer-toolbar">
+              <div className="composer-right sideask-panel-actions">
+                {target.childId ? (
+                  <SideAskModelControls key={`model:${target.childId}`} sessionId={target.childId} />
+                ) : null}
+                {running && target.childId ? (
+                  <button
+                    type="button"
+                    className="stop-btn"
+                    aria-label={t("chat.stopGenerating")}
+                    title={t("chat.stopGenerating")}
+                    onClick={() => {
+                      const captured = target;
+                      void abort(captured.childId!).catch((reason) => {
+                        if (useAppStore.getState().sideAskPanelTarget === captured)
+                          setError(reason instanceof Error ? reason.message : String(reason));
+                      });
+                    }}
+                  >
+                    <IconStop size={11} aria-hidden="true" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="send-btn"
+                    aria-label={submitting ? t("chat.sideAskSending") : t("chat.send")}
+                    title={submitting ? t("chat.sideAskSending") : t("chat.send")}
+                    disabled={!question.trim() || submitting || loading}
+                    onClick={() => void submit()}
+                  >
+                    <IconArrowUp size={15} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </>

@@ -1034,52 +1034,15 @@
   flex-shrink: 0;
 }
 .sideask-panel-compose {
-  display: flex;
   flex: 0 1 auto;
-  flex-direction: column;
-  gap: 8px;
   min-height: 0;
   max-height: 65%;
+  width: auto;
   margin: 0 12px 12px;
-  padding: 10px;
   overflow: auto;
-  border: 1px solid var(--ds-border-default);
-  border-radius: var(--radius-lg);
-  background: var(--ds-bg-composer);
-}
-.sideask-panel-input {
-  flex-shrink: 0;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 64px;
-  max-height: 200px;
-  resize: vertical;
-  padding: 6px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  outline: none;
-  background: transparent;
-  color: var(--ds-text-primary);
-  font: inherit;
-  font-size: var(--text-sm);
-  line-height: var(--leading-relaxed);
-}
-.sideask-panel-input::placeholder {
-  color: var(--ds-text-muted);
-}
-.sideask-panel-input:focus {
-  border-color: var(--ds-accent);
 }
 .sideask-panel-actions {
-  display: flex;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.sideask-panel-actions > button {
-  flex-shrink: 0;
-  margin-left: auto;
+  flex: 1 1 auto;
 }
 .sideask-panel-conversation {
   min-width: 0;
@@ -1090,7 +1053,8 @@
 }
 .sideask-model-controls {
   display: flex;
-  flex: 1 1 0;
+  flex: 0 1 auto;
+  justify-content: flex-end;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
@@ -1104,7 +1068,7 @@
   font-size: var(--text-xs);
   overflow-wrap: anywhere;
 }
-.sideask-panel :is(button, textarea):focus-visible,
+.sideask-panel button:focus-visible,
 .sideask-history-dialog button:focus-visible {
   outline: 2px solid var(--ds-accent);
   outline-offset: 2px;

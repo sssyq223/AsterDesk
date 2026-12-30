@@ -1037,7 +1037,8 @@
   }
 }
 
-.composer-input {
+.composer-input,
+.composer-textarea {
   min-width: 0;
   max-width: 100%;
   overflow-x: hidden;
@@ -1063,7 +1064,13 @@
   cursor: text;
 }
 
+.composer-textarea {
+  display: block;
+  field-sizing: content;
+}
+
 .composer-input-stage.has-suggestion::-webkit-scrollbar,
+.composer-textarea::-webkit-scrollbar,
 .composer-input::-webkit-scrollbar {
   display: none;
 }

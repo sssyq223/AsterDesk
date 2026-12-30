@@ -1871,8 +1871,10 @@ in [F003](../../project/features/F003-sideask-message-branches.md).
 - Keep the conversation header compact: no repeated title, explanatory subtitle
   or reserved empty history area below the work panel tabs. Render the source
   excerpt as a single-line reference card with ellipsis and full-text hover.
-- Reuse the main composer model/thinking pickers in a compact footer, including
-  their keyboard interaction and narrow-pane behavior, rather than native selects.
+- Share the main composer shell, focus shadow, editor typography, placeholder,
+  growing input and toolbar spacing. Use the same round Send and Stop icons and
+  model/thinking pickers, with accessible labels and narrow-pane behavior.
+  Keep draft, focus, submission and cancellation scoped to the branch.
 - Search and reopen saved SideAsk sessions in a modal dialog, keeping the parent
   selected. Escape, backdrop and the close action dismiss it; focus returns to
   the search trigger. Picking a result closes the dialog. History never expands

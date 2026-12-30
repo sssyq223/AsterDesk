@@ -31,6 +31,9 @@ import { IPC } from '@asterdesk/shared';
 import { useAppStore } from ${modulePath(join(root, "src/stores/app-store.ts"))};
 import { WorkPanel } from ${modulePath(join(root, "src/components/workpanel/WorkPanel.tsx"))};
 import { switchWorkPanelSession } from ${modulePath(join(root, "src/stores/slices/work-panel-slice.ts"))};
+import ${modulePath(join(root, "src/styles/tokens.css"))};
+import ${modulePath(join(root, "src/styles/base.css"))};
+import ${modulePath(join(root, "src/styles/composer.css"))};
 import ${modulePath(join(root, "src/styles/chat-shell.css"))};
 import ${modulePath(join(root, "src/styles/work-panel.css"))};
 import ${modulePath(join(root, "src/styles/composer-menus.css"))};
@@ -131,7 +134,8 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
         res.end(readFileSync(output));
       } else if (req.url === "/bundle.css") {
         res.setHeader("Content-Type", "text/css");
-        res.end(readFileSync(join(dir, "bundle.css")));
+        // Expand Tailwind theme variables for this esbuild-only browser fixture.
+        res.end(readFileSync(join(dir, "bundle.css"), "utf8").replaceAll("@theme", ":root"));
       } else
         res.end(
           '<html><head><link rel="stylesheet" href="/bundle.css"><style>:root{--ds-toolbar-height:32px}body{margin:0}</style></head><body><div id="root"></div><script type="module" src="/bundle.js"></script></body></html>',
@@ -200,6 +204,61 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
       return { text: quote.title, nowrap: getComputedStyle(quote).whiteSpace, ellipsis: getComputedStyle(quote).textOverflow, truncated: quote.scrollWidth > quote.clientWidth, accessible: quote.getAttribute('aria-label').includes(quote.title) };
     }), { text: 'long source '.repeat(80).trim(), nowrap: 'nowrap', ellipsis: 'ellipsis', truncated: true, accessible: true });
     await page.evaluate(() => window.fixture.open());
+    const draft = page.locator(".sideask-panel-input");
+    const geometry = await page.evaluate(() => {
+      const editor = document.querySelector(".sideask-panel-input");
+      editor.focus();
+      const shell = editor.closest(".sideask-panel-compose");
+      const toolbar = shell.querySelector(".composer-toolbar");
+      const send = toolbar.querySelector("button");
+      // Compare both surfaces under the same theme, width and focus state.
+      const reference = document.createElement("div");
+      reference.className = "composer-shell";
+      reference.style.cssText = "position:fixed;left:-3000px;width:" + shell.offsetWidth + "px";
+      reference.innerHTML = '<div class="composer-input-wrap"><div class="composer-input-stage"><div contenteditable="true" class="composer-input"></div></div></div><div class="composer-toolbar"><div class="composer-right"><button class="send-btn" disabled></button></div></div>';
+      const noMotion = document.createElement("style");
+      noMotion.textContent = ".composer-shell { transition: none !important; }";
+      document.body.append(reference, noMotion);
+      const style = (element, keys) => keys.map((key) => getComputedStyle(element)[key]);
+      const measure = (card, input, bar, action) => ({
+        card: style(card, ["backgroundColor", "borderRadius", "borderWidth", "boxShadow", "height"]),
+        input: style(input, ["fontFamily", "fontSize", "lineHeight", "padding", "height", "resize", "outlineStyle"]),
+        bar: style(bar, ["padding", "height"]),
+        action: style(action, ["height", "width", "borderRadius", "backgroundColor"]),
+      });
+      const actual = measure(shell, editor, toolbar, send);
+      const mainEditor = reference.querySelector(".composer-input");
+      mainEditor.focus();
+      const expected = measure(reference, mainEditor, reference.querySelector(".composer-toolbar"), reference.querySelector("button"));
+      reference.remove();
+      noMotion.remove();
+      editor.focus();
+      return { actual, expected };
+    });
+    assert.deepEqual(geometry.actual, geometry.expected, "SideAsk and main composer share input and footer geometry");
+    const draftSize = () => page.evaluate(() => {
+      const editor = document.querySelector(".sideask-panel-input");
+      return { height: editor.clientHeight, content: editor.scrollHeight };
+    });
+    const initial = await draftSize();
+    await draft.fill("draft\n".repeat(12));
+    const expanded = await draftSize();
+    assert.ok(expanded.height > initial.height && expanded.content > expanded.height);
+    await draft.fill("");
+    assert.equal((await draftSize()).height, initial.height);
+    assert.equal(await page.locator(".sideask-panel-actions .send-btn svg").count(), 1);
+    await draft.fill("draft");
+    const keyboard = await page.evaluate(() => {
+      const editor = document.querySelector(".sideask-panel-input");
+      const modified = (options) => {
+        const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...options });
+        editor.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      return { shift: modified({ shiftKey: true }), composing: modified({ isComposing: true }), mainInput: editor.matches(".composer-input") };
+    });
+    assert.deepEqual(keyboard, { shift: false, composing: false, mainInput: false });
+    assert.equal(await page.evaluate(() => window.fixture.calls.filter(call => call.channel === window.fixture.IPC.invoke.agentPrompt).length), 0);
     await page.locator(".sideask-panel-input").fill("first question");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await page.waitForFunction(
@@ -370,6 +429,7 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
       ),
       "child-question",
     );
+    assert.equal(await page.locator(".sideask-panel-actions .stop-btn svg").count(), 1);
     await page.getByRole("button", { name: "Stop generating", exact: true }).click();
     assert.equal(
       await page.evaluate(
@@ -382,7 +442,11 @@ createRoot(document.getElementById('root')!).render(<Workspace />);
     );
     await page.evaluate(() => window.fixture.finish());
     await page.locator(".sideask-panel-input").fill("continuous followup");
-    await page.getByRole("button", { name: "Send", exact: true }).click();
+    assert.equal(await page.evaluate(() => {
+      const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+      document.querySelector(".sideask-panel-input").dispatchEvent(event);
+      return event.defaultPrevented;
+    }), true);
     await page.waitForFunction(
       () =>
         window.fixture.calls.filter(

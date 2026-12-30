@@ -15,6 +15,9 @@
   Open history in a dialog, search/reopen a result, dismiss with Escape, backdrop
   and the close action, and verify focus restoration. Exercise the shared compact
   model/thinking pickers in a narrow pane without changing the parent.
+  Compare the focused input card and toolbar with the main composer at equal
+  width. Verify multiline growth, scrolling, shrink on clear and child-only
+  icon actions for Send and Stop.
   Attempt every message in the current running turn.
   Switch parents during delayed load/fork/configuration completion and restart.
 - **Expected**: Full completed-turn prefix copied once with remapped ids and
