@@ -37,7 +37,8 @@ try {
   });
   await writeFile(
     join(temp, "index.html"),
-    '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'self\'; style-src \'self\' \'unsafe-inline\'"><title>Provider API format regression</title><body><script src="renderer.js"></script>',
+    // Keep portaled listboxes out of flow so opening one cannot push its anchor offscreen.
+    '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'self\'; style-src \'self\' \'unsafe-inline\'"><title>Provider API format regression</title><style>[role="listbox"] { position: fixed; }</style><body><script src="renderer.js"></script>',
   );
   await writeFile(
     join(temp, "main.cjs"),
