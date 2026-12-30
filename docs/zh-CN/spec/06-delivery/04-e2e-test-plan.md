@@ -3105,7 +3105,9 @@ AsterDesk 图标；两个表面都不会暴露库存 Electron 名称或图标。
   在它们下面绘制，扩展页面标题操作或
   插件详细信息表关闭按钮。未知操作失败关闭。已安装 Windows 应用的任务栏按钮
   和“开始”菜单快捷方式使用 AsterDesk 图标，而不是 Electron 默认图标。每个包装
-  包含目标本机主机二进制文件（`.exe` 仅在 Windows 上）。通过这个场景 Windows/Linux
+  包含目标本机主机二进制文件（`.exe` 仅在 Windows 上）。设置外部 `CARGO_TARGET_DIR`
+  后打包，核对包内主机与当前工作树的发布版二进制一致。主机缺失、为空或被替换时，
+  打包必须在生成安装包前失败。通过这个场景 Windows/Linux
   证明 shell 已准备就绪，而不是首次发布资格。
 - **链接规格**：`03-runtime/01-ipc-protocol.md`，
   `04-ux/01-ui-ia.md`、`04-ux/02-i18n-english-first.md`、

@@ -6790,7 +6790,10 @@ Remote/native sessions and subframes must not trigger provider reads.
   under the window buttons. Unknown actions fail closed. The installed Windows
   taskbar button and Start menu shortcut use the AsterDesk icon, never
   Electron's default icon. Each package contains the target-native host binary
-  (`.exe` only on Windows). Passing this scenario on Windows/Linux proves
+  (`.exe` only on Windows). Package with an external `CARGO_TARGET_DIR` and
+  verify the bundled host matches the worktree release binary. A missing,
+  empty, or substituted host must stop packaging before installer creation.
+  Passing this scenario on Windows/Linux proves
   shell readiness, not first-release qualification.
 - **Specs linked**: `03-runtime/01-ipc-protocol.md`,
   `04-ux/01-ui-ia.md`, `04-ux/02-i18n-english-first.md`,
