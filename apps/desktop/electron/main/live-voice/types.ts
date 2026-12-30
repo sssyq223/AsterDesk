@@ -17,6 +17,7 @@ export type LiveAdapterContext = {
   binding: Readonly<LiveBinding>;
   provider: ProviderPublic;
   auth: LiveResolvedAuth;
+  assistantContext?: string;
   signal: AbortSignal;
   onEvent: (event: LiveWireEvent) => void;
 };

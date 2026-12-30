@@ -202,7 +202,20 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
   };
   async function assistantResult<T>(operation: Promise<T>): Promise<T> {
     try { return await operation; }
-    catch { throw new RacpError("INTERNAL", "Assistant operation failed. Refresh before retrying."); }
+    catch (cause) {
+      if (cause instanceof RacpError) throw cause;
+      const raw = cause instanceof Error ? cause.message : String(cause);
+      if (/^CONFLICT:|revision|expired|already used|冲突|已变化|已过期|已丢弃/i.test(raw)) {
+        throw new RacpError("CONFLICT", "Resource changed or conflicted. Refresh before retrying.");
+      }
+      if (/^PERMISSION_DENIED:|not allowed|consent required|unauthorized|未授权|需要确认/i.test(raw)) {
+        throw new RacpError("FORBIDDEN", "Operation is not permitted.");
+      }
+      if (/^INVALID_|invalid|must be|required|limit|上限|无效|未来|须在|请选择/i.test(raw)) {
+        throw new RacpError("INVALID_ARGUMENT", "Invalid assistant request parameters.");
+      }
+      throw new RacpError("INTERNAL", "Assistant operation failed. Refresh before retrying.");
+    }
   }
   handlers.set("assistant/snapshot", async (context, params) => {
     const { chat, settings } = check(Type.Object({

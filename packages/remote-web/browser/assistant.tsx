@@ -13,7 +13,7 @@ type Props = {
   models?: readonly AssistantModelOption[];
   navigate(id: string): Promise<void>;
   settings(): void;
-  initial: Page;
+  initial?: Page;
 };
 type Page = "home" | "tasks" | "reports" | "reminders" | "profile" | "settings";
 type Reminder = RemoteAssistantSnapshot["reminders"][number];
@@ -184,6 +184,7 @@ export function ProposalCard({ proposal: p, execute }: { proposal: RemoteAssista
   const [sessionId, setSessionId] = useState(initialSession);
   const [scheduled, setScheduled] = useState(initialScheduled);
   const [startAtInput, setStartAtInput] = useState(() => localTime(initialScheduled ? p.startAt! : Date.now() + 3600000));
+  const [consented, setConsented] = useState(false);
   const [error, setError] = useState("");
   const candidates = p.candidates ?? [];
   const selectedCandidate = candidates.find(candidate => candidate.sessionId === sessionId);
@@ -195,6 +196,7 @@ export function ProposalCard({ proposal: p, execute }: { proposal: RemoteAssista
       {!candidates.length && p.sessionId && <p>复用会话　{p.sessionId}</p>}{p.reportAt && <p>汇报时间　{date(p.reportAt)}</p>}
       <form onSubmit={event => {
         event.preventDefault();
+        if (!consented) { setError("请先勾选授权确认"); return; }
         if (!sessionEligible) { setError("所选会话暂不可复用，请改选或新建独立会话"); return; }
         const payload: Extract<RemoteAssistantCommand, { action: "confirm" }> = { action: "confirm", id: p.requestId };
         if (sessionId !== initialSession) payload.sessionId = sessionId || null;
@@ -223,8 +225,9 @@ export function ProposalCard({ proposal: p, execute }: { proposal: RemoteAssista
           <button type="button" className={scheduled ? "ah-chip is-selected" : "ah-chip"} aria-pressed={scheduled} onClick={() => { setScheduled(true); setError(""); }}>定时派工</button>
         </div>
         {scheduled && <label>预定派工时间<input type="datetime-local" aria-label="预定派工时间" value={startAtInput} onChange={event => { setStartAtInput(event.target.value); setError(""); }}/></label>}
+        <label className="ah-consent"><input type="checkbox" checked={consented} onChange={event => { setConsented(event.target.checked); setError(""); }}/><span>我已核对目标与目录，授权按以上配置派工执行</span></label>
         {error && <p role="alert">{error}</p>}
-        <button type="button" onClick={() => confirm("确定取消这项任务？") && void execute({ action: "cancel", id: p.requestId })}>取消提案</button><button className="ah-primary" disabled={!sessionEligible}>{scheduled ? "确认定时派工" : "确认派工"}</button>
+        <button type="button" onClick={() => confirm("确定取消这项任务？") && void execute({ action: "cancel", id: p.requestId })}>取消提案</button><button className="ah-primary" disabled={!sessionEligible || !consented}>{scheduled ? "确认定时派工" : "确认派工"}</button>
       </form>
     </article>;
 }
@@ -240,6 +243,7 @@ function Tasks({ data, execute, open }: { data: RemoteAssistantSnapshot; execute
     {data.proposals.map(p => <ProposalCard key={p.requestId} proposal={p} execute={execute}/>)}
     {data.pending.map(p => <article key={p.id} className="ah-task-card">
       <div className="ah-task-head"><h3>{p.title}</h3><span className="ah-task-badge" data-state="pending">登记中</span></div>
+      {p.error && <p className="ah-task-reason">{p.error}</p>}
       <div className="ah-task-actions"><button className="ah-danger" onClick={() => cancel(p.id)}>取消任务</button></div>
     </article>)}
     {openTasks.map(t => {
@@ -284,13 +288,15 @@ function Tasks({ data, execute, open }: { data: RemoteAssistantSnapshot; execute
           <div className="ah-task-actions">
             <button className="ah-primary" onClick={() => {
               const nextStart = Date.parse(rescheduleInput);
-              if (!Number.isFinite(nextStart) || nextStart <= Date.now() || nextStart > Date.now() + 31 * 86400000) {
-                setRescheduleError("请选择未来有效时间");
+              const maxDays = t.recurrence ? 31 : 7;
+              if (!Number.isFinite(nextStart) || nextStart <= Date.now() || nextStart > Date.now() + maxDays * 86400000) {
+                setRescheduleError(`请选择未来 ${maxDays} 天内的有效时间`);
                 return;
               }
-              setRescheduleId(null);
               setRescheduleError("");
-              void execute({ action: "reschedule", id, startAt: Math.trunc(nextStart) });
+              void execute({ action: "reschedule", id, startAt: Math.trunc(nextStart) }).then(ok => {
+                if (ok) setRescheduleId(null);
+              });
             }}>保存时间</button>
             <button onClick={() => { setRescheduleId(null); setRescheduleError(""); }}>放弃</button>
           </div>
@@ -339,7 +345,7 @@ function TaskHistory({ open }: { open(id: string): void }) {
 }
 
 function Assistant({ api, models = [], settings, navigate, initial }: Props) {
-  const [page, change] = useState<Page>(initial);
+  const [page, change] = useState<Page>(initial ?? "home");
   const [data, setData] = useState<RemoteAssistantSnapshot>();
   const [profile, setProfile] = useState<{ memories: RemoteProfileEntry[]; total: number; profile?: RemoteProfileDocumentState }>();
   const [profileTab, setProfileTab] = useState<"doc" | "global">("doc");
@@ -347,6 +353,8 @@ function Assistant({ api, models = [], settings, navigate, initial }: Props) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
+  const deferredRefresh = useRef(false);
+  const refreshGen = useRef(0);
   const alive = useRef(true);
   async function run(operation: () => Promise<void>) {
     if (running.current || !alive.current) return false;
@@ -355,16 +363,36 @@ function Assistant({ api, models = [], settings, navigate, initial }: Props) {
     try { await operation(); return true; }
     catch (reason) {
       const code = reason instanceof Error && "code" in reason ? reason.code : undefined;
-      setError(code === "FORBIDDEN" ? "请使用已配对的所有者设备。" : code === "METHOD_NOT_FOUND" ? "请更新桌面端后重试。" : "操作未能确认，请刷新后检查最新状态。");
+      const msg = reason instanceof Error ? reason.message.trim() : "";
+      setError(
+        code === "FORBIDDEN" ? (msg || "请使用已配对的所有者设备。")
+        : code === "METHOD_NOT_FOUND" ? "请更新桌面端后重试。"
+        : (code === "CONFLICT" || code === "INVALID_ARGUMENT") && msg ? msg
+        : "操作未能确认，请刷新后检查最新状态。",
+      );
       return false;
-    } finally { running.current = false; setBusy(false); }
+    } finally {
+      running.current = false;
+      if (alive.current) {
+        setBusy(false);
+        if (deferredRefresh.current) {
+          deferredRefresh.current = false;
+          void refreshBackground(page);
+        }
+      }
+    }
   }
   async function refresh(next: Page, more = false, versionId?: string) {
     if (!api || !alive.current) return;
+    const gen = ++refreshGen.current;
+    if (!data && (next === "profile" || next === "settings")) {
+      const snap = await api.snapshot().catch(() => undefined);
+      if (alive.current && gen === refreshGen.current && snap) setData(snap);
+    }
     if (next === "profile") {
       const previous = more && profile ? profile.memories : [];
       const result = await api.profile(previous.length, versionId);
-      if (alive.current) setProfile({
+      if (alive.current && gen === refreshGen.current) setProfile({
         total: result.total,
         memories: [...previous, ...result.memories],
         profile: result.profile ?? (more ? profile?.profile : undefined),
@@ -372,40 +400,44 @@ function Assistant({ api, models = [], settings, navigate, initial }: Props) {
     } else if (next === "settings") {
       if (!api.settings) throw Object.assign(Error("Assistant settings unavailable"), { code: "METHOD_NOT_FOUND" });
       const nextSettings = await api.settings();
-      if (alive.current) setAssistantSettings(nextSettings);
+      if (alive.current && gen === refreshGen.current) setAssistantSettings(nextSettings);
     } else {
       const snap = await api.snapshot();
-      if (alive.current) setData(snap);
+      if (alive.current && gen === refreshGen.current) setData(snap);
     }
+  }
+  async function refreshBackground(targetPage: Page) {
+    if (!api || !alive.current || running.current) return;
+    try { await refresh(targetPage); } catch { /* background refresh stays silent */ }
   }
   function go(next: Page) {
     change(next); setProfile(undefined); setProfileTab("doc"); setAssistantSettings(undefined); setError("");
     if (next === "home" || next === "settings" || (next === "profile" && data?.primarySessionId)) void run(() => refresh(next));
   }
   useEffect(() => {
+    if (initial !== undefined) change(initial);
+  }, [initial]);
+  useEffect(() => {
     alive.current = true;
-    void run(() => refresh(initial));
+    const target = initial ?? page;
+    if (api) void run(() => refresh(target));
     return () => { alive.current = false; };
   }, [api, initial]);
   useEffect(() => {
     const onAssistantChange = () => {
-      if (!api || !alive.current || running.current) return;
-      if (page === "home" || page === "tasks" || page === "reports" || page === "reminders") {
-        void api.snapshot().then(next => { if (alive.current) setData(next); }).catch(() => {});
-      }
+      if (!api || !alive.current) return;
+      if (running.current) { deferredRefresh.current = true; return; }
+      void refreshBackground(page);
     };
     document.addEventListener("asterdesk:assistantchange", onAssistantChange);
     return () => document.removeEventListener("asterdesk:assistantchange", onAssistantChange);
   }, [api, page]);
   const execute: Execute = async input => {
     if (!api) return false;
-    let done = false;
-    await run(async () => {
+    return run(async () => {
       await api.command(input);
-      done = true;
       await refresh(page);
     });
-    return done;
   };
   function open(id?: string) {
     if (!api) return;
@@ -466,8 +498,19 @@ function Assistant({ api, models = [], settings, navigate, initial }: Props) {
     </div>
   </>;
 }
+const assistantRoots = new Map<HTMLElement, ReturnType<typeof createRoot>>();
 export function mountAssistant(element: HTMLElement, props: Props) {
-  const root = createRoot(element);
+  let root = assistantRoots.get(element);
+  if (!root) {
+    root = createRoot(element);
+    assistantRoots.set(element, root);
+  }
   root.render(<Assistant {...props}/>);
-  return () => root.unmount();
+  return () => {
+    const current = assistantRoots.get(element);
+    if (current === root) {
+      assistantRoots.delete(element);
+      root.unmount();
+    }
+  };
 }

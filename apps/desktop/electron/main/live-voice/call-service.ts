@@ -498,11 +498,25 @@ export class LiveCallService {
       this.assertCurrent(slot);
       await this.assertBindingStillConfigured(slot);
       this.assertCurrent(slot);
+      let assistantContext: string | undefined;
+      try {
+        const appSettings = await this.deps.loadSettings();
+        const parts: string[] = [];
+        const name = appSettings.assistantName?.trim();
+        if (name) parts.push(`Assistant name: ${name.slice(0, 80)}`);
+        const persona = appSettings.assistantPersona?.trim();
+        if (persona) parts.push(`Persona guidance:\n${persona.slice(0, 1800)}`);
+        if (parts.length) assistantContext = parts.join("\n").slice(0, 2_000);
+      } catch {
+        // Optional assistant persona enrichment must never block live voice connection.
+      }
+      this.assertCurrent(slot);
       const context: LiveAdapterContext = {
         callId: slot.callId,
         binding: slot.binding,
         provider: result.provider,
         auth: result.auth as LiveResolvedAuth,
+        ...(assistantContext ? { assistantContext } : {}),
         signal: slot.abort.signal,
         onEvent: (event) => this.onAdapterEvent(slot, event),
       };

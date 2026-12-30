@@ -1504,7 +1504,7 @@ function receiveEventNotification(socket,message){
 }
 function handleSessionEvent(envelope){
   if(!envelope)return;
-  if(envelope.scope==='host'){if(envelope.kind==='session.activity')applySessionActivity(envelope);else if(envelope.kind==='host.changed'&&envelope.payload?.resource==='assistant')document.dispatchEvent(new Event('asterdesk:assistantchange'));else if(['session.created','session.changed','session.archived'].includes(envelope.kind))void refresh();return}
+  if(envelope.scope==='host'){if(envelope.kind==='session.activity')applySessionActivity(envelope);else if(envelope.kind==='host.changed'&&envelope.payload?.resource==='assistant'){document.dispatchEvent(new Event('asterdesk:assistantchange'));if(currentView==='chat'&&currentSessionMeta?.personalAssistant&&!historyPaging?.refreshing)void reconcileSelectedSession(true)}else if(['session.created','session.changed','session.archived'].includes(envelope.kind))void refresh();return}
   if(envelope.sessionId!==currentSession)return;
   selectedSessionSync.revision++;selectedSessionSync.lastEventAt=Date.now();
   if(envelope.kind==='session.changed'&&Array.isArray(envelope.payload?.queuedTurns)){applyQueuedTurns(envelope.payload.queuedTurns);return}
@@ -1609,7 +1609,7 @@ function clearConnectionRetry(){if(reconnectTimer!==null){clearTimeout(reconnect
 function setConnectionState(state){
   connectionControl.state=state;
   if(state==='auth')connectionControl.onIdentity?.();
-  if(currentView==='assistant'&&state==='ready')mountAssistantView();
+  if(currentView==='assistant'&&state==='ready')mountAssistantView(undefined,true);
   if(state==='ready'||state==='auth')connectionControl.failure='';
   const labels={connecting:hasConnected?'正在恢复':'连接中',ready:'已连接',paused:navigator.onLine===false?'网络不可用':'已暂停',unreachable:'桌面暂时不可达',auth:hasConnected?'需要重新配对':'尚未配对'};
   setStatus(labels[state]||'已断开',state==='ready'?'connected':state==='connecting'?'connecting':'disconnected');
@@ -1646,7 +1646,7 @@ function detachMobileSocket(socket){
   clearTimeout(eventDelivery.timer);eventDelivery.timer=null;eventDelivery.subscriptions.clear();eventDelivery.seenIds?.clear();
   rejectSocketPending(socket,new Error('连接已断开'));
   if(currentSessionMeta?.personalAssistant)renderTranscript();
-  if(currentView==='assistant')mountAssistantView();
+  if(currentView==='assistant')mountAssistantView(undefined,true);
 }
 async function restoreConnectionSession(socket,generation,sessionId,selection){
   const isCurrent=()=>socket===ws&&generation===connectionControl.generation&&sessionId===currentSession&&selection===sessionSelection;
@@ -2474,16 +2474,15 @@ function closeChatSheet(){
   $('#chatMore')?.setAttribute('aria-expanded','false')}
 function toggleChatSheet(){chatSheetOpen()?closeChatSheet():openChatSheet()}
 let chatOrigin='list',assistantCleanup=null,assistantGeneration=0;
-function mountAssistantView(initial='home'){
+function mountAssistantView(initial='home',preservePage=false){
   const element=$('#mobileAssistant'),generation=++assistantGeneration;
-  assistantCleanup?.();assistantCleanup=null;
   if(!element)return;
   element.hidden=currentView!=='assistant';
-  if(element.hidden)return;
+  if(element.hidden){assistantCleanup?.();assistantCleanup=null;return}
   const socket=connectionReady?ws:null;
   const current=()=>socket===ws&&generation===assistantGeneration&&currentView==='assistant';
   assistantCleanup=AsterDeskSidebar.mountAssistant(element,{
-    initial,models,settings:()=>setView('settings'),
+    initial:preservePage?undefined:initial,models,settings:()=>setView('settings'),
     api:socket?{
       snapshot:()=>rpc(socket,'assistant/snapshot'),
       settings:()=>rpc(socket,'assistant/snapshot',{settings:true}),

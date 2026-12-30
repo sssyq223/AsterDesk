@@ -90,7 +90,17 @@ export function PersonalProfileDocView({
         <button type="button" className="ah-profile-edit-btn" onClick={() => { setDraft(buildDraft(state)); setSaved(false); }}>编辑画像</button>
       )}
       {isHistorical && state.currentVersionId && (
-        <button type="button" className="ah-profile-edit-btn" onClick={() => onSelectVersion(state.currentVersionId!)}>返回最新版本</button>
+        <div className="ah-profile-actions">
+          <button type="button" className="ah-profile-edit-btn" onClick={() => onSelectVersion(state.currentVersionId!)}>返回最新版本</button>
+          {state.document && (
+            <button type="button" className="ah-profile-edit-btn" onClick={() => {
+              const sections = buildDraft(state);
+              void execute({ action: "saveProfileDocument", expectedVersionId: state.currentVersionId, sections }).then(ok => {
+                if (ok) setSaved(true);
+              });
+            }}>恢复此版本</button>
+          )}
+        </div>
       )}
     </div>
 

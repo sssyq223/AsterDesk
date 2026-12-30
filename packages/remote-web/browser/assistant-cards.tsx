@@ -220,10 +220,13 @@ export function AssistantMemorySavedTags({ tags, access }: { tags?: readonly Ass
     {tags.map(tag => <MemoryTagItem key={tag.key} tag={tag} access={access} />)}
   </div>;
 }
-const labels = { running: "进行中", queued: "排队中", returned: "已反馈", paused: "已暂停",
-  interrupted: "已中断", failed: "失败", cancelled: "已取消" };
+const labels = {
+  waiting_permission: "待审批", retrying: "重试中", running: "进行中", queued: "排队中", returned: "已反馈", paused: "已暂停",
+  interrupted: "已中断", failed: "失败", cancelled: "已取消",
+};
 
 export function historicalReceipt(link: AssistantWorkLink, receipt?: Receipt) {
+  if (link.keepCompleted) return undefined;
   return receipt?.sessionId === link.sessionId && isHistoricalWork(assistantReceiptState(receipt.status, receipt.paused))
     ? receipt : undefined;
 }
@@ -276,7 +279,11 @@ export function WorkCard({ link, access, receipt, pending }: {
   const valid = receipt?.sessionId === link.sessionId ? receipt : undefined;
   const title = assistantWorkTitle(link, valid?.title, session?.title);
   const meta = assistantWorkMeta(title, session);
-  const state = valid && assistantReceiptState(valid.status, valid.paused);
+  const state = valid
+    ? valid.waitingPermission ? "waiting_permission"
+      : valid.retrying ? "retrying"
+      : assistantReceiptState(valid.status, valid.paused)
+    : undefined;
   return <button type="button" className="assistant-work-card" disabled={!valid || !access}
     onClick={() => access?.open(link.sessionId)}>
     <span className="work-copy"><strong>{title}</strong>{meta && <small>{meta}</small>}</span>
