@@ -275,16 +275,29 @@ export class AssistantReminders {
     if (rows.some(r => r.sourceSessionId === row.sourceSessionId && r.registrationKey === nextKey)) return true;
     const activeCount = rows.filter(r => r.sourceSessionId === row.sourceSessionId && ["scheduled", "delivering"].includes(r.state)).length;
     if (activeCount >= 100) return false;
-    const nextDue = nextRecurringDueAt(row.dueAt, row.recurrence, at);
+    // Preserve monthly anchor days (29/30/31) so short months like Feb never permanently drift the day.
+    let carriedRecurrence: AssistantReminderRecurrence = row.recurrence;
+    const rule = toRecurrenceRule(row.recurrence);
+    if (rule.frequency === "monthly" && !rule.monthDays?.length) {
+      const anchorDay = new Date(row.dueAt).getDate();
+      if (anchorDay >= 29) {
+        carriedRecurrence = {
+          frequency: "monthly",
+          ...(rule.interval && rule.interval > 1 ? { interval: rule.interval } : {}),
+          monthDays: [anchorDay],
+        };
+      }
+    }
+    const nextDue = nextRecurringDueAt(row.dueAt, carriedRecurrence, at);
     const nextId = randomUUID();
-    const nextFingerprint = createHash("sha256").update(JSON.stringify({ text: row.text, dueAt: new Date(nextDue).toISOString(), recurrence: row.recurrence })).digest("hex");
+    const nextFingerprint = createHash("sha256").update(JSON.stringify({ text: row.text, dueAt: new Date(nextDue).toISOString(), recurrence: carriedRecurrence })).digest("hex");
     rows.push({
       id: nextId,
       sourceSessionId: row.sourceSessionId,
       registrationKey: nextKey,
       requestFingerprint: nextFingerprint,
       messageId: `assistant-reminder:${nextId}`,
-      recurrence: row.recurrence,
+      recurrence: carriedRecurrence,
       text: row.text,
       dueAt: nextDue,
       revision: 1,
@@ -294,6 +307,18 @@ export class AssistantReminders {
       updatedAt: at,
     });
     return true;
+  }
+  private pruneSettled(rows: AssistantReminder[]): AssistantReminder[] {
+    const MAX_SETTLED = 300;
+    const settled = rows.filter(r => r.state === "delivered" || r.state === "cancelled");
+    if (settled.length <= MAX_SETTLED) return rows;
+    const dropIds = new Set(
+      [...settled]
+        .sort((a, b) => a.updatedAt - b.updatedAt)
+        .slice(0, settled.length - MAX_SETTLED)
+        .map(r => r.id),
+    );
+    return rows.filter(r => !dropIds.has(r.id));
   }
   tick() {
     return this.serial(async () => {
@@ -346,7 +371,7 @@ export class AssistantReminders {
         const settledAt = this.ports.now();
         row.state = "delivered"; row.deliveredAt = settledAt; row.updatedAt = settledAt; delete row.retryAt;
         this.scheduleNextOccurrence(rows, row, settledAt);
-        await this.save(rows);
+        await this.save(this.pruneSettled(rows));
       }
     });
   }

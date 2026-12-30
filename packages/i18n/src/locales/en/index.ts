@@ -31,6 +31,7 @@ export const en = {
     profileManual: "Manual edit",
     profileUnversioned: "Unversioned records",
     profileReturnLatest: "Return to latest",
+    profileRestoreVersion: "Restore this version",
     profileHistorical: "Historical version — read-only. Return to latest to edit.",
     profileVersionHelp: "Compactions create v1.0, v2.0; manual edits create v1.1, v1.2. Before the first compaction, manual edits start at v0.1.",
     profileLegacy: "No document version yet. Showing current memory records.",
@@ -179,6 +180,8 @@ export const en = {
     emptyHelp: "Select a record to view or manage it. Memory remains available after its source conversation is deleted.",
   },
   assistantPanel: {
+    openAssistant: "Open assistant",
+    snooze10m: "Snooze 10m",
     reminderRetryHint: "Retry the original message without duplicating it. Later recurring reminders remain scheduled.",
     reminderPayloadLockedHint: "Delivery has already started. Only the retry time can be changed; message content and repeat settings are locked.",
     readReceipt: "Read",

@@ -867,6 +867,22 @@ const assistantController = createAssistantController({
   reminderDelivered: (sessionId, message) => {
     sendToRenderer(IPC.event.assistantReminderDelivered, { sessionId, message });
     state.agentHostBridge?.publishHostChange("assistant");
+    if (message.role === "assistant" && message.status === "complete") {
+      const firstLine = message.content.split("\n")[0]?.trim() || "";
+      if (firstLine) {
+        const isZh = (state.updaterLocale ?? "").toLowerCase().startsWith("zh");
+        const title = firstLine.startsWith("进展汇报")
+          ? (isZh ? "个人助手进展汇报" : "Assistant Progress Report")
+          : (isZh ? "个人助手提醒" : "Assistant Reminder");
+        void nativeNotifications.show({
+          id: message.id,
+          sessionId,
+          kind: "task",
+          title,
+          body: firstLine.slice(0, 200),
+        });
+      }
+    }
   },
   dataDir, host: () => state.host, available: () => !!state.host && !!state.agentHostBridge && !state.quitting,
   collaboration: sessionCollaboration,

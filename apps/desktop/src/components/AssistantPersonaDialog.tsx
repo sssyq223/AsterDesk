@@ -12,6 +12,7 @@ import {
   type AssistantProfileCard,
 } from "../lib/assistant-profile-card";
 import { useBlockingOverlay } from "../lib/blocking-overlay";
+import { useAppStore } from "../stores/app-store";
 import { Button, Textarea } from "./ui";
 import "./assistant-persona.css";
 import { AssistantModelSettings } from "./AssistantModelSettings";
@@ -25,12 +26,12 @@ const settingsTabs = [
 ] as const;
 type SettingsTab = (typeof settingsTabs)[number][0];
 
-export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
+export function AssistantPersonaDialog({ onClose, initialTab = "role" }: { onClose: () => void; initialTab?: SettingsTab }) {
   const { t } = useTranslation();
   useBlockingOverlay();
   const dialog = useRef<HTMLElement>(null);
   const saving = useRef(false);
-  const [tab, setTab] = useState<SettingsTab>("role");
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [configurationReady, setConfigurationReady] = useState(false);
   const [assistantSessionId, setAssistantSessionId] = useState<string | null>(null);
   const [profileCard, setProfileCard] = useState<AssistantProfileCard>(emptyAssistantProfileCard);
@@ -66,6 +67,8 @@ export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
     saving.current = true; setBusy(true); setError("");
     try {
       await api.setAssistantPersona(serializedPersona, timeAwareness, name.trim());
+      const refreshed = await api.getSettings().catch(() => null);
+      if (refreshed) useAppStore.setState({ settings: refreshed });
       onClose();
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { saving.current = false; setBusy(false); }
@@ -90,7 +93,7 @@ export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
             onKeyDown={event => {
               const ids = settingsTabs.map(([tabId]) => tabId);
               const index = ids.indexOf(tab);
-              const next = event.key === "ArrowRight" ? ids[(index + 1) % ids.length] : event.key === "ArrowLeft" ? ids[(index + ids.length - 1) % ids.length] : event.key === "Home" ? ids[0] : event.key === "End" ? ids[ids.length - 1] : undefined;
+              const next = (event.key === "ArrowRight" || event.key === "ArrowDown") ? ids[(index + 1) % ids.length] : (event.key === "ArrowLeft" || event.key === "ArrowUp") ? ids[(index + ids.length - 1) % ids.length] : event.key === "Home" ? ids[0] : event.key === "End" ? ids[ids.length - 1] : undefined;
               if (next) { event.preventDefault(); setTab(next); document.getElementById(`assistant-tab-${next}`)?.focus(); }
             }} onClick={() => setTab(id)}>{id === "voice" ? t(label) : label}</button>)}
       </div>

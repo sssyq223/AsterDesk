@@ -34,6 +34,7 @@ export const es = {
     profileManual: "Edición manual",
     profileUnversioned: "Sin versión",
     profileReturnLatest: "Volver a la versión actual",
+    profileRestoreVersion: "Restaurar esta versión",
     profileHistorical: "Versión histórica: solo lectura. Vuelve a la actual para editar.",
     profileVersionHelp: "Las compactaciones crean v1.0, v2.0; las ediciones manuales v1.1, v1.2. Antes de la primera compactación, las ediciones empiezan en v0.1.",
     profileLegacy: "Aún no hay versión del documento. Se muestran los registros actuales.",
@@ -48,6 +49,8 @@ export const es = {
   },
   assistantPanel: {
     ...en.assistantPanel,
+    openAssistant: "Abrir asistente",
+    snooze10m: "Posponer 10 min",
     reminderRetryHint: "Reintentar el mensaje original sin duplicarlo. Los siguientes recordatorios periódicos siguen programados.",
     reminderPayloadLockedHint: "El envío ya ha comenzado. Solo se puede cambiar la hora del reintento; el contenido y la repetición están bloqueados.",
   },

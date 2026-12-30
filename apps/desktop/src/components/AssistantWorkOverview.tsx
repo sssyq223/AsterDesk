@@ -32,6 +32,7 @@ import {
   buildAssistantWorkOverview,
   createAssistantFollowUpPrefill,
   formatWorkElapsed,
+  parseTimestampMs,
   readDismissedOverviewIds,
   readOverviewClearedBefore,
   subscribeAssistantWorkOverviewPrefs,
@@ -180,6 +181,8 @@ export function AssistantWorkOverview({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
         setOpen(false);
         triggerRef.current?.focus();
       }
@@ -256,8 +259,17 @@ export function AssistantWorkOverview({
       .catch(() => setActionError(t("sessionCollaboration.overviewOpenFailed")));
   };
 
+  const mountedRef = useRef(true);
+  const activeOwnerRef = useRef(sessionId);
+  activeOwnerRef.current = sessionId;
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
   const handleStop = (item: AssistantWorkOverviewItem) => {
     if (stoppingIds[item.sessionId]) return;
+    const ownerAtCall = sessionId;
     setActionError("");
     setStoppingIds((prev) => ({ ...prev, [item.sessionId]: true }));
     void useAppStore
@@ -268,14 +280,19 @@ export function AssistantWorkOverview({
           api.getSessionCollaboration(item.sessionId, item.messageId),
         )
           .then((summary) => {
+            if (!mountedRef.current || activeOwnerRef.current !== ownerAtCall) return;
             setSummaries((prev) => ({ ...prev, [item.messageId]: summary }));
           })
           .catch(() => {}),
       )
-      .catch(() => setActionError(t("sessionCollaboration.overviewStopFailed")))
-      .finally(() =>
-        setStoppingIds((prev) => ({ ...prev, [item.sessionId]: false })),
-      );
+      .catch(() => {
+        if (!mountedRef.current || activeOwnerRef.current !== ownerAtCall) return;
+        setActionError(t("sessionCollaboration.overviewStopFailed"));
+      })
+      .finally(() => {
+        if (!mountedRef.current) return;
+        setStoppingIds((prev) => ({ ...prev, [item.sessionId]: false }));
+      });
   };
 
   const handleFollowUp = (item: AssistantWorkOverviewItem) => {
@@ -299,7 +316,7 @@ export function AssistantWorkOverview({
       setDismissedIds((prev) => writeDismissedOverviewIds(sessionId, [...prev, ...ids]));
     }
     const latestMessageMs = (messages ?? []).reduce((max, message) => {
-      const ts = Date.parse(message.createdAt ?? "");
+      const ts = parseTimestampMs(message.createdAt);
       return Number.isFinite(ts) && ts > max ? ts : max;
     }, Date.now());
     setClearedBefore(writeOverviewClearedBefore(sessionId, latestMessageMs));

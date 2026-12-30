@@ -136,5 +136,46 @@ export function usePersonalProfileDocument(sessionId: string, refreshKey: number
       if (savingOwner.current === owner) savingOwner.current = null;
     }
   };
-  return { ...visible, tooLong, edit, change, cancel, save, selectVersion, reload: loadLatest };
+  const restoreSelected = async () => {
+    const current = latestState.current;
+    if (!mounted.current || current.sessionId !== sessionId || !current.document || current.selectedVersionId === current.currentVersionId || savingOwner.current === context.current) return;
+    const sections = PROFILE_SECTIONS.map(name => ({
+      section: name,
+      content: current.document?.sections.find(item => item.section === name)?.content ?? "",
+    }));
+    if (exceedsLimits(sections)) return;
+    const owner = context.current;
+    savingOwner.current = owner;
+    setState(previous => ({ ...previous, saving: true, saveFailed: false }));
+    try {
+      const result = await api.personalProfileSave({
+        action: "profileSave",
+        profileSessionId: sessionId,
+        expectedVersionId: current.currentVersionId,
+        sections,
+      });
+      if (!isCurrent(owner)) return;
+      const document = result.document;
+      if (!document) throw new Error("Missing saved profile document");
+      const next = {
+        ...latestState.current,
+        document,
+        currentVersionId: document.id,
+        selectedVersionId: document.id,
+        versions: [document, ...latestState.current.versions.filter(version => version.id !== document.id)],
+        draft: null,
+        baseline: null,
+        editingSection: null,
+        saving: false,
+        saved: true,
+      };
+      latestState.current = next;
+      setState(next);
+    } catch {
+      if (isCurrent(owner)) setState(previous => ({ ...previous, saving: false, saveFailed: true }));
+    } finally {
+      if (savingOwner.current === owner) savingOwner.current = null;
+    }
+  };
+  return { ...visible, tooLong, edit, change, cancel, save, restoreSelected, selectVersion, reload: loadLatest };
 }

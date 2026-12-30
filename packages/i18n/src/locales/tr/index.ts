@@ -34,6 +34,7 @@ export const tr = {
     profileManual: "Elle düzenleme",
     profileUnversioned: "Sürüm yok",
     profileReturnLatest: "Güncel sürüme dön",
+    profileRestoreVersion: "Bu sürümü geri yükle",
     profileHistorical: "Geçmiş sürüm — salt okunur. Düzenlemek için güncel sürüme dönün.",
     profileVersionHelp: "Sıkıştırmalar v1.0, v2.0; elle düzenlemeler v1.1, v1.2 oluşturur. İlk sıkıştırmadan önce elle düzenlemeler v0.1 ile başlar.",
     profileLegacy: "Henüz belge sürümü yok. Güncel bellek kayıtları gösteriliyor.",
@@ -48,6 +49,8 @@ export const tr = {
   },
   assistantPanel: {
     ...en.assistantPanel,
+    openAssistant: "Asistanı aç",
+    snooze10m: "10 dk ertele",
     reminderRetryHint: "Özgün mesajı çoğaltmadan yeniden deneyin. Sonraki yinelenen hatırlatmalar planlandığı gibi kalır.",
     reminderPayloadLockedHint: "İletim başladı. Yalnızca yeniden deneme zamanı değiştirilebilir; mesaj içeriği ve yineleme ayarları kilitlidir.",
   },

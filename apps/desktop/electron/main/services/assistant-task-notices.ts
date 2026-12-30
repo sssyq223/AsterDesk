@@ -31,6 +31,8 @@ export function validateTaskChatNotices(value: unknown, tasks: AssistantTask[], 
 }
 
 /** Only appends messages: never dispatches, approves or mutates task execution state. */
+const MAX_NOTICE_FAILURES = 5;
+
 export async function deliverTaskChatNotices(
   ledger: TaskLedger, now: number, send: ((notice: TaskChatNotice) => Promise<void>) | undefined,
   save: (next: TaskLedger) => Promise<void>, errors: { taskId: string; error: string }[],
@@ -50,8 +52,14 @@ export async function deliverTaskChatNotices(
     if (failure !== undefined) {
       const row = next.chatNotices!.find(row => row.idempotencyKey === notice.idempotencyKey)!;
       row.failures = Math.min(row.failures + 1, 32); row.lastError = failure;
-      row.retryAt = now + Math.min(30 * 60_000, 30_000 * 2 ** Math.min(row.failures - 1, 6));
       errors.push({ taskId: notice.task.id, error: failure });
+      if (row.failures >= MAX_NOTICE_FAILURES) {
+        // Drop permanently failing notices (e.g. retired/deleted session) instead of retrying forever.
+        next.chatNotices = next.chatNotices!.filter(item => item.idempotencyKey !== notice.idempotencyKey);
+        if (!next.chatNotices.length) delete next.chatNotices;
+      } else {
+        row.retryAt = now + Math.min(30 * 60_000, 30_000 * 2 ** Math.min(row.failures - 1, 6));
+      }
     } else {
       next.chatNotices = next.chatNotices!.filter(row => row.idempotencyKey !== notice.idempotencyKey);
       const task = next.tasks.find(row => row.id === notice.task.id)!;

@@ -34,6 +34,7 @@ export const de = {
     profileManual: "Manuell bearbeitet",
     profileUnversioned: "Noch keine Version",
     profileReturnLatest: "Zur aktuellen Version",
+    profileRestoreVersion: "Diese Version wiederherstellen",
     profileHistorical: "Historische Version — schreibgeschützt. Zum Bearbeiten zur aktuellen Version wechseln.",
     profileVersionHelp: "Verdichtungen erstellen v1.0, v2.0; manuelle Änderungen v1.1, v1.2. Vor der ersten Verdichtung beginnen manuelle Änderungen bei v0.1.",
     profileLegacy: "Noch keine Dokumentversion. Aktuelle Speichereinträge werden angezeigt.",
@@ -48,6 +49,8 @@ export const de = {
   },
   assistantPanel: {
     ...en.assistantPanel,
+    openAssistant: "Assistent öffnen",
+    snooze10m: "10 Min. später",
     reminderRetryHint: "Die ursprüngliche Nachricht erneut zustellen, ohne sie zu duplizieren. Spätere Wiederholungen bleiben geplant.",
     reminderPayloadLockedHint: "Die Zustellung hat bereits begonnen. Nur die Wiederholungszeit kann geändert werden; Nachrichteninhalt und Wiederholungseinstellungen sind gesperrt.",
   },

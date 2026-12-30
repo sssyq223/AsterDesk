@@ -34,6 +34,7 @@ export const fr = {
     profileManual: "Modification manuelle",
     profileUnversioned: "Sans version",
     profileReturnLatest: "Revenir à la version actuelle",
+    profileRestoreVersion: "Restaurer cette version",
     profileHistorical: "Version historique — lecture seule. Revenez à la version actuelle pour modifier.",
     profileVersionHelp: "Les compactages créent v1.0, v2.0 ; les modifications manuelles v1.1, v1.2. Avant le premier compactage, elles commencent à v0.1.",
     profileLegacy: "Aucune version du document. Affichage des souvenirs actuels.",
@@ -48,6 +49,8 @@ export const fr = {
   },
   assistantPanel: {
     ...en.assistantPanel,
+    openAssistant: "Ouvrir l’assistant",
+    snooze10m: "Reporter 10 min",
     reminderRetryHint: "Réessayer le message initial sans doublon. Les rappels récurrents suivants restent planifiés.",
     reminderPayloadLockedHint: "La remise a déjà commencé. Seule l’heure de la nouvelle tentative peut être modifiée ; le contenu et la récurrence sont verrouillés.",
   },

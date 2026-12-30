@@ -429,7 +429,10 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     },
     report: async (report, key) => {
       if (state.reports.some(r => r.key === key)) return;
-      const next = structuredClone(state); next.reports.push({ ...report, key }); await save(next); panelChanged();
+      const next = structuredClone(state);
+      next.reports.push({ ...report, key });
+      if (next.reports.length > 500) next.reports = next.reports.slice(-500);
+      await save(next); panelChanged();
     },
     notifyChat: async ({ kind, task, idempotencyKey }) => {
       const client = deps.host();
@@ -642,8 +645,23 @@ export function createAssistantController(deps: AssistantControllerDependencies)
           if (!sameInput(existingReg.input, directInput)) throw Error("任务登记编号已用于其他内容");
           return scheduledReceipt(existingReg);
         }
+        const allTasks = await tasks();
+        const pruneRegistrations = (next: State) => {
+          if (next.registrations.length < 950) return;
+          const terminalIds = new Set(allTasks.filter(terminal).map(t => t.id));
+          const settled = next.registrations.filter(r => r.cancelled || (r.activated && terminalIds.has(r.input.requestId)));
+          if (settled.length > 200) {
+            const drop = new Set(settled.slice(0, settled.length - 200).map(r => r.input.requestId));
+            next.registrations = next.registrations.filter(r => !drop.has(r.input.requestId));
+          }
+        };
+        if (state.registrations.length >= 950) {
+          const pruned = structuredClone(state);
+          pruneRegistrations(pruned);
+          if (pruned.registrations.length !== state.registrations.length) await save(pruned);
+        }
         if (state.registrations.length >= 1000) throw Error("任务登记已达上限，请先导出整理");
-        if ((await tasks()).filter(t => !terminal(t)).length + state.registrations.filter(r => !r.activated && !r.cancelled).length >= MAX_ACTIVE_TASKS) {
+        if (allTasks.filter(t => !terminal(t)).length + state.registrations.filter(r => !r.activated && !r.cancelled).length >= MAX_ACTIVE_TASKS) {
           throw Error(`最多同时管理 ${MAX_ACTIVE_TASKS} 个未完成任务`);
         }
         if (input.reportAt !== undefined && (typeof input.reportAt !== "number" || !Number.isFinite(input.reportAt) || input.reportAt <= now() || input.reportAt > now() + 86400000)) {
@@ -682,6 +700,16 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const receipt = (p: Proposal) => ({proposalId:requestId,status:p.cancelled ? "cancelled" : state.registrations.find(r => r.input.requestId === requestId)?.cancelled ? "cancelled" : state.registrations.find(r => r.input.requestId === requestId)?.activated ? "registered" : state.registrations.some(r => r.input.requestId === requestId) ? "registering" : "awaiting_user_confirmation",notice:"提案不代表已派工；请用户在聊天任务确认卡或任务与汇报中核对并确认。", now: formatLocalIso(now()), ...(p.input.startAt ? { scheduledFor: formatLocalIso(p.input.startAt) } : {}), ...(p.input.modelKey ? { modelKey: p.input.modelKey } : {}), ...(p.input.thinkingLevel ? { thinkingLevel: p.input.thinkingLevel } : {})});
       if (prior) { if (!sameInput(prior.input,input)) throw Error("提案调用编号已用于其他内容"); return receipt(prior); }
       if (input.reportAt !== undefined && (typeof input.reportAt !== "number" || !Number.isFinite(input.reportAt) || input.reportAt <= now() || input.reportAt > now()+86400000)) throw Error("汇报时间须在未来 24 小时内");
+      if ((state.proposals ?? []).length >= 950) {
+        const regIds = new Set(state.registrations.map(r => r.input.requestId));
+        const settled = (state.proposals ?? []).filter(p => p.cancelled || regIds.has(p.input.requestId));
+        if (settled.length > 200) {
+          const drop = new Set(settled.slice(0, settled.length - 200).map(p => p.input.requestId));
+          const pruned = structuredClone(state);
+          pruned.proposals = (pruned.proposals ?? []).filter(p => !drop.has(p.input.requestId));
+          await save(pruned);
+        }
+      }
       if ((state.proposals ?? []).length >= 1000) throw Error("提案记录已达上限");
       if ((state.proposals ?? []).filter(p => !p.cancelled && !state.registrations.some(r => r.input.requestId === p.input.requestId)).length >= 10) throw Error("请先处理待确认提案");
       await validateSelection(input);
@@ -832,8 +860,19 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const prior = state.registrations.find(r => r.input.requestId === input.requestId);
       if (prior) { if (!sameInput(prior.input,input)) throw Error("任务登记编号已用于其他内容"); return snapshot(); }
       if (!state.sessions.some(s => s.sessionId === input.sourceSessionId)) throw Error("请选择个人助手会话");
+      const currentTasks = await tasks();
+      if (state.registrations.length >= 950) {
+        const terminalIds = new Set(currentTasks.filter(terminal).map(t => t.id));
+        const settled = state.registrations.filter(r => r.cancelled || (r.activated && terminalIds.has(r.input.requestId)));
+        if (settled.length > 200) {
+          const drop = new Set(settled.slice(0, settled.length - 200).map(r => r.input.requestId));
+          const pruned = structuredClone(state);
+          pruned.registrations = pruned.registrations.filter(r => !drop.has(r.input.requestId));
+          await save(pruned);
+        }
+      }
       if (state.registrations.length >= 1000) throw Error("任务登记已达上限，请先导出整理");
-      if ((await tasks()).filter(t => !terminal(t)).length + state.registrations.filter(r => !r.activated && !r.cancelled).length >= MAX_ACTIVE_TASKS) throw Error(`最多同时管理 ${MAX_ACTIVE_TASKS} 个未完成任务`);
+      if (currentTasks.filter(t => !terminal(t)).length + state.registrations.filter(r => !r.activated && !r.cancelled).length >= MAX_ACTIVE_TASKS) throw Error(`最多同时管理 ${MAX_ACTIVE_TASKS} 个未完成任务`);
       if (input.reportAt !== undefined && (!Number.isFinite(input.reportAt) || input.reportAt <= now() || input.reportAt > now()+86400000)) throw Error("汇报时间须在未来 24 小时内");
       await validateSelection(input);
       const expiresAt = Math.min((startAt ?? now()) + 86_400_000, now() + MAX_SCHEDULE_HORIZON_MS);

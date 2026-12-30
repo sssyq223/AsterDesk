@@ -1,7 +1,9 @@
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import { useAssistantPresentation } from "../lib/assistant-presentation";
 
 import { AssistantChatIdentity, AssistantWelcome } from "./AssistantChatIdentity";
+import { AssistantPersonaDialog } from "./AssistantPersonaDialog";
+import { AssistantTopRightBar } from "./AssistantTopRightBar";
 import { useTranslation } from "react-i18next";
 import { Composer } from "./Composer";
 import { HomeMascotLogo } from "./HomeMascotLogo";
@@ -46,6 +48,7 @@ function projectName(path?: string | null, name?: string | null) {
  */
 export const ChatSurface = memo(function ChatSurface() {
   const { t } = useTranslation();
+  const [assistantSettingsOpen, setAssistantSettingsOpen] = useState(false);
   const activeSessionId = useAppStore((state) => state.activeSessionId);
   const selectingSessionId = useAppStore((state) => state.selectingSessionId);
   const retainedSessionIds = useAppStore((state) => state.retainedSessionIds);
@@ -171,6 +174,12 @@ export const ChatSurface = memo(function ChatSurface() {
         </div>
       ) : null}
       {assistant ? <AssistantChatIdentity key={activeSessionId} sessionId={activeSessionId} /> : null}
+      {assistant && activeSessionId && showEmptyState ? (
+        <AssistantTopRightBar key={`bar-empty:${activeSessionId}`} sessionId={activeSessionId} />
+      ) : null}
+      {assistantSettingsOpen ? (
+        <AssistantPersonaDialog initialTab="model" onClose={() => setAssistantSettingsOpen(false)} />
+      ) : null}
 
       <ConversationWidthHandles />
       {showEmptyState ? (
@@ -242,6 +251,10 @@ export const ChatSurface = memo(function ChatSurface() {
                 type="button"
                 className="chat-error-action"
                 onClick={() => {
+                  if (assistant && errorSettingsTab === "agent") {
+                    setAssistantSettingsOpen(true);
+                    return;
+                  }
                   const store = useAppStore.getState();
                   store.setSettingsTab(errorSettingsTab);
                   store.setPage("settings");

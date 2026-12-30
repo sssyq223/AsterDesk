@@ -137,6 +137,8 @@ export function AssistantReminderPopover({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
         setOpen(false);
         triggerRef.current?.focus();
       }
@@ -225,6 +227,7 @@ export function AssistantReminderPopover({
       await onChanged();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
+      throw cause;
     }
   }
 

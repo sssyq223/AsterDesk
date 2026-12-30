@@ -14,19 +14,36 @@ export function reminderNotificationText(firstLine: string, assistantName?: stri
   return reminder ? `${name}提醒你：${reminder[1]}`.slice(0, 160) : firstLine.slice(0, 160);
 }
 
-type Transcript = { activeSessionId?: string; messages: UiMessage[] };
+type Transcript = {
+  activeSessionId?: string;
+  messages: UiMessage[];
+  retainedTranscripts?: Record<string, UiMessage[]>;
+};
 
 /** A persisted reminder is not an agent turn event: never change run state or the current draft. */
 export function mergeReminderDelivery<T extends Transcript>(state: T, delivery: ReminderDelivery): T {
   const { sessionId, message } = delivery;
-  if (state.activeSessionId !== sessionId || state.messages.some(row => row.id === message.id)) return state;
-  return { ...state, messages: [...state.messages, message] };
+  let next: T = state;
+  if (state.activeSessionId === sessionId && !state.messages.some(row => row.id === message.id)) {
+    next = { ...next, messages: [...next.messages, message] };
+  }
+  const retained = next.retainedTranscripts?.[sessionId];
+  if (Array.isArray(retained) && !retained.some(row => row.id === message.id)) {
+    next = {
+      ...next,
+      retainedTranscripts: {
+        ...next.retainedTranscripts,
+        [sessionId]: [...retained, message],
+      },
+    };
+  }
+  return next;
 }
 
 /** Bound renderer-only notification dedup; durable message dedup remains Host-owned. */
 export function createReminderDeliveryHandler(ports: {
   update: (updater: (state: Transcript) => Transcript) => void;
-  notify: (text: string) => void;
+  notify: (text: string, delivery: ReminderDelivery) => void;
 }) {
   const seen = new Set<string>();
   return (delivery: ReminderDelivery) => {
@@ -41,6 +58,6 @@ export function createReminderDeliveryHandler(ports: {
     if (seen.has(key)) return;
     seen.add(key);
     if (seen.size > 256) seen.delete(seen.values().next().value!);
-    ports.notify(message.content.split("\n")[0].slice(0, 160));
+    ports.notify(message.content.split("\n")[0].slice(0, 160), delivery);
   };
 }

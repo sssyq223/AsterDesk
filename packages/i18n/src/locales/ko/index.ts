@@ -34,6 +34,7 @@ export const ko = {
     profileManual: "수동 편집",
     profileUnversioned: "버전 없음",
     profileReturnLatest: "최신 버전으로 돌아가기",
+    profileRestoreVersion: "이 버전 복원",
     profileHistorical: "이전 버전 — 읽기 전용입니다. 편집하려면 최신 버전으로 돌아가세요.",
     profileVersionHelp: "압축은 v1.0, v2.0을, 수동 편집은 v1.1, v1.2를 생성합니다. 첫 압축 전 수동 편집은 v0.1부터 시작합니다.",
     profileLegacy: "문서 버전이 없습니다. 현재 기억 기록을 표시합니다.",
@@ -48,6 +49,8 @@ export const ko = {
   },
   assistantPanel: {
     ...en.assistantPanel,
+    openAssistant: "어시스턴트 열기",
+    snooze10m: "10분 뒤 다시 알림",
     reminderRetryHint: "원래 메시지를 중복 없이 다시 전송합니다. 이후 반복 알림은 예정대로 유지됩니다.",
     reminderPayloadLockedHint: "이미 전송을 시작했습니다. 재시도 시간만 변경할 수 있으며 메시지 내용과 반복 설정은 잠겨 있습니다.",
   },
