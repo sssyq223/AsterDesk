@@ -618,6 +618,13 @@ export type SessionsChangedEvent = {
   sessionArchive?: { sessionId: string; archived: boolean };
 };
 
+export type BrowserPreviewEvent = {
+  sessionId: string;
+  path?: string;
+  url?: string;
+  tabId?: string;
+  reveal?: true;
+};
 export const api = {
   onAssistantReminderDelivered: (listener: (value: { sessionId: string; message: import("@asterdesk/shared").UiMessage }) => void) => window.piDesktop?.on(IPC.event.assistantReminderDelivered, value => listener(value as { sessionId: string; message: import("@asterdesk/shared").UiMessage })) ?? (() => undefined),
   onAssistantTasksChanged: (listener: () => void) => window.piDesktop?.on(IPC.event.assistantTasksChanged, () => listener()) ?? (() => undefined),
@@ -1658,12 +1665,10 @@ export const api = {
       listener(payload as { path: string }),
     );
   },
-  onBrowserPreview: (
-    listener: (event: { sessionId: string; path?: string; url?: string }) => void,
-  ) => {
+  onBrowserPreview: (listener: (event: BrowserPreviewEvent) => void) => {
     if (!window.piDesktop?.on) return () => undefined;
     return window.piDesktop.on(IPC.event.browserPreview, (payload) =>
-      listener(payload as { sessionId: string; path?: string; url?: string }),
+      listener(payload as BrowserPreviewEvent),
     );
   },
   onAgentEvent: (listener: (event: AgentEventEnvelope) => void) => {

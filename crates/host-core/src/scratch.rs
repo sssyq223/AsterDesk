@@ -37,6 +37,38 @@ pub fn session_dir(data_dir: &Path, session_id: &str) -> Option<PathBuf> {
     safe_session_id(session_id).then(|| base_dir(data_dir).join(session_id))
 }
 
+/// Lazily create only the scratch parent and session child. Reuse the owned
+/// directory boundary: reject links/reparse points and create Unix dirs as 0700.
+pub fn ensure_directory(path: &Path) -> io::Result<bool> {
+    let Some(parent) = path.parent() else {
+        return Ok(false);
+    };
+    let mut pinned = Vec::new();
+    for directory in [parent, path] {
+        match fs::symlink_metadata(directory) {
+            Ok(metadata) if is_link(&metadata) || !metadata.is_dir() => return Ok(false),
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        match anchored::Directory::create(directory) {
+            Ok(handle) => pinned.push(handle),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::InvalidInput | io::ErrorKind::NotADirectory
+                ) =>
+            {
+                return Ok(false);
+            }
+            #[cfg(unix)]
+            Err(error) if error.raw_os_error() == Some(libc::ELOOP) => return Ok(false),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(true)
+}
+
 fn is_link(metadata: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {

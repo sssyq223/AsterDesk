@@ -93,22 +93,13 @@ test("the registered BrowserPreview handler forwards the resolved session locati
   assert.deepEqual(sent, [['preview', { sessionId, path: '/session-scratch/demo/index.html' }]]);
 });
 
-test("renderer routes browser preview events to the originating session", () => {
-  assert.match(
-    apiSource,
-    /onBrowserPreview:[\s\S]*event: \{ sessionId: string; path\?: string; url\?: string \}/,
+test("renderer routes browser preview events through the session-aware bridge", async () => {
+  const bridgeSource = await readFile(
+    new URL("../src/features/app/browser-preview-bridge.ts", import.meta.url), "utf8",
   );
-  const previewHandler =
-    appSource.match(/api\.onBrowserPreview\([\s\S]*?\n\s*\}\);/)?.[0] ?? "";
-  assert.ok(previewHandler, "browser preview renderer handler exists");
-  assert.match(
-    previewHandler,
-    /openWorkPanelTabForSession\((?:event\.)?sessionId,[\s\S]*browserPluginTab/,
-  );
-  assert.doesNotMatch(
-    appSource,
-    /api\.onBrowserPreview\(\(\) => \{\s*useAppStore\.getState\(\)\.openWorkPanelTab/,
-  );
+  assert.match(apiSource, /onBrowserPreview: \(listener: \(event: BrowserPreviewEvent\)/);
+  assert.match(appSource, /subscribeBrowserPreview\(\{\s*onBrowserPreview: api\.onBrowserPreview/);
+  assert.match(bridgeSource, /openWorkPanelTabForSession\(event\.sessionId,/);
   assert.match(appSource, /offBrowserPreview\(\);/);
 });
 

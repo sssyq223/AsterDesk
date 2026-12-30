@@ -16,7 +16,7 @@ const [composer, draft, api, main, attachments, saver, protocol, sidecar, picker
   read("../electron/main/prompt-attachments.ts"),
   read("../electron/main/composer-paste.ts"),
   read("../../../packages/shared/src/protocol.ts"),
-  read("../../../packages/agent-runtime/src/sidecar.ts"),
+  read("../../../packages/agent-runtime/src/attachment-history.ts"),
   read("../electron/main/composer-picker.ts"),
 ]);
 

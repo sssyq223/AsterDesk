@@ -27,7 +27,7 @@ const catalogSource = await readFile(
 const mainSource = await readMainSource();
 const providerCatalogSource = await readMainModule("runtime/provider-catalog.ts");
 const sidecarSource = await readFile(
-  new URL("../../../packages/agent-runtime/src/sidecar.ts", import.meta.url),
+  new URL("../../../packages/agent-runtime/src/attachment-history.ts", import.meta.url),
   "utf8",
 );
 const styles = await loadStyles();

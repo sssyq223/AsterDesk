@@ -87,7 +87,7 @@ test('the actual placement hook animates once and holds the prompt while tokens 
  const motion={current:null},started={current:false},active={current:true},runway={current:0};
  const position=callback('positionSubmittedTurn',{
  scrollRef:{current:scroller},contentRef:{current:content},messages:[{id:'request',role:'user'},{id:'guidance',role:'user',steering:true}],
- submittedTopSpaceRef:{current:null},paneVisible:true,getComputedStyle:()=>({paddingBottom:String(reserve)}),transcriptHasLayout:()=>true,CSS:{escape:x=>x},submittedTurnPlacement,
+ submittedTopSpaceRef:{current:null},paneVisible:true, disableSubmittedRunway: false,getComputedStyle:()=>({paddingBottom:String(reserve)}),transcriptHasLayout:()=>true,CSS:{escape:x=>x},submittedTurnPlacement,
  submittedMotionRef:motion,submittedMotionStartedRef:started,submittedTurnActiveRef:active,submittedTurnRunwayRef:runway,submittedTurnAnchorOffsetRef:{current:undefined},submittedTurnReadingPositionRef:{current:false},
  pinnedRef:{current:false},userReleasedFollowRef:{current:false},setShowJump:()=>{},clearSubmittedTurnRunway:()=>{active.current=false;reserve=0;},
  lastScrollTopRef:{current:0},lastLaidOutScrollTopRef:{current:0},scrollToBottom:()=>bottom++,

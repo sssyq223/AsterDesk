@@ -243,6 +243,7 @@ function composerFixture() {
   };
   const images = load("features/chat/composer/image-attachments.ts", {});
   const common = {
+    "../plugins/suggestion-bridge": { composerSuggestion: { draftRevision: () => 0, draftEdited() {} } },
     "../../../../lib/assistant-reply-quote": { getAssistantReplyQuote: () => null },
     "@asterdesk/shared": shared,
     "../../../../stores/app-store": { useAppStore: { getState: () => store }, materializeDraftSession: async () => "a" },

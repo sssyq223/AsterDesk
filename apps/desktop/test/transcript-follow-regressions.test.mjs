@@ -115,7 +115,7 @@ function harness({ reserve = false, runway = 0, reducedMotion = true, readingWin
     mountVisibleRef: ref(true),
     settledHistoryAnchorRef: ref(null),
     sessionId: 'session-a',
-    paneVisible: true, paneVisibleRef: ref(true), readingWindow,
+    paneVisible: true, paneVisibleRef: ref(true), readingWindow, disableSubmittedRunway: false,
     scrollRef: ref(el), contentRef: ref(content),
     userReleasedFollowRef: ref(false), pinnedRef: ref(!reserve),
     submittedTurnActiveRef: ref(reserve), submittedTurnRunwayRef: ref(runway),

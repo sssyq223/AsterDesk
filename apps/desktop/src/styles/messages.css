@@ -15,7 +15,7 @@
   padding: 3px 4px;
   cursor: pointer;
   color: var(--ds-text-muted);
-  font-size: var(--font-size-xs);
+  font-size: var(--text-xs);
   border-radius: var(--radius-xs);
 }
 

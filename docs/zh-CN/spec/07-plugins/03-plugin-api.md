@@ -186,6 +186,31 @@ type PluginProjectInfo = {
 查询项目组失败时，宿主仅返回单个根目录。远程身份保持不透明。激活状态改变或宿主被替换后应丢弃结果。
 列出项目不会切换工作区，也不授予创建、导入、文件访问或历史访问权。详见[项目发现决策](/adr/plugin-project-list)。
 
+### Selected session directory and embedded Browser
+
+`pi.session.getActiveDirectory?(): Promise<PluginSessionDirectory | null>` returns
+`{ sessionId, projectPath: string | null, path }` for the selected **local**
+conversation. It requires effective `fs.read` with a workspace-root read policy,
+not `session.read.all`; plugin project activation still applies. Host-core creates
+its scratch directory. No selection, remote sessions, or a selection/scope/host
+change during the operation returns `null`. It does not authorize later file
+reads, which retain their own path and scope checks.
+
+`pi.fs.openInBrowser(pathFromRoot: string): Promise<void>` opens an existing
+readable `.html`, `.htm`, or `.xhtml` file (case-insensitive) in the embedded
+Browser. It retains filesystem scope and symlink protections, and does not use
+the operating system's default browser. A tool invocation targets its bound
+session; a panel invocation captures the selected session before file resolution.
+Cancellation, unloading, changed effective filesystem policy/root, or a changed
+panel selection prevents dispatch after asynchronous work. Remote or unavailable
+sessions are refused. No `browser.cdp` grant is needed to preview an authorized
+file. The operation waits for a live, visible Browser surface with positive bounds.
+
+`pi.browser.reveal(): Promise<void>` requires effective `browser.cdp`, surfaces
+the calling conversation's selected Browser tab, and waits for visibility. It
+does not navigate or reload. An expired/cancelled tool binding never falls back
+to the selected UI conversation. Existing `fs.openDefault`, `fs.reveal`, and
+`browser.openExternal` semantics are unchanged.
 ### 工作区/fs
 ```ts
 pi.workspace.get(): Promise<{

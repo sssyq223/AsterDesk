@@ -19,7 +19,7 @@ test('pending memories stay visible and count toward the bell',()=>{assert.equal
 function catalogFixture(){
  let state={notifications:[memory,task],sessionOutcomes:{s:'failed'},unreadNotificationCount:2};const opened=[],selected=[],reads=[];
  const api={markNotificationRead:async id=>reads.push(id)};
- const {createCatalogSlice}=load('../src/stores/slices/catalog-slice.ts',{'../../lib/api':{api},'../../lib/sidebar-session-status':{latestSessionOutcomes},'../../lib/sidebar-assistant-identity':load('../src/lib/sidebar-assistant-identity.ts'),'../../lib/notification-inbox':load('../src/lib/notification-inbox.ts'),'../../lib/memory-notification':{openMemoryConfirmation:(...args)=>opened.push(args)}});
+ const {createCatalogSlice}=load('../src/stores/slices/catalog-slice.ts',{'../../lib/assistant-presentation':{rememberAssistantSessionId(){},syncAssistantSessionIds(){}},'../../lib/assistant-chime':{notifyAssistantChime(){}},'../../lib/api':{api},'../../lib/sidebar-session-status':{latestSessionOutcomes},'../../lib/sidebar-assistant-identity':load('../src/lib/sidebar-assistant-identity.ts'),'../../lib/notification-inbox':load('../src/lib/notification-inbox.ts'),'../../lib/memory-notification':{openMemoryConfirmation:(...args)=>opened.push(args)}});
  const slice=createCatalogSlice({get:()=>state,set:update=>Object.assign(state,typeof update==='function'?update(state):update),catalogRuntime:{},sessionRuntime:{beginNavigationIntent:()=>1,navigationIntentIsCurrent:()=>true},decorateSessions:x=>x,withoutRecordKey:(record,key)=>Object.fromEntries(Object.entries(record).filter(([k])=>k!==key))});
  Object.assign(state,slice,{selectSession:async(...args)=>selected.push(args)});return {state,opened,selected,reads};
 }

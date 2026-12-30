@@ -1,3 +1,4 @@
+import { CompactionSummaryReader } from "./CompactionSummaryReader";
 import { VoiceMessageBubble } from "./VoiceMessageBubble";
 import { formatElapsedDuration } from "../../../lib/elapsed-duration";
 import { formatChatTimestamp } from "../../../lib/chat-timestamps";
@@ -64,7 +65,6 @@ import {
   CopyButton,
   MessageMeta,
 } from "./shared";
-import { Markdown } from "../../../components/Markdown";
 import { activityItemsEqual, hasRenderableActivity, ActivityGroup } from "./ActivityGroup";
 import { PendingWriteActivityRow } from "./WriteProgress";
 import { HostUiSlots } from "../HostUiSlots";
@@ -972,11 +972,7 @@ function CompactionSummaryDialog({
           {mark.fallback ? (
             <div className="transcript-compaction-dialog-notice">{detail}</div>
           ) : null}
-          {mark.summary ? (
-            <div className="prose-chat">
-              <Markdown source={mark.summary} renderDiagrams={false} />
-            </div>
-          ) : null}
+          {mark.summary ? <CompactionSummaryReader source={mark.summary} /> : null}
         </div>
       </section>
     </div>,

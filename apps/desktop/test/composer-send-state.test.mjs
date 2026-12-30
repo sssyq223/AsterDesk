@@ -105,9 +105,9 @@ test("running session configuration is queued for the next turn", () => {
   assert.match(store, /pendingSessionConfigurations = new Map/);
   assert.match(
     sessionSlice,
-    /get\(\)\.runningSessions\[sessionId\][\s\S]*runtime\.pendingSessionConfigurations\.set\(\n\s*sessionId,\n\s*runtime\.mergeSessionConfiguration\(\n\s*runtime\.pendingSessionConfigurations\.get\(sessionId\),\s*config,\n\s*\),\n\s*\)/,
+    /get\(\)\.runningSessions\[sessionId\][\s\S]*runtime\.pendingSessionConfigurations\.set\(\n\s*sessionId,\n\s*runtime\.mergeSessionConfiguration\(\n\s*runtime\.pendingSessionConfigurations\.get\(sessionId\),\s*policy,\n\s*\),\n\s*\)/,
   );
-  assert.match(sessionSlice, /applyOptimisticSessionConfiguration\(session, config\)/);
+  assert.match(sessionSlice, /applyOptimisticSessionConfiguration\(session, policy\)/);
   assert.match(eventsSlice, /event\.type === "agent_end"[\s\S]*flushPendingSessionConfiguration\(envelope\.sessionId\)/);
 });
 
@@ -212,21 +212,16 @@ test("new task persists or reuses an empty session and keeps the run flag scoped
   );
 });
 
-test("cross-session agent_end cannot clear the active session's running flag", () => {
+test("cross-session agent_end cannot clear the active session's running flag", async () => {
   const handleEvents = eventsSlice.slice(
     eventsSlice.indexOf("handleAgentEvent: (envelope) => {"),
   );
   assert.match(handleEvents, /envelope\.sessionId !== get\(\)\.activeSessionId/);
-  // The cross-session branch returns before the active-session switch that
-  // sets `isRunning: false` on agent_end, so only the session-scoped
-  // runningSessions entry is updated for other sessions.
-  const crossSession = handleEvents.match(
-    /if \(envelope\.sessionId !== get\(\)\.activeSessionId\) \{[\s\S]*?\n    \}/,
-  )?.[0] ?? "";
-  assert.ok(crossSession.length > 0);
-  assert.match(crossSession, /return;/);
-  const agentEnd = handleEvents.match(/case "agent_end":\s*set\(\{ isRunning: false \}\)/);
-  assert.ok(agentEnd, "active-session agent_end clears isRunning");
+  const recovery = await readStoreModule("runtime/idle-turn-recovery.ts");
+  assert.match(recovery, /state\.activeSessionId === sessionId \? \{ isRunning: false \} : \{\}/);
+  assert.match(recovery, /runningSessions: \{ \.\.\.state\.runningSessions, \[sessionId\]: false \}/);
+  assert.match(handleEvents, /event\.type === "agent_end" \|\| event\.type === "error"[\s\S]*releaseTurnState\(state, envelope\.sessionId\)/);
+  assert.match(handleEvents, /if \(envelope\.sessionId !== get\(\)\.activeSessionId\) \{[\s\S]*?return;/);
 });
 
 test("send clears the composer before the round trip and restores a rejected draft (D287)", () => {

@@ -49,6 +49,37 @@
   `E2E-SIDEASK-completed-turn-snapshot`, `E2E-SIDEASK-parallel-isolation` and
   `E2E-SIDEASK-restart`; renderer interaction checks cover explicit child controls.
 
+### E2E-plugin-directory-and-browser
+
+- A temporary plugin with workspace-root `fs.read`, but no history permission,
+  queries the selected local session directory. Tool binding must not change the
+  directory query target. Selection/scope/host changes and remote sessions must
+  not leak the previous directory; symlinked scratch paths must be refused.
+- Open an authorized HTML file through `fs.openInBrowser`: a tool targets its
+  bound session, a panel targets the selected session. Check `.html`, `.htm`,
+  `.xhtml`, non-HTML/directory/traversal denial, and missing read permission.
+- With `browser.cdp`, reveal the existing selected Browser tab without navigation
+  or reload. The promise resolves only after the correct session chrome is
+  visible. Wrong-session, timeout and disposal paths must settle without leaking
+  waiters; stale/cancelled bindings never fall back to a different conversation.
+- Preserve `fs.openDefault`/`fs.reveal` behavior and existing tab ownership.
+  Use temporary profiles and fixture files; no real desktop or remote service.
+
+### E2E-compaction-summary-reader
+
+- Open a completed compaction receipt with nested and duplicate headings, long
+  paths, fenced code and a wide table. Verify the dialog stays inside the viewport
+  and the table/code scroll without squeezing the prose or widening the dialog.
+- Follow an outline entry and verify its heading receives focus. Switch to
+  Markdown source, verify exact text (including HTML-looking strings), then return
+  to reading and navigate again. Heading-free summaries omit the outline.
+- Repeat at narrow width: outline and content stack, remain reachable by keyboard,
+  and do not overflow the page. Close with the close button, backdrop and Escape;
+  existing receipt metadata and fallback notices remain visible when applicable.
+- Use the real reader/Markdown renderer in an isolated browser fixture and a
+  temporary browser profile for layout/navigation coverage. Do not attach to the
+  user's Desktop or run `verify:ui:*` without explicit authorization.
+
 ### E2E-plugin-effective-any-host-egress
 
 - Load a temporary plugin against loopback HTTP/WebSocket fixtures. With the

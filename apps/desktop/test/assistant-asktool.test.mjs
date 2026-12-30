@@ -88,6 +88,8 @@ function harness(activeSessionId = 'assistant') {
   const { AskToolCard } = load('../src/components/AskToolCard.tsx', { ...mocks, '@asterdesk/chat-ui/transcript': { QuestionCard } });
   const { NativeSessionNotice } = load('../src/features/chat/composer/NativeSessionNotice.tsx', mocks);
   const composerMocks = {
+    '../features/experts/useSessionExpert': { useSessionExpert: () => ({ pending: false }) },
+    '../lib/task-slot': { activeTaskExecution: () => null },
     ...mocks, './AskToolCard': { AskToolCard }, '../lib/pending-asks': asks, '../lib/pending-permissions': permissions,
     '../features/chat/composer/NativeSessionNotice': { NativeSessionNotice },
     '../features/chat/composer/model': {
@@ -113,7 +115,7 @@ function harness(activeSessionId = 'assistant') {
     '../lib/assistant-drop-bridge': { subscribeAssistantDropItems: () => noop },
     '../lib/assistant-reply-quote': { clearAssistantReplyQuote: noop, getAssistantReplyQuote: () => undefined },
   };
-  for (const name of ['ComposerAutocomplete', 'PlanApprovalBar', 'GoalStatusBar']) composerMocks[`./${name}`] = { [name]: name };
+  for (const name of ['ComposerAutocomplete', 'PlanApprovalBar', 'GoalStatusBar', 'PlanTaskStatusBar']) composerMocks[`./${name}`] = { [name]: name };
   /* The progress row lives in the task-progress feature and owns its own store
      wiring; this harness only asserts how Composer composes its slot. */
   composerMocks['../features/chat/task-progress/ComposerProgressRow'] = { ComposerProgressRow: 'ComposerProgressRow' };

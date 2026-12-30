@@ -14,7 +14,7 @@ function fixture(items=[row('a'),row('b'),row('c')]){
  let release;const promise=new Promise(resolve=>release=resolve);
  const react={useRef:value=>{const index=cursor++;return hooks[index]??(hooks[index]={current:value});},useState:initial=>{const index=cursor++;if(!(index in hooks))hooks[index]=initial;return [hooks[index],v=>{hooks[index]=typeof v==='function'?v(hooks[index]):v;}];},useMemo:f=>f(),useEffect:()=>{}};
  const jsx=(type,props,key)=>({type,props,key});const exports={};
- new Function('require','exports',compiled)(id=>id==='react'?react:id==='react/jsx-runtime'?{jsx,jsxs:jsx}:id.endsWith('/queued-prompts')?queue:id==='@asterdesk/chat-ui/transcript'?sharedQueue:{},exports);
+ new Function('require','exports',compiled)(id=>id==='./hooks/useQueuedCollaborationMessages'?{useQueuedCollaborationMessages:()=>({items:[],cancellingIds:new Set()})}:id==='react'?react:id==='react/jsx-runtime'?{jsx,jsxs:jsx}:id.endsWith('/queued-prompts')?queue:id==='@asterdesk/chat-ui/transcript'?sharedQueue:{},exports);
  const props={t:key=>key,queuedPrompts:items,queuePaused:false,droppedDirectories:[],moveQueuedPrompt:(...args)=>{calls.push(args);return promise;}};
  const walk=node=>{
   if (!node) return [];

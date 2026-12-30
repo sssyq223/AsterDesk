@@ -35,6 +35,7 @@ mod session_artifacts_rpc;
 mod session_configuration;
 mod session_experts_rpc;
 mod session_links;
+mod session_scratch;
 mod session_titles;
 mod sidebar_preferences;
 #[cfg(test)]
@@ -3080,6 +3081,10 @@ async fn dispatch_request_inner(
             )
             .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "messages": messages }))
+        }
+        "session.ensureScratchDirectory" => {
+            let st = state.lock().await;
+            session_scratch::ensure(&st, &params)
         }
         "session.getScratchPath" => {
             let session_id = params

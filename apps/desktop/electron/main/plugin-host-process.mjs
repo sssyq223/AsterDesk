@@ -297,6 +297,7 @@ function buildApi() {
         })),
       readPreview: (path) => call("fs.readPreview", [path]),
       openDefault: (path) => call("fs.openDefault", [path]),
+      openInBrowser: (path) => call("fs.openInBrowser", [path]),
       reveal: (path) => call("fs.reveal", [path]),
       writeText: (path, content) => call("fs.writeText", [path, content]),
       glob: (pattern) => call("fs.glob", [pattern]),
@@ -338,6 +339,7 @@ function buildApi() {
     },
     session: {
       getActive: () => call("session.getActive"),
+      getActiveDirectory: () => call("session.getActiveDirectory"),
       artifacts: Object.fromEntries(["list", "preview", "reveal", "saveAs"].map(method =>
         [method, input => call(`session.artifacts.${method}`, [input])])),
       getAutoTitleContext: (input) => call("session.getAutoTitleContext", [input ?? {}]),
@@ -416,6 +418,7 @@ function buildApi() {
       openExternal: (url) => call("shell.openExternal", [url]),
     },
     browser: {
+      reveal: () => call("browser.reveal"),
       listTabs: () => call("browser.listTabs"),
       selectTab: (tabId) => call("browser.selectTab", [tabId]),
       navigate: (input) => call("browser.navigate", [input ?? {}]),

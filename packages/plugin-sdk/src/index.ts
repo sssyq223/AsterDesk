@@ -450,6 +450,9 @@ export type PluginNetCapabilities = {
 };
 
 export type PluginActiveSession = { sessionId: string; modelKey?: string };
+
+/** Scratch directory of the currently selected local conversation. */
+export type PluginSessionDirectory = { sessionId: string; projectPath: string | null; path: string };
 /** Resolve a plugin label using the active AsterDesk locale. */
 export function resolvePluginLocalizedString(
   value: string | PluginLocalizedString | undefined,
@@ -1286,6 +1289,8 @@ export type PluginHostApi = {
     readPreview: (pathFromRoot: string) => Promise<PluginFsPreview>;
     /** Open an existing readable file with the operating system's default app. */
     openDefault: (pathFromRoot: string) => Promise<void>;
+    /** Open an existing readable HTML file in the host's embedded Browser. */
+    openInBrowser: (pathFromRoot: string) => Promise<void>;
     /** Reveal an existing readable file in the operating system's file manager. */
     reveal: (pathFromRoot: string) => Promise<void>;
     writeText: (pathFromRoot: string, content: string) => Promise<void>;
@@ -1317,6 +1322,8 @@ export type PluginHostApi = {
   session: {
     /** Only session.read.all exposes the visible session; history grants do not imply it. */
     getActive: () => Promise<PluginActiveSession | null>;
+    /** Selected local session scratch directory; requires workspace-root fs.read, not history access. */
+    getActiveDirectory?: () => Promise<PluginSessionDirectory | null>;
     /** Selected local session only. Neither artifact grant authorizes getActive. */
     artifacts?: import("./session-artifacts.js").PluginSessionArtifacts;
     getLlmContext: () => Promise<PluginLlmContext>;
@@ -1419,6 +1426,8 @@ export type PluginHostApi = {
     openExternal: (url: string) => Promise<void>;
   };
   browser: {
+    /** Show the calling conversation's Browser without navigating or reloading. Requires browser.cdp. */
+    reveal: () => Promise<void>;
     /** List only the trusted calling conversation's tabs, including unloaded metadata. Requires browser.cdp. */
     listTabs: () => Promise<BrowserTabInfo[]>;
     /** Bind an existing live tab without navigation, reload or changing the visible tab. */

@@ -34,7 +34,7 @@ import {
   workPanelWidthForSidebarReopen,
   workPanelWidthForSidebarToggle,
 } from "../../lib/work-panel-resize";
-import { browserPluginTab } from "../../lib/work-panel-tabs";
+import { subscribeBrowserPreview } from "./browser-preview-bridge";
 import { useAppStore } from "../../stores/app-store";
 import { refreshPluginSessionChange } from "../../stores/runtime/plugin-session-refresh";
 import { useSidebarTransition } from "./useSidebarTransition";
@@ -764,12 +764,10 @@ export function useAppShellRuntime() {
     const offToast = api.onToast((message) => showToast(message));
     // Agent-driven HTML preview: surface the browser tab when the agent
     // opens a workspace file in the embedded browser (BrowserPreview tool).
-    const offBrowserPreview = api.onBrowserPreview((event) => {
-      useAppStore
-        .getState()
-        .openWorkPanelTabForSession(event.sessionId, {
-          ...browserPluginTab(event.path ?? event.url),
-        });
+    const offBrowserPreview = subscribeBrowserPreview({
+      onBrowserPreview: api.onBrowserPreview,
+      getState: useAppStore.getState,
+      onError: (error) => console.warn("Browser preview unavailable", error),
     });
     // Only the renderer can check live draft ownership for a probe or offer.
     const offComposerSuggestion = api.onPluginComposerSuggestion((event) => {

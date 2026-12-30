@@ -48,6 +48,7 @@ const dependencies = {
   "../../shared/live-voice-plugin": await import("../electron/shared/live-voice-plugin.ts"),
   "@asterdesk/plugin-devkit": {},
   "../browser-host": { BROWSER_PLUGIN_ID: "pi.browser" },
+  "../runtime/expert-supervisor": {},
   "../plugin-runtime": runtimeModule,
   "../plugin-view-host": { PluginViewHost: class {} },
 };

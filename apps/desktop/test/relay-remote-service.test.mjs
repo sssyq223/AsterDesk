@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
-import { createRequire, registerHooks, stripTypeScriptTypes } from "node:module";
+import { registerHooks, stripTypeScriptTypes } from "node:module";
 import { test } from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
-const require = createRequire(import.meta.url);
 const root = new URL("../../../", import.meta.url);
 const serviceUrl = new URL("../electron/main/relay-remote-service.ts", import.meta.url).href;
 const fakeModule = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
@@ -64,8 +63,7 @@ registerHooks({
       return { url: new URL(`packages/${specifier.split("/")[1]}/src/index.ts`, root).href, shortCircuit: true };
     }
     if (specifier === "typebox" || specifier.startsWith("typebox/")) {
-      const racpRequire = createRequire(new URL("packages/racp/package.json", root));
-      return { url: pathToFileURL(racpRequire.resolve(specifier)).href, shortCircuit: true };
+      return next(specifier, { ...context, parentURL: new URL("packages/racp/package.json", root).href });
     }
     if ((specifier.startsWith("./") || specifier.startsWith("../")) && context.parentURL?.startsWith("file:")) {
       const url = new URL(specifier, context.parentURL);

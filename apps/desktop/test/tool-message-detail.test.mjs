@@ -94,6 +94,6 @@ test("full long text remains in the existing tool presentation and execution tru
   assert.equal(full.toolResult.details.truncated, true);
   const row = readFileSync(new URL("../src/features/chat/transcript/ToolRow.tsx", import.meta.url), "utf8");
   assert.match(row, /buildToolPresentation\(detailMessage/);
-  assert.match(row, /ToolDetailBlocks blocks=\{blocks\}/);
+  assert.match(row, /<ToolDetailBlocks\s+[^>]*blocks=\{blocks\}/);
   assert.match(row, /onClick=\{detail.retry\}/);
 });

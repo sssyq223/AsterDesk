@@ -8,11 +8,13 @@ a.chat-session-reference,
   color: var(--ds-file-link);
   text-decoration: none;
   overflow-wrap: anywhere;
+}
 
-  &:is(:hover, :focus-visible) {
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
+a.chat-session-reference:is(:hover, :focus-visible),
+.prose-chat a.chat-session-reference:is(:hover, :focus-visible),
+.message-row.user .message-bubble .prose-chat a.chat-session-reference:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .chat-session-reference > svg {

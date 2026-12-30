@@ -1,5 +1,12 @@
 # 13. Plugin Permissions Matrix
 
+The additive directory/Browser APIs reuse existing effective grants:
+`session.getActiveDirectory()` requires workspace-root `fs.read` and selected
+local-session project scope, not history access; it returns scratch metadata or
+`null`. `fs.openInBrowser()` requires the same read resolver and an authorized
+local HTML file, not `browser.cdp`. `browser.reveal()` requires `browser.cdp`,
+retains calling-session ownership, and waits for the selected tab to be visible
+without navigation or reload. None grants additional filesystem access.
 ## 1. Goals
 
 Provide a permission–capability–risk–default-policy reference table for reuse by UI copy and validation.

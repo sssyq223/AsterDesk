@@ -75,7 +75,7 @@ test('restart IPC is event-only behind main-window sender guard; cleanup never i
 
 test('retired identity cleanup purges assistant caches only and never calls Host deletion',()=>{
   const source=read('../src/stores/slices/project-slice.ts');
-  const records=['runningSessions','agentStatuses','sessionOutcomes','queuedPrompts','workPanelContexts','pendingPermissions','pendingAsks','latestTurnResults','planningStates','pendingPlans','planCheckpoints','sessionCompactions','sessionHistory','sessionMeta'];
+  const records=['runningSessions','agentStatuses','sessionOutcomes','queuedPrompts','workPanelContexts','pendingPermissions','pendingAsks','latestTurnResults','planningStates','taskSlots','taskSlotActions','pendingPlans','planCheckpoints','sessionCompactions','sessionHistory','sessionMeta'];
   let state={sessions:[{id:'old'},{id:'worker'}],activeSessionId:'old',selectingSessionId:'old',messages:['old transcript'],isRunning:false,navStack:[{page:'chat',sessionId:'old'},{page:'chat',sessionId:'worker'}],navIndex:1,resetWorkPanelContext(){},openProjectPaths:['keep-project']};
   for(const key of records)state[key]={old:'remove',worker:'keep'};
   const cacheNames=['pendingSessionConfigurations','sessionTranscriptCache','sessionHistoryCache','liveSessionTranscripts'];

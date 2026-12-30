@@ -346,7 +346,7 @@ test("the transcript shows one row per compaction, the inspector the newest", ()
   assert.match(transcript, /className="transcript-compaction-row transcript-compaction-row-button"/);
   assert.match(transcript, /className="transcript-compaction-dialog-backdrop"/);
   assert.match(transcript, /className="transcript-compaction-dialog-summary"/);
-  assert.match(transcript, /<div className="prose-chat">\s*<Markdown source=\{mark\.summary\}/);
+  assert.match(transcript, /<CompactionSummaryReader source=\{mark\.summary\}/);
   assert.match(transcript, /portalOverlay\(/);
   assert.match(transcript, /useBlockingOverlay\(\)/);
   assert.match(

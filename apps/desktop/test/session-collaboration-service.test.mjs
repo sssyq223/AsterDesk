@@ -29,6 +29,7 @@ const pluginAgentComplete = load("../electron/main/plugin-agent-complete.ts", {
 });
 
 const { createSessionCollaborationService, readSessionCollaboration } = load("../electron/main/services/session-collaboration.ts", {
+  "@asterdesk/shared": await import("@asterdesk/shared"),
   "node:crypto": crypto,
   "../agent-host-bridge": { DESKTOP_PRINCIPAL: { kind: "desktop" } },
   "../plugin-agent-complete": pluginAgentComplete,

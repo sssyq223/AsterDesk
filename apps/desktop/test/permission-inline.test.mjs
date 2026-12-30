@@ -299,10 +299,10 @@ test("background permission events update only session-scoped state", () => {
   const abortBlock = transcriptSliceSource.slice(abortStart);
   assert.match(abortBlock, /Promise\.allSettled/);
   assert.match(abortBlock, /decision: "deny"/);
-  // Every open request is denied: a queued delegate would otherwise keep its
-  // tool call alive past the stop the user asked for.
+  // Stopping the parent preserves independent background delegates.
   assert.match(abortBlock, /sessionPermissions\(/);
-  assert.match(abortBlock, /clearSessionPermissions\(/);
+  assert.match(abortBlock, /rootPending\.map\(/);
+  assert.match(abortBlock, /clearRootPermissions\(/);
 });
 
 test("new navigation intents invalidate older asynchronous commits", async () => {

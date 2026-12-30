@@ -2,6 +2,7 @@ import { readAppSource } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
 import test from "node:test";
+import ts from "typescript";
 import { loadStyles } from "./helpers/styles.mjs";
 import { readMainSource } from "./helpers/main-source.mjs";
 import { readStoreSource } from "./helpers/store-source.mjs";
@@ -192,7 +193,16 @@ test("work panel uses the fixed-window internal dock", () => {
   assert.match(mainSource, /setWorkPanelReservationWidth\(0\)/);
   assert.match(mainSource, /return \{ requested: 0, reserved: 0 \}/);
   assert.match(appSource, /commitWorkPanelPresentation/);
-  assert.doesNotMatch(appSource, /\.finally\(\(\) => \{[\s\S]*setPresentedWorkPanelOpen/);
+  // The shell source includes unrelated modules. Only inspect actual finally callbacks.
+  const shell = ts.createSourceFile("shell.tsx", appSource, ts.ScriptTarget.Latest, true);
+  function checkFinally(node) {
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "finally" && node.arguments.length) {
+      assert.doesNotMatch(node.arguments[0].getText(shell), /setPresentedWorkPanelOpen/);
+    }
+    ts.forEachChild(node, checkFinally);
+  }
+  checkFinally(shell);
   // Mount follows presentation commit; exit keep-alive plays work-panel-out
   // before unmounting. MainChat reflows at the boundary, not every frame.
   assert.match(
