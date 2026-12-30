@@ -406,13 +406,13 @@ so a late-attaching client receives open requests. That read is redacted the
 same way as the request event and never returns tool arguments beyond the
 bounded preview.
 
-Approval lifetime is Host policy. The local default remains 120 seconds then
-deny (frozen decision 17). While a remote subscriber is attached the default
-is 30 minutes (D375); the operator may shorten or lengthen it within a bound,
-the blocked tool waits for that lifetime unless a local or remote decision
-arrives earlier, and a client disconnect never extends it.
+The issuing Host enforces the deadline. Its absolute timestamp overrides
+remote lifetime defaults (D375): the local tool timeout remains 120 seconds
+then deny (frozen decision 17). A reconnect cannot extend it. Plan/Goal
+approvals use their durable deadline, independent of the submitting turn.
+Pending questions are not grants and have no approval timeout.
 
-An approval response that arrives after disconnect, expiry, abort, crash, or
+A tool approval response that arrives after disconnect, expiry, abort, crash, or
 turn completion is a no-op or a structured stale/expired error. It never
 restarts the turn. The first valid decision wins across local and remote
 clients; later valid responses receive the stored result.

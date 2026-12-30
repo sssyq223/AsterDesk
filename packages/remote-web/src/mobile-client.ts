@@ -1151,7 +1151,7 @@ function renderQueue(){
 function interactionKey(type,request){return type+':'+request.id}
 function enqueueInteraction(type,request,responseId=null){
   if(!request?.id)return;
-  const now=Date.now(),incomingExpired=Boolean(request.expiresAt&&Number.isFinite(Date.parse(request.expiresAt))&&Date.parse(request.expiresAt)<=now);
+  const now=Date.now(),incomingExpired=isInteractionExpired({type,request},now);
   if(!incomingExpired){
     const targetSession=request.sessionId||currentSession;
     pendingInteractions=pendingInteractions.filter(item=>{
@@ -1205,7 +1205,7 @@ function renderInteractions(){
  syncComposerInset();
 }
 function isCurrentInteraction(item){return !item.request.sessionId||item.request.sessionId===currentSession}
-function isInteractionExpired(item,now=Date.now()){const expiry=item?.request?.expiresAt?Date.parse(item.request.expiresAt):NaN;return Number.isFinite(expiry)&&expiry<=now}
+function isInteractionExpired(item,now=Date.now()){const expiry=item?.type==='approval'&&item.request.expiresAt?Date.parse(item.request.expiresAt):NaN;return Number.isFinite(expiry)&&expiry<=now}
 function tickInteractions(){
  const now=Date.now(),items=pendingInteractions.filter(isCurrentInteraction);
  if(!items.length)return;

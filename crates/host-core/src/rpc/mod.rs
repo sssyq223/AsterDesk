@@ -4646,7 +4646,8 @@ async fn dispatch_request_inner(
                             "risk": req.risk,
                             "argsPreview": req.args_preview,
                             "reason": req.reason,
-                            "timeoutMs": req.timeout_ms
+                            "timeoutMs": req.timeout_ms,
+                            "expiresAt": req.expires_at
                         });
                         if let Some(shell_id) = req.command_shell_id.as_deref() {
                             permission_params["commandShellId"] = json!(shell_id);
@@ -9977,6 +9978,7 @@ mod tests {
         assert_eq!(requests[0]["sessionId"], session.id);
         assert_eq!(requests[0]["toolName"], "Bash");
         assert_eq!(requests[0]["timeoutMs"], 120000);
+        assert_eq!(permission["params"]["expiresAt"], requests[0]["expiresAt"]);
         assert!(
             requests[0]["expiresAt"].as_str().unwrap() > requests[0]["createdAt"].as_str().unwrap()
         );

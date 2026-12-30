@@ -551,12 +551,13 @@ function Interaction({ item, queued, busy, connected, workspace, resolve, dismis
  const [now, setNow] = useState(Date.now);
  const [mode, setMode] = useState(request.allowedPermissionModes?.includes('ask') ? 'ask' : request.allowedPermissionModes?.[0] || 'ask');
  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
- const expiry = request.expiresAt ? Date.parse(request.expiresAt) : NaN;
+ // Older Hosts attached an approval timer even to questions that were still open.
+ const expiry = item.type === 'approval' && request.expiresAt ? Date.parse(request.expiresAt) : NaN;
  const expired = Number.isFinite(expiry) && expiry <= now;
  const disabled = busy || expired || !connected;
  const context = () => ({ requestId: 'mobile-' + Date.now() });
  if (item.type !== 'approval') return <div>
-  {disabled ? <p className="muted" role="status">{expired ? '请求已过期，请在桌面端处理或重新发起。' : !connected ? '连接已断开，恢复连接后可继续回答。' : '正在提交…'}{expired && dismiss ? <> <Button variant="secondary" size="sm" onClick={dismiss}>关闭</Button></> : null}</p> : null}
+  {disabled ? <p className="muted" role="status">{!connected ? '连接已断开，恢复连接后可继续回答。' : '正在提交…'}</p> : null}
   <QuestionCard request={{ requestId: request.id, questions: request.questions || [] }} queued={queued} t={translate} disabled={disabled}
    onSubmit={async answers => { if (!await resolve({ inputId:request.id, answers, context:context() })) throw new Error('回答未提交，请重试'); }} onError={onError} />
  </div>;

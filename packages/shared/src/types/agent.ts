@@ -190,6 +190,8 @@ export type ToolPermissionRequest = {
   argsPreview: unknown;
   risk: Risk;
   reason: string;
+  /** Absolute host deadline; older permission notifications omit it. */
+  expiresAt?: string;
   /** Subagent that asked, when the call came from a delegate (ADR 0062). */
   agentName?: string;
   /** `Task` call that spawned the asking delegate. */

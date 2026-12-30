@@ -231,7 +231,11 @@ answers below were chosen by the maintainer the same day.
    when R1 starts.
 8. **Remote approval lifetime.** While a remote subscriber is attached the
    default approval lifetime is 30 minutes, operator-adjustable within a
-   bound; the local 120-second default is unchanged.
+   bound; the local 120-second default is unchanged. These defaults cannot
+   override a deadline already assigned by the issuer. Forwarding the same
+   absolute deadline in notifications and snapshots prevents reconnects from
+   granting extra time. Questions carry no grant and follow runtime settlement
+   instead, preserving the v1 string field with an empty deadline.
 9. **Second scheduled milestone: outbound messaging integration.** An
    adapter beside the Host relays redacted event summaries to a webhook
    first, then Telegram and Slack through outbound channels, and maps a fixed

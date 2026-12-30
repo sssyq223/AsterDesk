@@ -38,6 +38,7 @@ describe("mobile expired interaction yielding and live session sync", () => {
       ${section("function interactionKey(", "function renderSubmitControl(")}
       return {
         enqueue: (type, req) => enqueueInteraction(type, req),
+        remove: removeInteraction,
         render: () => renderInteractions(),
         tick: () => tickInteractions(),
         list: () => pendingInteractions,
@@ -54,18 +55,24 @@ describe("mobile expired interaction yielding and live session sync", () => {
     expect(rendered.item?.request.id).toBe("a-expired");
     expect(rendered.queued).toBe(0);
 
-    api.enqueue("input", { id: "q-active", sessionId: "s1", expiresAt: soon, questions: [] });
+    api.enqueue("input", { id: "q-active", sessionId: "s1", expiresAt: past, questions: [] });
     expect(rendered.item?.request.id).toBe("q-active");
     expect(rendered.queued).toBe(0);
     expect(api.list().map((item: any) => item.request.id)).toEqual(["q-active"]);
 
-    // When the current head expires while another active card waits behind it, tickInteractions promotes the valid card.
+    // An old Host may supply a synthetic deadline for a still-open input.
+    api.tick();
+    expect(api.list().map((item: { key: string }) => item.key)).toEqual(["input:q-active"]);
     api.enqueue("approval", { id: "a-second", sessionId: "s1", expiresAt: later });
     expect(rendered.item?.request.id).toBe("q-active");
     expect(rendered.queued).toBe(1);
+    api.tick();
+    expect(rendered.item?.request.id).toBe("q-active");
+    api.remove("input", "q-active");
+    api.enqueue("approval", { id: "a-next", sessionId: "s1", expiresAt: soon });
     api.list()[0].request.expiresAt = past;
     api.tick();
-    expect(rendered.item?.request.id).toBe("a-second");
+    expect(rendered.item?.request.id).toBe("a-next");
     expect(rendered.queued).toBe(0);
 
     // A lone expired card stays visible until dismissed, then hides the interaction stack.

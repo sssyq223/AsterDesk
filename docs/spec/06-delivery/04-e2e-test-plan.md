@@ -15366,6 +15366,9 @@ browser milestones are scheduled.
   with `permissionMode: "accept-edits"`. 7) Answer the input request with one
   multi-select answer and one `null`. 8) Repeat step 4 after expiry.
   9) Start a turn on the `auto` Session from a controller without `approver`.
+  10) Ask a question before mobile subscribes. Attach after 121 seconds,
+  reconnect after 30 minutes, then answer on mobile. Repeat with a desktop
+  answer. Compare live and reattached tool and Plan/Goal approval deadlines.
 - **Expected**: The viewer and stale responses fail closed with `FORBIDDEN`
   and `APPROVAL_STALE`; `allow-session` resumes the turn and a later call of
   the same tool in that Session needs no approval; the late client's snapshot
@@ -15375,7 +15378,10 @@ browser milestones are scheduled.
   asktool answers reach the Agent as the local `AskToolResolution`; expiry
   returns `APPROVAL_EXPIRED` and never executes the tool; and the `auto`
   Session turn reports `effectivePermissionMode: "ask"` and raises an approval
-  while the durable session mode stays `auto`.
+  while the durable session mode stays `auto`. A pending question stays
+  answerable until settled and disappears on both clients after either
+  answers. Tool deadlines match `permissions.pending`; Plan/Goal survives
+  the submitting turn until its durable deadline or a decision.
 - **Specs linked**: `03-runtime/19-remote-agent-control-protocol.md` §§5.5,
   7.3, 7.5, and 9, `05-security/02-remote-control-security.md` §§4 and 7,
   `03-runtime/10-session-state-machine.md`

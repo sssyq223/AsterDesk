@@ -392,6 +392,13 @@ export class AgentHost {
       case "message_end":
       case "tool_end":
       case "compaction_end": {
+        if (event.type === "tool_end") {
+          // Desktop answers bypass respondInput. Completion also covers an aborted ask.
+          for (const { request, original } of state.pendingInputs.values()) {
+            if (original.toolCallId !== event.toolCallId || (turnId && request.turnId && request.turnId !== turnId)) continue;
+            this.finishInput(state, request, event.isError ? "canceled" : "resolved");
+          }
+        }
         const item = this.itemFromEvent(event, envelope, turnId, "completed", mapping.itemType!);
         if (event.type === "compaction_end") {
           for (const [id, active] of state.activeItems) {
@@ -446,7 +453,7 @@ export class AgentHost {
         const approval = this.approvals.fromPlanningState(planning, {
           turnId: turnId ?? state.activeTurnId ?? "",
           revision: state.revision + 1,
-          lifetimeMs: this.approvalLifetime(state),
+          lifetimeMs: this.policy.approvalLifetimeMs,
         });
         this.emit(state, "session.changed", { event: planning }, meta2);
         if (approval) this.emit(state, "approval.requested", approval, meta2);
@@ -982,11 +989,19 @@ export class AgentHost {
       sessionId: entry.original.sessionId,
       answers: response.answers,
     });
-    state.pendingInputs.delete(response.inputId);
-    const turn = state.turns.get(entry.request.turnId);
-    if (turn && turn.status === "waiting_input") turn.status = "running";
-    this.emit(state, "input.resolved", { inputId: response.inputId, status: "resolved", by: principal.subject }, { turnId: entry.request.turnId });
+    this.finishInput(state, entry.request, "resolved", principal.subject);
     return { inputId: response.inputId, status: "resolved" };
+  }
+
+  private finishInput(state: SessionState, request: RacpInputRequest, status: "resolved" | "canceled", by?: string): void {
+    // tool_end or turn cancellation can win while the answer is in flight.
+    if (state.pendingInputs.get(request.id)?.request !== request) return;
+    state.pendingInputs.delete(request.id);
+    const turn = state.turns.get(request.turnId);
+    if (turn?.status === "waiting_input" && ![...state.pendingInputs.values()].some(entry => entry.request.turnId === turn.id)) {
+      turn.status = "running";
+    }
+    this.emit(state, "input.resolved", { inputId: request.id, status, ...(by ? { by } : {}) }, { turnId: request.turnId });
   }
 
   async history(
@@ -1510,7 +1525,8 @@ export class AgentHost {
       id: request.requestId,
       sessionId: state.id,
       turnId,
-      expiresAt: new Date(this.clock.now() + this.approvalLifetime(state)).toISOString(),
+      // RACP v1 requires a string. A pending ask has no wall-clock deadline.
+      expiresAt: "",
       ...(envelope.agentName ? { agentName: envelope.agentName } : {}),
       ...(envelope.parentToolCallId ? { parentToolCallId: envelope.parentToolCallId } : {}),
       questions: request.questions.map((question, index) => ({

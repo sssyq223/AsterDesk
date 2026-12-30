@@ -136,8 +136,9 @@
   thinking step count across full page reloads as well as session switches.
 - Synchronized session model, thinking-level and metadata changes between
   desktop and mobile LAN/Relay clients in both directions.
-- Expired mobile approval and question cards now automatically yield to queued
-  valid requests and can be dismissed directly when none remain.
+- Questions stay answerable on mobile while the desktop is waiting, including
+  after reconnect. Approval cards use the original Host deadline. Expired
+  approvals yield to queued requests and can be dismissed when none remain.
 - Aligned `UpdateProgress` step counting across desktop, mobile live metrics
   and Rust host-core history summaries.
 - Plugins may request the independent high-risk `agent.modelContext` permission
