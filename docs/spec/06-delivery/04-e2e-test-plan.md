@@ -12360,6 +12360,17 @@ This test plan spec is accepted when:
   between questions, and
   keeps `question：` for the skipped question. Decline all produces empty
   placeholders for every question and still completes the tool call.
+- **Terminal bubble regression**: After submission, compare a recorded answer
+  with an ordinary user message containing the same text. At 320, 640 and
+  1000 px viewport widths, in light/dark themes and with custom user colours
+  and enlarged text, both bubbles share their right edge, shrink-wrap width,
+  maximum width, padding, radius, body size and line height. The answer keeps
+  regular user-message weight and ink; the question keeps the same readable
+  size and a softer user-ink tint. A long question with explicit newlines and
+  an unbroken token wraps completely without ellipsis or horizontal clipping;
+  long/custom answers also fit. Clicking a record still opens the read-only
+  original-options dialog and its close control dismisses it. Automated
+  layout/user-path coverage: `apps/desktop/test/decision-quote-browser.test.mjs`.
 - **Specs linked**: `03-runtime/17-asktool-questions.md`,
   `04-ux/11-asktool-question-card.md`, ADR 0077
 - **Acceptance**: E (interactive tool output), C (inline card)
