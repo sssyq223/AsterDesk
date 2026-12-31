@@ -7,6 +7,7 @@ const require = createRequire(import.meta.url);
 const ts = require('typescript');
 const shared = await import('@asterdesk/shared');
 const asks = await import('../src/lib/pending-asks.ts');
+const pluginPageRouting = await import('../src/lib/plugin-page-routing.ts');
 const turnContext = await import('../src/lib/latest-turn-context.ts');
 const permissions = await import('../src/lib/pending-permissions.ts');
 const { createAskDraftStore } = await import('../src/stores/ask-draft-store.ts');
@@ -47,6 +48,7 @@ function harness(activeSessionId = 'assistant') {
   const useAppStore = Object.assign(selector => selector(state), { getState: get, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); } });
   const interaction = load('../src/stores/slices/interaction-slice.ts', {
     i18next: { t: key => key }, '../../lib/api': { api: { resolveAskTool: async resolution => { sent.push(resolution); } } },
+    '../../lib/plugin-page-routing': pluginPageRouting,
     '../../lib/pending-asks': asks, '../../lib/pending-permissions': {},
   }).createInteractionSlice({ get, set, runtime: {}, interactionRuntime: {} });
   set(interaction);

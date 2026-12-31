@@ -16,6 +16,8 @@ import { api } from "../../lib/api";
 import { useAppStore } from "../../stores/app-store";
 import { CollapsedTitlebarActions, RoutePending } from "./chrome";
 import { VoiceChatLauncher } from "../voice/live/LiveVoiceControls";
+import { PluginPage } from "../plugin-pages/PluginPage";
+import { usePluginPageGuard } from "../plugin-pages/use-plugin-page-guard";
 import { useAppShellRuntime } from "./useAppShellRuntime";
 
 const SettingsPage = lazy(() =>
@@ -35,6 +37,8 @@ const ScheduledPage = lazy(() =>
 );
 
 export function AppShell() {
+  usePluginPageGuard();
+  const pluginViewRef = useAppStore(s => s.pluginViewRef);
   const {
     t,
     ready,
@@ -238,9 +242,11 @@ export function AppShell() {
               </div>
             )}
 
-            {workPanelToggle}
+            {page !== "pluginView" && workPanelToggle}
             <Suspense fallback={<RoutePending />}>
-              {page === "pulls" ? (
+              {page === "pluginView" ? (
+                <PluginPage viewRef={pluginViewRef} searchOpen={searchOpen} />
+              ) : page === "pulls" ? (
                 <div className="route-surface route-page">
                   <PullRequestsPage />
                 </div>

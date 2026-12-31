@@ -347,6 +347,33 @@ describe("validateContributions", () => {
 describe("contributes.views", () => {
   const view = { id: "changes", title: "Changes", entry: "views/changes.html" };
 
+  it("preserves sidebar placement for every scope and leaves legacy placement omitted", () => {
+    const views = [
+      view,
+      { ...view, id: "notes", placement: "workPanel", acceptsTranscriptSelection: true },
+      { ...view, id: "page", placement: "sidebar", acceptsTranscriptSelection: false },
+      ...["global", "project", "session"].map((scope) => ({ ...view, id: scope, placement: "sidebar", scope })),
+    ];
+    const result = validateManifest({ ...base, permissions: ["ui.view"], contributes: { views } });
+    expect(result.ok).toBe(true);
+    expect(result.manifest?.contributes?.views).toStrictEqual(views);
+  });
+
+  it("rejects invalid placements and sidebar transcript selection", () => {
+    for (const placement of ["composer", "", null, false, 1, {}, ["sidebar"]]) {
+      const result = validateManifest({
+        ...base,
+        permissions: ["ui.view"],
+        contributes: { views: [{ ...view, placement }] },
+      });
+      expect(result.ok).toBe(false);
+      expect(result.error).toMatch(/view "changes" placement must be one of: workPanel, sidebar/);
+    }
+    expect(validateContributions({
+      views: [{ ...view, placement: "sidebar", acceptsTranscriptSelection: true }],
+    })).toMatch(/cannot accept transcript selection in the sidebar/);
+  });
+
   it("preserves explicit scopes without adding a scope to legacy views", () => {
     const views = [
       view,

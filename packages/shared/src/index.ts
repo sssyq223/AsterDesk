@@ -5,6 +5,7 @@ export * from "./expert-checks.js";
 export * from "./errors.js";
 export * from "./error-presentation.js";
 export * from "./types.js";
+export * from "./plugin-views.js";
 export * from "./transcript-truncation.js";
 export * from "./keyboard-shortcuts.js";
 export * from "./changelog.js";

@@ -171,7 +171,7 @@ export function fileManagerPluginTab(location: string): WorkPanelTab {
 }
 
 /** The identity of one plugin-contributed view, as tabs and manifests key it. */
-export type PluginViewRef = { pluginId: string; viewId: string };
+export type PluginViewRef = { pluginId: string; viewId: string; placement?: "workPanel" | "sidebar" };
 
 /** Whether that view is currently launchable in the work panel. */
 export function hasPluginView(
@@ -179,7 +179,7 @@ export function hasPluginView(
   target: PluginViewRef,
 ): boolean {
   return views.some(
-    (view) => view.pluginId === target.pluginId && view.viewId === target.viewId,
+    (view) => view.placement !== "sidebar" && view.pluginId === target.pluginId && view.viewId === target.viewId,
   );
 }
 

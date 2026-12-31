@@ -1889,6 +1889,59 @@ fn window_appearance_requires_permission_and_a_hex_colour() {
 }
 
 #[test]
+fn view_contributions_preserve_placement_and_scope() {
+    let dir = tempdir().unwrap();
+    let contributes = json!({ "views": [
+        { "id": "legacy", "title": "Legacy", "entry": "view.html" },
+        { "id": "notes", "title": "Notes", "entry": "view.html", "placement": "workPanel",
+          "acceptsTranscriptSelection": true },
+        { "id": "page", "title": "Page", "entry": "view.html", "placement": "sidebar",
+          "acceptsTranscriptSelection": false },
+        { "id": "app", "title": "App", "entry": "view.html", "placement": "sidebar", "scope": "global" },
+        { "id": "files", "title": "Files", "entry": "view.html", "placement": "sidebar", "scope": "project" },
+        { "id": "chat", "title": "Chat", "entry": "view.html", "placement": "sidebar", "scope": "session" }
+    ] });
+    write_plugin(
+        dir.path(),
+        capability_manifest(contributes.clone(), json!(["ui.view"])),
+        &[("view.html", "<html></html>")],
+    );
+    let loaded = PluginManager::read_manifest(dir.path()).unwrap();
+    assert_eq!(loaded.contributes, Some(contributes));
+}
+
+#[test]
+fn view_contributions_reject_invalid_placement_and_sidebar_selection() {
+    let dir = tempdir().unwrap();
+    let error = |placement: Value, selection: bool, permissions: Value| {
+        let contributes = json!({ "views": [{
+            "id": "page", "title": "Page", "entry": "view.html",
+            "placement": placement, "acceptsTranscriptSelection": selection
+        }] });
+        write_plugin(
+            dir.path(),
+            capability_manifest(contributes, permissions),
+            &[("view.html", "<html></html>")],
+        );
+        read_manifest_err(dir.path())
+    };
+    for placement in [
+        json!("composer"),
+        json!(""),
+        json!(null),
+        json!(false),
+        json!(1),
+        json!({}),
+        json!(["sidebar"]),
+    ] {
+        assert!(error(placement, false, json!(["ui.view"])).contains("view page placement"));
+    }
+    assert!(error(json!("sidebar"), false, json!([])).contains("ui.view permission"));
+    assert!(error(json!("sidebar"), true, json!(["ui.view"]))
+        .contains("cannot accept transcript selection in the sidebar"));
+}
+
+#[test]
 fn view_contributions_preserve_optional_scopes() {
     let dir = tempdir().unwrap();
     let contributes = json!({ "views": [

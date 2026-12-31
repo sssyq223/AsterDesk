@@ -10594,6 +10594,41 @@ Remote/native sessions and subframes must not trigger provider reads.
   `packages/plugin-sdk` and host-core manifest validation; the desktop journey
   is Draft (run only in a capable environment when this surface changes)
 
+#### E2E-PLUGIN-sidebar-views: Navigate independent plugin pages
+
+- **Preconditions**: Load a disposable plugin with `ui.view`, one legacy view,
+  one explicit `workPanel` view and three `sidebar` views (`global`, `project`,
+  `session`). Give two pages the same title but different IDs and distinct
+  content. Start in a local chat with a draft and a selected work panel tab.
+- **Steps**:
+  1. Verify only the two docked views appear in the work panel. The three
+     page entries follow built-in sidebar destinations in catalog order.
+     Open the two same-title pages in turn. Confirm independent center pages,
+     no new chat or tab, and no work panel covering the page. Open and close
+     a blocking dialog; the native page hides and returns.
+  2. Go Back, Forward, then click the active entry again. Expect the first,
+     second, then first page by `ref`. Go Back to the original conversation;
+     verify its draft, work panel visibility, tabs and selection.
+  3. Check that a global open carries no session ID. With no local session,
+     the session page prompts for one. Without a local project, the project
+     page prompts for one. Neither opens a global substitute. Supply the
+     required context, then verify the scoped pages open.
+  4. Disable the active plugin. Repeat with uninstall, loss of `ui.view`,
+     loss of project activation and a view changed to `workPanel`. Verify
+     return to chat, removal of stale entries and no stale Back/Forward route.
+  5. Reject `placement: "center"`, `placement: null` and a sidebar view with
+     `acceptsTranscriptSelection: true` in SDK and host validation. Accept
+     `false` but offer no selection action. Attempt a sidebar open with
+     `location: "notes.md"`; expect `INVALID_ARGUMENT` and no navigation.
+- **Expected**: Only authorized pages open, isolated from the renderer. Sidebar
+  navigation preserves the conversation and work panel and grants no new API.
+- **Specs linked**: [Manifest](../07-plugins/02-plugin-manifest-schema.md),
+  [API](../07-plugins/03-plugin-api.md#sidebar-pages),
+  [Sidebar pages ADR](../../adr/plugin-sidebar-views.md)
+- **Acceptance**: G (plugins), Security, Quality
+- **Milestone**: M6+
+- **Status**: Draft
+
 #### E2E-PLUGIN-view-scope: Docked pages follow their declared scope
 
 - **Preconditions**: Use disposable local projects A and B with chats A1, A2

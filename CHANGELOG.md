@@ -13,6 +13,9 @@
 
 - Personal assistant: desktop reminder cards, the reminder popover and paired mobile clients now share confirmed check-ins for retained deliveries. Stale edits reload the latest state instead of overwriting another device.
 
+- Plugins can add sidebar entries that open full pages in the center. Use
+  Back and Forward to switch pages or click the active entry again to go
+  back. Your conversation and work panel tabs stay in place.
 - In the built-in Browser, choose **Select an element** and click a page
   element to add its HTML as a removable file card to your chat draft.
   Existing text and attachments stay in place. Nothing is sent automatically.

@@ -120,22 +120,25 @@ export type PluginPermissionReview = {
   addedPermissions: string[];
 };
 
+/** Where the host offers a contributed view. */
+export type PluginViewPlacement = "workPanel" | "sidebar";
+
 /** How a contributed view's live instance is shared across conversations. */
 export type PluginViewScope = "global" | "project" | "session";
 
 /**
- * One plugin-contributed work panel view, resolved for the current window.
+ * One plugin-contributed view, resolved for the current window.
  *
  * The renderer never reads a manifest: the main process resolves the localized
  * title against the active locale, filters by permission, activation scope, and
- * entry existence, and hands over only what the panel menu has to draw. `icon`
+ * entry existence, and hands over only what the shell has to draw. `icon`
  * is a token from the SDK's closed list, not plugin markup.
  */
 export type PluginViewMeta = {
   pluginId: string;
   /** Plugin-local view id from `contributes.views[].id`. */
   viewId: string;
-  /** `<pluginId>/<viewId>` — the work panel tab's resource string. */
+  /** `<pluginId>/<viewId>` — the stable resource key for either placement. */
   ref: string;
   /** Already resolved against the host locale. */
   title: string;
@@ -144,6 +147,8 @@ export type PluginViewMeta = {
   icon?: string;
   order: number;
   acceptsTranscriptSelection?: boolean;
+  /** The host resolves an omitted manifest placement to "workPanel". */
+  placement: PluginViewPlacement;
   /** The host resolves an omitted manifest scope to "global". */
   scope: PluginViewScope;
 };

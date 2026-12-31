@@ -117,6 +117,44 @@ function selectionFixture(viewId = "global") {
   return { ...f, send, view };
 }
 
+test("sidebar pages keep their scope and activation checks without becoming location targets", async () => {
+  const f = fixture();
+  const [, project, session] = f.loaded.manifest.contributes.views;
+  project.placement = "sidebar";
+  session.placement = "workPanel";
+  const catalog = await f.call("pluginViews");
+  assert.deepEqual(catalog.map(v => [v.viewId, v.placement, v.scope]), [
+    ["global", "workPanel", "global"], ["project", "sidebar", "project"], ["session", "workPanel", "session"],
+  ]);
+  f.sessions.set("a", { id: "a", projectPath: p });
+  f.sessions.set("b", { id: "b", projectPath: p });
+  const page = { pluginId: "demo", viewId: "project", sessionId: "a" };
+  await assert.rejects(f.call("pluginViewOpen", { ...page, location: "notes.md" }), /sidebar.*location/);
+  assert.equal(f.surfaces.length, 0);
+  await f.call("pluginViewOpen", page);
+  await f.open("project", "b");
+  await f.show("project", "b");
+  assert.equal(f.surfaces.length, 1);
+  assert.ok(f.surfaces[0].visible);
+  assert.equal(new URL(f.surfaces[0].url).search, "");
+  f.deps.workspace = "denied";
+  assert.deepEqual(await f.call("pluginViews"), []);
+  await assert.rejects(f.call("pluginViewOpen", page), /not active/);
+  f.deps.workspace = p;
+  f.loaded.permissions.clear();
+  assert.deepEqual(await f.call("pluginViews"), []);
+  await assert.rejects(f.call("pluginViewOpen", page), /PERMISSION_DENIED: ui.view/);
+});
+
+test("a sidebar page cannot advertise or receive selection even with a stale opt-in", async () => {
+  const f = selectionFixture();
+  f.view.placement = "sidebar";
+  const catalog = await f.call("pluginViews");
+  assert.equal(catalog[0].acceptsTranscriptSelection, undefined);
+  await assert.rejects(f.send("private"), /selection/);
+  assert.equal(f.surfaces.length, 0);
+});
+
 test("only an opted-in view receives the most recent excerpt once, never in a location", async () => {
   for (const scope of ["global", "project", "session"]) {
     const f = selectionFixture(scope);
@@ -168,6 +206,7 @@ test("session replacement during the host read cancels selection even when the s
 test("pending global excerpts expire independently of page reuse", async () => {
   for (const cancel of [f => { f.deps.source = null; }, f => f.pluginViews.clearSelections(),
     f => f.loaded.permissions.clear(), f => { f.view.acceptsTranscriptSelection = false; },
+    f => { f.view.placement = "sidebar"; },
     f => { f.deps.workspace = "denied"; }, f => f.pluginViews.closeContext({ sessionId: "a" }),
     f => f.pluginViews.closeContext({ projectPath: p }), f => f.pluginViews.dispose()]) {
     const f = selectionFixture();

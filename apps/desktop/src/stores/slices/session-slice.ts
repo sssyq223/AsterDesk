@@ -492,7 +492,7 @@ export function createSessionSlice({
           stateAtStart.sessionHistory[stateAtStart.activeSessionId],
         );
       }
-      set({ selectingSessionId: warmSelection ? undefined : id, page: "chat", error: null, errorCode: null, errorRetriable: null });
+      set({ selectingSessionId: warmSelection ? undefined : id, page: "chat", pluginViewRef: null, error: null, errorCode: null, errorRetriable: null });
 
       const commitSelection = (
         messages: UiMessage[],
@@ -543,7 +543,7 @@ export function createSessionSlice({
             selectingSessionId: revalidating && !warmSelection ? id : undefined,
             messages,
             sessionHistory: { ...state.sessionHistory, [id]: historyWindow },
-            page: "chat" as const,
+            page: "chat" as const, pluginViewRef: null,
             isRunning: state.runningSessions[id] ?? false,
           };
         };

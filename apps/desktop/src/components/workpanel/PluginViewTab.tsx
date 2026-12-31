@@ -56,6 +56,7 @@ export function PluginViewTab({
   title,
   icon,
   blocked = false,
+  standalone = false,
   scope = "global",
   pageKey,
   sessionId,
@@ -68,6 +69,7 @@ export function PluginViewTab({
   title: string;
   icon?: string;
   blocked?: boolean;
+  standalone?: boolean;
   scope?: PluginViewScope;
   pageKey: string | null;
   sessionId?: string;
@@ -78,13 +80,14 @@ export function PluginViewTab({
   const { t } = useTranslation();
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   // A successful reload creates a new surface even when the page key is unchanged.
   const [opened, setOpened] = useState<{ page: string } | undefined>(undefined);
   const unavailable = pageKey === null;
   // Rebind the DOM guest owner even when two chats share a project page.
   // Global views (including browser chrome) retain their existing reopen behavior.
   const page = scope === "global" ? sessionId : pageKey;
-  const ready = !unavailable && !failed && (scope === "global" || opened?.page === pageKey);
+  const ready = !unavailable && !failed && ((scope === "global" && !standalone) || opened?.page === pageKey);
   const sharedPage = useRef<string | null>(null);
   const latestLocationRef = useRef(location);
   latestLocationRef.current = location;
@@ -115,7 +118,7 @@ export function PluginViewTab({
       const request = ++generation;
       sharedPage.current = null;
       const location = latestLocationRef.current;
-      if (scope !== "global") setOpened(undefined);
+      if (scope !== "global" || standalone) setOpened(undefined);
       void api.pluginViewOpen(pluginId, viewId, {
         sessionId, tabId, location,
         ...(isBrowser ? { browserTabs: latestBrowserTabsRef.current } : {}),
@@ -124,7 +127,8 @@ export function PluginViewTab({
           if (generation !== request) return;
           sharedPage.current = sharedKey;
           setFailed(false);
-          if (scope !== "global" && page) setOpened({ page });
+          if (standalone && pageKey) setOpened({ page: pageKey });
+          else if (scope !== "global" && page) setOpened({ page });
         },
         () => {
           if (generation === request) setFailed(true);
@@ -142,7 +146,7 @@ export function PluginViewTab({
       // A resource/session switch or collapse is not a permanent tab close.
       // Guest eviction is bounded by BrowserPane's LRU; explicit close owns disposal.
     };
-  }, [pluginId, viewId, scope, page, unavailable, sessionId, tabId, openLocationKey, sharedKey, isBrowser, browserTabsKey]);
+  }, [pluginId, viewId, scope, page, unavailable, sessionId, tabId, openLocationKey, sharedKey, isBrowser, browserTabsKey, standalone, attempt, pageKey]);
 
   useEffect(() => {
     const surface = surfaceRef.current;
@@ -162,7 +166,7 @@ export function PluginViewTab({
 
   useEffect(() => {
     const surface = surfaceRef.current;
-    if (!surface || failed || unavailable) return;
+    if (!surface || failed || unavailable || (standalone && !ready)) return;
     let frame = 0;
     const report = () => {
       cancelAnimationFrame(frame);
@@ -180,7 +184,7 @@ export function PluginViewTab({
         const chromeInset = document.querySelector(".app-shell[data-work-panel-maximized]")
           ? readChromeHeight()
           : 0;
-        const edgeInset = readResizeHandleInset();
+        const edgeInset = standalone ? 0 : readResizeHandleInset();
         void api.pluginViewSetBounds(
           guestBounds({
             rect: {
@@ -209,7 +213,7 @@ export function PluginViewTab({
       window.removeEventListener("resize", report);
       cancelAnimationFrame(frame);
     };
-  }, [pluginId, viewId, failed, unavailable]);
+  }, [pluginId, viewId, failed, unavailable, standalone, ready, opened]);
 
   if (failed || unavailable) {
     return (
@@ -220,7 +224,13 @@ export function PluginViewTab({
           body={unavailable
             ? t(scope === "project" ? "settings.selectProjectFirst" : "errors.noActiveSession")
             : t("panel.pluginView.failed")}
-        />
+        >
+          {standalone && !unavailable && (
+            <button type="button" className="btn" onClick={() => setAttempt(value => value + 1)}>
+              {t("nav.pluginPageRetry")}
+            </button>
+          )}
+        </WorkTabEmpty>
       </div>
     );
   }
@@ -232,6 +242,7 @@ export function PluginViewTab({
         className="work-plugin-view-surface"
         data-guest-session={sessionId ?? ""}
         data-guest-tab={tabId ?? ""}
+        data-guest-blocked={standalone && (blocked || !ready) ? "true" : undefined}
       />
     </div>
   );

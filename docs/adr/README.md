@@ -26,6 +26,7 @@ Each ADR includes:
 | host-rpc-deadlines | [Host RPC deadlines](host-rpc-deadlines.md) | Recorded implementation decision, original approval status unstated |
 | persistent-plan-goal-task-ownership | [Persistent Plan and Goal task ownership](persistent-plan-goal-task-ownership.md) | Accepted |
 | plugin-model-context | [Process-only per-turn plugin model context](plugin-model-context.md) | Accepted |
+| plugin-sidebar-views | [Open plugin views as standalone pages from the sidebar](plugin-sidebar-views.md) | Accepted |
 | browser-element-pick-to-composer | [Browser element picks go to the Composer as HTML files](browser-element-pick-to-composer.md) | Accepted |
 | plugin-contract-fields | [Optional plugin results and provider model declarations](plugin-contract-fields.md) | Accepted |
 | remote-workspace-plugin-files | [Persisted remote workspaces and read-only plugin files](remote-workspace-plugin-files.md) | Accepted |
