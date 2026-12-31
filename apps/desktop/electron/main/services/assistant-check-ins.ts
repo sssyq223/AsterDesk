@@ -23,7 +23,7 @@ export async function reminderCheckIns(
   const write = follow || raw.action === "setReminderCheckIn";
   const { messageId, checked, expectedRevision, requestId } = raw;
   if (write ? (Object.keys(raw).length !== 5 || typeof messageId !== "string" ||
-      (follow ? !["start", "mute", "snooze"].some(value => raw.operation === value) : typeof checked !== "boolean") ||
+      (follow ? !["start", "mute", "snooze", "skip"].some(value => raw.operation === value) : typeof checked !== "boolean") ||
       typeof expectedRevision !== "number" ||
       !Number.isSafeInteger(expectedRevision) || expectedRevision < 0 ||
       typeof requestId !== "string" || !/^[a-zA-Z0-9_-]{1,256}$/.test(requestId))

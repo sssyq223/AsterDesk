@@ -15,6 +15,8 @@ export const de = {
     failed: "Die Änderung konnte nicht bestätigt werden. Prüfe die aktuellen Einstellungen.",
   },
   reminderFollowUp: {
+    skipOccurrence: "Diesmal überspringen",
+    skippedOccurrence: "Übersprungen",
     ask: "Diesmal nachfragen",
     detail: "Nur diesmal: nach 30 und 110 Minuten erinnern. Ende beim Abhaken oder nach zwei Stunden.",
     start: "Aktivieren",

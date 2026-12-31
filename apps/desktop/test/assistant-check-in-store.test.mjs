@@ -25,6 +25,76 @@ test('follow-ups and check-ins share a lock and never use a client clock', async
  assert.equal(store.snapshot().entries.get(row.messageId).followUp.status,'muted');
  close();
 });
+test('skip is revisioned, shared, not counted, terminal for follow-ups and manually correctable', async () => {
+ let current={...row,skipped:false}, writes=[], notify;
+ const store=createCheckInStore({onAssistantTasksChanged(fn){notify=fn;return ()=>{};},async assistantCheckIn(input){
+   if(input.action!=='listReminderCheckIns') {
+     writes.push(input);
+     assert.equal(input.expectedRevision,current.revision);
+     current=input.operation==='skip'
+       ? {...current,skipped:true,revision:current.revision+1}
+       : {...current,skipped:false,checked:input.checked,revision:current.revision+1};
+   }
+   return {entries:[current]};
+ }});
+ const chat=store.subscribe(()=>{}), popover=store.subscribe(()=>{});
+ await store.refresh();
+ await Promise.all([store.followUp(row.messageId,'skip'),store.toggle(row.messageId),store.followUp(row.messageId,'start')]);
+ assert.equal(writes.length,1);
+ assert.equal(writes[0].action,'setReminderFollowUp');
+ assert.equal(writes[0].operation,'skip');
+ assert.equal(store.snapshot().entries.get(row.messageId).skipped,true);
+ assert.equal(store.snapshot().counts.get('Water')??0,0);
+ for(const operation of ['start','mute','snooze','skip'])await store.followUp(row.messageId,operation);
+ assert.equal(writes.length,1,'skipped occurrences reject further follow-up writes');
+ await store.toggle(row.messageId);
+ assert.equal(writes[1].action,'setReminderCheckIn');
+ assert.equal(writes[1].checked,true);
+ assert.equal(store.snapshot().entries.get(row.messageId).skipped,false);
+ assert.equal(store.snapshot().counts.get('Water'),1);
+ await store.followUp(row.messageId,'skip');
+ assert.equal(writes.length,2,'checked occurrences cannot be skipped');
+ current={...current,checked:false,skipped:true,revision:3};
+ await notify();
+ assert.equal(store.snapshot().counts.get('Water')??0,0);
+ assert.equal(store.snapshot().entries.get(row.messageId).skipped,true);
+ chat();popover();
+});
+test('old Host snapshots preserve follow-ups and manual check-ins but cannot skip', async () => {
+ const writes=[];
+ let current={...row};
+ const store=createCheckInStore({onAssistantTasksChanged:()=>()=>{},async assistantCheckIn(input){
+   if(input.action!=='listReminderCheckIns') {
+     writes.push(input);
+     current={...current,revision:current.revision+1,checked:input.checked??false};
+   }
+   return {entries:[current]};
+ }});
+ const close=store.subscribe(()=>{});await store.refresh();
+ await store.followUp(row.messageId,'skip');
+ assert.equal(writes.length,0,'absence of skipped is not skip capability');
+ await store.followUp(row.messageId,'start');
+ assert.equal(writes[0].operation,'start');
+ await store.toggle(row.messageId);
+ assert.equal(writes[1].checked,true);
+ close();
+});
+test('a lost skip reply reconciles without replaying or inventing a check-in', async () => {
+ let current={...row,skipped:false}, writes=0;
+ const store=createCheckInStore({onAssistantTasksChanged:()=>()=>{},async assistantCheckIn(input){
+   if(input.action!=='listReminderCheckIns'){
+     writes++;current={...current,skipped:true,revision:1};throw Error('lost reply');
+   }
+   return {entries:[current]};
+ }});
+ const close=store.subscribe(()=>{});await store.refresh();
+ await store.followUp(row.messageId,'skip');await store.refresh();
+ assert.equal(writes,1);
+ assert.equal(store.snapshot().entries.get(row.messageId).skipped,true);
+ assert.equal(store.snapshot().failed.has(row.messageId),false);
+ assert.equal(store.snapshot().counts.size,0);
+ close();
+});
 test('two surfaces share confirmed check-ins and stale edits read the winning revision', async () => {
   const reply = Promise.withResolvers();
   let dispatch, subscriptions = 0, writes = 0, current = row;

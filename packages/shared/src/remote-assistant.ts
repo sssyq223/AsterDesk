@@ -71,7 +71,7 @@ export const RemoteAssistantCommandSchema = Type.Union([
   Type.Object({
     action: Type.Literal("setReminderFollowUp"),
     ...feedbackIdentity,
-    operation: Type.Union([Type.Literal("start"), Type.Literal("mute"), Type.Literal("snooze")]),
+    operation: Type.Union([Type.Literal("start"), Type.Literal("mute"), Type.Literal("snooze"), Type.Literal("skip")]),
   }, strict),
   Type.Object({
     action: Type.Literal("setReminderCheckIn"),

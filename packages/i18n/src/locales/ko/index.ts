@@ -15,6 +15,8 @@ export const ko = {
     failed: "변경 결과를 확인할 수 없습니다. 최신 설정을 확인하세요.",
   },
   reminderFollowUp: {
+    skipOccurrence: "이번 알림 건너뛰기",
+    skippedOccurrence: "건너뜀",
     ask: "이번만 다시 알림",
     detail: "이번만 30분, 110분 후에 알립니다. 완료 표시하거나 2시간이 지나면 중지합니다.",
     start: "시작",

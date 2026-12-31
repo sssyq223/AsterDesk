@@ -76,7 +76,9 @@ export function createCheckInStore(port: Pick<typeof api, "assistantCheckIn" | "
   function submit(messageId: string, operation?: AssistantFollowUpOperation) {
     if (state.unavailable) return refresh();
     const row = state.entries.get(messageId);
-    if (!row || state.pending.has(messageId)) return tail;
+    if (!row || state.pending.has(messageId)
+      || (operation && (row.checked || row.skipped))
+      || (operation === "skip" && row.skipped !== false)) return tail;
     const lifetime = epoch;
     const failed = new Map(state.failed);
     failed.delete(messageId);

@@ -15,6 +15,8 @@ export const zhCN = {
     failed: "未能确认更改结果，请查看最新设置。",
   },
   reminderFollowUp: {
+    skipOccurrence: "跳过本次",
+    skippedOccurrence: "已跳过",
     ask: "这次督促我",
     detail: "仅这一次：开启后 30 分钟、110 分钟各提醒一次，2 小时后截止。打卡即停。",
     start: "确认开启",

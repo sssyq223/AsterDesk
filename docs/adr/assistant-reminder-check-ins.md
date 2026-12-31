@@ -53,9 +53,19 @@ separate feedback store costs one read per refresh but prevents a recurrence,
 snooze, delivery receipt or model reply from silently asserting completion.
 A check-in alone never authorizes escalation, follow-ups or profiling.
 
+## Explicitly skipping an occurrence
+
+Stopping prompts and reporting a skipped occurrence are different choices.
+Keep skip in the existing action log, not a second store or a synthetic
+check-in. Only the latest applied action determines the skipped
+flag, so conflicts and replays cannot displace it. A new revision closes
+any active policy and invalidates reserved sends, including the final one.
+The series grant is untouched. A manual check-in can correct the decision;
+undoing it cannot restore the old policy. No database migration is needed.
+
 ## Explicit follow-up on one delivery
 
-An explicit confirmation on an unchecked delivery can authorize two extra
+An explicit confirmation on an unchecked, unskipped delivery can authorize two extra
 notifications within one two-hour window. The optional policy belongs to that
 occurrence in the same v40 feedback record. Main supplies the clock and runs
 the due check on the existing serial lane, without a model or a second

@@ -51,6 +51,10 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
           if(input.operation==='start')row.followUp={status:'active',sent:0,nextAt:now+30*60000,finalAt:now+110*60000,cutoffAt:now+120*60000};
           else if(input.operation==='snooze')row.followUp.nextAt=now+10*60000;
           else if(input.operation==='mute')row.followUp.status='muted';
+          else if(input.operation==='skip'){
+            row.skipped=true;
+            if(row.followUp?.status==='active')row.followUp.status='finished';
+          }
           row.revision++;
           return {};
         }
@@ -61,6 +65,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
           if((row?.revision??0)!==input.expectedRevision)throw Object.assign(Error('Stale'),{code:'CONFLICT'});
           const next={messageId:input.messageId,text:'站起来喝水',checked:input.checked,revision:input.expectedRevision+1,checkedAt:Date.now()};
           if(row)Object.assign(row,next);else snapshot.reminderCheckIns.push(next);
+          if(input.checked&&row?.skipped)row.skipped=false;
           if(input.checked&&row?.followUp?.status==='active')row.followUp.status='finished';
           return {};
         }
@@ -562,7 +567,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   assert.equal(qrTurn?.input?.text,'好，现在建');
   assert.equal(await evaluate("$('#prompt').value"),'保留我的草稿','quick reply preserves existing draft');
   assert.equal(await evaluate("document.querySelectorAll('#chat .assistant-quick-replies button').length"),0,'quick replies dismiss after sending');
-  assert.doesNotMatch(await evaluate("$('#chat').innerText"),/开启跟进/,'legacy hosts cannot opt in');
+  assert.doesNotMatch(await evaluate("$('#chat').innerText"),/开启跟进|跳过本次/,'legacy hosts cannot opt in or skip');
   console.log(JSON.stringify({assistantHighFreqParity:true}));
 
   // A newer host owns even the empty state. Reconnect with an old local check-in,
@@ -713,6 +718,47 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   const muted=await evaluate('followCalls().at(-1)');
   assert.deepEqual([muted.messageId,muted.operation,muted.expectedRevision],['assistant-reminder:other','mute',2]);
   assert.equal(await evaluate("chips('开启跟进').length+chips('停止本次跟进').length"),0);
+  assert.equal(await evaluate('localStorage.getItem(legacyKey)===oldLedger'),true);
+  assert.equal(await evaluate("chips('跳过本次').length"),0,'older snapshots do not grant skip');
+
+  // Skipping needs no follow-up policy and never counts as a check-in.
+  await act(`(()=>{
+    calls.length=0;
+    transcript.clear();
+    const past=snapshot.reminderCheckIns.find(row=>row.messageId==='assistant-reminder:past0');
+    snapshot.reminderCheckIns=[{messageId:'assistant-reminder:today',text:'站起来喝水',checked:false,skipped:false,revision:0,checkedAt:0},past];
+    addReminderBubble('assistant-reminder:today');renderTranscript();refreshChecks();
+  })()`);
+  assert.equal(await evaluate("chips('跳过本次').length"),1);
+  await act("window.holdFollow=true;chips('跳过本次')[0].click();chips('跳过本次')[0].click()");
+  assert.equal(await evaluate('checkButton().disabled'),true);
+  assert.doesNotMatch(await evaluate("$('#chat').innerText"),/已跳过本次/);
+  await act('window.holdFollow=false;resumeFollow()');
+  const skip=await evaluate('followCalls()[0]');
+  assert.ok(skip.requestId);
+  assert.deepEqual(skip,{method:'assistant/command',action:'setReminderFollowUp',operation:'skip',messageId:'assistant-reminder:today',expectedRevision:0,requestId:skip.requestId});
+  assert.equal(await evaluate("calls.filter(c=>c.method==='assistant/command').length"),1);
+  assert.match(await evaluate("$('#chat').innerText"),/已跳过本次/);
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#chat .assistant-action-chip'),b=>b.textContent)"),['已完成打卡']);
+  await act('checkButton().click()');
+  assert.match(await evaluate('checkButton().textContent'),/累计 2 次/);
+  assert.doesNotMatch(await evaluate("$('#chat').innerText"),/跳过本次/);
+
+  // A sent follow-up skips its original; removal revokes both cards.
+  await act(`(()=>{
+    const row=snapshot.reminderCheckIns[0];
+    Object.assign(row,{checked:false,revision:3,followUp:{status:'active',sent:1,nextAt:followClock+600000,cutoffAt:followClock+3600000}});
+    addReminderBubble('assistant-followup:1:today');renderTranscript();refreshChecks();
+  })()`);
+  assert.equal(await evaluate("chips('跳过本次').length"),2);
+  await act("chips('跳过本次')[1].click()");
+  const aliasSkip=await evaluate('followCalls().at(-1)');
+  assert.deepEqual([aliasSkip.messageId,aliasSkip.operation,aliasSkip.expectedRevision],['assistant-reminder:today','skip',3]);
+  assert.equal(await evaluate("($('#chat').innerText.match(/已跳过本次/g)||[]).length"),2);
+  assert.equal(await evaluate("document.querySelectorAll('#chat .assistant-action-chip').length"),2);
+  assert.equal(await evaluate('checks().length'),2);
+  await act('snapshot.reminderCheckIns.shift();refreshChecks()');
+  assert.equal(await evaluate("document.querySelectorAll('#chat .assistant-action-chip').length"),0);
   assert.equal(await evaluate('localStorage.getItem(legacyKey)===oldLedger'),true);
   await act('Date.now=realNow;window.confirm=realConfirm');
   console.log(JSON.stringify({assistantFollowUps:true}));

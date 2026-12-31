@@ -31,6 +31,11 @@ export function verifiedOccurrence(checkIns: CheckIns, messageId: string, text: 
   return entry;
 }
 
+// Older snapshots omit skipped; only an explicit false grants this new action.
+export function canSkipOccurrence(entry: Entry) {
+  return entry.checked === false && entry.skipped === false;
+}
+
 export function canStartFollowUp(now: number) {
   return new Date(now).toDateString() === new Date(now + 120 * 60_000).toDateString();
 }
@@ -119,8 +124,10 @@ export function useReminderCheckIns(access: ChatAccess | undefined, enabled: boo
       const { messageId, revision: expectedRevision, followUp } = entry;
       const checking = operation === "check";
       const conflictKey = checking ? "reminder.checkConflict" : "reminder.followConflict";
-      if (!checking) {
-        if (entry.checked || (operation === "start" ? !!followUp : followUp?.status !== "active")) return;
+      if (operation === "skip") {
+        if (!canSkipOccurrence(entry)) return;
+      } else if (!checking) {
+        if (entry.checked || entry.skipped || (operation === "start" ? !!followUp : followUp?.status !== "active")) return;
         // Revalidate after confirmation: the dialog can stay open past a deadline.
         if (operation === "start" && !canStartFollowUp(Date.now())) return setError("reminder.followLate");
         if (operation === "snooze" && !canSnoozeFollowUp(entry, Date.now())) return setError("reminder.followCutoff");
@@ -139,8 +146,9 @@ export function useReminderCheckIns(access: ChatAccess | undefined, enabled: boo
         const snapshot = await api.snapshot();
         if (disposed) return;
         const next = publish(snapshot).delivered.get(messageId);
-        const applied = checking ? next?.checked !== entry.checked
-          : next?.followUp?.status === (operation === "mute" ? "muted" : "active");
+        const applied = checking ? next?.checked === !entry.checked
+          : operation === "skip" ? next?.skipped === true && !next.checked
+          : !next?.skipped && next?.followUp?.status === (operation === "mute" ? "muted" : "active");
         if (!next || !applied || next.revision <= expectedRevision) setError(conflictKey);
       } catch (reason) {
         if (disposed) return;

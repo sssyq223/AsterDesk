@@ -2536,7 +2536,14 @@ rounds. One-off follow-ups are independent.
 
 UI and authenticated remote clients may send setReminderFollowUp with the same
 messageId, expectedRevision and requestId, replacing checked with operation
-(start, snooze or mute). No client-specified times or session IDs are accepted.
+(start, snooze, mute or skip). No client-specified times or session IDs are accepted.
+Skip accepts an unchecked, unskipped delivery even without an active policy.
+It returns skipped: true on that entry, keeps checked false and checkedAt
+unchanged, and stops further prompts for this occurrence only. Until a manual
+check-in corrects it, only that correction is accepted at the new revision.
+Other entries return skipped: false. Clients hide the skip action when an
+older Host omits the field. This is distinct from both
+mute (stop prompting) and skippedFirst (a missed notification slot).
 Entries may also contain followUp: status (active, muted or finished), nextAt
 (zero when stopped), finalAt, cutoffAt (all Unix milliseconds), sent (0-2
 reserved slots) and optional skippedFirst (true for a lone round two).

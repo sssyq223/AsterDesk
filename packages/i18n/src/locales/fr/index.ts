@@ -15,6 +15,8 @@ export const fr = {
     failed: "Impossible de confirmer la modification. Vérifiez les paramètres actuels.",
   },
   reminderFollowUp: {
+    skipOccurrence: "Ignorer cette fois",
+    skippedOccurrence: "Ignoré",
     ask: "Relancer cette fois",
     detail: "Cette fois seulement : rappel dans 30 et 110 minutes. Arrêt à la validation ou après deux heures.",
     start: "Activer",

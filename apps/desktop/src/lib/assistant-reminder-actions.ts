@@ -107,7 +107,7 @@ export function useReminderCheckIn(messageId: string, text: string, content = ""
   return {
     checked: entry?.checked ?? legacy?.checked ?? false, count, toggle, entry,
     allowOrdinarySnooze: (legacyId || (entry?.messageId === messageId && !entry.followUp)) &&
-      !state.unavailable && !state.pending.has(entryKey),
+      !entry?.skipped && !state.unavailable && !state.pending.has(entryKey),
     followUp: (operation: import("@asterdesk/shared").AssistantFollowUpOperation) => {
       if (entry) void checkIns.followUp(entryKey, operation);
     },

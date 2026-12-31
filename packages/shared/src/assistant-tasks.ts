@@ -48,6 +48,8 @@ export type AssistantReminderFollowUp = {
   skippedFirst?: boolean;
 };
 export type AssistantReminderCheckIn = {
+  /** Absent on older hosts without occurrence skipping. */
+  skipped?: boolean;
   followUp?: AssistantReminderFollowUp;
   messageId: string;
   text: string;
@@ -55,7 +57,7 @@ export type AssistantReminderCheckIn = {
   revision: number;
   checkedAt: number;
 };
-export type AssistantFollowUpOperation = "start" | "mute" | "snooze";
+export type AssistantFollowUpOperation = "start" | "mute" | "snooze" | "skip";
 export type AssistantCheckInCommand = {
   messageId: string;
   expectedRevision: number;

@@ -15,6 +15,8 @@ export const tr = {
     failed: "Değişiklik doğrulanamadı. Güncel ayarları kontrol edin.",
   },
   reminderFollowUp: {
+    skipOccurrence: "Bu sefer atla",
+    skippedOccurrence: "Atlandı",
     ask: "Bu kez tekrar hatırlat",
     detail: "Yalnızca bu kez: 30 ve 110 dakika sonra hatırlat. İşaretleyince veya iki saat sonra dur.",
     start: "Başlat",

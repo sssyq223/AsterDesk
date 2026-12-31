@@ -544,6 +544,7 @@ export function renderTranscript(element: HTMLElement, props: Props) {
 }
 
 const labels: Record<string, string> = {
+ 'reminder.skipOccurrence':'跳过本次','reminder.skippedOccurrence':'已跳过本次',
  'reminder.followStart':'开启跟进','reminder.followMute':'停止本次跟进','reminder.followSnooze':'跟进延后 10 分钟',
  'reminder.followConfirm':'仅本次提醒开启跟进？开启后第 30 和 110 分钟，助手会在助手对话中提醒你并按正常设置发送通知，最多额外 2 次。第 120 分钟截止，不跨天。延后会把下次跟进改到 10 分钟后。打卡即停止，撤销打卡也不会恢复。',
  'reminder.followLate':'今天剩余时间不足 2 小时，无法开启跟进。','reminder.followCutoff':'跟进即将截止，无法再延后。',

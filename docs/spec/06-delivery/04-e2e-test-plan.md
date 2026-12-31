@@ -73,7 +73,10 @@ registration after a real delivery. Restart with isolated data and verify
 the original delivery clock, one first follow-up and no duplicate. Fail a
 revocation and verify cancellation does not persist. Disable from the next
 scheduled row, restart and check the final round is suppressed but the next
-reminder remains. Also exercise desktop and mobile confirmation, stale views,
+reminder remains. Re-enable the series, skip a delivery, restart, replay the
+request and submit a stale snooze. Verify no check-in or prompt for that
+occurrence, normal follow-up on the next day and a manual correction of the
+skipped entry. Also exercise desktop and mobile confirmation, stale views,
 same-title series isolation, edited plans, time-zone changes and midnight.
 Exhaust retries, authorize the next occurrence and reschedule the failure
 past that occurrence. The retry cannot manage, inherit or revoke the later

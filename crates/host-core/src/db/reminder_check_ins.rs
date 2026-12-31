@@ -166,6 +166,7 @@ pub(crate) struct Entry {
     checked: bool,
     revision: i64,
     checked_at: i64,
+    skipped: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     follow_up: Option<FollowUp>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -196,7 +197,8 @@ impl Entry {
 // latest applied receipt per reminder without scanning conflict history.
 const LIVE: &str = "SELECT m.id, COALESCE(c.checked, 0), COALESCE(c.revision, 0),
                            COALESCE(c.checked_at, 0), c.follow_up,
-                           CASE c.action WHEN 'pending:1' THEN 1 WHEN 'pending:2' THEN 2 END
+                           CASE c.action WHEN 'pending:1' THEN 1 WHEN 'pending:2' THEN 2 END,
+                           COALESCE(c.action='skip', 0)
      FROM messages m
      JOIN available_sessions s ON s.id=m.session_id AND s.deleted_at IS NULL
      LEFT JOIN assistant_reminder_check_ins c ON c.rowid=(
@@ -222,6 +224,7 @@ fn read_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
         checked_at: row.get(3)?,
         follow_up,
         pending_round: row.get(5)?,
+        skipped: row.get(6)?,
     })
 }
 
@@ -256,6 +259,9 @@ pub(crate) enum Action {
         final_at: i64,
         cutoff_at: i64,
     },
+    Skip {
+        now: i64,
+    },
     Mute {
         now: i64,
     },
@@ -286,6 +292,7 @@ impl Action {
             {
                 Ok(("start", None))
             }
+            Self::Skip { now } if safe_number(now) => Ok(("skip", None)),
             Self::Mute { now } if safe_number(now) => Ok(("mute", None)),
             Self::Snooze { now, next_at } if safe_number(now) && safe_number(next_at) => {
                 Ok(("snooze", None))
@@ -297,6 +304,10 @@ impl Action {
     fn update(&self, entry: &mut Entry) -> Result<()> {
         match *self {
             Self::Check { checked } => {
+                ensure!(
+                    checked || !entry.skipped,
+                    "INVALID_PARAMS: skipped reminder is not checked"
+                );
                 entry.checked = checked;
                 entry.checked_at = now_ms();
                 if checked {
@@ -312,7 +323,7 @@ impl Action {
                 cutoff_at,
             } => {
                 ensure!(
-                    !entry.checked && entry.follow_up.is_none(),
+                    !entry.checked && !entry.skipped && entry.follow_up.is_none(),
                     "INVALID_PARAMS: cannot start follow-up"
                 );
                 ensure!(
@@ -331,6 +342,16 @@ impl Action {
                     skipped_first: false,
                     time_zone: None,
                 });
+            }
+            Self::Skip { .. } => {
+                ensure!(
+                    !entry.checked && !entry.skipped,
+                    "INVALID_PARAMS: cannot skip reminder"
+                );
+                // Replacing the latest action also invalidates any reserved append.
+                if let Some(policy) = &mut entry.follow_up {
+                    policy.stop(Status::Finished);
+                }
             }
             Self::Mute { .. } | Self::Snooze { .. } => {
                 let policy = entry

@@ -65,7 +65,7 @@ fn change(session: &str, id: &str, checked: bool, revision: i64, request: &str) 
 }
 
 fn untouched(id: &str) -> Value {
-    json!({"messageId":id,"checked":false,"revision":0,"checkedAt":0})
+    json!({"messageId":id,"checked":false,"revision":0,"checkedAt":0,"skipped":false})
 }
 
 async fn list(st: &State, session: &str) -> Value {
@@ -134,7 +134,7 @@ async fn two_devices_conflict_cancel_and_replay_latest_snapshot_after_reopen() {
     assert!(at > 0);
     assert_eq!(
         applied,
-        json!({"outcome":"applied","entries":[{"messageId":FIRST,"checked":true,"revision":1,"checkedAt":at},untouched(SECOND)]})
+        json!({"outcome":"applied","entries":[{"messageId":FIRST,"checked":true,"revision":1,"checkedAt":at,"skipped":false},untouched(SECOND)]})
     );
     let conflict = rpc(&st, SET, stale.clone()).await.unwrap();
     assert_eq!(
@@ -347,6 +347,64 @@ async fn invalid(st: &State, method: &str, input: Value) {
 }
 
 #[tokio::test]
+async fn skip_is_scoped_replayable_and_only_a_real_check_in_corrects_it() {
+    let dir = dir();
+    let st = open(dir.path());
+    let session = reminder(&st).await;
+    let skip = intent(&session, "skip", 0, "skip_once");
+    let res = rpc(&st, FOLLOW, skip.clone()).await.unwrap();
+    assert_eq!(res["outcome"], "applied");
+    assert_eq!(
+        res["entries"][0],
+        json!({"messageId":FIRST,"revision":1,"checked":false,"checkedAt":0,"skipped":true})
+    );
+    drop(st);
+    let st = open(dir.path());
+    assert_eq!(rpc(&st, FOLLOW, skip).await.unwrap()["outcome"], "replayed");
+    assert_eq!(
+        rpc(&st, SET, change(&session, FIRST, true, 0, "stale"))
+            .await
+            .unwrap()["outcome"],
+        "conflict"
+    );
+    invalid(&st, FOLLOW, start(&session, 1)).await;
+    invalid(&st, FOLLOW, intent(&session, "skip", 1, "duplicate")).await;
+    invalid(&st, SET, change(&session, FIRST, false, 1, "uncheck")).await;
+    let corrected = rpc(&st, SET, change(&session, FIRST, true, 1, "done"))
+        .await
+        .unwrap();
+    assert_eq!(corrected["entries"][0]["checked"], true);
+    assert_eq!(corrected["entries"][0]["skipped"], false);
+    invalid(&st, FOLLOW, intent(&session, "skip", 2, "too_late")).await;
+}
+
+#[tokio::test]
+async fn skip_invalidates_a_reserved_round_even_when_the_final_slot_is_spent() {
+    for now in [200, 300] {
+        let dir = dir();
+        let st = open(dir.path());
+        let session = reminder(&st).await;
+        rpc(&st, FOLLOW, start(&session, 0)).await.unwrap();
+        rpc(&st, CLAIM, due(&session, 1, now)).await.unwrap();
+        assert!(list(&st, &session).await[0]["pendingRound"].is_number());
+        let skipped = rpc(&st, FOLLOW, intent(&session, "skip", 2, "skip_pending"))
+            .await
+            .unwrap();
+        let row = &skipped["entries"][0];
+        assert_eq!(row["revision"], 3);
+        assert_eq!(row["skipped"], true);
+        assert_eq!(row["checked"], false);
+        assert!(row.get("pendingRound").is_none());
+        assert_eq!(row["followUp"]["nextAt"], 0);
+        assert_eq!(
+            rpc(&st, FOLLOW, snooze(&session, 1, 250)).await.unwrap()["outcome"],
+            "conflict"
+        );
+        assert_eq!(list(&st, &session).await[0], *row);
+    }
+}
+
+#[tokio::test]
 async fn reindex_accepts_recovered_chat_and_does_not_replay_legacy_claims() {
     let dir = dir();
     let st = open(dir.path());
@@ -460,7 +518,7 @@ async fn follow_up_replays_file_before_index_without_duplicate_and_checks_revisi
 
 #[tokio::test]
 async fn reserved_follow_up_rejects_superseded_policy_and_foreign_message_id() {
-    for operation in ["mute", "snooze", "foreign"] {
+    for operation in ["mute", "snooze", "skip", "foreign"] {
         let dir = dir();
         let st = open(dir.path());
         let session = reminder(&st).await;
@@ -476,8 +534,8 @@ async fn reserved_follow_up_rejects_superseded_policy_and_foreign_message_id() {
             append(&st, &other, id, "assistant").await;
             assert!(rpc(&st, send, payload).await.is_err());
         } else {
-            let mut change = if operation == "mute" {
-                intent(&session, "mute", 2, "stop")
+            let mut change = if operation != "snooze" {
+                intent(&session, operation, 2, "stop")
             } else {
                 snooze(&session, 2, 280)
             };
@@ -583,7 +641,7 @@ async fn follow_up_shares_check_in_revision_and_receipts_across_restart() {
     let st = open(dir.path());
     let session = reminder(&st).await;
     let first = rpc(&st, FOLLOW, start(&session, 0)).await.unwrap();
-    let entries = json!([{"messageId":FIRST,"revision":1,"checked":false,"checkedAt":0,
+    let entries = json!([{"messageId":FIRST,"revision":1,"checked":false,"checkedAt":0,"skipped":false,
                           "followUp":policy("active",200,0)}]);
     assert_eq!(first, json!({"outcome":"applied","entries":entries}));
     let stale = intent(&session, "mute", 0, "phone");

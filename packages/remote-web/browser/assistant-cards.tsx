@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RemoteAssistantChat, RemoteAssistantCommand, RemoteAssistantSnapshot } from "@asterdesk/shared";
-import { canSnoozeFollowUp, canStartFollowUp, normalizeReminderKeyText, verifiedOccurrence, type useReminderCheckIns } from "./reminder-check-ins";
+import { canSkipOccurrence, canSnoozeFollowUp, canStartFollowUp, normalizeReminderKeyText, verifiedOccurrence, type useReminderCheckIns } from "./reminder-check-ins";
 import type { AssistantMemoryTag } from "@asterdesk/chat-ui/assistant-memory";
 import {
   extractAssistantQuickReplies,
@@ -103,10 +103,12 @@ export function AssistantReminderBubbleActions({
   const disabled = !access || busy || checkIns.busy;
   const policy = entry?.followUp;
   const active = policy?.status === "active";
+  const skipped = entry?.skipped === true;
+  const allowSnooze = !alias && !active && !skipped;
   const now = Date.now();
 
   async function snooze(delayMs: number) {
-    if (!access || disabled || !parsed || active || alias) return;
+    if (!access || disabled || !parsed || !allowSnooze) return;
     setBusy(true);
     setErrorNote("");
     try {
@@ -128,7 +130,7 @@ export function AssistantReminderBubbleActions({
     : t("reminder.check");
 
   return <div className="assistant-bubble-actions" role="group" aria-label="提醒快捷操作">
-    {!alias && !active && SNOOZE_PRESETS.map(preset => (
+    {allowSnooze && SNOOZE_PRESETS.map(preset => (
       <button key={preset.delayMs} type="button" className="assistant-action-chip" disabled={disabled}
         onClick={() => void snooze(preset.delayMs)}>
         {preset.label}
@@ -143,19 +145,22 @@ export function AssistantReminderBubbleActions({
       }}>
       {checkLabel}
     </button>
-    {entry && !entry.checked && !policy && (canStartFollowUp(now)
+    {entry && canSkipOccurrence(entry) && <button type="button" className="assistant-action-chip" disabled={disabled}
+      onClick={() => checkIns.update(entry.messageId, "skip")}>{t("reminder.skipOccurrence")}</button>}
+    {skipped && <span className="assistant-action-note">{t("reminder.skippedOccurrence")}</span>}
+    {entry && !entry.checked && !skipped && !policy && (canStartFollowUp(now)
       ? <button type="button" className="assistant-action-chip" disabled={disabled} onClick={() => {
           if (window.confirm(t("reminder.followConfirm"))) checkIns.update(entry.messageId, "start");
         }}>{t("reminder.followStart")}</button>
       : <span className="assistant-action-note">{t("reminder.followLate")}</span>)}
-    {entry && active && !entry.checked && <>
+    {entry && active && !entry.checked && !skipped && <>
       <span className="assistant-action-note">{t("reminder.followNext", { time: formatSnoozeTimeLabel(policy.nextAt) })}</span>
       <button type="button" className="assistant-action-chip" disabled={disabled || !canSnoozeFollowUp(entry, now)}
         onClick={() => checkIns.update(entry.messageId, "snooze")}>{t("reminder.followSnooze")}</button>
       <button type="button" className="assistant-action-chip" disabled={disabled}
         onClick={() => checkIns.update(entry.messageId, "mute")}>{t("reminder.followMute")}</button>
     </>}
-    {policy && !active && <span className="assistant-action-note">{t(policy.status === "muted" ? "reminder.followMuted" : "reminder.followFinished")}</span>}
+    {policy && !active && !skipped && <span className="assistant-action-note">{t(policy.status === "muted" ? "reminder.followMuted" : "reminder.followFinished")}</span>}
     {statusNote && <span className="assistant-action-note">{statusNote}</span>}
     {errorNote && <span className="assistant-action-error" role="alert">{errorNote}</span>}
   </div>;

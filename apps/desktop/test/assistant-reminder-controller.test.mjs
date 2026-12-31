@@ -269,7 +269,7 @@ test('remote check-in requests require a strict, session-free versioned payload'
  assert.ok(accepts({}));
  assert.ok(accepts({expectedRevision:1, checked:false}));
  const follow={action:'setReminderFollowUp', messageId:update.messageId, requestId:update.requestId, expectedRevision:0, operation:'start'};
- for(const operation of ['start','snooze','mute']) assert.ok(Value.Check(RemoteAssistantCommandSchema,{...follow,operation}));
+ for(const operation of ['start','snooze','mute','skip']) assert.ok(Value.Check(RemoteAssistantCommandSchema,{...follow,operation}));
  for(const invalid of [{sessionId:'other'},{nextAt:1},{now:1},{checked:true},{operation:'resume'},{expectedRevision:-1}]) {
    assert.equal(Value.Check(RemoteAssistantCommandSchema,{...follow,...invalid}),false);
  }

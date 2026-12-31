@@ -13,6 +13,8 @@ export const en = {
     failed: "Could not confirm the change. Check the latest settings.",
   },
   reminderFollowUp: {
+    skipOccurrence: "Skip this time",
+    skippedOccurrence: "Skipped",
     ask: "Follow up this time",
     detail: "Only this time: remind me in 30 and 110 minutes. Stop at check-in or after two hours.",
     start: "Start follow-ups",

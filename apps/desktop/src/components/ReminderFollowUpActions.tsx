@@ -4,7 +4,19 @@ import type { useReminderCheckIn } from "../lib/assistant-reminder-actions";
 
 type Props = { feedback: ReturnType<typeof useReminderCheckIn>; className: string; disabled: boolean };
 
-export function ReminderFollowUpActions({ feedback, className, disabled }: Props) {
+export function ReminderFollowUpActions(props: Props) {
+  const { t } = useTranslation();
+  const { feedback, className, disabled } = props;
+  if (!feedback.entry || feedback.entry.checked) return null;
+  if (feedback.entry.skipped) return <span role="status">{t("reminderFollowUp.skippedOccurrence")}</span>;
+  return <>
+    <FollowUpControls {...props} />
+    {feedback.entry.skipped === false && <button type="button" className={className} disabled={disabled || feedback.checkInDisabled}
+      onClick={() => feedback.followUp("skip")}>{t("reminderFollowUp.skipOccurrence")}</button>}
+  </>;
+}
+
+function FollowUpControls({ feedback, className, disabled }: Props) {
   const { t } = useTranslation();
   const [confirming, setConfirming] = useState(false);
   const { entry, followUp, checkInDisabled } = feedback;

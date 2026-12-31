@@ -15,6 +15,8 @@ export const es = {
     failed: "No se pudo confirmar el cambio. Revisa los ajustes actuales.",
   },
   reminderFollowUp: {
+    skipOccurrence: "Omitir esta vez",
+    skippedOccurrence: "Omitido",
     ask: "Insistir esta vez",
     detail: "Solo esta vez: recordar en 30 y 110 minutos. Termina al marcar la tarea o tras dos horas.",
     start: "Activar",

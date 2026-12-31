@@ -95,6 +95,52 @@ try {
   assert.equal(notices.length, 2);
   assert.deepEqual(failures, []);
   console.log("PASS failed revocation preserves the schedule; stopping across restart suppresses the final round");
+
+  assert.equal((await ui({ ...await grant(), action: "setReminderSeriesPolicy", enabled: true, requestId: "restart" })).outcome, "applied");
+  const advanceDay = () => {
+    const day = new Date(now);
+    day.setDate(day.getDate() + 1);
+    now = day.setHours(9, 2, 0, 0);
+  };
+  advanceDay();
+  await api.tick();
+  const messageId = "assistant-reminder:" + next.id;
+  const occurrence = async () => (await feedback()).find(row => row.messageId === messageId);
+  const today = await occurrence();
+  assert.equal(today.followUp.status, "active");
+  assert.equal(today.skipped, false);
+  const skip = { action: "setReminderFollowUp", operation: "skip", messageId,
+    expectedRevision: today.revision, requestId: "skip_today" };
+  assert.equal((await ui(skip)).outcome, "applied");
+  await close();
+  await open();
+  assert.equal((await ui(skip)).outcome, "replayed");
+  assert.equal((await ui({ ...skip, operation: "snooze", requestId: "old_phone" })).outcome, "conflict");
+  now += 111 * 60_000;
+  await api.tick();
+  const skipped = await occurrence();
+  assert.equal(skipped.skipped, true);
+  assert.equal(skipped.checked, false);
+  assert.equal(skipped.followUp.nextAt, 0);
+  assert.equal(notices.length, 3);
+  const tomorrow = await grant();
+  assert.equal(tomorrow.enabled, true);
+  advanceDay();
+  await api.tick();
+  const following = (await feedback()).find(row => row.messageId === "assistant-reminder:" + tomorrow.id);
+  assert.equal(following.followUp.status, "active");
+  assert.equal(following.skipped, false);
+  now += 30 * 60_000;
+  await api.tick();
+  assert.deepEqual(notices.slice(2), [messageId, following.messageId, "assistant-followup:1:" + tomorrow.id]);
+  assert.equal((await ui({ action: "setReminderCheckIn", checked: true, messageId,
+    expectedRevision: skipped.revision, requestId: "correct" })).outcome, "applied");
+  const corrected = await occurrence();
+  assert.equal(corrected.checked, true);
+  assert.equal(corrected.skipped, false);
+  assert.equal(corrected.followUp.status, "finished");
+  assert.deepEqual(failures, []);
+  console.log("PASS skip survives restart and stale snooze; next occurrence still follows up; correction checks in");
 } finally {
   await close();
   await rm(root, { recursive: true, force: true });

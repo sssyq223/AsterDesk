@@ -6,6 +6,11 @@ Each recurring plan keeps its own identity, even when another has the same
 name. A check-in or opt-in applies only to the delivered occurrence, not to
 the following day. Existing reminders keep their scheduled times.
 
+Choose **Skip this time** on a delivered reminder to stop prompts for that
+occurrence without adding a check-in. The choice is shared with your paired
+phone. You can still check in if you finish later. The next reminder and
+its follow-up settings stay unchanged.
+
 Use the check-in button on an ordinary reminder in chat, the desktop popover,
 or a paired phone. Click again to undo. Each occurrence is independent; a
 check-in does not cancel tomorrow's reminder or change its schedule. Counts

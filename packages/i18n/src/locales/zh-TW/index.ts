@@ -15,6 +15,8 @@ export const zhTW = {
     failed: "無法確認變更結果，請查看最新設定。",
   },
   reminderFollowUp: {
+    skipOccurrence: "略過這次",
+    skippedOccurrence: "已略過",
     ask: "這次督促我",
     detail: "僅此一次：開啟後 30 分鐘、110 分鐘各提醒一次，2 小時後截止。打卡即停。",
     start: "確認開啟",

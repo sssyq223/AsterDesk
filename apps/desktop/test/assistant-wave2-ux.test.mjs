@@ -27,19 +27,34 @@ test("follow-up cards share the original occurrence and show controls only while
   assert.equal(alias(2), false);
   for (const round of [1, 2]) assert.equal(reminderOccurrenceId("assistant-followup:" + round + ":rem-2"), "assistant-reminder:rem-2");
   assert.equal(reminderOccurrenceId("assistant-followup:3:rem-2"), "assistant-followup:3:rem-2");
-  const now = new Date(2026, 9, 30, 9).getTime();
+  let now = new Date(2026, 9, 30, 9).getTime();
   t.mock.method(Date, "now", () => now);
-  const render = (followUp, checked = false) => renderToStaticMarkup(React.createElement(followUpActions.ReminderFollowUpActions, {
-    className: "action", feedback: { entry: { checked, followUp }, checkInDisabled: false }, disabled: false,
+  const render = (followUp, checked = false, skipped = false) => renderToStaticMarkup(React.createElement(followUpActions.ReminderFollowUpActions, {
+    className: "action", feedback: { entry: { checked, followUp, skipped }, checkInDisabled: false }, disabled: false,
   }));
   const active = { status: "active", nextAt: now + 30 * 60000, cutoffAt: now + 120 * 60000 };
   assert.match(render(), /reminderFollowUp.ask/);
   assert.match(render(active), /reminderFollowUp.defer/);
   assert.match(render(active), /reminderFollowUp.stop/);
   assert.doesNotMatch(render({ ...active, cutoffAt: now + 600000 }), /reminderFollowUp.defer/);
-  assert.doesNotMatch(render({ ...active, status: "muted" }), /button/);
-  assert.doesNotMatch(render({ ...active, status: "finished" }), /button/);
+  for (const policy of [undefined, active, { ...active, status: "muted" }, { ...active, status: "finished" }, { ...active, cutoffAt: now - 1 }]) {
+    assert.match(render(policy), /reminderFollowUp.skipOccurrence/);
+  }
+  assert.doesNotMatch(render({ ...active, status: "muted" }), /reminderFollowUp\.(defer|stop|ask)/);
+  assert.doesNotMatch(render({ ...active, status: "finished" }), /reminderFollowUp\.(defer|stop|ask)/);
   assert.equal(render(active, true), "");
+  for (const followUp of [undefined, active]) {
+    const oldSnapshot = renderToStaticMarkup(React.createElement(followUpActions.ReminderFollowUpActions, {
+      className: "action", feedback: { entry: { checked: false, followUp }, checkInDisabled: false }, disabled: false,
+    }));
+    assert.doesNotMatch(oldSnapshot, /reminderFollowUp.skipOccurrence/);
+    assert.match(oldSnapshot, followUp ? /reminderFollowUp.defer/ : /reminderFollowUp.ask/);
+  }
+  assert.match(render(active, false, true), /role="status">reminderFollowUp.skippedOccurrence/);
+  assert.doesNotMatch(render(active, false, true), /button/);
+  now = new Date(2026, 9, 30, 23).getTime();
+  assert.match(render(), /reminderFollowUp.late/);
+  assert.match(render(), /reminderFollowUp.skipOccurrence/);
 });
 const require = createRequire(import.meta.url);
 

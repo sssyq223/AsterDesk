@@ -206,7 +206,7 @@ async fn revoke_invalidates_pending_append_and_claim_across_reindex_and_restart(
         enrollment(&st, enroll(&session), false).await;
         assert_eq!(
             list(&st, &session).await,
-            json!([{"messageId":FIRST,"revision":1,"checked":false,"checkedAt":0,
+            json!([{"messageId":FIRST,"revision":1,"checked":false,"checkedAt":0,"skipped":false,
             "followUp":{"status":"active","nextAt":NEXT,"finalAt":FINAL,"cutoffAt":CUTOFF,"sent":0,"timeZone":"Asia/Shanghai"}}])
         );
         assert_eq!(
