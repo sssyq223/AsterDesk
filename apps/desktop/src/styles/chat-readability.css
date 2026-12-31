@@ -1,5 +1,14 @@
 @import "@asterdesk/chat-ui/readability.css";
 
+/* Body copy is softer than headings and actions in the plain night theme.
+ * Wallpaper owns its readability floor; thinking and status ink stay separate. */
+@media (forced-colors: none) {
+  :root:not([data-theme="light"]) .app-shell:not(:has(.app-scenic-backdrop[data-active="true"]))
+    .thread-content .prose-chat:not(.thinking-prose) {
+    color: var(--ds-reading-ink);
+  }
+}
+
 /* Only folded completed guidance uses the compact layout. Expanding the
  * process restores the ordinary message geometry, including actions below. */
 .thread-content .turn-process:not(.active):not(.open) > .turn-process-body > .message-row.user {
