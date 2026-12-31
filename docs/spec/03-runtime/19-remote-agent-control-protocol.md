@@ -631,6 +631,7 @@ to this same catalog.
 | `assistant/command` | paired owner | Open the primary assistant or submit a validated management command |
 | `session/list` | viewer | List sessions visible to the principal |
 | `session/get` | viewer | Return metadata and current state |
+| `session/context` | viewer | Read the project branch, session file changes and checklist progress |
 | `session/create` | controller | Create a session under an authorized project id |
 | `session/attach` | viewer | Establish a session role and return a snapshot |
 | `session/history` | viewer | Page older completed items backwards from an item id |
@@ -701,6 +702,29 @@ no binding invents a substitute.
 custom authorization headers, or secret-bearing provider settings.
 
 ## 7. Core operation shapes
+
+### Read-only mobile session overview
+
+Open the overview from the mobile chat header to see the branch, changes
+and checklist in a right-hand drawer. Opening or refreshing reads once.
+Close, session changes and disconnection clear the drawer and invalidate
+outstanding replies. Older clients need no migration.
+
+`session/context` accepts only `{sessionId}` (1–256 characters). The result
+contains `sessionId`, nullable `branch`, `detached`, `files` and `todos`.
+A missing project or unreadable branch yields null, distinct from detached
+HEAD. An unavailable group is null, not an empty item list. Invisible or
+mismatched sessions return `NOT_FOUND`; a missing catalog capability returns
+`CAPABILITY_UNAVAILABLE` without disabling chat.
+
+Read up to 200 recent messages with a 512 KiB history budget. `files` gives
+`total`, optional `partial` for incomplete history and at most 50 `items`
+with relative `path`, status `modified` and optional reliable `additions` and
+`deletions`. Count successful, non-reverted session writes, not repository
+status. `todos` gives `done`, `total` and text/status items from the latest
+valid top-level progress receipt. Blocked steps remain visible; cancelled
+steps do not count toward the denominator. Do not substitute an older list
+when the latest successful receipt is clipped beyond recognition.
 
 ### 7.1 `session/attach`
 

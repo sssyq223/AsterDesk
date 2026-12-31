@@ -786,6 +786,11 @@ Electron fixture because Node fetch does not reproduce Chromium cookie handling.
   network failures from authorization failures, recover offline/online and
   half-open sockets, preserve drafts and navigation during recovery, coalesce
   lifecycle events, and retain encrypted Relay recovery/revocation behavior.
+- For `session-context-lan` and `session-context-relay`, select a chat, open
+  the right-hand overview from the header and verify the branch, relative
+  file path, line counts, recent-history notice, blocked step and progress.
+  Refresh changes the branch; closing, disconnecting and reconnecting leave
+  no stale content. Component tests cover late replies after switching and retry.
 - Integration tests `lan-mobile-recovery.test.mjs` and
   `lan-remote-server.test.mjs` cover invitation rotation versus targeted device
   revocation, fixed-port restart, stale saved URLs, concurrent issuance,

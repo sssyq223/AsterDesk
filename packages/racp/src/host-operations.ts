@@ -4,6 +4,7 @@ import type {
   FsEntry,
   FsReadResult,
   RacpAttachment,
+  RacpSessionContext,
   RacpModelSummary,
   RacpProjectSummary,
   PromptEnhancementRequest,
@@ -39,6 +40,7 @@ export type SessionConfigureInput = {
 };
 
 export interface RacpSessionCatalog {
+  context?(sessionId: string): Promise<RacpSessionContext>;
   list(): Promise<SessionSummary[]>;
   create(input: SessionCreateInput, principal: Principal): Promise<SessionSummary>;
   configure(sessionId: string, input: SessionConfigureInput): Promise<SessionSummary>;

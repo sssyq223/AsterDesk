@@ -30,6 +30,7 @@ Each ADR includes:
 | plugin-sidebar-views | [Open plugin views as standalone pages from the sidebar](plugin-sidebar-views.md) | Accepted |
 | browser-element-pick-to-composer | [Browser element picks go to the Composer as HTML files](browser-element-pick-to-composer.md) | Accepted |
 | browser-login-popup | [Keep a restricted sign-in popup with its Browser tab](browser-login-popup.md) | Accepted |
+| mobile-session-context | [Read-only context for mobile sessions](mobile-session-context.md) | Accepted |
 | plugin-contract-fields | [Optional plugin results and provider model declarations](plugin-contract-fields.md) | Accepted |
 | remote-workspace-plugin-files | [Persisted remote workspaces and read-only plugin files](remote-workspace-plugin-files.md) | Accepted |
 | session-expert-bindings | [Versioned session expert bindings](session-expert-bindings.md) | Accepted |

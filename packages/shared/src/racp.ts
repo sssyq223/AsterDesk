@@ -166,6 +166,23 @@ export const RacpSessionSchema = Type.Object({
 });
 export type RacpSession = Static<typeof RacpSessionSchema>;
 
+/** Bounded evidence for a visible session. Null sections are unavailable, not empty. */
+export type RacpSessionContext = {
+  sessionId: string;
+  branch: string | null;
+  detached: boolean;
+  files: {
+    total: number;
+    partial?: boolean;
+    items: Array<{ path: string; status: "modified"; additions?: number; deletions?: number }>;
+  } | null;
+  todos: {
+    done: number;
+    total: number;
+    items: Array<{ text: string; status: import("./task-progress.js").TaskProgressStepStatus | "cancelled" }>;
+  } | null;
+};
+
 export const RacpRemoteErrorSchema = Type.Object({
   code: Type.String({ minLength: 1 }),
   message: Type.String(),
@@ -643,6 +660,7 @@ export const RACP_OPERATIONS = {
   "prompt/enhance": { role: "controller", profile: "remote-host", mutation: true },
   "session/list": { role: "viewer", profile: "v1", mutation: false },
   "session/get": { role: "viewer", profile: "v1", mutation: false },
+  "session/context": { role: "viewer", profile: "v1", mutation: false },
   "session/create": { role: "controller", profile: "v1", mutation: true },
   "session/attach": { role: "viewer", profile: "v1", mutation: false },
   "session/history": { role: "viewer", profile: "v1", mutation: false },
@@ -742,6 +760,7 @@ export const RACP_HTTP_ROUTES: Partial<Record<RacpOperation, { method: "GET" | "
   "session/list": { method: "GET", path: "/v1/sessions" },
   "session/create": { method: "POST", path: "/v1/sessions" },
   "session/get": { method: "GET", path: "/v1/sessions/{sessionId}" },
+  "session/context": { method: "GET", path: "/v1/sessions/{sessionId}/context" },
   "session/attach": { method: "POST", path: "/v1/sessions/{sessionId}:attach" },
   "session/history": { method: "GET", path: "/v1/sessions/{sessionId}/history" },
   "session/message/read": { method: "GET", path: "/v1/sessions/{sessionId}/messages/{messageId}/content" },

@@ -20,6 +20,8 @@ Remote Client ── HTTPS/WSS ── Gateway
                              └── Rust host-core
 ```
 
+手机会话概览只接受可见会话的 ID，不允许指定路径。分支只从宿主绑定的项目目录读取。只返回工作区相对路径，遮盖含路径的待办标签，不回传原始错误、工具结果、文件内容或差异。局域网配对、设备授权和中继加密规则保持不变。
+
 ## 2. 信任区
 
 | Zone | Trust assumption | Required boundary |
