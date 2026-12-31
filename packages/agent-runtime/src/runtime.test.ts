@@ -8187,10 +8187,10 @@ describe("DesktopAgentRuntime inline context compaction", () => {
     await runtime.dispose();
   });
 
-  it("starts background preparation at 95% of the hard limit", async () => {
+  it("starts background preparation at 80% of the raw window", async () => {
     const runtime = createRuntime({ history });
     const contextBudget = vi.spyOn(runtime as any, "contextBudget").mockReturnValue({
-      tokens: 212_799,
+      tokens: 204_799,
       hardLimit: 224_000,
       requestHeadroom: 32_000,
       keepRecentTokens: 44_800,
@@ -8203,7 +8203,7 @@ describe("DesktopAgentRuntime inline context compaction", () => {
     expect(buildCheckpoint).not.toHaveBeenCalled();
 
     contextBudget.mockReturnValue({
-      tokens: 212_800,
+      tokens: 204_800,
       hardLimit: 224_000,
       requestHeadroom: 32_000,
       keepRecentTokens: 44_800,
@@ -8281,8 +8281,7 @@ describe("DesktopAgentRuntime inline context compaction", () => {
     expect(failureEventsAfterSettle[0]).toEqual(
       expect.objectContaining({ willRetry: true }),
     );
-    failedJob.completedAt = Date.now() - 60_000;
-    (runtime as any).backgroundCompactionRetryAfter = Date.now() - 1;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(failedJob.completedAt + 5_000);
     (runtime as any).appendLiveEntry("new-output", {
       role: "assistant",
       content: [{ type: "text", text: "response kept growing" }],
@@ -8303,6 +8302,7 @@ describe("DesktopAgentRuntime inline context compaction", () => {
 
     (runtime as any).maybeStartBackgroundCompaction("completed_turn");
 
+    clock.mockRestore();
     expect(buildCheckpoint).toHaveBeenCalledTimes(2);
     expect((runtime as any).backgroundCompaction).not.toBe(failedJob);
     const starts = onEvent.mock.calls.map(([envelope]) => (envelope as any).event)
@@ -8317,7 +8317,7 @@ describe("DesktopAgentRuntime inline context compaction", () => {
       Date.parse(starts[0].progress.startedAt),
     );
     expect(starts[1].progress.throughMessageId).not.toBe("new-output");
-    expect((runtime as any).backgroundCompaction.snapshot.throughMessageId).toBe("new-output");
+    expect(buildCheckpoint.mock.calls[1][2]).toEqual(failedJob.snapshot);
     expect(failureEventsAfterSettle[0].progress).toEqual({ ...starts[0].progress, phase: "failed" });
     expect(
       onEvent.mock.calls

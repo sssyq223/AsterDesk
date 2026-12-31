@@ -915,7 +915,7 @@ export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
       <span className="transcript-compaction-icon" aria-hidden>
         <IconContextCompaction size={15} />
       </span>
-      <span className="transcript-compaction-copy transcript-compaction-label">
+      <span className={`transcript-compaction-copy transcript-compaction-label${mark.phase === "running" ? " compaction-running-label" : ""}`}>
         {label}
       </span>
       <span className="transcript-compaction-copy transcript-compaction-detail">

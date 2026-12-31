@@ -75,15 +75,13 @@ export const CONTEXT_REMINDER_MAX_TOKENS = 32_000;
 export const CONTEXT_REMINDER_RATIO = 0.15;
 /** Close enough to the boundary that the next turn is likely to cross it. */
 export const CONTEXT_FALLBACK_REMINDER_TOKENS = 2_000;
-/**
- * Prepare at 95% of the 90% auto-compact limit (85.5% of a large raw window);
- * a ready checkpoint installs at the next safe provider boundary.
- */
-export const BACKGROUND_COMPACTION_RATIO = 0.95;
+/** Preserve the early safety margin on small windows with a large reserve floor. */
+export function backgroundCompactionLimit({ hardLimit, requestHeadroom }: ContextBudget): number {
+  return Math.floor(Math.min((hardLimit + requestHeadroom) * 0.8, hardLimit * 0.95));
+}
 /** A failed background summary already used the provider's bounded retries. */
 export const BACKGROUND_COMPACTION_RETRY_BASE_MS = 5_000;
-/** Cap only the backoff exponent; later durable boundaries may still retry. */
-export const BACKGROUND_COMPACTION_MAX_BACKOFF_STEP = 2;
+export const BACKGROUND_COMPACTION_MAX_RETRIES = 3;
 
 export function contextBudgetReminder(remaining: number): string {
   return [
@@ -107,9 +105,9 @@ export function contextFallbackReminder(): string {
 /**
  * Context thresholds derived from the active model's window.
  *
- * `hardLimit` is the safety boundary: the next provider request must not be
- * issued while the durable context is at or above it. A checkpoint may be
- * prepared beforehand and installed at a safe provider boundary.
+ * Durable usage at the hard limit triggers a request safety check. While
+ * background preparation is running, a smaller request-local projection
+ * below the limit can still continue.
  */
 export type ContextBudget = {
   /** Estimated tokens in the reconstructed model context. */

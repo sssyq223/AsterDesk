@@ -133,6 +133,10 @@
   --ds-sidebar-glass-sheen-bottom: color-mix(in oklab, var(--gray-0) 4%, transparent);
   --ds-bg-chip: color-mix(in oklab, var(--gray-0) 6%, transparent);
   --ds-text-primary: var(--gray-0);
+  /* Reading surfaces soften white without dimming accents or status colors. */
+  --ds-reading-ink: #d0d0d0;
+  --ds-navigation-ink: #c8c8c8;
+  --ds-navigation-ink-active: #e0e0e0;
   --ds-user-message-bg: #000000;
   --ds-user-message-fg: #ffffff;
   /*

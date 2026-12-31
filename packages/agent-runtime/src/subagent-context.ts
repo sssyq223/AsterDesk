@@ -173,7 +173,7 @@ export class SubagentContext {
       entries: snapshot?.entries ?? restoredContextEntries(this.entries, this.checkpoint),
       throughMessageId: snapshot?.throughMessageId ?? this.entries.at(-1)?.id,
       previousCheckpoint: this.checkpoint, request: snapshot ? snapshot.request : this.request,
-      binding, enabled: this.options.enabled, strategy: this.options.strategy,
+      binding: { ...binding, lengthRetry: snapshot?.lengthRetry }, enabled: this.options.enabled, strategy: this.options.strategy,
       details: { usageInvalidThroughMessageId: this.entries.at(-1)?.id },
     }, AbortSignal.any([signal, this.signal]), mode).then((result) => {
       if (!this.active() || revision !== this.revision || generation !== (this.checkpoint ? checkpointGeneration(this.checkpoint.details) : 0)) {
@@ -220,9 +220,7 @@ export class SubagentContext {
     this.checkpoint = checkpoint;
     this.request = undefined;
     this.lineage = undefined;
-    this.controller.backgroundCompactionRestartCount = 0;
-    this.controller.backgroundCompactionRetryAfter = 0;
-    this.controller.backgroundCompactionFailedBoundary = undefined;
+    this.controller.clearRetry();
     this.controller.contextReminderClaimed = false;
     this.controller.contextFallbackReminderClaimed = false;
     replaceHistory(this.options.agent.state, this.context().messages);

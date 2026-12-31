@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
@@ -29,6 +29,7 @@ import {flushSync} from ${modulePath(require.resolve('react-dom'))};
 import {createInstance} from ${modulePath(require.resolve('i18next'))};
 import {I18nextProvider} from ${modulePath(require.resolve('react-i18next'))};
 import {CompactionRow} from ${modulePath(join(root, 'src/features/chat/transcript/AssistantTurn.tsx'))};
+import {RunActivityIndicator} from ${modulePath(join(root, 'src/features/chat/transcript/ActivityGroup.tsx'))};
 import {compactionProgressMark} from ${modulePath(join(root, '../../packages/shared/src/context-compaction.ts'))};
 import {zhCN} from ${modulePath(join(root, '../../packages/i18n/src/locales/zh-CN/index.ts'))};
 ` + String.raw`
@@ -52,6 +53,9 @@ window.resultPromise=(async()=>{
  const advance=ms=>{now+=ms;flushSync(()=>{for(const {callback} of [...intervals.values()])callback()})};
  try {
   render(progress);
+  check(Boolean(row().querySelector('.transcript-compaction-label.compaction-running-label')),'running compaction label sweeps');
+  check(getComputedStyle(row().querySelector('.compaction-running-label')).animationName==='tool-running-text-sweep','running row resolves the real command sweep');
+  check(!row().querySelector('.transcript-compaction-detail.compaction-running-label'),'compaction details remain static');
   check(label().includes('24秒'),'initial row uses runtime start, not mount time: '+label());
   const node=row();
   check([...intervals.values()].some(timer=>timer.delay===1000),'running row owns a second clock');
@@ -60,6 +64,7 @@ window.resultPromise=(async()=>{
   check(row()===node,'ticking preserves row identity');
   check(row().title.includes('25秒')&&row().getAttribute('aria-label').includes('25秒'),'accessible labels include elapsed time');
   render({...progress,phase:'failed'});
+  check(!row().querySelector('.compaction-running-label'),'failed compaction stops sweeping');
   check(intervals.size===0,'failure disposes clock');
   const failed=label();advance(1000);check(label()===failed,'failed label stays settled');
   const retry={...progress,attempt:2,startedAt:new Date(now).toISOString()};
@@ -67,12 +72,14 @@ window.resultPromise=(async()=>{
   check(row()===node,'retry retains row identity');
   advance(2000);check(label().includes('2秒'),'retry advances independently');
   render({...retry,phase:'interrupted'});check(intervals.size===0,'interruption disposes clock');
+  check(!row().querySelector('.compaction-running-label'),'interrupted compaction stops sweeping');
   render({...retry,id:'other',startedAt:new Date(now-7000).toISOString()});
   check(label().includes('7秒'),'switching operation uses its own start');
   flushSync(()=>root.render(null));check(intervals.size===0,'session unmount disposes clock');
   advance(3000);render(retry);check(label().includes('5秒'),'returning to session retains actual elapsed time');
   flushSync(()=>root.render(<I18nextProvider i18n={i18n}><CompactionRow mark={{id:'slot',throughMessageId:'tail',generation:1,summaryTokens:10,summarized:true}}/></I18nextProvider>));
   check(intervals.size===0,'completion disposes clock');
+  check(!row().querySelector('.compaction-running-label'),'completed compaction stops sweeping');
   check(!label().includes('秒'),'completion keeps ordinary receipt label');
   for(const startedAt of [undefined,'invalid']){
    render({...progress,startedAt});
@@ -81,6 +88,14 @@ window.resultPromise=(async()=>{
   }
   render({...progress,startedAt:new Date(now+10000).toISOString()});
   check(label().includes('0秒'),'future timestamp clamps to zero');
+  const renderActivity=phase=>flushSync(()=>root.render(<I18nextProvider i18n={i18n}><RunActivityIndicator activity={{phase,since:now}}/></I18nextProvider>));
+  renderActivity('compacting');
+  check(Boolean(document.querySelector('.working-indicator-label.compaction-running-label')),'fallback compaction label sweeps');
+  const activityLabel=document.querySelector('.working-indicator-label.compaction-running-label');
+  check(getComputedStyle(activityLabel).animationName==='tool-running-text-sweep','fallback resolves the real command sweep');
+  check(getComputedStyle(activityLabel).color==='rgba(0, 0, 0, 0)','fallback sweep overrides inherited phase ink');
+  renderActivity('starting');
+  check(!document.querySelector('.compaction-running-label'),'fallback stops sweeping outside compaction');
  }finally{
   flushSync(()=>root.unmount());
   check(intervals.size===0,'final unmount clears clock');
@@ -104,7 +119,10 @@ window.resultPromise=(async()=>{
     const output = Array.isArray(bundle) ? bundle[0].output : bundle.output;
     const script = output.find(item => item.type === 'chunk').code;
     const page = join(dir, 'test.html');
-    writeFileSync(page, '<!doctype html><meta charset="utf-8"><div id="root"></div><script>'+script.replaceAll('</script','<\\/script')+'</script>');
+    const styles = [join(root, '../../packages/chat-ui/src/messages.css'),
+      join(root, '../../packages/chat-ui/src/readability.css'), join(root, 'src/styles/chat-readability.css')]
+      .map(path => readFileSync(path, 'utf8').replace(/^@import[^;]+;/gm, '')).join('\n');
+    writeFileSync(page, '<!doctype html><meta charset="utf-8"><style>'+styles+'</style><div id="root" class="thread-content"></div><script>'+script.replaceAll('</script','<\\/script')+'</script>');
     child = spawn(browser, ['--headless=new','--disable-gpu','--no-first-run','--disable-background-networking',
       '--remote-debugging-port=0',`--user-data-dir=${join(dir,'profile')}`,'about:blank'], { stdio:['ignore','ignore','pipe'] });
     closed = new Promise(resolve => child.once('close',resolve));

@@ -65,6 +65,10 @@ inside once the checkpoint completes.
 While the turn is running, these rows remain visible with its duration disclosure
 collapsed, alongside streamed text, tools and decisions; settled turns fold their
 internal rows with that disclosure.
+
+While manual or automatic compaction is running, its status label uses the
+running-command text sweep. Details remain static; terminal phases have no sweep.
+Reduced-motion preferences disable the animation.
 Running automatic rows show elapsed time using the same localized duration format
 as manual compaction and refresh once per second. The clock uses `startedAt`, not
 mount time, so returning to a session continues the actual attempt duration. A

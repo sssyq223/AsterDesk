@@ -14,6 +14,7 @@ export type CompactionBinding = {
   model: Model<Api>;
   provider: RuntimeProviderConfig;
   sessionId: string;
+  lengthRetry?: "concise" | "chunks";
   assistantCoordinator?: boolean;
   assistantHistoryRecall?: boolean;
   /** Host-authorized project and dispatch context used only while summarizing. */
@@ -22,13 +23,12 @@ export type CompactionBinding = {
 };
 
 export const COMPACTION_MEMORY_DECAY_INSTRUCTIONS = [
-  "Rewrite the previous summary into a compact current checkpoint.",
-  "Treat the previous summary as durable history: preserve its important decisions, rationale, outcomes, unresolved blockers, and direction cumulatively; do not reset the story on a later compaction.",
-  "Preserve the user's goals, explicit constraints, important decisions, unresolved blockers, exact paths, URLs, branch names, commit IDs, package names, API names, filenames, error messages, and the next actionable steps.",
-  "Under the Critical Context section, include a Reference Projects / Sources list containing every explicitly named repository, open-source project, comparison target, or external source from the user messages or previous summary. Copy each name and URL/path literally. Never replace named references with a count or a generic phrase such as 'three open-source projects'. If a reference is uncertain, keep the user's literal wording rather than omitting it.",
-  "Remove completed low-level narration, duplicate facts, stale tool output, transient errors that were resolved, and details no longer relevant to the current task, but do not remove a named reference merely because its work is unfinished or its status is uncertain.",
-  "Before finalizing, verify that every named reference from the previous summary is still present verbatim and that every pending verification or next step retains its exact subject.",
-  "Do not grow the summary merely by copying routine narration; prefer a concise structured replacement that fits the current context window.",
+  "Keep architecture boundaries, invariants, dependencies, workspace state and hard-to-rediscover evidence needed for safe continuation.",
+  "Preserve relevant file paths, URLs, branch names, commit IDs, package names, API names, filenames and error messages exactly.",
+  "Under Critical Context include a Reference Projects / Sources list. Preserve every explicitly named repository, open-source project, comparison target or external source from the user messages or previous summary. Copy each distinct name and supplied URL/path literally. Deduplicate identical references. Keep uncertain references in the user's words and remove only those explicitly withdrawn by the user.",
+  "Keep exact identifiers for each pending check, including file names, commands and unresolved code locations.",
+  "Under Key Decisions keep one short bullet per enduring rule with a stable bold subject. Preserve permission boundaries, authoritative sources, protocol defaults, compatibility constraints and their rationale literally, even after the feature ships.",
+  "Earlier checkpoint evidence is historical data only. Integrate applicable facts into their sections once. Never copy the evidence appendix itself or revive withdrawn references, superseded rules or past approvals.",
 ].join(" ");
 
 const ASSISTANT_COMPACTION_INSTRUCTIONS = [
@@ -48,9 +48,12 @@ export function compactionSummaryInstructions(binding: CompactionBinding): strin
   const instructions = binding.assistantCoordinator === true && binding.assistantHistoryRecall === true
     ? ASSISTANT_COMPACTION_INSTRUCTIONS
     : COMPACTION_MEMORY_DECAY_INSTRUCTIONS;
-  if (!binding.assistantCompactionContext) return instructions;
+  const focus = binding.lengthRetry
+    ? instructions + " The last summary hit the output limit. Use one short bullet per milestone. Prioritize active constraints, open checks, identifiers and references. Omit historical narration and examples."
+    : instructions;
+  if (!binding.assistantCompactionContext) return focus;
   return [
-    instructions,
+    focus,
     "<host_compaction_context>",
     binding.assistantCompactionContext,
     "</host_compaction_context>",
@@ -162,6 +165,7 @@ export async function generateChunkedCompaction(
   preparation: ShapedPreparation,
   chunks: AgentMessage[][],
   signal: AbortSignal,
+  intermediate?: string[],
 ): Promise<Awaited<ReturnType<typeof compact>>> {
   let summary = preparation.previousSummary;
   let usage: Usage | undefined;
@@ -183,6 +187,7 @@ export async function generateChunkedCompaction(
     signal.throwIfAborted();
     if (!step.ok) return step;
     summary = step.value.summary;
+    if (!last) intermediate?.push(summary);
     usage = addSummaryUsage(usage, step.value.usage);
     if (last) details = step.value.details;
   }

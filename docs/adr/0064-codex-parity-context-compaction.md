@@ -64,11 +64,12 @@ retained-tail recovery, ADR 0061's model-window-derived budgets, and ADR 0061's
    headroom for small windows. `model.maxTokens` no longer lowers that boundary:
    it is a capability ceiling, and treating it as a reservation made a
    315K/128K model compact at 75%. AsterDesk deliberately extends Codex by
-   preparing one checkpoint from an immutable snapshot at 95% of the hard
-   limit. It keeps the current window active until the hard boundary or a
-   `new_context` request, then installs the ready result or blocks on the
-   ordinary path. A failed background build can restart twice after transcript
-   growth with 5s/10s backoff; hard-boundary retained-tail recovery remains the
+   preparing one checkpoint from an immutable snapshot at 80% of the window,
+   capped at 95% of the hard limit for small windows. This trades earlier
+   provider work for more time to finish. Three retries after transcript
+   growth with 5s/10s/20s backoff reuse the original snapshot so new messages
+   cannot inflate the summary input. Install at the next safe request boundary;
+   the hard-boundary retained-tail recovery remains the
    terminal safety path. The renderer receives the growing pre-checkpoint
    occupancy until installation publishes exactly one compacted value.
 2. **Codex's retained shape.** `codexShapedPreparation()` keeps
@@ -150,9 +151,9 @@ compaction controls and still ignores persisted `contextCompaction` values
   of headroom (capped at half the window) when 10% would be smaller because our
   pre-provider estimate excludes part of the fixed system/tool prompt.
 - **Background preparation.** Codex's normal summarizing path runs inline.
-  AsterDesk may pre-generate the same checkpoint at 95% of the hard limit to
-  hide provider latency, but never activates it before the Codex-aligned hard
-  boundary and never exposes intermediate summary-request usage.
+  AsterDesk may pre-generate the same checkpoint to hide provider latency.
+  While an admitted draft runs, a safe reduced request can proceed even
+  above the durable guard. Intermediate summary usage stays hidden.
 - **Tool registration.** Codex gates `new_context` behind
   `Feature::TokenBudget`, so it exists only for the no-summary family. We
   register it in both, because the requirement was that the model has the tool.

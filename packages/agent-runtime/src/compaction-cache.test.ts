@@ -1,3 +1,5 @@
+import { summaryRequest } from "./pi-runtime-compaction-summary.js";
+import { COMPACTION_MEMORY_DECAY_INSTRUCTIONS } from "./context-compaction-summary.js";
 import { describe, expect, it, vi } from "vitest";
 import type { CompactionPreparation } from "./pi-runtime-types.js";
 import type { Api, AssistantMessage, Context, Model, Models } from "@earendil-works/pi-ai";
@@ -38,6 +40,34 @@ async function plan(overrides: Partial<Parameters<typeof planCachedSummary>[0]> 
   return planCachedSummary({ ...f, model, messages: f.context.messages,
     instructions: "DECAY INSTRUCTIONS", contextWindow: model.contextWindow, ...overrides });
 }
+
+describe("rolling checkpoint instructions", () => {
+  it("protects open obligations and consolidates milestones on both initial and update requests", () => {
+    const { preparation } = fixture();
+    for (const previousSummary of [undefined, preparation.previousSummary]) {
+      const request = summaryRequest(preparation.messagesToSummarize, model, 10_000, {
+        previousSummary, customInstructions: COMPACTION_MEMORY_DECAY_INSTRUCTIONS,
+      });
+      const prompt = JSON.stringify(request.context.messages);
+      expect(prompt).toContain("Keep every unresolved request");
+      expect(prompt).toContain("Group completed work into milestones");
+      expect(prompt).toContain("Reference Projects / Sources");
+      expect(prompt.includes("complete replacement")).toBe(Boolean(previousSummary));
+      expect(prompt.includes("<previous-summary>")).toBe(Boolean(previousSummary));
+      expect(prompt).not.toContain("PRESERVE all existing information");
+      expect(request.options.maxTokens).toBe(8_000);
+    }
+  });
+
+  it("asks for the same replacement policy when reusing a request prefix", async () => {
+    const result = await plan({ instructions: COMPACTION_MEMORY_DECAY_INSTRUCTIONS });
+    const suffix = JSON.stringify(result.plan?.context.messages.at(-1));
+    expect(suffix).toContain("Aim for stable size");
+    expect(suffix).toContain("previous facts");
+    expect(suffix).toContain("Reference Projects / Sources");
+    expect(suffix).not.toContain("PRESERVE all existing information");
+  });
+});
 
 describe("cache-friendly compaction request", () => {
   it("preserves exact system/tools/history/images/reasoning and only appends the production suffix", async () => {
@@ -133,7 +163,7 @@ describe("cache-friendly compaction request", () => {
 
   it("admits ordinary text at the production background threshold with output reserved", async () => {
     const context: Context = { systemPrompt: "system", messages: [{ role: "user",
-      content: "a".repeat(Math.floor(256_000 * 0.855) * 4), timestamp: 1 }] };
+      content: "a".repeat(Math.floor(256_000 * 0.8) * 4), timestamp: 1 }] };
     const decision = await plan({ messages: context.messages, snapshot: captureCompactionRequest(model, context, {}) });
     expect(decision.plan).toBeDefined();
   });

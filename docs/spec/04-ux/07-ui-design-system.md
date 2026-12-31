@@ -154,6 +154,15 @@ Codex as a visual reference. The identity contract is deliberately small:
 
 ## 4. Color tokens
 
+In the plain dark theme, transcript body copy uses `--ds-reading-ink`
+(`#d0d0d0`). Sidebar conversation titles and ordinary navigation/menu labels
+use `--ds-navigation-ink` (`#c8c8c8`); active, hovered, or keyboard-focused
+conversation rows use `--ds-navigation-ink-active` (`#e0e0e0`). These scoped
+roles do not dim containers or change global primary ink, thinking/status ink,
+destructive/disabled menu colors, or selection/hover fills. Light theme and
+forced colors retain their original rules. Scenic wallpaper retains its
+existing transcript readability floor.
+
 ### 4.1 Semantic token naming
 
 All color references in components use **semantic token names**, never raw hex values.

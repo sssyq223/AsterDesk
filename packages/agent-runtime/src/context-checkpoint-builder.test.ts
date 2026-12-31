@@ -49,6 +49,41 @@ function cacheRequest(input: ContextCheckpointInput): Context {
 }
 
 describe("shared checkpoint builder", () => {
+  it("recovers an intermediate decision after a chunk retry without expanding the provider request", async () => {
+    const complete = vi.fn<Models["completeSimple"]>()
+      .mockResolvedValueOnce(reply("## Key Decisions\n- Only the host may grant access."))
+      .mockResolvedValueOnce(reply("## Goal\n- Continue."));
+    const input = fixture(complete);
+    input.binding.lengthRetry = "chunks";
+    const result = await buildContextCheckpoint(input, new AbortController().signal, "completed_turn");
+    if (!result.ok) throw Error(result.message);
+    expect(result.checkpoint.summary).toContain("Only the host may grant access.");
+    expect(result.checkpoint.summary).toContain("## Goal");
+    expect(complete).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(complete.mock.calls[1][1])).not.toContain("### Earlier checkpoint evidence");
+  });
+
+  it.each([false, true])("restores omitted sources after a JSON round trip (cached=%s)", async (cached) => {
+    const complete = vi.fn<Models["completeSimple"]>(async () => reply("## Goal\n- Continue."));
+    const input = fixture(complete);
+    const first = input.entries[0];
+    if (first.type !== "message") throw Error("fixture entry");
+    const source = "https://github.com/example/reference";
+    first.message = { role: "user", content: "Compare " + source, timestamp: 1 };
+    if (cached) input.request = captureCompactionRequest(input.binding.model, cacheRequest(input),
+      { sessionId: "actor-session", cacheRetention: "long" });
+    const build = await buildContextCheckpoint(input, new AbortController().signal, "completed_turn");
+    if (!build.ok) throw Error(build.message);
+    expect(build.checkpoint.details).toMatchObject({
+      summaryRequestMode: cached ? "cached_suffix" : "text_fallback",
+      summaryStoredChars: build.checkpoint.summary.length,
+    });
+    const restored = restoredContextEntries(input.entries.filter((e): e is MessageEntry => e.type === "message"),
+      JSON.parse(JSON.stringify(build.checkpoint)));
+    expect(restored.find(e => e.type === "compaction")?.summary).toContain(source);
+    expect(complete).toHaveBeenCalledTimes(1);
+  });
+
   it("freezes binding, metadata and entries before asynchronous text generation", async () => {
     const entered = deferred<void>();
     const finish = deferred<AssistantMessage>();

@@ -5,6 +5,7 @@ import type { ContextCompactionRecord, UiMessage } from "@asterdesk/shared";
 import { DesktopAgentRuntime } from "./runtime.js";
 import { SubagentContext } from "./subagent-context.js";
 import { TrustedExtensionRunner } from "./extensions/runner.js";
+import { backgroundCompactionLimit, contextBudget } from "./context-compaction-policy.js";
 import { ContextCompactionController } from "./context-compaction.js";
 import { buildProviderModel, createProviderModels, type RuntimeProviderConfig } from "./provider-binding.js";
 import { genericModelConfig } from "./model-capabilities.js";
@@ -18,8 +19,8 @@ function deferred<T>() {
 }
 const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
-function response(text = "Complete fixture summary"): Response {
-  return new Response(`data: ${JSON.stringify({ id: "summary", choices: [{ index: 0, delta: { role: "assistant", content: text }, finish_reason: null }] })}\n\ndata: {"id":"summary","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n`,
+function response(text = "Complete fixture summary", finish = "stop"): Response {
+  return new Response(`data: ${JSON.stringify({ id: "summary", choices: [{ index: 0, delta: { role: "assistant", content: text }, finish_reason: null }] })}\n\ndata: {"id":"summary","choices":[{"index":0,"delta":{},"finish_reason":"${finish}"}]}\n\ndata: [DONE]\n\n`,
     { headers: { "content-type": "text/event-stream" } });
 }
 const cleanups: Array<() => Promise<void>> = [];
@@ -235,7 +236,84 @@ it("manual /compact submits current focus and recent discussion alongside prefer
   }
 });
 
+it.each([
+  [312_000, 249_600, 280_800],
+  [128_000, 102_400, 111_616],
+  [32_000, 15_200, 16_000],
+])("starts early enough for the %i token window", (contextWindow, start, hardLimit) => {
+  const budget = contextBudget({ contextWindow }, []);
+  expect(backgroundCompactionLimit(budget)).toBe(start);
+  expect(budget.hardLimit).toBe(hardLimit);
+});
+
 describe.each(["main", "child"] as const)("%s shared compaction lifecycle", (kind) => {
+  it("retries the frozen range after growth and keeps newer messages outside the checkpoint", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    let attempt = 0;
+    const f = actor(kind, { summary: async () => ++attempt === 1 ? response("partial", "length") : response() });
+    f.controller.maybeStartBackgroundCompaction("active_turn");
+    const first = f.controller.backgroundCompaction!;
+    await first.promise;
+    expect(first.result).toMatchObject({ ok: false, outputLimited: true });
+    expect(await f.controller.installBackgroundCompactionIfReady(false)).toBe(false);
+    expect(f.writes).toHaveLength(0);
+    clock.mockReturnValue(1_800_000_006_000);
+    f.controller.maybeStartBackgroundCompaction();
+    expect(f.controller.backgroundCompaction).toBeUndefined();
+    f.entries.push(delegateEntry(f.entries, "later", { role: "user", content: "newer follow-up", timestamp: 3 }));
+    f.controller.maybeStartBackgroundCompaction("completed_turn");
+    const retry = f.controller.backgroundCompaction!;
+    await retry.promise;
+    expect(retry.retentionMode).toBe("active_turn");
+    expect(retry.snapshot.entries).toEqual(first.snapshot.entries);
+    const body = String(vi.mocked(globalThis.fetch).mock.calls.at(-1)?.[1]?.body);
+    expect(body).toContain("last summary hit the output limit");
+    expect(body).not.toContain("newer follow-up");
+    expect(await f.controller.installBackgroundCompactionIfReady(true)).toBe(true);
+    expect(f.checkpoint()?.throughMessageId).toBe("evidence");
+    const next = await f.controller.prepareNextTurnWithoutExtensions(turn);
+    expect(JSON.stringify(next.context?.messages)).toContain("newer follow-up");
+  });
+
+  it("discards a failed snapshot when the owner changes during backoff", async () => {
+    const f = actor(kind, { summary: async () => response("partial", "length") });
+    f.controller.maybeStartBackgroundCompaction();
+    await f.controller.backgroundCompaction!.promise;
+    expect(await f.controller.installBackgroundCompactionIfReady(false)).toBe(false);
+    f.controller.invalidate();
+    f.entries.push(delegateEntry(f.entries, "fresh", { role: "user", content: "new context", timestamp: 4 }));
+    f.controller.maybeStartBackgroundCompaction();
+    const replacement = f.controller.backgroundCompaction!;
+    await replacement.promise;
+    expect(replacement.snapshot.throughMessageId).toBe("fresh");
+    expect(replacement.snapshot.lengthRetry).toBeUndefined();
+  });
+
+  it("requires fresh growth after each failure and retires exhausted snapshots", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    const f = actor(kind, { summary: async () => response("partial", "length") });
+    for (let i = 0; i < 4; ++i) {
+      f.controller.maybeStartBackgroundCompaction();
+      const job = f.controller.backgroundCompaction!;
+      await job.promise;
+      expect(job.snapshot.throughMessageId).toBe("evidence");
+      if (i >= 2) expect(job.snapshot.lengthRetry).toBe("chunks");
+      f.controller.maybeStartBackgroundCompaction();
+      clock.mockReturnValue(Date.now() + 30_000);
+      f.controller.maybeStartBackgroundCompaction();
+      expect(f.controller.backgroundCompaction).toBeUndefined();
+      f.entries.push(delegateEntry(f.entries, "after-" + i, { role: "user", content: "more", timestamp: 4 + i }));
+    }
+    f.controller.maybeStartBackgroundCompaction();
+    expect(f.controller.backgroundCompaction).toBeUndefined();
+    expect(f.writes).toHaveLength(0);
+    f.controller.invalidate();
+    f.controller.maybeStartBackgroundCompaction();
+    const fresh = f.controller.backgroundCompaction!;
+    await fresh.promise;
+    expect(fresh.snapshot.throughMessageId).toBe("after-3");
+  });
+
   it("releases a hard-boundary Stop even when summary transport ignores abort and rejects late", async () => {
     const entered = deferred<void>(), summary = deferred<Response>();
     const f = actor(kind, { summary: () => { entered.resolve(); return summary.promise; } });

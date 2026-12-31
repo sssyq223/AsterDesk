@@ -973,7 +973,7 @@ export function RunActivityIndicator({ activity: inputActivity }: { activity: Ag
   ) : activity.phase === "waiting-subagents" ? (
     <SubagentStatusLabel parts={waitingSubagentsParts(activity, t as Translate)} fallback={label} />
   ) : (
-    <span className="working-indicator-label">{label}</span>
+    <span className={`working-indicator-label${activity.phase === "compacting" ? " compaction-running-label" : ""}`}>{label}</span>
   );
 
   if (activity.phase === "waiting-model" && !retryRequest) return <ProviderReconnectView phase="waiting-model" label={labelContent} elapsedLabel={elapsed} retryElapsed={false} />;
