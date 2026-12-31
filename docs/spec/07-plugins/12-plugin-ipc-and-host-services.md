@@ -16,6 +16,22 @@ Detached panels, hidden views, child frames, background plugin calls and stale
 targets fail closed. Failure leaves audio unchanged and shows a localized status.
 The existing automation API and permission model remain unchanged.
 
+### Bundled Browser element picking (2026-12-31)
+
+Main handles `browser.pickElement` and `browser.cancelElementPick` only for
+the visible bundled `pi.browser` toolbar with a live `browser.cdp` grant.
+It checks `sessionId` and `tabId` on start, scopes `browser:pickReady` to
+`request` and accepts cancellation only from the matching sender and request.
+Other plugins keep their own channels. The toolbar never receives HTML.
+
+`IPC.event.composerBrowserElement` transfers `{ attachment, expiresAt }` and a
+one-use message port to the main window. The attachment contains only
+`sessionId` and `markup`. If the main Composer accepts, it requests a localized
+filename. Main writes to session scratch and rechecks ownership and cancellation
+before granting the file. The Composer rechecks the draft and replies with a
+boolean. Only confirmed insertion returns `added`. Cancellation returns
+`cancelled`; refusal shows an error.
+
 ### Conversation browser tab selection (2026-12-27)
 
 Browser and BrowserREPL can list the calling conversation's browser tabs and

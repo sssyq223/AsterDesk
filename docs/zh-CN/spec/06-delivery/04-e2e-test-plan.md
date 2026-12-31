@@ -108,6 +108,18 @@ is used. Run browser session isolation and guest-surface Node suites for crashed
 guest replacement, session disposal, authorization and existing automation.
 
 
+### E2E-BROWSER-element-pick-adds-reference-to-composer：将页面元素插入主会话草稿
+
+- **前提**：已构建桌面端 preload，使用隔离的 Electron 配置和本地测试页面。
+- **步骤**：运行 `pnpm e2e:browser-element-pick`。点击“选择页面元素”，待提示后选择表单，
+  再将草稿提交给本地回调。另选框架内按钮、带遮罩的链接和大型子树。在页面和工具栏分别按
+  Esc 取消，另测导航和写入期间取消。
+- **预期**：选择操作不触发页面点击或发送消息。主输入框在光标处插入可删除的 HTML 文件卡，
+  保留已有文本与附件。密码和验证码值被遮盖，超限内容标记截断。主动提交时包含文件路径而非
+  HTML 正文。取消或会话不匹配时不插入。另用宿主和输入框测试覆盖切换标签页或会话。
+- **相关规格**：[插件 API](../07-plugins/03-plugin-api.md)、[插件 IPC](../07-plugins/12-plugin-ipc-and-host-services.md)。
+- **验收**：C / E / 质量。**里程碑**：维护。**状态**：已提供自动化场景，面板桥使用测试替身。
+
 ### E2E-browser-tab-selection (2026-12-27)
 
 Run node scripts/e2e-browser-mute.mjs in an isolated Electron profile. The fixture
@@ -5595,6 +5607,7 @@ history, reject paths and foreign windows, and retain visible failure feedback.
 | C / E / F — 可读的会话交接、权限与草稿恢复 | E2E-SESSION-REFERENCE |
 | C / E / 安全 / 质量 — 只读 exec | E2E-EXEC-read-orchestration |
 | C / E / 安全 / 质量 — 仅限浏览器的持久脚本 | E2E-BROWSER-REPL |
+| C / E / 质量 — 浏览器元素文件卡 | E2E-BROWSER-element-pick-adds-reference-to-composer |
 | C / D / E / Security — Image reads follow Host permissions | E2E-VIEW-IMAGE-host-authorization |
 | C / Quality — Completed user guidance density | E2E-CHAT-completed-guidance-density |
 | 插件捕获正确性 / 坐标完整性 | E2E-CUA-WGC |

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- In the built-in Browser, choose **Select an element** and click a page
+  element to add its HTML as a removable file card to your chat draft.
+  Existing text and attachments stay in place. Nothing is sent automatically.
+  Press Esc to cancel.
+
 - Plugin providers can show localized categories and descriptions and declare
   model thinking levels and adapter options. Binary fetches report the content
   type and byte count. The SDK types preview timestamps and model context results.

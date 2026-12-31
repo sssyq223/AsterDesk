@@ -413,6 +413,7 @@ export const IPC = {
     toast: "asterdesk/app/event/toast",
     workPanelGuestsChanged: "asterdesk/workPanel/guests/changed",
     browserState: "asterdesk/browser/event/state",
+    composerBrowserElement: "asterdesk/composer/event/browser-element",
     browserPreview: "asterdesk/browser/event/preview",
     windowMaximized: "asterdesk/window/event/maximized",
     windowFullScreen: "asterdesk/window/event/fullscreen",

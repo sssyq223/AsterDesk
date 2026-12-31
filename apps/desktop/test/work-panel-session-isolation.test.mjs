@@ -96,7 +96,10 @@ test('session layout disables dock motion without changing manual animation rule
 });
 
 test('an obsolete session restore cannot navigate the newly selected page',async()=>{
- const {BrowserHost}=load(read('../electron/main/browser-host.ts'),{'./browser-cdp':{BrowserCdp:class{}},'./browser-tab-plan':{},'./browser-activity':{BrowserActivity},
+ const {BrowserHost}=load(read('../electron/main/browser-host.ts'),{'./browser-cdp':{BrowserCdp:class{}},
+  './browser-plugin-id':await import('../electron/main/browser-plugin-id.ts'),
+  './browser-element-pick-session':load(read('../electron/main/browser-element-pick-session.ts'),{}),
+  './browser-tab-plan':{},'./browser-activity':{BrowserActivity},
   'node:async_hooks':await import('node:async_hooks'),
   './browser-tab-directory':await import('../electron/main/browser-tab-directory.ts'),
   './browser-downloads':await import('../electron/main/browser-downloads.ts'),'./browser-file-target':{resolveLocalFile:()=>null}});

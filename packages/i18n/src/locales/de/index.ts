@@ -427,6 +427,8 @@ export const de = {
     "placeholderHomeHint": "Geben Sie / für Befehle · @ für Dateien ein",
     "placeholderShortcut": "Umschalt+Eingabetaste für Zeilenumbruch · Verwenden Sie Senden, um zu senden",
     "addFiles": "Dateien hinzufügen und mehr",
+    browserElementFileLabel: "Seitenauswahl",
+    browserElementUnavailable: "Das ausgewählte Element kann dieser Unterhaltung gerade nicht hinzugefügt werden.",
     "filesAttached": "{{count}} Element(e) zum Entwurf hinzugefügt",
     "filesPasted": "{{count}} eingefügte Datei(en) im Sitzungs-Scratch-Ordner gespeichert",
     "attachmentSave": {

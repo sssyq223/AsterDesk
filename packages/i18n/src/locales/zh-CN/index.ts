@@ -597,6 +597,8 @@ export const zhCN = {
     placeholderHomeHint: "输入 / 使用命令 · @ 引用文件",
     placeholderShortcut: "Shift+Enter 换行 · 点击发送提交",
     addFiles: "添加文件",
+    browserElementFileLabel: "界面选择",
+    browserElementUnavailable: "当前对话暂时无法添加所选元素。",
     filesAttached: "已将 {{count}} 项加入草稿",
     filesPasted: "已将 {{count}} 个粘贴文件保存到会话临时目录",
     attachmentSave: {

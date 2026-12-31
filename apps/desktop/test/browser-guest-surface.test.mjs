@@ -18,6 +18,9 @@ function load(source,mocks){
 
 const {BrowserHost,BROWSER_PLUGIN_ID,BROWSER_VIEW_ID}=load(read('../electron/main/browser-host.ts'),{
  './browser-cdp':{BrowserCdp:class{}},
+  './browser-plugin-id':await import('../electron/main/browser-plugin-id.ts'),
+  './browser-element-pick-session':load(read('../electron/main/browser-element-pick-session.ts'),{}),
+
  './browser-tab-plan':{planNavigateTab:()=>({tab:undefined})},
  './browser-activity':{BrowserActivity},
   'node:async_hooks':await import('node:async_hooks'),

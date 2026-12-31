@@ -60,7 +60,9 @@ import { McpOAuthManager } from "../mcp-oauth";
 import { PluginPanelHost } from "../plugin-panel-host";
 import { PluginViewHost } from "../plugin-view-host";
 import { BrowserPane } from "../browser-view";
-import { BrowserHost, BROWSER_PLUGIN_ID } from "../browser-host";
+import { BrowserHost, BROWSER_PLUGIN_ID, BROWSER_VIEW_ID } from "../browser-host";
+import { createBrowserElementPickChannels } from "../browser-element-pick-channels";
+import { deliverBrowserElement } from "../browser-element-delivery";
 import { createBrowserMuteControl } from "../browser-mute-control";
 import { OAUTH_AUTH_KIND, type VendorOAuth } from "../oauth";
 import type { AgentExtensionBridge } from "../agent-extensions";
@@ -125,6 +127,7 @@ export function createPluginServices({
 }: PluginServicesDependencies) {
   const pluginPanels = new PluginPanelHost(
     async (pluginId, channel, payload, context) =>
+      browserElementPicks.invoke(pluginId, channel, payload, context?.senderIsMainFrame ? context.senderId : undefined) ??
       plugins.invokePanelBridge(pluginId, channel, payload, context),
     // A panel reaching for an undeclared host is the shape an exfiltration
     // attempt takes, so it is logged like a denied API call rather than dropped
@@ -662,6 +665,30 @@ export function createPluginServices({
     log: (message, data) => logger.app("plugin", "warn", message, { data }),
   });
   const [builtinRoot] = resolveBuiltinPluginsDirs();
+  const browserHtml = builtinRoot && join(builtinRoot, BROWSER_PLUGIN_ID, "views", "browser.html");
+  const canPickElement = (senderId: number) => {
+    const loaded = plugins.getLoaded(BROWSER_PLUGIN_ID);
+    const selected = visibleSession.snapshot();
+    return Boolean(browserHtml && selected && selected.sessionId === browserHost.getContext().sessionId &&
+      loaded && !loaded.disposing && !loaded.development && loaded.permissions.has("browser.cdp") &&
+      loaded.permissions.has("ui.view") && pluginScopes.has(BROWSER_PLUGIN_ID) &&
+      isActiveInProject({ enabled: true, scope: pluginScopes.get(BROWSER_PLUGIN_ID) }, getWorkspacePath()) &&
+      pluginViews.isVisibleViewSender(senderId, BROWSER_PLUGIN_ID, BROWSER_VIEW_ID, undefined, browserHtml));
+  };
+  const browserElementPicks = createBrowserElementPickChannels({
+    host: () => browserHost,
+    canUseBrowser: canPickElement,
+    report: (request, ready) => pluginViews.broadcast("browser:pickReady", { request, ready }, canPickElement),
+    publish: async (attachment, signal, current) => {
+      const selected = await visibleSession.getActive(BROWSER_PLUGIN_ID);
+      const window = getMainWindow();
+      const canCommit = () => current() && window === getMainWindow() && selected === visibleSession.snapshot();
+      if (!window || selected?.sessionId !== attachment.sessionId || signal.aborted || !canCommit()) return false;
+      if (!await deliverBrowserElement(window, attachment, signal, dataDir, canCommit)) return false;
+      if (!window.isDestroyed() && !window.webContents.isDestroyed() && canCommit()) window.webContents.focus();
+      return true;
+    },
+  });
   const onTurnStarted = (sessionId: string, turnId: string) => {
     modelContext.end(sessionId);
     composerSuggestion.noteTurnStarted(sessionId, turnId);

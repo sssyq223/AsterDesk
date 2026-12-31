@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent as ReactDragEvent } from "react";
 import type { TFunction } from "i18next";
+import { browserElementFileName, type BrowserElementAttachment } from "@asterdesk/shared";
+import { onComposerBrowserElement, type SaveBrowserElement } from "../browser-element-attachment";
 import { materializeDraftSession, useAppStore } from "../../../../stores/app-store";
 import { api } from "../../../../lib/api";
 import { readComposerPasteFile } from "../../../../lib/composer-paste-file";
@@ -623,6 +625,50 @@ export function useComposerAttachments({
         finishPasteAsync();
       }
   };
+
+  // Accept only a delivery addressed to this mounted main draft. A later edit or send wins.
+  const browserTarget = useRef({ activeSessionId, draftKey, isInputBlocked });
+  browserTarget.current = { activeSessionId, draftKey, isInputBlocked };
+  const attachBrowserElement = async ({ sessionId }: BrowserElementAttachment, save: SaveBrowserElement) => {
+    const editor = draft.ref.current;
+    const state = useAppStore.getState();
+    if (!editor || sessionId !== activeSessionId || state.activeSessionId !== sessionId) return false;
+    if (isInputBlocked) {
+      state.showToast(t("chat.browserElementUnavailable"), { variant: "error" });
+      return false;
+    }
+    const projectPath = state.activeProjectPath;
+    const original = readEditorValue(editor);
+    const originalFiles = draft.fileReferencesRef.current;
+    const isCurrent = () => {
+      const target = browserTarget.current;
+      const current = useAppStore.getState();
+      return !target.isInputBlocked && target.activeSessionId === sessionId && target.draftKey === draftKey &&
+        draft.ref.current === editor && current.activeSessionId === sessionId && current.activeProjectPath === projectPath &&
+        draft.fileReferencesRef.current === originalFiles && readEditorValue(editor) === original;
+    };
+    try {
+      const file = await save(browserElementFileName(t("chat.browserElementFileLabel"), new Date()));
+      if (!file || !isCurrent()) return false;
+      const caret = editorSelectionRange(editor).end;
+      const token = nextChipToken();
+      const references = [
+        ...snapshotReferences(sessionId).map(item => createFileReference(item.path, item.name, sessionId, item)),
+        createFileReference(file.path, file.name, sessionId, { ...file, token }),
+      ];
+      const value = original.slice(0, caret) + token + original.slice(caret);
+      writeComposerDraft(draftKey, { text: value, fileReferences: references.map(toDraftReference) });
+      draft.applyEditorDraft(value, references, caret + token.length);
+      editor.focus();
+      return true;
+    } catch (error) {
+      if (isCurrent()) showErrorToast(t, error);
+      return false;
+    }
+  };
+  const browserElementInput = useRef(attachBrowserElement);
+  browserElementInput.current = attachBrowserElement;
+  useEffect(() => onComposerBrowserElement((attachment, save) => browserElementInput.current(attachment, save)), []);
 
   const onComposerDragEnter = (event: ReactDragEvent<HTMLDivElement>) => {
     if (!hasComposerFileDrag(event.dataTransfer)) return;

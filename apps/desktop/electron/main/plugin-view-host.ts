@@ -197,12 +197,14 @@ export class PluginViewHost {
     return false;
   }
 
-  isVisibleViewSender(senderId: number | undefined, pluginId: string, viewId: string, instance?: string): boolean {
+  isVisibleViewSender(senderId: number | undefined, pluginId: string, viewId: string, instance?: string, expectedHtml?: string): boolean {
     const entry = this.visibleKey ? this.views.get(this.visibleKey) : undefined;
     const wc = entry?.view.webContents;
     return this.visibleKey === pluginViewKey(pluginId, viewId, instance) &&
       Boolean(this.window && !this.window.isDestroyed() && entry?.view.visible &&
-        wc && !wc.isDestroyed() && wc.id === senderId);
+        wc && !wc.isDestroyed() && wc.id === senderId &&
+        (expectedHtml === undefined || (entry.htmlPath === expectedHtml &&
+          wc.getURL().split(/[?#]/, 1)[0] === viewEntryUrl(expectedHtml, null))));
   }
 
   /**

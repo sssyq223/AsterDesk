@@ -602,6 +602,8 @@ export const zhTW = {
     placeholderHomeHint: "輸入 / 使用命令 · @ 引用檔案",
     placeholderShortcut: "Shift+Enter 換行 · 點擊發送提交",
     addFiles: "新增檔案等內容",
+    browserElementFileLabel: "介面選擇",
+    browserElementUnavailable: "目前對話暫時無法加入所選元素。",
     filesAttached: "已將 {{count}} 項加入草稿",
     filesPasted: "已將 {{count}} 個貼上檔案儲存到會話臨時目錄",
     attachmentSave: {

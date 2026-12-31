@@ -1093,6 +1093,21 @@ hrefs (D330 / ADR 0168). Other schemes fail with `INVALID_ARGUMENT`.
 
 ### browser (requires `browser.cdp`)
 
+**Select an element** is a user action in the bundled Browser toolbar, not
+an SDK method or agent tool. Chromium inspect mode runs only on the visible
+tab and excludes automated clicks and raw CDP input on that page. Picking a
+link does not follow it. Esc, navigation, switching tabs or conversations,
+hiding the page or closing it cancels a pending pick.
+
+Main reads the subtree in the clicked document's isolated world, including
+inside iframes. The limits are 12,000 nodes and attributes combined, depth
+128 and 100,000 markup characters. Truncation is marked. The file includes
+page and frame context, a selector and a restrictive content security policy.
+Scripts and event handlers are omitted and password and one-time-code values
+are masked. Ordinary text can still contain private data. The owning session's
+main Composer inserts a removable HTML file card at the caret, preserving
+text and attachments without sending a message or changing the clipboard.
+
 The additive `pi.browser.automation(input): Promise<unknown>` API accepts:
 
 - `{ action: "capabilities" }`: current input mode, pointer/keyboard support,

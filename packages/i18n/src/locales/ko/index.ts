@@ -436,6 +436,8 @@ export const ko = {
     placeholderHomeHint: "명령은 / · 파일은 @ 입력",
     placeholderShortcut: "줄바꿈은 Shift+Enter · 보내기를 눌러 제출",
     addFiles: "파일 추가",
+    browserElementFileLabel: "화면-선택",
+    browserElementUnavailable: "지금은 선택한 요소를 이 대화에 추가할 수 없습니다.",
     filesAttached: "초안에 항목 {{count}}개 추가됨",
     filesPasted: "붙여넣은 파일 {{count}}개를 세션 임시 폴더에 저장함",
     attachmentSave: {
