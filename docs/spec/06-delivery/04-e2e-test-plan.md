@@ -3,17 +3,21 @@
 ### E2E-DARK-reading-ink
 
 - **Preconditions**: Plain dark theme, sidebar with ordinary and active sessions,
-  a transcript paragraph, and an open session context menu.
+  a transcript paragraph, an open session context menu, and Settings → Models.
 - **Steps**: Compare body copy, conversation titles, and navigation/menu labels.
   Select a conversation, focus its row with the keyboard, leave the row, then
-  switch to light theme and back to dark.
+  open Settings, compare the rail, headings, labels, inputs, and provider names,
+  select/focus a settings destination, then switch to light theme and back to dark.
 - **Expected**: Body copy is soft gray; ordinary titles and menu labels are
-  slightly dimmer. Active/hovered/focused titles retain emphasis and row fills.
+  slightly dimmer. Settings primary copy uses the same soft gray as ordinary
+  conversation titles; navigation icons match their labels. Active/hovered/focused
+  titles and settings destinations retain emphasis and row fills.
   Destructive and disabled menu items retain semantic colors. Thinking/status
-  ink, light theme, forced colors, and scenic transcript readability are unchanged.
+  ink, filled-action contrast, light theme, forced colors, and scenic transcript
+  readability are unchanged.
 - **Automated coverage**: `apps/desktop/test/dark-reading-ink.browser.test.mjs`
   loads production styles in a headless Chromium fixture and checks computed
-  ink while selecting/focusing rows and switching themes.
+  ink while selecting/focusing conversation and settings rows and switching themes.
 
 ### E2E-SIDEASK-workspace
 
