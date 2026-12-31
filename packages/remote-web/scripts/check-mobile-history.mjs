@@ -10,6 +10,7 @@ export async function checkMobileHistory({call,evaluate,html,directory,settle}) 
     const inputDraft=value=>{const input=$('#prompt');input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}))};
     const hit=selector=>{const element=$(selector),rect=element.getBoundingClientRect();return element.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2))};
     const historyCalls=[];let releaseHistory,rejectHistory,releaseRefresh,refreshes=0;
+    let recoveredAttach=null;
     const session={id:'history-fixture',title:'Bounded history',status:'idle'};
     const message=index=>({id:'step-'+index,itemType:'message',turnId:'long-turn',status:'complete',
       content:{id:'step-'+index,role:'assistant',turnId:'long-turn',content:'Step '+index+' — '+('Reading history. '.repeat(12)),createdAt:'2026-12-23T10:00:00Z'}});
@@ -26,6 +27,8 @@ export async function checkMobileHistory({call,evaluate,html,directory,settle}) 
         if(refreshes++===0)return result;
         return new Promise(resolve=>{releaseRefresh=()=>resolve(result)});
       }
+      // The live-turn refresh must see the same tail as the recovery event.
+      if(method==='session/attach'&&input.sessionId===session.id&&recoveredAttach)return structuredClone(recoveredAttach);
       if(method==='session/attach')return {session,snapshot:{items:Array.from({length:80},(_,i)=>message(320+i)),hasMoreHistory:true,historyCursor:'page:320',historyTurns:[header]}};
       if(method==='events/subscribe')return {subscriptionId:'history-sub'};
       if(method==='session/history'&&input.projection==='messages'){
@@ -238,9 +241,12 @@ export async function checkMobileHistory({call,evaluate,html,directory,settle}) 
     window.resumeSteps=()=>applySelectedSnapshot({session,snapshot:{...snapshot,items:[message(360)],historyTurns:[{...header,steps:360}]}},true);
     window.addNextTool=()=>{upsertMessage(normalizeItem(tool(361)));renderTranscript()};
     const concurrent={id:'parallel',itemType:'tool',turnId:'long-turn',status:'streaming',createdAt:toolTime(355),content:{toolName:'Read'}};
-    window.recoverParallel=()=>applySelectedSnapshot({session,snapshot:{...snapshot,
-      activeTurn:{id:'long-turn',status:'running',startedAt:toolTime(0)},
-      items:[message(360)],activeItems:[concurrent,{...concurrent,id:'stale',turnId:'old-turn'}],historyTurns:[{...header,steps:360}]}},true);
+    window.recoverParallel=()=>{
+      recoveredAttach={session,snapshot:{...snapshot,
+        activeTurn:{id:'long-turn',status:'running',startedAt:toolTime(0)},
+        items:[message(360)],activeItems:[concurrent,{...concurrent,id:'stale',turnId:'old-turn'}],historyTurns:[{...header,steps:360}]}};
+      applySelectedSnapshot(structuredClone(recoveredAttach),true);
+    };
   })()`);await settle();
   const steps=()=>evaluate(`document.querySelector('#chat .turn-process-label').textContent`);
   assert.match(await steps(),/360/,'new live tools extend the persisted prefix');
@@ -253,9 +259,12 @@ export async function checkMobileHistory({call,evaluate,html,directory,settle}) 
   assert.match(await steps(),/362/,'a later tool promotes the former answer to a step');
   await evaluate('recoverParallel();void 0');await settle();
   assert.match(await steps(),/363/,'a concurrent tool outside the persisted tail remains live');
+  await evaluate('reconcileSelectedSession(true)');await settle();
+  assert.match(await steps(),/363/,'reattaching the recovered turn preserves concurrent steps');
   assert.ok(await evaluate("!transcript.get('parallel').historyTurnId&&!transcript.has('stale')"));
   console.log(JSON.stringify({recoveredStepCount:true}));
   const switchStats=await evaluate(`(async()=>{
+    recoveredAttach=null;
     const busy={...session,id:'busy',status:'running'};
     const select=rpc;const order=[];
     rpc=async(socket,method,input={})=>{
