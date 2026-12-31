@@ -21,6 +21,7 @@ import { fetchPluginNetwork, pluginNetCapabilities, type PluginFetchTransport } 
 import { isSessionHistoryApi, PluginSessionHistoryAccess } from "./plugin-session-history-access";
 import { explicitPluginGrants } from "./plugin-explicit-grants";
 import { scopeVersion } from "./plugin-session-access";
+import { isLocalViewSession, pluginViewScope } from "./plugin-view-scope";
 import { modelContextProviders } from "./runtime/context-providers";
 import { announceArtifactsChanged, artifactChannels, artifactEvent, invokeArtifact, type ArtifactDependencies } from "./services/plugin-session-artifacts";
 import type { SessionWrite } from "./services/plugin-session-writes";
@@ -101,6 +102,7 @@ import {
   type PluginSettingDefinition,
   type PluginWorkspaceInfo,
   BUILTIN_SPEECH_PROTOCOL_IDS,
+  workPanelViews,
 } from "@asterdesk/shared";
 import {
   resolveRealPathForCreateWithinRoot,
@@ -494,6 +496,8 @@ export type PluginHostServices = DesktopSessionScopeServices & {
   /** `pi.composer.clearSuggestion`: drop this plugin's own line. */
   clearComposerSuggestion?: (pluginId: string, sessionId?: string) => void;
   visibleSession?: import("./services/visible-session").VisibleSession;
+  canRevealView?: (pluginId: string, runtimeId: string, sessionId: string, senderId?: number) => boolean;
+  revealView?: (request: { pluginId: string; viewId: string; sessionId: string; location?: string }) => void;
   artifacts?: ArtifactDependencies;
   isPluginActiveInProject?: (pluginId: string) => boolean;
   isPluginGloballyActive?: (pluginId: string) => boolean;
@@ -540,6 +544,7 @@ const HOST_API_ALLOWLIST = new Set([
   "plugin.getDataPath",
   "ui.openPanel",
   "ui.openSettings",
+  "ui.revealView",
   "ui.closePanel",
   "ui.showToast",
   "ui.notify",
@@ -1720,6 +1725,55 @@ export class PluginRuntime {
     return this.loaded.get(pluginId);
   }
 
+  private async revealWorkPanelView(loaded: LoadedPlugin, input: unknown = {}, context?: PluginPanelBridgeContext) {
+    this.assertPermission(loaded, "ui.view");
+    if (!input || typeof input !== "object" || Array.isArray(input) ||
+        (Object.getPrototypeOf(input) !== Object.prototype && Object.getPrototypeOf(input) !== null) ||
+        Object.keys(input).some(key => !["viewId", "location", "sessionId"].includes(key))) {
+      throw apiError("INVALID_ARGUMENT", "invalid view reveal request");
+    }
+    const { viewId, location, sessionId } = input as Record<string, unknown>;
+    if ((viewId !== undefined && (typeof viewId !== "string" || !viewId.trim())) ||
+        (sessionId !== undefined && (typeof sessionId !== "string" || !sessionId.trim())) ||
+        (location !== undefined && (typeof location !== "string" || location.trim().length > 8192))) {
+      throw apiError("INVALID_ARGUMENT", "invalid view id, session id or location (maximum 8192 characters)");
+    }
+    const views = workPanelViews(loaded.manifest.contributes?.views ?? []);
+    if (!viewId && views.length > 1) throw apiError("INVALID_ARGUMENT", "viewId is required for multiple work panel views");
+    const view = viewId ? views.find(candidate => candidate.id === viewId.trim()) : views[0];
+    if (!view) throw apiError("NOT_FOUND", "plugin does not declare this work panel view");
+
+    const pluginId = loaded.manifest.id;
+    const { visibleSession, revealView } = this.services;
+    const target = visibleSession?.snapshot();
+    const tool = this.toolInvocations.current(loaded);
+    if (!visibleSession || !target || !isLocalViewSession(target.sessionId) || (sessionId && sessionId.trim() !== target.sessionId) ||
+        (tool && tool.sessionId !== target.sessionId)) {
+      throw apiError("INVALID_ARGUMENT", "view requires the active local session");
+    }
+    if (!revealView) throw apiError("UNAVAILABLE", "view reveal is unavailable");
+    const revision = scopeVersion(loaded);
+    const workspace = this.services.getWorkspacePath();
+    const assertCurrent = () => {
+      if (this.loaded.get(pluginId) !== loaded || loaded.disposing) throw apiError("PLUGIN_UNLOADED", "plugin was unloaded");
+      if (scopeVersion(loaded) !== revision || this.services.getWorkspacePath() !== workspace ||
+          !this.services.isPluginActiveInProject?.(pluginId) || context?.senderIsMainFrame === false ||
+          !this.services.canRevealView?.(pluginId, loaded.runtimeId, target.sessionId, context?.senderId)) {
+        throw apiError("PERMISSION_DENIED", "plugin cannot reveal a view in this project or session");
+      }
+    };
+    assertCurrent();
+    const active = await visibleSession.getActive(pluginId, pluginViewScope(view));
+    this.assertPermission(loaded, "ui.view");
+    assertCurrent();
+    if (active !== target || visibleSession.snapshot() !== target) {
+      throw apiError("INVALID_ARGUMENT", "view requires the active local session");
+    }
+    const value = location?.trim();
+    revealView({ pluginId, viewId: view.id, sessionId: target.sessionId, ...(value ? { location: value } : {}) });
+    this.services.audit?.({ pluginId, api: "ui.revealView", ok: true, ts: Date.now() });
+  }
+
   /** Open only this plugin's declared settings view, in a separate isolated window. */
   async openSettings(pluginId: string): Promise<{ opened: boolean }> {
     const loaded = this.loaded.get(pluginId);
@@ -2314,6 +2368,9 @@ export class PluginRuntime {
         });
       case "ui.openSettings":
         return api.ui.openSettings();
+      case "ui.revealView":
+        await this.revealWorkPanelView(loaded, payload, context);
+        return { ok: true };
       case "ui.closePanel":
         await api.ui.closePanel();
         return { ok: true };
@@ -5424,6 +5481,10 @@ export class PluginRuntime {
           });
         },
         openSettings: async () => this.openSettings(pluginId),
+        revealView: (...args: unknown[]) => {
+          if (args.length > 1) throw apiError("INVALID_ARGUMENT", "expected at most one view reveal request");
+          return this.revealWorkPanelView(loaded, args[0]);
+        },
         closePanel: async () => {
           await this.services.closePanel(pluginId, "panel");
         },

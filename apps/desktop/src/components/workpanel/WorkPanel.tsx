@@ -1152,6 +1152,7 @@ export function WorkPanel({
                     sessionId={activeSessionId ?? undefined}
                     tabId={activeTab.id}
                     location={activeTab.location}
+                    openRequest={activeTab.openRequest}
                     browserTabs={browserTabActive ? pluginViewBrowserTabs(activeSessionId, {
                       activeSessionId: liveSessionId,
                       workPanelTabs: liveTabs,

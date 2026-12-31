@@ -9,6 +9,8 @@ import { SidebarPluginEntries } from "../../apps/desktop/src/features/plugin-pag
 import { usePluginPageGuard } from "../../apps/desktop/src/features/plugin-pages/use-plugin-page-guard";
 import { useBlockingOverlay } from "../../apps/desktop/src/lib/blocking-overlay";
 import { useAppStore } from "../../apps/desktop/src/stores/app-store";
+import { api } from "../../apps/desktop/src/lib/api";
+import { WorkPanel } from "../../apps/desktop/src/components/workpanel/WorkPanel";
 
 declare global { var pluginSidebarProbe: () => Promise<unknown>; }
 
@@ -61,15 +63,29 @@ globalThis.pluginSidebarProbe = async () => {
   const visible = new Set<string>();
   const unexpected = new Set<string>();
   // Control only the preload boundary. Keep the real API, catalog refresh, history and guest effects.
+  let revealListener: ((payload: unknown) => void) | undefined;
+  const reveals: { location?: string; openRequestId?: string }[] = [];
+  let rejectNext = false;
   window.piDesktop = {
     platform: "win32", channels: IPC,
-    on: () => () => {},
+    on: (channel, listener) => {
+      if (channel === IPC.event.pluginViewReveal) revealListener = listener;
+      return () => { if (listener === revealListener) revealListener = undefined; };
+    },
     async invoke<T>(channel: string, payload?: unknown): Promise<Result<T>> {
       if (channel === IPC.invoke.pluginViews) return { ok: true, data: structuredClone(available) as T };
+      if (channel === IPC.invoke.browserGetState) return { ok: true, data: null as T };
       if (channel === IPC.invoke.pluginViewOpen || channel === IPC.invoke.pluginViewSetVisible) {
         const request = payload as { pluginId: string; viewId: string; sessionId?: string; tabId?: string; visible?: boolean };
         const ref = `${request.pluginId}/${request.viewId}`;
         if (channel === IPC.invoke.pluginViewOpen) {
+          if (ref === dock.ref) {
+            reveals.push(payload as typeof reveals[number]);
+            if (rejectNext) {
+              rejectNext = false;
+              return { ok: false, error: { code: "PLUGIN_UNAVAILABLE", message: "Retry" } };
+            }
+          }
           opens.push({ ref, sessionId: request.sessionId, tabId: request.tabId });
           if (opens.length === 1) return { ok: false, error: { code: "PLUGIN_UNAVAILABLE", message: "Offline" } };
         } else if (request.visible === true) {
@@ -194,6 +210,65 @@ globalThis.pluginSidebarProbe = async () => {
     available = [dock];
     await state().refreshPluginViews();
     await until(() => state().page === "chat" && !visible.size && !entries().length, "Project revocation retained the guest");
+    // Enter through the desktop event, then render the same panel as the shell.
+    flushSync(() => root.render(null));
+    const off = api.onPluginViewReveal((event) => state().revealPluginView(event));
+    const other = { ...session, id: "second-local" };
+    const sessions = [session, other] as ReturnType<typeof state>["sessions"];
+    const reveal = (location?: string, id = sessionId, viewId = dock.viewId) => {
+      check(revealListener, "Missing reveal subscription");
+      flushSync(() => revealListener?.({ pluginId, viewId, sessionId: id, location }));
+    };
+    const panel = (mounted: boolean) => flushSync(() => root.render(mounted ? (
+      <I18nextProvider i18n={i18n}><WorkPanel containerWidth={1200} onClose={() => {}} /></I18nextProvider>
+    ) : null));
+    available = [{ ...dock, scope: "project" }, a];
+    await state().refreshPluginViews();
+    useAppStore.setState({ workspace, activeSessionId: sessionId, sessions: [], workPanelOpen: false,
+      workPanelTabs: [], activeWorkPanelTabId: undefined, workPanelContexts: {} });
+    const initial = state().workPanelContexts;
+    reveal("missing");
+    useAppStore.setState({ sessions });
+    reveal("background", other.id);
+    reveal("sidebar", sessionId, a.viewId);
+    reveal("revoked", sessionId, b.viewId);
+    useAppStore.setState({ workspace: { ...workspace, path: "remote-project:host/demo" } });
+    reveal("remote");
+    check(!state().workPanelOpen && state().workPanelContexts === initial, "Rejected reveal mutated a panel");
+    useAppStore.setState({ workspace });
+    reveal("item:7");
+    const tab = state().activeWorkPanelTabId;
+    check(state().workPanelOpen && state().workPanelTabs.length === 1 && state().workPanelTabs[0].id === tab,
+      "Reveal did not select and open one tab");
+    panel(true);
+    await until(() => visible.has(dock.ref), "Panel never attached");
+    check(reveals[0].location === "item:7" && reveals[0].openRequestId, "Initial location missing");
+    reveal("item:7");
+    await until(() => reveals.length >= 2 && visible.has(dock.ref), "Repeated location was swallowed");
+    check(reveals[1].location === "item:7" && reveals[1].openRequestId && reveals[1].openRequestId !== reveals[0].openRequestId &&
+      state().activeWorkPanelTabId === tab && state().workPanelTabs.length === 1, "Repeated reveal created another tab or reused a receipt");
+    const retained = state().workPanelContexts[sessionId];
+    panel(false);
+    useAppStore.setState({ activeSessionId: other.id, workPanelTabs: [], activeWorkPanelTabId: undefined });
+    reveal("item:9", other.id);
+    panel(true);
+    await until(() => visible.has(dock.ref), "Second session did not attach");
+    check(reveals.at(-1)?.location === "item:9", "Second session lost its location");
+    panel(false);
+    useAppStore.setState({ activeSessionId: sessionId, workPanelTabs: retained.tabs, activeWorkPanelTabId: retained.activeTabId });
+    panel(true);
+    await until(() => visible.has(dock.ref), "Retained tab did not attach");
+    check(reveals.length === 4 && !reveals[3].location && !reveals[3].openRequestId, "Returning to A replayed an old location");
+    rejectNext = true;
+    reveal("retry");
+    await until(() => !rejectNext, "Failure probe did not run");
+    panel(false);
+    panel(true);
+    await until(() => visible.has(dock.ref), "Failed open did not retry");
+    check(reveals.at(-1)?.location === "retry" && reveals.at(-1)?.openRequestId === reveals.at(-2)?.openRequestId,
+      "Failure consumed the request");
+    off();
+    check(!revealListener, "Reveal subscription leaked");
     check(!unexpected.size, `Unexpected IPC: ${[...unexpected].join(", ")}`);
     return { ok: true, opens: opens.map(({ ref }) => ref), finalPage: state().page };
   } finally {

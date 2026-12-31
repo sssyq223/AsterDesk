@@ -10557,6 +10557,38 @@ Remote/native sessions and subframes must not trigger provider reads.
   `packages/plugin-sdk` and host-core manifest validation; the desktop journey
   is Draft (run only in a capable environment when this surface changes)
 
+#### E2E-PLUGIN-reveal-view: Focus a plugin tab without switching sessions
+
+- **Preconditions**: In local session A, activate a test plugin with `ui.view`,
+  one view without placement and a `sidebar` page. Record the view's initial
+  query, load count and `view:open` events. Start with the work panel closed.
+- **Steps**:
+  1. Run a plugin command that calls `pi.ui.revealView({ location: " a.ts " })`.
+     Verify the work panel opens with the sole eligible tab selected and
+     `piViewOpen=a.ts`. Enter an unsaved edit, then select another tab.
+  2. Call `pi.ui.revealView()` to refocus the tab. From the panel bridge invoke
+     `ui.revealView` twice with A's ID, the view ID and `location: "a.ts"`.
+     Expect two `view:open` events with `{ path: "a.ts" }`, one live tab,
+     no reload and the edit intact.
+  3. Accept 8192 UTF-16 code units plus surrounding whitespace; reject 8193
+     after trimming. Reject a sidebar ID, another plugin's view and a plugin
+     with only sidebar pages. Add a second `workPanel` view: reject an omitted
+     ID and allow that view's explicit ID.
+  4. Switch to local session B and repeat a request naming A. Also try without
+     a current local session, without the grant and outside project activation.
+  5. With a project-scoped view, delay A's open summary, then open the same
+     tab from B in that project. Resolve A's cancelled read and return to A:
+     retry its unhandled location. After a successful open, A -> B -> A must
+     not replay the old location. A failed open must keep its request retryable.
+- **Expected**: Rejected requests neither select a session or tab nor deliver
+  a location. Only the caller's authorized work panel view receives it.
+- **Specs linked**: [API](../07-plugins/03-plugin-api.md#reveal-a-work-panel-view),
+  [Permissions](../07-plugins/13-plugin-permissions-matrix.md),
+  [Reveal ADR](../../adr/plugin-reveal-view.md)
+- **Acceptance**: G (plugins), Security, Quality
+- **Milestone**: M6+
+- **Status**: Draft
+
 #### E2E-PLUGIN-sidebar-views: Navigate independent plugin pages
 
 - **Preconditions**: Load a disposable plugin with `ui.view`, one legacy view,

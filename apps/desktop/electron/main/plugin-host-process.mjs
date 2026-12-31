@@ -250,6 +250,9 @@ function buildApi() {
     ui: {
       openPanel: (options) => call("ui.openPanel", [options]),
       openSettings: () => call("ui.openSettings"),
+      revealView: async (...args) => {
+        await call("ui.revealView", args.length === 1 && args[0] === undefined ? [] : args);
+      },
       refreshContextCard: (id, sessionId) => call("ui.refreshContextCard", [id, sessionId]),
       closePanel: () => call("ui.closePanel"),
       showToast: (message, level) => call("ui.showToast", [message, level]),

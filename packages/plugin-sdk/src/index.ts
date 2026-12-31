@@ -747,6 +747,16 @@ export type PluginViewScope = (typeof PLUGIN_VIEW_SCOPES)[number];
 /** User-selected transcript text sent to a single docked view. */
 export type PluginViewSelection = { sessionId: string; text: string };
 
+/** Reveal a work panel view owned by this plugin in the active local session. */
+export type PluginRevealViewInput = {
+  /** Plugin-local id. Optional only for a single work panel view. */
+  readonly viewId?: string;
+  /** Opaque location for piViewOpen or view:open, at most 8192 characters after trimming. */
+  readonly location?: string;
+  /** Guard against a session switch; never selects another conversation. */
+  readonly sessionId?: string;
+};
+
 /** An isolated plugin page shown inside the main window. */
 export type PluginViewContrib = {
   /** Offer this work panel view for selected transcript text. Not available to sidebar pages. */
@@ -1207,6 +1217,8 @@ export type PluginHostApi = {
     openPanel: (opts?: { title?: string; focus?: boolean }) => Promise<void>;
     /** Open this plugin's optional isolated settings window. */
     openSettings: () => Promise<{ opened: boolean }>;
+    /** Open or focus an owned work panel view. Requires ui.view and project activation. */
+    revealView: (input?: PluginRevealViewInput) => Promise<void>;
     closePanel: () => Promise<void>;
     showToast: (message: string, level?: "info" | "warn" | "error") => Promise<void>;
     /** Invalidate one declared card for the selected local session; this does not open UI. */

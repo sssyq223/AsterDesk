@@ -126,6 +126,13 @@ export type PluginViewPlacement = "workPanel" | "sidebar";
 /** How a contributed view's live instance is shared across conversations. */
 export type PluginViewScope = "global" | "project" | "session";
 
+export type PluginViewRevealEvent = {
+  pluginId: string;
+  viewId: string;
+  sessionId: string;
+  location?: string;
+};
+
 /**
  * One plugin-contributed view, resolved for the current window.
  *

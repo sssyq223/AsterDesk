@@ -19,7 +19,7 @@ without navigation or reload. None grants additional filesystem access.
 | 许可 | 风险 | 允许的 API/功能 | 默认政策 | 注释 |
 |---|---|---|---|---|
 | `ui.panel` | 低 | 打开插件面板 | 安装时授予 | 几乎所有 UI 插件都需要 |
-| `ui.view` | 低 | `contributes.views` 可作为工作面板标签页或侧栏页面打开 | 安装时授予 | 与面板窗口同级隔离：沙箱页面、按插件划分的会话分区、`net.domains` 出口限制。按激活范围过滤 |
+| `ui.view` | 低 | `contributes.views` 可作为工作面板标签页或侧栏页面打开；`pi.ui.revealView` 可聚焦本插件的工作面板标签页 | 安装时授予 | 与面板窗口同级隔离：沙箱页面、按插件划分的会话分区、`net.domains` 出口限制。按激活范围过滤 |
 | `ui.theme` | 低 | `contributes.themes` CSS 已在“设置”中加载并提供 | 安装时授予 | CSS 由主机清理；它无法编写脚本。已声明的 `assets` 通过主机的只读 `plugin-asset:` 协议提供 |
 | `ui.window.appearance` | 低 | 该插件主题被选中时，用 `contributes.windowAppearance` 设置原生窗口背景 | 安装时授予 | 仅接受 `#rrggbb` / `#rrggbbaa`；按解析后的明暗生效，主题消失后回到宿主默认值。macOS 保持 vibrancy |
 | `clipboard.read` | 中等 | `clipboard.readText`、`clipboard.getHistory` | 首次使用时确认 | 可能会读取敏感信息和保留的剪贴板历史 |
@@ -111,6 +111,9 @@ manifest 里的字段负责回答「能做到多远」。两个字段都由主�
 - 加载面板条目需要 `ui.panel`
 - 工作面板标签页和侧栏页面都需要 `ui.view`，与 `ui.panel` 相互独立，均不要求提供独立窗口。
   只有工作面板视图可以设置 `acceptsTranscriptSelection: true`，仍需 `ui.view` 授权并在当前项目中激活。
+- [`pi.ui.revealView`](03-plugin-api.md#reveal-a-work-panel-view) 和面板通道 `ui.revealView`
+  要求 `ui.view` 授权且插件在当前项目中激活。只能聚焦当前本地会话中本插件的工作面板视图，
+  不授予侧栏导航、切换会话或 `renderer.extension` 权限。
 - 需要`agent.tool.register`来贡献agent工具
 - 当 `fs.write` 存在时，建议同时声明 `fs.read`
 - `manifest.fs.<mode>` 需要对应的 `fs.<mode>` 权限；没人能用的范围会导致校验失败，

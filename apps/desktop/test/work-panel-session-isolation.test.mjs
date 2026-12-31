@@ -16,6 +16,41 @@ function fixture(){
  const slice=createWorkPanelSlice({get:()=>state,set:u=>{state={...state,...(typeof u==='function'?u(state):u)};},isSessionSelectionPending:()=>false});Object.assign(state,slice);
  return {get:()=>state,slice,switchTo:id=>{state={...state,...switchWorkPanelSession(state,id),activeSessionId:id};}};
 }
+test('plugin reveals stay in the foreground desktop session outside navigation', async () => {
+  const { createSessionRuntime } = await import('../src/stores/runtime/session-runtime.ts');
+  const target = { pluginId: 'acme.tools', viewId: 'editor' };
+  const event = { ...target, sessionId: 'A', location: 'item:7' };
+  const local = { id: 'A', source: 'desktop', projectPath: 'D:/demo' };
+  let state = {
+    activeSessionId: 'A', sessions: [local], pluginViews: [target],
+    workPanelOpen: false, workPanelTabs: [], activeWorkPanelTabId: null,
+    workPanelContexts: {}, workPanelFileRequest: null, subagentPanel: null,
+  };
+  const access = {
+    get: () => state,
+    set: update => { state = { ...state, ...(typeof update === 'function' ? update(state) : update) }; },
+  };
+  const runtime = createSessionRuntime(access);
+  const slice = createWorkPanelSlice({ ...access, isSessionSelectionPending: runtime.isSessionSelectionPending });
+  Object.assign(state, slice);
+  const pending = runtime.beginSessionSelection('B', runtime.beginNavigationIntent());
+  slice.revealPluginView(event);
+  assert.equal(state.workPanelOpen, false);
+  assert.deepEqual(state.workPanelContexts, {});
+  runtime.clearSessionSelection(pending);
+  for (const source of ['remote', 'pi-native']) {
+    access.set({ sessions: [{ ...local, source }] });
+    slice.revealPluginView(event);
+    assert.equal(state.workPanelOpen, false);
+    assert.deepEqual(state.workPanelContexts, {});
+  }
+  access.set({ sessions: [local] });
+  slice.revealPluginView(event);
+  assert.equal(state.workPanelOpen, true);
+  assert.equal(state.workPanelTabs.length, 1);
+  assert.equal(state.workPanelTabs[0].location, event.location);
+  assert.equal(state.activeWorkPanelTabId, state.workPanelTabs[0].id);
+});
 test('same URL in two sessions has independent native IDs and open states',()=>{
  const f=fixture();f.slice.openWorkPanelTab(browserPluginTab('https://example.com'));const a=f.get().activeWorkPanelTabId;
  f.switchTo('B');assert.equal(f.get().workPanelOpen,false);assert.deepEqual(f.get().workPanelTabs,[]);

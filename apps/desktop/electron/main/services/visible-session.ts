@@ -1,5 +1,5 @@
 import type { PluginActiveSession, PluginSessionMessageResult } from "@asterdesk/plugin-sdk";
-import type { UiMessage } from "@asterdesk/shared";
+import type { PluginViewScope, UiMessage } from "@asterdesk/shared";
 import type { HostProcess } from "../host-process";
 
 export type VisibleSession = ReturnType<typeof createVisibleSession>;
@@ -7,6 +7,8 @@ export type VisibleSession = ReturnType<typeof createVisibleSession>;
 type Session = {
   id: string;
   projectPath?: string | null;
+  source?: string;
+  remote?: boolean;
   providerId?: string;
   modelId?: string;
   messages?: UiMessage[];
@@ -82,9 +84,16 @@ export function createVisibleSession(
       return !target.modelKey || !session.providerId || !session.modelId ||
         target.modelKey === session.providerId + "/" + session.modelId;
     },
-    async getActive(pluginId: string) {
+    async getActive(pluginId: string, viewScope?: PluginViewScope) {
       const target = current;
-      if (!target || !await read(pluginId, target, false) || target !== current) return null;
+      if (!target) return null;
+      const session = await read(pluginId, target, false);
+      if (!session || target !== current) return null;
+      if (viewScope) {
+        const project = session.projectPath?.trim();
+        if (session.remote || (session.source ?? "desktop") !== "desktop" || project?.startsWith("remote-project:") ||
+            (viewScope === "project" && !project)) return null;
+      }
       return target;
     },
     async listMessages(pluginId: string, input: Record<string, unknown>) {

@@ -414,6 +414,7 @@ export const IPC = {
     workPanelGuestsChanged: "asterdesk/workPanel/guests/changed",
     browserState: "asterdesk/browser/event/state",
     composerBrowserElement: "asterdesk/composer/event/browser-element",
+    pluginViewReveal: "asterdesk/plugin/event/view-reveal",
     browserPreview: "asterdesk/browser/event/preview",
     windowMaximized: "asterdesk/window/event/maximized",
     windowFullScreen: "asterdesk/window/event/fullscreen",

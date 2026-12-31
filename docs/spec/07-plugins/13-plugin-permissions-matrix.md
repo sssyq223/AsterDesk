@@ -16,7 +16,7 @@ Provide a permission–capability–risk–default-policy reference table for re
 | Permission | Risk | Allowed API / capability | Default policy | Notes |
 |---|---|---|---|---|
 | `ui.panel` | low | Open the plugin panel | Granted at install | Needed by almost all UI plugins |
-| `ui.view` | low | `contributes.views` open as work panel tabs or sidebar pages; `ui.settingsView` / `pi.ui.openSettings` open a declared custom settings page | Granted at install | Same isolation as a panel window: sandboxed page, per-plugin partition, `net.domains` egress. Host settings entry is filtered by activation scope; no new permission is introduced |
+| `ui.view` | low | `contributes.views` open as work panel tabs or sidebar pages; `pi.ui.revealView` focuses an owned work panel tab; `ui.settingsView` / `pi.ui.openSettings` open a declared custom settings page | Granted at install | Same isolation as a panel window: sandboxed page, per-plugin partition, `net.domains` egress. Host settings entry is filtered by activation scope; no new permission is introduced |
 | `ui.theme` | low | `contributes.themes` CSS is loaded and offered in Settings; runtime `pi.themes.upsert` / `remove` / `list` and `pi.app.setTheme` (ADR 0260) | Granted at install | CSS is sanitized by the host; it cannot script. Declared `assets` are served over the host's read-only `plugin-asset:` scheme. `setTheme` may only select a built-in preference or a currently registered plugin theme. There is no per-plugin theme count cap |
 | `ui.window.appearance` | low | `contributes.windowAppearance` sets the native window background while one of the plugin's themes is selected | Granted at install | `#rrggbb` / `#rrggbbaa` only; applied per resolved palette and back to the host default once the theme is gone. macOS keeps vibrancy |
 | `clipboard.read` | medium | `clipboard.readText`, `clipboard.getHistory` | Confirm on first use | May read sensitive information and retained clipboard history |
@@ -137,6 +137,10 @@ plugin, so it carries three bounds the other modes do not:
   page reuse only. It neither changes activation scope nor grants access to
   sessions or files. All instances share the plugin's storage partition; the
   scope adds no project path or session ID to the page URL or plugin API.
+- [`pi.ui.revealView`](03-plugin-api.md#reveal-a-work-panel-view) and the panel
+  channel `ui.revealView` require `ui.view` and activation in the current project.
+  Only the caller's work panel views in the current local session are eligible.
+  This grants no sidebar navigation, session switching or `renderer.extension`.
 - Only work panel views may set `acceptsTranscriptSelection: true`. This requires `ui.view` and
   activation in the current project. Only an explicit choice in the local
   desktop message menu sends the selected text and session ID to that view.

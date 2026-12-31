@@ -765,6 +765,9 @@ export function useAppShellRuntime() {
     const offToast = api.onToast((message) => showToast(message));
     // Agent-driven HTML preview: surface the browser tab when the agent
     // opens a workspace file in the embedded browser (BrowserPreview tool).
+    const offPluginViewReveal = api.onPluginViewReveal((event) => {
+      useAppStore.getState().revealPluginView(event);
+    });
     const offBrowserPreview = subscribeBrowserPreview({
       onBrowserPreview: api.onBrowserPreview,
       getState: useAppStore.getState,
@@ -1019,6 +1022,7 @@ export function useAppShellRuntime() {
       offQueueChanged();
       offPlansChanged();
       offToast();
+      offPluginViewReveal();
       offBrowserPreview();
       offComposerSuggestion();
       offHostStatus();

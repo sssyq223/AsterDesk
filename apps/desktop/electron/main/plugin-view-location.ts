@@ -66,8 +66,13 @@ export function planLocationDelivery(
   previous: string | null,
   next: string | null,
   loaded: boolean,
+  previousRequestId?: string,
+  requestId?: string,
 ): PluginViewLocationDelivery {
-  if (!next || next === previous) return { kind: "none" };
+  // A loaded editor can respond to another explicit command without losing edits.
+  // Until load completes, its URL already carries the same location.
+  if (!next || (requestId && requestId === previousRequestId)) return { kind: "none" };
+  if (next === previous && (!requestId || !loaded)) return { kind: "none" };
   if (!loaded) return { kind: "reload", location: next };
   return { kind: "event", location: next };
 }

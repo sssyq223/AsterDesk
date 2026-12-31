@@ -6,6 +6,8 @@
   once. Each agent gets one chance to correct a text mismatch before it
   counts toward the three-failure limit.
 
+- Plugins can open or focus their own work panel tabs in the current local
+  conversation without reloading a live view or losing unsaved edits.
 - Plugins can add sidebar entries that open full pages in the center. Use
   Back and Forward to switch pages or click the active entry again to go
   back. Your conversation and work panel tabs stay in place.

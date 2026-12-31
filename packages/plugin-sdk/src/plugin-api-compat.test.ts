@@ -1,5 +1,5 @@
 import { expectTypeOf, test } from "vitest";
-import type { PluginAppearance, PluginModelContextHook, PluginModule, PluginNetFetchInput } from "./index.js";
+import type { PluginAppearance, PluginHostApi, PluginModelContextHook, PluginModule, PluginNetFetchInput, PluginRevealViewInput } from "./index.js";
 
 test("upstream compatibility fields preserve existing SDK contracts", () => {
   expectTypeOf<PluginModule["onModelContext"]>().toEqualTypeOf<PluginModelContextHook | undefined>();
@@ -15,4 +15,13 @@ test("upstream compatibility fields preserve existing SDK contracts", () => {
   expectTypeOf(plugin).toMatchTypeOf<PluginModule>();
   expectTypeOf(appearance).toMatchTypeOf<PluginAppearance>();
   expectTypeOf(input).toMatchTypeOf<PluginNetFetchInput>();
+});
+
+test("a plugin may reveal its sole view without arguments or target an active session", () => {
+  expectTypeOf<PluginHostApi["ui"]["revealView"]>().toEqualTypeOf<(input?: PluginRevealViewInput) => Promise<void>>();
+  expectTypeOf<PluginRevealViewInput>().toEqualTypeOf<{
+    readonly viewId?: string;
+    readonly location?: string;
+    readonly sessionId?: string;
+  }>();
 });

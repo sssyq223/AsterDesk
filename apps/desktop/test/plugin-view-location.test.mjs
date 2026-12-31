@@ -148,6 +148,16 @@ test("a first subject is delivered on whichever channel the view can read", () =
   });
 });
 
+test("a new explicit reveal repeats a location once without reloading the live editor", () => {
+  const path = "src/a.ts";
+  assert.deepEqual(planLocationDelivery(path, path, true, "one", "two"), { kind: "event", location: path });
+  assert.deepEqual(planLocationDelivery(path, path, true, "two", "two"), { kind: "none" });
+  assert.deepEqual(planLocationDelivery(path, path, true, "two"), { kind: "none" });
+  assert.deepEqual(planLocationDelivery(path, path, false, "one", "two"), { kind: "none" });
+  assert.deepEqual(planLocationDelivery(path, null, true, "one", "two"), { kind: "none" });
+  assert.deepEqual(planLocationDelivery(null, path, false, undefined, "one"), { kind: "reload", location: path });
+});
+
 test("the view host routes every request through those rules", () => {
   assert.match(viewHostSource, /from "\.\/plugin-view-location"/);
   // Normalized once, at the door, so an empty string cannot reach the rules as
@@ -156,7 +166,7 @@ test("the view host routes every request through those rules", () => {
   // The decision is the pure one, taken against the view's own load state.
   assert.match(
     viewHostSource,
-    /planLocationDelivery\(entry\.location, location, entry\.loaded\)/,
+    /planLocationDelivery\(entry\.location, location, entry\.loaded, entry\.openRequestId, requestId\)/,
   );
   assert.match(
     viewHostSource,

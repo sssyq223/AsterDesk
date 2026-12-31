@@ -22,6 +22,7 @@ import type {
   PluginSummary,
   PluginTheme,
   PluginViewMeta,
+  PluginViewRevealEvent,
   ProjectWorkspace,
   ProviderPublic,
   ReviewRollbackResult,
@@ -459,6 +460,7 @@ export type AppState = {
   openNewWorkPanelTab: () => void;
   /** Open a tool from a blank launcher page, reusing an existing tool tab. */
   replaceWorkPanelTab: (sourceTabId: string, tab: WorkPanelTab) => void;
+  revealPluginView: (event: PluginViewRevealEvent) => void;
   openWorkPanelTabForSession: (sessionId: string, tab: WorkPanelTab) => void;
   /** Metadata only: never opens a panel or changes the selected tab. */
   updateWorkPanelBrowserState: (state: { tabId?: string; url: string; title: string; favicon?: string; agentConnected?: boolean }) => void;
