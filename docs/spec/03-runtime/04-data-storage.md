@@ -1,4 +1,4 @@
-# 04. Data Storage (Schema v42)
+# 04. Data Storage (Schema v46)
 
 ## 0. Ownership decision
 
@@ -1909,8 +1909,8 @@ the same transaction as historical mutation. Updates cover both affected session
 Failure rolls everything back. Restart never resets consent or extends its scope;
 re-enable starts a new epoch without scanning disabled-period or older inputs.
 Migration preserves transcript/source data, backs up old databases and does not
-backfill consent. No UI, extraction cursor, candidate, model call or sender is
-introduced by this foundation.
+backfill consent. This authorization migration introduces no UI, model call or
+sender; the v45/v46 cursor and result extensions are specified below.
 
 ## Idle incremental cursors (schema v45)
 
@@ -1933,5 +1933,42 @@ metadata, but never advance the processed watermark.
 The v44-to-v45 migration creates a pre-upgrade backup. Fresh and historical
 upgrade paths install the same schema and triggers. Existing consent is retained;
 no consent is created implicitly. A cursor is a work-discovery record, not proof
-of completed extraction or permission to send. Only a future atomic candidate
-commit may advance processed state; this version exposes no such mutation.
+of completed extraction or permission to send. Discovery and reads do not
+advance processed state; only the v46 atomic result commit below does so.
+
+## Natural follow-up candidate result ledger (schema v46)
+
+The Host persists candidate proposals and idempotent batch-result receipts in
+SQLite alongside the epoch-fenced input cursor. Upgrading v45 backs up the
+source database; fresh and older supported databases retain their data.
+All proposals remain `candidate` and have no dispatch authorization.
+
+`session.commitFollowUpBatch` (private `pi-host` only) atomically records a
+bounded result and advances `lastProcessedSeq` through the Host-derived first
+pending page (maximum 200 source descriptors). It accepts the current
+`authorizationRevision`, `cursorRevision`, an idempotency `commitId` (1..128
+bytes), and up to 32 `{sourceSeq,quote,summary}` proposals. Quotes (1..2000
+bytes) must occur in actual digest-validated owner text; summaries (1..1000
+bytes) remain untrusted proposals. Duplicate evidence and unknown fields are
+rejected. Canonical payload size is at most 640000 bytes; evidence reads have
+a 64 MiB aggregate byte budget per call. The caller cannot choose `throughSeq`,
+`afterSeq` or the clock.
+The idle deadline must have elapsed for a new result. An explicit empty list
+is a completed no-candidate result, not an extraction failure.
+
+A commit returns `{commitId,throughSeq,cursorRevision,candidateIds}`. Exact
+retries return the stored receipt after restart; identity reuse with changed
+payload conflicts. Revoke/re-enable, unavailable sessions and workers reject
+old receipts. A failed write leaves proposals, receipt and cursor unchanged.
+Source retirement may independently commit source invalidation but never
+advance the processed watermark. Remaining pending pages keep their original
+deadline. Recovery does not resurrect already processed input.
+
+`session.listFollowUpCandidates({sessionId,authorizationRevision,limit?})`
+returns `{items}` for the current enabled epoch and live source evidence;
+`limit` is 1..200, default 100. If source validation retires evidence, listing
+commits retirement and returns a conflict rather than an empty filtered page;
+retry against the same consent epoch to inspect remaining live candidates.
+This is an inspection boundary, not an outbox.
+Automatic extraction, semantic promotion, reminders and proactive delivery
+are not enabled by this storage slice.

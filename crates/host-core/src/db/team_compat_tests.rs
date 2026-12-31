@@ -4,7 +4,7 @@ use crate::{session_search, sessions, turn_queue};
 fn fixture(path: &Path, version: i64) {
     let db = Database::open(path).unwrap();
     assert_eq!(schema_version(db.conn()), super::SCHEMA_VERSION);
-    db.conn().execute_batch("DROP INDEX idx_messages_turn; DROP INDEX idx_notifications_session; DROP INDEX idx_task_runs_session;").unwrap();
+    db.conn().execute_batch("DROP INDEX idx_messages_turn; DROP INDEX idx_notifications_session; DROP INDEX idx_task_runs_session; DROP TABLE assistant_follow_up_candidates; DROP TABLE assistant_follow_up_commits;").unwrap();
     db.conn()
         .execute_batch(match version {
             29 => include_str!("fixtures/team_v29.sql"),
@@ -47,6 +47,13 @@ fn opens_team_previews_without_changing_storage_or_running_team_work() {
         let path = dir.path().join("pi.sqlite");
         fixture(&path, version);
         let db = Database::open(&path).unwrap();
+        for table in [
+            "assistant_follow_up_candidates",
+            "assistant_follow_up_commits",
+        ] {
+            assert!(db.conn().prepare(&format!("SELECT * FROM {table}")).is_ok());
+        }
+        assert_eq!(schema_version(db.conn()), version);
         assert_eq!(
             db.conn()
                 .query_row(
@@ -106,6 +113,12 @@ fn opens_team_previews_without_changing_storage_or_running_team_work() {
         drop(db);
         let db = Database::open(&path).unwrap();
         assert_eq!(schema_version(db.conn()), version);
+        for table in [
+            "assistant_follow_up_candidates",
+            "assistant_follow_up_commits",
+        ] {
+            assert!(db.conn().prepare(&format!("SELECT * FROM {table}")).is_ok());
+        }
         assert!(sessions::session_exists(&db, &ordinary.id).unwrap());
         assert_eq!(
             db.kv_get("test", "sample").unwrap(),

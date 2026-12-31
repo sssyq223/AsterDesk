@@ -20237,3 +20237,24 @@ idempotent reconciliation. No fixed sleeps or real model extraction are needed.
   denials retain their existing failure or denied presentation.
 - Persist and reload the result. The notice matches structured
   INSTRUCTIONS_REVIEW_REQUIRED metadata, never incidental text.
+
+## Atomic natural follow-up results
+
+Run `node scripts/e2e-follow-up-candidates.mjs` with an isolated,
+exact-candidate `ASTERDESK_HOST_BIN`. No Desktop, provider, notification or
+channel is used. The script stops its private Host and edits only the private
+receipt clock to make the idle boundary deterministic; production RPC never
+accepts a client clock.
+
+The representative path is enable consent -> append trusted owner input ->
+reject early commit -> elapse idle -> read bounded descriptors -> reject a
+fabricated quote without moving the cursor -> persist a grounded candidate and
+checkpoint together -> retry across restart without duplication -> append new
+input and fence stale work -> commit an explicit empty result -> revoke and
+re-enable without exposing old candidates or receipts. Also verify bounded
+inspection and non-private transport denial.
+
+Rust contract tests additionally cover >200-source pagination, strict schemas,
+insert failure rollback, digest retirement without consumption, hidden/worker
+sessions and migration compatibility. A proposal is always review-only;
+passing these tests does not certify semantic extraction or sending.

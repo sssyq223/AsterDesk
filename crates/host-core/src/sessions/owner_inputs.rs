@@ -197,3 +197,106 @@ pub(crate) fn list_through(
     }
     Ok(json!({"inputs":inputs,"nextAfterSeq":next}))
 }
+
+/// Read at most 200 exact receipt spans, never the whole transcript. The caller
+/// owns the transaction so retirement can commit before a checkpoint conflict.
+pub(crate) fn validated_texts(
+    db: &Database,
+    session: &str,
+    seqs: &std::collections::HashSet<i64>,
+) -> Result<HashMap<i64, Vec<String>>> {
+    anyhow::ensure!(seqs.len() <= 200, "too many follow-up evidence sources");
+    let mut result = HashMap::new();
+    if seqs.is_empty() {
+        return Ok(result);
+    }
+    let path = transcripts::transcript_path(db.data_dir(), session)?;
+    let mut file = match File::open(path) {
+        Ok(file) => Some(file),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.into()),
+    };
+    let mut retired = false;
+    // Bound allocation even for unusually large historical transcript records.
+    let mut remaining_bytes = 64u64 * 1024 * 1024;
+    for seq in seqs {
+        let receipt=db.conn().query_row(
+            "SELECT o.message_id,o.content_digest,o.byte_offset,o.byte_length
+             FROM owner_inputs o JOIN messages m ON m.id=o.message_id AND m.session_id=o.session_id
+               AND m.turn_id=o.turn_id AND m.role='user'
+             JOIN turns t ON t.id=o.turn_id AND t.session_id=o.session_id
+             WHERE o.session_id=?1 AND o.seq=?2 AND o.owner_origin IN ('desktop-owner','remote-owner')",
+            params![session,seq],
+            |r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?)),
+        ).optional()?;
+        let Some((id, digest, offset, len)) = receipt else {
+            continue;
+        };
+        let record = if let Some(file) = file.as_mut().filter(|_| offset >= 0 && len > 0) {
+            anyhow::ensure!(
+                (len as u64) <= remaining_bytes,
+                "INVALID_PARAMS: follow-up evidence exceeds 64 MiB byte budget"
+            );
+            remaining_bytes -= len as u64;
+            file.seek(SeekFrom::Start(offset as u64))?;
+            let mut bytes = Vec::new();
+            file.take(len as u64).read_to_end(&mut bytes)?;
+            if bytes.len() as u64 == len as u64 && hex::encode(Sha256::digest(&bytes)) == digest {
+                match serde_json::from_slice::<Value>(&bytes) {
+                    Ok(value) if value.get("type").and_then(Value::as_str) == Some("message") => {
+                        serde_json::from_value::<MessageRecord>(value).ok()
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(record) =
+            record.filter(|r| r.id == id && r.role == "user" && r.blocks.is_array())
+        {
+            result.insert(*seq, follow_up_text_blocks(&record.blocks));
+        } else {
+            db.conn().execute(
+                "DELETE FROM owner_inputs WHERE session_id=?1 AND seq=?2",
+                params![session, seq],
+            )?;
+            retired = true;
+        }
+    }
+    if retired {
+        crate::db::follow_up_cursors::register_input(db.conn(), session)?;
+    }
+    Ok(result)
+}
+fn follow_up_text_blocks(blocks: &Value) -> Vec<String> {
+    let mut texts = Vec::new();
+    let Some(blocks) = blocks.as_array() else {
+        return texts;
+    };
+    for block in blocks {
+        if block.get("type").and_then(Value::as_str) != Some("text") {
+            continue;
+        }
+        let Some(text) = block.get("text").and_then(Value::as_str) else {
+            continue;
+        };
+        match serde_json::from_str::<Value>(text) {
+            Ok(Value::String(value)) => texts.push(value),
+            Ok(Value::Array(items)) => {
+                for item in items {
+                    if item.get("type").and_then(Value::as_str) == Some("text") {
+                        if let Some(text) = item.get("text").and_then(Value::as_str) {
+                            texts.push(text.to_owned());
+                        }
+                    }
+                }
+            }
+            Ok(_) => {}
+            Err(_) => texts.push(text.to_owned()),
+        }
+    }
+    texts
+}

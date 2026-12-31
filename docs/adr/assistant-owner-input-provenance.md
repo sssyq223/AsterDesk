@@ -56,16 +56,17 @@ atomically disables an active authorization and advances its revision, alongside
 the existing conservative source-receipt retirement. Re-enabling takes a fresh
 watermark; neither restarting nor rewriting history grants retroactive consent.
 
-This foundation does not schedule extraction, store candidates, authorize sending,
-or provide an opt-in UI. A later consumer must revalidate its authorization
-revision before every externally visible action, not treat a prior list result
-as perpetual permission. Incremental processing and outbox fencing are separate
-follow-up slices.
+The authorization foundation does not schedule extraction, authorize sending,
+or provide an opt-in UI. Schema v46 adds candidate result storage below. A later
+consumer must revalidate its authorization revision before every externally
+visible action, not treat a prior list result as perpetual permission. Model
+extraction, semantic promotion and outbox fencing remain separate slices.
 
 ## Consequences
 
-Idle scheduling, candidate extraction and delivery remain separate work. This change starts no
-model request, sends no notification and writes no long-term memory.
+Idle work discovery and result storage are Host-owned; automatic candidate
+extraction and delivery remain separate work. This foundation starts no model
+request, sends no notification and writes no long-term memory.
 
 Conservative omission is preferable to assigning a false human source. Existing
 message persistence, execution and plugin contracts retain their behavior;
@@ -105,7 +106,53 @@ current batch, with pending state recomputed without advancing processed state.
 The descriptors contain no message body. Due entries can still need source
 validation; consumers must read the batch before doing any work.
 
-There is intentionally no acknowledgement/checkpoint method: no extractor or
-candidate transaction exists yet. Reading, reaching the deadline, restarting,
-and encountering invalid receipts never acknowledge processing. This slice
-adds no UI, model calls, candidate creation, notifications or proactive sending.
+Reading, reaching the deadline, restarting and encountering invalid receipts
+never acknowledge processing. Schema v46 introduces the separate atomic result
+commit below; discovery and reads still never consume input. Neither slice adds
+a UI, model calls, notifications or proactive sending.
+
+## Atomic result persistence
+
+Schema v46 extends the idle foundation with a private result ledger, not a
+model extractor or outbox. A trusted orchestrator may submit an untrusted list
+of at most 32 candidate proposals, each grounded in a literal quote from one
+of the first 200 currently pending, digest-validated owner inputs. The Host
+derives the page boundary; the caller cannot supply a checkpoint sequence,
+receipt clock or arbitrary range. `candidate` is a review-only status and is
+neither a confirmed commitment nor permission to contact the user.
+
+`session.commitFollowUpBatch` requires `sessionId`, `authorizationRevision`,
+`cursorRevision`, `commitId` (at most 128 bytes), and `candidates` with
+`sourceSeq`, `quote` (at most 2000 bytes), and `summary` (at most 1000 bytes).
+Canonical request size is at most 640000 bytes. Literal evidence reads share a
+64 MiB aggregate byte budget per call. Unknown fields, blank strings, duplicate
+evidence and invalid ranges fail.
+A new commit requires the current consent epoch, current cursor revision and
+a Host-time idle deadline that has elapsed. Source quotes must occur in the
+actual owner's textual content, not serialized metadata or another message.
+The Host does not certify the meaning of a summary, quoted intention or
+commitment: model extraction and conservative semantic exclusions remain a
+separate gate before a proposal can be promoted.
+
+The candidate rows, immutable result receipt and processed watermark commit
+atomically. An empty candidates array explicitly records a no-candidate
+result and consumes the same validated page. A failed insert consumes nothing.
+Remaining pages keep the original idle deadline; the final page clears pending
+metadata. Startup reconciliation must not re-enroll processed receipts.
+Source-digest retirement is durably applied before a revision conflict is
+returned and does not count as successful consumption.
+
+The receipt binds `commitId` to the complete typed request and returns
+`{commitId, throughSeq, cursorRevision, candidateIds}`. An identical retry after
+commit or restart returns that receipt without duplicate proposals, even when
+the cursor has since advanced. A different request with the same identity
+conflicts. Authorization, visibility and non-worker checks still apply before
+returning a receipt; revoke/re-enable never revives an old epoch.
+
+`session.listFollowUpCandidates` accepts `sessionId`,
+`authorizationRevision` and optional `limit` (1..200, default 100), returning
+`{items}` for the current enabled epoch with live source evidence. If listing
+retires invalid evidence it commits retirement and returns a conflict; a retry
+reaches remaining live candidates instead of a false empty limited page. Both routes
+remain on the first-handshake-frozen private `pi-host` transport. They are not
+plugin/model tools and install no timer, model provider, UI or delivery path.

@@ -1,6 +1,6 @@
 # Personal assistant capability matrix
 
-### Natural follow-up source foundation
+### Natural follow-up source and result foundation
 
 Trusted direct owner inputs have a separate host-persisted source receipt.
 Desktop admission uses a process-local IPC marker; remote admission requires an
@@ -12,8 +12,12 @@ per-session consent and a Host-owned new-input watermark. Revocation, re-enable
 and history edits invalidate old revisions; restart preserves consent state.
 The private authorization APIs have no user-facing opt-in control yet.
 Schema v45 now persists epoch-fenced idle cursors, atomically registers trusted
-input, reconciles on restart, and exposes bounded private work discovery without
-consumption. Incremental extraction and proactive delivery remain disabled.
+input, reconciles on restart, and exposes bounded private work discovery. Schema
+v46 adds a private, quote-validated candidate ledger and atomic bounded result
+checkpoints, including explicit no-candidate results and restart-safe retries.
+Candidates remain untrusted review proposals. Automatic extraction, semantic
+promotion, an opt-in UI and proactive delivery remain disabled.
+
 ### Checking off a delivered reminder
 
 Each recurring plan keeps its own identity, even when another has the same

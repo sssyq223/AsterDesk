@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Persist untrusted natural-follow-up candidate proposals and idempotent result receipts in the same transaction as bounded input checkpoints; validate source quotes and current consent before consumption, without enabling extraction or sending.
+
 - Persist epoch-fenced personal-assistant idle input cursors with atomic trusted-input registration, a ten-minute Host-time deadline, restart reconciliation, and bounded private batch discovery; no extraction or proactive sending is enabled.
 
 - Add a private Host-only, default-off natural follow-up authorization foundation with persistent consent revisions, source watermarks, stale-request fencing and atomic revocation on history edits. No extraction or sending is enabled.
