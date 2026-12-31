@@ -47,8 +47,8 @@
 > back, each compaction adds a transcript row and one warning, and a
 > no-summary rollover family exists behind an internal switch. D459 aligns the
 > automatic hard boundary with Codex's 90%-of-window default and prepares the
-> summary in the background from 85.5% while delaying installation until the
-> hard boundary.
+> summary in the background from 80% of large windows, installing the ready result at the
+> next safe request boundary.
 > `0.4.12` standardizes home and thread-docked composer prompt rows without a
 > leading brand mark through D160 / ADR 0031 while preserving shell branding
 > elsewhere.
@@ -173,8 +173,8 @@
     while explicit absolute paths under registered group roots use host
     canonical containment**
 43. Context management: **pi-native checkpoint summaries in Codex's shape —
-     background preparation from 85.5% of large model windows and deterministic
-     installation at Codex's 90% pre-request hard guard, the summary
+     background preparation from 80% of large model windows and safe-boundary
+     installation with a 90% pre-request guard, the summary
      plus only the latest active user message while a turn continues (and no
      naked historical user messages after a completed turn), durable host
      checkpoints, and one overflow retry. The model can request a new window through

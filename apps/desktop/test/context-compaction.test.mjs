@@ -188,7 +188,11 @@ test("the no-summary rollover family stays an internal switch", () => {
 test("compaction prepares in the background and installs at a safe boundary", () => {
   assert.match(compaction, /maybeStartBackgroundCompaction/);
   assert.match(compactionPolicy, /COMPACTION_AUTO_LIMIT_RATIO = 0\.9/);
-  assert.match(compactionPolicy, /BACKGROUND_COMPACTION_RATIO = 0\.95/);
+  assert.match(compaction, /budget\.tokens < backgroundCompactionLimit\(budget\)/);
+  assert.match(
+    compactionPolicy,
+    /Math\.min\(\(hardLimit \+ requestHeadroom\) \* 0\.8, hardLimit \* 0\.95\)/,
+  );
   assert.match(runtime, /background: true/);
   assert.match(compaction, /async installBackgroundCompactionIfReady\(/);
   assert.match(

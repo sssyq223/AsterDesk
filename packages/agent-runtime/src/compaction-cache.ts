@@ -130,7 +130,7 @@ export async function planCachedSummary(input: {
   });
   const suffix = [
     template.context.systemPrompt,
-    "Summarize the conversation messages above. The empty conversation envelope below is only a format template; the history is above, not missing. Include the previous summary when supplied. Only write the summary; do not call or execute any tools, and do not continue the task.",
+    "Summarize the conversation messages above. The empty conversation envelope below is only a format template; the history is above, not missing. Use any previous summary as evidence for the replacement checkpoint. Only write the summary; do not call or execute any tools, and do not continue the task.",
     ...template.context.messages.flatMap((message) => typeof message.content === "string"
       ? [message.content]
       : message.content.filter((block) => block.type === "text").map((block) => block.text)),
@@ -153,11 +153,16 @@ export async function planCachedSummary(input: {
   } };
 }
 
+export class SummaryOutputLimitError extends Error {}
+
 export function validateCompactionResponse(response: AssistantMessage, signal?: AbortSignal): void {
   if (signal?.aborted || response.stopReason === "aborted") {
     throw Object.assign(new Error(response.errorMessage || "Compaction summary aborted"), { name: "AbortError" });
   }
-  if (["length", "error"].includes(response.stopReason)) {
+  if (response.stopReason === "length") {
+    throw new SummaryOutputLimitError(response.errorMessage || "Compaction summary stopped: length");
+  }
+  if (response.stopReason === "error") {
     throw new Error(response.errorMessage || `Compaction summary stopped: ${response.stopReason}`);
   }
   if (response.content.some((block) => block.type === "toolCall") || response.stopReason === "toolUse") {

@@ -1950,12 +1950,6 @@ export class DesktopAgentRuntime {
   private get backgroundCompaction(): BackgroundCompactionJob | undefined { return this.contextCompaction.backgroundCompaction; }
   private set backgroundCompaction(value: BackgroundCompactionJob | undefined) { this.contextCompaction.backgroundCompaction = value; }
   private readonly compactionPresentation: CompactionPresentation;
-  private get backgroundCompactionRestartCount(): number { return this.contextCompaction.backgroundCompactionRestartCount; }
-  private set backgroundCompactionRestartCount(value: number) { this.contextCompaction.backgroundCompactionRestartCount = value; }
-  private get backgroundCompactionRetryAfter(): number { return this.contextCompaction.backgroundCompactionRetryAfter; }
-  private set backgroundCompactionRetryAfter(value: number) { this.contextCompaction.backgroundCompactionRetryAfter = value; }
-  private get backgroundCompactionFailedBoundary(): string | undefined { return this.contextCompaction.backgroundCompactionFailedBoundary; }
-  private set backgroundCompactionFailedBoundary(value: string | undefined) { this.contextCompaction.backgroundCompactionFailedBoundary = value; }
   private requestContextDiagnostics?: RequestContextReductionDiagnostics;
   /** The in-flight checkpoint was cut short by Stop/dispose, not by a failure. */
   private get compactionAborted(): boolean { return this.contextCompaction.compactionAborted; }
@@ -7055,12 +7049,6 @@ export class DesktopAgentRuntime {
     this.compactionRevision++;
     this.contextCompaction.invalidate();
     this.compactionEnabled = enabled;
-    if (!this.compactionEnabled) {
-      this.cancelBackgroundCompaction();
-      this.backgroundCompactionRestartCount = 0;
-      this.backgroundCompactionRetryAfter = 0;
-      this.backgroundCompactionFailedBoundary = undefined;
-    }
     this.pendingModelCompaction = false;
     this.rebuildToolCatalog();
     replaceTools(this.agent.state, this.activeTools());
@@ -7392,7 +7380,7 @@ export class DesktopAgentRuntime {
       throughMessageId: snapshot?.throughMessageId ?? this.fullEntries.at(-1)?.id,
       request: snapshot ? snapshot.request : this.lastCompactionRequest,
       previousCheckpoint: this.activeCompaction,
-      binding: this.compactionBinding(assistantCompactionContext, assistantProfileContext),
+      binding: { ...this.compactionBinding(assistantCompactionContext, assistantProfileContext), lengthRetry: snapshot?.lengthRetry },
       enabled: this.compactionEnabled, strategy: this.compactionStrategy, thinkingLevel: this.thinkingLevel,
       details: {
         ...(taskProgress ? { taskProgress } : {}),
@@ -7743,9 +7731,7 @@ export class DesktopAgentRuntime {
       contextUsageState: "awaiting",
       ...(occupancyKnown ? { contextDisplayTokens: occupancyBefore } : {}),
     };
-    this.backgroundCompactionRestartCount = 0;
-    this.backgroundCompactionRetryAfter = 0;
-    this.backgroundCompactionFailedBoundary = undefined;
+    this.contextCompaction.clearRetry();
     // A new window means both reminders are available again, matching Codex
     // resetting its `claim_*` flags when the context window turns over.
     this.contextReminderClaimed = false;

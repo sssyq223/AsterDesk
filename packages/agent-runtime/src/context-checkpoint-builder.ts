@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { preserveCheckpointEvidence } from "./checkpoint-evidence.js";
 import { convertToLlm } from "./pi-runtime-messages.js";
 import { type AgentMessage } from "@earendil-works/pi-agent-core";
 import { type Entry } from "./pi-runtime-types.js";
@@ -11,7 +12,7 @@ import { contextBudget, retainedUserMessageBudget, type ContextBudget, type Comp
 import { prepareContextCompactionInput, type CompactionRetentionMode, type ShapedPreparation } from "./context-compaction-preparation.js";
 import { compactionSummaryInstructions, fitSummaryInputToBudget, planSummaryRequests, generateCompactionText, generateChunkedCompaction, type CompactionBinding } from "./context-compaction-summary.js";
 import { COMPACTION_RETAINED_TAIL_SHAPE } from "./compaction-tail.js";
-import { CachedSummaryFallback, generateCachedCompaction, planCachedSummary, type CompactionRequestSnapshot } from "./compaction-cache.js";
+import { SummaryOutputLimitError, CachedSummaryFallback, generateCachedCompaction, planCachedSummary, type CompactionRequestSnapshot } from "./compaction-cache.js";
 import { addSummaryUsage } from "./compaction-summary-input.js";
 import { compactionRequestOptions } from "./compaction-request.js";
 import { omitThinkingModel } from "./thinking-level.js";
@@ -42,6 +43,7 @@ export type CheckpointBuildFailure = {
    * durable boundary to anchor any checkpoint to.
    */
   recoverable: boolean;
+  outputLimited?: boolean;
 };
 
 export type CheckpointBuild = CheckpointBuildSuccess | CheckpointBuildFailure;
@@ -203,7 +205,7 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
 
   const prepared = preparation.value;
   const cached = await planCachedSummary({
-    snapshot: requestSnapshot,
+    snapshot: binding.lengthRetry ? undefined : requestSnapshot,
     model: summaryModel,
     messages: alignRetainedReasoningIdentity(convertToLlm(stamp(normalizeToolCallPairs(context.messages))), identity),
     preparation: preparation.value,
@@ -216,9 +218,15 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
     ? { ...preparation.value, messagesToSummarize: stampAssistantUserMessagesForLlm(preparation.value.messagesToSummarize) }
     : preparation.value;
   const summaryInput = fitSummaryInputToBudget(binding.model, textPreparation, budget);
-  const chunks = summaryInput
-    ? undefined
-    : planSummaryRequests(binding.model, textPreparation, budget);
+  const chunks = !summaryInput || binding.lengthRetry === "chunks"
+    ? planSummaryRequests(binding.model, textPreparation, budget)
+    : undefined;
+  // The range may fit in one input but still produce too much output.
+  // Split only at whole message boundaries, preserving the rolling summary.
+  if (binding.lengthRetry === "chunks" && chunks?.length === 1 && chunks[0].length > 1) {
+    const midpoint = Math.ceil(chunks[0].length / 2);
+    chunks.push(chunks[0].splice(midpoint));
+  }
   if (!cached.plan && !summaryInput && !chunks) {
     return {
       ok: false,
@@ -244,10 +252,13 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
   let result: Awaited<ReturnType<typeof generateCompactionText>>;
   let summaryRequestFallbackReason = cached.fallbackReason;
   let summaryRequestMode = cached.plan ? "cached_suffix" : "text_fallback";
+  const intermediate: string[] = [];
   const textSummary = async () => {
     signal.throwIfAborted();
+    if (chunks && (!summaryInput || chunks.length > 1)) {
+      return generateChunkedCompaction(generate, textPreparation, chunks, signal, intermediate);
+    }
     if (summaryInput) return generate(summaryInput, signal);
-    if (chunks) return generateChunkedCompaction(generate, textPreparation, chunks, signal);
     throw new Error("Compaction summary input exceeds the safe model budget");
   };
   try {
@@ -302,6 +313,7 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
       preparation: preparation.value,
       tokensBefore: preparation.value.tokensBefore,
       message: error instanceof Error ? error.message : String(error),
+      outputLimited: error instanceof SummaryOutputLimitError,
       recoverable: !signal.aborted && !(error instanceof Error && error.name === "AbortError"),
     };
   }
@@ -333,7 +345,14 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
   const assistantMemoryCandidates = profile?.candidates ?? [];
   const summary = binding.assistantCoordinator
     ? stripCompactionMemoryEnvelope(result.value.summary)
-    : result.value.summary;
+    : preserveCheckpointEvidence({
+        summary: result.value.summary,
+        previousSummary: prepared.previousSummary,
+        intermediate,
+        messages: prepared.messagesToSummarize.slice(prepared.inheritedPromptCount ?? 0),
+        retainedTail: prepared.retainedTail,
+        budget,
+      });
   return {
     ok: true,
     entries,

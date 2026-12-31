@@ -19,6 +19,8 @@ export type CompactionRetentionMode = "active_turn" | "completed_turn";
  * pi's fields.
  */
 export type ShapedPreparation = CompactionPreparation & {
+  /** Replayed user anchors are evidence for the model, not fresh requests. */
+  inheritedPromptCount?: number;
   firstKeptEntryId?: string;
   /** Literal historical user prompts kept beside the rolling summary. */
   retainedUserMessages?: AgentMessage[];
@@ -193,6 +195,7 @@ export function piWindowPreparation(
   return {
     ...preparation,
     firstKeptEntryId: boundaryEntryId,
+    ...(inheritedRetainedUserMessages.length ? { inheritedPromptCount: inheritedRetainedUserMessages.length } : {}),
     messagesToSummarize: [
       ...inheritedRetainedUserMessages,
       ...originalRange.slice(0, firstOriginalTailIndex),

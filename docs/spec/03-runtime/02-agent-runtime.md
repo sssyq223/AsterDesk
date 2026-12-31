@@ -545,8 +545,8 @@ Compaction follows Codex's window limits and rollover shape (ADR 0064, D459):
 the automatic hard boundary is 90% of the model context window, the model can
 request it through `new_context`, and every installed compaction adds a
 transcript row and raises one warning toast. AsterDesk additionally prepares
-the summary off the critical path after 95% of that hard budget (85.5% of a
-large raw window), but the prepared checkpoint is not installed early.
+the summary off the critical path at 80% of the raw window, capped at 95% of the
+hard budget for small windows with a large minimum reserve.
 
 pi 0.84.4+ invokes `prepareNextTurn` only when the loop will start another
 assistant turn in the same run — including between a completed tool batch and
@@ -568,13 +568,13 @@ For every pi loop turn:
    results for that turn are complete
 2. AsterDesk rebuilds the context from the full transcript plus the newest
    valid checkpoint and estimates the next request budget
-3. below the hard boundary, and with no pending model request, the next turn
-   proceeds unchanged; after the background-preparation boundary, one immutable
-   checkpoint snapshot may be summarized while later model output remains in
-   the live tail
-4. at or above the hard boundary, or when the model called `new_context`, a
-   ready background checkpoint is installed; if none is ready, compaction runs
-   synchronously before the next provider request. In the summary family,
+3. install a ready checkpoint at the next safe provider boundary, including
+   below the hard limit. Keep later messages after its original anchor.
+4. if durable usage reaches the hard limit while admitted background work is
+   pending, a reduced request strictly below its own hard limit can proceed
+   unless the model requested `new_context`. Otherwise, at the hard limit or
+   on a model request, wait for pending work and compact synchronously if
+   installation or recovery does not suffice. In the summary family,
    generation is mandatory; the runtime preflights the summary input against
    the model window and splits an oversized range into bounded rolling summary
    requests. An automatic summary failure first attempts a deterministic
@@ -602,12 +602,15 @@ Checkpoint generation and installation are separate operations.
 without persisting anything or changing the active checkpoint; installation
 re-estimates, appends through host-core, updates the active checkpoint, and
 emits `compaction_end`. The blocking path composes the two back to back. A
-background build that fails immediately emits one non-terminal
-`compaction_end(ok: false, willRetry: true)` even if the turn has already gone
-idle. It retries only after the transcript grows, with capped 5s/10s/20s
-backoff; later durable boundaries remain eligible instead of permanently
-disabling background preparation. Reaching the hard boundary still uses the
-deterministic recovery path. While preparation runs, context usage continues
+failed background build emits one failure event. Each recoverable failure
+allows another attempt only after both transcript growth since that attempt
+and a 5s, 10s or 20s delay, for at most three retries. Retries keep the first
+snapshot, request prefix, retention mode and checkpoint anchor. After output
+truncation, use a concise text request, then bounded rolling chunks on repeated
+truncation when messages can be split. Never install truncated output. The
+output allowance remains unchanged. Cancellation, foreground takeover or a
+changed binding, revision or generation retires the draft. Exhaustion ends
+background retries without disabling foreground recovery. While preparation runs, context usage continues
 to show the old window plus new output. Installation publishes one recomputed
 occupancy immediately before `compaction_end`, so the UI switches once rather
 than exposing the summary request's transient token count. Runtime status also
@@ -626,6 +629,30 @@ tool-result messages remain first-class model context. The window is validated
 before persistence: errored or aborted assistant messages and orphan tool
 results are dropped, and a single oversized message is visibly truncated
 without deleting its provider identity or matching tool structure.
+
+For coding sessions, both cached and text requests ask for a replacement
+checkpoint. Consolidate completed work into milestones and retire obsolete
+details while retaining active constraints, unresolved obligations, decision
+rationale, verification status and named references. Stable size is a prompt
+goal. No summary length target is enforced by this instruction.
+
+After a successful coding summary, the checkpoint builder supplements the
+complete provider text with missing historical evidence. This is local and
+uses no additional model calls. Cached, plain and chunked requests share the
+same final pass. The previous checkpoint and intermediate chunk summaries
+supply structured constraint, decision and reference bullets. User messages
+in the summarized range supply explicit references and short restrictions.
+The pass ignores raw tools, thinking and fenced examples, excludes likely
+secrets and routine CI links from automatic discovery, and treats the supplement as historical
+context without authority to grant permissions. Later corrections take
+precedence. URL withdrawals match whole links so withdrawing an issue leaves
+its repository intact. Other literal withdrawals and named replacements are best-effort.
+
+The supplement is rebuilt from deduplicated entries, capped at the smaller
+of 4,096 estimated tokens, 2% of the hard limit and remaining space after
+reserving the recent window and authored text. No entry is cut to fit.
+Normal installation checks still apply. This does not alter model output
+budgets, the personal assistant coordinator, or fresh-window rollovers.
 
 The retention mode is selected from the lifecycle that requested compaction:
 
@@ -683,9 +710,8 @@ the active model context window. A 16,384-token minimum headroom still applies
 to small windows because AsterDesk estimates message tokens before the provider
 serializes the fixed system/tool prompt; the floor is capped at half the
 window. A model's maximum output is a capability ceiling and does not lower the
-hard boundary. Background preparation starts at 95% of the hard boundary. For
-a 315,000-token model this means preparation at 269,325 and mandatory install
-at 283,500, regardless of a 128,000 maximum-output capability. The cut-point
+hard boundary. For a 315,000-token model background preparation starts
+at 252,000 and the request guard applies at 283,500, regardless of a 128,000 maximum-output capability. The cut-point
 target passed to pi is derived from the model window as 20% of the hard budget clamped to
 8,000–64,000 tokens, then capped at half the hard budget; it decides where the
 boundary falls, not what survives it. The active-user retention limit is 20,000

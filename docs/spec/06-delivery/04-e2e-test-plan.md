@@ -8084,6 +8084,13 @@ Remote/native sessions and subframes must not trigger provider reads.
 
 #### E2E-084: Long tool loop compacts before the provider context limit
 
+- **Rolling summary updates**. Start with a constraint, an open check and
+  a named reference. Complete related subtasks and revise one plan. Inspect
+  the initial, cached update and text fallback prompts. Verify updates ask
+  for consolidated outcomes, preserve the open check and reference, and
+  replace the obsolete plan. Check that a split turn still requests a bridge
+  for the retained suffix.
+
 - **Pi projection and boundaries**. Run pi-runtime-alignment.test.ts against
   the installed SDK. Verify truncation notices, excluded shell cost, an
   oversized tool result following guidance, branch budget and metadata.
@@ -8145,12 +8152,21 @@ Remote/native sessions and subframes must not trigger provider reads.
   - At the hard boundary a durable checkpoint is created before the next model
     request. The complete visible transcript is unchanged, and the continued
     task stays below the model-aware safe budget.
-  - The 315K model starts background preparation at 269,325 tokens (85.5% of
-    the raw window) and does not install before the 283,500-token (90%) hard
-    boundary. Its 128K output capability does not restore the former 236,250
+  - The 315K model starts background preparation at 252,000 tokens (80% of
+    the raw window), never at 251,999. Install a ready result at the next safe
+    boundary. At 283,500 durable tokens, a pending job must not stall a reduced
+    request below the hard limit. An unsafe request must wait. Its 128K output capability does not restore the former 236,250
     (75%) boundary. During preparation, the usage indicator keeps increasing
     from the old window; after durable install it switches once to the compacted
      window including output produced during preparation.
+  - Seed a coding session with an upstream repository, documentation URL,
+    permission boundary and protocol default. Omit them in two successive
+    provider summaries, including a cached or chunked request. After restart
+    check the bounded historical supplement in the restored context. Verify
+    exact URL deduplication, no new provider call, no resurrection of an
+    explicitly withdrawn reference, and unchanged coordinator and rollover
+    behavior. Repeat with a shorter decision retaining its original heading
+    but omitting the protocol default.
   - Alternate a full-history response around 288K tokens with a request-local
     reduced response around 74K tokens in the same checkpoint generation. The
     visible durable occupancy continues from the stronger value instead of
@@ -8184,10 +8200,12 @@ Remote/native sessions and subframes must not trigger provider reads.
     once more with tool results cut to a short prefix rather than skipping the
     model. If fallback persistence or the safe budget guard fails,
     `CONTEXT_COMPACTION_FAILED` is emitted once.
-  - A background timeout does not disable later automatic compaction: after
-    the transcript grows, preparation remains eligible with capped
-    5s/10s/20s backoff. Reaching the hard boundary still runs the
-    blocking/fallback path before another full provider request.
+  - After a timeout, grow the transcript between attempts and advance the
+    clock through 5s/10s/20s. Verify three retries use the original history,
+    request and anchor. New output survives installation exactly once. No
+    fourth retry runs. Cancellation or rebinding drops the frozen input.
+    For output truncation verify concise then chunked text retries, unchanged
+    output allowance and no partial checkpoint. Preserve foreground recovery.
   - If the newest checkpoint is already the transcript leaf when a follow-up
     prompt crosses the hard budget, the runtime rebuilds a smaller tail from
     the full transcript and carries the existing summary forward instead of

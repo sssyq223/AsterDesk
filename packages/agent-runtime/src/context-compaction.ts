@@ -8,7 +8,7 @@ import { cloneSnapshot } from "./clone-snapshot.js";
 import type { CompactionRequestSnapshot } from "./compaction-cache.js";
 import type { CheckpointBuild, CheckpointBuildSuccess } from "./context-checkpoint-builder.js";
 import type { CompactionRetentionMode, ShapedPreparation } from "./context-compaction-preparation.js";
-import { BACKGROUND_COMPACTION_RATIO, BACKGROUND_COMPACTION_RETRY_BASE_MS, BACKGROUND_COMPACTION_MAX_BACKOFF_STEP,
+import { backgroundCompactionLimit, BACKGROUND_COMPACTION_RETRY_BASE_MS, BACKGROUND_COMPACTION_MAX_RETRIES,
   CONTEXT_FALLBACK_REMINDER_TOKENS, CONTEXT_REMINDER_MAX_TOKENS, CONTEXT_REMINDER_MIN_TOKENS,
   CONTEXT_REMINDER_RATIO, contextBudgetReminder, contextFallbackReminder, type ContextBudget } from "./context-compaction-policy.js";
 
@@ -29,6 +29,7 @@ export type CompactionSnapshot = {
   entries: Entry[];
   throughMessageId: string;
   request?: CompactionRequestSnapshot;
+  lengthRetry?: "concise" | "chunks";
 };
 
 // A threshold veto can defer admission to the request projection. It is not
@@ -37,6 +38,8 @@ export type CompactionOutcome = boolean | "project";
 
 export type BackgroundCompactionJob = {
   awaitingAdmission?: boolean;
+  attemptedBoundary?: string;
+  retryCount?: number;
   snapshot: CompactionSnapshot;
   binding?: unknown;
   revision?: number;
@@ -81,16 +84,24 @@ export class ContextCompactionController {
   compactionInProgress = false;
   compactionAborted = false;
   backgroundCompaction?: BackgroundCompactionJob;
-  backgroundCompactionRestartCount = 0;
-  backgroundCompactionRetryAfter = 0;
-  backgroundCompactionFailedBoundary?: string;
   pendingModelCompaction = false;
   contextReminderClaimed = false;
   contextFallbackReminderClaimed = false;
 
+  // Retain only the frozen input between attempts, never the failed build or promise.
+  private retry?: Pick<BackgroundCompactionJob, "binding" | "revision" | "generation" | "retentionMode"> & {
+    snapshot?: CompactionSnapshot;
+    count: number;
+    boundary: string;
+    after: number;
+  };
   private revision = 0;
   get epoch(): number { return this.revision; }
   constructor(private readonly ports: ContextCompactionPorts) {}
+
+  clearRetry(): void {
+    this.retry = undefined;
+  }
 
   invalidate(): void {
     this.revision++;
@@ -114,55 +125,49 @@ export class ContextCompactionController {
     }
     const context = this.ports.context();
     const budget = this.ports.budget(context.messages);
-    // The hard boundary owns synchronous recovery. Do not replace a failed
-    // job here before the provider boundary can consume its preparation.
+    // The provider boundary owns recovery here. Leave any pending draft
+    // available to the reduced-request check or blocking recovery.
     if (budget.tokens >= budget.hardLimit) return;
 
-    const failedResult =
-      this.backgroundCompaction?.result?.ok === false
-        ? this.backgroundCompaction.result
-        : undefined;
-    const failedJob = failedResult ? this.backgroundCompaction : undefined;
-    if (failedJob && failedResult) {
-      this.reportBackgroundCompactionFailure(failedJob);
+    if (this.backgroundCompaction?.result?.ok === false) {
+      this.reportBackgroundCompactionFailure(this.backgroundCompaction);
       this.backgroundCompaction = undefined;
     }
     if (this.backgroundCompaction) return;
-    const backgroundLimit = Math.floor(
-      budget.hardLimit * BACKGROUND_COMPACTION_RATIO,
-    );
-    if (budget.tokens < backgroundLimit) return;
+    if (budget.tokens < backgroundCompactionLimit(budget)) return;
+    if (this.retry && (!this.current(this.retry.revision ?? this.revision, this.retry.binding) ||
+      this.retry.generation !== this.ports.generation?.())) this.clearRetry();
     const throughMessageId = this.ports.boundary();
     if (!throughMessageId) return;
-    if (
-      Date.now() < this.backgroundCompactionRetryAfter ||
-      throughMessageId === this.backgroundCompactionFailedBoundary
-    ) {
-      return;
-    }
+    if (this.retry && (!this.retry.snapshot || Date.now() < this.retry.after ||
+      throughMessageId === this.retry.boundary)) return;
 
     const job: BackgroundCompactionJob = {
-      snapshot: {
+      attemptedBoundary: throughMessageId,
+      retryCount: this.retry?.count ?? 0,
+      snapshot: this.retry?.snapshot ?? {
         entries: cloneSnapshot(this.ports.entries()),
         throughMessageId,
         request: cloneSnapshot(this.ports.request()),
       },
-      retentionMode,
+      retentionMode: this.retry?.retentionMode ?? retentionMode,
       binding: this.ports.binding?.(),
       revision: this.revision,
       generation: this.ports.generation?.(),
       abort: new AbortController(),
       promise: Promise.resolve(),
     };
+    this.retry = undefined;
     this.backgroundCompaction = job;
     job.promise = (async () => {
       try {
-        const admission = this.ports.beforeBackground?.(retentionMode);
+        const admission = this.ports.beforeBackground?.(job.retentionMode);
         if (admission) {
           job.awaitingAdmission = true;
           const allowed = await admission;
           if (this.backgroundCompaction !== job) return;
           if (!allowed || !this.current(job.revision ?? this.revision, job.binding) || job.generation !== this.ports.generation?.()) {
+            this.clearRetry();
             this.backgroundCompaction = undefined;
             return;
           }
@@ -199,26 +204,33 @@ export class ContextCompactionController {
       job.failureReported ||
       this.backgroundCompaction !== job ||
       !this.current(job.revision ?? this.revision, job.binding) ||
+      job.generation !== this.ports.generation?.() ||
       job.abort.signal.aborted ||
       job.result?.ok !== false
     ) {
       return;
     }
     job.failureReported = true;
-    this.backgroundCompactionRestartCount += 1;
-    this.backgroundCompactionFailedBoundary = job.snapshot.throughMessageId;
-    const backoffStep = Math.min(
-      Math.max(0, this.backgroundCompactionRestartCount - 1),
-      BACKGROUND_COMPACTION_MAX_BACKOFF_STEP,
-    );
-    this.backgroundCompactionRetryAfter =
-      (job.completedAt ?? Date.now()) +
-      BACKGROUND_COMPACTION_RETRY_BASE_MS * 2 ** backoffStep;
+    const { binding, revision, generation, retentionMode, snapshot } = job;
+    const count = (job.retryCount ?? 0) + 1;
+    const retryable = job.result.recoverable && count <= BACKGROUND_COMPACTION_MAX_RETRIES;
+    // Growth gates another attempt, but must never advance the checkpoint anchor.
+    // Exhausted jobs keep only the generation fence, releasing the heavy snapshot.
+    this.retry = {
+      binding, revision, generation, retentionMode, count,
+      boundary: job.attemptedBoundary ?? snapshot.throughMessageId,
+      after: (job.completedAt ?? Date.now()) + BACKGROUND_COMPACTION_RETRY_BASE_MS * 2 ** (count - 1),
+    };
+    if (retryable) {
+      this.retry.snapshot = job.result.outputLimited
+        ? { ...snapshot, lengthRetry: snapshot.lengthRetry ? "chunks" : "concise" }
+        : snapshot;
+    }
     this.ports.failure(
       "threshold",
       job.result.tokensBefore,
       job.result.message,
-      job.result.recoverable,
+      retryable,
     );
   }
 
@@ -257,6 +269,7 @@ export class ContextCompactionController {
       if (currentBudget.tokens < currentBudget.hardLimit) {
         return false;
       }
+      this.clearRetry();
       const recovered = await this.ports.recover(
         this.ports.entries(),
         currentBudget,
@@ -313,6 +326,7 @@ export class ContextCompactionController {
   }
 
   cancelBackgroundCompaction(): void {
+    this.clearRetry();
     if (this.backgroundCompaction && !this.backgroundCompaction.awaitingAdmission) this.ports.cancelled();
     this.backgroundCompaction?.abort.abort();
     this.backgroundCompaction = undefined;
@@ -513,6 +527,7 @@ export class ContextCompactionController {
       this.cancelBackgroundCompaction();
     }
     if (this.compactionInProgress) return false;
+    this.clearRetry();
     this.compactionInProgress = true;
     this.compactionAborted = false;
     const generation = this.ports.generation?.();
