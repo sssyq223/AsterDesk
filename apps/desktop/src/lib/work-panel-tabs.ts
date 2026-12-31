@@ -25,6 +25,8 @@ export type WorkPanelTab = {
   resource?: string;
   /** Guest URL or workspace path for the Browser plugin view (D333). */
   location?: string;
+  /** One explicit reveal of a retained plugin tab. */
+  openRequest?: { id: string };
   /** Last favicon reported by the browser page for this tab. */
   favicon?: string;
   /** Last document title reported by the browser page for this tab. */

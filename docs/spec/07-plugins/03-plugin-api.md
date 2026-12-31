@@ -269,6 +269,7 @@ inside a read. Neither hook confers tool context or session read access.
 ```ts
 pi.ui.refreshContextCard(id: string, sessionId: string): Promise<void>
 pi.ui.openPanel(options?: { title?: string; focus?: boolean }): Promise<void>
+pi.ui.revealView(input?: { viewId?: string; location?: string; sessionId?: string }): Promise<void>
 pi.ui.closePanel(): Promise<void>
 pi.ui.showToast(message: string, level?: "info"|"warn"|"error"): Promise<void>
 pi.ui.notify(input: { title: string; body?: string }): Promise<void>
@@ -1759,22 +1760,36 @@ It does not split plugin storage, add bridge calls or permissions, or pass a
 project path or session ID to the plugin through the URL or events. Detached
 `ui.panel` windows and the built-in `pi.browser` tab lifecycle are unchanged.
 
-A docked view may also be given one subject to show. The `location` a work-panel
-tab already carries is delivered to contributed work panel views — not only
-`pi.browser`, whose address bar keeps its own navigation channel: on creation it
-travels as the view entry URL's `piViewOpen` query parameter, and once the
-document has finished loading it arrives as the `view:open` event. A location
-that reaches the host before the first load restarts the load instead, and a
-view that is already loaded is never navigated, so unsaved work inside a plugin
-is not discarded; re-opening the same location does nothing. The payload is
-opaque to the host — each plugin decides what its `location` means — and it
-needs no permission and adds no SDK method.
+A work panel view receives its initial `location` in the entry URL's
+`piViewOpen` query parameter. A new location during initial loading can
+restart that load. Once loaded, the page receives `view:open` with
+`{ path: string }` instead of reloading. The plugin interprets the value;
+the built-in browser keeps its own navigation channel.
+
+### Reveal a work panel view
+
+Call `await pi.ui.revealView({ viewId: "diff", location: "src/main.ts" })`
+from the plugin process or `await window.pluginBridge.invoke("ui.revealView", { viewId: "diff", location: "src/main.ts" })`
+from a panel. Both ask the host to open or focus the caller's tab in the
+current local session. The host requires `ui.view` and activation in the
+current project. Neither entry point needs a new permission or `renderer.extension`.
+
+- `viewId` names a view in the caller's `contributes.views`. Only `workPanel`
+  views (including omitted placement) count. With exactly one, you may call
+  `pi.ui.revealView()`. A `sidebar` page is never a target.
+- `sessionId` defaults to the current local session. Pass the original ID
+  after asynchronous work to reject a stale request. The host rejects a
+  mismatch or missing local session and never switches conversations.
+- `location` is optional. The host trims it and rejects more than 8192 UTF-16
+  code units. A blank value only requests focus. Each nonempty reveal to a
+  loaded page sends `view:open`, even when the location repeats.
 
 The host-owned preload forwards only fixed channels to the plugin runtime:
 
 | Channel | Required permission |
 |---|---|
 | `ui.showToast`, `ui.closePanel` | None beyond the loaded panel |
+| `ui.revealView` | `ui.view` and activation in the current project |
 | `ui.notify` | `notify` |
 | `ui.getNotificationPermission`, `ui.requestNotificationPermission`, `ui.showNativeNotification` | `notify` |
 | `plugin.getSettings`, `workspace.get`, `app.getAppearance` | None |

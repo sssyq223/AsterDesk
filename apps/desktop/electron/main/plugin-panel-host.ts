@@ -76,6 +76,12 @@ const PANEL_LOCAL_SCHEMES = new Set([
 const DROPPED_PATH_TTL_MS = 30_000;
 
 
+// Other legacy channels coerce primitives to an omitted payload. For reveal,
+// omission is itself a valid request to open the plugin's sole work panel view.
+function invalidRevealPayload(channel: string, raw: unknown): boolean {
+  return channel === "ui.revealView" && raw !== undefined && (raw === null || typeof raw !== "object");
+}
+
 type BridgeHandler = (
   pluginId: string,
   channel: string,
@@ -236,6 +242,7 @@ export class PluginPanelHost {
           rawPayload && typeof rawPayload === "object"
             ? (rawPayload as Record<string, unknown>)
             : undefined;
+        if (invalidRevealPayload(channel, rawPayload)) throw new Error("INVALID_ARGUMENT: invalid reveal request");
         const droppedPath =
           channel === "fs.registerDropped"
             ? this.consumeDroppedPath(event.sender.id, payload?.path)
@@ -278,7 +285,14 @@ export class PluginPanelHost {
         // rejects when the plugin is unloaded or times out, and a panel page
         // can call this at will, so the rejection must be observed here
         // rather than surfacing as an unhandled rejection in main.
-        this.bridge(pluginId, channel, payload).catch((error) => {
+        if (invalidRevealPayload(channel, rawPayload)) {
+          event.returnValue = { ok: false, error: { code: "INVALID_ARGUMENT", message: "invalid reveal request" } };
+          return;
+        }
+        const context = channel === "ui.revealView" ? {
+          senderId: event.sender.id, senderIsMainFrame: event.senderFrame === event.sender.mainFrame,
+        } : undefined;
+        this.bridge(pluginId, channel, payload, context).catch((error) => {
           this.onBridgeError?.(pluginId, channel, error);
         });
         event.returnValue = { ok: true, accepted: true };
@@ -299,6 +313,10 @@ export class PluginPanelHost {
         };
       },
     );
+  }
+
+  ownsPanelSender(senderId: number, pluginId: string): boolean {
+    return this.windowOwners.get(senderId) === pluginId && !!this.windowForSender(senderId);
   }
 
   private pluginIdForSender(senderId: number): string | null {

@@ -6,6 +6,11 @@ import { pluginViewIcon } from "../../lib/plugin-view-icons";
 import { IconPlug } from "../icons";
 import { WorkTabEmpty } from "./WorkTabEmpty";
 import { guestBounds } from "../../lib/guest-bounds";
+import type { WorkPanelTab } from "../../lib/work-panel-tabs";
+
+// Receipts follow the retained tab across remounts without keeping closed tabs alive.
+const handledReveals = new WeakSet<NonNullable<WorkPanelTab["openRequest"]>>();
+
 /**
  * Height of the floating shell control row that overlaps the dock while it is
  * maximized. A native view cannot be layered under DOM content, so the guest is
@@ -62,6 +67,7 @@ export function PluginViewTab({
   sessionId,
   tabId,
   location,
+  openRequest,
   browserTabs,
 }: {
   pluginId: string;
@@ -75,6 +81,7 @@ export function PluginViewTab({
   sessionId?: string;
   tabId?: string;
   location?: string;
+  openRequest?: WorkPanelTab["openRequest"];
   browserTabs?: BrowserTabDirectoryEntry[];
 }) {
   const { t } = useTranslation();
@@ -99,11 +106,12 @@ export function PluginViewTab({
   const browserTabsKey = JSON.stringify(directory);
   // Browser URL changes already happened in the guest; do not navigate or reload.
   const openLocationKey = isBrowser ? undefined : location;
+  const openRequestId = openRequest?.id;
 
   // Only a completed open can be reused. A pending request still belongs to
   // the previous conversation and may fail if that conversation disappears.
   const sharedKey = scope === "project" && !unavailable
-    ? JSON.stringify([pluginId, viewId, page, tabId, openLocationKey]) : null;
+    ? JSON.stringify([pluginId, viewId, page, tabId, openLocationKey, openRequestId]) : null;
 
   // Create the view, and re-create it whenever the plugin's lifecycle changed
   // underneath us: a crash, a development reload, or a re-enable all destroy
@@ -117,13 +125,17 @@ export function PluginViewTab({
     const open = () => {
       const request = ++generation;
       sharedPage.current = null;
-      const location = latestLocationRef.current;
+      const pending = openRequest && !handledReveals.has(openRequest);
+      const location = !isBrowser && openRequest && !pending ? undefined : latestLocationRef.current;
       if (scope !== "global" || standalone) setOpened(undefined);
       void api.pluginViewOpen(pluginId, viewId, {
         sessionId, tabId, location,
+        ...(pending && !isBrowser ? { openRequestId } : {}),
         ...(isBrowser ? { browserTabs: latestBrowserTabsRef.current } : {}),
       }).then(
         () => {
+          // A tab can be hidden or unmounted before main acknowledges it.
+          if (openRequest) handledReveals.add(openRequest);
           if (generation !== request) return;
           sharedPage.current = sharedKey;
           setFailed(false);
@@ -146,7 +158,7 @@ export function PluginViewTab({
       // A resource/session switch or collapse is not a permanent tab close.
       // Guest eviction is bounded by BrowserPane's LRU; explicit close owns disposal.
     };
-  }, [pluginId, viewId, scope, page, unavailable, sessionId, tabId, openLocationKey, sharedKey, isBrowser, browserTabsKey, standalone, attempt, pageKey]);
+  }, [pluginId, viewId, scope, page, unavailable, sessionId, tabId, openLocationKey, openRequest, openRequestId, sharedKey, isBrowser, browserTabsKey, standalone, attempt, pageKey]);
 
   useEffect(() => {
     const surface = surfaceRef.current;

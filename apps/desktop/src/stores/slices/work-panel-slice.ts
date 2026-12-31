@@ -1,10 +1,12 @@
 import { api } from "../../lib/api";
+import { isRemoteProjectPath } from "../../lib/sidebar-session-groups";
 import { pluginViewPageKey } from "../../lib/plugin-view-context";
 import {
   activateWorkPanelTabState,
   BROWSER_PLUGIN_TAB,
   browserPluginTab,
   hasPluginView,
+  pluginWorkPanelTab,
   sessionBrowserTab,
   parsePluginViewRef,
   closeWorkPanelTabState,
@@ -98,7 +100,7 @@ export function switchWorkPanelSession(
 }
 
 export type WorkPanelSliceDependencies = StoreAccess & {
-  isSessionSelectionPending: (sessionId: string) => boolean;
+  isSessionSelectionPending: (sessionId?: string) => boolean;
 };
 
 export function createWorkPanelSlice({
@@ -114,6 +116,7 @@ export function createWorkPanelSlice({
   | "openWorkPanelTab"
   | "openNewWorkPanelTab"
   | "replaceWorkPanelTab"
+  | "revealPluginView"
   | "openWorkPanelTabForSession"
   | "updateWorkPanelBrowserState"
   | "activateWorkPanelTab"
@@ -170,6 +173,18 @@ export function createWorkPanelSlice({
       return;
     }
     state.openWorkPanel();
+  },
+
+  revealPluginView: ({ pluginId, viewId, sessionId, location }) => {
+    const state = get();
+    // Unlike a file preview, a plugin reveal must never prime a background panel.
+    if (!sessionId || sessionId !== state.activeSessionId || isSessionSelectionPending() ||
+        isRemoteProjectPath(state.workspace?.path) || !pluginViewPageKey("session", sessionId, state) ||
+        !hasPluginView(state.pluginViews, { pluginId, viewId })) return;
+    state.openWorkPanelTabForSession(sessionId, {
+      ...pluginWorkPanelTab(pluginId, viewId),
+      ...(location ? { location, openRequest: { id: crypto.randomUUID() } } : {}),
+    });
   },
 
   openWorkPanelTabForSession: (sessionId, tab) => {

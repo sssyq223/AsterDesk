@@ -89,6 +89,8 @@ export type BrowserTabDirectoryEntry = {
 
 /** Optional context carried by the renderer's plugin-view open IPC. */
 export type PluginViewOpenContext = {
+  /** Transient identity of an explicit reveal, not part of the page key. */
+  openRequestId?: string;
   sessionId?: string;
   /** Selected tab; browserTabs does not change the active guest. */
   tabId?: string;

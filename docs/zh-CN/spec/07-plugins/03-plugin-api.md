@@ -146,6 +146,7 @@ HTTP 计划由宿主用绑定 provider 的密钥代发，且必须落在该 orig
 ### 用户界面
 ```ts
 pi.ui.openPanel(options?: { title?: string }): Promise<void>
+pi.ui.revealView(input?: { viewId?: string; location?: string; sessionId?: string }): Promise<void>
 pi.ui.closePanel(): Promise<void>
 pi.ui.showToast(message: string, level?: "info"|"warn"|"error"): Promise<void>
 pi.ui.notify(input: { title: string; body?: string }): Promise<void>
@@ -1074,19 +1075,30 @@ window.pluginBridge.on(event, handler)
 主进程通过 `session.get`（`summaryOnly: true`）核实本地会话及其项目。没有会话时，`project` 可使用当前工作区；
 无所属项目的会话不会继承工作区。
 
-停靠视图还可以被指定一个要展示的对象。工作面板选项卡本来就携带的 `location`
-会投递给工作面板中的插件视图——不再只限 `pi.browser`（它的地址栏保留自己的导航通道）：
-创建时它作为视图入口 URL 的 `piViewOpen` 查询参数传递，文档加载完成后则通过
-`view:open` 事件送达。在首次加载之前到达的 location 改为重启这次加载；已加载的
-视图永远不会被导航，因此插件里未保存的改动不会被丢弃，重复打开同一个 location
-什么也不做。该载荷对主机是不透明的——每个插件自行决定 `location` 的含义——它
-不需要新权限，也不新增 SDK 方法。
+创建工作面板视图时，宿主通过入口 URL 的 `piViewOpen` 查询参数传递初始 `location`。
+首次加载期间收到新位置可能会重新开始加载。加载完成后，宿主通过 `view:open` 事件发送
+`{ path: string }`，不重载页面。位置的含义由插件决定，内置浏览器仍使用自己的导航通道。
+
+### 聚焦工作面板视图 {#reveal-a-work-panel-view}
+
+插件进程调用 `await pi.ui.revealView({ viewId: "diff", location: "src/main.ts" })`，
+面板调用 `await window.pluginBridge.invoke("ui.revealView", { viewId: "diff", location: "src/main.ts" })`。
+两者均请求宿主在当前本地会话中打开或聚焦本插件的标签。插件须已获 `ui.view` 授权并在当前项目中激活，
+无需新权限或 `renderer.extension`。
+
+- `viewId` 指向本插件 `contributes.views` 中的视图。只统计 `workPanel` 视图（含省略位置的视图）。
+  恰好有一个时可直接调用 `pi.ui.revealView()`。`sidebar` 页面不能作为目标。
+- `sessionId` 默认为当前本地会话。异步操作完成后可传入原会话 ID，避免请求过期。
+  ID 不匹配或没有当前本地会话时宿主拒绝请求，不会切换会话。
+- `location` 可选。宿主去除首尾空白后，拒绝超过 8192 个 UTF-16 代码单元的值。
+  空白值只请求聚焦。页面加载完成后，每次传入非空位置都会触发 `view:open`，即使位置相同。
 
 主机拥有的 preload 仅将固定通道转发到插件运行时：
 
 | 频道 | 所需许可 |
 |---|---|
 | `ui.showToast`、`ui.closePanel` | 没有超出加载的面板 |
+| `ui.revealView` | `ui.view` 且已在当前项目中激活 |
 | `ui.notify` | `notify` |
 | `ui.getNotificationPermission`、`ui.requestNotificationPermission`、`ui.showNativeNotification` | `notify` |
 | `plugin.getSettings`、`workspace.get`、`app.getAppearance` | 无 |

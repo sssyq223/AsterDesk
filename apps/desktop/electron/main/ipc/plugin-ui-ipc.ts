@@ -330,11 +330,13 @@ export function registerPluginUiIpc({
     use(page, loaded, view.entry, projectPath);
   }
 
-  handleView(IPC.invoke.pluginViewOpen, async (payload: Partial<Target> & { location?: string; selection?: unknown; browserTabs?: unknown }, frame) => {
+  handleView(IPC.invoke.pluginViewOpen, async (payload: Partial<Target> & { location?: string; openRequestId?: unknown; selection?: unknown; browserTabs?: unknown }, frame) => {
     const request = target(payload);
     const { pluginId, viewId, sessionId, tabId } = request;
     const location = String(payload?.location ?? "").trim();
     const isBrowserView = pluginId === BROWSER_PLUGIN_ID && viewId === BROWSER_VIEW_ID;
+    const openRequestId = !isBrowserView && location && typeof payload.openRequestId === "string" &&
+      /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(payload.openRequestId) ? payload.openRequestId : undefined;
     const text = payload?.selection;
     const source = text === undefined ? null : shellSelection();
     const workspace = currentWorkspacePath();
@@ -374,11 +376,14 @@ export function registerPluginUiIpc({
         netAnyHost: loaded.permissions.has("net.anyHost"),
         // Browser history belongs to the tab, not the shared chrome page.
         ...(isBrowserView || !location ? {} : { location }),
+        ...(openRequestId ? { openRequestId } : {}),
         ...(text === undefined ? {} : { selection: { sessionId, text, current, projectPath } }),
       });
       opened = true;
     }, { excerpt: text !== undefined, location });
     if (text !== undefined && !opened) throw unavailable();
+    // A superseded read never delivered its location; leave the tab's receipt pending.
+    if (openRequestId && !opened) throw new Error("CANCELLED: plugin view reveal was superseded");
     return { ok: true };
   });
 

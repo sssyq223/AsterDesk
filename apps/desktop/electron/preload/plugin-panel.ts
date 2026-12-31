@@ -17,13 +17,18 @@ import {
 import { builtinWindowBackground } from "@asterdesk/shared/theme";
 import type { LauncherPayload } from "@asterdesk/shared";
 
+// Preserve invalid reveal payloads for main to reject, without changing legacy channels.
+function panelPayload(channel: string, payload?: Record<string, unknown>) {
+  return channel === "ui.revealView" && payload === null ? null : payload ?? {};
+}
+
 const bridge = {
   invoke: async (channel: string, payload?: Record<string, unknown>) => {
-    return ipcRenderer.invoke("pi-plugin-panel-invoke", channel, payload ?? {});
+    return ipcRenderer.invoke("pi-plugin-panel-invoke", channel, panelPayload(channel, payload));
   },
   // Compatibility with the sample panel's older shape.
   send: (channel: string, payload?: Record<string, unknown>) => {
-    return ipcRenderer.sendSync("pi-plugin-panel-bridge", channel, payload ?? {});
+    return ipcRenderer.sendSync("pi-plugin-panel-bridge", channel, panelPayload(channel, payload));
   },
   on: (event: string, handler: (...args: unknown[]) => void) => {
     const wrapped = (_evt: Electron.IpcRendererEvent, ...args: unknown[]) => handler(...args);

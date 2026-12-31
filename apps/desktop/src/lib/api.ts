@@ -73,6 +73,7 @@ import type {
   PluginSettingDefinition,
   PluginServiceStatus,
   PluginViewMeta,
+  PluginViewRevealEvent,
   PluginViewOpenContext,
   PluginScenicThemesDestinationMeta,
   PluginTheme,
@@ -1674,6 +1675,10 @@ export const api = {
     return window.piDesktop.on(IPC.event.projectGitChanged, (payload) =>
       listener(payload as { path: string }),
     );
+  },
+  onPluginViewReveal: (listener: (event: PluginViewRevealEvent) => void) => {
+    if (!window.piDesktop?.on) return () => undefined;
+    return window.piDesktop.on(IPC.event.pluginViewReveal, (payload) => listener(payload as PluginViewRevealEvent));
   },
   onBrowserPreview: (listener: (event: BrowserPreviewEvent) => void) => {
     if (!window.piDesktop?.on) return () => undefined;

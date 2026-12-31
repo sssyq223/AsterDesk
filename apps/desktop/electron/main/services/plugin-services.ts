@@ -717,6 +717,11 @@ export function createPluginServices({
     isPluginGloballyActive: pluginId => pluginScopes.get(pluginId)?.mode === "global",
     canObserveSession: sessionObservationScope(sessionProjects, pluginScopes),
     visibleSession,
+    canRevealView: (pluginId, runtimeId, sessionId, senderId) => pluginScopes.has(pluginId) &&
+      (senderId === undefined || pluginPanels.ownsPanelSender(senderId, pluginId) ||
+        pluginViews.matchesSessionSender(senderId, pluginId, runtimeId, sessionId, getWorkspacePath())),
+    revealView: ({ pluginId, viewId, sessionId, location }) =>
+      sendToRenderer(IPC.event.pluginViewReveal, { pluginId, viewId, sessionId, ...(location ? { location } : {}) }),
     predictionTarget: composerSuggestion.predictionTarget,
     tabPredictionPath: builtinRoot ? join(builtinRoot, "pi.tab-prediction") : undefined,
     predictNextMessage: async (input) => {

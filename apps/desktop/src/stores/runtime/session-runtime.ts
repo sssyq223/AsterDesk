@@ -98,7 +98,7 @@ export type SessionRuntime = {
   queueWorkspaceAlignment: <T>(task: () => Promise<T>) => Promise<T>;
   beginSessionSelection: (id: string, intent: number) => SessionSelection;
   isCurrentSessionSelection: (selection: SessionSelection) => boolean;
-  isSessionSelectionPending: (sessionId: string) => boolean;
+  isSessionSelectionPending: (sessionId?: string) => boolean;
   clearSessionSelection: (selection: SessionSelection) => void;
   isSessionSelectionForIntent: (intent: number) => boolean;
   recordToolStart: (
@@ -617,7 +617,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
     isCurrentSessionSelection: (selection) =>
       pendingSessionSelection === selection,
     isSessionSelectionPending: (sessionId) =>
-      pendingSessionSelection?.id === sessionId,
+      sessionId === undefined ? pendingSessionSelection !== null : pendingSessionSelection?.id === sessionId,
     clearSessionSelection: (selection) => {
       if (pendingSessionSelection === selection) pendingSessionSelection = null;
     },
