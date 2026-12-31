@@ -28,7 +28,8 @@ function ProjectExpertPicker({ projectPath }: { projectPath: string | null }) {
   const load = useCallback(() => api.listSessionExperts(projectPath), [projectPath]);
   const { value, failed, loading, retry } = useExpertRead(load);
   const experts = value?.experts ?? [];
-  if (!open && !failed && !experts.length) return null;
+  // A failed catalog read does not establish that experts are available.
+  if (!open && !experts.length) return null;
 
   const create = async (binding: SessionExpertBinding) => {
     const state = useAppStore.getState();

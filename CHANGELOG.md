@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Temporary expert lookup failures no longer add a graduation-cap button or
+  expert error notice to ordinary chats. Existing expert choices and known
+  bound-session errors retain their retry controls.
+
 - Repeated exec reads under context pressure retain earlier tool-output
   projections instead of shortening them again solely because they became
   older. Emergency trimming and checkpoint safety limits remain active.

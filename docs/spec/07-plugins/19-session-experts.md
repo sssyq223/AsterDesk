@@ -51,8 +51,14 @@ is rejected, as are native/remote expert execution requests.
 
 Choose an expert beside New Chat to create a new, version-bound local chat.
 Ordinary creation, existing history, mode and permission controls are unchanged.
-The picker hides empty results. The composer shows the binding and version;
-missing versions and unavailable plugins block sending without changing history.
+The picker hides empty results and failed reads without previously loaded
+choices. A transient catalog failure preserves existing choices and offers
+retry inside the picker; it never creates a new sidebar control by itself.
+The composer shows expert identity, version and read errors only after a binding
+has been resolved for that session. A failed initial read or an unbound session
+does not add an expert notice to ordinary chats. Background refresh on focus
+and plugin changes remains active, and read failures remain logged.
+Missing versions and unavailable plugins block sending without changing history.
 Retry after restoring the plugin, grant, project scope or retained version.
 
 - `sessionExpertsList` maps the selected path to a registered project ID.

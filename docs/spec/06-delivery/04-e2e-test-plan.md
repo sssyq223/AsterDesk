@@ -1511,8 +1511,14 @@ Run the desktop `expert-picker-browser`, `expert-session-ipc`,
 binary configured below. Choose a local expert, verify its pinned identity,
 switch projects, and create a plain chat. Confirm stale lists do not win,
 prompt text stays off the picker IPC, and a forged prompt cannot override
-the host. Keep a retained version across restart; remove or revoke it and
-verify reads still work but resending is blocked before history changes.
+the host. In `expert-picker-browser`, reject catalog and ordinary-session
+resolution reads with `HOST_OVERLOADED` after an empty catalog: no expert
+picker or composer notice appears, and ordinary input remains usable.
+Restore the responses and focus the window: valid choices become available.
+Reject a later catalog read: preserve the existing picker and its retry action.
+Reject a known bound session's resolution: retain its identity, version and
+read-error retry notice. Keep a retained version across restart; remove or revoke
+it and verify reads still work but resending is blocked before history changes.
 Check manual and background continuations reload the authorized prompt.
 Run `expert-plan-admission` for approval denial before claim, mismatched
 claims, and ordinary versus expert plans; `plugin-tool-invocations` ensures
