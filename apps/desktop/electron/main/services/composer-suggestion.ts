@@ -18,8 +18,9 @@
  * decides. The relay also carries the two shell-side invalidations only the main
  * process sees — a new turn starting, and a plugin going away.
  */
+import type { VisibleSelection } from "./visible-session";
 import { randomUUID } from "node:crypto";
-import type { PluginActiveSession, PluginComposerSuggestionRefusal } from "@asterdesk/plugin-sdk";
+import type { PluginComposerSuggestionRefusal } from "@asterdesk/plugin-sdk";
 import { createComposerTargets, type BindRetained, type ComposerProbe, type RetainedDelivery } from "./composer-targets";
 import { IPC } from "@asterdesk/shared";
 
@@ -74,7 +75,7 @@ export type ComposerSuggestionAnswer = {
 export type ComposerSuggestionRelayDependencies = {
   sendToRenderer: (channel: string, payload: unknown) => void;
   /** The session the shell shows, read from the plugin session snapshot. */
-  getActiveSession: () => PluginActiveSession | null;
+  getActiveSession: () => VisibleSelection | null;
   canRestorePrediction?: () => Promise<boolean>;
   bindRetained?: BindRetained;
   canSuggest?: (pluginId: string) => Promise<boolean>;
@@ -127,7 +128,7 @@ export function createComposerSuggestionRelay({
   /** sessionId → the offer waiting for the shell's answer. One per session. */
   const pending = new Map<string, PendingOffer>();
   /** sessionId → the newest turn the main process heard of. */
-  const latestTurns = new Map<string, { turnId: string; prediction?: string; target?: PluginActiveSession | null }>();
+  const latestTurns = new Map<string, { turnId: string; prediction?: string; target?: VisibleSelection | null }>();
 
   // A composer may register after beginTurn (first prompt in a new session).
   // Leaving it is harmless; changing its model permanently retires the binding.

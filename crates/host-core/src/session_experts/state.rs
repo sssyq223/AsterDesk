@@ -49,6 +49,30 @@ fn with_state<T>(
     Ok(result)
 }
 
+pub(crate) fn state_list(
+    db: &Database,
+    manager: &PluginManager,
+    id: &str,
+    binding: &Binding,
+) -> Result<Vec<String>> {
+    with_state(
+        db,
+        manager,
+        id,
+        binding,
+        TransactionBehavior::Deferred,
+        |scope, conn| {
+            scope.checked(conn, TransactionBehavior::Deferred, || {
+                let mut stmt = conn.prepare(
+                    "SELECT key FROM session_expert_kv WHERE session_id = ?1 ORDER BY key",
+                )?;
+                let keys = stmt.query_map([scope.session_id], |row| row.get(0))?;
+                Ok(keys.collect::<rusqlite::Result<_>>()?)
+            })
+        },
+    )
+}
+
 pub(crate) fn state_read(
     db: &Database,
     manager: &PluginManager,

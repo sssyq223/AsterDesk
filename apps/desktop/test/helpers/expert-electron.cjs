@@ -31,7 +31,18 @@ async function main() {
   try {
     await mkdir(path);
     await writeFile(join(path, "manifest.json"), JSON.stringify(manifest));
-    await writeFile(join(path, "index.js"), `let n = 0; module.exports = { onModelContext: () => ({ text: String(++n) }) };`);
+    await writeFile(join(path, "index.js"), `
+      let n = 0;
+      module.exports = {
+        onLoad() {
+          process.parentPort.postMessage({ t: 'event', event: 'fixture.ready' });
+        },
+        onModelContext() {
+          process.parentPort.postMessage({ t: 'res', id: 'unrelated', ok: true, value: null });
+          return { text: String(++n) };
+        },
+      };
+    `);
     await writeFile(join(path, "expert.mjs"), `
       let state, calls = 0;
       export async function onActivate(ctx) {
@@ -51,14 +62,40 @@ async function main() {
     resident = utilityProcess.fork(join(output, "plugin-host-process.js"));
     async function residentCall(message) {
       const id = randomUUID();
-      const response = once(resident, "message");
-      resident.postMessage({ ...message, id });
-      const [reply] = await response;
-      assert.equal(reply.id, id);
+      const reply = await new Promise((resolve, reject) => {
+        const cleanup = () => {
+          clearTimeout(timer);
+          resident.off("message", onMessage);
+          resident.off("exit", onExit);
+        };
+        const onMessage = response => {
+          if (response?.t !== "res" || response.id !== id) return;
+          cleanup();
+          resolve(response);
+        };
+        const onExit = code => {
+          cleanup();
+          reject(new Error(`Resident exited during ${message.method ?? message.t}: ${code}`));
+        };
+        const timer = setTimeout(() => {
+          cleanup();
+          reject(new Error(`Resident timed out during ${message.method ?? message.t}`));
+        }, 5000);
+        resident.on("message", onMessage);
+        resident.once("exit", onExit);
+        try {
+          resident.postMessage({ ...message, id });
+        } catch (error) {
+          cleanup();
+          reject(error);
+        }
+      });
       assert.equal(reply.ok, true, JSON.stringify(reply.error));
       return reply.value;
     }
-    await residentCall({ t: "init", pluginId: manifest.id, pluginPath: path, manifest });
+    assert.deepEqual(await residentCall({
+      t: "init", pluginId: manifest.id, pluginPath: path, main: manifest.main, manifest,
+    }), { pluginId: manifest.id });
     const ping = () => residentCall({ t: "call", method: "modelContext", payload: {} });
     assert.deepEqual(await ping(), { text: "1" });
     const cards = [];

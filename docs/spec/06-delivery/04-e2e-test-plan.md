@@ -20129,6 +20129,24 @@ restart skips duplicate extraction and assistant memory_list returns only
 two dated sections. Run `node scripts/e2e/compaction-profile.mjs` for numbered
 version compatibility. Desktop tests cover the history selector and midnight.
 
+### E2E-PLUGIN-session-follow-expert-compat
+
+- Subscribe then query; switch A → B → none, start/end a turn and switch back
+  during a running turn. Assert authoritative paths, stable turn start time,
+  null clears and no duplicate unchanged snapshots.
+- Reassert selection during a pending read: reject stale reads without weakening
+  composer/reveal authorization. Reject remote, revoked, cross-project,
+  cross-plugin and non-main-frame callers. Owned standalone panels may follow
+  but cannot read artifacts.
+- Load an actual expert module using defineExpert, direct context fields and
+  state.list; retain legacy binding/auto behavior and session state isolation.
+  Recycle/reload and verify persisted keys without a schema migration.
+- Read declared workspace text; refuse traversal, protected profile, links,
+  remote/oversized files and revoked in-flight access.
+- Use temporary profiles and a Host compiled from the task tree, without real
+  providers or the user's application instance.
+
+
 ### Unified agent workflow
 
 - Load existing settings and subagent definitions containing safe or fast

@@ -215,6 +215,8 @@ export type PluginExpertState = Readonly<{
   set(key: string, value: PluginExpertJson): Promise<void>;
   /** Immediate, acknowledged removal. Invalidates any auto proxy for this key. */
   delete(key: string): Promise<void>;
+  /** Sorted persisted keys plus pending auto edits, excluding untouched defaults. */
+  list(): Promise<string[]>;
   /** Reuse a tracked object. A missing/null key uses the default without writing until mutated.
    * Nested edits are batched every 200 ms. Existing data must match the caller's expected shape. */
   auto<T extends PluginExpertJsonObject>(key: string, defaultValue: T): Promise<T>;
@@ -225,6 +227,14 @@ export type PluginExpertState = Readonly<{
 export type PluginExpertContext = Readonly<{
   sessionId: string;
   binding: PluginExpertBinding;
+  pluginId: string;
+  expertId: string;
+  version: string;
+  signal?: AbortSignal;
+  /** Available only with standing read access in the bound local project. */
+  workspacePath?: string;
+  /** Read up to 1 MiB of scoped UTF-8 text. Missing files return undefined. */
+  readWorkspaceFile?(relativePath: string): Promise<string | undefined>;
   state: PluginExpertState;
 }>;
 
@@ -237,6 +247,16 @@ export type PluginExpertModule = {
   onDeactivate?(ctx: PluginExpertContext): void | Promise<void>;
   tools?: Record<string, PluginExpertTool>;
 };
+
+export type ExpertModule = PluginExpertModule;
+export type ExpertPrivateToolHandler = PluginExpertTool;
+export type ExpertRuntimeContext = PluginExpertContext;
+export type ExpertSessionStateApi = PluginExpertState;
+
+/** Preserve the module and its inferred handler names without runtime registration. */
+export function defineExpert<T extends ExpertModule>(expert: T): T {
+  return expert;
+}
 
 export type ExpertConfirmationAction = {
   id: string;

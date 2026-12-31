@@ -611,10 +611,11 @@ export class PluginPanelHost {
    * the host sends on that channel. Panels that do not subscribe are inert
    * receivers; the event names are fixed by the host (e.g. `appearance:changed`).
    */
-  broadcast(event: string, payload: unknown): void {
+  broadcast(event: string, payload: unknown, accepts?: (senderId: number) => boolean): void {
     const channel = `pi-plugin-panel-event:${event}`;
     for (const win of this.windows.values()) {
       if (win.isDestroyed() || win.webContents.isDestroyed()) continue;
+      if (accepts && !accepts(win.webContents.id)) continue;
       try {
         win.webContents.send(channel, payload);
       } catch {

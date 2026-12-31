@@ -372,6 +372,44 @@ fn entry_admission_returns_only_internal_execution_metadata() -> Result<()> {
 }
 
 #[test]
+fn workspace_requires_registered_read_access_and_matching_live_scope() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (db, mut mgr) = setup(dir.path())?;
+    let root = dir.path().to_string_lossy().into_owned();
+    let session = create(
+        &db,
+        &mgr,
+        SessionCreateOptions {
+            project_path: Some(root.clone()),
+            ..Default::default()
+        },
+        true,
+        selection("v1"),
+        Creation::Prompt,
+    )?;
+    let workspace = |mgr: &PluginManager| -> Result<Value> {
+        Ok(json!(for_turn(&db, mgr, &session.id)?)["execution"]["workspace"].clone())
+    };
+    assert!(workspace(&mgr)?.is_null());
+    let package = dir.path().join("package");
+    let file = package.join("manifest.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&file)?)?;
+    manifest["permissions"] = json!([AGENT_EXPERT, "fs.read"]);
+    manifest["fs"] = json!({"read":{"scope":["docs/**"]}});
+    fs::write(&file, serde_json::to_vec(&manifest)?)?;
+    assert!(workspace(&mgr)?.is_null());
+    mgr.load_dev_with_grants(
+        &package.to_string_lossy(),
+        Some(&[AGENT_EXPERT.into(), "fs.read".into()]),
+    )?;
+    assert_eq!(workspace(&mgr)?["root"], root.replace('\\', "/"));
+    manifest["fs"]["read"]["scope"] = json!(["**/*"]);
+    fs::write(&file, serde_json::to_vec(&manifest)?)?;
+    assert!(workspace(&mgr)?.is_null());
+    Ok(())
+}
+
+#[test]
 fn executable_state_is_atomic_isolated_and_reauthorized() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let (db, mut mgr) = setup(dir.path())?;
@@ -408,6 +446,8 @@ fn executable_state_is_atomic_isolated_and_reauthorized() -> Result<()> {
         Some(value.clone())
     );
     assert_eq!(state_read(&db, &mgr, &other, &binding, "k")?, None);
+    assert_eq!(state_list(&db, &mgr, &id, &binding)?, ["b", "k"]);
+    assert!(state_list(&db, &mgr, &other, &binding)?.is_empty());
     let delete = json!({"key":"k","delete":true});
     for bad in [
         json!({"key":"b","delete":false}),
@@ -424,6 +464,7 @@ fn executable_state_is_atomic_isolated_and_reauthorized() -> Result<()> {
     }
     assert!(state_batch(&db, &mgr, &id, &binding, &vec![delete.clone(); 65]).is_err());
     let denied = |mgr: &PluginManager, expected: Binding| {
+        assert!(state_list(&db, mgr, &id, &expected).is_err());
         assert!(state_read(&db, mgr, &id, &expected, "k").is_err());
         assert!(state_batch(&db, mgr, &id, &expected, std::slice::from_ref(&delete)).is_err());
     };

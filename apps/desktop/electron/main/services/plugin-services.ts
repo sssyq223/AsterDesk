@@ -564,6 +564,7 @@ export function createPluginServices({
    * guarantee for a plugin that is loading, crashed or unloaded right now.
    */
   const announceTurnEnded = (payload: TurnEndedPayload): void => {
+    visibleSession.turnEnded(payload.sessionId, payload.turnId);
     modelContext.end(payload.sessionId, payload.turnId);
     try {
       plugins.broadcastEvent("session:turnEnded", [payload]);
@@ -645,7 +646,12 @@ export function createPluginServices({
     browserHost.setChromeSurface(surface);
   };
   const visibleSession = createVisibleSession(getHost, (pluginId, projectPath) =>
-    isActiveInProject({ enabled: true, scope: pluginScopes.get(pluginId) }, projectPath));
+    isActiveInProject({ enabled: true, scope: pluginScopes.get(pluginId) }, projectPath), isTurnDispatchable);
+  visibleSession.onChange(() => {
+    void plugins.announceSessionActivated().catch(() => {
+      logger.app("plugin", "warn", "Session activation delivery failed");
+    });
+  });
   const getActiveDirectory = createPluginSessionDirectory({
     dataDir, getHost, pluginSession: visibleSession,
     pluginActiveInProject: (pluginId, projectPath) => pluginScopes.has(pluginId) &&
@@ -691,6 +697,7 @@ export function createPluginServices({
   });
   const onTurnStarted = (sessionId: string, turnId: string) => {
     modelContext.end(sessionId);
+    visibleSession.turnStarted(sessionId, turnId);
     composerSuggestion.noteTurnStarted(sessionId, turnId);
     plugins.broadcastEvent("session:turnStarted", [{ sessionId, turnId }]);
   };
@@ -699,7 +706,7 @@ export function createPluginServices({
   };
   plugins.setServices({
     artifacts: {
-      getHost, getWorkspacePath, scopes: pluginScopes, views: pluginViews,
+      getHost, getWorkspacePath, scopes: pluginScopes, views: pluginViews, panels: pluginPanels,
       reveal: path => shell.showItemInFolder(stripWinLongPrefix(path)),
       chooseCopy: async defaultPath => {
         const window = getMainWindow();

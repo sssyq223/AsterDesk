@@ -19,6 +19,9 @@
 - Personal assistant: opt into up to two follow-ups for a single delivered reminder. Defer, stop or check off from desktop or mobile without changing future recurrences.
 
 - Personal assistant: desktop reminder cards, the reminder popover and paired mobile clients now share confirmed check-ins for retained deliveries. Stale edits reload the latest state instead of overwriting another device.
+
+- Plugins can follow authorized active sessions and live turns; experts gain SDK helpers, state key listing and guarded workspace reads without changing existing bindings.
+
 - Agents now use one execution workflow without a Safe/Fast selector. Existing
   profiles keep working; editing uses Edit, and file reads and searches use
   read-only exec. The OpenAI /fast priority option remains independent.

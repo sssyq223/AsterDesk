@@ -1,5 +1,6 @@
 import { closeResources, startResources, type ExpertResources, type ExpertResourceOptions, type ResourceLease } from "./expert-resources";
 import { randomUUID } from "node:crypto";
+import { readWorkspaceFile, workspaceAccess, type ExpertWorkspace } from "./expert-workspace";
 import { ExpertRoleLease } from "./expert-roles";
 import { join } from "node:path";
 import type { ExpertCheckSurface, ExpertDeliveryCheck, SessionExpertBinding } from "@asterdesk/shared";
@@ -19,7 +20,7 @@ type Tool = {
 export type ExpertAdmission = {
   binding: SessionExpertBinding;
   prompt: string;
-  execution?: { entry: string; privateTools: Tool[]; checks?: ExpertDeliveryCheck[] };
+  execution?: { entry: string; privateTools: Tool[]; checks?: ExpertDeliveryCheck[]; workspace?: ExpertWorkspace };
   resources?: ExpertResources;
 };
 
@@ -35,6 +36,7 @@ type Instance = {
   pending?: { id: string; settle: (error?: Error, result?: unknown) => void };
   retiring?: Promise<void>;
   requests: number;
+  workspace?: Awaited<ReturnType<typeof workspaceAccess>>;
 };
 
 function spawnExpert(): Child {
@@ -93,29 +95,47 @@ export class ExpertSupervisor {
       closeResources(item.lease);
     }
     item.lease = undefined;
+    if (!exited && item.pending) {
+      try { item.child?.postMessage({ cancel: item.pending.id }); }
+      catch { /* A broken channel still requires hard termination. */ }
+    }
     item.pending?.settle(error);
     if (!exited) item.child?.kill();
   }
 
-  private async state(item: Instance, request: Record<string, unknown>) {
+  private async broker(item: Instance, request: Record<string, unknown>) {
     const { requestId, method, params } = request;
     if (typeof requestId !== "string" || !requestId || requestId.length > 128 || !this.owns(item)) return;
     const reply = (body: object) => {
       if (this.owns(item)) item.child?.postMessage({ requestId, ...body });
     };
-    if (!record(params) || item.requests >= 64 || (method !== "read" && method !== "batch")) {
+    if (!record(params) || item.requests >= 64 ||
+      (method !== "read" && method !== "batch" && method !== "list" && method !== "readWorkspaceFile")) {
       reply({ error: "Invalid expert state request" });
       return;
     }
     item.requests++;
     try {
+      if (method === "readWorkspaceFile") {
+        const { lease, workspace, pending } = item;
+        if (!lease || !workspace || !pending || params.commandId !== pending.id) throw new Error("Invalid workspace request");
+        await this.authorize(item, lease);
+        if (item.pending !== pending) throw new Error("Expert command expired");
+        const text = await readWorkspaceFile(workspace, params.relativePath);
+        await this.authorize(item, lease);
+        if (item.pending !== pending) throw new Error("Expert command expired");
+        reply({ result: { text } });
+        return;
+      }
       const scope = { sessionId: item.sessionId, binding: item.expert.binding };
       const result = method === "read"
         ? await item.host.call("experts.state.read", { ...scope, key: params.key })
+        : method === "list" ? await item.host.call("experts.state.list", scope)
         : await item.host.call("experts.state.batch", { ...scope, changes: params.changes });
       reply({ result });
     } catch (error) {
-      reply({ error: error instanceof Error ? error.message : "Expert state request failed" });
+      reply({ error: method === "readWorkspaceFile" ? "Expert workspace read denied"
+        : error instanceof Error ? error.message : "Expert state request failed" });
     } finally {
       item.requests--;
     }
@@ -124,7 +144,7 @@ export class ExpertSupervisor {
   private receive(item: Instance, message: unknown) {
     if (!this.owns(item) || !record(message)) return;
     if (message.requestId !== undefined) {
-      void this.state(item, message).catch(() => this.destroy(item, new Error("Expert state channel closed")));
+      void this.broker(item, message).catch(() => this.destroy(item, new Error("Expert state channel closed")));
       return;
     }
     const pending = item.pending;
@@ -218,8 +238,12 @@ export class ExpertSupervisor {
     if (checks?.length) lease.delivery = new ExpertDelivery();
     item.lease = lease;
     try {
+      if (activate && entry && expert.execution?.workspace) {
+        item.workspace = await workspaceAccess(expert.execution.workspace, this.resourceOptions?.protectedPaths);
+      }
       await this.authorize(item, lease);
       if (activate && entry) await this.request(item, "activate", {
+        ...(item.workspace ? { workspacePath: item.workspace.root } : {}),
         entry, sessionId, binding: expert.binding, tools: privateTools.map(tool => tool.name),
         ...(checks?.length ? { checks: checks.map(check => check.id) } : {}),
       }, 10_000);

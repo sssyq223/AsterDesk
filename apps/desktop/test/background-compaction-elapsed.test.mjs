@@ -6,11 +6,12 @@ import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
-import { build } from 'vite';
+
 import WebSocket from 'ws';
 import { closeFixtureBrowser } from './helpers/fixture-browser-cleanup.mjs';
 
 const require = createRequire(import.meta.url);
+const { build } = require(require.resolve('esbuild', { paths: [require.resolve('vite')] }));
 const root = fileURLToPath(new URL('../', import.meta.url));
 const browser = process.env.ASTERDESK_TEST_BROWSER ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const modulePath = path => JSON.stringify(path.replaceAll('\\', '/'));
@@ -104,20 +105,28 @@ window.resultPromise=(async()=>{
  return {checks};
 })().catch(error=>({error:String(error),stack:error.stack,checks}));
 `);
-    const bundle = await build({ configFile: false, root, logLevel: 'silent', esbuild: { jsx: 'automatic' },
-      resolve: { alias: [
-        { find: 'react/jsx-runtime', replacement: require.resolve('react/jsx-runtime') },
-        { find: 'react-i18next', replacement: require.resolve('react-i18next') },
-        { find: '@asterdesk/shared', replacement: join(root, '../../packages/shared/src/index.ts') },
-        { find: /^@asterdesk\/chat-ui\/(.*)$/, replacement: join(root, '../../packages/chat-ui/src/$1') },
-        { find: /^@asterdesk\/chat-ui$/, replacement: join(root, '../../packages/chat-ui/src/sidebar.tsx') },
-        { find: '@asterdesk/i18n', replacement: join(root, '../../packages/i18n/src/index.ts') },
-      ] },
+    const bundle = await build({
+      absWorkingDir: root,
+      entryPoints: [entry],
+      outfile: join(dir, 'bundle.js'),
+      loader: { '.woff': 'dataurl', '.woff2': 'dataurl', '.ttf': 'dataurl' },
+      bundle: true,
+      write: false,
+      format: 'iife',
+      platform: 'browser',
+      jsx: 'automatic',
+      alias: {
+        'react': join(require.resolve('react'), '..'),
+        'react-dom/client': require.resolve('react-dom/client'),
+        'react-dom': join(require.resolve('react-dom'), '..'),
+        'react-i18next': require.resolve('react-i18next'),
+        '@asterdesk/shared': join(root, '../../packages/shared/src/index.ts'),
+        '@asterdesk/chat-ui': join(root, '../../packages/chat-ui/src'),
+        '@asterdesk/i18n': join(root, '../../packages/i18n/src/index.ts'),
+      },
       define: { 'process.env.NODE_ENV': JSON.stringify('development') },
-      build: { write: false, minify: false, lib: { entry, name: 'CompactionElapsed', formats: ['iife'] } },
     });
-    const output = Array.isArray(bundle) ? bundle[0].output : bundle.output;
-    const script = output.find(item => item.type === 'chunk').code;
+    const script = bundle.outputFiles.find(item => item.path.endsWith('.js')).text;
     const page = join(dir, 'test.html');
     const styles = [join(root, '../../packages/chat-ui/src/messages.css'),
       join(root, '../../packages/chat-ui/src/readability.css'), join(root, 'src/styles/chat-readability.css')]

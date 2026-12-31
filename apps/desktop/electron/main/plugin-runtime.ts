@@ -23,7 +23,8 @@ import { explicitPluginGrants } from "./plugin-explicit-grants";
 import { scopeVersion } from "./plugin-session-access";
 import { isLocalViewSession, pluginViewScope } from "./plugin-view-scope";
 import { modelContextProviders } from "./runtime/context-providers";
-import { announceArtifactsChanged, artifactChannels, artifactEvent, invokeArtifact, type ArtifactDependencies } from "./services/plugin-session-artifacts";
+import { activationEvent, SessionFollower } from "./services/plugin-session-follow";
+import { announceArtifactsChanged, artifactChannels, artifactEvent, invokeArtifact, selection, type ArtifactDependencies } from "./services/plugin-session-artifacts";
 import type { SessionWrite } from "./services/plugin-session-writes";
 import { autoTitleInput } from "./plugin-session-validation";
 import type { createPluginAutoTitle } from "./services/plugin-auto-title";
@@ -1925,6 +1926,12 @@ export class PluginRuntime {
     return [...this.loaded.values()];
   }
 
+  private readonly sessionFollower = new SessionFollower();
+
+  announceSessionActivated(): Promise<void> {
+    return this.sessionFollower.announce(this, this.services);
+  }
+
   announceArtifactsChanged(input: unknown): Promise<void> {
     return announceArtifactsChanged(this, this.services, input);
   }
@@ -1941,7 +1948,7 @@ export class PluginRuntime {
    */
   broadcastEvent(event: string, args: unknown[] = []): void {
     // Regeneration is a private reply to the child that supplied the group.
-    if (event === "composer:suggestionRegenerate" || event === artifactEvent) return;
+    if (event === "composer:suggestionRegenerate" || event === artifactEvent || event === activationEvent) return;
     const observed = event === "session:turnStarted" || event === "session:userMessagePersisted";
     const payload = observed ? observedSessionPayload(event, args[0]) : null;
     if (observed && !payload) return;
@@ -2099,6 +2106,9 @@ export class PluginRuntime {
     // skipped rather than held against a command that cannot run.
     this.registerDeclaredShortcuts(loaded);
     loaded.ready = true;
+    await this.announceSessionActivated().catch(() => {
+      this.services.audit?.({ pluginId: manifest.id, api: "session:activated", ok: false, ts: Date.now() });
+    });
     this.services.audit?.({
       pluginId: manifest.id,
       api: "plugin.load.success",
@@ -2332,7 +2342,8 @@ export class PluginRuntime {
     const loaded = this.loaded.get(pluginId);
     if (!loaded) throw apiError("NOT_FOUND", `plugin not loaded: ${pluginId}`);
     if (artifactChannels.includes(channel) || channel === "session.getActive") {
-      return invokeArtifact(this, this.services, loaded, channel, payload, () => this.toolInvocations.current(loaded), context ?? {});
+      return invokeArtifact(this, this.services, loaded, channel, payload, () => this.toolInvocations.current(loaded),
+        context ?? {}, snapshot => this.sessionFollower.noteRead(loaded, snapshot));
     }
     if (PANEL_SKILL_CHANNELS.has(channel)) {
       return this.sendToChild(
@@ -3056,7 +3067,17 @@ export class PluginRuntime {
       }
       case "session.getActive": {
         this.assertPermission(loaded, "session.read.all");
-        return this.services.visibleSession?.getActive(pluginId) ?? null;
+        const visible = this.services.visibleSession;
+        const target = visible?.snapshot();
+        const version = scopeVersion(loaded);
+        const bound = selection(this.services);
+        if (this.services.artifacts && !bound?.covers(pluginId)) return null;
+        const snapshot = await visible?.activeSnapshot(pluginId);
+        if (bound && (!bound.current() || !bound.covers(pluginId, snapshot?.projectPath))) return null;
+        if (this.getLoaded(pluginId) !== loaded || loaded.disposing || scopeVersion(loaded) !== version ||
+            !loaded.permissions.has("session.read.all") || target !== visible?.snapshot()) return null;
+        if (snapshot) this.sessionFollower.noteRead(loaded, snapshot);
+        return snapshot ?? null;
       }
       case "session.getActiveDirectory": {
         this.assertPermission(loaded, "fs.read");

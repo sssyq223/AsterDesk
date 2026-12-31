@@ -769,7 +769,7 @@ pi.session.truncateFrom(input: {
 
 ### Visible conversation and composer suggestions
 
-Permission `session.read.all` adds `pi.session.getActive(): Promise<{ sessionId: string; modelKey?: string } | null>`.
+Permission `session.read.all` adds `pi.session.getActive(): Promise<PluginActiveSession | null>`.
 The name follows PI upstream; this release grants only the native conversation
 registered by the local main-window composer, within the plugin's project scope.
 It does not grant session enumeration or arbitrary `session.get` access.
@@ -780,6 +780,19 @@ only completed user/assistant text. It excludes tool results, reasoning,
 attachments and agent-to-agent messages. Cursors are rejected. Project changes,
 window reload/teardown, host replacement and A → B → A switches invalidate
 pending reads. Existing `session.read.own` imported-session access is preserved.
+
+The active snapshot includes sessionId, the compatible optional modelKey,
+projectPath (string or null), and activeTurn ({ turnId, startedAt } or null).
+Paths and live turns come from the host, never renderer-supplied fields.
+The session:activated event and matching events.on/off overloads follow local
+selection and live-turn changes; clearing sends null. Unchanged snapshots are
+deduplicated. Subscribe before calling getActive to initialize a late subscriber.
+Remote and SideAsk selections are excluded. The event requires session.read.all
+and current project scope; it is not an unrestricted broadcast.
+Guests also require ui.view, session.artifacts.read, the main frame and matching
+live view/session/project identity or standalone-panel ownership. Standalone
+panels may query this snapshot only; artifact access stays docked-view-only.
+No renderer.extension access is added.
 
 Permission `composer.suggest` adds:
 

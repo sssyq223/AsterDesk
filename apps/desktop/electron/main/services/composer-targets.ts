@@ -1,6 +1,7 @@
+import type { VisibleSelection } from "./visible-session";
 import { randomUUID } from "node:crypto";
 import type {
-  PluginActiveSession, PluginComposerSuggestCandidatesInput, PluginComposerSuggestionRegenerate,
+  PluginComposerSuggestCandidatesInput, PluginComposerSuggestionRegenerate,
   PluginComposerSuggestionTargetInput,
 } from "@asterdesk/plugin-sdk";
 import type { ComposerSuggestionOffer, ComposerSuggestionOutcome } from "./composer-suggestion";
@@ -18,7 +19,7 @@ type Owner = {
 };
 const TARGET_TTL_MS = 60_000;
 type Recheck = () => Promise<boolean>;
-export type BindRetained = (pluginId: string, snapshot: PluginActiveSession) => Promise<Recheck | null>;
+export type BindRetained = (pluginId: string, snapshot: VisibleSelection) => Promise<Recheck | null>;
 export type RetainedDelivery = {
   owner: Owner;
   recheck: Recheck;
@@ -29,7 +30,7 @@ export type RetainedDelivery = {
 type Target = {
   probe: ComposerProbe;
   owner: Owner;
-  snapshot: PluginActiveSession;
+  snapshot: VisibleSelection;
   deadline: number;
   phase: "probing" | "ready" | "delivering";
   answer?: (empty: boolean) => void;
@@ -38,7 +39,7 @@ type Target = {
 
 /** Main keeps authority and opaque IDs, not the draft or candidate content. */
 export function createComposerTargets(deps: {
-  active: () => PluginActiveSession | null;
+  active: () => VisibleSelection | null;
   latest: (sessionId: string) => string | undefined;
   allowed: (pluginId: string) => Promise<boolean>;
   bindRetained?: BindRetained;

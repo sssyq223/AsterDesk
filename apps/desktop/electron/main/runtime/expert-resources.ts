@@ -8,6 +8,7 @@ export type ExpertMcp = { rootPath: string; servers: PluginMcpServerContrib[]; n
 export type ExpertResources = { skills?: ExpertSkill[]; mcp?: ExpertMcp; roles?: ExpertRoles };
 export type ExpertMcpClient = Pick<McpServerClient, "connect" | "callTool" | "close">;
 export type ExpertResourceOptions = {
+  protectedPaths?: () => readonly string[];
   openMcp: (binding: SessionExpertBinding, config: ExpertMcp, server: PluginMcpServerContrib) => Promise<ExpertMcpClient>;
 };
 export type ResourceLease = {
