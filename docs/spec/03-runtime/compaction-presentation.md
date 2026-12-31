@@ -17,6 +17,8 @@ duplicate heading labels have distinct targets. Wide layouts place the outline
 beside independently scrollable content. Narrow layouts stack a bounded outline
 above the content. Long inline paths wrap, fenced code and wide tables scroll
 horizontally, and table cells retain readable widths without expanding the dialog.
+Task checkboxes sit beside the first line. Text, emphasis and inline code wrap
+together in the remaining width, with nested tasks below their parent text.
 These styles are scoped to the summary reader, not ordinary chat Markdown.
 Existing fallback notices, receipt metadata, backdrop dismissal, Escape handling,
 and blocking-overlay ownership are preserved.
