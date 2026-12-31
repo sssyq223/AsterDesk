@@ -1,5 +1,20 @@
 # 04. E2E Test Plan
 
+### E2E-DARK-reading-ink
+
+- **Preconditions**: Plain dark theme, sidebar with ordinary and active sessions,
+  a transcript paragraph, and an open session context menu.
+- **Steps**: Compare body copy, conversation titles, and navigation/menu labels.
+  Select a conversation, focus its row with the keyboard, leave the row, then
+  switch to light theme and back to dark.
+- **Expected**: Body copy is soft gray; ordinary titles and menu labels are
+  slightly dimmer. Active/hovered/focused titles retain emphasis and row fills.
+  Destructive and disabled menu items retain semantic colors. Thinking/status
+  ink, light theme, forced colors, and scenic transcript readability are unchanged.
+- **Automated coverage**: `apps/desktop/test/dark-reading-ink.browser.test.mjs`
+  loads production styles in a headless Chromium fixture and checks computed
+  ink while selecting/focusing rows and switching themes.
+
 ### E2E-SIDEASK-workspace
 
 - **Preconditions**: Fixture-only sessions in temporary Host data; one completed

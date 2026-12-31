@@ -4,6 +4,18 @@
   composer toolbar chips they interleave with.
 */
 
+/* Scope softer night ink to navigation and portalled menus, not the whole app.
+ * Semantic danger/disabled colors and hover/selection fills keep their owners. */
+@media (forced-colors: none) {
+  :root:not([data-theme="light"]) :is(.sidebar, .context-menu) {
+    --ds-text-primary: var(--ds-navigation-ink);
+  }
+
+  :root:not([data-theme="light"]) .sidebar .thread-item:is(.active, :hover, :focus-within) {
+    --ds-text-primary: var(--ds-navigation-ink-active);
+  }
+}
+
 .page-header {
   display: flex;
   align-items: flex-start;
