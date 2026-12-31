@@ -5,6 +5,7 @@ use crate::{
     state::AppState,
     transcripts,
 };
+use serde_json::json;
 
 fn setup(dir: &tempfile::TempDir) -> (AppState, String, String) {
     let app = AppState::open(dir.path()).unwrap();

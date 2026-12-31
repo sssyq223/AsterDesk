@@ -8,7 +8,7 @@ use crate::{
     sessions::owner_inputs,
 };
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::collections::HashSet;
 
 // Includes worst-case JSON escaping for 32 * (2000 quote + 1000 summary) bytes.
