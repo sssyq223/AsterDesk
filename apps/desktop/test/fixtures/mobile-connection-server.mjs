@@ -151,6 +151,14 @@ export class MobileConnectionServer {
     }
     assert.ok(peer.initialized, 'RPC before initialization');
     if (method === 'connection/ping') return { ok: true, serverTime: new Date().toISOString() };
+    if (method === 'session/context') {
+      const revision = this.calls.filter(call => call.method === method).length;
+      return {
+        sessionId: SESSION_ID, branch: 'feat/mobile-' + revision, detached: false,
+        files: { total: 1, partial: true, items: [{ path: 'src/mobile.ts', status: 'modified', additions: 8, deletions: 2 }] },
+        todos: { done: 1, total: 2, items: [{ text: 'Build', status: 'completed' }, { text: 'Test', status: 'blocked' }] },
+      };
+    }
     if (method === 'session/list') return { sessions: [session], sidebar: { version: 1, pinned: [], projects: [], sessions: [SESSION_ID] } };
     if (method === 'project/list') return { projects: [] };
     if (method === 'model/list') return { models: [] };

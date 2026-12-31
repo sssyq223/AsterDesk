@@ -189,6 +189,7 @@ Host 队列；持久事件使用每 epoch 递增且不复用的 `sequence`；附
 | `assistant/command` | paired owner | 打开主助手或提交经过校验的管理命令 |
 | `session/list` | viewer | 列出主体可见会话 |
 | `session/get` | viewer | 返回会话元数据和状态 |
+| `session/context` | viewer | 读取当前会话的分支、文件变更与任务进度（只读） |
 | `session/create` | controller | 在授权项目 id 下创建会话 |
 | `session/attach` | viewer | 建立会话角色并返回快照 |
 | `session/history` | viewer | 从某个 item id 向前分页已完成条目 |
@@ -387,3 +388,11 @@ cookie profile 与 Host link 标记为不排期；终端流式操作、`tools/ad
 `tool/execute` 中继、host-core 持久化的队列、远程订阅者 30 分钟默认审批寿命和
 `applyCeilingToPairedDevices` 策略同属该修订。
 完整状态机、示例和验收条款见英文源规格。
+
+### 手机会话概览（只读）
+
+在手机聊天顶栏点“查看会话概览”，从右侧查看分支、文件变更和待办进度。打开或手动刷新时读取一次。关闭、切换会话或断线后清空内容，并丢弃迟到响应。
+
+`session/context` 只接受 `{sessionId}`（1–256 个字符）。返回 `sessionId`、`branch`、`detached`、`files` 和 `todos`。未绑定项目或分支不可读时分支为 null，分离的 HEAD 单独标识。不可用的分组为 null，已知为空时返回空列表。
+
+最多读取近期 200 条消息，历史预算 512 KiB。`files` 返回安全相对路径总数、最多 50 个文件及可信的增删行数；历史不完整时标记 `partial`。只计当前会话成功且未回滚的写入，不使用全仓状态。`todos` 取最新有效的主任务进度，保留受阻和取消状态，取消项不计入完成分母。会话不可见返回 `NOT_FOUND`；宿主未实现该能力时返回 `CAPABILITY_UNAVAILABLE`，不影响聊天。

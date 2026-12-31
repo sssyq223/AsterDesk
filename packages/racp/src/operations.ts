@@ -43,6 +43,9 @@ const SessionGetParams = Type.Object({
   predictionTurnId: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
   includePrediction: Type.Optional(Type.Boolean()),
 });
+const SessionContextParams = Type.Object({
+  sessionId: Type.String({ minLength: 1, maxLength: 256 }),
+}, { additionalProperties: false });
 const SessionIdParams = Type.Object({ sessionId: Type.String({ minLength: 1 }) });
 const PromptEnhanceParams = Type.Object({
   sessionId: Type.Optional(Type.String({ minLength: 1 })),
@@ -252,6 +255,20 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
     const sidebar = await context.operations.sidebar?.get();
     return { sessions: sessions.map((summary) => context.agentHost.describeSession(summary)),
       ...(sidebar ? { sidebar: filterSidebarSnapshot(sidebar, new Set(sessions.map(s => s.id))) } : {}) };
+  });
+  handlers.set("session/context", async (context, params) => {
+    const { sessionId } = check(SessionContextParams, params);
+    const catalog = context.operations.sessions;
+    if (!catalog.context) throw new RacpError("CAPABILITY_UNAVAILABLE", "Session context is unavailable");
+    const unavailable = () => new RacpError("CAPABILITY_UNAVAILABLE", "Session context is unavailable");
+    const visible = await catalog.list().catch(() => { throw unavailable(); });
+    if (!visible.some((session) => session.id === sessionId)) throw new RacpError("NOT_FOUND", "Unknown session");
+    const snapshot = await catalog.context(sessionId).catch((error: unknown) => {
+      if (error instanceof RacpError && error.code === "NOT_FOUND") throw new RacpError("NOT_FOUND", "Unknown session");
+      throw unavailable();
+    });
+    if (snapshot.sessionId !== sessionId) throw new RacpError("NOT_FOUND", "Unknown session");
+    return snapshot;
   });
   handlers.set("session/get", async (context, params) => {
     const input = check(SessionGetParams, params);

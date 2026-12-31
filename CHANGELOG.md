@@ -8,6 +8,11 @@
 
 - Plugins can open or focus their own work panel tabs in the current local
   conversation without reloading a live view or losing unsaved edits.
+
+- Open the read-only session overview from the mobile chat header on LAN or
+  encrypted Relay. Refresh to see the project branch, recent session file
+  changes and checklist progress without exposing native paths.
+
 - Plugins can add sidebar entries that open full pages in the center. Use
   Back and Forward to switch pages or click the active entry again to go
   back. Your conversation and work panel tabs stay in place.

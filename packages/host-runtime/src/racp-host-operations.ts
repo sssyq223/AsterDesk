@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { RacpError, type Principal, type SessionSummary } from "@asterdesk/agent-host";
+import { readSessionContext } from "./session-context.js";
 import { collectWorkspaceDiff } from "./workspace-diff.js";
 import { createWorkspacePluginFiles } from "./plugin-workspace-files.js";
 import { listDir, readWorkspaceFile } from "./workspace-files.js";
@@ -92,6 +93,9 @@ export function createSessionCatalog(deps: HostOperationsDeps): RacpSessionCatal
       const host = requireHost(getHost);
       const result = await host.call<{ sessions: HostSessionRecord[] }>("session.list", {}).catch(hostError);
       return withProjectIds(host, result.sessions ?? []);
+    },
+    context(sessionId) {
+      return readSessionContext(requireHost(getHost), sessionId);
     },
     async create(input, _principal: Principal) {
       const host = requireHost(getHost);

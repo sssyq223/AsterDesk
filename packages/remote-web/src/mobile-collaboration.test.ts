@@ -16,6 +16,9 @@ const origin = { kind: "completion", sourceSessionId: "worker", sourceTitle: "�
 const report = { sessionId: "worker", messageId: "task", status: "completed", result: "评审通过", error: null };
 
 class Element {
+  open = false;
+  showModal() { this.open = true; }
+  close() { this.open = false; }
   children: Element[] = []; dataset: Record<string, string> = {}; attributes: Record<string, string> = {};
   className = ""; textContent = ""; value = ""; checked = false; hidden = false; disabled = false; type = ""; name = "";
   onclick?: () => unknown; oninput?: () => unknown; onchange?: () => unknown;
@@ -169,6 +172,8 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
     const startTimer=(startedAt,status,activity)=>{turnState={active:true,startedAt,status,activity,standaloneCompaction:activity==='compaction'&&!activeTurnId}},enqueueInteraction=(type,request)=>pendingInteractions.push({type,request});
     const rpc=(_,method,params)=>transport(method,params);
     const call=(method,params)=>rpc(ws,method,params);
+    let connectionReady=true;const connectionControl={};
+    ${section("const syncSessionContext=", "injectMobileChrome();", source)}
     const clearInterval=noop,handleSessionEvent=noop,window={confirm:()=>true},pinnedSessions=new Set(),persistPinnedSessions=noop,refresh=noop;
     ${section("const recentHistory=", "function handleSessionEvent(", source)}
     ${section("async function deleteSession(", "let sidebarSnapshot=", source)}
@@ -178,7 +183,7 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
     ${section("function applySelectedSnapshot(", "async function reconcileSelectedSession(", source)}
     ${section("function applyHistoryTurns(", "const submittedPrompts=", source)}
     ${section("async function selectSession(", "function projectLabelFor(", source)}
-    return {selectSession,deleteSession,deleteProject,notify:params=>receiveEventNotification(ws,{method:'session/event',params}),loadOlderHistory,node:$,navigate:v=>{currentView=v},disconnect:()=>{sessionSelection++},live:m=>upsertMessage(normalizeMessage(m)),reconnect:()=>{ws={}},state:()=>({view:currentView,remoteContextUsage,currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState,historyTurns,loadingHistory,hasMoreHistory,historyLoadError:historyPaging.error,toasts})};`)({...documentStub,documentElement:{scrollHeight:100}}, query, transport);
+    return {selectSession,deleteSession,deleteProject,notify:params=>receiveEventNotification(ws,{method:'session/event',params}),loadOlderHistory,node:$,navigate:v=>{currentView=v;syncSessionContext()},disconnect:()=>{sessionSelection++;connectionReady=false;connectionControl.onConnectionChange()},live:m=>upsertMessage(normalizeMessage(m)),reconnect:()=>{ws={};connectionReady=true;connectionControl.onConnectionChange()},state:()=>({view:currentView,remoteContextUsage,currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions,turnState,historyTurns,loadingHistory,hasMoreHistory,historyLoadError:historyPaging.error,toasts})};`)({...documentStub,documentElement:{scrollHeight:100}}, query, transport);
 }
 
 function deferred<T = any>() {
@@ -186,6 +191,128 @@ function deferred<T = any>() {
   const promise = new Promise<T>(done => { resolve = done; });
   return { promise, resolve };
 }
+
+describe("mobile session context drawer", () => {
+  function drawer(context: (id: string) => Promise<unknown>, mode: "lan" | "relay" = "lan") {
+    const requests: string[] = [];
+    const api = selectionHarness(async (method, params) => {
+      if (method === "session/context") {
+        requests.push(params.sessionId);
+        return context(params.sessionId);
+      }
+      return method === "session/attach" ? { snapshot: {} } : { subscriptionId: "sub" };
+    }, mode);
+    const body: Element = api.node("#sessionContextBody");
+    const text = (node: Element): string => node.textContent + node.children.map(text).join(" ");
+    return { ...api, requests, body, text: () => text(body), trigger: api.node("#openSessionContext"),
+      dialog: api.node("#sessionContext"), refresh: api.node("#refreshSessionContext"),
+      retry: api.node("#retrySessionContext"), notice: api.node("#sessionContextNotice") };
+  }
+  const result = (sessionId: string) => ({ sessionId, branch: "branch-" + sessionId, detached: false, files: null, todos: null });
+
+  it.each(["lan", "relay"] as const)("%s: opens on demand, shows bounded read-only lists and refreshes", async mode => {
+    const payload = '<img src=x onerror="alert(1)">';
+    const next = deferred();
+    const ui = drawer(() => next.promise, mode);
+    ui.trigger.onclick();
+    await ui.selectSession({ id: "a" });
+    expect(ui.requests).toEqual([]);
+    expect(ui.trigger.hidden).toBe(false);
+    const opened = ui.trigger.onclick();
+    expect(ui.dialog.open).toBe(true);
+    expect(ui.trigger.attributes["aria-expanded"]).toBe("true");
+    expect(ui.notice.textContent).toContain("正在加载");
+    expect(ui.refresh.disabled).toBe(true);
+    next.resolve({ ...result("a"), branch: payload,
+      files: { total: 3, partial: true, items: [{ path: "src/" + payload, status: "modified", additions: 2, deletions: 1 }] },
+      todos: { done: 1, total: 6, items: ["pending", "in_progress", "blocked", "completed", "cancelled"].map(status => ({ text: status + payload, status })) },
+    });
+    await opened;
+    for (const value of ["修改", "+2", "−1", "仅显示近期记录", "仅显示 1 / 3 项", "仅显示 5 / 6 项", "1 / 6 已完成", "待办", "进行中", "受阻", "已完成", "已取消"]) {
+      expect(ui.text()).toContain(value);
+    }
+    expect(ui.body.querySelectorAll("bdi").map((node: Element) => node.textContent)).toEqual([
+      payload, "src/" + payload, ...["pending", "in_progress", "blocked", "completed", "cancelled"].map(status => status + payload),
+    ]);
+    expect(ui.refresh.disabled).toBe(false);
+    await ui.refresh.onclick();
+    expect(ui.requests).toEqual(["a", "a"]);
+    ui.dialog.onclick({ target: ui.body });
+    expect(ui.dialog.open).toBe(true);
+    ui.dialog.onclick({ target: ui.dialog });
+    expect(ui.dialog.open).toBe(false);
+    expect(ui.text()).toBe("");
+    expect(ui.trigger.attributes["aria-expanded"]).toBe("false");
+  });
+
+  it("keeps cancelled steps visible and distinguishes a partial empty window", async () => {
+    const ui = drawer(async id => ({ ...result(id), files: { total: 0, partial: true, items: [] },
+      todos: { done: 0, total: 0, items: [{ text: "Cancelled step", status: "cancelled" }] } }));
+    await ui.selectSession({ id: "a" });
+    await ui.trigger.onclick();
+    expect(ui.text()).toContain("Cancelled step");
+    expect(ui.text()).not.toContain("暂无待办事项");
+    expect(ui.text()).toContain("近期记录中没有文件变更");
+  });
+
+  it("discards late replies after switching, closing, navigating and reconnecting", async () => {
+    const slow = [deferred(), deferred(), deferred()];
+    const replies = [...slow];
+    const ui = drawer(async id => replies.shift()?.promise ?? result(id));
+    await ui.selectSession({ id: "a" });
+    const first = ui.trigger.onclick();
+    await ui.selectSession({ id: "b" });
+    expect(ui.dialog.open).toBe(false);
+    const second = ui.trigger.onclick();
+    ui.node("#closeSessionContext").onclick();
+    const third = ui.trigger.onclick();
+    ui.disconnect();
+    expect(ui.dialog.open).toBe(false);
+    await ui.trigger.onclick();
+    expect(ui.notice.textContent).toContain("未连接");
+    ui.reconnect();
+    expect(ui.dialog.open).toBe(false);
+    await ui.trigger.onclick();
+    expect(ui.requests).toEqual(["a", "b", "b", "b"]);
+    slow.forEach((pending, index) => pending.resolve({ ...result(index ? "b" : "a"), branch: "stale" }));
+    await Promise.all([first, second, third]);
+    expect(ui.text()).toContain("branch-b");
+    expect(ui.text()).not.toContain("stale");
+    ui.disconnect();
+    expect(ui.text()).toBe("");
+    ui.reconnect();
+    await ui.trigger.onclick();
+    ui.navigate("list");
+    expect(ui.dialog.open).toBe(false);
+    expect(ui.text()).toBe("");
+  });
+
+  it("offers retry for failures or wrong sessions and distinguishes unavailable, detached and empty data", async () => {
+    const context = vi.fn().mockRejectedValueOnce(new Error("private error"))
+      .mockResolvedValueOnce(result("other"))
+      .mockResolvedValueOnce({ ...result("a"), branch: null })
+      .mockResolvedValueOnce({ ...result("a"), branch: null, detached: true,
+        files: { total: 0, items: [] }, todos: { total: 0, done: 0, items: [] } });
+    const ui = drawer(context);
+    await ui.selectSession({ id: "a" });
+    await ui.trigger.onclick();
+    expect(ui.retry.hidden).toBe(false);
+    expect(ui.notice.textContent).toBe("会话概览暂不可用");
+    await ui.retry.onclick();
+    expect(ui.text()).toBe("");
+    expect(ui.retry.hidden).toBe(false);
+    await ui.retry.onclick();
+    expect(ui.retry.hidden).toBe(true);
+    expect(ui.text().match(/暂不可用/g)).toHaveLength(3);
+    await ui.refresh.onclick();
+    expect(ui.text()).toContain("分离 HEAD");
+    expect(ui.text()).toContain("暂无文件变更");
+    expect(ui.text()).toContain("暂无待办事项");
+    ui.dialog.oncancel({ preventDefault: vi.fn() });
+    expect(ui.dialog.open).toBe(false);
+    expect(ui.text()).toBe("");
+  });
+});
 
 describe("mobile session entry", () => {
   for (const mode of ["lan", "relay"] as const) {

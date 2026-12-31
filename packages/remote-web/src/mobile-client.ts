@@ -4,6 +4,7 @@ import { mobileDiagnosticsScript } from "./mobile-diagnostics.js";
 import { mobileHttpTransportScript } from "./mobile-http-transport.js";
 import { mobileComposerCommandsScript } from "./mobile-composer-commands.js";
 import { mobileQueuePreviewsScript } from "./mobile-queue-previews.js";
+import { sessionContextTrigger, sessionContextDialog, sessionContextStyles, sessionContextScript } from "./mobile-session-context.js";
 import { mobileTimestampsScript } from "./mobile-timestamps.js";
 import { chatView, sharedChatCss, isUserQueuedPrompt, questionAnswerValues, sessionMessageDisplayText, formatSessionLink, sessionLinkDisplayText, applyMessageUpdate, countTurnProcessSteps, isHiddenTaskProgressTool, hostedSearchRounds, providerReconnectState, providerWaitingState, providerOutputClearsReconnect } from "@asterdesk/shared";
 // Tool classification is shared with the desktop transcript; the remote client
@@ -288,12 +289,11 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 #sessions .thread-item.dragging:before,#sessions .thread-item.dragging> :not(.mobile-row-delete),
 #sessions .thread-item.dragging:after{transition:none}
 
-/* ---------- 会话页头部：返回 + 标题(+状态) + ··· ---------- */
-.conversation .conversation-head{grid-template-columns:36px minmax(0,1fr) auto 36px;gap:8px;align-items:center;
+/* Keep actions clear of the title in narrow assistant chats. */
+.conversation .conversation-head{grid-template-columns:36px minmax(0,1fr) 7px;grid-auto-flow:column;grid-auto-columns:36px;gap:6px;align-items:center;
   min-height:46px;padding:4px 0 6px;border-bottom:1px solid var(--line);background:var(--page)}
-.conversation .conversation-head .conversation-heading{position:absolute;left:50%;transform:translateX(-50%);
-  display:flex;flex-direction:column;align-items:center;gap:1px;width:auto;
-  max-width:calc(100% - 176px);pointer-events:none}
+.conversation .conversation-head .conversation-heading{position:static;transform:none;max-width:100%;min-width:0;
+  display:flex;flex-direction:column;align-items:center;gap:1px;width:auto;pointer-events:none}
 .conversation .conversation-head #sessionTitle{width:100%;font-size:15px;font-weight:680;line-height:1.3;text-align:center}
 #headerState{display:inline-flex;align-items:center;gap:5px;max-width:100%;font-size:11px;line-height:1.3;
   font-weight:500;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -310,10 +310,9 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
   box-shadow:0 0 0 3px color-mix(in srgb,var(--status-connected) 16%,transparent)}
 .conversation .conversation-head #status.connecting{background:var(--status-connecting);
   box-shadow:0 0 0 3px color-mix(in srgb,var(--status-connecting) 16%,transparent);animation:pulse 1s infinite}
-#chatMore{grid-column:4;display:grid;place-items:center;width:36px;height:36px;min-height:36px;padding:0;
+#chatMore{display:grid;place-items:center;width:36px;height:36px;min-height:36px;padding:0;
   border:0;border-radius:999px;background:transparent;color:var(--text)}
-#assistantTasks{position:absolute;right:54px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:36px;height:36px;min-height:0;padding:0;background:none;color:var(--text);border:0}
-.conversation-head:has(#assistantTasks:not([hidden])) .conversation-heading{max-width:calc(100% - 190px)}
+#assistantTasks{display:grid;place-items:center;width:36px;height:36px;min-height:0;padding:0;background:none;color:var(--text);border:0}
 #chatMore:active{background:var(--surface-raised)}
 #chatMore svg{width:20px;height:20px;fill:currentColor;stroke:none}
 #openSessions{border:0;background:transparent;color:var(--text);width:36px;height:36px;border-radius:999px}
@@ -533,6 +532,7 @@ button.pair-setting{padding:12px 14px;border:0;border-radius:0;background:transp
 }
 </style>
 <style>${companionStyles}</style>
+<style>${sessionContextStyles}</style>
 </head>
 <body>
 <main id="main">
@@ -558,13 +558,14 @@ button.pair-setting{padding:12px 14px;border:0;border-radius:0;background:transp
       </section>
     </aside>
     <button id="drawerScrim" class="drawer-scrim" aria-label="关闭会话列表"></button>
-    <section class="conversation"><header class="conversation-head"><button id="openSessions" class="icon-button" aria-label="打开会话列表" type="button"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button><div class="conversation-heading"><strong class="session-title" id="sessionTitle">新对话</strong></div><span class="status disconnected" id="status" role="status" aria-live="polite">已断开</span><button id="headerSideAsk" class="icon-button sideask-icon-button" type="button" aria-label="Side Ask" title="Side Ask"><svg class="sideask-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.4 8.4 0 01-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.4 8.4 0 013.8-.9h.5a8.5 8.5 0 018 8v.5z"/></svg></button><button id="headerNewSession" class="icon-button" type="button" aria-label="新建会话" title="新建会话"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M13.5 5H6.8A2.8 2.8 0 004 7.8v9.4A2.8 2.8 0 006.8 20h9.4a2.8 2.8 0 002.8-2.8v-6.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M10 14l.5-3 7.7-7.7a1.4 1.4 0 012 2L12.5 13l-2.5 1z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button></header><div id="sessionRefresh" class="history-header" role="status" aria-label="正在同步会话" hidden><span class="history-spinner" aria-hidden="true"></span></div><div class="conversation-scroll"><div id="chat" class="thread-content timeline placeholder new-conversation">有什么我可以帮你的吗？</div></div></section>
+    <section class="conversation"><header class="conversation-head"><button id="openSessions" class="icon-button" aria-label="打开会话列表" type="button"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button><div class="conversation-heading"><strong class="session-title" id="sessionTitle">新对话</strong></div><span class="status disconnected" id="status" role="status" aria-live="polite">已断开</span>${sessionContextTrigger}<button id="headerSideAsk" class="icon-button sideask-icon-button" type="button" aria-label="Side Ask" title="Side Ask"><svg class="sideask-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.4 8.4 0 01-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.4 8.4 0 013.8-.9h.5a8.5 8.5 0 018 8v.5z"/></svg></button><button id="headerNewSession" class="icon-button" type="button" aria-label="新建会话" title="新建会话"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M13.5 5H6.8A2.8 2.8 0 004 7.8v9.4A2.8 2.8 0 006.8 20h9.4a2.8 2.8 0 002.8-2.8v-6.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M10 14l.5-3 7.7-7.7a1.4 1.4 0 012 2L12.5 13l-2.5 1z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button></header><div id="sessionRefresh" class="history-header" role="status" aria-label="正在同步会话" hidden><span class="history-spinner" aria-hidden="true"></span></div><div class="conversation-scroll"><div id="chat" class="thread-content timeline placeholder new-conversation">有什么我可以帮你的吗？</div></div></section>
   </section>
   <div id="composer" class="composer" hidden><div id="interactionStack" class="interaction-stack" hidden></div><div id="queueStack" hidden></div><div id="predictionBar" hidden><button type="button" id="takePrediction"></button><button type="button" id="dropPrediction" aria-label="忽略建议">×</button></div><div class="composer-shell"><div id="attachmentList" class="attachment-list" hidden></div><div class="composer-row"><textarea id="prompt" aria-controls="slashMenu" rows="1" placeholder="让 AsterDesk 帮你做任何事"></textarea></div><div class="composer-toolbar"><div class="toolbar-left"><button id="attach" class="icon-control" type="button" aria-label="添加附件" title="添加附件"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke-width="1.8" stroke-linecap="round"/></svg></button><input id="attachmentInput" type="file" multiple hidden><div id="permissionControl" class="menu-control permission-control"><button id="permissionTrigger" class="menu-trigger permission-trigger" type="button" aria-haspopup="listbox" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.1 8.5-7 10-3.9-1.5-7-5-7-10V6l7-3z" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 8v5" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="16.5" r=".8" fill="currentColor" stroke="none"/></svg><span id="permissionLabel">请求批准</span><svg class="menu-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 6.5L8 9.5l3-3"/></svg></button><div id="permissionMenu" class="control-menu permission-menu" role="listbox" hidden></div><select id="permission" aria-label="审批模式" hidden><option value="ask">请求批准</option><option value="accept-edits">自动编辑</option><option value="auto">完全访问</option></select></div></div><div class="toolbar-right"><button id="context" class="context-control" type="button"><span id="contextRing" class="context-ring"></span><span id="contextValue">--</span></button><button type="button" id="assistantModel" aria-haspopup="dialog" aria-controls="chatSheet"><span>模型</span><small></small></button><div id="modelThinkingControl" class="menu-control model-thinking"><button id="modelThinkingTrigger" class="menu-trigger model-trigger" type="button" aria-haspopup="menu" aria-expanded="false"><span id="modelLabel">模型</span><span class="model-dot">·</span><span id="thinkingLabel">关闭</span><svg class="menu-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 6.5L8 9.5l3-3"/></svg></button><div id="modelThinkingMenu" class="control-menu model-menu" role="menu" hidden></div><select id="model" aria-label="模型" hidden><option>模型</option></select><select id="thinking" aria-label="思考强度" hidden><option value="off">关闭</option></select></div><button id="enhance" class="icon-control" type="button" aria-label="增强提示词" title="增强提示词"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l1.2 4.1L17 9l-3.8 1.9L12 15l-1.2-4.1L7 9l3.8-1.9L12 3zM18.5 14l.7 2.3 2.3.7-2.3.7-.7 2.3-.7-2.3-2.3-.7 2.3-.7.7-2.3z" stroke-width="1.5" stroke-linejoin="round"/></svg></button><button id="send" class="icon-control" type="button" aria-label="发送" title="发送" disabled><span id="submitGlyph" aria-hidden="true"><svg class="send-glyph" viewBox="0 0 24 24" fill="none"><path d="M12 19V5M6.5 10.5L12 5l5.5 5.5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><svg class="stop-glyph" viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" rx="1.5"/></svg></span></button></div></div><div id="slashMenu" role="group" aria-label="会话命令" hidden></div><div id="contextPanel" class="context-panel" hidden><div class="context-head"><strong>上下文占用</strong><span id="contextPercent">--</span></div><div class="context-meter"><i id="contextMeter"></i></div><div id="contextDetail" class="muted">等待模型用量数据</div><button id="compact" type="button">压缩上下文</button></div></div></div>
   <div id="selectionToolbar" class="selection-toolbar" role="toolbar" aria-label="选中文字操作" hidden><button id="copySelection" type="button">复制</button><button id="sideAskSelection" type="button">Side Ask</button></div>
   <div id="sideAskOverlay" class="sideask-overlay" hidden><button id="sideAskBackdrop" class="sideask-backdrop" type="button" aria-label="关闭 Side Ask"></button><section class="sideask-sheet" role="dialog" aria-modal="true" aria-labelledby="sideAskTitle"><div class="sideask-head"><div><h2 id="sideAskTitle">Side Ask</h2><p id="sideAskSubtitle">在原会话旁单独询问</p></div><button id="closeSideAsk" class="icon-button" type="button" aria-label="关闭 Side Ask">×</button></div><div id="sideAskHistory" class="sideask-history" hidden></div><div id="sideAskCompose" class="sideask-compose"><blockquote id="sideAskSelectionPreview" class="sideask-selection-preview"></blockquote><label for="sideAskQuestion">你想追问什么？</label><textarea id="sideAskQuestion" rows="3" maxlength="2000" placeholder="针对这条回复提问"></textarea><div class="sideask-actions"><button id="cancelSideAsk" class="secondary" type="button">取消</button><button id="submitSideAsk" type="button">发送</button></div></div></section></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </main>
+${sessionContextDialog}
 <script>
 ${sidebarScript}
 ${mobileDiagnosticsScript}
@@ -1603,6 +1604,7 @@ function connectionAuthError(){return Object.assign(new Error(hasConnected?'需�
 function clearConnectionRetry(){if(reconnectTimer!==null){clearTimeout(reconnectTimer);reconnectTimer=null}}
 function setConnectionState(state){
   connectionControl.state=state;
+  connectionControl.onConnectionChange?.();
   if(state==='auth')connectionControl.onIdentity?.();
   if(currentView==='assistant'&&state==='ready')mountAssistantView();
   if(state==='ready'||state==='auth')connectionControl.failure='';
@@ -1638,6 +1640,7 @@ function detachMobileSocket(socket){
   if(ws!==socket)return;
   recentHistory.delete(socket);historyPreviewSocket=null;
   saveCurrentDraft();connectionReady=false;ws=null;clearPrediction();sessionSelection+=1;hostSubscription=null;currentSubscription=null;
+  connectionControl.onConnectionChange?.();
   clearTimeout(eventDelivery.timer);eventDelivery.timer=null;eventDelivery.subscriptions.clear();eventDelivery.seenIds?.clear();
   rejectSocketPending(socket,new Error('连接已断开'));
   if(currentSessionMeta?.personalAssistant)renderTranscript();
@@ -1944,6 +1947,7 @@ async function loadSelectedSession(session,element,options={}){
   if(previousSubscription)void rpc(socket,'events/unsubscribe',{subscriptionId:previousSubscription}).catch(()=>{});
   transcript=new Map();historyTurns=new Map();historyCursor=null;historyPreviewSocket=null;
   currentSession=session.id;currentSessionMeta=session;pendingAttachments=[];queuedTurns=[];openToolGroups.clear();hasMoreHistory=false;oldestItemId=null;loadingHistory=false;renderPendingAttachments();renderQueue();
+  syncSessionContext();
   historyPaging={error:false,nextAutoAt:0};
   $('#sessionRefresh').hidden=true;
   openProjects.add(projectKeyFor(session));activeTurnId=null;turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};clearInterval(timerHandle);
@@ -2091,6 +2095,7 @@ function swipeRow(content,items,kind){const row=document.createElement('div');co
 function persistPinnedSessions(){localStorage.setItem(PINNED_SESSIONS_KEY,JSON.stringify([...pinnedSessions]))}
 function toggleSessionPinned(session){const pinned=!pinnedSessions.has(session.id);if(pinned)pinnedSessions.add(session.id);else pinnedSessions.delete(session.id);persistPinnedSessions();renderProjects();showToast(pinned?'会话已置顶':'已取消置顶')}
 function showNewConversation(){
+  syncSessionContext();
   resetSubmittedReading();remoteContextUsage=null;
   $('#sessionTitle').textContent='新对话';
   const chat=$('#chat');AsterDeskSidebar.clearTranscript(chat);chat.className='thread-content timeline placeholder new-conversation';chat.textContent='有什么我可以帮你的吗？';
@@ -2496,6 +2501,7 @@ function setView(name,section='home'){
   if(!VIEW_NAMES.has(name))name='list';
   const app=$('#app');if(!app)return;
   const previous=currentView;currentView=name;
+  syncSessionContext();
   if(name==='chat'&&previous!=='chat')chatOrigin=previous==='assistant'?'assistant':'list';
   $('#openSessions')?.setAttribute('aria-label',chatOrigin==='assistant'?'返回助手':'返回会话列表');
   if(previous!==name&&name!=='chat')document.activeElement?.blur();
@@ -2601,6 +2607,8 @@ function bindMobileChrome(){
     tab.classList.remove('pressed');void tab.offsetWidth;tab.classList.add('pressed');
     if(name!==currentView)setView(name)};
   document.addEventListener('keydown',event=>{if(event.key==='Escape')closeChatSheet()})}
+${sessionContextScript}
+connectionControl.onConnectionChange=syncSessionContext;
 injectMobileChrome();
 bindMobileChrome();
 syncThemeSwitch();

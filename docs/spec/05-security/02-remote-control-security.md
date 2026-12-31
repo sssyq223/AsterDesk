@@ -25,6 +25,12 @@ The security design assumes that an Agent can be prompt-injected. A prompt,
 tool result, attachment, or model output is untrusted data and MUST NOT grant
 an authority that the authenticated principal does not already have.
 
+The mobile overview accepts only a visible session ID, never a client path.
+Only the host-bound project directory can select a checkout. Return relative
+workspace paths, mask path-like checklist labels and omit raw errors, tool
+payloads, file contents and diffs. LAN pairing, device grants and encrypted
+Relay transport remain unchanged.
+
 ## 2. Trust zones
 
 ```text

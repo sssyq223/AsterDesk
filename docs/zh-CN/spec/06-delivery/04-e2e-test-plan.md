@@ -196,6 +196,7 @@ user instance is used.
   network failures from authorization failures, recover offline/online and
   half-open sockets, preserve drafts and navigation during recovery, coalesce
   lifecycle events, and retain encrypted Relay recovery/revocation behavior.
+- 在 `session-context-lan` 和 `session-context-relay` 中选择会话，从聊天顶栏打开右侧概览，检查分支、相对路径、增删行、近期提示、受阻状态和进度。刷新后分支应更新；关闭、断线或重连后不残留旧内容。切换会话后的迟到响应和失败重试由组件测试覆盖。
 - Integration tests `lan-mobile-recovery.test.mjs` and
   `lan-remote-server.test.mjs` cover invitation rotation versus targeted device
   revocation, fixed-port restart, stale saved URLs, concurrent issuance,

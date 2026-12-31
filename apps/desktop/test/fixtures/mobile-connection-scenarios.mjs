@@ -85,6 +85,37 @@ async function observe(page, duration, check) {
 }
 
 export const scenarios = [
+  ...[false, true].map(relay => ({
+    name: relay ? 'session-context-relay' : 'session-context-lan', relay,
+    async run({ page, fixture, phase }) {
+      await ready(page, fixture);
+      await openSession(page);
+      const content = () => page.evaluate("document.querySelector('#sessionContextBody').textContent");
+      const waitForBranch = revision => until(async () => (await content()).includes('feat/mobile-' + revision), 'context branch ' + revision);
+      await click(page, '#openSessionContext');
+      await waitForBranch(1);
+      const initial = await content();
+      for (const label of ['src/mobile.ts', '仅显示近期记录', '1 / 2', '受阻']) assert.ok(initial.includes(label), label);
+      assert.ok(await page.evaluate("document.querySelector('#sessionContext').open && document.documentElement.scrollWidth <= innerWidth"));
+      await click(page, '#refreshSessionContext');
+      await waitForBranch(2);
+      await click(page, '#closeSessionContext');
+      await until(async () => !(await content()), 'closed context cleared');
+      await click(page, '#openSessionContext');
+      await waitForBranch(3);
+      await phase('context-refreshed');
+      const start = fixture.upgrades.length;
+      fixture.cut();
+      await until(async () => !(await content()), 'disconnected context cleared');
+      await until(() => fixture.upgrades.length > start, 'context reconnect', 15_000);
+      await ready(page, fixture, true);
+      assert.equal(await content(), '');
+      assert.deepEqual(fixture.calls.filter(call => call.method === 'session/context').map(call => call.params),
+        Array.from({ length: 3 }, () => ({ sessionId: SESSION_ID })));
+      if (relay) assert.deepEqual(fixture.auth, []);
+      await phase('context-cleared');
+    },
+  })),
   {
     name: 'initial-503-automatic-recovery', mode: 'unavailable',
     async run({ page, fixture, phase }) {
