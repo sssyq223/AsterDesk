@@ -54,16 +54,19 @@ function dockedViews() {
   return { views: new exports.PluginViewHost(), sent, delivered: delivered.promise };
 }
 
-async function fixture(t, permissions = grants) {
+async function fixture(t, permissions = grants, options = {}) {
   const dir = mkdtempSync(join(scratch, "plugin-artifacts-"));
   const { views, sent, delivered } = dockedViews();
   const original = join(dir, "file.txt"), destination = join(dir, "copy.txt");
-  const state = { project: dir, workspace: dir, original, destination, calls: [], revealed: [], names: [], sent, delivered, views };
+  const state = { project: dir, workspace: dir, original, destination, calls: [], revealed: [], names: [], sent, delivered, views, reading: Promise.withResolvers() };
   const scopes = new Map([[id, { mode: "projects", projects: [dir] }]]);
   state.host = { async call(method, params) {
     if (method === "session.get") {
-      assert.deepEqual(params, { id: "a", summaryOnly: true });
-      return { session: { id: "a", source: state.source, projectPath: state.project } };
+      assert.deepEqual(params, { id: params.id, summaryOnly: true });
+      assert.ok(["a", "b"].includes(params.id));
+      state.reading.resolve();
+      await state.summaryRead?.(params.id);
+      return { session: state.missing ? null : { id: params.id, source: state.source, projectPath: state.project, ...state.summary } };
     }
     state.calls.push([method, params]);
     switch (method) {
@@ -90,6 +93,12 @@ async function fixture(t, permissions = grants) {
     },
     artifacts: {
       getHost, getWorkspacePath: () => state.workspace, scopes, views,
+      panels: {
+        ownsPanelSender: (sender, owner) => sender === 21 && owner === id && !state.closed,
+        broadcast(event, payload, accepts) {
+          for (const sender of [21, 22]) if (accepts(sender)) state.panels.push([sender, event, payload]);
+        },
+      },
       reveal: path => state.revealed.push(path),
       chooseCopy: async name => { state.names.push(name); return state.choose ? state.choose() : state.destination; },
     },
@@ -100,14 +109,31 @@ async function fixture(t, permissions = grants) {
   }));
   writeFileSync(join(dir, "main.cjs"), `
     const events = [];
-    exports.onLoad = () => pi.events.on("session:artifactsChanged", payload => events.push(payload));
+    const activations = [];
+    let initial, release;
+    let initialized;
+    const initialization = new Promise(resolve => initialized = resolve);
+    exports.onLoad = async () => {
+      pi.events.on("session:artifactsChanged", payload => events.push(payload));
+      pi.events.on("session:activated", payload => activations.push(payload));
+      ${options.duringLoad ? `initial = await pi.session.getActive(); await new Promise(resolve => { release = resolve; initialized(); });` : ""}
+    };
     exports.onPanelInvoke = async (name, input) => {
+      if (name === "initial") { await initialization; return initial; }
+      if (name === "release") { release(); return; }
       if (name === "seen") return events.splice(0);
+      if (name === "activations") return activations.splice(0);
       if (name === "active") return pi.session.getActive();
       return pi.session.artifacts[name](input);
     };
   `);
-  await runtime.loadFromPath(dir, permissions);
+  if (options.duringLoad) visibleSession.turnStarted("a", "initial-turn", 42);
+  const loading = runtime.loadFromPath(dir, permissions);
+  if (options.duringLoad) {
+    await state.reading.promise;
+    await options.duringLoad({ runtime, visibleSession, state, dir });
+  }
+  await loading;
   const loaded = runtime.getLoaded(id);
   const open = (runtimeId, context, viewId) => views.open({ pluginId: id, runtimeId, viewId, context, htmlPath: original });
   open(loaded.runtimeId, { scope: "global" }, "global");
@@ -117,8 +143,142 @@ async function fixture(t, permissions = grants) {
   const child = (name, input) => runtime.invokePanelBridge(id, name, input);
   const view = (name, input, senderId = 1, senderIsMainFrame = true) => runtime.invokePanelBridge(id,
     name === "active" ? "session.getActive" : `session.artifacts.${name}`, input, { senderId, senderIsMainFrame });
-  return Object.assign(state, { runtime, loaded, visibleSession, scopes, child, view, dir });
+  return Object.assign(state, { runtime, loaded, visibleSession, scopes, child, view, open, dir, panels: [] });
 }
+
+test("successful B readers clear alongside A while the B broadcast is pending", async t => {
+  const f = await fixture(t);
+  f.open(f.loaded.runtimeId, { scope: "session", sessionId: "a", projectPath: f.dir }, "a");
+  f.open(f.loaded.runtimeId, { scope: "session", sessionId: "b", projectPath: f.dir }, "b");
+  // Reopen the global page after the four-view cache evicted the original.
+  f.open(f.loaded.runtimeId, { scope: "global" }, "global");
+  await f.runtime.announceSessionActivated();
+  f.sent.length = 0;
+  f.panels.length = 0;
+  await f.child("activations");
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  let first = true;
+  f.summaryRead = async () => {
+    if (!first) return;
+    first = false;
+    entered.resolve();
+    await release.promise;
+  };
+  f.visibleSession.set({ sessionId: "b" });
+  const pending = f.runtime.announceSessionActivated();
+  await entered.promise;
+  const b = { sessionId: "b", projectPath: f.dir, activeTurn: null };
+  try {
+    assert.deepEqual(await f.view("active", {}, 6), b);
+    assert.deepEqual(await f.view("active", {}, 21), b);
+    assert.deepEqual(await f.child("active"), b);
+    f.visibleSession.set(null);
+    await f.runtime.announceSessionActivated();
+  } finally {
+    release.resolve();
+    await pending;
+  }
+  assert.deepEqual(await f.child("activations"), [null]);
+  assert.deepEqual(f.panels, [[21, "session:activated", null]]);
+  assert.deepEqual(f.sent, [5, 6, 7].map(sender => [sender, "pi-plugin-panel-event:session:activated", null]));
+  await f.runtime.announceSessionActivated();
+  assert.equal(f.sent.length, 3);
+});
+
+test("onLoad readers resynchronize a turn cancelled before ready", async t => {
+  const f = await fixture(t, grants, { async duringLoad({ runtime, visibleSession, dir }) {
+    const initial = await runtime.invokePanelBridge(id, "initial");
+    assert.deepEqual(initial, { sessionId: "a", projectPath: dir,
+      activeTurn: { turnId: "initial-turn", startedAt: 42 } });
+    assert.equal(runtime.getLoaded(id).ready, false);
+    visibleSession.turnEnded("a", "initial-turn");
+    await runtime.announceSessionActivated();
+    await runtime.invokePanelBridge(id, "release");
+  } });
+  const idle = { sessionId: "a", projectPath: f.dir, activeTurn: null };
+  assert.deepEqual(await f.child("activations"), [idle]);
+  assert.equal(f.loaded.ready, true);
+});
+
+test("guest getActive drops a snapshot when its final local-source check fails", async t => {
+  const f = await fixture(t);
+  let reads = 0;
+  f.summaryRead = async () => { if (++reads === 2) f.source = "remote"; };
+  assert.equal(await f.view("active", {}), null);
+});
+
+test("invalid visible selection clears the active snapshot and notifies followers", async t => {
+  const f = await fixture(t);
+  await f.child("activations");
+  let changes = 0;
+  f.visibleSession.onChange(() => changes++);
+  try {
+    assert.throws(() => f.visibleSession.set({ sessionId: "" }));
+    assert.equal(changes, 1);
+    await f.runtime.announceSessionActivated();
+    assert.deepEqual(await f.child("activations"), [null]);
+  } finally { f.visibleSession.onChange(() => {}); }
+});
+
+test("guest getActive returns null for unsupported local summaries without widening artifact access", async t => {
+  const f = await fixture(t);
+  for (const summary of [{ source: "remote" }, { source: "native-pi" }, { remote: true },
+    { sideAskParent: { sessionId: "parent" } }, { projectPath: "remote-project:other" }]) {
+    f.summary = summary;
+    for (const invoke of [f.child, f.view, (name, input) => f.view(name, input, 21)]) {
+      assert.equal(await invoke("active"), null, JSON.stringify(summary));
+    }
+    await assert.rejects(f.view("list", list), stale);
+    await assert.rejects(f.view("active", {}, 22), denied);
+    await assert.rejects(f.view("active", {}, 21, false), denied);
+  }
+  f.summary = {};
+  f.missing = true;
+  assert.equal(await f.view("active", {}, 21), null);
+  await assert.rejects(f.view("list", list), stale);
+  f.missing = false;
+  for (const [change, reason] of [
+    [() => f.visibleSession.set({ sessionId: "a" }), stale],
+    [() => invalidatePluginSessionScope(f.loaded), denied],
+  ]) {
+    f.summaryRead = async () => { change(); };
+    await assert.rejects(f.view("active", {}, 21), reason);
+  }
+  assert.deepEqual(f.calls, []);
+});
+
+test("owned panels can follow and clear a late snapshot but cannot read artifacts", async t => {
+  const f = await fixture(t);
+  const snapshot = { sessionId: "a", projectPath: f.dir, activeTurn: null };
+  assert.deepEqual(await f.view("active", {}, 21), snapshot);
+  for (const [api, sender, main] of [["active", 22, true], ["active", 21, false], ["list", 21, true]]) {
+    await assert.rejects(f.view(api, {}, sender, main), { code: "PERMISSION_DENIED" });
+  }
+  f.visibleSession.set(null);
+  await f.runtime.announceSessionActivated();
+  f.visibleSession.set({ sessionId: "a" });
+  const pending = f.runtime.announceSessionActivated();
+  f.visibleSession.set({ sessionId: "a" });
+  await pending;
+  await f.runtime.announceSessionActivated();
+  f.closed = true;
+  await assert.rejects(f.view("active", {}, 21), { code: "PERMISSION_DENIED" });
+  f.visibleSession.set(null);
+  await f.runtime.announceSessionActivated();
+  assert.deepEqual(f.panels, [[21, "session:activated", null], [21, "session:activated", snapshot]]);
+});
+
+test("a read-only process can follow without artifact grants, not remote selections", async t => {
+  const f = await fixture(t, ["session.read.all"]);
+  await f.runtime.announceSessionActivated();
+  const snapshot = { sessionId: "a", projectPath: f.dir, activeTurn: null };
+  assert.deepEqual(await f.child("active"), snapshot);
+  assert.deepEqual(await f.child("activations"), [snapshot]);
+  assert.deepEqual(f.panels, []);
+  assert.deepEqual(f.sent, []);
+  f.source = "remote";
+  assert.equal(await f.child("active"), null);
+});
 
 test("process and docked view discover the visible conversation and use host-resolved versions", async t => {
   const f = await fixture(t);
@@ -331,3 +491,64 @@ test("a failed Process settling during the next round still delivers to its orig
       writeFileSync(release, "done");
     }
   }));
+
+test("selection and live turns follow the visible session in the child and the owned view", async t => {
+  const f = await fixture(t);
+  f.sent.length = 0;
+  await f.child("activations");
+  const selected = { sessionId: "a", modelKey: "local:test" };
+  const idle = { ...selected, projectPath: f.dir, activeTurn: null };
+  const v = f.visibleSession;
+  v.set({ ...selected, projectPath: "forged", activeTurn: { turnId: "forged", startedAt: 0 } });
+  assert.deepEqual(await f.child("active"), idle);
+  assert.deepEqual(await f.view("active"), idle);
+  const identity = v.snapshot();
+  const changed = [];
+  v.onChange(() => changed.push(f.runtime.announceSessionActivated()));
+  const flush = async () => { await Promise.all(changed.splice(0)); return f.child("activations"); };
+  v.turnStarted("a", "one", 42);
+  const running = { ...idle, activeTurn: { turnId: "one", startedAt: 42 } };
+  assert.deepEqual(await flush(), [running]);
+  assert.equal(v.snapshot(), identity);
+  assert.deepEqual(f.sent, [[1, "pi-plugin-panel-event:session:activated", running]]);
+  v.set(null);
+  assert.deepEqual(await flush(), [null]);
+  assert.equal(await f.child("active"), null);
+  v.set(selected);
+  assert.deepEqual(await flush(), [running]);
+  assert.deepEqual(await f.view("active"), running);
+  v.turnStarted("a", "two", 95);
+  v.turnEnded("a", "one");
+  assert.deepEqual(await flush(), [{ ...idle, activeTurn: { turnId: "two", startedAt: 95 } }]);
+  v.turnEnded("a", "two");
+  assert.deepEqual(await flush(), [idle]);
+  assert.deepEqual(await f.child("active"), idle);
+  v.turnStarted("other", "background", 98);
+  v.set(selected);
+  assert.deepEqual(await flush(), []);
+  f.runtime.broadcastEvent("session:activated", [{ sessionId: "forged" }]);
+  assert.deepEqual(await flush(), []);
+});
+
+test("session follow drops stale reads, unauthorized projects, remote and revoked recipients", async t => {
+  const f = await fixture(t);
+  f.sent.length = 0;
+  await f.child("activations");
+  const announce = () => f.runtime.announceSessionActivated();
+  const pending = announce();
+  f.visibleSession.set(null);
+  f.visibleSession.set({ sessionId: "a" });
+  await pending;
+  f.project = "elsewhere";
+  await announce();
+  f.project = f.dir;
+  f.source = "remote";
+  await announce();
+  f.source = "desktop";
+  const revoked = announce();
+  f.loaded.permissions.delete("session.read.all");
+  await revoked;
+  await announce();
+  assert.deepEqual(await f.child("activations"), [null]);
+  assert.deepEqual(f.sent, [[1, "pi-plugin-panel-event:session:activated", null]]);
+});

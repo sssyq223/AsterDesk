@@ -15,7 +15,7 @@ pub(crate) mod confirmations;
 pub(crate) mod resources;
 mod roles;
 mod state;
-pub(crate) use state::{state_batch, state_read};
+pub(crate) use state::{state_batch, state_list, state_read};
 #[cfg(test)]
 mod tests;
 
@@ -85,6 +85,8 @@ impl Admission {
 #[serde(rename_all = "camelCase")]
 struct Execution {
     entry: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    workspace: Option<Value>,
     private_tools: Vec<PrivateTool>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     checks: Vec<DeliveryCheck>,
@@ -126,6 +128,8 @@ struct PrivateTool {
 #[derive(Deserialize)]
 struct Declaration {
     id: String,
+    #[serde(skip)]
+    workspace: Option<Value>,
     label: String,
     description: Option<String>,
     latest: String,
@@ -199,6 +203,7 @@ impl Declaration {
             }
             Some(Execution {
                 entry,
+                workspace: self.workspace.clone(),
                 private_tools,
                 checks,
             })
@@ -262,7 +267,22 @@ fn declarations(
         .contributes
         .and_then(|mut value| value.get_mut("experts").map(Value::take))
         .ok_or("expert_removed")?;
-    let experts = serde_json::from_value(entries).map_err(|_| "invalid_manifest")?;
+    let mut experts: Vec<Declaration> =
+        serde_json::from_value(entries).map_err(|_| "invalid_manifest")?;
+    // A fresh manifest can narrow but never expand the registered grant.
+    if plugin.permissions.iter().any(|p| p == "fs.read")
+        && manifest.permissions.iter().any(|p| p == "fs.read")
+        && manifest.fs == plugin.fs
+    {
+        if let (Some(root), Some(read)) = (
+            project.filter(|p| Path::new(p).is_absolute()),
+            plugin.fs.as_ref().and_then(|fs| fs.get("read")),
+        ) {
+            for expert in &mut experts {
+                expert.workspace = Some(serde_json::json!({"root":root,"read":read}));
+            }
+        }
+    }
     Ok((root, experts))
 }
 

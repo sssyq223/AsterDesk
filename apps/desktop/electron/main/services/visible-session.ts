@@ -1,7 +1,8 @@
-import type { PluginActiveSession, PluginSessionMessageResult } from "@asterdesk/plugin-sdk";
+import type { PluginActiveSession, PluginActiveTurn, PluginSessionMessageResult } from "@asterdesk/plugin-sdk";
 import type { PluginViewScope, UiMessage } from "@asterdesk/shared";
 import type { HostProcess } from "../host-process";
 
+export type VisibleSelection = Pick<PluginActiveSession, "sessionId" | "modelKey">;
 export type VisibleSession = ReturnType<typeof createVisibleSession>;
 
 type Session = {
@@ -9,6 +10,7 @@ type Session = {
   projectPath?: string | null;
   source?: string;
   remote?: boolean;
+  sideAskParent?: unknown;
   providerId?: string;
   modelId?: string;
   messages?: UiMessage[];
@@ -26,10 +28,23 @@ function invalid() {
 export function createVisibleSession(
   getHost: () => Pick<HostProcess, "call"> | null,
   allowed: (pluginId: string, projectPath: string | null) => boolean,
+  isRunning?: (sessionId: string, turnId: string) => boolean,
 ) {
-  let current: PluginActiveSession | null = null;
+  let current: VisibleSelection | null = null;
+  const turns = new Map<string, PluginActiveTurn>();
+  let changed: (() => void) | undefined;
+  let revision = 0;
+  function notify() {
+    revision++;
+    changed?.();
+  }
+  function describe(target: VisibleSelection, projectPath: string | null): PluginActiveSession {
+    const turn = turns.get(target.sessionId);
+    if (turn && isRunning && !isRunning(target.sessionId, turn.turnId)) turns.delete(target.sessionId);
+    return { ...target, projectPath, activeTurn: turns.get(target.sessionId) ?? null };
+  }
 
-  async function read(pluginId: string, target: PluginActiveSession, withText: boolean) {
+  async function read(pluginId: string, target: VisibleSelection, withText: boolean) {
     const host = getHost();
     if (!host) return null;
     const { session } = await host.call<{ session?: Session | null }>("session.get", {
@@ -43,7 +58,7 @@ export function createVisibleSession(
 
   // Capture the originating host and project only after a visible, authorized
   // read. Later checks may run off-screen, but can only request that summary.
-  async function bindSuggestion(pluginId: string, target: PluginActiveSession) {
+  async function bindSuggestion(pluginId: string, target: VisibleSelection) {
     const host = getHost();
     if (!host || current !== target) return null;
     const original = await read(pluginId, target, false);
@@ -62,18 +77,51 @@ export function createVisibleSession(
   return {
     bindSuggestion,
     snapshot: () => current,
+    describe,
+    revision: () => revision,
+    onChange(listener: () => void) { changed = listener; },
+    turnStarted(sessionId: string, turnId: string, startedAt = Date.now()) {
+      if (turns.get(sessionId)?.turnId === turnId) return;
+      turns.set(sessionId, { turnId, startedAt });
+      if (current?.sessionId === sessionId) notify();
+    },
+    turnEnded(sessionId: string, turnId: string) {
+      if (turns.get(sessionId)?.turnId !== turnId) return;
+      turns.delete(sessionId);
+      if (current?.sessionId === sessionId) notify();
+    },
+    async activeSnapshot(pluginId: string) {
+      const target = current;
+      if (!target) return null;
+      const session = await read(pluginId, target, false);
+      if (!session || current !== target) return null;
+      const project = session.projectPath ?? null;
+      if (session.remote || session.sideAskParent || (session.source ?? "desktop") !== "desktop" ||
+          (project !== null && (typeof project !== "string" || project.startsWith("remote-project:")))) return null;
+      return describe(target, project);
+    },
     set(input: unknown) {
+      const previous = current;
       current = null;
-      if (input === null) return;
-      if (!input || typeof input !== "object" || Array.isArray(input)) throw invalid();
+      if (input === null) {
+        if (previous) notify();
+        return;
+      }
+      const invalidSelection = () => {
+        if (previous) notify();
+        return invalid();
+      };
+      if (!input || typeof input !== "object" || Array.isArray(input)) throw invalidSelection();
       const { sessionId, modelKey } = input as Record<string, unknown>;
       if (typeof sessionId !== "string" || !sessionId.trim() || sessionId.length > 128 ||
-          (modelKey !== undefined && (typeof modelKey !== "string" || modelKey.length > 512))) throw invalid();
+          (modelKey !== undefined && (typeof modelKey !== "string" || modelKey.length > 512))) throw invalidSelection();
       current = { sessionId: sessionId.trim(), ...(typeof modelKey === "string" && modelKey ? { modelKey } : {}) };
+      // Reasserting selection invalidates pending authorizations, even at the same id.
+      notify();
     },
     // Internal metadata check for a turn bound by the main-window relay. Never
     // return a hidden session, messages or the project path to a plugin.
-    async allowsPrediction(target: PluginActiveSession): Promise<boolean> {
+    async allowsPrediction(target: VisibleSelection): Promise<boolean> {
       const host = getHost();
       if (!host) return false;
       const { session } = await host.call<{ session?: Session | null }>("session.get", {

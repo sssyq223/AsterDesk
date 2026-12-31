@@ -449,7 +449,17 @@ export type PluginNetCapabilities = {
   maxResponseBodyBytes?: number;
 };
 
-export type PluginActiveSession = { sessionId: string; modelKey?: string };
+export type PluginActiveTurn = {
+  readonly turnId: string;
+  /** Unix milliseconds at first dispatch, stable across selection changes. */
+  readonly startedAt: number;
+};
+export type PluginActiveSession = {
+  readonly sessionId: string;
+  readonly modelKey?: string;
+  readonly projectPath: string | null;
+  readonly activeTurn: PluginActiveTurn | null;
+};
 
 /** Scratch directory of the currently selected local conversation. */
 export type PluginSessionDirectory = { sessionId: string; projectPath: string | null; path: string };
@@ -1516,12 +1526,14 @@ export type PluginHostApi = {
     on: {
       <K extends keyof PluginObservedSessionEvents>(event: K, handler: (payload: PluginObservedSessionEvents[K]) => void): void;
       (event: "composer:suggestionRegenerate", handler: (payload: PluginComposerSuggestionRegenerate) => void): void;
+      (event: "session:activated", handler: (payload: PluginActiveSession | null) => void): void;
       (event: "session:artifactsChanged", handler: (payload: import("./session-artifacts.js").PluginArtifactsChanged) => void): void;
       (event: string, handler: (...args: unknown[]) => void): void;
     };
     off: {
       <K extends keyof PluginObservedSessionEvents>(event: K, handler: (payload: PluginObservedSessionEvents[K]) => void): void;
       (event: "composer:suggestionRegenerate", handler: (payload: PluginComposerSuggestionRegenerate) => void): void;
+      (event: "session:activated", handler: (payload: PluginActiveSession | null) => void): void;
       (event: "session:artifactsChanged", handler: (payload: import("./session-artifacts.js").PluginArtifactsChanged) => void): void;
       (event: string, handler: (...args: unknown[]) => void): void;
     };

@@ -288,3 +288,16 @@ marker for each, even when an old row contains the permission name. See
 Only identifiers and optional model metadata enter the hook. Text is bounded,
 marked untrusted, scoped to one managed desktop turn and rechecked on each
 request. No history, draft, project path, system prompt or subagent is exposed.
+
+### Active-session follow compatibility
+
+- session.getActive and session:activated require session.read.all and current
+  plugin project scope, not transcript/enumeration access.
+- Guests also require ui.view and session.artifacts.read, the main frame and
+  matching docked-view identity or live standalone-panel ownership. Artifact
+  APIs remain docked-only.
+- Remote/SideAsk selections, replaced hosts, stale reads and revoked grants
+  do not expose active-session data.
+- Expert readWorkspaceFile uses current Host authorization and declared read
+  paths, not a resident plugin filesystem grant. Protected/profile paths, links,
+  traversal and files over 1 MiB are refused; authorization is rechecked after I/O.

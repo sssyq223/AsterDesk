@@ -96,6 +96,13 @@ export function createExpertState(request) {
   }
 
   const state = Object.freeze({
+    async list() {
+      checkCall(arguments.length, 0);
+      return enqueue(async () => {
+        const { keys } = await request("list", {});
+        return [...new Set([...keys, ...dirty.keys()])].sort();
+      });
+    },
     async get(key) {
       checkCall(arguments.length, 1);
       checkKey(key);

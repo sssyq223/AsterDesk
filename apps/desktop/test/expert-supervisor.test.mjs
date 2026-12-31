@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { link, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { EventEmitter } from "node:events";
 import { register } from "node:module";
+import { child as spawnExpert } from "./helpers/expert-port.mjs";
 import { setImmediate as drain } from "node:timers/promises";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
@@ -18,6 +22,7 @@ function setup(t) {
       calls.push({ method, params });
       if (method === "experts.forTurn" || method === "experts.resources") return { expert: this.expert };
       if (method === "experts.approveTool") return this.approve();
+      if (method === "experts.state.list") return { keys: ["count"] };
       if (method === "experts.state.read") return { value: 7 };
       if (method === "experts.state.batch") return { ok: true };
       throw new Error(method);
@@ -87,15 +92,106 @@ test("child state requests cannot choose the owner or another RPC", async t => {
   const { begin, children, calls } = setup(t);
   await begin();
   const changes = [{ key: "count", value: 8 }];
-  for (const method of ["read", "batch", "plugins.list"]) children[0].emit("message", {
+  for (const method of ["read", "batch", "list", "plugins.list"]) children[0].emit("message", {
     method, requestId: method, params: { sessionId: "other", binding: {}, key: "count", changes },
   });
   await drain();
   assert.deepEqual(calls.filter(c => c.method !== "experts.forTurn"), [
     { method: "experts.state.read", params: { sessionId: "s", binding, key: "count" } },
     { method: "experts.state.batch", params: { sessionId: "s", binding, changes } },
+    { method: "experts.state.list", params: { sessionId: "s", binding } },
   ]);
   assert.ok(children[0].sent.find(m => m.requestId === "plugins.list").error);
+});
+
+test("a loaded expert reads scoped files and loses its workspace when the grant changes", async t => {
+  const { host } = setup(t);
+  const dir = await mkdtemp(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), "expert-entry-"));
+  const root = join(dir, "project");
+  const entry = join(dir, "entry.mjs");
+  const data = join(dir, "profile");
+  const manager = new ExpertSupervisor(spawnExpert);
+  manager.configureResources({ protectedPaths: () => [data] });
+  t.after(async () => { await manager.shutdown(); await rm(dir, { recursive: true, force: true }); });
+  await mkdir(root);
+  await mkdir(data);
+  await writeFile(join(root, "status.txt"), "review");
+  await writeFile(entry, `export default { tools: { async ["get-count"](_, ctx) {
+    if (!ctx.workspacePath && !ctx.readWorkspaceFile) return "hidden";
+    const [text, missing, keys] = await Promise.all([
+      ctx.readWorkspaceFile("status.txt"), ctx.readWorkspaceFile("missing.txt"), ctx.state.list(),
+    ]);
+    return [text, missing === undefined, ...keys].join(":");
+  } } };`);
+  const execution = { ...expert.execution, entry };
+  const workspace = { root, read: { scope: ["*.txt"] } };
+  async function run(turnId, execution) {
+    host.expert = { ...expert, execution };
+    const { invocationId } = await manager.begin(host, "s", turnId, host.expert);
+    const result = await manager.execute(host, turnId, {
+      sessionId: "s", invocationId, name: "get-count", args: {}, toolCallId: turnId,
+    });
+    await manager.finish("s", turnId, true);
+    return result.text;
+  }
+  assert.equal(await run("first", { ...execution, workspace }), "review:true:count");
+  assert.equal(await run("second", execution), "hidden");
+});
+
+test("workspace reads require scoped live admission and cannot follow links or project changes", async t => {
+  const { host, manager, children, execute } = setup(t);
+  const dir = await mkdtemp(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), "expert-read-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const root = join(dir, "root");
+  const data = join(root, "docs", "private");
+  await mkdir(data, { recursive: true });
+  await writeFile(join(data, "state"), "private");
+  await writeFile(join(root, "docs", "a"), "allowed");
+  await writeFile(join(root, "docs", "big"), Buffer.alloc(1_048_577));
+  await symlink(dir, join(root, "docs", "link"), "junction");
+  await link(join(data, "state"), join(root, "docs", "hardlink"));
+  manager.configureResources({ protectedPaths: () => [data] });
+  const workspace = { root, read: { scope: ["docs/**"] } };
+  host.expert = { ...expert, execution: { ...expert.execution, workspace } };
+  const runtime = await manager.begin(host, "s", "t", host.expert);
+  assert.ok(!JSON.stringify(runtime).includes("workspace"));
+  const child = children[0];
+  assert.equal(child.sent[0].params.workspacePath, root);
+  child.hold = "execute";
+  const running = execute(runtime);
+  await drain();
+  const commandId = child.sent.at(-1).id;
+  const read = (relativePath, command = commandId) => new Promise(resolve => {
+    const post = child.postMessage;
+    child.postMessage = msg => {
+      post(msg);
+      if (msg.requestId === "file") { child.postMessage = post; resolve(msg); }
+    };
+    child.emit("message", { requestId: "file", method: "readWorkspaceFile", params: { relativePath, commandId: command } });
+  });
+  assert.ok((await read("docs/a", "expired")).error);
+  assert.deepEqual((await read("docs/a")).result, { text: "allowed" });
+  assert.deepEqual((await read("docs/missing")).result, { text: null });
+  for (const name of ["docs/../a", "README", "docs/.env", "docs/.git/a", "docs/private/state",
+    "docs/link/root/docs/a", "docs/hardlink", "docs/big", "docs", root, "C:relative", "docs/a:stream"]) {
+    assert.ok((await read(name)).error, name);
+  }
+  host.expert = expert;
+  void read("docs/a");
+  await assert.rejects(running, /authorization/);
+  assert.equal(child.killed, true);
+});
+
+test("workspace paths stay hidden for remote, malformed and user-selected roots", async t => {
+  const { host, manager, children } = setup(t);
+  manager.configureResources({ protectedPaths: () => [join(tmpdir(), "private")] });
+  for (const workspace of [{ root: "remote-project:x", read: { scope: ["**/*"] } },
+    { root: tmpdir(), read: { root: "userSelected", scope: ["**/*"] } }, { root: tmpdir(), read: {} }]) {
+    host.expert = { ...expert, execution: { ...expert.execution, workspace } };
+    await manager.begin(host, "s", "t", host.expert);
+    assert.equal(children.at(-1).sent[0].params.workspacePath, undefined);
+    await manager.release("s");
+  }
 });
 
 test("plugin removal prevents new launches until the host finishes, even on failure", async t => {
@@ -197,8 +293,10 @@ test("oversized results are rejected; a stalled dispatch is terminated at the de
   children[0].hold = "execute";
   const stalled = assert.rejects(execute(lease), /timed out|timeout/i);
   await drain();
+  const commandId = children[0].sent.at(-1).id;
   t.mock.timers.tick(60_000);
   await stalled;
+  assert.deepEqual(children[0].sent.at(-1), { cancel: commandId });
   assert.equal(children[0].killed, true);
 });
 

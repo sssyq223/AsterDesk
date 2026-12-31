@@ -2,6 +2,21 @@ import { describe, expect, it } from "vitest";
 import * as sdk from "./index.js";
 import type { PluginExpertContrib, PluginPermission } from "./index.js";
 
+it("defines a session expert without wrapping or losing inferred tool names", () => {
+  const expert = sdk.defineExpert({
+    tools: { async inspect(_args, ctx) {
+      const runtime: sdk.ExpertRuntimeContext = ctx;
+      const state: sdk.ExpertSessionStateApi = runtime.state;
+      const keys: string[] = await state.list();
+      return (await runtime.readWorkspaceFile?.("review.txt")) ?? keys.join(",");
+    } },
+  });
+  const tool: sdk.ExpertPrivateToolHandler = expert.tools.inspect;
+  const module: sdk.ExpertModule = expert;
+  expect(sdk.defineExpert(module)).toBe(expert);
+  expect(tool).toBe(expert.tools.inspect);
+});
+
 const expert: PluginExpertContrib = {
   id: "review", label: "Review", latest: "2.0",
   versions: {
@@ -28,10 +43,9 @@ const versionError = (old: unknown) => sdk.validateExpertContributions([
 ]);
 
 describe("Session Expert declarations", () => {
-  it("accepts coexisting versions but never exports execution helpers", () => {
+  it("accepts coexisting versions and requires expert permission", () => {
     expect(sdk.validateManifest(manifest).manifest).toEqual(manifest);
     expect(sdk.validateManifest({ ...manifest, schemaVersion: 2 }).ok).toBe(false);
-    expect(sdk).not.toHaveProperty("defineExpert");
     expect(sdk.PLUGIN_PERMISSIONS).toEqual(expect.arrayContaining(["agent.expert", "net.anyHost"]));
     for (const denied of [undefined, [], ["agent.extension"], "agent.expert", ["agent.expert", 1]]) {
       expect(sdk.validateManifest({ ...manifest, permissions: denied }).error).toContain("agent.expert");

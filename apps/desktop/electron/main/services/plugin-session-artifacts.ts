@@ -3,6 +3,8 @@ import { isActiveInProject, type ActivationScope } from "@asterdesk/shared";
 import type { HostProcess } from "../host-process";
 import type { PluginHostServices, PluginPanelBridgeContext, PluginRuntime } from "../plugin-runtime";
 import { scopeVersion } from "../plugin-session-access";
+import type { PluginPanelHost } from "../plugin-panel-host";
+import type { PluginActiveSession } from "@asterdesk/plugin-sdk";
 import type { PluginViewHost } from "../plugin-view-host";
 
 export const artifactChannels = ["session.artifacts.list", "session.artifacts.preview", "session.artifacts.reveal", "session.artifacts.saveAs"];
@@ -12,11 +14,12 @@ const preview = "session.artifacts.preview";
 const limits = new Map([["limit", 200], ["recentTurns", 1000], ["beforeRevision", Number.MAX_SAFE_INTEGER]]);
 
 type Loaded = NonNullable<ReturnType<PluginRuntime["getLoaded"]>>;
-type Summary = { id: string; projectPath?: string | null; source?: string; sideAskParent?: unknown };
+type Summary = { id: string; projectPath?: string | null; source?: string; remote?: boolean; sideAskParent?: unknown };
 export type ArtifactDependencies = {
   getHost: () => Pick<HostProcess, "call"> | null;
   getWorkspacePath: () => string | null;
   scopes: ReadonlyMap<string, ActivationScope>;
+  panels?: Pick<PluginPanelHost, "ownsPanelSender" | "broadcast">;
   views: Pick<PluginViewHost, "matchesSessionSender" | "broadcast">;
   chooseCopy: (name: string) => Promise<string | undefined>;
   reveal: (path: string) => void;
@@ -28,7 +31,7 @@ function fail(code: string): never {
 
 // The main-window composer owns this identity. A second publication of A is
 // a different object, even after a quick A -> B -> A switch or renderer reload.
-function selection(services: PluginHostServices) {
+export function selection(services: PluginHostServices) {
   const deps = services.artifacts;
   const host = deps?.getHost();
   const target = services.visibleSession?.snapshot();
@@ -47,7 +50,7 @@ function selection(services: PluginHostServices) {
   // A cold conversation need not be in the live tool workspace cache.
   const project = async () => {
     const { session } = await host.call<{ session?: Summary | null }>("session.get", { id: sessionId, summaryOnly: true });
-    if (session?.id !== sessionId || (session.source ?? "desktop") !== "desktop" || session.sideAskParent ||
+    if (session?.id !== sessionId || session.remote || (session.source ?? "desktop") !== "desktop" || session.sideAskParent ||
         (session.projectPath != null && (typeof session.projectPath !== "string" || session.projectPath.startsWith("remote-project:")))) {
       return undefined;
     }
@@ -73,6 +76,7 @@ function artifactParams(input: unknown, sessionId: string, list: boolean) {
 export async function invokeArtifact(
   runtime: PluginRuntime, services: PluginHostServices, loaded: Loaded, api: string, input: unknown,
   checkpoint: () => void, view?: PluginPanelBridgeContext,
+  onSnapshot?: (snapshot: PluginActiveSession) => void,
 ) {
   const pluginId = loaded.manifest.id;
   const revision = scopeVersion(loaded);
@@ -97,7 +101,8 @@ export async function invokeArtifact(
     const guard = () => {
       authorize();
       if (!bound.current()) fail("STALE_SESSION");
-      if (!bound.covers(pluginId, project) || (view && !deps.views.matchesSessionSender(
+      if (!bound.covers(pluginId, project) || (view &&
+          !(active && deps.panels?.ownsPanelSender(view.senderId!, pluginId)) && !deps.views.matchesSessionSender(
         view.senderId, pluginId, loaded.runtimeId, sessionId, project))) fail("PERMISSION_DENIED");
     };
     guard();
@@ -107,11 +112,19 @@ export async function invokeArtifact(
       guard();
       const path = await bound.project();
       guard();
-      if (path === undefined || (project !== undefined && project !== path)) fail("STALE_SESSION");
+      if (path === undefined) {
+        if (active) return false;
+        fail("STALE_SESSION");
+      }
+      if (project !== undefined && project !== path) fail("STALE_SESSION");
       project = path;
       guard();
+      return true;
     };
-    await verify();
+    if (!await verify()) {
+      ok = true;
+      return null;
+    }
     guard();
     const call = async (method: string, extra?: Record<string, string>) => {
       guard();
@@ -121,7 +134,10 @@ export async function invokeArtifact(
     };
     let result: unknown;
     if (active) {
-      result = bound.target;
+      const snapshot = services.visibleSession?.describe(bound.target, project ?? null);
+      const valid = await verify();
+      if (valid && snapshot) onSnapshot?.(snapshot);
+      result = valid ? snapshot ?? null : null;
     } else if (api === "session.artifacts.reveal") {
       const target = await call("target");
       guard();

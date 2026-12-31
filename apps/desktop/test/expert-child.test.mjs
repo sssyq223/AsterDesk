@@ -33,7 +33,13 @@ async function child(t, source, sessionId = "one") {
     }
     assert.equal(typeof requestId, "string");
     requests.push({ method, params });
-    if (method === "read") {
+    if (method === "list") {
+      assert.deepEqual(params, {});
+      send({ requestId, result: { keys: [...values.keys()] } });
+    } else if (method === "readWorkspaceFile") {
+      assert.deepEqual(params, { relativePath: "report.md", commandId: "2" });
+      queueMicrotask(() => send({ requestId, result: { text: "report" } }));
+    } else if (method === "read") {
       assert.deepEqual(Object.keys(params), ["key"]);
       send({ requestId, result: { value: values.get(params.key) ?? null } });
     } else {
@@ -60,8 +66,44 @@ async function child(t, source, sessionId = "one") {
     send({ id, method, params });
     return result.promise;
   }
-  return { call, activate: tools => call("activate", { entry, sessionId, binding, tools }), values, requests, port, send };
+  return { call, activate: (tools, options) => call("activate", { entry, sessionId, binding, tools, ...options }), values, requests, port, send };
 }
+
+test("runtime aliases, durable keys, pending auto edits and workspace reads share one binding", async t => {
+  const a = await child(t, `
+    export default {
+      async onActivate(ctx) {
+        if (!ctx.workspacePath || ctx.signal.aborted) throw Error("missing context");
+        await ctx.state.set("remove", true);
+        await ctx.state.delete("remove");
+        await ctx.state.auto("unused", {});
+      },
+      tools: { async inspect(_, ctx) {
+        (await ctx.state.auto("dirty", {})).n = 1;
+        const [text, keys] = await Promise.all([ctx.readWorkspaceFile("report.md"), ctx.state.list()]);
+        return [ctx.pluginId, ctx.expertId, ctx.version, ctx.sessionId, text, ...keys].join(":");
+      } },
+    };
+  `);
+  a.values.set("saved", null);
+  await a.activate(["inspect"], { workspacePath: tmpdir() });
+  assert.deepEqual(await a.call("execute", { name: "inspect", args: {} }), {
+    text: "demo.review:review:v1:one:report:dirty:saved",
+  });
+  await a.call("deactivate");
+});
+
+test("a matching cancellation interrupts the active handler outside the command queue", async t => {
+  const a = await child(t, `export const tools = { wait(_, ctx) {
+    if (ctx.workspacePath || ctx.readWorkspaceFile) throw Error("unexpected access");
+    return new Promise(resolve => ctx.signal.addEventListener("abort", () => resolve("aborted")));
+  } };`);
+  await a.activate(["wait"]);
+  const result = a.call("execute", { name: "wait", args: {} });
+  await turn();
+  a.send({ cancel: "2" });
+  await assert.rejects(result, /abort/i);
+});
 
 test("named exports run in order, flush every hook/tool and cannot switch scope", async t => {
   const source = `

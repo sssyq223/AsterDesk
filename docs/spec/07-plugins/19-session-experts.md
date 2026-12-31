@@ -272,3 +272,25 @@ runtime history, checkpoints, the persistence outbox or durable transcripts.
 Child-only instructions, private Skill bodies and tool catalogs are not inherited
 by the parent; only its requested final report is returned. Plan/Goal retain
 primary instructions and commit checks, with no private role execution.
+
+## Expert SDK compatibility helpers
+
+defineExpert(module) is an identity helper; existing expert objects and module
+loading remain supported. ExpertModule, ExpertPrivateToolHandler,
+ExpertRuntimeContext and ExpertSessionStateApi are compatibility exports.
+Context adds direct pluginId, expertId, version, and optional workspacePath,
+signal and readWorkspaceFile(relativePath). Existing sessionId, binding and
+state.auto remain available. Cancellation prioritizes hard termination;
+AbortSignal delivery is best effort.
+
+state.list() returns this binding's persisted and pending automatic-state keys,
+not values or another session's keys. It uses a read-only Host query without a
+schema migration. Missing state.get results remain null.
+
+readWorkspaceFile reads UTF-8 text only under the authorized local workspace
+and the expert version's declared read paths. Desktop explicitly protects its
+data directory. Traversal, symbolic/hard links, sensitive/protected paths,
+non-files, remote workspaces and files over 1 MiB return no file. Bindings,
+invocation liveness and authorization are checked before and after reading.
+Existing process isolation and session-owned state remain unchanged; this does
+not add a resident plugin bridge or an operating-system sandbox.

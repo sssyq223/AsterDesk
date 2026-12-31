@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Plugins can follow authorized active sessions and live turns; experts gain SDK helpers, state key listing and guarded workspace reads without changing existing bindings.
+
 - Multiple failed edits to one file in a single assistant reply now count
   once. Each agent gets one chance to correct a text mismatch before it
   counts toward the three-failure limit.

@@ -189,6 +189,7 @@ pub(super) fn handles(method: &str) -> bool {
             | "experts.forTurn"
             | "experts.resources"
             | "experts.readSkill"
+            | "experts.state.list"
             | "experts.state.read"
             | "experts.state.batch"
             | "experts.confirmations.create"
@@ -220,12 +221,22 @@ pub(super) fn dispatch(st: &AppState, method: &str, params: Value) -> Result<Val
         return session_experts::confirmations::handle(&st.db, &st.plugins, id, operation, &params)
             .map_err(map_error);
     }
-    if matches!(method, "experts.state.read" | "experts.state.batch") {
+    if matches!(
+        method,
+        "experts.state.list" | "experts.state.read" | "experts.state.batch"
+    ) {
         let invalid = || rpc_err(1002, "Invalid expert state request", "INVALID_PARAMS");
-        if params.as_object().map(|obj| obj.len()) != Some(3) || !params["binding"].is_object() {
+        let count = if method == "experts.state.list" { 2 } else { 3 };
+        if params.as_object().map(|obj| obj.len()) != Some(count) || !params["binding"].is_object()
+        {
             return Err(invalid());
         }
         let binding = Binding::deserialize(&params["binding"]).map_err(|_| invalid())?;
+        if method == "experts.state.list" {
+            let keys = session_experts::state_list(&st.db, &st.plugins, id, &binding)
+                .map_err(map_error)?;
+            return Ok(json!({"keys":keys}));
+        }
         if method == "experts.state.read" {
             let key = params["key"].as_str().ok_or_else(invalid)?;
             let value = session_experts::state_read(&st.db, &st.plugins, id, &binding, key)

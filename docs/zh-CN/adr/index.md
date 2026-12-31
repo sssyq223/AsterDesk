@@ -67,6 +67,7 @@ ADR 记录那些不应被静默改变的架构选择。中文入口与英文索�
 
 | 编号 | 标题 | 状态 |
 |---|---|---|
+| plugin-session-expert-compat | [插件会话跟随与专家 SDK 兼容](/zh-CN/adr/plugin-session-expert-compat) | 已接受 |
 | plugin-reveal-view | [允许插件聚焦自己的工作面板视图](/zh-CN/adr/plugin-reveal-view) | 已接受 |
 | plugin-sidebar-views | [从侧栏打开独立插件页面](/zh-CN/adr/plugin-sidebar-views) | 已接受 |
 | browser-element-pick-to-composer | [将浏览器选中的元素以 HTML 文件插入输入框](/adr/browser-element-pick-to-composer) | 已接受 |

@@ -19960,3 +19960,20 @@ handshake and reject late client creation without reopening a stopped lease.
 - Stop a local delegate during a private tool call. Resolve the current tools
   from Pi messages immediately after Stop and on the next provider request.
   Verify that Task is absent when no other delegate remains.
+
+### E2E-PLUGIN-session-follow-expert-compat
+
+- Subscribe then query; switch A → B → none, start/end a turn and switch back
+  during a running turn. Assert authoritative paths, stable turn start time,
+  null clears and no duplicate unchanged snapshots.
+- Reassert selection during a pending read: reject stale reads without weakening
+  composer/reveal authorization. Reject remote, revoked, cross-project,
+  cross-plugin and non-main-frame callers. Owned standalone panels may follow
+  but cannot read artifacts.
+- Load an actual expert module using defineExpert, direct context fields and
+  state.list; retain legacy binding/auto behavior and session state isolation.
+  Recycle/reload and verify persisted keys without a schema migration.
+- Read declared workspace text; refuse traversal, protected profile, links,
+  remote/oversized files and revoked in-flight access.
+- Use temporary profiles and a Host compiled from the task tree, without real
+  providers or the user's application instance.
