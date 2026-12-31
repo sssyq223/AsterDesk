@@ -8,7 +8,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repo = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 const styles = join(repo, 'apps/desktop/src/styles');
-const browser = process.env.ASTERDESK_TEST_BROWSER ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+const browser = process.env.ASTERDESK_TEST_BROWSER ?? [
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+].find(existsSync);
 const baseline = process.env.ASTERDESK_THEME_TEST_BASELINE === '1';
 const changed = new Set(['tokens.css', 'theme-overrides.css', 'chat-readability.css'].map(name => join(styles, name)));
 function sheet(path) {
@@ -24,7 +28,10 @@ function sheet(path) {
   });
 }
 
-test('night reading ink preserves navigation states, light theme and semantic colors', { timeout: 60000 }, () => {
+test('night reading ink preserves navigation states, light theme and semantic colors', {
+  skip: !browser && 'Set ASTERDESK_TEST_BROWSER to an installed Chromium browser',
+  timeout: 60000,
+}, () => {
   assert.ok(existsSync(browser), 'a Chromium fixture browser must be available');
   const dir = mkdtempSync(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), 'dark-reading-ink-'));
   try {
