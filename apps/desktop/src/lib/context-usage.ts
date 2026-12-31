@@ -355,24 +355,27 @@ export function settleStoppedAssistantMetrics(
 
 /**
  * Calculate the provider-reported prompt cache hit rate.
- * `inputTokens` is the uncached prompt portion and `cacheReadTokens` is the
- * portion served from cache, so cache writes do not affect this denominator.
+ * Normalized provider usage separates uncached input, cache reads and cache
+ * writes. Cache creation is input that was not served from an existing cache.
  */
 export function calculateCacheRate(
   inputTokens: number,
   cacheReadTokens: number | undefined,
+  cacheWriteTokens = 0,
 ): number | undefined {
   if (
     !Number.isFinite(inputTokens) ||
     inputTokens < 0 ||
     cacheReadTokens === undefined ||
     !Number.isFinite(cacheReadTokens) ||
-    cacheReadTokens < 0
+    cacheReadTokens < 0 ||
+    !Number.isFinite(cacheWriteTokens) ||
+    cacheWriteTokens < 0
   ) {
     return undefined;
   }
 
-  const promptTokens = inputTokens + cacheReadTokens;
-  if (promptTokens <= 0) return undefined;
+  const promptTokens = inputTokens + cacheReadTokens + cacheWriteTokens;
+  if (!Number.isFinite(promptTokens) || promptTokens <= 0) return undefined;
   return Math.round((cacheReadTokens / promptTokens) * 100);
 }

@@ -17,6 +17,7 @@ import {
   type AssistantTurnEntry,
 } from "./assistant-turns";
 import type { CSSProperties } from "react";
+import { calculateTurnCacheRate } from "./turn-cache-usage";
 import {
   contextUsageFromTokens,
   latestMessageUsage,
@@ -26,6 +27,8 @@ import {
 export type LatestTurnContextInspector = {
   usage?: MessageUsage;
   turnUsage?: MessageUsage;
+  /** All parent requests in the latest user turn, including before compaction. */
+  turnCacheRate?: number;
   contextWindow: number;
   /** Runtime's history estimate while a turn is actively compacting or settling. */
   contextTokens?: number;
@@ -149,6 +152,7 @@ export function latestTurnContextInspector(
     // Occupancy and provider cache/input/output use this last request.
     // turnUsage remains the visual-turn sum for completed-turn speed.
     usage: latestUsage,
+    turnCacheRate: calculateTurnCacheRate(parentMessages),
     turnUsage:
       (latestTurn ? assistantTurnUsage(latestTurn) : undefined) ?? latestUsage,
     contextWindow:

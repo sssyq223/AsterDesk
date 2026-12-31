@@ -44,6 +44,7 @@ export function ContextUsageInspector(props: Parameters<typeof SessionContextUsa
 export function SessionContextUsageInspector({
   usage,
   turnUsage,
+  turnCacheRate,
   contextWindow,
   contextTokens,
   contextUsageState,
@@ -58,6 +59,7 @@ export function SessionContextUsageInspector({
   sessionId?: string | null;
   usage?: MessageUsage;
   turnUsage?: MessageUsage;
+  turnCacheRate?: number;
   contextWindow: number;
   /** Confirmed display occupancy, never the internal compaction budget. */
   contextTokens?: number;
@@ -106,7 +108,7 @@ export function SessionContextUsageInspector({
   const throughput = generationTokens === undefined
     ? undefined : calculateTokenRate(generationTokens, responseDurationMs);
   const cacheRate = usage
-    ? calculateCacheRate(usage.inputTokens, usage.cacheReadTokens) : undefined;
+    ? calculateCacheRate(usage.inputTokens, usage.cacheReadTokens, usage.cacheWriteTokens) : undefined;
   const toolRows = aggregateToolTokenUsage(tools);
   const toolTotal = toolRows.reduce(
     (total, row) => total + row.totalTokens,
@@ -353,11 +355,6 @@ export function SessionContextUsageInspector({
                 {t("chat.usageCacheRead")} {formatCompactTokenCount(usage.cacheReadTokens)}
               </span>
             ) : null}
-            {cacheRate !== undefined ? (
-              <span>
-                {t("chat.usageCacheRate")} {cacheRate}%
-              </span>
-            ) : null}
             {usage?.cacheWriteTokens !== undefined ? (
               <span>
                 {t("chat.usageCacheWrite")} {formatCompactTokenCount(usage.cacheWriteTokens)}
@@ -368,6 +365,17 @@ export function SessionContextUsageInspector({
                 {t("chat.usageReasoning")} {formatCompactTokenCount(usage.reasoningTokens)}
               </span>
             ) : null}
+          </span>
+        </div>
+        <div className="context-inspector-summary-row context-inspector-cache">
+          <strong>{t("chat.usageCacheRate")}</strong>
+          <span className="context-inspector-summary-values">
+            <span>
+              {t("chat.usageCacheCurrentRequest")} {cacheRate === undefined ? unavailable : `${cacheRate}%`}
+            </span>
+            <span title={t("chat.usageCacheTurnScope")}>
+              {t("chat.usageCacheTurn")} {turnCacheRate === undefined ? unavailable : `${turnCacheRate}%`}
+            </span>
           </span>
         </div>
         <div className="context-inspector-summary-row">
