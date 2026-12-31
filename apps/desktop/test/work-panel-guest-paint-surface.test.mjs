@@ -41,6 +41,6 @@ test("guest geometry survives a dropped hole", () => {
  * showing keeps painting for one bounded grace window.
  */
 test("a returning dock keeps painting the page it came back with", () => {
-  assert.match(host, /const restored = placed && performance\.now\(\) < restoreUntil && paintedBefore\.has\(guest\.id\);/);
+  assert.match(host, /const restored = !page && placed && performance\.now\(\) < restoreUntil && paintedBefore\.has\(guest\.id\);/);
   assert.match(host, /if \(painted\) paintedBefore\.add\(guest\.id\);/);
 });
