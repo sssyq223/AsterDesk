@@ -14,11 +14,46 @@ export type AssistantReminderRecurrenceRule = {
 export type AssistantReminderRecurrence = AssistantReminderFrequency | AssistantReminderRecurrenceRule;
 export type AssistantReminderInput = { text: string; dueAt: string; reportTarget?: AssistantReportTarget; recurrence?: AssistantReminderRecurrence };
 export type AssistantReminder = {
+  /** The settled successor was pruned; a repair must not recreate it. */
+  successorPruned?: true;
+  /** Stable within one owner; never a feedback key or permission to follow up. */
+  seriesId?: string;
   id: string; sourceSessionId: string; registrationKey: string; requestFingerprint: string; messageId: string;
   reportTarget?: AssistantReportTarget; reportContent?: string; reportObservedAt?: number;
   recurrence?: AssistantReminderRecurrence;
   text: string; dueAt: number; revision: number; state: "scheduled" | "delivering" | "delivered" | "cancelled" | "failed";
   failures: number; retryAt?: number; createdAt: number; updatedAt: number; deliveryStartedAt?: number; deliveredAt?: number;
+};
+/** A delivered occurrence, not a recurring series. Revision zero means no feedback yet. */
+export type AssistantReminderFollowUp = {
+  status: "active" | "muted" | "finished";
+  nextAt: number;
+  finalAt: number;
+  cutoffAt: number;
+  sent: number;
+  /** Only round two was reserved after the first slot was missed. */
+  skippedFirst?: boolean;
+};
+export type AssistantReminderCheckIn = {
+  followUp?: AssistantReminderFollowUp;
+  messageId: string;
+  text: string;
+  checked: boolean;
+  revision: number;
+  checkedAt: number;
+};
+export type AssistantFollowUpOperation = "start" | "mute" | "snooze";
+export type AssistantCheckInCommand = {
+  messageId: string;
+  expectedRevision: number;
+  requestId: string;
+} & (
+  | { action: "setReminderCheckIn"; checked: boolean }
+  | { action: "setReminderFollowUp"; operation: AssistantFollowUpOperation }
+);
+export type AssistantCheckInResult = {
+  entries: AssistantReminderCheckIn[];
+  outcome?: "applied" | "conflict" | "replayed";
 };
 export type AssistantReminderCommand = { action: "list" | "create" | "update" | "cancel"; id?: string; revision?: number; text?: string; dueAt?: string; reportTarget?: AssistantReportTarget; recurrence?: AssistantReminderRecurrence | null };
 export type AssistantReminderResult = { userMessage?: string; now: string; timeZone: string; reminder?: AssistantReminder; scheduledFor?: string; reminders: AssistantReminder[] };

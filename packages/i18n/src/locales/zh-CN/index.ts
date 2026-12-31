@@ -1,6 +1,19 @@
 import type { EnglishCatalog } from "../en/index.ts";
 
 export const zhCN = {
+  reminderFollowUp: {
+    ask: "这次督促我",
+    detail: "仅这一次：开启后 30 分钟、110 分钟各提醒一次，2 小时后截止。打卡即停。",
+    start: "确认开启",
+    cancel: "取消",
+    next: "下次督促 {{time}}",
+    defer: "改为 10 分钟后",
+    stop: "这次停催",
+    muted: "本次已停催",
+    ended: "本次督促已结束",
+    late: "临近午夜，今晚不再开启督促。",
+  },
+  reminderFeedback: { retry: "重新读取打卡状态", failed: "未能确认打卡状态，请重试。" },
   taskSlot: {
     region: "当前 Plan 或 Goal 任务",
     continue: "继续",

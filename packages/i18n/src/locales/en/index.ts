@@ -1,4 +1,17 @@
 export const en = {
+  reminderFollowUp: {
+    ask: "Follow up this time",
+    detail: "Only this time: remind me in 30 and 110 minutes. Stop at check-in or after two hours.",
+    start: "Start follow-ups",
+    cancel: "Cancel",
+    next: "Next follow-up: {{time}}",
+    defer: "Change to 10 minutes from now",
+    stop: "Stop this time",
+    muted: "Follow-ups muted",
+    ended: "Follow-ups ended",
+    late: "Too close to midnight for a two-hour window.",
+  },
+  reminderFeedback: { retry: "Refresh check-in", failed: "Could not confirm check-in. Try again." },
   taskSlot: {
     region: "Active Plan or Goal task",
     continue: "Continue",

@@ -2501,6 +2501,73 @@ validation rejects malformed inputs and unknown properties. Results include
 `now`, `timeZone`, `reminders`, and optionally `reminder`/`scheduledFor`.
 `AssistantSnapshot.reminders` is additive/optional for older clients.
 
+The existing UI reminder IPC also accepts listReminderCheckIns and
+setReminderCheckIn. The latter takes only messageId, checked, expectedRevision
+(nonnegative safe integer), and requestId (1-256 ASCII letters, digits, hyphens
+or underscores). These commands are not model tools.
+The authenticated remote assistant accepts the same mutation and reads the
+optional reminderCheckIns snapshot field. Each entry contains messageId, text,
+checked, revision and checkedAt (Unix milliseconds); a retained eligible delivery
+with no feedback starts unchecked at revision and timestamp zero. An empty array
+is authoritative; only absence denotes a legacy service. Remote writes return an
+acknowledgement, not a state assertion; read the snapshot to reconcile.
+
+UI and authenticated remote clients may send setReminderFollowUp with the same
+messageId, expectedRevision and requestId, replacing checked with operation
+(start, snooze or mute). No client-specified times or session IDs are accepted.
+Entries may also contain followUp: status (active, muted or finished), nextAt
+(zero when stopped), finalAt, cutoffAt (all Unix milliseconds), sent (0-2
+reserved slots) and optional skippedFirst (true for a lone round two).
+
+Main maps operation to action in assistant.setReminderFollowUp and supplies
+sessionId, now and the derived times: start adds nextAt (+30 minutes), finalAt
+(+110) and cutoffAt (+120) on the same desktop-local date. Snooze replaces
+nextAt with now + 10 minutes, strictly before cutoffAt. Mute stops this
+occurrence. Feedback shares one revision and request namespace. Completing
+ends active follow-up; undo does not restart it. A second start is rejected.
+
+Host-only assistant.claimReminderFollowUp takes sessionId, messageId,
+expectedRevision and now. A successful reservation returns round (1 or 2)
+and revision before append. At or past cutoff, no round is returned. At or
+past finalAt, only round two is reserved. A second reservation always ends
+the window. Chat IDs assistant-followup:<round>:<id> refer to the original
+assistant-reminder:<id>; mutations always target that original ID.
+Recurring scheduled reminders may expose seriesId, stable within their owner
+across successor IDs. The scheduler assigns it, never the client. A series is
+not a check-in target: messageId, revision and follow-up consent remain local
+to one delivery. Removing recurrence clears seriesId. In a v1 ledger without
+this field resolve retained same-owner predecessor links, without a write on
+read or changes to due times, delivery state or registration keys. When a
+settled successor is pruned before its predecessor, persist successorPruned
+on the surviving predecessor in that same save. It must not schedule another
+successor when repairing a previous delivery failure.
+
+The internal assistant.appendReminderFollowUp command takes sessionId,
+messageId, expectedRevision (after reservation), now and a completed assistant
+message. The Host rechecks the live source, slot, revision and deadline in the
+index transaction. A superseded slot returns accepted: false. A transcript-only
+write is reindexed without another append; the accepted receipt includes
+recovered: true and the original message. No public client can reserve or
+append a round through the feedback commands.
+Host entries may carry pendingRound (1 or 2) for the current outstanding
+chat reservation. Main strips this field from all desktop and remote results.
+Indexing the stable message acknowledges that round without advancing the
+feedback revision. Repair uses the same ID before finalAt (round one) or
+cutoffAt (round two), never reclaims the slot or repeats a native alert, and
+ignores superseded, accepted and legacy reservations. A successful repair
+emits assistantReminderDelivered with recovered: true. This updates the
+open transcript and invalidates mobile state without a toast or system alert.
+
+Main derives the active session and joins only delivered, non-report rows by
+exact delivery ID. Host RPC assistant.reminderCheckIns takes sessionId;
+assistant.setReminderCheckIn adds messageId, checked, expectedRevision, requestId.
+Both return indexed reminder entries without text, including revision zero.
+Main intersects these with the ledger, never inferring a missing source is live.
+Writes also return applied, replayed or conflict
+as outcome. A successful undo retains the revision. Old versions cannot update
+state and the same request ID cannot be reused with different inputs. See the
+[check-in decision](../../adr/assistant-reminder-check-ins.md).
+
 `AssistantReminder` is the authenticated assistant-only local tool using the
 same controller and the tool-call ID as registration key. Both runtime and Host
 policy enforce this boundary; model/persona text never authorizes a worker.

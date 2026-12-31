@@ -1,6 +1,19 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const de = {
+  reminderFollowUp: {
+    ask: "Diesmal nachfragen",
+    detail: "Nur diesmal: nach 30 und 110 Minuten erinnern. Ende beim Abhaken oder nach zwei Stunden.",
+    start: "Aktivieren",
+    cancel: "Abbrechen",
+    next: "Nächste Nachfrage: {{time}}",
+    defer: "Auf in 10 Minuten ändern",
+    stop: "Diesmal stoppen",
+    muted: "Nachfragen stumm",
+    ended: "Nachfragen beendet",
+    late: "Bis Mitternacht bleibt zu wenig Zeit.",
+  },
+  reminderFeedback: { retry: "Status aktualisieren", failed: "Status nicht bestätigt. Erneut versuchen." },
   taskSlot: {
     region: "Aktive Plan- oder Goal-Aufgabe",
     continue: "Fortsetzen",

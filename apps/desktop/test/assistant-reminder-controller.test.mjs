@@ -5,18 +5,216 @@ import { mkdtemp,mkdir,writeFile,rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 register(new URL('./helpers/ts-import-hooks.mjs',import.meta.url));
+const {createReminderFollowUps}=await import('../electron/main/services/assistant-reminder-follow-ups.ts');
+test('a lost claim response repairs chat only; a lost append response never replays the notification',async()=>{
+ const messageId='assistant-reminder:first';
+ const row={id:'first',messageId,state:'delivered',sourceSessionId:'assistant',dueAt:50,text:'Water'};
+ const entry={messageId,checked:false,revision:1,checkedAt:0,followUp:{status:'active',sent:0,nextAt:200,finalAt:300,cutoffAt:400}};
+ let now=200,claims=0;const appended=[],errors=[];
+ const host={call:async(method,input)=>{
+   if(method==='assistant.reminderCheckIns')return {entries:[structuredClone(entry)]};
+   if(method==='assistant.claimReminderFollowUp'){
+     ++claims;entry.revision++;entry.pendingRound=claims;
+     Object.assign(entry.followUp,{sent:claims,nextAt:claims===1?300:0,status:claims===1?'active':'finished'});
+     throw Error('lost claim');
+   }
+   assert.equal(method,'assistant.appendReminderFollowUp');assert.equal(input.expectedRevision,entry.revision);
+   appended.push(input.message.id);delete entry.pendingRound;
+   throw Error('lost append');
+ }};
+ const ports=()=>({sessionId:'assistant',now:()=>now,host:()=>host,verify:async()=>{},list:async()=>[row],changed:()=>{}});
+ const restart=()=>createReminderFollowUps(ports,()=>true,assert.fail,error=>errors.push(error.message)).tick();
+ for(const round of [1,2]){
+   await restart();await restart();await restart();
+   assert.equal(claims,round);assert.equal(appended.length,round);
+   assert.equal(appended.at(-1),'assistant-followup:'+round+':first');now+=100;
+ }
+ assert.deepEqual(errors,['lost claim','lost append','lost claim','lost append']);
+ entry.pendingRound=2;await restart();assert.equal(appended.length,2);
+});
+test('chat repair rechecks the owner, Host and lifecycle; pending slots stay private',async()=>{
+ const {reminderCheckIns}=await import('../electron/main/services/assistant-check-ins.ts');
+ const messageId='assistant-reminder:first';
+ const row={id:'first',messageId,state:'delivered',sourceSessionId:'assistant',dueAt:50,text:'Water'};
+ const entry={messageId,checked:false,revision:2,checkedAt:0,pendingRound:1,
+   followUp:{status:'active',sent:1,nextAt:300,finalAt:300,cutoffAt:400}};
+ for(const interruption of ['owner','host','stop','final','superseded','success']){
+   let owner='assistant',running=true,now=225,reads=0,changes=0;const writes=[],errors=[],notifications=[];
+   let host={call:async(method,input)=>{
+     if(method==='assistant.reminderCheckIns')return {entries:[entry]};
+     writes.push([method,input.message?.id]);
+     assert.equal(input.expectedRevision,entry.revision);
+     return {accepted:interruption!=='superseded'};
+   }};
+   const ports=()=>({sessionId:owner,now:()=>now,host:()=>host,verify:async()=>{
+     if(++reads!==2)return;
+     if(interruption==='owner')owner='other';
+     if(interruption==='host')host={...host};
+     if(interruption==='stop')running=false;
+     if(interruption==='final')now=300;
+   },list:async()=>[row],changed:()=>{changes++}});
+   const view=await reminderCheckIns({...ports(),verify:async()=>{}},{action:'listReminderCheckIns'});
+   assert.equal('pendingRound' in view.entries[0],false);
+   await createReminderFollowUps(ports,()=>running,(...event)=>notifications.push(event),error=>errors.push(error.message)).tick();
+   assert.deepEqual(errors,[]);
+   assert.deepEqual(notifications.map(([id,message,recovered])=>[id,message.id,recovered]),
+     interruption==='success'?[['assistant','assistant-followup:1:first',true]]:[]);
+   assert.deepEqual(writes,['success','superseded'].includes(interruption)?[['assistant.appendReminderFollowUp','assistant-followup:1:first']]:[],interruption);
+   assert.equal(changes,['success','superseded'].includes(interruption)?1:0);
+ }
+});
+test('follow-up lookup tolerates a Host disconnect and recovers on a fresh Host',async()=>{
+ const errors=[];let connected=false,reads=0,now=1000;
+ const host={};
+ const ports=()=>({sessionId:'assistant',now:()=>now,host:()=>{
+   if(!connected)throw Error('Host disconnected');return host;
+ },list:async()=>{reads++;return [];}});
+ const scheduler=createReminderFollowUps(ports,()=>true,assert.fail,error=>errors.push(error.message));
+ await scheduler.tick();now+=3000;await scheduler.tick();
+ assert.deepEqual(errors,['Host disconnected']);
+ now+=27000;await scheduler.tick();assert.equal(errors.length,2);
+ connected=true;await scheduler.tick();await scheduler.tick();assert.equal(reads,1);
+});
+const {remoteAssistant}=await import('../electron/main/remote-assistant.ts');
 const {createAssistantController}=await import('../electron/main/services/assistant-controller.ts');
 const {nextRecurringDueAt}=await import('../electron/main/services/assistant-reminders.ts');
-async function fixture(t){
+async function fixture(t, checkInHost){
  const dataDir=await mkdtemp(join(process.env.PI_SCRATCH_DIR,'reminder-controller-'));t.after(()=>rm(dataDir,{recursive:true,force:true}));
  await mkdir(join(dataDir,'assistant'));await writeFile(join(dataDir,'assistant/controller.json'),JSON.stringify({version:1,primarySessionId:'assistant',sessions:[{sessionId:'assistant'}],registrations:[],reports:[]}));
  let now=Date.parse('2026-10-30T08:00:00Z'),exists=true,identity=true,hostUp=true;const calls=[],messages=new Map(),events=[];
- const host={async call(method,input){calls.push([method,input]);if(method==='session.assistant.is')return {isAssistant:identity&&input.sessionId==='assistant'};if(method==='session.get'){assert.equal(input.summaryOnly,true);return {session:exists?{id:'assistant'}:undefined}};if(method==='session.appendMessage'){messages.set(input.message.id,input.message);return {ok:true}};throw Error('Unexpected Host call: '+method)}};
+ const host={async call(method,input){calls.push([method,input]);if(method==='session.assistant.is')return {isAssistant:identity&&input.sessionId==='assistant'};if(method==='session.get'){assert.equal(input.summaryOnly,true);return {session:exists?{id:'assistant'}:undefined}};if(method==='assistant.appendReminderFollowUp'){messages.set(input.message.id,input.message);return {accepted:true}};if(method==='session.appendMessage'){messages.set(input.message.id,input.message);return {ok:true}};if(checkInHost && method.startsWith('assistant.')) return checkInHost(method,input);throw Error('Unexpected Host call: '+method)}};
  const deps={dataDir,host:()=>hostUp?host:undefined,available:()=>false,now:()=>now,changed(){},log(){},reminderDelivered:(sessionId,message)=>events.push({sessionId,message}),collaboration:{}};
  let api=createAssistantController(deps);
- return {calls,messages,events,get api(){return api},reopen(){api=createAssistantController(deps)},advance(){now+=120000},missing(){exists=false},retire(){identity=false},hostUp(value){hostUp=value},input:{action:'create',text:'Drink water',dueAt:new Date(now+60000).toISOString()}};
+ return {calls,messages,events,get api(){return api},reopen(){api=createAssistantController(deps)},advance(ms=120000){now+=ms},missing(){exists=false},retire(){identity=false},hostUp(value){hostUp=value},input:{action:'create',text:'Drink water',dueAt:new Date(now+60000).toISOString()}};
 }
+test('a two-hour follow-up window ending at local midnight cannot start',async t=>{
+ const f=await fixture(t,()=>({entries:[]}));
+ const initial=new Date(2026,9,30,21,58).getTime();
+ f.advance(initial-Date.parse('2026-10-30T08:00:00Z'));
+ await f.api.reminder('assistant','late',{...f.input,dueAt:new Date(initial+60_000).toISOString()});
+ f.advance();await f.api.tick();
+ const [row]=(await f.api.snapshot()).reminders;
+ await assert.rejects(f.api.reminderFromUi({action:'setReminderFollowUp',operation:'start',messageId:row.messageId,
+   expectedRevision:0,requestId:randomUUID()}),/midnight/);
+ assert.ok(!f.calls.some(([method])=>method==='assistant.setReminderFollowUp'));
+});
+test('opt-in follows the delivered occurrence; phone completion stops the final round across restart',async t=>{
+ const minute = 60_000;
+ const initial=new Date(2026,9,30,9,0).getTime();
+ let entry, claims=0;
+ const f=await fixture(t,(method,input)=>{
+   if(method==='assistant.reminderCheckIns')return {entries:entry?[entry]:[]};
+   assert.equal(input.sessionId,'assistant');
+   assert.equal(input.messageId,entry.messageId);
+   assert.equal(input.expectedRevision,entry.revision);
+   if(method==='assistant.setReminderFollowUp'){
+     assert.equal(input.nextAt,input.now+(input.action==='start'?30:10)*minute);
+     if(input.action==='start'){
+       assert.equal(input.finalAt,input.now+110*minute);
+       assert.equal(input.cutoffAt,input.now+120*minute);
+       entry.followUp={status:'active',sent:0,finalAt:input.finalAt,cutoffAt:input.cutoffAt};
+     }
+     entry.followUp.nextAt=input.nextAt;
+   }else if(method==='assistant.claimReminderFollowUp'){
+     claims++;
+     assert.equal(input.now,entry.followUp.nextAt);
+     entry.followUp.sent=1;
+     entry.followUp.nextAt=entry.followUp.finalAt;
+     return {round:1,revision:++entry.revision};
+   }else{
+     assert.equal(method,'assistant.setReminderCheckIn');
+     entry.checked=true;
+     entry.followUp.status='finished';entry.followUp.nextAt=0;
+   }
+   entry.revision++;
+   return {outcome:'applied',entries:[entry]};
+ });
+ f.advance(initial-Date.parse('2026-10-30T08:00:00Z'));
+ await f.api.reminder('assistant','first',{...f.input,dueAt:new Date(initial+minute).toISOString()});
+ f.advance();await f.api.tick();
+ const [row]=(await f.api.snapshot()).reminders;
+ entry={messageId:row.messageId,checked:false,checkedAt:0,revision:0};
+ const command=operation=>({action:'setReminderFollowUp',operation,messageId:row.messageId,expectedRevision:entry.revision,requestId:randomUUID()});
+ const mobile=remoteAssistant(f.api,()=>null);
+ for(const invalid of [{now:0},{nextAt:1},{operation:'restart'},{sessionId:'assistant'}]){
+   await assert.rejects(f.api.reminderFromUi({...command('start'),...invalid}));
+ }
+ await assert.rejects(f.api.reminder('assistant','bad',command('start')));
+ await f.api.reminderFromUi(command('start'));
+ f.advance();await mobile.command(command('snooze'));
+ f.advance(9*minute);await f.api.tick();assert.equal(f.events.length,1);
+ f.reopen();f.advance(minute);await f.api.tick();await f.api.tick();
+ assert.equal(f.events.length,2);
+ assert.equal(f.events[1].message.id,'assistant-followup:1:'+row.id);
+ assert.match(f.events[1].message.content,/Drink water/);
+ const reconnected=remoteAssistant(f.api,()=>null);
+ assert.equal((await reconnected.snapshot()).reminderCheckIns[0].followUp.sent,1);
+ await reconnected.command({action:'setReminderCheckIn',messageId:row.messageId,checked:true,expectedRevision:entry.revision,requestId:randomUUID()});
+ f.advance(98*minute);await f.api.tick();
+ f.reopen();await f.api.tick();
+ assert.equal(claims,1);assert.equal(f.events.length,2);
+ assert.equal((await f.api.snapshot()).reminders.length,1);
+});
 test('current assistant owns registration; clock independent of persona; desktop uses same ledger',async t=>{const f=await fixture(t);await assert.rejects(f.api.reminder('worker','x',f.input),/current personal assistant/);const clock=await f.api.reminder('assistant','clock',{action:'list'});assert.ok(clock.now&&clock.timeZone);const created=await f.api.reminder('assistant','x',f.input);assert.equal(created.reminders,undefined);assert.equal((await f.api.snapshot()).reminders[0].id,created.reminder.id);const cancelled=await f.api.reminderFromUi({action:'cancel',id:created.reminder.id,revision:1});assert.equal(cancelled.reminder.state,'cancelled');});
+test('remote check-in requests require a strict, session-free versioned payload', async () => {
+ const { Value } = await import('typebox/value');
+ const { RemoteAssistantCommandSchema } = await import('@asterdesk/shared');
+ const update = { action:'setReminderCheckIn', messageId:'assistant-reminder:a', checked:true, expectedRevision:0, requestId:randomUUID() };
+ const accepts = patch => Value.Check(RemoteAssistantCommandSchema, {...update, ...patch});
+ assert.ok(accepts({}));
+ assert.ok(accepts({expectedRevision:1, checked:false}));
+ const follow={action:'setReminderFollowUp', messageId:update.messageId, requestId:update.requestId, expectedRevision:0, operation:'start'};
+ for(const operation of ['start','snooze','mute']) assert.ok(Value.Check(RemoteAssistantCommandSchema,{...follow,operation}));
+ for(const invalid of [{sessionId:'other'},{nextAt:1},{now:1},{checked:true},{operation:'resume'},{expectedRevision:-1}]) {
+   assert.equal(Value.Check(RemoteAssistantCommandSchema,{...follow,...invalid}),false);
+ }
+ for (const patch of [{sessionId:'other'}, {extra:true}, {checked:1}, {requestId:''}, {requestId:' '}, {requestId:'a'.repeat(257)},
+   {messageId:'other'}, {messageId:'assistant-reminder:'}, {expectedRevision:-1}, {expectedRevision:0.1}, {expectedRevision:2**53}]) {
+   assert.equal(accepts(patch),false,JSON.stringify(patch));
+ }
+});
+test('desktop and remote check-ins share a delivered occurrence, never the model tool', async t => {
+ const entries = [];
+ const f = await fixture(t, (method, input) => {
+   assert.equal(input.sessionId, 'assistant');
+   if (method === 'assistant.reminderCheckIns') return { entries };
+   assert.equal(method, 'assistant.setReminderCheckIn');
+   const { messageId, expectedRevision, checked } = input;
+   if (expectedRevision !== (entries[0]?.revision ?? 0)) return { entries, outcome: 'conflict' };
+   entries[0] = { messageId, checked, revision: expectedRevision + 1, checkedAt: 100 };
+   return { entries, outcome: 'applied' };
+ });
+ await f.api.reminder('assistant','first',f.input);
+ const [row] = (await f.api.snapshot()).reminders;
+ const update = { action:'setReminderCheckIn', messageId:row.messageId, checked:true, expectedRevision:0, requestId:randomUUID() };
+ await assert.rejects(f.api.reminderFromUi(update));
+ f.advance(); await f.api.tick();
+ await assert.rejects(f.api.reminder('assistant','model',update));
+ await assert.rejects(f.api.reminderFromUi({...update, sessionId:'other'}));
+ await assert.rejects(f.api.reminderFromUi({...update, expectedRevision:-1}));
+ await assert.rejects(f.api.reminderFromUi({...update, messageId:'assistant-reminder:other'}));
+ await assert.rejects(f.api.reminderFromUi({...update, requestId:'a b'}));
+ entries.push({messageId:row.messageId,checked:false,revision:0,checkedAt:0});
+ const before = await f.api.reminderFromUi({action:'listReminderCheckIns'});
+ assert.deepEqual(before.entries, [{messageId:row.messageId,text:f.input.text,checked:false,revision:0,checkedAt:0}]);
+ assert.equal((await f.api.reminderFromUi(update)).outcome,'applied');
+ const mobile = remoteAssistant(f.api, () => null);
+ assert.equal((await mobile.snapshot()).reminderCheckIns[0].checked, true);
+ await mobile.command({...update, requestId:randomUUID(),checked:false});
+ assert.equal((await mobile.snapshot()).reminderCheckIns[0].checked, true);
+ await mobile.command({...update, requestId:randomUUID(),checked:false,expectedRevision:1});
+ f.reopen();
+ const current = await f.api.reminderFromUi({action:'listReminderCheckIns'});
+ assert.equal(current.entries[0].revision,2);
+ assert.equal(current.entries[0].checked,false);
+ const persisted = entries.shift();
+ entries.push({...persisted, messageId:'assistant-reminder:not-in-ledger'});
+ assert.deepEqual((await f.api.reminderFromUi({action:'listReminderCheckIns'})).entries, []);
+ assert.deepEqual((await remoteAssistant(f.api, () => null).snapshot()).reminderCheckIns, []);
+ f.retire();
+ await assert.rejects(f.api.reminderFromUi(update));
+ assert.equal(entries[0].revision,2);
+});
 test('Host-only scheduler delivers without model bridge and reopen does not replay',async t=>{const f=await fixture(t);await f.api.reminder('assistant','x',f.input);f.advance();await f.api.tick();assert.equal(f.messages.size,1);assert.equal(f.events.length,1);assert.match([...f.messages.values()][0].content,/Drink water/);assert.equal((await f.api.snapshot()).reminders[0].state,'delivered');assert.ok(f.calls.every(([method])=>!method.includes('dispatch')));f.reopen();await f.api.tick();assert.equal(f.events.length,1);});
 test('Host absence preserves pending reminder and catches up on return',async t=>{const f=await fixture(t);await f.api.reminder('assistant','x',f.input);f.advance();f.hostUp(false);await f.api.tick();assert.equal((await f.api.snapshot()).reminders[0].state,'scheduled');f.hostUp(true);await f.api.tick();assert.equal(f.messages.size,1);});
 test('missing or retired owner is never recreated or delivered',async t=>{for(const stop of ['missing','retire']){const f=await fixture(t);await f.api.reminder('assistant','x',f.input);f[stop]();f.advance();await f.api.tick();assert.equal(f.messages.size,0);assert.equal((await f.api.snapshot()).reminders[0].state,'delivering');assert.ok(f.calls.every(([method])=>method!=='session.create'));}});

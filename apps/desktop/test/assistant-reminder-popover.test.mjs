@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { followUpActions } from "./helpers/reminder-follow-up-actions.mjs";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { createRequire, register } from "node:module";
@@ -77,6 +78,7 @@ test("AssistantReminderPopover renders a dedicated reminders-only popover withou
     },
     "../lib/api": { api: { assistantReminder: async () => ({}) } },
     "../lib/blocking-overlay": { useBlockingOverlay() {} },
+    "./ReminderFollowUpActions": followUpActions,
     "../lib/assistant-reminder-actions": reminderActions,
     "../lib/assistant-reminder-format": fmt,
     "./assistant-reminder-popover.css": {},

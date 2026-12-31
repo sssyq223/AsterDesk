@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Copy, Volume2, Square } from "lucide-react";
 import { api } from "../../../lib/api";
@@ -17,6 +18,7 @@ import {
   snoozeAssistantReminder,
   useReminderCheckIn,
 } from "../../../lib/assistant-reminder-actions";
+import { ReminderFollowUpActions } from "../../../components/ReminderFollowUpActions";
 import type { AssistantTurnPart } from "../../../lib/assistant-turns";
 import { useAppStore } from "../../../stores/app-store";
 import "./assistant-bubble-extras.css";
@@ -201,7 +203,9 @@ export function AssistantReminderBubbleActions({
   content: string;
 }) {
   const parsed = useMemo(() => parseDeliveredReminderMessage(content), [content]);
-  const { checked, count, toggle } = useReminderCheckIn(messageId, parsed?.text ?? "");
+  const { t: checkInText } = useTranslation();
+  const feedback = useReminderCheckIn(messageId, parsed?.text ?? "", content);
+  const { checked, count, toggle, checkInDisabled, checkInFailed, retryRead } = feedback;
   const [busy, setBusy] = useState(false);
   const [statusNote, setStatusNote] = useState("");
   const [errorNote, setErrorNote] = useState("");
@@ -230,7 +234,7 @@ export function AssistantReminderBubbleActions({
 
   return (
     <div className="assistant-reminder-bubble-actions" role="group" aria-label="提醒快捷操作">
-      {SNOOZE_PRESETS.map((preset) => (
+      {feedback.allowOrdinarySnooze && SNOOZE_PRESETS.map((preset) => (
         <button
           key={preset.delayMs}
           type="button"
@@ -245,10 +249,14 @@ export function AssistantReminderBubbleActions({
         type="button"
         className={`assistant-quick-reply-chip${checked ? " is-checked" : ""}`}
         aria-pressed={checked}
+        disabled={checkInDisabled}
         onClick={toggle}
       >
-        {checkInLabel}
+        {retryRead ? checkInText("reminderFeedback.retry") : checkInLabel}
       </button>
+      <ReminderFollowUpActions key={feedback.entry?.messageId} feedback={feedback}
+        disabled={busy} className="assistant-quick-reply-chip" />
+      {checkInFailed && !retryRead && <span role="alert">{checkInText("reminderFeedback.failed")}</span>}
       {statusNote ? <span className="assistant-reminder-bubble-note">{statusNote}</span> : null}
       {errorNote ? <span className="assistant-reminder-bubble-error" role="alert">{errorNote}</span> : null}
     </div>

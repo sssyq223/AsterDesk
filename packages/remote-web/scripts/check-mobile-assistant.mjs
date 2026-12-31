@@ -34,6 +34,27 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
       );
       if(method==='assistant/command'){
         if(input.action==='open')return {sessionId:'a'};
+        if(input.action==='setReminderFollowUp'){
+          if(window.holdFollow)await new Promise(resolve=>window.resumeFollow=resolve);
+          const row=snapshot.reminderCheckIns.find(item=>item.messageId===input.messageId);
+          if(!row||row.revision!==input.expectedRevision)throw Object.assign(Error('Stale'),{code:'CONFLICT'});
+          const now=Date.now();
+          if(input.operation==='start')row.followUp={status:'active',sent:0,nextAt:now+30*60000,finalAt:now+110*60000,cutoffAt:now+120*60000};
+          else if(input.operation==='snooze')row.followUp.nextAt=now+10*60000;
+          else if(input.operation==='mute')row.followUp.status='muted';
+          row.revision++;
+          return {};
+        }
+        if(input.action==='setReminderCheckIn'){
+          if(window.holdCheck)await new Promise(resolve=>window.resumeCheck=resolve);
+          if(window.failCheck)throw Error('Offline');
+          const row=snapshot.reminderCheckIns.find(item=>item.messageId===input.messageId);
+          if((row?.revision??0)!==input.expectedRevision)throw Object.assign(Error('Stale'),{code:'CONFLICT'});
+          const next={messageId:input.messageId,text:'站起来喝水',checked:input.checked,revision:input.expectedRevision+1,checkedAt:Date.now()};
+          if(row)Object.assign(row,next);else snapshot.reminderCheckIns.push(next);
+          if(input.checked&&row?.followUp?.status==='active')row.followUp.status='finished';
+          return {};
+        }
         if(input.action==='confirm')snapshot.proposals=chatCards.proposals=[];
         if(input.action==='pause')Object.assign(snapshot.tasks[0],{state:'paused',resumable:true});
         if(input.action==='edit')Object.assign(profile.memories[0],{content:input.content,revision:3});
@@ -110,6 +131,14 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   assert.deepEqual(await chatEntries(),['继续对话']);
   await press('任务');
   assert.deepEqual(await chatEntries(),[]);
+  const authorizeProposal = async (root = '#mobileAssistant') => {
+    const consent = root + ' .ah-consent input';
+    const disabled = `$('${consent}').closest('form').querySelector('.ah-primary').disabled`;
+    assert.equal(await evaluate(disabled), true);
+    await act(`$('${consent}').click()`);
+    assert.equal(await evaluate(disabled), false);
+  };
+  await authorizeProposal();
   await press('确认派工');
   assert.deepEqual(await evaluate("calls.find(c=>c.action==='confirm')"),{method:'assistant/command',action:'confirm',id:'p'});
   await press('暂停调度');
@@ -228,7 +257,9 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
     longPress();
   `);
   assert.match(await evaluate("$('#chat dialog[open] time').textContent"),/10:00:02/);
-  await act("$('#chat dialog button').click();$('#chat .ah-primary').click()");
+  await act("$('#chat dialog button').click();$('#chat .assistant-proposal summary').click()");
+  await authorizeProposal('#chat .assistant-proposal');
+  await act("$('#chat .assistant-proposal .ah-primary').click()");
   assert.deepEqual(await evaluate("calls.find(c=>c.id==='inline')"),{method:'assistant/command',action:'confirm',id:'inline'});
   assert.equal(await evaluate("!!$('#chat .assistant-proposal')"),false);
   await act("chatCards.receipts[0].status='completed';document.dispatchEvent(new Event('visibilitychange'))");
@@ -402,6 +433,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
     sel.value='w';sel.dispatchEvent(new Event('change',{bubbles:true}));
   })()`);
   await press('定时派工');
+  await authorizeProposal();
   await press('确认定时派工');
   const confirmCall=await evaluate("calls.find(c=>c.action==='confirm'&&c.id==='p-sched')");
   assert.equal(confirmCall.sessionId,'w');
@@ -470,7 +502,160 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   assert.equal(qrTurn?.input?.text,'好，现在建');
   assert.equal(await evaluate("$('#prompt').value"),'保留我的草稿','quick reply preserves existing draft');
   assert.equal(await evaluate("document.querySelectorAll('#chat .assistant-quick-replies button').length"),0,'quick replies dismiss after sending');
+  assert.doesNotMatch(await evaluate("$('#chat').innerText"),/开启跟进/,'legacy hosts cannot opt in');
   console.log(JSON.stringify({assistantHighFreqParity:true}));
+
+  // A newer host owns even the empty state. Reconnect with an old local check-in,
+  // a lookalike reply, a report and an undelivered reminder in the same transcript.
+  await act(`(()=>{
+    calls.length=0;
+    turnState={active:false};
+    transcript.clear();
+    const id='assistant-reminder:water';
+    localStorage.setItem('asterdesk.assistant.reminderCheckins.v1',JSON.stringify({doneKeys:{[id]:{text:'站起来喝水',checkedAt:1}},countsByText:{'站起来喝水':99}}));
+    snapshot.reminders=['water','report','future'].map(key=>({id:key,text:'站起来喝水',state:key==='future'?'scheduled':'delivered',reportTarget:key==='report',revision:1,dueAt:1}));
+    snapshot.reminderCheckIns=[];
+    for(const key of [id,'reply','assistant-reminder:report','assistant-reminder:future','assistant-reminder:missing']){
+      upsertMessage(normalizeMessage({id:key,role:'assistant',content:'提醒：站起来喝水\\n\\n原定时间：10:00',createdAt:'2026-10-21T10:00:00',status:'complete'}));
+    }
+    window.checkButton=()=>$('#chat .assistant-bubble-actions button[aria-pressed]');
+    detachMobileSocket(ws);
+  })()`);
+  assert.equal(await evaluate('!!checkButton()'),false);
+  await act("ws={readyState:1};connectionReady=true;setConnectionState('ready')");
+  assert.equal(await evaluate('!!checkButton()'),false,'empty authoritative ledger disables all check-ins');
+  await act(`snapshot.reminderCheckIns.push({messageId:'assistant-reminder:water',checked:false,checkedAt:0,revision:0,text:'站起来喝水'});
+    handleSessionEvent({scope:'host',kind:'host.changed',payload:{resource:'assistant'}})`);
+  assert.equal(await evaluate("document.querySelectorAll('#chat .assistant-bubble-actions button[aria-pressed]').length"),1);
+  assert.equal(await evaluate("checkButton().getAttribute('aria-pressed')"),'false');
+  await act('window.holdCheck=true;checkButton().click();checkButton().click()');
+  assert.equal(await evaluate('checkButton().disabled'),true);
+  assert.equal(await evaluate("checkButton().getAttribute('aria-pressed')"),'false');
+  const firstCheck=await evaluate("calls.filter(c=>c.action==='setReminderCheckIn')");
+  assert.equal(firstCheck.length,1);
+  assert.deepEqual(firstCheck[0],{method:'assistant/command',action:'setReminderCheckIn',messageId:'assistant-reminder:water',checked:true,expectedRevision:0,requestId:firstCheck[0].requestId});
+  assert.ok(firstCheck[0].requestId);
+  await act('window.holdCheck=false;resumeCheck()');
+  assert.equal(await evaluate("checkButton().getAttribute('aria-pressed')"),'true');
+  await act(`snapshot.reminderCheckIns.push(...['站起来喝水','其它'].map((text,i)=>({messageId:'assistant-reminder:past'+i,text,checked:true,checkedAt:1,revision:1})));
+    handleSessionEvent({scope:'host',kind:'host.changed',payload:{resource:'assistant'}})`);
+  assert.match(await evaluate('checkButton().textContent'),/累计 2 次/);
+  await act('checkButton().click()');
+  const undo=await evaluate("calls.filter(c=>c.action==='setReminderCheckIn').at(-1)");
+  assert.deepEqual([undo.checked,undo.expectedRevision],[false,1]);
+  assert.notEqual(undo.requestId,firstCheck[0].requestId);
+  assert.equal(await evaluate("checkButton().getAttribute('aria-pressed')"),'false');
+  await act('window.failCheck=true;checkButton().click()');
+  assert.equal(await evaluate("checkButton().getAttribute('aria-pressed')"),'false');
+  assert.match(await evaluate("$('#chat').innerText"),/打卡操作未能确认/);
+  await act('window.failCheck=false;Object.assign(snapshot.reminderCheckIns[0],{revision:4,checked:false});checkButton().click()');
+  assert.match(await evaluate("$('#chat').innerText"),/打卡状态已更新/);
+  assert.equal(await evaluate("calls.filter(c=>c.action==='setReminderCheckIn').length"),4,'conflict is not replayed');
+  await act('checkButton().click()');
+  assert.equal(await evaluate("calls.filter(c=>c.action==='setReminderCheckIn').at(-1).expectedRevision"),4);
+  await act("Object.assign(snapshot.reminderCheckIns[0],{revision:6,checked:false});handleSessionEvent({scope:'host',kind:'host.changed',payload:{resource:'assistant'}})");
+  assert.equal(await evaluate("checkButton().getAttribute('aria-pressed')"),'false');
+  // A missing field during a failed refresh or retry must not resurrect local check-ins.
+  await act(`window.savedChecks=snapshot.reminderCheckIns;delete snapshot.reminderCheckIns;
+    handleSessionEvent({scope:'host',kind:'host.changed',payload:{resource:'assistant'}})`);
+  assert.equal(await evaluate('!!checkButton()'),false);
+  await act("$('#chat .history-retry').click()");
+  assert.equal(await evaluate('!!checkButton()'),false,'retry stays authoritative');
+  await act("snapshot.reminderCheckIns=savedChecks;$('#chat .history-retry').click()");
+  assert.equal(await evaluate("checkButton().getAttribute('aria-pressed')"),'false');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('asterdesk.assistant.reminderCheckins.v1')).countsByText['站起来喝水']"),99);
+
+  // Follow-ups are views of a verified occurrence, never a second reminder or check-in.
+  await act(`(()=>{
+    calls.length=0;
+    window.realNow=Date.now;window.realConfirm=window.confirm;
+    window.followClock=new Date(2026,9,21,22,0).getTime();Date.now=()=>followClock;
+    window.legacyKey='asterdesk.assistant.reminderCheckins.v1';window.oldLedger=localStorage.getItem(legacyKey);
+    window.confirm=message=>{window.disclosure=message;return !!window.acceptFollow};
+    window.chips=label=>Array.from(document.querySelectorAll('#chat .assistant-action-chip')).filter(b=>b.textContent===label);
+    window.checks=()=>Array.from(document.querySelectorAll('#chat .assistant-bubble-actions button[aria-pressed]'));
+    window.followCalls=()=>calls.filter(c=>c.action==='setReminderFollowUp');
+    window.refreshChecks=()=>document.dispatchEvent(new Event('asterdesk:assistantchange'));
+    window.addReminderBubble=(id,text='站起来喝水')=>upsertMessage(normalizeMessage({id,role:'assistant',content:'提醒：'+text+'\\n\\n原定时间：10:00',createdAt:'2026-10-21T10:01:00',status:'complete'}));
+    refreshChecks();
+  })()`);
+  assert.match(await evaluate("$('#chat').innerText"),/今天剩余时间不足/);
+  await act("window.followClock=new Date(2026,9,21,10,0).getTime();refreshChecks()");
+  assert.equal(await evaluate("chips('开启跟进').length"),1,'only the verified original offers follow-up');
+  await act("chips('开启跟进')[0].click()");
+  assert.equal(await evaluate('followCalls().length'),0,'confirmation required');
+  const disclosure=await evaluate('window.disclosure');
+  for(const term of ['仅本次','30','110','120','2 次','不跨天','助手对话','通知','撤销'])assert.ok(disclosure.includes(term),term);
+  await act("window.acceptFollow=true;window.holdFollow=true;chips('开启跟进')[0].click();checkButton().click()");
+  assert.equal(await evaluate('checkButton().disabled'),true);
+  assert.equal(await evaluate("calls.filter(c=>c.action==='setReminderCheckIn').length"),0);
+  await act('window.holdFollow=false;resumeFollow()');
+  const startFollow=await evaluate('followCalls()[0]');
+  assert.ok(startFollow.requestId);
+  assert.deepEqual(startFollow,{method:'assistant/command',action:'setReminderFollowUp',operation:'start',messageId:'assistant-reminder:water',expectedRevision:6,requestId:startFollow.requestId});
+  assert.match(await evaluate("$('#chat').innerText"),/下次跟进 10:30/);
+  await act(`(()=>{
+    followClock+=30*60000;
+    const row=snapshot.reminderCheckIns[0];row.followUp.sent=1;row.followUp.nextAt=row.followUp.finalAt;row.revision++;
+    addReminderBubble('assistant-followup:1:water');addReminderBubble('assistant-followup:2:water');
+    addReminderBubble('assistant-followup:3:water');addReminderBubble('assistant-followup:1:missing');
+    snapshot.reminderCheckIns.push({messageId:'legacy-id',text:'站起来喝水',checked:false,revision:0,checkedAt:0});
+    addReminderBubble('legacy-id');
+    addReminderBubble('assistant-followup:1:past0','错误文本');
+    addReminderBubble('assistant-followup:1:water','不匹配');
+    renderTranscript();refreshChecks();
+  })()`);
+  assert.equal(await evaluate('checks().length'),1,'mismatched text and legacy IDs grant no writes');
+  await act(`(()=>{
+    upsertMessage(normalizeMessage({id:'assistant-followup:1:water',role:'assistant',content:'提醒：站起来喝水',createdAt:'2026-10-21T10:01:00',status:'complete'}));
+    renderTranscript();refreshChecks();
+  })()`);
+  assert.equal(await evaluate('checks().length'),1,'a follow-up needs the original time line');
+  await act(`(()=>{
+    addReminderBubble('assistant-followup:1:water');
+    renderTranscript();refreshChecks();
+  })()`);
+  assert.equal(await evaluate('checks().length'),2,'only sent aliases are actionable');
+  assert.equal(await evaluate("chips('跟进延后 10 分钟').length"),2);
+  await act("chips('跟进延后 10 分钟')[1].click()");
+  const snoozeFollow=await evaluate('followCalls().at(-1)');
+  assert.deepEqual([snoozeFollow.messageId,snoozeFollow.operation,snoozeFollow.expectedRevision],['assistant-reminder:water','snooze',8]);
+  assert.notEqual(snoozeFollow.requestId,startFollow.requestId);
+  assert.match(await evaluate("$('#chat').innerText"),/下次跟进 10:40/);
+  assert.equal(await evaluate("calls.some(c=>c.action==='createReminder')"),false);
+  await act('followClock=snapshot.reminderCheckIns[0].followUp.cutoffAt-10*60000;refreshChecks()');
+  assert.equal(await evaluate("chips('跟进延后 10 分钟').some(b=>!b.disabled)"),false);
+  await act('checks()[1].click()');
+  const followCheck=await evaluate("calls.find(c=>c.action==='setReminderCheckIn')");
+  assert.deepEqual([followCheck.messageId,followCheck.expectedRevision,followCheck.checked],['assistant-reminder:water',9,true]);
+  assert.deepEqual(await evaluate('checks().map(b=>b.textContent)'),['✓ 已打卡 · 累计 2 次','✓ 已打卡 · 累计 2 次']);
+  await act('checks()[0].click()');
+  assert.equal(await evaluate("chips('开启跟进').length+chips('停止本次跟进').length"),0,'undo does not resume a finished follow-up');
+  await act(`(()=>{
+    const row=snapshot.reminderCheckIns[0];row.followUp.skippedFirst=true;row.revision++;
+    refreshChecks();
+  })()`);
+  assert.equal(await evaluate('checks().length'),2,'only the skipped-first final alias is actionable');
+  await act("addReminderBubble('assistant-followup:2:water','Different');renderTranscript();refreshChecks()");
+  assert.equal(await evaluate('checks().length'),1,'round one stays unavailable when only the final round was reserved');
+  await act("addReminderBubble('assistant-followup:2:water');renderTranscript();refreshChecks()");
+  await act(`(()=>{
+    const row=snapshot.reminderCheckIns[0];delete row.followUp.skippedFirst;row.followUp.sent=2;row.revision++;
+    snapshot.reminderCheckIns.push({messageId:'assistant-reminder:other',text:'站起来喝水',checked:false,revision:0,checkedAt:0});
+    addReminderBubble('assistant-reminder:other');renderTranscript();refreshChecks();
+  })()`);
+  assert.equal(await evaluate('checks().length'),4,'the second sent alias maps to the same original');
+  await act("chips('开启跟进')[0].click()");
+  await act("snapshot.reminderCheckIns.at(-1).revision++;chips('停止本次跟进')[0].click()");
+  assert.equal(await evaluate('followCalls().length'),4,'a conflict does not replay mute');
+  assert.match(await evaluate("$('#chat').innerText"),/跟进状态已更新/);
+  await act("chips('停止本次跟进')[0].click()");
+  const muted=await evaluate('followCalls().at(-1)');
+  assert.deepEqual([muted.messageId,muted.operation,muted.expectedRevision],['assistant-reminder:other','mute',2]);
+  assert.equal(await evaluate("chips('开启跟进').length+chips('停止本次跟进').length"),0);
+  assert.equal(await evaluate('localStorage.getItem(legacyKey)===oldLedger'),true);
+  await act('Date.now=realNow;window.confirm=realConfirm');
+  console.log(JSON.stringify({assistantFollowUps:true}));
 
   // Batch 2 parity: in-chat memory saved tags (undo / restore / view),
   // real-time host.changed assistant push sync, and assistant settings (persona + model/permission).

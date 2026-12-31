@@ -1,6 +1,6 @@
 import type { UiMessage } from "@asterdesk/shared";
 
-export type ReminderDelivery = { sessionId: string; message: UiMessage };
+export type ReminderDelivery = { sessionId: string; message: UiMessage; recovered?: boolean };
 /** UI copy only: never alter the durable message or parse persona text as identity. */
 export function reminderNotificationText(firstLine: string, assistantName?: string): string {
   const name = (assistantName ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 40) || "个人助手";
@@ -48,7 +48,8 @@ export function createReminderDeliveryHandler(ports: {
   const seen = new Set<string>();
   return (delivery: ReminderDelivery) => {
     const { message } = delivery;
-    const isReminder = message.id.startsWith("assistant-reminder:") && message.role === "assistant" && message.status === "complete";
+    const isReminder = message.role === "assistant" && message.status === "complete" &&
+      (message.id.startsWith("assistant-reminder:") || /^assistant-followup:[12]:[a-zA-Z0-9-]+$/.test(message.id));
     const isTaskNotice = message.id.startsWith("task-notice:") &&
       ((message.role === "assistant" && message.status === "complete") || message.role === "tool");
     if (!isReminder && !isTaskNotice) return;
@@ -58,6 +59,6 @@ export function createReminderDeliveryHandler(ports: {
     if (seen.has(key)) return;
     seen.add(key);
     if (seen.size > 256) seen.delete(seen.values().next().value!);
-    ports.notify(message.content.split("\n")[0].slice(0, 160), delivery);
+    if (!delivery.recovered) ports.notify(message.content.split("\n")[0].slice(0, 160), delivery);
   };
 }

@@ -1,11 +1,16 @@
 import Type from "typebox";
-import type { AssistantReminder, AssistantReport, AssistantTaskView, AssistantCreateInput } from "./assistant-tasks.js";
+import type { AssistantReminderCheckIn, AssistantReminder, AssistantReport, AssistantTaskView, AssistantCreateInput } from "./assistant-tasks.js";
 
 const id = Type.String({ minLength: 1, maxLength: 256 });
 const revision = Type.Integer({ minimum: 1 });
 const text = Type.String({ minLength: 1, maxLength: 2000 });
 const dueAt = Type.String({ minLength: 1, maxLength: 64 });
 const strict = { additionalProperties: false };
+const feedbackIdentity = {
+  messageId: Type.String({ pattern: "^assistant-reminder:[a-zA-Z0-9-]+$", maxLength: 256 }),
+  requestId: Type.String({ pattern: "^[a-zA-Z0-9_-]+$", minLength: 1, maxLength: 256 }),
+  expectedRevision: Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
+};
 const frequency = Type.Union([Type.Literal("daily"), Type.Literal("weekly"), Type.Literal("monthly")]);
 const recurrence = Type.Union([
   frequency,
@@ -58,6 +63,16 @@ export const RemoteAssistantCommandSchema = Type.Union([
     recurrence: Type.Optional(Type.Union([recurrence, Type.Null()])),
   }, strict),
   Type.Object({ action: Type.Literal("cancelReminder"), id, revision }, strict),
+  Type.Object({
+    action: Type.Literal("setReminderFollowUp"),
+    ...feedbackIdentity,
+    operation: Type.Union([Type.Literal("start"), Type.Literal("mute"), Type.Literal("snooze")]),
+  }, strict),
+  Type.Object({
+    action: Type.Literal("setReminderCheckIn"),
+    ...feedbackIdentity,
+    checked: Type.Boolean(),
+  }, strict),
   Type.Object({ action: Type.Literal("edit"), id, revision, title: Type.String({ minLength: 1, maxLength: 200 }), content: Type.String({ minLength: 1, maxLength: 16000 }) }, strict),
   Type.Object({ action: Type.Literal("archive"), id, revision }, strict),
   Type.Object({
@@ -110,6 +125,7 @@ export type RemoteAssistantSettings = {
   };
 };
 export type RemoteAssistantSnapshot = {
+  reminderCheckIns?: AssistantReminderCheckIn[];
   primarySessionId?: string;
   tasks: (Pick<AssistantTaskView, "id" | "title" | "state" | "updatedAt" | "summary" | "reason" | "workSessionId" | "startAt" | "recurrence" | "modelKey" | "thinkingLevel" | "permissionCeiling" | "initialSessionId"> & {
     resumable: boolean;

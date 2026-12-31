@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { followUpActions } from "./helpers/reminder-follow-up-actions.mjs";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { createRequire, register } from "node:module";
@@ -11,6 +12,35 @@ register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const quoteLib = await import("../src/lib/assistant-reply-quote.ts");
 const dropLib = await import("../src/lib/assistant-drop-bridge.ts");
 const reminderActionsLib = await import("../src/lib/assistant-reminder-actions.ts");
+
+test("follow-up cards share the original occurrence and show controls only while active", t => {
+  const { reminderOccurrenceId, matchesReminderDelivery } = reminderActionsLib;
+  const source = { text: "Water", messageId: "assistant-reminder:rem-2", followUp: { sent: 1, skippedFirst: true } };
+  const alias = (round, text = "Water", content = "Water\n\n原定时间：09:00") =>
+    matchesReminderDelivery("assistant-followup:" + round + ":rem-2", text, content, source);
+  assert.equal(alias(1), false);
+  assert.equal(alias(2), true);
+  assert.equal(alias(2, "Other"), false);
+  assert.equal(alias(2, "Water", "Water"), false);
+  source.followUp.skippedFirst = false;
+  assert.equal(alias(1), true);
+  assert.equal(alias(2), false);
+  for (const round of [1, 2]) assert.equal(reminderOccurrenceId("assistant-followup:" + round + ":rem-2"), "assistant-reminder:rem-2");
+  assert.equal(reminderOccurrenceId("assistant-followup:3:rem-2"), "assistant-followup:3:rem-2");
+  const now = new Date(2026, 9, 30, 9).getTime();
+  t.mock.method(Date, "now", () => now);
+  const render = (followUp, checked = false) => renderToStaticMarkup(React.createElement(followUpActions.ReminderFollowUpActions, {
+    className: "action", feedback: { entry: { checked, followUp }, checkInDisabled: false }, disabled: false,
+  }));
+  const active = { status: "active", nextAt: now + 30 * 60000, cutoffAt: now + 120 * 60000 };
+  assert.match(render(), /reminderFollowUp.ask/);
+  assert.match(render(active), /reminderFollowUp.defer/);
+  assert.match(render(active), /reminderFollowUp.stop/);
+  assert.doesNotMatch(render({ ...active, cutoffAt: now + 600000 }), /reminderFollowUp.defer/);
+  assert.doesNotMatch(render({ ...active, status: "muted" }), /button/);
+  assert.doesNotMatch(render({ ...active, status: "finished" }), /button/);
+  assert.equal(render(active, true), "");
+});
 const require = createRequire(import.meta.url);
 
 function installMockLocalStorage() {
@@ -125,18 +155,20 @@ test("parseDeliveredReminderMessage and check-in ledger track recurring cumulati
   assert.equal(reminderActionsLib.parseDeliveredReminderMessage("进展汇报：项目已通过测试"), null);
   assert.equal(reminderActionsLib.parseDeliveredReminderMessage("好的，我帮你查一下。"), null);
 
-  assert.deepEqual(reminderActionsLib.toggleReminderCheckIn("msg-day1", "运动"), { checked: true, count: 1 });
-  assert.deepEqual(reminderActionsLib.toggleReminderCheckIn("msg-day2", "运动"), { checked: true, count: 2 });
+  localStorage.setItem("asterdesk.assistant.reminderCheckins.v1", JSON.stringify({
+    doneKeys: { "msg-day1": { text: "运动", checkedAt: 1 }, "msg-day2": { text: "运动", checkedAt: 2 } },
+    countsByText: { "运动": 2 },
+  }));
+  reminderActionsLib.resetReminderCheckInsForTest();
   assert.deepEqual(reminderActionsLib.getReminderCheckInState("msg-day2", "运动"), { checked: true, count: 2 });
-  // Undo decrements cumulative count accurately.
-  assert.deepEqual(reminderActionsLib.toggleReminderCheckIn("msg-day2", "运动"), { checked: false, count: 1 });
 });
 
 test("AssistantReminderBubbleActions renders snooze presets and cumulative check-in button on delivered reminders", () => {
   installMockLocalStorage();
+  localStorage.setItem("asterdesk.assistant.reminderCheckins.v1", JSON.stringify({
+    doneKeys: { "rem-2": { text: "运动", checkedAt: 2 } }, countsByText: { "运动": 2 },
+  }));
   reminderActionsLib.resetReminderCheckInsForTest();
-  reminderActionsLib.toggleReminderCheckIn("rem-1", "运动");
-  reminderActionsLib.toggleReminderCheckIn("rem-2", "运动");
 
   const source = readFileSync(new URL("../src/features/chat/transcript/AssistantBubbleExtras.tsx", import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
@@ -154,6 +186,7 @@ test("AssistantReminderBubbleActions renders snooze presets and cumulative check
       extractAssistantQuickReplies: () => [],
       useAssistantReaction: () => [undefined, () => {}],
     },
+    "../../../components/ReminderFollowUpActions": followUpActions,
     "../../../lib/assistant-reminder-actions": reminderActionsLib,
     "../../../stores/app-store": { useAppStore: { getState: () => ({ sendPrompt: async () => true }) } },
     "./assistant-bubble-extras.css": {},
@@ -172,6 +205,16 @@ test("AssistantReminderBubbleActions renders snooze presets and cumulative check
   assert.match(html, /延后 10 分钟/);
   assert.match(html, /延后 1 小时/);
   assert.match(html, /已打卡 · 累计 2 次/);
+
+  // Before the first authoritative read a modern delivery may already be
+  // following up. Never offer a second ordinary reminder while loading.
+  for (const messageId of ['assistant-reminder:rem-2', 'assistant-followup:1:rem-2', 'assistant-followup:3:rem-2']) {
+    const pendingHtml = renderToStaticMarkup(React.createElement(exports.AssistantReminderBubbleActions, {
+      messageId, content: "提醒：运动\n\n原定时间：2026/12/16 20:00:00",
+    }));
+    assert.doesNotMatch(pendingHtml, /延后 10 分钟/);
+    assert.match(pendingHtml, /disabled/);
+  }
 
   const nonReminderHtml = renderToStaticMarkup(
     React.createElement(exports.AssistantReminderBubbleActions, {

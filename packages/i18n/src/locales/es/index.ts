@@ -1,6 +1,19 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const es = {
+  reminderFollowUp: {
+    ask: "Insistir esta vez",
+    detail: "Solo esta vez: recordar en 30 y 110 minutos. Termina al marcar la tarea o tras dos horas.",
+    start: "Activar",
+    cancel: "Cancelar",
+    next: "Próximo aviso: {{time}}",
+    defer: "Cambiar a dentro de 10 min",
+    stop: "Parar esta vez",
+    muted: "Avisos silenciados",
+    ended: "Avisos finalizados",
+    late: "Queda poco para la medianoche.",
+  },
+  reminderFeedback: { retry: "Actualizar registro", failed: "No se pudo confirmar el registro. Inténtalo de nuevo." },
   taskSlot: {
     region: "Tarea Plan o Goal activa",
     continue: "Continuar",

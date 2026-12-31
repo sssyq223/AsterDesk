@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Personal assistant: keep recurring reminders distinct across restarts and prevent a cancelled successor from returning after history pruning.
+- Personal assistant: recover interrupted follow-up chat messages within their time window without repeating system alerts or restoring deleted deliveries.
+
+- Personal assistant: opt into up to two follow-ups for a single delivered reminder. Defer, stop or check off from desktop or mobile without changing future recurrences.
+
+- Personal assistant: desktop reminder cards, the reminder popover and paired mobile clients now share confirmed check-ins for retained deliveries. Stale edits reload the latest state instead of overwriting another device.
+
 - Worktree Display is now a bundled plugin enabled by default. Disable it
   in Plugins to hide the composer chip without hiding live file changes.
 

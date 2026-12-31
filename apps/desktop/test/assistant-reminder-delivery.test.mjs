@@ -6,6 +6,28 @@ const { mergeReminderDelivery, createReminderDeliveryHandler } = await import('.
 const { createEventsSlice } = await import('../src/stores/slices/events-slice.ts');
 const reminder = { sessionId: 'assistant', message: { id: 'assistant-reminder:one', role: 'assistant', status: 'complete', content: 'Reminder: drink water\n\nScheduled time', createdAt: '2026-10-30T08:00:00Z' } };
 
+test('a recovered follow-up updates open chat once without alerting, even on duplicate delivery', () => {
+  const message = { ...reminder.message, id: 'assistant-followup:1:one' };
+  let state = { activeSessionId: 'assistant', messages: [] };
+  const notify = [];
+  const receive = createReminderDeliveryHandler({
+    update: update => { state = update(state); },
+    notify: text => notify.push(text),
+  });
+  receive({ sessionId: 'assistant', message, recovered: true });
+  receive({ sessionId: 'assistant', message });
+  assert.deepEqual(state.messages, [message]);
+  assert.deepEqual(notify, []);
+  const last = { ...message, id: 'assistant-followup:2:one' };
+  receive({ sessionId: 'assistant', message: { ...message, id: 'assistant-followup:3:one' } });
+  receive({ sessionId: 'assistant', message: last });
+  receive({ sessionId: 'assistant', message: last });
+  assert.deepEqual(state.messages, [message, last]);
+  assert.equal(notify.length, 1);
+  receive(reminder);
+  assert.equal(notify.length, 2);
+});
+
 test('reminder delivery preserves streaming state, pending approval and composer draft', () => {
   const streaming = { id: 'answer', role: 'assistant', status: 'streaming', content: 'Working' };
   const state = { activeSessionId: 'assistant', messages: [streaming], isRunning: true, pendingPermissions: { p: {} }, draft: 'Keep this' };

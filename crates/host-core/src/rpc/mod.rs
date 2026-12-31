@@ -30,6 +30,9 @@ mod plugin_session_tests;
 mod project_remove;
 #[cfg(test)]
 mod project_remove_tests;
+mod reminder_check_ins;
+#[cfg(test)]
+mod reminder_check_ins_tests;
 mod request_budget;
 mod session_artifacts_rpc;
 mod session_configuration;
@@ -2419,6 +2422,18 @@ async fn dispatch_request_inner(
             let exists = sessions::session_exists(&st.db, id)
                 .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?;
             Ok(json!({ "exists": exists }))
+        }
+        "assistant.reminderCheckIns"
+        | "assistant.setReminderCheckIn"
+        | "assistant.setReminderFollowUp"
+        | "assistant.claimReminderFollowUp"
+        | "assistant.appendReminderFollowUp" => {
+            let st = state.lock().await;
+            if st.shutting_down {
+                return Err(rpc_err(1001, "host is shutting down", "HOST_SHUTTING_DOWN"));
+            }
+            reminder_check_ins::dispatch(&st.db, method, params)
+                .map_err(session_collaboration_rpc_err)
         }
         "assistant.history.search" => {
             let st = state.lock().await;

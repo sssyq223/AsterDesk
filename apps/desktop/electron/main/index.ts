@@ -864,10 +864,10 @@ const assistantController = createAssistantController({
     if (!state.host) throw new Error("Local Host unavailable");
     return readSessionCollaboration(state.host, state.sidecar, sessionId, messageId);
   },
-  reminderDelivered: (sessionId, message) => {
-    sendToRenderer(IPC.event.assistantReminderDelivered, { sessionId, message });
+  reminderDelivered: (sessionId, message, recovered) => {
+    sendToRenderer(IPC.event.assistantReminderDelivered, { sessionId, message, ...(recovered && { recovered }) });
     state.agentHostBridge?.publishHostChange("assistant");
-    if (message.role === "assistant" && message.status === "complete") {
+    if (!recovered && message.role === "assistant" && message.status === "complete") {
       const firstLine = message.content.split("\n")[0]?.trim() || "";
       if (firstLine) {
         const isZh = (state.updaterLocale ?? "").toLowerCase().startsWith("zh");

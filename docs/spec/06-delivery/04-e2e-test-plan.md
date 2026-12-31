@@ -64,6 +64,46 @@
   `E2E-SIDEASK-completed-turn-snapshot`, `E2E-SIDEASK-parallel-isolation` and
   `E2E-SIDEASK-restart`; renderer interaction checks cover explicit child controls.
 
+## Personal assistant reminder feedback
+
+Create two identically named daily plans. Across deliveries, edits, restart
+and pruning, expect one seriesId per plan but independent message IDs and
+feedback. Reopen a reversed v1 chain with no seriesId, a missing ancestor,
+a cross-owner link and an older writer that removed recurrence. Check that
+reading is side-effect free, next times are preserved and consent is never
+inherited. Keep a failed parent while pruning its cancelled successor past
+300 settled rows. Restart and tick twice: no new occurrence may be scheduled.
+
+Use an isolated assistant and controlled clock. Deliver two ordinary reminders
+with identical text and a progress report. Check one from the desktop popover;
+verify the chat card and a paired mobile snapshot agree and the second occurrence
+is unchanged. Submit a stale undo from mobile, then undo at the current revision.
+Restart and verify the undone state and revision. Repeat a request after a lost
+reply; verify one revision increment. Disconnect the Host: no unconfirmed mark
+or local fallback. Reconnect, change assistant, remove the source, and attempt
+an old edit. Expect no cross-session write, no report check-in, no new reminder
+and no model call. Also verify that a legacy mobile server without the field
+continues to show device-local marks.
+
+Confirm follow-up on one unchecked delivery. Verify cancel leaves no policy,
+start is refused if two hours would cross midnight, and clients cannot inject
+times or session identity. At +2 minutes defer from mobile; check one extra
+notification at +12, none at +30 and no new ordinary reminder. Restart, check
+from the paired phone, undo and verify no final round. Separately mute, remove
+the source, switch owner, or lose the Host while due: no wrong-owner delivery.
+Wake at +110 with neither slot reserved: only round two is emitted and its
+card can check the original; a fabricated round one cannot. At +120 send
+nothing. Lose the claim reply or fail before append: restart and verify one
+chat repair under the same ID, no extra reservation and no native alert.
+Fail the index insert after the transcript was written. Append another turn,
+restart and verify one copy in file and index, original turn attribution,
+and a silent update of the open and retained transcript. Reject stale versions,
+wrong rounds and messages at cutoff. A normal delivery alerts only once.
+Lose the append reply, reindex, delete the follow-up and restart: no replay.
+Verify an older claim with unknown outcome, a superseding check-in, a change
+of owner or Host during verification, and shutdown all prevent stale repair.
+No scenario should invoke a model or modify the next recurrence.
+
 ## Assistant tool discovery
 
 Start a fresh coordinator with reminders, memory and an unapproved plugin.

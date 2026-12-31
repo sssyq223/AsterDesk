@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { followUpActions } from "./helpers/reminder-follow-up-actions.mjs";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { createRequire, register } from "node:module";
@@ -80,6 +81,7 @@ test("AssistantBubbleExtras renders emoji reactions and quick-reply chips cleanl
     "../../../lib/assistant-memory-tags": { extractTurnMemoryTags: () => [] },
     "../../../lib/memory-notification": { openMemoryViewer() {} },
     "../../../lib/assistant-reactions": reactionsLib,
+    "../../../components/ReminderFollowUpActions": followUpActions,
     "../../../lib/assistant-reminder-actions": {
       parseDeliveredReminderMessage: () => null,
       SNOOZE_PRESETS: [],
@@ -205,7 +207,7 @@ test("bubble entrance motion, stagger cadence, reduced-motion guard, and sound s
   assert.match(convCss, /prefers-reduced-motion:\s*reduce/);
   assert.match(turnTsx, /data-bubble-enter/);
   assert.match(turnTsx, /AssistantReactionWrap/);
-  assert.doesNotMatch(turnTsx, /AssistantQuickReplyBar/);
+  assert.match(turnTsx, /isFinalBubble [?] [(]\s*<AssistantQuickReplyBar/);
   assert.match(personaTsx, /轻提示音/);
   assert.match(personaTsx, /试听/);
 });

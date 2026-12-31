@@ -2,7 +2,8 @@ import type { AppSettings, RemoteAssistantAccess, RemoteAssistantChat, RemoteAss
 import type { HostRpc } from "@asterdesk/host-runtime";
 import type { createAssistantController } from "./services/assistant-controller";
 
-type Controller = Pick<ReturnType<typeof createAssistantController>, "snapshot" | "open" | "control" | "create" | "reminderFromUi" | "isAssistantSession">;
+type Controller = Pick<ReturnType<typeof createAssistantController>, "snapshot" | "open" | "control" | "create" | "reminderFromUi" | "isAssistantSession"> &
+  Partial<Pick<ReturnType<typeof createAssistantController>, "remoteSnapshot">>;
 type Entry = RemoteProfileEntry & { scope: string; status: string; deletedAt?: number | null };
 type AssistantHooks = {
   isSessionBusy?(sessionId: string): boolean;
@@ -93,9 +94,13 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
       };
     },
     async snapshot() {
-      const { primarySessionId, tasks, reports, reminders, proposals, pending } = await controller.snapshot();
+      const current = controller.remoteSnapshot
+        ? await controller.remoteSnapshot()
+        : { ...await controller.snapshot(), reminderCheckIns: undefined };
+      const { primarySessionId, tasks, reports, reminders, proposals, pending } = current;
       return {
         primarySessionId,
+        ...(current.reminderCheckIns && { reminderCheckIns: current.reminderCheckIns }),
         tasks: tasks.map(task => ({
           id: task.id, title: task.title, state: task.state, updatedAt: task.updatedAt,
           workSessionId: task.workSessionId, summary: task.summary, reason: task.reason,
@@ -243,6 +248,10 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
           hooks?.onSessionConfigured?.(primarySessionId);
           break;
         }
+        case "setReminderFollowUp":
+        case "setReminderCheckIn":
+          await controller.reminderFromUi(input);
+          break;
         case "createReminder":
           await controller.reminderFromUi({
             action: "create", requestId: input.requestId, text: input.text, dueAt: input.dueAt,

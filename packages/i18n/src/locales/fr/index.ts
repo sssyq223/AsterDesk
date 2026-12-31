@@ -1,6 +1,19 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const fr = {
+  reminderFollowUp: {
+    ask: "Relancer cette fois",
+    detail: "Cette fois seulement : rappel dans 30 et 110 minutes. Arrêt à la validation ou après deux heures.",
+    start: "Activer",
+    cancel: "Annuler",
+    next: "Prochaine relance : {{time}}",
+    defer: "Reporter à dans 10 min",
+    stop: "Arrêter cette fois",
+    muted: "Relances désactivées",
+    ended: "Relances terminées",
+    late: "Trop près de minuit pour deux heures de relance.",
+  },
+  reminderFeedback: { retry: "Actualiser le pointage", failed: "Pointage non confirmé. Réessayez." },
   taskSlot: {
     region: "Tâche Plan ou Goal active",
     continue: "Continuer",

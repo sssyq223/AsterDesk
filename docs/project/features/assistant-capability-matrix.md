@@ -1,5 +1,34 @@
 # Personal assistant capability matrix
 
+### Checking off a delivered reminder
+
+Each recurring plan keeps its own identity, even when another has the same
+name. A check-in or opt-in applies only to the delivered occurrence, not to
+the following day. Existing reminders keep their scheduled times.
+
+Use the check-in button on an ordinary reminder in chat, the desktop popover,
+or a paired phone. Click again to undo. Each occurrence is independent; a
+check-in does not cancel tomorrow's reminder or change its schedule. Counts
+reflect matching text among retained deliveries for this assistant, not a
+lifetime streak. Refresh after reconnecting. If another device changed the
+entry first, review the refreshed state before trying again. Device-only
+marks from older versions are not imported. Reports and deliveries no longer
+in the active assistant's reminder history cannot be edited.
+
+### Following up on this occurrence only
+
+Follow-up is off by default. Confirm it on a delivered, unchecked reminder to
+receive up to two more notifications, 30 and 110 minutes after confirmation.
+The window closes after two hours and cannot start across desktop-local
+midnight. Deferring sets the next check to ten minutes from now instead of
+creating another reminder. Stop affects only this occurrence. Checking off on
+either device ends follow-up, even if you undo the check-in. Dismissing a
+notification is not a check-in. After sleep, only the last due round is shown;
+nothing is sent past the cutoff. After an interruption, an outstanding message
+can still appear in chat without a second system alert. Removing a delivered
+follow-up does not bring it back. Follow-up uses no model and never enrolls
+tomorrow's reminder.
+
 Status checked on 2026-12-15 against the current source, feature notes, and accepted assistant ADRs. This document is the concise source for current product capability; historical milestone notes in `assistant-task-core-status.md` explain how the implementation evolved.
 
 | Area | Implemented | Current limits and validation state |

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { followUpActions } from "./helpers/reminder-follow-up-actions.mjs";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { createRequire, register } from "node:module";
@@ -149,6 +150,7 @@ test("AssistantMemorySavedTags renders subtle memory caption with view and undo 
       extractAssistantQuickReplies: () => [],
       useAssistantReaction: () => [undefined, () => {}],
     },
+    "../../../components/ReminderFollowUpActions": followUpActions,
     "../../../lib/assistant-reminder-actions": {
       parseDeliveredReminderMessage: () => null,
       SNOOZE_PRESETS: [],

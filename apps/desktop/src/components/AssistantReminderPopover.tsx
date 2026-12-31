@@ -9,6 +9,7 @@ import {
   snoozeAssistantReminder,
   useReminderCheckIn,
 } from "../lib/assistant-reminder-actions";
+import { ReminderFollowUpActions } from "./ReminderFollowUpActions";
 import {
   formatReminderSubtitle,
   groupRemindersForPopover,
@@ -41,7 +42,9 @@ function DeliveredReminderRowActions({
   disabled: boolean;
   onSnooze: (row: AssistantReminder, delayMs: number) => Promise<void>;
 }) {
-  const { checked, count, toggle } = useReminderCheckIn(row.messageId || row.id, row.text);
+  const { t: checkInText } = useTranslation();
+  const feedback = useReminderCheckIn(row.messageId || row.id, row.text);
+  const { checked, count, toggle, checkInDisabled, checkInFailed, retryRead } = feedback;
   const [snoozedLabel, setSnoozedLabel] = useState("");
   const [snoozing, setSnoozing] = useState(false);
 
@@ -63,7 +66,7 @@ function DeliveredReminderRowActions({
 
   return (
     <div className="assistant-reminder-popover-item-actions">
-      {SNOOZE_PRESETS.map((preset) => (
+      {feedback.allowOrdinarySnooze && SNOOZE_PRESETS.map((preset) => (
         <button
           key={preset.delayMs}
           type="button"
@@ -78,10 +81,14 @@ function DeliveredReminderRowActions({
         type="button"
         className={`assistant-reminder-popover-action${checked ? " is-checked" : ""}`}
         aria-pressed={checked}
+        disabled={disabled || checkInDisabled}
         onClick={toggle}
       >
-        {checked ? (count > 1 ? `✓ 已打卡 · ${count}次` : "✓ 已打卡") : "已完成打卡"}
+        {retryRead ? checkInText("reminderFeedback.retry") : checked ? (count > 1 ? `✓ 已打卡 · ${count}次` : "✓ 已打卡") : "已完成打卡"}
       </button>
+      <ReminderFollowUpActions key={feedback.entry?.messageId} feedback={feedback}
+        disabled={disabled || snoozing} className="assistant-reminder-popover-action" />
+      {checkInFailed && !retryRead && <span role="alert">{checkInText("reminderFeedback.failed")}</span>}
       {snoozedLabel ? <span className="assistant-reminder-popover-snoozed">{snoozedLabel}</span> : null}
     </div>
   );

@@ -1,6 +1,19 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const ko = {
+  reminderFollowUp: {
+    ask: "이번만 다시 알림",
+    detail: "이번만 30분, 110분 후에 알립니다. 완료 표시하거나 2시간이 지나면 중지합니다.",
+    start: "시작",
+    cancel: "취소",
+    next: "다음 알림 {{time}}",
+    defer: "지금부터 10분 후로 변경",
+    stop: "이번 알림 중지",
+    muted: "알림 중지됨",
+    ended: "알림 종료됨",
+    late: "자정까지 시간이 부족합니다.",
+  },
+  reminderFeedback: { retry: "체크 상태 새로 고침", failed: "체크 상태를 확인하지 못했습니다. 다시 시도하세요." },
   taskSlot: {
     region: "진행 중인 Plan 또는 Goal 작업",
     continue: "계속",

@@ -1,6 +1,19 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const tr = {
+  reminderFollowUp: {
+    ask: "Bu kez tekrar hatırlat",
+    detail: "Yalnızca bu kez: 30 ve 110 dakika sonra hatırlat. İşaretleyince veya iki saat sonra dur.",
+    start: "Başlat",
+    cancel: "İptal",
+    next: "Sonraki hatırlatma: {{time}}",
+    defer: "10 dakika sonrasına al",
+    stop: "Bu kez durdur",
+    muted: "Hatırlatmalar susturuldu",
+    ended: "Hatırlatmalar bitti",
+    late: "Gece yarısına yeterli zaman kalmadı.",
+  },
+  reminderFeedback: { retry: "Durumu yenile", failed: "Durum doğrulanamadı. Tekrar deneyin." },
   taskSlot: {
     region: "Etkin Plan veya Goal görevi",
     continue: "Devam et",

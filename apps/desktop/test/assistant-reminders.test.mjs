@@ -7,6 +7,87 @@ import { register } from 'node:module';
 register(new URL('./helpers/ts-import-hooks.mjs',import.meta.url));
 const { AssistantReminders }=await import('../electron/main/services/assistant-reminders.ts');
 async function setup(t){const dir=await mkdtemp(join(process.env.PI_SCRATCH_DIR||tmpdir(),'reminder-test-'));t.after(()=>rm(dir,{recursive:true,force:true}));let now=Date.parse('2026-10-30T08:00:00Z');const delivered=new Map(),calls=[];const ports={path:join(dir,'reminders.json'),now:()=>now,changed:()=>{},deliver:async r=>{calls.push(r);delivered.set(r.messageId,r)}};return {ports,delivered,calls,api:new AssistantReminders(ports),setNow:v=>now=v,get now(){return now},input:(ms=1000)=>({text:'Drink water',dueAt:new Date(now+ms).toISOString()})};}
+test('editing recurrence and opening a downgraded ledger never grants follow-up authority',async t=>{
+  const s=await setup(t);
+  const reminders=new AssistantReminders(s.ports);
+  const original=await reminders.create('a','edit',s.input());
+  const edit=(r,recurrence)=>reminders.change('a',r.id,r.revision,{action:'update',recurrence});
+  const recurring=await edit(original,'daily');
+  assert.equal(recurring.seriesId,original.id);
+  const rescheduled=await edit(recurring,'monthly');
+  assert.equal(rescheduled.seriesId,recurring.seriesId);
+  const legacy=JSON.parse(await readFile(s.ports.path,'utf8'));
+  const ordinary=await edit(rescheduled,null);
+  assert.equal(ordinary.seriesId,undefined);
+  delete legacy.reminders[0].recurrence;
+  await writeFile(s.ports.path,JSON.stringify(legacy));
+  const reopened=await new AssistantReminders(s.ports).list('a');
+  assert.equal(reopened[0].seriesId,undefined);
+  assert.equal(reopened[0].messageId,original.messageId);
+});
+
+test('pruning a cancelled successor never restarts its retained failed predecessor',async t=>{
+  const s=await setup(t);
+  const reminders=new AssistantReminders(s.ports);
+  const first=await reminders.create('a','repeat',{...s.input(),recurrence:'daily'});
+  s.setNow(first.dueAt);await reminders.tick();
+  const next=(await reminders.list('a')).find(r=>r.state==='scheduled');
+  await reminders.change('a',next.id,next.revision,{action:'cancel'});
+  const ordinary=await reminders.create('a','ordinary',s.input());
+  const saved=JSON.parse(await readFile(s.ports.path,'utf8'));
+  const parent=saved.reminders.find(r=>r.id===first.id);
+  parent.state='failed';parent.failures=5;delete parent.deliveredAt;
+  const cancelled=saved.reminders.find(r=>r.id===next.id);
+  for(let i=0;i<299;++i){
+    const id='settled-'+i;
+    saved.reminders.push({...ordinary,id,messageId:'assistant-reminder:'+id,registrationKey:id,state:'cancelled',updatedAt:cancelled.updatedAt+1});
+  }
+  await writeFile(s.ports.path,JSON.stringify(saved));
+  s.setNow(ordinary.dueAt);
+  const before=new AssistantReminders(s.ports);await before.tick();
+  const retained=await before.list('a');
+  assert.ok(retained.some(r=>r.state==='failed'&&r.id===first.id));
+  assert.ok(!retained.some(r=>r.id===next.id));
+  const restarted=new AssistantReminders(s.ports);await restarted.tick();await restarted.tick();
+  assert.deepEqual((await restarted.list('a')).filter(r=>r.state==='scheduled'),[]);
+});
+
+test('recurring plans keep one identity and separate occurrences across recovery and pruning',async t=>{
+  const s=await setup(t);
+  const reminders=new AssistantReminders(s.ports);
+  const first=await reminders.create('a','repeat', {...s.input(),recurrence:'daily'});
+  const other=await reminders.create('a','same-title', {...s.input(),recurrence:'daily'});
+  assert.equal(first.seriesId,first.id);
+  assert.notEqual(first.seriesId,other.seriesId);
+  s.setNow(first.dueAt);await reminders.tick();
+  const read=async()=>JSON.parse(await readFile(s.ports.path,'utf8'));
+  const persist=data=>writeFile(s.ports.path,JSON.stringify(data));
+  const saved=await read();
+  const child=saved.reminders.find(r=>r.registrationKey==='recurrence:'+first.id);
+  assert.notEqual(first.messageId,child.messageId);
+  assert.equal(child.seriesId,first.seriesId);
+  // Old version-one ledgers have registration links but no plan identity.
+  for(const r of saved.reminders)delete r.seriesId;
+  saved.reminders.reverse();await persist(saved);
+  const restored=new AssistantReminders(s.ports);
+  const rows=await restored.list('a');
+  assert.equal(rows.find(r=>r.id===child.id).seriesId,first.id);
+  assert.equal(rows.find(r=>r.id===child.id).dueAt,child.dueAt);
+  assert.equal(rows.filter(r=>r.seriesId===first.id).length,2);
+  assert.deepEqual(await read(),saved,'read-only recovery never rewrites the file');
+  await restored.create('a','ordinary',s.input());
+  const pruned=await read();
+  pruned.reminders=pruned.reminders.filter(r=>r.id!==first.id);
+  await persist(pruned);
+  const after=await new AssistantReminders(s.ports).list('a');
+  assert.equal(after.find(r=>r.id===child.id).seriesId,first.id);
+  assert.equal(after.find(r=>r.registrationKey==='ordinary').seriesId,undefined);
+  delete child.seriesId;
+  child.sourceSessionId='b';await persist(saved);
+  const isolated=await new AssistantReminders(s.ports).list('b');
+  assert.equal(isolated[0].seriesId,child.id);
+});
+
 test('durable registration, exact deadline and model-free delivery',async t=>{const s=await setup(t);const r=await s.api.create('source','request',s.input());assert.equal(JSON.parse(await readFile(s.ports.path)).reminders.length,1);await s.api.tick();assert.equal(s.calls.length,0);s.setNow(r.dueAt);await s.api.tick();assert.equal(s.calls.length,1);assert.equal((await s.api.list('source'))[0].state,'delivered');await s.api.tick();assert.equal(s.calls.length,1);});
 test('registration retry remains idempotent after deadline and rejects a changed payload',async t=>{const s=await setup(t),input=s.input();const r=await s.api.create('source','key',input);s.setNow(r.dueAt+1);assert.equal((await s.api.create('source','key',input)).id,r.id);await assert.rejects(s.api.create('source','key',{...input,text:'different'}),/already used/);});
 test('timezone required, time bounded and text validated',async t=>{const s=await setup(t);for(const input of [{text:'x',dueAt:'2026-11-01T10:00'},{text:'',dueAt:s.input().dueAt},{text:'x',dueAt:new Date(s.now).toISOString()},{text:'x',dueAt:new Date(s.now+367*86400000).toISOString()}])await assert.rejects(s.api.create('source',crypto.randomUUID(),input));assert.equal((await s.api.list('source')).length,0);});

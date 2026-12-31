@@ -886,7 +886,8 @@ function assistantChatAccess(){
   return result;
  }
  const session=id=>sessions.find(item=>item.id===id);
- return {selection,session,
+ return {selection,session,sessionId,
+  snapshot:()=>request('assistant/snapshot',{}),
   read:messageIds=>request('assistant/snapshot',{chat:{sessionId,messageIds}}),
   command:input=>request('assistant/command',input),
   openProfile:()=>{if(current())setView('assistant','profile')},
@@ -1610,6 +1611,7 @@ function setConnectionState(state){
   connectionControl.state=state;
   if(state==='auth')connectionControl.onIdentity?.();
   if(currentView==='assistant'&&state==='ready')mountAssistantView(undefined,true);
+  if(state==='ready'&&currentSessionMeta?.personalAssistant)renderTranscript();
   if(state==='ready'||state==='auth')connectionControl.failure='';
   const labels={connecting:hasConnected?'正在恢复':'连接中',ready:'已连接',paused:navigator.onLine===false?'网络不可用':'已暂停',unreachable:'桌面暂时不可达',auth:hasConnected?'需要重新配对':'尚未配对'};
   setStatus(labels[state]||'已断开',state==='ready'?'connected':state==='connecting'?'connecting':'disconnected');

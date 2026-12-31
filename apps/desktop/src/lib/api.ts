@@ -626,10 +626,13 @@ export type BrowserPreviewEvent = {
   reveal?: true;
 };
 export const api = {
-  onAssistantReminderDelivered: (listener: (value: { sessionId: string; message: import("@asterdesk/shared").UiMessage }) => void) => window.piDesktop?.on(IPC.event.assistantReminderDelivered, value => listener(value as { sessionId: string; message: import("@asterdesk/shared").UiMessage })) ?? (() => undefined),
+  onAssistantReminderDelivered: (listener: (value: import("./assistant-reminder-delivery").ReminderDelivery) => void) =>
+    window.piDesktop?.on(IPC.event.assistantReminderDelivered, value => listener(value as import("./assistant-reminder-delivery").ReminderDelivery)) ?? (() => undefined),
   onAssistantTasksChanged: (listener: () => void) => window.piDesktop?.on(IPC.event.assistantTasksChanged, () => listener()) ?? (() => undefined),
   onSessionCollaborationWatchdog: (listener: (alert: import("@asterdesk/shared").SessionCollaborationWatchdogAlert) => void) => window.piDesktop?.on(IPC.event.sessionCollaborationWatchdog, value => listener(value as import("@asterdesk/shared").SessionCollaborationWatchdogAlert)) ?? (() => undefined),
   assistantRestart: (input: { requestId: string; confirmed: true }) => invoke<{sessionId:string;retiredSessionIds:string[]}>(IPC.invoke.assistantRestart, input),
+  assistantCheckIn: (input: import("@asterdesk/shared").AssistantCheckInCommand | { action: "listReminderCheckIns" }) =>
+    invoke<import("@asterdesk/shared").AssistantCheckInResult>(IPC.invoke.assistantReminder, input),
   assistantReminder: (input: import("@asterdesk/shared").AssistantReminderCommand & { requestId?: string }) => invoke<import("@asterdesk/shared").AssistantReminderResult>(IPC.invoke.assistantReminder, input),
   assistantSnapshot: () => invoke<import("@asterdesk/shared").AssistantSnapshot>(IPC.invoke.assistantSnapshot),
   assistantOpen: (projectPath?: string) => invoke<{projectPath?:string;sessionId:string;assistantSessionIds?:string[]}>(IPC.invoke.assistantOpen, projectPath),
