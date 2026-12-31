@@ -224,6 +224,9 @@ test("a host-chosen project file prefers the bundled file view", () => {
   const openedInView = preferredFileWorkPanelTab("plans/plan.md", [fileView]);
 
   assert.equal(hasPluginView([fileView], FILE_MANAGER_PLUGIN_TAB), true);
+  const sidebarView = { ...fileView, placement: "sidebar" };
+  assert.equal(hasPluginView([sidebarView], FILE_MANAGER_PLUGIN_TAB), false);
+  assert.deepEqual(preferredFileWorkPanelTab("plans/plan.md", [sidebarView]), fileWorkPanelTab("plans/plan.md"));
   assert.equal(
     hasPluginView(
       [{ pluginId: "pi.browser", viewId: "browser" }],

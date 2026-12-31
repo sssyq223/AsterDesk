@@ -297,6 +297,7 @@ export function createSessionCoordination({
         activeSessionId: summary.id,
         messages,
         page: "chat" as const,
+        pluginViewRef: null,
         isRunning: false,
         navStack: commit.navStack as AppState["navStack"],
         navIndex: commit.navIndex,
@@ -323,6 +324,7 @@ export function createSessionCoordination({
         selectingSessionId: undefined,
         messages: [],
         page: "chat" as const,
+        pluginViewRef: null,
         isRunning: false,
       };
     });
@@ -360,6 +362,7 @@ export function createSessionCoordination({
         draftConfiguration: null,
         messages,
         page: "chat" as const,
+        pluginViewRef: null,
         isRunning: current.runningSessions[summary.id] ?? false,
         navStack: commit.navStack as AppState["navStack"],
         navIndex: commit.navIndex,

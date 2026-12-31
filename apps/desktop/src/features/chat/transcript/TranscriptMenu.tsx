@@ -71,7 +71,7 @@ function selectionMenuItems(
     || new TextEncoder().encode(selection).byteLength >= 64 * 1024) return [];
   const sessionKey = selectionSessionKey(sessionId);
   if (!sessionKey) return [];
-  const views = state.pluginViews.filter(view => view.acceptsTranscriptSelection === true
+  const views = state.pluginViews.filter(view => view.placement !== "sidebar" && view.acceptsTranscriptSelection === true
     && pluginViewPageKey(view.scope, sessionId, state) !== null);
   return views.map((view, index) => {
     const { pluginId, viewId } = view;
@@ -79,7 +79,7 @@ function selectionMenuItems(
     const isCurrent = () => isCurrentPane() && selectionSessionKey(sessionId) === sessionKey
       && useAppStore.getState().pluginViews.some(candidate => candidate.pluginId === pluginId
         && candidate.viewId === viewId && candidate.scope === view.scope
-        && candidate.acceptsTranscriptSelection === true);
+        && candidate.placement !== "sidebar" && candidate.acceptsTranscriptSelection === true);
     return {
       id: `plugin-selection:${view.ref}`,
       label: view.title,

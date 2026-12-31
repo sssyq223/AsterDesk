@@ -2,7 +2,9 @@ import { api } from "../../lib/api";
 import { pluginViewPageKey } from "../../lib/plugin-view-context";
 import {
   activateWorkPanelTabState,
+  BROWSER_PLUGIN_TAB,
   browserPluginTab,
+  hasPluginView,
   sessionBrowserTab,
   parsePluginViewRef,
   closeWorkPanelTabState,
@@ -449,9 +451,7 @@ export function createWorkPanelSlice({
     get().openWorkPanelTab(fileWorkPanelTab(path, mimeType));
   },
   openUrlInWorkPanel: (url) => {
-    const hasBrowser = get().pluginViews.some(
-      (view) => view.pluginId === "pi.browser" && view.viewId === "browser",
-    );
+    const hasBrowser = hasPluginView(get().pluginViews, BROWSER_PLUGIN_TAB);
     if (!hasBrowser) {
       if (/^https?:\/\//i.test(url.trim())) {
         void api.browserOpenExternal(url.trim());

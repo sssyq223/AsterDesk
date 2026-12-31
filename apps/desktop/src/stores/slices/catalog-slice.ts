@@ -58,6 +58,7 @@ export function createCatalogSlice({
   const acknowledgingVisibleIds = new Set<string>();
   // One bounded revision fences list snapshots against newer requests and mutations.
   let notificationRevision = 0;
+  let pluginViewRevision = 0;
 
   const visibleSessionId = (): string | null => {
     const state = get();
@@ -265,11 +266,19 @@ export function createCatalogSlice({
     },
 
     refreshPluginViews: async () => {
+      const revision = ++pluginViewRevision;
+      const { activeProjectPath, pluginViews: previous } = get();
+      let pluginViews: AppState["pluginViews"];
       try {
-        set({ pluginViews: await api.listPluginViews() });
+        pluginViews = await api.listPluginViews();
       } catch {
-        set({ pluginViews: [] });
+        pluginViews = [];
       }
+      // Project changes invalidate the catalog even on a round trip to the same path.
+      const current = get();
+      if (revision !== pluginViewRevision || current.activeProjectPath !== activeProjectPath ||
+          current.pluginViews !== previous) return;
+      set({ pluginViews });
     },
 
     refreshNotifications: async () => {

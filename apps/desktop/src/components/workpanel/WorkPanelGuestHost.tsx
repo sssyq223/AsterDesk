@@ -50,8 +50,9 @@ export function startWorkPanelGuestHost(): void {
   const syncPresentation = () => {
     cancelAnimationFrame(frame);
     frame = 0;
-    const panel = document.querySelector<HTMLElement>(".work-panel");
-    const viewport = panel?.querySelector(".work-panel-viewport");
+    const page = document.querySelector<HTMLElement>(".plugin-page");
+    const panel = page ?? document.querySelector<HTMLElement>(".work-panel");
+    const viewport = panel?.querySelector(page ? ".work-plugin-view-surface" : ".work-panel-viewport");
     managed ||= Boolean(document.querySelector(".app-shell"));
     if (observed !== viewport) {
       observer.disconnect();
@@ -59,8 +60,9 @@ export function startWorkPanelGuestHost(): void {
       if (observed) observer.observe(observed);
     }
     const rect = viewport?.getBoundingClientRect();
-    const surface = viewport?.querySelector<HTMLElement>(".work-plugin-view-surface");
-    const owner = surface?.dataset.guestTab
+    const surface = page ? page.querySelector<HTMLElement>(".work-plugin-view-surface")
+      : viewport?.querySelector<HTMLElement>(".work-plugin-view-surface");
+    const owner = surface?.dataset.guestTab && surface.dataset.guestBlocked !== "true"
       ? { sessionId: surface.dataset.guestSession || null, tabId: surface.dataset.guestTab }
       : undefined;
     const opacity = panel ? Number(getComputedStyle(panel).opacity) : 0;
@@ -110,7 +112,7 @@ export function startWorkPanelGuestHost(): void {
       // this dock was painting may bridge that gap, and only for one grace
       // window: after it, main's own visibility is the only thing worth holding.
       const owned = !managed || Boolean(owner && guest.owner && sameWorkPanelGuestOwner(owner, guest.owner));
-      const restored = placed && performance.now() < restoreUntil && paintedBefore.has(guest.id);
+      const restored = !page && placed && performance.now() < restoreUntil && paintedBefore.has(guest.id);
       const painted = !presented || (owned && ((sized && guest.visible) || restored));
       if (presented) {
         if (painted) paintedBefore.add(guest.id);
@@ -163,12 +165,12 @@ export function startWorkPanelGuestHost(): void {
     if (records.some(record => {
       const target = record.target;
       if (!(target instanceof Element) || host.contains(target)) return false;
-      if (target.closest(".work-panel")) return true;
+      if (target.closest(".work-panel, .plugin-page")) return true;
       return record.type === "childList" && [...record.addedNodes, ...record.removedNodes].some(node =>
-        node instanceof Element && (node.matches(".work-panel, .app-shell") || node.querySelector(".work-panel")));
+        node instanceof Element && (node.matches(".work-panel, .plugin-page, .app-shell") || node.querySelector(".work-panel, .plugin-page")));
     })) syncPresentation();
   }).observe(document.body, { subtree: true, childList: true, attributes: true,
-    attributeFilter: ["class", "style", "data-exiting", "data-guest-session", "data-guest-tab"] });
+    attributeFilter: ["class", "style", "data-exiting", "data-guest-session", "data-guest-tab", "data-guest-blocked"] });
   document.addEventListener("animationstart", event => {
     if (event.target instanceof Element && event.target.matches(".work-panel")) syncPresentation();
   });

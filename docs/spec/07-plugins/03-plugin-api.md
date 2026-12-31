@@ -1669,11 +1669,10 @@ window.pluginBridge.invoke(channel, payload?)
 window.pluginBridge.on(event, handler)
 ```
 
-The same bridge serves both plugin surfaces: a detached `ui.panel` window and a
-`contributes.views` surface docked in the work panel (ADR 0104). The channel
-list, the permission gate, and the preload are identical, so one HTML entry
-works in either placement. A docked view has no window-control capsule or drag
-band, and its `--pi-plugin-titlebar-height` is `0px` rather than `46px`.
+Detached `ui.panel` windows and `contributes.views` share the same bridge,
+permission checks and preload. Both work panel tabs (ADR 0104) and sidebar
+pages have no window controls or drag band. Their `--pi-plugin-titlebar-height`
+is `0px` rather than `46px`.
 
 Detached panel pages using the current chrome contract declare
 `<meta name="pi-plugin-chrome" content="v2">` and use the published variable
@@ -1706,9 +1705,33 @@ draw a frame around that silhouette.
 - Nothing else changes: same preload, same `pluginBridge` channels, same
   permission gate, same session partition and egress policy.
 
+### Sidebar pages
+
+Set `placement: "sidebar"` on a [view](02-plugin-manifest-schema.md), for
+example `{ "id": "reports", "title": "Reports", "entry": "reports.html", "placement": "sidebar", "scope": "project" }`.
+The host lists these entries after the built-in sidebar destinations, in view
+order. Only `workPanel` views (including those without `placement`) appear in
+the work panel. Both placements require a loaded plugin, a granted `ui.view`,
+activation in the current project and an existing HTML entry.
+
+Selecting an entry opens a standalone page in the center, hiding the work
+panel without replacing its tabs or changing the active conversation. Back
+and Forward distinguish pages by `ref` (`<pluginId>/<viewId>`), not title.
+Selecting the current entry again goes back. If a view leaves the sidebar
+catalog, the host removes its history entries and returns to the conversation
+if that page was active.
+
+The host opens a `global` sidebar page without a session ID, even during a
+chat. A `project` or `session` page without the required local project or
+conversation shows a prompt instead of opening a different instance. The
+same sandboxed native view, per-plugin storage partition and network rules
+apply. The host hides the view behind blocking overlays. Sidebar pages never
+receive transcript selections or `view:open`; `pluginViewOpen` rejects a
+nonblank `location` with `INVALID_ARGUMENT`. No new bridge method is needed.
+
 ### Docked view instances
 
-For each plugin and view ID, `contributes.views[].scope` determines when the
+For either placement, `contributes.views[].scope` determines when the
 host reuses a live page, including its scroll position and unsaved form input:
 
 - `global` (default): reuse one page wherever the plugin is active.
@@ -1732,7 +1755,7 @@ project path or session ID to the plugin through the URL or events. Detached
 `ui.panel` windows and the built-in `pi.browser` tab lifecycle are unchanged.
 
 A docked view may also be given one subject to show. The `location` a work-panel
-tab already carries is delivered to any contributed view — not only
+tab already carries is delivered to contributed work panel views — not only
 `pi.browser`, whose address bar keeps its own navigation channel: on creation it
 travels as the view entry URL's `piViewOpen` query parameter, and once the
 document has finished loading it arrives as the `view:open` event. A location
@@ -1770,7 +1793,7 @@ process. The host-supported channels include `skill.list`, `skill.read`,
 ### Panel events (host -> panel)
 
 `window.pluginBridge.on(event, handler)` receives host-pushed events. The host
-sends events to both detached windows and docked views unless noted below.
+sends events to detached windows and both view placements unless noted below.
 Delivered today:
 
 - `appearance:changed` — payload is the `PluginAppearance` above, sent whenever
@@ -1824,7 +1847,7 @@ launcher history or pins.
 
 ### Transcript selections
 
-Set `acceptsTranscriptSelection: true` on a `contributes.views[]` entry to
+Set `acceptsTranscriptSelection: true` on a `workPanel` view to
 let users send an excerpt to that view. In the current local desktop chat,
 the user must select nonblank text within a single message, right-click and
 choose the view by its localized title and icon. The selection must be under

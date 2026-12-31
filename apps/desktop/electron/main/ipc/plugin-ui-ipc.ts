@@ -8,7 +8,7 @@ import {
   type PluginScenicThemesDestinationMeta,
   type PluginViewMeta,
 } from "@asterdesk/shared";
-import { normalizeThemeAssetPath, pluginThemeId, resolvePluginLocalizedString, themeAssetUrl } from "@asterdesk/plugin-sdk";
+import { type PluginViewContrib, normalizeThemeAssetPath, pluginThemeId, resolvePluginLocalizedString, themeAssetUrl } from "@asterdesk/plugin-sdk";
 import type { BrowserHost } from "../browser-host";
 import type { HostProcess } from "../host-process";
 import {
@@ -47,7 +47,12 @@ export type PluginUiIpcDependencies = {
   getPluginPanelTheme: () => PluginPanelTheme;
 };
 
-/** Register plugin panels, work-panel views, themes and services. */
+function acceptsSelection(pluginId: string, view: PluginViewContrib): boolean {
+  return view.placement !== "sidebar" && view.acceptsTranscriptSelection === true &&
+    !(pluginId === BROWSER_PLUGIN_ID && view.id === BROWSER_VIEW_ID);
+}
+
+/** Register plugin panels, views, themes and services. */
 export function registerPluginUiIpc({
   registrar,
   getHost,
@@ -117,7 +122,7 @@ export function registerPluginUiIpc({
   });
 
   /**
-   * Work panel views a plugin contributes (ADR 0104).
+   * Work panel tabs and sidebar pages a plugin contributes.
    *
    * Unlike `pluginThemes`, this list *is* filtered by activation scope: a theme
    * is one global app setting, but a view is something the plugin does inside a
@@ -141,8 +146,8 @@ export function registerPluginUiIpc({
           viewId: view.id,
           ref: pluginViewKey(pluginId, view.id),
           scope: pluginId === BROWSER_PLUGIN_ID && view.id === BROWSER_VIEW_ID ? "global" : pluginViewScope(view),
-          ...(view.acceptsTranscriptSelection === true && !(pluginId === BROWSER_PLUGIN_ID && view.id === BROWSER_VIEW_ID)
-            ? { acceptsTranscriptSelection: true } : {}),
+          placement: view.placement === "sidebar" ? "sidebar" : "workPanel",
+          ...(acceptsSelection(pluginId, view) ? { acceptsTranscriptSelection: true } : {}),
           title: resolvePluginLocalizedString(view.title, getUpdaterLocale(), view.id),
           pluginName: loaded.manifest.name,
           icon: view.icon,
@@ -268,7 +273,7 @@ export function registerPluginUiIpc({
     show: boolean,
     use: (page: PluginViewInstance, loaded: NonNullable<ReturnType<PluginRuntime["getLoaded"]>>, entry: string,
       projectPath: string | null) => void,
-    excerpt = false,
+    { excerpt = false, location = "" }: { excerpt?: boolean; location?: string } = {},
   ) {
     const { pluginId, viewId, sessionId } = request;
     const loaded = plugins.getLoaded(pluginId);
@@ -276,6 +281,9 @@ export function registerPluginUiIpc({
     if (!loaded.permissions.has("ui.view")) throw new Error("PERMISSION_DENIED: ui.view");
     const view = loaded.manifest.contributes?.views?.find(v => v.id === viewId);
     if (!view) throw new Error("plugin has no such view");
+    if (view.placement === "sidebar" && location) {
+      throw new Error("INVALID_ARGUMENT: a sidebar view does not take a location");
+    }
     const scope = pluginId === BROWSER_PLUGIN_ID && viewId === BROWSER_VIEW_ID ? "global" : pluginViewScope(view);
     const workspace = currentWorkspacePath();
     let projectPath = workspace;
@@ -334,15 +342,15 @@ export function registerPluginUiIpc({
     const unavailable = () => new Error("INVALID_ARGUMENT: transcript selection is unavailable for this view");
     if (text !== undefined && (
       typeof text !== "string" || !text.trim() || Buffer.byteLength(text) >= 64 * 1024 ||
-      isBrowserView || location || !isLocalViewSession(sessionId) || payload.sessionId !== sessionId ||
+      location || !isLocalViewSession(sessionId) || payload.sessionId !== sessionId ||
       !source || source.frame !== frame || source.id !== sessionId ||
-      !plugins.getLoaded(pluginId)?.manifest.contributes?.views?.some(v => v.id === viewId && v.acceptsTranscriptSelection === true)
+      !plugins.getLoaded(pluginId)?.manifest.contributes?.views?.some(v => v.id === viewId && acceptsSelection(pluginId, v))
     )) throw unavailable();
     let opened = false;
     await withPage(request, false, (page, loaded, entry, projectPath) => {
       const current = () => shellSelection() === source && getHost() === host && workspace === currentWorkspacePath() &&
         plugins.getLoaded(pluginId) === loaded && !loaded.disposing && loaded.permissions.has("ui.view") &&
-        loaded.manifest.contributes?.views?.some(v => v.id === viewId && v.acceptsTranscriptSelection === true) === true &&
+        loaded.manifest.contributes?.views?.some(v => v.id === viewId && acceptsSelection(pluginId, v)) === true &&
         pluginActiveInProject(pluginId, workspace) && pluginActiveInProject(pluginId, projectPath);
       if (text !== undefined && !current()) throw unavailable();
       const htmlPath = join(loaded.path, entry);
@@ -369,7 +377,7 @@ export function registerPluginUiIpc({
         ...(text === undefined ? {} : { selection: { sessionId, text, current, projectPath } }),
       });
       opened = true;
-    }, text !== undefined);
+    }, { excerpt: text !== undefined, location });
     if (text !== undefined && !opened) throw unavailable();
     return { ok: true };
   });

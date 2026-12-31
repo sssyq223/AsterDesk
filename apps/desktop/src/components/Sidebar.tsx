@@ -26,6 +26,7 @@ import { SessionHoverCard } from "../features/sessions/SessionHoverCard";
 import { SidebarSessionLinks } from "../features/sessions/SidebarSessionLinks";
 import { visibleAfterSessionDeletion } from "../lib/session-deletion";
 import { useSessionHoverCard } from "../features/sessions/useSessionHoverCard";
+import { SidebarPluginEntries } from "../features/plugin-pages/SidebarPluginEntries";
 import { isDefaultSessionTitle, useAppStore } from "../stores/app-store";
 import {
   getGlobalPinnedSessions,
@@ -2306,6 +2307,8 @@ export function Sidebar({
         </div>
         {assistantEntryError ? <div className="sidebar-assistant-error" role="alert">{assistantEntryError}</div> : null}
       </div>
+
+      <SidebarPluginEntries />
 
       <div className="sidebar-body no-drag">
 

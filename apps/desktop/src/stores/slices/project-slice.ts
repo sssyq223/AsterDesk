@@ -131,7 +131,7 @@ async function activateCreatedProject(
   get().renameProject(groupPrimary, normalizedName);
   const onboarding = await api.getOnboarding();
   if (!runtime.navigationIntentIsCurrent(intent)) return;
-  set({ createProjectDialogOpen: false, onboarding, page: "chat" });
+  set({ createProjectDialogOpen: false, onboarding, page: "chat", pluginViewRef: null });
 }
 
 /**
@@ -315,6 +315,8 @@ export function createProjectSlice({
           openProjectPaths,
           openProjects,
           page: "chat" as const,
+          pluginViewRef: null,
+          ...(switchesVisibleProject ? { pluginViews: [] } : {}),
           ...(switchesVisibleProject && !preserveConversation
             ? {
                 ...clearSessionPanes(),
@@ -441,6 +443,8 @@ export function createProjectSlice({
       set({
         workspace: null,
         activeProjectPath: undefined,
+        ...(get().activeProjectPath ? { pluginViews: [] } : {}),
+        ...(get().page === "pluginView" ? { page: "chat" as const, pluginViewRef: null } : {}),
         ...(preserveConversation
           ? {}
           : {

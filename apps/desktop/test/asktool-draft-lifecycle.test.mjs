@@ -11,6 +11,7 @@ import { createStore } from 'zustand/vanilla';
 register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
 const { createAskDraftStore } = await import('../src/stores/ask-draft-store.ts');
 const asks = await import('../src/lib/pending-asks.ts');
+const pluginPageRouting = await import('../src/lib/plugin-page-routing.ts');
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -28,7 +29,11 @@ function fixture() {
   }).outputText;
   let transport = async () => {};
   new Function('require', 'exports', code)(id => {
-    const modules = { i18next: { t: key => key }, '../../lib/api': { api: { resolveAskTool: value => transport(value) } }, '../../lib/pending-asks': asks, '../../lib/pending-permissions': {} };
+    const modules = {
+      i18next: { t: key => key }, '../../lib/api': { api: { resolveAskTool: value => transport(value) } },
+      '../../lib/plugin-page-routing': pluginPageRouting,
+      '../../lib/pending-asks': asks, '../../lib/pending-permissions': {},
+    };
     assert.ok(id in modules, id); return modules[id];
   }, exports);
   const slice = exports.createInteractionSlice({ get: source.getState, set: source.setState, runtime: {}, interactionRuntime: {} });

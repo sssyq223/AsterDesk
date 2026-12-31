@@ -80,6 +80,7 @@ export function createInitialState(): AppStateData {
     pendingPlans: {},
     planCheckpoints: {},
     page: "chat",
+    pluginViewRef: null,
     settingsTab: "general",
     settingsAnchor: null,
     navStack: [{ page: "chat" }],

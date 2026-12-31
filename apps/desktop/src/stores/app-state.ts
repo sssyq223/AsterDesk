@@ -214,12 +214,13 @@ export type AppState = {
   toasts: ToastItem[];
   notifications: AppNotification[];
   unreadNotificationCount: number;
-  page: "chat" | "pulls" | "scheduled" | "plugins" | "settings";
+  page: "chat" | "pulls" | "scheduled" | "plugins" | "settings" | "pluginView";
+  pluginViewRef: string | null;
   /** Tab ids come from the shared settings index. */
   settingsTab: SettingsTabId;
   /** Pending row anchor (i18n key) to flash after landing on a settings tab. */
   settingsAnchor: string | null;
-  navStack: Array<{ page: AppState["page"]; sessionId?: string; settingsTab?: SettingsTabId }>;
+  navStack: Array<{ page: AppState["page"]; sessionId?: string; settingsTab?: SettingsTabId; pluginViewRef?: string }>;
   navIndex: number;
   error?: string | null;
   errorCode?: string | null;
@@ -414,6 +415,8 @@ export type AppState = {
   handleAgentEvent: (envelope: AgentEventEnvelope) => void;
   handlePlansChanged: (event: PlanningStateEvent) => void;
   setPage: (page: AppState["page"], opts?: { record?: boolean }) => void;
+  openPluginPage: (ref: string) => void;
+  dropStalePluginPages: (liveRefs: ReadonlySet<string>) => void;
   setSettingsTab: (tab: AppState["settingsTab"]) => void;
   setSettingsAnchor: (key: string | null) => void;
   navBack: () => void;

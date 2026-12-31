@@ -67,6 +67,7 @@ ADR 记录那些不应被静默改变的架构选择。中文入口与英文索�
 
 | 编号 | 标题 | 状态 |
 |---|---|---|
+| plugin-sidebar-views | [从侧栏打开独立插件页面](/zh-CN/adr/plugin-sidebar-views) | 已接受 |
 | browser-element-pick-to-composer | [将浏览器选中的元素以 HTML 文件插入输入框](/adr/browser-element-pick-to-composer) | 已接受 |
 | plugin-contract-fields | [插件返回值与模型声明的可选字段](/adr/plugin-contract-fields) | 已接受 |
 | remote-workspace-plugin-files | [远程工作区持久化与插件只读文件访问](/adr/remote-workspace-plugin-files) | 已接受 |

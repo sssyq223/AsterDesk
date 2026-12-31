@@ -1043,14 +1043,34 @@ window.pluginBridge.invoke(channel, payload?)
 window.pluginBridge.on(event, handler)
 ```
 
-同一个桥同时服务插件的两种表面：独立的 `ui.panel` 窗口，以及停靠在工作面板中的
-`contributes.views` 表面（ADR 0104）。通道列表、权限门与 preload 完全相同，
-因此同一份 HTML 入口在两种放置方式下都能工作。差别只在于 chrome 与下面这个
-视图 `location`：停靠视图没有窗口控制胶囊、没有拖拽带，其
+独立的 `ui.panel` 窗口和 `contributes.views` 共用同一套桥接、权限检查和 preload。
+工作面板标签页（ADR 0104）和侧栏页面都没有窗口控制区和拖拽带，
 `--pi-plugin-titlebar-height` 为 `0px` 而非 `46px`。
 
+### 侧栏页面 {#sidebar-pages}
+
+在[视图声明](02-plugin-manifest-schema.md)中设置 `placement: "sidebar"`，例如
+`{ "id": "reports", "title": "Reports", "entry": "reports.html", "placement": "sidebar", "scope": "project" }`。
+宿主按视图顺序将入口列在侧栏内置入口之后。只有 `workPanel` 视图（含省略 `placement` 的旧视图）
+会出现在工作面板中。两种位置都要求插件已加载、已获 `ui.view` 授权、在当前项目中激活且 HTML 入口存在。
+
+点击入口在中央区域打开独立页面，暂时隐藏工作面板，保留原标签和当前会话。
+后退和前进按 `ref`（`<pluginId>/<viewId>`）区分页面，不依赖标题。再次点击当前入口即返回上一页。
+若视图不再列入侧栏，宿主会清除它的历史记录；若正在显示该页，则回到对话。
+
+即使当前有对话，打开 `global` 侧栏页面也不携带会话 ID。`project` 或 `session` 页面缺少所需的
+本地项目或会话时显示提示，不打开其他实例。页面沿用原生视图的沙箱、按插件划分的存储分区和网络限制，
+出现阻塞浮层时宿主会隐藏原生视图。侧栏页面不接收对话选区或 `view:open`；`pluginViewOpen`
+会以 `INVALID_ARGUMENT` 拒绝非空白的 `location`。不新增桥接方法。
+
+### 视图实例 {#docked-view-instances}
+
+两种位置都按 `scope` 复用页面：`global`（默认）共用一页，`project` 按项目复用，`session` 按本地会话复用。
+主进程通过 `session.get`（`summaryOnly: true`）核实本地会话及其项目。没有会话时，`project` 可使用当前工作区；
+无所属项目的会话不会继承工作区。
+
 停靠视图还可以被指定一个要展示的对象。工作面板选项卡本来就携带的 `location`
-会投递给任何贡献视图——不再只限 `pi.browser`（它的地址栏保留自己的导航通道）：
+会投递给工作面板中的插件视图——不再只限 `pi.browser`（它的地址栏保留自己的导航通道）：
 创建时它作为视图入口 URL 的 `piViewOpen` 查询参数传递，文档加载完成后则通过
 `view:open` 事件送达。在首次加载之前到达的 location 改为重启这次加载；已加载的
 视图永远不会被导航，因此插件里未保存的改动不会被丢弃，重复打开同一个 location
@@ -1085,7 +1105,7 @@ window.pluginBridge.on(event, handler)
 ### 面板事件（主机 -> 面板）
 
 `window.pluginBridge.on(event, handler)` 接收主机推送的事件。宿主会把同样的
-事件发给独立面板窗口和停靠的工作面板视图。今天已投递的事件：
+事件发给独立面板窗口和两种位置的视图，另有说明的除外。已投递的事件：
 
 - `appearance:changed` —— 载荷是上面的 `PluginAppearance`，在应用的配色或
   语言发生变化时发送，因此面板可以实时重新着色和重新标注文案。
@@ -1124,7 +1144,7 @@ readInput();
 
 ### 对话记录选区
 
-在 `contributes.views[]` 条目中设置 `acceptsTranscriptSelection: true` 后，用户可以在当前本地桌面会话的一条消息内选取非空文本，
+在 `workPanel` 视图中设置 `acceptsTranscriptSelection: true` 后，用户可以在当前本地桌面会话的一条消息内选取非空文本，
 右键按本地化标题和图标选择目标视图。选区的 UTF-8 长度必须小于 64 KiB（65,536 字节）。
 仅选中文本、打开菜单或常规打开视图都不会发送内容。
 

@@ -92,10 +92,11 @@ export function useAppShellRuntime() {
       composerSuggestion.clearRetained();
     };
   }, []);
-  const workPanelVisible = workPanelOpen || subagentPanelOpen;
+  const showingPluginPage = page === "pluginView";
+  const workPanelVisible = !showingPluginPage && (workPanelOpen || subagentPanelOpen);
   const cardSession = useAppStore(selectContextCardSession);
   const cardProject = cardSession?.projectPath ?? null;
-  const hasSelectionView = useAppStore(s => s.pluginViews.some(view => view.acceptsTranscriptSelection === true));
+  const hasSelectionView = useAppStore(s => s.pluginViews.some(view => view.placement !== "sidebar" && view.acceptsTranscriptSelection === true));
   const selectionEnabled = !!cardSession && (hasSelectionView || plugins.some(plugin =>
     isContextCardPlugin(plugin, cardSession.projectPath) ||
     (plugin.status === "ready" && plugin.composerTransforms?.length && isActiveInProject(plugin, cardSession.projectPath))
@@ -288,7 +289,7 @@ export function useAppShellRuntime() {
   // A native browser view must remain docked beside chat. Keep the ref and
   // returned value guarded in the same render so there is no frame where the
   // WebContentsView can cover the conversation before the clearing effect.
-  const renderedWorkPanelMaximized = workPanelMaximized && !browserWorkPanelActive;
+  const renderedWorkPanelMaximized = !showingPluginPage && workPanelMaximized && !browserWorkPanelActive;
   workPanelMaximizedRef.current = renderedWorkPanelMaximized;
   const workPanelReservationRequest = useRef(0);
   const workPanelPresentationOwnerRef = useRef(activeSessionId);
@@ -353,7 +354,7 @@ export function useAppShellRuntime() {
   // restore that pane before the destination is presented; otherwise the
   // sidebar can change `page` successfully while the route stays unmounted.
   useEffect(() => {
-    if (workPanelMaximized && page !== "chat") {
+    if (workPanelMaximized && page !== "chat" && page !== "pluginView") {
       setWorkPanelMaximized(false);
     }
   }, [page, workPanelMaximized]);
@@ -547,9 +548,9 @@ export function useAppShellRuntime() {
       autoCollapsedSidebarRef.current = false;
       setSidebarCollapsed(false);
     }
-    if (!workPanelVisible) setWorkPanelMaximized(false);
+    if (!workPanelOpen && !subagentPanelOpen) setWorkPanelMaximized(false);
     previousWorkPanelOpen.current = workPanelVisible;
-  }, [workPanelVisible]);
+  }, [workPanelVisible, workPanelOpen, subagentPanelOpen]);
 
   const runMenuCommand = useCallback(
     async (command: AppMenuCommand) => {
@@ -1119,7 +1120,7 @@ export function useAppShellRuntime() {
 
   const sidebarWidthMax = sidebarWidthBudget({
     containerWidth: shellWidth,
-    workPanelOpen: workPanelVisible || presentedWorkPanelOpen,
+    workPanelOpen: workPanelVisible || (!showingPluginPage && presentedWorkPanelOpen),
     workPanelWidth,
     workPanelMaximized: renderedWorkPanelMaximized,
   });
@@ -1153,10 +1154,10 @@ export function useAppShellRuntime() {
     workPanelWidth,
     runMenuCommand,
     handleSidebarAnimationEnd,
-    presentedWorkPanelOpen,
+    presentedWorkPanelOpen: !showingPluginPage && presentedWorkPanelOpen,
     instantSessionLayout,
     instantSessionWidths,
-    workPanelExiting,
+    workPanelExiting: !showingPluginPage && workPanelExiting,
     workPanelExitGeneration,
     finishWorkPanelExit,
     togglePresentedWorkPanel,

@@ -278,6 +278,7 @@ type PluginSettingContrib = {
  secret?: boolean;
 };
 
+type PluginViewPlacement = "workPanel" | "sidebar";
 type PluginViewScope = "global" | "project" | "session";
 
 type PluginViewContrib = {
@@ -285,9 +286,10 @@ type PluginViewContrib = {
  title: string | { en: string; "zh-CN": string };
  icon?: string; // token from the host icon set; unknown tokens draw a letter tile
  entry: string; // relative path to the view's HTML entry
-  order?: number; // ascending sort key in the plugin-views menu group, default 0
+  order?: number; // ascending; the host falls back to the declaration index
+  placement?: PluginViewPlacement; // defaults to "workPanel"
   scope?: PluginViewScope; // live page reuse only; defaults to "global"
-  acceptsTranscriptSelection?: boolean; // default false; opt into the message context menu
+  acceptsTranscriptSelection?: boolean; // work panel only; defaults to false
 };
 
 type PluginSessionSourceContrib = {
@@ -616,12 +618,16 @@ MVP may implement only:
     `zh-CN`. `views[].icon` is **not** validated against the token list: an
     unknown token degrades to a letter tile, so refusing one would break a
     plugin over a cosmetic detail. The packaging check warns about it instead.
+    Optional `contributes.views[].placement` must be exactly `workPanel` (the
+    default) or `sidebar`. The SDK and host reject other values, including
+    `null`. A [sidebar page](03-plugin-api.md#sidebar-pages) cannot set
+    `acceptsTranscriptSelection: true`; omit the field or use `false`.
     Optional `contributes.views[].scope` must be exactly `global` (the default),
     `project` or `session`. Reject other values, including `null`. This selects
     [which live page to reuse](03-plugin-api.md#docked-view-instances), not
     where the plugin is active. Every scope still requires `ui.view`.
     Optional `contributes.views[].acceptsTranscriptSelection` must be a boolean.
-    Reject `null`, strings and other non-booleans. Only `true` offers this view
+    Reject `null`, strings and other non-booleans. Only `true` offers a work panel view
     as a [transcript selection target](03-plugin-api.md#transcript-selections);
     omission and `false` leave it out. This does not change `scope`.
 

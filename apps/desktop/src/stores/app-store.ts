@@ -758,7 +758,7 @@ export const useAppStore = create<AppState>((set, get) => {
             activeSessionId: undefined,
             draftConfiguration: null,
             messages: [],
-            page: "chat" as const,
+            page: "chat" as const, pluginViewRef: null,
             navStack: nextStack,
             navIndex: nextStack.length - 1,
             isRunning: false,

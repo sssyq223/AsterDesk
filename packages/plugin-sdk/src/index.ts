@@ -163,7 +163,7 @@ export type PluginManifest = {
     mcpServers?: PluginMcpServerContrib[];
     services?: PluginServiceContrib[];
     bus?: PluginBusContrib;
-    /** Surfaces the plugin docks inside the host's work panel. */
+    /** Work panel tabs or sidebar pages. Requires ui.view. */
     views?: PluginViewContrib[];
     /** Host-rendered rows for the selected local session. Requires ui.contextCards. */
     contextCards?: PluginContextCardContrib[];
@@ -738,21 +738,18 @@ export const PLUGIN_VIEW_ICONS = [
 
 export type PluginViewIcon = (typeof PLUGIN_VIEW_ICONS)[number];
 
+export const PLUGIN_VIEW_PLACEMENTS = ["workPanel", "sidebar"] as const;
+export type PluginViewPlacement = (typeof PLUGIN_VIEW_PLACEMENTS)[number];
+
 export const PLUGIN_VIEW_SCOPES = ["global", "project", "session"] as const;
 export type PluginViewScope = (typeof PLUGIN_VIEW_SCOPES)[number];
 
 /** User-selected transcript text sent to a single docked view. */
 export type PluginViewSelection = { sessionId: string; text: string };
 
-/**
- * One surface the plugin docks inside the host's work panel.
- *
- * A view is the same isolated web page as `ui.panel`, rendered in the panel
- * column instead of a separate window. A plugin may declare several: a Git
- * plugin can ship "Changes" and "History" as two independent entries.
- */
+/** An isolated plugin page shown inside the main window. */
 export type PluginViewContrib = {
-  /** Also offer this view in the context menu for selected transcript text. */
+  /** Offer this work panel view for selected transcript text. Not available to sidebar pages. */
   acceptsTranscriptSelection?: boolean;
   /** Plugin-local view id; `<pluginId>/<id>` addresses it globally. */
   id: string;
@@ -764,6 +761,8 @@ export type PluginViewContrib = {
   entry: string;
   /** Ascending sort key within the plugin-views menu group. Defaults to 0. */
   order?: number;
+  /** Dock in the work panel (default), or open a full page from the sidebar. */
+  placement?: PluginViewPlacement;
   /**
    * Share one live page across the app ("global", the default), within each
    * project ("project"), or only within one conversation ("session").
@@ -2230,6 +2229,12 @@ export function validateContributions(
     }
     if (view.acceptsTranscriptSelection !== undefined && typeof view.acceptsTranscriptSelection !== "boolean") {
       return `view "${view.id}" acceptsTranscriptSelection must be a boolean`;
+    }
+    if (view.placement !== undefined && !PLUGIN_VIEW_PLACEMENTS.includes(view.placement)) {
+      return `view "${view.id}" placement must be one of: ${PLUGIN_VIEW_PLACEMENTS.join(", ")}`;
+    }
+    if (view.placement === "sidebar" && view.acceptsTranscriptSelection === true) {
+      return `view "${view.id}" cannot accept transcript selection in the sidebar`;
     }
     if (view.scope !== undefined && !PLUGIN_VIEW_SCOPES.includes(view.scope)) {
       return `view "${view.id}" scope must be one of: ${PLUGIN_VIEW_SCOPES.join(", ")}`;

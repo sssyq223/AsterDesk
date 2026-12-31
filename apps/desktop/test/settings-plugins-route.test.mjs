@@ -4,6 +4,8 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import React from "react";
 import ts from "typescript";
+import { sidebarViews } from "@asterdesk/shared";
+import * as pluginPageRouting from "../src/lib/plugin-page-routing.ts";
 import { searchSettings, visibleSettingsNav } from "../src/lib/settings-search.ts";
 
 const root = new URL("../src/", import.meta.url);
@@ -34,7 +36,10 @@ function fixture() {
     selectSession: (id) => { state.activeSessionId = id; },
   };
   const set = (patch) => { state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) }; };
-  const { createInteractionSlice } = load("stores/slices/interaction-slice.ts", { i18next: { t: (key) => key } });
+  const { createInteractionSlice } = load("stores/slices/interaction-slice.ts", {
+    i18next: { t: (key) => key },
+    "../../lib/plugin-page-routing": pluginPageRouting,
+  });
   set(createInteractionSlice({ get: () => state, set, runtime: { beginNavigationIntent: () => 1 }, interactionRuntime: {} }));
   const store = (select) => select(state);
   store.getState = () => state;
@@ -269,12 +274,18 @@ test("settings search discovers plugins and shell has no independent plugin page
 
 test("actual AppShell redirects a restored plugins value without rendering General or standalone plugins", () => {
   const f = fixture();
-  f.set({ page: "plugins" });
+  f.set({ page: "plugins", pluginViews: [] });
   const h = hooks();
+  const guard = load("features/plugin-pages/use-plugin-page-guard.ts", {
+    react: h.react,
+    "@asterdesk/shared": { sidebarViews },
+    "../../stores/app-store": { useAppStore: f.store },
+  });
   const { AppShell } = load("features/app/AppShell.tsx", {
     react: { ...h.react, lazy: () => "LazyPage" },
     "../../stores/app-store": { useAppStore: f.store },
     "../../components/ui": { cx: (...args) => args.filter(Boolean).join(" ") },
+    "../plugin-pages/use-plugin-page-guard": guard,
     "./useAppShellRuntime": { useAppShellRuntime: () => ({ ready: true, page: f.get().page, t: (key) => key }) },
   });
   h.begin();

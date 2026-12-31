@@ -11,6 +11,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useBlockingOverlayActive } from "../../lib/blocking-overlay";
+import { workPanelViews } from "@asterdesk/shared";
 import type { BrowserState, PluginViewMeta } from "@asterdesk/shared";
 import { api } from "../../lib/api";
 import { isRemoteProjectPath } from "../../lib/sidebar-session-groups";
@@ -268,8 +269,10 @@ export function WorkPanel({
   const presentation = useRef({ tabs: liveTabs, tabId: liveTabId, sessionId: liveSessionId });
   if (requestedOpen) presentation.current = { tabs: liveTabs, tabId: liveTabId, sessionId: liveSessionId };
   const { tabs: rawTabs, tabId: activeTabId, sessionId: activeSessionId } = presentation.current;
-  const tabs = rawTabs.filter(isKnownWorkPanelTab);
-  const pluginViews = useAppStore((s) => s.pluginViews);
+  const allViews = useAppStore((s) => s.pluginViews);
+  const pluginViews = workPanelViews(allViews);
+  const tabs = rawTabs.filter(tab => isKnownWorkPanelTab(tab) && (tab.kind !== "plugin" ||
+    !allViews.some(view => view.ref === tab.resource && view.placement === "sidebar")));
   const width = useAppStore((s) => s.workPanelWidth);
   const activateTab = useAppStore((s) => s.activateWorkPanelTab);
   const reorderTabs = useAppStore((s) => s.reorderWorkPanelTabs);

@@ -166,12 +166,18 @@ type PluginSettingContrib = {
  secret?: boolean;
 };
 
+type PluginViewPlacement = "workPanel" | "sidebar";
+type PluginViewScope = "global" | "project" | "session";
+
 type PluginViewContrib = {
  id: string; // ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$，插件内唯一
  title: string | { en: string; "zh-CN": string };
  icon?: string; // 宿主图标集中的 token；未知 token 渲染为字母瓷砖
  entry: string; // 视图 HTML 入口的相对路径
-  order?: number; // 插件视图分组内的升序排序键，默认 0
+  order?: number; // 升序；省略时宿主使用声明顺序的下标
+  placement?: PluginViewPlacement; // 默认 "workPanel"
+  scope?: PluginViewScope; // 仅控制页面复用，默认 "global"
+  acceptsTranscriptSelection?: boolean; // 仅工作面板视图可开启，默认 false
 };
 
 type PluginSessionSourceContrib = {
@@ -452,7 +458,14 @@ MVP 只能实现：
 15. `net.domains` 条目必须是裸主机名，可选前缀 `*.`；裸 `*` 会被拒绝
 16. `views[].title` 必填；使用本地化对象时必须同时提供 `en` 与 `zh-CN`。
     `views[].icon` **不**按 token 列表校验：未知 token 会降级为字母瓷砖，
-    为一个纯外观细节拒绝插件并不合理。打包检查会改为给出警告
+    为一个纯外观细节拒绝插件并不合理。打包检查会改为给出警告。
+    `contributes.views[].placement` 可省略，仅支持 `workPanel`（默认）或 `sidebar`。
+    SDK 和宿主均拒绝其他值（包括 `null`）。[侧栏页面](03-plugin-api.md#sidebar-pages)
+    不得声明 `acceptsTranscriptSelection: true`，可省略该字段或设为 `false`。
+    `scope` 可省略，仅支持 `global`（默认）、`project` 或 `session`，其他值（包括 `null`）无效。
+    它只决定复用哪个页面，不改变插件激活范围。所有视图都需要 `ui.view`。
+    `acceptsTranscriptSelection` 若提供必须是布尔值。只有设为 `true` 的工作面板视图
+    才出现在消息选区菜单中；省略或设为 `false` 均不显示，也不改变 `scope`。
 17. `sessionSources` id 必须匹配 `[a-zA-Z][a-zA-Z0-9._-]{0,63}` 且不能重复；
     本地化 label 必须同时提供 `en` 和 `zh-CN`
 18. `contributes.globalShortcuts` 最多允许 8 条，且需要
