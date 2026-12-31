@@ -78,6 +78,10 @@ function harness(read = async () => summary, sidecar = null) {
 function rendererApi(invoke) {
   let bridge;
   load("../electron/preload/index.ts", {
+    "./browser-element": load("../electron/preload/browser-element.ts", {
+      electron: { ipcRenderer: { on: channel => assert.equal(channel, IPC.event.composerBrowserElement) } },
+      "@asterdesk/shared/protocol": shared,
+    }),
     electron: {
       contextBridge: { exposeInMainWorld: (name, value) => {
         assert.equal(name, "piDesktop");
