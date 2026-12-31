@@ -37,7 +37,7 @@ export function captureCompactionRequest(
   lineage?: { source: Context["messages"]; sent: Context["messages"] },
 ): CompactionRequestSnapshot {
   // System declarations are part of the cached request, never the durable lineage.
-  const history = context.messages[0]?.role === "system" ? context.messages.slice(1) : context.messages;
+  const history = context.messages.filter(message => message.role !== "system");
   return cloneSnapshot({
     identity: modelIdentity(model),
     sourceMessages: lineage && lineage.sent.length <= history.length &&

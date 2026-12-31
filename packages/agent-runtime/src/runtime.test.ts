@@ -1,6 +1,6 @@
 import type { AgentMessage as TranscriptRow } from "@earendil-works/pi-agent-core";
 import { replaceHistory, replacePrompt } from "./agent-transcript.js";
-import { normalizeContext, getCurrentTools, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
+import { normalizeContext, getCurrentTools, getCurrentSystemPrompt, getCurrentSystemMessage } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -3475,7 +3475,7 @@ describe("DesktopAgentRuntime plan transitions", () => {
         // The progress assistant is visible in the reused bubble but must be
         // removed before continue() rebuilds the model context.
         expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system")).toHaveLength(1);
-        expect(agent.state.messages.at(-1)?.role).toBe("user");
+        expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system").at(-1)?.role).toBe("user");
         expect(agent.state.systemPrompt).toContain("<progress_only_recovery>");
       }
       await handleAgentEvent({ type: "agent_start" });
@@ -3564,7 +3564,7 @@ describe("DesktopAgentRuntime plan transitions", () => {
         ];
       } else {
         expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system")).toHaveLength(1);
-        expect(agent.state.messages.at(-1)?.role).toBe("user");
+        expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system").at(-1)?.role).toBe("user");
         expect(agent.state.systemPrompt).toContain(
           attempts === 2 ? "<progress_only_recovery>" : "<no_output_recovery>",
         );
@@ -4992,7 +4992,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     (runtime as any).automaticCompactionNeeded = vi.fn(() => false);
     (runtime as any).runCompaction = vi.fn(async () => {
       expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system")).toEqual(expected);
-      if (variant !== "plain") expect(agent.state.messages[0].sections).toEqual(update.sections);
+      if (variant !== "plain") expect(getCurrentSystemMessage(agent.state.messages)?.sections).toEqual(update.sections);
       return true;
     });
 
@@ -5378,7 +5378,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     });
     agent.waitForIdle = vi.fn(async () => undefined);
     agent.continue = vi.fn(async () => {
-      expect(agent.state.messages[0].sections).toEqual({ project: "updated" });
+      expect(getCurrentSystemMessage(agent.state.messages)?.sections).toEqual({ project: "updated" });
       expect(agent.state.messages.filter((row: TranscriptRow) => row.role !== "system")).toHaveLength(1);
       await handleAgentEvent({ type: "agent_start" });
       await handleAgentEvent({ type: "turn_start" });

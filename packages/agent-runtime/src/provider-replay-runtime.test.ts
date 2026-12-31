@@ -100,7 +100,7 @@ describe("provider replay public runtime lifecycle", () => {
     if (name === "signed") {
       expect(requests[0].filter((m) => m.role !== "system")[1]).toMatchObject({ role: "toolResult", toolCallId: "task-list", isError: true });
     }
-    expect(requests[1].at(-1)).toMatchObject({ role: "toolResult", toolCallId: "new-search", isError: false, addedToolNames: ["BrowserPreview"] });
+    expect(requests[1].filter(message => message.role !== "system").at(-1)).toMatchObject({ role: "toolResult", toolCallId: "new-search", isError: false, addedToolNames: ["BrowserPreview"] });
     const restarted = fixture(JSON.parse(JSON.stringify([...first.rows.values()])), false, binding);
     let restored: typeof requests[number] = [];
     drive(restarted.agent, (context) => {
@@ -110,7 +110,7 @@ describe("provider replay public runtime lifecycle", () => {
     await restarted.runtime.prompt("Resume", undefined, "resume-turn");
     await restarted.runtime.waitForSettlement();
     expect(restored.filter((m) => m.role === "toolResult" && m.toolCallId === "new-search")).toHaveLength(1);
-    expect(restored.at(-2)).toMatchObject({ role: "assistant", content: [{ type: "text", text: "continued" }] });
+    expect(restored.filter(message => message.role !== "system").at(-2)).toMatchObject({ role: "assistant", content: [{ type: "text", text: "continued" }] });
   });
 
   it.each(["matching", "provider", "model", "api", "row-provider", "row-model", "known-legacy", "legacy-provider", "legacy-model", "unknown-legacy"])(

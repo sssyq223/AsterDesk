@@ -15,9 +15,12 @@ const events = [];
 const paths = [];
 const heldCalls = [];
 const pending = new Map();
+const prefixRecords = [];
+const prefixReady = Promise.withResolvers();
 let stderr = "";
 let child;
 let reader;
+let diagnosticReader;
 let resolveEnd;
 const nextEnd = () => new Promise((resolve) => { resolveEnd = resolve; });
 const ended = nextEnd();
@@ -57,8 +60,18 @@ try {
   // Copy outside the repository to prove the bundle needs no node_modules.
   await cp(new URL("../packages/agent-runtime/dist-bundle/", import.meta.url), directory, { recursive: true });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  child = spawn(process.execPath, [join(directory, "sidecar.js")], { cwd: directory, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+  child = spawn(process.execPath, [join(directory, "sidecar.js")], { cwd: directory, windowsHide: true,
+    env: { ...process.env, ASTERDESK_REQUEST_DIAGNOSTICS: "1" }, stdio: ["pipe", "pipe", "pipe"] });
   child.stderr.on("data", (chunk) => { stderr = (stderr + chunk).slice(-10_000); });
+  diagnosticReader = createInterface({ input: child.stderr });
+  diagnosticReader.on("line", line => {
+    if (!line.startsWith("[agent-runtime] request-prefix ")) return;
+    try {
+      const record = JSON.parse(line.slice(line.indexOf("{")));
+      prefixRecords.push(record);
+      if (record.kind === "usage" && record.request === 2) prefixReady.resolve();
+    } catch (error) { prefixReady.reject(error); }
+  });
   child.on("error", (error) => resolveEnd(Promise.reject(error)));
   reader = createInterface({ input: child.stdout });
   reader.on("line", (line) => {
@@ -103,6 +116,17 @@ try {
     };
     await rpc("agent.prompt", prompt);
     await ended;
+    const prefixTimeout = setTimeout(() => prefixReady.reject(new Error("Request diagnostics did not settle")), 5_000);
+    try { await prefixReady.promise; } finally { clearTimeout(prefixTimeout); }
+    const prefixRequests = prefixRecords.filter(record => record.kind === "request");
+    assert.equal(prefixRequests.length, 2);
+    assert.equal(prefixRequests[0].comparison, null);
+    assert.equal(prefixRequests[1].comparison.toolsChanged, false);
+    assert.equal(prefixRequests[1].comparison.sharedMessages, requests[0].messages.length);
+    assert.equal(prefixRequests[1].comparison.firstChangedMessage, null);
+    assert.ok(!JSON.stringify(prefixRecords).includes(script));
+    assert.ok(!JSON.stringify(prefixRecords).includes(prompt.content));
+    console.log("PASS E2E-REQUEST-prefix-diagnostics: final HTTP prefix metadata and usage, no fixture prompt or script text");
     assert.deepEqual(paths, ["desktop", "runtime", "host"]);
     assert.equal(requests.length, 2);
     assert.ok(requests[0].tools.some((tool) => tool.function?.name === "exec"));
@@ -134,6 +158,7 @@ try {
 } finally {
   for (const entry of pending.values()) clearTimeout(entry.timer);
   reader?.close();
+  diagnosticReader?.close();
   if (child && child.exitCode === null) {
     const exited = new Promise((resolve) => child.once("exit", resolve));
     child.kill();

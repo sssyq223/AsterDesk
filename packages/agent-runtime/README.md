@@ -5,9 +5,10 @@ host-core and cross the existing `host.proxy` / `tools.execute` boundary.
 
 ## Pi 1.10 kernel
 
-The agent loop receives system instructions and tool declarations in a
-leading system message. Runtime history and cached request lineage exclude
-that generated prefix. The provider request keeps it. The public pi-coding-agent
+The agent loop starts with authoritative system instructions and tool
+declarations, then appends named instruction/tool deltas chronologically.
+Runtime history and cached durable lineage exclude every generated system
+message; the exact provider request retains them. The public pi-coding-agent
 API converts ordinary messages and estimates their retained-window cost.
 Desktop code supplies the active-turn reminder, system/tool estimate,
 checkpoint projection, tool pairing, selection policy and summary templates.
@@ -29,8 +30,22 @@ Use `providerRetryHistory` for main and child provider retries and child
 fallback. It preserves Pi system updates after a failed assistant response
 without rewinding across newer conversation messages.
 
-History replacement and retries replay live sections via Pi's
-`getCurrentSystemMessage`. Only explicit prompt changes replace the baseline.
+History replacement and retries retain live updates beside their conversation
+anchors, including reduced message clones. Imported systems grant neither
+instructions nor tools. Checkpoints fold current state into a new baseline;
+restart constructs a fresh baseline from current configuration, with no durable
+system journal. Unanchorable/reordered replacements fold conservatively.
+Only explicit full prompt overrides replace all sections. Ordinary runtime
+refreshes patch owned time, memory, project, delegation and progress sections,
+preserving extension sections. Endpoint capability flags still determine
+whether Pi sends native deltas or collapses the effective state on the wire.
+
+Only opted-in assistant coordinators receive the current device clock. Its
+owned prompt section follows the other runtime sections so refreshing time
+preserves the preceding instruction/memory prefix. Clock content, precision
+and refresh timing are unchanged. `assistant-time-prefix.test.ts` covers two
+user prompts through the real default Completions/Responses adapters with a
+controlled clock, plus disabled awareness and ordinary-Agent isolation.
 
 Pi owns steering dispatch. The desktop tracks message identity for receipts,
 wait interruption and history retention. Only continue a settled run when
@@ -240,11 +255,48 @@ provider/model fallback, child tool alignment and a real explicit Task resume.
 
 ## Validation
 
+Set `ASTERDESK_REQUEST_DIAGNOSTICS=1` in the sidecar environment to inspect
+main-runtime HTTP prefix changes. It is off by default. The final serialized
+adapter body is observed after payload hooks; transport attempts have separate
+request numbers, and final usage points to the last attempt. Stderr contains
+runtime-local keyed hashes, byte/message counts, common-prefix comparisons,
+reduction counters, mode/activation count and checkpoint generation only.
+No body, headers, credentials, cache key or session identifier is logged.
+Keys are ephemeral and comparisons do not cross runtime/provider identities.
+The previous request retains at most 4,096 message fingerprints. Bodies over
+16 MiB, non-string bodies and unsupported shapes reset the comparison. This
+does not capture WebSocket traffic, compaction requests, predictions or child
+agent requests. Missing records are not evidence of a stable prefix.
+
+`node scripts/probe-request-cache-compat.mjs --live` accepts the same resolved
+provider/proxy stdin format as the exec probe. It permits at most six actual
+requests in four minutes, with 64 output tokens and a 40-second per-case
+deadline. It checks Responses system updates, native tool additions and routing
+headers, then the same endpoint's Completions baseline/affinity when available.
+It never executes a requested fixture tool or writes a live profile. Acceptance
+of a field is not proof of cache savings. See the
+[comparison and measured limitations](../../docs/implementation/request-cache-diagnostics.md).
+
+`node scripts/probe-transcript-cache.mjs --live` uses the same stdin format
+for a Responses endpoint already verified to support chronological systems
+and native tool declarations. It compares the real runtime against a probe-only
+folded rebuild, forces ToolSearch → synthetic plugin → final → next prompt,
+and caps the whole experiment at eight requests/four minutes, 96 output tokens
+and 40 seconds per request. Only synthetic Host execution and metadata/usage
+are used. It does not enable capabilities in the user's saved configuration.
+
 `src/exec/cache-prefix.test.ts` exercises consecutive exec reads through the
 real runtime/adapter with an offline provider edge. Request-local reduction
 caps remain stable as results age; actual budget pressure can still shorten
 them. `request-context-reduction.test.ts` covers receipt exemptions and
 projection retirement. These tests do not claim provider-side cache hits.
+
+`src/subagent-cache-prefix.test.ts` follows five native Read calls through
+`SubagentRun.run()` and the real HTTP adapter against an offline provider edge.
+Each child context owns its own stable reducer; aging results keep their caps,
+error caps cannot leak between children sharing a parent session, and
+unpressured results stay complete. Child compaction, fallback and Stop remain
+covered by `subagent-compaction.test.ts` and `subagent-fallback.test.ts`.
 
 `node scripts/probe-exec-cache.mjs --live [--pressure] [--legacy-reduction]`
 (from the repository root) is an explicitly authorized live diagnostic. Supply

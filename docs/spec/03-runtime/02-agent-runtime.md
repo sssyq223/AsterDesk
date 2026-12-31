@@ -610,7 +610,10 @@ reduction may lower the next wire request, but its smaller usage snapshot never
 lowers the durable ledger or feeds the following reduction decision. Installing
 a checkpoint removes the covered messages and therefore starts a fresh ledger.
 
-Request-local tool-result projections belong to the runtime session. At 65% of
+Request-local tool-result projections belong to the runtime session, or to one
+child context for a delegate. Parents and siblings never share projection
+decisions, even when their tool-call ids and source text match. Resuming a
+delegate creates a new owner and recomputes its ephemeral decisions. At 65% of
 the safe hard limit, the first reduction chooses text caps (1,200 characters
 for the newest three results, 500 for older results, 300 for errors). An
 unchanged result keeps its chosen cap across later requests; simply aging out
@@ -747,15 +750,29 @@ truncated response without a finish receipt or usage. Preserve trailing Pi syste
 updates. Never rewind across newer user input, tool results, cancellation
 or a completed assistant reply. Existing retry budgets still apply.
 
-Provider retries and history replacement replay named system sections from
-the live Pi transcript, including section updates and removals. Ignore system
-messages in the replacement history and rebuild declarations from currently
-executable tools. Explicit prompt replacement still supersedes prior sections.
+Provider retries and ordinary history replacement retain live system updates
+at their chronological conversation anchors, including reduction-created
+clones. Ignore all system messages in replacement history. Append additions,
+redefinitions and removals from currently executable tools; imported history
+cannot grant capabilities. Runtime refreshes patch named desktop-owned time,
+memory, project, delegation and progress sections without dropping extension
+sections. Explicit full-string prompt overrides still supersede prior sections.
+Recovery nudges and their cleanup are scoped, chronological section updates.
+System deltas do not terminate an open assistant/tool-result batch.
+
+An installed checkpoint folds live system state into a new baseline. Unknown
+or reordered replacement history folds conservatively instead of inventing
+historical positions. Generated systems remain memory-only: restart establishes
+a fresh authoritative baseline from current configuration, never imported
+instruction/tool grants. Cached-summary requests preserve every exact system
+delta on the wire while excluding all of them from durable source lineage.
+Pi collapses these updates for endpoints without mid-conversation/native-tool
+capabilities. This change does not globally enable either capability.
 
 Mode changes, expert revocation and extension activation project the same
 active tool set into Pi's executable tools and system declarations. Tool-only
 updates preserve the effective Pi instructions and named sections. History
-restoration discards generated system messages and uses current capabilities.
+restoration disregards imported system messages and uses current capabilities.
 
 The desktop uses Pi 1.10 message conversion and compaction token estimates
 for ordinary messages. Excluded shell output costs zero. Truncated commands
@@ -2258,8 +2275,16 @@ timezone and date precision when those values are known. If the source zone is
 unknown or the relative expression is quoted from another person, keep the
 original words and mark the interpretation unresolved until clarification.
 
-When time awareness is enabled, refresh the device clock and zone at request
-preparation. Resolve relative dates against the original speaker's reference
+Only the personal assistant coordinator can enable the optional current device
+clock. When enabled, refresh the device clock and zone at request preparation.
+Place its named prompt section after the other runtime-owned sections,
+including project instructions, memory, delegation and progress, preserving
+their reusable prefix when only time changes. Keep the complete clock text,
+timezone, precision and refresh policy unchanged. Ordinary Agent requests never
+inject this clock, even if supplied the awareness option. This ordering does
+not guarantee provider cache hits or preserve the following conversation
+prefix on endpoints that collapse system updates.
+Resolve relative dates against the original speaker's reference
 point and known zone. Preserve the original words and date precision. “Three
 years ago” can identify an approximate year. A quoted “tomorrow” may refer to
 the day after an earlier conversation. Ask when ambiguity affects an action.
@@ -2566,6 +2591,33 @@ AGENT_BUSY while disposal owns the session.
 Native Pi v3 snapshots with context_edit entries cannot safely resume under
 Pi 0.85.1. The old SDK ignores the edits. Preserve the original files and
 follow the rollback preflight in the agent-runtime README.
+
+## Optional request-prefix diagnostics
+
+`ASTERDESK_REQUEST_DIAGNOSTICS=1` enables metadata-only stderr diagnostics for
+the managed runtime's main conversational HTTP dispatches. Observation happens
+on serialized adapter bodies after payload hooks, independently of transcript
+events. Each actual HTTP attempt receives a runtime-local request number;
+response status and final stream usage correlate with that number. An earlier
+failed transport attempt need not have a usage record.
+
+Records include ephemeral keyed system/tool/message/body hashes, byte and
+message counts, the shared message prefix and first observed changed index,
+request-local reduction counters, mode, deferred-activation count and context
+generation. Hashes are comparable only within one runtime; provider/API/model/
+endpoint changes reset prefix comparison. Request bodies, header names/values,
+prompt/cache-key/session contents and response text are never emitted. The
+diagnostic key is retired on runtime disposal. No persistence or IPC change.
+
+Inspection accepts only string JSON bodies up to 16 MiB with `messages`,
+`input` or `contents` arrays. At most 4,096 prior message fingerprints are
+retained. Longer comparisons are explicitly incomplete. Unsupported bodies
+reset the prior snapshot and emit `inspected: false`; sink failure or stderr
+backpressure never blocks the request. Disabled diagnostics allocate no
+snapshot/key and do not parse bodies. WebSocket requests, compaction,
+predictions and child streams are outside this observer's scope. A common
+message prefix does not imply a common provider cache prefix when tools or
+other top-level request fields change.
 
 ## Bound session expert
 

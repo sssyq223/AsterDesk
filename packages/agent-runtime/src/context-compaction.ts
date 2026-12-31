@@ -1,5 +1,3 @@
-import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
-import { requestMessages } from "./agent-transcript.js";
 /** Shared asynchronous checkpoint preparation and safe provider-boundary decisions. */
 import type { AgentContext, AgentLoopTurnUpdate, AgentMessage, PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
 import type { Entry } from "./pi-runtime-types.js";
@@ -481,7 +479,8 @@ export class ContextCompactionController {
     if (!reminder) return context;
     return {
       ...context,
-      messages: requestMessages(context, `${getCurrentSystemPrompt(context.messages)}\n\n${reminder}`),
+      messages: [...context.messages, { role: "system", content: "", sections: { context_budget: reminder },
+        timestamp: Date.now() }],
     };
   }
 
