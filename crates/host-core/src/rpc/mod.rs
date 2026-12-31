@@ -2424,6 +2424,9 @@ async fn dispatch_request_inner(
             Ok(json!({ "exists": exists }))
         }
         "assistant.reminderCheckIns"
+        | "assistant.reminderSeriesPolicies"
+        | "assistant.setReminderSeriesPolicy"
+        | "assistant.enrollReminderSeries"
         | "assistant.setReminderCheckIn"
         | "assistant.setReminderFollowUp"
         | "assistant.claimReminderFollowUp"

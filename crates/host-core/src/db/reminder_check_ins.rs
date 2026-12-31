@@ -39,9 +39,22 @@ BEGIN
       AND action='pending:' || substr(NEW.id,20,1);
 END;";
 
+pub(super) fn reminder_backup(
+    conn: &Connection,
+    path: &Path,
+    version: i64,
+) -> Result<std::path::PathBuf> {
+    let existing = migration_backup_path(path, version);
+    if existing.exists() && verify_migration_backup(&existing, version).is_ok() {
+        Ok(existing)
+    } else {
+        create_migration_backup(conn, path, version)
+    }
+}
+
 pub(super) fn migrate(conn: &Connection, path: &Path) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if !matches!(version, 29 | 30 | 39 | 40) {
+    if !matches!(version, 29 | 30 | 39 | 40 | 41) {
         return Ok(());
     }
     // Team previews keep their identifying version and first verified backup.
@@ -56,12 +69,7 @@ pub(super) fn migrate(conn: &Connection, path: &Path) -> Result<()> {
         conn.execute_batch(CHAT_RECEIPT)?;
         return Ok(());
     }
-    let existing = migration_backup_path(path, version);
-    let backup = if existing.exists() && verify_migration_backup(&existing, version).is_ok() {
-        existing
-    } else {
-        create_migration_backup(conn, path, version)?
-    };
+    let backup = reminder_backup(conn, path, version)?;
     let tx = conn.unchecked_transaction()?;
     tx.execute_batch(SCHEMA).with_context(|| {
         format!(
@@ -140,6 +148,8 @@ struct FollowUp {
     sent: u8,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     skipped_first: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    time_zone: Option<String>,
 }
 
 impl FollowUp {
@@ -319,6 +329,7 @@ impl Action {
                     cutoff_at,
                     sent: 0,
                     skipped_first: false,
+                    time_zone: None,
                 });
             }
             Self::Mute { .. } | Self::Snooze { .. } => {
@@ -357,6 +368,7 @@ fn record(
     action: &str,
     expected_revision: i64,
     entry: &Entry,
+    grant_request_id: Option<&str>,
 ) -> Result<()> {
     let revision = (entry.revision == expected_revision).then(|| entry.revision + 1);
     let policy = entry
@@ -366,11 +378,69 @@ fn record(
         .transpose()?;
     tx.execute(
         "INSERT INTO assistant_reminder_check_ins
-         (session_id, request_id, message_id, checked, expected_revision, revision, checked_at, action, follow_up)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+         (session_id, request_id, message_id, checked, expected_revision, revision, checked_at, action, follow_up, grant_request_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![session_id, request_id, entry.message_id, entry.checked, expected_revision,
-                revision, entry.checked_at, action, policy],
+                revision, entry.checked_at, action, policy, grant_request_id],
     )?;
+    Ok(())
+}
+
+// Only the initial version needs the grant link. Later snoozes, reservations
+// and transcript reindexing retain that receipt until the source is deleted.
+pub(super) fn enroll(
+    tx: &Transaction<'_>,
+    session_id: &str,
+    grant_request_id: &str,
+    delivered_at: i64,
+    time_zone: &str,
+    mut entry: Entry,
+) -> Result<bool> {
+    if entry.revision != 0 {
+        return Ok(false);
+    }
+    entry.follow_up = Some(FollowUp {
+        status: Status::Active,
+        next_at: delivered_at + 30 * 60_000,
+        final_at: delivered_at + 110 * 60_000,
+        cutoff_at: delivered_at + super::reminder_series::WINDOW_MS,
+        sent: 0,
+        skipped_first: false,
+        time_zone: Some(time_zone.to_owned()),
+    });
+    let key = format!("enroll:{}", entry.message_id);
+    record(
+        tx,
+        session_id,
+        &key,
+        "enroll",
+        0,
+        &entry,
+        Some(grant_request_id),
+    )?;
+    Ok(true)
+}
+
+pub(super) fn revoke(tx: &Transaction<'_>, session_id: &str, grant_request_id: &str) -> Result<()> {
+    let mut stmt = tx.prepare_cached(&format!(
+        "{LIVE} AND m.id IN (
+        SELECT message_id FROM assistant_reminder_check_ins
+        WHERE session_id=?1 AND grant_request_id=?2)"
+    ))?;
+    let entries = stmt
+        .query_map([session_id, grant_request_id], read_entry)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for mut entry in entries {
+        let Some(policy) = &mut entry.follow_up else {
+            continue;
+        };
+        // A claimed final round is already finished but still permits append.
+        if policy.status == Status::Active || entry.pending_round.is_some() {
+            policy.stop(Status::Finished);
+            let key = format!("revoke:{}:{}", entry.message_id, entry.revision);
+            record(tx, session_id, &key, "revoke", entry.revision, &entry, None)?;
+        }
+    }
     Ok(())
 }
 
@@ -406,7 +476,15 @@ pub(crate) fn apply(
         }
         Outcome::Conflict
     };
-    record(tx, session_id, request_id, kind, expected_revision, &entry)?;
+    record(
+        tx,
+        session_id,
+        request_id,
+        kind,
+        expected_revision,
+        &entry,
+        None,
+    )?;
     Ok(outcome)
 }
 
@@ -460,7 +538,15 @@ pub(crate) fn claim(
         _ => "expired",
     };
     let key = format!("claim:{}:{}", entry.message_id, expected_revision);
-    record(tx, session_id, &key, action, expected_revision, &entry)?;
+    record(
+        tx,
+        session_id,
+        &key,
+        action,
+        expected_revision,
+        &entry,
+        None,
+    )?;
     Ok(Claim {
         round,
         revision: Some(expected_revision + 1),

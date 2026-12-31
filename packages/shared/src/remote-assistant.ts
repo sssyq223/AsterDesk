@@ -1,5 +1,5 @@
 import Type from "typebox";
-import type { AssistantReminderCheckIn, AssistantReminder, AssistantReport, AssistantTaskView, AssistantCreateInput } from "./assistant-tasks.js";
+import type { AssistantSeriesPolicyView, AssistantReminderCheckIn, AssistantReminder, AssistantReport, AssistantTaskView, AssistantCreateInput } from "./assistant-tasks.js";
 
 const id = Type.String({ minLength: 1, maxLength: 256 });
 const revision = Type.Integer({ minimum: 1 });
@@ -64,6 +64,11 @@ export const RemoteAssistantCommandSchema = Type.Union([
   }, strict),
   Type.Object({ action: Type.Literal("cancelReminder"), id, revision }, strict),
   Type.Object({
+    action: Type.Literal("setReminderSeriesPolicy"), id, revision,
+    requestId: feedbackIdentity.requestId, policyRevision: feedbackIdentity.expectedRevision,
+    enabled: Type.Boolean(), timeZone: Type.String({ minLength: 1, maxLength: 128 }),
+  }, strict),
+  Type.Object({
     action: Type.Literal("setReminderFollowUp"),
     ...feedbackIdentity,
     operation: Type.Union([Type.Literal("start"), Type.Literal("mute"), Type.Literal("snooze")]),
@@ -126,6 +131,7 @@ export type RemoteAssistantSettings = {
 };
 export type RemoteAssistantSnapshot = {
   reminderCheckIns?: AssistantReminderCheckIn[];
+  reminderSeriesPolicies?: AssistantSeriesPolicyView[];
   primarySessionId?: string;
   tasks: (Pick<AssistantTaskView, "id" | "title" | "state" | "updatedAt" | "summary" | "reason" | "workSessionId" | "startAt" | "recurrence" | "modelKey" | "thinkingLevel" | "permissionCeiling" | "initialSessionId"> & {
     resumable: boolean;

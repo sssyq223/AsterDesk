@@ -1,6 +1,19 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const es = {
+  reminderSeries: {
+    ask: "Configurar avisos de seguimiento",
+    detail: "En cada futuro recordatorio de esta serie, si no lo marcas como completado, el chat del asistente podrá enviar hasta 2 avisos: a los 30 y 110 minutos de la entrega. El seguimiento termina a los 120 minutos, nunca pasa de la medianoche y solo funciona en la zona horaria {{timeZone}}.",
+    reset: "Cambiar la hora, el contenido o la repetición, o cancelar el recordatorio, desactiva el seguimiento.",
+    confirm: "Activar para esta serie",
+    active: "Seguimiento activo · {{timeZone}}",
+    revoke: "Detener el seguimiento y conservar el recordatorio",
+    loading: "Cargando seguimiento…",
+    saving: "Guardando seguimiento…",
+    unavailable: "Los ajustes de seguimiento no están disponibles.",
+    conflict: "El recordatorio o su seguimiento ha cambiado. Revisa los ajustes actuales.",
+    failed: "No se pudo confirmar el cambio. Revisa los ajustes actuales.",
+  },
   reminderFollowUp: {
     ask: "Insistir esta vez",
     detail: "Solo esta vez: recordar en 30 y 110 minutos. Termina al marcar la tarea o tras dos horas.",

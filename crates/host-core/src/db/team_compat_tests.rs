@@ -206,3 +206,30 @@ fn rejects_unrecognized_schema_before_boot_maintenance() {
         assert_eq!(status, "running");
     }
 }
+
+#[test]
+fn reminder_series_upgrades_legacy_preview_without_changing_version() {
+    for version in [29, 30] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pi.sqlite");
+        fixture(&path, version);
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "DROP INDEX idx_reminder_enrollments;
+            ALTER TABLE assistant_reminder_check_ins DROP COLUMN grant_request_id;
+            DROP TABLE assistant_reminder_series;",
+            )
+            .unwrap();
+        for _ in 0..2 {
+            let db = Database::open(&path).unwrap();
+            assert_eq!(schema_version(db.conn()), version);
+            assert!(super::reminder_series::policies(db.conn(), "lead")
+                .unwrap()
+                .is_empty());
+            db.conn()
+                .prepare("SELECT grant_request_id FROM assistant_reminder_check_ins")
+                .unwrap();
+        }
+    }
+}

@@ -15,7 +15,7 @@ async function fixture(t, initialLedger) {
  const identities=new Set(Array.isArray(initialLedger?.sessions) ? initialLedger.sessions.filter(row=>row && typeof row.sessionId==='string').map(row=>row.sessionId) : []);
  for(const id of identities)sessions.push({id});
  if(initialLedger !== undefined){await mkdir(join(dir,"assistant"),{recursive:true});await writeFile(join(dir,"assistant","controller.json"),typeof initialLedger==='string'?initialLedger:JSON.stringify(initialLedger));}
- const host={async call(method,input){calls.push([method,input]);if(method==='session.assistant.is')return {isAssistant:identities.has(input.sessionId)};if(method==='session.assistant.register'){identities.add(input.sessionId);return {registered:true}}if(method==='memory.assistantSessions')return {sessions:[{sessionId:'old',title:'Project',running:false}],hasMore:false};if(method==='projects.list')return {projects:[{path:dir}]};if(method==='session.create'){const session={id:'assistant',projectPath:dir};sessions.push(session);return {session}}if(method==='session.get')return {session:sessions.find(s=>s.id===input.id)};if(method==='session.list')return {sessions};if(method==='session.collaboration.result'||method==='session.collaboration.message')return {message:messages.get(input.messageId)};if(method==='session.collaboration.taskGrant.ownsReceipt')return {owned:[...receipts].some(([key,row])=>key.startsWith(input.grantId+':') && (!input.idempotencyKey || key===input.idempotencyKey) && row.messageId===input.messageId)};if(method==='session.collaboration.status')return {status:sessions.find(s=>s.id===input.sessionId)?.liveStatus??'idle'};throw Error(method)}};
+ const host={async call(method,input){calls.push([method,input]);if(method==='assistant.reminderSeriesPolicies')return {policies:[]};if(method==='session.assistant.is')return {isAssistant:identities.has(input.sessionId)};if(method==='session.assistant.register'){identities.add(input.sessionId);return {registered:true}}if(method==='memory.assistantSessions')return {sessions:[{sessionId:'old',title:'Project',running:false}],hasMore:false};if(method==='projects.list')return {projects:[{path:dir}]};if(method==='session.create'){const session={id:'assistant',projectPath:dir};sessions.push(session);return {session}}if(method==='session.get')return {session:sessions.find(s=>s.id===input.id)};if(method==='session.list')return {sessions};if(method==='session.collaboration.result'||method==='session.collaboration.message')return {message:messages.get(input.messageId)};if(method==='session.collaboration.taskGrant.ownsReceipt')return {owned:[...receipts].some(([key,row])=>key.startsWith(input.grantId+':') && (!input.idempotencyKey || key===input.idempotencyKey) && row.messageId===input.messageId)};if(method==='session.collaboration.status')return {status:sessions.find(s=>s.id===input.sessionId)?.liveStatus??'idle'};throw Error(method)}};
  const sidecar={async call(method,{sessionId}){
   assert.equal(method,'agent.getStatus');return {status:sessions.find(row=>row.id===sessionId)?.live};
  }};
@@ -624,7 +624,11 @@ test('mobile uses the primary assistant, stored proposal and revision-protected 
  // Recurring reminder create/update/clear + scheduled proposal confirm/reschedule/run_now.
  const recInput={action:'createReminder',requestId:'phone-rec-1',text:'Workout',dueAt:new Date(300000).toISOString(),recurrence:{frequency:'weekly',weekdays:[1,3,5]}};
  await api.command(recInput);
- const recRow=(await api.snapshot()).reminders.find(r=>r.text==='Workout');
+ const recurring=await api.snapshot();
+ const recRow=recurring.reminders.find(r=>r.text==='Workout');
+ const [offer]=recurring.reminderSeriesPolicies;
+ assert.equal(offer.id,recRow.id);assert.equal(offer.revision,recRow.revision);
+ assert.equal(offer.enabled,false);assert.equal(offer.policyRevision,0);
  assert.deepEqual(recRow.recurrence,{frequency:'weekly',weekdays:[1,3,5]});
  await api.command({action:'updateReminder',id:recRow.id,revision:recRow.revision,dueAt:new Date(400000).toISOString(),recurrence:null});
  const cleared=(await api.snapshot()).reminders.find(r=>r.id===recRow.id);

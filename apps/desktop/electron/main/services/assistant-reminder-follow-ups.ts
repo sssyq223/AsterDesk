@@ -1,3 +1,4 @@
+import { enrollSeries, sameSeriesZone } from "./assistant-series-policies";
 import type { UiMessage } from "@asterdesk/shared";
 import { reminderCheckIns, type FeedbackPorts } from "./assistant-check-ins";
 
@@ -30,13 +31,25 @@ export function createReminderFollowUps(
       wakeAt = Infinity;
       if (!rows.length) return;
       const pending = new Map<string, 1 | 2>();
-      const { entries } = await reminderCheckIns(
+      const read = () => reminderCheckIns(
         { ...p, list: async () => rows }, { action: "listReminderCheckIns" },
         (id, round) => pending.set(id, round),
       );
+      let { entries } = await read();
+      const enrollment = await enrollSeries(p, rows, entries, current);
+      if (!current()) return;
+      wakeAt = Math.min(wakeAt, enrollment.retryAt);
+      if (enrollment.changed) {
+        pending.clear();
+        ({ entries } = await read());
+      }
       const sources = new Map(rows.map(row => [row.messageId, row]));
       for (const { messageId, revision, followUp, checked } of entries) {
         if (checked || !followUp || followUp.status === "muted") continue;
+        if (!sameSeriesZone(followUp.timeZone)) {
+          if (p.now() < followUp.cutoffAt) wakeAt = Math.min(wakeAt, p.now() + 60_000);
+          continue;
+        }
         const pendingRound = pending.get(messageId);
         const repair = pendingRound === 1 && followUp.status === "active" && followUp.sent === 1 && p.now() < followUp.finalAt
           ? 1 : pendingRound === 2 && followUp.status === "finished" && p.now() < followUp.cutoffAt ? 2 : undefined;
@@ -60,7 +73,7 @@ export function createReminderFollowUps(
         }
         await p.verify(sessionId);
         const now = p.now();
-        if (!current() || now >= followUp.cutoffAt || (round === 1 && now >= followUp.finalAt)) continue;
+        if (!current() || !sameSeriesZone(followUp.timeZone) || now >= followUp.cutoffAt || (round === 1 && now >= followUp.finalAt)) continue;
         const message: UiMessage = {
           id: "assistant-followup:" + round + ":" + row.id, role: "assistant", status: "complete",
           createdAt: new Date(now).toISOString(),

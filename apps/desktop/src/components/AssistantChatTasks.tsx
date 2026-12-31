@@ -125,7 +125,13 @@ export function AssistantChatTasks({
         restoreTaskFocus.current = true;
         setManaging({ initialTaskId });
       }} />}
-      {showReminderTrigger && <AssistantReminderPopover enabled={Boolean(snapshot?.primarySessionId)} reminders={sessionReminders} onChanged={async () => { await refresh(); }} />}
+      {showReminderTrigger && <AssistantReminderPopover
+        key={sessionId}
+        enabled={Boolean(snapshot?.primarySessionId)}
+        reminders={sessionReminders}
+        policySource={taskSource.reminderPolicySource}
+        onChanged={async () => { await refresh(); }}
+      />}
       {(error || unavailable) && <Button onClick={() => setOpen(true)}>任务状态暂不可用</Button>}
     </div>, document.body)}
     {open && <ProposalDialog busy={busy} onClose={close}>

@@ -24,6 +24,26 @@ Main resolves session ownership and eligibility; the Host checks the persisted
 source and atomically applies a versioned set, not a toggle. Only UI callers
 can request it. The remote contract is additive and returns no session override.
 
+## Recurring consent
+
+A recurring schedule is not consent. Host v41 adds session-scoped revisions
+and request receipts keyed by the stable series identity. The schedule stays
+in the existing JSON ledger; no authorization flag is copied into it. Main
+derives the series and first eligible due time from a versioned scheduled row.
+The model cannot grant consent. Host enrolls an untouched, indexed delivery
+only under the matching live revision. Revocation invalidates automatic
+follow-ups and pending reservations in the same transaction, without touching
+manual one-off consent. A disabled revision prevents replay after re-enabling.
+Only the current schedule controls consent. Once a successor exists (even
+if later pruned), retrying or cancelling its failed predecessor is local to
+that occurrence. Compare the original due time, not the retry time, to the
+grant boundary; actual delivery still starts the two-hour window.
+
+SQLite and the ledger cannot share a commit. An edit validates first, revokes
+before saving, and leaves consent off if the rename fails. Recovery scans
+recent actual deliveries on startup and ledger changes; the Host decision is
+idempotent and never extends a window. Missing authority fails closed.
+
 ## Consequences
 
 Server state wins even when unchecked. Older device-local data is left intact,

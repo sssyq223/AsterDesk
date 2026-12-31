@@ -9,6 +9,9 @@ use std::{path::Path, sync::Arc};
 use tokio::sync::{mpsc, Mutex};
 
 type State = Arc<Mutex<AppState>>;
+#[path = "reminder_series_tests.rs"]
+mod reminder_series_tests;
+
 const LIST: &str = "assistant.reminderCheckIns";
 const SET: &str = "assistant.setReminderCheckIn";
 const FIRST: &str = "assistant-reminder:first";
@@ -847,7 +850,8 @@ async fn earlier_v40_preserves_check_in_receipt_when_policy_columns_are_added() 
         .execute_batch(
             "DROP TRIGGER IF EXISTS assistant_follow_up_chat_receipt;
          ALTER TABLE assistant_reminder_check_ins DROP COLUMN follow_up;
-         ALTER TABLE assistant_reminder_check_ins DROP COLUMN action;",
+         ALTER TABLE assistant_reminder_check_ins DROP COLUMN action;
+         PRAGMA user_version=40;",
         )
         .unwrap();
     drop(st);

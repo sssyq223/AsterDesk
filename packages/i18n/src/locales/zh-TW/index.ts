@@ -1,6 +1,19 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const zhTW = {
+  reminderSeries: {
+    ask: "設定每次追蹤提醒",
+    detail: "這組提醒日後每次送達後，若尚未打卡，助理會在聊天中最多追蹤 2 次（送達後第 30 和 110 分鐘）。第 120 分鐘截止，不跨午夜，僅在 {{timeZone}} 時區生效。",
+    reset: "變更提醒時間、內容、重複週期或取消提醒，都會關閉每次追蹤提醒。",
+    confirm: "確認啟用每次追蹤",
+    active: "已啟用每次追蹤 · {{timeZone}}",
+    revoke: "關閉追蹤，保留提醒",
+    loading: "正在讀取追蹤設定…",
+    saving: "正在儲存追蹤設定…",
+    unavailable: "追蹤設定暫時無法使用。",
+    conflict: "提醒或追蹤設定已變更，請查看最新設定。",
+    failed: "無法確認變更結果，請查看最新設定。",
+  },
   reminderFollowUp: {
     ask: "這次督促我",
     detail: "僅此一次：開啟後 30 分鐘、110 分鐘各提醒一次，2 小時後截止。打卡即停。",

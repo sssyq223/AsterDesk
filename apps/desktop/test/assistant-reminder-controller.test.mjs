@@ -87,6 +87,111 @@ async function fixture(t, checkInHost){
  let api=createAssistantController(deps);
  return {calls,messages,events,get api(){return api},reopen(){api=createAssistantController(deps)},advance(ms=120000){now+=ms},missing(){exists=false},retire(){identity=false},hostUp(value){hostUp=value},input:{action:'create',text:'Drink water',dueAt:new Date(now+60000).toISOString()}};
 }
+test('a delayed retry cannot inherit consent granted after its original due date',async()=>{
+ const {enrollSeries}=await import('../electron/main/services/assistant-series-policies.ts');
+ const timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+ const now=new Date(2026,9,30,9).getTime(),messageId='assistant-reminder:older';
+ const row={messageId,seriesId:'daily',recurrence:'daily',dueAt:now,deliveryDueAt:now-86400000,deliveredAt:now};
+ const host={call:async method=>{assert.equal(method,'assistant.reminderSeriesPolicies');
+   return {policies:[{seriesId:'daily',enabled:true,revision:1,timeZone,fromDueAt:now-60000}]}}};
+ const p={sessionId:'assistant',now:()=>now,host:()=>host,verify:async()=>{}};
+ const result=await enrollSeries(p,[row],[{messageId,revision:0,checked:false}],()=>true);
+ assert.equal(result.changed,false);
+});
+test('only future unattempted grants are offered; overdue plans still allow stopping', async () => {
+ const {listSeriesPolicies}=await import('../electron/main/services/assistant-series-policies.ts');
+ const rows=['expired','attempt','granted','future'].map((id,i)=>({id,seriesId:id,revision:1,state:'scheduled',
+   recurrence:'daily',dueAt:i%2?200:100,...(i===1?{deliveryStartedAt:90}:{})}));
+ const host={call:async()=>({policies:[{seriesId:'granted',revision:2,enabled:true,timeZone:'UTC'}]})};
+ const p={sessionId:'assistant',now:()=>100,host:()=>host,verify:async()=>{},list:async()=>rows};
+ assert.deepEqual((await listSeriesPolicies(p)).policies.map(x=>x.id),['granted','future']);
+});
+test('automatic enrollment resumes only within the delivery window and never crosses midnight', async t => {
+ const saved=process.env.TZ;
+ t.after(()=>{if(saved===undefined)delete process.env.TZ;else process.env.TZ=saved});
+ process.env.TZ='UTC';
+ const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+ const deliveredAt=new Date(2026,9,30,22).getTime();
+ let now=deliveredAt;
+ const messageId='assistant-reminder:first';
+ const row={id:'first',seriesId:'daily',messageId,state:'delivered',recurrence:'daily',sourceSessionId:'assistant',dueAt:deliveredAt,deliveredAt,text:'Water'};
+ const entry={messageId,revision:0,checkedAt:0,checked:false};
+ const attempts=[];
+ const host={call:async(method,input)=>{
+   if(method==='assistant.reminderCheckIns')return {entries:[entry]};
+   if(method==='assistant.reminderSeriesPolicies')return {policies:[{seriesId:'daily',enabled:true,revision:1,fromDueAt:1,timeZone:zone}]};
+   attempts.push([method,input.deliveredAt]);return {applied:false};
+ }};
+ const ports=()=>({sessionId:'assistant',now:()=>now,host:()=>host,verify:async()=>{},list:async()=>[row],changed:()=>{}});
+ const runner=createReminderFollowUps(ports,()=>true,assert.fail,assert.fail);
+ await runner.tick();assert.deepEqual(attempts,[]);
+ now-=3*3600000;row.dueAt=row.deliveredAt=now;
+ process.env.TZ='Asia/Tokyo';runner.invalidate();await runner.tick();assert.deepEqual(attempts,[]);
+ process.env.TZ='UTC';now+=60000;await runner.tick();
+ assert.deepEqual(attempts,[['assistant.enrollReminderSeries',row.deliveredAt]]);
+ attempts.length=0;
+ entry.revision=1;entry.followUp={timeZone:zone,status:'active',sent:0,nextAt:now,finalAt:now+600000,cutoffAt:now+700000};
+ process.env.TZ='Asia/Tokyo';runner.invalidate();await runner.tick();assert.deepEqual(attempts,[]);
+ process.env.TZ='UTC';now+=60000;await runner.tick();assert.equal(attempts[0]?.[0],'assistant.claimReminderFollowUp');
+});
+test('only a current scheduled occurrence can grant future follow-ups; delivery wakes an idle scheduler', async t => {
+ const policies = new Map(), enrolled = new Map();
+ const f = await fixture(t,(method,p) => {
+   if(method==='assistant.reminderSeriesPolicies')return {policies:[...policies.values()]};
+   if(method==='assistant.reminderCheckIns')return {entries:[...f.messages.keys()].map(messageId=>
+     enrolled.get(messageId)??{messageId,revision:0,checked:false,checkedAt:0})};
+   if(method==='assistant.setReminderSeriesPolicy') {
+     assert.equal(p.sessionId,'assistant');
+     if(p.expectedRevision!==(policies.get(p.seriesId)?.revision??0))return {outcome:'conflict'};
+     policies.set(p.seriesId,{...p,revision:p.expectedRevision+1});return {outcome:'applied'};
+   }
+   if(method==='assistant.enrollReminderSeries') {
+     assert.equal(p.expectedRevision,policies.get(p.seriesId).revision);
+     assert.equal(p.dueAt,Date.parse(f.input.dueAt));assert.equal(p.deliveredAt,p.dueAt+60000);
+     assert.equal(p.now,p.deliveredAt);assert.equal(enrolled.has(p.messageId),false);
+     enrolled.set(p.messageId,{messageId:p.messageId,checked:false,revision:1,checkedAt:0,followUp:{status:'active',sent:0,nextAt:p.deliveredAt+1800000,finalAt:p.deliveredAt+6600000,cutoffAt:p.deliveredAt+7200000,timeZone:p.timeZone}});
+     return {applied:true};
+   }
+   throw Error(method);
+ });
+ const start=new Date(2026,9,30,9).getTime();
+ f.advance(start-Date.parse('2026-10-30T08:00:00Z'));f.input.dueAt=new Date(start+60_000).toISOString();
+ const ui = c=>f.api.reminderFromUi(c);
+ const list = async()=> (await ui({action:'listReminderSeriesPolicies'})).policies;
+ for(const requestId of ['one','two']) await ui({...f.input,requestId,recurrence:'daily'});
+ const initial=await list();assert.equal(initial.length,2);assert.ok(initial.every(x=>!x.enabled));
+ const enable={...initial[0],action:'setReminderSeriesPolicy',enabled:true,requestId:'enable'};
+ await assert.rejects(ui({...enable,seriesId:'spoof'}));
+ await assert.rejects(ui({...enable,timeZone:'Wrong/Zone'}));
+ const { Value }=await import('typebox/value');
+ const { RemoteAssistantCommandSchema }=await import('@asterdesk/shared');
+ assert.ok(Value.Check(RemoteAssistantCommandSchema,enable));
+ for(const patch of [{sessionId:'other'},{seriesId:'spoof'},{policyRevision:-1},{timeZone:''},{enabled:1},{requestId:'bad key'}]){
+   assert.equal(Value.Check(RemoteAssistantCommandSchema,{...enable,...patch}),false);
+ }
+ await assert.rejects(f.api.reminder('assistant','bad',enable));
+ const mobile=remoteAssistant(f.api,()=>null);
+ assert.deepEqual(await mobile.command(enable),{});
+ assert.equal((await ui({...enable,requestId:'stale'})).outcome,'conflict');
+ assert.equal((await f.api.remoteSnapshot()).reminderSeriesPolicies.filter(p=>p.enabled).length,1);
+ await f.api.tick();f.advance();await f.api.tick();
+ assert.equal(enrolled.size,1);assert.ok(enrolled.has('assistant-reminder:'+enable.id));
+ f.reopen();await f.api.tick();assert.equal(enrolled.size,1);
+ const next=(await list()).find(p=>p.enabled);assert.notEqual(next.id,enable.id);
+ await assert.rejects(ui({...enable,requestId:'expired'}));
+ await assert.rejects(ui({action:'update',id:next.id,revision:next.revision+1,text:'Wrong'}));
+ assert.equal((await list()).find(p=>p.id===next.id).enabled,true);
+ await ui({action:'update',id:next.id,revision:next.revision,text:'Edited'});
+ const edited=(await list()).find(p=>p.id===next.id);assert.equal(edited.enabled,false);
+ assert.equal((await ui({...enable,...edited,enabled:true,requestId:'again'})).outcome,'applied');
+ const active=(await list()).find(p=>p.enabled);
+ assert.equal((await ui({...enable,...active,enabled:false,requestId:'off'})).outcome,'applied');
+ assert.equal((await list()).length,2);
+ const off=(await list()).find(p=>p.id===active.id);
+ await ui({...enable,...off,enabled:true,requestId:'last'});
+ await ui({action:'cancel',id:off.id,revision:off.revision});
+ assert.equal((await list()).length,1);assert.equal(policies.get(enable.id).enabled,false);
+});
 test('a two-hour follow-up window ending at local midnight cannot start',async t=>{
  const f=await fixture(t,()=>({entries:[]}));
  const initial=new Date(2026,9,30,21,58).getTime();

@@ -25,7 +25,20 @@ export type AssistantReminder = {
   failures: number; retryAt?: number; createdAt: number; updatedAt: number; deliveryStartedAt?: number; deliveredAt?: number;
 };
 /** A delivered occurrence, not a recurring series. Revision zero means no feedback yet. */
+/** A future scheduled occurrence is the only handle for managing series consent. */
+export type AssistantSeriesPolicyView = {
+  id: string;
+  revision: number;
+  policyRevision: number;
+  enabled: boolean;
+  timeZone: string;
+};
+export type AssistantSeriesPolicyCommand = AssistantSeriesPolicyView & {
+  action: "setReminderSeriesPolicy";
+  requestId: string;
+};
 export type AssistantReminderFollowUp = {
+  timeZone?: string;
   status: "active" | "muted" | "finished";
   nextAt: number;
   finalAt: number;

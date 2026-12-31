@@ -1,6 +1,19 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const fr = {
+  reminderSeries: {
+    ask: "Configurer les relances récurrentes",
+    detail: "Pour chaque futur rappel de cette série non marqué comme terminé, l’assistant pourra envoyer jusqu’à 2 relances dans le chat, 30 et 110 minutes après réception. Les relances cessent après 120 minutes, ne dépassent jamais minuit et ne s’appliquent que dans le fuseau {{timeZone}}.",
+    reset: "Modifier l’heure, le contenu ou la fréquence, ou annuler le rappel, désactive les relances.",
+    confirm: "Activer pour cette série",
+    active: "Relances activées · {{timeZone}}",
+    revoke: "Arrêter les relances et conserver le rappel",
+    loading: "Chargement des relances…",
+    saving: "Enregistrement des relances…",
+    unavailable: "Paramètres de relance indisponibles.",
+    conflict: "Le rappel ou ses relances ont changé. Vérifiez les paramètres actuels.",
+    failed: "Impossible de confirmer la modification. Vérifiez les paramètres actuels.",
+  },
   reminderFollowUp: {
     ask: "Relancer cette fois",
     detail: "Cette fois seulement : rappel dans 30 et 110 minutes. Arrêt à la validation ou après deux heures.",

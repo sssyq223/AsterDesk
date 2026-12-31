@@ -26,6 +26,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
       if(method==='model/list')return {models:[{providerId:'demo',modelId:'demo',label:'Demo',thinkingLevels:['low','high']}]};
       if(method==='assistant/snapshot'&&input.chat)return structuredClone(chatCards);
       if(method==='assistant/snapshot'&&input.settings)return structuredClone(assistantSettings);
+      if(method==='assistant/snapshot'&&window.failSeriesRead)throw Error('Offline');
       if(method==='assistant/snapshot')return structuredClone(snapshot);
       if(method==='assistant/profile')return delayed?new Promise(resolve=>release=()=>resolve(profile)):structuredClone(
         profile.profile&&input.versionId&&profileDocs?.[input.versionId]
@@ -34,6 +35,14 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
       );
       if(method==='assistant/command'){
         if(input.action==='open')return {sessionId:'a'};
+        if(input.action==='setReminderSeriesPolicy'){
+          if(window.holdSeries)await new Promise(resolve=>window.resumeSeries=resolve);
+          const policy=snapshot.reminderSeriesPolicies.find(p=>p.id===input.id);
+          if(!policy||policy.revision!==input.revision||policy.policyRevision!==input.policyRevision||policy.timeZone!==input.timeZone)
+            throw Object.assign(Error('周期跟进状态已更新'),{code:'CONFLICT'});
+          policy.enabled=input.enabled;policy.policyRevision++;
+          return {};
+        }
         if(input.action==='setReminderFollowUp'){
           if(window.holdFollow)await new Promise(resolve=>window.resumeFollow=resolve);
           const row=snapshot.reminderCheckIns.find(item=>item.messageId===input.messageId);
@@ -176,6 +185,57 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   assert.ok(reminderLayout.sideLeft>=reminderLayout.mainRight-1,`reminder actions should align on the right: ${JSON.stringify(reminderLayout)}`);
   assert.ok(reminderLayout.btnHeight>0&&reminderLayout.btnHeight<=32,`reminder buttons should be compact: ${JSON.stringify(reminderLayout)}`);
   assert.deepEqual(await chatEntries(),[]);
+  // Only the current scheduled recurring row and its matching server policy can opt in.
+  const seriesText=()=>evaluate("$('#mobileAssistant').innerText");
+  const seriesWrites=()=>evaluate("calls.filter(c=>c.action==='setReminderSeriesPolicy')");
+  assert.doesNotMatch(await seriesText(),/周期跟进/,'legacy snapshot has no series controls');
+  await act(`(()=>{
+    const row=snapshot.reminders[0];
+    snapshot.reminders.push({...row,id:'once',recurrence:undefined},{...row,id:'past',state:'delivered'},
+      {...row,id:'report',reportTarget:'task'},{...row,id:'other'});
+    snapshot.reminderSeriesPolicies=['r','once','past','report'].map(id=>({id,revision:id==='r'?2:1,policyRevision:0,enabled:false,timeZone:'Asia/Shanghai'}));
+    window.seriesChanged=()=>document.dispatchEvent(new Event('asterdesk:assistantchange'));
+    seriesChanged();
+  })()`);
+  assert.doesNotMatch(await seriesText(),/周期跟进/,'no controls for mismatched, absent, report, one-shot or delivered rows');
+  await act('snapshot.reminderSeriesPolicies[0].revision=1;seriesChanged()');
+  assert.equal((await seriesText()).match(/开启周期跟进/g)?.length,1);
+  await press('开启周期跟进');
+  const seriesTerms=await seriesText();
+  for(const word of ['未来每次','30','110','120','最多 2 次','不跨天','时区','Asia/Shanghai','助手对话','修改','撤销'])assert.ok(seriesTerms.includes(word),word);
+  await press('暂不开启');
+  assert.deepEqual(await seriesWrites(),[]);
+  await press('开启周期跟进');
+  await act("snapshot.reminderSeriesPolicies[0].timeZone='America/Argentina/Buenos_Aires';seriesChanged()");
+  assert.doesNotMatch(await seriesText(),/确认开启/,'a new snapshot invalidates the previous disclosure');
+  await press('开启周期跟进');
+  assert.match(await seriesText(),/America\/Argentina\/Buenos_Aires/);
+  assert.ok(await evaluate("$('#mobileAssistant .ah-scroll').scrollWidth<=$('#mobileAssistant .ah-scroll').clientWidth+1"));
+  await act(`window.holdSeries=true;const submitSeries=Array.from(document.querySelectorAll('#mobileAssistant button')).find(b=>b.textContent==='确认开启');submitSeries.click();submitSeries.click()`);
+  assert.ok(await evaluate("$('#mobileAssistant .ah-reminder-actions button').matches(':disabled')"));
+  assert.doesNotMatch(await seriesText(),/撤销周期跟进/);
+  const [optIn]=await seriesWrites();
+  assert.ok(optIn.requestId);
+  assert.deepEqual(optIn,{method:'assistant/command',action:'setReminderSeriesPolicy',id:'r',revision:1,policyRevision:0,enabled:true,requestId:optIn.requestId,timeZone:'America/Argentina/Buenos_Aires'});
+  await act('window.holdSeries=false;resumeSeries()');
+  assert.match(await seriesText(),/撤销周期跟进/);
+  await act("snapshot.reminderSeriesPolicies[0].policyRevision++;press('撤销周期跟进')");
+  assert.match(await seriesText(),/周期跟进状态已更新/);
+  assert.equal((await seriesWrites()).length,2,'neither double click nor conflict replays');
+  await press('撤销周期跟进');
+  const revoke=(await seriesWrites()).at(-1);
+  assert.notEqual(revoke.requestId,optIn.requestId);
+  assert.deepEqual(revoke,{...optIn,policyRevision:2,enabled:false,requestId:revoke.requestId});
+  assert.match(await seriesText(),/开启周期跟进/);
+  assert.equal(await evaluate("calls.some(c=>c.action==='cancelReminder'||c.action==='updateReminder')"),false);
+  await press('开启周期跟进');
+  await act("window.failSeriesRead=true;press('确认开启')");
+  assert.doesNotMatch(await seriesText(),/开启周期跟进|撤销周期跟进|确认开启/,'unconfirmed snapshot cannot authorize another write');
+  await act("window.failSeriesRead=false;press('刷新')");
+  assert.match(await seriesText(),/撤销周期跟进/);
+  assert.equal((await seriesWrites()).length,4,'manual refresh only reads');
+  await act('delete snapshot.reminderSeriesPolicies;snapshot.reminders.length=1;seriesChanged()');
+  assert.doesNotMatch(await seriesText(),/周期跟进/);
   await press('修改');
   await act("updateText('测试结果')");await press('保存提醒');
   assert.equal(await evaluate("calls.find(c=>c.action==='updateReminder').revision"),1);

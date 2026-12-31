@@ -105,6 +105,9 @@
 #mobileAssistant [data-page=reminders] .ah-reminder-new { min-height: 32px; padding: 5px 12px; font-size: 13px; border-radius: 999px; }
 #mobileAssistant [data-page=reminders] .ah-reminder-hint { margin: 0; font-size: 12px; line-height: 1.45; }
 #mobileAssistant [data-page=reminders] .ah-reminder-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 11px 0; }
+#mobileAssistant [data-page=reminders] .ah-reminder-item:has(.ah-series) { flex-wrap: wrap; row-gap: 6px; }
+#mobileAssistant [data-page=reminders] .ah-series { flex: 0 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#mobileAssistant [data-page=reminders] .ah-series .ah-reminder-actions { margin-left: auto; }
 #mobileAssistant [data-page=reminders] .ah-reminder-main { flex: 1; min-width: 0; }
 #mobileAssistant [data-page=reminders] .ah-reminder-time-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
 #mobileAssistant [data-page=reminders] time { display: inline; font-size: 13px; font-weight: 600; color: var(--ah-accent); font-variant-numeric: tabular-nums; }

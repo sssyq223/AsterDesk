@@ -96,11 +96,12 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
     async snapshot() {
       const current = controller.remoteSnapshot
         ? await controller.remoteSnapshot()
-        : { ...await controller.snapshot(), reminderCheckIns: undefined };
+        : { ...await controller.snapshot(), reminderCheckIns: undefined, reminderSeriesPolicies: undefined };
       const { primarySessionId, tasks, reports, reminders, proposals, pending } = current;
       return {
         primarySessionId,
         ...(current.reminderCheckIns && { reminderCheckIns: current.reminderCheckIns }),
+        ...(current.reminderSeriesPolicies && { reminderSeriesPolicies: current.reminderSeriesPolicies }),
         tasks: tasks.map(task => ({
           id: task.id, title: task.title, state: task.state, updatedAt: task.updatedAt,
           workSessionId: task.workSessionId, summary: task.summary, reason: task.reason,
@@ -248,6 +249,7 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
           hooks?.onSessionConfigured?.(primarySessionId);
           break;
         }
+        case "setReminderSeriesPolicy":
         case "setReminderFollowUp":
         case "setReminderCheckIn":
           await controller.reminderFromUi(input);

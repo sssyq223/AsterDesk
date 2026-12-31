@@ -9,6 +9,7 @@ import {
   snoozeAssistantReminder,
   useReminderCheckIn,
 } from "../lib/assistant-reminder-actions";
+import { canManageSeries, useReminderSeriesPolicies } from "../lib/use-reminder-series-policies";
 import { ReminderFollowUpActions } from "./ReminderFollowUpActions";
 import {
   formatReminderSubtitle,
@@ -94,7 +95,55 @@ function DeliveredReminderRowActions({
   );
 }
 
+function SeriesFollowUpActions({ row, series, busy }: {
+  row: AssistantReminder;
+  series: ReturnType<typeof useReminderSeriesPolicies>;
+  busy: boolean;
+}) {
+  const { t } = useTranslation();
+  const disclosure = useRef<HTMLButtonElement>(null);
+  const policy = series.policyFor(row);
+  const reviewing = !!policy && series.draft === policy;
+  const action = { type: "button" as const, className: "assistant-reminder-popover-action", disabled: busy };
+  return (
+    <div className="assistant-reminder-series">
+      {policy?.enabled ? (
+        <>
+          <span>{t("reminderSeries.active", { timeZone: policy.timeZone })}</span>
+          <button {...action} onClick={() => void series.submit(row, policy, false)}>{t("reminderSeries.revoke")}</button>
+        </>
+      ) : (
+        <button {...action} ref={disclosure} disabled={busy || !policy} aria-expanded={reviewing}
+          onClick={() => series.review(reviewing ? undefined : policy)}>
+          {series.saving === row.id ? t("reminderSeries.saving") : series.loading ? t("reminderSeries.loading") : t("reminderSeries.ask")}
+        </button>
+      )}
+      {!policy && !series.loading && !series.saving && (
+        <>
+          <span role="status">{t("reminderSeries.unavailable")}</span>
+          <button {...action} onClick={series.retry}>{t("common.retry")}</button>
+        </>
+      )}
+      {reviewing && (
+        <div className="assistant-reminder-series-review" role="group" aria-label={t("reminderSeries.ask")}>
+          <span>{t("reminderSeries.detail", { timeZone: policy.timeZone })}</span>
+          <span>{t("reminderSeries.reset")}</span>
+          <div className="assistant-reminder-popover-item-actions">
+            <button {...action} className="assistant-reminder-popover-btn is-primary"
+              onClick={() => void series.submit(row, policy, true)}>{t("reminderSeries.confirm")}</button>
+            <button {...action} onClick={() => { series.review(); disclosure.current?.focus(); }}>
+              {t("common.cancel")}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 type Props = {
+  /** Unfiltered snapshot identity; null means the last assistant read failed. */
+  policySource?: readonly AssistantReminder[] | null;
   enabled: boolean;
   reminders: AssistantReminder[];
   onChanged: () => Promise<void>;
@@ -105,6 +154,7 @@ type Props = {
 export function AssistantReminderPopover({
   enabled,
   reminders,
+  policySource = reminders,
   onChanged,
   variant = "pill",
   alwaysShowTrigger = false,
@@ -117,7 +167,11 @@ export function AssistantReminderPopover({
   const [frequency, setFrequency] = useState<"" | AssistantReminderFrequency>("");
   const [weekdays, setWeekdays] = useState<number[]>([]);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [editingBusy, setBusy] = useState(false);
+  const series = useReminderSeriesPolicies(
+    open && enabled && reminders.some(canManageSeries) ? policySource : undefined, onChanged,
+  );
+  const busy = editingBusy || !!series.saving;
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const requestId = useRef(crypto.randomUUID());
@@ -186,7 +240,7 @@ export function AssistantReminderPopover({
   };
 
   async function run(input: AssistantReminderCommand) {
-    if (inflight.current) return;
+    if (busy || inflight.current) return;
     inflight.current = true;
     setBusy(true);
     setError("");
@@ -204,6 +258,7 @@ export function AssistantReminderPopover({
   }
 
   function startEdit(row: AssistantReminder) {
+    series.review();
     const rule = row.recurrence ? (typeof row.recurrence === "string" ? { frequency: row.recurrence } : row.recurrence) : undefined;
     setEditing(row);
     setText(row.text);
@@ -287,6 +342,11 @@ export function AssistantReminderPopover({
             </button>
           </header>
 
+          {series.failure && (
+            <p role="alert" className="assistant-reminder-popover-error">
+              {series.failure === "conflict" ? t("reminderSeries.conflict") : t("reminderSeries.failed")}
+            </p>
+          )}
           {error && (
             <p role="alert" className="assistant-reminder-popover-error">
               {error}
@@ -349,6 +409,9 @@ export function AssistantReminderPopover({
                                 </button>
                               </div>
                             )}
+                            {enabled && !isEditing && canManageSeries(row) && (
+                              <SeriesFollowUpActions row={row} series={series} busy={busy} />
+                            )}
                             {enabled && row.state === "delivered" && !row.reportTarget && (
                               <DeliveredReminderRowActions row={row} disabled={busy} onSnooze={handleSnoozeRow} />
                             )}
@@ -357,6 +420,7 @@ export function AssistantReminderPopover({
 
                         {isEditing && (
                           <fieldset disabled={busy} className="assistant-reminder-popover-edit">
+                            {series.policyFor(row)?.enabled && <p className="assistant-hint">{t("reminderSeries.reset")}</p>}
                             {editingPayloadLocked && <p className="assistant-hint">{t("assistantPanel.reminderPayloadLockedHint")}</p>}
                             <label className="assistant-reminder-popover-field">
                               <span>提醒内容</span>

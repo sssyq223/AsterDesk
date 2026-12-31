@@ -7,6 +7,19 @@ import { register } from 'node:module';
 register(new URL('./helpers/ts-import-hooks.mjs',import.meta.url));
 const { AssistantReminders }=await import('../electron/main/services/assistant-reminders.ts');
 async function setup(t){const dir=await mkdtemp(join(process.env.PI_SCRATCH_DIR||tmpdir(),'reminder-test-'));t.after(()=>rm(dir,{recursive:true,force:true}));let now=Date.parse('2026-10-30T08:00:00Z');const delivered=new Map(),calls=[];const ports={path:join(dir,'reminders.json'),now:()=>now,changed:()=>{},deliver:async r=>{calls.push(r);delivered.set(r.messageId,r)}};return {ports,delivered,calls,api:new AssistantReminders(ports),setNow:v=>now=v,get now(){return now},input:(ms=1000)=>({text:'Drink water',dueAt:new Date(now+ms).toISOString()})};}
+test('a ledger write failure after revocation keeps the old schedule but not its consent',async t=>{
+ const s=await setup(t);
+ const row=await s.api.create('a','edit',{...s.input(),recurrence:'daily'});
+ const path=s.ports.path;
+ let granted=true;
+ s.ports.beforeSeriesEdit=async seriesId=>{
+   assert.equal(seriesId,row.seriesId);granted=false;
+   s.ports.path=join(path,'blocked.json');
+ };
+ await assert.rejects(s.api.change('a',row.id,row.revision,{action:'update',text:'New time'}),/ENOTDIR|EEXIST|ENOENT|EINVAL/);
+ assert.equal(granted,false);s.ports.path=path;
+ assert.deepEqual((await new AssistantReminders(s.ports).list('a'))[0],row);
+});
 test('editing recurrence and opening a downgraded ledger never grants follow-up authority',async t=>{
   const s=await setup(t);
   const reminders=new AssistantReminders(s.ports);
@@ -26,6 +39,25 @@ test('editing recurrence and opening a downgraded ledger never grants follow-up 
   assert.equal(reopened[0].messageId,original.messageId);
 });
 
+test('retrying or cancelling a superseded failure cannot change the current series grant',async t=>{
+  const {listSeriesPolicies,setSeriesPolicy}=await import('../electron/main/services/assistant-series-policies.ts');
+  const s=await setup(t),revoked=[];
+  s.ports.beforeSeriesEdit=async id=>{revoked.push(id)};
+  s.ports.deliver=async()=>{throw Error('unavailable')};
+  const first=await s.api.create('a','repeat',{...s.input(),recurrence:'daily'});
+  for(let i=0;i<5;i++){s.setNow(first.dueAt+i*900000);await s.api.tick()}
+  const rows=await s.api.list('a');
+  const failed=rows.find(r=>r.state==='failed'),next=rows.find(r=>r.state==='scheduled');
+  const retry=await s.api.change('a',failed.id,failed.revision,{action:'update',dueAt:new Date(next.dueAt+60000).toISOString()});
+  assert.deepEqual(revoked,[]);
+  const host={call:async method=>{assert.equal(method,'assistant.reminderSeriesPolicies');return {policies:[{seriesId:first.seriesId,revision:1,enabled:true,timeZone:'UTC'}]}}};
+  const p={sessionId:'a',list:id=>s.api.list(id),now:s.ports.now,verify:async()=>{},host:()=>host};
+  const {policies}=await listSeriesPolicies(p);
+  assert.deepEqual(policies.map(x=>x.id),[next.id]);
+  await assert.rejects(setSeriesPolicy(p,{...policies[0],id:retry.id,revision:retry.revision,enabled:false,action:'setReminderSeriesPolicy',requestId:'stale'}),/Reminder changed/);
+  await s.api.change('a',retry.id,retry.revision,{action:'cancel'});assert.deepEqual(revoked,[]);
+  await s.api.change('a',next.id,next.revision,{action:'cancel'});assert.deepEqual(revoked,[first.seriesId]);
+});
 test('pruning a cancelled successor never restarts its retained failed predecessor',async t=>{
   const s=await setup(t);
   const reminders=new AssistantReminders(s.ports);

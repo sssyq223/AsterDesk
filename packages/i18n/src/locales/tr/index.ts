@@ -1,6 +1,19 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const tr = {
+  reminderSeries: {
+    ask: "Tekrarlanan takipleri ayarla",
+    detail: "Bu dizideki gelecekteki her hatırlatmayı tamamlandı olarak işaretlemezseniz asistan sohbeti, teslimden 30 ve 110 dakika sonra en fazla 2 takip mesajı gönderebilir. Takip 120 dakika sonra sona erer, gece yarısını geçmez ve yalnızca {{timeZone}} saat diliminde çalışır.",
+    reset: "Saati, içeriği veya tekrarlama sıklığını değiştirmek ya da hatırlatmayı iptal etmek takibi kapatır.",
+    confirm: "Bu dizi için etkinleştir",
+    active: "Tekrarlanan takipler açık · {{timeZone}}",
+    revoke: "Takibi durdur, hatırlatmayı koru",
+    loading: "Takipler yükleniyor…",
+    saving: "Takipler kaydediliyor…",
+    unavailable: "Takip ayarları kullanılamıyor.",
+    conflict: "Hatırlatma veya takip ayarları değişti. Güncel ayarları kontrol edin.",
+    failed: "Değişiklik doğrulanamadı. Güncel ayarları kontrol edin.",
+  },
   reminderFollowUp: {
     ask: "Bu kez tekrar hatırlat",
     detail: "Yalnızca bu kez: 30 ve 110 dakika sonra hatırlat. İşaretleyince veya iki saat sonra dur.",

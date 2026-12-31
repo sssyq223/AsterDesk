@@ -1,4 +1,17 @@
 export const en = {
+  reminderSeries: {
+    ask: "Set up recurring follow-ups",
+    detail: "For each future reminder in this series, the assistant chat can send up to 2 follow-ups if you haven’t checked in: 30 and 110 minutes after delivery. Follow-ups stop at 120 minutes. They never cross midnight or run outside {{timeZone}}.",
+    reset: "Changing the time, content or repeat schedule, or cancelling the reminder, turns off these follow-ups.",
+    confirm: "Enable for this series",
+    active: "Recurring follow-ups on · {{timeZone}}",
+    revoke: "Stop follow-ups, keep reminder",
+    loading: "Loading follow-ups…",
+    saving: "Saving follow-ups…",
+    unavailable: "Follow-up settings unavailable.",
+    conflict: "The reminder or its follow-ups changed. Review the latest settings.",
+    failed: "Could not confirm the change. Check the latest settings.",
+  },
   reminderFollowUp: {
     ask: "Follow up this time",
     detail: "Only this time: remind me in 30 and 110 minutes. Stop at check-in or after two hours.",

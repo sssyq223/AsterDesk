@@ -1,6 +1,19 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const ko = {
+  reminderSeries: {
+    ask: "매회 후속 알림 설정",
+    detail: "앞으로 이 반복 알림이 전달될 때마다 완료 표시를 하지 않으면 어시스턴트 채팅에서 전달 후 30분과 110분에 최대 2회 후속 알림을 보냅니다. 전달 후 120분에 종료하며 자정을 넘기지 않고 {{timeZone}} 시간대에서만 작동합니다.",
+    reset: "시간, 내용 또는 반복 주기를 변경하거나 알림을 취소하면 후속 알림이 꺼집니다.",
+    confirm: "이 반복 알림에 사용",
+    active: "매회 후속 알림 켜짐 · {{timeZone}}",
+    revoke: "기존 알림은 유지하고 후속 알림 끄기",
+    loading: "후속 알림 불러오는 중…",
+    saving: "후속 알림 저장 중…",
+    unavailable: "후속 알림 설정을 사용할 수 없습니다.",
+    conflict: "알림 또는 후속 알림이 변경되었습니다. 최신 설정을 확인하세요.",
+    failed: "변경 결과를 확인할 수 없습니다. 최신 설정을 확인하세요.",
+  },
   reminderFollowUp: {
     ask: "이번만 다시 알림",
     detail: "이번만 30분, 110분 후에 알립니다. 완료 표시하거나 2시간이 지나면 중지합니다.",

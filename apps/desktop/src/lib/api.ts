@@ -631,6 +631,11 @@ export const api = {
   onAssistantTasksChanged: (listener: () => void) => window.piDesktop?.on(IPC.event.assistantTasksChanged, () => listener()) ?? (() => undefined),
   onSessionCollaborationWatchdog: (listener: (alert: import("@asterdesk/shared").SessionCollaborationWatchdogAlert) => void) => window.piDesktop?.on(IPC.event.sessionCollaborationWatchdog, value => listener(value as import("@asterdesk/shared").SessionCollaborationWatchdogAlert)) ?? (() => undefined),
   assistantRestart: (input: { requestId: string; confirmed: true }) => invoke<{sessionId:string;retiredSessionIds:string[]}>(IPC.invoke.assistantRestart, input),
+  listReminderSeriesPolicies: () => invoke<{ policies: import("@asterdesk/shared").AssistantSeriesPolicyView[] }>(
+    IPC.invoke.assistantReminder, { action: "listReminderSeriesPolicies" },
+  ),
+  setReminderSeriesPolicy: (input: import("@asterdesk/shared").AssistantSeriesPolicyCommand) =>
+    invoke<{ outcome: "applied" | "conflict" | "replayed" }>(IPC.invoke.assistantReminder, input),
   assistantCheckIn: (input: import("@asterdesk/shared").AssistantCheckInCommand | { action: "listReminderCheckIns" }) =>
     invoke<import("@asterdesk/shared").AssistantCheckInResult>(IPC.invoke.assistantReminder, input),
   assistantReminder: (input: import("@asterdesk/shared").AssistantReminderCommand & { requestId?: string }) => invoke<import("@asterdesk/shared").AssistantReminderResult>(IPC.invoke.assistantReminder, input),

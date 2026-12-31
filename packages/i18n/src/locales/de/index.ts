@@ -1,6 +1,19 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const de = {
+  reminderSeries: {
+    ask: "Wiederholtes Nachfassen einrichten",
+    detail: "Bei jeder künftigen Erinnerung dieser Serie fragt der Assistent im Chat bis zu 2 Mal nach, sofern du sie nicht abhakst: 30 und 110 Minuten nach Zustellung. Nach 120 Minuten ist Schluss. Das gilt nur in der Zeitzone {{timeZone}} und nie über Mitternacht hinaus.",
+    reset: "Änderst du Uhrzeit, Inhalt oder Wiederholung oder sagst du die Erinnerung ab, wird das Nachfassen deaktiviert.",
+    confirm: "Für diese Serie aktivieren",
+    active: "Nachfassen aktiv · {{timeZone}}",
+    revoke: "Nachfassen stoppen, Erinnerung behalten",
+    loading: "Einstellungen werden geladen…",
+    saving: "Einstellungen werden gespeichert…",
+    unavailable: "Einstellungen zum Nachfassen nicht verfügbar.",
+    conflict: "Die Erinnerung oder das Nachfassen wurde geändert. Prüfe die aktuellen Einstellungen.",
+    failed: "Die Änderung konnte nicht bestätigt werden. Prüfe die aktuellen Einstellungen.",
+  },
   reminderFollowUp: {
     ask: "Diesmal nachfragen",
     detail: "Nur diesmal: nach 30 und 110 Minuten erinnern. Ende beim Abhaken oder nach zwei Stunden.",

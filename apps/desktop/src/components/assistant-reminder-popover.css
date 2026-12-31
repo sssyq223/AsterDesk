@@ -274,6 +274,41 @@
   cursor: default;
 }
 
+.assistant-reminder-series,
+.assistant-reminder-series-review {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 4px;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+}
+
+.assistant-reminder-series-review {
+  width: 100%;
+  padding-top: 8px;
+  border-top: 1px solid var(--ds-border-subtle);
+  color: var(--ds-text-primary);
+}
+
+.assistant-reminder-series button {
+  height: auto;
+  min-height: 24px;
+  max-width: 100%;
+  padding-block: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.assistant-reminder-series button:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
+}
+
 .assistant-reminder-popover-edit {
   display: grid;
   gap: 8px;

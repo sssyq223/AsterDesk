@@ -2,6 +2,7 @@ import { DailyProfile, type DailyExtraction } from "./daily-profile";
 import { page, parseStatus, reminderRead, scheduleStatus } from "./assistant-reads";
 import { prepareProgressReport, readOwnedReportReceipt } from "./assistant-progress-report";
 import { reminderCheckIns as readCheckIns } from "./assistant-check-ins";
+import { listSeriesPolicies, revokeBeforeEdit, setSeriesPolicy } from "./assistant-series-policies";
 import { createReminderFollowUps } from "./assistant-reminder-follow-ups";
 import { AssistantReminders, normalizeRecurrence, parseReminderCommand } from "./assistant-reminders";
 import { catalogs, resolveLocale } from "@asterdesk/i18n";
@@ -272,8 +273,10 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     const result = await client.call<{ session?: { id: string } }>("session.get", { id: sessionId, summaryOnly: true });
     if (result?.session?.id !== sessionId) throw Error("Reminder owner session no longer exists");
   }
-  const reminders = new AssistantReminders({
-    path: join(deps.dataDir, "assistant", "reminders.json"), now, changed: panelChanged, log: deps.log,
+  const reminders: AssistantReminders = new AssistantReminders({
+    path: join(deps.dataDir, "assistant", "reminders.json"), now, log: deps.log,
+    changed: () => { followUps.invalidate(); panelChanged(); },
+    beforeSeriesEdit: seriesId => revokeBeforeEdit(feedbackPorts(), seriesId),
     isActiveOwner: sessionId => Boolean(sessionId && sessionId === state.primarySessionId),
     prepareReport: async row => {
       await assertReminderOwner(row.sourceSessionId);
@@ -733,6 +736,14 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw Error("Invalid reminder command");
       const { requestId, ...input } = raw as Record<string, unknown>;
       if (requestId !== undefined && (typeof requestId !== "string" || !requestId || requestId.length > 256)) throw Error("Invalid reminder request ID");
+      if (input.action === "listReminderSeriesPolicies") {
+        if (Object.keys(raw).length !== 1) throw Error("Invalid series policy query");
+        return listSeriesPolicies(feedbackPorts());
+      }
+      if (input.action === "setReminderSeriesPolicy") {
+        followUps.invalidate();
+        return setSeriesPolicy(feedbackPorts(), raw as Record<string, unknown>);
+      }
       if (input.action === "listReminderCheckIns" || input.action === "setReminderCheckIn" || input.action === "setReminderFollowUp") {
         if (input.action !== "listReminderCheckIns") followUps.invalidate();
         return readCheckIns(feedbackPorts(), raw as Record<string, unknown>);
@@ -787,7 +798,15 @@ export function createAssistantController(deps: AssistantControllerDependencies)
           console.warn("Assistant check-ins unavailable for remote snapshot");
         }
       }
-      return { ...current, reminderCheckIns };
+      let reminderSeriesPolicies: import("@asterdesk/shared").AssistantSeriesPolicyView[] = [];
+      if (current.primarySessionId) {
+        try {
+          ({ policies: reminderSeriesPolicies } = await listSeriesPolicies({ ...feedbackPorts(), list: async () => current.reminders }));
+        } catch {
+          console.warn("Assistant series policies unavailable for remote snapshot");
+        }
+      }
+      return { ...current, reminderCheckIns, reminderSeriesPolicies };
     }),
     snapshot: () => serial(snapshot),
     restart: (input: { requestId: string; confirmed: true }) => {

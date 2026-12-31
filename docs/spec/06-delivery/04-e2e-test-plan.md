@@ -66,6 +66,19 @@
 
 ## Personal assistant reminder feedback
 
+Run node scripts/e2e-assistant-series.mjs with the built Host (set
+ASTERDESK_HOST_BIN for a nonstandard target). Confirm default-off recurring
+reminders, explicit consent and stale revision rejection, then interrupt
+registration after a real delivery. Restart with isolated data and verify
+the original delivery clock, one first follow-up and no duplicate. Fail a
+revocation and verify cancellation does not persist. Disable from the next
+scheduled row, restart and check the final round is suppressed but the next
+reminder remains. Also exercise desktop and mobile confirmation, stale views,
+same-title series isolation, edited plans, time-zone changes and midnight.
+Exhaust retries, authorize the next occurrence and reschedule the failure
+past that occurrence. The retry cannot manage, inherit or revoke the later
+grant. Cancelling the current schedule must still revoke it.
+
 Create two identically named daily plans. Across deliveries, edits, restart
 and pruning, expect one seriesId per plan but independent message IDs and
 feedback. Reopen a reversed v1 chain with no seriesId, a missing ancestor,

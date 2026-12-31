@@ -57,5 +57,7 @@ export function useAssistantTaskSnapshot() {
       if (mounted.current) { setBusy(false); refreshRef.current(); }
     }
   }
-  return { snapshot, busy, error: actionError || readError, mutate, refresh: () => refreshRef.current() };
+  // A failed read invalidates cached rows; an unrelated task action error does not.
+  const reminderPolicySource = readError || snapshot?.available === false ? null : snapshot?.reminders;
+  return { snapshot, reminderPolicySource, busy, error: actionError || readError, mutate, refresh: () => refreshRef.current() };
 }

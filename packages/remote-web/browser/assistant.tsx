@@ -4,7 +4,7 @@ import { AssistantSettingsView, type AssistantModelOption } from "./assistant-se
 import { RemoteMarkdown } from "./markdown";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { AssistantReminderFrequency, AssistantReminderRecurrence, RemoteAssistantAccess, RemoteAssistantCommand, RemoteAssistantSettings, RemoteAssistantSnapshot, RemoteProfileDocumentState, RemoteProfileEntry } from "@asterdesk/shared";
+import type { AssistantReminderFrequency, AssistantReminderRecurrence, AssistantSeriesPolicyView, RemoteAssistantAccess, RemoteAssistantCommand, RemoteAssistantSettings, RemoteAssistantSnapshot, RemoteProfileDocumentState, RemoteProfileEntry } from "@asterdesk/shared";
 import { formatRecurrenceLabel, REMINDER_WEEKDAY_NAMES } from "@asterdesk/chat-ui/assistant-reminder";
 import "./assistant.css";
 
@@ -128,15 +128,42 @@ function ReminderEditor({ row, execute, close }: { row?: Reminder; execute: Exec
     <div><button type="button" onClick={close}>返回</button><button className="ah-primary" disabled={!payloadLocked && !text.trim()}>保存提醒</button></div>
   </form>;
 }
-function Reminders({ rows, execute }: { rows: Reminder[]; execute: Execute }) {
+function SeriesFollowUp({ row, policy, execute }: { row: Reminder; policy?: AssistantSeriesPolicyView; execute: Execute }) {
+  // Consent is bound to the exact snapshot shown, not just a recurring reminder ID.
+  const [review, setReview] = useState<AssistantSeriesPolicyView>();
+  if (row.state !== "scheduled" || !row.recurrence || row.reportTarget || !policy || policy.revision !== row.revision) return null;
+  const { id, revision, policyRevision, timeZone, enabled } = policy;
+  const submit = () => {
+    setReview(undefined);
+    void execute({
+      action: "setReminderSeriesPolicy", id, revision, policyRevision, timeZone, enabled: !enabled,
+      requestId: "mobile-series-" + crypto.getRandomValues(new Uint32Array(4)).join("-"),
+    });
+  };
+  return <div className="ah-series">
+    <p className="ah-reminder-hint">{enabled ? "周期跟进已开启" : "可选周期跟进"} · 时区：{timeZone}{enabled && " · 修改提醒会撤销跟进"}</p>
+    {review === policy && <p className="ah-reminder-hint" role="status">
+      未来每次送达后，若未打卡，助手会在 30 和 110 分钟后通过助手对话跟进，最多 2 次，120 分钟后截止。不跨天，时区不同时不跟进。修改提醒会撤销跟进。
+    </p>}
+    <div className="ah-reminder-actions">
+      {enabled ? <button type="button" onClick={submit}>撤销周期跟进</button>
+        : review === policy ? <>
+          <button type="button" onClick={() => setReview(undefined)}>暂不开启</button>
+          <button type="button" className="ah-primary" onClick={submit}>确认开启</button>
+        </> : <button type="button" onClick={() => setReview(policy)}>开启周期跟进</button>}
+    </div>
+  </div>;
+}
+function Reminders({ data, execute }: { data: RemoteAssistantSnapshot; execute: Execute }) {
   const [editing, edit] = useState<Reminder | "new" | null>(null);
   if (editing) return <ReminderEditor row={editing === "new" ? undefined : editing} execute={execute} close={() => edit(null)}/>;
+  const policies = new Map(data.reminderSeriesPolicies?.map(policy => [policy.id, policy]));
   return <>
     <div className="ah-reminder-toolbar">
       <button className="ah-primary ah-reminder-new" onClick={() => edit("new")}>＋ 新建提醒</button>
       <p className="ah-reminder-hint">提醒会发到个人助手对话（支持一次性或周期重复），届时请保持桌面端运行。</p>
     </div>
-    {[...rows].sort((a, b) => Number(b.state === "scheduled") - Number(a.state === "scheduled") || a.dueAt - b.dueAt).map(row => <article key={row.id} className="ah-reminder-item" data-state={row.state}>
+    {[...data.reminders].sort((a, b) => Number(b.state === "scheduled") - Number(a.state === "scheduled") || a.dueAt - b.dueAt).map(row => <article key={row.id} className="ah-reminder-item" data-state={row.state}>
       <div className="ah-reminder-main">
         <div className="ah-reminder-time-row">
           <time dateTime={new Date(row.dueAt).toISOString()}>{date(row.dueAt)}</time>
@@ -156,6 +183,7 @@ function Reminders({ rows, execute }: { rows: Reminder[]; execute: Execute }) {
           <button className="ah-danger" onClick={() => confirm("取消这条提醒？") && void execute({ action: "cancelReminder", id: row.id, revision: row.revision })}>取消提醒</button>
         </div>}
       </div>
+      <SeriesFollowUp row={row} policy={policies.get(row.id)} execute={execute}/>
     </article>)}
   </>;
 }
@@ -402,8 +430,15 @@ function Assistant({ api, models = [], settings, navigate, initial }: Props) {
       const nextSettings = await api.settings();
       if (alive.current && gen === refreshGen.current) setAssistantSettings(nextSettings);
     } else {
-      const snap = await api.snapshot();
-      if (alive.current && gen === refreshGen.current) setData(snap);
+      try {
+        const snap = await api.snapshot();
+        if (alive.current && gen === refreshGen.current) setData(snap);
+      } catch (reason) {
+        if (alive.current && gen === refreshGen.current) {
+          setData(previous => previous?.reminderSeriesPolicies ? { ...previous, reminderSeriesPolicies: undefined } : previous);
+        }
+        throw reason;
+      }
     }
   }
   async function refreshBackground(targetPage: Page) {
@@ -435,7 +470,13 @@ function Assistant({ api, models = [], settings, navigate, initial }: Props) {
   const execute: Execute = async input => {
     if (!api) return false;
     return run(async () => {
-      await api.command(input);
+      try {
+        await api.command(input);
+      } catch (reason) {
+        // Conflicts and lost replies require a read, never a replay of consent.
+        if (input.action === "setReminderSeriesPolicy") await refresh(page);
+        throw reason;
+      }
       await refresh(page);
     });
   };
@@ -475,7 +516,7 @@ function Assistant({ api, models = [], settings, navigate, initial }: Props) {
           </article>;
         }))}
         {data && (page === "profile" || page === "reminders") && !data.primarySessionId && <p>请先返回助手首页，点击“开始对话”。</p>}
-        {data?.primarySessionId && page === "reminders" && <Reminders rows={data.reminders} execute={execute}/>}
+        {data?.primarySessionId && page === "reminders" && <Reminders data={data} execute={execute}/>}
         {page === "profile" && profile && <>
           {profile.profile && <div className="ah-sections">
             <button type="button" aria-pressed={profileTab === "doc"} onClick={() => setProfileTab("doc")}>个人画像</button>

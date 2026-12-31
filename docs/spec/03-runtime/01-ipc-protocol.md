@@ -2512,6 +2512,28 @@ with no feedback starts unchecked at revision and timestamp zero. An empty array
 is authoritative; only absence denotes a legacy service. Remote writes return an
 acknowledgement, not a state assertion; read the snapshot to reconcile.
 
+Desktop listReminderSeriesPolicies returns {policies}; authenticated remote
+snapshots expose optional reminderSeriesPolicies. Each entry contains id and
+revision of the scheduled occurrence, policyRevision (zero initially), enabled
+and timeZone. setReminderSeriesPolicy takes that shape plus action and a
+feedback requestId. Main validates the current owner, schedule and time zone,
+derives seriesId and fromDueAt, and returns applied, conflict or replayed
+in outcome. Remote writes acknowledge with {} and refresh the snapshot.
+Missing views grant no authority. The model tool cannot issue these commands.
+A retried predecessor with a successor is not a policy target. For enrollment,
+dueAt is the original due time even after a retry; deliveredAt is the actual
+delivery time.
+
+Host v41 adds assistant.reminderSeriesPolicies {sessionId},
+assistant.setReminderSeriesPolicy {sessionId,seriesId,expectedRevision,requestId,
+enabled,fromDueAt,timeZone} and assistant.enrollReminderSeries {sessionId,
+seriesId,expectedRevision,messageId,dueAt,deliveredAt,now,timeZone} returning
+{applied}. Milliseconds are absolute. Enrollment requires live original chat,
+revision zero, eligible due time, and unexpired actual delivery. Automatic
+followUp includes timeZone; Main skips windows reaching local midnight and
+checks zone before claim and append. Revocation fences pending automatic
+rounds. One-off follow-ups are independent.
+
 UI and authenticated remote clients may send setReminderFollowUp with the same
 messageId, expectedRevision and requestId, replacing checked with operation
 (start, snooze or mute). No client-specified times or session IDs are accepted.

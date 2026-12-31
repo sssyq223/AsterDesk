@@ -4,7 +4,12 @@ import { createHash, randomUUID } from "node:crypto";
 import type { AssistantReminder as SharedAssistantReminder, AssistantReminderInput, AssistantReminderCommand, AssistantReminderFrequency, AssistantReminderRecurrence, AssistantReminderRecurrenceRule } from "@asterdesk/shared";
 
 // The original append payload survives manual retry rescheduling.
-type AssistantReminder = SharedAssistantReminder & { deliveryDueAt?: number };
+export type AssistantReminder = SharedAssistantReminder & { deliveryDueAt?: number };
+
+// A failed occurrence can still be retried after its series has already advanced.
+export function hasReminderSuccessor(rows: AssistantReminder[], row: AssistantReminder): boolean {
+  return !!row.successorPruned || rows.some(r => r.sourceSessionId === row.sourceSessionId && r.registrationKey === `recurrence:${row.id}`);
+}
 
 const FREQUENCIES = new Set<AssistantReminderFrequency>(["daily", "weekly", "monthly"]);
 
@@ -177,6 +182,7 @@ export class AssistantReminders {
     deliver: (reminder: AssistantReminder, meta?: { nextScheduled?: boolean }) => Promise<void>;
     prepareReport?: (reminder: AssistantReminder) => Promise<string>;
     isActiveOwner?: (sessionId: string) => boolean;
+    beforeSeriesEdit?: (seriesId: string) => Promise<void>;
     changed: () => void;
     log?: (error: unknown) => void;
   };
@@ -257,6 +263,7 @@ export class AssistantReminders {
       if (input.action === "cancel" && row.state === "cancelled") return structuredClone(row);
       if (row.revision !== revision) throw Error("Reminder changed; refresh before editing");
       const recovering = row.state === "failed";
+      const previousSeries = row.seriesId && !hasReminderSuccessor(rows, row) ? row.seriesId : undefined;
       const previousDueAt = row.dueAt;
       if (recovering && row.reportTarget && input.action !== "cancel") throw Error("Report reminders require explicit acknowledgement");
       if (row.state !== "scheduled" && !recovering) throw Error("Only a pending reminder can be changed or cancelled");
@@ -286,14 +293,14 @@ export class AssistantReminders {
       }
       else if (input.action === "cancel") row.state = "cancelled";
       else throw Error("Unknown reminder operation");
+      if (previousSeries) await this.ports.beforeSeriesEdit?.(previousSeries);
       row.revision++; row.updatedAt = this.ports.now(); await this.save(rows); return structuredClone(row);
     });
   }
   private canScheduleNextOccurrence(rows: AssistantReminder[], row: AssistantReminder): boolean {
     if (!row.recurrence || row.reportTarget || row.successorPruned) return false;
     if (this.ports.isActiveOwner && !this.ports.isActiveOwner(row.sourceSessionId)) return false;
-    const nextKey = `recurrence:${row.id}`;
-    if (rows.some(r => r.sourceSessionId === row.sourceSessionId && r.registrationKey === nextKey)) return true;
+    if (hasReminderSuccessor(rows, row)) return true;
     // Once this row transitions out of delivering into delivered/failed, it frees 1 active slot.
     const remainingActive = rows.filter(r => r.id !== row.id && r.sourceSessionId === row.sourceSessionId && ["scheduled", "delivering"].includes(r.state)).length;
     return remainingActive < 100;
@@ -302,7 +309,7 @@ export class AssistantReminders {
     if (!row.recurrence || row.reportTarget || row.successorPruned) return false;
     if (this.ports.isActiveOwner && !this.ports.isActiveOwner(row.sourceSessionId)) return false;
     const nextKey = `recurrence:${row.id}`;
-    if (rows.some(r => r.sourceSessionId === row.sourceSessionId && r.registrationKey === nextKey)) return true;
+    if (hasReminderSuccessor(rows, row)) return true;
     const activeCount = rows.filter(r => r.sourceSessionId === row.sourceSessionId && ["scheduled", "delivering"].includes(r.state)).length;
     if (activeCount >= 100) return false;
     // Preserve monthly anchor days (29/30/31) so short months like Feb never permanently drift the day.

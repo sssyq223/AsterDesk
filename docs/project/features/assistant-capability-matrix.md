@@ -15,6 +15,18 @@ entry first, review the refreshed state before trying again. Device-only
 marks from older versions are not imported. Reports and deliveries no longer
 in the active assistant's reminder history cannot be edited.
 
+### Following up on future occurrences
+
+Open a scheduled recurring reminder on desktop or mobile and confirm the
+series option separately. Existing plans default to off. Each eligible delivery
+gets its own check-in and at most two follow-ups in the same assistant chat:
+30 and 110 minutes after delivery, with a hard stop at 120 minutes. No new
+channel or model is involved. A window reaching local midnight is skipped;
+automatic reminders pause outside the confirmed desktop time zone.
+Checking off or muting one occurrence does not turn off tomorrow's plan.
+Turn off the series to stop its automatic follow-ups without cancelling the
+reminder. Changing its time, text or recurrence requires fresh consent.
+
 ### Following up on this occurrence only
 
 Follow-up is off by default. Confirm it on a delivered, unchecked reminder to

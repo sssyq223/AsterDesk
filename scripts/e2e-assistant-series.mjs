@@ -1,0 +1,101 @@
+// Real Main + Host, no running desktop, model, channels or user profile.
+import assert from "node:assert/strict";
+import { register } from "node:module";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { HostProcess } from "../packages/host-runtime/dist/host-process.js";
+
+register(new URL("../apps/desktop/test/helpers/ts-import-hooks.mjs", import.meta.url));
+const { createAssistantController } = await import("../apps/desktop/electron/main/services/assistant-controller.ts");
+const binaryPath = resolve(process.env.ASTERDESK_HOST_BIN ?? join(process.env.CARGO_TARGET_DIR ?? "target",
+  "debug", "asterdesk-host-core" + (process.platform === "win32" ? ".exe" : "")));
+const root = await mkdtemp(join(process.env.PI_SCRATCH_DIR || tmpdir(), "assistant-series-"));
+const dataDir = join(root, "data");
+const env = { HOME: root, USERPROFILE: root, APPDATA: root, LOCALAPPDATA: root,
+  XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, ASTERDESK_DATA_DIR: dataDir, PI_SCRATCH_DIR: root };
+let now = new Date(2026, 9, 30, 9).getTime();
+let host, api, interrupt;
+const notices = [], failures = [];
+async function open() {
+  host = new HostProcess({ binaryPath, dataDir, env, onStderr: () => {} });
+  await host.handshake();
+  const bridge = { call(method, input) {
+    if (method === interrupt) throw Error("simulated interruption: " + method);
+    return host.call(method, input);
+  } };
+  api = createAssistantController({ dataDir, host: () => bridge, available: () => false,
+    now: () => now, changed() {}, log: error => failures.push(error.message), collaboration: {},
+    reminderDelivered: (_, message) => notices.push(message.id) });
+}
+async function close() {
+  await api?.stop();
+  await host?.dispose();
+}
+const ui = command => api.reminderFromUi(command);
+const grant = async () => (await ui({ action: "listReminderSeriesPolicies" })).policies[0];
+const feedback = async () => (await api.remoteSnapshot()).reminderCheckIns;
+try {
+  await mkdir(join(dataDir, "assistant"), { recursive: true });
+  await open();
+  const sessionId = (await host.call("session.create", { title: "Assistant", mode: "agent", projectPath: root })).session.id;
+  await host.call("session.assistant.register", { sessionId });
+  await writeFile(join(dataDir, "assistant", "controller.json"), JSON.stringify({ version: 1,
+    primarySessionId: sessionId, sessions: [{ sessionId }], registrations: [], reports: [] }));
+  await ui({ action: "create", requestId: "daily", text: "Drink water", recurrence: "daily",
+    dueAt: new Date(now + 60_000).toISOString() });
+  const before = await grant();
+  assert.equal(before.enabled, false);
+  const command = { ...before, action: "setReminderSeriesPolicy", enabled: true, requestId: "enable" };
+  assert.equal((await ui(command)).outcome, "applied");
+  assert.equal((await ui(command)).outcome, "replayed");
+  assert.equal((await ui({ ...command, requestId: "old" })).outcome, "conflict");
+  await api.tick();
+  interrupt = "assistant.enrollReminderSeries";
+  now += 120_000;
+  await api.tick();
+  assert.deepEqual(notices, ["assistant-reminder:" + before.id]);
+  assert.equal((await feedback())[0].revision, 0);
+  assert.ok(failures.some(text => text.includes(interrupt)), JSON.stringify(failures));
+  failures.length = 0;
+  interrupt = undefined;
+  await close();
+  now += 15 * 60_000;
+  await open();
+  await api.tick();
+  const enrolled = (await feedback())[0];
+  assert.equal(enrolled.followUp?.timeZone, before.timeZone);
+  assert.equal(enrolled.followUp.nextAt, now + 15 * 60_000);
+  assert.equal(enrolled.followUp.cutoffAt, now + 105 * 60_000);
+  now += 15 * 60_000;
+  await api.tick();
+  assert.deepEqual(notices, ["assistant-reminder:" + before.id, "assistant-followup:1:" + before.id]);
+  console.log("PASS restart repairs missed enrollment using actual delivery time; one first round");
+  const next = await grant();
+  assert.notEqual(next.id, before.id);
+  assert.equal(next.enabled, true);
+  interrupt = "assistant.setReminderSeriesPolicy";
+  await assert.rejects(ui({ action: "cancel", id: next.id, revision: next.revision }), /simulated interruption/);
+  interrupt = undefined;
+  assert.deepEqual(await grant(), next);
+  const disable = { ...next, enabled: false, action: "setReminderSeriesPolicy", requestId: "stop" };
+  const active = (await feedback())[0];
+  assert.equal(active.followUp.status, "active");
+  assert.equal((await ui(disable)).outcome, "applied");
+  const stopped = (await feedback())[0];
+  assert.equal(stopped.revision, active.revision + 1);
+  assert.equal(stopped.followUp.status, "finished");
+  assert.equal(stopped.followUp.nextAt, 0);
+  await close();
+  await open();
+  now += 80 * 60_000;
+  await api.tick();
+  assert.equal((await grant()).enabled, false);
+  assert.equal((await grant()).id, next.id);
+  assert.equal(notices.length, 2);
+  assert.deepEqual(failures, []);
+  console.log("PASS failed revocation preserves the schedule; stopping across restart suppresses the final round");
+} finally {
+  await close();
+  await rm(root, { recursive: true, force: true });
+}

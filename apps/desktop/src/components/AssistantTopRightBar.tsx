@@ -43,6 +43,8 @@ export function AssistantTopRightBar({ sessionId }: { sessionId: string }) {
         createPortal(
           <div className="assistant-top-right-bar" role="toolbar" aria-label="个人助手快捷工具栏">
             <AssistantReminderPopover
+              key={sessionId}
+              policySource={taskSource.reminderPolicySource}
               variant="icon"
               alwaysShowTrigger
               enabled={Boolean(snapshot?.primarySessionId)}

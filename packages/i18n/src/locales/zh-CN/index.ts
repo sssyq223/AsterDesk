@@ -1,6 +1,19 @@
 import type { EnglishCatalog } from "../en/index.ts";
 
 export const zhCN = {
+  reminderSeries: {
+    ask: "设置每次跟进",
+    detail: "此后这组提醒每次送达后，若未打卡，助手会在聊天中最多跟进 2 次（送达后第 30 和 110 分钟）。第 120 分钟截止，不跨午夜，仅在 {{timeZone}} 时区生效。",
+    reset: "更改提醒时间、内容、重复周期或取消提醒，都会关闭每次跟进。",
+    confirm: "确认开启每次跟进",
+    active: "已开启每次跟进 · {{timeZone}}",
+    revoke: "关闭跟进，保留提醒",
+    loading: "正在读取跟进设置…",
+    saving: "正在保存跟进设置…",
+    unavailable: "跟进设置暂不可用。",
+    conflict: "提醒或跟进设置已变更，请查看最新设置。",
+    failed: "未能确认更改结果，请查看最新设置。",
+  },
   reminderFollowUp: {
     ask: "这次督促我",
     detail: "仅这一次：开启后 30 分钟、110 分钟各提醒一次，2 小时后截止。打卡即停。",

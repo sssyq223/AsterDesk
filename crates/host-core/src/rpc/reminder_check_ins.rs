@@ -1,6 +1,6 @@
 use crate::db::{
     reminder_check_ins::{apply, claim, current, safe_number, snapshot, Action, Entry},
-    Database,
+    reminder_series, Database,
 };
 use crate::sessions;
 use anyhow::{ensure, Context, Result};
@@ -73,6 +73,17 @@ fn source(
     Ok(entry)
 }
 
+fn validate_request_id(request_id: &str) -> Result<()> {
+    ensure!(
+        (1..=256).contains(&request_id.len())
+            && request_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
+        "INVALID_PARAMS: invalid requestId"
+    );
+    Ok(())
+}
+
 fn edit(db: &Database, method: &str, params: Value) -> Result<Value> {
     let Edit {
         session_id,
@@ -90,13 +101,7 @@ fn edit(db: &Database, method: &str, params: Value) -> Result<Value> {
     } else {
         serde_json::from_value(fields).context("INVALID_PARAMS: invalid follow-up request")?
     };
-    ensure!(
-        (1..=256).contains(&request_id.len())
-            && request_id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
-        "INVALID_PARAMS: invalid requestId"
-    );
+    validate_request_id(&request_id)?;
     let tx = db.conn().unchecked_transaction()?;
     let entry = source(db, &tx, &session_id, &message_id, expected_revision)?;
     let outcome = apply(
@@ -163,19 +168,98 @@ fn append_follow_up(db: &Database, params: Value) -> Result<Value> {
     Ok(json!({"accepted":true,"recovered":existing.is_some(),"message":existing}))
 }
 
+fn validate_series(session: &str, series: &str, revision: i64, zone: &str) -> Result<()> {
+    // Main resolves IANA names. Reject malformed components and compare the
+    // supplied zone exactly against the persisted grant at enrollment.
+    let valid_zone = zone.len() <= 128
+        && zone.split('/').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'-'))
+        })
+        && (zone.contains('/') || matches!(zone, "UTC" | "GMT"));
+    ensure!(
+        valid_id(session)
+            && valid_id(series)
+            && series
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            && safe_number(revision)
+            && valid_zone,
+        "INVALID_PARAMS: invalid series, revision or time zone"
+    );
+    Ok(())
+}
+
+fn set_series(db: &Database, params: Value) -> Result<Value> {
+    let edit: reminder_series::Edit =
+        serde_json::from_value(params).context("INVALID_PARAMS: invalid series policy")?;
+    validate_request_id(&edit.request_id)?;
+    validate_series(
+        &edit.session_id,
+        &edit.series_id,
+        edit.expected_revision,
+        &edit.time_zone,
+    )?;
+    ensure!(
+        safe_number(edit.from_due_at),
+        "INVALID_PARAMS: invalid series start"
+    );
+    let tx = Transaction::new_unchecked(db.conn(), rusqlite::TransactionBehavior::Immediate)?;
+    let outcome = reminder_series::apply(&tx, &edit)?;
+    tx.commit()?;
+    Ok(json!({"outcome":outcome}))
+}
+
+fn enroll_series(db: &Database, params: Value) -> Result<Value> {
+    let input: reminder_series::Enrollment =
+        serde_json::from_value(params).context("INVALID_PARAMS: invalid series enrollment")?;
+    validate_series(
+        &input.session_id,
+        &input.series_id,
+        input.expected_revision,
+        &input.time_zone,
+    )?;
+    ensure!(
+        [input.due_at, input.delivered_at, input.now]
+            .into_iter()
+            .all(safe_number),
+        "INVALID_PARAMS: invalid series times"
+    );
+    let tx = Transaction::new_unchecked(db.conn(), rusqlite::TransactionBehavior::Immediate)?;
+    let entry = source(
+        db,
+        &tx,
+        &input.session_id,
+        &input.message_id,
+        input.expected_revision,
+    )?;
+    let applied = reminder_series::enroll(&tx, &input, entry)?;
+    tx.commit()?;
+    Ok(json!({"applied":applied}))
+}
+
 pub(super) fn dispatch(db: &Database, method: &str, params: Value) -> Result<Value> {
     ensure!(
         params.is_object(),
         "INVALID_PARAMS: expected reminder object"
     );
     match method {
-        "assistant.reminderCheckIns" => {
+        "assistant.setReminderSeriesPolicy" => set_series(db, params),
+        "assistant.enrollReminderSeries" => enroll_series(db, params),
+        "assistant.reminderCheckIns" | "assistant.reminderSeriesPolicies" => {
             let list: List =
                 serde_json::from_value(params).context("INVALID_PARAMS: sessionId required")?;
             ensure!(
                 valid_id(&list.session_id),
                 "INVALID_PARAMS: invalid sessionId"
             );
+            if method == "assistant.reminderSeriesPolicies" {
+                return Ok(
+                    json!({"policies": reminder_series::policies(db.conn(), &list.session_id)?}),
+                );
+            }
             Ok(json!({"entries": snapshot(db.conn(), &list.session_id)?}))
         }
         "assistant.setReminderCheckIn" | "assistant.setReminderFollowUp" => {
