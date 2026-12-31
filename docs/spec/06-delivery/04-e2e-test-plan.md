@@ -20028,3 +20028,16 @@ handshake and reject late client creation without reopening a stopped lease.
 Automated coverage uses runtime.test.ts, plan-delegation.test.ts,
 exec/runtime-exec.test.ts, desktop settings/subagent interaction tests,
 and the offline bundled-sidecar scripts/e2e-exec.mjs.
+
+
+### Instruction-review tool notice
+
+- Trigger a Write, PatchEdit or Bash mutation whose target rules were absent
+  from the model request. Expect a neutral review-rules row with a not-executed
+  status, including its accessible name. Expand it to read the explanation and
+  original rules. Do not show a red failure or completed action label.
+- Allow the agent to review and retry. Expect the next successful operation to
+  use its normal completed presentation. Actual execution errors and permission
+  denials retain their existing failure or denied presentation.
+- Persist and reload the result. The notice matches structured
+  INSTRUCTIONS_REVIEW_REQUIRED metadata, never incidental text.

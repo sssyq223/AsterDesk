@@ -34,3 +34,11 @@ test("parallel tools, steering and stopped calls preserve safe outcomes", () => 
   assert.equal(toolOutcome(tool("a",{isError:true}),true),"chat.toolFailed");
   assert.equal(assistantProgress({entry:turn(tool("a",{toolStatus:"success"}))}).key,"chat.waitingForModel");
 });
+
+test("rule review stays distinct from execution failure in the execution list", () => {
+  const message=tool("review",{toolStatus:"error",isError:true,
+    toolResult:{details:{errorCode:"INSTRUCTIONS_REVIEW_REQUIRED"}}});
+  assert.equal(toolOutcome(message,true),"chat.toolReviewRules");
+  assert.equal(toolOutcome(message,false),"chat.toolReviewRules");
+  assert.equal(toolOutcome({...message,toolResult:{details:{errorCode:"INSTRUCTIONS_RESOLUTION_FAILED"}}},true),"chat.toolFailed");
+});

@@ -1,3 +1,4 @@
+import { instructionReviewRequired } from "../../../lib/tool-instruction-review";
 import { formatElapsedDuration } from "../../../lib/elapsed-duration";
 import { Fingerprint } from "lucide-react";
 import { ActivityGroupView, ToolActionIcon, ProviderReconnectView, isToolRunning } from "@asterdesk/chat-ui/transcript";
@@ -217,6 +218,7 @@ function dominantBatchMessage(items: readonly ActivityItem[]): ActivityItem["mes
   return best ?? lastTool;
 }
 function activityToolLabel(message: ActivityItem["message"], running: boolean, t: Translate, showPurpose = true): string {
+  if (instructionReviewRequired(message)) return t("chat.toolReviewRules");
   // A parent's live turn is not evidence that a completed tool is still running.
   running = running && isToolRunning(message);
   const lifecycle = lifecycleKindOf(message);

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Tool calls paused for project-rule review now show a neutral notice explaining
+  that the operation has not run and the agent needs to read the rules first.
+
 - Plugins can follow authorized active sessions and live turns; experts gain SDK helpers, state key listing and guarded workspace reads without changing existing bindings.
 
 - Agents now use one execution workflow without a Safe/Fast selector. Existing

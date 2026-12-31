@@ -18,6 +18,8 @@ const {
   transcriptToolSummary,
 } = await import("../src/lib/tool-presentation.ts");
 
+const { instructionReviewRequired } = await import("../src/lib/tool-instruction-review.ts");
+
 /** A host tool result as pi-ai delivers it: structured details plus text echo. */
 function envelope(details) {
   return {
@@ -803,4 +805,20 @@ test("non-renderable image blocks and structured details retain existing fallbac
   assert.equal(toolResultPayload({ toolResult: raw }), raw);
   const details = { path: "fixture.png", message: "saved" };
   assert.equal(toolResultPayload({ toolResult: { content: [{ type: "image", data: "abc", mimeType: "image/png" }], details } }), details);
+});
+
+
+test("instruction review uses structured preflight metadata and retains the rule text", () => {
+  const message = { toolName: "Write", toolStatus: "error", toolArgs: {path:"test.ts",content:"new"},
+    toolResult: {details: {errorCode:"INSTRUCTIONS_REVIEW_REQUIRED"},
+      content:[{type:"text",text:"Review these project instructions before retrying."}] } };
+  assert.equal(instructionReviewRequired(message), true);
+  assert.deepEqual(buildToolPresentation(message).filter(b => b.role !== "input"),
+    [{kind:"code",role:"notice",text:"Review these project instructions before retrying.",lang:"",highlight:false}]);
+  for (const errorCode of ["INSTRUCTIONS_RESOLUTION_FAILED", "PERMISSION_DENIED", "EDIT_CONTENT_MISMATCH"]) {
+    assert.equal(instructionReviewRequired({...message,toolResult:{details:{errorCode}}}),false);
+  }
+  assert.equal(instructionReviewRequired({...message,toolStatus:"success"}),false);
+  assert.equal(instructionReviewRequired({...message,toolStatus:"running"}),false);
+  assert.equal(instructionReviewRequired({...message,toolResult:"INSTRUCTIONS_REVIEW_REQUIRED"}),false);
 });
