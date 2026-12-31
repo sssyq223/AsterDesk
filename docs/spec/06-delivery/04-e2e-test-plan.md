@@ -19809,3 +19809,12 @@ handshake and reject late client creation without reopening a stopped lease.
 - Stop a local delegate during a private tool call. Resolve the current tools
   from Pi messages immediately after Stop and on the next provider request.
   Verify that Task is absent when no other delegate remains.
+
+### E2E daily assistant profile
+
+Run `node scripts/e2e/daily-profile.mjs` with an isolated PI_SCRATCH_DIR and
+built Host and runtime packages. Confirm project-only data skips the model,
+yesterday's Worker evidence reaches a tool-free fixture with related context,
+restart skips duplicate extraction and assistant memory_list returns only
+two dated sections. Run `node scripts/e2e/compaction-profile.mjs` for numbered
+version compatibility. Desktop tests cover the history selector and midnight.

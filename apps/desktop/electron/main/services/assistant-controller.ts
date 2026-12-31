@@ -1,3 +1,4 @@
+import { DailyProfile, type DailyExtraction } from "./daily-profile";
 import { page, parseStatus, reminderRead, scheduleStatus } from "./assistant-reads";
 import { prepareProgressReport, readOwnedReportReceipt } from "./assistant-progress-report";
 import { AssistantReminders, normalizeRecurrence, parseReminderCommand } from "./assistant-reminders";
@@ -16,11 +17,12 @@ const restartId = (value: unknown): value is string => typeof value === "string"
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const validReceipt = (value: RestartReceipt | undefined): value is RestartReceipt => !!value && typeof value.sessionId === "string" && !!value.sessionId && Array.isArray(value.retiredSessionIds) && value.retiredSessionIds.every(id => typeof id === "string" && !!id && id !== value.sessionId);
 type Host = { call<T>(method: string, params?: Record<string, unknown>): Promise<T> };
-type Registration = { input: Input; expiresAt: number; grant?: AssistantTaskGrant; grantDeliveries?: number; activated?: boolean; cancelled?: boolean; revoked?: boolean; error?: string; retryAt?: number };
+type Registration = { input: Input; expiresAt: number; grant?: AssistantTaskGrant; grantDeliveries?: number; grantRenewalSeq?: number; lastDispatchedKey?: string; activated?: boolean; cancelled?: boolean; revoked?: boolean; error?: string; retryAt?: number };
 type Proposal = { input: Input; createdAt: number; candidates?: Candidate[]; cancelled?: boolean };
 type State = { version: 1 | 2; restartRequestId?: string; primarySessionId?: string; sessions: { projectPath?: string; sessionId: string }[]; registrations: Registration[]; proposals?: Proposal[]; reports: (TaskReport & { key: string })[] };
 const CONTROLLER_VERSION: State["version"] = 2;
 export type AssistantControllerDependencies = {
+  extractDaily?: DailyExtraction;
   getLocale?: () => string;
   reminderDelivered?: (sessionId: string, message: UiMessage) => void;
   readReportStatus?: (sessionId: string, messageId?: string) => Promise<SessionCollaborationSummary>;
@@ -42,7 +44,7 @@ const MAX_ACTIVE_TASKS = 12;
 const GRANT_RENEW_BUFFER_MS = 60_000;
 const GRANT_MAX_DELIVERIES = 8;
 const PERMISSION_RANK: Record<string, number> = { ask: 0, "accept-edits": 1, auto: 2 };
-const ISO_OFFSET_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+const ISO_OFFSET_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 function formatLocalIso(ms: number): string {
   const d = new Date(ms);
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -58,7 +60,12 @@ function parseScheduledStartAt(value: unknown, currentMs: number, recurring = fa
     ms = value;
   } else if (typeof value === "string") {
     const trimmed = value.trim();
-    if (!ISO_OFFSET_RE.test(trimmed)) throw Error("定时派工时间需包含明确时区偏移（ISO 8601）或 Unix 毫秒时间戳");
+    const parts = ISO_OFFSET_RE.exec(trimmed);
+    if (!parts) throw Error("定时派工时间需包含明确时区偏移（ISO 8601）或 Unix 毫秒时间戳");
+    const [, year, month, day, hour, minute, second = "0"] = parts;
+    if (+month < 1 || +month > 12 || +day < 1 || +day > new Date(Date.UTC(+year, +month, 0)).getUTCDate() || +hour > 23 || +minute > 59 || +second > 59) {
+      throw Error("无效的定时派工日历日期或时间");
+    }
     ms = Date.parse(trimmed);
   } else {
     throw Error("无效的定时派工时间");
@@ -100,9 +107,10 @@ const canonical = async (path: string) => { const value = (await realpath(path))
 
 /** Single main-process owner. No renderer/model payload can select ledger paths or grant identities. */
 export function createAssistantController(deps: AssistantControllerDependencies) {
+  const daily = deps.extractDaily && new DailyProfile(deps.extractDaily, deps.log, deps.changed);
   const now = deps.now ?? Date.now;
   const path = join(deps.dataDir, "assistant", "controller.json");
-  let state: State = { version: 1, sessions: [], registrations: [], reports: [] }, loaded = false, restartDepth = 0;
+  let state: State = { version: 1, sessions: [], registrations: [], reports: [] }, loaded = false, loadHealthy = false, restartDepth = 0;
   let tail: Promise<unknown> = Promise.resolve(), timer: ReturnType<typeof setTimeout> | undefined, stopped = false;
   const serial = <T>(fn: () => Promise<T>): Promise<T> => { const result = tail.then(fn); tail = result.catch(() => undefined); return result; };
   // Identity routing must not wait for the task scheduler's full snapshot.
@@ -181,8 +189,13 @@ export function createAssistantController(deps: AssistantControllerDependencies)
   async function load() {
     await loadState();
     const intent = await readIntent();
-    if (intent && !intent.completed && !intent.rejected) await finishRestart(intent);
-    else if (intent?.completed && (state.restartRequestId !== intent.requestId || state.primarySessionId !== intent.receipt?.sessionId)) throw Error("助手重启记录与当前身份不符，已停止调度");
+    if (intent && !intent.completed && !intent.rejected) {
+      loadHealthy = false;
+      await finishRestart(intent);
+    } else if (intent?.completed && (state.restartRequestId !== intent.requestId || state.primarySessionId !== intent.receipt?.sessionId)) {
+      loadHealthy = false;
+      throw Error("助手重启记录与当前身份不符，已停止调度");
+    }
     if (recoveryRequired) {
       // The task file may have committed before the registration's final write.
       // Recover by the original ID without asking the Host for another grant.
@@ -199,6 +212,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       }
       recoveryRequired = false;
     }
+    loadHealthy = true;
   }
   async function save(next: State) {
     next.version = CONTROLLER_VERSION;
@@ -258,16 +272,20 @@ export function createAssistantController(deps: AssistantControllerDependencies)
   }
   const reminders = new AssistantReminders({
     path: join(deps.dataDir, "assistant", "reminders.json"), now, changed: panelChanged, log: deps.log,
+    isActiveOwner: sessionId => Boolean(sessionId && sessionId === state.primarySessionId),
     prepareReport: async row => {
       await assertReminderOwner(row.sourceSessionId);
       if (!row.reportTarget) throw Error("Report target required");
       return prepareProgressReport(reminderHost(), row.sourceSessionId, row.reportTarget, row.text, now(), deps.readReportStatus);
     },
-    deliver: async row => {
+    deliver: async (row, meta) => {
       await assertReminderOwner(row.sourceSessionId);
+      const recurringNote = row.recurrence
+        ? (meta?.nextScheduled === false ? "（当前待提醒数量已达上限，暂未自动安排下一次，清理后将自动续排）" : "（周期提醒已自动安排下一次）")
+        : "";
       const message: UiMessage = { id: row.messageId, role: "assistant", status: "complete",
         createdAt: new Date(row.deliveryStartedAt ?? row.dueAt).toISOString(),
-        content: `${row.reportTarget ? row.reportContent : `提醒：${row.text}`}\n\n原定时间：${new Date(row.dueAt).toLocaleString()}${(row.deliveryStartedAt ?? row.dueAt) - row.dueAt >= 60_000 ? "（应用恢复后补发）" : ""}${row.recurrence ? "（周期提醒已自动安排下一次）" : ""}` };
+        content: `${row.reportTarget ? row.reportContent : `提醒：${row.text}`}\n\n原定时间：${new Date(row.dueAt).toLocaleString()}${(row.deliveryStartedAt ?? row.dueAt) - row.dueAt >= 60_000 ? "（应用恢复后补发）" : ""}${recurringNote}` };
       // The Host deduplicates this stable message ID across crashes/lost replies.
       await reminderHost().call("session.appendMessage", { sessionId: row.sourceSessionId, message });
       try { deps.reminderDelivered?.(row.sourceSessionId, message); } catch (error) { deps.log(error); }
@@ -317,12 +335,28 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     dispatch: async (task, key) => {
       let r = registration(task.id); if (!r.activated || r.cancelled) throw Error("Task registration is inactive");
       // Recurring scheduled tasks outlive a single 7-day / 8-delivery Host grant.
-      // Mint a fresh bounded grant on demand without ever exceeding the original permission ceiling.
-      if (task.recurrence && r.grant && (r.grant.expiresAt <= now() + GRANT_RENEW_BUFFER_MS || (r.grantDeliveries ?? 0) >= GRANT_MAX_DELIVERIES)) {
+      // Never rotate the grant when replaying an already-dispatched key (crash
+      // between dispatchTaskGrant and tasks.json receipt write), so Host's
+      // (grant_id, delivery_key) idempotency key prevents duplicate execution.
+      const replayingSameKey = r.lastDispatchedKey === key;
+      if (task.recurrence && r.grant && !replayingSameKey && (r.grant.expiresAt <= now() + GRANT_RENEW_BUFFER_MS || (r.grantDeliveries ?? 0) >= GRANT_MAX_DELIVERIES)) {
         const previousGrant = r.grant;
         const originalCeiling = task.permissionCeiling ?? previousGrant.permissionCeiling;
+        const occ = task.occurrence ?? 0;
+        const prevSeq = r.grantRenewalSeq ?? 0;
+        const nextSeq = prevSeq + 1;
+        // Preserve `${task.id}:occ:${occ}` on the first renewal for an occurrence;
+        // append `:r:${seq}` on retries so a revoked/stale grant row never causes
+        // a permanent IDEMPOTENCY_CONFLICT.
+        const suffix = previousGrant.taskId === `${task.id}:occ:${occ}` || prevSeq > 0
+          ? `:occ:${occ}:r:${nextSeq}`
+          : `:occ:${occ}`;
+        await updateRegistration(task.id, { grantRenewalSeq: nextSeq });
+        const grantTaskId = `${task.id}${suffix}`.length <= 80
+          ? `${task.id}${suffix}`
+          : `${createHash("sha256").update(task.id).digest("hex").slice(0, 80 - suffix.length)}${suffix}`;
         const renewed = await deps.collaboration.createDesktopTaskGrant(task.sourceSessionId, {
-          taskId: `${task.id}:occ:${task.occurrence ?? 0}`,
+          taskId: grantTaskId,
           expiresAt: now() + MAX_SCHEDULE_HORIZON_MS,
           ...(r.input.projectPath ? { projectPath: r.input.projectPath } : r.input.startAt !== undefined ? { allowProjectless: true } : {}),
           ...(r.input.modelKey ? { modelKey: r.input.modelKey } : {}),
@@ -334,7 +368,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
           await deps.collaboration.cancelDesktopTask(renewed.id).catch(deps.log);
           throw Error("PERMISSION_DENIED: target permission mode exceeds original task ceiling");
         }
-        await updateRegistration(task.id, { grant: renewed, grantDeliveries: 0 });
+        await updateRegistration(task.id, { grant: renewed, grantDeliveries: 0, lastDispatchedKey: undefined });
         if (previousGrant.id !== renewed.id) {
           await deps.collaboration.cancelDesktopTask(previousGrant.id).catch(deps.log);
         }
@@ -343,6 +377,9 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const content = task.directMessage === true && task.selectedSessionId
         ? task.objective
         : `任务：${task.title}\n目标：${task.objective}\n验收标准：${task.acceptance}\n只完成本次任务，返回证据、未完成事项和需要用户确认的问题。遵循项目自身的验收流程，不要代替助手另行派工或追加评审。`;
+      if (r.lastDispatchedKey !== key) {
+        await updateRegistration(task.id, { lastDispatchedKey: key }).catch(deps.log);
+      }
       return deps.collaboration.dispatchTaskGrant(r.grant!.id, {
         content,
         idempotencyKey: key,
@@ -362,7 +399,10 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       await (batch.drain ??= deps.collaboration.drain());
       const message = await readOwnedReportReceipt(host(), task.sourceSessionId, receipt);
       const grant = registration(task.id).grant!;
-      const grantMatchesTask = grant.taskId === task.id || grant.taskId.startsWith(`${task.id}:occ:`);
+      const grantTaskIdHash = createHash("sha256").update(task.id).digest("hex");
+      const grantMatchesTask = grant.taskId === task.id
+        || grant.taskId.startsWith(`${task.id}:occ:`)
+        || (grant.taskId.includes(":occ:") && grantTaskIdHash.startsWith(grant.taskId.slice(0, grant.taskId.indexOf(":occ:"))));
       if (message.pluginId !== DESKTOP_ASSISTANT || grant.pluginId !== DESKTOP_ASSISTANT ||
           !grantMatchesTask || grant.sourceSessionId !== task.sourceSessionId ||
           (await host().call<{ owned: boolean }>("session.collaboration.taskGrant.ownsReceipt", {
@@ -389,7 +429,10 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     },
     report: async (report, key) => {
       if (state.reports.some(r => r.key === key)) return;
-      const next = structuredClone(state); next.reports.push({ ...report, key }); await save(next); panelChanged();
+      const next = structuredClone(state);
+      next.reports.push({ ...report, key });
+      if (next.reports.length > 500) next.reports = next.reports.slice(-500);
+      await save(next); panelChanged();
     },
     notifyChat: async ({ kind, task, idempotencyKey }) => {
       const client = deps.host();
@@ -602,8 +645,23 @@ export function createAssistantController(deps: AssistantControllerDependencies)
           if (!sameInput(existingReg.input, directInput)) throw Error("任务登记编号已用于其他内容");
           return scheduledReceipt(existingReg);
         }
+        const allTasks = await tasks();
+        const pruneRegistrations = (next: State) => {
+          if (next.registrations.length < 950) return;
+          const terminalIds = new Set(allTasks.filter(terminal).map(t => t.id));
+          const settled = next.registrations.filter(r => r.cancelled || (r.activated && terminalIds.has(r.input.requestId)));
+          if (settled.length > 200) {
+            const drop = new Set(settled.slice(0, settled.length - 200).map(r => r.input.requestId));
+            next.registrations = next.registrations.filter(r => !drop.has(r.input.requestId));
+          }
+        };
+        if (state.registrations.length >= 950) {
+          const pruned = structuredClone(state);
+          pruneRegistrations(pruned);
+          if (pruned.registrations.length !== state.registrations.length) await save(pruned);
+        }
         if (state.registrations.length >= 1000) throw Error("任务登记已达上限，请先导出整理");
-        if ((await tasks()).filter(t => !terminal(t)).length + state.registrations.filter(r => !r.activated && !r.cancelled).length >= MAX_ACTIVE_TASKS) {
+        if (allTasks.filter(t => !terminal(t)).length + state.registrations.filter(r => !r.activated && !r.cancelled).length >= MAX_ACTIVE_TASKS) {
           throw Error(`最多同时管理 ${MAX_ACTIVE_TASKS} 个未完成任务`);
         }
         if (input.reportAt !== undefined && (typeof input.reportAt !== "number" || !Number.isFinite(input.reportAt) || input.reportAt <= now() || input.reportAt > now() + 86400000)) {
@@ -618,9 +676,20 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         try {
           await activate(r);
         } catch (error) {
-          const rollback = structuredClone(state);
-          rollback.registrations = rollback.registrations.filter(item => item.input.requestId !== requestId);
-          await save(rollback);
+          const currentReg = state.registrations.find(item => item.input.requestId === requestId);
+          const createdTask = (await core.list(sessionId)).some(t => t.id === requestId);
+          if (createdTask) {
+            // Task is already persisted in tasks.json; keep the registration so
+            // recovery/cancellation can settle it without leaving an orphan.
+            await updateRegistration(requestId, { error: String(error).slice(0, 2000), retryAt: now() + 60_000 }).catch(deps.log);
+          } else {
+            if (currentReg?.grant) {
+              await deps.collaboration.cancelDesktopTask(currentReg.grant.id).catch(deps.log);
+            }
+            const rollback = structuredClone(state);
+            rollback.registrations = rollback.registrations.filter(item => item.input.requestId !== requestId);
+            await save(rollback);
+          }
           throw error;
         }
         deps.changed();
@@ -631,6 +700,16 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const receipt = (p: Proposal) => ({proposalId:requestId,status:p.cancelled ? "cancelled" : state.registrations.find(r => r.input.requestId === requestId)?.cancelled ? "cancelled" : state.registrations.find(r => r.input.requestId === requestId)?.activated ? "registered" : state.registrations.some(r => r.input.requestId === requestId) ? "registering" : "awaiting_user_confirmation",notice:"提案不代表已派工；请用户在聊天任务确认卡或任务与汇报中核对并确认。", now: formatLocalIso(now()), ...(p.input.startAt ? { scheduledFor: formatLocalIso(p.input.startAt) } : {}), ...(p.input.modelKey ? { modelKey: p.input.modelKey } : {}), ...(p.input.thinkingLevel ? { thinkingLevel: p.input.thinkingLevel } : {})});
       if (prior) { if (!sameInput(prior.input,input)) throw Error("提案调用编号已用于其他内容"); return receipt(prior); }
       if (input.reportAt !== undefined && (typeof input.reportAt !== "number" || !Number.isFinite(input.reportAt) || input.reportAt <= now() || input.reportAt > now()+86400000)) throw Error("汇报时间须在未来 24 小时内");
+      if ((state.proposals ?? []).length >= 950) {
+        const regIds = new Set(state.registrations.map(r => r.input.requestId));
+        const settled = (state.proposals ?? []).filter(p => p.cancelled || regIds.has(p.input.requestId));
+        if (settled.length > 200) {
+          const drop = new Set(settled.slice(0, settled.length - 200).map(p => p.input.requestId));
+          const pruned = structuredClone(state);
+          pruned.proposals = (pruned.proposals ?? []).filter(p => !drop.has(p.input.requestId));
+          await save(pruned);
+        }
+      }
       if ((state.proposals ?? []).length >= 1000) throw Error("提案记录已达上限");
       if ((state.proposals ?? []).filter(p => !p.cancelled && !state.registrations.some(r => r.input.requestId === p.input.requestId)).length >= 10) throw Error("请先处理待确认提案");
       await validateSelection(input);
@@ -703,9 +782,9 @@ export function createAssistantController(deps: AssistantControllerDependencies)
           await load();
           if (state.registrations.some(r => (!r.activated && !r.cancelled) || (r.cancelled && r.grant && !r.revoked))) throw Error("请先在任务与汇报中完成或取消待登记任务，并等待撤销完成，再重启助手");
           await core.exclusiveRestart(async ledger => {
+            if (state.primarySessionId && (await reminders.list(state.primarySessionId)).some(r => ["scheduled", "delivering"].includes(r.state))) throw Error("Cancel or finish pending reminders before resetting assistant identity");
             const backup = { requestId: input.requestId, controller: state, ledger };
             await writeDurable(backupPath(input.requestId), backup);
-            if (state.primarySessionId && (await reminders.list(state.primarySessionId)).some(r => ["scheduled", "delivering"].includes(r.state))) throw Error("Cancel or finish pending reminders before resetting assistant identity");
             await writeDurable(restartPath, { version: 1, requestId: input.requestId, confirmed: true, backupHash: digest(backup) });
           });
           return await finishRestart((await readIntent())!);
@@ -716,15 +795,19 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       // Fast-path opening an already-loaded primary assistant so clicking the
       // sidebar entry never stalls behind a slow background tick/drain, while
       // still fencing behind any active restart.
-      if (loaded && restartDepth === 0) {
+      if (loaded && loadHealthy && restartDepth === 0) {
         const existing = state.sessions.find(s => s.sessionId === state.primarySessionId);
         if (existing) {
-          const value = await host().call<{ session?: { id: string } }>("session.get", { id: existing.sessionId, summaryOnly: true });
-          if (value.session && restartDepth === 0 && state.primarySessionId === existing.sessionId) {
-            await host().call("session.assistant.register", { sessionId: existing.sessionId });
-            if (restartDepth === 0 && state.primarySessionId === existing.sessionId) {
-              return openedAssistant(existing);
+          try {
+            const value = await host().call<{ session?: { id: string } }>("session.get", { id: existing.sessionId, summaryOnly: true });
+            if (value.session && loadHealthy && restartDepth === 0 && state.primarySessionId === existing.sessionId) {
+              await host().call("session.assistant.register", { sessionId: existing.sessionId });
+              if (loadHealthy && restartDepth === 0 && state.primarySessionId === existing.sessionId) {
+                return openedAssistant(existing);
+              }
             }
+          } catch {
+            // Fall through to the serialized path if restart or state transition raced the fast-path.
           }
         }
       }
@@ -743,17 +826,27 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const recurrence = raw?.recurrence === null ? undefined : parseOptionalRecurrence(raw?.recurrence);
       const startAt = raw?.startAt === null ? undefined : parseScheduledStartAt(raw?.startAt, now(), Boolean(recurrence));
       if (recurrence && startAt === undefined) throw Error("设置周期派工时必须同时提供首次触发时间");
-      const modelKey = raw?.modelKey === undefined || raw?.modelKey === null || raw?.modelKey === "" ? undefined : clean(raw.modelKey, 512);
-      const thinkingLevel = parseOptionalThinkingLevel(raw?.thinkingLevel);
-      const hasProjectPath = raw?.projectPath !== undefined && raw.projectPath !== null && (typeof raw.projectPath !== "string" || raw.projectPath.trim() !== "");
+      const targetSessionId = raw?.sessionId == null ? null : clean(raw.sessionId, 200);
+      const modelKey = targetSessionId || raw?.modelKey === undefined || raw?.modelKey === null || raw?.modelKey === "" ? undefined : clean(raw.modelKey, 512);
+      const thinkingLevel = targetSessionId ? undefined : parseOptionalThinkingLevel(raw?.thinkingLevel);
+      const hasProjectPath = raw?.projectPath !== undefined && raw?.projectPath !== null && (typeof raw.projectPath !== "string" || raw.projectPath.trim() !== "");
+      let resolvedProjectPath = hasProjectPath ? await resolveProject(raw.projectPath) : undefined;
+      if (!resolvedProjectPath && targetSessionId && startAt !== undefined) {
+        const { sessions } = await host().call<{ sessions: { id: string; projectPath?: string }[] }>("session.list");
+        const target = sessions.find(s => s.id === targetSessionId);
+        if (target?.projectPath && target.projectPath.trim()) {
+          resolvedProjectPath = await resolveProject(target.projectPath);
+        }
+      }
       const input: Input = {
         requestId: clean(raw?.requestId, 80),
         sourceSessionId: clean(raw?.sourceSessionId, 200),
-        sessionId: raw?.sessionId == null ? null : clean(raw.sessionId, 200),
-        ...(hasProjectPath ? { projectPath: await resolveProject(raw.projectPath) } : {}),
+        sessionId: targetSessionId,
+        ...(resolvedProjectPath ? { projectPath: resolvedProjectPath } : {}),
         title: clean(raw?.title, 200),
         objective: clean(raw?.objective, 16000),
         acceptance: clean(raw?.acceptance, 8000),
+        ...(raw?.directMessage === true && targetSessionId && startAt !== undefined ? { directMessage: true } : {}),
         ...(startAt !== undefined ? { startAt } : {}),
         ...(recurrence ? { recurrence } : {}),
         ...(modelKey ? { modelKey } : {}),
@@ -767,8 +860,19 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const prior = state.registrations.find(r => r.input.requestId === input.requestId);
       if (prior) { if (!sameInput(prior.input,input)) throw Error("任务登记编号已用于其他内容"); return snapshot(); }
       if (!state.sessions.some(s => s.sessionId === input.sourceSessionId)) throw Error("请选择个人助手会话");
+      const currentTasks = await tasks();
+      if (state.registrations.length >= 950) {
+        const terminalIds = new Set(currentTasks.filter(terminal).map(t => t.id));
+        const settled = state.registrations.filter(r => r.cancelled || (r.activated && terminalIds.has(r.input.requestId)));
+        if (settled.length > 200) {
+          const drop = new Set(settled.slice(0, settled.length - 200).map(r => r.input.requestId));
+          const pruned = structuredClone(state);
+          pruned.registrations = pruned.registrations.filter(r => !drop.has(r.input.requestId));
+          await save(pruned);
+        }
+      }
       if (state.registrations.length >= 1000) throw Error("任务登记已达上限，请先导出整理");
-      if ((await tasks()).filter(t => !terminal(t)).length + state.registrations.filter(r => !r.activated && !r.cancelled).length >= MAX_ACTIVE_TASKS) throw Error(`最多同时管理 ${MAX_ACTIVE_TASKS} 个未完成任务`);
+      if (currentTasks.filter(t => !terminal(t)).length + state.registrations.filter(r => !r.activated && !r.cancelled).length >= MAX_ACTIVE_TASKS) throw Error(`最多同时管理 ${MAX_ACTIVE_TASKS} 个未完成任务`);
       if (input.reportAt !== undefined && (!Number.isFinite(input.reportAt) || input.reportAt <= now() || input.reportAt > now()+86400000)) throw Error("汇报时间须在未来 24 小时内");
       await validateSelection(input);
       const expiresAt = Math.min((startAt ?? now()) + 86_400_000, now() + MAX_SCHEDULE_HORIZON_MS);
@@ -857,9 +961,18 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         await reminders.tick();
         const available = deps.available();
         if (available) {
+          const primary = state.primarySessionId;
+          const activeHost = deps.host();
+          if (primary && activeHost) void daily?.tick(primary, activeHost, now(), () =>
+            !stopped && !restartDepth && state.primarySessionId === primary && deps.available() && deps.host() === activeHost);
           for (const r of state.registrations.filter(r => !r.activated && !r.cancelled && (r.retryAt ?? 0) <= now())) {
             try {
-              if (r.expiresAt <= now()) throw Error("登记授权已过期，请取消后重新登记");
+              if (r.expiresAt <= now()) {
+                const reason = "登记授权已过期，请取消后重新登记";
+                await updateRegistration(r.input.requestId, { error: reason, retryAt: Number.MAX_SAFE_INTEGER });
+                if (r.error !== reason) panelChanged();
+                continue;
+              }
               await activate(r); panelChanged();
             } catch (error) {
               const reason = String(error).slice(0, 2000);
@@ -880,7 +993,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       }
     }),
     start() { if (timer || stopped) return; const next = () => { timer=setTimeout(()=>{timer=undefined;void api.tick().catch(deps.log).finally(()=>{if(!stopped)next()})},3000); timer.unref?.(); }; next(); },
-    async stop() { stopped=true;if(timer)clearTimeout(timer);timer=undefined;await tail; },
+    async stop() { stopped=true;if(timer)clearTimeout(timer);timer=undefined;await daily?.stop();await tail; },
   };
   return api;
 }

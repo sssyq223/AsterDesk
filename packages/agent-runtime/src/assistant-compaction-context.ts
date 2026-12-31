@@ -27,10 +27,37 @@ export function formatAssistantCompactionContext(
   if (!hasSource) return undefined;
   if (input.projectPath?.trim()) payload.projectPath = input.projectPath.trim();
   if (input.projectMemory?.trim()) payload.projectMemory = input.projectMemory.trim();
-  if (input.projectPulse !== undefined) payload.projectPulse = input.projectPulse;
-  if (input.recentMemory !== undefined) payload.recentMemory = input.recentMemory;
-  const text = serialized(payload);
-  return text ? text.slice(0, CONTEXT_LIMIT) : undefined;
+  if (input.projectPulse !== undefined) payload.projectPulse = structuredClone(input.projectPulse);
+  if (input.recentMemory !== undefined) payload.recentMemory = structuredClone(input.recentMemory);
+  let text = serialized(payload);
+  if (!text) return undefined;
+  if (text.length <= CONTEXT_LIMIT) return text;
+  // Trim progressively so the compaction context remains valid JSON under CONTEXT_LIMIT.
+  if (typeof payload.projectMemory === "string" && payload.projectMemory.length > 4_000) {
+    payload.projectMemory = `${payload.projectMemory.slice(0, 4_000)}…`;
+    payload.truncated = true;
+    text = serialized(payload);
+    if (text && text.length <= CONTEXT_LIMIT) return text;
+  }
+  const shrinkList = (container: unknown, key: string): boolean => {
+    if (!container || typeof container !== "object") return false;
+    const list = (container as Record<string, unknown>)[key];
+    if (!Array.isArray(list) || list.length <= 1) return false;
+    list.pop();
+    return true;
+  };
+  while (text && text.length > CONTEXT_LIMIT) {
+    const shrank = shrinkList(payload.projectPulse, "memories")
+      || shrinkList(payload.recentMemory, "days");
+    if (!shrank) break;
+    payload.truncated = true;
+    text = serialized(payload);
+  }
+  if (text && text.length <= CONTEXT_LIMIT) return text;
+  const minimal: Record<string, unknown> = { truncated: true };
+  if (typeof payload.projectPath === "string") minimal.projectPath = payload.projectPath;
+  if (typeof payload.projectMemory === "string") minimal.projectMemory = payload.projectMemory.slice(0, 2_000);
+  return serialized(minimal);
 }
 
 /**

@@ -7,8 +7,7 @@ impl Database {
         session_id: &str,
         record: &MemoryRecord,
     ) -> Result<bool> {
-        if !self.assistant_cross_project_read_allowed(session_id)?
-            || record.deleted_at.is_some()
+        if record.deleted_at.is_some()
             || !matches!(record.status.as_str(), "active" | "waiting")
             || record.profile_section.is_some()
             || matches!(
@@ -26,8 +25,9 @@ impl Database {
         if profile_derived {
             return Ok(false);
         }
+        let cross_project = self.assistant_cross_project_read_allowed(session_id)?;
         if record.scope == "project" {
-            return Ok(canonical_project_path(&record.scope_key).is_some());
+            return Ok(cross_project && canonical_project_path(&record.scope_key).is_some());
         }
         if record.scope != "daily" {
             return Ok(false);
@@ -50,9 +50,10 @@ impl Database {
             return Ok(false);
         }
         if owner.starts_with("assistant-memory:") {
+            // The assistant's own daily partition is always readable without cross-project grant.
             return Ok(owner == format!("assistant-memory:{session_id}"));
         }
-        Ok(canonical_project_path(owner).is_some())
+        Ok(cross_project && canonical_project_path(owner).is_some())
     }
 
     pub fn assistant_profile_context(&self, session_id: &str) -> Result<Value> {
@@ -64,6 +65,45 @@ impl Database {
         let mut remaining = 48_000usize;
         let mut existing_profile = Vec::new();
         let mut sources = Vec::new();
+        // Surface the latest profile overlay snapshot first when manual or daily
+        // snapshots exist, so the assistant and subsequent compactions observe
+        // user manual edits directly even after later compactions.
+        if self.has_profile_overlay(session_id)? {
+            if let Some(doc) = self.profile_snapshot(session_id, None)? {
+                let updated_at = doc["createdAt"].as_i64().unwrap_or(0);
+                if let Some(sections) = doc["sections"].as_array() {
+                    for item in sections {
+                        let Some(sec) = item["section"].as_str() else {
+                            continue;
+                        };
+                        let content = item["content"].as_str().unwrap_or_default().trim();
+                        if content.is_empty() || existing_profile.len() >= 16 {
+                            continue;
+                        }
+                        let entry = serde_json::json!({
+                            "id": format!("profile-doc:{sec}"),
+                            "revision": doc["minor"].as_i64().unwrap_or(1).max(1),
+                            "scope": if matches!(sec, "current_focus" | "recent_activity") { "session" } else { "global" },
+                            "kind": if sec == "stable_preferences" { "preference" } else { "fact" },
+                            "status": "active",
+                            "profileSection": sec,
+                            "title": sec,
+                            "content": content.chars().take(2000).collect::<String>(),
+                            "updatedAt": updated_at,
+                        });
+                        let bytes = serde_json::to_vec(&entry)
+                            .map(|v| v.len())
+                            .unwrap_or(usize::MAX);
+                        if bytes <= remaining {
+                            remaining -= bytes;
+                            existing_profile.push(entry);
+                        } else {
+                            truncated = true;
+                        }
+                    }
+                }
+            }
+        }
         // Match the user-facing profile ownership rules; pending candidates are
         // intentionally absent and caller arguments cannot widen the projection.
         let mut stmt = self.conn.prepare_cached(
@@ -90,13 +130,13 @@ impl Database {
                 );
             }
         }
-        if self.assistant_cross_project_read_allowed(session_id)? {
+        let cross_project = self.assistant_cross_project_read_allowed(session_id)?;
+        let cutoff = (chrono::Local::now().date_naive() - chrono::Duration::days(6)).to_string();
+        let today = chrono::Local::now().date_naive().to_string();
+        let partition = format!("assistant-memory:{session_id}");
+        let ids: Vec<String> = if cross_project {
             // Scope and age checks happen before the SQL cap, so recent profile
             // or foreign-assistant records cannot starve eligible project data.
-            let cutoff =
-                (chrono::Local::now().date_naive() - chrono::Duration::days(6)).to_string();
-            let today = chrono::Local::now().date_naive().to_string();
-            let partition = format!("assistant-memory:{session_id}");
             let mut stmt = self.conn.prepare_cached("SELECT id FROM memory_records
                 WHERE deleted_at IS NULL AND status IN ('active','waiting') AND profile_section IS NULL
                   AND source NOT IN ('assistant-profile','assistant-compaction') AND
@@ -105,20 +145,36 @@ impl Database {
                     (json_extract(scope_key,'$[0]')=?3 OR
                      instr(json_extract(scope_key,'$[0]'),'assistant-memory:')!=1)))
                 ORDER BY updated_at DESC,id LIMIT 65")?;
-            let ids = stmt
+            let rows = stmt
                 .query_map(params![cutoff, today, partition], |row| {
                     row.get::<_, String>(0)
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
-            for id in ids {
-                if sources.len() == 48 {
-                    truncated = true;
-                    break;
-                }
-                if let Some(record) = self.memory_get(&id, true)? {
-                    if self.assistant_profile_source_allowed(session_id, &record)? {
-                        append_record(&mut sources, &record, &mut remaining, &mut truncated);
-                    }
+            rows
+        } else {
+            // Even without cross-project read, include this assistant's own recent daily notes.
+            let mut stmt = self.conn.prepare_cached("SELECT id FROM memory_records
+                WHERE deleted_at IS NULL AND status IN ('active','waiting') AND profile_section IS NULL
+                  AND source NOT IN ('assistant-profile','assistant-compaction')
+                  AND scope='daily' AND json_valid(scope_key)
+                  AND json_extract(scope_key,'$[1]') BETWEEN ?1 AND ?2
+                  AND json_extract(scope_key,'$[0]')=?3
+                ORDER BY updated_at DESC,id LIMIT 33")?;
+            let rows = stmt
+                .query_map(params![cutoff, today, partition], |row| {
+                    row.get::<_, String>(0)
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            rows
+        };
+        for id in ids {
+            if sources.len() == 48 {
+                truncated = true;
+                break;
+            }
+            if let Some(record) = self.memory_get(&id, true)? {
+                if self.assistant_profile_source_allowed(session_id, &record)? {
+                    append_record(&mut sources, &record, &mut remaining, &mut truncated);
                 }
             }
         }
@@ -134,7 +190,7 @@ impl Database {
     }
 }
 
-fn append_record(
+pub(super) fn append_record(
     target: &mut Vec<Value>,
     record: &MemoryRecord,
     remaining: &mut usize,

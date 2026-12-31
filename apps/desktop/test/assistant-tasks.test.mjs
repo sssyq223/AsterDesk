@@ -258,3 +258,23 @@ test('a later persistence failure cannot hide a committed update for another tas
  await assert.rejects(s.api.tick(),/disk full/);
  assert.equal(changes,1);s.reset();assert.equal((await s.task()).state,'dispatching');
 });
+
+test('failed task in needs_confirmation can be resumed with a fresh bounded dispatchKey <= 80 chars', async () => {
+ const s = setup();
+ const longId = 'a'.repeat(80);
+ const created = await s.api.create({ sourceSessionId: 'assistant', projectPath: '/repo', title: 'Long', objective: 'Obj', acceptance: 'Acc', initialSessionId: null }, longId);
+ assert.equal(created.id, longId);
+ assert.ok(created.dispatchKey.length <= 80);
+ s.ports.outcome = async () => ({ status: 'failed', summary: 'worker crashed', retryable: false });
+ await s.api.tick(); // selecting -> dispatching
+ await s.api.tick(); // dispatching -> running
+ await s.api.tick(); // running -> needs_confirmation (failed)
+ const stuck = (await s.api.list('assistant')).find(t => t.id === longId);
+ assert.equal(stuck.state, 'needs_confirmation');
+ const resumed = await s.api.confirm('assistant', longId, { action: 'resume', note: 'retry after failure' });
+ assert.equal(resumed.state, 'dispatching');
+ assert.equal(resumed.receipt, undefined);
+ assert.equal(resumed.attempt, 1);
+ assert.ok(resumed.dispatchKey.length <= 80);
+ assert.notEqual(resumed.dispatchKey, created.dispatchKey);
+});

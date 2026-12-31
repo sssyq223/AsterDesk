@@ -13,6 +13,7 @@ export type AssistantProfileInput = {
   binding: Pick<CompactionBinding, "models" | "model" | "provider" | "sessionId">;
   /** Original pre-compaction transcript, NOT projected context or summaries. */
   messages: readonly AgentMessage[];
+  dailyDate?: string;
   context?: AssistantProfileContext;
   budget?: { hardLimit: number; requestHeadroom: number };
 };
@@ -54,12 +55,27 @@ export const ASSISTANT_PROFILE_INSTRUCTIONS = [
 ].join(" ");
 
 /** Speaker-labelled original text, without replaying tools or reasoning. */
-function originalText(message: AgentMessage): string | undefined {
+const MAX_TOOL_RESULT_CONTEXT_CHARS = 2_000;
+function originalText(message: AgentMessage, maxNonUserChars?: number): string | undefined {
   if (message.role !== "user" && message.role !== "assistant" && message.role !== "toolResult") return undefined;
-  const content = typeof message.content === "string" ? message.content : message.content
+  let content = typeof message.content === "string" ? message.content : message.content
     .flatMap((block) => block.type === "text" ? [block.text] : []).join("\n");
   if (!content) return undefined;
+  // Tool results can never be original user evidence; cap them so a large read
+  // or worker output never pushes profile extraction past input_budget.
+  if (message.role === "toolResult" && content.length > MAX_TOOL_RESULT_CONTEXT_CHARS) {
+    content = `${content.slice(0, MAX_TOOL_RESULT_CONTEXT_CHARS)}…`;
+  }
+  if (message.role !== "user" && maxNonUserChars !== undefined && content.length > maxNonUserChars) {
+    content = `${content.slice(0, Math.max(0, maxNonUserChars))}…`;
+  }
   return JSON.stringify({ role: message.role, recordingTimestamp: message.timestamp, content });
+}
+
+function stripJsonCodeFence(raw: string): string {
+  const trimmed = raw.trim();
+  const match = /^```(?:json)?\s*\r?\n([\s\S]*?)\r?\n```\s*$/i.exec(trimmed);
+  return match ? match[1]!.trim() : trimmed;
 }
 
 /** Each model request synthesizes original evidence, never a generated rolling summary. */
@@ -72,8 +88,10 @@ export async function generateAssistantProfile(input: AssistantProfileInput, sig
     provider: { ...cloneSnapshot(providerData), ...(resolveAuth ? { resolveAuth } : {}) } };
   const budget = input.budget ?? { hardLimit: binding.model.contextWindow * 0.9, requestHeadroom: binding.model.contextWindow * 0.1 };
   const maxTokens = compactionSummaryOutputBudget({ ...budget, modelMaxTokens: binding.model.maxTokens });
+  const instructions = input.dailyDate ? ASSISTANT_PROFILE_INSTRUCTIONS +
+    "\nDaily update for local date " + input.dailyDate + ". Only report meaningful new facts for current_focus and recent_activity from this day's Worker daily records. Project records provide context only. Use the dated record as evidence. Never infer user intent from a one-off task. Skip unchanged topics. Leave the other chapters and openItems empty." : ASSISTANT_PROFILE_INSTRUCTIONS;
   const available = Math.floor((compactionSummaryInputLimit({ ...budget, modelMaxTokens: binding.model.maxTokens }) -
-    estimatePromptTextTokens(ASSISTANT_PROFILE_INSTRUCTIONS) - 128) * 0.9);
+    estimatePromptTextTokens(instructions) - 128) * 0.9);
   const hostContext = fitProfileContext(hostSnapshot, Math.max(0, Math.floor(available / 4)));
   const hostText = hostContext ? JSON.stringify(hostContext) : "{}";
   const limit = available - estimatePromptTextTokens(hostText);
@@ -82,19 +100,32 @@ export async function generateAssistantProfile(input: AssistantProfileInput, sig
     existingProfileRecords: hostContext?.existingProfile.length ?? 0, inputTruncated: hostContext?.truncated ?? false };
   const budgetFailure = (): AssistantProfileResult => ({ status: "failed", candidates: [], chunks: 0,
     failedChunks: 0, error: "input_budget", diagnostics });
-  const chunks: string[][] = [];
-  let current: string[] = [], tokens = 0;
+  const chunks: { texts: string[]; messages: AgentMessage[] }[] = [];
+  let currentTexts: string[] = [], currentMessages: AgentMessage[] = [], tokens = 0;
   for (const message of messages) {
-    const text = originalText(message);
+    let text = originalText(message);
     if (!text) continue;
-    const cost = estimatePromptTextTokens(text) + 8;
-    if (cost > limit) return budgetFailure();
-    if (current.length && tokens + cost > limit) { chunks.push(current); current = []; tokens = 0; }
-    current.push(text); tokens += cost;
+    let cost = estimatePromptTextTokens(text) + 8;
+    if (cost > limit) {
+      if (message.role !== "user" && limit > 64) {
+        text = originalText(message, Math.max(200, Math.floor((limit - 64) * 2)));
+        if (!text) continue;
+        cost = estimatePromptTextTokens(text) + 8;
+      }
+      if (cost > limit) return budgetFailure();
+    }
+    if (currentTexts.length && tokens + cost > limit) {
+      chunks.push({ texts: currentTexts, messages: currentMessages });
+      currentTexts = []; currentMessages = []; tokens = 0;
+    }
+    currentTexts.push(text); currentMessages.push(message); tokens += cost;
   }
-  if (current.length) chunks.push(current);
-  if (!chunks.length && hostContext?.sources.length) chunks.push([]);
-  if (limit <= 0 || chunks.length > COMPACTION_SUMMARY_MAX_CHUNKS) return budgetFailure();
+  if (currentTexts.length) chunks.push({ texts: currentTexts, messages: currentMessages });
+  if (!chunks.length && hostContext?.sources.length) chunks.push({ texts: [], messages: [] });
+  if (limit <= 0) return budgetFailure();
+  const boundedChunks = chunks.length > COMPACTION_SUMMARY_MAX_CHUNKS
+    ? (diagnostics.inputTruncated = true, chunks.slice(-COMPACTION_SUMMARY_MAX_CHUNKS))
+    : chunks;
   let usage: Usage | undefined;
   let failedChunks = 0;
   let error: AssistantProfileResult["error"];
@@ -102,10 +133,10 @@ export async function generateAssistantProfile(input: AssistantProfileInput, sig
   const addReasons = (reasons: Record<string, number | undefined>) => {
     for (const [reason, count] of Object.entries(reasons)) if (count) diagnostics.reasons[reason] = (diagnostics.reasons[reason] ?? 0) + count;
   };
-  for (const chunk of chunks) {
+  for (const chunk of boundedChunks) {
     signal.throwIfAborted();
-    const context: Context = { systemPrompt: ASSISTANT_PROFILE_INSTRUCTIONS,
-      messages: [{ role: "user", content: `{"originalConversation":[${chunk.join(",\n")}],"hostMemory":${hostText}}`, timestamp: 0 }] };
+    const context: Context = { systemPrompt: instructions,
+      messages: [{ role: "user", content: `{"originalConversation":[${chunk.texts.join(",\n")}],"hostMemory":${hostText}}`, timestamp: 0 }] };
     let received = false;
     try {
       const response = await retryAssistantCall(async () => {
@@ -122,7 +153,7 @@ export async function generateAssistantProfile(input: AssistantProfileInput, sig
       validateCompactionResponse(response, signal);
       const text = response.content.flatMap(block => block.type === "text" ? [block.text] : []).join("\n");
       let parsed: unknown;
-      try { parsed = JSON.parse(text); } catch { throw new Error("Invalid profile JSON response"); }
+      try { parsed = JSON.parse(stripJsonCodeFence(text)); } catch { throw new Error("Invalid profile JSON response"); }
       if (Array.isArray(parsed)) {
         addReasons({ invalid_candidate: parsed.length });
         failedChunks++; error = "invalid_response";
@@ -132,8 +163,7 @@ export async function generateAssistantProfile(input: AssistantProfileInput, sig
       diagnostics.rawCandidates += draft.values.length;
       diagnostics.draftTopics += draft.topics;
       // Validate chunk-local quotes before final cross-chunk dedupe/admission.
-      const chunkMessages = messages.filter(message => { const text = originalText(message); return text !== undefined && chunk.includes(text); });
-      const normalized = normalizeAssistantCompactionCandidatesDetailed(draft.values, chunkMessages, { sources: hostContext?.sources, applyQuotas: false });
+      const normalized = normalizeAssistantCompactionCandidatesDetailed(draft.values, chunk.messages, { sources: hostContext?.sources, applyQuotas: false });
       validated.push(...normalized.candidates);
       addReasons(normalized.reasons);
     } catch {
@@ -146,6 +176,6 @@ export async function generateAssistantProfile(input: AssistantProfileInput, sig
   addReasons(admitted.reasons);
   diagnostics.normalizedCandidates = admitted.candidates.length;
   diagnostics.rejectedCandidates = diagnostics.rawCandidates - admitted.candidates.length;
-  return { status: failedChunks ? "failed" : "completed", candidates: admitted.candidates, chunks: chunks.length,
+  return { status: failedChunks ? "failed" : "completed", candidates: admitted.candidates, chunks: boundedChunks.length,
     failedChunks, usage, diagnostics, ...(error ? { error } : {}) };
 }

@@ -34,6 +34,17 @@ export function createAssistantRestartAttempt() {
         await store.selectSession(receipt.sessionId, { skipModelPin: true });
         store.setPage("chat");
         localStorage.removeItem(intentKey);
+        for (const key of [
+          "asterdesk.assistant.reactions.v1",
+          "asterdesk.assistant.reminderCheckins.v1",
+          "asterdesk.assistantWorkOverview.dismissed.v1",
+          "asterdesk.assistantWorkOverview.clearedBefore.v1",
+        ]) {
+          try { localStorage.removeItem(key); } catch { /* ignore storage errors */ }
+        }
+        for (const retiredId of receipt.retiredSessionIds) {
+          try { localStorage.removeItem(`asterdesk.assistant.environment.v1.${retiredId}`); } catch { /* ignore storage errors */ }
+        }
         return receipt;
       } finally { inFlight = false; }
     },

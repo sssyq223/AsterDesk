@@ -51,3 +51,35 @@ test('failed disk write never acknowledges or calls the delivery sink', async t 
   await assert.rejects(blocked.create('source', 'key', s.input()));
   assert.equal(s.calls.length, 0);
 });
+
+test('retired owner failed recurring reminders never respawn and parseReminderCommand does not mutate input', async t => {
+  const { parseReminderCommand } = await import('../electron/main/services/assistant-reminders.ts');
+  const rawInput = { action: 'create', text: 'Hydrate', dueAt: '2026-10-31T08:00:00Z', recurrence: { frequency: 'weekly', weekdays: [3, 1] } };
+  const before = JSON.stringify(rawInput);
+  const parsed = parseReminderCommand(rawInput);
+  assert.equal(JSON.stringify(rawInput), before);
+  assert.deepEqual(parsed.recurrence, { frequency: 'weekly', weekdays: [1, 3] });
+
+  const s = await setup(t);
+  let activeOwner = 'source';
+  const api = new AssistantReminders({
+    ...s.ports,
+    isActiveOwner: id => id === activeOwner,
+    deliver: async () => { throw Error('offline'); },
+  });
+  const row = await api.create('source', 'rec-1', { ...s.input(), recurrence: 'daily' });
+  s.setNow(row.dueAt);
+  for (let n = 0; n < 5; n++) {
+    await api.tick();
+    const rows = await api.list('source');
+    const cur = rows.find(r => r.id === row.id);
+    if (cur?.retryAt) s.setNow(cur.retryAt);
+  }
+  // Retire 'source'; ticking must never spawn additional recurring occurrences for retired owners.
+  activeOwner = 'new-assistant';
+  const countBefore = (await api.list('source')).length;
+  s.setNow(s.now + 2 * 86400_000);
+  await api.tick();
+  await api.tick();
+  assert.equal((await api.list('source')).length, countBefore);
+});

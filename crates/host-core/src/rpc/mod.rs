@@ -2530,6 +2530,15 @@ async fn dispatch_request_inner(
                 .transpose()?;
             let project_side_ask_response = side_ask_parent.is_some() && response_options.is_none();
             let st = state.lock().await;
+            if crate::assistant_identity::is_assistant(&st.db, session_id)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+            {
+                return Err(rpc_err(
+                    1008,
+                    "Personal assistants cannot be forked",
+                    "CONFLICT",
+                ));
+            }
             let session = match sessions::fork_session_through_with_side_ask_options(
                 &st.db,
                 session_id,
@@ -2772,6 +2781,16 @@ async fn dispatch_request_inner(
             let thinking_level = thinking_level_param(&params)?;
             let requested_permission_mode = params.get("permissionMode").and_then(|v| v.as_str());
             let mut st = state.lock().await;
+            if mode != "agent"
+                && crate::assistant_identity::is_assistant(&st.db, id)
+                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+            {
+                return Err(rpc_err(
+                    1002,
+                    "Personal assistants must stay in agent mode",
+                    "INVALID_PARAMS",
+                ));
+            }
             let session = sessions::configure_session_with_fast_mode(
                 &st.db,
                 id,
@@ -2861,6 +2880,15 @@ async fn dispatch_request_inner(
             let title = sessions::normalize_session_title(title)
                 .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
             let st = state.lock().await;
+            if crate::assistant_identity::is_assistant(&st.db, id)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+            {
+                return Err(rpc_err(
+                    1008,
+                    "Personal assistants cannot be renamed through ordinary session rename",
+                    "CONFLICT",
+                ));
+            }
             let ok = sessions::rename_session(&st.db, id, &title)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "ok": ok }))
@@ -3779,6 +3807,12 @@ async fn dispatch_request_inner(
             st.db
                 .assistant_project_pulse_memories(session_id, project_path, limit)
                 .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))
+        }
+        "memory.dailyProfile" => {
+            let st = state.lock().await;
+            st.db
+                .daily_profile(&params)
+                .map_err(|e| rpc_err(1002, e.to_string(), "DAILY_PROFILE_FAILED"))
         }
         "memory.assistantProfileContext" => {
             let st = state.lock().await;

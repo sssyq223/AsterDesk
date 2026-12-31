@@ -255,4 +255,35 @@ describe("personal assistant compaction", () => {
     expect(result).not.toHaveProperty("checkpoint");
     expect(complete).toHaveBeenCalledTimes(2);
   });
+
+  it("slices profile extraction incrementally after a completed prior extraction and tolerates fenced JSON and huge toolResult", async () => {
+    const { input, complete, entries } = fixture(true, true);
+    const emptyProfileJson = JSON.stringify({
+      chapters: { work_learning: [], personal: [], stable_preferences: [], current_focus: [], recent_activity: [] },
+      openItems: [],
+    });
+    complete.mockImplementation(async (_model, context) =>
+      reply(context.systemPrompt?.includes("five-chapter") ? `\`\`\`json\n${emptyProfileJson}\n\`\`\`` : "SUMMARY 1"));
+    const first = await buildContextCheckpoint(input, new AbortController().signal, "completed_turn");
+    if (!first.ok) throw Error(first.message);
+    expect(first.checkpoint.details).toMatchObject({ assistantProfileExtraction: { status: "completed", failedChunks: 0 } });
+    input.previousCheckpoint = JSON.parse(JSON.stringify(first.checkpoint));
+    const hugeTool: MessageEntry = {
+      type: "message", id: "m5", seq: 5, parentId: "m4", timestamp: start + 5,
+      message: { role: "toolResult", toolCallId: "tc-big", toolName: "Read", content: [{ type: "text", text: "X".repeat(120_000) }], isError: false, timestamp: start + 5 },
+    };
+    const later: MessageEntry = {
+      type: "message", id: "m6", seq: 6, parentId: "m5", timestamp: start + 6,
+      message: { role: "user", content: "I prefer concise Chinese summaries.", timestamp: start + 6 },
+    };
+    input.entries = restoredContextEntries([...entries, hugeTool, later], input.previousCheckpoint);
+    input.throughMessageId = later.id;
+    complete.mockClear();
+    const second = await buildContextCheckpoint(input, new AbortController().signal, "completed_turn");
+    if (!second.ok) throw Error(second.message);
+    expect(second.checkpoint.details).toMatchObject({ assistantProfileExtraction: { status: "completed", failedChunks: 0 } });
+    const profileReq = JSON.stringify(complete.mock.calls.find(([, context]) => context.systemPrompt?.includes("five-chapter"))?.[1]);
+    expect(profileReq).toContain("I prefer concise Chinese summaries.");
+    expect(profileReq).not.toContain("Draft the ADR only, then wait.");
+  });
 });

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AssistantReminder, AssistantReminderCommand, AssistantReminderFrequency, AssistantReminderRecurrence } from "@asterdesk/shared";
 import { api } from "../lib/api";
 import { useTranslation } from "react-i18next";
@@ -13,6 +13,7 @@ import { Button } from "./ui";
 type Props = { enabled: boolean; reminders: AssistantReminder[]; onChanged: () => Promise<void> };
 export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props) {
   const { t } = useTranslation();
+  const [creating, setCreating] = useState(false);
   const [text, setText] = useState("");
   const [dueAt, setDueAt] = useState("");
   const [frequency, setFrequency] = useState<"" | AssistantReminderFrequency>("");
@@ -24,16 +25,34 @@ export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props
   const inflight = useRef(false);
   const editingPayloadLocked = editing?.deliveryStartedAt !== undefined;
   const reset = () => {
-    setEditing(undefined); setText(""); setDueAt(""); setFrequency(""); setWeekdays([]); setError("");
+    setCreating(false); setEditing(undefined); setText(""); setDueAt(""); setFrequency(""); setWeekdays([]); setError("");
     requestId.current = crypto.randomUUID();
   };
+  useEffect(() => {
+    if (!editing) return;
+    const latest = reminders.find(r => r.id === editing.id);
+    if (!latest || (latest.state !== "scheduled" && latest.state !== "failed")) {
+      setEditing(undefined);
+    } else if (latest.revision !== editing.revision) {
+      setEditing(latest);
+    }
+  }, [reminders, editing]);
   const toggleWeekday = (day: number) => {
     setWeekdays(prev => prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day].sort((a, b) => a - b));
     requestId.current = crypto.randomUUID();
   };
   const buildRecurrence = (): AssistantReminderRecurrence | undefined => {
     if (!frequency) return undefined;
-    if (frequency === "weekly" && weekdays.length > 0) return { frequency: "weekly", weekdays };
+    const prevRule = editing?.recurrence && typeof editing.recurrence === "object" ? editing.recurrence : undefined;
+    const sameFreq = prevRule?.frequency === frequency;
+    const interval = sameFreq && prevRule?.interval && prevRule.interval > 1 ? prevRule.interval : undefined;
+    const monthDays = frequency === "monthly" && sameFreq && prevRule?.monthDays?.length ? prevRule.monthDays : undefined;
+    if (frequency === "weekly" && (weekdays.length > 0 || interval)) {
+      return { frequency: "weekly", ...(interval ? { interval } : {}), ...(weekdays.length > 0 ? { weekdays } : {}) };
+    }
+    if (interval || monthDays) {
+      return { frequency, ...(interval ? { interval } : {}), ...(monthDays ? { monthDays } : {}) };
+    }
     return frequency;
   };
   async function run(input: AssistantReminderCommand) {
@@ -49,6 +68,13 @@ export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props
       await onChanged().catch(() => undefined);
     } finally { inflight.current = false; setBusy(false); }
   }
+  function submitCreate() {
+    const time = new Date(dueAt).getTime();
+    if (!text.trim()) { setError("请输入提醒内容"); return; }
+    if (!Number.isFinite(time) || time <= Date.now()) { setError("请选择未来的提醒时间"); return; }
+    const recurrence = buildRecurrence();
+    void run({ action: "create", text: text.trim(), dueAt: new Date(time).toISOString(), ...(recurrence ? { recurrence } : {}) });
+  }
   function submitEdit() {
     if (!editing) return;
     const time = new Date(dueAt).getTime();
@@ -58,13 +84,54 @@ export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props
     const payloadPatch = editingPayloadLocked ? {} : { text, ...recurrencePatch };
     void run({ action: "update", id: editing.id, revision: editing.revision, dueAt: new Date(time).toISOString(), ...payloadPatch });
   }
-  const sorted = [...reminders].sort((a, b) => Number(b.state === "scheduled") - Number(a.state === "scheduled") || b.createdAt - a.createdAt);
+  const rankState = (state: AssistantReminder["state"]) => state === "delivering" ? 0 : state === "scheduled" ? 1 : state === "failed" ? 2 : 3;
+  const sorted = [...reminders].sort((a, b) => {
+    const ra = rankState(a.state), rb = rankState(b.state);
+    if (ra !== rb) return ra - rb;
+    if (ra <= 1) return a.dueAt - b.dueAt;
+    return b.updatedAt - a.updatedAt;
+  });
   return <section aria-labelledby="assistant-reminders-title">
-    <div className="assistant-section-heading"><h3 id="assistant-reminders-title">提醒与进展汇报</h3><span className="assistant-count">{reminders.filter(r => r.state === "scheduled" || r.state === "delivering").length}</span></div>
-    <p className="assistant-hint">直接对个人助手说即可登记一次性或自定义周期提醒 · 本机时区 {Intl.DateTimeFormat().resolvedOptions().timeZone}。应用运行且电脑唤醒时到点送达，错过后恢复补发。</p>
-    {!enabled && <p className="assistant-hint">请先打开个人助手，再由助手登记提醒。</p>}
+    <div className="assistant-section-heading">
+      <h3 id="assistant-reminders-title">提醒与进展汇报</h3>
+      <span className="assistant-count">{reminders.filter(r => r.state === "scheduled" || r.state === "delivering").length}</span>
+      {enabled && !creating && <Button disabled={busy} onClick={() => {
+        setEditing(undefined); setCreating(true); setText(""); setDueAt(toLocalDatetimeInput(Date.now() + 15 * 60_000));
+        setFrequency(""); setWeekdays([]); setError(""); requestId.current = crypto.randomUUID();
+      }}>新建提醒</Button>}
+    </div>
+    <p className="assistant-hint">支持直接对助手说或手动新建一次性/周期提醒 · 本机时区 {Intl.DateTimeFormat().resolvedOptions().timeZone}。到点自动送达并触发系统通知，错过后恢复补发。</p>
+    {!enabled && <p className="assistant-hint">请先打开个人助手，再登记提醒。</p>}
     {error && <p role="alert" className="assistant-error">{error}</p>}
-    {!reminders.length && <p className="assistant-hint">暂无提醒，可以直接告诉助手“十分钟后提醒我喝水”或“每周一、三、六晚上八点提醒我运动”。</p>}
+    {creating && <fieldset disabled={busy} className="assistant-reminder-form assistant-reminder-inline-edit">
+      <label className="assistant-form-field">提醒内容<input aria-label="提醒内容" maxLength={2000} placeholder="例如：十分钟后喝水 / 准备站会" value={text} onChange={e => { setText(e.target.value); requestId.current = crypto.randomUUID(); }} /></label>
+      <div className="assistant-reminder-edit-grid">
+        <label className="assistant-form-field">提醒时间<input aria-label="提醒时间" type="datetime-local" step="1" value={dueAt} onChange={e => { setDueAt(e.target.value); requestId.current = crypto.randomUUID(); }} /></label>
+        <label className="assistant-form-field">重复周期<select aria-label="重复周期" value={frequency} onChange={e => { setFrequency(e.target.value as "" | AssistantReminderFrequency); if (e.target.value !== "weekly") setWeekdays([]); requestId.current = crypto.randomUUID(); }}>
+          <option value="">不重复（一次性）</option>
+          <option value="daily">每天</option>
+          <option value="weekly">每周（可选星期）</option>
+          <option value="monthly">每月</option>
+        </select></label>
+      </div>
+      {frequency === "weekly" && <div className="assistant-form-field" role="group" aria-label="重复星期">
+        <span>重复星期（不选则按提醒日每周循环）</span>
+        <div className="assistant-reminder-weekdays">
+          {REMINDER_WEEKDAY_NAMES.map((name, idx) => {
+            const day = idx + 1;
+            const checked = weekdays.includes(day);
+            return <label key={day} className="assistant-reminder-weekday">
+              <input type="checkbox" checked={checked} onChange={() => toggleWeekday(day)} />周{name}
+            </label>;
+          })}
+        </div>
+      </div>}
+      <div className="assistant-reminder-edit-actions">
+        <Button variant="primary" disabled={!text.trim() || !dueAt || busy} onClick={submitCreate}>创建提醒</Button>
+        <Button onClick={reset}>取消</Button>
+      </div>
+    </fieldset>}
+    {!reminders.length && !creating && <p className="assistant-hint">暂无提醒，可以点击上方“新建提醒”，或直接告诉助手“十分钟后提醒我喝水”。</p>}
     <div className="assistant-reminder-list">
       {sorted.map(row => {
         const isEditing = editing?.id === row.id;
@@ -129,6 +196,6 @@ export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props
         </article>;
       })}
     </div>
-    <p className="assistant-hint">“已提醒”表示已写入助手聊天记录，不代表已阅读。系统通知不属于本轮送达保证。</p>
+    <p className="assistant-hint">“已提醒”表示已写入助手聊天记录，并在窗口未聚焦时尝试发送系统通知。</p>
   </section>;
 }

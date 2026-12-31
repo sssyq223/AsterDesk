@@ -631,7 +631,7 @@ function setStatus(value,kind='disconnected'){const el=$('#status');el.textConte
 function showToast(value){const el=$('#toast');el.textContent=value;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),1800)}
 function selectionElement(node){return node?.nodeType===1?node:node?.parentElement||null}
 function hideSelectionToolbar(clear=false){const toolbar=$('#selectionToolbar');toolbar.hidden=true;toolbar.classList.remove('below');if(clear)selectedMessageText={text:'',messageId:'',role:''}}
-function updateSelectionToolbar(){selectionFrame=null;const selection=window.getSelection?.();if(!selection||selection.isCollapsed||!selection.rangeCount)return hideSelectionToolbar();const value=selection.toString().trim();if(!value)return hideSelectionToolbar();const startBody=selectionElement(selection.anchorNode)?.closest?.('.message-text'),endBody=selectionElement(selection.focusNode)?.closest?.('.message-text'),startRow=startBody?.closest('.message-row'),endRow=endBody?.closest('.message-row');if(!startBody||startBody!==endBody||!startRow||startRow!==endRow)return hideSelectionToolbar();const role=startRow.classList.contains('assistant')?'assistant':(startRow.classList.contains('user')||startRow.classList.contains('session-message'))?'user':'';if(!role)return hideSelectionToolbar();const rect=selection.getRangeAt(0).getBoundingClientRect();if(!rect.width&&!rect.height)return hideSelectionToolbar();selectedMessageText={text:value.slice(0,4000),messageId:startRow.dataset.messageId||'',role};const toolbar=$('#selectionToolbar');$('#sideAskSelection').hidden=role!=='assistant';toolbar.style.left=Math.max(62,Math.min(window.innerWidth-62,rect.left+rect.width/2))+'px';const below=rect.top<54;toolbar.classList.toggle('below',below);toolbar.style.top=(below?rect.bottom+8:rect.top-8)+'px';toolbar.hidden=false}
+function updateSelectionToolbar(){selectionFrame=null;const selection=window.getSelection?.();if(!selection||selection.isCollapsed||!selection.rangeCount)return hideSelectionToolbar();const value=selection.toString().trim();if(!value)return hideSelectionToolbar();const startBody=selectionElement(selection.anchorNode)?.closest?.('.message-text'),endBody=selectionElement(selection.focusNode)?.closest?.('.message-text'),startRow=startBody?.closest('.message-row'),endRow=endBody?.closest('.message-row');if(!startBody||startBody!==endBody||!startRow||startRow!==endRow)return hideSelectionToolbar();const role=startRow.classList.contains('assistant')?'assistant':(startRow.classList.contains('user')||startRow.classList.contains('session-message'))?'user':'';if(!role)return hideSelectionToolbar();const rect=selection.getRangeAt(0).getBoundingClientRect();if(!rect.width&&!rect.height)return hideSelectionToolbar();selectedMessageText={text:value.slice(0,4000),messageId:startRow.dataset.messageId||'',role};const toolbar=$('#selectionToolbar');$('#sideAskSelection').hidden=role!=='assistant'||currentSessionMeta?.personalAssistant===true;toolbar.style.left=Math.max(62,Math.min(window.innerWidth-62,rect.left+rect.width/2))+'px';const below=rect.top<54;toolbar.classList.toggle('below',below);toolbar.style.top=(below?rect.bottom+8:rect.top-8)+'px';toolbar.hidden=false}
 function scheduleSelectionToolbar(){if(selectionFrame!==null)cancelAnimationFrame(selectionFrame);selectionFrame=requestAnimationFrame(updateSelectionToolbar)}
 function copyTextFallback(value){const input=document.createElement('textarea');input.value=value;input.setAttribute('readonly','');input.style.position='fixed';input.style.opacity='0';document.body.appendChild(input);input.select();let copied=false;try{copied=document.execCommand('copy')}catch{}input.remove();return copied}
 async function copySelectedMessageText(){const value=selectedMessageText.text;if(!value)return showToast('请先选择文字');let copied=false;try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(value);copied=true}}catch{}if(!copied)copied=copyTextFallback(value);showToast(copied?'已复制选中文字':'复制失败，请使用系统复制');hideSelectionToolbar()}
@@ -641,7 +641,7 @@ function sideAskHistoryEntries(){const available=new Map(sessions.map(session=>[
 function renderSideAskHistory(){const root=$('#sideAskHistory');root.innerHTML='';const entries=sideAskHistoryEntries();if(!entries.length){const empty=document.createElement('div');empty.className='sideask-history-empty';empty.textContent='还没有侧问记录。选中助手回复中的文字，即可发起 Side Ask。';root.appendChild(empty);return}for(const {session,record} of entries){const button=document.createElement('button');button.type='button';button.className='sideask-history-entry';const copy=document.createElement('span');copy.className='sideask-history-copy';const title=document.createElement('strong');title.textContent=record?.question||session.title||'Side Ask';const detail=document.createElement('small');detail.textContent=record?.selectedText?('选中内容 · '+record.selectedText):record?.sourceTitle||statusLabel(session.status);copy.append(title,detail);const chevron=document.createElement('span');chevron.className='sideask-history-chevron';chevron.textContent='›';button.append(copy,chevron);button.onclick=()=>{closeSideAskPanel();void selectSession(session,null)};root.appendChild(button)}}
 function showSideAskOverlay(mode){const history=mode==='history';$('#sideAskHistory').hidden=!history;$('#sideAskCompose').hidden=history;$('#sideAskSubtitle').textContent=history?'查看已经发起的侧问':'针对这条回复提问，不会修改原会话';if(history)renderSideAskHistory();$('#sideAskOverlay').hidden=false;document.body.classList.add('sideask-open')}
 function openSideAskHistory(){sideAskTarget=null;hideSelectionToolbar();showSideAskOverlay('history')}
-function openSideAskForMessage(messageId,selectedText=''){if(!currentSession||!messageId)return showToast('当前没有可追问的助手回复');sideAskTarget={text:selectedText,messageId,role:'assistant'};const preview=$('#sideAskSelectionPreview');preview.hidden=!selectedText;preview.textContent=selectedText;$('#sideAskQuestion').value='';showSideAskOverlay('compose');hideSelectionToolbar();requestAnimationFrame(()=>$('#sideAskQuestion').focus())}
+function openSideAskForMessage(messageId,selectedText=''){if(currentSessionMeta?.personalAssistant===true)return showToast('个人助手不支持发起侧问分支');if(!currentSession||!messageId)return showToast('当前没有可追问的助手回复');sideAskTarget={text:selectedText,messageId,role:'assistant'};const preview=$('#sideAskSelectionPreview');preview.hidden=!selectedText;preview.textContent=selectedText;$('#sideAskQuestion').value='';showSideAskOverlay('compose');hideSelectionToolbar();requestAnimationFrame(()=>$('#sideAskQuestion').focus())}
 function openSideAskPanel(preferSelection=true){let target=preferSelection&&selectedMessageText.role==='assistant'&&selectedMessageText.messageId?{...selectedMessageText}:null;if(!target){const latest=latestAssistantMessage();if(latest)target={text:'',messageId:latest.id,role:'assistant'}}if(!target?.messageId)return showToast('当前没有可追问的助手回复');openSideAskForMessage(target.messageId,target.text)}
 function closeSideAskPanel(){sideAskTarget=null;$('#sideAskOverlay').hidden=true;document.body.classList.remove('sideask-open');$('#sideAskQuestion').value=''}
 async function submitSideAskBranch(){const question=$('#sideAskQuestion').value.trim(),target=sideAskTarget,sourceSession=currentSession,sourceTitle=currentSessionMeta?.title||'当前会话';if(!question||!target?.messageId||!sourceSession)return;const button=$('#submitSideAsk');button.disabled=true;button.textContent='正在创建…';try{const forked=await call('session/fork',{sessionId:sourceSession,title:('Side Ask · '+sourceTitle).slice(0,80),throughMessageId:target.messageId});await refresh();const child=sessions.find(session=>session.id===forked.session?.id)||forked.session;if(!child)throw new Error('Side Ask 分支创建失败');const selected=target.text;sideAskHistory=[{childId:child.id,sourceSessionId:sourceSession,messageId:target.messageId,question,selectedText:selected,sourceTitle,createdAt:new Date().toISOString()},...sideAskHistory.filter(item=>item.childId!==child.id)];persistSideAskHistory();closeSideAskPanel();await selectSession(child,null);const prompt=selected?'关于上一条回复中选中的内容：\\n“'+selected+'”\\n\\n'+question:question;const composer=$('#prompt');composer.value=prompt;composer.dispatchEvent(new Event('input',{bubbles:true}));$('#send').click();showToast('已创建 Side Ask 分支')}catch(error){showToast(error instanceof Error?error.message:String(error))}finally{button.disabled=false;button.textContent='发送'}}
@@ -1216,7 +1216,7 @@ function tickInteractions(){
  if(currentSessionMeta?.personalAssistant)syncHeaderState();
 }
 function renderSubmitControl(){const button=$('#send');const hasDraft=Boolean($('#prompt').value.trim()||pendingAttachments.length);const stopping=turnState.active&&!hasDraft;button.dataset.action=stopping?'stop':'send';button.disabled=creatingConversation||!stopping&&(!hasDraft||!ws||ws.readyState!==WebSocket.OPEN);button.setAttribute('aria-label',stopping?'停止':'发送');button.title=stopping?'停止':'发送';}
-const PERMISSION_LABELS={ask:'请求批准','accept-edits':'自动编辑',auto:'完全访问'};const THINKING_LABELS={off:'关闭',minimal:'最少',low:'低',medium:'中',high:'高',xhigh:'极高',max:'最大',ultra:'超高'};
+const PERMISSION_LABELS={ask:'请求批准','accept-edits':'自动编辑',auto:'完全访问',inherit:'跟随默认'};const THINKING_LABELS={off:'关闭',minimal:'最少',low:'低',medium:'中',high:'高',xhigh:'极高',max:'最大',ultra:'超高'};
 function closeControlMenus(except){for(const [menu,trigger] of [[$('#permissionMenu'),$('#permissionTrigger')],[$('#modelThinkingMenu'),$('#modelThinkingTrigger')]]){if(menu===except)continue;menu.hidden=true;trigger.setAttribute('aria-expanded','false');if(menu.id==='modelThinkingMenu'){modelMenuProviderId=null;modelMenuPage='root'}}}
 function toggleControlMenu(menu,trigger){const opening=menu.hidden;closeControlMenus(opening?menu:null);menu.hidden=!opening;trigger.setAttribute('aria-expanded',String(opening));if(opening&&menu.id==='modelThinkingMenu')renderComposerControls()}
 function menuOption(label,current,onSelect){const button=document.createElement('button');button.type='button';button.className='menu-option'+(current?' is-current':'');button.setAttribute('role','option');button.setAttribute('aria-selected',String(current));const copy=document.createElement('span');copy.textContent=label;const check=document.createElement('span');check.className='menu-check';if(current)check.innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.3l2.7 2.7 6.3-6.3"/></svg>';button.append(copy,check);button.onclick=event=>{event.stopPropagation();closeControlMenus();onSelect()};return button}
@@ -1260,8 +1260,13 @@ function renderModelMenu(chosen,levels){
 function renderControlMenus(chosen,levels,permissionMode,disabled){
   $('#permissionLabel').textContent=PERMISSION_LABELS[permissionMode]||permissionMode;
   const permissionMenu=$('#permissionMenu');permissionMenu.replaceChildren();
+  const isAssistant=currentSessionMeta?.personalAssistant===true;
   for(const [value,label] of Object.entries(PERMISSION_LABELS)){
-    const option=menuOption(label,value===permissionMode,()=>void configureSession({permissionMode:value},'审批模式'));if(value==='auto')option.classList.add('is-full-access');permissionMenu.appendChild(option);
+    if(value==='inherit'&&!isAssistant)continue;
+    const option=menuOption(label,value===permissionMode,()=>{
+      if(isAssistant&&(value==='auto'||value==='inherit')){closeChatSheet();setView('assistant','settings');showToast('请在助手设置中确认授权后切换权限');return}
+      void configureSession({permissionMode:value},'审批模式');
+    });if(value==='auto')option.classList.add('is-full-access');permissionMenu.appendChild(option);
   }
   const config=currentSessionMeta||newConversationConfig;const selectedThinking=levels.includes(config.thinkingLevel)?config.thinkingLevel:levels[0];
   $('#modelLabel').textContent=chosen?formatModelDisplayName(chosen.label||chosen.modelId):'无可用模型';
@@ -1499,7 +1504,7 @@ function receiveEventNotification(socket,message){
 }
 function handleSessionEvent(envelope){
   if(!envelope)return;
-  if(envelope.scope==='host'){if(envelope.kind==='session.activity')applySessionActivity(envelope);else if(envelope.kind==='host.changed'&&envelope.payload?.resource==='assistant')document.dispatchEvent(new Event('asterdesk:assistantchange'));else if(['session.created','session.changed','session.archived'].includes(envelope.kind))void refresh();return}
+  if(envelope.scope==='host'){if(envelope.kind==='session.activity')applySessionActivity(envelope);else if(envelope.kind==='host.changed'&&envelope.payload?.resource==='assistant'){document.dispatchEvent(new Event('asterdesk:assistantchange'));if(currentView==='chat'&&currentSessionMeta?.personalAssistant&&!historyPaging?.refreshing)void reconcileSelectedSession(true)}else if(['session.created','session.changed','session.archived'].includes(envelope.kind))void refresh();return}
   if(envelope.sessionId!==currentSession)return;
   selectedSessionSync.revision++;selectedSessionSync.lastEventAt=Date.now();
   if(envelope.kind==='session.changed'&&Array.isArray(envelope.payload?.queuedTurns)){applyQueuedTurns(envelope.payload.queuedTurns);return}
@@ -1604,7 +1609,7 @@ function clearConnectionRetry(){if(reconnectTimer!==null){clearTimeout(reconnect
 function setConnectionState(state){
   connectionControl.state=state;
   if(state==='auth')connectionControl.onIdentity?.();
-  if(currentView==='assistant'&&state==='ready')mountAssistantView();
+  if(currentView==='assistant'&&state==='ready')mountAssistantView(undefined,true);
   if(state==='ready'||state==='auth')connectionControl.failure='';
   const labels={connecting:hasConnected?'正在恢复':'连接中',ready:'已连接',paused:navigator.onLine===false?'网络不可用':'已暂停',unreachable:'桌面暂时不可达',auth:hasConnected?'需要重新配对':'尚未配对'};
   setStatus(labels[state]||'已断开',state==='ready'?'connected':state==='connecting'?'connecting':'disconnected');
@@ -1641,7 +1646,7 @@ function detachMobileSocket(socket){
   clearTimeout(eventDelivery.timer);eventDelivery.timer=null;eventDelivery.subscriptions.clear();eventDelivery.seenIds?.clear();
   rejectSocketPending(socket,new Error('连接已断开'));
   if(currentSessionMeta?.personalAssistant)renderTranscript();
-  if(currentView==='assistant')mountAssistantView();
+  if(currentView==='assistant')mountAssistantView(undefined,true);
 }
 async function restoreConnectionSession(socket,generation,sessionId,selection){
   const isCurrent=()=>socket===ws&&generation===connectionControl.generation&&sessionId===currentSession&&selection===sessionSelection;
@@ -2469,16 +2474,15 @@ function closeChatSheet(){
   $('#chatMore')?.setAttribute('aria-expanded','false')}
 function toggleChatSheet(){chatSheetOpen()?closeChatSheet():openChatSheet()}
 let chatOrigin='list',assistantCleanup=null,assistantGeneration=0;
-function mountAssistantView(initial='home'){
+function mountAssistantView(initial='home',preservePage=false){
   const element=$('#mobileAssistant'),generation=++assistantGeneration;
-  assistantCleanup?.();assistantCleanup=null;
   if(!element)return;
   element.hidden=currentView!=='assistant';
-  if(element.hidden)return;
+  if(element.hidden){assistantCleanup?.();assistantCleanup=null;return}
   const socket=connectionReady?ws:null;
   const current=()=>socket===ws&&generation===assistantGeneration&&currentView==='assistant';
   assistantCleanup=AsterDeskSidebar.mountAssistant(element,{
-    initial,models,settings:()=>setView('settings'),
+    initial:preservePage?undefined:initial,models,settings:()=>setView('settings'),
     api:socket?{
       snapshot:()=>rpc(socket,'assistant/snapshot'),
       settings:()=>rpc(socket,'assistant/snapshot',{settings:true}),

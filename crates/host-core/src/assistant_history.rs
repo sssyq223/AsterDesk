@@ -15,6 +15,7 @@ const MAX_SOURCE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_CANDIDATES: usize = 128;
 const NEIGHBOR_RADIUS: i64 = 12;
 const MAX_CHARS: usize = 600;
+const MAX_MESSAGE_ID_CHARS: usize = 4_000;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -22,6 +23,7 @@ struct Request {
     session_id: String,
     query: Option<String>,
     message_id: Option<String>,
+    before_seq: Option<i64>,
     #[serde(default = "default_limit")]
     limit: usize,
 }
@@ -63,12 +65,15 @@ struct Hit {
 struct Page {
     hits: Vec<Hit>,
     has_more: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next_before_seq: Option<i64>,
 }
 
 struct Candidate {
     id: String,
     seq: i64,
     role: String,
+    score: f64,
 }
 
 /// Restrict both ends of the indexed (session_id, seq) range before matching.
@@ -89,46 +94,69 @@ fn discover(db: &Database, request: &Request, page: &mut Page) -> Result<Vec<Can
         };
         (seq, seq)
     } else {
-        let end: i64 = db.conn().query_row(
+        let last_seq: i64 = db.conn().query_row(
             "SELECT last_seq FROM sessions WHERE id=?1",
             [session],
             |row| row.get(0),
         )?;
+        let end = match request.before_seq {
+            Some(cursor) if cursor > 0 => last_seq.min(cursor.saturating_sub(1)),
+            Some(_) => return Ok(Vec::new()),
+            None => last_seq,
+        };
         page.has_more = end > MAX_ROWS;
         (end.saturating_sub(MAX_ROWS).max(0), end)
     };
     let mut stmt = db.conn().prepare_cached(
         "SELECT id,seq,role,octet_length(text),text FROM messages
-         WHERE session_id=?1 AND seq BETWEEN ?2 AND ?3 AND role=?4
+         WHERE session_id=?1 AND seq BETWEEN ?2 AND ?3 AND role IN ('user','assistant')
            AND text IS NOT NULL AND tool_name IS NULL AND is_error=0
          ORDER BY seq DESC",
     )?;
     let mut remaining = MAX_DISCOVERY_BYTES;
     let mut candidates = Vec::new();
-    'roles: for role_filter in ["user", "assistant"] {
-        let mut rows = stmt.query(params![session, start, end, role_filter])?;
-        while let Some(row) = rows.next()? {
-            if let Some(query) = request.query.as_deref() {
-                let bytes = usize::try_from(row.get::<_, i64>(3)?)?;
-                if bytes > remaining {
-                    page.has_more = true;
-                    continue;
-                }
-                remaining -= bytes;
-                let text = row.get_ref(4)?.as_str()?;
-                if crate::db::text_matches_lexical_query(text, query).is_none() {
-                    continue;
-                }
-            }
-            if candidates.len() == MAX_CANDIDATES {
+    let mut rows = stmt.query(params![session, start, end])?;
+    let mut lowest_scanned_seq = end;
+    while let Some(row) = rows.next()? {
+        let seq: i64 = row.get(1)?;
+        lowest_scanned_seq = lowest_scanned_seq.min(seq);
+        let role: String = row.get(2)?;
+        let score = if let Some(query) = request.query.as_deref() {
+            let bytes = usize::try_from(row.get::<_, i64>(3)?)?;
+            if bytes > remaining {
                 page.has_more = true;
-                break 'roles;
+                continue;
             }
-            candidates.push(Candidate {
-                id: row.get(0)?,
-                seq: row.get(1)?,
-                role: row.get(2)?,
-            });
+            remaining -= bytes;
+            let text = row.get_ref(4)?.as_str()?;
+            let Some((raw_score, _)) = crate::db::text_matches_lexical_query(text, query) else {
+                continue;
+            };
+            // Prefer user utterances on ties without starving stronger assistant matches.
+            raw_score + if role == "user" { 0.15 } else { 0.0 }
+        } else {
+            1.0
+        };
+        if candidates.len() == MAX_CANDIDATES {
+            page.has_more = true;
+            break;
+        }
+        candidates.push(Candidate {
+            id: row.get(0)?,
+            seq,
+            role,
+            score,
+        });
+    }
+    if request.query.is_some() {
+        candidates.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| b.seq.cmp(&a.seq))
+        });
+        if page.has_more && lowest_scanned_seq > 0 {
+            page.next_before_seq = Some(lowest_scanned_seq);
         }
     }
     Ok(candidates)
@@ -144,7 +172,12 @@ struct Source<'a> {
 }
 
 impl Source<'_> {
-    fn read(&mut self, candidate: &Candidate, query: Option<&str>) -> Result<Option<Message>> {
+    fn read(
+        &mut self,
+        candidate: &Candidate,
+        query: Option<&str>,
+        char_limit: usize,
+    ) -> Result<Option<Message>> {
         if !valid_token(&candidate.id, 256) {
             return Ok(None);
         }
@@ -227,9 +260,9 @@ impl Source<'_> {
             &text,
             meta.get("activeRevision"),
         ))?));
-        let truncated = text.chars().count() > MAX_CHARS;
+        let truncated = text.chars().count() > char_limit;
         let text = if truncated {
-            session_search::excerpt(&text, &matched_needle, MAX_CHARS - 2)
+            session_search::excerpt(&text, &matched_needle, char_limit.saturating_sub(2))
         } else {
             text
         };
@@ -260,6 +293,7 @@ impl Source<'_> {
                     id: row.get(0)?,
                     seq: row.get(1)?,
                     role: row.get(2)?,
+                    score: 0.0,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -267,7 +301,7 @@ impl Source<'_> {
             rows.reverse();
         }
         for row in rows {
-            if let Some(message) = self.read(&row, None)? {
+            if let Some(message) = self.read(&row, None, MAX_CHARS)? {
                 return Ok(Some(message));
             }
         }
@@ -295,14 +329,27 @@ fn page(db: &Database, request: &Request) -> Result<Page> {
         remaining: MAX_SOURCE_BYTES,
         incomplete: false,
     };
+    let match_limit = if request.message_id.is_some() {
+        MAX_MESSAGE_ID_CHARS
+    } else {
+        MAX_CHARS
+    };
+    let mut min_emitted_seq: Option<i64> = None;
     for candidate in candidates {
-        let Some(message) = source.read(&candidate, request.query.as_deref())? else {
+        let Some(message) = source.read(&candidate, request.query.as_deref(), match_limit)? else {
             continue;
         };
         if page.hits.len() == request.limit {
             page.has_more = true;
+            if let Some(min_seq) = min_emitted_seq {
+                page.next_before_seq = Some(
+                    page.next_before_seq
+                        .map_or(min_seq, |prev| prev.min(min_seq)),
+                );
+            }
             break;
         }
+        min_emitted_seq = Some(min_emitted_seq.map_or(candidate.seq, |m| m.min(candidate.seq)));
         page.hits.push(Hit {
             r#match: message,
             before: source.neighbor(candidate.seq, true)?,

@@ -540,147 +540,161 @@ export function createSessionLaunchRuntime({
     // skill limited to certain projects must be invisible to a session on any
     // other one — not merely refused when called, since a tool the model can see
     // is a tool it will try.
-    const userSkills = await activeUserSkills(projectPath);
-    await refreshUserMcp(projectPath);
-    const userMcpTools = await userMcp.toolsForProject(projectPath ?? null);
+    // Personal assistant coordinators cannot invoke user skills, user MCP tools,
+    // or subagents, so skip resolving them and never ship subagent provider
+    // secrets or OAuth bindings into the assistant sidecar.
+    const userSkills = assistantCoordinator ? [] : await activeUserSkills(projectPath);
+    if (!assistantCoordinator) {
+      await refreshUserMcp(projectPath);
+    }
+    const userMcpTools = assistantCoordinator ? [] : await userMcp.toolsForProject(projectPath ?? null);
     // Skill catalog (D174): only id/name/description cross to the sidecar; the
     // document body is fetched on demand through the local `Skill` tool. Host
     // skills come first so a plugin's entry reads as a refinement of them, and
     // the user's own skills come last so they win a name clash in the model's
     // reading order.
-    const pluginSkills = [
-      ...builtinSkills({
-        workspacePath: projectPath,
-        pluginPaths: plugins.listLoaded().map((loaded) => loaded.path),
-      }),
-      ...plugins
-        .getSkills()
-        .filter((skill) => pluginActiveInProject(skill.pluginId, projectPath))
-        .map((skill) => ({
-          id: skill.id,
-          name: skill.name,
-          description: skill.description,
-        })),
-      ...userSkills.map((skill) => ({
-        id: skill.id,
-        name: skill.name,
-        description: skill.description,
-      })),
-    ];
+    const pluginSkills = assistantCoordinator
+      ? []
+      : [
+          ...builtinSkills({
+            workspacePath: projectPath,
+            pluginPaths: plugins.listLoaded().map((loaded) => loaded.path),
+          }),
+          ...plugins
+            .getSkills()
+            .filter((skill) => pluginActiveInProject(skill.pluginId, projectPath))
+            .map((skill) => ({
+              id: skill.id,
+              name: skill.name,
+              description: skill.description,
+            })),
+          ...userSkills.map((skill) => ({
+            id: skill.id,
+            name: skill.name,
+            description: skill.description,
+          })),
+        ];
     // Subagents (ADR 0062): definitions are re-read per launch so editing
     // `~/.agents/subagents` or the registry takes effect on the next prompt, and every
     // pinned model is resolved here because credentials and the models.dev catalog
     // live on this side. The user's own definitions (D202) are scope-filtered like the
     // skills above; a delegate the model can see is one it will try to call.
-    const subagentCatalog = await loadSubagentDefinitions(projectPath, {
-      userDocuments: await activeUserSubagentDocuments(projectPath),
-      // A switched-off builtin is dropped from what this prompt may delegate to.
-      disabledBuiltins: await disabledBuiltinSubagents(),
-    });
-    const subagentBindings = await resolveSubagentProviders({
-      definitions: subagentCatalog.definitions,
-      providers: providers.providers,
-      getSecret: async (id: string) =>
-        (await runtimeState.host!.call<{ value?: string }>("providers.getSecret", { id })).value,
-      resolveVendorBinding: (pinned, pinnedModelId) =>
-        vendorOAuth.bindingFor(pinned.id, pinnedModelId),
-      resolveModel: async (pinned, pinnedModelId) => {
-        const model = modelsDevCatalog.findModel({
-          vendorKey: pinned.vendorKey,
-          baseUrl: pinned.baseUrl,
-          modelId: pinnedModelId,
-        });
-        const catalogModelConfig = model
-          ? modelConfigFromModelsDev(model, pinned.baseUrl)
-          : genericModelConfig(pinnedModelId, pinned.baseUrl ?? "");
-        const configuredProvider = providers.providers.find(
-          (candidate) => candidate.id === pinned.id,
-        );
-        return configuredProvider
-          ? effectiveSubagentModelConfig(
-              configuredProvider,
-              pinnedModelId,
-              catalogModelConfig,
-            )
-          : {
-              modelConfig: catalogModelConfig,
-              capabilities: capabilitiesFromModelConfig(catalogModelConfig),
-            };
-      },
-    });
+    const allowSubagents = !assistantCoordinator && settings.allowSubagents !== false;
+    const subagentCatalog = allowSubagents
+      ? await loadSubagentDefinitions(projectPath, {
+          userDocuments: await activeUserSubagentDocuments(projectPath),
+          // A switched-off builtin is dropped from what this prompt may delegate to.
+          disabledBuiltins: await disabledBuiltinSubagents(),
+        })
+      : { definitions: [], diagnostics: [] };
+    const subagentBindings = allowSubagents
+      ? await resolveSubagentProviders({
+          definitions: subagentCatalog.definitions,
+          providers: providers.providers,
+          getSecret: async (id: string) =>
+            (await runtimeState.host!.call<{ value?: string }>("providers.getSecret", { id })).value,
+          resolveVendorBinding: (pinned, pinnedModelId) =>
+            vendorOAuth.bindingFor(pinned.id, pinnedModelId),
+          resolveModel: async (pinned, pinnedModelId) => {
+            const model = modelsDevCatalog.findModel({
+              vendorKey: pinned.vendorKey,
+              baseUrl: pinned.baseUrl,
+              modelId: pinnedModelId,
+            });
+            const catalogModelConfig = model
+              ? modelConfigFromModelsDev(model, pinned.baseUrl)
+              : genericModelConfig(pinnedModelId, pinned.baseUrl ?? "");
+            const configuredProvider = providers.providers.find(
+              (candidate) => candidate.id === pinned.id,
+            );
+            return configuredProvider
+              ? effectiveSubagentModelConfig(
+                  configuredProvider,
+                  pinnedModelId,
+                  catalogModelConfig,
+                )
+              : {
+                  modelConfig: catalogModelConfig,
+                  capabilities: capabilitiesFromModelConfig(catalogModelConfig),
+                };
+          },
+        })
+      : { providers: {} as Awaited<ReturnType<typeof resolveSubagentProviders>>["providers"], diagnostics: [] };
     // Delegation model catalog: every model binding flagged
     // `availableForSubagents` is pre-resolved so the system prompt can list
     // them and the parent agent can pass them to `Task.model` without an
     // extra RPC round-trip. Statically pinned entries from definitions take
     // precedence — they were resolved above with stricter diagnostics.
     const subagentModelKeys: string[] = [];
-    for (const row of providers.providers) {
-      if (!row.enabled) continue;
-      for (const binding of row.models ?? []) {
-        if (!binding.availableForSubagents) continue;
-        let key = `${row.vendorKey ?? row.name}/${binding.id}`;
-        // Two provider rows can share a vendor alias. Opting in one row must
-        // not authorize the credential-bearing pin resolved from another row.
-        if (subagentBindings.providers[key]?.id && subagentBindings.providers[key].id !== row.id) {
-          key = `${row.id}/${binding.id}`;
-        }
-        if (subagentBindings.providers[key]) {
-          subagentModelKeys.push(key);
-          continue; // already resolved, and independently opted in
-        }
-        const isVendorAccount = row.authKind === OAUTH_AUTH_KIND;
-        let apiKey = "";
-        if (!isVendorAccount && row.authKind !== "none") {
-          try {
-            apiKey =
-              (
-                await runtimeState.host!.call<{ value?: string }>("providers.getSecret", {
-                  id: row.id,
-                })
-              ).value ?? "";
-          } catch {
-            continue; // skip if secret unavailable
+    if (allowSubagents) {
+      for (const row of providers.providers) {
+        if (!row.enabled) continue;
+        for (const binding of row.models ?? []) {
+          if (!binding.availableForSubagents) continue;
+          let key = `${row.vendorKey ?? row.name}/${binding.id}`;
+          // Two provider rows can share a vendor alias. Opting in one row must
+          // not authorize the credential-bearing pin resolved from another row.
+          if (subagentBindings.providers[key]?.id && subagentBindings.providers[key].id !== row.id) {
+            key = `${row.id}/${binding.id}`;
           }
-          if (!apiKey) continue;
-        }
-        let catalogModelConfig: Parameters<typeof modelConfigWithBinding>[0];
-        if (isVendorAccount) {
-          const vb = await vendorOAuth.bindingFor(row.id, binding.id);
-          if (!vb) continue;
-          catalogModelConfig =
-            vb.modelConfig ?? genericModelConfig(binding.id, vb.baseUrl ?? row.baseUrl ?? "");
-        } else {
-          const model = modelsDevCatalog.findModel({
-            vendorKey: row.vendorKey,
-            baseUrl: row.baseUrl,
+          if (subagentBindings.providers[key]) {
+            subagentModelKeys.push(key);
+            continue; // already resolved, and independently opted in
+          }
+          const isVendorAccount = row.authKind === OAUTH_AUTH_KIND;
+          let apiKey = "";
+          if (!isVendorAccount && row.authKind !== "none") {
+            try {
+              apiKey =
+                (
+                  await runtimeState.host!.call<{ value?: string }>("providers.getSecret", {
+                    id: row.id,
+                  })
+                ).value ?? "";
+            } catch {
+              continue; // skip if secret unavailable
+            }
+            if (!apiKey) continue;
+          }
+          let catalogModelConfig: Parameters<typeof modelConfigWithBinding>[0];
+          if (isVendorAccount) {
+            const vb = await vendorOAuth.bindingFor(row.id, binding.id);
+            if (!vb) continue;
+            catalogModelConfig =
+              vb.modelConfig ?? genericModelConfig(binding.id, vb.baseUrl ?? row.baseUrl ?? "");
+          } else {
+            const model = modelsDevCatalog.findModel({
+              vendorKey: row.vendorKey,
+              baseUrl: row.baseUrl,
+              modelId: binding.id,
+            });
+            catalogModelConfig = model
+              ? modelConfigFromModelsDev(model, row.baseUrl)
+              : genericModelConfig(binding.id, row.baseUrl ?? "");
+          }
+          const effective = effectiveSubagentModelConfig(
+            row,
+            binding.id,
+            catalogModelConfig,
+          );
+          const mc = effective.modelConfig;
+          const caps = effective.capabilities;
+          subagentBindings.providers[key] = {
+            id: row.id,
+            name: row.name,
+            ...(row.vendorKey ? { vendorKey: row.vendorKey } : {}),
+            ...(row.baseUrl ? { baseUrl: row.baseUrl } : {}),
             modelId: binding.id,
-          });
-          catalogModelConfig = model
-            ? modelConfigFromModelsDev(model, row.baseUrl)
-            : genericModelConfig(binding.id, row.baseUrl ?? "");
+            apiKey,
+            ...(row.authKind ? { authKind: row.authKind } : {}),
+            ...(row.apiStyle ? { apiStyle: row.apiStyle } : {}),
+            ...optionalProviderHeaders(row.headers),
+            supportsReasoning: caps.supportsReasoning,
+            supportedThinkingLevels: [...caps.supportedThinkingLevels],
+            ...(mc ? { modelConfig: mc } : {}),
+          };
+          subagentModelKeys.push(key);
         }
-        const effective = effectiveSubagentModelConfig(
-          row,
-          binding.id,
-          catalogModelConfig,
-        );
-        const mc = effective.modelConfig;
-        const caps = effective.capabilities;
-        subagentBindings.providers[key] = {
-          id: row.id,
-          name: row.name,
-          ...(row.vendorKey ? { vendorKey: row.vendorKey } : {}),
-          ...(row.baseUrl ? { baseUrl: row.baseUrl } : {}),
-          modelId: binding.id,
-          apiKey,
-          ...(row.authKind ? { authKind: row.authKind } : {}),
-          ...(row.apiStyle ? { apiStyle: row.apiStyle } : {}),
-          ...optionalProviderHeaders(row.headers),
-          supportsReasoning: caps.supportsReasoning,
-          supportedThinkingLevels: [...caps.supportedThinkingLevels],
-          ...(mc ? { modelConfig: mc } : {}),
-        };
-        subagentModelKeys.push(key);
       }
     }
 
@@ -702,7 +716,9 @@ export function createSessionLaunchRuntime({
       sessionId,
       [
         provider.id,
-        ...Object.values(subagentBindings.providers).map((binding) => binding.id),
+        ...(allowSubagents
+          ? Object.values(subagentBindings.providers).map((binding) => binding.id)
+          : []),
       ]
         .map((id) => providers.providers.find((row) => row.id === id))
         .flatMap((row) =>
@@ -779,10 +795,10 @@ export function createSessionLaunchRuntime({
             source: "plugin" as const,
             root: extension.root,
           })),
-        allowSubagents: !assistantCoordinator && settings.allowSubagents !== false,
-        subagents: subagentCatalog.definitions,
-        subagentProviders: subagentBindings.providers,
-        subagentModelKeys,
+        allowSubagents,
+        subagents: allowSubagents ? subagentCatalog.definitions : [],
+        subagentProviders: allowSubagents ? subagentBindings.providers : {},
+        subagentModelKeys: allowSubagents ? subagentModelKeys : [],
       },
     };
   }

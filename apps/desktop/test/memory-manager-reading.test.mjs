@@ -1171,3 +1171,15 @@ test('memory manager keeps Markdown prose in primary ink and non-Markdown copy i
   assert.doesNotMatch(managerCss, /\.memory-profile-record-info/);
   assert.match(profileCss, /\.memory-profile-inline-help\s*\{[^}]*color:\s*var\(--ds-tool-meta-ink\)/);
 });
+
+test('daily profile uses the evidence date and leaves earlier numbered versions readable', () => run({
+  sessionId: 'assistant', profileOnly: true,
+  documents: [{ ...profileVersion('day', 1, 0), source: 'daily', day: '2026-12-28' }, profileVersion('v1', 1, 0, 'Before update')],
+}, async h => {
+  const option = h.nodes().find(n => n.type === 'option' && n.props.value === 'day');
+  assert.match(h.text(option), /2026-12-28/);
+  assert.doesNotMatch(h.text(option), /v1\.0/);
+  await h.change('Version history', 'v1');
+  assert.equal(h.reading(), 'Before update');
+  assert.ok(h.button('Edit').props.disabled);
+}));

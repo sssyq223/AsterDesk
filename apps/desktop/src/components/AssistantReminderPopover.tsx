@@ -137,6 +137,8 @@ export function AssistantReminderPopover({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
         setOpen(false);
         triggerRef.current?.focus();
       }
@@ -163,7 +165,16 @@ export function AssistantReminderPopover({
 
   const buildRecurrence = (): AssistantReminderRecurrence | undefined => {
     if (!frequency) return undefined;
-    if (frequency === "weekly" && weekdays.length > 0) return { frequency: "weekly", weekdays };
+    const prevRule = editing?.recurrence && typeof editing.recurrence === "object" ? editing.recurrence : undefined;
+    const sameFreq = prevRule?.frequency === frequency;
+    const interval = sameFreq && prevRule?.interval && prevRule.interval > 1 ? prevRule.interval : undefined;
+    const monthDays = frequency === "monthly" && sameFreq && prevRule?.monthDays?.length ? prevRule.monthDays : undefined;
+    if (frequency === "weekly" && (weekdays.length > 0 || interval)) {
+      return { frequency: "weekly", ...(interval ? { interval } : {}), ...(weekdays.length > 0 ? { weekdays } : {}) };
+    }
+    if (interval || monthDays) {
+      return { frequency, ...(interval ? { interval } : {}), ...(monthDays ? { monthDays } : {}) };
+    }
     return frequency;
   };
 
@@ -216,6 +227,7 @@ export function AssistantReminderPopover({
       await onChanged();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
+      throw cause;
     }
   }
 

@@ -93,12 +93,16 @@ function decodeBase64(value: unknown): Uint8Array | null {
 export function geminiSetupMessage(input: {
   modelId: string;
   voice: string;
+  assistantContext?: string;
 }): Record<string, unknown> {
+  const baseInstruction = "You are a voice assistant in a conversation. Do not claim to perform actions. You have no access to files, tools, or the coding agent.";
+  const extra = input.assistantContext?.trim().slice(0, 2_000);
+  const instructionText = extra ? `${baseInstruction}\n\n${extra}` : baseInstruction;
   return {
     setup: {
       model: input.modelId.startsWith("models/") ? input.modelId : `models/${input.modelId}`,
       systemInstruction: {
-        parts: [{ text: "You are a voice assistant in a conversation. Do not claim to perform actions. You have no access to files, tools, or the coding agent." }],
+        parts: [{ text: instructionText }],
       },
       generationConfig: {
         responseModalities: ["AUDIO"],
@@ -183,8 +187,11 @@ export function realtimeSessionUpdateMessage(input: {
   modelId: string;
   voice: string;
   profile: "realtime-ga" | "realtime-compat-v1";
+  assistantContext?: string;
 }): Record<string, unknown> {
-  const instructions = "You are a voice assistant. Do not claim to execute actions. There is no access to project files, tools, or the coding agent.";
+  const baseInstructions = "You are a voice assistant. Do not claim to execute actions. There is no access to project files, tools, or the coding agent.";
+  const extra = input.assistantContext?.trim().slice(0, 2_000);
+  const instructions = extra ? `${baseInstructions}\n\n${extra}` : baseInstructions;
   if (input.profile === "realtime-compat-v1") {
     return {
       type: "session.update",

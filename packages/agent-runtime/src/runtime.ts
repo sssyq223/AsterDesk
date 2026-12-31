@@ -3470,7 +3470,11 @@ export class DesktopAgentRuntime {
         pinned: Type.Optional(Type.Boolean()),
       },
       memory_list: {
-        view: Type.Optional(Type.Union([Type.Literal("directory"), Type.Literal("records")])),
+        view: Type.Optional(this.assistantCoordinator
+          ? Type.Union([Type.Literal("directory"), Type.Literal("records"), Type.Literal("profile")], {
+            description: "profile reads only current focus and recent activity, including their version and update time.",
+          })
+          : Type.Union([Type.Literal("directory"), Type.Literal("records")])),
         offset: Type.Optional(Type.Integer({ minimum: 0, description: "Directory nextOffset for the selected scope/date." })),
         date: Type.Optional(Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "Daily memory date in host local time; omitted means today." })),
         scope: Type.Optional(Type.Union([
@@ -5978,9 +5982,27 @@ export class DesktopAgentRuntime {
   }
 
   private findDeferredTools(query: string): string[] {
-    const normalizedQuery = query.toLowerCase();
+    const normalizedQuery = query.toLowerCase().trim();
     if (!normalizedQuery) return [];
-    const terms = normalizedQuery.split(/[\s,;|/]+/).filter(Boolean);
+    const rawTerms = normalizedQuery.split(/[\s,;|/]+/).filter(Boolean);
+    const zhAliases: [string, string[]][] = [
+      ["提醒", ["reminder", "assistantreminder"]],
+      ["记忆", ["memory", "recall", "search", "forget", "restore", "update"]],
+      ["历史", ["history", "assistanthistory"]],
+      ["语音", ["voice", "send_voice", "speech"]],
+      ["任务", ["task", "sessiontask", "propose", "status"]],
+      ["搜索", ["search", "grep", "recall"]],
+      ["忘记", ["forget", "memory_forget"]],
+      ["删除", ["forget", "memory_forget"]],
+      ["恢复", ["restore", "memory_restore"]],
+      ["更新", ["update", "memory_update"]],
+      ["浏览器", ["browser", "browserpreview", "browserrepl"]],
+      ["画像", ["profile", "memory_list"]],
+    ];
+    const terms = [...rawTerms];
+    for (const [zh, en] of zhAliases) {
+      if (normalizedQuery.includes(zh)) terms.push(...en);
+    }
     return [...this.deferredToolNames]
       .map((name) => {
         const tool = this.toolCatalog.get(name);
@@ -5997,7 +6019,7 @@ export class DesktopAgentRuntime {
       })
       .filter((candidate) => candidate.score > 0)
       .sort((left, right) => right.score - left.score)
-      .slice(0, 4)
+      .slice(0, 8)
       .map((candidate) => candidate.name);
   }
 
@@ -7785,14 +7807,6 @@ export class DesktopAgentRuntime {
         } : {}),
       },
     };
-    const reconciliation = await this.reconcileAssistantMemory(checkpoint);
-    checkpoint = {
-      ...checkpoint,
-      details: {
-        ...(isRecord(checkpoint.details) ? checkpoint.details : {}),
-        ...(reconciliation.status !== "skipped" ? { assistantMemoryReconciliation: toJsonValue(reconciliation) } : {}),
-      },
-    };
     checkpoint = retainCompactionImages(checkpoint, this.fullEntries, checkpoint.throughMessageId, this.activeCompaction,
       // Before the initial append, or on a restored/manual continuation, the
       // run origin is unknown: explicit unresolved identity protects all images.
@@ -7806,6 +7820,15 @@ export class DesktopAgentRuntime {
     ) {
       return "oversized";
     }
+    if (!current()) return "failed";
+    const reconciliation = await this.reconcileAssistantMemory(checkpoint);
+    checkpoint = {
+      ...checkpoint,
+      details: {
+        ...(isRecord(checkpoint.details) ? checkpoint.details : {}),
+        ...(reconciliation.status !== "skipped" ? { assistantMemoryReconciliation: toJsonValue(reconciliation) } : {}),
+      },
+    };
     try {
       await this.compactionPresentation.beforeCheckpoint();
       if (!current()) return "failed";

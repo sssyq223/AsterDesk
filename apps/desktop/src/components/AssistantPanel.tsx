@@ -1,4 +1,3 @@
-import { AssistantWorkOverview } from "./AssistantWorkOverview";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -197,7 +196,6 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
         </div>}
         <div className="assistant-panel-views">
           <div className="assistant-panel-view" role="tabpanel" id="assistant-panel-tabpanel-tasks" aria-labelledby="assistant-panel-tab-tasks" hidden={activeTab !== "tasks"} tabIndex={0}>
-            {activeTab === "tasks" && snapshot?.primarySessionId && <AssistantWorkOverview sessionId={snapshot.primarySessionId} onNavigate={onClose} />}
             {!!snapshot?.proposals?.length && <section><div className="assistant-section-heading"><h3>待确认的任务提案</h3><span className="assistant-count">{snapshot.proposals.length}</span></div><p>助手只保存了提案，尚未授权或派工。</p>{snapshot.proposals.map(proposal => <ProposalCard key={proposal.requestId} proposal={proposal} projectPath={proposal.projectPath ?? snapshot.sessions.find(session => session.sessionId === proposal.sourceSessionId)?.projectPath} busy={busy} models={proposalModels} permissionMode={primaryPermissionMode} onConfirm={(sessionId, options) => void run(() => mutate(() => {
               const { createdAt, candidates, ...input } = proposal;
               return api.assistantCreate({ ...input, sessionId, ...(options ?? {}) });
@@ -237,7 +235,8 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
               {openManagedTasks.map(task => {
                 const canScheduleManage = task.state === "scheduled" ||
                   (task.state === "paused" && task.pausedState === "scheduled") ||
-                  (task.state === "needs_confirmation" && task.resumeState === "pending" && !task.receipt);
+                  (task.state === "needs_confirmation" && ((task.resumeState === "pending" && !task.receipt) || Boolean(task.recurrence)));
+                const canRetryFailedReceipt = task.state === "needs_confirmation" && Boolean(task.receipt) && !task.resumeState && (task.lastError === "failed" || task.lastError === "interrupted");
                 const editingTime = rescheduleTaskId === task.id;
                 const modelDisplay = task.modelKey ? task.modelKey.split("/").slice(1).join("/") || task.modelKey : undefined;
                 const specMeta = [
@@ -266,7 +265,7 @@ export function AssistantPanelView({ onClose, taskSource, initialTaskId, initial
                       setRescheduleInput(toLocalDateTimeInput(task.startAt && task.startAt > Date.now() ? task.startAt : Date.now() + 60 * 60_000));
                     }}>改期</Button>}
                     {!["completed", "cancelled", "cancelling", "paused"].includes(task.state) && <Button disabled={busy} onClick={() => control(task, "pause")}>暂停调度</Button>}
-                    {(task.state === "paused" || (task.state === "needs_confirmation" && task.resumeState && !canScheduleManage)) && <Button disabled={busy} onClick={() => control(task, "resume")}>恢复检查</Button>}
+                    {(task.state === "paused" || (task.state === "needs_confirmation" && task.resumeState && !canScheduleManage) || canRetryFailedReceipt) && <Button disabled={busy} onClick={() => control(task, "resume")}>{canRetryFailedReceipt ? "重试派工" : "恢复检查"}</Button>}
                     {!["completed", "cancelled", "cancelling"].includes(task.state) && <Button disabled={busy} onClick={() => control(task, "cancel")}>取消任务</Button>}
                   </div>
                   {editingTime && canScheduleManage && (

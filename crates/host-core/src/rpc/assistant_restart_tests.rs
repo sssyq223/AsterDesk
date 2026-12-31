@@ -57,6 +57,51 @@ fn collaboration(db: &crate::db::Database, id: &str, source: &str, target: &str,
 }
 
 #[tokio::test]
+async fn assistant_session_rejects_fork_rename_and_non_agent_mode_configure() {
+    let dir = dir();
+    let st = open(dir.path());
+    let assistant = create(&st, true).await;
+    let err = rpc(&st, "session.fork", json!({"sessionId": assistant}))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.data.as_ref().and_then(|d| d["errorCode"].as_str()),
+        Some("CONFLICT")
+    );
+    let err = rpc(
+        &st,
+        "session.rename",
+        json!({"id": assistant, "title": "Hijacked"}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        err.data.as_ref().and_then(|d| d["errorCode"].as_str()),
+        Some("CONFLICT")
+    );
+    for mode in ["plan", "goal"] {
+        let err = rpc(
+            &st,
+            "session.configure",
+            json!({"id": assistant, "mode": mode}),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.data.as_ref().and_then(|d| d["errorCode"].as_str()),
+            Some("INVALID_PARAMS")
+        );
+    }
+    let ok = rpc(
+        &st,
+        "session.configure",
+        json!({"id": assistant, "mode": "agent", "permissionMode": "ask"}),
+    )
+    .await;
+    assert!(ok.is_ok());
+}
+
+#[tokio::test]
 async fn assistant_restart_success_preserves_workers_memory_settings_and_files() {
     let dir = dir();
     let st = open(dir.path());

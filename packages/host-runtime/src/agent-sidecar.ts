@@ -737,6 +737,9 @@ export class AgentSidecar {
           }
         }
         if (method === "experts.executeTool" || method === "experts.beforeTurnFinish" || method === "experts.confirmations.request") {
+          if (this.assistantSessionResolver) {
+            await enforceAssistantHostPolicy(this.assistantSessionResolver, method, params, this.sessionId ?? msg.params?.sourceSessionId);
+          }
           if (!this.expertToolHandler || !this.sessionId || params.sessionId !== this.sessionId ||
               this.sessionId.startsWith("native-pi:") || this.sessionId.startsWith("remote:")) {
             throw Object.assign(new Error("Expert tools require a bound local session"), { code: -32602 });
@@ -746,6 +749,9 @@ export class AgentSidecar {
           return;
         }
         if (method === "plugins.modelContext.read") {
+          if (this.assistantSessionResolver) {
+            await enforceAssistantHostPolicy(this.assistantSessionResolver, method, params, this.sessionId ?? msg.params?.sourceSessionId);
+          }
           if (!this.pluginModelContextReader || typeof this.sessionId !== "string" ||
               !this.sessionId || this.sessionId.startsWith("native-pi:") || params.sessionId !== this.sessionId) {
             throw Object.assign(new Error("Model context requires a bound local session"), { code: -32602 });

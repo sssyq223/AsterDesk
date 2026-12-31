@@ -90,7 +90,17 @@ export function PersonalProfileDocView({
         <button type="button" className="ah-profile-edit-btn" onClick={() => { setDraft(buildDraft(state)); setSaved(false); }}>编辑画像</button>
       )}
       {isHistorical && state.currentVersionId && (
-        <button type="button" className="ah-profile-edit-btn" onClick={() => onSelectVersion(state.currentVersionId!)}>返回最新版本</button>
+        <div className="ah-profile-actions">
+          <button type="button" className="ah-profile-edit-btn" onClick={() => onSelectVersion(state.currentVersionId!)}>返回最新版本</button>
+          {state.document && (
+            <button type="button" className="ah-profile-edit-btn" onClick={() => {
+              const sections = buildDraft(state);
+              void execute({ action: "saveProfileDocument", expectedVersionId: state.currentVersionId, sections }).then(ok => {
+                if (ok) setSaved(true);
+              });
+            }}>恢复此版本</button>
+          )}
+        </div>
       )}
     </div>
 
@@ -105,7 +115,7 @@ export function PersonalProfileDocView({
         {!state.versions.length && <option value="">尚无版本</option>}
         {state.versions.map((v) => (
           <option key={v.id} value={v.id}>
-            {`v${v.major}.${v.minor} · ${v.source === "compaction" ? "压缩生成" : "手动编辑"}${v.id === state.currentVersionId ? " · 最新" : ""}`}
+            {`${v.source === "daily" ? v.day : `v${v.major}.${v.minor}`} · ${v.source === "daily" ? "每日提取" : v.source === "compaction" ? "压缩生成" : "手动编辑"}${v.id === state.currentVersionId ? " · 最新" : ""}`}
           </option>
         ))}
       </select>

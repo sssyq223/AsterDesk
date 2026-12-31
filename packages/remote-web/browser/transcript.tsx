@@ -375,6 +375,13 @@ function assistantRows(group: Group, active: boolean, receipts: Set<string>): As
    if (link && !receipts.has(link.messageId)) {
     receipts.add(link.messageId);
     rows.push({ ...message, link });
+   } else if (message.toolName === 'send_voice' && message.toolStatus === 'success' && !message.isError) {
+    const rawResult = message.toolResult && typeof message.toolResult === 'object' ? message.toolResult as Record<string, unknown> : undefined;
+    const payload = (rawResult?.structuredResult ?? rawResult?.details ?? rawResult) as { text?: unknown } | undefined;
+    const voiceText = typeof payload?.text === 'string' && payload.text.trim() ? payload.text.trim() : message.text?.trim();
+    if (voiceText) rows.push({ ...message, role: 'assistant', text: `🔊 ${voiceText}` });
+   } else if ((message.toolName === 'asktool' || message.toolName === 'AskUserQuestion') && message.toolStatus === 'success' && !message.isError && message.text?.trim()) {
+    rows.push({ ...message, role: 'assistant', text: message.text.trim() });
    }
    if (message.toolStatus === 'denied') failure = '这项操作未获授权，未执行。';
    else if (message.isError || message.toolStatus === 'error') failure = '操作未完成，可以让我重试。';

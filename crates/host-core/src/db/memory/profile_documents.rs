@@ -3,6 +3,7 @@ use super::*;
 use serde::Deserialize;
 use serde_json::json;
 
+mod daily;
 const CHAPTER_LIMIT: usize = 20_000;
 const DOCUMENT_LIMIT: usize = 80_000;
 
@@ -58,13 +59,17 @@ impl Database {
         Ok(session)
     }
 
-    fn profile_snapshot(&self, session: &str, version: Option<&str>) -> Result<Option<Value>> {
+    pub(super) fn profile_snapshot(
+        &self,
+        session: &str,
+        version: Option<&str>,
+    ) -> Result<Option<Value>> {
         let row = self
             .conn
             .query_row(
-                "SELECT id,major,minor,created_at,source,sections_json
-             FROM profile_document_versions WHERE session_id=?1 AND (?2 IS NULL OR id=?2)
-             ORDER BY major DESC,minor DESC LIMIT 1",
+                "SELECT id,major,minor,created_at,source,sections_json,day
+             FROM profile_history WHERE session_id=?1 AND (?2 IS NULL OR id=?2)
+             ORDER BY major DESC,minor DESC,seq DESC LIMIT 1",
                 params![session, version],
                 |r| {
                     Ok((
@@ -74,16 +79,19 @@ impl Database {
                         r.get::<_, i64>(3)?,
                         r.get::<_, String>(4)?,
                         r.get::<_, String>(5)?,
+                        r.get::<_, Option<String>>(6)?,
                     ))
                 },
             )
             .optional()?;
-        row.map(|(id, major, minor, created, source, sections)| {
+        row.map(|(id, major, minor, created, source, sections, day)| {
             let sections: Vec<Section> = serde_json::from_str(&sections)?;
-            Ok(
-                json!({"id":id,"major":major,"minor":minor,"createdAt":created,
-                "source":source,"sections":sections}),
-            )
+            let mut doc = json!({"id":id,"major":major,"minor":minor,"createdAt":created,
+                "source":source,"sections":sections});
+            if let Some(day) = day {
+                doc["day"] = json!(day);
+            }
+            Ok(doc)
         })
         .transpose()
     }
@@ -100,16 +108,16 @@ impl Database {
                         .ok_or_else(|| anyhow!("profile history limit must be 1..200"))?,
                 };
                 let mut stmt = self.conn.prepare(
-                    "SELECT id,major,minor,created_at,source FROM profile_document_versions
-                     WHERE session_id=?1 ORDER BY major DESC,minor DESC LIMIT ?2",
+                    "SELECT id,major,minor,created_at,source,day FROM profile_history
+                     WHERE session_id=?1 ORDER BY major DESC,minor DESC,seq DESC LIMIT ?2",
                 )?;
                 let versions = stmt
                     .query_map(params![session, limit], |r| {
-                        Ok(
-                            json!({"id":r.get::<_,String>(0)?,"major":r.get::<_,i64>(1)?,
+                        let mut version=json!({"id":r.get::<_,String>(0)?,"major":r.get::<_,i64>(1)?,
                         "minor":r.get::<_,i64>(2)?,"createdAt":r.get::<_,i64>(3)?,
-                        "source":r.get::<_,String>(4)?}),
-                        )
+                        "source":r.get::<_,String>(4)?});
+                        if let Some(day)=r.get::<_,Option<String>>(5)? {version["day"]=json!(day);}
+                        Ok(version)
                     })?
                     .collect::<rusqlite::Result<Vec<_>>>()?;
                 let current = versions
@@ -298,7 +306,18 @@ impl Database {
         Ok(())
     }
 
+    pub(super) fn has_profile_overlay(&self, session: &str) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM profile_history WHERE session_id=?1 AND source IN ('manual','daily'))",
+            [session],
+            |r| r.get(0),
+        )?)
+    }
+
     /// Builds only the document overlay inside the post-append SQLite transaction.
+    /// Once a user manual edit or daily synthesis exists, preserve the latest
+    /// snapshot's chapters as the base and merge only newly updated eligible
+    /// records instead of silently overwriting manual prose.
     fn snapshot_compacted_profile(&self, session: &str, checkpoint: &str) -> Result<()> {
         let exists: bool = self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM profile_document_versions WHERE session_id=?1 AND checkpoint_id=?2)",
@@ -307,6 +326,89 @@ impl Database {
             return Ok(());
         }
         let previous = self.profile_snapshot(session, None)?;
+        let sections = if self.has_profile_overlay(session)? {
+            if let Some(prev) = previous.as_ref() {
+                let base: Vec<Section> = serde_json::from_value(prev["sections"].clone())?;
+                let since = prev["createdAt"].as_i64().unwrap_or(0);
+                let prev_id = prev["id"].as_str().unwrap_or_default();
+                self.merge_records_into_sections(session, base, since, prev_id)?
+            } else {
+                self.record_sections(session)?
+            }
+        } else {
+            self.record_sections(session)?
+        };
+        let major = previous
+            .as_ref()
+            .and_then(|p| p["major"].as_i64())
+            .unwrap_or(0)
+            + 1;
+        self.insert_profile_snapshot(session, major, 0, "compaction", Some(checkpoint), &sections)?;
+        Ok(())
+    }
+    fn merge_records_into_sections(
+        &self,
+        session: &str,
+        mut sections: Vec<Section>,
+        since_ms: i64,
+        prev_id: &str,
+    ) -> Result<Vec<Section>> {
+        let mut earlier_stmt = self
+            .conn
+            .prepare("SELECT sections_json FROM profile_history WHERE session_id=?1 AND id!=?2")?;
+        let earlier_blobs = earlier_stmt
+            .query_map(params![session, prev_id], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut total: usize = sections.iter().map(|s| s.content.chars().count()).sum();
+        let mut stmt = self.conn.prepare(
+            "SELECT scope,profile_section,kind,status,content,updated_at FROM memory_records
+             WHERE deleted_at IS NULL AND status='active' AND updated_at >= ?2
+               AND (scope='global' OR (scope='session' AND scope_key=?1 AND kind='fact'
+                 AND profile_section IN ('current_focus','recent_activity')))
+             ORDER BY updated_at DESC,id",
+        )?;
+        let mut rows = stmt.query(params![session, since_ms])?;
+        while let Some(row) = rows.next()? {
+            let scope: String = row.get(0)?;
+            let stored: Option<String> = row.get(1)?;
+            let kind: String = row.get(2)?;
+            let status: String = row.get(3)?;
+            let Some(name) = effective_profile_section(&scope, stored.as_deref(), &kind, &status)
+            else {
+                continue;
+            };
+            let Some(section) = sections.iter_mut().find(|s| s.section == name) else {
+                continue;
+            };
+            let content: String = row.get(4)?;
+            let updated_at: i64 = row.get(5)?;
+            let trimmed = content.trim();
+            if trimmed.is_empty() || section.content.contains(trimmed) {
+                continue;
+            }
+            if updated_at == since_ms && earlier_blobs.iter().any(|blob| blob.contains(trimmed)) {
+                continue;
+            }
+            let separator = if section.content.is_empty() {
+                ""
+            } else {
+                "\n\n"
+            };
+            let added = separator.len() + trimmed.chars().count();
+            if section.content.chars().count() + added <= CHAPTER_LIMIT
+                && total + added <= DOCUMENT_LIMIT
+            {
+                if section.content.is_empty() {
+                    section.content.push_str(trimmed);
+                } else {
+                    section.content = format!("{trimmed}\n\n{}", section.content);
+                }
+                total += added;
+            }
+        }
+        Ok(sections)
+    }
+    fn record_sections(&self, session: &str) -> Result<Vec<Section>> {
         let mut sections = PROFILE_SECTIONS
             .iter()
             .map(|name| Section {
@@ -356,12 +458,6 @@ impl Database {
                 total += added;
             }
         }
-        let major = previous
-            .as_ref()
-            .and_then(|p| p["major"].as_i64())
-            .unwrap_or(0)
-            + 1;
-        self.insert_profile_snapshot(session, major, 0, "compaction", Some(checkpoint), &sections)?;
-        Ok(())
+        Ok(sections)
     }
 }

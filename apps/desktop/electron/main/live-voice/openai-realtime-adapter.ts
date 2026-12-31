@@ -53,7 +53,7 @@ export function createOpenAIRealtimeAdapter(context: LiveAdapterContext): LiveAd
         createdResolve?.();
         if (!sessionUpdateSent) {
           sessionUpdateSent = true;
-          sendJsonBounded(socket!, realtimeSessionUpdateMessage({ modelId: binding.modelId, voice: binding.voice, profile: binding.wireProfile }));
+          sendJsonBounded(socket!, realtimeSessionUpdateMessage({ modelId: binding.modelId, voice: binding.voice, profile: binding.wireProfile, assistantContext: context.assistantContext }));
         }
       }
       if (event.type === "session.updated" && sessionUpdateSent) {

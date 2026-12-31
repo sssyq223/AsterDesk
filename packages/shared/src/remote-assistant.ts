@@ -47,7 +47,7 @@ export const RemoteAssistantCommandSchema = Type.Union([
   }, strict),
   Type.Object({ action: Type.Union([Type.Literal("pause"), Type.Literal("cancel"), Type.Literal("run_now")]), id }, strict),
   Type.Object({ action: Type.Literal("resume"), id, sessionId: Type.Optional(id) }, strict),
-  Type.Object({ action: Type.Literal("reschedule"), id, startAt: Type.Integer({ minimum: 1 }) }, strict),
+  Type.Object({ action: Type.Literal("reschedule"), id, startAt: Type.Integer({ minimum: 1 }), recurrence: Type.Optional(Type.Union([recurrence, Type.Null()])) }, strict),
   Type.Object({ action: Type.Literal("createReminder"), requestId: id, text, dueAt, recurrence: Type.Optional(recurrence) }, strict),
   Type.Object({
     action: Type.Literal("updateReminder"),
@@ -88,7 +88,7 @@ export const RemoteAssistantCommandSchema = Type.Union([
 export type RemoteAssistantCommand = Type.Static<typeof RemoteAssistantCommandSchema>;
 export type RemoteProfileSection = Type.Static<typeof profileSection>;
 export type RemoteProfileSectionContent = { section: RemoteProfileSection; content: string };
-export type RemoteProfileVersion = { id: string; major: number; minor: number; createdAt: number; source: "compaction" | "manual" };
+export type RemoteProfileVersion = { id: string; major: number; minor: number; createdAt: number; day?: string | null; source: "compaction" | "manual" | "daily" };
 export type RemoteProfileDocument = RemoteProfileVersion & { sections: RemoteProfileSectionContent[] };
 export type RemoteProfileDocumentState = {
   versions: RemoteProfileVersion[];
@@ -117,7 +117,7 @@ export type RemoteAssistantSnapshot = {
     candidates?: RemoteAssistantCandidate[];
   })[];
   proposals: (Omit<AssistantCreateInput, "sourceSessionId"> & { candidates?: RemoteAssistantCandidate[] })[];
-  pending: { id: string; title: string }[];
+  pending: { id: string; title: string; error?: string }[];
   reports: Pick<AssistantReport, "taskId" | "title" | "state" | "summary" | "reason" | "observedAt">[];
   reminders: (Pick<AssistantReminder, "id" | "revision" | "text" | "dueAt" | "state" | "recurrence" | "deliveredAt"> & {
     reportTarget?: boolean;
@@ -132,7 +132,7 @@ export const RemoteAssistantChatSchema = Type.Object({
 export type RemoteAssistantChatQuery = Type.Static<typeof RemoteAssistantChatSchema>;
 export type RemoteAssistantChat = {
   proposals: (RemoteAssistantSnapshot["proposals"][number] & { createdAt: number })[];
-  receipts: { messageId: string; sessionId: string; title: string; status: import("./session-collaboration.js").SessionMessageStatus; paused: boolean }[];
+  receipts: { messageId: string; sessionId: string; title: string; status: import("./session-collaboration.js").SessionMessageStatus; paused: boolean; waitingPermission?: boolean; retrying?: boolean }[];
 };
 export type RemoteAssistantAccess = {
   chat?(query: RemoteAssistantChatQuery): Promise<RemoteAssistantChat>;

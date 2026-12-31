@@ -10,7 +10,7 @@ export async function readOwnedReportReceipt(host: Host, owner: string, target: 
 }
 
 /** Read one owned receipt, never transcript history or model output as instructions. */
-export async function prepareProgressReport(host: Host, owner: string, target: AssistantReportTarget, title: string, now: number, readStatus?: (sessionId: string) => Promise<SessionCollaborationSummary>): Promise<string> {
+export async function prepareProgressReport(host: Host, owner: string, target: AssistantReportTarget, title: string, now: number, readStatus?: (sessionId: string, messageId?: string) => Promise<SessionCollaborationSummary>): Promise<string> {
   const message = await readOwnedReportReceipt(host, owner, target);
   const labels: Record<string, string> = { queued: "等待执行", running: "进行中", completed: "执行已结束，验收结果需核对", failed: "失败", cancelled: "已取消", interrupted: "执行中断，等待确认" };
   let status = labels[message.status] ?? "状态待核实";
@@ -18,12 +18,14 @@ export async function prepareProgressReport(host: Host, owner: string, target: A
   let blocker = "当前回执未提供明确阻碍；不代表没有阻碍。";
   if (message.status === "running" && message.turnId) {
     try {
-      const live = readStatus ? await readStatus(target.sessionId) : await host.call<SessionCollaborationSummary>("session.collaboration.status", { sessionId: target.sessionId });
+      const live = readStatus ? await readStatus(target.sessionId, target.messageId) : await host.call<SessionCollaborationSummary>("session.collaboration.status", { sessionId: target.sessionId, messageId: target.messageId });
       if (live.activity?.state === "retrying" && live.activity.messageId === message.id && live.activity.turnId === message.turnId) {
         status = "连接异常，正在重试"; blocker = "模型连接暂不可用，工作会话正在重试。";
       } else if (live.status === "waiting_permission") {
-        // The session-wide permission state may belong to a newer turn; do not attribute it to this receipt.
-        needs = "工作会话存在待确认状态，请打开会话核对是否属于本任务。";
+        const matchesReceipt = live.result?.messageId === message.id && live.result.turnId === message.turnId && live.result.status === "running";
+        needs = matchesReceipt
+          ? "本任务正在等待权限/审批确认，请打开工作会话处理。"
+          : "工作会话存在待确认状态，请打开会话核对是否属于本任务。";
       }
     } catch { blocker = "实时状态暂不可用，以上为已保存的任务状态。"; }
   }

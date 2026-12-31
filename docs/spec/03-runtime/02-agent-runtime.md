@@ -2502,6 +2502,28 @@ edits. Every new major regenerates all chapters from eligible records; manual
 prose remains intact in earlier versions, never pinned over future extraction.
 See [ADR 0307](../../adr/0307-personal-profile-document-versions.md).
 
+### On-demand daily profile
+
+Desktop checks the primary assistant at startup, local midnight and on recovery.
+Host selects the oldest unprocessed day among the six completed local days in
+the existing seven-day authorization window. Only active or waiting Worker
+daily records from authorized projects trigger extraction. Up to 32 dated
+records and related project records (48 total, bounded by input budget) supply
+context. No eligible day means no model call. Each day is processed once.
+The assistant's selected provider and model run a separate tool-free request.
+Failures retry at 15-minute intervals up to three failed cycles per local day
+per running scheduler. Stop cancels extraction.
+
+Desktop-only memory.dailyProfile prepare/apply rechecks the session, grants,
+current version, source snapshot and daily evidence inside the write transaction.
+Only session facts for current_focus and recent_activity may be added. Preserve
+the three other chapters, manual prose and prior versions. History reports
+source daily and an ISO local day. Automatic updates never append chat messages
+or insert a profile in the prompt. For relevant questions the assistant may use
+memory_list(view="profile") to read up to 1200 characters per dynamic section,
+version, time and truncation status. Require enabled assistant memory and the
+cross-project grant. Verify live status separately.
+
 ### Per-request plugin context isolation
 
 For explicitly enabled managed local desktop sessions, each actual provider

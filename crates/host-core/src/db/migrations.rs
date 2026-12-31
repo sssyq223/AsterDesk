@@ -625,7 +625,7 @@ pub(crate) fn migration_backup_path(path: &Path, version: i64) -> PathBuf {
     path.with_extension(format!("sqlite.v{version}.bak"))
 }
 
-fn verify_migration_backup(path: &Path, expected_version: i64) -> Result<()> {
+pub(crate) fn verify_migration_backup(path: &Path, expected_version: i64) -> Result<()> {
     let backup = Connection::open(path)
         .with_context(|| format!("open migration backup {}", path.display()))?;
     let version: i64 = backup

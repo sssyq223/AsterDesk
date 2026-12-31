@@ -78,6 +78,7 @@ import { TurnProcess } from "./TurnProcess";
 import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
 import {
   AssistantMemorySavedTags,
+  AssistantQuickReplyBar,
   AssistantReactionWrap,
   AssistantReminderBubbleActions,
 } from "./AssistantBubbleExtras";
@@ -739,10 +740,12 @@ export const AssistantTurn = memo(function AssistantTurn({
                   ) : (() => {
                     const hoverTitle = formatChatTimestamp(part.message.createdAt, i18n?.resolvedLanguage ?? i18n?.language)?.full;
                     const reactionDisabled = isActive || part.message.status === "streaming";
+                    const lastTextPart = [...visibleParts].reverse().find(item => item.kind === "message" && item.message.role !== "user");
+                    const isFinalBubble = Boolean(_isLatestSettledTurn && !reactionDisabled && lastTextPart?.kind === "message" && lastTextPart.message.id === part.message.id);
                     return (
                       <Fragment key={part.message.id}>
                         <AssistantTimeMarker messageId={part.message.id} />
-                        <AssistantReactionWrap messageId={part.message.id} disabled={reactionDisabled}>
+                        <AssistantReactionWrap messageId={part.message.id} sessionId={decisionSessionId} content={part.message.content} disabled={reactionDisabled}>
                           <div
                             className="assistant-chat-bubble"
                             title={hoverTitle}
@@ -760,6 +763,12 @@ export const AssistantTurn = memo(function AssistantTurn({
                               messageId={part.message.id}
                               content={part.message.content}
                             />
+                            {isFinalBubble ? (
+                              <AssistantQuickReplyBar
+                                messageId={part.message.id}
+                                content={part.message.content}
+                              />
+                            ) : null}
                           </>
                         ) : null}
                       </Fragment>

@@ -1,4 +1,4 @@
-# 04. Data Storage (Schema v38)
+# 04. Data Storage (Schema v39)
 
 ## 0. Ownership decision
 
@@ -1781,12 +1781,21 @@ of the draft or the user's answer. Resolution consumes the row atomically.
 Turn termination and boot interrupt pending rows; dismissal or a replacement
 removes interrupted rows. Deleting the binding or turn cascades to the card.
 
+### Daily profile versions (v39)
+
+After backup (`pi.sqlite.v38.bak`), add `daily_profile_versions` and the `profile_history` view.
+Daily snapshots store the evidence day, insertion sequence, a complete validated
+document and the last numbered version as their ordering base. One session/day
+pair can commit once. A later manual edit advances the minor number, a completed
+compaction advances the major. Daily rows cascade on session purge. Preview
+databases retain their stamps. Older binaries cannot open a v39 database.
+
 ### Team preview compatibility in the assistant build
 
-The assistant creates v38 databases and retains the existing migrations through
+The assistant creates v39 databases and retains the existing migrations through
 v28, followed by v31 cascade indexes, v32 profile sections, v33 profile document
-versions, v34 session title provenance, v35 artifacts, v36 expert bindings, v37 task ownership
-and v38 expert confirmations. It can read and write
+versions, v34 session title provenance, v35 artifacts, v36 expert bindings, v37 task ownership,
+v38 expert confirmations and v39 daily profiles. It can read and write
 shared records in the additive team preview layouts v29 and v30. It checks
 team tables, member columns, the source-turn index and
 required shared columns before boot maintenance. An unknown higher version or

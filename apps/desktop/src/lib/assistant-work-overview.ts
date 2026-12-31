@@ -108,7 +108,7 @@ export function subscribeAssistantWorkOverviewPrefs(listener: () => void): () =>
   };
 }
 
-function parseTimestampMs(raw?: string): number {
+export function parseTimestampMs(raw?: string): number {
   const value = raw?.trim();
   if (!value) return Number.NaN;
   // Normalize naive SQLite UTC timestamps ("YYYY-MM-DD HH:MM:SS") so UTC+8 local parsing never shifts them forward.
