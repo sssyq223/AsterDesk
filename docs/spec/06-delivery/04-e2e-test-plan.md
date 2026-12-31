@@ -490,6 +490,22 @@ localized error without an audio change. No user profile, model, or real service
 is used. Run browser session isolation and guest-surface Node suites for crashed
 guest replacement, session disposal, authorization and existing automation.
 
+### E2E-BROWSER-login-popup: Complete sign-in in a restricted child window
+
+- **Preconditions**: Isolated Electron profile and offline HTTP fixture sites
+  for the opener and mock OAuth provider. No real account or provider.
+- **Steps**: Run `node apps/desktop/test/browser-login-popup.electron.mjs` for
+  both webview and native. Click sign-in in the active tab. Request a popup
+  with explicit features, return a message to the opener and close the child.
+- **Expected**: The opener shows success. The child shares the Browser
+  partition but has no Node, plugin or host access. Reject nested windows,
+  unsafe navigation, a second child, and missing, reused or expired input
+  grants (five seconds). Hiding, switching tabs, replacing the opener document
+  or destroying the opener closes the child and clears pending grants.
+  Ordinary external links still use the validated system-browser path.
+- **Specs linked**: [Plugin IPC](../07-plugins/12-plugin-ipc-and-host-services.md), [security](../05-security/01-security.md).
+- **Acceptance**: Security / Quality. **Milestone**: Maintenance. **Status**: Automated Electron scenario.
+
 ### E2E-BROWSER-element-pick-adds-reference-to-composer: Attach a page element to a chat draft
 
 - **Preconditions**: Built Desktop preload, isolated Electron profile and local fixture pages.
@@ -11163,6 +11179,7 @@ errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.m
 | C / F — Ordered continuation and draft recovery | E2E-261 |
 | C / E / F — Readable session handoff, permissions and draft recovery | E2E-SESSION-REFERENCE |
 | C / E / Security / Quality — Read-only exec | E2E-EXEC-read-orchestration |
+| Security / Quality — Restricted sign-in popup and opener lifecycle | E2E-BROWSER-login-popup |
 | C / E / Security / Quality — Persistent browser-only scripts | E2E-BROWSER-REPL |
 | C / E / Quality — Browser element file card | E2E-BROWSER-element-pick-adds-reference-to-composer |
 | C / D / E / Security — Image reads follow Host permissions | E2E-VIEW-IMAGE-host-authorization |

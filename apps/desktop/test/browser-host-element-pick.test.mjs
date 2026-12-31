@@ -118,9 +118,15 @@ function harness(getFileRoots = async () => []) {
   });
   surface();
   host.setGuestHole("pi.browser", { x: 0, y: 30, width: 400, height: 570 });
+  const navigationListeners = new WeakMap();
   const open = async (sessionId, tabId) => {
     host.setChromeSession(sessionId, tabId);
     await host.navigate({ url: "https://fixture.invalid/" }, undefined, false);
+    for (const guest of guests) {
+      if (!navigationListeners.has(guest)) {
+        navigationListeners.set(guest, guest.listeners("did-start-navigation"));
+      }
+    }
   };
   // Navigation and automation share a permanent debugger listener until disposal.
   const assertReleased = wc => {
@@ -128,7 +134,7 @@ function harness(getFileRoots = async () => []) {
     assert.equal(wc.debugger.listenerCount("detach"), wc.isDestroyed() ? 0 : 1);
     assert.equal(wc.listenerCount("before-input-event"), 0);
     assert.equal(wc.listenerCount("before-mouse-event"), 0);
-    assert.equal(wc.listenerCount("did-start-navigation"), 1);
+    assert.deepEqual(wc.listeners("did-start-navigation"), navigationListeners.get(wc));
   };
   const inspection = () => sent.filter(method => /^(Overlay|Target)\./.test(method));
   return { host, guests, sent, surface, open, assertReleased, inspection, load };

@@ -5,6 +5,11 @@
 - Plugins can add sidebar entries that open full pages in the center. Use
   Back and Forward to switch pages or click the active entry again to go
   back. Your conversation and work panel tabs stay in place.
+
+- The built-in Browser now supports sign-in popups on sites that use OAuth
+  and allow embedded sign-in. Keep the tab visible until sign-in finishes.
+  Ordinary external links still open in your system browser.
+
 - In the built-in Browser, choose **Select an element** and click a page
   element to add its HTML as a removable file card to your chat draft.
   Existing text and attachments stay in place. Nothing is sent automatically.

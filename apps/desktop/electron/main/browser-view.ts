@@ -8,6 +8,7 @@ import { watch, type FSWatcher } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { isAllowedBrowserFileUrl, resolveBrowserTarget, resolveLocalFile, type BrowserFileRoot } from "./browser-file-target";
 import type { BrowserState } from "@asterdesk/shared";
+import { bindLoginPopup } from "./browser-login-popup";
 import { isAllowedHttpUrl, parseAllowedExternalUrl } from "./safe-open-external";
 import { isRemoteFavicon } from "./favicon-data";
 import { inlineFavicon } from "./favicon-inline";
@@ -73,6 +74,7 @@ type PaneEntry = {
   failedNavigation?: { url: string; error: Error };
   agentConnected?: boolean;
   view: WorkPanelSurface;
+  revokeLogin?: () => void;
   fileRoots: readonly BrowserFileRoot[];
   fileRootsSuspended?: boolean;
   hasFileHistory?: boolean;
@@ -134,7 +136,12 @@ export class BrowserPane {
     // presentation identity assigned by the host. A new pending tab is unowned
     // until the host adopts it under the renderer's session and tab.
     this.activeOwner = owner ?? (changed ? entry?.view.owner : this.activeOwner);
-    if (entry) entry.view.owner = this.activeOwner;
+    if (entry) {
+      if (entry.view.owner?.sessionId !== this.activeOwner?.sessionId || entry.view.owner?.tabId !== this.activeOwner?.tabId) {
+        entry.revokeLogin?.();
+      }
+      entry.view.owner = this.activeOwner;
+    }
     this.touch(next);
     if (this.visible) {
       if (this.hasPage()) this.attach();
@@ -373,7 +380,7 @@ export class BrowserPane {
     if (!entry.fileRoots.length && !entry.fileRootsSuspended && !entry.hasFileHistory && !/^file:/i.test(url)) return false;
     entry.fileRoots = [];
     entry.fileRootsSuspended = true;
-    if (this.isSuspendedFile(entry, url)) this.removeFromWindow(entry.view);
+    if (this.isSuspendedFile(entry, url)) this.removeFromWindow(entry);
     return true;
   }
 
@@ -569,7 +576,7 @@ export class BrowserPane {
     // Request guards can still run until Electron destroys the WebContents.
     entry.fileRoots = [];
     this.clearLiveReload(entry);
-    this.removeFromWindow(entry.view);
+    this.removeFromWindow(entry);
     entry.tracker?.dispose();
     entry.view.destroy();
   }
@@ -665,11 +672,12 @@ export class BrowserPane {
   }
 
   private detach(): void {
-    for (const entry of this.entries.values()) this.removeFromWindow(entry.view);
+    for (const entry of this.entries.values()) this.removeFromWindow(entry);
   }
 
-  private removeFromWindow(view: WorkPanelSurface): void {
-    view.setVisible(false);
+  private removeFromWindow(entry: PaneEntry): void {
+    entry.revokeLogin?.();
+    entry.view.setVisible(false);
   }
 
   /** Watch the previewed file's directory so page + asset edits re-render. */
@@ -721,11 +729,10 @@ export class BrowserPane {
     void view.ready.then((wc) => {
     if (view.destroyed || wc.isDestroyed()) return;
     if (entry.audioMuted) wc.setAudioMuted(true);
-    wc.setWindowOpenHandler(({ url }) => {
-      const allowed = parseAllowedExternalUrl(url);
-      if (allowed) void shell.openExternal(allowed);
-      return { action: "deny" };
-    });
+    entry.revokeLogin = bindLoginPopup(wc, () =>
+      this.visible && this.activeEntry() === entry && view.visible && !view.destroyed && view.webContents === wc
+        ? this.window : null,
+    );
     wc.session.setPermissionRequestHandler((_wc, _permission, callback) => {
       callback(false);
     });
@@ -783,7 +790,7 @@ export class BrowserPane {
       entry.favicon = "";
       // A file request authorized before suspension might still commit later.
       if (/^file:/i.test(url)) entry.hasFileHistory = true;
-      if (this.isSuspendedFile(entry, url)) this.removeFromWindow(entry.view);
+      if (this.isSuspendedFile(entry, url)) this.removeFromWindow(entry);
       push();
       const file = url && /^file:/i.test(url) && resolveLocalFile(url, entry.fileRoots);
       if (file) this.watchDirForReload(entry, dirname(file.path));
