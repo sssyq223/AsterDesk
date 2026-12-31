@@ -1093,6 +1093,11 @@ hrefs (D330 / ADR 0168). Other schemes fail with `INVALID_ARGUMENT`.
 
 ### browser (requires `browser.cdp`)
 
+**Sign-in popups** belong to the visible, active HTTP(S) page, not the agent’s
+selected tab. Selecting a tab or holding `browser.cdp` does not authorize a
+popup. The [host policy](12-plugin-ipc-and-host-services.md) adds no SDK
+method or agent tool. Ordinary external links still use the D330 allowlist.
+
 **Select an element** is a user action in the bundled Browser toolbar, not
 an SDK method or agent tool. Chromium inspect mode runs only on the visible
 tab and excludes automated clicks and raw CDP input on that page. Picking a

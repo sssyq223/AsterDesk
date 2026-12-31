@@ -6,9 +6,14 @@ import ts from 'typescript';
 register(new URL('./helpers/ts-import-hooks.mjs',import.meta.url));
 const editor=await import('../src/features/chat/composer/editor.ts');
 const sessionClipboard=await import('../src/features/chat/composer/session-reference-clipboard.ts');
-const {serializeComposerFileReferences}=await import('@asterdesk/shared');
-const source=readFileSync(new URL('../src/features/chat/composer/hooks/useComposerAttachments.ts',import.meta.url),'utf8');
-const code=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+const shared=await import('@asterdesk/shared');
+const {serializeComposerFileReferences}=shared;
+function compile(file){
+ const source=readFileSync(new URL('../src/features/chat/composer/'+file,import.meta.url),'utf8');
+ return ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+}
+const browserElementCode=compile('browser-element-attachment.ts');
+const code=compile('hooks/useComposerAttachments.ts');
 function fixture({home=false}={}){
  let text='prefix suffix',refs=[],saved,payload;
  const cache=new Map(),errors=[];
@@ -17,6 +22,7 @@ function fixture({home=false}={}){
   applyEditorDraft(value,references){text=value;refs=references;this.valueRef.current=value;this.fileReferencesRef.current=references;},
   replaceFileReferences(references){refs=references;this.fileReferencesRef.current=references;},commitEditorDom(){}};
  const modules={
+  '@asterdesk/shared':shared,
   react:{useRef:v=>({current:v}),useState:v=>[v,()=>{}],useCallback:f=>f,useEffect:f=>{f();}},
   '../../../../stores/app-store':{useAppStore:{getState:()=>state},materializeDraftSession:async()=>{state.activeSessionId='session';return 'session';}},
   '../../../../lib/api':{api:{getDroppedFilePath:()=>null,pasteFiles:async(session,files)=>{assert.equal(session,'session');payload=files;saved={path:'C:/scratch/pasted-text.txt',name:files[0].name,kind:'file',mimeType:'text/plain'};return {files:[saved]};}}},
@@ -26,7 +32,14 @@ function fixture({home=false}={}){
   '../editor':{...editor,readEditorValue:()=>text,editorSelectionRange:()=>({start:7,end:7})},
   '../session-reference-clipboard':sessionClipboard,
  };
- const exports={};new Function('require','exports','window',code)(id=>{assert.ok(modules[id],id);return modules[id];},exports,{setTimeout:f=>{f();return 0;}});
+ const win={setTimeout:f=>{f();return 0;}};
+ function load(source){
+  const exports={};
+  new Function('require','exports','window',source)(id=>{assert.ok(modules[id],id);return modules[id];},exports,win);
+  return exports;
+ }
+ modules['../browser-element-attachment']=load(browserElementCode);
+ const exports=load(code);
  const controller=exports.useComposerAttachments({inputBlocked:false,activeSessionId:state.activeSessionId,draftKey:home?'home':'session',largePasteThreshold:10,t:k=>k,draft});
  return {controller,get:()=>({text,refs,saved,payload,cache,errors}),event:{currentTarget:draft.ref.current,preventDefault(){},clipboardData:{getData:type=>type==='text/plain'?'Long pasted text\n'.repeat(100):'',files:[],items:[]}}};
 }

@@ -19,6 +19,17 @@ Detached panels, hidden views, child frames, background plugin calls and stale
 targets fail closed. Failure leaves audio unchanged and shows a localized status.
 The existing automation API and permission model remain unchanged.
 
+### 内置浏览器的受限登录弹窗（2026-12-31）
+
+webview 和 native 两种后端均由主进程校验：仅当前可见且活动的 HTTP(S) 页面
+可在收到真实用户输入后 5 秒内，发起显式指定 `features` 的 `new-window` 请求。
+每次授权仅可使用一次，同一页面最多同时打开一个 HTTP(S) 子窗口。
+普通外部链接仍经 `parseAllowedExternalUrl` 校验后交给系统浏览器。
+
+子窗口可通过 `window.opener` 向原页面发消息并自行关闭。它沿用 `persist:work-browser`
+分区，并遵守[浏览器安全策略](../05-security/01-security.md)。隐藏浏览器、切换标签页、
+原页面跨文档导航或销毁时，主进程关闭子窗口并撤销未使用的授权。切回后需要重新输入。
+
 ### 从内置浏览器选择元素（2026-12-31）
 
 主进程只为可见且持有有效 `browser.cdp` 授权的内置 `pi.browser` 工具栏处理

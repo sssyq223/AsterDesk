@@ -586,8 +586,12 @@ test('real Host/Pane/CDP keep interleaved snapshots, console, evaluate and scree
   assert.equal(a.calls.find(c => c.method === 'DOM.getBoxModel').params.backendNodeId, a.id * 100);
   assert.ok(a.calls.some(c => c.method === 'Input.dispatchMouseEvent'));
   assert.ok(!b.calls.some(c => c.method.startsWith('Input.')));
+  const onNavigate = f.host.controllers.get(a.id).onGuestNavigate;
+  const navigationEvents = ['did-navigate', 'did-navigate-in-page'];
+  for (const event of navigationEvents) assert.ok(a.listeners(event).includes(onNavigate));
   f.host.disposeTab(tab('A', local));
-  assert.equal(a.debugger.listenerCount('message'), 0); assert.equal(a.listenerCount('did-navigate'), 2);
+  assert.equal(a.debugger.listenerCount('message'), 0);
+  for (const event of navigationEvents) assert.ok(!a.listeners(event).includes(onNavigate));
   assert.equal(f.host.controllers.has(a.id), false);
   assert.equal((await f.host.snapshot('B')).url, linux);
   f.host.disposeGuest();

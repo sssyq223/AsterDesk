@@ -20,7 +20,7 @@ Required (all **implemented**):
 - `sandbox: true` — the preload is a fully bundled CJS file with no runtime
   module resolution, verified end-to-end by `test:e2e:boot`
 - No remote module (Electron ≥ 14 default)
-- Navigation locked down: `setWindowOpenHandler` denies in-app windows and
+- Main window: `setWindowOpenHandler` denies in-app windows and
   forwards only parsed `http:` / `https:` / `mailto:` URLs to the OS browser
   (`parseAllowedExternalUrl`, D330 / ADR 0168). `file:`, `javascript:`,
   `data:`, and custom URI schemes never reach `shell.openExternal`.
@@ -49,6 +49,11 @@ Required (all **implemented**):
   a new guest, URL, partition or main-frame IPC sender.
   Owning surfaces replace the popup handler with their own URL policy; omission
   still denies popups instead of inheriting Chromium defaults.
+- The built-in Browser has a [single-use popup exception](../07-plugins/12-plugin-ipc-and-host-services.md).
+  Main restricts the child to HTTP(S), including redirects, and denies nested
+  windows. It keeps the Browser partition, sandbox and context isolation,
+  with Node integration disabled and no plugin or host privileges. Keeping
+  `window.opener` for web messaging does not grant access to host IPC.
 - Preload exposes a whitelist-checked `invoke`/`on` bridge only
   (`IPC_WHITELIST` enforced on both preload and main sides)
 - Transcript Markdown is sanitized (`rehype-sanitize`), but remote `http(s)`

@@ -653,7 +653,7 @@ test("preview mode keeps shell actions and restores routes before navigation", (
   );
   assert.match(
     appSource,
-    /if \(workPanelMaximized && page !== "chat"\) \{\s*setWorkPanelMaximized\(false\);/s,
+    /if \(workPanelMaximized && page !== "chat" && page !== "pluginView"\) \{\s*setWorkPanelMaximized\(false\);/s,
   );
   assert.match(
     appSource,

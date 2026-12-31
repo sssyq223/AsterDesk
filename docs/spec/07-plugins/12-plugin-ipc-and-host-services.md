@@ -16,6 +16,20 @@ Detached panels, hidden views, child frames, background plugin calls and stale
 targets fail closed. Failure leaves audio unchanged and shows a localized status.
 The existing automation API and permission model remain unchanged.
 
+### Restricted Browser sign-in popups (2026-12-31)
+
+On both webview and native surfaces, Main accepts a `new-window` request
+with explicit `features` only from the visible, active HTTP(S) page within
+five seconds of genuine user input on that page. The grant is single-use.
+Only one HTTP(S) child may be open for the page at a time. Ordinary external
+links still go through `parseAllowedExternalUrl` to the system browser.
+
+The child keeps `window.opener` for web messaging and can close itself.
+It shares `persist:work-browser` under the [Browser security policy](../05-security/01-security.md).
+Hiding the Browser, switching tabs, navigating the opener to a different
+document or destroying it closes the child and revokes any unused grant.
+Returning to the tab requires fresh input.
+
 ### Bundled Browser element picking (2026-12-31)
 
 Main handles `browser.pickElement` and `browser.cancelElementPick` only for

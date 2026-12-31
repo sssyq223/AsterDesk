@@ -35,6 +35,7 @@ import { randomUUID } from "node:crypto";
 import { DELEGATION_ROUTING_PROMPT } from "./assistant-prompt.js";
 import {
   Agent,
+  type BeforeToolCallContext,
   type AfterToolCallContext,
   type AfterToolCallResult,
   type AgentEvent,
@@ -159,6 +160,7 @@ export type SubagentRunOptions = {
   /** Publish progress without forwarding child lifecycle events to the parent stream. */
   onTurnStart?: (turns: number) => void;
   onEvent: (envelope: AgentEventEnvelope) => void;
+  prepareMutation?: (context: BeforeToolCallContext) => void;
   /**
    * Result of the parent's own `afterToolCall` bookkeeping for one call, so a
    * host failure reaches the delegate's tool-error channel the same way it
@@ -292,6 +294,10 @@ export class SubagentRun {
       getApiKey: binding.getApiKey,
       convertToLlm: (messages) => this.context.project(messages),
       prepareNextTurnWithContext: (turn) => this.context.prepare(turn),
+      beforeToolCall: async context => {
+        opts.prepareMutation?.(context);
+        return undefined;
+      },
       afterToolCall: async (context) => this.afterToolCall(context),
       initialState: {
         systemPrompt: opts.systemPrompt,

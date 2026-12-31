@@ -108,6 +108,18 @@ is used. Run browser session isolation and guest-surface Node suites for crashed
 guest replacement, session disposal, authorization and existing automation.
 
 
+### E2E-BROWSER-login-popup：在受限子窗口中完成登录
+
+- **前提**：隔离的 Electron 配置，离线 HTTP 假站分别模拟原页面和 OAuth 服务。无需真实账号或服务。
+- **步骤**：运行 `node apps/desktop/test/browser-login-popup.electron.mjs`，覆盖 webview 和 native。
+  在活动标签页点击登录，显式指定 `features` 打开弹窗，向原页面回传消息后关闭子窗口。
+- **预期**：原页面显示登录成功。子窗口沿用浏览器分区，无 Node、插件或宿主权限。
+  拒绝嵌套开窗、不安全导航、并发第二个子窗口，以及无授权、重复使用或超过 5 秒的授权。
+  隐藏浏览器、切换标签页、原页面跨文档导航或销毁时，关闭子窗口并撤销未使用的授权。
+  普通外部链接仍经校验后交给系统浏览器。
+- **相关规格**：[插件 IPC](../07-plugins/12-plugin-ipc-and-host-services.md)、[安全](../05-security/01-security.md)。
+- **验收**：安全 / 质量。**里程碑**：维护。**状态**：Electron 自动化场景。
+
 ### E2E-BROWSER-element-pick-adds-reference-to-composer：将页面元素插入主会话草稿
 
 - **前提**：已构建桌面端 preload，使用隔离的 Electron 配置和本地测试页面。
@@ -5631,6 +5643,7 @@ history, reject paths and foreign windows, and retain visible failure feedback.
 | C / F — 按序续接和草稿恢复 | E2E-261 |
 | C / E / F — 可读的会话交接、权限与草稿恢复 | E2E-SESSION-REFERENCE |
 | C / E / 安全 / 质量 — 只读 exec | E2E-EXEC-read-orchestration |
+| 安全 / 质量 — 受限登录弹窗与原页面生命周期 | E2E-BROWSER-login-popup |
 | C / E / 安全 / 质量 — 仅限浏览器的持久脚本 | E2E-BROWSER-REPL |
 | C / E / 质量 — 浏览器元素文件卡 | E2E-BROWSER-element-pick-adds-reference-to-composer |
 | C / D / E / Security — Image reads follow Host permissions | E2E-VIEW-IMAGE-host-authorization |

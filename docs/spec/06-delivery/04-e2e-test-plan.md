@@ -543,6 +543,22 @@ localized error without an audio change. No user profile, model, or real service
 is used. Run browser session isolation and guest-surface Node suites for crashed
 guest replacement, session disposal, authorization and existing automation.
 
+### E2E-BROWSER-login-popup: Complete sign-in in a restricted child window
+
+- **Preconditions**: Isolated Electron profile and offline HTTP fixture sites
+  for the opener and mock OAuth provider. No real account or provider.
+- **Steps**: Run `node apps/desktop/test/browser-login-popup.electron.mjs` for
+  both webview and native. Click sign-in in the active tab. Request a popup
+  with explicit features, return a message to the opener and close the child.
+- **Expected**: The opener shows success. The child shares the Browser
+  partition but has no Node, plugin or host access. Reject nested windows,
+  unsafe navigation, a second child, and missing, reused or expired input
+  grants (five seconds). Hiding, switching tabs, replacing the opener document
+  or destroying the opener closes the child and clears pending grants.
+  Ordinary external links still use the validated system-browser path.
+- **Specs linked**: [Plugin IPC](../07-plugins/12-plugin-ipc-and-host-services.md), [security](../05-security/01-security.md).
+- **Acceptance**: Security / Quality. **Milestone**: Maintenance. **Status**: Automated Electron scenario.
+
 ### E2E-BROWSER-element-pick-adds-reference-to-composer: Attach a page element to a chat draft
 
 - **Preconditions**: Built Desktop preload, isolated Electron profile and local fixture pages.
@@ -11216,6 +11232,7 @@ errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.m
 | C / F — Ordered continuation and draft recovery | E2E-261 |
 | C / E / F — Readable session handoff, permissions and draft recovery | E2E-SESSION-REFERENCE |
 | C / E / Security / Quality — Read-only exec | E2E-EXEC-read-orchestration |
+| Security / Quality — Restricted sign-in popup and opener lifecycle | E2E-BROWSER-login-popup |
 | C / E / Security / Quality — Persistent browser-only scripts | E2E-BROWSER-REPL |
 | C / E / Quality — Browser element file card | E2E-BROWSER-element-pick-adds-reference-to-composer |
 | C / D / E / Security — Image reads follow Host permissions | E2E-VIEW-IMAGE-host-authorization |
@@ -12913,6 +12930,7 @@ This test plan spec is accepted when:
 - **Preconditions**: A session with one file read, and a way to make the file
   drift on disk between calls.
 - **Steps**:
+  Use a distinct assistant reply for each step.
   1. Let the file drift, then emit an `Edit` with the now-stale tag whose anchors
      cannot be remapped, so it fails with `EDIT_TAG_MISMATCH`.
   2. Re-read, then emit an `Edit` anchored on lines the session never displayed,
@@ -12926,6 +12944,11 @@ This test plan spec is accepted when:
   attempts 1 and 2 and still do not terminate. Step 5 terminates. A successful
   `Edit` inserted anywhere before step 5 resets the count, so the following
   failure is attempt 1 again.
+- **Batch coverage**: Repeat step 3 with three sibling calls on equivalent paths
+  in one reply. They spend one strike. A delegate editing the same file starts
+  with its own budget. Repeat with PatchEdit original-text mismatches across
+  four replies: the first receives one grace, the fourth stops, and the file
+  remains unchanged. A successful write restores the grace.
 - **Specs linked**: `03-runtime/18-line-anchored-edit-contract.md` §9.3, §11,
   `03-runtime/03-tools-and-permissions.md` §4d, ADR 0087, ADR 0207
 - **Acceptance**: E (tools & permissions), Quality
@@ -12937,10 +12960,10 @@ This test plan spec is accepted when:
 - **Preconditions**: A session where `Edit` on one path fails with a
   non-recoverable code every time.
 - **Steps**:
-  1. Emit three failing `Edit` calls on the same path within one prompt.
+  1. Emit three failing `Edit` calls on the same path in separate replies to one prompt.
   2. Observe the transcript after the agent loop stops.
   3. Send a follow-up prompt in the same session.
-  4. Repeat with three failing `apply_patch` shell commands instead of `Edit`.
+  4. Repeat with three failing `apply_patch` commands in separate replies.
 - **Expected**: The third call carries the termination hint and the loop stops,
   but the turn does not merely complete: the transcript ends on an assistant
   error row with `MUTATION_RETRY_BUDGET_EXHAUSTED`, marked retriable, naming the

@@ -81,7 +81,7 @@ test("only the latest navigation may commit a loaded transcript", () => {
   const selection = sessionSlice.match(
     /selectSession: async[\s\S]*?\n    newSession: async/,
   )?.[0] ?? "";
-  assert.match(selection, /set\(\{ selectingSessionId: warmSelection \? undefined : id, page: "chat", error: null, errorCode: null, errorRetriable: null \}\)/);
+  assert.match(selection, /set\(\{ selectingSessionId: warmSelection \? undefined : id, page: "chat", pluginViewRef: null, error: null, errorCode: null, errorRetriable: null \}\)/);
   assert.match(selection, /navigationIntentIsCurrent\(intent\)/);
   assert.match(
     selection,

@@ -633,7 +633,10 @@ test("composer integration retains native gates and filters progress before answ
   assert.match(composer, /const inputBlocked = approvalPending \|\| pasteBlocksInput \|\| nativeInputBlocked/);
   const turn = readFileSync(join(desktop, "src/features/chat/transcript/AssistantTurn.tsx"), "utf8");
   assert.match(turn, /<TaskProgressHistory parts=\{entry.parts\} currentTaskId=\{currentProgressTaskId\} \/>/);
-  assert.match(turn, /const displayParts = withoutProgressTools\(entry.parts\);/);
+  assert.match(
+    turn,
+    /const displayParts = withoutProgressTools\(isActive \? entry\.parts : entry\.parts\.filter\(\s*part => part\.kind !== "compaction" \|\| part\.mark\.phase !== "running",?\s*\)\);/,
+  );
   assert.match(turn, /const processParts = assistant \? displayParts : splitDecisionMessages\(displayParts\)/);
   assert.match(turn, /projectTurnProcess\(\{ \.\.\.entry, parts: processParts \}\)/);
   const transcript = readFileSync(join(desktop, "src/features/chat/transcript/ChatTranscript.tsx"), "utf8");

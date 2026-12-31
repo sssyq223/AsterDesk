@@ -32,7 +32,12 @@ function ipcHarness() {
     plugins: {}, persistenceOutbox: {}, logger: {}, activeTurns: new Map(), sessionProjects: new Map(),
   });
   let bridge;
+  const browserElement = load("../electron/preload/browser-element.ts", id => ({
+    electron: { ipcRenderer: { on: channel => assert.equal(channel, IPC.event.composerBrowserElement) } },
+    "@asterdesk/shared/protocol": shared,
+  })[id] ?? assert.fail(id));
   load("../electron/preload/index.ts", id => ({
+    "./browser-element": browserElement,
     electron: { contextBridge: { exposeInMainWorld: (_name, value) => { bridge = value; } }, ipcRenderer: { invoke: async (channel, ...args) => ({ ok: true, data: await handlers.get(channel)(...args) }) }, webUtils: {} },
     "@asterdesk/shared/protocol": shared,
   })[id] ?? assert.fail(id));

@@ -76,6 +76,17 @@ or the app exits. Audio playback highlights the button; a crossed speaker and
 pressed state indicate mute. Failed changes show an inline status. This user
 control does not add an agent tool or public SDK method.
 
+### Sign in with a popup
+
+Click the site’s sign-in button in the visible, active Browser tab. A site
+can open one restricted HTTP(S) window within five seconds of your input.
+The window shares the Browser session so the site can notify the original
+page when sign-in finishes and close the popup. Hiding the Browser, switching
+tabs, loading a new document in the original tab or closing it ends the popup.
+
+Some providers block embedded sign-in. Ordinary external links still open
+in your system browser. The popup is not a new Browser tool or SDK capability.
+
 ### Attach a page element to a draft
 
 In the visible Browser tab, choose **Select an element** and wait for the

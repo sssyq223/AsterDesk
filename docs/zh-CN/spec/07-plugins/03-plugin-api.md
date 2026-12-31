@@ -703,6 +703,11 @@ pi.shell.openExternal(url: string): Promise<void>
 
 ### browser（需要 `browser.cdp`）
 
+**登录弹窗**归当前可见且活动的 HTTP(S) 页面管理，不跟随 Agent 选择的目标。
+选择标签页或持有 `browser.cdp` 权限均不授予弹窗权限。
+[宿主策略](12-plugin-ipc-and-host-services.md) 不新增 SDK 方法或 Agent 工具。
+普通外部链接仍按 D330 白名单校验。
+
 **选择页面元素**是内置 Browser 工具栏的用户操作，不是 SDK 方法或 Agent 工具。
 宿主仅在可见标签页启用 Chromium 检查模式，期间禁止同页自动点击和原始 CDP 输入。
 点击元素不会触发链接跳转。按 Esc、导航、切换标签页或会话、隐藏或关闭页面均取消待完成的选择。
