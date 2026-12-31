@@ -249,7 +249,7 @@ import {
 } from "./compaction-tail.js";
 import {
   estimateDurableContextTokens,
-  reduceRequestContext,
+  RequestContextReducer,
   type RequestContextReductionDiagnostics,
 } from "./request-context-reduction.js";
 import { memoryLifecyclePrompt } from "./memory-lifecycle.js";
@@ -1809,6 +1809,7 @@ export class DesktopAgentRuntime {
   private set backgroundCompaction(value: BackgroundCompactionJob | undefined) { this.contextCompaction.backgroundCompaction = value; }
   private readonly compactionPresentation: CompactionPresentation;
   private requestContextDiagnostics?: RequestContextReductionDiagnostics;
+  private readonly requestContextReducer = new RequestContextReducer();
   /** The in-flight checkpoint was cut short by Stop/dispose, not by a failure. */
   private get compactionAborted(): boolean { return this.contextCompaction.compactionAborted; }
   private set compactionAborted(value: boolean) { this.contextCompaction.compactionAborted = value; }
@@ -6885,7 +6886,7 @@ export class DesktopAgentRuntime {
    */
   private reduceRequestContext(messages: AgentMessage[]) {
     const budget = this.contextBudget(messages);
-    const reduced = reduceRequestContext(messages, {
+    const reduced = this.requestContextReducer.reduce(messages, {
       pressureTokens: budget.tokens,
       hardLimit: budget.hardLimit,
       preserveToolResultText: (message, text) => this.instructionReview.preservesToolResultText(message, text),

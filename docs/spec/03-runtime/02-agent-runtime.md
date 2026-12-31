@@ -610,6 +610,20 @@ reduction may lower the next wire request, but its smaller usage snapshot never
 lowers the durable ledger or feeds the following reduction decision. Installing
 a checkpoint removes the covered messages and therefore starts a fresh ledger.
 
+Request-local tool-result projections belong to the runtime session. At 65% of
+the safe hard limit, the first reduction chooses text caps (1,200 characters
+for the newest three results, 500 for older results, 300 for errors). An
+unchanged result keeps its chosen cap across later requests; simply aging out
+of the newest three must not rewrite a previously sent prefix. Structural
+pressure above the 52% target can still apply the 240-character emergency
+pass. That smaller cap remains stable too. Authentic instruction-review
+receipts retain their exemption and stricter error caps still apply. Removed
+or replaced result text retires its projection; decisions are ephemeral and
+are recomputed after runtime recreation. The complete durable transcript,
+tool-call identities, permissions, compaction guards and checkpoint lineage
+remain unchanged. This reduces avoidable cache-prefix changes; provider cache
+availability and gateway routing remain outside the runtime's guarantee.
+
 **What survives a checkpoint.** The default summary family combines native
 PI-Agent's rolling summary with a bounded continuous recent window. Older
 history is summarized; recent user, assistant, tool-call, and matching

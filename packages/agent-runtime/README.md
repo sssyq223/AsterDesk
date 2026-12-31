@@ -240,6 +240,24 @@ provider/model fallback, child tool alignment and a real explicit Task resume.
 
 ## Validation
 
+`src/exec/cache-prefix.test.ts` exercises consecutive exec reads through the
+real runtime/adapter with an offline provider edge. Request-local reduction
+caps remain stable as results age; actual budget pressure can still shorten
+them. `request-context-reduction.test.ts` covers receipt exemptions and
+projection retirement. These tests do not claim provider-side cache hits.
+
+`node scripts/probe-exec-cache.mjs --live [--pressure] [--legacy-reduction]`
+(from the repository root) is an explicitly authorized live diagnostic. Supply
+`{ provider, networkProxy?, systemProxyUrl? }` as JSON on stdin, with an
+in-memory resolved `RuntimeProviderConfig`; never pass credentials on the
+command line or persist them. A system proxy URL must already be resolved for
+the provider endpoint. The probe runs three synthetic read turns, caps each
+response at 384 tokens and the total at twelve requests/three minutes, and
+records only hashes, lengths and usage. `--pressure` seeds a synthetic 80K
+usage ledger to exercise trimming without sending 80K tokens. The optional
+legacy comparator uses the original stateless reducer in the isolated probe.
+Do not use historical user transcripts or run this from ordinary tests/CI.
+
 File-backed `ViewImage` uses Host `tools.execute` for permissions and bounded
 reads. Full access reads external images directly; Ask/Accept edits use the
 normal permission card. The runtime validates Host image replies before adding

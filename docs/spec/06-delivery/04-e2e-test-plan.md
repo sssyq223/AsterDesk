@@ -1002,6 +1002,14 @@ initialization and delayed-confirmation timing, without arbitrary sleeps.
   rejection is shared, cancellation revokes it, and the next script asks again.
   Full access stays automatic across scripts. The approval explains its lifetime
   and offers no session grant. Script details retain outcomes, arguments and times.
+  Under synthetic usage pressure, request five successive exec reads through
+  the normal runtime/provider boundary. Compare outgoing requests after the
+  first reduction: aging a result out of the newest three keeps all previously
+  sent messages and tool schemas identical. Exercise the emergency pass,
+  instruction receipts, replacement text and checkpoint retirement separately.
+  This does not promise provider-side hits. Explicitly authorized live probes
+  use only synthetic history and bounded output; report actual cache usage,
+  HTTP failures and synthetic pressure separately from offline assertions.
 - **Specs linked**: `03-runtime/03-tools-and-permissions.md` §2.2;
   `03-runtime/02-agent-runtime.md` §5b.1.
 - **Acceptance**: C (conversation), E (tools & permissions), Security, Quality.

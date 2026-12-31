@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Repeated exec reads under context pressure retain earlier tool-output
+  projections instead of shortening them again solely because they became
+  older. Emergency trimming and checkpoint safety limits remain active.
+
 - Tool and activity metadata use a softer neutral gray (#767676 in light mode,
   #9a9a9a in dark mode) on desktop and remote web, without changing secondary
   copy in Settings, assistant personas, or Memory Manager.
