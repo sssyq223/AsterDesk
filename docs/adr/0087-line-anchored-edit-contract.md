@@ -47,6 +47,10 @@ header (`[path#TAG]`), minted by whichever tool displayed the content.
 
 ### 2026-11 amendment: Fast PatchEdit original-text guards
 
+Superseded in part by [Unified agent execution workflow](unified-agent-workflow.md):
+current runtimes expose only Edit. Optional Host expectedRanges validation remains
+for older clients; the retired PatchEdit wrapper no longer supplies mandatory guards.
+
 Observed Fast calls supplied a current file tag but incorrect numeric ranges,
 then replaced unrelated code. Whole-file version/provenance checks cannot
 prove that the range identifies the model's intended target, especially after

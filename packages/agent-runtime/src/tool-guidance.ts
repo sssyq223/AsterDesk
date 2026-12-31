@@ -1,4 +1,4 @@
-import type { AgentBehaviorMode, CommandShellOption } from "@asterdesk/shared";
+import type { CommandShellOption } from "@asterdesk/shared";
 
 export const browserBatchGuidance =
   "Do not split an already multi-step workflow into single-action Browser calls or one REPL call per action. Stay in BrowserREPL across turns of the workflow. " +
@@ -59,10 +59,9 @@ export function fileLocationGuidance(scratchDir?: string): string {
 }
 
 export function searchToolGuidance(tools: ReadonlySet<string>): string | undefined {
-  if (!["Read", "ReadContext", "Grep", "Glob"].some(name => tools.has(name))) return;
+  if (!["Read", "Grep", "Glob"].some(name => tools.has(name))) return;
   return [
     "Searching and reading: prefer available native file/search tools over shell text utilities. Scope each search and read only the needed range; do not repeat searches already answered.",
-    ...(tools.has("exec") ? ["In this Agent session these read/search names are callable only inside exec as tools.Read, tools.ReadContext, tools.Glob and tools.Grep. Use exec for a single read too; schemas are in its description. Do not try ToolSearch to activate direct read/search calls."] : []),
     ...(tools.has("Glob") ? ["Use Glob to discover unknown filenames or list directories before Read."] :
       ["Discover unknown filenames with an available bounded listing tool; never Read a directory or guess a path."]),
     ...(tools.has("Grep") ? ["Use Grep to locate content before reading large files; request filenames/counts when content is unnecessary."] : []),
@@ -71,13 +70,13 @@ export function searchToolGuidance(tools: ReadonlySet<string>): string | undefin
 }
 
 export function editingToolGuidance(tools: ReadonlySet<string>): string | undefined {
-  const editor = tools.has("PatchEdit") ? "PatchEdit" : tools.has("Edit") ? "Edit" : undefined;
+  const editor = tools.has("Edit") ? "Edit" : undefined;
   if (!editor && !tools.has("Write")) return;
   return [
     "Editing workflow:",
     ...(editor ? [`Use ${editor} for a grounded change to existing content.`] : []),
     ...(tools.has("Write") ? ["Use Write for a new file or coherent whole-file rewrite."] : []),
-    "Change only requested files. Never issue concurrent mutations for the same path.",
+    "Understand the complete target block before editing. Group related changes to one file when practical; never modify the same path concurrently.",
     "Classify failures: refresh stale tags/unseen lines (or use a complete reveal), but correct syntax/range errors directly. A path may have three counted failures per prompt; after the third, stop and report the exact mismatch.",
     ...(tools.has("Bash") ? [
       "Do not invoke shell apply_patch, git apply, or patch commands; do not create or hand-edit unified-diff files to repair failed hunks.",
@@ -86,13 +85,18 @@ export function editingToolGuidance(tools: ReadonlySet<string>): string | undefi
   ].join(" ");
 }
 
-/** Shared execution strategy, without the parent's user-facing cadence. */
-export function behaviorPrompt(mode: AgentBehaviorMode): string {
-  const boundaries = "Use only the tools actually available and only within the task's scope. This profile never means full auto, unrestricted paths, skipped approvals, concurrent writes, or ignoring failures. Keep operations serial per path. Plan and Goal remain read-only contract stages.";
-  return mode === "fast"
-    ? "Fast behavior profile: bound exploration to the relevant symbols, dependencies, and tests; stop searching once there is enough evidence to act. Move directly from locating the relevant code to one coherent implementation. Batch independent reads and searches with a reasonable context budget; this is guidance, not a hard call-count or failure budget. Use ReadContext when available for a bounded, padded range around the complete symbol or block you will change. In Agent mode use PatchEdit when available for structured replace/insert/delete changes; do not emit textual PUT/CUT operations inside PatchEdit content. Keep each file's changes in one coherent call when possible, then reread the affected range and run the narrowest relevant check. Broaden verification only for affected dependencies, material risk, or failures; do not repeat a full survey or review without new evidence. Report checks skipped or failures honestly. " + boundaries
-    : "Safe behavior profile: inspect the complete symbol or block before editing, use the smallest unique Edit range when available, reread after every successful structural change, and stop after the configured mutation recovery limit. Run relevant verification and report failures or skipped checks honestly. " + boundaries;
-}
+/** Shared workflow for root agents and delegates. Tool grants remain authoritative. */
+export const EXECUTION_GUIDANCE =
+  "Complete the requested work and relevant checks without expanding scope. Preserve unrelated user changes and resolve recoverable blockers yourself. " +
+  "Scope exploration to relevant code, dependencies and tests; stop searching once evidence is sufficient. " +
+  "Run the narrowest relevant checks, expanding for affected dependencies, material risks or failures. Reread changed ranges when complexity or uncertainty warrants it. " +
+  "Avoid repeating searches or broad reviews without new evidence; allow at most one optional review pass unless requested. " +
+  "Use only granted tools within the active permissions. Plan and Goal negotiation remain read-only.";
+
+export const COLLABORATION_GUIDANCE =
+  "Answer in the user's language. Briefly state the goal at the start of a new task. During long work, give concise updates at meaningful milestones or after about a minute of silence. " +
+  "Report actionable blockers, material failures and safety risks promptly. Avoid narrating each tool call or repeating updates after tool results. " +
+  "Carry work through completion. The final response must state the outcome, checks performed or skipped, and unresolved issues. Never claim unperformed actions or checks.";
 
 /**
  * Concise routing priorities for on-demand browser and desktop automation tools.

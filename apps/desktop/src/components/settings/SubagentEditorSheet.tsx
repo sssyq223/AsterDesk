@@ -16,7 +16,6 @@ import {
   resolveScope,
   type ActivationScope,
   type SubagentDefinition,
-  type SubagentBehaviorSelection,
   type SubagentPreset,
   type SubagentThinkingLevel,
   type UserSubagentRecord,
@@ -51,8 +50,6 @@ export type SubagentDraft = {
   fallbackModels: string[];
   /** Empty means "whatever the session uses". */
   thinkingLevel: SubagentThinkingLevel | "";
-  /** Safe/fast tool choreography, or inherit from the parent session. */
-  behaviorMode: SubagentBehaviorSelection;
   /**
    * Output-token cap for one delegate response. `0` means "follow the model's
    * published limit", which is what a definition without `maxTokens` gets.
@@ -122,7 +119,6 @@ export function emptySubagentDraft(): SubagentDraft {
     model: "",
     fallbackModels: [],
     thinkingLevel: "",
-    behaviorMode: "inherit",
     maxTokens: 0,
     body: "",
     enabled: true,
@@ -141,7 +137,6 @@ export function draftFromRecord(record: UserSubagentRecord, body: string): Subag
     model: record.model ?? "",
     fallbackModels: [...(record.fallbackModels ?? [])],
     thinkingLevel: record.thinkingLevel ?? "",
-    behaviorMode: record.behaviorMode ?? "inherit",
     maxTokens: record.maxTokens ?? 0,
     body,
     enabled: record.enabled,
@@ -168,7 +163,6 @@ export function draftFromDefinition(definition: SubagentDefinition): SubagentDra
       : "",
     fallbackModels: (definition.fallbackModels ?? []).map((pin) => `${pin.providerId}/${pin.modelId}`),
     thinkingLevel: definition.thinkingLevel ?? "",
-    behaviorMode: definition.behaviorMode ?? "inherit",
     maxTokens: definition.maxTokens ?? 0,
     body: definition.prompt,
   };
@@ -451,27 +445,6 @@ function ModelField({
           />
         </Field>
       </div>
-      <Field
-        label={t("settings.behaviorMode")}
-        hint={t("settings.behaviorModeDesc")}
-      >
-        <SettingsMenuSelect
-          fullWidth
-          label={t("settings.behaviorMode")}
-          value={draft.behaviorMode}
-          onChange={(id) =>
-            setDraft({
-              ...draft,
-              behaviorMode: id as SubagentBehaviorSelection,
-            })
-          }
-          options={[
-            { id: "inherit", label: t("extensions.subagents.modelInherit") },
-            { id: "safe", label: t("settings.behaviorModeSafe") },
-            { id: "fast", label: t("settings.behaviorModeFast") },
-          ]}
-        />
-      </Field>
       <SubagentFallbackModels
         primary={draft.model}
         values={draft.fallbackModels}

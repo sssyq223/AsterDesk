@@ -31,7 +31,8 @@ import { loadAssistantProfileContext, type AssistantProfileContext } from "./ass
 import { reconcileAssistantCandidates, type AssistantReconciliationOutcome } from "./assistant-memory-reconciliation.js";
 import { isPlanResearchTool, planResearchDefinition, PLAN_PARENT_DELEGATION_GUIDANCE, PLAN_RESEARCH_SUBAGENT_GUIDANCE } from "./plan-delegation.js";
 import {
-  behaviorPrompt,
+  EXECUTION_GUIDANCE,
+  COLLABORATION_GUIDANCE,
   commandShellGuidance,
   commandShellToolDescription,
   fileLocationGuidance,
@@ -773,21 +774,19 @@ function stripCompactionFallbackNotice(
 export const PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS = DEFAULT_RPC_TIMEOUT_MS;
 const PATH_SCOPED_INSTRUCTION_TOOLS = new Set([
   "Read",
-  "ReadContext",
   "Write",
   "Edit",
-  "PatchEdit",
   "BrowserPreview",
 ]);
 /** Tools whose `path` argument is rewritten, and which therefore must not run
  * concurrently against the same file (see `PathMutex`). */
-const PATH_MUTATING_TOOLS = new Set(["Write", "Edit", "PatchEdit"]);
+const PATH_MUTATING_TOOLS = new Set(["Write", "Edit"]);
 const CHAT_CORE_TOOL_NAMES = new Set(["Read", "Glob", "Grep", ASK_TOOL_NAME]);
 const AGENT_CORE_TOOL_NAMES = new Set([
   EXEC_TOOL_NAME,
   "Read",
-  "ReadContext",
   "Write",
+  "Edit",
   "Glob",
   "Grep",
   "Bash",
@@ -810,8 +809,6 @@ const AGENT_CORE_TOOL_NAMES = new Set([
   // own gate: the tool only exists when the catalog is non-empty.
   SKILL_TOOL_NAME,
 ]);
-const AGENT_SAFE_EDIT_TOOL_NAMES = new Set(["Edit"]);
-const AGENT_FAST_EDIT_TOOL_NAMES = new Set(["ReadContext", "PatchEdit"]);
 const MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES = 64;
 const MAX_TOOL_SEARCH_RESULT_NAMES = 24;
 
@@ -820,7 +817,6 @@ function executionModeForTool(
 ): "parallel" | "sequential" {
   return name === SUBAGENT_TOOL_NAME ||
     name === "Read" ||
-    name === "ReadContext" ||
     name === "Glob" ||
     name === "Grep" ||
     name === "BrowserPreview" ||
@@ -1036,7 +1032,7 @@ export type AgentRuntimeOptions = {
   host: RuntimeHost;
   sessionId: string;
   mode: Mode;
-  /** Tool/prompt behavior profile. Host permissions remain independent. */
+  /** @deprecated Accepted for older launchers; the execution workflow is unified. */
   behaviorMode?: AgentBehaviorMode;
   /** Durable host turn ID for the current prompt, used by plan identity. */
   turnId?: string;
@@ -1112,6 +1108,7 @@ export type RuntimeMatchConfig = {
   assistantPersona?: string;
   assistantTimeAwareness?: boolean;
   mode: Mode;
+  /** @deprecated Ignored by runtime reuse matching. */
   behaviorMode?: AgentBehaviorMode;
   provider: RuntimeProviderConfig;
   thinkingLevel: SessionThinkingLevel;
@@ -1226,10 +1223,8 @@ const PATH_ARG_ALIASES = {
 } as const;
 const TOOL_PARAM_ALIASES: Record<string, Record<string, string>> = {
   Read: { ...PATH_ARG_ALIASES },
-  ReadContext: { ...PATH_ARG_ALIASES },
   Write: { ...PATH_ARG_ALIASES },
   Edit: { ...PATH_ARG_ALIASES },
-  PatchEdit: { ...PATH_ARG_ALIASES },
   BrowserPreview: { ...PATH_ARG_ALIASES },
   Glob: { query: "pattern" },
   Grep: { query: "pattern" },
@@ -1327,142 +1322,6 @@ function normalizeToolParams(toolName: string, params: unknown): unknown {
     );
   }
   return next;
-}
-
-function patchEditBody(content: string): string {
-  const rows = content.replace(/\n/g, "\n").split("\n");
-  if (rows.length > 1 && rows.at(-1) === "") rows.pop();
-  return rows.map((row) => `+${row}`).join("\n") || "+";
-}
-
-function patchEditHostParams(params: unknown): Record<string, unknown> {
-  if (!isRecord(params) || typeof params.path !== "string" || typeof params.tag !== "string") {
-    throw Object.assign(new Error("PatchEdit requires path and tag"), {
-      errorCode: "INVALID_ARGUMENT",
-    });
-  }
-  if (!Array.isArray(params.changes) || params.changes.length === 0) {
-    throw Object.assign(new Error("PatchEdit requires at least one structured change"), {
-      errorCode: "INVALID_ARGUMENT",
-    });
-  }
-  const ops: string[] = [];
-  const expectedRanges: Array<{ startLine: number; endLine: number; expectedText: string }> = [];
-  for (const change of params.changes) {
-    if (!isRecord(change) || typeof change.operation !== "string") {
-      throw Object.assign(new Error("PatchEdit changes must have an operation"), {
-        errorCode: "INVALID_ARGUMENT",
-      });
-    }
-    if (change.operation === "replace" || change.operation === "delete") {
-      if (typeof change.expectedText !== "string") {
-        throw Object.assign(new Error("PatchEdit replace/delete requires expectedText copied exactly from the target lines, without line prefixes; Read the intended range before retrying."), {
-          errorCode: "INVALID_ARGUMENT",
-        });
-      }
-      expectedRanges.push({
-        startLine: change.startLine as number,
-        endLine: change.endLine as number,
-        expectedText: change.expectedText,
-      });
-    }
-    if (change.operation === "replace") {
-      const startLine =
-        typeof change.startLine === "number" ? change.startLine : Number.NaN;
-      const endLine =
-        typeof change.endLine === "number" ? change.endLine : Number.NaN;
-      const content = change.content;
-      if (
-        !Number.isInteger(startLine) ||
-        !Number.isInteger(endLine) ||
-        startLine < 1 ||
-        endLine < startLine ||
-        typeof content !== "string"
-      ) {
-        throw Object.assign(new Error("PatchEdit replace changes are invalid"), {
-          errorCode: "INVALID_ARGUMENT",
-        });
-      }
-      ops.push(
-        `PUT ${startLine}.=${endLine}:\n${patchEditBody(content)}`,
-      );
-    } else if (change.operation === "insert") {
-      const afterLine =
-        typeof change.afterLine === "number" ? change.afterLine : Number.NaN;
-      const content = change.content;
-      if (
-        !Number.isInteger(afterLine) ||
-        afterLine < 0 ||
-        typeof content !== "string"
-      ) {
-        throw Object.assign(new Error("PatchEdit insert changes are invalid"), {
-          errorCode: "INVALID_ARGUMENT",
-        });
-      }
-      const locator = afterLine === 0 ? "<1" : `>${afterLine}`;
-      ops.push(`PUT ${locator}:\n${patchEditBody(content)}`);
-    } else if (change.operation === "delete") {
-      const startLine =
-        typeof change.startLine === "number" ? change.startLine : Number.NaN;
-      const endLine =
-        typeof change.endLine === "number" ? change.endLine : Number.NaN;
-      if (
-        !Number.isInteger(startLine) ||
-        !Number.isInteger(endLine) ||
-        startLine < 1 ||
-        endLine < startLine
-      ) {
-        throw Object.assign(new Error("PatchEdit delete changes are invalid"), {
-          errorCode: "INVALID_ARGUMENT",
-        });
-      }
-      ops.push(`CUT ${startLine}.=${endLine}`);
-    } else {
-      throw Object.assign(new Error(`Unsupported PatchEdit operation: ${change.operation}`), {
-        errorCode: "INVALID_ARGUMENT",
-      });
-    }
-  }
-  return { path: params.path, tag: params.tag, ops: ops.join("\n"), expectedRanges };
-}
-
-function hostToolParams(toolName: string, params: unknown): {
-  toolName: string;
-  args: unknown;
-} {
-  if (toolName === "PatchEdit") {
-    return { toolName: "Edit", args: patchEditHostParams(params) };
-  }
-  if (toolName === "ReadContext") {
-    if (
-      !isRecord(params) ||
-      typeof params.startLine !== "number" ||
-      typeof params.endLine !== "number" ||
-      !Number.isInteger(params.startLine) ||
-      !Number.isInteger(params.endLine) ||
-      params.startLine < 1 ||
-      params.endLine < params.startLine
-    ) {
-      throw Object.assign(new Error("ReadContext requires a valid startLine and endLine"), {
-        errorCode: "INVALID_ARGUMENT",
-      });
-    }
-    const padding =
-      typeof params.padding === "number" && Number.isInteger(params.padding)
-        ? Math.max(0, Math.min(200, params.padding))
-        : 24;
-    const startLine = Math.max(1, params.startLine - padding);
-    const endLine = params.endLine + padding;
-    return {
-      toolName: "Read",
-      args: {
-        path: params.path,
-        offset: startLine - 1,
-        limit: endLine - startLine + 1,
-      },
-    };
-  }
-  return { toolName, args: params };
 }
 
 function commandTimeoutMs(params: unknown): number {
@@ -1656,7 +1515,6 @@ export class DesktopAgentRuntime {
   private readonly browserRepl = new BrowserReplSandbox();
   readonly sessionId: string;
   private mode: Mode;
-  private readonly behaviorMode: AgentBehaviorMode;
   private provider: RuntimeProviderConfig;
   private thinkingLevel: SessionThinkingLevel;
   private fastMode = false;
@@ -2026,7 +1884,6 @@ export class DesktopAgentRuntime {
     this.hostTurnId = opts.turnId;
     this.turnId = opts.turnId;
     this.mode = opts.mode;
-    this.behaviorMode = opts.behaviorMode ?? "safe";
     this.planningState = proposalKindForMode(this.mode) ? "planning" : "inactive";
     this.provider = opts.provider;
     this.thinkingLevel = clampThinkingLevel(opts.provider, opts.thinkingLevel);
@@ -2095,22 +1952,16 @@ export class DesktopAgentRuntime {
     }
     const skillsPrompt = pluginSkillsPrompt(this.pluginSkills);
     const nativeToolCallGuidance =
-      "Call tools through the native tool-call interface only. Never write a tool call as text, and never emit a `multi_tool_use.parallel` / `{\"tool_uses\": [...]}` wrapper — there is no such tool here, and a call written as prose does not run. When exec is available, all file reads and searches run inside exec as tools.Read, tools.ReadContext, tools.Glob or tools.Grep; independent calls use Promise.all or Promise.allSettled. Other tools retain their native interfaces.";
+      "Call tools through the native tool-call interface. Never write tool calls as prose or emit a multi_tool_use.parallel wrapper; it is not an available tool.";
     const defaultSystemPrompt = this.assistantCoordinator
       ? [ASSISTANT_COORDINATOR_PROMPT, nativeToolCallGuidance].join("\n\n")
       : [
           DEFAULT_RUNTIME_SYSTEM_PROMPT,
           // Tool-call communication cadence stays in the stable prompt, not per-tool nudges.
-          "Collaboration: answer in the user's language. At the start of a new user task, briefly state the goal once. Do not repeat the opening after tool results or internal continuation. During routine work, emit tool calls without accompanying visible text. Count actual tool calls since the last visible update; the opening resets this count. Do not emit routine updates before 4 calls. Normally update once after 4–8 actual tool calls at a meaningful boundary, aggregating discoveries rather than each read result. Accumulate ordinary root-cause confirmations, test setup, and edits; do not label every result a new phase. Before 4 calls, interrupt only for a user question, cancellation clarification, approval, actionable blocker, material safety risk, major unexpected failure requiring a change, or the silence timeout below. Never withhold meaningful failures. At 8 calls, give a concise factual update at the next speaking opportunity even if work is ongoing; never fabricate progress. After 60 seconds without visible text, give a brief real update at the next speaking opportunity even with fewer than 4 calls. Do not manufacture calls or repeat status. Carry work through end to end. On completion, answer immediately regardless of count. Make the final message self-contained: outcome, changes, verification, and unresolved issues. Hidden reasoning, tool cards, and activity rows never replace the visible result. This cadence is prompt guidance, not a timer.",
+          COLLABORATION_GUIDANCE,
           EXEC_GUIDANCE,
           "Image output: when the user asks for a finished picture, illustration, mockup, icon, or other raster image, call GenerateImage and return its image result. If the current model is text-only, pass a configured image model id in the tool's optional `model` field. Do not replace the requested image with an SVG, HTML mockup, or prompt-only answer unless the user asks for that format.",
-          behaviorPrompt(this.behaviorMode),
-          ...(this.behaviorMode === "fast"
-            ? ["Follow the Collaboration tool-call cadence for visible updates; do not narrate hidden reasoning or repeat the tool log. Fast mode keeps tool choreography efficient, but it never makes the work silent."]
-            : []),
-          // Observed leak: OpenAI-style models sometimes emit the internal
-          // `multi_tool_use.parallel` wrapper as assistant text. AsterDesk has no
-          // such tool, so the whole batch is silently lost as prose.
+          EXECUTION_GUIDANCE,
           nativeToolCallGuidance,
           // Work panel browser preview (D100): session-local HTML files render
           // in the embedded browser with live reload on file changes.
@@ -2792,7 +2643,6 @@ export class DesktopAgentRuntime {
       !this.disposed &&
       providerMatches &&
       this.mode === config.mode &&
-      this.behaviorMode === (config.behaviorMode ?? "safe") &&
       this.thinkingLevel ===
         clampThinkingLevel(config.provider, config.thinkingLevel) &&
       current === next &&
@@ -3113,7 +2963,6 @@ export class DesktopAgentRuntime {
   }
 
   private buildToolDefinitions(
-    behaviorMode: AgentBehaviorMode = this.behaviorMode,
     bashScope: "root" | "delegate" = "root",
     researchOnly = false,
     instructionOwner?: string,
@@ -3127,8 +2976,6 @@ export class DesktopAgentRuntime {
           return "Open HTML from this session's workspace or scratch directory in AsterDesk's built-in browser panel. Use a workspace-relative path, an absolute path in this session's scratch directory, or a scratch-relative path when there is no workspace. The preview live-reloads on later edits to the file or its sibling assets, so call once per page.";
         case "Read":
           return "Read a window from an existing regular text file, never a directory. Returns totalLines, line-numbered content under [path#TAG], and the whole-file 4-hex tag for editing. `truncated` is true only when this window was cut short, not merely because the file continues.";
-        case "ReadContext":
-          return "Read a padded 1-based line range around a complete function/block. Returns structured lines and the same whole-file tag as Read.";
         case "Glob":
           return "List matching files, newest first. Scope the directory with path; patterns use / as the portable separator.";
         case "Grep":
@@ -3137,8 +2984,6 @@ export class DesktopAgentRuntime {
           return "Create or overwrite a file with the complete supplied content. Follow the shared file-location policy.";
         case "Edit":
           return `Replace, insert, or delete lines in an existing file. Names positions and supplies new content only — never old_string. Required: path, tag (4 hex from the latest Read/Grep/Write/Edit), ops. Ops: PUT N.=M: replace inclusive lines N–M; PUT <N: insert before N; PUT >N: insert after N; PUT >$: append; CUT N.=M delete; REM delete the file; MV DEST rename after other ops. Body rows are + plus the final line text. Every PUT with body rows must include the trailing colon, for example PUT 48.=48:; PUT 48.=48 followed by + rows is invalid. A colonless PUT is only for a register paste such as PUT <1 @name. No -old or context rows. Ranges name only the lines being changed. Re-ground on the tag returned by every successful write. After one failed Edit, classify the error: Read the live file for a stale tag or unseen lines (or retry unchanged on a complete EDIT_LINES_UNSEEN reveal), but correct syntax or range errors directly; do not guess. Do not edit the same path concurrently.`;
-        case "PatchEdit":
-          return `Apply one atomic structured edit to a file. Required: path, tag, and changes. Each change is replace (startLine/endLine/expectedText/content), insert (afterLine/content), or delete (startLine/endLine/expectedText). For replace/delete, copy the complete original target lines into expectedText without line prefixes; never estimate line numbers, even after Write. The host rejects the entire call if any original text differs. Read the intended target and correct the range and expectedText; never substitute unrelated revealed text just to pass validation. Content is plain final text; do not include PUT, CUT, diff headers, or line prefixes. Use one PatchEdit for a coherent function or block, then reread it. Host permissions, tag checks, path locks, and mutation failure limits still apply.`;
         case "Bash":
           return commandShellToolDescription(this.commandShell);
         case "Process":
@@ -3190,27 +3035,6 @@ export class DesktopAgentRuntime {
         ),
         limit: Type.Optional(
           Type.Number({ minimum: 1, description: "Maximum lines to return; defaults to 2000." }),
-        ),
-      },
-      ReadContext: {
-        path: pathParam(
-          "Existing regular file only; workspace-relative or explicitly approved.",
-        ),
-        file_path: aliasParam("path"),
-        startLine: Type.Number({
-          minimum: 1,
-          description: "1-based first line of the target range.",
-        }),
-        endLine: Type.Number({
-          minimum: 1,
-          description: "1-based last line of the target range.",
-        }),
-        padding: Type.Optional(
-          Type.Number({
-            minimum: 0,
-            maximum: 200,
-            description: "Extra lines to include on both sides; defaults to 24.",
-          }),
         ),
       },
       BrowserPreview: {
@@ -3277,40 +3101,6 @@ export class DesktopAgentRuntime {
           description:
             "One or more operation headers with + body rows, newline separated. A PUT with body rows must end its header with `:` (for example, `PUT 48.=48:`); `PUT 48.=48` followed by + rows is invalid. A colonless PUT is only for a register paste such as `PUT <1 @name`.",
         }),
-      },
-      PatchEdit: {
-        path: pathParam("File to edit; workspace-relative."),
-        file_path: aliasParam("path"),
-        tag: Type.String({
-          description:
-            "4 uppercase hex from the latest Read, Grep, Write, or Edit for this path.",
-        }),
-        changes: Type.Array(
-          Type.Union([
-            Type.Object({
-              operation: Type.Literal("replace"),
-              startLine: Type.Number({ minimum: 1 }),
-              endLine: Type.Number({ minimum: 1 }),
-              expectedText: Type.String({ description: "Exact original lines being replaced, without line prefixes. Preserve whitespace." }),
-              content: Type.String(),
-            }),
-            Type.Object({
-              operation: Type.Literal("insert"),
-              afterLine: Type.Number({ minimum: 0 }),
-              content: Type.String(),
-            }),
-            Type.Object({
-              operation: Type.Literal("delete"),
-              startLine: Type.Number({ minimum: 1 }),
-              endLine: Type.Number({ minimum: 1 }),
-              expectedText: Type.String({ description: "Exact original lines being deleted, without line prefixes. Preserve whitespace." }),
-            }),
-          ]),
-          {
-            description:
-              "Atomic structured changes. Content is final text without line prefixes or operation headers.",
-          },
-        ),
       },
       Process: {
         action: Type.Union(["start", "status", "logs", "stop", "list"].map(value => Type.Literal(value))),
@@ -3479,13 +3269,12 @@ export class DesktopAgentRuntime {
             isError: true,
           };
         }
-        const hostCall = hostToolParams(toolName, params);
-        const hostToolName = hostCall.toolName;
+        const hostToolName = toolName;
         const hostParams = this.assistantCoordinator && isMemoryTool(hostToolName)
-          ? assistantMemoryQuery(hostToolName, hostCall.args)
-          : hostToolName === SKILL_TOOL_NAME ? expertSkillArgs(grant?.resources ?? this.sessionExpert, hostCall.args,
+          ? assistantMemoryQuery(hostToolName, params)
+          : hostToolName === SKILL_TOOL_NAME ? expertSkillArgs(grant?.resources ?? this.sessionExpert, params,
             grant ? grant.allowed() : bashScope === "root" && this.expertResourcesOpen && this.mode === "agent" &&
-              !!this.activeRun && !this.disposed && !this.runCancelled, !!grant) : hostCall.args;
+              !!this.activeRun && !this.disposed && !this.runCancelled, !!grant) : params;
         const isBash = hostToolName === "Bash";
         const managedBash = isBash && bashScope === "root";
         const commandAction = isRecord(params) ? params.action : undefined;
@@ -4003,10 +3792,9 @@ export class DesktopAgentRuntime {
       this.mode === "agent"
         ? [
             "Read",
-            ...(behaviorMode === "fast" ? ["ReadContext"] : []),
             "Bash",
             "Process",
-            behaviorMode === "fast" ? "PatchEdit" : "Edit",
+            "Edit",
             "Write",
             "Glob",
             "Grep",
@@ -4032,7 +3820,6 @@ export class DesktopAgentRuntime {
         if (isMemoryTool(tools[index])) tools.splice(index, 1);
       }
     }
-    if (researchOnly && behaviorMode === "fast") tools.push("ReadContext");
     const builtins = tools.map(exec);
     // Research delegates receive only host-backed builtins, never same-name extensions.
     if (researchOnly) return builtins.filter((tool) => isPlanResearchTool(tool.name));
@@ -4273,10 +4060,7 @@ export class DesktopAgentRuntime {
       name === SUBAGENT_STOP_TOOL_NAME ||
       (this.mode === "agent"
         ? AGENT_CORE_TOOL_NAMES.has(name) ||
-          (name === GOAL_COMPLETION_TOOL_NAME && Boolean(this.approvedGoalExecutionId)) ||
-          (this.behaviorMode === "fast"
-            ? AGENT_FAST_EDIT_TOOL_NAMES.has(name)
-            : AGENT_SAFE_EDIT_TOOL_NAMES.has(name))
+          (name === GOAL_COMPLETION_TOOL_NAME && Boolean(this.approvedGoalExecutionId))
         : proposalKindForMode(this.mode)
           ? new Set([
               "Read",
@@ -4399,47 +4183,23 @@ export class DesktopAgentRuntime {
 
 
 
-  /** Effective tool profile for one delegate. Explicit safe/fast overrides
-   * the parent; old definitions omit the field and inherit it. */
-  private subagentBehaviorMode(definition: SubagentDefinition): AgentBehaviorMode {
-    return definition.behaviorMode ?? this.behaviorMode;
-  }
-
-  /** Build a delegate catalog using its own safe/fast choreography. This keeps
-   * inherited tools aligned even when the parent and child use different modes. */
+  /** Build host-backed tools before applying the delegate's resource grant. */
   private subagentToolCatalog(definition: SubagentDefinition, researchOnly = this.mode === "plan", instructionOwner?: string): Map<string, AgentTool> {
     return new Map(
-      this.buildToolDefinitions(this.subagentBehaviorMode(definition), "delegate", researchOnly, instructionOwner, this.expertDelegates.grant(definition)).map((tool) => [
+      this.buildToolDefinitions("delegate", researchOnly, instructionOwner, this.expertDelegates.grant(definition)).map((tool) => [
         tool.name,
         { ...tool, executionMode: executionModeForTool(tool.name) },
       ]),
     );
   }
 
-  /** Resolve definition tools through the delegate's own profile. Stored
-   * definitions use the stable `Edit` grant; Fast delegates receive PatchEdit
-   * and ReadContext so their toolset matches the profile the prompt describes. */
   private resolvedSubagentToolNames(definition: SubagentDefinition, researchOnly = this.mode === "plan"): string[] {
     if (researchOnly) definition = planResearchDefinition(definition);
     const catalog = this.subagentToolCatalog(definition, researchOnly);
-    const behaviorMode = this.subagentBehaviorMode(definition);
-    const names = [...resolveSubagentToolNames(definition, [...catalog.keys()]), ...this.expertDelegates.extraNames(definition)];
-    const resolved: string[] = [];
-    const add = (name: string) => {
-      if (!catalog.has(name) || resolved.includes(name)) return;
-      resolved.push(name);
-    };
-    for (const name of names) {
-      if (behaviorMode === "fast" && name === "Read") {
-        add("Read");
-        add("ReadContext");
-      } else if (behaviorMode === "fast" && name === "Edit") {
-        add("PatchEdit");
-      } else {
-        add(name);
-      }
-    }
-    return resolved;
+    return [...new Set([
+      ...resolveSubagentToolNames(definition, [...catalog.keys()]),
+      ...this.expertDelegates.extraNames(definition),
+    ])].filter(name => catalog.has(name));
   }
 
   /** Provider a delegate runs on: the definition's pin resolved by Electron
@@ -4615,7 +4375,7 @@ export class DesktopAgentRuntime {
     const tools = new Set(
       this.resolvedSubagentToolNames(definition, researchOnly),
     );
-    const blocks: string[] = [behaviorPrompt(this.subagentBehaviorMode(definition))];
+    const blocks: string[] = [EXECUTION_GUIDANCE];
     if (researchOnly) blocks.push(PLAN_RESEARCH_SUBAGENT_GUIDANCE);
     const search = searchToolGuidance(tools);
     if (search) blocks.push(search);

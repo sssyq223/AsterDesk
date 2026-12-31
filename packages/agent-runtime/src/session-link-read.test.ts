@@ -3,12 +3,12 @@ import { isSessionLinkRead, SESSION_LINK_READ_GUIDANCE } from "./session-link-re
 
 describe("session reference reads", () => {
   it("only skips project instruction discovery for a valid transcript read", () => {
-    for (const name of ["Read", "ReadContext"]) {
+    for (const name of ["Read"]) {
       expect(isSessionLinkRead(name, { path: "asterdesk://session/abc?title=Task" })).toBe(true);
       expect(isSessionLinkRead(name, { path: "asterdesk://session/../secrets" })).toBe(false);
       expect(isSessionLinkRead(name, { path: "src/index.ts" })).toBe(false);
     }
-    for (const name of ["Write", "Edit", "Bash", "Grep"]) {
+    for (const name of ["Write", "Edit", "Bash", "Grep", "ReadContext"]) {
       expect(isSessionLinkRead(name, { path: "asterdesk://session/abc" })).toBe(false);
     }
     expect(isSessionLinkRead("Read", null)).toBe(false);

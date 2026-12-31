@@ -15,8 +15,7 @@ useful parallel investigation before approval.
 
 Expose Task and its wait/list/stop lifecycle in Plan, subject to the existing
 global delegation setting. Goal and assistant-coordinator behavior is unchanged.
-Resolve a fresh per-run definition with only built-in Read, ReadContext (fast
-mode), Glob, and Grep; intersect explicit declarations and cap inherited catalogs.
+Resolve a fresh per-run definition with only built-in Read, Glob, and Grep; intersect explicit declarations and cap inherited catalogs.
 Reject definitions with no remaining tool. Do not mutate saved definitions.
 
 Keep role-specific guidance separate: the parent system prompt and Task

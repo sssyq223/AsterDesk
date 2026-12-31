@@ -1244,6 +1244,10 @@ section mirrors only marketplace/catalog items still blocking nothing.
 
 ### 2026-12-06 amendment — Agent file search is core
 
+The profile-specific gates below are superseded by the
+[unified workflow](../../adr/unified-agent-workflow.md). Read/search tools now
+run through exec in Agent mode; current runtimes expose only Edit.
+
 - `Glob` and `Grep` join the initial Agent tools in both Safe and Fast profiles,
   including on later user prompts. High-frequency file searches no longer
   depend on the model discovering them through `ToolSearch`; the bounded cost

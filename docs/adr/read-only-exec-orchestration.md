@@ -18,8 +18,7 @@ Use the independently versioned `pi-codemode` QuickJS/WASM sandbox without
 upgrading pi-ai or pi-agent-core. A fresh worker hosts every invocation.
 No host process globals or arbitrary module imports enter the VM.
 
-The injected capability table contains only currently eligible native Read,
-ReadContext, Glob and Grep definitions. Dispatch reuses those definitions,
+The injected capability table contains only currently eligible native Read, Glob and Grep definitions. Dispatch reuses those definitions,
 argument validation, extension hooks and Host permissions; it does not create
 a second filesystem execution path. Session eligibility is rechecked after
 awaited hooks. The surface excludes commands, writes, plugins, nested exec,

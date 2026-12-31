@@ -24,10 +24,10 @@ function deferred() {
   return { promise, resolve };
 }
 
-function responseBody(api: string, first: boolean): string {
+function responseBody(api: string, first: boolean, tool: { name: string; arguments: unknown } = { name: "exec", arguments: { code: SCRIPT } }): string {
   if (api === "chat_completions") {
     const delta = first
-      ? { tool_calls: [{ index: 0, id: "call_exec", type: "function", function: { name: "exec", arguments: JSON.stringify({ code: SCRIPT }) } }] }
+      ? { tool_calls: [{ index: 0, id: "call_" + tool.name, type: "function", function: { name: tool.name, arguments: JSON.stringify(tool.arguments) } }] }
       : { content: "Completed all three searches." };
     return `data: ${JSON.stringify({ id: "chatcmpl_fixture", object: "chat.completion.chunk", model: "fixture", choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`
       + `data: ${JSON.stringify({ id: "chatcmpl_fixture", object: "chat.completion.chunk", model: "fixture", choices: [{ index: 0, delta: {}, finish_reason: first ? "tool_calls" : "stop" }] })}\n\ndata: [DONE]\n\n`;
@@ -47,6 +47,65 @@ function responseBody(api: string, first: boolean): string {
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("exec through the real provider/runtime boundary", () => {
+  it.each(["safe", "fast"] as const)("reads and edits through one workflow with saved %s configuration", async (behaviorMode) => {
+    const requests: WireRequest[] = [];
+    const executions: unknown[] = [];
+    const edit = { path: "a.ts", tag: "ABCD", ops: "PUT 1.=1:\n+const value = 2;" };
+    vi.stubGlobal("fetch", vi.fn(async (input: unknown, init?: RequestInit) => {
+      if (!String(input).startsWith("http://offline.invalid/") || typeof init?.body !== "string") {
+        throw new Error("Only the offline fixture provider is allowed.");
+      }
+      requests.push(JSON.parse(init.body) as WireRequest);
+      if (requests.length > 3) throw new Error("Unexpected extra provider round.");
+      const tool = requests.length === 1
+        ? { name: "exec", arguments: { code: 'text(await tools.Read({path:"a.ts",offset:0,limit:1}));' } }
+        : { name: "Edit", arguments: edit };
+      const body = responseBody("chat_completions", requests.length < 3, tool)
+        .replaceAll("Completed all three searches.", "Updated a.ts.");
+      return new Response(body, { headers: { "content-type": "text/event-stream" } });
+    }));
+    const host: RuntimeHost = {
+      async call<T>(method: string, params?: unknown): Promise<T> {
+        let result: unknown = {};
+        if (method === "tools.exec.begin") result = { scope: "read-scope" };
+        if (method === "project.instructions.resolve") result = { entries: [] };
+        if (method === "memory.settings.get") result = { active: false };
+        if (method === "tools.execute") {
+          if (!params || typeof params !== "object" || !("toolName" in params)) throw new Error("Invalid tool call");
+          executions.push(params);
+          result = params.toolName === "Read"
+            ? { ok: true, content: { content: "[a.ts#ABCD]\n1:const value = 1;", tag: "ABCD", totalLines: 1 } }
+            : { ok: true, content: { tag: "CDEF", changeStats: { added: 1, removed: 1 } } };
+        }
+        return result as T;
+      },
+    };
+    const runtime = new DesktopAgentRuntime({
+      host, sessionId: "unified-edit", mode: "agent", behaviorMode, thinkingLevel: "off",
+      provider: { id: "fixture", name: "Fixture", modelId: "fixture", apiStyle: "chat_completions", baseUrl: "http://offline.invalid/v1", apiKey: "offline", supportsReasoning: false, supportedThinkingLevels: ["off"] },
+      commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
+      onEvent: () => {},
+    });
+    try {
+      await runtime.prompt("Read a.ts and change value to 2.");
+      const view = runtime as unknown as { agent: Agent };
+      expect(executions, JSON.stringify(view.agent.state.messages.filter(message => message.role === "toolResult"))).toEqual([
+        expect.objectContaining({ toolName: "Read", args: { path: "a.ts", offset: 0, limit: 1 }, execScope: "read-scope" }),
+        expect.objectContaining({ toolName: "Edit", args: edit }),
+      ]);
+      expect(requests).toHaveLength(3);
+      for (const request of requests) {
+        const names = request.tools.map(tool => tool.function?.name ?? tool.name);
+        expect(names).toEqual(expect.arrayContaining(["exec", "Edit", "Write"]));
+        expect(names).not.toContain("PatchEdit");
+        expect(names).not.toContain("ReadContext");
+        expect(JSON.stringify(request)).toContain("Scope exploration to relevant code");
+      }
+      const { agent } = runtime as unknown as { agent: Agent };
+      expect(JSON.stringify(agent.state.messages.at(-1))).toContain("Updated a.ts.");
+    } finally { await runtime.dispose(); }
+  });
+
   it("revokes captured exec references during mode changes and excludes coordinators", async () => {
     const host: RuntimeHost = { async call<T>(): Promise<T> { return {} as T; } };
     const options: ConstructorParameters<typeof DesktopAgentRuntime>[0] = {
