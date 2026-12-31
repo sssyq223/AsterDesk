@@ -44,6 +44,7 @@ type UseComposerAttachmentsOptions = {
     | "ref"
     | "valueRef"
     | "fileReferencesRef"
+    | "composingRef"
     | "applyEditorDraft"
     | "replaceFileReferences"
     | "snapshotReferences"
@@ -206,6 +207,7 @@ export function useComposerAttachments({
       const previousReferences = snapshotReferences(sourceSessionId ?? "");
       beginPasteWait();
       setPasting(true);
+      setPasteBlocksInput(true);
       try {
         // A picker action is real input, so a home draft gets a durable owner
         // before native paths are copied into scratch.
@@ -269,7 +271,13 @@ export function useComposerAttachments({
     // targets. Keep a deterministic fallback for contenteditable targets that
     // expose only the HTML representation.
     const combinedImageUrl = clipboardImageDataUrl(html);
+    let beforeDecode: { start: number; end: number; text: string; composing: boolean } | undefined;
     if (combinedImageUrl && !pastedFiles.some((file) => isClipboardImage(file))) {
+      beforeDecode = {
+        ...editorSelectionRange(editor),
+        text: readEditorValue(editor),
+        composing: draft.composingRef.current,
+      };
       event.preventDefault();
       beginPasteWait();
       setPasting(true);
@@ -309,6 +317,7 @@ export function useComposerAttachments({
       const previousReferences = snapshotReferences(sourceSessionId ?? "");
       beginPasteWait();
       setPasting(true);
+      if (isLargeTextPaste) setPasteBlocksInput(true);
       // A persistence snapshot omits ids and blob URLs. Reuse live references
       // so another paste never remounts or revokes an existing thumbnail.
       const previousDraftReferences = draft.fileReferencesRef.current.filter(
@@ -332,7 +341,13 @@ export function useComposerAttachments({
         };
       });
       const immediateInserted = immediateChips.map((chip) => chip.reference.token ?? "").join("");
-      const immediateText = immediateInserted
+      // A decoded HTML image may arrive after the user changed the selection or started typing.
+      const replaceImageSelection = files.length > 0 && !immediateInserted && selectionStart < selectionEnd &&
+        !draft.composingRef.current && (!beforeDecode || (
+          !beforeDecode.composing && beforeDecode.text === sourceValue &&
+          beforeDecode.start === selectionStart && beforeDecode.end === selectionEnd
+        ));
+      const immediateText = immediateInserted || replaceImageSelection
         ? sourceValue.slice(0, selectionStart) + immediateInserted + sourceValue.slice(selectionEnd)
         : sourceValue;
       if (files.length) {
@@ -340,10 +355,13 @@ export function useComposerAttachments({
         // secure IPC save continues in the background while the user already
         // sees the thumbnail.
         const references = [...previousDraftReferences, ...immediateChips.map((chip) => chip.reference)];
-        if (immediateInserted) {
-          draft.applyEditorDraft(immediateText, references, selectionStart + immediateInserted.length);
+        if (immediateInserted || replaceImageSelection) {
+          const nextReferences = replaceImageSelection
+            ? references.filter((reference) => !reference.token || immediateText.includes(reference.token))
+            : references;
+          draft.applyEditorDraft(immediateText, nextReferences, selectionStart + immediateInserted.length);
         } else {
-          // Image-only paste never rewrites text, selection or composing DOM.
+          // Leave a collapsed caret, composing DOM, or newer selection untouched.
           draft.replaceFileReferences(references);
         }
       }
@@ -356,7 +374,7 @@ export function useComposerAttachments({
         owner: sourceSessionId ?? "", status: "saving", files,
         references: immediateChips.map((chip) => chip.reference), run: async () => {},
       };
-      const run = async () => {
+      const run = async (initialDraftText?: string) => {
         try {
           // Deleted placeholders must not be read or persisted on a retry.
           const liveOwner = mounted.current && (useAppStore.getState().activeSessionId ?? "") === task.owner;
@@ -364,7 +382,7 @@ export function useComposerAttachments({
             ? draft.fileReferencesRef.current.filter((reference) => reference.sessionId === task.owner)
             : readComposerDraft(task.owner || HOME_DRAFT_KEY)?.fileReferences ?? [];
           const ownerText = liveOwner
-            ? (draft.ref.current ? readEditorValue(draft.ref.current) : draft.valueRef.current)
+            ? (initialDraftText ?? (draft.ref.current ? readEditorValue(draft.ref.current) : draft.valueRef.current))
             : readComposerDraft(task.owner || HOME_DRAFT_KEY)?.text ?? "";
           const eligibleIndices = immediateChips.flatMap((chip, index) =>
             references.some((reference) => reference.path === chip.reference.path &&
@@ -464,7 +482,9 @@ export function useComposerAttachments({
                 createFileReference(reference.path, reference.name, sessionId!, reference))
               ?? [];
           if (files.length && !ownerReferences.some((reference) => immediateChips.some((chip) => chip.reference.path === reference.path))) return;
-          const byToken = new Map(chips.map((chip) => [chip.token, chip.reference]));
+          // Detached images have no inline token. Their internal sequence can coincide
+          // with a restored file chip, so match them only by pending path.
+          const byToken = new Map(chips.filter((chip) => chip.reference.token).map((chip) => [chip.token, chip.reference]));
           const byPendingPath = new Map(
             eligibleChips.map((chip, index) => [chip.reference.path, chips[index]?.reference]),
           );
@@ -519,7 +539,9 @@ export function useComposerAttachments({
       };
       task.run = run;
       for (const chip of immediateChips) tasks.current.set(chip.reference.path, task);
-      await run();
+      // The optimistic draft ref is current before React commits the inline tokens.
+      // Retries omit this snapshot so deleted placeholders still stay deleted.
+      await run(draft.valueRef.current);
       return;
     }
 
@@ -555,6 +577,7 @@ export function useComposerAttachments({
     const fileItems = items.filter((item) => !item.isDirectory);
     beginPasteWait();
     setPasting(true);
+    setPasteBlocksInput(true);
     try {
       let sessionId = sourceSessionId;
       if (fileItems.length && !sessionId) sessionId = (await materializeDraftSession()) ?? "";

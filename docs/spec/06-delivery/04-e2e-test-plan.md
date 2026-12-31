@@ -9702,6 +9702,10 @@ Remote/native sessions and subframes must not trigger provider reads.
      removable leaf-name chip and no scratch absolute path occupies the
      textarea. Hover/focus chips to inspect their full paths, remove one, then
      send the prompt and inspect the session message's attachment metadata.
+     Paste a clipboard image and a native image file separately over selected
+     text. Verify only the selection disappears, the caret is at its start, and
+     typing during the save survives. Repeat without a selection and during IME
+     composition; neither should rewrite the editor.
      Before sending, verify image thumbnails sit left-aligned above and outside
      the input shell. Replacing/undoing all text must retain the images; image-only
      drafts must survive session switching and retain submission metadata.
@@ -9733,6 +9737,13 @@ Remote/native sessions and subframes must not trigger provider reads.
   - Text-only paste within the configured threshold remains native and is not
     routed through the file bridge. Oversized text behavior is covered by
     E2E-102g.
+  - Delay picker/drop imports and oversized-text persistence: input stays blocked
+    until pending saves settle, then becomes editable. Image-only saves keep
+    typing enabled; completing an overlapping image save must not release an
+    active snapshot-based import lock.
+  - Paste an image and a text file together: all pending paths must become
+    persisted paths before expanding the text chip; the image identity is preserved.
+    Initial saving must include text tokens whose editor DOM has not committed yet.
   - Each file/image is saved with a sanitized, UUID-backed unique name under
     the session scratch root, while its chip shows only the sanitized original
     leaf name. Duplicate leaf names remain separate references.
