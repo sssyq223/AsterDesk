@@ -1,3 +1,4 @@
+import { instructionReviewRequired } from "../../../lib/tool-instruction-review";
 import { SubagentTranscript } from "./SubagentTranscript";
 import { Fingerprint } from "lucide-react";
 import { ToolRowView } from "@asterdesk/chat-ui/transcript";
@@ -165,7 +166,8 @@ export const ToolRow = memo(function ToolRow({
   // exit code the shell reported outranks a tool call that came back fine
   // (D227). Property reads only, so a streaming row can afford it every tick.
   const run = action === "run" ? runOutcome(message) : null;
-  const failed = status === "error" || run === "failed";
+  const reviewRequired = instructionReviewRequired(message);
+  const failed = !reviewRequired && (status === "error" || run === "failed");
   // A `Task` call the runtime rejected never reached a delegate. It is a failed
   // tool call, not a subagent, so the row states the failure in one line instead
   // of presenting an unnamed agent card that never existed.
@@ -202,7 +204,7 @@ export const ToolRow = memo(function ToolRow({
   const bashTaskLabel = run === "yielded" ? t("chat.toolWaitYielded") : bashTaskAction
     ? t(`chat.${status === "running" ? "bashTaskActionRunning" : "bashTaskAction"}.${bashTaskAction}`) : "";
   const processLabel = processAction ? t(`chat.${status === "running" ? "processActionRunning" : "processAction"}.${processAction}`) : "";
-  const actionLabel = memoryDisplay?.label ?? (browserTitle || processLabel || bashTaskLabel || (sessionAction
+  const actionLabel = reviewRequired ? t("chat.toolReviewRules") : memoryDisplay?.label ?? (browserTitle || processLabel || bashTaskLabel || (sessionAction
       ? t(`chat.${status === "running" ? "sessionTaskActionRunning" : "sessionTaskAction"}.${sessionAction}`)
       : browserAction
       ? t(
@@ -345,7 +347,9 @@ export const ToolRow = memo(function ToolRow({
         getBrowserToolResultSummary(browserAction, message.toolResult) ||
         browserTargetSummary
       : runHead && action !== "script" ? command : argSummary;
-  const statusLabel = creating
+  const statusLabel = reviewRequired
+    ? t("chat.toolNotExecuted")
+    : creating
     ? t("chat.subagentCreating")
     : outcome
       ? t(`chat.subagentStatus.${outcome}`)
@@ -417,19 +421,21 @@ export const ToolRow = memo(function ToolRow({
   const statusTone =
     run === "running" || (!run && status === "running")
       ? "is-running"
-      : failed
-        ? "is-error"
-        : run === "denied" || (!run && status === "denied")
-          ? "is-denied"
-          : "is-done";
-  const statusDisplayLabel = duration && (failed || status === "denied")
+      : reviewRequired
+        ? "is-notice"
+        : failed
+          ? "is-error"
+          : run === "denied" || (!run && status === "denied")
+            ? "is-denied"
+            : "is-done";
+  const statusDisplayLabel = duration && (reviewRequired || failed || status === "denied")
     ? [statusLabel, duration].join(" · ") : duration || statusLabel;
   const caret = hasDetails ? <IconChevronRight size={12} /> : null;
 
   return <ToolRowView
       className={`tool-row${statusTone === "is-running" ? " is-tool-running" : ""} ${variant === "topology" ? "subagent-topology-node" : ""} ${
         renderedOpen ? "open" : ""
-      } status-${run === "failed" ? "error" : status || "success"}${outcome ? ` outcome-${outcome.replaceAll("_", "-")}` : ""}${creating ? " outcome-creating" : ""}`}
+      } status-${reviewRequired ? "notice" : run === "failed" ? "error" : status || "success"}${outcome ? ` outcome-${outcome.replaceAll("_", "-")}` : ""}${creating ? " outcome-creating" : ""}`}
       role={variant === "topology" ? "listitem" : "region"}
       data-message-id={message.id}
       aria-label={`${t("chat.toolCall")}: ${rawName}${agentName ? `, ${agentName}` : ""}${modelLabel ? `, ${modelLabel}` : ""}${statusDisplayLabel ? `, ${statusDisplayLabel}` : ""}`}
@@ -580,6 +586,8 @@ export const ToolRow = memo(function ToolRow({
             ) : null}
             {runHead ? null : status === "running" ? (
               <span className="tool-spinner" aria-label={t("chat.running")} />
+            ) : reviewRequired ? (
+              <span className="tool-row-status" title={t("chat.toolReviewRulesHint")}>{statusDisplayLabel}</span>
             ) : status === "error" ? (
               <span
                 className="tool-row-status error"
@@ -646,11 +654,12 @@ export const ToolRow = memo(function ToolRow({
         </span>
       ) : null}</>}
     detailsId={detailsId}
-    details={inlineOpen && (message.displayTruncated || (runHead && command) || (blocks && blocks.length > 0)) ? <>
+    details={inlineOpen && (reviewRequired || message.displayTruncated || (runHead && command) || (blocks && blocks.length > 0)) ? <>
           <DisclosureCollapseRail
             label={t("chat.collapseDetails")}
             onCollapse={collapseRow}
           />
+          {reviewRequired ? <p className="tool-note">{t("chat.toolReviewRulesHint")}</p> : null}
           {detail.busy ? <p role="status" aria-busy="true">{t("common.loading")}</p> : null}
           {detail.error ? <div role="alert">
             <p>{detail.error}</p>

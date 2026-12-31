@@ -60,6 +60,7 @@ export type ComposerDraftController = {
   cursor: number;
   setCursor: Dispatch<SetStateAction<number>>;
   composing: boolean;
+  composingRef: { readonly current: boolean };
   setComposing: Dispatch<SetStateAction<boolean>>;
   inputFocused: boolean;
   setInputFocused: Dispatch<SetStateAction<boolean>>;
@@ -748,6 +749,7 @@ export function useComposerDraft({
     cursor,
     setCursor,
     composing,
+    composingRef,
     setComposing,
     inputFocused,
     setInputFocused,

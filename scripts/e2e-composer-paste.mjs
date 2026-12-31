@@ -60,7 +60,7 @@ try {
   );
   await writeFile(
     join(temp, "index.html"),
-    `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="composer.css"><link rel="stylesheet" href="renderer.css"><body><input id="native-files" type="file" multiple hidden><script src="renderer.js"></script>`,
+    `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:"><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="composer.css"><link rel="stylesheet" href="renderer.css"><body><input id="native-files" type="file" multiple hidden><script src="renderer.js"></script>`,
   );
   await writeFile(
     join(temp, "main.cjs"),
@@ -108,13 +108,15 @@ if (${sessionReferencesOnly}) {
   ipcMain.handle("asterdesk/agent/getStatus", () => ({ ok: true, data: { status: undefined } }));
 }
 app.whenReady().then(async () => {
-  const window = new BrowserWindow({ show: false, webPreferences: {
+  const window = new BrowserWindow({ show: true, webPreferences: {
     preload: ${JSON.stringify(join(root, "apps/desktop/out/preload/index.cjs"))},
     sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
   } });
-  window.webContents.on("console-message", (event) => console.error(event.message));
   try {
     await window.loadFile(path.join(__dirname, "index.html"));
+    window.show();
+    window.focus();
+    window.webContents.focus();
     window.webContents.debugger.attach("1.3");
     const { root } = await window.webContents.debugger.sendCommand("DOM.getDocument");
     const { nodeId } = await window.webContents.debugger.sendCommand("DOM.querySelector", { nodeId: root.nodeId, selector: "#native-files" });
@@ -141,7 +143,8 @@ app.whenReady().then(async () => {
       const input = JSON.parse(event.message.slice("PI_PREVIEW_POINTER:".length));
       assert(["mousePressed", "mouseMoved", "mouseReleased"].includes(input.type));
       await window.webContents.debugger.sendCommand("Input.dispatchMouseEvent", {
-        ...input, button: "left", buttons: input.type === "mouseReleased" ? 0 : 1, clickCount: 1,
+        ...input, button: "left", buttons: input.type === "mouseReleased" ? 0 : 1,
+        clickCount: 1,
       });
       await window.webContents.executeJavaScript("globalThis.composerPreviewPointerDone()");
     });

@@ -12,6 +12,20 @@
   --ds-placeholder-ink: color-mix(in srgb, var(--ds-panel-meta-ink) 74%, transparent);
 }
 
+/* Keep settings copy on the same soft night ink as the conversation rail. */
+@media (forced-colors: none) {
+  :root:not([data-theme="light"]) .app-shell.settings-mode {
+    --ds-text-primary: var(--ds-navigation-ink);
+    --ds-sidebar-icon: var(--ds-text-primary);
+    color: var(--ds-text-primary);
+  }
+
+  :root:not([data-theme="light"]) .app-shell.settings-mode .settings-nav-item:is(.active, :hover, :focus-within) {
+    --ds-text-primary: var(--ds-navigation-ink-active);
+    --ds-sidebar-icon: var(--ds-text-primary);
+  }
+}
+
 :root[data-plugin-theme^="plugin:io.github.akshayxkill.nexus-scenic-themes:"] .app-shell.settings-mode,
 :root[data-plugin-theme^="plugin:io.github.akshayxkill.nexus-scenic-themes:"] .settings-shell,
 :root[data-plugin-theme^="plugin:io.github.akshayxkill.nexus-scenic-themes:"] .settings-shell-full,

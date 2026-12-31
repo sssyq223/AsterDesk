@@ -369,7 +369,12 @@ globalThis.composerPasteProbe = async () => {
       "large text chip lost the selection boundary",
     );
 
-    await paste("", [image]);
+    const assertImageReplacement = (input: HTMLElement, source: string) => {
+      assert(readEditorValue(input) === "prefix  suffix", source + " did not replace the selected text");
+      const range = editorSelectionRange(input);
+      assert(range.start === 7 && range.end === 7, source + " did not collapse the selection at its start");
+    };
+    assertImageReplacement(await paste("", [image]), "Clipboard image");
     assert(
       controller.fileReferences.length === 1 &&
         controller.fileReferences[0].kind === "image",
@@ -387,7 +392,7 @@ globalThis.composerPasteProbe = async () => {
     const shell = document.querySelector<HTMLElement>(".composer-shell")!;
     assert(!shell.contains(tray) && tray.getBoundingClientRect().bottom <= shell.getBoundingClientRect().top,
       "attachment row must sit above and outside the input shell");
-    assert(readEditorValue(controller.ref.current!) === "prefix  suffix", "image token leaked into visible text");
+    assertImageReplacement(controller.ref.current!, "Native image file");
     // #117: enter through the real attachment, read through sandboxed image IPC,
     // and keep the draft, caret, and work-panel state independent of inspection.
     editor = controller.ref.current!;
@@ -396,21 +401,19 @@ globalThis.composerPasteProbe = async () => {
     const chip = document.querySelector<HTMLButtonElement>(".composer-image-attachment-open")!;
     assert(chip.tagName === "BUTTON" && chip.tabIndex === 0,
       "image attachment must be keyboard accessible");
-    const dialog = () => document.querySelector<HTMLDialogElement>("dialog.composer-image-preview[open]");
+    const dialog = () => document.querySelector<HTMLDialogElement>("dialog.image-preview[open]");
     const until = async (condition: () => unknown, message: string) => {
       const deadline = performance.now() + 5000;
       while (!condition() && performance.now() < deadline) await new Promise(requestAnimationFrame);
       assert(condition(), `${message}; errors=${errors.map(String)}; dialog=${dialog()?.textContent}; image=${dialog()?.querySelector("img")?.outerHTML}`);
     };
-    let previewCheck = 0;
     const previewReady = async () => {
-      previewCheck++;
       await until(() => {
-        const img = dialog()?.querySelector<HTMLImageElement>(".composer-image-preview-viewport img");
+        const img = dialog()?.querySelector<HTMLImageElement>(".image-preview-viewport img");
         return img?.complete && img.naturalWidth > 0 && img.style.width !== "";
-      }, `image preview did not load at check ${previewCheck}`);
+      }, "image preview did not load");
       await new Promise(requestAnimationFrame);
-      return dialog()!.querySelector<HTMLImageElement>(".composer-image-preview-viewport img")!;
+      return dialog()!.querySelector<HTMLImageElement>(".image-preview-viewport img")!;
     };
     const button = (label: string) => Array.from(dialog()!.querySelectorAll<HTMLButtonElement>("button"))
       .find((element) => element.getAttribute("aria-label") === label || element.textContent === label)!;
@@ -425,24 +428,41 @@ globalThis.composerPasteProbe = async () => {
     const preview = await previewReady();
     editor.focus();
     assert(dialog()!.contains(document.activeElement), "modal allowed background input focus");
-    button(i18n.t("chat.imagePreview.fit")).focus();
-    await globalThis.composerPreviewPressKey("Tab");
-    assert(dialog()!.contains(document.activeElement), "Tab escaped the preview");
+    button(i18n.t("common.close")).focus();
     assert(preview.naturalWidth === 1 && preview.getBoundingClientRect().width === 1,
       "small image must not be stretched to fill the window");
     assert(!useAppStore.getState().workPanelOpen, "preview opened the work panel");
-    const viewport = dialog()!.querySelector<HTMLElement>(".composer-image-preview-viewport")!;
+    const viewport = dialog()!.querySelector<HTMLElement>(".image-preview-viewport")!;
     assert(Math.abs((preview.getBoundingClientRect().left + preview.getBoundingClientRect().right) / 2 -
       (viewport.getBoundingClientRect().left + viewport.getBoundingClientRect().right) / 2) <= 1,
       "preview must be horizontally centered");
     assert(readEditorValue(editor) === beforePreview && controller.fileReferences.length === 1,
       "preview changed the unsent draft");
-    flushSync(() => button(i18n.t("menu.zoomIn")).click());
-    assert(dialog()!.querySelector("output")?.textContent === "125%", `zoom in failed: ${dialog()!.querySelector("output")?.textContent}, disabled=${button(i18n.t("menu.zoomIn")).disabled}, imageStyle=${preview.getAttribute("style")}`);
-    flushSync(() => button(i18n.t("chat.imagePreview.fit")).click());
-    assert(dialog()!.querySelector("output")?.textContent === "100%", "fit did not reset zoom");
-    const download = dialog()!.querySelector<HTMLAnchorElement>("a[download]")!;
-    assert(download.download === imageReference.name && download.href === preview.src,
+    const zoomBy = (factor: number) => flushSync(() => dialog()!.querySelector<HTMLElement>(".image-preview-viewport")!.dispatchEvent(new WheelEvent("wheel", {
+      deltaY: -300 * Math.log(factor), ctrlKey: true, bubbles: true, cancelable: true,
+    })));
+    zoomBy(1.25);
+    assert(preview.getBoundingClientRect().width === 1.25, "Ctrl+wheel did not zoom to 125%");
+    zoomBy(0.8);
+    assert(preview.getBoundingClientRect().width === 1, "inverse zoom did not restore 100%");
+    flushSync(() => preview.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+    const menuItem = Array.from(dialog()!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .find((item) => item.textContent === i18n.t("chat.imagePreview.download"));
+    assert(menuItem && !menuItem.disabled, "download action missing from the image context menu");
+    const downloads: HTMLAnchorElement[] = [];
+    const captureDownload = (event: MouseEvent) => {
+      if (event.target instanceof HTMLAnchorElement && event.target.hasAttribute("download")) {
+        event.preventDefault();
+        downloads.push(event.target);
+      }
+    };
+    document.addEventListener("click", captureDownload, true);
+    try {
+      flushSync(() => menuItem!.click());
+    } finally {
+      document.removeEventListener("click", captureDownload, true);
+    }
+    assert(downloads.length === 1 && downloads[0].download === imageReference.name && downloads[0].href === preview.src,
       "download did not point to the original image with its filename");
     close();
     assert(!dialog() && !isBlockingOverlayActive(), "closing left the modal or native-view blocker active");
@@ -469,11 +489,14 @@ globalThis.composerPasteProbe = async () => {
     await previewReady();
     assert(button(i18n.t("chat.imagePreview.previous")).disabled, "first image should disable previous");
     flushSync(() => button(i18n.t("chat.imagePreview.next")).click());
-    const widePreview = await previewReady();
+    let widePreview = await previewReady();
     const rect = widePreview.getBoundingClientRect();
+    button(i18n.t("common.close")).focus();
+    await globalThis.composerPreviewPressKey("Tab");
+    assert(dialog()!.contains(document.activeElement), "Tab escaped the gallery");
     assert(widePreview.naturalWidth === 1200 && Math.abs(rect.width / rect.height - 2) < 0.02,
       "wide preview lost its original aspect ratio");
-    assert(rect.width <= dialog()!.querySelector<HTMLElement>(".composer-image-preview-viewport")!.clientWidth + 1 && rect.height <= dialog()!.querySelector<HTMLElement>(".composer-image-preview-viewport")!.clientHeight + 1,
+    assert(rect.width <= dialog()!.querySelector<HTMLElement>(".image-preview-viewport")!.clientWidth + 1 && rect.height <= dialog()!.querySelector<HTMLElement>(".image-preview-viewport")!.clientHeight + 1,
       "large image did not fit the preview viewport");
     assert(button(i18n.t("chat.imagePreview.next")).disabled, "last image should disable next");
     const startX = rect.left + rect.width / 2;
@@ -485,14 +508,18 @@ globalThis.composerPasteProbe = async () => {
     assert(dialog() && Math.abs(widePreview.getBoundingClientRect().left - rect.left - 80) <= 1 &&
       Math.abs(widePreview.getBoundingClientRect().top - rect.top - 40) <= 1,
       "dragging the image must move it without dismissing the preview");
-    flushSync(() => button(i18n.t("chat.imagePreview.fit")).click());
-    assert(Math.abs(widePreview.getBoundingClientRect().left - rect.left) <= 1,
-      "fit must recenter a dragged image");
-    const panViewport = dialog()!.querySelector<HTMLElement>(".composer-image-preview-viewport")!;
+    flushSync(() => button(i18n.t("chat.imagePreview.previous")).click());
+    await previewReady();
+    flushSync(() => button(i18n.t("chat.imagePreview.next")).click());
+    widePreview = await previewReady();
+    assert(Math.abs(widePreview.getBoundingClientRect().left - rect.left) <= 1 &&
+      Math.abs(widePreview.getBoundingClientRect().width - rect.width) <= 1,
+      "returning to a dragged image must restore its centered fit");
+    const panViewport = dialog()!.querySelector<HTMLElement>(".image-preview-viewport")!;
     flushSync(() => panViewport.dispatchEvent(new WheelEvent("wheel", { deltaX: 30, deltaY: 20, bubbles: true, cancelable: true })));
     assert(Math.abs(widePreview.getBoundingClientRect().left - rect.left + 30) <= 1,
       "ordinary scrolling must pan the image");
-    flushSync(() => button(i18n.t("chat.imagePreview.fit")).click());
+    flushSync(() => panViewport.dispatchEvent(new WheelEvent("wheel", { deltaX: -30, deltaY: -20, bubbles: true, cancelable: true })));
     let capturedPointer = -1;
     widePreview.addEventListener("pointerdown", (event) => { capturedPointer = event.pointerId; }, { once: true });
     await globalThis.composerPreviewPointer({ type: "mousePressed", x: startX, y: startY });
@@ -507,8 +534,10 @@ globalThis.composerPasteProbe = async () => {
       "cancelled pointer kept moving or dismissed the image");
 
 
-    flushSync(() => button(i18n.t("menu.zoomIn")).click());
-    const zoomedViewport = dialog()!.querySelector<HTMLElement>(".composer-image-preview-viewport")!;
+    zoomBy(1.25);
+    assert(Math.abs(widePreview.getBoundingClientRect().width - rect.width * 1.25) <= 1,
+      "wheel zoom did not scale the fitted image to 125%");
+    const zoomedViewport = dialog()!.querySelector<HTMLElement>(".image-preview-viewport")!;
     const zoomedRect = widePreview.getBoundingClientRect();
     assert(Math.abs((zoomedRect.left + zoomedRect.right) / 2 -
       (zoomedViewport.getBoundingClientRect().left + zoomedViewport.getBoundingClientRect().right) / 2) <= 1,
@@ -520,13 +549,13 @@ globalThis.composerPasteProbe = async () => {
     assert(Math.abs(widePreview.getBoundingClientRect().left - zoomedRect.left + 100) <= 1 && dialog(),
       "zoomed image must support dragging");
     flushSync(() => dialog()!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })));
-    await previewReady();
-    assert(dialog()!.querySelector("output")?.textContent === "100%", "gallery switch retained another image's zoom");
+    const firstPreview = await previewReady();
+    assert(firstPreview.getBoundingClientRect().width === 1, "gallery switch retained another image's zoom");
     flushSync(() => dialog()!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
     const returnedPreview = await previewReady();
     assert(Math.abs(returnedPreview.getBoundingClientRect().left - rect.left) <= 1,
       "switching images must reset the pan position");
-    const backdrop = dialog()!.querySelector<HTMLElement>(".composer-image-preview-viewport")!;
+    const backdrop = dialog()!.querySelector<HTMLElement>(".image-preview-viewport")!;
     flushSync(() => backdrop.click());
     assert(!dialog(), "blank-area click did not close preview");
     if (globalThis.composerPreviewCapture) await globalThis.composerPreviewCapture();
@@ -546,16 +575,20 @@ globalThis.composerPasteProbe = async () => {
     // Cancelled image reads must never overwrite a later draft's image.
     const realRead = api.fsReadImageDataUrl;
     let rejectRead: ((reason: Error) => void) | undefined;
-    const delayed = createFileReference(imageReference.path, "delayed.png", "paste-a", {
+    const delayed = createFileReference(`${imageReference.path}.delayed.png`, "delayed.png", "paste-a", {
       kind: "image", mimeType: "image/png", token: imageReference.token,
     });
     api.fsReadImageDataUrl = () => new Promise((_resolve, reject) => { rejectRead = reject; });
     try {
       flushSync(() => controller.applyEditorDraft(beforePreview, [delayed], 7));
       flushSync(() => document.querySelector<HTMLButtonElement>(".composer-image-attachment-open")!.click());
-      assert(rejectRead && dialog(), "deferred image read was not started");
+      await until(() => Boolean(rejectRead && dialog()), "deferred image read was not started");
       api.fsReadImageDataUrl = realRead;
-      flushSync(() => controller.applyEditorDraft(beforePreview, [imageReference], 7));
+      // Removing the attachment revoked its temporary URL; restore from its persisted file.
+      const restoredImage = createFileReference(imageReference.path, imageReference.name, "paste-a", {
+        kind: "image", mimeType: imageReference.mimeType, token: imageReference.token,
+      });
+      flushSync(() => controller.applyEditorDraft(beforePreview, [restoredImage], 7));
       assert(!dialog(), "removed preview attachment left the dialog open");
       flushSync(() => document.querySelector<HTMLButtonElement>(".composer-image-attachment-open")!.click());
       await previewReady();
@@ -624,6 +657,7 @@ globalThis.composerPasteProbe = async () => {
       "image-only draft did not survive session switching");
 
     await paste("file names", nativeFiles);
+    assert(controller.fileReferences.every((reference) => !reference.path.startsWith("pending://")), `mixed native files retained pending paths: ${JSON.stringify(controller.fileReferences)}`);
     assert(
       controller.fileReferences.length === 2,
       "mixed native files were lost",

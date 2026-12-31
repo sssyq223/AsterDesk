@@ -89,13 +89,19 @@ on page-level scrolling.
 
 Once the asktool result is terminal, the same transcript row renders a
 read-only user-side quote bubble per question in place of the receipt. Each
-bubble shows the original question line over the recorded selection, aligned
-to the user bubble's start edge and sharing its background and text colours
-(`--appearance-user-bg` / `--appearance-user-fg`). The question line uses
-`--ds-text-muted` — the same ink as tool/process rows — with no rule, label,
-or pill. A multi-question request renders one bubble per question.
-In regular chat, expand the duration disclosure to see compact, single-line
-question previews in tool order. Collapsing it hides settled quotes too.
+bubble shows the original question over the recorded selection, right-aligned
+with ordinary user bubbles and sharing their content-width sizing and
+`min(82%, 600px)` width cap. It uses the same 10 px by 15 px padding, radius,
+body font size, regular weight, line height, background and answer ink
+(`--appearance-user-bg` / `--appearance-user-fg`). The question uses the same
+font size and line height with a softer 70% user-ink tint, with no rule, label,
+or pill. Both question and answer preserve explicit line breaks and wrap long
+text and unbroken tokens within the bubble; the question is never reduced to
+a single-line ellipsis. Custom user colours and reading scale apply to both
+ordinary user messages and these records. A multi-question request renders
+one bubble per question.
+In regular chat, expand the duration disclosure to see the question records
+in tool order. Collapsing it hides settled quotes too.
 
 Selecting a bubble opens a top-layer read-only dialog containing the full
 question, every option, and the recorded selection, including custom answers

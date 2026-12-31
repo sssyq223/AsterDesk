@@ -156,11 +156,13 @@ Codex as a visual reference. The identity contract is deliberately small:
 
 In the plain dark theme, transcript body copy uses `--ds-reading-ink`
 (`#d0d0d0`). Sidebar conversation titles and ordinary navigation/menu labels
-use `--ds-navigation-ink` (`#c8c8c8`); active, hovered, or keyboard-focused
-conversation rows use `--ds-navigation-ink-active` (`#e0e0e0`). These scoped
+use `--ds-navigation-ink` (`#c8c8c8`). Settings uses the same ink for its rail,
+page/section headings, primary labels, inputs, and provider names; rail icons
+match their labels. Active, hovered, or keyboard-focused conversation rows and
+settings destinations use `--ds-navigation-ink-active` (`#e0e0e0`). These scoped
 roles do not dim containers or change global primary ink, thinking/status ink,
-destructive/disabled menu colors, or selection/hover fills. Light theme and
-forced colors retain their original rules. Scenic wallpaper retains its
+destructive/disabled colors, filled-action contrast, or selection/hover fills.
+Light theme and forced colors retain their original rules. Scenic wallpaper retains its
 existing transcript readability floor.
 
 ### 4.1 Semantic token naming

@@ -6,6 +6,15 @@
   #9a9a9a in dark mode) on desktop and remote web, without changing secondary
   copy in Settings, assistant personas, or Memory Manager.
 
+- Pasting an image in the desktop composer now replaces selected text and
+  leaves the caret at the start of the selection without interrupting later typing.
+  Snapshot-based file imports and large-text pastes keep input locked until all
+  overlapping attachment saves finish. Mixed image/file pastes persist every
+  attachment even before the editor commits its optimistic inline tokens.
+
+- Tool calls paused for project-rule review now show a neutral notice explaining
+  that the operation has not run and the agent needs to read the rules first.
+
 - Plugins can follow authorized active sessions and live turns; experts gain SDK helpers, state key listing and guarded workspace reads without changing existing bindings.
 
 - Agents now use one execution workflow without a Safe/Fast selector. Existing

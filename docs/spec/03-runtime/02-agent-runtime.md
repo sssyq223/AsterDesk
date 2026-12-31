@@ -1809,6 +1809,11 @@ have followed them. If the complete chain was absent from that actor's actual
 model request, the runtime returns `INSTRUCTIONS_REVIEW_REQUIRED` with the
 rules and leaves the original operation unexecuted. The model reviews them
 and retries the original arguments through normal tool permission checks.
+The transcript presents this code as a neutral instruction-review notice.
+It states that the operation has not executed and the agent must review the
+rules before retrying. The row, accessible status and expanded details use
+neutral styling and do not claim execution completed. Keep the original
+rules available in the disclosure. Other errors retain their presentation.
 Subagents track their own active target chain and request visibility; target
 resolution in a delegate never replaces the parent's instruction section or
 the initial chain of a later delegate. A parent's context does not count as a

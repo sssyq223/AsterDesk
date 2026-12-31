@@ -9,7 +9,8 @@
   thread width.
 */
 .message-row.user .message-bubble,
-.message-row.session-message .message-bubble {
+.message-row.session-message .message-bubble,
+.asktool-quote-bubble {
   width: max-content;
   max-width: 100%;
   border-radius: var(--radius-md);
@@ -21,7 +22,8 @@
 /* Keep selected user text readable against the intentionally black bubble.
    The global selection foreground follows the page theme and can become
    nearly black on this dark message surface. */
-.message-row.user .message-bubble {
+.message-row.user .message-bubble,
+.asktool-quote-bubble {
   background: var(--appearance-user-bg, var(--ds-user-message-bg));
   color: var(--appearance-user-fg, var(--ds-user-message-fg));
 }
@@ -5081,11 +5083,8 @@
 .asktool-decision-title { flex: 0 1 auto; min-width: 0; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asktool-decision-status { flex: none; max-width: 40%; overflow-wrap: anywhere; color: var(--ds-text-secondary); font-size: var(--text-sm); white-space: nowrap; }
 
-/* Read-only user-side record of a terminal question. It reuses the user bubble
-   colours; the question line takes the tool-row muted ink, with no rule or pill. */
-/* Folded record mirrors the compact user plate: same radius, padding, type
- * scale and shrink-wrap cap as `.message-row.user .message-bubble` / its col,
- * so a quoted answer never inflates the folded turn into a wider card. */
+/* Read-only question records share user-bubble metrics and colours above.
+ * Only the question ink is softened; both lines keep the readable body scale. */
 .asktool-quote-group {
   display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
   width: 100%; min-width: 0; margin: 0;
@@ -5093,25 +5092,24 @@
 .asktool-quote-bubble {
   position: relative; display: flex; flex-direction: column; gap: 0;
   width: max-content; max-width: min(82%, 600px); min-width: 0; box-sizing: border-box;
-  padding: 5px 10px;
-  border: 1px solid transparent; border-radius: var(--radius-md);
-  background: var(--appearance-user-bg, var(--ds-user-message-bg));
-  color: var(--appearance-user-fg, var(--ds-user-message-fg));
-  font: inherit; font-size: var(--text-base); line-height: var(--leading-chat);
+  border: 0;
+  font-family: inherit; font-weight: var(--font-weight-normal, 400);
   text-align: start; cursor: pointer;
-  transition: border-color .15s ease, box-shadow .15s ease;
+  transition: box-shadow .15s ease;
 }
-.asktool-quote-bubble:hover { border-color: var(--ds-border-strong); box-shadow: var(--ds-raised-shadow, 0 1px 2px rgb(0 0 0 / .06)); }
+.asktool-quote-bubble:hover { box-shadow: inset 0 0 0 1px var(--ds-border-strong), var(--ds-raised-shadow, 0 1px 2px rgb(0 0 0 / .06)); }
 .asktool-quote-bubble:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 2px; }
 .asktool-quote-question {
-  color: var(--ds-text-muted); font-size: var(--text-sm); line-height: inherit;
-  overflow-wrap: anywhere;
-  max-width: 100%; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+  color: color-mix(in srgb, currentColor 70%, transparent);
+  font-size: inherit; line-height: inherit;
+  max-width: 100%; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .asktool-quote-answer {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px;
-  color: inherit; font-size: inherit; font-weight: 500; line-height: inherit; overflow-wrap: anywhere;
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px;
+  color: inherit; font-size: inherit; font-weight: inherit; line-height: inherit;
+  min-width: 0; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere;
 }
+.asktool-quote-value { min-width: 0; max-width: 100%; }
 .asktool-quote-bubble[data-status="unanswered"] .asktool-quote-answer,
 .asktool-quote-bubble[data-status="interrupted"] .asktool-quote-answer {
   font-weight: 400; color: color-mix(in oklab, currentColor 55%, transparent);
