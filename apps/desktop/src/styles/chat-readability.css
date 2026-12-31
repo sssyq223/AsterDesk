@@ -9,6 +9,25 @@
   }
 }
 
+/* Match the command sweep while keeping details and standalone clocks static. */
+@supports (background-clip: text) {
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .thread-content .run-activity-indicator .compaction-running-label,
+    .thread-content .transcript-compaction-label.compaction-running-label {
+      --tool-sweep-peak: color-mix(in srgb, var(--gray-0) 85%, var(--chat-tool-ink));
+      background-image: linear-gradient(105deg,
+        var(--chat-tool-ink) 0%, var(--chat-tool-ink) 39%,
+        var(--tool-sweep-peak) 49%, var(--chat-tool-ink) 59%, var(--chat-tool-ink) 100%);
+      background-size: 260% 100%;
+      background-position: 100% 0;
+      background-clip: text;
+      -webkit-background-clip: text;
+      color: transparent;
+      animation: tool-running-text-sweep 3.2s cubic-bezier(.35, 0, .3, 1) infinite;
+    }
+  }
+}
+
 /* Only folded completed guidance uses the compact layout. Expanding the
  * process restores the ordinary message geometry, including actions below. */
 .thread-content .turn-process:not(.active):not(.open) > .turn-process-body > .message-row.user {
