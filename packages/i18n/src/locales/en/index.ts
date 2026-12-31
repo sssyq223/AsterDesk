@@ -1909,11 +1909,6 @@ sklm: {
     modeAgent: "Agent",
     modePlan: "Plan",
     modeGoal: "Goal",
-    behaviorMode: "Behavior profile",
-    behaviorModeDesc:
-      "Fast changes the model's reading and editing workflow while host permissions, checks, and failure limits stay in force.",
-    behaviorModeSafe: "Safe",
-    behaviorModeFast: "Fast",
     themeDesc: "Follow system, light, or dark.",
     themeSystem: "System",
     themeLight: "Light",

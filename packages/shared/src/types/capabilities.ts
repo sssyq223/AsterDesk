@@ -182,7 +182,7 @@ export type UserSubagentRecord = {
   /** Ordered fallback pins; empty clears the list, absent preserves it on update. */
   fallbackModels?: string[];
   thinkingLevel?: SubagentThinkingLevel;
-  /** Tool choreography profile; omitted follows the parent session. */
+  /** @deprecated Retained for saved-data compatibility; execution uses one workflow. */
   behaviorMode?: "safe" | "fast";
   /** Output-token cap for one delegate response; omitted follows the model. */
   maxTokens?: number;
@@ -204,7 +204,7 @@ export type UserSubagentInput = {
   /** Ordered fallback pins; empty clears the list, absent preserves it on update. */
   fallbackModels?: string[];
   thinkingLevel?: SubagentThinkingLevel | "";
-  /** Empty or inherit follows the parent session. */
+  /** @deprecated Retained for saved-data compatibility; execution uses one workflow. */
   behaviorMode?: "inherit" | "safe" | "fast" | "";
   /** `0` clears the override; absent leaves it unchanged. */
   /** `0` clears the cap; absent leaves it unchanged. */

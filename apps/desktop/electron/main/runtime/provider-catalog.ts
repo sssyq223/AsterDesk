@@ -175,7 +175,7 @@ export function createProviderCatalogRuntime({
 
   const normalizeSettings = <T>(
     settings: T,
-  ): T & { defaultCommandShell: CommandShellId; behaviorMode: "safe" | "fast" } => {
+  ): T & { defaultCommandShell: CommandShellId } => {
     const value = (
       settings && typeof settings === "object" ? settings : {}
     ) as T & {
@@ -184,13 +184,11 @@ export function createProviderCatalogRuntime({
     };
     return {
       ...(value as T),
-      behaviorMode: value.behaviorMode === "fast" ? "fast" : "safe",
       defaultCommandShell: isCommandShellId(value.defaultCommandShell)
         ? value.defaultCommandShell
         : defaultCommandShellForPlatform(process.platform),
     } as T & {
       defaultCommandShell: CommandShellId;
-      behaviorMode: "safe" | "fast";
     };
   };
 

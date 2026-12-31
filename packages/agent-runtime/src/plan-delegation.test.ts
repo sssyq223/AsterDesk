@@ -113,7 +113,7 @@ describe("Agent delegate exec", () => {
     try {
       const started = await tool("Task").execute("start", { agent: "researcher", task: "Inspect files." });
       await wait.execute("wait", { delegationIds: [(started.details as { delegationId: string }).delegationId] });
-      expect(requests[0].prompt).toContain("tools.ReadContext");
+      expect(requests[0].prompt).not.toContain("ReadContext");
       expect(JSON.stringify(requests[1].messages)).toContain("Denied by Host");
       expect(JSON.stringify(requests[2].messages)).toContain("exec is unavailable");
       const executions = host.call.mock.calls.filter(([method]) => method === "tools.execute");
@@ -201,7 +201,7 @@ describe("Plan research delegation", () => {
       const started = await tool("Task").execute("start", { agent: "researcher", task: "Inspect" });
       await tool("TaskWait").execute("wait", { delegationIds: [(started.details as { delegationId: string }).delegationId] });
       expect(requests[0].descriptions.join("\n")).not.toContain("Mutating impostor");
-      const researchTools = behaviorMode === "fast" ? ["Read", "ReadContext", "Glob", "Grep"] : ["Read", "Glob", "Grep"];
+      const researchTools = ["Read", "Glob", "Grep"];
       expect(requests[0].tools.sort()).toEqual([...researchTools, CONTEXT_COMPACTION_TOOL_NAME].sort());
       expect(requests[0].prompt).not.toContain("Mutating impostor");
       expect(host.call.mock.calls.filter(([method]) => method === "tools.execute")

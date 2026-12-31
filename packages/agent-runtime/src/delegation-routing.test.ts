@@ -10,7 +10,7 @@ describe("Task and independent-session routing", () => {
   it("defaults ordinary delegation and follow-up to Task", () => {
     expect(DELEGATION_ROUTING_PROMPT).toContain("Use Task subagents by default for ordinary delegation");
     expect(DELEGATION_ROUTING_PROMPT).toContain("Use Task resume to continue an existing subagent");
-    expect(subagentToolsPrompt()).toContain(DELEGATION_ROUTING_PROMPT);
+    expect(subagentToolsPrompt()).not.toContain(DELEGATION_ROUTING_PROMPT);
   });
 
   it("requires explicit independent-session intent without removing existing-session management", () => {

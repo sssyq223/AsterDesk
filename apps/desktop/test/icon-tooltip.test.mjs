@@ -106,6 +106,6 @@ test("shared tooltip uses a readable small-corner rectangle, including message m
   assert.match(block, /overflow-wrap: anywhere/);
   const transcript = source("features/chat/transcript/shared.tsx");
   assert.match(transcript, /<Tooltip className="message-meta-chip model" label=/);
-  assert.match(transcript, /<Tooltip className="message-meta-chip mode" label=/);
+  assert.doesNotMatch(transcript, /message-meta-chip mode"|settings\.behaviorMode/);
   assert.doesNotMatch(transcript, /message-meta-chip (?:model|mode)" title=/);
 });

@@ -13,7 +13,7 @@ import type { ThinkingLevel } from "./models.js";
 
 export type ThemePreference = "system" | "light" | "dark" | `plugin:${string}`;
 
-/** Agent behavior profile. The profile never changes host permissions. */
+/** @deprecated Retained for saved-data compatibility; execution uses one workflow. */
 export type AgentBehaviorMode = "safe" | "fast";
 
 /**
@@ -42,7 +42,7 @@ export type AppSettings = {
   /** Optional real-time voice configuration; absent means disabled. */
   liveVoice?: LiveVoiceSettings;
   defaultMode: Mode;
-  /** Tool and prompt behavior profile. Absent means safe for compatibility. */
+  /** @deprecated Retained for saved-data compatibility; execution uses one workflow. */
   behaviorMode?: AgentBehaviorMode;
   /** Built-in Task delegation. Absent means true; applies to the next new execution turn, not steering. */
   allowSubagents?: boolean;

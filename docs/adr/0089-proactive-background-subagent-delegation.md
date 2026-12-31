@@ -68,13 +68,10 @@ and checks integration points or unresolved risks instead of duplicating a full
 investigation or review. Guidance and model suggestions are recomposed only
 while subagents are enabled and definitions exist, not frozen in the base prompt.
 
-Parent and child execution guidance shares the effective behavior profile.
-Explicit child Fast/Safe overrides win; omission inherits the parent. Fast
-bounds exploration, favors coherent implementation with ReadContext/PatchEdit
-when available, and uses narrow risk-driven verification with a reasonable
-context budget, not a hard read-count limit. Child prompts omit parent-facing
-collaboration cadence. Safe has no Fast strategy residue. Definition personas,
-tool grants, Plan/Goal read-only stages, and host permission guards are unchanged.
+Parent and child share the unified execution workflow described in
+[Unified agent workflow](unified-agent-workflow.md). Legacy Safe/Fast values
+have no execution effect. Delegates retain their own personas, granted tools
+and permission scopes, without parent-facing collaboration cadence.
 
 ### 3. New builtins: a faster `explorer` and a write-capable `fixer`
 

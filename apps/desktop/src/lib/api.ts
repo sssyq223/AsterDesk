@@ -395,10 +395,6 @@ export function normalizeSettings(settings: AppSettings): AppSettings {
   return {
     ...settings,
     defaultMode: normalizeMode((settings as { defaultMode?: unknown }).defaultMode),
-    behaviorMode:
-      (settings as { behaviorMode?: unknown }).behaviorMode === "fast"
-        ? "fast"
-        : "safe",
     defaultCommandShell: isCommandShellId(
       (settings as { defaultCommandShell?: unknown }).defaultCommandShell,
     )

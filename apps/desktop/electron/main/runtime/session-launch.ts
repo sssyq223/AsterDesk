@@ -742,7 +742,6 @@ export function createSessionLaunchRuntime({
         mode: normalizeMode(
           overrides.mode ?? session.mode ?? settings.defaultMode ?? "agent",
         ),
-        behaviorMode: settings.behaviorMode === "fast" ? "fast" : "safe",
         ...(overrides.turnId ? { turnId: overrides.turnId } : {}),
         thinkingLevel,
         fastMode,

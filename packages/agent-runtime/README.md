@@ -47,6 +47,19 @@ retries, service tier forwarding and the GPT-6.1 Sol fallback window.
 Run the [frozen fixture suite](test/fixtures/pi-0.85.1/README.md) on each
 kernel update. Do not regenerate old fixtures with the candidate SDK.
 
+## Unified workflow
+
+All Agent sessions and ordinary delegates use Read and line-anchored Edit.
+There is no Safe/Fast behavior setting. Legacy behaviorMode fields remain
+readable for saved-data compatibility and do not affect execution.
+PatchEdit and ReadContext are not registered. Historical tool rows remain
+readable. OpenAI /fast remains a separate per-session service-tier preference.
+
+Exploration is bounded by relevant evidence. Verification expands with the
+affected dependencies, risk and failures. Read back changed code when needed.
+Parents report meaningful milestones without counting tool calls, and the
+final response reports actual verification and remaining blockers.
+
 ## Read-only exec
 
 `exec` accepts `{ code: string }`, an async JavaScript function body in a
@@ -61,7 +74,7 @@ text(results);
 ```
 
 Every root Agent read/search uses exec, including a single operation. Direct
-Read, ReadContext, Glob and Grep schemas are hidden and ToolSearch cannot
+Read, Glob and Grep schemas are hidden and ToolSearch cannot
 activate them. Only currently eligible native reads are callable inside exec.
 `ALL_TOOLS` lists them; `await describeTool("Grep")` returns its schema.
 Tool promises resolve to native text and reject with an Error. When using
@@ -69,10 +82,10 @@ Tool promises resolve to native text and reject with an Error. When using
 Nested reads retain native argument preparation/validation, extension hooks,
 instruction preflight, permissions, path containment, and native output budgets.
 
-The root Agent exposes exec in both behavior profiles. Plan/Goal negotiation,
+The root Agent exposes exec with one execution workflow. Plan/Goal negotiation,
 the personal-assistant coordinator and private expert roles do not gain it.
 Ordinary Agent delegates with native reads also receive exec. It batches
-only their resolved Read, ReadContext, Glob and Grep grants, retaining
+only their resolved Read, Glob and Grep grants, retaining
 direct tools and per-read Host checks without a root approval lease. There are
 no Node, network, import, or timer APIs in the VM. Writes, commands, plugin
 tools and recursive exec remain outside this surface.

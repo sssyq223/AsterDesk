@@ -280,37 +280,14 @@ function runtimeMatches(
 
 function expectPhaseCollaboration(prompt: string) {
   for (const rule of [
-    "answer in the user's language",
-    "At the start of a new user task, briefly state the goal once.",
-    "Do not repeat the opening after tool results or internal continuation.",
-    "emit tool calls without accompanying visible text",
-    "Count actual tool calls since the last visible update",
-    "the opening resets this count",
-    "Do not emit routine updates before 4 calls",
-    "Normally update once after 4–8 actual tool calls at a meaningful boundary",
-    "aggregating discoveries rather than each read result",
-    "Accumulate ordinary root-cause confirmations, test setup, and edits",
-    "do not label every result a new phase",
-    "Before 4 calls, interrupt only for a user question, cancellation clarification, approval, actionable blocker, material safety risk, major unexpected failure requiring a change, or the silence timeout below",
-    "Never withhold meaningful failures",
-    "At 8 calls, give a concise factual update at the next speaking opportunity even if work is ongoing",
-    "never fabricate progress",
-    "After 60 seconds without visible text, give a brief real update at the next speaking opportunity even with fewer than 4 calls",
-    "Do not manufacture calls or repeat status",
-    "Carry work through end to end",
-    "On completion, answer immediately regardless of count",
-    "Make the final message self-contained: outcome, changes, verification, and unresolved issues",
-    "Hidden reasoning, tool cards, and activity rows never replace the visible result",
-    "This cadence is prompt guidance, not a timer",
+    "Answer in the user's language.",
+    "Briefly state the goal at the start of a new task.",
+    "give concise updates at meaningful milestones or after about a minute of silence",
+    "Report actionable blockers, material failures and safety risks promptly.",
+    "The final response must state the outcome, checks performed or skipped, and unresolved issues.",
+    "Never claim unperformed actions or checks.",
   ]) expect(prompt).toContain(rule);
-  for (const obsolete of [
-    "Always give one brief opening: goal and next action",
-    "Before each", "Before issuing another batch", "Limit a batch",
-    "at most six tool calls", "four tool calls", "every 30 seconds",
-    "required intent and milestone sentences", "<visible_progress_checkpoint>",
-    "important root cause, blocker, or change of direction immediately",
-    "A single routine read is not a phase",
-  ]) expect(prompt).not.toContain(obsolete);
+  expect(prompt).not.toMatch(/Count actual tool calls|4–8 actual tool calls|Safe behavior profile|Fast behavior profile/);
 }
 
 describe("session expert tools", () => {
@@ -759,102 +736,19 @@ describe("DesktopAgentRuntime configuration matching", () => {
     }
     finally {await runtime.dispose();}
   });
-  it("uses the fast structured editing profile without changing host permissions", async () => {
-    const runtime = createRuntime({ behaviorMode: "fast" });
-    const names = [...(runtime as any).toolCatalog.keys()];
-    const activeNames = (runtime as any).agent.state.tools.map(
-      (tool: { name: string }) => tool.name,
-    );
-
-    expect(names).toContain("ReadContext");
-    expect(names).toContain("PatchEdit");
-    expect(names).not.toContain("Edit");
-    expect(activeNames).not.toContain("ReadContext");
-    expect(activeNames).toContain("PatchEdit");
-    expect(activeNames).not.toContain("Edit");
-    expect((runtime as any).agent.state.systemPrompt).toContain(
-      "Fast behavior profile",
-    );
-    expect(runtimeMatches(runtime, { behaviorMode: "safe" })).toBe(false);
-    await runtime.dispose();
-  });
-
-  it("lowers Fast PatchEdit changes to one validated host Edit call", async () => {
-    const host = {
-      call: vi.fn().mockImplementation(async (method: string) =>
-        method === "project.instructions.resolve"
-          ? { entries: [] }
-          : { ok: true, content: "done" },
-      ),
-    };
-    const runtime = createRuntime({ behaviorMode: "fast", host });
-    const patchEdit = (runtime as any).toolCatalog.get("PatchEdit");
-
-    await patchEdit.execute("patch-1", {
-      path: "src/example.ts",
-      tag: "ABCD",
-      changes: [
-        {
-          operation: "replace",
-          startLine: 2,
-          endLine: 3,
-          content: "const value = 1;\nreturn value;",
-          expectedText: "const value = 0;\nreturn value;",
-        },
-        { operation: "delete", startLine: 8, endLine: 8, expectedText: "obsolete();" },
-      ],
-    });
-
-    const executeCall = host.call.mock.calls.find(
-      (call: unknown[]) => call[0] === "tools.execute",
-    )!;
-    expect(executeCall[1]).toMatchObject({
-      toolName: "Edit",
-      args: {
-        path: "src/example.ts",
-        tag: "ABCD",
-        ops: expect.stringContaining("PUT 2.=3:"),
-        expectedRanges: [
-          { startLine: 2, endLine: 3, expectedText: "const value = 0;\nreturn value;" },
-          { startLine: 8, endLine: 8, expectedText: "obsolete();" },
-        ],
-      },
-    });
-    expect(executeCall[1].args.ops).toContain("+const value = 1;");
-    expect(executeCall[1].args.ops).toContain("CUT 8.=8");
-    expect(executeCall[1].args.ops).not.toContain("+CUT");
-    await runtime.dispose();
-  });
-
-  it("rejects PatchEdit replace/delete without original text before host mutation", async () => {
-    const host = { call: vi.fn().mockResolvedValue({ entries: [] }) };
-    const runtime = createRuntime({ behaviorMode: "fast", host });
-    const tool = (runtime as any).toolCatalog.get("PatchEdit");
-    for (const operation of ["replace", "delete"]) {
-      const schema = tool.parameters.properties.changes.items.anyOf.find(
-        (item: any) => item.properties.operation.const === operation,
-      );
-      expect(schema.required).toContain("expectedText");
-      await expect(tool.execute(`missing-${operation}`, {
-        path: "sample.js", tag: "ABCD",
-        changes: [{ operation, startLine: 62, endLine: 62, content: "rise: 4.2," }],
-      })).rejects.toThrow("requires expectedText");
-    }
-    expect(host.call.mock.calls.some((call: unknown[]) => call[0] === "tools.execute")).toBe(false);
-    await runtime.dispose();
-  });
-
-  it("keeps pure PatchEdit insertions available without original text", async () => {
-    const host = { call: vi.fn().mockResolvedValue({ ok: true, entries: [], content: "done" }) };
-    const runtime = createRuntime({ behaviorMode: "fast", host });
-    await (runtime as any).toolCatalog.get("PatchEdit").execute("insert", {
-      path: "sample.js", tag: "ABCD",
-      changes: [{ operation: "insert", afterLine: 0, content: "// header" }],
-    });
-    expect(host.call.mock.calls.find((call: unknown[]) => call[0] === "tools.execute")?.[1]).toMatchObject({
-      toolName: "Edit", args: { ops: "PUT <1:\n+// header", expectedRanges: [] },
-    });
-    await runtime.dispose();
+  it.each(["safe", "fast"] as const)("uses one editing workflow for legacy %s settings", async (behaviorMode) => {
+    const runtime = createRuntime({ behaviorMode });
+    try {
+      const { agent, toolCatalog } = runtime as unknown as { agent: Agent; toolCatalog: Map<string, AgentTool> };
+      expect([...toolCatalog.keys()]).toContain("Edit");
+      expect([...toolCatalog.keys()]).not.toContain("PatchEdit");
+      expect([...toolCatalog.keys()]).not.toContain("ReadContext");
+      expect(agent.state.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(["exec", "Edit", "Write"]));
+      expect(agent.state.systemPrompt).not.toMatch(/Safe behavior profile|Fast behavior profile|PatchEdit|ReadContext/);
+      expect(agent.state.systemPrompt).toContain("Complete the requested work and relevant checks without expanding scope.");
+      expect(agent.state.systemPrompt.split("Use Task subagents by default for ordinary delegation")).toHaveLength(2);
+      expect(runtimeMatches(runtime, { behaviorMode: behaviorMode === "safe" ? "fast" : "safe" })).toBe(true);
+    } finally { await runtime.dispose(); }
   });
 
   it("retires an idle runtime when project memory changes", async () => {
@@ -959,7 +853,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
 
     expect(prompt).toContain("do not create or hand-edit unified-diff files");
     expect(prompt).toContain("Do not invoke shell apply_patch, git apply, or patch commands");
-    expect(prompt).toContain("Never issue concurrent mutations for the same path");
+    expect(prompt).toContain("never modify the same path concurrently");
     expect(prompt).toContain("A path may have three counted failures per prompt");
 
     const edit = (runtime as any).agent.state.tools.find(
@@ -990,13 +884,8 @@ describe("DesktopAgentRuntime configuration matching", () => {
       const agent = (runtime as any).agent;
       const prompt = agent.state.systemPrompt as string;
       expectPhaseCollaboration(prompt);
-      if (behaviorMode === "fast") {
-        expect(prompt).toContain("Fast mode keeps tool choreography efficient, but it never makes the work silent");
-        expect(prompt).toContain("Follow the Collaboration tool-call cadence");
-        expect(prompt).toContain("Use ReadContext");
-        expect(prompt).toContain("use PatchEdit");
-        expect(prompt).toContain("run the narrowest relevant check");
-      }
+      expect(prompt).toContain("Scope exploration to relevant code");
+      expect(prompt).toContain("Run the narrowest relevant checks");
       for (let i = 0; i < 3; i++) {
         const message = { role: "assistant", stopReason: "toolUse", content: [] };
         const next = await (runtime as any).prepareNextTurn({
@@ -1021,14 +910,9 @@ describe("DesktopAgentRuntime configuration matching", () => {
     expect(prompt).not.toContain(DEFAULT_RUNTIME_SYSTEM_PROMPT);
     expectPhaseCollaboration(prompt);
     expect(prompt).toContain("Tool batching:");
-    expect(prompt).toContain(behaviorMode === "fast" ? "Fast behavior profile:" : "Safe behavior profile:");
-    expect(prompt).not.toContain(behaviorMode === "fast" ? "Safe behavior profile:" : "Fast behavior profile:");
-    if (behaviorMode === "fast") {
-      expect(prompt).toContain("bound exploration");
-      expect(prompt).toContain("reasonable context budget");
-      expect(prompt).toContain("one coherent implementation");
-      expect(prompt).toContain("run the narrowest relevant check");
-    }
+    expect(prompt).toContain("Scope exploration to relevant code");
+    expect(prompt).toContain("Run the narrowest relevant checks");
+    expect(prompt).not.toMatch(/ReadContext|PatchEdit/);
 
     await runtime.dispose();
   });
@@ -1048,7 +932,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
       "An explicit path outside these roots requires permission unless the effective mode is Auto",
     );
     expect(prompt).toContain("do not repeat searches already answered");
-    expect(prompt).toContain("Never write a tool call as text");
+    expect(prompt).toContain("Never write tool calls as prose");
 
     await runtime.dispose();
   });
@@ -1288,24 +1172,6 @@ describe("DesktopAgentRuntime configuration matching", () => {
             round === 3 ? { isError: true, terminate: true } : { isError: true },
           );
         }
-      }
-    } finally {
-      await runtime.dispose();
-    }
-  });
-
-  it("allows one PatchEdit content mismatch before counting three failures", async () => {
-    const host = { call: vi.fn(async (method: string) => method === "tools.execute"
-      ? { ok: false, isError: true, errorCode: "EDIT_CONTENT_MISMATCH", content: {} } : undefined) };
-    const runtime = createRuntime({ behaviorMode: "fast", host });
-    const patch = internalTool(runtime, "PatchEdit");
-    try {
-      for (let n = 1; n <= 4; n++) {
-        const result = await patch.execute("patch-" + n, {
-          path: "src/example.ts", tag: "ABCD",
-          changes: [{ operation: "delete", startLine: 1, endLine: 1, expectedText: "old" }],
-        });
-        expect(result.terminate === true).toBe(n === 4);
       }
     } finally {
       await runtime.dispose();
@@ -1704,7 +1570,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
           expect(prompt).not.toContain("files you write elsewhere cannot be opened");
           expect(prompt.split("Searching and reading:")).toHaveLength(2);
           if (mode === "agent") {
-            const editor = behaviorMode === "fast" ? "PatchEdit" : "Edit";
+            const editor = "Edit";
             expect(tools.some(tool => tool.name === editor)).toBe(true);
             expect(prompt).toContain(`Use ${editor} for a grounded change`);
             expect(prompt).not.toContain(`Use ${editor === "Edit" ? "PatchEdit" : "Edit"} for a grounded change`);
@@ -2610,8 +2476,8 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
           expect(request.names).toEqual(expect.arrayContaining(["exec", "Bash", "ToolSearch"]));
           expect(request.names).not.toContain("plugin_demo_validate");
           expect(request.names).not.toContain("BrowserPreview");
-          expect(request.names).toContain(behaviorMode === "fast" ? "PatchEdit" : "Edit");
-          expect(request.names).not.toContain(behaviorMode === "fast" ? "Edit" : "PatchEdit");
+          expect(request.names).toContain("Edit");
+          expect(request.names).not.toContain("PatchEdit");
           for (const name of ["Read", "ReadContext", "Glob", "Grep"]) expect(request.names).not.toContain(name);
           expect(request.prompt).not.toMatch(/^- (Glob|Grep):/m);
           expect(request.prompt).toContain("plugin_demo_validate");
@@ -3015,6 +2881,11 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     expect(next.context.tools.some((tool: any) => tool.name === "BrowserPreview")).toBe(
       true,
     );
+    const preview = next.context.tools.find((tool: AgentTool) => tool.name === "BrowserPreview");
+    expect(preview?.parameters.properties).toMatchObject({
+      path: { type: "string" },
+      file_path: { type: "string" },
+    });
     expectPhaseCollaboration(getCurrentSystemPrompt(next.context.messages));
     expect(getCurrentSystemPrompt(next.context.messages)).toBe(agent.state.systemPrompt);
 
@@ -8718,7 +8589,7 @@ describe("DesktopAgentRuntime subagents", () => {
     ["safe", undefined, "safe"],
     ["safe", "fast", "fast"],
     ["fast", "safe", "safe"],
-  ] as const)("applies parent %s / child %s profile to the full prompt and tools", async (parent, override, effective) => {
+  ] as const)("ignores legacy parent %s / child %s profile values (%s)", async (parent, override, _effective) => {
     const writable: SubagentDefinition = {
       ...explorer,
       tools: ["Read", "Edit", "Write"],
@@ -8732,25 +8603,13 @@ describe("DesktopAgentRuntime subagents", () => {
       const child = subagentRuns.calls[0];
       const names = child.tools.map((tool: { name: string }) => tool.name);
       expect(child.systemPrompt).toContain("CUSTOM_CHILD_PERSONA");
-      expect(child.systemPrompt).toContain(effective === "fast" ? "Fast behavior profile:" : "Safe behavior profile:");
-      expect(child.systemPrompt).not.toContain("Collaboration:");
-      expect(child.systemPrompt).not.toContain("Collaboration tool-call cadence");
-      expect(child.systemPrompt).toContain("Plan and Goal remain read-only");
-      if (effective === "fast") {
-        expect(names).toEqual(expect.arrayContaining(["Read", "ReadContext", "PatchEdit", "Write"]));
-        expect(names).not.toContain("Edit");
-        for (const text of ["bound exploration", "reasonable context budget", "one coherent implementation", "Use ReadContext", "use PatchEdit", "run the narrowest relevant check", "Broaden verification only"]) {
-          expect(child.systemPrompt).toContain(text);
-        }
-        expect(child.systemPrompt).not.toContain("Safe behavior profile:");
-      } else {
-        expect(names).toEqual(expect.arrayContaining(["Read", "Edit", "Write"]));
-        expect(names).not.toContain("PatchEdit");
-        expect(names).not.toContain("ReadContext");
-        expect(child.systemPrompt).not.toContain("Fast behavior profile:");
-        expect(child.systemPrompt).not.toContain("PatchEdit");
-        expect(child.systemPrompt).not.toContain("ReadContext");
-      }
+      expect(child.systemPrompt).toContain("Scope exploration to relevant code");
+      expect(child.systemPrompt).toContain("Plan and Goal negotiation remain read-only");
+      expect(child.systemPrompt).not.toContain("Briefly state the goal at the start of a new task.");
+      expect(names).toEqual(expect.arrayContaining(["Read", "Edit", "Write"]));
+      expect(names).not.toContain("PatchEdit");
+      expect(names).not.toContain("ReadContext");
+      expect(child.systemPrompt).not.toMatch(/Safe behavior profile|Fast behavior profile|PatchEdit|ReadContext/);
     } finally { await runtime.dispose(); }
   });
 

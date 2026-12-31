@@ -1,6 +1,6 @@
 export const EXEC_TOOL_NAME = "exec";
 export const EXEC_READ_TOOL_NAMES: ReadonlySet<string> = new Set([
-  "Read", "ReadContext", "Glob", "Grep",
+  "Read", "Glob", "Grep",
 ]);
 
 export const EXEC_LIMITS = {
