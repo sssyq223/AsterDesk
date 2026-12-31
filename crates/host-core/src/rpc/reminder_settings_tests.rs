@@ -72,7 +72,7 @@ async fn settings_upgrade_v41_preserves_legacy_grants_pending_round_and_receipts
             .conn()
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        42
+        crate::db::SCHEMA_VERSION
     );
     apply(&st, grant, "replayed").await;
     assert_eq!(

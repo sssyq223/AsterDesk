@@ -386,7 +386,7 @@ export class HostProcess {
   }
 
   async handshake(): Promise<void> {
-    await this.call("app.handshake", { protocolVersion: PROTOCOL_VERSION });
+    await this.call("app.handshake", { protocolVersion: PROTOCOL_VERSION, clientName: "pi-host" });
   }
 
   async dispose(): Promise<void> {

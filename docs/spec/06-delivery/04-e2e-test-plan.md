@@ -1,5 +1,19 @@
 # 04. E2E Test Plan
 
+## Trusted owner input provenance acceptance
+
+- Persist direct native desktop owner input and authenticated remote owner input;
+  verify one source receipt for the durable message after host restart.
+- Retry the same message, including a row originally appended without provenance;
+  never create a second receipt or backfill an old row.
+- Submit plugin/generic appends and forged serialized origin fields, internal owner
+  calls, automation, collaboration, replay and slash-command expansions; no receipt.
+- Reject malformed origin, role, turn/session binding and pagination. A failed
+  atomic append leaves neither a new user row nor a receipt and starts no turn.
+- Delete, truncate or replace content and verify the former source identity cannot
+  be inherited by replacement content. Upgrade existing databases without backfill.
+- Verify no extraction, model request, memory write or proactive message is started.
+
 ### E2E-SIDEASK-workspace
 
 - **Preconditions**: Fixture-only sessions in temporary Host data; one completed

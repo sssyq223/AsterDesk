@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Persist trusted direct owner-input source receipts separately from chat messages as a foundation for future opt-in natural follow-ups; plugin, automated and historical inputs are not attributed to the owner. This does not enable proactive messages or extraction.
 - Skip a delivered personal assistant reminder on desktop or phone without recording a check-in or stopping future reminders and their authorized follow-ups.
 - Reopening an in-progress recurring assistant task no longer shows the previous run’s result in the task or a new progress report.
 - The personal assistant can now check earlier recurring task results after rescheduling or restarting. Deleted or changed results are marked unavailable rather than inferred from a notification.

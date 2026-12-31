@@ -1,5 +1,18 @@
 # 02. Agent Runtime
 
+## Trusted owner input provenance
+
+Direct desktop main-window input and authenticated remote owner input may use
+`session.appendOwnerUserMessage` to atomically persist a new user row and a
+host-owned source receipt. Generic/plugin appends, automation, collaboration,
+history replay and slash-command expansion do not create receipts. The origin
+is not a `UiMessage` field and serialized input cannot grant it. Retries never
+backfill a receipt for an existing row. Receipts are bound to the durable
+session, turn and message content; changed/deleted history cannot transfer them.
+`session.listOwnerInputs` is a bounded private incremental identity read, not an
+extraction or delivery authorization. Existing databases start with no historical
+receipts. No model request, memory write or proactive message is enabled by this
+foundation. See [the source provenance ADR](../../adr/assistant-owner-input-provenance.md).
 ## 1. Goal
 
 Applied decisions: **D002/D003/D008/D158/D189/D190/D193/D194/D278/D378**.

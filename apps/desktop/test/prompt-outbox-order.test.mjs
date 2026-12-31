@@ -11,6 +11,9 @@ import { mergeLiveSessionMessages } from "../src/lib/session-transcript.ts";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { registerAgentIpc } = await import("../electron/main/ipc/agent-ipc.ts");
 const { createSessionCoordination } = await import("../electron/main/runtime/session-coordination.ts");
+const { markLocalUserPrompt } = await import("../electron/main/runtime/subagent-continuations.ts");
+const { markAutomationRequest } = await import("../electron/main/runtime/user-message-provenance.ts");
+const { createAgentHostBridge, DESKTOP_PRINCIPAL } = await import("../electron/main/agent-host-bridge.ts");
 
 const promptId = "11111111-1111-4111-8111-111111111111";
 const previous = [
@@ -26,6 +29,7 @@ async function fixture(t, observers = {}) {
   const coordination = createSessionCoordination({ activeTurns, getMainWindow: () => null, getViewingSessionId: () => null });
   const history = [];
   const operations = [];
+  const appends = [];
   const host = {
     isAvailable: () => true,
     async call(method, input) {
@@ -34,7 +38,9 @@ async function fixture(t, observers = {}) {
       if (method === "session.getMessage") return { message: host.prior };
       if (method === "experts.forTurn") return { expert: null };
       if (method === "session.get") return { session: { id: input.id } };
-      if (method === "session.appendMessage") {
+      if (method === "session.collaboration.message") return { message: host.collaboration };
+      if (method === "session.appendMessage" || method === "session.appendOwnerUserMessage") {
+        appends.push({ method, input });
         await host.beforeAppend?.(input);
         history.push(input.message);
         operations.push(input.message.id);
@@ -74,7 +80,7 @@ async function fixture(t, observers = {}) {
   const send = (channel = "agentPrompt", extra = {}) => handlers.get(IPC.invoke[channel])({
     sessionId: "s", messageId: promptId, content: "Continue", ...extra,
   });
-  return { host, history, operations, outbox, queue, send, prompt: handlers.get(IPC.invoke.agentPrompt) };
+  return { host, history, operations, appends, outbox, queue, send, prompt: handlers.get(IPC.invoke.agentPrompt) };
 }
 
 test("continue after a failed turn keeps its work and error above the new prompt on refresh", async (t) => {
@@ -220,5 +226,154 @@ test("automated, scheduled and history-replacement prompts start a turn but are 
     }
     assert.deepEqual(seen, ["next"], source);
     assert.equal(f.history.length, 1);
+  }
+});
+
+
+function localInput(extra = {}) {
+  const request = { sessionId: "s", messageId: promptId, content: "Continue", ...extra };
+  markLocalUserPrompt(request);
+  return request;
+}
+
+test("marked local owner input commits trusted provenance before observation and model dispatch", async t => {
+  const seen = [];
+  const f = await fixture(t, { observePersistedUserMessage: row => seen.push(row) });
+  f.host.receipt = { insertedUserMessageId: promptId };
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  f.host.beforeAppend = async () => { started.resolve(); await release.promise; };
+  const pending = f.prompt(localInput());
+  try {
+    await started.promise;
+    assert.deepEqual(seen, []);
+    assert.ok(!f.operations.includes("agent.prompt"));
+  } finally { release.resolve(); }
+  await pending;
+  assert.equal(f.appends[0].method, "session.appendOwnerUserMessage");
+  assert.equal(f.appends[0].input.ownerOrigin, "desktop-owner");
+  assert.deepEqual(seen, [{ sessionId: "s", turnId: "next", messageId: promptId }]);
+  assert.equal(f.operations.at(-1), "agent.prompt");
+});
+
+test("serialized owner claims and copied local requests remain generic", async t => {
+  for (const request of [
+    { sessionId: "s", content: "Continue", ownerOrigin: "desktop-owner", isLocalUserPrompt: true,
+      principal: { roles: ["owner"], connectionId: "fake" } },
+    structuredClone(localInput()),
+  ]) {
+    const f = await fixture(t);
+    await f.prompt(request);
+    assert.equal(f.appends[0].method, "session.appendMessage");
+    assert.equal(f.appends[0].input.ownerOrigin, undefined);
+  }
+});
+
+test("local automation, scheduled, collaboration, history replacement and slash expansion stay generic", async t => {
+  for (const scenario of ["automation", "scheduled", "collaboration", "history", "template", "skill", "slash-literal"]) {
+    const f = await fixture(t, {
+      scheduledRunsBySession: new Map(scenario === "scheduled" ? [["s", "run"]] : []),
+      cancelSessionTools() {},
+      optionalWorkspaceRoot: async () => null,
+      composerCommandService: { buildComposerCommands: async () => scenario === "skill" ? [{ name: "task", kind: "skill", skillId: "skill" }] : [] },
+      loadComposerTemplatesCached: async () => scenario === "template" ? [{ name: "task", content: "Generated instruction" }] : [],
+    });
+    const request = localInput();
+    if (scenario === "automation") markAutomationRequest(request);
+    if (scenario === "history") request.truncateFromMessageId = "root";
+    if (["template", "skill", "slash-literal"].includes(scenario)) request.content = "/task";
+    if (scenario === "collaboration") {
+      delete request.messageId;
+      request.sessionMessageId = "ledger";
+      f.host.collaboration = { id: "ledger", targetSessionId: "s", sourceSessionId: "other", kind: "message", status: "queued", content: "Forwarded" };
+    }
+    await f.prompt(request);
+    assert.equal(f.appends[0].method, "session.appendMessage", scenario);
+    assert.equal(f.appends[0].input.ownerOrigin, undefined, scenario);
+    if (scenario === "template") assert.equal(f.history[0].content, "Generated instruction");
+    if (scenario === "skill") assert.match(f.history[0].content, /Call the `Skill` tool/);
+  }
+});
+
+test("owner retries never append or backfill old rows", async t => {
+  const seen = [];
+  const f = await fixture(t, { observePersistedUserMessage: row => seen.push(row) });
+  f.host.prior = { id: promptId, role: "user", content: "Continue" };
+  await f.prompt(localInput());
+  assert.deepEqual(f.appends, []);
+  assert.deepEqual(seen, []);
+  assert.equal(f.operations.at(-1), "agent.prompt");
+});
+
+test("trusted append errors never fall back, publish observation or dispatch the model", async t => {
+  for (const errorCode of ["METHOD_NOT_FOUND", "WRITE_FAILED"]) {
+    const seen = [];
+    const f = await fixture(t, { observePersistedUserMessage: row => seen.push(row), finishTurn: async () => {} });
+    f.host.beforeAppend = () => { throw Object.assign(new Error(errorCode), { errorCode }); };
+    await assert.rejects(f.prompt(localInput()), { errorCode });
+    assert.deepEqual(f.appends.map(row => row.method), ["session.appendOwnerUserMessage"]);
+    assert.deepEqual(seen, []);
+    assert.ok(!f.operations.includes("agent.prompt"));
+  }
+});
+
+test("remote bridge preserves authenticated owner identity without trusting desktop/plugin principals", async t => {
+  for (const [principal, text, expected] of [
+    [{ subject: "phone", roles: ["owner"], connectionId: "authenticated" }, "Continue", "remote-owner"],
+    [DESKTOP_PRINCIPAL, "Continue", undefined],
+    [{ subject: "plugin", roles: ["owner"] }, "Continue", undefined],
+    [{ subject: "phone", roles: ["owner"], connectionId: " " }, "Continue", undefined],
+    [{ subject: "phone", roles: ["controller"], connectionId: "authenticated" }, "Continue", undefined],
+    [{ subject: "phone", roles: ["observer"], connectionId: "authenticated" }, "Continue", undefined],
+    [{ subject: "phone", roles: ["owner"], connectionId: "authenticated" }, " /task", undefined],
+  ]) {
+    const f = await fixture(t);
+    const bridge = createAgentHostBridge({
+      channels: IPC.invoke, getHost: () => f.host, log() {},
+      invoke: async (channel, [request]) => {
+        assert.equal(channel, IPC.invoke.agentPrompt);
+        return f.prompt(request);
+      },
+    });
+    const start = () => bridge.agentHost.startTurn(principal, { sessionId: "s", input: { text }, context: { requestId: "owner-input" } });
+    if (principal.roles.includes("observer")) {
+      await assert.rejects(start, error => error.code === "FORBIDDEN");
+      assert.deepEqual(f.appends, []);
+    } else {
+      await start();
+      assert.equal(f.appends[0].method, expected ? "session.appendOwnerUserMessage" : "session.appendMessage", principal.subject);
+      assert.equal(f.appends[0].input.ownerOrigin, expected, principal.subject);
+    }
+  }
+});
+
+
+test("trusted append without an inserted-row receipt does not publish an observation", async t => {
+  const seen = [];
+  const f = await fixture(t, { observePersistedUserMessage: row => seen.push(row) });
+  f.host.receipt = { insertedUserMessageId: null };
+  await f.prompt(localInput());
+  assert.equal(f.appends[0].method, "session.appendOwnerUserMessage");
+  assert.deepEqual(seen, []);
+  assert.equal(f.operations.at(-1), "agent.prompt");
+});
+
+test("remote owner collaboration and automation do not become trusted input", async t => {
+  for (const scenario of ["collaboration", "automation"]) {
+    const f = await fixture(t);
+    f.host.collaboration = { id: "ledger", targetSessionId: "s", sourceSessionId: "other", kind: "message", status: "queued", content: "Forwarded" };
+    const bridge = createAgentHostBridge({
+      channels: IPC.invoke, getHost: () => f.host, log() {},
+      invoke: async (_channel, [request]) => {
+        if (scenario === "automation") markAutomationRequest(request);
+        return f.prompt(request);
+      },
+    });
+    await bridge.agentHost.startTurn({ subject: "phone", roles: ["owner"], connectionId: "authenticated" }, {
+      sessionId: "s", input: { text: "Continue", ...(scenario === "collaboration" ? { sessionMessageId: "ledger" } : {}) },
+      context: { requestId: "owner-" + scenario },
+    });
+    assert.equal(f.appends[0].method, "session.appendMessage", scenario);
+    assert.equal(f.appends[0].input.ownerOrigin, undefined, scenario);
   }
 });

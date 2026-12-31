@@ -45,6 +45,7 @@ pub struct AppState {
     pub user_subagents: UserSubagentRegistry,
     pub started_at: Instant,
     pub handshook: bool,
+    pub owner_input_client: bool,
     pub shutting_down: bool,
     /// session_id -> toolName grants
     pub session_grants: HashMap<String, Vec<String>>,
@@ -137,6 +138,7 @@ impl AppState {
             user_subagents,
             started_at: Instant::now(),
             handshook: false,
+            owner_input_client: false,
             shutting_down: false,
             session_grants: HashMap::new(),
             plugin_execs: HashMap::new(),

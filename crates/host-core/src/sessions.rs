@@ -13,6 +13,7 @@ use crate::transcripts::{self, CompactionRecord, MessageRecord, RevisionRecord};
 
 pub mod compaction_progress;
 mod history;
+pub(crate) mod owner_inputs;
 mod provider_replay;
 pub(crate) mod rounds;
 mod side_ask_boundary;
@@ -10103,7 +10104,7 @@ mod tests {
         let first = create_session(&db, None, None, None, None, None).unwrap();
         let other = create_session(&db, None, None, None, None, None).unwrap();
         let message = user_msg("shared", "original", "2025-05-01T00:00:00Z");
-        replace_messages(&db, &first.id, &[message.clone()]).unwrap();
+        replace_messages(&db, &first.id, std::slice::from_ref(&message)).unwrap();
         // Imported/legacy transcripts can carry the same physical ID in two sessions.
         let mut other_record = ui_to_record(&message).0;
         other_record.blocks = json!([{"type":"text", "text":"other session"}]);
@@ -10135,7 +10136,7 @@ mod tests {
 
         // Equal-length replacement defeats file-length-only freshness checks.
         let replacement = user_msg("change", "replaced", &message.created_at);
-        replace_messages(&db, &first.id, &[replacement.clone()]).unwrap();
+        replace_messages(&db, &first.id, std::slice::from_ref(&replacement)).unwrap();
         assert_eq!(std::fs::metadata(&path).unwrap().len(), before.len() as u64);
         assert!(get_session_message(&db, &first.id, "shared")
             .unwrap()

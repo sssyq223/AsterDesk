@@ -22,6 +22,7 @@ mod auto_title_tests;
 #[cfg(test)]
 mod exec_read_tests;
 mod exec_reads;
+mod owner_inputs;
 mod plans_rpc;
 #[cfg(test)]
 mod plugin_install_tests;
@@ -1812,6 +1813,10 @@ async fn dispatch_request_inner(
                 ));
             }
             let mut st = state.lock().await;
+            if !st.handshook {
+                st.owner_input_client =
+                    params.get("clientName").and_then(Value::as_str) == Some("pi-host");
+            }
             st.handshook = true;
             // Restore the current workspace from kv → projects.
             if let Ok(Some(pid)) = st.db.kv_get("app", "currentProjectId") {
@@ -2910,6 +2915,13 @@ async fn dispatch_request_inner(
             let ok = sessions::rename_session(&st.db, id, &title)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "ok": ok }))
+        }
+        "session.appendOwnerUserMessage" | "session.listOwnerInputs" => {
+            let st = state.lock().await;
+            if !st.owner_input_client {
+                return Err(rpc_err(1001, "private owner input API", "UNAUTHORIZED"));
+            }
+            owner_inputs::handle(&st.db, method, params)
         }
         "session.appendMessage" => {
             let session_id = params

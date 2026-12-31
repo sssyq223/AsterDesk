@@ -26,6 +26,7 @@ import type {
 } from "@asterdesk/shared";
 import { IPC, isGlobalPermissionMode } from "@asterdesk/shared";
 import { SteeringNotDispatchedError } from "./steering-not-dispatched-error";
+import { markRemoteOwnerInput } from "./runtime/owner-input-provenance";
 
 type IpcInvoke = (channel: string, args: readonly unknown[]) => Promise<unknown>;
 
@@ -125,16 +126,16 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
           summary && summary.permissionMode !== request.effectivePermissionMode
             ? request.effectivePermissionMode
             : undefined;
-        const result = (await options.invoke(options.channels.agentPrompt, [
-          {
-            sessionId: request.sessionId,
-            content: request.content,
-            ...(request.sessionMessageId ? { sessionMessageId: request.sessionMessageId } : {}),
-            ...(request.userMessageId && !request.sessionMessageId ? { messageId: request.userMessageId } : {}),
-            ...(request.attachments ? { attachments: request.attachments } : {}),
-            ...(permissionModeOverride ? { permissionMode: permissionModeOverride } : {}),
-          },
-        ])) as { accepted?: boolean; turnId: string };
+        const prompt: AgentPromptRequest = {
+          sessionId: request.sessionId,
+          content: request.content,
+          ...(request.sessionMessageId ? { sessionMessageId: request.sessionMessageId } : {}),
+          ...(request.userMessageId && !request.sessionMessageId ? { messageId: request.userMessageId } : {}),
+          ...(request.attachments ? { attachments: request.attachments } : {}),
+          ...(permissionModeOverride ? { permissionMode: permissionModeOverride } : {}),
+        };
+        markRemoteOwnerInput(prompt, request.principal);
+        const result = (await options.invoke(options.channels.agentPrompt, [prompt])) as { accepted?: boolean; turnId: string };
         return { turnId: result.turnId };
       } catch (error) {
         if (request.sessionMessageId) {

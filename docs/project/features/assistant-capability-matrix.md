@@ -1,5 +1,13 @@
 # Personal assistant capability matrix
 
+### Natural follow-up source foundation
+
+Trusted direct owner inputs have a separate host-persisted source receipt.
+Desktop admission uses a process-local IPC marker; remote admission requires an
+authenticated owner connection. Generic/plugin messages, automation, replay and
+command expansions do not qualify. Existing history is not backfilled and
+retries cannot upgrade old messages. These receipts do not authorize natural
+follow-ups: opt-in, incremental extraction and proactive delivery are not enabled.
 ### Checking off a delivered reminder
 
 Each recurring plan keeps its own identity, even when another has the same

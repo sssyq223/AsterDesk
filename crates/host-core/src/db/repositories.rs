@@ -165,6 +165,7 @@ impl Database {
                 tx.execute_batch(super::reminder_check_ins::SCHEMA)?;
                 super::reminder_series::initialize(&tx)?;
                 super::reminder_settings::initialize(&tx)?;
+                tx.execute_batch(super::owner_inputs::SCHEMA)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
                 tx.commit()?;
             }
@@ -222,7 +223,7 @@ impl Database {
                 archive_legacy_db(path, legacy)?;
                 return Self::open(path);
             }
-            21..=28 | 31..=41 => {}
+            21..=28 | 31..=42 => {}
             SCHEMA_VERSION => {}
             29 | 30 => super::team_compat::validate(&conn, version)?,
             other => {
@@ -334,6 +335,7 @@ impl Database {
         super::reminder_check_ins::migrate(&conn, path)?;
         super::reminder_series::migrate(&conn, path)?;
         super::reminder_settings::migrate(&conn, path)?;
+        super::owner_inputs::migrate(&conn, path)?;
         super::team_compat::install(&conn, version)?;
         crate::assistant_identity::initialize(&conn, &data_dir)?;
         let db = Self { conn, data_dir };

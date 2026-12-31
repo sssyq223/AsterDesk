@@ -1,5 +1,6 @@
 import { continuationFor, continuationScope, isLocalUserPrompt, isStaleContinuation } from "../runtime/subagent-continuations";
 import { isAutomationRequest } from "../runtime/user-message-provenance";
+import { remoteOwnerInputOrigin } from "../runtime/owner-input-provenance";
 import { createContextStatusReader } from "../runtime/context-status";
 import { expertForTurn, expertProcesses } from "../runtime/session-experts";
 import { assertPromptAdmission, awaitPreviousTurnWrites } from "../runtime/prompt-admission";
@@ -747,11 +748,18 @@ export function registerAgentIpc({
     };
     if (!existingUserMessage) {
       try {
-        const receipt = await host.call<{ insertedUserMessageId?: string | null }>("session.appendMessage", {
-          sessionId: req.sessionId,
-          message: userMessage,
-          turnId: durableTurnId,
-        });
+        // Trust comes only from Main-owned object identity, never request fields.
+        // Slash prompts persist generated instructions rather than owner source text.
+        const ownerOrigin = directInput && !slashCommand && !req.content.trimStart().startsWith("/")
+          ? isLocalUserPrompt(req) ? "desktop-owner" : remoteOwnerInputOrigin(req)
+          : undefined;
+        const receipt = await host.call<{ insertedUserMessageId?: string | null }>(
+          ownerOrigin ? "session.appendOwnerUserMessage" : "session.appendMessage", {
+            sessionId: req.sessionId,
+            message: userMessage,
+            turnId: durableTurnId,
+            ...(ownerOrigin ? { ownerOrigin } : {}),
+          });
         // Only the committed ID is authoritative: storage may remap a colliding ID.
         if (directInput && typeof receipt?.insertedUserMessageId === "string" && receipt.insertedUserMessageId.trim()) {
           try {
