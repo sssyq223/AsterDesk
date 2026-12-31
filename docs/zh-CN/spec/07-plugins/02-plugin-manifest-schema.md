@@ -376,6 +376,10 @@ type PluginNetDomains = string[]; // "api.example.com" 或 "*.example.com"
 
 ## 5.4 providers —— 插件声明的 provider 行
 
+可选的 `category` 和 `description` 可使用非空白字符串，或同时包含 `en`、`zh-CN` 的本地化对象。每种语言分别最多 128 和 280 个 UTF-16 码元。设置页只显示当前已启用、就绪且持有 `provider.register` 权限的插件文案，适用于声明了 `baseUrl` 的 API 密钥服务。仅提供描述时，分类使用插件名；两者都省略时保持原样。
+
+模型可声明字符串数组 `thinkingLevels` 和字符串 `defaultThinkingLevel`。宿主只保留支持的等级，默认值也必须在保留的列表中才生效。可选布尔值 `supportsReasoningEffort` 仅用于 Chat Completions，`allowEmptyThinkingSignature` 仅用于 Anthropic Messages。显式 `false` 有效，省略时沿用适配器默认值。
+
 `contributes.providers` 最多声明 8 个 provider，宿主会把每一项落成原生 provider
 列表中的一行，并归该插件所有（[ADR 0259](../../../adr/0259-plugin-declared-providers.md)）：
 

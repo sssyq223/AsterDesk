@@ -520,6 +520,20 @@ and `**` matches one or more trailing segments (final segment only).
 
 ## 5.4 providers — provider rows the plugin declares
 
+Optional `category` and `description` accept nonblank strings or localized
+objects with both `en` and `zh-CN` (128 and 280 UTF-16 units per locale,
+respectively). Settings shows these for API-key rows with a declared `baseUrl`
+only while the owner is enabled, ready and granted `provider.register`.
+A description alone uses the plugin name as category; omitting both keeps the
+legacy row unchanged.
+
+Models may declare `thinkingLevels` (string array) and `defaultThinkingLevel`
+(string). Only recognized levels survive normalization; the default must be
+among those levels to apply. Optional booleans `supportsReasoningEffort` and
+`allowEmptyThinkingSignature` apply only to Chat Completions and Anthropic
+Messages respectively. Explicit `false` is preserved; omission retains the
+adapter default.
+
 `contributes.providers` declares at most 8 providers that the Host materializes
 as rows in the native provider list, owned by the plugin ([ADR 0259](../../adr/0259-plugin-declared-providers.md)):
 

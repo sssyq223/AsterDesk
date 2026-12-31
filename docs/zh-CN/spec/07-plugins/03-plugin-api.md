@@ -2,6 +2,10 @@
 
 ## Compatibility aliases
 
+`net.fetch` 使用 `responseType: "base64"` 时，`contentType` 取响应的 Content-Type，缺失时为 `application/octet-stream`；`byteLength` 是编码前实际读到的字节数（空响应为 0），不采信 Content-Length。文本响应不新增这两个字段。
+
+`PluginFsPreview.mtimeMs?` 为宿主提供的修改时间（Unix 纪元毫秒），可能缺失。`PluginModelContextResult` 是 `{ text: string }` 的导出类型，异步钩子仍可不返回内容。
+
 `PluginNetFetchInput.maxResponseBytes` limits decoded response-stream bytes and
 must be a positive safe integer. `maxBytes` remains supported. Both supplied
 values are validated independently and the smaller limit wins. Omitting both
@@ -698,6 +702,17 @@ pi.shell.openExternal(url: string): Promise<void>
 其他 scheme 以 `INVALID_ARGUMENT` 失败。
 
 ### browser（需要 `browser.cdp`）
+
+**选择页面元素**是内置 Browser 工具栏的用户操作，不是 SDK 方法或 Agent 工具。
+宿主仅在可见标签页启用 Chromium 检查模式，期间禁止同页自动点击和原始 CDP 输入。
+点击元素不会触发链接跳转。按 Esc、导航、切换标签页或会话、隐藏或关闭页面均取消待完成的选择。
+
+宿主在所点文档（包括 iframe）的隔离环境中读取元素子树。节点与属性合计最多 12,000 个，
+深度上限为 128，HTML 正文最多 100,000 个字符，超限标记截断。文件包含页面和框架信息、
+选择器与限制性内容安全策略，省略脚本和事件处理器，遮盖密码与一次性验证码等字段值。
+普通文本仍可能含有隐私信息。所属会话的主输入框在光标处插入可删除的 HTML 文件卡，
+保留已有文本和附件，不发送消息，也不改动剪贴板。
+
 ```ts
 pi.browser.navigate(input: { url?: string; path?: string }): Promise<BrowserState | null>
 pi.browser.action(input: { action: "back" | "forward" | "reload" | "stop" }): Promise<void>

@@ -521,6 +521,10 @@ export class BrowserPane {
     }
   }
 
+  isVisible(): boolean {
+    return this.visible;
+  }
+
   setVisible(visible: boolean): void {
     this.visible = visible;
     if (!this.activeEntry()) return;

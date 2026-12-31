@@ -211,6 +211,25 @@ app.whenReady().then(async()=>{
  selected='agent';await paintOwner(selected);host.setChromeSession('A',selected);
  await assertPainted(agent,[100,140,33],'agent-second-url');
  check('selecting the agent tab reuses the same live guest',browserPane.getWebContents().id===agentId);
+ // The bundled toolbar lives in a separate webview from the page being inspected.
+ const browserHtml=${source('resources/plugins/pi.browser/views/browser.html')};
+ plugins.onSurface=surface=>host.setChromeSurface(surface);
+ plugins.open({pluginId:'pi.browser',viewId:'browser',locale:'en',theme:'light',htmlPath:browserHtml,netDomains:[]});
+ plugins.setBounds({x:30,y:70,width:750,height:560});
+ plugins.setVisible('pi.browser','browser',true,{sessionId:'A',tabId:selected});
+ const toolbar=plugins.views.get('pi.browser/browser');
+ const toolbarWc=await toolbar.view.ready;
+ for(let i=0;i<100&&!toolbar.loaded;i++)await delay(20);
+ const allowed=(sender,file=browserHtml)=>plugins.isVisibleViewSender(sender,'pi.browser','browser',undefined,file);
+ check('only the visible bundled toolbar can request a pick',toolbar.loaded&&allowed(toolbarWc.id)&&!allowed(agent.id)&&!allowed(toolbarWc.id,join(root,'fixtures','plugin.html')));
+ host.setGuestHole('pi.browser',{x:0,y:56,width:750,height:504});
+ let delivered=false;
+ const ready=Promise.withResolvers();
+ const picking=host.pickElement('A',selected,async()=>{delivered=true},active=>{if(active)ready.resolve()});
+ await Promise.race([ready.promise,picking.then(()=>{throw Error('picker exited before inspect mode')})]);
+ plugins.setVisible('pi.browser','browser',false,{sessionId:'A',tabId:selected});
+ check('hiding the toolbar revokes its sender and cancels inspection',!allowed(toolbarWc.id)&&(await picking).status==='cancelled'&&!delivered);
+ plugins.closePlugin('pi.browser');plugins.onSurface=undefined;
  host.disposeGuest();check('Host cleanup releases real guests',workPanelSurfaces.snapshot().guests.length===0);
  // Real scoped pages retain independent document state in one plugin partition.
  const scopedPage=async (sessionId,text)=>{

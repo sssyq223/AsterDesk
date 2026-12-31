@@ -75,3 +75,16 @@ while navigating or switching conversations, and clears it when the tab closes
 or the app exits. Audio playback highlights the button; a crossed speaker and
 pressed state indicate mute. Failed changes show an inline status. This user
 control does not add an agent tool or public SDK method.
+
+### Attach a page element to a draft
+
+In the visible Browser tab, choose **Select an element** and wait for the
+prompt. Click the highlighted element to insert an HTML file card at the
+caret in the main chat for that conversation. This keeps existing text and
+cards and does not send a message. Press Esc, switch tabs or conversations,
+or hide the Browser to cancel a pending pick.
+
+The file contains a size-limited copy of the element and its descendants.
+It omits scripts and masks password values, but page text and other fields
+can still contain private information. Review the file or remove the card
+before sending.

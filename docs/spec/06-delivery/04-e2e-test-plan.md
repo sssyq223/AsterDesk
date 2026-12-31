@@ -131,6 +131,14 @@ verify ToolSearch is absent.
 
 ## Plugin compatibility acceptance
 
+- Check empty, error and misleading-length binary responses against local
+  HTTP fixtures, and unchanged text output. Check remote read-only preview
+  timestamps and both text and void context-hook results.
+- Register a localized provider, change locale and refresh the list. Revoke the
+  grant or disable it and verify Settings drops the metadata. Sync models and
+  inspect both adapters' fixture requests with omitted, true and false flags;
+  preserve existing user settings.
+
 - Invoke a real process plugin panel with `maxResponseBytes`: a response over
   the limit fails, an exact-size response succeeds, and either alias can impose
   the stricter limit. Invalid values in either supplied alias are rejected.
@@ -521,6 +529,23 @@ unmute, and close/reopen reset. Unload/revoke permission and require a visible
 localized error without an audio change. No user profile, model, or real service
 is used. Run browser session isolation and guest-surface Node suites for crashed
 guest replacement, session disposal, authorization and existing automation.
+
+### E2E-BROWSER-element-pick-adds-reference-to-composer: Attach a page element to a chat draft
+
+- **Preconditions**: Built Desktop preload, isolated Electron profile and local fixture pages.
+- **Steps**: Run `pnpm e2e:browser-element-pick`. Choose **Select an element**,
+  wait for the prompt, pick the form and submit the draft to a local callback.
+  Also pick a framed button, an overlaid link and a large subtree. Cancel with
+  Esc in the page and toolbar, by navigating and during a blocked write.
+- **Expected**: Picking neither activates the target nor sends a message. The
+  main Composer inserts a removable HTML file card at the caret without losing
+  text or attachments. Password and one-time-code values are masked and oversized
+  markup is marked as truncated. Explicit submission includes the file path, not
+  raw HTML. Cancellation and session mismatch add nothing. Companion host and
+  Composer tests cover switching tabs or conversations.
+- **Specs linked**: [Plugin API](../07-plugins/03-plugin-api.md), [plugin IPC](../07-plugins/12-plugin-ipc-and-host-services.md).
+- **Acceptance**: C / E / Quality. **Milestone**: Maintenance. **Status**: Automated
+  scenario with a fixture panel bridge.
 
 ### E2E-browser-tab-selection (2026-12-27)
 
@@ -6822,7 +6847,10 @@ Remote/native sessions and subframes must not trigger provider reads.
   under the window buttons. Unknown actions fail closed. The installed Windows
   taskbar button and Start menu shortcut use the AsterDesk icon, never
   Electron's default icon. Each package contains the target-native host binary
-  (`.exe` only on Windows). Passing this scenario on Windows/Linux proves
+  (`.exe` only on Windows). Package with an external `CARGO_TARGET_DIR` and
+  verify the bundled host matches the worktree release binary. A missing,
+  empty, or substituted host must stop packaging before installer creation.
+  Passing this scenario on Windows/Linux proves
   shell readiness, not first-release qualification.
 - **Specs linked**: `03-runtime/01-ipc-protocol.md`,
   `04-ux/01-ui-ia.md`, `04-ux/02-i18n-english-first.md`,
@@ -11141,6 +11169,7 @@ errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.m
 | C / E / F — Readable session handoff, permissions and draft recovery | E2E-SESSION-REFERENCE |
 | C / E / Security / Quality — Read-only exec | E2E-EXEC-read-orchestration |
 | C / E / Security / Quality — Persistent browser-only scripts | E2E-BROWSER-REPL |
+| C / E / Quality — Browser element file card | E2E-BROWSER-element-pick-adds-reference-to-composer |
 | C / D / E / Security — Image reads follow Host permissions | E2E-VIEW-IMAGE-host-authorization |
 | C / Quality — Completed user guidance density | E2E-CHAT-completed-guidance-density |
 | Plugin capture correctness / coordinate integrity | E2E-CUA-WGC |
@@ -19237,6 +19266,9 @@ Continue prompt even after the next response and reload. Repeat after a turn
 with file edits and verify that manual compaction does not restore edit counts. The failed
 request retains its own duration. Automated coverage:
 `failed-turn-compaction.test.mjs` and `e2e-compaction-presentation.mjs`.
+
+End a turn after its answer arrives but before background installation. Verify
+the running clock unmounts while the pending slot remains available for completion.
 
 Run `node scripts/e2e-compaction-presentation.mjs` against the task candidate.
 This isolated Electron fixture checks the actual event store and transcript at

@@ -204,6 +204,20 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.ok(runningCompaction.indexOf('data-compaction-id="compaction-live"')
       < runningCompaction.indexOf("Continuing while context compacts"));
 
+    // A prepared background summary can wait for the next request boundary.
+    // The final answer must retire the clock even without a checkpoint event.
+    const timedMark = compactionProgressMark({ ...progress("running", 1), startedAt: new Date(start).toISOString() });
+    assert.match(renderCompaction(compactionTurn([timedMark]), true), /正在压缩上下文 · /);
+    const settledTurn = (mark) => buildTranscriptEntries([
+      ...compactionMessages.slice(0, -1),
+      row("compaction-work", "assistant", "FINAL AFTER PREPARATION", { status: "complete" }),
+    ], [mark]).entries.find((item) => item.kind === "assistant-turn");
+    const settledPending = renderCompaction(settledTurn(timedMark), false);
+    assert.match(settledPending, /FINAL AFTER PREPARATION/);
+    assert.doesNotMatch(settledPending, /正在压缩上下文/);
+    assert.match(renderCompaction(settledTurn(completedMark), false), foldedRow);
+    assert.match(renderCompaction(settledTurn({ ...timedMark, phase: "failed" }), false), /压缩失败/);
+
     const failedCompaction = renderCompaction(
       compactionTurn([compactionProgressMark(progress("failed", 1))]), true);
     assert.match(failedCompaction, visibleRow);
@@ -406,8 +420,14 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
           ? { ...part, mark: { ...part.mark, phase, attempt, summary: undefined } } : part),
       };
       const html = renderCheckpoint(retryEntry);
-      // The row keeps its id and chronological slot across retries; whether it
-      // is visible is purely the turn disclosure's business now.
+      if (phase === "running") {
+        assert.doesNotMatch(html, /data-compaction-id="checkpoint"/);
+        const expandedRetry = renderCheckpoint(retryEntry, {
+          messageId: "compaction-tool", requestId: 1, query: "result",
+        });
+        assert.doesNotMatch(expandedRetry, /data-compaction-id="checkpoint"/);
+        continue;
+      }
       assert.equal((html.match(/data-compaction-id="checkpoint"/g) ?? []).length, 1);
       assert.ok(html.indexOf('data-compaction-id="checkpoint"') < html.indexOf("CHECKPOINT FINAL ANSWER"));
       assert.doesNotMatch(html, /class="transcript-compaction-dialog"/);

@@ -138,6 +138,77 @@ fn declared_providers_reads_the_manifest() {
 }
 
 #[test]
+fn plugin_provider_fields_survive_manifest_validation_sync_and_refresh() {
+    let (dir, db, secrets) = test_context();
+    let root = dir.path().join("plugin");
+    let mut value = serde_json::to_value(manifest()).unwrap();
+    let provider = &mut value["contributes"]["providers"][0];
+    provider["category"] = json!({"en": "Hosted", "zh-CN": "Hosted CN"});
+    provider["description"] = json!("Demo service");
+    let first = &mut provider["models"][0];
+    first["thinkingLevels"] = json!(["off", " high ", "unknown", "high", "xhigh"]);
+    first["defaultThinkingLevel"] = json!(" high ");
+    first["supportsReasoningEffort"] = json!(false);
+    first["allowEmptyThinkingSignature"] = json!(true);
+    provider["models"][1]["thinkingLevels"] = json!(["low"]);
+    provider["models"][1]["defaultThinkingLevel"] = json!("omit");
+    write_plugin(&root, value);
+    let plugin = PluginManager::read_manifest(&root).unwrap();
+    let declared = declared_providers(&plugin);
+    assert_eq!(declared[0].models[1].default_thinking_level, None);
+    sync_plugin_providers(&db, &secrets, &plugin.id, &declared, true).unwrap();
+    let row = &providers::list_providers(&db, &secrets, true).unwrap()[0];
+    let models = json!(row.models);
+    assert_eq!(models[0]["thinkingLevels"], json!(["off", "high", "xhigh"]));
+    assert_eq!(models[0]["defaultThinkingLevel"], "high");
+    assert_eq!(models[0]["supportsReasoningEffort"], false);
+    assert_eq!(models[0]["allowEmptyThinkingSignature"], true);
+    assert_eq!(models[1]["defaultThinkingLevel"], "low");
+    assert!(models[1].get("supportsReasoningEffort").is_none());
+    assert!(models[1].get("allowEmptyThinkingSignature").is_none());
+
+    // A refreshed declaration without overrides must not inherit stale flags.
+    sync_plugin_providers(
+        &db,
+        &secrets,
+        &plugin.id,
+        &declared_providers(&manifest()),
+        true,
+    )
+    .unwrap();
+    let refreshed = &providers::list_providers(&db, &secrets, true).unwrap()[0];
+    assert!(refreshed.models[0].thinking_levels.is_empty());
+    assert_eq!(refreshed.models[0].supports_reasoning_effort, None);
+    assert_eq!(refreshed.models[0].allow_empty_thinking_signature, None);
+}
+
+#[test]
+fn plugin_provider_rejects_invalid_catalog_text_and_model_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    for (key, bad) in [
+        ("category", json!({"en": "missing locale"})),
+        ("category", json!("x".repeat(129))),
+        ("description", json!({"en": "ok", "zh-CN": " "})),
+        ("description", json!("\u{1f600}".repeat(141))),
+        ("thinkingLevels", json!("high")),
+        ("thinkingLevels", json!(["high", 1])),
+        ("defaultThinkingLevel", json!(null)),
+        ("supportsReasoningEffort", json!("false")),
+        ("allowEmptyThinkingSignature", json!(1)),
+    ] {
+        let mut value = serde_json::to_value(manifest()).unwrap();
+        let provider = &mut value["contributes"]["providers"][0];
+        if matches!(key, "category" | "description") {
+            provider[key] = bad;
+        } else {
+            provider["models"][0][key] = bad;
+        }
+        write_plugin(dir.path(), value);
+        assert!(read_manifest_err(dir.path()).contains(key), "{key}");
+    }
+}
+
+#[test]
 fn sync_writes_rows_owned_by_the_plugin() {
     let (_dir, db, secrets) = test_context();
     let declared = declared_providers(&manifest());

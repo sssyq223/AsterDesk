@@ -19,6 +19,18 @@ Detached panels, hidden views, child frames, background plugin calls and stale
 targets fail closed. Failure leaves audio unchanged and shows a localized status.
 The existing automation API and permission model remain unchanged.
 
+### 从内置浏览器选择元素（2026-12-31）
+
+主进程只为可见且持有有效 `browser.cdp` 授权的内置 `pi.browser` 工具栏处理
+`browser.pickElement` 和 `browser.cancelElementPick`。启动时核对 `sessionId` 和
+`tabId`，`browser:pickReady` 关联本次 `request`，仅原发送方可按该请求取消。
+其他插件的同名调用仍走普通插件通道。工具栏不接收 HTML。
+
+主进程通过 `IPC.event.composerBrowserElement` 将 `{ attachment, expiresAt }` 和一次性
+消息端口传给主窗口。`attachment` 仅含 `sessionId` 和 `markup`。主输入框接受后请求以本地化
+文件名保存，主进程写入会话临时目录，复核归属与取消状态后才交付文件。输入框再次核对草稿并
+返回布尔值。仅确认插入才返回 `added`；取消返回 `cancelled`，拒绝则显示错误。
+
 ### Conversation browser tab selection (2026-12-27)
 
 Browser and BrowserREPL can list the calling conversation's browser tabs and

@@ -453,6 +453,8 @@ export const tr = {
     placeholderHomeHint: "Komutlar için / · dosyalar için @ yazın",
     placeholderShortcut: "Yeni satır için Shift+Enter · göndermek için Gönder",
     addFiles: "Dosya ekle",
+    browserElementFileLabel: "sayfa-seçimi",
+    browserElementUnavailable: "Seçilen öğe şu anda bu sohbete eklenemiyor.",
     filesAttached: "Taslağa {{count}} öğe eklendi",
     filesPasted: "Yapıştırılan {{count}} dosya oturum klasörüne kaydedildi",
     attachmentSave: {

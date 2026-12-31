@@ -71,6 +71,10 @@ when macOS `iconutil` is available, without overwriting the canonical source.
   `EHOSTUNREACH` even though the main process's Test Provider fetch succeeds
   (issue #573).
 - `Resources/bin/asterdesk-host-core` — Rust host binary (release build).
+  Desktop packaging pins Cargo output to the worktree’s `target/` even when
+  a shared Cargo target directory is configured. The `afterPack` hook stops
+  packaging if the release or bundled host is missing, empty, or differs
+  in SHA-256. Use the desktop `dist` scripts to rebuild before retrying.
 - Windows NSIS builds include an x64 `asterdesk-host-core.exe` statically
   linked to the MSVC CRT, so a clean Windows x64 or Windows 11 ARM64
   (x64-emulated) installation does not need a separate Visual C++

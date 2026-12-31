@@ -16,6 +16,7 @@ function load(path, dependencies, globals = {}) {
   }, exports, ...Object.values(globals));
   return exports;
 }
+const browserElement = load("features/chat/composer/browser-element-attachment.ts", { "@asterdesk/shared": shared }, { window: {} });
 const sessionChips = load("features/chat/composer/session-reference-chip.ts", { "@asterdesk/shared": shared });
 const sessionClipboard = (editor) => load("features/chat/composer/session-reference-clipboard.ts", {
   "@asterdesk/shared": shared, "./editor": editor,
@@ -53,7 +54,7 @@ function fixture(home = false, failFirstMaterialization = false) {
   const liveEditor = { ...editorModule, readEditorValue: (el) => el.text, editorSelectionRange: (el) => el.selection };
   const fetchGate = defer();
   const { useComposerAttachments } = load("features/chat/composer/hooks/useComposerAttachments.ts", {
-    react,
+    react, "@asterdesk/shared": shared, "../browser-element-attachment": browserElement,
     "../../../../stores/app-store": { useAppStore: { getState: () => store }, materializeDraftSession: async () => {
       materializations++;
       if (failFirstMaterialization && materializations === 1) throw new Error("create busy");
@@ -262,6 +263,7 @@ function composerFixture() {
     "./useComposerImagePreview": { useComposerImagePreview: () => ({}) },
   }, globals);
   const { useComposerAttachments } = load("features/chat/composer/hooks/useComposerAttachments.ts", { ...common, react: pasteReact,
+    "../browser-element-attachment": browserElement,
     "../../../../lib/composer-paste-file": { readComposerPasteFile: async (file) => ({ name: file.name, mimeType: file.type, data: await file.arrayBuffer() }) },
     "../../../../lib/composer-drop": {},
   }, globals);

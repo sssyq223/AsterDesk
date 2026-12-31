@@ -61,6 +61,9 @@ Windows 可执行文件和原生窗口图标中使用 `build/icon.ico`。渲染�
   Test Provider 能过，但 sidecar 走局域网请求会以 `EHOSTUNREACH` 失败
   （issue #573）。
 - `Resources/bin/asterdesk-host-core` — Rust 主机二进制文件（发布版本）。
+  即使配置了共享 Cargo 输出目录，桌面打包也固定使用当前工作树的 `target/`。
+  若发布版主机或包内主机缺失、为空或两者 SHA-256 不同，`afterPack` 会终止打包。
+  请用桌面端的 `dist` 系列脚本重新构建。
 - Windows NSIS 构建包含静态链接 MSVC CRT 的 x64
   `asterdesk-host-core.exe`，因此全新的 Windows x64 或 Windows 11 ARM64
   （x64 模拟）安装无需在本地服务启动前单独安装 Visual C++ Redistributable。

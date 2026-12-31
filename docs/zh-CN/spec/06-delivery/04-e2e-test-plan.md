@@ -28,6 +28,9 @@
 
 ## Plugin compatibility acceptance
 
+- 验证空响应、错误响应和错误长度声明下的二进制类型及字节数；文本响应保持原样。验证远程只读预览保留修改时间，上下文钩子允许返回文本或空结果。
+- 声明带中英文文案的 Provider，切换语言后刷新插件列表，再撤销权限或停用插件，确认设置页清除文案。同步模型并校验两种适配器的请求，覆盖开关省略、开启、关闭和旧配置保留。
+
 - A real process plugin panel enforces `maxResponseBytes` for text and base64,
   accepts an exact-size response, uses the smaller supplied alias, and rejects
   invalid values in either alias. Existing defaults and binary caps remain.
@@ -104,6 +107,18 @@ localized error without an audio change. No user profile, model, or real service
 is used. Run browser session isolation and guest-surface Node suites for crashed
 guest replacement, session disposal, authorization and existing automation.
 
+
+### E2E-BROWSER-element-pick-adds-reference-to-composer：将页面元素插入主会话草稿
+
+- **前提**：已构建桌面端 preload，使用隔离的 Electron 配置和本地测试页面。
+- **步骤**：运行 `pnpm e2e:browser-element-pick`。点击“选择页面元素”，待提示后选择表单，
+  再将草稿提交给本地回调。另选框架内按钮、带遮罩的链接和大型子树。在页面和工具栏分别按
+  Esc 取消，另测导航和写入期间取消。
+- **预期**：选择操作不触发页面点击或发送消息。主输入框在光标处插入可删除的 HTML 文件卡，
+  保留已有文本与附件。密码和验证码值被遮盖，超限内容标记截断。主动提交时包含文件路径而非
+  HTML 正文。取消或会话不匹配时不插入。另用宿主和输入框测试覆盖切换标签页或会话。
+- **相关规格**：[插件 API](../07-plugins/03-plugin-api.md)、[插件 IPC](../07-plugins/12-plugin-ipc-and-host-services.md)。
+- **验收**：C / E / 质量。**里程碑**：维护。**状态**：已提供自动化场景，面板桥使用测试替身。
 
 ### E2E-browser-tab-selection (2026-12-27)
 
@@ -3102,7 +3117,9 @@ AsterDesk 图标；两个表面都不会暴露库存 Electron 名称或图标。
   在它们下面绘制，扩展页面标题操作或
   插件详细信息表关闭按钮。未知操作失败关闭。已安装 Windows 应用的任务栏按钮
   和“开始”菜单快捷方式使用 AsterDesk 图标，而不是 Electron 默认图标。每个包装
-  包含目标本机主机二进制文件（`.exe` 仅在 Windows 上）。通过这个场景 Windows/Linux
+  包含目标本机主机二进制文件（`.exe` 仅在 Windows 上）。设置外部 `CARGO_TARGET_DIR`
+  后打包，核对包内主机与当前工作树的发布版二进制一致。主机缺失、为空或被替换时，
+  打包必须在生成安装包前失败。通过这个场景 Windows/Linux
   证明 shell 已准备就绪，而不是首次发布资格。
 - **链接规格**：`03-runtime/01-ipc-protocol.md`，
   `04-ux/01-ui-ia.md`、`04-ux/02-i18n-english-first.md`、
@@ -5590,6 +5607,7 @@ history, reject paths and foreign windows, and retain visible failure feedback.
 | C / E / F — 可读的会话交接、权限与草稿恢复 | E2E-SESSION-REFERENCE |
 | C / E / 安全 / 质量 — 只读 exec | E2E-EXEC-read-orchestration |
 | C / E / 安全 / 质量 — 仅限浏览器的持久脚本 | E2E-BROWSER-REPL |
+| C / E / 质量 — 浏览器元素文件卡 | E2E-BROWSER-element-pick-adds-reference-to-composer |
 | C / D / E / Security — Image reads follow Host permissions | E2E-VIEW-IMAGE-host-authorization |
 | C / Quality — Completed user guidance density | E2E-CHAT-completed-guidance-density |
 | 插件捕获正确性 / 坐标完整性 | E2E-CUA-WGC |

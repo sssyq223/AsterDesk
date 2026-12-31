@@ -88,3 +88,4 @@ export * from "./launcher-apps.js";
 export * from "./launcher-triggers.js";
 
 export * from "./fast-mode.js";
+export * from "./browser-element-attachment.js";

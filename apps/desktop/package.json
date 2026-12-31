@@ -22,7 +22,7 @@
     "test": "node --import ./test/helpers/test-env.mjs --test test/*.test.mjs",
     "lint": "node ../../scripts/check-style-tokens.mjs",
     "clean": "node -e \"fs.rmSync('out',{recursive:true,force:true});fs.rmSync('dist',{recursive:true,force:true})\"",
-    "build:host-release": "cargo build --release --manifest-path ../../Cargo.toml -p host-core",
+    "build:host-release": "cargo build --release --locked --manifest-path ../../Cargo.toml -p host-core --target-dir ../../target",
     "bundle:runtime": "pnpm -C ../../packages/agent-runtime bundle",
     "pack": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && electron-builder --dir",
     "dist": "pnpm run build:deps && pnpm run build:host-release && pnpm run bundle:runtime && electron-vite build && electron-builder --publish never",
@@ -82,6 +82,7 @@
   },
   "build": {
     "appId": "net.aiuo.asterdesk",
+    "afterPack": "build/verify-packaged-host.cjs",
     "productName": "AsterDesk",
     "directories": {
       "output": "release"

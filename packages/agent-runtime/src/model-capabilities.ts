@@ -76,6 +76,8 @@ export function modelConfigWithBinding(
         | "contextWindow"
         | "maxTokens"
         | "thinkingLevels"
+        | "supportsReasoningEffort"
+        | "allowEmptyThinkingSignature"
         | "supportsImages"
         | "supportsDocuments"
         | "nativeWebSearch"
@@ -111,6 +113,12 @@ export function modelConfigWithBinding(
     maxTokens: binding.maxTokens,
     reasoning: enabledThinkingLevels.some((level) => level !== "off"),
     supportedThinkingLevels: enabledThinkingLevels,
+    ...(typeof binding.supportsReasoningEffort === "boolean"
+      ? { supportsReasoningEffort: binding.supportsReasoningEffort }
+      : {}),
+    ...(typeof binding.allowEmptyThinkingSignature === "boolean"
+      ? { allowEmptyThinkingSignature: binding.allowEmptyThinkingSignature }
+      : {}),
     ...(Object.keys(thinkingLevelMap).length > 0 ? { thinkingLevelMap } : {}),
     ...modalityOverride(model, binding),
     ...(binding.nativeWebSearch === true ? { webSearch: true } : {}),

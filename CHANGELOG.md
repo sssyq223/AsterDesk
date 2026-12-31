@@ -9,6 +9,15 @@
 
 - Personal assistant: desktop reminder cards, the reminder popover and paired mobile clients now share confirmed check-ins for retained deliveries. Stale edits reload the latest state instead of overwriting another device.
 
+- In the built-in Browser, choose **Select an element** and click a page
+  element to add its HTML as a removable file card to your chat draft.
+  Existing text and attachments stay in place. Nothing is sent automatically.
+  Press Esc to cancel.
+
+- Plugin providers can show localized categories and descriptions and declare
+  model thinking levels and adapter options. Binary fetches report the content
+  type and byte count. The SDK types preview timestamps and model context results.
+
 - Worktree Display is now a bundled plugin enabled by default. Disable it
   in Plugins to hide the composer chip without hiding live file changes.
 

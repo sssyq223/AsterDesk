@@ -136,6 +136,8 @@ test("panel binary upload/download preserves bytes and metadata-only audit", asy
   },{audit:entry=>audits.push(entry)});
   const result=await call({method:"POST",bodyBase64:binaryBase64,responseType:"base64",maxBytes:7,headers:{"content-type":"application/octet-stream",Cookie:"private-test-cookie"}});
   assert.equal(result.status,429);assert.equal(result.bodyText,"");assert.equal(result.bodyBase64,binaryBase64);
+  assert.equal(result.byteLength,binaryBytes.length);
+  assert.equal(result.contentType,"application/octet-stream");
   const entries=audits.filter(e=>e.api==="net.fetch");
   assert.equal(entries.length,1);assert.equal(entries[0].status,429);assert.equal(entries[0].retryAfter,"3");
   const encoded=JSON.stringify(entries);

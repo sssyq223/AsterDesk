@@ -444,6 +444,8 @@ export const es = {
     "placeholderHomeHint": "Escriba / para comandos · @ para archivos",
     "placeholderShortcut": "Mayús+Entrar para nueva línea · Utilice Enviar para enviar",
     "addFiles": "Agregar archivos y más",
+    browserElementFileLabel: "selección-de-página",
+    browserElementUnavailable: "Ahora no se puede añadir el elemento seleccionado a esta conversación.",
     "filesAttached": "Se agregaron {{count}} elementos al borrador",
     "filesPasted": "Se guardaron {{count}} archivos pegados en la carpeta temporal de la sesión",
     "attachmentSave": {

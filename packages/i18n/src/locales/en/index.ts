@@ -619,6 +619,8 @@ export const en = {
     placeholderHomeHint: "Type / for commands · @ for files",
     placeholderShortcut: "Shift+Enter for newline · Use Send to submit",
     addFiles: "Add files",
+    browserElementFileLabel: "page-selection",
+    browserElementUnavailable: "This conversation can’t take the selected element right now.",
     filesAttached: "Added {{count}} item(s) to the draft",
     filesPasted: "Saved {{count}} pasted file(s) to the session scratch folder",
     attachmentSave: {

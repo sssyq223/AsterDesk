@@ -340,7 +340,18 @@ export type SessionExpertResolution =
   | { status: "unavailable"; binding: SessionExpertBinding;
       reason: "plugin_uninstalled" | "plugin_disabled" | "permission_revoked" | "invalid_manifest" | "expert_removed" };
 
+/** Locale-resolved, display-only metadata from a live provider declaration. */
+export type PluginProviderCatalogMeta = {
+  pluginId: string;
+  /** Host row id: `plugin:<pluginId>:<contributionId>`. */
+  providerId: string;
+  pluginName: string;
+  category: string;
+  description?: string;
+};
+
 export type PluginSummary = {
+  providerCatalog?: PluginProviderCatalogMeta[];
   launcherTriggers?: LauncherTriggerMeta[];
   composerTransforms?: PluginComposerTransformMeta[];
   uiSlots?: HostUiSlot[];

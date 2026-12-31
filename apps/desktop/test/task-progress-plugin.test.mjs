@@ -102,6 +102,47 @@ test("plugin page disable, re-enable and project scope refresh the runtime befor
   assert.deepEqual(scopes.get(record.id), scope);
 });
 
+test("plugin list resolves only live granted provider text and discards stale metadata", async () => {
+  const row = { id: "demo.provider", enabled: true, status: "ready", providerCatalog: [{ category: "stale" }] };
+  const baseUrl = "https://example.org/v1";
+  const providers = [
+    { id: "legacy", baseUrl },
+    { id: "demo", baseUrl, category: { en: "Cloud", "zh-CN": "云端" }, description: { en: "Example", "zh-CN": "示例" } },
+    { id: "extra", baseUrl, description: "Extra" },
+  ];
+  const loaded = { ready: true, permissions: new Set(["provider.register"]),
+    manifest: { id: row.id, name: "Demo", contributes: { providers } } };
+  const handlers = new Map();
+  const host = { async call(method) { assert.equal(method, "plugins.list"); return { plugins: [row] }; } };
+  let locale = "en";
+  registerPluginIpc({
+    registrar: { handle(channel, handler) { handlers.set(channel, handler); } },
+    getHost: () => host, getUpdaterLocale: () => locale,
+    plugins: { getAgentExtensions: () => [], getLoaded: () => loaded },
+    pluginScopes: new Map(), rememberPluginScopes() {}, liveVoice: { async setVoicePlugin() {} },
+  });
+  const list = async () => (await handlers.get(shared.IPC.invoke.pluginList)()).plugins[0].providerCatalog;
+  const owner = { pluginId: row.id, pluginName: "Demo" };
+  assert.deepEqual(await list(), [
+    { ...owner, providerId: "plugin:demo.provider:demo", category: "Cloud", description: "Example" },
+    { ...owner, providerId: "plugin:demo.provider:extra", category: "Demo", description: "Extra" },
+  ]);
+  locale = "zh-CN";
+  assert.deepEqual((await list()).find(item => item.providerId.endsWith(":demo")),
+    { ...owner, providerId: "plugin:demo.provider:demo", category: "云端", description: "示例" });
+  loaded.permissions.clear();
+  assert.equal(await list(), undefined);
+  loaded.permissions.add("provider.register");
+  loaded.disposing = true;
+  assert.equal(await list(), undefined);
+  loaded.disposing = false;
+  loaded.ready = false;
+  assert.equal(await list(), undefined);
+  loaded.ready = true;
+  row.enabled = false;
+  assert.equal(await list(), undefined);
+});
+
 test("voice plugin activation follows catalog, scope and disable even with an older list in flight", async () => {
   const manifest = JSON.parse(readFileSync(new URL("../../../plugins/pi.live-voice/manifest.json", import.meta.url), "utf8"));
   assert.equal(manifest.id, "pi.live-voice");

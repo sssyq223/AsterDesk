@@ -199,9 +199,8 @@ export function buildProviderModel(
 ): Model<Api> {
   const binding = apiBindingForProviderModel(provider);
   const catalog = provider.modelConfig;
-  const catalogModel = catalog
-    ? (({ source: _source, ...model }) => model)(catalog)
-    : genericModelConfig(provider.modelId, provider.baseUrl ?? binding.defaultBaseUrl);
+  const { source: _source, supportsReasoningEffort, allowEmptyThinkingSignature, ...catalogModel } =
+    catalog ?? genericModelConfig(provider.modelId, provider.baseUrl ?? binding.defaultBaseUrl);
   const baseUrl = runtimeBaseUrlForApi(
     binding.api,
     provider.baseUrl ?? catalog?.baseUrl ?? binding.defaultBaseUrl,
@@ -236,6 +235,7 @@ export function buildProviderModel(
           ...(catalogModel.compat ?? {}),
           ...(zhipuCompat ?? {}),
           ...(deepseekCompat ?? {}),
+          ...(typeof supportsReasoningEffort === "boolean" ? { supportsReasoningEffort } : {}),
           supportsDeveloperRole: catalogModel.compat?.supportsDeveloperRole === true,
         }
       : binding.api === "openai-responses"
@@ -245,7 +245,9 @@ export function buildProviderModel(
             // Let pi-ai emit strict:false and preserve optional tool arguments.
             supportsStrictMode: catalogModel.compat?.supportsStrictMode ?? true,
           }
-        : catalogModel.compat;
+        : binding.api === "anthropic-messages" && typeof allowEmptyThinkingSignature === "boolean"
+          ? { ...catalogModel.compat, allowEmptySignature: allowEmptyThinkingSignature }
+          : catalogModel.compat;
   return {
     ...catalogModel,
     id: provider.modelId,

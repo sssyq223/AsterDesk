@@ -446,6 +446,20 @@ export async function compactionPresentationProbe() {
       assert(reopened && reopenedTail, "reopened history lost the fixed row");
       assert(Math.abs(reopenedTail.getBoundingClientRect().top - reopened.getBoundingClientRect().top - before) < 1,
         "reopening moved the completed row to the newer coverage boundary");
+      const pending = { ...progress, id: "pending", startedAt: new Date().toISOString() };
+      emit({ type: "compaction_start", reason: "threshold", background: true, progress: pending });
+      await painted();
+      const pendingRow = () => host.querySelector('[data-compaction-id="pending"]');
+      assert(pendingRow(), "live background attempt missing");
+      const listSessions = api.listSessions;
+      api.listSessions = async () => ({ sessions: [] });
+      try {
+        emit({ type: "agent_end", messageIds: ["tail"] });
+        await painted();
+      } finally { api.listSessions = listSessions; }
+      assert(!pendingRow(), "settled answer retained the background clock");
+      assert(useAppStore.getState().sessionCompactions[sessionId]?.some(mark =>
+        mark.id === pending.id && mark.phase === "running"), "settlement changed durable progress");
       results.push({ width, height, transitions: transitions.length, stable: true, reopened: true });
     } finally { flushSync(() => root.unmount()); host.remove(); }
   }

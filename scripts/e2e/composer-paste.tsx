@@ -32,6 +32,9 @@ import {
 import { useAppStore } from "../../apps/desktop/src/stores/app-store";
 
 declare global {
+  var mountPickComposer: (sessionId: string) => Promise<void>;
+  var submitPickComposer: () => Promise<string>;
+  var pickComposerFiles: () => string[];
   var composerPreviewPointer: (input: { type: "mousePressed" | "mouseMoved" | "mouseReleased"; x: number; y: number }) => Promise<void>;
   var composerPreviewPressKey: (key: string) => Promise<void>;
   var composerPreviewCapture: (() => Promise<void>) | undefined;
@@ -45,7 +48,8 @@ const noop = () => {};
 let controller: ComposerDraftController;
 let pastePending: Promise<unknown> | undefined;
 let submitted = 0;
-let rejectSubmission: () => Promise<void>;
+let submitFixture: () => Promise<void>;
+let sendFixture = async (_content: string) => false;
 function Fixture({ sessionId, t }: { sessionId: string; t: TFunction }) {
   const draft = useComposerDraft({
     variant: "docked",
@@ -59,12 +63,6 @@ function Fixture({ sessionId, t }: { sessionId: string; t: TFunction }) {
     inputBlocked: false,
   });
   controller = draft;
-  rejectSubmission = useComposerSubmit({
-    value: draft.value, draftKey: draft.draftKey, activeSessionId: sessionId,
-    thinkingLevel: "off", modelReady: true, sendBlocked: false, pasting: false,
-    activeFileReferences: draft.activeFileReferences, t, draft,
-    sendPrompt: async () => false, steerPrompt: async () => false, showToast: noop,
-  }).submit;
   const attachments = useComposerAttachments({
     inputBlocked: false,
     activeSessionId: sessionId,
@@ -73,6 +71,13 @@ function Fixture({ sessionId, t }: { sessionId: string; t: TFunction }) {
     t,
     draft,
   });
+  submitFixture = useComposerSubmit({
+    value: draft.value, draftKey: draft.draftKey, activeSessionId: sessionId,
+    thinkingLevel: "off", modelReady: true, sendBlocked: false,
+    pasting: attachments.pasting, waitForPasting: attachments.waitForPasting,
+    activeFileReferences: draft.activeFileReferences, t, draft,
+    sendPrompt: (content) => sendFixture(content), steerPrompt: async () => false, showToast: noop,
+  }).submit;
   return (
     <div className="composer-stack">
       <ComposerImageAttachments controller={draft.imagePreview} onRemove={draft.removeImage} disabled={attachments.pasting} />
@@ -106,6 +111,37 @@ function Fixture({ sessionId, t }: { sessionId: string; t: TFunction }) {
     </div>
   );
 }
+
+globalThis.mountPickComposer = async (sessionId) => {
+  const i18n = createInstance();
+  await i18n.init({ lng: "en", resources: { en: { translation: en } } });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  sessions.push({ id: sessionId });
+  useAppStore.setState({ activeSessionId: sessionId, workspace: null });
+  flushSync(() => root.render(<I18nextProvider i18n={i18n}>
+    <Fixture sessionId={sessionId} t={i18n.t} workspacePath="" />
+  </I18nextProvider>));
+  flushSync(() => controller.applyEditorDraft("Check this", [], 6));
+  const editor = controller.ref.current!;
+  editor.focus();
+  setEditorCaret(editor, 6);
+  globalThis.pickComposerFiles = () => {
+    const references = controller.snapshotReferences(sessionId);
+    const saved = readComposerDraft(sessionId);
+    for (const file of references) {
+      assert(editor.textContent?.includes(file.name), "missing visible file chip");
+      assert(saved?.fileReferences.some(item => item.path === file.path), "missing persisted draft reference");
+    }
+    return references.map(file => file.path);
+  };
+  globalThis.submitPickComposer = async () => {
+    let submittedText = "";
+    sendFixture = async (content) => { submittedText = content; return true; };
+    try { await submitFixture(); } finally { sendFixture = async () => false; }
+    return submittedText;
+  };
+};
 
 globalThis.composerPasteProbe = async () => {
   const i18n = createInstance();
@@ -645,7 +681,7 @@ globalThis.composerPasteProbe = async () => {
     const retryImage = createFileReference(imageReference.path, "retry.png", "paste-a", { kind: "image", mimeType: "image/png" });
     flushSync(() => controller.applyEditorDraft("retry draft", [retryImage], 11));
     await new Promise(requestAnimationFrame);
-    await rejectSubmission();
+    await submitFixture();
     await new Promise(requestAnimationFrame);
     assert(readEditorValue(controller.ref.current!) === "retry draft" && controller.fileReferences[0]?.path === imageReference.path,
       "fast rejection before React commits must restore the text and attachments");

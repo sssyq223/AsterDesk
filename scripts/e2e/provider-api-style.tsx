@@ -5,6 +5,7 @@ import { I18nextProvider } from "react-i18next";
 import { catalogs } from "@asterdesk/i18n";
 import type { ProviderPublic, ProviderCreateInput, ProviderUpdateInput } from "@asterdesk/shared";
 import { ProviderSetupDialog, type ProviderSetupDialogProps } from "../../apps/desktop/src/components/settings/ProviderSetupDialog";
+import { CUSTOM_PROVIDER_API_STYLES } from "../../apps/desktop/src/components/settings/provider-api-style";
 import { copyProviderConfiguration } from "../../apps/desktop/src/components/settings/provider-copy";
 import { api } from "../../apps/desktop/src/lib/api";
 
@@ -52,40 +53,63 @@ globalThis.providerApiStyleProbe = async () => {
       <ProviderSetupDialog key={++key} onClose={() => { closes++; }} onSaved={() => {}} {...props} />
     </I18nextProvider>));
   };
-  const click = (element: HTMLElement | null) => {
-    assert(element, "missing click target");
-    flushSync(() => element!.click());
+  // The dialog and its listboxes render in separate portals outside the React root.
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const click = (element: HTMLElement | null | undefined) => {
+    if (!element) throw new Error("missing click target");
+    flushSync(() => element.click());
   };
-  const button = (key: string) => [...host.querySelectorAll<HTMLButtonElement>("button")]
+  const button = (key: string) => [...dialog().querySelectorAll<HTMLButtonElement>("button")]
     .find((element) => element.textContent?.trim() === i18n.t(key))!;
-  const select = () => host.querySelector<HTMLSelectElement>(".provider-setup-custom-auth-row select")!;
-  const choose = (style: string) => {
-    const element = select();
-    flushSync(() => {
-      element.value = style;
-      element.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+  const optionsFor = (key: string) => {
+    const menu = [...document.querySelectorAll('[role="listbox"]')]
+      .find((element) => element.getAttribute("aria-label") === i18n.t(key));
+    if (!menu) throw new Error("missing listbox: " + key);
+    return [...menu.querySelectorAll<HTMLButtonElement>('button[role="option"]')];
+  };
+  const styleTrigger = () => [...dialog().querySelectorAll<HTMLButtonElement>('button[aria-haspopup="listbox"]')]
+    .find((element) => element.getAttribute("aria-label") === i18n.t("settings.apiStyle"))!;
+  const openStyles = () => {
+    click(styleTrigger());
+    return optionsFor("settings.apiStyle");
+  };
+  const checkLegacy = (label: string, message: string) => {
+    assert(styleTrigger().textContent?.trim() === label, message);
+    const selected = openStyles().filter((option) => option.getAttribute("aria-selected") === "true");
+    assert(selected.length === 1 && selected[0].textContent?.trim() === label && selected[0].disabled, message);
+    click(styleTrigger());
+  };
+  const choose = (key: string) => {
+    const label = i18n.t(key);
+    click(openStyles().find((option) => option.textContent?.trim() === label));
+    assert(styleTrigger().textContent?.trim() === label, "format selection failed: " + key);
   };
   const results: string[] = [];
   try {
+    // Menu buttons expose localized labels, not wire IDs. Check both contracts.
+    assert(JSON.stringify(CUSTOM_PROVIDER_API_STYLES) === JSON.stringify([
+      "chat_completions", "responses", "anthropic_messages", "google_generative_ai",
+    ]), "unexpected custom API format IDs");
     for (const locale of ["en", "zh-CN"]) {
       await i18n.changeLanguage(locale);
       render();
-      click(host.querySelector(".provider-service-trigger"));
-      click(document.querySelector(".provider-service-option"));
-      const options = [...select().options].map((option) => option.value);
-      assert(JSON.stringify(options) === JSON.stringify([
-        "chat_completions", "responses", "anthropic_messages", "google_generative_ai",
-      ]), `${locale}: new custom form exposes an account format`);
+      click(button("settings.chooseService"));
+      click(optionsFor("settings.service").find((option) => option.textContent?.trim() === i18n.t("settings.presetCustomEndpoint")));
+      const options = openStyles();
+      const expected = [i18n.t("settings.apiStyleChatCompletions"), i18n.t("settings.apiStyleResponses"),
+        i18n.t("settings.apiStyleAnthropic"), i18n.t("settings.apiStyleGoogle")];
+      assert(options.length === expected.length && options.every((option, index) =>
+        !option.disabled && option.textContent?.trim() === expected[index]), `${locale}: new custom form exposes an account format`);
+      click(styleTrigger());
       results.push(`${locale}:new-custom-options`);
 
       for (const style of ["openai_codex_responses", "pi_messages"]) {
+        const legacyLabel = i18n.t(style === "pi_messages" ? "settings.apiStylePiMessages" : "settings.apiStyleCodexResponses");
         const original = fixture(style);
         const before = JSON.stringify(original);
         render({ provider: original });
-        assert(select().value === style && select().selectedOptions[0].disabled,
-          "legacy format must remain visible without being a new choice");
-        assert(host.textContent?.includes(i18n.t("settings.apiStyleLegacyAccount")), "legacy explanation missing");
+        checkLegacy(legacyLabel, "legacy format must remain visible without being a new choice");
+        assert(dialog().textContent?.includes(i18n.t("settings.apiStyleLegacyAccount")), "legacy explanation missing");
         assert(!button("settings.saveProvider").disabled, "legacy unchanged save blocked");
         click(button("settings.saveProvider")); await pause();
         const update = updates.at(-1)!;
@@ -95,26 +119,27 @@ globalThis.providerApiStyleProbe = async () => {
         assert(update.models?.[0].alias === "Fixture alias", "legacy bindings changed");
 
         render({ provider: original });
-        choose("responses");
+        choose("settings.apiStyleResponses");
         click(button("settings.saveProvider")); await pause();
         assert(updates.at(-1)?.apiStyle === "responses", "explicit legacy protocol change not saved");
 
         const draft = copyProviderConfiguration(original, "Copy fixture");
         render({ initialDraft: draft });
-        assert(select().value === style, "copy silently converted protocol");
+        checkLegacy(legacyLabel, "copy silently converted protocol");
         assert(button("settings.saveProvider").disabled, "copy accepts account-only protocol");
-        assert(host.textContent?.includes(i18n.t("settings.apiStyleChooseCustom")), "copy choice explanation missing");
+        assert(dialog().textContent?.includes(i18n.t("settings.apiStyleChooseCustom")), "copy choice explanation missing");
         const discoveryCount = discoveries.length;
         await pause(650);
         assert(discoveries.length === discoveryCount, "unsupported copy triggered discovery");
         const createCount = creates.length;
         click(button("settings.saveProvider")); await pause();
         assert(creates.length === createCount, "blocked copy was saved");
+        const closeCount = closes;
         click(button("settings.cancel"));
-        assert(closes > 0 && creates.length === createCount, "cancel saved a copy");
+        assert(closes === closeCount + 1 && creates.length === createCount, "cancel did not close without saving");
 
         render({ initialDraft: draft });
-        choose("anthropic_messages");
+        choose("settings.apiStyleAnthropic");
         await pause(650);
         const discovery = discoveries.at(-1)!;
         assert(discovery.apiStyle === "anthropic_messages" && !discovery.providerId && !discovery.apiKey,

@@ -15,7 +15,10 @@ function assertChannel(channel: string) {
   }
 }
 
+import { onBrowserElement } from "./browser-element";
+
 const api = {
+  onBrowserElement,
   invoke: async <T = unknown>(channel: string, ...args: unknown[]): Promise<T> => {
     assertChannel(channel);
     return ipcRenderer.invoke(channel, ...args) as Promise<T>;

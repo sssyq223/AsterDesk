@@ -1,3 +1,4 @@
+import { BROWSER_PLUGIN_ID } from "./browser-plugin-id";
 import type { BrowserState } from "@asterdesk/shared";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { BrowserTabDirectory, parseBrowserGuestIdentity, type BrowserTabInfo } from "./browser-tab-directory";
@@ -6,6 +7,7 @@ import type { WorkPanelSurface } from "./work-panel-surface";
 import { resolveBrowserTarget, resolveLocalFile, type BrowserFileRoot } from "./browser-file-target";
 import { BrowserDownloads } from "./browser-downloads";
 import { BrowserCdp } from "./browser-cdp";
+import { BrowserElementPickSession, type AcceptPick } from "./browser-element-pick-session";
 import { BrowserActivity, type BrowserActivityContext } from "./browser-activity";
 import { planNavigateTab } from "./browser-tab-plan";
 import type { NavigateTabPlan } from "./browser-tab-plan";
@@ -17,7 +19,7 @@ export type { NavigateTabPlan, planNavigateTab } from "./browser-tab-plan";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-export const BROWSER_PLUGIN_ID = "pi.browser";
+export { BROWSER_PLUGIN_ID };
 export const BROWSER_VIEW_ID = "browser";
 const BROWSER_REVEAL_TIMEOUT_MS = 5_000;
 
@@ -111,6 +113,8 @@ type BrowserRevealWaiter = {
 export class BrowserHost {
   private readonly activity = new BrowserActivity();
 
+  private readonly elementPick = new BrowserElementPickSession();
+  private readonly pickPages = new WeakMap<BrowserCdp, { cdp: BrowserCdp }>();
   private readonly targetContext = new AsyncLocalStorage<BrowserActivityContext>();
   private readonly invocationTargets = new WeakMap<BrowserActivityContext, NonNullable<ReturnType<BrowserPane["getWebContents"]>>>();
   private readonly selectedGuests = new Map<string, NonNullable<ReturnType<BrowserPane["getWebContents"]>>>();
@@ -294,7 +298,10 @@ export class BrowserHost {
     // second report repeats identical arguments and used to return early,
     // stranding the guest as permanently unnamed.
     // Publish adoption under its new visible owner, never the previous tab.
-    if (next !== this.chromeSessionId || nextTab !== this.chromeTabId) this.chromeNavigationSequence++;
+    if (next !== this.chromeSessionId || nextTab !== this.chromeTabId) {
+      this.cancelElementPick();
+      this.chromeNavigationSequence++;
+    }
     this.chromeSessionId = next;
     this.chromeTabId = nextTab;
     const adopted = this.pane.adoptPending(nextTab ?? undefined, next ?? undefined);
@@ -335,6 +342,7 @@ export class BrowserHost {
 
   setGuestVisible(pluginId: string, visible: boolean): void {
     if (!visible && this.holePluginId === pluginId) {
+      this.cancelElementPick();
       this.pane.setVisible(false);
       return;
     }
@@ -365,6 +373,13 @@ export class BrowserHost {
     if (announce && tabId && tabId !== this.agentTabs.get(owner!)) {
       throw new Error("Browser tab does not belong to the calling session");
     }
+    const plan = planNavigateTab({
+      announce, newTab: input.newTab, tabId: announce ? undefined : tabId,
+      chromeTabId: chromeTab,
+      agentTabId: capturedAgentTab,
+    });
+    // Stop the old document from delivering a selection during file-root authorization.
+    if (plan.tab && plan.tab === chromeTab) this.cancelElementPick();
     const sequence = announce ? undefined : ++this.chromeNavigationSequence;
     const generation = this.guestGeneration;
     const version = this.sessionVersions.get(owner ?? "");
@@ -381,11 +396,6 @@ export class BrowserHost {
     if (!announce && sequence !== this.chromeNavigationSequence) {
       throw new Error("Browser navigation was superseded");
     }
-    const plan = planNavigateTab({
-      announce, newTab: input.newTab, tabId: announce ? undefined : tabId,
-      chromeTabId: this.chromeTabId,
-      agentTabId: capturedAgentTab,
-    });
     // Reusing the agent's tab must not select it behind the renderer's back.
     // Another tab in the same session can own chrome; switching only the pane
     // leaves its guest identity out of sync and the DOM host hides the page.
@@ -531,19 +541,49 @@ export class BrowserHost {
     }
   }
 
+  private pickPage(cdp: BrowserCdp) {
+    let page = this.pickPages.get(cdp);
+    if (!page) {
+      page = { cdp };
+      this.pickPages.set(cdp, page);
+    }
+    return page;
+  }
+
+  getContext() {
+    return { sessionId: this.chromeSessionId ?? undefined, tabId: this.chromeTabId ?? undefined };
+  }
+
+  async pickElement(sessionId: string, tabId: string, accept?: AcceptPick, report?: (ready: boolean) => void) {
+    const guest = this.pane.getWebContents(tabId);
+    if (!guest || guest.isDestroyed() || !this.pane.isVisible() || !this.isRevealVisible({ sessionId, tabId, guest }) ||
+      this.pane.getWebContents() !== guest || !guest.getURL() || guest.getURL() === "about:blank") {
+      throw new Error("The Browser page is no longer visible.");
+    }
+    this.pane.assertNavigationReady(tabId);
+    return this.elementPick.start(this.pickPage(this.controller(guest)), guest, accept, report);
+  }
+
+  cancelElementPick(): void {
+    this.elementPick.cancel();
+  }
+
   async click(uid: string, sessionId?: string): Promise<{ x: number; y: number; label: string }> {
     const wc = this.requireWebContents(sessionId);
-    return this.controller(wc).click(wc, uid);
+    const cdp = this.controller(wc);
+    return this.elementPick.automate(this.pickPage(cdp), () => cdp.click(wc, uid));
   }
 
   async fill(uid: string, text: string, sessionId?: string): Promise<{ label: string }> {
     const wc = this.requireWebContents(sessionId);
-    return this.controller(wc).fill(wc, uid, text);
+    const cdp = this.controller(wc);
+    return this.elementPick.automate(this.pickPage(cdp), () => cdp.fill(wc, uid, text));
   }
 
   async evaluate(expression: string, sessionId?: string): Promise<unknown> {
     const wc = this.requireWebContents(sessionId);
-    return this.controller(wc).evaluate(wc, expression);
+    const cdp = this.controller(wc);
+    return this.elementPick.automate(this.pickPage(cdp), () => cdp.evaluate(wc, expression));
   }
 
   async console(limit?: number, sessionId?: string): Promise<{ messages: ReturnType<BrowserCdp["console"]> }> {
@@ -555,19 +595,23 @@ export class BrowserHost {
 
   async cdpCommand(method: string, params?: unknown, sessionId?: string): Promise<unknown> {
     const wc = this.requireWebContents(sessionId);
-    return this.controller(wc).send(wc, method, params);
+    const cdp = this.controller(wc);
+    return this.elementPick.automate(this.pickPage(cdp), () => cdp.send(wc, method, params));
   }
 
   async automation(input: unknown, sessionId?: string): Promise<unknown> {
     const wc = this.requireWebContents(sessionId);
-    const guard = this.activity.guard();
-    if (input && typeof input === "object" && "action" in input && input.action === "download") {
-      return this.downloads.run(wc, this.requireSession(sessionId), this.controller(wc), { ...input }, () => {
-        guard();
-        if (this.requireWebContents(sessionId) !== wc) throw new Error("Download target changed");
-      }, this.targetContext.getStore()?.signal);
-    }
-    return this.controller(wc).automation(wc, input, guard);
+    const cdp = this.controller(wc);
+    return this.elementPick.automate(this.pickPage(cdp), async () => {
+      const guard = this.activity.guard();
+      if (input && typeof input === "object" && "action" in input && input.action === "download") {
+        return this.downloads.run(wc, this.requireSession(sessionId), cdp, { ...input }, () => {
+          guard();
+          if (this.requireWebContents(sessionId) !== wc) throw new Error("Download target changed");
+        }, this.targetContext.getStore()?.signal);
+      }
+      return cdp.automation(wc, input, guard);
+    });
   }
 
   /** Validate the tool's local input before it announces a renderer tab.
@@ -600,6 +644,7 @@ export class BrowserHost {
   }
 
   disposeGuest(): void {
+    this.cancelElementPick();
     for (const waiter of this.revealWaiters) {
       this.finishReveal(waiter, this.revealError("Browser view was closed before it became visible."));
     }
@@ -667,6 +712,7 @@ export class BrowserHost {
     this.pane.disposeTab(tabId);
     this.locations.delete(tabId.trim());
     if (this.chromeTabId === tabId.trim()) {
+      this.cancelElementPick();
       this.chromeTabId = null;
       this.started = false;
     }
@@ -691,6 +737,7 @@ export class BrowserHost {
     const bounds = this.guestBounds();
     const url = this.pane.getState()?.url;
     if (!bounds || (!this.started && !url)) {
+      this.cancelElementPick();
       this.pane.setVisible(false);
       return;
     }

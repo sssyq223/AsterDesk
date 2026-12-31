@@ -42,6 +42,7 @@ import {
   withDefaultModelThinkingLevel,
 } from "./default-model";
 import { copyProviderConfiguration, type ProviderCopyDraft } from "./provider-copy";
+import { PluginProviderDetails } from "./PluginProviderDetails";
 import {
   composerProviderDisplayName,
   composerProviderSearchText,
@@ -564,11 +565,7 @@ export function ModelConfigPage() {
                           <Badge tone="neutral">{t("settings.providerDisabledBadge")}</Badge>
                         ) : null}
                         {ownedByPlugin ? (
-                          <span
-                            title={t("settings.pluginProviderManaged", {
-                              plugin: ownedByPlugin,
-                            })}
-                          >
+                          <span title={t("settings.pluginProviderManaged", { plugin: ownedByPlugin })}>
                             <Badge tone="neutral">{t("settings.pluginProviderBadge")}</Badge>
                           </span>
                         ) : null}
@@ -588,6 +585,7 @@ export function ModelConfigPage() {
                           </>
                         ) : null}
                       </div>
+                      {ownedByPlugin ? <PluginProviderDetails provider={provider} /> : null}
                     </div>
 
                     <div className="model-provider-row-actions">
