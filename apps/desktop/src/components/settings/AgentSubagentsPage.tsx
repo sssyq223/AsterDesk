@@ -223,7 +223,6 @@ export function AgentSubagentsPage({ settings, saveSettings }: {
       model: draft.model.trim(),
       fallbackModels: draft.fallbackModels.map((pin) => pin.trim()),
       thinkingLevel: draft.thinkingLevel,
-      behaviorMode: (draft.behaviorMode === "inherit" ? "" : draft.behaviorMode) as "" | "safe" | "fast",
       // `0` clears the output cap, so the delegate follows the model again.
       maxTokens: draft.maxTokens,
       enabled: draft.enabled,

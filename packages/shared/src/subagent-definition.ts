@@ -62,7 +62,7 @@ export type SubagentDefinition = {
    * omit leaves the provider's own default untouched.
    */
   thinkingLevel?: SubagentThinkingLevel;
-  /** Tool choreography profile; omitted follows the parent session. */
+  /** @deprecated Retained for saved-data compatibility; execution uses one workflow. */
   behaviorMode?: SubagentBehaviorMode;
   /**
    * Permission scope for the delegate's tool calls (ADR 0089). `inherit`

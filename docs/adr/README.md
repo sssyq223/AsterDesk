@@ -20,6 +20,7 @@ Each ADR includes:
 
 | ID | Title | Status |
 |---|---|---|
+| unified-agent-workflow | [Unified agent execution workflow](unified-agent-workflow.md) | Accepted |
 | assistant-mobile-receipts | [Mobile assistant receipt projection](assistant-mobile-receipts.md) | Accepted for the paired owner interface |
 | browser-chords-and-downloads | [Keep keyboard chords and download observation in the retained browser](browser-chords-and-downloads.md) | Recorded implementation decision, original approval status unstated |
 | browser-conversation-tab-selection | [Conversation-owned browser tab selection](browser-conversation-tab-selection.md) | Accepted |

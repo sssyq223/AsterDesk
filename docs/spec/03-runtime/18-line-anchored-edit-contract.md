@@ -24,7 +24,7 @@ Three properties are enforced, in this order, before any byte is written:
 | Topic | Decision |
 |---|---|
 | `Edit` parameters | `path`, `tag`, `ops` |
-| `PatchEdit` parameters | `path`, `tag`, structured `changes`; lowered to one atomic `Edit` call |
+| Legacy original-text guards | Host Edit still accepts optional expectedRanges for older clients |
 | Removed | `old_string`, `new_string`, and any mode switch between contracts |
 | Tag | 4 uppercase hex, derived from the whole normalized file |
 | Tag minted by | `Read`, `Grep`, `Write`, and every successful `Edit` |
@@ -524,14 +524,15 @@ Recovery warnings distinguish cause, because the corrective action differs:
 
 ## 11. Errors
 
-### Structured PatchEdit original-text preconditions
+### Legacy structured-edit original-text preconditions
 
-Fast PatchEdit requires `expectedText` on every replace/delete change, in
-addition to its 1-based inclusive range. Runtime lowers these to an additive
+The retired PatchEdit tool required `expectedText` on every replace/delete change, in
+addition to its 1-based inclusive range. Older runtimes lowered these to an additive
 Host Edit `expectedRanges` array of `{startLine, endLine, expectedText}`. Missing
-original text is rejected before Host mutation; pure insertions send no guards.
+original text was rejected before Host mutation; pure insertions sent no guards.
 Legacy Edit calls without `expectedRanges` remain supported. Persisted calls
-are not rewritten; newly attempted PatchEdit calls must supply the new field.
+are not rewritten. Current runtimes expose only Edit; optional Host guards
+remain available for older clients, with their validation unchanged.
 
 Host validates every supplied guard against the same live file read that feeds
 Edit, before applying any operations or writing bytes. All coordinates refer to
@@ -558,7 +559,7 @@ intent when two ranges have identical text.
 | `EDIT_TAG_MISMATCH` | yes after a `Read` | tag does not hash the live file and recovery declined; carries the live tag and current content at the anchors |
 | `EDIT_TAG_UNKNOWN` | yes after a `Read` | tag is well-formed but this session recorded no such content for the path |
 | `EDIT_LINES_UNSEEN` | yes | anchors reference lines never displayed; carries the revealed content |
-| `EDIT_CONTENT_MISMATCH` | after correcting the target | PatchEdit original text differs at the supplied range; no operations are written |
+| `EDIT_CONTENT_MISMATCH` | after correcting the target | An optional Host expectedRanges guard differs at the supplied range; no operations are written |
 | `EDIT_PARSE_FAILED` | no | malformed header, body row under a colonless header, missing body, `-`/context row |
 | `EDIT_RANGE_INVALID` | no | reversed range, out-of-bounds line, overlapping ops, duplicate anchor |
 | `EDIT_BLOCK_UNRESOLVED` | no | `N*` could not resolve; names the plain-range alternative |

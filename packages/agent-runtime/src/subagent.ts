@@ -32,7 +32,6 @@ import type { PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
  */
 
 import { randomUUID } from "node:crypto";
-import { DELEGATION_ROUTING_PROMPT } from "./assistant-prompt.js";
 import {
   Agent,
   type BeforeToolCallContext,
@@ -86,7 +85,7 @@ export const SUBAGENT_LIST_TOOL_NAME = "TaskList";
 export const SUBAGENT_STOP_TOOL_NAME = "TaskStop";
 
 /** Shared threshold for the enabled-only prompt and Task description. */
-export const SUBAGENT_DELEGATION_POLICY = DELEGATION_ROUTING_PROMPT + "\n\nDefault to one owner: complete small, bounded tasks directly. Delegate only when the user explicitly requests delegation, independent parallel work has a clear benefit, a broad investigation saves substantial parent context, or the risk warrants an independent review. Multiple files alone are not a reason to delegate; a non-trivial change does not automatically require a reviewer. Never delegate work that needs interaction with the user.";
+export const SUBAGENT_DELEGATION_POLICY = "Default to one owner: complete small, bounded tasks directly. Delegate only when the user explicitly requests delegation, independent parallel work has a clear benefit, a broad investigation saves substantial parent context, or the risk warrants an independent review. Multiple files alone are not a reason to delegate; a non-trivial change does not automatically require a reviewer. Never delegate work that needs interaction with the user.";
 
 export function subagentToolsPrompt(): string {
   return [

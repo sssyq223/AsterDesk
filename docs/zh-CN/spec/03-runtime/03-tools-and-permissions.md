@@ -11,7 +11,7 @@
 | 主题 | 决定 |
 |---|---|
 | 默认模式 | Agent |
-| Agent 工具 | Safe: Read / Glob / Grep / Write / Edit / Bash / UpdateProgress；Fast: Read / ReadContext / Glob / Grep / Write / PatchEdit / Bash / UpdateProgress + 已注册的插件工具 |
+| Agent 工具 | Read / Glob / Grep / Write / Edit / Bash / UpdateProgress + registered plugin tools; root reads/searches use exec |
 | Plan 工具 | 读取 / Glob / Grep / BrowserPreview / Bash / SubmitPlan + 声明 plan-safe 动作的插件工具 |
 | Goal 工具 | 读取 / Glob / Grep / BrowserPreview / Bash / SubmitGoal + 声明 plan-safe 动作的插件工具 |
 | Plan 和 Goal 硬拒绝 | 写入 / 编辑 / 没有 `planSafeActions` 的插件工具 / 未知工具 / 另一类的提交工具 |
@@ -31,7 +31,6 @@
 | 工具 | 风险 | 描述 |
 |---|---|---|
 | `Read` | 低 | 读取工作区中的文件；返回带行号的内容和 `[path#TAG]` 头 |
-| `ReadContext` | 低 | Fast profile 的带填充结构化行范围；返回与 `Read` 相同的整文件 tag |
 | `new_context` | 低 | 在下一个回合边界处启动一个新的上下文窗口；不接受任何参数并且不改变环境状态 |
 | `Glob` | 低 | 按模式列出文件 |
 | `Grep` | 低 | 内容搜索；本机有 `rg` 时优先用，否则进程内搜索；为每个文件生成 `tag` |
@@ -40,7 +39,6 @@
 | `SubmitGoal` | 低 | 在新的 `.pi/goal/*.md` 工件中保留精确的 Markdown 字节并请求批准 |
 | `Write` | 高 | Create/overwrite 文件；返回写入后的 `tag` |
 | `Edit` | 高 | 通过针对已校验 `tag` 的行锚定操作修改文件（[18](18-line-anchored-edit-contract.md)） |
-| `PatchEdit` | 高 | Fast profile 的结构化替换/插入/删除变更；原子地下沉为同一 host `Edit` 契约 |
 | `Bash` | 高 | 执行命令 |
 | `asktool` | 低 | 询问一个或多个用户问题并将提交的答案作为工具输出返回 |
 | `UpdateProgress` | 低 | Agent 专用阶段快照，通过工具历史保存；[契约](/zh-CN/spec/03-runtime/21-task-progress) |
@@ -49,10 +47,10 @@
 
 ### 2. 1 延期辅助工具（D185、ADR 0048）
 
-第一个 Agent 请求的文件与命令核心包含 `Read`、`Glob`、`Grep`、`Bash` 和
-`Write`，并保留其他始终可用的运行时工具。Safe 模式使用 `Edit`；Fast 模式使用
-`ReadContext` 和 `PatchEdit`。两种行为模式在首个及后续用户提示中均可直接枚举文件、
-搜索内容，无需先调用 `ToolSearch`。
+The first root Agent request includes `exec`, `Bash`, `Write` and `Edit` as its
+file/shell core. Read, Glob and Grep are callable inside exec, rather than direct
+root model tools. File enumeration and content search need no ToolSearch call
+on any user prompt. Saved safe/fast values no longer select different behavior.
 Plan 和 Goal 保留其 read/inspection 核心。`Skill` 有意不作延迟：`/skill-id`
 调用会指示模型调用它，而模式中不存在的工具根本无法被调用，因此只要技能目录非空，
 它就会随第一个请求一起发送（D404、ADR 0230）。运行时还注册功能
@@ -133,9 +131,9 @@ sidecar 在每个新用户提示开始时重置此延迟集。
 系统中，文件名里的字面量反斜杠保持不变，以确保结果可以回传给
 `Read` 或 `Edit`；Windows 路径分隔符会被规范化为 `/`。
 
-Agent 的 Safe 与 Fast 模式都将 `Glob`、`Grep` 放入初始工具集
-（D185、ADR 0048，2026-12-06 修订）。Fast 模式另有直接可用的 `ReadContext`
-和 `PatchEdit`。目录发现直接使用 `Glob`，不猜测文件名，也不对目录调用 `Read`。
+Agent mode keeps Glob and Grep callable inside exec without discovery
+(D185, ADR 0048). Edit is always available in Agent mode. Discover directories
+with Glob; do not guess filenames or Read a directory.
 延迟激活的重置与恢复仅适用于其余按需工具；搜索权限、输出预算和执行调度保持不变。
 
 运行时为每个规范参数名接受一个别名，并在主机看到调用之前把它折叠掉（D273）：
@@ -535,7 +533,7 @@ MVP 可以通过写入 SQLite 或日志文件来启动。
 当会话有子智能体定义且全局开关允许时，Agent 和 Plan 模式可使用 `Task`。
 Goal 继续禁止委派；Plan 同时提供 `TaskWait`、`TaskList` 和 `TaskStop`。
 
-Plan 子智能体只能获得宿主支持的 `Read`、`ReadContext`（快速模式）、`Glob`
+Plan 子智能体只能获得宿主支持的 `Read`、`Glob`
 和 `Grep`，并与定义声明的工具取交集。`tools: inherit` 只继承这组研究工具，
 不会继承父会话完整目录。没有可用研究工具的定义不能启动。命令、修改工具、
 插件/MCP、审批、模式切换和再次委派均不可用。每次 Plan 委派强制继承会话权限，

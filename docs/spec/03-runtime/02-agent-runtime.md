@@ -239,55 +239,43 @@ not select a second model, planner service, permission implementation, or
 runtime. The same Agent changes its planning state and tool registry after a
 host-confirmed transition.
 
-### 5b.1 Behavior profile
+### 5b.1 Unified execution workflow
 
-Root Agent Safe and Fast sessions expose reads and searches exclusively through
-`exec`, including single operations. Independent reads/searches use one script
-with `Promise.all` or `Promise.allSettled`. Native read implementations remain
-internal and ToolSearch cannot activate direct read/search entries.
-Ordinary Agent delegates retain direct tools and may use `exec` to batch
-their own eligible native reads. This preserves path validation, write/command ordering,
-or Plan/Goal negotiation. See [tools §2.2](03-tools-and-permissions.md#22-read-only-javascript-orchestration).
+Root Agent sessions expose Read, Glob and Grep exclusively through read-only
+`exec`, including single operations. Independent reads/searches share one
+script with Promise.all or Promise.allSettled. ToolSearch cannot activate
+direct root read/search entries. Ordinary Agent delegates retain their granted
+direct tools and may batch eligible reads with exec. Plan/Goal negotiation,
+coordinators and private expert roles keep their existing restrictions.
 
-Ordinary parent runtimes in both profiles briefly state the goal once at the
-start of a new user task. Tool results and internal continuation do not require
-another opening, and the opening does not require a next-action sentence.
-Routine progress guidance still counts actual tool calls since the last visible
-update: no routine update before four calls, normally one aggregate update after
-four to eight calls. Existing interruption, silence-timeout, and completion
-exceptions remain unchanged. Initial construction and prompt recomposition use
-the same rule; this is model guidance, not a runtime output filter.
+There is one execution workflow with line-anchored Edit and Read. The runtime
+does not register PatchEdit or ReadContext. Saved app settings and subagent
+frontmatter may retain behaviorMode values for compatibility; neither safe nor
+fast changes prompts, tools, grants or root runtime reuse. The settings page,
+subagent editor and message metadata expose no behavior selector or badge.
+The separate OpenAI /fast session service-tier switch is unaffected.
 
-The durable behavior profile is independent from the Agent / Plan / Goal work
-mode and defaults to `safe`. `safe` keeps the line-oriented `Edit` workflow.
-`fast` changes only the model-facing prompt and Agent tool catalog: Agent mode
-exposes `ReadContext` for padded structured ranges and `PatchEdit` for one
-atomic structured change set. Both profiles call the same host bridge, path
-containment, permission, tag/provenance, timeout, write-lock, and mutation
-failure guards. Plan and Goal never expose file mutation tools in either
-profile. Fast does not imply Auto permissions or unrestricted access.
+Parents and delegates scope exploration to relevant symbols, dependencies and
+tests, stop when evidence is sufficient, and group related file changes when
+practical. Verification begins with relevant checks and expands for affected
+dependencies, material risks or failures. Changed ranges are reread when
+complexity or uncertainty warrants it. Avoid repeated broad surveys or reviews
+without new evidence; at most one optional review pass is suggested unless
+requested. Host tag/provenance, permission, path, timeout, locking and mutation
+failure guards remain authoritative.
 
-PatchEdit replace/delete changes require `expectedText`: the complete original
-inclusive range, without Read line prefixes. The runtime forwards all ranges as
-`expectedRanges` to Host Edit. Before applying any operation, the Host checks
-all originals against the same live bytes used for the edit. A mismatch rejects
-the entire batch with `EDIT_CONTENT_MISMATCH` and a bounded actual-line preview;
-there is no fuzzy match, automatic relocation, or partial write. The model must
-verify the intended target and correct both its coordinates and original text,
-including after a whole-file Write. Inserts do not remove text and need no
-original range. Legacy Safe Edit calls retain their line/tag contract.
+Ordinary parents briefly state the goal once at task start. During long work
+they give concise updates at meaningful milestones or after about one minute
+of silence. Material failures and actionable blockers are reported promptly.
+Tool-call counting is removed. Completion reports state outcomes, actual or
+skipped verification, and unresolved issues. This is prompt guidance.
+Delegates do not receive parent-facing collaboration cadence.
 
-
-The parent and delegates receive the same execution strategy for their effective
-profile: a definition's explicit `fast` / `safe` overrides the parent, otherwise
-it inherits. Fast bounds exploration, moves to coherent implementation, uses
-ReadContext/PatchEdit when available, rereads changed ranges, and runs the
-narrowest relevant verification, expanding only for dependencies, risk, or
-failures. Independent reads use a reasonable context budget, not a hard call
-limit. Safe retains its own Edit strategy without Fast residue. Delegates do
-not inherit the parent's user-facing collaboration cadence. Custom parent and
-child personas remain intact alongside operational guidance; tool grants and
-permission enforcement do not change.
+Operational rules survive custom personas and prompt recomposition. Tool-call
+syntax and exec guidance each have one owner. Task routing is composed once for ordinary parents, including when Task is
+unavailable, so independent sessions still require explicit user intent. Task progress,
+resume context, memory and project instructions retain their existing contracts.
+See [Unified agent workflow](../../adr/unified-agent-workflow.md).
 
 Delegation guidance is composed only when subagents are enabled and definitions
 exist, including on prompt recomposition. The default is one owner completing
@@ -1667,8 +1655,7 @@ registered schema into every provider request. Each new user prompt starts with
 the mode's core set plus any deferred tools that can be restored from successful
 activation evidence still present in the effective session context:
 
-- Root Agent file/shell core: `exec`, `Bash`, and `Write`, plus `Edit` in Safe
-  mode or `PatchEdit` in Fast mode. Reads/searches (including Fast ReadContext)
+- Root Agent file/shell core: `exec`, `Bash`, `Write` and `Edit`. Reads/searches
   are callable inside exec on the first and subsequent prompts. Delegates retain
   their native tool surface.
 - Agent: `Skill` whenever the skill catalog is non-empty (D404, ADR 0230) — the
@@ -1811,7 +1798,7 @@ marker and select that repository's root. Scratch and non-repository targets
 receive global instructions only. Instruction links escaping the confirmed
 root are skipped. Project-group metadata remains tied to the session project.
 
-Before path tools (`Read`, `ReadContext`, `Write`, `Edit`, `PatchEdit`, and
+Before path tools (`Read`, `Write`, `Edit`, and
 `BrowserPreview`), the runtime resolves the target chain.
 Read claims are cached by exact target for one prompt. Mutations always
 resolve again so new or edited rules take effect. The active instruction

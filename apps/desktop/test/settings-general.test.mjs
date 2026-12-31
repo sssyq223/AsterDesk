@@ -151,14 +151,15 @@ test("Basics and AI tabs expose their respective app and AI controls", async () 
   assert.match(protocolSource, /speechTranscribe: "asterdesk\/speech\/transcribe"/);
 });
 
-test("AI behavior profile exposes Safe and Fast settings", () => {
-  assert.match(settingsPageSource, /settings\.behaviorMode/);
-  assert.match(settingsPageSource, /settings\.behaviorModeSafe/);
-  assert.match(settingsPageSource, /settings\.behaviorModeFast/);
-  assert.match(settingsPageSource, /behaviorMode:\s*value as AgentBehaviorMode/);
-  assert.match(settingsSearchSource, /"settings\.behaviorMode"/);
-  assert.match(enLocaleSource, /behaviorModeFast:/);
-  assert.match(zhLocaleSource, /behaviorModeFast:/);
+test("AI settings use one execution workflow without a behavior selector", async () => {
+  assert.doesNotMatch(settingsPageSource, /behaviorMode|AgentBehaviorMode/);
+  assert.doesNotMatch(settingsSearchSource, /settings\.behaviorMode/);
+  for (const file of ["components/settings/SubagentEditorSheet.tsx", "features/chat/transcript/shared.tsx"]) {
+    const source = await readFile(new URL("../src/" + file, import.meta.url), "utf8");
+    assert.doesNotMatch(source, /behaviorMode|SubagentBehaviorSelection/);
+  }
+  assert.doesNotMatch(enLocaleSource, /behaviorModeFast:/);
+  assert.doesNotMatch(zhLocaleSource, /behaviorModeFast:/);
 });
 
 test("language persists as part of shared app settings", () => {

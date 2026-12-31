@@ -50,6 +50,7 @@ test('save preserves the handle, prompt, model and permission fields and suppres
   let release; h.setSave(() => new Promise(resolve => release = resolve)); const edited = h.editor();
   edited.onSave(); edited.onSave(); assert.equal(h.writes.length, 1); assert.equal(h.editor().saving, true);
   const p = h.writes[0].payload;
+  assert.equal(Object.hasOwn(p, 'behaviorMode'), false);
   assert.equal(p.name, 'explorer'); assert.equal(p.body, 'Custom prompt'); assert.equal(p.model, 'provider/model'); assert.equal(p.thinkingLevel, 'high'); assert.deepEqual([...p.tools], ['inherit', 'Read']); assert.equal(p.maxTokens, 1000);
   release(); await settle(); assert.equal(h.editor(), undefined);
 });
