@@ -20,10 +20,16 @@ const readerPath = path.join(desktopRoot, "src/features/chat/transcript/Compacti
 
 // Synthetic input only: duplicate/non-ASCII headings, unsafe markup, and genuinely wide blocks.
 const longCell = "wide-cell-".repeat(70);
+const taskRefs = Array.from({ length: 24 }, (_, i) => `\`session.appendMessage${i}\``).join("、");
 const initialSource = [
   "# Overview", "", "A **rendered** summary with `inline code`.", "",
   "## Repeated", "", "First occurrence.", "",
   "### Deep detail", "", "Nested material.", "",
+  `- [x] **任务结果**：检查 \`summary\`、${taskRefs} 和 \`${"longIdentifier".repeat(15)}\`。`,
+  "  - [ ] **Follow up** with `session.beginTurn`.", "",
+  "Separate list.", "",
+  "- [ ] **Pending** with `inline code`.", "",
+  "  A second paragraph.", "",
   "## Repeated", "", "Second occurrence.", "",
   "#### Unicode 中文", "", "A non-ASCII heading.", "",
   "```text", "long-code-".repeat(100), "```", "",
@@ -141,6 +147,19 @@ function assertLayout(narrow) {
   const body = one(".compaction-reader-layout");
   const rect = dialog.getBoundingClientRect();
   check(rect.width <= innerWidth + 1, "dialog stays within viewport");
+  const tasks = all(".compaction-reader-content .task-list-item");
+  check(tasks.length === 3, "render tight, nested and multi-paragraph tasks");
+  for (const task of tasks) {
+    const box = task.querySelector("input").getBoundingClientRect();
+    const label = task.querySelector("strong").getBoundingClientRect();
+    const code = task.querySelector("code").getBoundingClientRect();
+    check(box.right <= label.left && box.top < label.bottom && box.bottom > label.top,
+      "checkbox sits beside the first line of its task");
+    check(label.height <= parseFloat(getComputedStyle(task).lineHeight) + 1 && code.top < label.bottom,
+      "short task labels and inline code share a line instead of collapsing into columns");
+  }
+  check(tasks[1].getBoundingClientRect().top > tasks[0].querySelector("code").getBoundingClientRect().bottom,
+    "nested task starts below the wrapped parent text");
   check(dialog.scrollWidth <= dialog.clientWidth + 1, "long blocks do not widen dialog");
   check(content.scrollWidth <= content.clientWidth + 1, "long blocks do not widen reading content");
   check(["auto", "scroll"].includes(getComputedStyle(content).overflowY), "reading content owns vertical scrolling");

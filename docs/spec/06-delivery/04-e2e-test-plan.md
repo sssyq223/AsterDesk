@@ -145,6 +145,9 @@ Automated coverage: `plugin-net-fetch.test.mjs`,
 - Open a completed compaction receipt with nested and duplicate headings, long
   paths, fenced code and a wide table. Verify the dialog stays inside the viewport
   and the table/code scroll without squeezing the prose or widening the dialog.
+- Include tight, nested and multi-paragraph tasks with mixed CJK text, emphasis
+  and many inline identifiers. Check that the checkbox aligns with the first
+  line, prose wraps without narrow columns and child tasks start on a new line.
 - Follow an outline entry and verify its heading receives focus. Switch to
   Markdown source, verify exact text (including HTML-looking strings), then return
   to reading and navigate again. Heading-free summaries omit the outline.

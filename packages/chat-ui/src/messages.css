@@ -2013,6 +2013,27 @@
   scroll-margin-block: 12px;
 }
 
+/* Tight GFM tasks mix text nodes and inline elements. Keep them in one
+   text flow instead of shrinking each fragment as a separate flex item. */
+.prose-chat.compaction-reader-article .task-list-item {
+  position: relative;
+  display: block;
+  padding-inline-start: calc(14px + 0.45em);
+}
+
+/* Loose tasks put the checkbox inside the first paragraph. */
+.compaction-reader-article .task-list-item > input[type="checkbox"]:first-child,
+.compaction-reader-article .task-list-item > p:first-child > input[type="checkbox"]:first-child {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: calc(0.5lh - 7px);
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  font: inherit;
+  accent-color: var(--ds-accent);
+}
+
 .compaction-reader-article :not(pre) > code {
   white-space: break-spaces;
   overflow-wrap: anywhere;
