@@ -1712,6 +1712,17 @@ actual publication additionally requires GitHub environment configuration.
   switching; `plan-rejection-queue.test.mjs` exercises IPC, bridge and Agent Host.
   These are component/integration checks, not a packaged-desktop E2E claim.
 
+### Tool metadata color hierarchy
+
+- Switch light → dark → light: tool labels, icons, and neutral activity metadata
+  use #767676 / #9a9a9a on desktop and remote web. Prose and semantic error
+  colors retain their existing tokens. Settings, assistant persona, and Memory
+  Manager secondary copy remain gray-500 / gray-300.
+- Automated isolated Chromium computed-style coverage:
+  `apps/desktop/test/tool-metadata-ink.browser.test.mjs`; the existing
+  `dark-reading-ink.browser.test.mjs` also guards prose and semantic colors.
+  These fixtures do not start or attach to the user's Desktop instance.
+
 ### Transcript selected-text copying
 
 - Select an inline Windows path, right-click Copy, and assert clipboard text is

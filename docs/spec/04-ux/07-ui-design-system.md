@@ -225,6 +225,8 @@ Neutral gray scale only — no blue-slate surfaces. Chrome components must consu
 | `--color-text-secondary` | `color-mix(#1a1c1f 70%, transparent)` | Nav items, chips, thread titles |
 | `--color-text-muted` | `#5d5d5d` (gray-500) | Section labels |
 | `--color-text-faint` | `#afafaf` (gray-300) | Placeholder |
+| `--ds-tool-meta-ink` | Light `#767676` / dark `#9a9a9a` | Tool labels, icons, and neutral activity metadata; desktop and remote web |
+| `--ds-panel-meta-ink` | Light gray-500 / dark gray-300 | Settings, assistant persona, and Memory Manager secondary copy; independent of tool ink |
 | `--color-border-default` | `color-mix(#1a1c1f 8%, transparent)` | Default borders |
 | `--color-border-subtle` | `color-mix(#1a1c1f 5%, transparent)` | Sidebar edge / dividers |
 | `--color-accent` | `#1a1c1f` | Primary accent, CTA, footer badge (neutral ink) |

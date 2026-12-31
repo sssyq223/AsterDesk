@@ -21,6 +21,11 @@
 - Personal assistant: opt into up to two follow-ups for a single delivered reminder. Defer, stop or check off from desktop or mobile without changing future recurrences.
 
 - Personal assistant: desktop reminder cards, the reminder popover and paired mobile clients now share confirmed check-ins for retained deliveries. Stale edits reload the latest state instead of overwriting another device.
+
+- Tool and activity metadata use a softer neutral gray (#767676 in light mode,
+  #9a9a9a in dark mode) on desktop and remote web, without changing secondary
+  copy in Settings, assistant personas, or Memory Manager.
+
 - Pasting an image in the desktop composer now replaces selected text and
   leaves the caret at the start of the selection without interrupting later typing.
   Snapshot-based file imports and large-text pastes keep input locked until all

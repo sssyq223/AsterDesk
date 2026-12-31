@@ -2,11 +2,11 @@
 .memory-profile-document .memory-profile-document-header h3 { margin: 0; overflow-wrap: anywhere; }
 .memory-profile-document-header > button { flex: 0 0 auto; margin-inline-start: auto; }
 .memory-profile-version-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
-.memory-profile-version-bar label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; max-width: 100%; color: var(--ds-tool-meta-ink); font-size: var(--text-xs); }
+.memory-profile-version-bar label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; max-width: 100%; color: var(--ds-panel-meta-ink); font-size: var(--text-xs); }
 .memory-profile-version-bar select { max-width: 100%; }
-.memory-profile-version-date { color: var(--ds-tool-meta-ink); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.memory-profile-version-date { color: var(--ds-panel-meta-ink); font-size: var(--text-xs); overflow-wrap: anywhere; }
 .memory-profile-version-help { font-size: var(--text-xs); line-height: var(--leading-prose); margin-block: 12px 24px; }
-.memory-profile-inline-help { color: var(--ds-tool-meta-ink); font-size: var(--text-xs); line-height: var(--leading-prose); margin-block: 12px 24px; }
+.memory-profile-inline-help { color: var(--ds-panel-meta-ink); font-size: var(--text-xs); line-height: var(--leading-prose); margin-block: 12px 24px; }
 .memory-profile-preview { min-width: 0; overflow-wrap: anywhere; }
 .memory-profile-preview[role="button"] { cursor: text; border-radius: var(--radius-sm); }
 .memory-profile-preview[role="button"]:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 4px; }
