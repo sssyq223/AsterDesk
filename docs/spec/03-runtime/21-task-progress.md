@@ -38,7 +38,7 @@ Terminal receipts remove recovery context while retaining task-start guidance.
 
 ## Tool contract
 
-The tool is available to the parent Agent in Safe and Fast profiles only when
+The tool is available to the parent Agent only when
 the bundled `pi.task-progress` capability is enabled for the active project. It
 is absent in Plan/Goal and research delegates. Its input is:
 

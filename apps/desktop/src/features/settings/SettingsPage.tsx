@@ -1,5 +1,4 @@
 import type {
-  AgentBehaviorMode,
   AppSettings,
   GlobalPermissionMode,
   PluginScenicThemesDestinationMeta,
@@ -468,38 +467,6 @@ export function SettingsPage() {
                         )}
                         aria-pressed={settings.defaultMode === value}
                         onClick={() => void saveSettings({ defaultMode: value })}
-                      >
-                        {t(labelKey)}
-                      </button>
-                    ))}
-                  </div>
-                </SettingsRow>
-                <SettingsRow
-                  title={t("settings.behaviorMode")}
-                  description={t("settings.behaviorModeDesc")}
-                >
-                  <div
-                    className="settings-segment"
-                    role="group"
-                    aria-label={t("settings.behaviorMode")}
-                  >
-                    {([
-                      ["safe", "settings.behaviorModeSafe"],
-                      ["fast", "settings.behaviorModeFast"],
-                    ] as const).map(([value, labelKey]) => (
-                      <button
-                        key={value}
-                        type="button"
-                        className={cx(
-                          "settings-segment-item",
-                          (settings.behaviorMode ?? "safe") === value && "active",
-                        )}
-                        aria-pressed={(settings.behaviorMode ?? "safe") === value}
-                        onClick={() =>
-                          void saveSettings({
-                            behaviorMode: value as AgentBehaviorMode,
-                          })
-                        }
                       >
                         {t(labelKey)}
                       </button>

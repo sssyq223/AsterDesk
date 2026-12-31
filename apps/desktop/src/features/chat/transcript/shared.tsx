@@ -137,7 +137,6 @@ export function MessageMeta({
   const { t } = useTranslation();
   const provider = useAppStore((s) => s.providers.find((item) => item.id === providerId));
   const catalog = useAppStore((s) => providerId ? s.providerModels[providerId] : undefined);
-  const behaviorMode = useAppStore((s) => s.settings?.behaviorMode ?? "safe");
   const modelLabel = modelId ? modelDisplayName(modelId, provider, catalog) : undefined;
   const throughput = calculateTokenRate(
     responseGenerationTokens ?? (usage ? responseGenerationTokenCount(usage) : 0),
@@ -152,11 +151,6 @@ export function MessageMeta({
       {modelId ? (
         <Tooltip className="message-meta-chip model" label={modelLabel ?? modelId}>
           {modelLabel}
-        </Tooltip>
-      ) : null}
-      {modelId ? (
-        <Tooltip className="message-meta-chip mode" label={t("settings.behaviorMode")}>
-          {t(behaviorMode === "fast" ? "settings.behaviorModeFast" : "settings.behaviorModeSafe")}
         </Tooltip>
       ) : null}
       {showThroughput ? (

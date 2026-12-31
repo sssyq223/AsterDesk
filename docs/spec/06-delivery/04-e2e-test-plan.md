@@ -973,7 +973,7 @@ initialization and delayed-confirmation timing, without arbitrary sleeps.
 - **Steps**: Request three independent searches. Emit one real exec call with
   Promise.all, hold all three Host proxy responses until every call is in flight,
   then release and complete the assistant response. Repeat runtime transport
-  coverage for Responses/Chat Completions and Safe/Fast. Exercise denied reads,
+  coverage for Responses/Chat Completions and legacy safe/fast settings. Exercise denied reads,
   extension hooks, unavailable tools, queued cancellation, unawaited work,
   CPU timeout, excessive output and per-call/concurrency limits.
   Confirm single reads also use exec, direct read/search schemas stay absent
@@ -1126,7 +1126,7 @@ initialization and delayed-confirmation timing, without arbitrary sleeps.
 
 ### Task opening and tool-continuation cadence
 
-- In Safe and Fast profiles, including a custom persona, inspect the initial
+- With legacy safe and fast settings, including a custom persona, inspect the initial
   ordinary-parent prompt: it requests one brief goal opening only for a new user
   task, with no mandatory next-action sentence. It explicitly prohibits repeating
   the opening after tool results or internal continuation.
@@ -1213,7 +1213,7 @@ revocation, and a persisted restart.
   separate each from the text.
   Preserve panel dimensions, placement, hover bridges, keyboard focus, and
   dismissal. Ordinary transcript cards and terminal task history stay flat.
-- Inspect the first model request in both Safe and Fast Agent profiles: task-start
+- Inspect the first Agent request with both legacy safe and fast settings: task-start
   guidance and the tool description require creating progress before substantive
   work. Recomposition must not duplicate guidance; Plan/Goal must remove it.
 - With no changed files, verify the trigger hugs its content and is centered.
@@ -1591,7 +1591,7 @@ isolated Electron test covers this path.
 - Render an assistant reply containing `citeturn936035view0turn936035view1` between prose sentences. The transcript keeps both sentences readable and hides provider citation control markers and IDs when no source metadata is available.
 - Verify Markdown source offsets remain aligned after hiding the markers, and message storage/copy retain the original response text.
 
-### PatchEdit original-text guard
+### Legacy Host original-text guard
 
 - Write a temporary file with a settings line, a helper declaration, and a
   removable statement. Submit a valid settings replacement plus a deletion
@@ -1600,10 +1600,11 @@ isolated Electron test covers this path.
   unchanged content for the entire batch. Correct the line and confirm both
   changes land with CRLF/BOM preserved. Repeat with a wrong replacement range,
   whitespace mismatch, blank lines, and line endings in expectedText.
-- Omit expectedText on replace/delete: reject before tools.execute. Pure inserts
-  still work. Existing unguarded Safe Edit and stale-tag tests remain green.
-- Automated: runtime.test.ts PatchEdit cases and Host hashline::guards tests
-  plus existing hashline/Edit tests. These use temporary files, no model or
+- Existing clients may submit optional expectedRanges directly to Host Edit.
+  Current runtimes expose Edit without mandatory original-text guards and never
+  register PatchEdit. Existing unguarded Edit and stale-tag tests remain green.
+- Automated: Host hashline::guards tests plus existing hashline/Edit tests.
+  These use temporary files, no model or
   installed application. No user sessions or projects are modified.
 
 
@@ -1635,13 +1636,13 @@ isolated Electron test covers this path.
 
 ### Built-in tool guidance by shell and mode
 
-- Instantiate the real agent runtime for Safe/Fast with PowerShell, cmd and
+- Instantiate the real agent runtime with legacy safe and fast settings, PowerShell, cmd and
   POSIX shells. Inspect the assembled prompt and exposed schemas without
   contacting a provider. Each prompt has one shared search rule and only the
   correct shell scratch variable. File destinations distinguish project/source
   deliverables from temporary files and chat preview copies.
-- Transition Agent -> Plan -> Goal -> Agent. Safe editing names Edit, Fast
-  editing names PatchEdit; contract modes expose no editing tool or mutation
+- Transition Agent -> Plan -> Goal -> Agent. Agent editing always names Edit;
+  contract modes expose no editing tool or mutation
   workflow. Repeated composition must not append duplicate guidance.
 - Restricted delegates receive guidance for their actual tools: Write-only
   must not call an unavailable editor/Bash; read-only must not receive editing
@@ -1793,7 +1794,7 @@ isolated Electron test covers this path.
 
 ### Behavior-profile and delegation prompt regression
 
-- Synthetic: `packages/agent-runtime/src/runtime.test.ts` checks parent Fast/Safe,
+- Synthetic: `packages/agent-runtime/src/runtime.test.ts` checks legacy parent fast/safe settings,
   child inheritance and opposite explicit overrides, complete execution guidance,
   matching actual tool catalogs, preserved custom personas, and no parent
   collaboration cadence in child prompts. Existing Plan/Goal tests retain the
@@ -3164,19 +3165,18 @@ on the required platform, retain its status and identify validation still needed
 
 #### E2E-008a: First-turn tools load on demand
 
-- **Preconditions**: Agent mode in both Safe and Fast profiles; provider
+- **Preconditions**: Agent mode with legacy safe and fast settings; provider
   configured; `BrowserPreview` or an enabled plugin tool is available; request
   capture can inspect the first and subsequent provider payloads.
 - **Steps**: 1) Create a fresh session and ask the agent to locate files by
   pattern, then search their contents. 2) Inspect the first provider request's
   tool list and the resulting `Glob`/`Grep` calls. 3) Ask the agent to create or
   edit an HTML page and observe discovery. 4) Start a second user prompt and
-  repeat the file search. Repeat for both behavior profiles.
+  repeat the file search. Repeat after loading legacy safe and fast settings.
 - **Expected**: The first request includes the Agent file/shell core
-  (`Read`/`Glob`/`Grep`/`Bash`/`Write`, plus Safe `Edit` or Fast
-  `ReadContext`/`PatchEdit`), the other always-active runtime tools, and local
-  `ToolSearch`. `Glob`/`Grep` execute directly, return results to the model, and
-  remain available on the second user prompt without discovery. Their names
+  (`exec`/`Bash`/`Write`/`Edit`), the other always-active runtime tools, and local
+  `ToolSearch`. `Read`/`Glob`/`Grep` execute through exec, return results to the model,
+  and remain available on the second user prompt without discovery. Their names
   are absent from the on-demand catalog. Deferred schemas are represented only
   by a bounded `# On-demand tools` catalog. The agent calls
   `ToolSearch` before `BrowserPreview` (or the selected plugin tool)
@@ -4400,7 +4400,7 @@ on the required platform, retain its status and identify validation still needed
 - **Steps**: 1) Ask the agent to locate files with `Glob`, search their contents
   with `Grep`, and read a matching file. 2) Observe results.
 - **Expected**: `Read`, `Glob`, and `Grep` are available from the first request
-  in Agent mode (Safe and Fast) and Plan without a `ToolSearch` prerequisite.
+  in Agent mode with either legacy behavior value and Plan without a `ToolSearch` prerequisite.
   All results remain within project scope.
 - **Specs linked**: `03-runtime/03-tools-and-permissions.md`
 - **Acceptance**: E (Read/Glob/Grep work), D (tools based on project)
@@ -12969,7 +12969,7 @@ This test plan spec is accepted when:
   failure is attempt 1 again.
 - **Batch coverage**: Repeat step 3 with three sibling calls on equivalent paths
   in one reply. They spend one strike. A delegate editing the same file starts
-  with its own budget. Repeat with PatchEdit original-text mismatches across
+  with its own budget. Repeat with legacy Host expectedRanges mismatches across
   four replies: the first receives one grace, the fourth stops, and the file
   remains unchanged. A successful write restores the grace.
 - **Specs linked**: `03-runtime/18-line-anchored-edit-contract.md` §9.3, §11,
@@ -19975,3 +19975,28 @@ handshake and reject late client creation without reopening a stopped lease.
 - Stop a local delegate during a private tool call. Resolve the current tools
   from Pi messages immediately after Stop and on the next provider request.
   Verify that Task is absent when no other delegate remains.
+
+
+### Unified agent workflow
+
+- Load existing settings and subagent definitions containing safe or fast
+  behaviorMode values, then start an Agent turn. Both produce Edit, Write
+  and read-only exec, with no PatchEdit or ReadContext declaration.
+- Open AI settings and the subagent editor. No behavior profile picker is
+  offered. Model message metadata contains no Safe/Fast badge. OpenAI /fast
+  remains separately configurable and retains its service-tier gates.
+- Use a fixture provider to invoke exec with three independent searches,
+  followed by an Edit using the returned tag. Verify real nested Host calls,
+  serialized Edit arguments, error propagation and the final result.
+- Start a granted read-capable child. Its exec can call only its granted
+  native reads, retains Host denial, and cannot execute writes or Bash.
+  Plan research and command-only children have no exec.
+- Verify custom personas and prompt recomposition retain the unified workflow,
+  one delegation-routing block and concise progress guidance. Reloading or
+  changing legacy mode values does not switch the workflow.
+- Preserve existing edit permission, tag/provenance, mutation failure,
+  cancellation, progress-resume and OpenAI priority-tier coverage.
+
+Automated coverage uses runtime.test.ts, plan-delegation.test.ts,
+exec/runtime-exec.test.ts, desktop settings/subagent interaction tests,
+and the offline bundled-sidecar scripts/e2e-exec.mjs.

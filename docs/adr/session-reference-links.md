@@ -29,8 +29,8 @@ their external store is not represented as a host-owned transcript.
 
 `Read.path` additionally accepts a validated session link. Host-core resolves
 the ID against its current session index and transcript root before running
-the existing external-path permission and filesystem checks. `ReadContext`
-uses its existing `Read` adapter. Runtime project-instruction discovery does
+the existing external-path permission and filesystem checks. The retired
+`ReadContext` adapter used the same `Read` path. Runtime project-instruction discovery does
 not treat this historical-data address as a source-file path. No new RPC,
 storage migration, credential access, automatic transcript injection or blanket
 data-directory authorization is added. Model guidance identifies transcript

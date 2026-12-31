@@ -97,7 +97,7 @@ try {
   const deadline = setTimeout(() => resolveEnd(Promise.reject(new Error(`exec did not settle\n${stderr}`))), 25_000);
   try {
     const prompt = {
-      sessionId: "exec-e2e", turnId: "exec-e2e-turn", content: "Run the three independent searches using exec.", mode: "agent", thinkingLevel: "off",
+      sessionId: "exec-e2e", turnId: "exec-e2e-turn", content: "Run the three independent searches using exec.", mode: "agent", behaviorMode: "fast", thinkingLevel: "off",
       provider: { id: "fixture", name: "Fixture", modelId: "fixture", baseUrl: `http://127.0.0.1:${server.address().port}/v1`, apiKey: "", authKind: "none", apiStyle: "openai-chat", supportsReasoning: false, supportedThinkingLevels: ["off"] },
       commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
     };
@@ -106,8 +106,10 @@ try {
     assert.deepEqual(paths, ["desktop", "runtime", "host"]);
     assert.equal(requests.length, 2);
     assert.ok(requests[0].tools.some((tool) => tool.function?.name === "exec"));
+    assert.ok(requests[0].tools.some((tool) => tool.function?.name === "Edit"));
+    assert.ok(requests[0].tools.some((tool) => tool.function?.name === "Write"));
     for (const request of requests) {
-      for (const name of ["Read", "ReadContext", "Glob", "Grep"]) {
+      for (const name of ["Read", "ReadContext", "PatchEdit", "Glob", "Grep"]) {
         assert.ok(!request.tools.some((tool) => tool.function?.name === name), `${name} must stay inside exec`);
       }
     }
@@ -124,7 +126,7 @@ try {
     assert.deepEqual(stalled, new Set(["tools.execute", "tools.abort", "tools.exec.end"]));
     stopping = false;
     const recovered = nextEnd();
-    await rpc("agent.prompt", { ...prompt, turnId: "recovery-turn", content: "Are you ready?" });
+    await rpc("agent.prompt", { ...prompt, turnId: "recovery-turn", behaviorMode: "safe", content: "Are you ready?" });
     await recovered;
     assert.ok(events.some((event) => event.type === "message_end" && event.message.content === "Ready again."));
     console.log("PASS E2E-EXEC-stop: unanswered execution, abort and scope cleanup allow the next turn");

@@ -106,6 +106,7 @@ type RuntimeParams = {
   pluginModelContextEnabled?: boolean;
   sessionId: string;
   mode?: Mode;
+  /** @deprecated Accepted from older launchers and ignored. */
   behaviorMode?: AgentBehaviorMode;
   /** Durable host turn ID for the prompt currently being executed. */
   turnId?: string;
@@ -238,7 +239,6 @@ async function runtimeFor(
     sessionExpert: params.sessionExpert,
     pluginModelContextEnabled: params.pluginModelContextEnabled,
     mode,
-    behaviorMode: params.behaviorMode,
     provider,
     thinkingLevel,
     pluginTools,
@@ -319,7 +319,6 @@ async function runtimeFor(
     assistantTimeAwareness: params.assistantCoordinator === true && params.assistantTimeAwareness === true,
     sessionId,
     mode,
-    behaviorMode: params.behaviorMode,
     turnId: params.turnId,
     provider,
     commandShell: params.commandShell,

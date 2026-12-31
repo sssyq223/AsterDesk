@@ -5,7 +5,7 @@ import { EXEC_LIMITS, EXEC_TOOL_NAME, EXEC_READ_TOOL_NAMES, type ExecDetails } f
 import { NestedReadRunner, type ExecBindings } from "./nested-reads.js";
 import { runExecSandbox, type ExecAssets } from "./sandbox.js";
 
-export const EXEC_GUIDANCE = "Tool batching: when exec is available, every file read and search goes through exec, including a single operation. Call tools.Read, tools.ReadContext, tools.Glob and tools.Grep inside the script; these names are not direct tools and ToolSearch cannot activate them. Batch independent calls with Promise.all or Promise.allSettled. If exec is unavailable, use the native tools actually exposed by the current mode. Keep dependent edits and commands ordered. This applies to every model and API.";
+export const EXEC_GUIDANCE = "Tool batching: when exec is available, every file read and search goes through exec, including a single operation. Call tools.Read, tools.Glob and tools.Grep inside the script; these names are not direct tools and ToolSearch cannot activate them. Batch independent calls with Promise.all or Promise.allSettled. If exec is unavailable, use the native tools actually exposed by the current mode. Keep dependent edits and commands ordered. This applies to every model and API.";
 
 const schema = Type.Object({
   code: Type.String({ maxLength: EXEC_LIMITS.maxCodeChars, description: "JavaScript async-function body. Use await, Promise.all, text(value), and return." }),
@@ -32,7 +32,7 @@ export function createExecTool(bindings: ExecBindings, options: { assets?: ExecA
     label: "exec",
     description: [
       "Run a JavaScript async-function body in an isolated QuickJS/WASM worker to batch independent read-only tools and summarize their results in one model round.",
-      "Only currently available tools.Read, tools.ReadContext, tools.Glob, and tools.Grep are exposed. They keep their native argument schemas, validation, extension hooks, Host permissions, path restrictions, and output budgets. A tool resolves to its native text result and rejects on failure. await describeTool(name) returns a callable tool's schema; ALL_TOOLS lists the callable names.",
+      "Only currently available tools.Read, tools.Glob, and tools.Grep are exposed. They keep their native argument schemas, validation, extension hooks, Host permissions, path restrictions, and output budgets. A tool resolves to its native text result and rejects on failure. await describeTool(name) returns a callable tool's schema; ALL_TOOLS lists the callable names.",
       "Use Promise.all for independent calls, or Promise.allSettled to retain individual failures. text(value), console.log(value), or return value produces text output. Await all tool calls; calls still pending when the script ends are cancelled and drained.",
       ...(bindings.tools().some(tool => tool.name === "Grep") ? ['Example: const results = await Promise.all([tools.Grep({pattern:"TODO",path:"apps/desktop/src",headLimit:10}), tools.Grep({pattern:"TODO",path:"packages/agent-runtime/src",headLimit:10}), tools.Grep({pattern:"TODO",path:"crates/host-core/src",headLimit:10})]); text(results);'] : []),
       "There is no Node, process, filesystem, network, import, or timer API. Bash, writes, plugins, models, and recursive exec are unavailable. Use their native tools separately when authorized.",

@@ -8,7 +8,7 @@
 | Topic | Decision |
 |---|---|
 | Default mode | Agent |
-| Agent tools | Safe: Read / Glob / Grep / Write / Edit / Bash / UpdateProgress; Fast: Read / ReadContext / Glob / Grep / Write / PatchEdit / Bash / UpdateProgress + registered plugin tools |
+| Agent tools | Read / Glob / Grep / Write / Edit / Bash / UpdateProgress + registered plugin tools |
 | Plan tools | Read / Glob / Grep / BrowserPreview / Bash / SubmitPlan + plugin tools that declare plan-safe actions |
 | Goal tools | Read / Glob / Grep / BrowserPreview / Bash / SubmitGoal + plugin tools that declare plan-safe actions |
 | Plan and Goal hard deny | Write / Edit / plugin tools without `planSafeActions` / unknown tools / the other kind's submit tool |
@@ -28,7 +28,6 @@ Let the agent get things done, but stay under control by default.
 | Tool | Risk | Description |
 |---|---|---|
 | `Read` | low | Read files within the workspace; returns line-numbered content and a `[path#TAG]` header |
-| `ReadContext` | low | Fast-profile padded structured line range; returns the same whole-file tag as `Read` |
 | `new_context` | low | Start a new context window at the next turn boundary; takes no parameters and changes no environment state |
 | `Glob` | low | List files by pattern |
 | `Grep` | low | Content search; uses system `rg` when installed, else in-process; mints a per-file `tag` |
@@ -37,7 +36,6 @@ Let the agent get things done, but stay under control by default.
 | `SubmitGoal` | low | Preserve exact Markdown bytes in a new `.pi/goal/*.md` artifact; under effective `auto` approve and queue it atomically, otherwise request approval |
 | `Write` | high | Create/overwrite files; returns the post-write `tag` |
 | `Edit` | high | Modify files through line-anchored ops against a verified `tag` ([18](18-line-anchored-edit-contract.md)) |
-| `PatchEdit` | high | Fast-profile structured replace/insert/delete changes lowered atomically to the same host `Edit` contract |
 | `Bash` | high | Execute commands |
 | `asktool` | low | Ask one or more user questions and return the submitted answers as tool output |
 | `UpdateProgress` | low | Agent-only stage snapshots, persisted with tool history; [contract](21-task-progress.md) |
@@ -67,11 +65,9 @@ ToolSearch only when deferred tools exist. Host dispatch remains allowlisted.
 
 The first root Agent request includes `exec`, `Bash`, and `Write` as its
 file/shell core, alongside the other always-active runtime tools.
-Safe mode uses `Edit`; Fast mode uses `PatchEdit` and reads with ReadContext
-inside exec. Read, ReadContext, Glob and Grep are not direct model tools and
-cannot be activated through ToolSearch in these sessions.
-File enumeration and content search need no `ToolSearch` call in either
-behavior profile, including on subsequent user prompts.
+The unified workflow uses Edit. Read, Glob and Grep are callable inside exec,
+are not direct root model tools, and cannot be activated through ToolSearch.
+File enumeration and content search need no discovery call on any user prompt.
 Plan and Goal keep their read/inspection core. `Skill` is deliberately not
 deferred: a `/skill-id` invocation instructs the model to call it, and a tool
 absent from the schema cannot be called at all, so it ships with the first
@@ -98,7 +94,7 @@ never bypasses host-core policy.
 
 ### 2.2 Read-only JavaScript orchestration
 
-Root Agent mode exposes `exec({ code })` in both Safe and Fast profiles, using
+Root Agent mode exposes `exec({ code })` in the unified workflow, using
 a fresh QuickJS/WASM worker. Prefer `Promise.all` / `Promise.allSettled` for
 independent reads within one model round. Every read/search, including a single
 operation, uses this entry point. Native implementations remain internal.
@@ -106,7 +102,7 @@ Plan/Goal negotiation, the assistant coordinator and private expert roles do not
 exec. The surface never grants capabilities based on model family or API.
 
 Ordinary Agent delegates with at least one resolved native read also get
-`exec` alongside their direct tools. It is derived after profile and grant
+`exec` alongside their direct tools. It is derived after grant
 resolution, including inheritance. It cannot be granted separately. Each
 nested read uses the same child-owned tool as a direct call, with its own
 permission scope, instruction checks and error handling. No root lease or
@@ -114,7 +110,7 @@ parent context is shared. Same-name plugins and extensions cannot replace
 these builtins. Stop, disposal or leaving Agent mode disables further script
 dispatch. Plan launches stay capped after a mode switch.
 
-Only currently eligible Read, ReadContext, Glob and Grep are injected under
+Only currently eligible Read, Glob and Grep are injected under
 `tools`. They resolve to native text results and reject on error. ALL_TOOLS
 lists the names and descriptions; `await describeTool(name)` returns the native
 argument schema. Each nested call runs argument preparation/validation,
@@ -303,8 +299,8 @@ Tool descriptions keep purpose and result semantics; parameter descriptions
 keep syntax, defaults and bounds. Common workflow/permission text is not copied
 into every file tool. Deferred-tool activation remains unchanged.
 
-Editing guidance follows the actual available tool set: Safe uses `Edit`, Fast
-uses `PatchEdit`, and Write-only delegates are not told to invoke an unavailable
+Editing guidance follows the actual available tool set. Edit is the only local
+editor, and Write-only delegates are not told to invoke an unavailable
 editor. Recompose this guidance on mode changes; Plan/Goal must not retain Agent
 editing or script-writing instructions. Error classification and the three-failure
 mutation limit retain their existing semantics.
@@ -352,9 +348,8 @@ On POSIX, a literal backslash in a filename remains a backslash so the result
 can be passed back to `Read` or `Edit`; Windows path separators are normalized
 to `/`.
 
-Agent mode keeps `Glob` and `Grep` in the initial tool set in both Safe and
-Fast profiles (D185, ADR 0048, amended 2026-12-06). Fast mode also keeps
-`ReadContext` and `PatchEdit` available without discovery. Directory discovery
+Agent mode keeps Glob and Grep callable inside exec without discovery
+(D185, ADR 0048). Edit is always available in Agent mode. Directory discovery
 uses `Glob` directly instead of guessing a file name or calling `Read` on a
 directory. Deferred activation resets and restoration apply only to the
 remaining on-demand tools; search permissions, output budgets, and execution
@@ -420,7 +415,7 @@ the workspace root, Bash's working directory, or any implicit directory walk.
 with a percent-encoded `title` query. Only the ID selects the record. Host-core
 checks that the session exists and resolves `<current-data-dir>/sessions/<id>.jsonl`
 before ordinary external-path permission evaluation and filesystem validation.
-`ReadContext` retains its existing bounded `Read` adaptation. No write/search
+Read uses bounded offset/limit ranges. No write/search
 tool interprets these links. Malformed or deleted targets fail visibly. The
 runtime skips source-project instruction discovery for valid transcript-link
 reads, while retaining host permissions and bounded output. Model guidance
@@ -555,7 +550,7 @@ While the main assistant streams decoded arguments, Desktop may receive a
 local `write_progress` event at most once per 200 ms per generation. It carries
 only the assistant message ID, tool call ID, tool name, optional bounded path
 and generated line count. Match execution by call ID, never by path.
-Count `Write.content`, `Edit.ops` addition rows and `PatchEdit`
+Count `Write.content`, `Edit.ops` addition rows and historical `PatchEdit`
 replacement/insertion bodies independently per call, never expected text.
 Missing argument deltas mean no preview. This event neither starts a tool nor
 changes permissions, model context, remote events or persisted history.
@@ -817,7 +812,7 @@ is guidance, not the security boundary.
 definition and the global subagent setting allows it. Goal retains its existing
 no-delegation boundary. Plan also exposes `TaskWait`, `TaskList`, and `TaskStop`.
 
-Plan delegates receive only host-backed `Read`, `ReadContext` (fast mode), `Glob`,
+Plan delegates receive only host-backed `Read`, `Glob`,
 and `Grep`, intersected with their declared tools. `tools: inherit` receives this
 research set, never the parent's full catalog. Definitions with no eligible tool
 cannot start. Shell commands, mutation tools, plugins/MCP, approvals, mode changes,

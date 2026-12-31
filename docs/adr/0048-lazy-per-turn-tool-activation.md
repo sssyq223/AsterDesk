@@ -23,14 +23,11 @@ for native deferred-tool search when the provider supports it.
 AsterDesk keeps a complete sidecar-local tool registry but sends an active
 subset to the provider:
 
-- Root Agent's file/shell core starts with `exec`, `Bash`, and `Write`, plus
-  `Edit` in Safe mode or `PatchEdit` in Fast mode. Read, ReadContext, Glob and
-  Grep are callable only inside exec and cannot be activated through ToolSearch.
-  The 2026-12-06 amendment makes file enumeration and content search available
-  without discovery in both behavior profiles, including on later user prompts.
-  The root-only `exec` orchestration and invocation-scoped external-read
-  permission are defined in [Read-only exec orchestration](read-only-exec-orchestration.md).
-  Deferred ancillary discovery remains unchanged.
+- Root Agent's file/shell core starts with exec, Bash, Write and Edit.
+  Read, Glob and Grep are callable only inside exec and cannot be activated
+  through ToolSearch. The unified workflow supersedes the Safe/Fast split.
+  See [Unified agent workflow](unified-agent-workflow.md) and
+  [Read-only exec orchestration](read-only-exec-orchestration.md).
 - Chat starts with `Read`, `Glob`, and `Grep`.
 - A local `ToolSearch` tool remains active when deferred capabilities exist.
   *(ADR 0061 removed the `CompactContext` tool that this list also kept
