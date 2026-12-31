@@ -23,6 +23,11 @@
 - Personal assistant: opt into up to two follow-ups for a single delivered reminder. Defer, stop or check off from desktop or mobile without changing future recurrences.
 
 - Personal assistant: desktop reminder cards, the reminder popover and paired mobile clients now share confirmed check-ins for retained deliveries. Stale edits reload the latest state instead of overwriting another device.
+
+- Temporary expert lookup failures no longer add a graduation-cap button or
+  expert error notice to ordinary chats. Existing expert choices and known
+  bound-session errors retain their retry controls.
+
 - Repeated exec reads under context pressure retain earlier tool-output
   projections instead of shortening them again solely because they became
   older. Emergency trimming and checkpoint safety limits remain active.

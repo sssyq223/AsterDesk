@@ -43,8 +43,9 @@ const select = s => set({ activeSessionId: s.id, sessions: [s] });
 const calls = [], creates = [], listeners = new Set();
 const refresh = () => { for (const listener of listeners) listener({}); };
 const ok = data => ({ ok: true, data });
-const failed = { ok: false, error: { message: 'fixture failure', code: 'UNAVAILABLE' } };
+const failed = { ok: false, error: { message: 'host RPC capacity is exhausted', code: 'HOST_OVERLOADED' } };
 let list = () => ok({ experts: [] });
+let plainResolution = () => ok({ status: 'unbound' });
 let resolution = () => ok({ status: 'exact', binding, latestVersion: binding.boundVersion });
 let holdCreate;
 const channels = IPC.invoke;
@@ -61,7 +62,7 @@ window.piDesktop = {
     }
     if (channel === channels.sessionExpertResolve) {
       calls.push(input.sessionId);
-      return ['ordinary', 'plain'].includes(input.sessionId) ? ok({ status: 'unbound' }) : resolution(input);
+      return ['ordinary', 'plain'].includes(input.sessionId) ? plainResolution() : resolution(input);
     }
     if (channel === channels.sessionExpertCreate || channel === channels.sessionCreate) {
       creates.push({ channel, input });
@@ -109,8 +110,28 @@ window.start = async () => {
   await frame();
   check(!trigger() && !identity(), 'Empty catalog adds no permanent control');
   list = () => failed;
+  plainResolution = () => failed;
+  const beforeFailure = calls.length;
   refresh();
+  await until(() => calls.length >= beforeFailure + 2);
+  await frame();
+  check(!trigger(), 'Catalog overload cannot introduce an expert picker');
+  check(!identity(), 'Ordinary chat overload cannot introduce an expert identity or error');
+  select(session('plain'));
+  await until(() => calls.includes('plain'));
+  await frame();
+  check(!identity(), 'A failed first resolution cannot invent an expert binding');
+  select(initial);
+  typeDraft();
+  await until(() => !query('.send-btn').disabled);
+  list = () => ok({ experts: [expert] });
+  plainResolution = () => ok({ status: 'unbound' });
+  window.dispatchEvent(new Event('focus'));
   await until(trigger);
+  await frame();
+  check(!identity(), 'Recovered ordinary chat stays free of expert notices');
+  list = () => failed;
+  refresh();
   trigger().click();
   await until(() => menu()?.querySelector('[role="alert"]'));
   check(option().textContent === en.common.retry, 'List failure offers retry');
@@ -156,6 +177,8 @@ window.verify = async () => {
   resolution = () => failed;
   refresh();
   await until(() => identity()?.querySelector('button'));
+  check(identity().textContent.includes('reviewer') && identity().textContent.includes('1.0.0') &&
+    identity().textContent.includes(en.nav.expertLoadFailed), 'Bound expert retains identity and retry after overload');
   let release;
   resolution = () => new Promise(resolve => { release = resolve; });
   identity().querySelector('button').click();

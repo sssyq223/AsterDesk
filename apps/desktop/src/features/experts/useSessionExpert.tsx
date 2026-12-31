@@ -25,7 +25,8 @@ export function useSessionExpert(
   const blockedReason = value?.status === "upgraded"
     ? t("nav.expertUpgraded", { version: value.latestVersion })
     : value?.status === "unavailable" ? t("nav.expertUnavailable") : undefined;
-  const identity = (binding || failed) ? (
+  // Only a resolved binding establishes this session's expert identity.
+  const identity = binding ? (
     <div className="session-expert" role={blockedReason || failed ? "alert" : "status"}>
       <GraduationCap size={16} aria-hidden />
       <div>

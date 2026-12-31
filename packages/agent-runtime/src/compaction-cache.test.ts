@@ -70,6 +70,21 @@ describe("rolling checkpoint instructions", () => {
 });
 
 describe("cache-friendly compaction request", () => {
+  it("keeps chronological systems in the cached request but excludes every delta from durable lineage", async () => {
+    const f = fixture();
+    const source = structuredClone(f.context.messages);
+    const sent = structuredClone(source);
+    sent[0].content = "reduced evidence";
+    const system = { role: "system" as const, content: "", sections: { runtime: "base" }, timestamp: 0 };
+    const delta = { role: "system" as const, content: "", sections: { progress: "current" }, timestamp: 3 };
+    const context: Context = { messages: [system, sent[0], delta, sent[1]] };
+    const snapshot = captureCompactionRequest(model, context, {}, { source, sent });
+    expect(snapshot.sourceMessages).toEqual(source);
+    const tail = { role: "user" as const, content: "frozen tail", timestamp: 4 };
+    const decision = await plan({ snapshot, messages: [...source, tail] });
+    expect(decision.plan?.context.messages.slice(0, -1)).toEqual([...context.messages, tail]);
+  });
+
   it("preserves exact system/tools/history/images/reasoning and only appends the production suffix", async () => {
     const f = fixture();
     const pending = plan({ snapshot: f.snapshot, messages: f.context.messages });

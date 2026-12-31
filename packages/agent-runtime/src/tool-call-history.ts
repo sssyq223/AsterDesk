@@ -1,9 +1,9 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { AssistantMessage, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, SystemMessage, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
 import { toolCallKey, wireToolCallId } from "./tool-call-identity.js";
 
 type Occurrence = { call: ToolCall; result?: ToolResultMessage };
-type Batch = { assistant: AssistantMessage; calls: Occurrence[]; results: ToolResultMessage[]; repaired: boolean };
+type Batch = { assistant: AssistantMessage; calls: Occurrence[]; tail: (ToolResultMessage | SystemMessage)[]; repaired: boolean };
 
 /** Only a contiguous open batch can own a result. Never use a global id -> result map. */
 export function repairToolCallHistory(messages: AgentMessage[]): AgentMessage[] {
@@ -53,7 +53,8 @@ export function repairToolCallHistory(messages: AgentMessage[]): AgentMessage[] 
       return [rest];
     });
     if (content.length) normalized.push({ ...assistant, content, stopReason: complete.length ? "toolUse" : "stop" });
-    for (const result of pending.results) {
+    for (const result of pending.tail) {
+      if (result.role === "system") { normalized.push(result); continue; }
       const entry = complete.find((candidate) => candidate.result === result);
       if (entry) normalized.push({ ...result, toolCallId: ids.get(entry.call)! });
     }
@@ -74,7 +75,9 @@ export function repairToolCallHistory(messages: AgentMessage[]): AgentMessage[] 
       const snapshot = pending && pending.calls.every((entry) => !entry.result) && calls.length > 0 &&
         calls.length === pending.calls.length && calls.every((entry, i) => toolCallKey(entry.call) === toolCallKey(pending!.calls[i]!.call));
       if (!snapshot) flush();
-      if (calls.length || message.content.some((block) => block?.type === "toolCall")) pending = { assistant: message, calls, results: [], repaired };
+      if (calls.length || message.content.some((block) => block?.type === "toolCall")) pending = {
+        assistant: message, calls, tail: snapshot ? pending!.tail : [], repaired,
+      };
       else normalized.push(message);
       continue;
     }
@@ -86,9 +89,12 @@ export function repairToolCallHistory(messages: AgentMessage[]): AgentMessage[] 
         open.find((entry) => wireToolCallId(entry.call.id) === wireToolCallId(id)) ??
         // Compatibility with old transcripts that stored only the Responses item id.
         open.find((entry) => entry.call.id.split("|").includes(id) || id.split("|").includes(entry.call.id));
-      if (owner) { owner.result = message; pending.results.push(message); }
+      if (owner) { owner.result = message; pending.tail.push(message); }
       continue;
     }
+    // System deltas do not close an assistant tool batch. Preserve their
+    // chronological position while validating the surrounding call/result pair.
+    if (message.role === "system" && pending) { pending.tail.push(message); continue; }
     flush();
     normalized.push(message);
   }

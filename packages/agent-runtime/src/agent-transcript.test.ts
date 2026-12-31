@@ -1,5 +1,5 @@
 import { Agent, type AgentMessage, type AgentTool } from "@earendil-works/pi-agent-core";
-import { getCurrentTools, toToolDeclaration } from "@earendil-works/pi-ai";
+import { getCurrentSystemMessage, getCurrentTools, toToolDeclaration } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { expect, it } from "vitest";
 import { beginRecovery, providerRetryHistory, replaceHistory, replacePrompt, replaceTools, restoreAgentContext } from "./agent-transcript.js";
@@ -17,9 +17,11 @@ it("keeps Pi instructions and sections when replacing only tools", () => {
   }];
   const prompt = state.systemPrompt;
   const next = { ...tool, name: "inspect" };
+  const prefix = state.messages.slice();
   replaceTools(state, [next]);
   expect(state.systemPrompt).toBe(prompt);
-  expect(state.messages).toEqual([expect.objectContaining({ sections: { task: "current" } }), user]);
+  expect(state.messages.slice(0, prefix.length)).toEqual(prefix);
+  expect(getCurrentSystemMessage(state.messages)?.sections).toEqual({ task: "current" });
   expect(getCurrentTools(state.messages)).toEqual([toToolDeclaration(next)]);
   expect(state.tools).toEqual([next]);
 });
@@ -51,7 +53,7 @@ it("removes only the temporary recovery section across Pi updates", () => {
   restore();
   expect(state.systemPrompt).toBe("base\n\nnew\n\nowned");
   expect(getCurrentTools(state.messages)).toEqual([toToolDeclaration(tool)]);
-  expect(state.messages.at(-1)).toBe(user);
+  expect(state.messages.filter(message => message.role !== "system")).toEqual([user]);
 });
 
 it("cleans up a flattened recovery prompt but respects a newer prompt", () => {
@@ -80,7 +82,8 @@ it("replays only live Pi sections across history replacement and restoration", (
   expect(state.messages[0]).toMatchObject({ sections: { project: "current" } });
   const turn = restoreAgentContext(state, history, []);
   expect(getCurrentTools(turn.messages)).toEqual([]);
-  expect(turn.messages).toEqual([expect.objectContaining({ sections: { project: "current" } }), user]);
+  expect(turn.messages.filter(message => message.role !== "system")).toEqual([user]);
+  expect(getCurrentSystemMessage(turn.messages)?.sections).toEqual({ project: "current" });
   state.messages = [...turn.messages, { role: "system", content: "", sections: { project: "updated" }, timestamp: 3 }];
   expect(state.systemPrompt).toBe("base\n\nhint\n\nupdated");
 });

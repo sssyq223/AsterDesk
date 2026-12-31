@@ -1,13 +1,13 @@
 import type { AgentContext, AgentMessage, AgentState } from "@earendil-works/pi-agent-core";
 import { createInitialSystemMessage, getCurrentSystemMessage, toToolDeclaration, type SystemMessage } from "@earendil-works/pi-ai";
+import { checkpointSystemTranscript, rebuildSystemTranscript, syncSystemPrompt, syncTranscriptTools, type RuntimePrompt } from "./system-transcript.js";
 
 /** Keep prompt and executable tool declarations out of persisted history. */
 export function requestMessages(
   context: AgentContext,
-  prompt: string,
+  prompt: RuntimePrompt,
 ): AgentMessage[] {
-  const system = createInitialSystemMessage(prompt, context.tools?.map(toToolDeclaration));
-  return withSystem(context.messages, system);
+  return syncTranscriptTools(syncSystemPrompt(context.messages, prompt), context.tools ?? []);
 }
 
 function withSystem(messages: AgentMessage[], system: SystemMessage | undefined): AgentMessage[] {
@@ -47,31 +47,37 @@ export function replaceHistory(state: AgentState, messages: AgentMessage[]): voi
   state.messages = projectHistory(state, messages, state.tools);
 }
 
-export function replacePrompt(state: AgentState, prompt: string): void {
+export function replacePrompt(state: AgentState, prompt: RuntimePrompt): void {
   state.messages = requestMessages(state, prompt);
+}
+
+export function checkpointHistory(state: AgentState, messages: AgentMessage[]): void {
+  state.messages = checkpointSystemTranscript(state.messages, messages, state.tools);
 }
 
 /** Scope a desktop recovery instruction to one Pi continuation. */
 export function beginRecovery(state: AgentState, nudge: string): () => void {
   const before = getCurrentSystemMessage(state.messages);
-  const history = state.messages.filter(message => message.role !== "system");
+  const history = state.messages.slice();
   // Pi cannot continue from the assistant response being retried.
-  if (history.at(-1)?.role === "assistant") history.pop();
+  const last = lastConversationIndex(history);
+  if (history[last]?.role === "assistant") history.splice(last, 1);
   let key = "asterdesk.recovery";
   while (Object.hasOwn(before?.sections ?? {}, key)) key += ".";
   const system: SystemMessage = {
-    role: "system", content: "", timestamp: 0, ...before,
-    sections: { ...before?.sections, [key]: nudge },
-    toolsAdded: state.tools.map(toToolDeclaration),
+    role: "system", content: "", timestamp: Date.now(), sections: { [key]: nudge },
   };
-  state.messages = [system, ...history];
+  state.messages = [...syncTranscriptTools(history, state.tools), system];
   const temporaryPrompt = state.systemPrompt;
+  let active = true;
   return () => {
+    if (!active) return;
+    active = false;
     const current = getCurrentSystemMessage(state.messages);
     if (current?.sections?.[key] === nudge) {
-      // Pi replay produces a fresh section map. Keep concurrent section changes.
-      delete current.sections[key];
-      state.messages = withSystem(state.messages, current);
+      state.messages = [...state.messages, {
+        role: "system", content: "", timestamp: Date.now(), sections: { [key]: null },
+      }];
     } else if (state.systemPrompt === temporaryPrompt) {
       // History projection can flatten sections while the request is in flight.
       const tools = state.tools.map(toToolDeclaration);
@@ -84,7 +90,7 @@ export function beginRecovery(state: AgentState, nudge: string): () => void {
 
 /** Pi stores executable tools separately from the declarations in its transcript.
  * Project before publishing either list, including when only the tool set changed. */
-export function replaceTools(state: AgentState, tools: AgentState["tools"], prompt?: string): void {
+export function replaceTools(state: AgentState, tools: AgentState["tools"], prompt?: RuntimePrompt): void {
   const messages = prompt === undefined
     ? projectHistory(state, state.messages, tools)
     : requestMessages({ messages: state.messages, tools }, prompt);
@@ -97,12 +103,7 @@ function projectHistory(
   history: AgentMessage[],
   tools: AgentState["tools"],
 ): AgentMessage[] {
-  const current = getCurrentSystemMessage(state.messages);
-  const declarations = tools.map(toToolDeclaration);
-  const system = current
-    ? { ...current, toolsAdded: declarations }
-    : createInitialSystemMessage(undefined, declarations);
-  return withSystem(history, system);
+  return rebuildSystemTranscript(state.messages, history, tools);
 }
 
 /** Restore the provider projection and return a turn-local snapshot for Pi's loop. */

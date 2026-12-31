@@ -85,6 +85,24 @@ function persistedRows() {
 }
 
 describe("runtime-owned task progress", () => {
+  it("refreshes progress beside live extension instructions without replacing them", async () => {
+    const { runtime, agent } = setup();
+    agent.state.messages.push({ role: "system", content: "Extension hint", sections: { extension: "Keep extension instructions" }, timestamp: 2 });
+    const requests = transport(agent, (_context, index) => index === 0 ? call("create", initial) : text());
+    try {
+      await runtime.prompt("Implement and verify the task.");
+      const saved = snapshot(requests[1]);
+      expect(requests[1].systemPrompt).toContain(saved.taskId);
+      expect(requests[1].systemPrompt).toContain("Extension hint");
+      expect(requests[1].systemPrompt).toContain("Keep extension instructions");
+      runtime.setTaskProgressEnabled(false);
+      expect(agent.state.systemPrompt).not.toContain("<task-progress-guidance>");
+      expect(agent.state.systemPrompt).toContain("Keep extension instructions");
+      runtime.setTaskProgressEnabled(true);
+      expect(agent.state.systemPrompt).toContain(saved.taskId);
+    } finally { await runtime.dispose(); }
+  });
+
   it("revokes saved tools during a turn and restores the same task on re-enable", async () => {
     const saved = { kind: "task_progress", version: 1, taskId: "saved-task", title: "Saved work", status: "active", steps: working, updatedAt: new Date(1).toISOString() };
     const history: UiMessage[] = [{ id: "saved", role: "tool", content: "", toolName: "UpdateProgress", toolStatus: "success", createdAt: saved.updatedAt, toolResult: JSON.stringify(saved) }];

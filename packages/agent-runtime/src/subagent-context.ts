@@ -1,4 +1,4 @@
-import { replaceHistory, restoreAgentContext } from "./agent-transcript.js";
+import { checkpointHistory, restoreAgentContext } from "./agent-transcript.js";
 import { convertToLlm } from "./pi-runtime-messages.js";
 import { type Agent, type AgentContext, type AgentMessage, type PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
 import { type MessageEntry } from "./pi-runtime-types.js";
@@ -15,7 +15,7 @@ import type { CompactionRetentionMode } from "./context-compaction-preparation.j
 import type { CompactionBinding } from "./context-compaction-summary.js";
 import { delegateEntry, delegateEntryId, validDelegateContext } from "./delegate-context.js";
 import { retainCompactionImages } from "./compaction-images.js";
-import { reduceRequestContext } from "./request-context-reduction.js";
+import { RequestContextReducer } from "./request-context-reduction.js";
 import { alignRetainedReasoningIdentity } from "./reasoning-replay.js";
 import { buildSessionContext, normalizeToolCallPairs, restoredContextEntries } from "./session-context.js";
 import { stampUserMessagesForLlm } from "./message-timestamps.js";
@@ -27,6 +27,7 @@ export class SubagentContext {
   readonly controller: ContextCompactionController;
   private request?: CompactionRequestSnapshot;
   private lineage?: { source: Context["messages"]; sent: Context["messages"] };
+  private readonly requestContextReducer = new RequestContextReducer();
   private marks: ContextCompactionMark[] = [];
   private pending?: ContextCompactionMark;
   private revision = 0;
@@ -124,7 +125,7 @@ export class SubagentContext {
   }
   private rebuild(messages: AgentMessage[]): AgentContext {
     const budget = contextBudget(this.options.binding().model, messages);
-    const reduced = reduceRequestContext(messages, { pressureTokens: budget.tokens, hardLimit: budget.hardLimit,
+    const reduced = this.requestContextReducer.reduce(messages, { pressureTokens: budget.tokens, hardLimit: budget.hardLimit,
       preserveToolResultText: this.options.preserveToolResultText });
     this.lineage = cloneSnapshot({ source: this.project(messages), sent: this.project(reduced.messages) });
     const { state } = this.options.agent;
@@ -223,7 +224,7 @@ export class SubagentContext {
     this.controller.clearRetry();
     this.controller.contextReminderClaimed = false;
     this.controller.contextFallbackReminderClaimed = false;
-    replaceHistory(this.options.agent.state, this.context().messages);
+    checkpointHistory(this.options.agent.state, this.context().messages);
     this.finishProgress(checkpoint);
     this.options.installed?.();
     return "persisted";

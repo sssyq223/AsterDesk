@@ -34,6 +34,69 @@ real model/channel. Cover the reachable private Host API sequence:
 - Delete, truncate or replace content and verify the former source identity cannot
   be inherited by replacement content. Upgrade existing databases without backfill.
 - Verify no extraction, model request, memory write or proactive message is started.
+
+### E2E-REQUEST-prefix-diagnostics
+
+- **Preconditions**: Build/bundle the runtime. Use `scripts/e2e-exec.mjs` with
+  its temporary standalone sidecar, loopback provider and synthetic Host edge.
+  The test enables `ASTERDESK_REQUEST_DIAGNOSTICS=1` only in the fixture child.
+- **Steps**: Send a synthetic exec search batch, complete the provider follow-up,
+  correlate final HTTP request/response/usage records, then Stop a blocked
+  execution and send another user turn.
+- **Expected**: Two initial request records retain their common wire-message
+  prefix and tool hash. Usage correlates with the second actual request.
+  Neither fixture prompt nor JavaScript appears in diagnostic records. Search
+  orchestration, cancellation and recovery still settle normally.
+- **Automated coverage**: `node scripts/e2e-exec.mjs`. Runtime boundary tests
+  in `request-prefix-runtime.test.ts` also cover ToolSearch activation, plugin
+  execution and another user turn through real Completions/Responses adapters.
+  `request-prefix-diagnostics.test.ts` covers privacy, isolation, malformed/
+  oversized input, comparison bounds and disposal. These tests do not measure
+  provider cache hit rates. The native-tool fixture asserts that old wire items
+  remain identical, the newly activated declaration follows the ToolSearch
+  result, and enabling progress between prompts appends its instructions/tools.
+  Default Completions/Responses still use current top-level tool declarations.
+  `system-transcript.test.ts`, `tool-call-history.test.ts`, runtime/replay,
+  task-progress, child-compaction and cached-summary suites cover cloned
+  history, imported-grant rejection, section removal, temporary recovery,
+  restart and checkpoint installation. No Desktop attachment is involved.
+
+### E2E-ASSISTANT-clock-prefix: Keep the optional clock after stable instructions
+
+- **Preconditions**: Offline Host/HTTP fixtures, controlled device clock, large
+  synthetic project instructions/memory and default Completions/Responses.
+- **Steps**: Send two prompts through an opted-in assistant coordinator,
+  advancing the clock between prompts. Repeat with awareness disabled and
+  with an ordinary Agent supplied the awareness option.
+- **Expected**: Both requests retain the same instruction/memory prefix before
+  the complete current-time section. The second prompt refreshes the exact
+  clock text without duplicate clock sections or changed tool declarations.
+  Disabled assistants and ordinary Agents receive no current-device clock.
+  This checks client serialization, not provider cache-hit percentages.
+- **Specs**: [Interpret dates and changes](../03-runtime/02-agent-runtime.md#interpret-dates-and-changes).
+- **Acceptance**: C (agent context), Quality (stable projection and opt-in scope).
+- **Milestone**: Production maintenance.
+- **Automated coverage**: `packages/agent-runtime/src/assistant-time-prefix.test.ts`
+  enters through `DesktopAgentRuntime.prompt` and uses real Pi adapters.
+- **Status**: Automated at the runtime/adapter boundary; no Desktop attachment.
+
+### E2E-REQUEST-chronological-cache-probe
+
+- **Preconditions**: Explicit authorization for synthetic paid requests and a
+  Responses endpoint verified to accept native systems/additional tools.
+- **Steps**: Run `node scripts/probe-transcript-cache.mjs --live` with resolved
+  credentials/proxy on stdin. Compare a folded rebuild against chronological
+  state through ToolSearch, one synthetic plugin execution, final answer and
+  another user prompt. Each arm uses its own session and experiment marker.
+- **Expected**: At most eight HTTP requests/four minutes; each request has a
+  40-second deadline and 96 output-token cap. Only metadata and usage are
+  printed. Report measured cache counters, including zero/failed results;
+  prefix stability alone is not proof of cache savings. Saved provider settings
+  and live transcripts are unchanged.
+- **Automated coverage**: `node --test scripts/probe-transcript-cache.test.mjs`
+  covers the real script against an offline provider edge. The live run is
+  opt-in and never part of normal CI/unit tests.
+
 ### E2E-DARK-reading-ink
 
 - **Preconditions**: Plain dark theme, sidebar with ordinary and active sessions,
@@ -1590,8 +1653,14 @@ Run the desktop `expert-picker-browser`, `expert-session-ipc`,
 binary configured below. Choose a local expert, verify its pinned identity,
 switch projects, and create a plain chat. Confirm stale lists do not win,
 prompt text stays off the picker IPC, and a forged prompt cannot override
-the host. Keep a retained version across restart; remove or revoke it and
-verify reads still work but resending is blocked before history changes.
+the host. In `expert-picker-browser`, reject catalog and ordinary-session
+resolution reads with `HOST_OVERLOADED` after an empty catalog: no expert
+picker or composer notice appears, and ordinary input remains usable.
+Restore the responses and focus the window: valid choices become available.
+Reject a later catalog read: preserve the existing picker and its retry action.
+Reject a known bound session's resolution: retain its identity, version and
+read-error retry notice. Keep a retained version across restart; remove or revoke
+it and verify reads still work but resending is blocked before history changes.
 Check manual and background continuations reload the authorized prompt.
 Run `expert-plan-admission` for approval denial before claim, mismatched
 claims, and ordinary versus expert plans; `plugin-tool-invocations` ensures
@@ -8304,6 +8373,17 @@ Remote/native sessions and subframes must not trigger provider reads.
   to a model without replay and verify no synthetic reasoning is injected.
   Check the source transcript is unchanged.
 
+- **Child request-prefix stability**. Run `subagent-cache-prefix.test.ts`:
+  delegate five native Read calls with synthetic 80K usage in a 128K window.
+  When a result leaves the newest-three set, its already-sent 1,200-character
+  projection must remain byte-identical. Complete durable tool rows stay intact.
+  Start a sibling with matching call ids and source text after an error-capped
+  child; it must independently choose normal caps. Repeat without pressure and
+  retain full results. Run `subagent-compaction.test.ts` and
+  `subagent-fallback.test.ts` for checkpoint/resume, smaller-model fallback and
+  Stop during pending work. These offline adapter/lifecycle fixtures do not
+  measure provider cache hits or attach to the user's desktop.
+
 - **Preconditions**: Provider configured with known pi-ai context/output
   limits; a fixture can produce repeated tool turns and large capped tool
   results without finishing the agent run. Automatic protection is always on
@@ -11441,6 +11521,7 @@ errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.m
 
 | Acceptance | Scenarios |
 |---|---|
+| C / Quality — Assistant optional clock prefix | E2E-ASSISTANT-clock-prefix |
 | C / E / F / Quality — SideAsk workspace and completed-turn snapshots | E2E-SIDEASK-workspace |
 | C / F — Ordered continuation and draft recovery | E2E-261 |
 | C / E / F — Readable session handoff, permissions and draft recovery | E2E-SESSION-REFERENCE |

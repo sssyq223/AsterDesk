@@ -5,7 +5,8 @@ import { ExpertFinishGate } from "./expert-finish-gate.js";
 import { taskToolSpec } from "./task-tool.js";
 import { SubagentScheduler } from "./subagent-scheduler.js";
 import { createTaskSendTool } from "./task-send.js";
-import { beginRecovery, lastConversationIndex, missingFinishReceipt, providerRetryHistory, replaceHistory, replacePrompt, replaceTools, restoreAgentContext } from "./agent-transcript.js";
+import { beginRecovery, checkpointHistory, lastConversationIndex, missingFinishReceipt, providerRetryHistory, replaceHistory, replacePrompt, replaceTools, restoreAgentContext } from "./agent-transcript.js";
+import { initialSystemTranscript, runtimeSystemPrompt } from "./system-transcript.js";
 import { pluginModelContext } from "./plugin-model-context.js";
 import { AssistantHistory } from "./assistant-history.js";
 import { AssistantToolBudget } from "./assistant-tool-budget.js";
@@ -241,6 +242,7 @@ import {
   withOpenCodeSessionHeaders,
 } from "./opencode-session-headers.js";
 import { NextMessagePrediction, PredictionPayloadCheck } from "./next-message-prediction.js";
+import { requestPrefixDiagnosticsFromEnvironment } from "./request-prefix-diagnostics.js";
 import { captureCompactionRequest, type CompactionRequestSnapshot } from "./compaction-cache.js";
 import { resolveContextImage, retainCompactionImages } from "./compaction-images.js";
 import {
@@ -1583,6 +1585,7 @@ export class DesktopAgentRuntime {
   /** The prompt this runtime composed last, so a mid-turn refresh can tell its
    * own prompt from a transient variant it must not clobber. */
   private composedSystemPrompt?: string;
+  private composedSystemSections: Record<string, string> = {};
   /** Set when a refresh was skipped because a transient prompt variant owned the
    * live prompt; that variant's cleanup applies it once the prompt is restored. */
   private resumablePromptStale = false;
@@ -1810,6 +1813,7 @@ export class DesktopAgentRuntime {
   private readonly compactionPresentation: CompactionPresentation;
   private requestContextDiagnostics?: RequestContextReductionDiagnostics;
   private readonly requestContextReducer = new RequestContextReducer();
+  private readonly requestPrefixDiagnostics = requestPrefixDiagnosticsFromEnvironment();
   /** The in-flight checkpoint was cut short by Stop/dispose, not by a failure. */
   private get compactionAborted(): boolean { return this.contextCompaction.compactionAborted; }
   private set compactionAborted(value: boolean) { this.contextCompaction.compactionAborted = value; }
@@ -2018,6 +2022,7 @@ export class DesktopAgentRuntime {
         // justified a rebuild does not carry into the next request (issue #234).
         this.providerFetchFailure = undefined;
         this.providerTransportHealth.reset();
+        let diagnosticRequest: number | undefined;
         const requestOptions: SimpleStreamOptions = withProviderHeaders(
           withOpenCodeSessionHeaders(
             {
@@ -2030,6 +2035,11 @@ export class DesktopAgentRuntime {
               // Error still exists (issue #234).
               fetch: captureProviderResponse(
                 (input, init) => {
+                  diagnosticRequest = this.requestPrefixDiagnostics?.request(init?.body,
+                    [binding.provider.id, m.api, m.id, m.baseUrl], {
+                      mode: this.mode, activeTools: this.activeDeferredToolNames.size,
+                      generation: this.usageRequestGeneration, reduction: this.requestContextDiagnostics,
+                    });
                   const headers = new Headers(init?.headers);
                   if (binding.provider.authKind === "none" && headers.get("authorization") === "Bearer asterdesk-no-auth") {
                     headers.delete("authorization");
@@ -2037,6 +2047,9 @@ export class DesktopAgentRuntime {
                   return (options?.fetch ?? globalThis.fetch)(input, { ...init, headers });
                 },
                 (response, requestBytes, failure) => {
+                  if (diagnosticRequest !== undefined && (response || failure)) {
+                    this.requestPrefixDiagnostics?.response(diagnosticRequest, response?.status);
+                  }
                   this.providerResponseStatus = response?.status;
                   this.providerRequestBytes = requestBytes;
                   this.providerFetchFailure = failure;
@@ -2154,6 +2167,7 @@ export class DesktopAgentRuntime {
             },
         );
         void stream.result().then((reply) => {
+          if (diagnosticRequest !== undefined) this.requestPrefixDiagnostics?.usage(diagnosticRequest, reply.usage, reply.stopReason);
           if (capturedRequest && reply.stopReason !== "error" && reply.stopReason !== "aborted") {
             const usage = reply.usage;
             const inputTokens = usage.input + usage.cacheRead + usage.cacheWrite;
@@ -2177,7 +2191,7 @@ export class DesktopAgentRuntime {
         model,
         tools,
         thinkingLevel: agentThinkingLevel(this.thinkingLevel),
-        messages: this.liveSessionContext().messages,
+        messages: initialSystemTranscript(this.composedSystemSections, tools, this.liveSessionContext().messages),
       },
       // Plan transitions must be the only tool call in an assistant batch.
       // Sequential execution also makes the host-confirmed mode change visible
@@ -2266,7 +2280,7 @@ export class DesktopAgentRuntime {
     this.activeDeferredToolNames.clear();
     this.rebuildToolCatalog();
     this.restoreDeferredToolsFromContext();
-    replaceTools(this.agent.state, this.activeTools(), this.composeSystemPrompt());
+    replaceTools(this.agent.state, this.activeTools(), this.composePromptSections());
     this.setPlanningState(planningState, details);
   }
 
@@ -2280,10 +2294,10 @@ export class DesktopAgentRuntime {
     if (this.disposed || this.taskProgressEnabled === enabled) return;
     this.taskProgressEnabled = enabled;
     const livePrompt = this.agent.state.systemPrompt;
-    const transient = livePrompt !== this.composedSystemPrompt;
+    const transient = runtimeSystemPrompt(this.agent.state.messages) !== this.composedSystemPrompt;
     this.rebuildToolCatalog();
     const tools = this.activeTools();
-    const composed = this.composeSystemPrompt();
+    const composed = this.composePromptSections();
     replaceTools(this.agent.state, tools, transient
       ? withTaskProgressContext(livePrompt, this.fullEntries,
           tools.some(tool => tool.name === TASK_PROGRESS_TOOL_NAME), this.transcriptHistory, this.activeCompaction)
@@ -2319,32 +2333,41 @@ export class DesktopAgentRuntime {
           ? [this.mode === "plan" ? PLAN_PARENT_DELEGATION_GUIDANCE : subagentToolsPrompt(),
               this.subagentModelSummary() ?? ""]
           : []),
-      this.assistantTimeAwareness ? assistantTimePrompt() : "",
-        this.activeMemory && this.mode === "agent" ? [ACTIVE_MEMORY_PROMPT, this.assistantCoordinator ? ASSISTANT_MEMORY_PROMPT : "", memoryLifecyclePrompt(this.assistantCoordinator), this.memoryDirectoryPrompt].filter(Boolean).join("\n\n") : "",
-        ...(optionalToolsPrompt ? [optionalToolsPrompt] : []),
-        ...(projectPrompt ? [projectPrompt] : []),
-        ...(memoryPrompt ? [memoryPrompt] : []),
-        ...(resumablePrompt ? [resumablePrompt] : []),
       ].join("\n\n"),
     );
-    this.composedSystemPrompt = withTaskProgressContext(composed, this.fullEntries, currentTools.has(TASK_PROGRESS_TOOL_NAME), this.transcriptHistory, this.activeCompaction);
+    this.composedSystemSections = {
+      runtime: composed,
+      active_memory: this.activeMemory && this.mode === "agent" ? [ACTIVE_MEMORY_PROMPT, this.assistantCoordinator ? ASSISTANT_MEMORY_PROMPT : "", memoryLifecyclePrompt(this.assistantCoordinator), this.memoryDirectoryPrompt].filter(Boolean).join("\n\n") : "",
+      optional_tools: optionalToolsPrompt ?? "",
+      project: projectPrompt ?? "",
+      memory: memoryPrompt ?? "",
+      delegation: resumablePrompt,
+      progress: withTaskProgressContext("", this.fullEntries, currentTools.has(TASK_PROGRESS_TOOL_NAME), this.transcriptHistory, this.activeCompaction).trim(),
+      time: this.assistantTimeAwareness ? assistantTimePrompt() : "",
+    };
+    this.composedSystemPrompt = Object.values(this.composedSystemSections).filter(Boolean).join("\n\n");
     return this.composedSystemPrompt;
   }
 
-  /** Refresh resumable delegations and task progress at safe boundaries. A
-   * transient recovery nudge owns its exact prompt until its cleanup runs. */
+  private composePromptSections(): Record<string, string> {
+    this.composeSystemPrompt();
+    return this.composedSystemSections;
+  }
+
+  /** Refresh owned sections without replacing extension/recovery additions.
+   * A full-string transient override owns its text until cleanup runs. */
   private refreshResumablePrompt(): void {
     if (!this.toolCatalog.has(TASK_PROGRESS_TOOL_NAME) && (!this.allowSubagents || this.availableSubagents().length === 0)) return;
     if (!this.agent) return;
     if (this.composedSystemPrompt === undefined) return;
-    if (this.agent.state.systemPrompt !== this.composedSystemPrompt) {
+    if (runtimeSystemPrompt(this.agent.state.messages) !== this.composedSystemPrompt) {
       // A transient variant (the delegation nudge) owns the live prompt. Its
       // own cleanup restores the composed text, and applies this refresh then,
       // so a chain that settled mid-nudge is still listed on the next turn.
       this.resumablePromptStale = true;
       return;
     }
-    replacePrompt(this.agent.state, this.composeSystemPrompt());
+    replacePrompt(this.agent.state, this.composePromptSections());
   }
 
   /** Apply a resume-context refresh that a transient prompt variant deferred. */
@@ -4015,7 +4038,7 @@ export class DesktopAgentRuntime {
     for (const tool of this.expertTools) this.toolCatalog.delete(tool.name);
     this.expertTools.length = 0;
     if (!this.pluginSkills.length) this.toolCatalog.delete(SKILL_TOOL_NAME);
-    replaceTools(this.agent.state, this.activeTools(), this.composeSystemPrompt());
+    replaceTools(this.agent.state, this.activeTools(), this.composePromptSections());
   }
 
   private isPlanSafePluginTool(name: string): boolean {
@@ -6213,7 +6236,7 @@ export class DesktopAgentRuntime {
 
   private applyProjectInstructions(resolved: ProjectInstructions | undefined): void {
     this.projectInstructions = resolved;
-    replacePrompt(this.agent.state, this.composeSystemPrompt());
+    replacePrompt(this.agent.state, this.composePromptSections());
   }
 
   /**
@@ -7520,7 +7543,7 @@ export class DesktopAgentRuntime {
     // resetting its `claim_*` flags when the context window turns over.
     this.contextReminderClaimed = false;
     this.contextFallbackReminderClaimed = false;
-    replaceHistory(this.agent.state, this.liveSessionContext().messages);
+    checkpointHistory(this.agent.state, this.liveSessionContext().messages);
     // Replace any pre-checkpoint occupancy snapshot before the renderer sees
     // the compaction mark. Without this status edge, the composer can briefly
     // alternate between the old durable estimate and the summary request's
@@ -8867,7 +8890,7 @@ export class DesktopAgentRuntime {
     this.activeMemory = enabled;
     this.memoryDirectoryPrompt = directory;
     if (toolsChanged) this.rebuildToolCatalog();
-    replaceTools(this.agent.state, this.activeTools(), this.composeSystemPrompt());
+    replaceTools(this.agent.state, this.activeTools(), this.composePromptSections());
   }
 
   private async promptInternal(
@@ -8883,7 +8906,7 @@ export class DesktopAgentRuntime {
       throw Object.assign(new Error("turn aborted before it started"), { errorCode: "TURN_ABORTED" });
     }
     // Refresh time and unfinished task progress at each new user prompt.
-    replacePrompt(this.agent.state, this.composeSystemPrompt());
+    replacePrompt(this.agent.state, this.composePromptSections());
     this.assertNotRunning();
     const modelInput = typeof input !== "string" && input.sessionMessage
       ? { ...input, text: formatSessionMessage(input.text, input.sessionMessage), sessionMessage: undefined }
@@ -9452,6 +9475,7 @@ export class DesktopAgentRuntime {
     const runner = this.extensionRunner;
     this.extensionRunner = undefined;
     await retirement;
+    this.requestPrefixDiagnostics?.dispose();
     await this.browserRepl.dispose();
 
     if (runner) await runner.dispose().catch(() => undefined);
