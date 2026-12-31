@@ -23,8 +23,10 @@ numbers.
    than an empty ring.
 2. Keep the data contract, as amended by D355: remaining capacity,
    used/window counts, turn total, and exact provider
-   input/output/cache/reasoning/hit-rate describe the newest usage-bearing
-   assistant message (the last model request). Completed-turn speed and the
+   input/output/cache/reasoning describe the newest usage-bearing
+   assistant message (the last model request). The cache row now distinguishes
+   that request's hit rate from the user turn's token-weighted parent rate
+   (ADR 0193 amendment, 2026-12-31). Completed-turn speed and the
    aggregate tool summary still describe that visual turn. A later streaming
    turn without totals does not steal that turn's tools or throughput.
    Delegate rows' usage does not drive the ring. Compaction marks still

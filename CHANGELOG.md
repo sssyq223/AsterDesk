@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The context inspector now separates last-request cache hit rate from the
+  token-weighted parent-agent turn rate, including requests before compaction.
+  Cache writes count as uncached input; incomplete turn/cache data stays
+  unavailable. Request totals are labeled separately from context occupancy.
+
 - Tool and activity metadata use a softer neutral gray (#767676 in light mode,
   #9a9a9a in dark mode) on desktop and remote web, without changing secondary
   copy in Settings, assistant personas, or Memory Manager.

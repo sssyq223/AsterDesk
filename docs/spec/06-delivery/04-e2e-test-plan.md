@@ -6431,9 +6431,24 @@ Remote/native sessions and subframes must not trigger provider reads.
   aggregate total, and no per-tool list, source badge, progress bar, or
   explanatory estimate paragraph is rendered. Occupancy uses the effective
   runtime context estimate, never historical request usage. Provider
-  cache/input/output/reasoning/hit-rate remain the last usage-bearing request,
-  not the summed tool-loop. The cache hit rate is omitted
-  when cache-read metadata is absent rather than inferred. A published 1m-class
+  cache/input/output/reasoning remain the last usage-bearing request,
+  not the summed tool-loop. The request-total KPI and model-usage heading
+  explicitly name that scope. A cache-hit row below model usage shows both
+  "Last request" and "This turn (parent)". Start a prompt with a 100k-token
+  request having 10k cache reads, install a checkpoint, then report another
+  100k-token request having 99k cache reads: the row must show 99% for the
+  latest request and 55% for the rounded token-weighted turn total, while the
+  context ring still follows runtime occupancy. Steering input does not reset
+  the cumulative rate; a new non-steering prompt does. Delegate requests and
+  summary usage do not enter the explicitly scoped parent total. Cache writes
+  count in the prompt denominator. Missing/invalid cache data, a settled
+  response without usage, or a history page without the user-turn boundary
+  renders the cumulative value as `—`; missing latest-request cache metadata
+  also renders `—`, never an inferred hit rate. Reloading/paging the same turn
+  must preserve the result once its full history is loaded. Offline coverage:
+  `latest-turn-context.test.mjs` and `context-usage-snapshot.test.mjs` exercise
+  the user-prompt/tool-loop/checkpoint/visible-inspector path.
+  A published 1m-class
   limit (for example `gpt-5.6-luna` at 1,050,000 tokens) is shown instead of
   128k, the same effective window is used by the agent runtime, and a non-default
   Advanced override remains honored. Generation rate remains a completed-turn
