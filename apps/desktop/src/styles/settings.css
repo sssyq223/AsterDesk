@@ -6,10 +6,10 @@
 /* Codex settings: full-window page (no app sidebar) */
 .app-shell.settings-mode {
   background: var(--ds-bg-primary);
-  /* Match neutral tool-meta gray across settings copy instead of slate-blue. */
-  --ds-text-secondary: var(--ds-tool-meta-ink);
-  --ds-text-muted: color-mix(in srgb, var(--ds-tool-meta-ink) 82%, transparent);
-  --ds-placeholder-ink: color-mix(in srgb, var(--ds-tool-meta-ink) 74%, transparent);
+  /* Keep neutral panel copy independent of transcript tool metadata. */
+  --ds-text-secondary: var(--ds-panel-meta-ink);
+  --ds-text-muted: color-mix(in srgb, var(--ds-panel-meta-ink) 82%, transparent);
+  --ds-placeholder-ink: color-mix(in srgb, var(--ds-panel-meta-ink) 74%, transparent);
 }
 
 :root[data-plugin-theme^="plugin:io.github.akshayxkill.nexus-scenic-themes:"] .app-shell.settings-mode,

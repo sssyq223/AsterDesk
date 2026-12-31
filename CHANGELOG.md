@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Tool and activity metadata use a softer neutral gray (#767676 in light mode,
+  #9a9a9a in dark mode) on desktop and remote web, without changing secondary
+  copy in Settings, assistant personas, or Memory Manager.
+
 - Plugins can follow authorized active sessions and live turns; experts gain SDK helpers, state key listing and guarded workspace reads without changing existing bindings.
 
 - Agents now use one execution workflow without a Safe/Fast selector. Existing

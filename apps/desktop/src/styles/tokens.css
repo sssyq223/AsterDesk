@@ -314,7 +314,9 @@
   /* Run summaries (elapsed time, tool labels) are metadata, not activity
      state: they read as neutral ink in both themes, while activity ink keeps
      its themed blue. */
-  --ds-tool-meta-ink: var(--gray-300);
+  --ds-tool-meta-ink: #9a9a9a;
+  /* Panel secondary copy keeps its established contrast independently of tools. */
+  --ds-panel-meta-ink: var(--gray-300);
   --ds-purple: #c27aff;
   --ds-shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.55);
   /* Near and ambient shadows separate floating content from transcript text. */
@@ -609,7 +611,8 @@
   --ds-warning: #e25507;
   --ds-error: #e02e2a;
   --ds-info: var(--gray-500);
-  --ds-tool-meta-ink: var(--gray-500);
+  --ds-tool-meta-ink: #767676;
+  --ds-panel-meta-ink: var(--gray-500);
   --ds-purple: #7c3aed;
   --ds-shadow-dialog: 0 16px 48px rgba(52, 73, 94, 0.18);
   --ds-shadow-popover: 0 2px 8px rgba(52, 73, 94, 0.12), 0 16px 40px rgba(52, 73, 94, 0.22);

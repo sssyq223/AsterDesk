@@ -1,8 +1,8 @@
 .dialog.assistant-persona-dialog {
-  /* Match neutral tool-meta gray across assistant settings instead of slate-blue. */
-  --ds-text-secondary: var(--ds-tool-meta-ink);
-  --ds-text-muted: color-mix(in srgb, var(--ds-tool-meta-ink) 82%, transparent);
-  --ds-placeholder-ink: color-mix(in srgb, var(--ds-tool-meta-ink) 74%, transparent);
+  /* Keep neutral panel copy independent of transcript tool metadata. */
+  --ds-text-secondary: var(--ds-panel-meta-ink);
+  --ds-text-muted: color-mix(in srgb, var(--ds-panel-meta-ink) 82%, transparent);
+  --ds-placeholder-ink: color-mix(in srgb, var(--ds-panel-meta-ink) 74%, transparent);
   color: var(--ds-text-primary);
   width: min(640px, calc(100vw - 40px));
   max-width: calc(100vw - 40px);

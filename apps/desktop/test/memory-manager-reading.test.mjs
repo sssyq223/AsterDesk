@@ -1160,14 +1160,14 @@ test('unchanged Enter, blur and reverted edits close without writing a profile v
   assert.equal(h.calls.some(call => call.action === 'profileSave'), false);
 }));
 
-test('memory manager keeps Markdown prose in primary ink and non-Markdown copy in neutral tool-meta gray', () => {
+test('memory manager keeps Markdown prose in primary ink and non-Markdown copy in independent neutral panel gray', () => {
   const managerCss = readFileSync(new URL('../src/styles/memory-manager.css', import.meta.url), 'utf8');
   const profileCss = readFileSync(new URL('../src/components/PersonalProfileDocument.css', import.meta.url), 'utf8');
   assert.match(managerCss, /\.memory-manager-reading\s*\{[^}]*color:\s*var\(--ds-text-primary\)/);
   assert.match(managerCss, /\.memory-manager-reading\s+:where\(p,\s*small\)\s*\{\s*color:\s*inherit;\s*\}/);
-  assert.match(managerCss, /:where\(\.memory-manager-dialog\)\s+:where\(p,\s*small\)\s*\{\s*color:\s*var\(--ds-tool-meta-ink\);\s*\}/);
+  assert.match(managerCss, /:where\(\.memory-manager-dialog\)\s+:where\(p,\s*small\)\s*\{\s*color:\s*var\(--ds-panel-meta-ink\);\s*\}/);
   assert.doesNotMatch(managerCss, /var\(--ds-text-secondary\)/);
   assert.doesNotMatch(profileCss, /var\(--ds-text-secondary\)/);
   assert.doesNotMatch(managerCss, /\.memory-profile-record-info/);
-  assert.match(profileCss, /\.memory-profile-inline-help\s*\{[^}]*color:\s*var\(--ds-tool-meta-ink\)/);
+  assert.match(profileCss, /\.memory-profile-inline-help\s*\{[^}]*color:\s*var\(--ds-panel-meta-ink\)/);
 });
