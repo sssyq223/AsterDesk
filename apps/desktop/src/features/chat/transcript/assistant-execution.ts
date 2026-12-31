@@ -1,4 +1,5 @@
 import type { AgentActivity, UiMessage } from "@asterdesk/shared";
+import { instructionReviewRequired } from "../../../lib/tool-instruction-review";
 import type { AssistantTurnEntry } from "../../../lib/assistant-turns";
 
 export type AssistantRun = {
@@ -21,6 +22,7 @@ function runningTool(message: UiMessage) {
 }
 
 export function toolOutcome(message: UiMessage, live: boolean) {
+  if (instructionReviewRequired(message)) return "chat.toolReviewRules";
   if (message.toolStatus === "denied") return "chat.toolDenied";
   if (message.status === "aborted") return "chat.turnStopped";
   if (message.toolStatus === "error" || message.status === "error" || message.error || message.isError) return "chat.toolFailed";

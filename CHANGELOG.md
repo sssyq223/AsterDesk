@@ -21,6 +21,14 @@
 - Personal assistant: opt into up to two follow-ups for a single delivered reminder. Defer, stop or check off from desktop or mobile without changing future recurrences.
 
 - Personal assistant: desktop reminder cards, the reminder popover and paired mobile clients now share confirmed check-ins for retained deliveries. Stale edits reload the latest state instead of overwriting another device.
+- Pasting an image in the desktop composer now replaces selected text and
+  leaves the caret at the start of the selection without interrupting later typing.
+  Snapshot-based file imports and large-text pastes keep input locked until all
+  overlapping attachment saves finish. Mixed image/file pastes persist every
+  attachment even before the editor commits its optimistic inline tokens.
+
+- Tool calls paused for project-rule review now show a neutral notice explaining
+  that the operation has not run and the agent needs to read the rules first.
 
 - Plugins can follow authorized active sessions and live turns; experts gain SDK helpers, state key listing and guarded workspace reads without changing existing bindings.
 

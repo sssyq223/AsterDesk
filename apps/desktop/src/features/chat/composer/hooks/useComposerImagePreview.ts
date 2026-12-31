@@ -120,7 +120,7 @@ export function useComposerImagePreview({
           (current.workspace?.path ?? null) !== openingWorkspace) return;
         if (focused instanceof HTMLElement && focused.isConnected && (editor.contains(focused) || focused.closest(".composer-image-attachments"))) focused.focus();
         else editor.focus();
-        if (range && editor.contains(range.commonAncestorContainer)) {
+        if (document.activeElement === editor && range && editor.contains(range.commonAncestorContainer)) {
           const selection = window.getSelection();
           selection?.removeAllRanges();
           selection?.addRange(range);

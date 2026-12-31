@@ -37,17 +37,21 @@ real model/channel. Cover the reachable private Host API sequence:
 ### E2E-DARK-reading-ink
 
 - **Preconditions**: Plain dark theme, sidebar with ordinary and active sessions,
-  a transcript paragraph, and an open session context menu.
+  a transcript paragraph, an open session context menu, and Settings → Models.
 - **Steps**: Compare body copy, conversation titles, and navigation/menu labels.
   Select a conversation, focus its row with the keyboard, leave the row, then
-  switch to light theme and back to dark.
+  open Settings, compare the rail, headings, labels, inputs, and provider names,
+  select/focus a settings destination, then switch to light theme and back to dark.
 - **Expected**: Body copy is soft gray; ordinary titles and menu labels are
-  slightly dimmer. Active/hovered/focused titles retain emphasis and row fills.
+  slightly dimmer. Settings primary copy uses the same soft gray as ordinary
+  conversation titles; navigation icons match their labels. Active/hovered/focused
+  titles and settings destinations retain emphasis and row fills.
   Destructive and disabled menu items retain semantic colors. Thinking/status
-  ink, light theme, forced colors, and scenic transcript readability are unchanged.
+  ink, filled-action contrast, light theme, forced colors, and scenic transcript
+  readability are unchanged.
 - **Automated coverage**: `apps/desktop/test/dark-reading-ink.browser.test.mjs`
   loads production styles in a headless Chromium fixture and checks computed
-  ink while selecting/focusing rows and switching themes.
+  ink while selecting/focusing conversation and settings rows and switching themes.
 
 ### E2E-SIDEASK-workspace
 
@@ -9839,6 +9843,10 @@ Remote/native sessions and subframes must not trigger provider reads.
      removable leaf-name chip and no scratch absolute path occupies the
      textarea. Hover/focus chips to inspect their full paths, remove one, then
      send the prompt and inspect the session message's attachment metadata.
+     Paste a clipboard image and a native image file separately over selected
+     text. Verify only the selection disappears, the caret is at its start, and
+     typing during the save survives. Repeat without a selection and during IME
+     composition; neither should rewrite the editor.
      Before sending, verify image thumbnails sit left-aligned above and outside
      the input shell. Replacing/undoing all text must retain the images; image-only
      drafts must survive session switching and retain submission metadata.
@@ -9870,6 +9878,13 @@ Remote/native sessions and subframes must not trigger provider reads.
   - Text-only paste within the configured threshold remains native and is not
     routed through the file bridge. Oversized text behavior is covered by
     E2E-102g.
+  - Delay picker/drop imports and oversized-text persistence: input stays blocked
+    until pending saves settle, then becomes editable. Image-only saves keep
+    typing enabled; completing an overlapping image save must not release an
+    active snapshot-based import lock.
+  - Paste an image and a text file together: all pending paths must become
+    persisted paths before expanding the text chip; the image identity is preserved.
+    Initial saving must include text tokens whose editor DOM has not committed yet.
   - Each file/image is saved with a sanitized, UUID-backed unique name under
     the session scratch root, while its chip shows only the sanitized original
     leaf name. Duplicate leaf names remain separate references.
@@ -12501,6 +12516,17 @@ This test plan spec is accepted when:
   between questions, and
   keeps `question：` for the skipped question. Decline all produces empty
   placeholders for every question and still completes the tool call.
+- **Terminal bubble regression**: After submission, compare a recorded answer
+  with an ordinary user message containing the same text. At 320, 640 and
+  1000 px viewport widths, in light/dark themes and with custom user colours
+  and enlarged text, both bubbles share their right edge, shrink-wrap width,
+  maximum width, padding, radius, body size and line height. The answer keeps
+  regular user-message weight and ink; the question keeps the same readable
+  size and a softer user-ink tint. A long question with explicit newlines and
+  an unbroken token wraps completely without ellipsis or horizontal clipping;
+  long/custom answers also fit. Clicking a record still opens the read-only
+  original-options dialog and its close control dismisses it. Automated
+  layout/user-path coverage: `apps/desktop/test/decision-quote-browser.test.mjs`.
 - **Specs linked**: `03-runtime/17-asktool-questions.md`,
   `04-ux/11-asktool-question-card.md`, ADR 0077
 - **Acceptance**: E (interactive tool output), C (inline card)
@@ -20187,3 +20213,16 @@ registration and restart, fail cursor registration to prove JSONL/index/receipt
 rollback, corrupt durable input to prove retirement and pending repair, and
 cover migration backups, authorization epochs, worker/visibility exclusion and
 idempotent reconciliation. No fixed sleeps or real model extraction are needed.
+
+
+### Instruction-review tool notice
+
+- Trigger a Write, PatchEdit or Bash mutation whose target rules were absent
+  from the model request. Expect a neutral review-rules row with a not-executed
+  status, including its accessible name. Expand it to read the explanation and
+  original rules. Do not show a red failure or completed action label.
+- Allow the agent to review and retry. Expect the next successful operation to
+  use its normal completed presentation. Actual execution errors and permission
+  denials retain their existing failure or denied presentation.
+- Persist and reload the result. The notice matches structured
+  INSTRUCTIONS_REVIEW_REQUIRED metadata, never incidental text.

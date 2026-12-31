@@ -14,7 +14,7 @@ const browser = process.env.ASTERDESK_TEST_BROWSER ?? [
   '/usr/bin/chromium',
 ].find(existsSync);
 const baseline = process.env.ASTERDESK_THEME_TEST_BASELINE === '1';
-const changed = new Set(['tokens.css', 'theme-overrides.css', 'chat-readability.css'].map(name => join(styles, name)));
+const changed = new Set(['tokens.css', 'theme-overrides.css', 'chat-readability.css', 'settings.css'].map(name => join(styles, name)));
 function sheet(path) {
   const source = baseline && changed.has(path)
     ? execFileSync('git', ['show', `HEAD:${path.slice(repo.length + 1).replaceAll('\\', '/')}`], { cwd: repo, encoding: 'utf8' })
@@ -38,6 +38,7 @@ test('night reading ink preserves navigation states, light theme and semantic co
     const html = join(dir, 'fixture.html');
     writeFileSync(html, `<!doctype html><html data-theme="dark"><meta charset="utf-8">
 <style>${sheet(join(styles, 'globals.css'))}</style>
+<style>*, *::before, *::after { transition: none !important; animation: none !important; }</style>
 <div class="app-shell">
   <aside class="sidebar">
     <button id="nav" class="sidebar-primary-action">New chat</button>
@@ -45,6 +46,21 @@ test('night reading ink preserves navigation states, light theme and semantic co
   </aside>
   <main class="thread-content"><div id="prose" class="prose-chat"><p>Body copy</p></div><div id="thinking" class="prose-chat thinking-prose">Thinking</div></main>
 </div>
+<div class="app-shell settings-mode"><div class="settings-shell settings-shell-full">
+  <aside class="settings-nav sidebar-surface">
+    <button id="settings-back" class="settings-back">Back to app</button>
+    <div id="settings-group" class="settings-nav-group-label">Preferences</div>
+    <button id="settings-nav" class="settings-nav-item"><span id="settings-icon" class="settings-nav-icon">⚙</span><span>Models</span></button>
+    <input id="settings-search" class="settings-search" value="Models">
+  </aside>
+  <main class="settings-content"><h1 id="settings-title" class="settings-section-title">Model configuration</h1>
+    <h2 id="settings-heading" class="settings-card-heading">Defaults</h2>
+    <div id="settings-label" class="settings-row-title">Default model</div>
+    <div id="settings-provider" class="provider-row-name">Local provider</div>
+    <div id="settings-copy">Settings copy</div>
+    <button id="settings-primary" class="btn btn-primary">Add service</button>
+  </main>
+</div></div>
 <div class="context-menu is-open"><button id="menu" class="context-menu-item">Rename</button><button id="danger" class="context-menu-item danger">Delete</button><button id="disabled" class="context-menu-item" disabled>Unavailable</button></div>
 <div id="primary" style="color:var(--ds-text-primary)"></div><div id="error" style="color:var(--ds-error)"></div><div id="muted" style="color:var(--ds-text-muted)"></div>
 <pre id="result"></pre>
@@ -57,6 +73,20 @@ try {
  check(color('title')==='rgb(200, 200, 200)','ordinary conversation titles are soft grey');
  check(color('nav')==='rgb(200, 200, 200)','sidebar menu labels are soft grey');
  check(color('menu')==='rgb(200, 200, 200)','portalled menu labels are soft grey');
+ const settingsIds=['settings-back','settings-group','settings-nav','settings-icon','settings-search','settings-title','settings-heading','settings-label','settings-provider','settings-copy'];
+ for(const id of settingsIds)check(color(id)==='rgb(200, 200, 200)','night '+id+' matches navigation ink');
+ const settingsNav=document.getElementById('settings-nav');
+ const settingsIdle=getComputedStyle(settingsNav).backgroundColor;
+ settingsNav.classList.add('active');
+ check(color('settings-nav')==='rgb(224, 224, 224)','selected settings destination retains emphasis');
+ check(color('settings-icon')===color('settings-nav'),'selected settings icon matches its label');
+ check(getComputedStyle(settingsNav).backgroundColor!==settingsIdle,'settings selection fill remains visible');
+ settingsNav.classList.remove('active');
+ settingsNav.focus();
+ check(color('settings-nav')==='rgb(224, 224, 224)','keyboard-focused settings destination retains emphasis');
+ settingsNav.blur();
+ check(color('settings-nav')==='rgb(200, 200, 200)','leaving settings navigation restores ordinary ink');
+ check(color('settings-primary')===getComputedStyle(document.body).backgroundColor,'filled settings action retains contrasting ink');
  check(color('primary')==='rgb(255, 255, 255)','global heading and action ink is unchanged');
  check(color('danger')===color('error'),'destructive menu item keeps error ink');
  check(color('disabled')===color('muted'),'disabled menu item keeps muted ink');
@@ -74,11 +104,12 @@ try {
  check(color('title')==='rgb(200, 200, 200)','leaving the row restores ordinary ink');
  check(color('thinking')===thinking,'navigation changes do not change status ink');
  document.documentElement.dataset.theme='light';
- for(const id of ['prose','title','nav','menu'])check(color(id)===color('primary'),'light '+id+' keeps original primary ink');
+ for(const id of ['prose','title','nav','menu',...settingsIds])check(color(id)===color('primary'),'light '+id+' keeps original primary ink');
  check(color('danger')===color('error'),'light destructive item keeps error ink');
  check(color('disabled')===color('muted'),'light disabled item keeps muted ink');
  document.documentElement.dataset.theme='dark';
  check(color('title')==='rgb(200, 200, 200)','switching back restores soft night ink');
+ for(const id of settingsIds)check(color(id)==='rgb(200, 200, 200)','switching back restores soft '+id);
  document.getElementById('result').textContent=JSON.stringify({ok:true,checks});
 } catch(error){document.getElementById('result').textContent=JSON.stringify({ok:false,error:String(error),checks})}
 </script></html>`);

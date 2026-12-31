@@ -241,6 +241,7 @@ export function Composer({
       ref,
       valueRef,
       fileReferencesRef: draft.fileReferencesRef,
+      composingRef: draft.composingRef,
       applyEditorDraft,
       replaceFileReferences: draft.replaceFileReferences,
       snapshotReferences,

@@ -48,11 +48,18 @@ function fixture(home = false, failFirstMaterialization = false) {
     ref: { current: editor }, valueRef: { current: editor.text }, fileReferencesRef: { current: [] },
     snapshotReferences(owner) { return this.fileReferencesRef.current.filter((r) => r.sessionId === owner).map(({ path, name, kind, mimeType, token }) => ({ path, name, kind, mimeType, token })); },
     replaceFileReferences(refs) { this.fileReferencesRef.current = refs; },
-    applyEditorDraft(text, refs) { paints++; editor.text = text; this.valueRef.current = text; this.fileReferencesRef.current = refs; },
+    composingRef: { current: false },
+    applyEditorDraft(text, refs, caret) {
+      paints++;
+      editor.text = text;
+      editor.selection = { start: caret, end: caret };
+      this.valueRef.current = text;
+      this.fileReferencesRef.current = refs;
+    },
   };
   const editorModule = load("features/chat/composer/editor.ts", { "@asterdesk/shared": { fileReferenceLabel: (path, name) => name ?? path, formatFileInsert: (p) => p }, "./session-reference-chip": sessionChips });
   const liveEditor = { ...editorModule, readEditorValue: (el) => el.text, editorSelectionRange: (el) => el.selection };
-  const fetchGate = defer();
+  const fetchGate = defer(), importGate = defer();
   const { useComposerAttachments } = load("features/chat/composer/hooks/useComposerAttachments.ts", {
     react, "@asterdesk/shared": shared, "../browser-element-attachment": browserElement,
     "../../../../stores/app-store": { useAppStore: { getState: () => store }, materializeDraftSession: async () => {
@@ -62,7 +69,7 @@ function fixture(home = false, failFirstMaterialization = false) {
       draft.fileReferencesRef.current = draft.fileReferencesRef.current.map((reference) => ({ ...reference, sessionId: "a" }));
       return "a";
     } },
-    "../../../../lib/api": { api: { getDroppedFilePath: () => null, pasteFiles: async (id, payload) => { const gate = defer(); saves.push({ ...gate, id, payload }); return gate.promise; }, recordClipboardPaste: async () => {} } },
+    "../../../../lib/api": { api: { pickFiles: async () => ({ canceled: false, token: "picked" }), importFiles: () => importGate.promise, getDroppedFilePath: () => null, pasteFiles: async (id, payload) => { const gate = defer(); saves.push({ ...gate, id, payload }); return gate.promise; }, recordClipboardPaste: async () => {} } },
     "../../../../lib/composer-paste-file": { readComposerPasteFile: async (file) => ({ name: file.name, mimeType: file.type, data: await file.arrayBuffer() }) },
     "../../../../lib/composer-draft-cache": { HOME_DRAFT_KEY: "__home__", readComposerDraft: (key) => cache.get(key), writeComposerDraft: (key, value) => cache.set(key, value), deleteComposerDraft: (key) => cache.delete(key) },
     "../../../../lib/composer-drop": {},
@@ -71,9 +78,9 @@ function fixture(home = false, failFirstMaterialization = false) {
   }, { window: { setTimeout: (fn) => timers.push(fn) }, URL: { createObjectURL: () => `blob:test-${++sequence}` }, fetch: () => fetchGate.promise });
   const options = { inputBlocked: false, activeSessionId: home ? null : "a", draftKey: home ? "__home__" : "a", largePasteThreshold: 1000, t: (key) => key, draft };
   const render = () => { react.begin(); return useComposerAttachments(options); };
-  const event = (html = "", files = [new File(["png"], "test.png", { type: "image/png" })]) => ({ currentTarget: editor, prevented: false, preventDefault() { this.prevented = true; }, clipboardData: { files, items: [], getData: (type) => type === "text/html" ? html : "" } });
+  const event = (html = "", files = [new File(["png"], "test.png", { type: "image/png" })], text = "") => ({ currentTarget: editor, prevented: false, preventDefault() { this.prevented = true; }, clipboardData: { files, items: [], getData: (type) => type === "text/html" ? html : type === "text/plain" ? text : "" } });
   const complete = (i) => saves[i].resolve({ files: saves[i].payload.map((file) => ({ path: `C:/scratch/${i}-${file.name}`, name: file.name, kind: file.mimeType?.startsWith("image/") ? "image" : "file", mimeType: file.mimeType })) });
-  return { render, event, editor, draft, saves, store, cache, errors, fetchGate, complete, flush: () => { for (const fn of timers.splice(0)) fn(); }, get paints() { return paints; }, get materializations() { return materializations; } };
+  return { render, event, editor, draft, saves, store, cache, errors, fetchGate, importGate, complete, flush: () => { for (const fn of timers.splice(0)) fn(); }, get paints() { return paints; }, get materializations() { return materializations; } };
 }
 
 test("home file retry reuses materialized owner and original sentinel without repainting", async () => {
@@ -89,6 +96,45 @@ test("home file retry reuses materialized owner and original sentinel without re
   assert.equal(f.draft.fileReferencesRef.current.length, 1);
   assert.equal(f.draft.fileReferencesRef.current[0].token, original.token);
   assert.equal(f.draft.fileReferencesRef.current[0].id, original.id);
+});
+
+test("mixed clipboard files save before the editor commits optimistic tokens", async () => {
+  const f = fixture();
+  const applyEditorDraft = f.draft.applyEditorDraft;
+  f.draft.applyEditorDraft = function (...args) {
+    const previousText = f.editor.text;
+    applyEditorDraft.apply(this, args);
+    f.editor.text = previousText;
+  };
+  const files = [new File(["png"], "image.png", { type: "image/png" }), new File(["body"], "notes.txt", { type: "text/plain" })];
+  const paste = f.render().pasteClipboardFiles(f.event("file names", files));
+  await tick();
+  assert.equal(f.saves[0].payload.length, 2);
+  f.editor.text = f.draft.valueRef.current;
+  f.complete(0);
+  await paste; f.flush();
+  assert.equal(f.draft.fileReferencesRef.current.length, 2);
+  assert.ok(f.draft.fileReferencesRef.current.every((reference) => !reference.path.startsWith("pending://")));
+});
+
+test("mixed clipboard files replace every pending path while preserving identities", async () => {
+  const f = fixture();
+  const files = [new File(["png"], "image.png", { type: "image/png" }), new File(["body"], "notes.txt", { type: "text/plain" })];
+  const paste = f.render().pasteClipboardFiles(f.event("file names", files));
+  const optimistic = [...f.draft.fileReferencesRef.current];
+  await tick();
+  assert.equal(f.saves[0].payload.length, 2);
+  f.saves[0].resolve({ files: [
+    { path: "/saved/image.png", name: "image.png", mimeType: "image/png", kind: "image" },
+    { path: "/saved/notes.txt", name: "notes.txt", mimeType: "text/plain", kind: "file" },
+  ] });
+  await paste; f.flush();
+  const references = f.draft.fileReferencesRef.current;
+  assert.deepEqual(references.map((reference) => reference.path), ["/saved/image.png", "/saved/notes.txt"]);
+  assert.deepEqual(references.map((reference) => reference.id), optimistic.map((reference) => reference.id));
+  assert.equal(references[0].token, undefined);
+  assert.equal(references[1].token, optimistic[1].token);
+  assert.ok(f.editor.text.includes(references[1].token));
 });
 
 test("home materialization rejection is retryable without duplicate chips or file reads", async () => {
@@ -144,6 +190,68 @@ test("partial deletion during persistence never restores the removed chip", asyn
   assert.equal(f.draft.fileReferencesRef.current[0].id, retained.id);
   assert.equal(f.draft.fileReferencesRef.current[0].path, "C:/scratch/0-b.png");
 });
+
+test("image paste replaces the selection once, before saving, and preserves later typing", async () => {
+  const f = fixture();
+  f.editor.selection = { start: 2, end: 5 };
+  const job = f.render().pasteClipboardFiles(f.event());
+  assert.equal(f.editor.text, "bee");
+  assert.deepEqual(f.editor.selection, { start: 2, end: 2 });
+  const image = f.draft.fileReferencesRef.current[0];
+  assert.equal(image.token, undefined);
+  f.editor.text = "be输入e";
+  await tick(); f.complete(0); await job; f.flush();
+  assert.equal(f.paints, 1);
+  assert.equal(f.editor.text, "be输入e");
+  assert.equal(f.cache.get("a").text, f.editor.text);
+  assert.equal(f.draft.fileReferencesRef.current[0].id, image.id);
+});
+
+test("image paste drops only replaced inline references, not detached images", async () => {
+  const f = fixture();
+  const image = { sessionId: "a", path: "one.png", kind: "image", id: "one" };
+  const file = { sessionId: "a", path: "two.txt", token: "\uE000" };
+  const keep = { sessionId: "a", path: "three.txt", token: "\uE001" };
+  f.draft.fileReferencesRef.current = [image, file, keep];
+  f.editor.text = f.draft.valueRef.current = "a" + file.token + keep.token;
+  f.editor.selection = { start: 0, end: 2 };
+  const job = f.render().pasteClipboardFiles(f.event());
+  assert.equal(f.editor.text, keep.token);
+  assert.deepEqual(f.draft.fileReferencesRef.current.slice(0, -1), [image, keep]);
+  await tick(); f.complete(0); await job; f.flush();
+  assert.deepEqual(f.cache.get("a").fileReferences.map((r) => r.path), [image.path, keep.path, "C:/scratch/0-test.png"]);
+});
+
+test("image paste does not replace the IME composition range", async () => {
+  const f = fixture();
+  f.draft.composingRef.current = true;
+  f.editor.selection = { start: 1, end: 3 };
+  const job = f.render().pasteClipboardFiles(f.event());
+  await tick(); f.complete(0); await job; f.flush();
+  assert.equal(f.paints, 0);
+  assert.equal(f.editor.text, "before");
+  assert.equal(f.draft.fileReferencesRef.current[0].kind, "image");
+});
+
+for (const [scenario, change, expected, paints] of [
+  ["unchanged selection", () => {}, "fore", 1],
+  ["new selection", (f) => { f.editor.selection = { start: 3, end: 5 }; }, "before", 0],
+  ["edited text", (f) => { f.editor.text = f.draft.valueRef.current = "changed"; }, "changed", 0],
+  ["IME started", (f) => { f.draft.composingRef.current = true; }, "before", 0],
+]) {
+  test(`HTML image decoding respects the current draft: ${scenario}`, async () => {
+    const f = fixture();
+    f.editor.selection = { start: 0, end: 2 };
+    const html = '<div data-asterdesk-clipboard="message-image"><img src="data:image/png;base64,YQ=="></div>';
+    const job = f.render().pasteClipboardFiles(f.event(html, []));
+    change(f);
+    f.fetchGate.resolve({ ok: true, blob: async () => new Blob(["png"], { type: "image/png" }) });
+    await tick(); f.complete(0); await job; f.flush();
+    assert.equal(f.paints, paints);
+    assert.equal(f.editor.text, expected);
+    assert.equal(f.draft.fileReferencesRef.current[0].kind, "image");
+  });
+}
 
 test("image persistence preserves live typing, attachment identity and editor DOM ownership", async () => {
   const f = fixture(); const job = f.render().pasteClipboardFiles(f.event());
@@ -475,4 +583,43 @@ test("switch away and back while two saves run keeps both live attachment replac
   f.complete(0); await first; f.flush(); await sending;
   assert.equal(f.sent.length, 1);
   assert.deepEqual(f.sent[0][1].fileReferences.map((r) => r.path), ["C:/scratch/a/0.png", "C:/scratch/a/1.png"]);
+});
+
+for (const operation of ["large text", "picker", "drop"]) {
+  test(`${operation} blocks editing until its snapshot-based save completes`, async () => {
+    const f = fixture();
+    const file = new File(["note"], "note.txt", { type: "text/plain" });
+    const controller = f.render();
+    const pending = operation === "large text"
+      ? controller.pasteClipboardFiles(f.event("", [], "x".repeat(1001)))
+      : operation === "picker"
+        ? controller.pickAndAttach()
+        : controller.attachDroppedItems([{ file, path: null, isDirectory: false }]);
+    await tick();
+    const blocked = f.render().pasteBlocksInput;
+    if (operation === "picker") {
+      f.importGate.resolve({ files: [{ path: "C:/scratch/note.txt", name: "note.txt", kind: "file" }] });
+    } else f.complete(0);
+    await pending;
+    assert.equal(blocked, true, "snapshot saves must block new editor input");
+    f.flush();
+    assert.equal(f.render().pasteBlocksInput, false);
+    assert.equal(f.render().pasting, false);
+  });
+}
+
+test("image save stays editable while a concurrent snapshot save holds the input lock", async () => {
+  const f = fixture();
+  const image = f.render().pasteClipboardFiles(f.event());
+  await tick();
+  assert.equal(f.render().pasteBlocksInput, false);
+  const text = f.render().pasteClipboardFiles(f.event("", [], "x".repeat(1001)));
+  await tick();
+  const locked = f.render().pasteBlocksInput;
+  f.complete(0); await image; f.flush();
+  const stillLocked = f.render().pasteBlocksInput;
+  f.complete(1); await text; f.flush();
+  assert.equal(locked, true);
+  assert.equal(stillLocked, true, "an image save must not unlock an unfinished snapshot save");
+  assert.equal(f.render().pasteBlocksInput, false);
 });

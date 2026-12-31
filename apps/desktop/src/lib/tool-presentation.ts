@@ -1,3 +1,4 @@
+import { instructionReviewRequired } from "./tool-instruction-review";
 import type { UiMessage } from "@asterdesk/shared";
 import {
   delegationLifecycleKind,
@@ -608,6 +609,10 @@ function resultBlocks(
   payload: unknown,
   options: ToolPresentationOptions = {},
 ): ToolBlock[] {
+  if (instructionReviewRequired(message)) {
+    const text = envelopeText(asRecord(message.toolResult) ?? {});
+    return text ? [codeBlock("notice", text)] : [];
+  }
   const details = asRecord(payload);
   const blocks: ToolBlock[] = [];
   /**

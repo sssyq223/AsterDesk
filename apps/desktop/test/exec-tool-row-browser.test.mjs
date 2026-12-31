@@ -15,7 +15,7 @@ const browser = process.env.ASTERDESK_TEST_BROWSER ?? "C:/Program Files (x86)/Mi
 const modulePath = (path) => JSON.stringify(path.replaceAll("\\", "/"));
 
 test("exec rows disclose and copy scripts and call results; approval stays invocation scoped", {
-  skip: !existsSync(browser), timeout: 90_000,
+  skip: !existsSync(browser), timeout: 180_000,
 }, async () => {
   const directory = mkdtempSync(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), "exec-row-"));
   try {
@@ -56,6 +56,26 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
 (async () => {
  await i18n.init({lng:'zh-CN',resources:{'zh-CN':{translation:zhCN}},interpolation:{escapeValue:false}});
  useAppStore.setState({activeSessionId:'fixture',resolvePermission:async (...args) => {decisions.push(args);}});
+ for (const toolName of ['Write','PatchEdit','Bash']) {
+   const review = {...base,id:'review-'+toolName,toolName,toolStatus:'error',isError:true,toolDurationMs:1000,
+     toolArgs:toolName==='Bash'?{command:'echo proposed'}:{path:'test.ts',content:'proposed'},
+     toolResult:{details:{errorCode:'INSTRUCTIONS_REVIEW_REQUIRED'},
+       content:[{type:'text',text:'Review the newly discovered project instructions.'}]}};
+   renderRow(review); await tick();
+   check(row().innerText.includes('需阅读规则') && row().innerText.includes('尚未执行'), toolName+' explains review before execution');
+   check(!row().querySelector('.error,.is-error,.status-error') && !row().innerText.includes('失败'), toolName+' review has no error styling');
+   check(row().querySelector('[role="region"]').getAttribute('aria-label').includes('尚未执行'), toolName+' exposes review status accessibly');
+   header().click(); await tick();
+   check(row().innerText.includes('代理需先阅读项目规则') && row().innerText.includes('Review the newly discovered'), toolName+' disclosure retains rules and explanation');
+   renderRow({...review,toolResult:{details:{error:'real failure',code:'PERMISSION_DENIED'}}}); await tick();
+   check(row().querySelector('.status-error') && row().textContent.includes('失败'), toolName+' real failures stay visible');
+   renderRow({...review,toolStatus:'success',isError:false,toolResult:{details:{bytes:8}}}); await tick();
+   check(!row().textContent.includes('需阅读规则'), toolName+' retry can complete normally');
+   flushSync(() => rowRoot.render(<I18nextProvider i18n={i18n}><ActivityGroup embedded items={[{kind:'tool',message:review}]} isActive={false} turnActive={false} responseStarted={false}/></I18nextProvider>));
+   check(row().innerText.includes('需阅读规则') && !row().innerText.includes('已写入文件'), toolName+' collapsed group names review');
+
+ }
+ renderRow(base); await tick();
  const renderTree = node => flushSync(() => rowRoot.render(<I18nextProvider i18n={i18n}>{node}</I18nextProvider>));
  const send = event => flushSync(() => useAppStore.getState().handleAgentEvent({sessionId:'fixture',ts:10,event}));
  const assistant = {id:'writing',role:'assistant',status:'streaming',content:'',createdAt:call.startedAt};
@@ -273,7 +293,7 @@ Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {c
     assert.ok(raw, "browser fixture did not complete");
     const result = JSON.parse(raw.replaceAll("&quot;", '"').replaceAll("&amp;", "&").replaceAll("&gt;", ">").replaceAll("&lt;", "<"));
     assert.equal(result.error, undefined, JSON.stringify(result));
-    assert.equal(result.checks.length, 64);
+    assert.equal(result.checks.length, 85);
   } finally {
     rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   }

@@ -1458,13 +1458,20 @@ Project drag/drop follows these patterns:
   Native files, any non-image file, and image-only/whitespace-plus-image paste
   retain their attachment flow. This uses the existing preload file-path
   resolver and does not reread the system clipboard.
+- Pasting only images replaces a nonempty selection once, leaving the caret at
+  its start without inserting an image token. Keep detached images and remove
+  replaced inline references. Do not rewrite a collapsed caret, IME composition,
+  or a draft or selection changed during HTML image decoding. Saving the files
+  updates attachment metadata only.
 - Selected text stays editable when its character count is at or below the
   persisted `largePasteThreshold` (default 600); larger text becomes a temporary
   session file reference. Small multiline paste preserves blank/trailing lines,
   surrounding text, caret, and native undo; CRLF/CR becomes editor LF. Literal
   HTML remains text: only escaped text and generated line breaks are inserted.
-- While bytes are being transferred, the textarea is read-only and exposes
-  `aria-busy="true"`; the send and autocomplete controls are disabled.
+- Pending attachment saves expose `aria-busy="true"` and disable send. Image
+  saves keep typing available and merge into the live draft. File picker, drop,
+  and large-text snapshot saves make the editor read-only and disable
+  autocomplete until all overlapping saves finish.
 - Electron main saves bounded bytes under the originating session's scratch
   root and returns unique absolute paths plus sanitized original leaf names.
   The composer leaves visible text unchanged, appends leaf-name reference
