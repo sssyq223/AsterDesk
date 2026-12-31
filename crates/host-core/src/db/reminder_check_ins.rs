@@ -55,7 +55,7 @@ pub(super) fn reminder_backup(
 
 pub(super) fn migrate(conn: &Connection, path: &Path) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if !matches!(version, 29 | 30 | 39 | 40 | 41 | 42 | 43) {
+    if !matches!(version, 29 | 30 | 39 | 40 | 41 | 42 | 43 | 44) {
         return Ok(());
     }
     // Team previews keep their identifying version and first verified backup.

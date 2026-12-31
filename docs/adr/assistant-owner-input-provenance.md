@@ -33,10 +33,38 @@ The private incremental read boundary returns bounded source identities, not
 an authorization to extract content or send a follow-up. Old databases upgrade
 without attributing any historical message to the owner.
 
+## Follow-up consent foundation
+
+Schema v44 adds a separate, default-off per-session follow-up authorization.
+Only the private `pi-host` transport can read or change it; there is no renderer,
+plugin or model tool entry point in this slice. This is independent of reminder
+follow-up grants. Collaboration worker sessions cannot read or enable this consent.
+`getFollowUpAuthorization` returns `enabled`, `revision` and
+`enabledAfterSeq`; absent rows read as false/0/0. `setFollowUpAuthorization`
+requires `expectedRevision`; stale revisions fail, including repeated stale
+requests. Correct-revision same-state requests are idempotent. State transitions
+increment the revision. Each enable snapshots the session's current provenance
+ledger sequence, not the unrelated transcript message sequence. Disabled-period
+and older inputs therefore cannot be admitted by choosing an earlier cursor.
+
+`listFollowUpInputs` requires the current enabled revision and clamps `afterSeq`
+to the Host-owned watermark. It reads authorization and durable source receipts
+in one SQLite snapshot under the Host state lock, returning the same body-free
+bounded descriptors as the source API. The old `listOwnerInputs` remains a source
+inspection API, not extraction permission. Every history message update/delete
+atomically disables an active authorization and advances its revision, alongside
+the existing conservative source-receipt retirement. Re-enabling takes a fresh
+watermark; neither restarting nor rewriting history grants retroactive consent.
+
+This foundation does not schedule extraction, store candidates, authorize sending,
+or provide an opt-in UI. A later consumer must revalidate its authorization
+revision before every externally visible action, not treat a prior list result
+as perpetual permission. Incremental processing and outbox fencing are separate
+follow-up slices.
+
 ## Consequences
 
-Natural follow-up authorization, enable-time watermarks, idle scheduling,
-candidate extraction and delivery remain separate work. This change starts no
+Idle scheduling, candidate extraction and delivery remain separate work. This change starts no
 model request, sends no notification and writes no long-term memory.
 
 Conservative omission is preferable to assigning a false human source. Existing

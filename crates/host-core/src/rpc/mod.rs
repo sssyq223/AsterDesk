@@ -22,6 +22,7 @@ mod auto_title_tests;
 #[cfg(test)]
 mod exec_read_tests;
 mod exec_reads;
+mod follow_up_authorizations;
 mod owner_inputs;
 mod plans_rpc;
 #[cfg(test)]
@@ -2915,6 +2916,15 @@ async fn dispatch_request_inner(
             let ok = sessions::rename_session(&st.db, id, &title)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "ok": ok }))
+        }
+        "session.getFollowUpAuthorization"
+        | "session.setFollowUpAuthorization"
+        | "session.listFollowUpInputs" => {
+            let st = state.lock().await;
+            if !st.owner_input_client {
+                return Err(rpc_err(1001, "private owner input API", "UNAUTHORIZED"));
+            }
+            follow_up_authorizations::handle(&st.db, method, params)
         }
         "session.appendOwnerUserMessage" | "session.listOwnerInputs" => {
             let st = state.lock().await;

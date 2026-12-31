@@ -1,5 +1,26 @@
 # 04. E2E Test Plan
 
+## Follow-up authorization foundation acceptance
+
+Run `node scripts/e2e-follow-up-authorizations.mjs` with an explicitly built
+`ASTERDESK_HOST_BIN`. This starts isolated Host processes, never Desktop or a
+real model/channel. Cover the reachable private Host API sequence:
+
+- A new or migrated session defaults to disabled revision 0 without a consent row.
+- Append trusted input, enable consent, and confirm only later trusted input is
+  listed; earlier cursors cannot bypass the Host watermark and generic user-role
+  messages never qualify. Keep provenance and transcript cursor domains distinct.
+- Repeat with the current revision (idempotent); reject stale and concurrent CAS
+  requests. Consent and cursors stay isolated between sessions.
+- Revoke, append while disabled, restart, then re-enable: no disabled-period input
+  is admitted. A later direct input is eligible under the new revision.
+- Delete or rewrite history: atomically revoke active consent and invalidate its
+  revision. Database tests also cover update triggers and transaction rollback.
+- Reject invalid revisions/pagination, client-chosen watermarks, unknown fields,
+  unavailable sessions, plugins and untrusted or identity-upgraded handshakes.
+- Database tests cover v43 migration/backup, legacy migration paths, reopen,
+  session deletion and project unlink visibility. No extraction or sending occurs.
+
 ## Trusted owner input provenance acceptance
 
 - Persist direct native desktop owner input and authenticated remote owner input;

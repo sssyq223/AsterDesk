@@ -7,7 +7,11 @@ Desktop admission uses a process-local IPC marker; remote admission requires an
 authenticated owner connection. Generic/plugin messages, automation, replay and
 command expansions do not qualify. Existing history is not backfilled and
 retries cannot upgrade old messages. These receipts do not authorize natural
-follow-ups: opt-in, incremental extraction and proactive delivery are not enabled.
+follow-ups. A separate default-off Host authorization now supports versioned
+per-session consent and a Host-owned new-input watermark. Revocation, re-enable
+and history edits invalidate old revisions; restart preserves consent state.
+The private authorization APIs have no user-facing opt-in control yet.
+Incremental extraction and proactive delivery remain disabled.
 ### Checking off a delivered reminder
 
 Each recurring plan keeps its own identity, even when another has the same

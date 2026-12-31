@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a private Host-only, default-off natural follow-up authorization foundation with persistent consent revisions, source watermarks, stale-request fencing and atomic revocation on history edits. No extraction or sending is enabled.
+
 - Persist trusted direct owner-input source receipts separately from chat messages as a foundation for future opt-in natural follow-ups; plugin, automated and historical inputs are not attributed to the owner. This does not enable proactive messages or extraction.
 - Skip a delivered personal assistant reminder on desktop or phone without recording a check-in or stopping future reminders and their authorized follow-ups.
 - Reopening an in-progress recurring assistant task no longer shows the previous run’s result in the task or a new progress report.

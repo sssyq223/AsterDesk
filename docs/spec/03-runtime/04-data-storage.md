@@ -1838,7 +1838,7 @@ deliveries, not a restart of this occurrence. Schedule edit/cancel revokes
 future-series consent and fences its linked windows, without deleting delivered
 messages or ending independent manually started windows. A2 natural revisits
 and A3 general commitments
-remain outside this storage slice.
+remain outside reminder-window storage; see the independent consent foundation below.
 
 ### Team preview compatibility in the assistant build
 
@@ -1876,3 +1876,38 @@ Team messages, callbacks and queued work stay with the preview. Session deletion
 and bulk project removal must preserve team membership and associated data.
 Orphan cleanup still sees all live session IDs. Quit one build before opening
 the same profile with the other.
+
+
+### Natural follow-up consent foundation (schema v44)
+
+`assistant_follow_up_authorizations` belongs to Host SQLite, independent of
+reminder grants and owner source receipts. It is keyed by session with cascading
+session deletion. An absent row reads as disabled/revision 0/watermark 0 without
+writing a row. Private native Host APIs validate available session visibility and
+reject collaboration worker sessions recorded in `session_collaboration_links`.
+Enabling is not inferred from a source receipt or from an existing reminder.
+
+`session.setFollowUpAuthorization({sessionId, expectedRevision, enabled})` uses an
+immediate transaction and compare-and-swap. A matching same-state request leaves
+revision and watermark unchanged. A transition increments revision; enabling
+snapshots the current session `owner_inputs.seq` watermark, and disabling keeps
+that watermark. This sequence is not `messages.seq`; unrelated sessions and
+generic messages cannot change the cursor domain. Negative/stale revisions and
+unknown request fields fail. Callers cannot supply `enabledAfterSeq`.
+
+`session.getFollowUpAuthorization({sessionId})` returns only `enabled`, `revision`
+and `enabledAfterSeq`. `session.listFollowUpInputs({sessionId, revision, afterSeq?,
+limit?})` requires current enabled consent in the same snapshot as source reads,
+clamps the cursor to the watermark, and reuses durable provenance validation.
+Pagination is 1..200, default 100; explicit null, negative and unknown inputs are
+rejected. Results are body-free descriptors plus `nextAfterSeq`; consent does not
+alter the older source-inspection API. All three methods are restricted to the
+frozen private `pi-host` transport identity, not Plugin SDK tools.
+
+Message DELETE/UPDATE triggers revoke enabled consent and increment revision in
+the same transaction as historical mutation. Updates cover both affected sessions.
+Failure rolls everything back. Restart never resets consent or extends its scope;
+re-enable starts a new epoch without scanning disabled-period or older inputs.
+Migration preserves transcript/source data, backs up old databases and does not
+backfill consent. No UI, extraction cursor, candidate, model call or sender is
+introduced by this foundation.
