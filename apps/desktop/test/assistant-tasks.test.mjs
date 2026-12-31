@@ -19,6 +19,27 @@ function setup() {
   return {get api(){return api},ports,store,calls,reports,cancelled,receipts,reset,create,advance:ms=>now+=ms,task:async()=> (await api.list('source'))[0]};
 }
 async function running(s,options){const task=await s.create(options);await s.api.tick();await s.api.tick();assert.equal((await s.task()).state,'running');return task;}
+test('a completed worker needs a nonblank result before settlement, including after restart',async()=>{
+ const s=setup();await running(s);
+ const {receipt}=await s.task();
+ for(const summary of [undefined,'','  \t\n ',null,42,' '.repeat(8000)+'outside the retained result']){
+   s.ports.outcome=async()=>({status:'completed',summary});
+   await s.api.settle(receipt);
+   const pending=await s.task();
+   assert.equal(pending.state,'needs_confirmation');
+   assert.deepEqual(pending.receipt,receipt);
+   assert.ok(pending.reason);
+   assert.equal(pending.summary,undefined);
+   s.reset();await s.api.tick();
+   assert.deepEqual(await s.task(),pending);
+ }
+ assert.equal(s.calls.length,1);
+ s.ports.outcome=async()=>({status:'completed',summary:'Recovered result'});
+ await s.api.settle(receipt);
+ assert.equal((await s.task()).state,'completed');
+ assert.equal((await s.task()).summary,'Recovered result');
+ assert.equal(s.calls.length,1);
+});
 test('work completion finishes the task directly and terminal tasks reject further controls',async()=>{
  const s=setup(),task=await running(s);
  s.ports.outcome=async()=>({status:'completed',summary:'tests passed'});

@@ -322,6 +322,7 @@ export const tr = {
     statusCompleted: "Tamamlandı",
     statusReturned: "Yanıt alındı",
     statusPaused: "Duraklatıldı",
+    missingTaskResult: "Çalışma sonuç özeti olmadan sona erdi. Çalışma oturumunu kontrol edin.",
     statusRetrying: "Bağlantı sorunu, yeniden deneniyor",
     statusReceiptUnknown: "Durum bilinmiyor",
     statusFailed: "Başarısız",

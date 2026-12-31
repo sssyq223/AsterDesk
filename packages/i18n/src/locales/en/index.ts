@@ -493,6 +493,7 @@ export const en = {
     statusCompleted: "Completed",
     statusReturned: "Feedback received",
     statusPaused: "Paused",
+    missingTaskResult: "The worker finished without a result summary. Check the work session.",
     statusRetrying: "Connection issue, retrying",
     statusReceiptUnknown: "Status unknown",
     statusFailed: "Failed",

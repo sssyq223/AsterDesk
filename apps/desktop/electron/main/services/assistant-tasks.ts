@@ -190,6 +190,11 @@ export class AssistantTasks {
     return `${prefix}${suffix}`;
   }
   private transition(task: AssistantTask, state: TaskState, note: string) {
+    // A rearmed schedule shows the last result only until the next run starts.
+    // Also cover in-flight receipts loaded from an older ledger.
+    if (task.occurrence && (state === "pending" || state === "running" || state === "needs_confirmation")) {
+      task.summary = undefined;
+    }
     task.state = state; task.reason = note.slice(0, 2000);
     task.events.push({ at: this.ports.now(), state, note: task.reason });
   }
@@ -447,15 +452,16 @@ export class AssistantTasks {
       if (task.state === "needs_confirmation") await this.update(task.id, row => this.transition(row, "running", "工作会话已恢复"));
       return;
     }
-    if (outcome.status === "completed") {
-      // The work session is the whole task: a finished turn completes it directly.
+    // A terminal worker status without a result is not evidence of delivery.
+    const summary = typeof outcome.summary === "string" ? outcome.summary.slice(0, 8000) : undefined;
+    const occSuffix = task.occurrence ? `:occ${task.occurrence}` : "";
+    if (outcome.status === "completed" && summary?.trim()) {
       // Recurring scheduled tasks rearm for the next occurrence instead of terminating.
-      const prevOccurrence = task.occurrence ?? 0;
       const completedReceiptSnapshot = copy(task);
-      completedReceiptSnapshot.summary = (outcome.summary || "未提供结果摘要").slice(0, 8000);
+      completedReceiptSnapshot.summary = summary;
       let rearmedRecurring = false;
       await this.update(task.id, row => {
-        row.summary = (outcome.summary || "未提供结果摘要").slice(0, 8000);
+        row.summary = summary;
         if (row.recurrence && row.startAt !== undefined) {
           const nextStart = nextRecurringDueAt(row.startAt, row.recurrence, this.ports.now());
           const nextOccurrence = (row.occurrence ?? 0) + 1;
@@ -476,7 +482,6 @@ export class AssistantTasks {
         this.transition(row, "completed", row.startAt !== undefined ? "定时派工已完成" : "工作会话已结束，任务完成");
       }, row => {
         const completed = rearmedRecurring ? completedReceiptSnapshot : row;
-        const occSuffix = prevOccurrence ? `:occ${prevOccurrence}` : "";
         return { kind: "completed", task: completed, idempotencyKey: `task-notice:${task.id}:completed${occSuffix}:${completed.attempt}` };
       });
       return;
@@ -513,8 +518,10 @@ export class AssistantTasks {
       });
       return;
     }
-    const reason = (outcome.summary || (outcome.status === "waiting_user"
-      ? "工作会话等待用户确认；不自动批准" : `执行${outcome.status}，需要用户处理`)).slice(0, 2000);
+    const reason = outcome.status === "completed"
+      ? catalogs[resolveLocale(this.ports.getLocale?.())].sessionCollaboration.missingTaskResult
+      : (outcome.summary || (outcome.status === "waiting_user"
+        ? "工作会话等待用户确认；不自动批准" : `执行${outcome.status}，需要用户处理`)).slice(0, 2000);
     // A repeated observation of the current receipt must not append another event.
     if (task.state === "needs_confirmation" && task.reason === reason) return;
     await this.update(task.id, row => {
@@ -525,7 +532,7 @@ export class AssistantTasks {
       }
       this.transition(row, "needs_confirmation", reason);
     }, row => ({
-      kind: "needs_attention", task: row, idempotencyKey: `task-notice:${task.id}:attention:${row.attempt}:${outcome.status}`,
+      kind: "needs_attention", task: row, idempotencyKey: `task-notice:${task.id}:attention${occSuffix}:${row.attempt}:${outcome.status}`,
     }));
   }
   private async advance(task: AssistantTask, errors: TickError[]) {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Assistant tasks now wait for a result summary instead of reporting completion or scheduling the next occurrence when a worker finishes without one.
+
 - Personal Assistant: desktop and mobile can opt a recurring reminder into bounded follow-ups. Turning them off preserves the schedule; editing or cancelling the reminder revokes consent. Existing plans stay off by default.
 
 - Personal assistant: keep recurring reminders distinct across restarts and prevent a cancelled successor from returning after history pruning.

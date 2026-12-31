@@ -488,6 +488,7 @@ export const zhCN = {
     statusCompleted: "已完成",
     statusReturned: "已反馈",
     statusPaused: "已暂停",
+    missingTaskResult: "工作会话已结束，但没有结果摘要。请查看工作会话。",
     statusRetrying: "连接异常，正在重试",
     statusReceiptUnknown: "状态待确认",
     statusFailed: "失败",

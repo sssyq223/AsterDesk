@@ -322,6 +322,7 @@ export const ko = {
     statusCompleted: "완료",
     statusReturned: "응답 받음",
     statusPaused: "일시 중지됨",
+    missingTaskResult: "결과 요약 없이 작업이 종료되었습니다. 작업 세션을 확인하세요.",
     statusRetrying: "연결 문제로 재시도 중",
     statusReceiptUnknown: "상태 확인 필요",
     statusFailed: "실패",

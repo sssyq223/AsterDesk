@@ -488,6 +488,7 @@ export const zhTW = {
     statusCompleted: "已完成",
     statusReturned: "已回覆",
     statusPaused: "已暫停",
+    missingTaskResult: "執行已結束，但沒有結果摘要。請檢查工作階段。",
     statusRetrying: "連線異常，正在重試",
     statusReceiptUnknown: "狀態待確認",
     statusFailed: "失敗",

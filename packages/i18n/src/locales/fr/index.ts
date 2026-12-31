@@ -313,6 +313,7 @@ export const fr = {
     "statusCompleted": "Terminé",
     statusReturned: "Réponse reçue",
     statusPaused: "En pause",
+    missingTaskResult: "L’exécution s’est terminée sans résumé du résultat. Vérifiez la session de travail.",
     statusRetrying: "Problème de connexion, nouvelle tentative",
     statusReceiptUnknown: "Statut inconnu",
     "statusFailed": "Échec",

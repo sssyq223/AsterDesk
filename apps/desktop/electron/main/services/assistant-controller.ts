@@ -433,7 +433,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         const label = catalogs[resolveLocale(deps.getLocale?.())].sessionCollaboration.statusPaused;
         return { status: "waiting_user", summary: [label, message.taskOutcome.note].filter(Boolean).join(" · ") };
       }
-      if (status === "completed") return { status, summary: message.result || "工作会话未提供结果摘要，请核验会话" };
+      if (status === "completed") return { status, summary: message.result };
       if (status === "cancelled") return { status, summary: message.error };
       // Unknown free-text errors are never treated as permission to replay side effects.
       return { status: "failed", summary: message.error || "执行中断，请查看工作会话", retryable: false };

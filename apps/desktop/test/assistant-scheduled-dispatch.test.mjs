@@ -472,6 +472,43 @@ test('projectless daily scheduled dispatch books without projectPath while non-s
   assert.equal(task.summary, '今日 5 条 AI 动态已汇总');
 });
 
+test('recurring dispatch keeps each incomplete receipt and only re-arms on its own result', async t => {
+  const f = await makeControllerFixture(t);
+  const startAt = '2026-12-18T09:00:00+08:00';
+  await f.controller.proposeTask('assistant', 'no-summary', {
+    title: 'Daily review', objective: 'Review changes', acceptance: 'Report findings',
+    startAt, recurrence: { frequency: 'daily' },
+  });
+  const current = async () => (await f.controller.snapshot()).tasks[0];
+  const notices = kind => f.appendedMessages.filter(m => m.message.id.includes(':' + kind + ':'));
+  for (const occurrence of [0, 1]) {
+    f.setTime((await current()).startAt);
+    await f.controller.tick(); await f.controller.tick();
+    const { receipt } = await current();
+    const msg = f.messages.get(receipt.messageId);
+    f.messages.set(msg.id, { ...msg, status: 'completed', result: occurrence ? '   ' : undefined });
+    await f.controller.tick();
+    const pending = await current();
+    assert.equal(pending.state, 'needs_confirmation');
+    assert.equal(pending.occurrence, occurrence);
+    assert.equal(pending.summary, undefined, 'previous results cannot describe the pending occurrence');
+    assert.deepEqual(pending.receipt, receipt);
+    f.restart(); await f.controller.tick();
+    assert.equal((await current()).revision, pending.revision);
+    assert.equal(f.dispatchRequests.length, occurrence + 1);
+    assert.equal(notices('attention').length, occurrence + 1);
+    assert.equal(notices('completed').length, occurrence);
+    f.messages.set(msg.id, { ...msg, status: 'completed', result: 'Result ' + occurrence });
+    await f.controller.tick();
+    const next = await current();
+    assert.equal(next.state, 'scheduled');
+    assert.equal(next.occurrence, occurrence + 1);
+    assert.equal(next.summary, 'Result ' + occurrence);
+    assert.equal(next.receipt, undefined);
+    assert.equal(notices('completed').length, occurrence + 1);
+  }
+});
+
 test('recurring scheduled dispatch re-arms across occurrences, renews expired grants without escalating permissions, and cancels cleanly', async t => {
   const f = await makeControllerFixture(t);
   // 2026-12-18 is Friday. Schedule Mon/Wed/Fri at 09:00 (+08:00), no projectPath.
