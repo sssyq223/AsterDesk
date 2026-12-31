@@ -51,6 +51,74 @@ function message(id, role, content, extra = {}) {
   };
 }
 
+test("cache rate keeps a cold request in the user turn across compaction", () => {
+  const cold = message("cold", "assistant", "tool request", {
+    usage: { inputTokens: 90_000, cacheReadTokens: 10_000, outputTokens: 1, totalTokens: 100_001 },
+  });
+  const warm = message("warm", "assistant", "done", {
+    usage: { inputTokens: 1_000, cacheReadTokens: 99_000, outputTokens: 1, totalTokens: 100_001 },
+  });
+  const messages = [message("u", "user", "work"), cold, warm];
+  const mark = { id: "cp", throughMessageId: cold.id, generation: 1 };
+  const view = latestTurnContextInspector(messages, {}, [], [mark], {
+    isRunning: false, contextWindow: 128_000, contextTokens: 60_000,
+  });
+  assert.equal(view.usage.cacheReadTokens, 99_000);
+  assert.equal(view.turnCacheRate, 55);
+  assert.equal(view.contextTokens, 60_000);
+  assert.equal(view.contextWindow, 128_000);
+});
+
+test("turn cache rate resets for a new prompt and requires its history boundary", () => {
+  const warm = message("warm", "assistant", "done", {
+    usage: { inputTokens: 1_000, cacheReadTokens: 99_000, outputTokens: 1, totalTokens: 100_001 },
+  });
+  const inspect = messages => latestTurnContextInspector(messages, {}, []);
+  assert.equal(inspect([warm]).turnCacheRate, undefined, "a paged tail is not a complete turn");
+  assert.equal(inspect([message("u", "user", "work"), warm]).turnCacheRate, 99);
+  assert.equal(inspect([
+    message("u", "user", "work"), warm, message("next", "user", "next task"),
+    message("stream", "assistant", "", { status: "streaming" }),
+  ]).turnCacheRate, undefined);
+});
+
+test("turn cache rate excludes delegates, keeps steering, and rejects incomplete cache metadata", () => {
+  const reported = message("reported", "assistant", "tool request", {
+    usage: { inputTokens: 100, cacheReadTokens: 300, cacheWriteTokens: 200, outputTokens: 1, totalTokens: 601 },
+  });
+  const messages = [
+    message("u", "user", "work"), reported,
+    message("steer", "user", "also check", { steering: true }),
+    message("delegate", "assistant", "child", {
+      parentToolCallId: "task", usage: { inputTokens: 10_000, cacheReadTokens: 0, outputTokens: 1, totalTokens: 10_001 },
+    }),
+  ];
+  assert.equal(latestTurnContextInspector(messages, {}, []).turnCacheRate, 50);
+  messages.push(message("unknown", "assistant", "done", {
+    usage: { inputTokens: 100, outputTokens: 1, totalTokens: 101 },
+  }));
+  assert.equal(latestTurnContextInspector(messages, {}, []).turnCacheRate, undefined);
+});
+
+test("turn cache rate weights token volume and retains reported aborted requests", () => {
+  const messages = [
+    message("u", "user", "work"),
+    message("cold", "assistant", "partial", {
+      status: "aborted",
+      usage: { inputTokens: 90_000, cacheReadTokens: 10_000, outputTokens: 1, totalTokens: 100_001 },
+    }),
+    message("warm", "assistant", "tool request", {
+      usage: { inputTokens: 100, cacheReadTokens: 9_900, outputTokens: 1, totalTokens: 10_001 },
+    }),
+  ];
+  const inspect = () => latestTurnContextInspector(messages, {}, []).turnCacheRate;
+  assert.equal(inspect(), 18, "19.9k cache reads / 110k prompt tokens, not a mean of 10% and 99%");
+  messages.push(message("pending", "assistant", "", { status: "streaming" }));
+  assert.equal(inspect(), 18);
+  messages[messages.length - 1] = message("pending", "assistant", "done", { status: "complete" });
+  assert.equal(inspect(), undefined, "a completed response without usage cannot silently disappear");
+});
+
 test("latest turn inspector returns nothing without parent usage", () => {
   assert.equal(latestTurnContextInspector([], providerModels, providers), undefined);
   assert.equal(

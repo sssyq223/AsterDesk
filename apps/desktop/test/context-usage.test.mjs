@@ -240,6 +240,9 @@ test("stopped responses estimate both thinking and answer text", () => {
 
 test("cache rate measures cached prompt tokens against the full prompt", () => {
   assert.equal(calculateCacheRate(100, 300), 75);
+  assert.equal(calculateCacheRate(100, 300, 200), 50);
+  assert.equal(calculateCacheRate(100, 300, -1), undefined);
+  assert.equal(calculateCacheRate(100, 300, NaN), undefined);
   assert.equal(calculateCacheRate(100, 0), 0);
   assert.equal(calculateCacheRate(0, 100), 100);
   assert.equal(calculateCacheRate(100, undefined), undefined);

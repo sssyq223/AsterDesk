@@ -6,6 +6,7 @@ import {
   REQUEST_REDUCTION_ERROR_RESULT_CHARS,
   REQUEST_REDUCTION_RECENT_TOOL_RESULTS,
   REQUEST_REDUCTION_STALE_TOOL_RESULT_CHARS,
+  RequestContextReducer,
   estimateDurableContextTokens,
   reduceRequestContext,
 } from "./request-context-reduction.js";
@@ -167,6 +168,77 @@ describe("reduceRequestContext", () => {
     const result = reduceRequestContext(messages, pressured);
     expect(JSON.stringify(messages)).toBe(before);
     expect(result.messages).not.toBe(messages);
+  });
+});
+
+describe("RequestContextReducer", () => {
+  const pressure = { pressureTokens: 80_000, hardLimit: 111_616 };
+  const textOf = (message: AgentMessage) => {
+    if (message.role !== "toolResult" || message.content[0].type !== "text") throw new Error("Expected text result");
+    return message.content[0].text;
+  };
+
+  it("retains its projection after a reduced response reports lower usage", () => {
+    const reducer = new RequestContextReducer();
+    const messages = [user("inspect"), toolResult("a".repeat(4_000))];
+    const before = structuredClone(messages);
+    const first = reducer.reduce(messages, pressure);
+    const next = reducer.reduce(structuredClone(messages), { ...pressure, pressureTokens: 1 });
+    expect(next.messages).toEqual(first.messages);
+    expect(messages).toEqual(before);
+  });
+
+  it("keeps a recent result below the initial cap intact when it becomes older", () => {
+    const reducer = new RequestContextReducer();
+    const first = toolResult("a".repeat(800));
+    const initial = reducer.reduce([first], pressure);
+    const later = reducer.reduce([first, ...["b", "c", "d"].map(value => toolResult(value.repeat(2_000)))], pressure);
+    expect(textOf(initial.messages[0])).toHaveLength(800);
+    expect(later.messages[0]).toEqual(initial.messages[0]);
+  });
+
+  it("does not reduce newly appended results below the trigger", () => {
+    const reducer = new RequestContextReducer();
+    const first = toolResult("a".repeat(4_000));
+    const initial = reducer.reduce([first], pressure);
+    const next = toolResult("b".repeat(4_000));
+    const later = reducer.reduce([first, next], { ...pressure, pressureTokens: 1 });
+    expect(later.messages[0]).toEqual(initial.messages[0]);
+    expect(later.messages[1]).toEqual(next);
+  });
+
+  it("still applies the emergency pass and does not expand it later", () => {
+    const reducer = new RequestContextReducer();
+    const receipt = toolResult("b".repeat(4_000));
+    const first = reducer.reduce([receipt], pressure);
+    const tighter = reducer.reduce([user("budget".repeat(50_000)), receipt], pressure);
+    expect(textOf(tighter.messages[1]).length).toBeLessThan(textOf(first.messages[0]).length);
+    expect(textOf(tighter.messages[1])).toContain("older tool output shortened");
+    const next = reducer.reduce([receipt], pressure);
+    expect(next.messages[0]).toEqual(tighter.messages[1]);
+  });
+
+  it("does not carry projections into replaced content or a new checkpoint", () => {
+    const reducer = new RequestContextReducer();
+    const original = toolResult("c".repeat(4_000));
+    reducer.reduce([original], pressure);
+    const changed = { ...original, content: [{ type: "text" as const, text: "replacement".repeat(300) }] };
+    const unpressured = { ...pressure, pressureTokens: 1 };
+    expect(reducer.reduce([changed], unpressured).messages).toEqual([changed]);
+    reducer.reduce([original], pressure);
+    reducer.reduce([user("new checkpoint")], unpressured);
+    expect(reducer.reduce([original], unpressured).messages).toEqual([original]);
+  });
+
+  it("continues to respect authentic instruction receipts and stricter error caps", () => {
+    const reducer = new RequestContextReducer();
+    const original = toolResult("d".repeat(4_000));
+    reducer.reduce([original], pressure);
+    const error = { ...original, isError: true };
+    const shorter = reducer.reduce([error], pressure);
+    expect(textOf(shorter.messages[0]).length).toBeLessThan(400);
+    const preserved = reducer.reduce([error], { ...pressure, preserveToolResultText: () => true });
+    expect(preserved.messages).toEqual([error]);
   });
 });
 

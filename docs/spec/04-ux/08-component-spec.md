@@ -2208,8 +2208,19 @@ Single message render — either user (plaintext) or assistant (markdown streami
   followed by used/window counts and two
   unboxed turn/speed summary values. Model usage is compressed into one
   inline summary row that retains exact last-request
-  input/output/cache/reasoning values
-  and the provider-reported cache hit rate when available. Tool usage is
+  input/output/cache/reasoning values, explicitly labeled as the last request.
+  The request-total KPI also says "Last request total" rather than "This turn".
+  A separate cache-hit row directly below model usage shows the last-request
+  rate and the current user turn's token-weighted parent-request rate. Both
+  use `cacheRead / (input + cacheRead + cacheWrite)`, not an average of rounded
+  request percentages. Turn accounting begins at the latest non-steering
+  parent user prompt, survives compaction, and resets at the next prompt.
+  Delegate requests and compaction summaries are excluded, as stated by the
+  cumulative label/tooltip. A page without that user boundary, a settled
+  response without usage, or missing/invalid cache metadata shows `—` for the
+  cumulative rate. A pending response contributes only after reporting usage.
+  These billing scopes never replace runtime occupancy or the model window.
+  Tool usage is
   compressed into one aggregate row showing tool types, calls, and estimated
   tokens; per-tool rows, share bars, source badges, and the explanatory
   estimate note are intentionally omitted from the default view. Rows below

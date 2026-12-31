@@ -73,10 +73,36 @@ function render(tokens,display='used',requestUsage=tail.usage,opened=false,optio
   if(name==='./ui')return {TooltipButton:'button'};
   return {};
  },exports,{body:{}});
- const shell=exports.ContextUsageInspector({usage:requestUsage??undefined,turnUsage:requestUsage??undefined,contextTokens:tokens,contextUsageState:options.contextUsageState,contextImageCount:options.contextImageCount,contextWindow:312000,tools:[]});
+ const shell=exports.ContextUsageInspector({usage:requestUsage??undefined,turnUsage:requestUsage??undefined,turnCacheRate:options.turnCacheRate,contextTokens:tokens,contextUsageState:options.contextUsageState,contextImageCount:options.contextImageCount,contextWindow:312000,tools:[]});
  return shell.type(shell.props);
 }
 function nodes(root){return root&&typeof root==='object'?[root,...[].concat(root.props?.children??[]).flatMap(nodes)]:[];}
+
+test('the open inspector distinguishes the last request from the weighted user turn', () => {
+ const usage = (inputTokens, cacheReadTokens) => ({inputTokens,cacheReadTokens,outputTokens:1,totalTokens:inputTokens+cacheReadTokens+1});
+ const messages = [
+  {id:'user',role:'user',content:'work',createdAt:'2026-12-31T00:00:00Z'},
+  {id:'cold',role:'assistant',content:'working',createdAt:'2026-12-31T00:00:01Z',usage:usage(90000,10000)},
+  {id:'warm',role:'assistant',content:'done',createdAt:'2026-12-31T00:00:02Z',usage:usage(1000,99000)},
+ ];
+ const marks = [{id:'cp',generation:1,throughMessageId:'cold'}];
+ const view = inspect(messages,{},[],marks,{isRunning:false,contextWindow:312000,contextTokens:60000});
+ const all = nodes(render(view.contextTokens,'used',view.usage,true,{turnCacheRate:view.turnCacheRate}));
+ const rows = all.filter(n=>n.props?.className?.split(' ').includes('context-inspector-summary-row'));
+ const text = node => typeof node==='string'||typeof node==='number'?String(node):[].concat(node?.props?.children??[]).map(text).join('');
+ const providerIndex = rows.findIndex(row=>text(row).includes('chat.usageProviderUsage'));
+ const cacheRow = rows[providerIndex+1];
+ assert.match(text(cacheRow),/chat.usageCacheRate/);
+ assert.match(text(cacheRow),/chat.usageCacheCurrentRequest\s*99%/);
+ assert.match(text(cacheRow),/chat.usageCacheTurn\s*55%/);
+ assert.doesNotMatch(text(rows[providerIndex]),/usageCacheRate/);
+ assert.equal(all.find(n=>n.props?.className==='context-inspector-ring-value').props.children,'19%');
+
+ const unavailable = nodes(render(60000,'used',null,true));
+ const unknownRow = unavailable.find(n=>n.props?.className?.split(' ').includes('context-inspector-cache'));
+ assert.ok(unknownRow);
+ assert.equal(text(unknownRow).match(/—/g)?.length,2);
+});
 test('unknown occupancy renders no entry so a new conversation shows no empty ring',()=>{
  for(const mode of ['used','remaining']){
   assert.equal(render(undefined,mode),null);

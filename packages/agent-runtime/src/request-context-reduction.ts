@@ -35,6 +35,36 @@ type Options = {
   preserveToolResultText?: (message: Extract<AgentMessage, { role: "toolResult" }>, text: string) => boolean;
 };
 
+type ToolTextCap = { source: string; cap: number };
+type ToolTextCaps = Map<string, ToolTextCap>;
+
+function textKey(message: Extract<AgentMessage, { role: "toolResult" }>, index: number): string {
+  return JSON.stringify([message.toolCallId, index]);
+}
+
+/** Session-owned projection decisions; no transcript or persisted state changes. */
+export class RequestContextReducer {
+  private readonly caps: ToolTextCaps = new Map();
+
+  reduce(messages: AgentMessage[], options: Options): RequestContextReduction {
+    // Check exact source text as well as call identity: replay/extension edits
+    // must never reuse an obsolete projection. Drop compacted/removed results.
+    const present = new Set<string>();
+    for (const message of messages) {
+      if (message.role !== "toolResult") continue;
+      message.content.forEach((block, index) => {
+        if (block.type !== "text") return;
+        const key = textKey(message, index);
+        if (this.caps.get(key)?.source === block.text) present.add(key);
+      });
+    }
+    for (const key of this.caps.keys()) {
+      if (!present.has(key)) this.caps.delete(key);
+    }
+    return reduceContext(messages, options, this.caps);
+  }
+}
+
 /**
  * Estimate the durable window without letting a request-local reduction lower
  * it. pi's `estimateContextTokens` intentionally trusts the newest successful
@@ -75,6 +105,14 @@ export function reduceRequestContext(
   messages: AgentMessage[],
   options: Options,
 ): RequestContextReduction {
+  return reduceContext(messages, options);
+}
+
+function reduceContext(
+  messages: AgentMessage[],
+  options: Options,
+  stableCaps?: ToolTextCaps,
+): RequestContextReduction {
   const originalTokens = estimateContextTokens(messages).tokens;
   const triggerTokens = Math.floor(
     options.hardLimit * REQUEST_REDUCTION_TRIGGER_RATIO,
@@ -83,7 +121,8 @@ export function reduceRequestContext(
     options.hardLimit * REQUEST_REDUCTION_TARGET_RATIO,
   );
   const pressureTokens = Math.max(options.pressureTokens, originalTokens);
-  if (pressureTokens < triggerTokens || messages.length === 0) {
+  const pressured = pressureTokens >= triggerTokens;
+  if ((pressureTokens < triggerTokens && !stableCaps?.size) || messages.length === 0) {
     return {
       messages,
       diagnostics: {
@@ -107,14 +146,23 @@ export function reduceRequestContext(
   let reduced = messages.map((message, index) => {
     let next = message;
     if (message.role === "toolResult") {
-      const cap = message.isError
+      const proposedCap = message.isError
         ? REQUEST_REDUCTION_ERROR_RESULT_CHARS
         : recentToolResults.has(index)
           ? REQUEST_REDUCTION_TOOL_RESULT_CHARS
           : REQUEST_REDUCTION_STALE_TOOL_RESULT_CHARS;
-      const content = message.content.map((block) => {
-        if (block.type !== "text" || block.text.length <= cap ||
+      const content = message.content.map((block, blockIndex) => {
+        const key = textKey(message, blockIndex);
+        const saved = stableCaps?.get(key);
+        if (!pressured && !saved) return block;
+        // Aging out of the recent set alone must not rewrite a sent prefix.
+        const cap = block.type === "text" && saved?.source === block.text
+          ? message.isError ? Math.min(saved.cap, proposedCap) : saved.cap
+          : proposedCap;
+        if (block.type !== "text" ||
             options.preserveToolResultText?.(message, block.text)) return block;
+        stableCaps?.set(key, { source: block.text, cap });
+        if (block.text.length <= cap) return block;
         toolResultsShortened += 1;
         return {
           ...block,
@@ -141,11 +189,14 @@ export function reduceRequestContext(
   if (reducedTokens > targetTokens) {
     // A second bounded pass is reserved for genuinely pressured requests. It
     // keeps the conversation shape intact while removing the remaining bulk.
-    reduced = reduced.map((message) => {
+    reduced = reduced.map((message, messageIndex) => {
       if (message.role !== "toolResult") return message;
-      const content = message.content.map((block) => {
+      const content = message.content.map((block, blockIndex) => {
         if (block.type !== "text" || block.text.length <= 240 ||
             options.preserveToolResultText?.(message, block.text)) return block;
+        const source = messages[messageIndex];
+        const original = source.role === "toolResult" ? source.content[blockIndex] : undefined;
+        if (original?.type === "text") stableCaps?.set(textKey(message, blockIndex), { source: original.text, cap: 240 });
         toolResultsShortened += 1;
         return {
           ...block,
