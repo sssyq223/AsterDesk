@@ -4,7 +4,9 @@ import { AssistantSettingsView, type AssistantModelOption } from "./assistant-se
 import { RemoteMarkdown } from "./markdown";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { AssistantReminderFrequency, AssistantReminderRecurrence, AssistantSeriesPolicyView, RemoteAssistantAccess, RemoteAssistantCommand, RemoteAssistantSettings, RemoteAssistantSnapshot, RemoteProfileDocumentState, RemoteProfileEntry } from "@asterdesk/shared";
+import type { AssistantReminderFrequency, AssistantReminderRecurrence, RemoteAssistantAccess, RemoteAssistantCommand, RemoteAssistantSettings, RemoteAssistantSnapshot, RemoteProfileDocumentState, RemoteProfileEntry } from "@asterdesk/shared";
+import { SeriesFollowUp } from "./follow-up";
+import { deliveryCheck } from "./reminder-check-ins";
 import { formatRecurrenceLabel, REMINDER_WEEKDAY_NAMES } from "@asterdesk/chat-ui/assistant-reminder";
 import "./assistant.css";
 
@@ -128,32 +130,34 @@ function ReminderEditor({ row, execute, close }: { row?: Reminder; execute: Exec
     <div><button type="button" onClick={close}>返回</button><button className="ah-primary" disabled={!payloadLocked && !text.trim()}>保存提醒</button></div>
   </form>;
 }
-function SeriesFollowUp({ row, policy, execute }: { row: Reminder; policy?: AssistantSeriesPolicyView; execute: Execute }) {
-  // Consent is bound to the exact snapshot shown, not just a recurring reminder ID.
-  const [review, setReview] = useState<AssistantSeriesPolicyView>();
-  if (row.state !== "scheduled" || !row.recurrence || row.reportTarget || !policy || policy.revision !== row.revision) return null;
-  const { id, revision, policyRevision, timeZone, enabled } = policy;
-  const submit = () => {
-    setReview(undefined);
-    void execute({
-      action: "setReminderSeriesPolicy", id, revision, policyRevision, timeZone, enabled: !enabled,
-      requestId: "mobile-series-" + crypto.getRandomValues(new Uint32Array(4)).join("-"),
+// Join only retained deliveries and their authoritative feedback. Neither the
+// displayed text nor a local check-in ledger identifies a recurring plan.
+function reminderGroups(data: RemoteAssistantSnapshot) {
+  const groups = new Map<string, Reminder[]>();
+  const checks = new Map(data.reminderCheckIns?.map(check => [check.messageId, check]));
+  for (const row of data.reminders) {
+    const key = !row.reportTarget && row.seriesId ? `series:${row.seriesId}` : `row:${row.id}`;
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
+  }
+  return [...groups.values()].map(group => {
+    group.sort((a, b) => (b.deliveredAt ?? b.dueAt) - (a.deliveredAt ?? a.dueAt));
+    const active = group.filter(r => r.state !== "delivered" && r.state !== "cancelled");
+    const row = active.sort((a, b) => a.dueAt - b.dueAt)[0] ?? group[0];
+    if (row.reportTarget || !row.seriesId) return { row };
+    const seen = new Set<string>();
+    const history = group.filter(r => r.state === "delivered").flatMap(delivery => {
+      const check = deliveryCheck(delivery, checks);
+      if (check && seen.has(check.messageId)) return [];
+      if (check) seen.add(check.messageId);
+      const status = !check ? "无记录" : check.checked ? "已完成" : check.skipped ? "已跳过" : "未确认";
+      return [{ delivery, status, check }];
     });
-  };
-  return <div className="ah-series">
-    <p className="ah-reminder-hint">{enabled ? "周期跟进已开启" : "可选周期跟进"} · 时区：{timeZone}{enabled && " · 修改提醒会撤销跟进"}</p>
-    {review === policy && <p className="ah-reminder-hint" role="status">
-      未来每次送达后，若未打卡，助手会在 30 和 110 分钟后通过助手对话跟进，最多 2 次，120 分钟后截止。不跨天，时区不同时不跟进。修改提醒会撤销跟进。
-    </p>}
-    <div className="ah-reminder-actions">
-      {enabled ? <button type="button" onClick={submit}>撤销周期跟进</button>
-        : review === policy ? <>
-          <button type="button" onClick={() => setReview(undefined)}>暂不开启</button>
-          <button type="button" className="ah-primary" onClick={submit}>确认开启</button>
-        </> : <button type="button" onClick={() => setReview(policy)}>开启周期跟进</button>}
-    </div>
-  </div>;
+    return { row, history };
+  }).sort(({ row: a }, { row: b }) => Number(b.state === "scheduled") - Number(a.state === "scheduled") || a.dueAt - b.dueAt);
 }
+
 function Reminders({ data, execute }: { data: RemoteAssistantSnapshot; execute: Execute }) {
   const [editing, edit] = useState<Reminder | "new" | null>(null);
   if (editing) return <ReminderEditor row={editing === "new" ? undefined : editing} execute={execute} close={() => edit(null)}/>;
@@ -163,28 +167,44 @@ function Reminders({ data, execute }: { data: RemoteAssistantSnapshot; execute: 
       <button className="ah-primary ah-reminder-new" onClick={() => edit("new")}>＋ 新建提醒</button>
       <p className="ah-reminder-hint">提醒会发到个人助手对话（支持一次性或周期重复），届时请保持桌面端运行。</p>
     </div>
-    {[...data.reminders].sort((a, b) => Number(b.state === "scheduled") - Number(a.state === "scheduled") || a.dueAt - b.dueAt).map(row => <article key={row.id} className="ah-reminder-item" data-state={row.state}>
-      <div className="ah-reminder-main">
-        <div className="ah-reminder-time-row">
-          <time dateTime={new Date(row.dueAt).toISOString()}>{date(row.dueAt)}</time>
-          {row.recurrence && <span className="ah-reminder-recurrence">{formatRecurrenceLabel(row.recurrence)}</span>}
+    {reminderGroups(data).map(({ row, history }) => {
+      const policy = policies.get(row.id);
+      const scheduled = row.state === "scheduled";
+      const completed = history?.filter(item => item.check?.checked).length;
+      const skipped = history?.filter(item => item.check?.skipped).length;
+      const pending = history?.filter(item => item.check && !item.check.checked && !item.check.skipped).length;
+      const cancel = () => {
+        const prompt = history ? `停止整个计划“${row.text}”？将取消后续提醒及周期自动跟进，保留历史记录。只想停催请返回。` : "取消这条提醒？";
+        if (confirm(prompt)) void execute({ action: "cancelReminder", id: row.id, revision: row.revision });
+      };
+      return <article key={row.id} className="ah-reminder-item" data-state={row.state}>
+        <div className="ah-reminder-main">
+          <div className="ah-reminder-time-row">
+            <time dateTime={new Date(row.dueAt).toISOString()}>{history && scheduled && "下期 "}{date(row.dueAt)}</time>
+            {row.recurrence && <span className="ah-reminder-recurrence">{formatRecurrenceLabel(row.recurrence)}</span>}
+          </div>
+          <p className="ah-reminder-text">{row.reportTarget ? "进展汇报：" : ""}{row.text}</p>
+          {row.deliveredAt && row.deliveredAt - row.dueAt >= 60_000 && <small className="ah-reminder-note">延迟送达</small>}
         </div>
-        <p className="ah-reminder-text">{row.reportTarget ? "进展汇报：" : ""}{row.text}</p>
-        {row.deliveredAt && row.deliveredAt - row.dueAt >= 60_000 && <small className="ah-reminder-note">延迟送达</small>}
-      </div>
-      <div className="ah-reminder-side">
-        <span className="ah-reminder-state" data-state={row.state}>{row.reportTarget && row.state === "delivered" ? "已汇报" : reminderStatus[row.state]}</span>
-        {row.state === "scheduled" && <div className="ah-reminder-actions">
-          <button onClick={() => edit(row)}>修改</button>
-          <button className="ah-danger" onClick={() => confirm("取消这条提醒？") && void execute({ action: "cancelReminder", id: row.id, revision: row.revision })}>取消提醒</button>
+        <div className="ah-reminder-side">
+          <span className="ah-reminder-state" data-state={row.state}>{row.reportTarget && row.state === "delivered" ? "已汇报" : reminderStatus[row.state]}</span>
+          {(scheduled || row.state === "failed") && <div className="ah-reminder-actions">
+            {scheduled ? <button onClick={() => edit(row)}>{history ? "编辑排期" : "修改"}</button>
+              : !row.reportTarget && <button className="ah-primary" onClick={() => void execute({ action: "updateReminder", id: row.id, revision: row.revision, dueAt: new Date(Date.now() + 1000).toISOString() })}>重试</button>}
+            <button className="ah-danger" onClick={cancel}>{history ? "停止整个计划" : "取消提醒"}</button>
+          </div>}
+        </div>
+        {history && <div className="ah-goal">
+          <strong>长期目标 · 本期{history[0]?.status ?? "尚未送达"}</strong>{!scheduled && " · 暂无下期"}
+          {data.reminderCheckIns && history.length > 0 ? <details>
+            <summary>保留记录：完成 {completed} · 跳过 {skipped} · 未确认 {pending}</summary>
+            {history.map(({ delivery, status }) => <div key={delivery.id}>{date(delivery.deliveredAt ?? delivery.dueAt)} · {delivery.text} · {status}</div>)}
+          </details> : <div>暂无打卡记录</div>}
         </div>}
-        {row.state === "failed" && <div className="ah-reminder-actions">
-          {!row.reportTarget && <button className="ah-primary" onClick={() => void execute({ action: "updateReminder", id: row.id, revision: row.revision, dueAt: new Date(Date.now() + 1000).toISOString() })}>重试</button>}
-          <button className="ah-danger" onClick={() => confirm("取消这条提醒？") && void execute({ action: "cancelReminder", id: row.id, revision: row.revision })}>取消提醒</button>
-        </div>}
-      </div>
-      <SeriesFollowUp row={row} policy={policies.get(row.id)} execute={execute}/>
-    </article>)}
+        {scheduled && row.recurrence && !row.reportTarget && policy && policy.revision === row.revision &&
+          <SeriesFollowUp dueAt={row.dueAt} policy={policy} execute={execute}/>}
+      </article>;
+    })}
   </>;
 }
 function ProfileRow({ row, execute }: { row: RemoteProfileEntry; execute: Execute }) {
@@ -474,7 +494,7 @@ function Assistant({ api, models = [], settings, navigate, initial }: Props) {
         await api.command(input);
       } catch (reason) {
         // Conflicts and lost replies require a read, never a replay of consent.
-        if (input.action === "setReminderSeriesPolicy") await refresh(page);
+        if (input.action === "setReminderSeriesPolicy" || input.action === "cancelReminder" || input.action === "updateReminder") await refresh(page);
         throw reason;
       }
       await refresh(page);

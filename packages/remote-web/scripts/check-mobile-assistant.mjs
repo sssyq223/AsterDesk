@@ -7,7 +7,7 @@ import {pathToFileURL} from 'node:url';
 export async function checkMobileAssistant({call,evaluate,html,directory,scratch,settle}) {
   const fixture = `
     const calls=[],primary={id:'a',title:'个人助手',personalAssistant:true,status:'idle'};
-    const snapshot={primarySessionId:'a',tasks:[{id:'t',title:'验证手机端断线重连',state:'running',updatedAt:Date.now()}],
+    const snapshot={primarySessionId:'a',timeZone:'Asia/Shanghai',tasks:[{id:'t',title:'验证手机端断线重连',state:'running',updatedAt:Date.now()}],
       proposals:[{requestId:'p',title:'整理本周发布说明',objective:'整理本周完成的功能。',acceptance:'提供可核对的清单。',projectPath:'D:/Example'}],
       pending:[],reports:[{title:'移动端测试完成',summary:'1. **消息加载已验证** | 详情\\n要点：键盘遮挡已修复。\\n[原文](https://example.com/news)',state:'completed',observedAt:Date.now()}],
       reminders:[{id:'r',revision:1,text:'检查重连测试结果',recurrence:{frequency:'weekly',weekdays:[1,3]},state:'scheduled',dueAt:Date.now()+3600000}]};
@@ -41,6 +41,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
           if(!policy||policy.revision!==input.revision||policy.policyRevision!==input.policyRevision||policy.timeZone!==input.timeZone)
             throw Object.assign(Error('周期跟进状态已更新'),{code:'CONFLICT'});
           policy.enabled=input.enabled;policy.policyRevision++;
+          if(input.settings)policy.settings=input.settings;
           return {};
         }
         if(input.action==='setReminderFollowUp'){
@@ -48,7 +49,11 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
           const row=snapshot.reminderCheckIns.find(item=>item.messageId===input.messageId);
           if(!row||row.revision!==input.expectedRevision)throw Object.assign(Error('Stale'),{code:'CONFLICT'});
           const now=Date.now();
-          if(input.operation==='start')row.followUp={status:'active',sent:0,nextAt:now+30*60000,finalAt:now+110*60000,cutoffAt:now+120*60000};
+          if(input.operation==='start'){
+            const {rounds,firstMinutes=30,finalMinutes=110,cutoffMinutes=120}=input.settings||{};
+            row.followUp={status:'active',sent:0,rounds,timeZone:snapshot.timeZone,nextAt:now+firstMinutes*60000,
+              finalAt:now+finalMinutes*60000,cutoffAt:now+cutoffMinutes*60000};
+          }
           else if(input.operation==='snooze')row.followUp.nextAt=now+10*60000;
           else if(input.operation==='mute')row.followUp.status='muted';
           else if(input.operation==='skip'){
@@ -73,7 +78,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
         if(input.action==='pause')Object.assign(snapshot.tasks[0],{state:'paused',resumable:true});
         if(input.action==='edit')Object.assign(profile.memories[0],{content:input.content,revision:3});
         if(input.action==='archive')Object.assign(profile,{total:0,memories:[]});
-        if(input.action==='cancelReminder')snapshot.reminders[0].state='cancelled';
+        if(input.action==='cancelReminder')snapshot.reminders.find(r=>r.id===input.id).state='cancelled';
         if(input.action==='savePersona')Object.assign(assistantSettings,{assistantName:input.assistantName,assistantPersona:input.assistantPersona,assistantTimeAwareness:input.assistantTimeAwareness});
         if(input.action==='saveConfig')Object.assign(assistantSettings.session,{...(input.providerId?{providerId:input.providerId}:{}),...(input.modelId?{modelId:input.modelId}:{}),...(input.thinkingLevel?{thinkingLevel:input.thinkingLevel}:{}),...(input.permissionMode?{permissionMode:input.permissionMode}:{})});
         return {};
@@ -94,6 +99,11 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
       const node=$('#mobileAssistant textarea');
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(node,value);
       node.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    window.followField=(name,value)=>{
+      const node=document.querySelector('.ah-follow-editor [name="'+name+'"]');
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node),'value').set.call(node,String(value));
+      node.dispatchEvent(new Event(node.tagName==='SELECT'?'change':'input',{bubbles:true}));
     };
     window.hubReady=true;
 `;
@@ -239,7 +249,77 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   await act("window.failSeriesRead=false;press('刷新')");
   assert.match(await seriesText(),/撤销周期跟进/);
   assert.equal((await seriesWrites()).length,4,'manual refresh only reads');
-  await act('delete snapshot.reminderSeriesPolicies;snapshot.reminders.length=1;seriesChanged()');
+  // History is joined by immutable delivery ID and series, including renamed occurrences.
+  await act(`(()=>{
+    window.baseReminder=snapshot.reminders[0];
+    const next={...baseReminder,seriesId:'alpha',dueAt:Date.UTC(2035,0,1,1)};
+    const other={...next,seriesId:'beta',id:'b',dueAt:next.dueAt+86400000};
+    const past=['done','skip','unknown','beta-done'].map((id,i)=>({...i===3?other:next,id,messageId:'assistant-reminder:'+id,
+      text:i===0?'旧名字':next.text,state:'delivered',dueAt:next.dueAt-(4-i)*86400000}));
+    past[1].deliveredAt=next.dueAt-60000;
+    snapshot.reminders=[other,...past,next,{...past[0],id:'duplicate'},
+      {...past[0],id:'mismatch',messageId:'assistant-reminder:mismatch'},
+      {...past[0],id:'missing',messageId:'assistant-reminder:missing'}];
+    snapshot.reminderCheckIns=past.map(({messageId,text},i)=>({messageId,text,checked:i===0||i===3,skipped:i===1,revision:1,checkedAt:0}));
+    snapshot.reminderCheckIns.push({...snapshot.reminderCheckIns[0],messageId:'assistant-reminder:orphan'},
+      {...snapshot.reminderCheckIns[0],messageId:'assistant-reminder:mismatch',text:'another reminder'});
+    snapshot.reminderSeriesPolicies=[{id:'r',revision:1,policyRevision:7,enabled:true,timeZone:'Asia/Shanghai',
+      settings:{rounds:2,firstMinutes:30,finalMinutes:110,cutoffMinutes:120}}];
+    seriesChanged();
+  })()`);
+  const goals=()=>evaluate("Array.from(document.querySelectorAll('#mobileAssistant .ah-goal'),g=>g.innerText)");
+  const [alpha,beta]=await goals();
+  assert.equal((await goals()).length,2);
+  assert.match(alpha,/本期已跳过[\s\S]*完成 1 · 跳过 1 · 未确认 1/);
+  assert.match(beta,/本期已完成[\s\S]*完成 1 · 跳过 0 · 未确认 0/);
+  assert.match(await seriesText(),/下期/);
+  await press('编辑排期');
+  assert.equal(await evaluate("$('#mobileAssistant textarea').value"),'检查重连测试结果');
+  await press('返回');
+  await press('更改跟进');
+  assert.match(await seriesText(),/停止旧策略.*下一期/);
+  assert.match(await seriesText(),/09:00.*09:30.*10:50.*11:00/);
+  const blocked=()=>evaluate("$('#mobileAssistant .ah-follow-editor .ah-primary').matches(':disabled')");
+  assert.equal(await blocked(),true,'unchanged policy cannot be reauthorized');
+  for(const invalid of [34,35.5,721]){
+    await act('followField("finalMinutes",'+invalid+')');
+    assert.equal(await blocked(),true);
+  }
+  await act('followField("finalMinutes",35)');
+  assert.equal(await blocked(),false);
+  await act('followField("rounds",1)');
+  await act('followField("cutoffMinutes",35)');
+  assert.match(await seriesText(),/最多 1 次.*第 30 分钟/);
+  assert.ok(await evaluate("$('#mobileAssistant .ah-scroll').scrollWidth<=$('#mobileAssistant .ah-scroll').clientWidth+1"));
+  await press('确认更改');
+  const changed=(await seriesWrites()).at(-1);
+  assert.deepEqual([changed.id,changed.policyRevision,changed.enabled,changed.settings],['r',7,true,{rounds:1,firstMinutes:30,finalMinutes:30,cutoffMinutes:35}]);
+  assert.match(await seriesText(),/实际送达后，最多 1 次/);
+  await press('只停自动跟进');
+  const off=(await seriesWrites()).at(-1);
+  assert.equal(off.enabled,false);assert.equal('settings' in off,false);
+  assert.equal(await evaluate("calls.some(c=>c.action==='cancelReminder')"),false);
+  await act("snapshot.reminders.find(row=>row.id==='r').dueAt=Date.UTC(2035,0,1,15,25);seriesChanged()");
+  await press('开启周期跟进');
+  assert.match(await seriesText(),/当地午夜/);
+  assert.equal(await blocked(),true);
+  await press('暂不开启');
+  await act("window.confirm=message=>{window.stopMessage=message;return false};press('停止整个计划')");
+  assert.match(await evaluate('stopMessage'),/取消后续提醒/);
+  assert.equal(await evaluate("calls.some(c=>c.action==='cancelReminder')"),false);
+  await act("window.confirm=()=>true;press('停止整个计划')");
+  const stopped=await evaluate("calls.filter(c=>c.action==='cancelReminder')");
+  assert.deepEqual(stopped,[{method:'assistant/command',action:'cancelReminder',id:'r',revision:1}]);
+  assert.match(await seriesText(),/暂无下期/);
+  await act('delete snapshot.reminderSeriesPolicies;seriesChanged()');
+  const disabledGoals=await goals();
+  assert.equal(disabledGoals.length,2,'goals remain separate when follow-up is disabled');
+  assert.ok(disabledGoals.some(text=>/完成 1 · 跳过 1 · 未确认 1/.test(text)));
+  assert.ok(disabledGoals.some(text=>/完成 1 · 跳过 0 · 未确认 0/.test(text)));
+  await act('delete snapshot.reminderCheckIns;seriesChanged()');
+  assert.equal((await goals()).length,2,'legacy snapshots retain known series goals');
+  assert.equal((await goals()).some(text=>text.includes('完成 1')),false,'missing feedback is not invented');
+  await act('delete snapshot.reminderSeriesPolicies;delete snapshot.reminderCheckIns;snapshot.reminders=[baseReminder];seriesChanged()');
   assert.doesNotMatch(await seriesText(),/周期跟进/);
   await press('修改');
   await act("updateText('测试结果')");await press('保存提醒');
@@ -589,7 +669,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   assert.equal(await evaluate('!!checkButton()'),false);
   await act("ws={readyState:1};connectionReady=true;setConnectionState('ready')");
   assert.equal(await evaluate('!!checkButton()'),false,'empty authoritative ledger disables all check-ins');
-  await act(`snapshot.reminderCheckIns.push({messageId:'assistant-reminder:water',checked:false,checkedAt:0,revision:0,text:'站起来喝水'});
+  await act(`snapshot.reminderCheckIns.push({messageId:'assistant-reminder:water',seriesId:'water-series',checked:false,checkedAt:0,revision:0,text:'站起来喝水'});
     handleSessionEvent({scope:'host',kind:'host.changed',payload:{resource:'assistant'}})`);
   assert.equal(await evaluate("document.querySelectorAll('#chat .assistant-bubble-actions button[aria-pressed]').length"),1);
   assert.equal(await evaluate("checkButton().getAttribute('aria-pressed')"),'false');
@@ -602,7 +682,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   assert.ok(firstCheck[0].requestId);
   await act('window.holdCheck=false;resumeCheck()');
   assert.equal(await evaluate("checkButton().getAttribute('aria-pressed')"),'true');
-  await act(`snapshot.reminderCheckIns.push(...['站起来喝水','其它'].map((text,i)=>({messageId:'assistant-reminder:past'+i,text,checked:true,checkedAt:1,revision:1})));
+  await act(`snapshot.reminderCheckIns.push(...['站起来喝水','其它'].map((text,i)=>({messageId:'assistant-reminder:past'+i,seriesId:i===0?'water-series':'other-series',text,checked:true,checkedAt:1,revision:1})));
     handleSessionEvent({scope:'host',kind:'host.changed',payload:{resource:'assistant'}})`);
   assert.match(await evaluate('checkButton().textContent'),/累计 2 次/);
   await act('checkButton().click()');
@@ -639,6 +719,14 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
     window.confirm=message=>{window.disclosure=message;return !!window.acceptFollow};
     window.chips=label=>Array.from(document.querySelectorAll('#chat .assistant-action-chip')).filter(b=>b.textContent===label);
     window.checks=()=>Array.from(document.querySelectorAll('#chat .assistant-bubble-actions button[aria-pressed]'));
+    window.actionsFor=id=>{
+      const row=document.querySelector('#chat [data-message-id="'+CSS.escape(id)+'"]');
+      if(!row)throw Error('Missing reminder message row: '+id);
+      for(let sibling=row.nextElementSibling;sibling&&!sibling.matches('[data-message-id],.assistant-time-marker');sibling=sibling.nextElementSibling){
+        if(sibling.matches('.assistant-bubble-actions'))return sibling;
+      }
+      return null;
+    };
     window.followCalls=()=>calls.filter(c=>c.action==='setReminderFollowUp');
     window.refreshChecks=()=>document.dispatchEvent(new Event('asterdesk:assistantchange'));
     window.addReminderBubble=(id,text='站起来喝水')=>upsertMessage(normalizeMessage({id,role:'assistant',content:'提醒：'+text+'\\n\\n原定时间：10:00',createdAt:'2026-10-21T10:01:00',status:'complete'}));
@@ -704,8 +792,18 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   await act("addReminderBubble('assistant-followup:2:water','Different');renderTranscript();refreshChecks()");
   assert.equal(await evaluate('checks().length'),1,'round one stays unavailable when only the final round was reserved');
   await act("addReminderBubble('assistant-followup:2:water');renderTranscript();refreshChecks()");
+  // One round reserves terminal alias 2 even though only one send is recorded.
   await act(`(()=>{
-    const row=snapshot.reminderCheckIns[0];delete row.followUp.skippedFirst;row.followUp.sent=2;row.revision++;
+    const row=snapshot.reminderCheckIns[0];delete row.followUp.skippedFirst;
+    row.followUp.rounds=1;row.followUp.sent=0;row.revision++;refreshChecks();
+  })()`);
+  assert.equal(await evaluate('checks().length'),1,'neither unsent one-round alias grants actions');
+  await act('snapshot.reminderCheckIns[0].followUp.sent=1;refreshChecks()');
+  assert.equal(await evaluate('checks().length'),2,'one-round terminal alias is actionable after its send');
+  assert.equal(await evaluate("!!actionsFor('assistant-followup:1:water')?.querySelector('button[aria-pressed]')"),false);
+  assert.equal(await evaluate("!!actionsFor('assistant-followup:2:water')?.querySelector('button[aria-pressed]')"),true);
+  await act(`(()=>{
+    const row=snapshot.reminderCheckIns[0];delete row.followUp.skippedFirst;row.followUp.rounds=2;row.followUp.sent=2;row.revision++;
     snapshot.reminderCheckIns.push({messageId:'assistant-reminder:other',text:'站起来喝水',checked:false,revision:0,checkedAt:0});
     addReminderBubble('assistant-reminder:other');renderTranscript();refreshChecks();
   })()`);
@@ -726,7 +824,7 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
     calls.length=0;
     transcript.clear();
     const past=snapshot.reminderCheckIns.find(row=>row.messageId==='assistant-reminder:past0');
-    snapshot.reminderCheckIns=[{messageId:'assistant-reminder:today',text:'站起来喝水',checked:false,skipped:false,revision:0,checkedAt:0},past];
+    snapshot.reminderCheckIns=[{messageId:'assistant-reminder:today',seriesId:'water-series',text:'站起来喝水',checked:false,skipped:false,revision:0,checkedAt:0},past];
     addReminderBubble('assistant-reminder:today');renderTranscript();refreshChecks();
   })()`);
   assert.equal(await evaluate("chips('跳过本次').length"),1);
@@ -760,6 +858,57 @@ export async function checkMobileAssistant({call,evaluate,html,directory,scratch
   await act('snapshot.reminderCheckIns.shift();refreshChecks()');
   assert.equal(await evaluate("document.querySelectorAll('#chat .assistant-action-chip').length"),0);
   assert.equal(await evaluate('localStorage.getItem(legacyKey)===oldLedger'),true);
+  // Manual consent uses desktop wall time, not this browser's time zone or delivery time.
+  await act(`(()=>{
+    calls.length=0;transcript.clear();followClock=Date.UTC(2026,9,21,14,15);
+    snapshot.reminderCheckIns=[{messageId:'assistant-reminder:manual',text:'站起来喝水',checked:false,skipped:false,
+      configurable:true,revision:0,checkedAt:0}];
+    addReminderBubble('assistant-reminder:manual');renderTranscript();refreshChecks();
+  })()`);
+  await act('delete snapshot.timeZone;refreshChecks()');
+  assert.equal(await evaluate("chips('开启跟进').length"),0,'old snapshots without desktop timezone hide the custom editor');
+  assert.equal(await evaluate('checks().length'),1,'missing timezone does not disable check-ins');
+  await act("snapshot.timeZone='Asia/Shanghai';refreshChecks()");
+  await act("chips('开启跟进')[0].click()");
+  assert.match(await evaluate("$('#chat').innerText"),/当地午夜/);
+  assert.equal(await evaluate("chips('确认开启')[0].disabled"),true);
+  await act('followField("finalMinutes",45)');
+  await act('followField("cutoffMinutes",50)');
+  assert.match(await evaluate("$('#chat').innerText"),/22:15.*22:45.*23:00.*23:05/);
+  await act("followClock+=60*60000;chips('确认开启')[0].click()");
+  assert.equal(await evaluate('followCalls().length'),0,'recheck cutoff on submit');
+  await act('followClock-=60*60000;refreshChecks()');
+  await act("chips('开启跟进')[0].click()");
+  await act('followField("finalMinutes",45)');
+  await act('followField("cutoffMinutes",50)');
+  await act("window.holdFollow=true;chips('确认开启')[0].click();checkButton().click()");
+  assert.equal(await evaluate('checkButton().disabled'),true);
+  await act('window.holdFollow=false;resumeFollow()');
+  const manual=await evaluate('followCalls()');
+  assert.equal(manual.length,1);
+  assert.deepEqual(manual[0].settings,{rounds:2,firstMinutes:30,finalMinutes:45,cutoffMinutes:50});
+  assert.equal(manual[0].operation,'start');
+  assert.match(await evaluate("$('#chat').innerText"),/最多 2 次.*22:45.*23:05.*Asia\/Shanghai/);
+  await act("chips('停止本次跟进')[0].click()");
+  assert.equal('settings' in await evaluate('followCalls().at(-1)'),false);
+  // Counts use authoritative series even without follow-up or retained deliveries.
+  await act(`(()=>{
+    transcript.clear();snapshot.reminderSeriesPolicies=[];
+    snapshot.reminderCheckIns=[
+      {messageId:'assistant-reminder:series-a1',seriesId:'alpha',text:'站起来喝水',checked:true,revision:1,checkedAt:1},
+      {messageId:'assistant-reminder:series-a2',seriesId:'alpha',text:'改名前的目标',checked:true,revision:1,checkedAt:1},
+      {messageId:'assistant-reminder:series-b1',seriesId:'beta',text:'站起来喝水',checked:true,revision:1,checkedAt:1},
+      {messageId:'assistant-reminder:unassociated',text:'站起来喝水',checked:true,revision:1,checkedAt:1}
+    ];
+    snapshot.reminders=[];
+    addReminderBubble('assistant-reminder:series-a1');addReminderBubble('assistant-reminder:series-b1');
+    renderTranscript();refreshChecks();
+  })()`);
+  const seriesCounts=await evaluate('checks().map(b=>b.textContent)');
+  assert.match(seriesCounts[0],/累计 2 次/,'renamed checks still belong to their authoritative series');
+  assert.doesNotMatch(seriesCounts[1],/累计/,'same-title checks from other or unknown series are not merged');
+  await act('snapshot.reminderCheckIns.forEach(row=>delete row.seriesId);refreshChecks()');
+  assert.equal(await evaluate('checks().some(b=>b.textContent.includes("累计"))'),false,'legacy checks never infer series by title');
   await act('Date.now=realNow;window.confirm=realConfirm');
   console.log(JSON.stringify({assistantFollowUps:true}));
 

@@ -2,13 +2,12 @@
 //! disabled revision remains authoritative until an explicit new opt-in.
 use super::{
     reminder_check_ins::{self, Entry, Outcome},
+    reminder_settings::Settings,
     Connection, Context, Path, Result,
 };
 use anyhow::ensure;
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
-
-pub(super) const WINDOW_MS: i64 = 120 * 60_000;
 
 pub(super) fn initialize(tx: &Transaction<'_>) -> Result<()> {
     tx.execute_batch(
@@ -78,6 +77,8 @@ pub(crate) struct Policy {
     enabled: bool,
     from_due_at: i64,
     time_zone: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    settings: Option<Settings>,
     #[serde(skip)]
     request_id: String,
 }
@@ -92,6 +93,8 @@ pub(crate) struct Edit {
     pub enabled: bool,
     pub from_due_at: i64,
     pub time_zone: String,
+    #[serde(default, deserialize_with = "Settings::supplied")]
+    settings: Option<Settings>,
 }
 
 #[derive(Deserialize)]
@@ -107,14 +110,18 @@ pub(crate) struct Enrollment {
     pub time_zone: String,
 }
 
-const POLICIES: &str = "SELECT series_id,revision,enabled,from_due_at,time_zone,request_id
+const POLICIES: &str =
+    "SELECT series_id,revision,enabled,from_due_at,time_zone,request_id,request_settings
     FROM assistant_reminder_series WHERE session_id=?1 AND revision IS NOT NULL";
 
 fn read_policy(row: &rusqlite::Row<'_>) -> rusqlite::Result<Policy> {
+    let enabled = row.get(2)?;
+    let settings: Option<Settings> = row.get(6)?;
     Ok(Policy {
         series_id: row.get(0)?,
         revision: row.get(1)?,
-        enabled: row.get(2)?,
+        enabled,
+        settings: enabled.then(|| settings.unwrap_or_default()),
         from_due_at: row.get(3)?,
         time_zone: row.get(4)?,
         request_id: row.get(5)?,
@@ -143,6 +150,10 @@ fn current(tx: &Transaction<'_>, session: &str, series: &str) -> Result<Option<P
 }
 
 pub(crate) fn apply(tx: &Transaction<'_>, edit: &Edit) -> Result<Outcome> {
+    ensure!(
+        edit.enabled || edit.settings.is_none(),
+        "INVALID_PARAMS: settings require enabled policy"
+    );
     let session = &edit.session_id;
     let active: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM available_sessions WHERE id=?1 AND deleted_at IS NULL)",
@@ -153,7 +164,7 @@ pub(crate) fn apply(tx: &Transaction<'_>, edit: &Edit) -> Result<Outcome> {
     let previous = tx
         .query_row(
             "SELECT series_id=?3 AND expected_revision=?4 AND enabled=?5
-        AND from_due_at=?6 AND time_zone=?7 FROM assistant_reminder_series
+        AND from_due_at=?6 AND time_zone=?7 AND request_settings IS ?8 FROM assistant_reminder_series
         WHERE session_id=?1 AND request_id=?2",
             params![
                 session,
@@ -162,7 +173,8 @@ pub(crate) fn apply(tx: &Transaction<'_>, edit: &Edit) -> Result<Outcome> {
                 edit.expected_revision,
                 edit.enabled,
                 edit.from_due_at,
-                edit.time_zone
+                edit.time_zone,
+                edit.settings
             ],
             |row| row.get::<_, bool>(0),
         )
@@ -178,25 +190,28 @@ pub(crate) fn apply(tx: &Transaction<'_>, edit: &Edit) -> Result<Outcome> {
     let revision = latest.as_ref().map_or(0, |p| p.revision);
     let applied = revision == edit.expected_revision;
     if applied {
-        if edit.enabled {
-            ensure!(
-                !latest.is_some_and(|p| p.enabled),
-                "INVALID_PARAMS: series already enabled"
-            );
-        } else {
-            let grant = latest
-                .filter(|p| {
-                    p.enabled && p.from_due_at == edit.from_due_at && p.time_zone == edit.time_zone
-                })
-                .context("INVALID_PARAMS: disable must match current grant")?;
+        if let Some(grant) = latest.filter(|p| p.enabled) {
+            if edit.enabled {
+                ensure!(
+                    edit.settings.is_some() && edit.settings != grant.settings,
+                    "INVALID_PARAMS: replacement requires different settings"
+                );
+            } else {
+                ensure!(
+                    grant.from_due_at == edit.from_due_at && grant.time_zone == edit.time_zone,
+                    "INVALID_PARAMS: disable must match current grant"
+                );
+            }
             reminder_check_ins::revoke(tx, session, &grant.request_id)?;
+        } else {
+            ensure!(edit.enabled, "INVALID_PARAMS: no active grant to disable");
         }
     }
     // A conflict binds the request too: retries cannot become valid grants later.
     tx.execute(
         "INSERT INTO assistant_reminder_series
-        (session_id,request_id,series_id,expected_revision,enabled,from_due_at,time_zone,revision)
-        VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+        (session_id,request_id,series_id,expected_revision,enabled,from_due_at,time_zone,request_settings,revision)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
         params![
             session,
             edit.request_id,
@@ -205,6 +220,7 @@ pub(crate) fn apply(tx: &Transaction<'_>, edit: &Edit) -> Result<Outcome> {
             edit.enabled,
             edit.from_due_at,
             edit.time_zone,
+            edit.settings,
             applied.then_some(revision + 1)
         ],
     )?;
@@ -219,24 +235,16 @@ pub(crate) fn enroll(tx: &Transaction<'_>, input: &Enrollment, entry: Entry) -> 
     let Some(grant) = current(tx, &input.session_id, &input.series_id)? else {
         return Ok(false);
     };
-    let cutoff = input.delivered_at + WINDOW_MS;
-    if !grant.enabled
-        || grant.revision != input.expected_revision
+    let Some(settings) = grant.settings else {
+        return Ok(false);
+    };
+    if grant.revision != input.expected_revision
         || grant.time_zone != input.time_zone
         || input.due_at < grant.from_due_at
         || input.due_at > input.delivered_at
         || input.delivered_at > input.now
-        || input.now >= cutoff
-        || !reminder_check_ins::safe_number(cutoff)
     {
         return Ok(false);
     }
-    reminder_check_ins::enroll(
-        tx,
-        &input.session_id,
-        &grant.request_id,
-        input.delivered_at,
-        &grant.time_zone,
-        entry,
-    )
+    reminder_check_ins::enroll(tx, input, &grant.request_id, settings, entry)
 }

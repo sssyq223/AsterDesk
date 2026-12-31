@@ -257,7 +257,7 @@ pub(super) fn dispatch(db: &Database, method: &str, params: Value) -> Result<Val
             );
             if method == "assistant.reminderSeriesPolicies" {
                 return Ok(
-                    json!({"policies": reminder_series::policies(db.conn(), &list.session_id)?}),
+                    json!({"policies": reminder_series::policies(db.conn(), &list.session_id)?,"configurable":true}),
                 );
             }
             Ok(json!({"entries": snapshot(db.conn(), &list.session_id)?}))

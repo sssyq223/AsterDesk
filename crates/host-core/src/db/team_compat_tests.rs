@@ -217,6 +217,7 @@ fn reminder_series_upgrades_legacy_preview_without_changing_version() {
             .unwrap()
             .execute_batch(
                 "DROP INDEX idx_reminder_enrollments;
+            ALTER TABLE assistant_reminder_check_ins DROP COLUMN request_settings;
             ALTER TABLE assistant_reminder_check_ins DROP COLUMN grant_request_id;
             DROP TABLE assistant_reminder_series;",
             )
@@ -228,7 +229,9 @@ fn reminder_series_upgrades_legacy_preview_without_changing_version() {
                 .unwrap()
                 .is_empty());
             db.conn()
-                .prepare("SELECT grant_request_id FROM assistant_reminder_check_ins")
+                .prepare(
+                    "SELECT grant_request_id,request_settings FROM assistant_reminder_check_ins",
+                )
                 .unwrap();
         }
     }

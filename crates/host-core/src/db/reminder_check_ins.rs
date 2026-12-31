@@ -4,6 +4,7 @@ use super::migrations::verify_migration_backup;
 use super::{
     create_migration_backup, migration_backup_path, now_ms, Connection, Context, Path, Result,
 };
+use super::{reminder_series::Enrollment, reminder_settings::Settings};
 use anyhow::ensure;
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
@@ -54,7 +55,7 @@ pub(super) fn reminder_backup(
 
 pub(super) fn migrate(conn: &Connection, path: &Path) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if !matches!(version, 29 | 30 | 39 | 40 | 41) {
+    if !matches!(version, 29 | 30 | 39 | 40 | 41 | 42) {
         return Ok(());
     }
     // Team previews keep their identifying version and first verified backup.
@@ -146,6 +147,8 @@ struct FollowUp {
     final_at: i64,
     cutoff_at: i64,
     sent: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rounds: Option<u8>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     skipped_first: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -162,6 +165,7 @@ impl FollowUp {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Entry {
+    configurable: bool,
     message_id: String,
     checked: bool,
     revision: i64,
@@ -218,6 +222,7 @@ fn read_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
             rusqlite::Error::FromSqlConversionFailure(4, rusqlite::types::Type::Text, Box::new(err))
         })?;
     Ok(Entry {
+        configurable: true,
         message_id: row.get(0)?,
         checked: row.get(1)?,
         revision: row.get(2)?,
@@ -258,6 +263,8 @@ pub(crate) enum Action {
         next_at: i64,
         final_at: i64,
         cutoff_at: i64,
+        #[serde(default, deserialize_with = "Settings::supplied")]
+        settings: Option<Settings>,
     },
     Skip {
         now: i64,
@@ -278,24 +285,31 @@ pub(crate) fn safe_number(n: i64) -> bool {
 impl Action {
     // A retry can be rescheduled by Main. Only the intent, not the execution
     // clock or absolute schedule, belongs to the idempotency key.
-    fn fingerprint(&self) -> Result<(&'static str, Option<bool>)> {
+    fn fingerprint(&self) -> Result<(&'static str, Option<bool>, Option<Settings>)> {
         match *self {
-            Self::Check { checked } => Ok(("check", Some(checked))),
+            Self::Check { checked } => Ok(("check", Some(checked), None)),
             Self::Start {
                 now,
                 next_at,
                 final_at,
                 cutoff_at,
+                settings,
             } if [now, next_at, final_at, cutoff_at]
                 .into_iter()
                 .all(safe_number) =>
             {
-                Ok(("start", None))
+                if let Some(settings) = settings {
+                    ensure!(
+                        settings.schedule(now) == [next_at, final_at, cutoff_at],
+                        "INVALID_PARAMS: follow-up schedule does not match settings"
+                    );
+                }
+                Ok(("start", None, settings))
             }
-            Self::Skip { now } if safe_number(now) => Ok(("skip", None)),
-            Self::Mute { now } if safe_number(now) => Ok(("mute", None)),
+            Self::Skip { now } if safe_number(now) => Ok(("skip", None, None)),
+            Self::Mute { now } if safe_number(now) => Ok(("mute", None, None)),
             Self::Snooze { now, next_at } if safe_number(now) && safe_number(next_at) => {
-                Ok(("snooze", None))
+                Ok(("snooze", None, None))
             }
             _ => anyhow::bail!("INVALID_PARAMS: invalid reminder time"),
         }
@@ -321,6 +335,7 @@ impl Action {
                 next_at,
                 final_at,
                 cutoff_at,
+                settings,
             } => {
                 ensure!(
                     !entry.checked && !entry.skipped && entry.follow_up.is_none(),
@@ -328,7 +343,7 @@ impl Action {
                 );
                 ensure!(
                     now < next_at
-                        && next_at < final_at
+                        && (settings.is_some() || next_at < final_at)
                         && final_at < cutoff_at
                         && cutoff_at - now <= 86_400_000,
                     "INVALID_PARAMS: invalid follow-up schedule"
@@ -340,6 +355,7 @@ impl Action {
                     cutoff_at,
                     sent: 0,
                     skipped_first: false,
+                    rounds: settings.map(|s| s.rounds),
                     time_zone: None,
                 });
             }
@@ -382,6 +398,12 @@ pub(crate) enum Outcome {
     Replayed,
 }
 
+enum Origin<'a> {
+    Automatic(&'a str),
+    Edit(Option<Settings>),
+    Internal,
+}
+
 fn record(
     tx: &Transaction<'_>,
     session_id: &str,
@@ -389,8 +411,13 @@ fn record(
     action: &str,
     expected_revision: i64,
     entry: &Entry,
-    grant_request_id: Option<&str>,
+    origin: Origin<'_>,
 ) -> Result<()> {
+    let (grant_request_id, settings) = match origin {
+        Origin::Automatic(id) => (Some(id), None),
+        Origin::Edit(settings) => (None, settings),
+        Origin::Internal => (None, None),
+    };
     let revision = (entry.revision == expected_revision).then(|| entry.revision + 1);
     let policy = entry
         .follow_up
@@ -399,10 +426,10 @@ fn record(
         .transpose()?;
     tx.execute(
         "INSERT INTO assistant_reminder_check_ins
-         (session_id, request_id, message_id, checked, expected_revision, revision, checked_at, action, follow_up, grant_request_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+         (session_id, request_id, message_id, checked, expected_revision, revision, checked_at, action, follow_up, grant_request_id, request_settings)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![session_id, request_id, entry.message_id, entry.checked, expected_revision,
-                revision, entry.checked_at, action, policy, grant_request_id],
+                revision, entry.checked_at, action, policy, grant_request_id, settings],
     )?;
     Ok(())
 }
@@ -411,33 +438,34 @@ fn record(
 // and transcript reindexing retain that receipt until the source is deleted.
 pub(super) fn enroll(
     tx: &Transaction<'_>,
-    session_id: &str,
+    input: &Enrollment,
     grant_request_id: &str,
-    delivered_at: i64,
-    time_zone: &str,
+    settings: Settings,
     mut entry: Entry,
 ) -> Result<bool> {
-    if entry.revision != 0 {
+    let [next_at, final_at, cutoff_at] = settings.schedule(input.delivered_at);
+    if entry.revision != 0 || input.now >= cutoff_at || !safe_number(cutoff_at) {
         return Ok(false);
     }
     entry.follow_up = Some(FollowUp {
         status: Status::Active,
-        next_at: delivered_at + 30 * 60_000,
-        final_at: delivered_at + 110 * 60_000,
-        cutoff_at: delivered_at + super::reminder_series::WINDOW_MS,
+        next_at,
+        final_at,
+        cutoff_at,
+        rounds: (settings.rounds == 1).then_some(1),
         sent: 0,
         skipped_first: false,
-        time_zone: Some(time_zone.to_owned()),
+        time_zone: Some(input.time_zone.clone()),
     });
     let key = format!("enroll:{}", entry.message_id);
     record(
         tx,
-        session_id,
+        &input.session_id,
         &key,
         "enroll",
         0,
         &entry,
-        Some(grant_request_id),
+        Origin::Automatic(grant_request_id),
     )?;
     Ok(true)
 }
@@ -459,7 +487,15 @@ pub(super) fn revoke(tx: &Transaction<'_>, session_id: &str, grant_request_id: &
         if policy.status == Status::Active || entry.pending_round.is_some() {
             policy.stop(Status::Finished);
             let key = format!("revoke:{}:{}", entry.message_id, entry.revision);
-            record(tx, session_id, &key, "revoke", entry.revision, &entry, None)?;
+            record(
+                tx,
+                session_id,
+                &key,
+                "revoke",
+                entry.revision,
+                &entry,
+                Origin::Internal,
+            )?;
         }
     }
     Ok(())
@@ -473,11 +509,11 @@ pub(crate) fn apply(
     action: Action,
     mut entry: Entry,
 ) -> Result<Outcome> {
-    let (kind, checked) = action.fingerprint()?;
+    let (kind, checked, settings) = action.fingerprint()?;
     let previous = tx.query_row(
-        "SELECT message_id=?3 AND action=?4 AND expected_revision=?5 AND (?6 IS NULL OR checked=?6)
+        "SELECT message_id=?3 AND action=?4 AND expected_revision=?5 AND (?6 IS NULL OR checked=?6) AND request_settings IS ?7
          FROM assistant_reminder_check_ins WHERE session_id=?1 AND request_id=?2",
-        params![session_id, request_id, entry.message_id, kind, expected_revision, checked],
+        params![session_id, request_id, entry.message_id, kind, expected_revision, checked, settings],
         |row| row.get::<_, bool>(0),
     ).optional()?;
     if let Some(matches) = previous {
@@ -504,7 +540,7 @@ pub(crate) fn apply(
         kind,
         expected_revision,
         &entry,
-        None,
+        Origin::Edit(settings),
     )?;
     Ok(outcome)
 }
@@ -540,8 +576,10 @@ pub(crate) fn claim(
     } else {
         // After one reservation, even a snooze to before finalAt is round 2.
         // A late first wake-up skips round 1 without counting it as sent.
-        let terminal = policy.sent > 0 || now >= policy.final_at;
-        policy.skipped_first = terminal && policy.sent == 0;
+        // A single slot always uses the final message ID, even when moved earlier.
+        let single = policy.rounds == Some(1);
+        let terminal = single || policy.sent > 0 || now >= policy.final_at;
+        policy.skipped_first = !single && terminal && policy.sent == 0;
         policy.sent += 1;
         if terminal {
             policy.stop(Status::Finished);
@@ -566,7 +604,7 @@ pub(crate) fn claim(
         action,
         expected_revision,
         &entry,
-        None,
+        Origin::Internal,
     )?;
     Ok(Claim {
         round,

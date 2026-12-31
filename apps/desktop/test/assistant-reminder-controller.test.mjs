@@ -268,6 +268,16 @@ test('remote check-in requests require a strict, session-free versioned payload'
  const accepts = patch => Value.Check(RemoteAssistantCommandSchema, {...update, ...patch});
  assert.ok(accepts({}));
  assert.ok(accepts({expectedRevision:1, checked:false}));
+ const settings={rounds:1,firstMinutes:15,finalMinutes:15,cutoffMinutes:60};
+ const policy={action:'setReminderSeriesPolicy',id:'a',revision:1,policyRevision:0,enabled:true,timeZone:'UTC',requestId:update.requestId,settings};
+ const start={action:'setReminderFollowUp',operation:'start',messageId:update.messageId,expectedRevision:0,requestId:update.requestId,settings};
+ for(const cmd of [start,policy]) {
+   assert.ok(Value.Check(RemoteAssistantCommandSchema,cmd));
+   for(const bad of [{rounds:3},{firstMinutes:0},{finalMinutes:5.5},{cutoffMinutes:721},{sessionId:'other'}, {finalMinutes:20}, {cutoffMinutes:19}, {rounds:2,finalMinutes:19}, {firstMinutes:4}, {firstMinutes:-1}])
+     assert.equal(Value.Check(RemoteAssistantCommandSchema,{...cmd,settings:{...settings,...bad}}),false);
+ }
+ for(const operation of ['mute','skip','snooze']) assert.equal(Value.Check(RemoteAssistantCommandSchema,{...start,operation}),false);
+ assert.equal(Value.Check(RemoteAssistantCommandSchema,{...policy,enabled:false}),false);
  const follow={action:'setReminderFollowUp', messageId:update.messageId, requestId:update.requestId, expectedRevision:0, operation:'start'};
  for(const operation of ['start','snooze','mute','skip']) assert.ok(Value.Check(RemoteAssistantCommandSchema,{...follow,operation}));
  for(const invalid of [{sessionId:'other'},{nextAt:1},{now:1},{checked:true},{operation:'resume'},{expectedRevision:-1}]) {

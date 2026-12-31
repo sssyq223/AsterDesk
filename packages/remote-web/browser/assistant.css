@@ -105,7 +105,22 @@
 #mobileAssistant [data-page=reminders] .ah-reminder-new { min-height: 32px; padding: 5px 12px; font-size: 13px; border-radius: 999px; }
 #mobileAssistant [data-page=reminders] .ah-reminder-hint { margin: 0; font-size: 12px; line-height: 1.45; }
 #mobileAssistant [data-page=reminders] .ah-reminder-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 11px 0; }
-#mobileAssistant [data-page=reminders] .ah-reminder-item:has(.ah-series) { flex-wrap: wrap; row-gap: 6px; }
+#mobileAssistant [data-page=reminders] .ah-reminder-item:has(.ah-series, .ah-goal) { flex-wrap: wrap; row-gap: 6px; }
+#mobileAssistant .ah-goal { flex: 0 0 100%; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+#mobileAssistant .ah-goal summary { cursor: pointer; color: var(--muted); }
+:is(#chat, #mobileAssistant) fieldset.ah-follow-editor {
+  flex: 0 0 100%; min-width: 0; margin: 0; padding: 6px 0; border: 0;
+  font-size: 12px; line-height: 1.6; overflow-wrap: anywhere;
+}
+.ah-follow-editor legend { font-weight: 600; }
+.ah-follow-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px; }
+:is(#chat, #mobileAssistant) .ah-follow-fields label { display: grid; gap: 2px; margin: 0; font-size: 12px; }
+:is(#chat, #mobileAssistant) .ah-follow-fields :is(input,select) {
+  box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; margin: 0; padding: 4px 8px;
+  font-size: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text);
+}
+.ah-follow-warning { color: var(--danger); }
+.ah-follow-editor .ah-reminder-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 #mobileAssistant [data-page=reminders] .ah-series { flex: 0 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 #mobileAssistant [data-page=reminders] .ah-series .ah-reminder-actions { margin-left: auto; }
 #mobileAssistant [data-page=reminders] .ah-reminder-main { flex: 1; min-width: 0; }

@@ -17,8 +17,8 @@ already has unique delivery IDs, including when a recurring reminder advances.
 
 ## Decision
 
-Keep scheduling in the existing reminder ledger. Use the Host database (schema
-40) for feedback and request replay protection, scoped to the assistant session
+Keep scheduling in the existing reminder ledger. Use the Host database (feedback introduced at v40,
+series grants at v41, request settings at v42) for feedback and replay protection, scoped to the assistant session
 and the actual delivered message. Do not mirror feedback to the JSON ledger.
 Main resolves session ownership and eligibility; the Host checks the persisted
 source and atomically applies a versioned set, not a toggle. Only UI callers
@@ -37,7 +37,7 @@ manual one-off consent. A disabled revision prevents replay after re-enabling.
 Only the current schedule controls consent. Once a successor exists (even
 if later pruned), retrying or cancelling its failed predecessor is local to
 that occurrence. Compare the original due time, not the retry time, to the
-grant boundary; actual delivery still starts the two-hour window.
+grant boundary; actual delivery starts the configurable bounded window.
 
 SQLite and the ledger cannot share a commit. An edit validates first, revokes
 before saving, and leaves consent off if the rename fails. Recovery scans
@@ -65,8 +65,11 @@ undoing it cannot restore the old policy. No database migration is needed.
 
 ## Explicit follow-up on one delivery
 
-An explicit confirmation on an unchecked, unskipped delivery can authorize two extra
-notifications within one two-hour window. The optional policy belongs to that
+An explicit confirmation on an unchecked, unskipped delivery can authorize one or
+two extra notifications in a configurable window, defaulting to 30/110 minutes
+and a 120-minute cutoff. Manual start rejects a window crossing desktop-local
+midnight; automatic enrollment skips such a window. Manual timing uses action
+`now`; automatic timing uses actual `deliveredAt`. The optional policy belongs to that
 occurrence in the same v40 feedback record. Main supplies the clock and runs
 the due check on the existing serial lane, without a model or a second
 ordinary reminder. Check-in, mute, reschedule and due claims compete on the
@@ -88,3 +91,42 @@ Acceptance is not proof of display or completion. A late wake may skip the
 first slot, so the count alone cannot
 identify the reserved round. Extra messages refer to the original check-in;
 they never grant a new occurrence, recurrence policy or profiling permission.
+
+## Configurable settings and goal management (slice 7)
+
+`AssistantFollowUpSettings` contains `rounds: 1 | 2` and integer `firstMinutes`,
+`finalMinutes`, `cutoffMinutes` in `5..720`. One round requires final = first;
+two require final >= first + 5; cutoff >= final + 5. Defaults are `2/30/110/120`,
+not fixed windows. Snooze never extends cutoff or crosses local midnight. One
+round emits final round `2` only, `followUp.rounds: 1`, without `skippedFirst`,
+even after early snooze. Only `start` and series `enabled: true` may include
+settings; other actions/disabling must omit them, including null.
+
+Replacing an enabled grant requires explicit different settings, current CAS
+revision and a replay-safe request ID. Reusing the ID with changed settings
+fails. Replacement/disable atomically ends old grant-linked active/pending
+windows, not manual windows; new settings affect only future matching deliveries,
+never restart this occurrence. V42 adds nullable `request_settings` to the two
+receipt tables (`assistant_reminder_check_ins`, `assistant_reminder_series`).
+Legacy null fingerprints remain valid; old grants use default settings. Migration
+backs up native v41 before advancing to v42 and extends known team-preview
+v29/v30 layouts without changing their stamps or replacing a verified backup.
+
+Desktop and phone group by stable owner-scoped `seriesId`, never equal text;
+every delivery has independent `messageId`. Both separate current delivery from
+next scheduled item and count completed/skipped/unconfirmed only from retained
+authoritative records, not missing feedback or lifetime history. Schedule edit/
+stop-plan, stop occurrence follow-ups and disable future consent are distinct.
+Editing or cancelling revokes future-series consent and fences its linked
+windows; delivered messages and independent manual windows remain intact.
+
+Desktop shows scheduler time zone and follow-up timing preview. Phone accepts
+optional snapshot `timeZone`, reminder `seriesId`/`messageId` and feedback
+`seriesId`. Host lists advertise outer `configurable: true` even empty and
+entries do too; the phone contract defines `snapshot.checkInsConfigurable`.
+Main currently drops the outer flag and the snapshot producer does not populate
+it, leaving empty-list capability discovery unfinished. Hosts lacking this
+capability receive no settings, retaining basic actions without configuration
+editors. Scheduling stays JSON; A2 natural revisits, A3 commitments and full
+business SQLite migration remain incomplete. Acceptance scenarios are not
+claims of executed or passing tests.

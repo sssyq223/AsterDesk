@@ -548,6 +548,8 @@ const labels: Record<string, string> = {
  'reminder.followStart':'开启跟进','reminder.followMute':'停止本次跟进','reminder.followSnooze':'跟进延后 10 分钟',
  'reminder.followConfirm':'仅本次提醒开启跟进？开启后第 30 和 110 分钟，助手会在助手对话中提醒你并按正常设置发送通知，最多额外 2 次。第 120 分钟截止，不跨天。延后会把下次跟进改到 10 分钟后。打卡即停止，撤销打卡也不会恢复。',
  'reminder.followLate':'今天剩余时间不足 2 小时，无法开启跟进。','reminder.followCutoff':'跟进即将截止，无法再延后。',
+ 'reminder.followInvalid':'请检查跟进时间，截止不得跨过桌面当地午夜。',
+ 'reminder.followActive':'个人助手对话 · 最多 {{rounds}} 次 · 下次跟进 {{next}}，{{cutoff}} 截止（{{zone}}）',
  'reminder.followNext':'下次跟进 {{time}}','reminder.followMuted':'已停止本次跟进','reminder.followFinished':'本次跟进已结束',
  'reminder.followConflict':'跟进状态已更新，请核对后再操作。','reminder.followFailed':'跟进操作未能确认，请检查最新状态。',
  'reminder.check':'已完成打卡','reminder.checked':'✓ 已打卡','reminder.checkCount':'✓ 已打卡 · 累计 {{count}} 次',

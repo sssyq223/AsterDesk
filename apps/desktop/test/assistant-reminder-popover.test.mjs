@@ -6,9 +6,13 @@ import { createRequire, register } from "node:module";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import React from "react";
+import i18n from "i18next";
+import { initReactI18next } from "react-i18next";
 import { renderToStaticMarkup } from "react-dom/server";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+const { zhCN } = await import("../../../packages/i18n/src/locales/zh-CN/index.ts");
+await i18n.use(initReactI18next).use(createRequire(import.meta.url)("react-i18next").initReactI18next).init({ lng: "zh-CN", resources: { "zh-CN": { translation: zhCN } } });
 const fmt = await import("../src/lib/assistant-reminder-format.ts");
 const reminderActions = await import("../src/lib/assistant-reminder-actions.ts");
 const seriesPolicies = await import("../src/lib/use-reminder-series-policies.ts");
@@ -86,6 +90,12 @@ test("AssistantReminderPopover renders a dedicated reminders-only popover withou
     "./assistant-reminder-popover.css": {},
   };
 
+  const goals = {};
+  const goalSource = readFileSync(new URL("../src/components/ReminderGoals.tsx", import.meta.url), "utf8");
+  runInNewContext(ts.transpileModule(goalSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports: goals, require: id => modules[id] ?? require(id) });
+  modules["./ReminderGoals"] = goals;
   runInNewContext(compiled, {
     exports,
     crypto: globalThis.crypto,

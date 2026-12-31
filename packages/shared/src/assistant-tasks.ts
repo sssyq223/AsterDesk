@@ -24,9 +24,28 @@ export type AssistantReminder = {
   text: string; dueAt: number; revision: number; state: "scheduled" | "delivering" | "delivered" | "cancelled" | "failed";
   failures: number; retryAt?: number; createdAt: number; updatedAt: number; deliveryStartedAt?: number; deliveredAt?: number;
 };
-/** A delivered occurrence, not a recurring series. Revision zero means no feedback yet. */
+/** Offsets in elapsed minutes from delivery (or manual opt-in). */
+export type AssistantFollowUpSettings = {
+  rounds: 1 | 2;
+  firstMinutes: number;
+  finalMinutes: number;
+  cutoffMinutes: number;
+};
+export const DEFAULT_FOLLOW_UP_SETTINGS: Readonly<AssistantFollowUpSettings> = Object.freeze({
+  rounds: 2, firstMinutes: 30, finalMinutes: 110, cutoffMinutes: 120,
+});
+export function isFollowUpSettings(value: unknown): value is AssistantFollowUpSettings {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 4 ||
+    !Object.keys(DEFAULT_FOLLOW_UP_SETTINGS).every(key => Object.hasOwn(value, key))) return false;
+  const { rounds, firstMinutes, finalMinutes, cutoffMinutes } = value as AssistantFollowUpSettings;
+  return [firstMinutes, finalMinutes, cutoffMinutes].every(n => Number.isInteger(n) && n >= 5 && n <= 720) &&
+    (rounds === 1 ? firstMinutes === finalMinutes : rounds === 2 && finalMinutes >= firstMinutes + 5) &&
+    cutoffMinutes >= finalMinutes + 5;
+}
 /** A future scheduled occurrence is the only handle for managing series consent. */
 export type AssistantSeriesPolicyView = {
+  /** Omitted by legacy hosts that support only fixed timing. */
+  settings?: AssistantFollowUpSettings;
   id: string;
   revision: number;
   policyRevision: number;
@@ -38,6 +57,7 @@ export type AssistantSeriesPolicyCommand = AssistantSeriesPolicyView & {
   requestId: string;
 };
 export type AssistantReminderFollowUp = {
+  rounds?: 1 | 2;
   timeZone?: string;
   status: "active" | "muted" | "finished";
   nextAt: number;
@@ -47,7 +67,9 @@ export type AssistantReminderFollowUp = {
   /** Only round two was reserved after the first slot was missed. */
   skippedFirst?: boolean;
 };
+/** A delivered occurrence, not a recurring series. Revision zero means no feedback yet. */
 export type AssistantReminderCheckIn = {
+  configurable?: true;
   /** Absent on older hosts without occurrence skipping. */
   skipped?: boolean;
   followUp?: AssistantReminderFollowUp;
@@ -62,9 +84,11 @@ export type AssistantCheckInCommand = {
   messageId: string;
   expectedRevision: number;
   requestId: string;
+  /** Trusted recurring-series identity, also available when follow-up is disabled. */
+  seriesId?: string;
 } & (
   | { action: "setReminderCheckIn"; checked: boolean }
-  | { action: "setReminderFollowUp"; operation: AssistantFollowUpOperation }
+  | { action: "setReminderFollowUp"; operation: AssistantFollowUpOperation; settings?: AssistantFollowUpSettings }
 );
 export type AssistantCheckInResult = {
   entries: AssistantReminderCheckIn[];

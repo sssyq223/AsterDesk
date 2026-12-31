@@ -9,6 +9,7 @@ import {
   toLocalDatetimeInput,
 } from "../lib/assistant-reminder-format";
 import { Button } from "./ui";
+import { StopReminderSeries } from "./ReminderGoals";
 
 type Props = { enabled: boolean; reminders: AssistantReminder[]; onChanged: () => Promise<void> };
 export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props) {
@@ -153,14 +154,18 @@ export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props
               <span className="assistant-reminder-state" data-state={row.state}>{statusLabel}</span>
               {enabled && row.state === "failed" && <>
                 {!row.reportTarget && <Button disabled={busy} title={t("assistantPanel.reminderRetryHint")} onClick={() => void run({ action: "update", id: row.id, revision: row.revision, dueAt: new Date(Date.now() + 1000).toISOString() })}>{t("common.retry")}</Button>}
-                <Button disabled={busy} onClick={() => void run({ action: "cancel", id: row.id, revision: row.revision })}>{t("common.cancel")}</Button>
+                {row.seriesId ? <StopReminderSeries row={row} busy={busy}
+                  onConfirm={() => void run({ action: "cancel", id: row.id, revision: row.revision })} /> :
+                  <Button disabled={busy} onClick={() => void run({ action: "cancel", id: row.id, revision: row.revision })}>{t("common.cancel")}</Button>}
               </>}
               {enabled && row.state === "scheduled" && !isEditing && <>
                 <Button disabled={busy} onClick={() => {
                   const rule = row.recurrence ? (typeof row.recurrence === "string" ? { frequency: row.recurrence } : row.recurrence) : undefined;
                   setEditing(row); setText(row.text); setDueAt(toLocalDatetimeInput(row.dueAt)); setFrequency(rule?.frequency ?? ""); setWeekdays(rule?.weekdays ?? []); requestId.current = crypto.randomUUID(); setError("");
                 }}>编辑</Button>
-                <Button disabled={busy} onClick={() => void run({ action: "cancel", id: row.id, revision: row.revision })}>取消提醒</Button>
+                {row.seriesId ? <StopReminderSeries row={row} busy={busy}
+                  onConfirm={() => void run({ action: "cancel", id: row.id, revision: row.revision })} /> :
+                  <Button disabled={busy} onClick={() => void run({ action: "cancel", id: row.id, revision: row.revision })}>取消提醒</Button>}
               </>}
             </div>
           </div>

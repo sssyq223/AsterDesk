@@ -78,7 +78,7 @@ try {
   await assert.rejects(ui({ action: "cancel", id: next.id, revision: next.revision }), /simulated interruption/);
   interrupt = undefined;
   assert.deepEqual(await grant(), next);
-  const disable = { ...next, enabled: false, action: "setReminderSeriesPolicy", requestId: "stop" };
+  const disable = { id:next.id, revision:next.revision, policyRevision:next.policyRevision, timeZone:next.timeZone, enabled:false, action:"setReminderSeriesPolicy", requestId:"stop" };
   const active = (await feedback())[0];
   assert.equal(active.followUp.status, "active");
   assert.equal((await ui(disable)).outcome, "applied");
@@ -141,6 +141,64 @@ try {
   assert.equal(corrected.followUp.status, "finished");
   assert.deepEqual(failures, []);
   console.log("PASS skip survives restart and stale snooze; next occurrence still follows up; correction checks in");
+
+  const oneRound = {rounds:1, firstMinutes:180, finalMinutes:180, cutoffMinutes:240};
+  const twoRounds = {rounds:2, firstMinutes:15, finalMinutes:45, cutoffMinutes:60};
+  const configure = async (policy, settings, requestId) => ui({
+    action:'setReminderSeriesPolicy', id:policy.id, revision:policy.revision,
+    policyRevision:policy.policyRevision, enabled:true, timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone, settings, requestId,
+  });
+  let upcoming = await grant();
+  assert.deepEqual(upcoming.settings, {rounds:2,firstMinutes:30,finalMinutes:110,cutoffMinutes:120});
+  assert.equal((await configure(upcoming,oneRound,'custom_one')).outcome,'applied');
+  await close(); await open();
+  upcoming = await grant();
+  assert.deepEqual(upcoming.settings,oneRound);
+  advanceDay();
+  await api.tick();
+  let delivered = (await feedback()).find(e=>e.messageId==='assistant-reminder:'+upcoming.id);
+  assert.equal(delivered.configurable,true);
+  assert.equal(delivered.followUp.rounds,1);
+  const originalNotices=notices.length;
+  now += 150*60_000;
+  await close(); await open();
+  delivered=(await feedback()).find(e=>e.messageId===delivered.messageId);
+  assert.equal(delivered.followUp.status,'active');
+  assert.equal((await ui({action:'setReminderFollowUp',operation:'snooze',messageId:delivered.messageId,
+    expectedRevision:delivered.revision,requestId:'single_early_snooze'})).outcome,'applied');
+  now += 10*60_000;
+  await api.tick();
+  assert.deepEqual(notices.slice(originalNotices),['assistant-followup:2:'+upcoming.id]);
+  delivered=(await feedback()).find(e=>e.messageId===delivered.messageId);
+  assert.equal(delivered.followUp.sent,1);
+  assert.equal(delivered.followUp.status,'finished');
+  assert.notEqual(delivered.followUp.skippedFirst,true);
+  now += 30*60_000; await api.tick();
+  assert.equal(notices.length,originalNotices+1);
+  console.log('PASS custom single round survives restart and early snooze consumes the final slot once');
+
+  upcoming=await grant();
+  assert.equal((await configure(upcoming,twoRounds,'custom_two')).outcome,'applied');
+  await close(); await open();
+  upcoming=await grant(); assert.deepEqual(upcoming.settings,twoRounds);
+  advanceDay(); await api.tick();
+  delivered=(await feedback()).find(e=>e.messageId==='assistant-reminder:'+upcoming.id);
+  assert.equal(delivered.followUp.finalAt-delivered.followUp.nextAt,30*60_000);
+  const replaceNotices=notices.length;
+  const nextPolicy=await grant();
+  assert.equal((await configure(nextPolicy,oneRound,'replace_active')).outcome,'applied');
+  delivered=(await feedback()).find(e=>e.messageId===delivered.messageId);
+  assert.equal(delivered.followUp.status,'finished');
+  now+=50*60_000; await api.tick();
+  assert.equal(notices.length,replaceNotices);
+  const stop=await grant();
+  assert.equal((await ui({action:'setReminderSeriesPolicy',id:stop.id,revision:stop.revision,
+    policyRevision:stop.policyRevision,enabled:false,requestId:'custom_stop',timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone})).outcome,'applied');
+  assert.equal((await api.snapshot()).reminders.find(r=>r.id===stop.id).state,'scheduled');
+  const cancelled=await ui({action:'cancel',id:stop.id,revision:stop.revision});
+  assert.equal(cancelled.reminder.state,'cancelled');
+  console.log('PASS replacement stops active automatic follow-ups; stopping follow-ups preserves the plan until cancellation');
+  assert.deepEqual(failures,[]);
 } finally {
   await close();
   await rm(root, { recursive: true, force: true });

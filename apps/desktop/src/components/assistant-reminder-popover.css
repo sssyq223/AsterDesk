@@ -58,6 +58,8 @@
 }
 
 .assistant-reminder-popover-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: var(--text-lg);
   font-weight: var(--font-weight-semibold);
@@ -306,6 +308,91 @@
   overflow-wrap: anywhere;
 }
 
+.assistant-reminder-filter-btn.is-goals {
+  width: auto;
+  height: auto;
+  min-height: 28px;
+  padding: 4px 8px;
+  font-size: var(--text-xs);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.assistant-reminder-goal-summary,
+.assistant-follow-up-review {
+  display: grid;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 6px 0;
+  gap: 4px;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+}
+
+.assistant-follow-up-review {
+  padding: 8px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-lg);
+  gap: 8px;
+  flex: 1 1 100%;
+}
+
+.assistant-follow-up-review legend,
+.assistant-follow-up-review strong,
+.assistant-reminder-goal-summary strong {
+  color: var(--ds-text-primary);
+  white-space: normal;
+  max-width: 100%;
+}
+
+.assistant-follow-up-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 95px), 1fr));
+  gap: 6px;
+  align-items: end;
+}
+
+.assistant-follow-up-fields label {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.assistant-follow-up-fields :is(input, select) {
+  box-sizing: border-box;
+  font: inherit;
+  color: var(--ds-text-primary);
+  background: var(--ds-bg-primary);
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-md);
+  padding: 5px;
+}
+
+.assistant-follow-up-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.assistant-follow-up-buttons button,
+.assistant-reminder-popover-item-actions button {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.assistant-follow-up-review :focus-visible,
+.assistant-reminder-filter-btn.is-goals:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+
 .assistant-reminder-series-review {
   width: 100%;
   padding-top: 8px;
@@ -385,6 +472,7 @@
 
 .assistant-reminder-popover-edit-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin-top: 2px;

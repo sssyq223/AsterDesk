@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "reminder_settings_tests.rs"]
+mod reminder_settings_tests;
+
 const POLICIES: &str = "assistant.reminderSeriesPolicies";
 const EDIT: &str = "assistant.setReminderSeriesPolicy";
 const ENROLL: &str = "assistant.enrollReminderSeries";
@@ -19,10 +22,11 @@ fn enroll(session: &str) -> Value {
 }
 
 async fn policies(st: &State, session: &str) -> Value {
-    rpc(st, POLICIES, json!({"sessionId":session}))
+    let mut snapshot = rpc(st, POLICIES, json!({"sessionId":session}))
         .await
-        .unwrap()["policies"]
-        .take()
+        .unwrap();
+    assert_eq!(snapshot["configurable"], true);
+    snapshot["policies"].take()
 }
 
 async fn apply(st: &State, input: Value, outcome: &str) {
@@ -76,7 +80,7 @@ async fn upgrade_v40_preserves_feedback_and_backup() {
             .conn()
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        41
+        SCHEMA_VERSION
     );
     assert_eq!(
         list(&st, &session).await[0]["followUp"],
@@ -87,7 +91,8 @@ async fn upgrade_v40_preserves_feedback_and_backup() {
     let st = open(dir.path());
     assert_eq!(
         policies(&st, &session).await,
-        json!([{"seriesId":"wake-up","revision":1,"enabled":true,"fromDueAt":1000,"timeZone":"Asia/Shanghai"}])
+        json!([{"seriesId":"wake-up","revision":1,"enabled":true,"fromDueAt":1000,"timeZone":"Asia/Shanghai",
+                "settings":{"rounds":2,"firstMinutes":30,"finalMinutes":110,"cutoffMinutes":120}}])
     );
     enrollment(&st, enroll(&session), false).await;
     apply(&st, edit(&session, "off", 1, false), "applied").await;
@@ -206,7 +211,7 @@ async fn revoke_invalidates_pending_append_and_claim_across_reindex_and_restart(
         enrollment(&st, enroll(&session), false).await;
         assert_eq!(
             list(&st, &session).await,
-            json!([{"messageId":FIRST,"revision":1,"checked":false,"checkedAt":0,"skipped":false,
+            json!([{"messageId":FIRST,"revision":1,"checked":false,"checkedAt":0,"skipped":false,"configurable":true,
             "followUp":{"status":"active","nextAt":NEXT,"finalAt":FINAL,"cutoffAt":CUTOFF,"sent":0,"timeZone":"Asia/Shanghai"}}])
         );
         assert_eq!(

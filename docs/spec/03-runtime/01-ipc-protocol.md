@@ -2512,7 +2512,7 @@ with no feedback starts unchecked at revision and timestamp zero. An empty array
 is authoritative; only absence denotes a legacy service. Remote writes return an
 acknowledgement, not a state assertion; read the snapshot to reconcile.
 
-Desktop listReminderSeriesPolicies returns {policies}; authenticated remote
+Desktop listReminderSeriesPolicies returns {policies, configurable?: true}; authenticated remote
 snapshots expose optional reminderSeriesPolicies. Each entry contains id and
 revision of the scheduled occurrence, policyRevision (zero initially), enabled
 and timeZone. setReminderSeriesPolicy takes that shape plus action and a
@@ -2526,17 +2526,17 @@ delivery time.
 
 Host v41 adds assistant.reminderSeriesPolicies {sessionId},
 assistant.setReminderSeriesPolicy {sessionId,seriesId,expectedRevision,requestId,
-enabled,fromDueAt,timeZone} and assistant.enrollReminderSeries {sessionId,
+enabled,fromDueAt,timeZone,settings?} and assistant.enrollReminderSeries {sessionId,
 seriesId,expectedRevision,messageId,dueAt,deliveredAt,now,timeZone} returning
 {applied}. Milliseconds are absolute. Enrollment requires live original chat,
 revision zero, eligible due time, and unexpired actual delivery. Automatic
-followUp includes timeZone; Main skips windows reaching local midnight and
-checks zone before claim and append. Revocation fences pending automatic
+followUp includes timeZone; Main skips enrollment if the configured cutoff
+crosses desktop-local midnight and checks zone before claim and append. Revocation fences pending automatic
 rounds. One-off follow-ups are independent.
 
 UI and authenticated remote clients may send setReminderFollowUp with the same
 messageId, expectedRevision and requestId, replacing checked with operation
-(start, snooze, mute or skip). No client-specified times or session IDs are accepted.
+(start, snooze, mute or skip). Only start may add relative settings; no client-specified absolute times or session IDs are accepted.
 Skip accepts an unchecked, unskipped delivery even without an active policy.
 It returns skipped: true on that entry, keeps checked false and checkedAt
 unchanged, and stops further prompts for this occurrence only. Until a manual
@@ -2546,11 +2546,13 @@ older Host omits the field. This is distinct from both
 mute (stop prompting) and skippedFirst (a missed notification slot).
 Entries may also contain followUp: status (active, muted or finished), nextAt
 (zero when stopped), finalAt, cutoffAt (all Unix milliseconds), sent (0-2
-reserved slots) and optional skippedFirst (true for a lone round two).
+reserved slots), optional rounds (1 or 2) and optional skippedFirst (a missed first slot in a two-round window, never a one-round window).
 
 Main maps operation to action in assistant.setReminderFollowUp and supplies
-sessionId, now and the derived times: start adds nextAt (+30 minutes), finalAt
-(+110) and cutoffAt (+120) on the same desktop-local date. Snooze replaces
+sessionId, now and derived times. Manual start uses action now; automatic
+consent uses actual deliveredAt. Default nextAt/finalAt/cutoffAt offsets are
++30/+110/+120 minutes, configurable below. Manual start rejects a window crossing
+desktop-local midnight. Snooze replaces
 nextAt with now + 10 minutes, strictly before cutoffAt. Mute stops this
 occurrence. Feedback shares one revision and request namespace. Completing
 ends active follow-up; undo does not restart it. A second start is rejected.
@@ -2558,7 +2560,7 @@ ends active follow-up; undo does not restart it. A second start is rejected.
 Host-only assistant.claimReminderFollowUp takes sessionId, messageId,
 expectedRevision and now. A successful reservation returns round (1 or 2)
 and revision before append. At or past cutoff, no round is returned. At or
-past finalAt, only round two is reserved. A second reservation always ends
+past finalAt, only round two is reserved. A final-round reservation always ends
 the window. Chat IDs assistant-followup:<round>:<id> refer to the original
 assistant-reminder:<id>; mutations always target that original ID.
 Recurring scheduled reminders may expose seriesId, stable within their owner
@@ -2609,6 +2611,43 @@ automatically. Missing an event does not remove the durable chat message.
 See [the reminder ADR](../../adr/assistant-one-shot-reminders.md) for ownership,
 recovery, cancellation boundaries and local-availability limitations.
 
+
+### Configurable reminder follow-ups and goal presentation
+
+`AssistantFollowUpSettings` contains `rounds: 1 | 2` and integer `firstMinutes`,
+`finalMinutes`, `cutoffMinutes` in `5..720`. One round requires
+`finalMinutes === firstMinutes`; two require `finalMinutes >= firstMinutes + 5`;
+cutoff requires `cutoffMinutes >= finalMinutes + 5`. Defaults are
+`{ rounds: 2, firstMinutes: 30, finalMinutes: 110, cutoffMinutes: 120 }`, not
+fixed windows. Only `setReminderFollowUp` operation `start` or series
+`enabled: true` may carry `settings`; all other actions/disabling must omit it,
+including null. Legacy omission resolves to defaults. Snooze cannot extend
+cutoff or cross local midnight. One round emits only final round `2`, including
+after early snooze, with `followUp.rounds: 1` and no `skippedFirst`.
+
+Editing an enabled grant requires explicit different settings, current revision
+and a replay-safe request ID. Replaying the identical payload is safe; changing
+settings under the same ID fails. Replacement/disable atomically terminates old
+grant-linked active/pending windows, not manual windows. Only future matching
+deliveries use new settings; this occurrence is never restarted.
+
+Host list results expose outer `configurable: true` even empty and entries also
+expose it. The phone contract defines `snapshot.checkInsConfigurable`; current
+Main list wrapping drops the outer flag and the snapshot producer does not
+populate it, so empty-list capability discovery remains unfinished. When
+capability is absent, clients must conservatively treat the Host as older:
+clients send no settings and retain basic actions without configuration editors.
+Phone adds optional `snapshot.timeZone`, reminder `seriesId`/`messageId`, and
+feedback `seriesId` in `snapshot.reminderCheckIns`. Desktop shows scheduler time
+zone and follow-up timing preview.
+
+Desktop/phone group by owner-scoped stable `seriesId`, never equal text; every
+occurrence retains its independent `messageId`. Both distinguish current delivery
+from next scheduled item and count completed/skipped/unconfirmed from retained
+authoritative feedback, not missing records or lifetime history. Schedule edit/
+stop-plan, stop occurrence follow-ups and disable future-series consent are
+separate. Editing or cancelling revokes future-series consent and fences its
+linked windows; delivered messages and independent manual windows remain intact.
 
 ### Scheduled progress report extension
 

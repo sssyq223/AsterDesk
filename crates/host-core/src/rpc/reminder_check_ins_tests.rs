@@ -65,7 +65,7 @@ fn change(session: &str, id: &str, checked: bool, revision: i64, request: &str) 
 }
 
 fn untouched(id: &str) -> Value {
-    json!({"messageId":id,"checked":false,"revision":0,"checkedAt":0,"skipped":false})
+    json!({"messageId":id,"checked":false,"revision":0,"checkedAt":0,"skipped":false,"configurable":true})
 }
 
 async fn list(st: &State, session: &str) -> Value {
@@ -134,7 +134,7 @@ async fn two_devices_conflict_cancel_and_replay_latest_snapshot_after_reopen() {
     assert!(at > 0);
     assert_eq!(
         applied,
-        json!({"outcome":"applied","entries":[{"messageId":FIRST,"checked":true,"revision":1,"checkedAt":at,"skipped":false},untouched(SECOND)]})
+        json!({"outcome":"applied","entries":[{"messageId":FIRST,"checked":true,"revision":1,"checkedAt":at,"skipped":false,"configurable":true},untouched(SECOND)]})
     );
     let conflict = rpc(&st, SET, stale.clone()).await.unwrap();
     assert_eq!(
@@ -356,7 +356,7 @@ async fn skip_is_scoped_replayable_and_only_a_real_check_in_corrects_it() {
     assert_eq!(res["outcome"], "applied");
     assert_eq!(
         res["entries"][0],
-        json!({"messageId":FIRST,"revision":1,"checked":false,"checkedAt":0,"skipped":true})
+        json!({"messageId":FIRST,"revision":1,"checked":false,"checkedAt":0,"skipped":true,"configurable":true})
     );
     drop(st);
     let st = open(dir.path());
@@ -641,7 +641,7 @@ async fn follow_up_shares_check_in_revision_and_receipts_across_restart() {
     let st = open(dir.path());
     let session = reminder(&st).await;
     let first = rpc(&st, FOLLOW, start(&session, 0)).await.unwrap();
-    let entries = json!([{"messageId":FIRST,"revision":1,"checked":false,"checkedAt":0,"skipped":false,
+    let entries = json!([{"messageId":FIRST,"revision":1,"checked":false,"checkedAt":0,"skipped":false,"configurable":true,
                           "followUp":policy("active",200,0)}]);
     assert_eq!(first, json!({"outcome":"applied","entries":entries}));
     let stale = intent(&session, "mute", 0, "phone");

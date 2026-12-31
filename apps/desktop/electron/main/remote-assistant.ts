@@ -100,6 +100,7 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
       const { primarySessionId, tasks, reports, reminders, proposals, pending } = current;
       return {
         primarySessionId,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         ...(current.reminderCheckIns && { reminderCheckIns: current.reminderCheckIns }),
         ...(current.reminderSeriesPolicies && { reminderSeriesPolicies: current.reminderSeriesPolicies }),
         tasks: tasks.map(task => ({
@@ -127,8 +128,10 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
         })),
         reports: reports.map(({ taskId, title, state, summary, reason, observedAt }) =>
           ({ taskId, title, state, summary, reason, observedAt })),
-        reminders: reminders.map(({ id, text, state, revision, dueAt, recurrence, reportTarget, deliveryStartedAt, deliveredAt }) => ({
+        reminders: reminders.map(({ id, text, state, revision, dueAt, recurrence, reportTarget, deliveryStartedAt, deliveredAt, seriesId, messageId }) => ({
           id, text, state, revision, dueAt,
+          ...(seriesId ? { seriesId } : {}),
+          ...(messageId ? { messageId } : {}),
           ...(recurrence ? { recurrence } : {}),
           ...(reportTarget ? { reportTarget: true } : {}),
           ...(deliveryStartedAt !== undefined ? { payloadLocked: true } : {}),

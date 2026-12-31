@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { AssistantReminder, AssistantSeriesPolicyView } from "@asterdesk/shared";
+import { isFollowUpSettings, type AssistantFollowUpSettings, type AssistantReminder, type AssistantSeriesPolicyView } from "@asterdesk/shared";
 import { api } from "./api";
 
 export function canManageSeries(row: AssistantReminder) {
@@ -39,6 +39,7 @@ export function useReminderSeriesPolicies(
     if (saving || !snapshot || snapshot.source !== source || !canManageSeries(row)) return;
     return snapshot.policies.find(policy => policy?.id === row.id && policy.revision === row.revision &&
       Number.isSafeInteger(policy.policyRevision) && policy.policyRevision >= 0 &&
+      (policy.settings === undefined || isFollowUpSettings(policy.settings)) &&
       typeof policy.enabled === "boolean" && typeof policy.timeZone === "string" && policy.timeZone.trim());
   }
 
@@ -48,8 +49,9 @@ export function useReminderSeriesPolicies(
     setVersion(value => value + 1);
   }
 
-  async function submit(row: AssistantReminder, policy: Policy, enabled: boolean) {
-    if (pending.current || policyFor(row) !== policy || policy.enabled === enabled || (enabled && policy !== draft)) return;
+  async function submit(row: AssistantReminder, policy: Policy, enabled: boolean, settings?: AssistantFollowUpSettings) {
+    if (pending.current || policyFor(row) !== policy || (enabled ? policy !== draft : !policy.enabled)) return;
+    if (enabled && (policy.settings ? !isFollowUpSettings(settings) : settings || policy.enabled)) return;
     pending.current = true;
     setDraft(undefined);
     setFailure(undefined);
@@ -57,6 +59,7 @@ export function useReminderSeriesPolicies(
     try {
       const { outcome } = await api.setReminderSeriesPolicy({
         action: "setReminderSeriesPolicy", requestId: crypto.randomUUID(), enabled,
+        ...(enabled && settings ? { settings } : {}),
         id: policy.id, revision: policy.revision, policyRevision: policy.policyRevision, timeZone: policy.timeZone,
       });
       if (outcome === "conflict") setFailure("conflict");

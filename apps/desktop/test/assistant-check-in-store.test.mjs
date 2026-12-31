@@ -5,6 +5,27 @@ register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
 const { createCheckInStore } = await import('../src/lib/assistant-check-in-store.ts');
 const row = { messageId:'assistant-reminder:a', text:'Water', revision:0, checked:false, checkedAt:0 };
 
+test('only a configurable start accepts follow-up settings', async () => {
+  const settings = { rounds: 1, firstMinutes: 20, finalMinutes: 20, cutoffMinutes: 30 };
+  const writes = [];
+  let entry = { ...row, skipped: false };
+  const store = createCheckInStore({ onAssistantTasksChanged: () => () => {}, async assistantCheckIn(input) {
+    if (input.action !== 'listReminderCheckIns') writes.push(input);
+    return { entries: [entry] };
+  } });
+  const close = store.subscribe(() => {});
+  await store.refresh();
+  await store.followUp(row.messageId, 'start', settings);
+  entry = { ...entry, configurable: true };
+  await store.refresh();
+  for (const op of ['snooze', 'mute', 'skip']) await store.followUp(row.messageId, op, settings);
+  assert.equal(writes.length, 0);
+  await store.followUp(row.messageId, 'start', settings);
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].settings, settings);
+  close();
+});
+
 test('follow-ups and check-ins share a lock and never use a client clock', async () => {
  const writes=[];
  let entry=row;

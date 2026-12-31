@@ -7,7 +7,8 @@
 - The personal assistant can now check earlier recurring task results after rescheduling or restarting. Deleted or changed results are marked unavailable rather than inferred from a notification.
 - Assistant tasks now wait for a result summary instead of reporting completion or scheduling the next occurrence when a worker finishes without one.
 
-- Personal Assistant: desktop and mobile can opt a recurring reminder into bounded follow-ups. Turning them off preserves the schedule; editing or cancelling the reminder revokes consent. Existing plans stay off by default.
+- Personal Assistant: manage recurring goals by stable series identity on desktop and phone, with independent occurrence message IDs, current/next items and completed/skipped/unconfirmed counts from retained authoritative records, not lifetime history. Edit or stop the schedule separately from stopping follow-ups; existing plans stay off by default and schedule edits/cancellation revoke future-series consent without ending manual occurrence windows.
+- Reminder follow-ups support configurable one/two-round timing, defaulting to 30/110 minutes with a 120-minute cutoff; windows crossing desktop-local midnight are not started. Changing series settings ends old grant-linked windows and applies only to future deliveries. Desktop shows the scheduler time zone and timing preview; older Hosts retain basic actions without receiving unsupported settings. Host schema 42 adds request settings with migration backups and team-preview v29/v30 compatibility; scheduling remains JSON.
 
 - Personal assistant: keep recurring reminders distinct across restarts and prevent a cancelled successor from returning after history pruning.
 - Personal assistant: recover interrupted follow-up chat messages within their time window without repeating system alerts or restoring deleted deliveries.

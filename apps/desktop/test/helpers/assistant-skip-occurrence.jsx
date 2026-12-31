@@ -55,6 +55,8 @@ const render = async (id = messageId, contentText = text) => {
   if (!document.querySelector("[role=dialog]")) await click(document.querySelector("[aria-haspopup=dialog]"));
   await tick();
 };
+const ordinarySnooze = group => group.classList.contains("assistant-reminder-bubble-actions")
+  ? "延后 10 分钟" : i18n.t("reminderEditor.snooze", { minutes: 10 });
 const noFollowUp = group => ![en.reminderFollowUp.ask, en.reminderFollowUp.defer, en.reminderFollowUp.stop, en.reminderFollowUp.skipOccurrence]
   .some(label => button(group, label));
 const checkedButton = group => group.querySelector("[aria-pressed]");
@@ -102,14 +104,14 @@ async function run() {
   for (const group of groups()) {
     check(group.querySelector('[role=status]')?.textContent === en.reminderFollowUp.skippedOccurrence && noFollowUp(group), "Confirmed skip replaces all follow-up actions");
     check(checkedButton(group).getAttribute("aria-pressed") === "false" && !checkedButton(group).disabled, "Skipping is not a check-in; manual correction remains available");
-    check(!group.textContent.includes("延后 10 分钟"), "Skipped occurrences cannot create ordinary snoozes");
+    check(!group.textContent.includes(ordinarySnooze(group)), "Skipped occurrences cannot create ordinary snoozes");
   }
   await click(checkedButton(groups()[1]));
   check(writes.at(-1).checked === true && writes.at(-1).expectedRevision === 1, "Manual check-in corrects skip with its new revision");
   for (const group of groups()) check(checkedButton(group).getAttribute("aria-pressed") === "true" && group.textContent.includes("2") && !group.textContent.includes(en.reminderFollowUp.skippedOccurrence), "Corrected check-in counts once and clears skipped status on both surfaces");
   await render();
   current = { ...base, skipped: true, revision: 3 }; await refresh();
-  for (const group of groups()) check(group.textContent.includes(en.reminderFollowUp.skippedOccurrence) && noFollowUp(group) && !group.textContent.includes("延后 10 分钟"), "Remote skip refreshes both surfaces even without follow-up policy");
+  for (const group of groups()) check(group.textContent.includes(en.reminderFollowUp.skippedOccurrence) && noFollowUp(group) && !group.textContent.includes(ordinarySnooze(group)), "Remote skip refreshes both surfaces even without follow-up policy");
   await act(async () => root.render(null));
   await render();
   for (const group of groups()) check(group.textContent.includes(en.reminderFollowUp.skippedOccurrence), "Remount reads persisted skip rather than a local mark");
@@ -130,7 +132,7 @@ async function run() {
   current = { ...base, revision: 6 }; delete current.skipped; await refresh();
   for (const group of groups()) {
     check(!button(group, en.reminderFollowUp.skipOccurrence), "Older Host snapshots hide unsupported skip");
-    check(button(group, en.reminderFollowUp.ask) && checkedButton(group) && group.textContent.includes("延后 10 分钟"), "Older Host snapshots retain follow-ups, check-in and ordinary snooze");
+    check(button(group, en.reminderFollowUp.ask) && checkedButton(group) && group.textContent.includes(ordinarySnooze(group)), "Older Host snapshots retain follow-ups, check-in and ordinary snooze");
   }
   current = { ...current, followUp: active }; await refresh();
   for (const group of groups()) check(!button(group, en.reminderFollowUp.skipOccurrence) && button(group, en.reminderFollowUp.defer) && button(group, en.reminderFollowUp.stop), "Older active policies retain defer and mute without skip");

@@ -1,4 +1,5 @@
 import Type from "typebox";
+import { isFollowUpSettings } from "./assistant-tasks.js";
 import type { AssistantSeriesPolicyView, AssistantReminderCheckIn, AssistantReminder, AssistantReport, AssistantTaskView, AssistantCreateInput } from "./assistant-tasks.js";
 
 const id = Type.String({ minLength: 1, maxLength: 256 });
@@ -6,6 +7,10 @@ const revision = Type.Integer({ minimum: 1 });
 const text = Type.String({ minLength: 1, maxLength: 2000 });
 const dueAt = Type.String({ minLength: 1, maxLength: 64 });
 const strict = { additionalProperties: false };
+const minutes = Type.Integer({ minimum: 5, maximum: 720 });
+const settings = Type.Refine(Type.Object({
+  rounds: Type.Union([Type.Literal(1), Type.Literal(2)]), firstMinutes: minutes, finalMinutes: minutes, cutoffMinutes: minutes,
+}, strict), isFollowUpSettings);
 const feedbackIdentity = {
   messageId: Type.String({ pattern: "^assistant-reminder:[a-zA-Z0-9-]+$", maxLength: 256 }),
   requestId: Type.String({ pattern: "^[a-zA-Z0-9_-]+$", minLength: 1, maxLength: 256 }),
@@ -66,12 +71,22 @@ export const RemoteAssistantCommandSchema = Type.Union([
   Type.Object({
     action: Type.Literal("setReminderSeriesPolicy"), id, revision,
     requestId: feedbackIdentity.requestId, policyRevision: feedbackIdentity.expectedRevision,
-    enabled: Type.Boolean(), timeZone: Type.String({ minLength: 1, maxLength: 128 }),
+    enabled: Type.Literal(true), timeZone: Type.String({ minLength: 1, maxLength: 128 }), settings: Type.Optional(settings),
+  }, strict),
+  Type.Object({
+    action: Type.Literal("setReminderSeriesPolicy"), id, revision,
+    requestId: feedbackIdentity.requestId, policyRevision: feedbackIdentity.expectedRevision,
+    enabled: Type.Literal(false), timeZone: Type.String({ minLength: 1, maxLength: 128 }),
   }, strict),
   Type.Object({
     action: Type.Literal("setReminderFollowUp"),
     ...feedbackIdentity,
-    operation: Type.Union([Type.Literal("start"), Type.Literal("mute"), Type.Literal("snooze"), Type.Literal("skip")]),
+    operation: Type.Literal("start"), settings: Type.Optional(settings),
+  }, strict),
+  Type.Object({
+    action: Type.Literal("setReminderFollowUp"),
+    ...feedbackIdentity,
+    operation: Type.Union([Type.Literal("mute"), Type.Literal("snooze"), Type.Literal("skip")]),
   }, strict),
   Type.Object({
     action: Type.Literal("setReminderCheckIn"),
@@ -130,7 +145,8 @@ export type RemoteAssistantSettings = {
   };
 };
 export type RemoteAssistantSnapshot = {
-  reminderCheckIns?: AssistantReminderCheckIn[];
+  timeZone?: string;
+  reminderCheckIns?: Array<AssistantReminderCheckIn & { seriesId?: string }>;
   reminderSeriesPolicies?: AssistantSeriesPolicyView[];
   primarySessionId?: string;
   tasks: (Pick<AssistantTaskView, "id" | "title" | "state" | "updatedAt" | "summary" | "reason" | "workSessionId" | "startAt" | "recurrence" | "modelKey" | "thinkingLevel" | "permissionCeiling" | "initialSessionId"> & {
@@ -141,7 +157,7 @@ export type RemoteAssistantSnapshot = {
   proposals: (Omit<AssistantCreateInput, "sourceSessionId"> & { candidates?: RemoteAssistantCandidate[] })[];
   pending: { id: string; title: string; error?: string }[];
   reports: Pick<AssistantReport, "taskId" | "title" | "state" | "summary" | "reason" | "observedAt">[];
-  reminders: (Pick<AssistantReminder, "id" | "revision" | "text" | "dueAt" | "state" | "recurrence" | "deliveredAt"> & {
+  reminders: (Pick<AssistantReminder, "id" | "revision" | "text" | "dueAt" | "state" | "recurrence" | "deliveredAt"> & Partial<Pick<AssistantReminder, "seriesId" | "messageId">> & {
     reportTarget?: boolean;
     payloadLocked?: boolean;
   })[];

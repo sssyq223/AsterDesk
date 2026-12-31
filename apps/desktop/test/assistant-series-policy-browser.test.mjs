@@ -22,7 +22,7 @@ test("desktop recurring reminders require fresh, explicit consent", {
   const script = output.find(item => item.type === "chunk").code;
   const css = output.find(item => item.fileName.endsWith(".css")).source;
   assert.ok(process.env.PI_SCRATCH_DIR);
-  const directory = mkdtempSync(join(process.env.PI_SCRATCH_DIR, "reminder-series-"));
+  const directory = mkdtempSync(join(process.env.PI_SCRATCH_DIR, "desk-goal-series-"));
   try {
     const page = join(directory, "index.html");
     writeFileSync(page, `<!doctype html><meta charset="utf-8"><style>${css}

@@ -10,6 +10,8 @@ import {
 } from "@asterdesk/chat-ui/assistant-reminder";
 import { isHistoricalWork, assistantReceiptState, assistantWorkMeta, assistantWorkTitle, type AssistantWorkLink } from "@asterdesk/chat-ui/assistant-work";
 import { ProposalCard } from "./assistant";
+import { ManualFollowUp } from "./follow-up";
+import { clock } from "./follow-up-time";
 
 type Receipt = RemoteAssistantChat["receipts"][number];
 type Proposal = RemoteAssistantChat["proposals"][number];
@@ -148,13 +150,19 @@ export function AssistantReminderBubbleActions({
     {entry && canSkipOccurrence(entry) && <button type="button" className="assistant-action-chip" disabled={disabled}
       onClick={() => checkIns.update(entry.messageId, "skip")}>{t("reminder.skipOccurrence")}</button>}
     {skipped && <span className="assistant-action-note">{t("reminder.skippedOccurrence")}</span>}
-    {entry && !entry.checked && !skipped && !policy && (canStartFollowUp(now)
+    {entry && !entry.checked && !skipped && !policy && (entry.configurable
+      ? checkIns.timeZone && <ManualFollowUp key={JSON.stringify([entry.messageId, entry.revision, checkIns.timeZone])}
+          timeZone={checkIns.timeZone} disabled={disabled} submit={settings => checkIns.update(entry.messageId, "start", settings)}/>
+      : canStartFollowUp(now)
       ? <button type="button" className="assistant-action-chip" disabled={disabled} onClick={() => {
           if (window.confirm(t("reminder.followConfirm"))) checkIns.update(entry.messageId, "start");
         }}>{t("reminder.followStart")}</button>
       : <span className="assistant-action-note">{t("reminder.followLate")}</span>)}
     {entry && active && !entry.checked && !skipped && <>
-      <span className="assistant-action-note">{t("reminder.followNext", { time: formatSnoozeTimeLabel(policy.nextAt) })}</span>
+      <span className="assistant-action-note">{policy.timeZone && policy.rounds
+        ? t("reminder.followActive", { rounds: policy.rounds, next: clock(policy.nextAt, policy.timeZone),
+            cutoff: clock(policy.cutoffAt, policy.timeZone), zone: policy.timeZone })
+        : t("reminder.followNext", { time: formatSnoozeTimeLabel(policy.nextAt) })}</span>
       <button type="button" className="assistant-action-chip" disabled={disabled || !canSnoozeFollowUp(entry, now)}
         onClick={() => checkIns.update(entry.messageId, "snooze")}>{t("reminder.followSnooze")}</button>
       <button type="button" className="assistant-action-chip" disabled={disabled}

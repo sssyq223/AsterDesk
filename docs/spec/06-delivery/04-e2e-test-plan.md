@@ -64,7 +64,58 @@
   `E2E-SIDEASK-completed-turn-snapshot`, `E2E-SIDEASK-parallel-isolation` and
   `E2E-SIDEASK-restart`; renderer interaction checks cover explicit child controls.
 
-## Personal assistant reminder feedback
+## Assistant reminder feedback scenarios
+
+These are acceptance scenarios, not execution results or PASS evidence. Record
+actual commands, candidate/base revisions and results separately. Use controlled
+clocks, isolated fixtures and no paid providers or user desktop instance.
+
+### Slice 7: configurable goal management
+
+- Through desktop and phone create same-text recurring series, deliver multiple
+  occurrences and restart/edit cadence. Group by stable owner-scoped `seriesId`,
+  never text; each occurrence retains an independent `messageId` and feedback.
+  Check, skip, undo or stop one occurrence without changing its sibling or next
+  schedule. Show current delivery status separately from the next scheduled item.
+- Edit the reminder schedule and confirm stop-plan on both surfaces. Verify saved
+  state/restart and retained delivered messages. Stop occurrence follow-ups and
+  disable future consent separately; schedule cancellation revokes grant-linked
+  automatic windows but leaves manually started windows independent.
+- Seed authoritative completed/skipped/unconfirmed records and missing feedback.
+  Count retained matched records only, never absence as unconfirmed or lifetime
+  history. Exercise undo, pruning, loading/read failure and retry; no fabricated
+  progress or same-text joins.
+- Empty Host lists still expose outer `configurable: true`; entries do too.
+  Verify phone `snapshot.checkInsConfigurable` enables editors before entries
+  exist. Old Hosts retain basic actions without editors and receive no settings.
+  Cover optional snapshot `timeZone`, reminder `seriesId`/`messageId`, feedback
+  `seriesId`, and desktop scheduler-time-zone/timing preview at midnight and DST.
+- Enable a series with defaults from each client; choose/save one/two rounds,
+  refresh and verify settings. Reject nonintegers/out-of-range `5..720`, one-round
+  final != first, two-round final < first + 5, cutoff < final + 5 and extra fields
+  at shared/Host boundaries. Defaults remain `2/30/110/120`.
+- Start manual follow-ups with settings through the command boundary. Reject
+  settings (including null) on check/undo/snooze/mute/skip and series disable;
+  legacy omission remains valid. Replay identical requests; reject changed-settings
+  reuse of request ID and stale CAS. Replacing enabled consent requires explicit
+  different settings, not an omitted or unchanged configuration.
+- Replace an enabled grant with active/pending linked windows. End those windows
+  atomically with grant/receipt storage; preserve manual windows, never restart
+  this occurrence, and apply new settings only to future matching deliveries.
+  Exercise failed writes, replay, stale edits and disable.
+- Delayed delivery anchors automatic timing to actual `deliveredAt`; manual
+  start anchors to action `now`, never scheduled due time. One round, including
+  early snooze and pending-claim restart, sends only final round `2`, with
+  `followUp.rounds: 1` and no `skippedFirst`. Cover custom/default two-round
+  boundaries, late missed-first polling, rejection of cross-midnight manual start, skipped cross-midnight enrollment, no snooze
+  extension or next-day sends, and no repeated native alert during recovery.
+- Upgrade native v40/v41 fixtures to v42 and reopen: default old grants, null
+  legacy replay fingerprints, `request_settings` in both request tables,
+  pre-upgrade backup and rollback on migration failure. Extend known v29/v30
+  previews without stamp changes or replacing verified backups. Scheduling stays
+  JSON; do not infer A2 natural revisits, A3 commitments or full SQLite migration.
+
+### Existing consent, identity and recovery coverage
 
 Run node scripts/e2e-assistant-series.mjs with the built Host (set
 ASTERDESK_HOST_BIN for a nonstandard target). Confirm default-off recurring
@@ -102,8 +153,8 @@ and no model call. Also verify that a legacy mobile server without the field
 continues to show device-local marks.
 
 Confirm follow-up on one unchecked delivery. Verify cancel leaves no policy,
-start is refused if two hours would cross midnight, and clients cannot inject
-times or session identity. At +2 minutes defer from mobile; check one extra
+a cross-midnight manual window is rejected, and clients cannot inject absolute times or
+session identity. Use default two-round settings for the following offsets. At +2 minutes defer from mobile; check one extra
 notification at +12, none at +30 and no new ordinary reminder. Restart, check
 from the paired phone, undo and verify no final round. Separately mute, remove
 the source, switch owner, or lose the Host while due: no wrong-owner delivery.

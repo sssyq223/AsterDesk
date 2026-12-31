@@ -13,6 +13,11 @@ export { parseDeliveredReminderMessage, SNOOZE_PRESETS, type ParsedDeliveredRemi
 const CHECKIN_STORAGE_KEY = "asterdesk.assistant.reminderCheckins.v1";
 const checkIns = createCheckInStore(api);
 
+export function useGoalCheckIns() {
+  const state = useSyncExternalStore(checkIns.subscribe, checkIns.snapshot, checkIns.serverSnapshot);
+  return { entries: state.entries, loaded: state.loaded, unavailable: state.unavailable, refresh: checkIns.refresh };
+}
+
 type CheckInLedger = {
   doneKeys: Record<string, { text: string; checkedAt: number }>;
   countsByText: Record<string, number>;
@@ -108,8 +113,9 @@ export function useReminderCheckIn(messageId: string, text: string, content = ""
     checked: entry?.checked ?? legacy?.checked ?? false, count, toggle, entry,
     allowOrdinarySnooze: (legacyId || (entry?.messageId === messageId && !entry.followUp)) &&
       !entry?.skipped && !state.unavailable && !state.pending.has(entryKey),
-    followUp: (operation: import("@asterdesk/shared").AssistantFollowUpOperation) => {
-      if (entry) void checkIns.followUp(entryKey, operation);
+    followUp: (operation: import("@asterdesk/shared").AssistantFollowUpOperation,
+      settings?: import("@asterdesk/shared").AssistantFollowUpSettings) => {
+      if (entry) void checkIns.followUp(entryKey, operation, settings);
     },
     checkInDisabled: state.pending.has(entryKey) || (!entry && !state.unavailable),
     checkInFailed: state.failed.has(entryKey), retryRead: state.unavailable,

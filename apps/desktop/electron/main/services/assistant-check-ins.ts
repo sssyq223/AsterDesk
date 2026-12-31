@@ -1,4 +1,4 @@
-import type { AssistantCheckInResult, AssistantReminder, AssistantReminderCheckIn } from "@asterdesk/shared";
+import { DEFAULT_FOLLOW_UP_SETTINGS, isFollowUpSettings, type AssistantCheckInResult, type AssistantReminder, type AssistantReminderCheckIn } from "@asterdesk/shared";
 
 type StoredResult = Pick<AssistantCheckInResult, "outcome"> & {
   entries: (Omit<AssistantReminderCheckIn, "text"> & { pendingRound?: 1 | 2 })[];
@@ -21,8 +21,12 @@ export async function reminderCheckIns(
   const { sessionId } = ports;
   const follow = raw.action === "setReminderFollowUp";
   const write = follow || raw.action === "setReminderCheckIn";
-  const { messageId, checked, expectedRevision, requestId } = raw;
-  if (write ? (Object.keys(raw).length !== 5 || typeof messageId !== "string" ||
+  const { messageId, checked, expectedRevision, requestId, settings } = raw;
+  const suppliedSettings = Object.hasOwn(raw, "settings");
+  const fields = ["action", "messageId", "expectedRevision", "requestId", follow ? "operation" : "checked"];
+  const validFields = fields.every(key => Object.hasOwn(raw, key)) &&
+    Object.keys(raw).every(key => fields.includes(key) || (key === "settings" && follow && raw.operation === "start"));
+  if (write ? (!validFields || (suppliedSettings && !isFollowUpSettings(settings)) || typeof messageId !== "string" ||
       (follow ? !["start", "mute", "snooze", "skip"].some(value => raw.operation === value) : typeof checked !== "boolean") ||
       typeof expectedRevision !== "number" ||
       !Number.isSafeInteger(expectedRevision) || expectedRevision < 0 ||
@@ -40,14 +44,16 @@ export async function reminderCheckIns(
   const host = ports.host();
   const now = ports.now();
   const minute = 60_000;
-  const cutoffAt = now + 120 * minute;
+  const timing = isFollowUpSettings(settings) ? settings : DEFAULT_FOLLOW_UP_SETTINGS;
+  const cutoffAt = now + timing.cutoffMinutes * minute;
   if (follow && raw.operation === "start" && new Date(now).toDateString() !== new Date(cutoffAt).toDateString()) {
     throw Error("Follow-up window crosses local midnight");
   }
   const result = follow
     ? await host.call<StoredResult>("assistant.setReminderFollowUp", {
       sessionId, messageId, expectedRevision, requestId, action: raw.operation, now,
-      ...(raw.operation === "start" ? { nextAt: now + 30 * minute, finalAt: now + 110 * minute, cutoffAt }
+      ...(raw.operation === "start" ? { nextAt: now + timing.firstMinutes * minute, finalAt: now + timing.finalMinutes * minute, cutoffAt,
+        ...(suppliedSettings ? { settings } : {}) }
         : raw.operation === "snooze" ? { nextAt: now + 10 * minute } : {}),
     })
     : write
@@ -58,10 +64,11 @@ export async function reminderCheckIns(
   if (write && result.outcome === "applied") ports.changed();
   return {
     outcome: result.outcome,
-    entries: delivered.flatMap(({ messageId, text }) => {
+    entries: delivered.flatMap(({ messageId, text, seriesId }) => {
       const row = byId.get(messageId);
       if (!row) return [];
-      const { pendingRound, ...feedback } = row;
+      const { pendingRound, ...feedback } = { ...row, seriesId };
+      if (!seriesId) delete feedback.seriesId;
       if (pendingRound === 1 || pendingRound === 2) onPending?.(messageId, pendingRound);
       return [{ ...feedback, text }];
     }),

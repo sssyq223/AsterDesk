@@ -1,4 +1,4 @@
-import type { AssistantFollowUpOperation, AssistantReminderCheckIn } from "@asterdesk/shared";
+import type { AssistantFollowUpSettings, AssistantFollowUpOperation, AssistantReminderCheckIn } from "@asterdesk/shared";
 import type { api } from "./api";
 
 type State = {
@@ -7,8 +7,9 @@ type State = {
   failed: ReadonlyMap<string, number>;
   counts: ReadonlyMap<string, number>;
   unavailable: boolean;
+  loaded: boolean;
 };
-const empty: State = { entries: new Map(), pending: new Set(), failed: new Map(), counts: new Map(), unavailable: false };
+const empty: State = { entries: new Map(), pending: new Set(), failed: new Map(), counts: new Map(), unavailable: false, loaded: false };
 
 export function normalizeReminderKeyText(text: string): string {
   return text.trim().replace(/\s+/g, " ");
@@ -24,7 +25,7 @@ function reconcile(state: State, rows: readonly AssistantReminderCheckIn[]): Sta
   }
   // A new authoritative revision supersedes a lost reply. Never resend the edit.
   const failed = new Map([...state.failed].filter(([id, revision]) => entries.get(id)?.revision === revision));
-  return { ...state, entries, counts, failed, unavailable: false };
+  return { ...state, entries, counts, failed, unavailable: false, loaded: true };
 }
 
 /** One subscription for every visible card. Serialize reads and edits; drop stale lifetimes. */
@@ -73,10 +74,11 @@ export function createCheckInStore(port: Pick<typeof api, "assistantCheckIn" | "
       }
     };
   }
-  function submit(messageId: string, operation?: AssistantFollowUpOperation) {
+  function submit(messageId: string, operation?: AssistantFollowUpOperation, settings?: AssistantFollowUpSettings) {
     if (state.unavailable) return refresh();
     const row = state.entries.get(messageId);
     if (!row || state.pending.has(messageId)
+      || (settings && (operation !== "start" || !row.configurable))
       || (operation && (row.checked || row.skipped))
       || (operation === "skip" && row.skipped !== false)) return tail;
     const lifetime = epoch;
@@ -87,7 +89,7 @@ export function createCheckInStore(port: Pick<typeof api, "assistantCheckIn" | "
       if (lifetime !== epoch) return;
       try {
         const { entries } = await port.assistantCheckIn({
-          ...(operation ? { action: "setReminderFollowUp" as const, operation }
+          ...(operation ? { action: "setReminderFollowUp" as const, operation, ...(settings ? { settings } : {}) }
             : { action: "setReminderCheckIn" as const, checked: !row.checked }),
           messageId,
           expectedRevision: row.revision, requestId: crypto.randomUUID(),
@@ -107,6 +109,7 @@ export function createCheckInStore(port: Pick<typeof api, "assistantCheckIn" | "
     return tail;
   }
   const toggle = (messageId: string) => submit(messageId);
-  const followUp = (messageId: string, operation: AssistantFollowUpOperation) => submit(messageId, operation);
+  const followUp = (messageId: string, operation: AssistantFollowUpOperation, settings?: AssistantFollowUpSettings) =>
+    submit(messageId, operation, settings);
   return { subscribe, toggle, followUp, refresh, snapshot: () => state, serverSnapshot: () => empty };
 }

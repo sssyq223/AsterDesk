@@ -1,4 +1,4 @@
-# 04. Data Storage (Schema v39)
+# 04. Data Storage (Schema v42)
 
 ## 0. Ownership decision
 
@@ -8,7 +8,7 @@ store with it (D119). Plan/Goal artifacts and queue records are also host-owned
 
 - Node pi sidecar does not open the DB or transcript files directly
 - Electron main does not write DB or transcript files directly
-- All persistent app data — sessions, settings, providers, scheduled tasks,
+- Except for the assistant scheduling ledgers described below, persistent app data — sessions, settings, providers, scheduled tasks,
   artifacts, notifications, audit — goes through host RPC. (v1 violation
   fixed: scheduled tasks previously lived in an Electron-owned
   `scheduled-tasks.json`.)
@@ -1790,12 +1790,62 @@ pair can commit once. A later manual edit advances the minor number, a completed
 compaction advances the major. Daily rows cascade on session purge. Preview
 databases retain their stamps. Older binaries cannot open a v39 database.
 
+### Assistant reminder check-in state
+
+Schema v40 introduces `assistant_reminder_check_ins`, whose immutable request
+receipts also act as successful feedback revisions; conflict receipts bind the
+request ID without a revision. The key is `(session_id, request_id)`, with unique
+`(message_id, revision)`. Feedback belongs to an indexed delivered message, not
+a schedule or title; source/session deletion cascades. Explicit check, undo,
+start, snooze, mute and skip share CAS and request-id replay protection. Pending
+chat reservations and acceptance receipts support silent recovery, not repeated
+native alerts. This table is not another scheduler or a general commitment store.
+
+V41 adds `assistant_reminder_series` (owner/session-scoped `series_id`, revisions,
+consent boundary/time zone and request receipts) and `grant_request_id` links
+from check-in receipts. Stable `seriesId` lives in the JSON scheduling ledger;
+every delivery has independent `messageId`. Completed/skipped/unconfirmed summaries
+use retained authoritative feedback matched to deliveries, never equal text,
+missing feedback or lifetime history. Scheduling remains profile-local JSON:
+these additions do not complete the business-data SQLite migration.
+
+### Configurable reminder settings (v42)
+
+Native v41 is backed up before nullable `request_settings TEXT` is added to both
+`assistant_reminder_check_ins` and `assistant_reminder_series` in the transaction
+advancing `user_version` to 42. These are request/receipt tables, not new settings
+stores. Relative explicit settings participate in replay comparison, including
+conflicts; legacy null fingerprints remain valid. Old grants use defaults.
+Known team-preview v29/v30 layouts receive the same missing columns without
+changing their stamps; reuse the first verified backup rather than overwrite it.
+A failed migration leaves the backup and rolls back schema/version changes.
+
+`AssistantFollowUpSettings` has `rounds: 1 | 2` and integer `firstMinutes`,
+`finalMinutes`, `cutoffMinutes` in `5..720`. One round requires final = first;
+two require final >= first + 5; cutoff >= final + 5. Defaults are `2/30/110/120`,
+not fixed windows. Only `start` and series `enabled: true` may include settings;
+other actions/disabling must omit them, including null. Automatic windows use
+actual `deliveredAt`, manual starts action `now`. Main skips automatic enrollment
+and rejects manual start when cutoff crosses desktop-local midnight; snooze
+never extends it or crosses days. One round emits only final
+round `2`, `followUp.rounds: 1`, without `skippedFirst`, even after early snooze.
+
+Replacing an enabled grant requires explicit different settings and current CAS
+revision. Reuse of an ID with changed settings fails. Replacement/disable,
+termination of old grant-linked active/pending windows and receipt storage share
+one transaction; manual windows survive. New settings affect only future matching
+deliveries, not a restart of this occurrence. Schedule edit/cancel revokes
+future-series consent and fences its linked windows, without deleting delivered
+messages or ending independent manually started windows. A2 natural revisits
+and A3 general commitments
+remain outside this storage slice.
+
 ### Team preview compatibility in the assistant build
 
-The assistant creates v39 databases and retains the existing migrations through
+The assistant creates v42 databases and retains the existing migrations through
 v28, followed by v31 cascade indexes, v32 profile sections, v33 profile document
 versions, v34 session title provenance, v35 artifacts, v36 expert bindings, v37 task ownership,
-v38 expert confirmations and v39 daily profiles. It can read and write
+v38 expert confirmations, v39 daily profiles, v40 reminder feedback, v41 series grants and v42 request settings. It can read and write
 shared records in the additive team preview layouts v29 and v30. It checks
 team tables, member columns, the source-turn index and
 required shared columns before boot maintenance. An unknown higher version or
