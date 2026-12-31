@@ -17840,7 +17840,7 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - In a chat proposal, task panel proposal and manual form, verify there is no
   review option and no acceptance action. A model proposal cannot set a review
   phase or a worker.
-- Return a completed worker receipt without a result, then repeat with whitespace on the next occurrence. Restart and poll each time: expect one attention notice per occurrence, no completion notice, unchanged receipt and attempt, no previous summary on the new receipt, and no redispatch or re-arm. Supply a real summary on that receipt and expect exactly one completion and one new schedule.
+- Return a completed worker receipt without a result, then repeat with whitespace on the next occurrence. Restart and poll each time: expect one attention notice per occurrence, no completion notice, unchanged receipt and attempt, no previous summary on the new receipt, and no redispatch or re-arm. Reopen a legacy in-flight occurrence with a stale result: the initial snapshot and a newly due report must omit it, without rewriting the file on read. Supply a real summary on that receipt and expect exactly one completion and one new schedule.
 - Complete a worker delivery and reload. Expect one worker, its recorded summary
   and the terminal completed state, with no further polling and no redispatch.
   A permission wait, failure or interrupted delivery stays a decision or failed

@@ -19,6 +19,21 @@ function setup() {
   return {get api(){return api},ports,store,calls,reports,cancelled,receipts,reset,create,advance:ms=>now+=ms,task:async()=> (await api.list('source'))[0]};
 }
 async function running(s,options){const task=await s.create(options);await s.api.tick();await s.api.tick();assert.equal((await s.task()).state,'running');return task;}
+test('old recurring ledgers cannot seed a new progress report with the previous result',async()=>{
+  for(const state of ['running','needs_confirmation','paused']) {
+    const s=setup();await running(s,{reportAt:2000});
+    const ledger=await s.store.load(),row=ledger.tasks[0];
+    Object.assign(row,{state,occurrence:1,recurrence:{frequency:'daily'},startAt:1000,summary:'Previous result'});
+    if(state==='paused')row.pausedState='running';
+    await s.store.save(ledger);s.reset();
+    const reports=[];s.ports.report=async report=>reports.push(report);
+    s.advance(1000);await s.api.tick('reports');
+    assert.equal(reports.length,1);assert.equal(reports[0].state,state);
+    assert.equal(reports[0].summary,undefined,'a new report must describe the current occurrence');
+    s.reset();assert.equal((await s.task()).summary,undefined);
+    assert.equal(s.calls.length,1);
+  }
+});
 test('a completed worker needs a nonblank result before settlement, including after restart',async()=>{
  const s=setup();await running(s);
  const {receipt}=await s.task();

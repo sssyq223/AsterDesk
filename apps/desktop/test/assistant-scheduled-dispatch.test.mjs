@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { register } from 'node:module';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 
@@ -486,6 +486,21 @@ test('recurring dispatch keeps each incomplete receipt and only re-arms on its o
     await f.controller.tick(); await f.controller.tick();
     const { receipt } = await current();
     const msg = f.messages.get(receipt.messageId);
+    if (occurrence) {
+      const running = await current();
+      assert.equal(running.summary, undefined);
+      // Before the fix a running occurrence still carried its predecessor's result.
+      const file = join(f.dir, 'assistant', 'tasks.json');
+      const ledger = JSON.parse(await readFile(file, 'utf8'));
+      ledger.tasks[0].summary = 'Result 0';
+      const prior = JSON.stringify(ledger);
+      await writeFile(file, prior);
+      f.restart();
+      const restored = await current();
+      assert.equal(restored.summary, undefined, 'first snapshot must not show a previous result');
+      assert.deepEqual(JSON.parse(JSON.stringify(restored)), JSON.parse(JSON.stringify(running)));
+      assert.equal(await readFile(file, 'utf8'), prior, 'reading must not rewrite the ledger');
+    }
     f.messages.set(msg.id, { ...msg, status: 'completed', result: occurrence ? '   ' : undefined });
     await f.controller.tick();
     const pending = await current();

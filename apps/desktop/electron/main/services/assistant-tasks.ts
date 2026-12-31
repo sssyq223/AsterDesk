@@ -20,6 +20,15 @@ type TickError = { taskId: string; error: string };
 export type AssistantTask = AssistantTaskView;
 export type TaskLedger = { version: 1 | 2; tasks: AssistantTask[]; chatNotices?: PendingTaskChatNotice[] };
 const LEDGER_VERSION = 2;
+// A rearmed schedule can show the last result until the next occurrence starts.
+function clearPreviousResult(task: AssistantTask) {
+  if (!task.occurrence) return;
+  const state = task.state === "paused" ? task.pausedState : task.state;
+  if (state !== "scheduled" && state !== "completed" && state !== "cancelled") {
+    task.summary = undefined;
+  }
+}
+
 // Older ledgers persisted the retired review phase and its acceptance wait.
 const legacyReviewStates = new Set(["reviewing"]);
 function legacyReviewTask(task: AssistantTask) {
@@ -156,6 +165,9 @@ export class AssistantTasks {
     // Keep an untouched v1 ledger byte-equivalent until the next write upgrades it,
     // so restart recovery can still match its durable backup digest.
     if (normalized) { ledger.version = LEDGER_VERSION; await this.store.save(ledger); }
+    // Old in-flight rows may still carry a result. Reading alone must not rewrite
+    // the ledger, emit events, or alter a prepared report awaiting retry.
+    for (const task of ledger.tasks) clearPreviousResult(task);
     this.ledger = ledger; this.ready = true;
   }
   /** Hold the task queue across the Host reset and durable local commit. */
@@ -190,12 +202,8 @@ export class AssistantTasks {
     return `${prefix}${suffix}`;
   }
   private transition(task: AssistantTask, state: TaskState, note: string) {
-    // A rearmed schedule shows the last result only until the next run starts.
-    // Also cover in-flight receipts loaded from an older ledger.
-    if (task.occurrence && (state === "pending" || state === "running" || state === "needs_confirmation")) {
-      task.summary = undefined;
-    }
     task.state = state; task.reason = note.slice(0, 2000);
+    clearPreviousResult(task);
     task.events.push({ at: this.ports.now(), state, note: task.reason });
   }
   private beginCancellation(task: AssistantTask, note: string) {
