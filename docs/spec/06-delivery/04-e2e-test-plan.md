@@ -139,6 +139,9 @@ Automated coverage: `plugin-net-fetch.test.mjs`,
   retained context survives reopen, and the original history stays intact.
 - With the active input alone over 256 MiB, expect LIMIT_EXCEEDED before
   model invocation and no new checkpoint.
+- For manual and automatic compaction, verify the running status label uses the
+  running-command text sweep while details and elapsed time remain static.
+  Terminal phases stop sweeping; reduced-motion preferences disable the sweep.
 
 ### E2E-compaction-summary-reader
 
