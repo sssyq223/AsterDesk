@@ -458,8 +458,9 @@ An apply that produces text identical to the input is `EDIT_NO_CHANGE`, not
 success.
 
 §4d's repeat guard still stops a prompt that keeps failing on one path, but it
-does not count every failure the same way. The three recoverable codes —
-`EDIT_TAG_MISMATCH`, `EDIT_TAG_UNKNOWN`, `EDIT_LINES_UNSEEN` — each hand back
+does not count every failure the same way. The four recoverable codes —
+`EDIT_TAG_MISMATCH`, `EDIT_TAG_UNKNOWN`, `EDIT_LINES_UNSEEN` and
+`EDIT_CONTENT_MISMATCH` — each hand back
 what the retry needs: the live tag, or the content of the lines the host refused
 to write blind (§9.1). One honest retry is the designed response to them, so
 each code gets **one free attempt per path** before it counts. Every other code
@@ -473,8 +474,11 @@ occurrence, because repeating one of those means the model is guessing.
 | `EDIT_PARSE_FAILED` three times | Attempt 3 — the turn stops |
 | A failure, then a successful `Edit`, then a failure | Attempt 1 — a write that landed clears that path's history |
 
-Counting a grace is per code, not per call, so a stale tag followed by unseen
-lines is two distinct honest failures while the same code twice is not.
+Each assistant reply spends at most one strike or grace per canonical path
+and agent. Only its first failed call for that key is classified. A direct
+call without a reply counts independently. The parent and each delegate
+have separate histories. A successful write resets strikes and graces for
+that agent and path. Shell patch commands share a separate key per agent.
 
 When the count does reach the limit the tool result carries `terminate: true`
 and the agent loop stops after that batch. Stopping there must not leave a turn
@@ -541,8 +545,8 @@ On a mismatch, reject the whole batch with `EDIT_CONTENT_MISMATCH`. Return the
 requested range and at most 40 actual lines, each capped at 512 characters,
 with clipping/truncation flags. Tell the model to verify its intended target
 before correcting the coordinates and original text, not to copy unrelated
-revealed text to satisfy the guard. A content mismatch counts immediately
-toward the existing mutation retry budget. Version, provenance, range,
+revealed text to satisfy the guard. The first content mismatch receives one grace
+under §9.3. Subsequent mismatches count once per reply. Version, provenance, range,
 permission, and path-lock checks remain in force. This guard cannot infer
 intent when two ranges have identical text.
 

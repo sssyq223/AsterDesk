@@ -1266,6 +1266,52 @@ describe("DesktopAgentRuntime configuration matching", () => {
     await runtime.dispose();
   });
 
+  it("counts sibling Edit failures once per assistant reply", async () => {
+    const host = { call: vi.fn(async (method: string) => method === "tools.execute"
+      ? { ok: false, isError: true, errorCode: "EDIT_PARSE_FAILED", content: {} } : undefined) };
+    const runtime = createRuntime({ host });
+    const { agent } = runtime as unknown as { agent: {
+      beforeToolCall(context: unknown): Promise<unknown>;
+      afterToolCall(context: unknown): Promise<unknown>;
+    } };
+    const edit = internalTool(runtime, "Edit");
+    const args = { path: "src/example.ts", tag: "A1B2", ops: "PUT 1.=1:" };
+    try {
+      for (let round = 1; round <= 3; round++) {
+        const content = [1, 2, 3].map(n => ({ type: "toolCall", id: round + "-" + n, name: "Edit", arguments: args }));
+        const assistantMessage = { content };
+        for (const toolCall of content) {
+          const context = { assistantMessage, toolCall, args };
+          await agent.beforeToolCall(context);
+          const result = await edit.execute(toolCall.id, args);
+          expect(await agent.afterToolCall({ ...context, result })).toEqual(
+            round === 3 ? { isError: true, terminate: true } : { isError: true },
+          );
+        }
+      }
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  it("allows one PatchEdit content mismatch before counting three failures", async () => {
+    const host = { call: vi.fn(async (method: string) => method === "tools.execute"
+      ? { ok: false, isError: true, errorCode: "EDIT_CONTENT_MISMATCH", content: {} } : undefined) };
+    const runtime = createRuntime({ behaviorMode: "fast", host });
+    const patch = internalTool(runtime, "PatchEdit");
+    try {
+      for (let n = 1; n <= 4; n++) {
+        const result = await patch.execute("patch-" + n, {
+          path: "src/example.ts", tag: "ABCD",
+          changes: [{ operation: "delete", startLine: 1, endLine: 1, expectedText: "old" }],
+        });
+        expect(result.terminate === true).toBe(n === 4);
+      }
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it("clears the mutation strike once an edit on that path lands", async () => {
     const results = [
       { ok: false, isError: true, errorCode: "EDIT_PARSE_FAILED", content: {} },
@@ -1276,7 +1322,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
     const host = {
       call: vi.fn(async (method: string) => {
         if (method !== "tools.execute") return undefined;
-        return results[editCall++];
+        return results[editCall++] ?? results.at(-1);
       }),
     };
     const runtime = createRuntime({ host });
@@ -1292,7 +1338,8 @@ describe("DesktopAgentRuntime configuration matching", () => {
     // Without the reset this failure would be strike three and end the turn.
     const afterSuccess = await edit.execute("edit-3", args);
     expect(afterSuccess.terminate).toBeUndefined();
-    expect((runtime as any).mutationFailureCounts.get("src/example.ts")).toBe(1);
+    expect((await edit.execute("edit-4", args)).terminate).toBeUndefined();
+    expect((await edit.execute("edit-5", args)).terminate).toBe(true);
 
     await runtime.dispose();
   });

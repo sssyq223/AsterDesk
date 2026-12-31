@@ -371,48 +371,10 @@ function runtimeAttachmentFromMessage(
 // pi-ai's adapter retry is disabled here so setup and mid-stream 429s share
 // one runtime-owned budget instead of multiplying nested retry loops.
 const PROVIDER_REQUEST_MAX_RETRIES = 0;
-const MAX_MUTATION_RECOVERY_FAILURES = 3;
-const BASH_PATCH_FAILURE_KEY = "__bash_patch_command__";
-/**
- * Edit failures the line-anchored contract expects and already answers: each
- * one hands back the live tag, or the content of the lines it refused to write
- * blind (spec 18-line-anchored-edit-contract §9.3). One honest retry is the designed response, so each of
- * these codes gets a single free attempt per path before it counts toward the
- * recovery guard. Everything else — malformed ops, bad ranges, a no-op apply —
- * counts immediately, because a second one is the model guessing.
- */
-const RECOVERABLE_MUTATION_ERROR_CODES = new Set([
-  "EDIT_TAG_MISMATCH",
-  "EDIT_TAG_UNKNOWN",
-  "EDIT_LINES_UNSEEN",
-]);
-
-function mutationTerminationAdvice(
-  kind: "edit" | "patch-command",
-  errorCode?: string,
-): string {
-  if (kind === "patch-command") {
-    return "Use Edit on the specific lines instead of repeating a shell patch command.";
-  }
-  if (errorCode === "EDIT_PARSE_FAILED") {
-    return "Fix the Edit ops syntax and retry with a corrected payload; do not repeat the same ops. A PUT with body rows must end its header with `:`, for example `PUT 48.=48:`.";
-  }
-  if (errorCode === "EDIT_RANGE_INVALID") {
-    return "Correct the Edit range or operation overlap before retrying; re-reading is not needed unless the file changed.";
-  }
-  if (errorCode === "EDIT_CONTENT_MISMATCH") {
-    return "Read the intended target and correct both the line range and expectedText. Do not retry unchanged or copy unrelated revealed text just to pass validation.";
-  }
-  if (errorCode === "EDIT_NO_CHANGE") {
-    return "Send only changed body rows, or use CUT when the intended result is deletion.";
-  }
-  if (RECOVERABLE_MUTATION_ERROR_CODES.has(errorCode ?? "")) {
-    return errorCode === "EDIT_LINES_UNSEEN"
-      ? "Use the revealed lines for one unchanged retry when the reveal is complete; otherwise re-read the range and regenerate the Edit."
-      : "Re-read the live file and regenerate the Edit with the fresh tag and narrower anchors.";
-  }
-  return "Re-read the live file, regenerate a narrower Edit, and avoid repeating the same payload.";
-}
+import {
+  BASH_PATCH_FAILURE_KEY, MutationRecoveryGuard, mutationFailureKey, isPatchCommand,
+  mutationTerminationAdvice, mutationTerminationMessage,
+} from "./mutation-recovery.js";
 export const TOOL_SEARCH_NAME = "ToolSearch";
 import { ASSISTANT_CORE_TOOL_NAMES, assistantToolAllowed, restrictAssistantTools } from "./assistant-tool-policy.js";
 import { waitForRead } from "./exec/read-wait.js";
@@ -1221,23 +1183,6 @@ function boundedText(value: string, maxChars: number): string {
 
 
 
-function mutationFailureKey(path: unknown): string {
-  return String(path).replaceAll("\\", "/").replace(/^\.\//, "");
-}
-
-function isPatchCommand(command: unknown): boolean {
-  if (typeof command !== "string") return false;
-  return (
-    /(?:^|[;&|]\s*)(?:env\s+|command\s+)?(?:\S+\/)?apply_patch(?:\s|$)/m.test(
-      command,
-    ) ||
-    /\bgit(?:\s+\S+)*\s+apply(?:\s|$)/m.test(command) ||
-    /(?:^|[;&|]\s*)(?:env\s+|command\s+)?(?:\S+\/)?patch(?:\s|$)/m.test(
-      command,
-    )
-  );
-}
-
 type CheckpointPersistResult = "persisted" | "oversized" | "failed";
 
 
@@ -1922,12 +1867,10 @@ export class DesktopAgentRuntime {
   /** Host failures need to reach pi-agent-core's tool error channel without
    * discarding the structured diagnostics returned in `details`. */
   private failedHostToolCalls = new Set<string>();
-  /** Per-prompt mutation failures provide one recovery attempt, then stop. */
-  private mutationFailureCounts = new Map<string, number>();
-  /** `<failure key> <error code>` pairs that already spent their free retry. */
-  private mutationRecoveryGraces = new Set<string>();
+  private readonly mutationRecovery = new MutationRecoveryGuard();
   /** Why the recovery guard ended the turn, pending its visible error row. */
   private pendingMutationTermination?: {
+    key: string;
     kind: "edit" | "patch-command";
     target: string;
     lastErrorCode?: string;
@@ -2571,10 +2514,10 @@ export class DesktopAgentRuntime {
    * Subagents reuse it so a delegate's host failure behaves like the parent's.
    */
   private resolveOwnToolOutcome({
-    toolCall,
+    toolCall, assistantMessage,
   }: AfterToolCallContext, owner?: string): AfterToolCallResult | undefined {
     const key = owner === undefined ? toolCall.id : owner + "\u0000" + toolCall.id;
-    const terminate = this.terminatingToolCalls.delete(key);
+    const terminate = this.terminatingToolCalls.delete(key) || this.mutationRecovery.batchTerminated(assistantMessage);
     const failed = this.failedHostToolCalls.delete(key);
     if (!failed) return terminate ? { terminate: true } : undefined;
     return {
@@ -2697,6 +2640,13 @@ export class DesktopAgentRuntime {
     void runner.emit(payload.type as any, payload);
   }
 
+  private prepareMutation(context: BeforeToolCallContext, owner: string): void {
+    const { toolCall, assistantMessage } = context;
+    if (PATH_MUTATING_TOOLS.has(toolCall.name) || toolCall.name === "Bash") {
+      this.mutationRecovery.recordCallBatch(owner, toolCall.id, assistantMessage);
+    }
+  }
+
   private async beforeToolCall(
     context: BeforeToolCallContext,
   ): Promise<BeforeToolCallResult | undefined> {
@@ -2727,7 +2677,11 @@ export class DesktopAgentRuntime {
         };
       }
     }
-    if (!transition) return this.extensionToolCall(context);
+    if (!transition) {
+      const decision = await this.extensionToolCall(context);
+      if (!decision?.block) this.prepareMutation(context, "parent");
+      return decision;
+    }
     if (enterToolKind(context.toolCall.name)) {
       return {
         block: true,
@@ -3516,6 +3470,8 @@ export class DesktopAgentRuntime {
         onUpdate,
       ) => {
         if (this.assistantCoordinator && !assistantToolAllowed(toolName)) throw new Error("PERMISSION_DENIED: assistant management tools only");
+        const owner = instructionOwner ?? "parent";
+        const batch = this.mutationRecovery.takeCallBatch(owner, toolCallId);
         const outcomeKey = instructionOwner === undefined ? toolCallId : instructionOwner + "\u0000" + toolCallId;
         const preflight = isSessionLinkRead(toolName, params) ? undefined
           : await this.loadPathInstructions(toolName, params, instructionOwner, signal);
@@ -3733,82 +3689,30 @@ export class DesktopAgentRuntime {
         const recordParams = outcomeCommand !== undefined
           ? { command: outcomeCommand } : isRecord(params) ? params : undefined;
         const failedToolExecution = !result.ok && result.denied !== true;
-        const failedEditPath =
-          (toolName === "Edit" || toolName === "PatchEdit") &&
-          failedToolExecution &&
-          typeof recordParams?.path === "string"
-            ? mutationFailureKey(recordParams.path)
-            : undefined;
-        const failedPatchCommand =
-          toolName === "Bash" &&
-          failedToolExecution &&
-          isPatchCommand(recordParams?.command);
-        const failureKey = failedEditPath
-          ? failedEditPath
-          : failedPatchCommand
-            ? BASH_PATCH_FAILURE_KEY
-            : undefined;
-        const mutationFailureKind = failedEditPath
-          ? "edit"
-          : failedPatchCommand
-            ? "patch-command"
-            : undefined;
-        // A recoverable code is forgiven once per path, not once per call: a
-        // stale tag followed by unseen lines is two different honest failures,
-        // while the same code twice on the same path is a model that ignored
-        // what the first error told it.
-        const graceKey =
-          failureKey !== undefined &&
-          typeof result.errorCode === "string" &&
-          RECOVERABLE_MUTATION_ERROR_CODES.has(result.errorCode)
-            ? `${failureKey} ${result.errorCode}`
-            : undefined;
-        const grantedRecoveryGrace =
-          graceKey !== undefined && !this.mutationRecoveryGraces.has(graceKey);
-        if (graceKey !== undefined && grantedRecoveryGrace) {
-          this.mutationRecoveryGraces.add(graceKey);
+        const path = (result.ok || (failedToolExecution && toolName !== "Write")) &&
+          PATH_MUTATING_TOOLS.has(toolName) && typeof recordParams?.path === "string"
+          ? recordParams.path : undefined;
+        const patchCommand = toolName === "Bash" && isPatchCommand(recordParams?.command);
+        const target = path ? await mutationFailureKey(path, this.projectPath)
+          : patchCommand ? BASH_PATCH_FAILURE_KEY : undefined;
+        const key = target && owner + " " + target;
+        const errorCode = typeof result.errorCode === "string" ? result.errorCode : undefined;
+        const terminateAfterMutationFailure = !!key && failedToolExecution &&
+          this.mutationRecovery.countFailure(key, errorCode, batch);
+        if (key && result.ok && !(isRecord(result.content) && result.content.taskId && result.content.status === "running")) {
+          this.mutationRecovery.recordSuccess(key, batch);
+          if (this.pendingMutationTermination?.key === key) this.pendingMutationTermination = undefined;
         }
-        const mutationFailureAttempt =
-          failureKey && !grantedRecoveryGrace
-            ? (this.mutationFailureCounts.get(failureKey) ?? 0) + 1
-            : undefined;
-        const terminateAfterMutationFailure =
-          mutationFailureAttempt !== undefined &&
-          mutationFailureAttempt >= MAX_MUTATION_RECOVERY_FAILURES;
-        if (failureKey && mutationFailureAttempt !== undefined) {
-          this.mutationFailureCounts.set(failureKey, mutationFailureAttempt);
-        }
-        // The guard counts consecutive failures. A write that landed is
-        // progress, so it clears that path's history instead of leaving one
-        // stale strike to terminate the next unrelated failure.
-        if (!failureKey && result.ok && !(isRecord(result.content) && result.content.taskId && result.content.status === "running")) {
-          const succeededKey =
-            PATH_MUTATING_TOOLS.has(toolName) && typeof recordParams?.path === "string"
-              ? mutationFailureKey(recordParams.path)
-              : toolName === "Bash" && isPatchCommand(recordParams?.command)
-                ? BASH_PATCH_FAILURE_KEY
-                : undefined;
-          if (succeededKey !== undefined) {
-            this.mutationFailureCounts.delete(succeededKey);
-            for (const key of this.mutationRecoveryGraces) {
-              if (key.startsWith(`${succeededKey} `)) {
-                this.mutationRecoveryGraces.delete(key);
-              }
-            }
-          }
-        }
-        if (terminateAfterMutationFailure) {
+        if (key && terminateAfterMutationFailure) {
           this.terminatingToolCalls.add(outcomeKey);
-          // The loop stops after this batch, so nothing downstream would
-          // explain why. Hold the reason for agent_end to turn into a visible
-          // row instead of a turn that just ends.
-          this.pendingMutationTermination = {
-            kind: mutationFailureKind ?? "edit",
-            target: failedEditPath ?? "the patch command",
-            ...(typeof result.errorCode === "string"
-              ? { lastErrorCode: result.errorCode }
-              : {}),
-          };
+          this.mutationRecovery.terminateBatch(batch, key);
+          if (instructionOwner === undefined) {
+            this.pendingMutationTermination = {
+              key, kind: patchCommand ? "patch-command" : "edit",
+              target: path ?? "the patch command",
+              ...(errorCode ? { lastErrorCode: errorCode } : {}),
+            };
+          }
         }
         const rawContent = result.content;
         const imageBlocks: Array<{ type: "image"; data: string; mimeType: string }> = [];
@@ -5289,6 +5193,7 @@ export class DesktopAgentRuntime {
           },
           // A host failure inside a delegate reaches its tool-error channel
           // through the same bookkeeping the parent uses.
+          prepareMutation: context => this.prepareMutation(context, chain.delegateSessionId),
           resolveToolOutcome: (context) => this.resolveOwnToolOutcome(context, chain.delegateSessionId),
           requestOptions: (context, options, model) => this.instructionReview.guardRequest(
             context, this.withExtensionProviderHooks(options, model), chain.delegateSessionId, delegateInstructions,
@@ -5417,6 +5322,7 @@ export class DesktopAgentRuntime {
     for (const key of this.terminatingToolCalls) if (key.startsWith(ownerPrefix)) this.terminatingToolCalls.delete(key);
     for (const key of this.pathInstructionClaims.keys()) if (key.startsWith(ownerPrefix)) this.pathInstructionClaims.delete(key);
     this.instructionReview.forgetVisible(record.delegateSessionId);
+    this.mutationRecovery.clearOwner(record.delegateSessionId);
     this.delegateProjectInstructions.delete(record.delegateSessionId);
     this.publishDelegationSettlement(record);
     record.send = undefined;
@@ -6822,8 +6728,7 @@ export class DesktopAgentRuntime {
     this.providerRetryWaitActive = false;
     this.providerRetryAbort?.abort();
     this.providerRetryAbort = undefined;
-    this.mutationFailureCounts.clear();
-    this.mutationRecoveryGraces.clear();
+    this.mutationRecovery.clearOwner("parent");
     this.pendingMutationTermination = undefined;
     this.terminatingToolCalls.clear();
     this.turnHadError = false;
@@ -8857,13 +8762,7 @@ export class DesktopAgentRuntime {
       termination.kind,
       termination.lastErrorCode,
     );
-    const lastError = termination.lastErrorCode
-      ? ` Last error: ${termination.lastErrorCode}.`
-      : "";
-    const message =
-      termination.kind === "edit"
-        ? `Stopped after ${MAX_MUTATION_RECOVERY_FAILURES} failed Edit attempts on ${termination.target}.${lastError} ${recovery}`
-        : `Stopped after ${MAX_MUTATION_RECOVERY_FAILURES} failed patch commands.${lastError} ${recovery}`;
+    const message = mutationTerminationMessage(termination.kind, termination.target, termination.lastErrorCode);
     const error = {
       code: "MUTATION_RETRY_BUDGET_EXHAUSTED",
       message,
@@ -9790,8 +9689,7 @@ export class DesktopAgentRuntime {
     this.delegationWaitTargets = undefined;
     this.pathInstructionClaims.clear();
     this.failedHostToolCalls.clear();
-    this.mutationFailureCounts.clear();
-    this.mutationRecoveryGraces.clear();
+    this.mutationRecovery.dispose();
     this.pendingMutationTermination = undefined;
     this.terminatingToolCalls.clear();
     this.delegateToolCalls.clear();

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Multiple failed edits to one file in a single assistant reply now count
+  once. Each agent gets one chance to correct a text mismatch before it
+  counts toward the three-failure limit.
+
 - Plugins can add sidebar entries that open full pages in the center. Use
   Back and Forward to switch pages or click the active entry again to go
   back. Your conversation and work panel tabs stay in place.

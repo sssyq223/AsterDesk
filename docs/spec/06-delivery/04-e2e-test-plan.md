@@ -12877,6 +12877,7 @@ This test plan spec is accepted when:
 - **Preconditions**: A session with one file read, and a way to make the file
   drift on disk between calls.
 - **Steps**:
+  Use a distinct assistant reply for each step.
   1. Let the file drift, then emit an `Edit` with the now-stale tag whose anchors
      cannot be remapped, so it fails with `EDIT_TAG_MISMATCH`.
   2. Re-read, then emit an `Edit` anchored on lines the session never displayed,
@@ -12890,6 +12891,11 @@ This test plan spec is accepted when:
   attempts 1 and 2 and still do not terminate. Step 5 terminates. A successful
   `Edit` inserted anywhere before step 5 resets the count, so the following
   failure is attempt 1 again.
+- **Batch coverage**: Repeat step 3 with three sibling calls on equivalent paths
+  in one reply. They spend one strike. A delegate editing the same file starts
+  with its own budget. Repeat with PatchEdit original-text mismatches across
+  four replies: the first receives one grace, the fourth stops, and the file
+  remains unchanged. A successful write restores the grace.
 - **Specs linked**: `03-runtime/18-line-anchored-edit-contract.md` §9.3, §11,
   `03-runtime/03-tools-and-permissions.md` §4d, ADR 0087, ADR 0207
 - **Acceptance**: E (tools & permissions), Quality
@@ -12901,10 +12907,10 @@ This test plan spec is accepted when:
 - **Preconditions**: A session where `Edit` on one path fails with a
   non-recoverable code every time.
 - **Steps**:
-  1. Emit three failing `Edit` calls on the same path within one prompt.
+  1. Emit three failing `Edit` calls on the same path in separate replies to one prompt.
   2. Observe the transcript after the agent loop stops.
   3. Send a follow-up prompt in the same session.
-  4. Repeat with three failing `apply_patch` shell commands instead of `Edit`.
+  4. Repeat with three failing `apply_patch` commands in separate replies.
 - **Expected**: The third call carries the termination hint and the loop stops,
   but the turn does not merely complete: the transcript ends on an assistant
   error row with `MUTATION_RETRY_BUDGET_EXHAUSTED`, marked retriable, naming the
