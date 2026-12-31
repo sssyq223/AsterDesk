@@ -51,6 +51,10 @@ async function makeControllerFixture(t) {
       if (method === 'session.collaboration.result' || method === 'session.collaboration.message') {
         return { message: messages.get(input.messageId) };
       }
+      if (method === 'session.collaboration.taskGrant.get') {
+        const grant = grants.get(input.grantId);
+        return { grant: grant && { ...grant, revokedAt: cancelledGrants.includes(grant.id) ? 1 : null } };
+      }
       if (method === 'session.collaboration.taskGrant.ownsReceipt') {
         return {
           owned: [...receipts].some(
@@ -143,6 +147,7 @@ async function makeControllerFixture(t) {
     grantRequests,
     dispatchRequests,
     cancelledGrants,
+    identities,
     setPermissionCeiling(mode) { currentPermissionCeiling = mode; },
     setSessionStatus(id, status) { sessionStatuses.set(id, status); },
     messages,
@@ -472,6 +477,30 @@ test('projectless daily scheduled dispatch books without projectPath while non-s
   assert.equal(task.summary, '今日 5 条 AI 动态已汇总');
 });
 
+test('a future grant generation cannot settle the current run', async t => {
+  const f = await makeControllerFixture(t);
+  const startAt = '2026-12-18T09:00:00+08:00';
+  await f.controller.proposeTask('assistant', 'wrong-generation', {
+    title: 'Daily review', objective: 'Review changes', acceptance: 'Report findings',
+    startAt, recurrence: { frequency: 'daily' },
+  });
+  f.setTime(Date.parse(startAt));
+  await f.controller.tick(); await f.controller.tick();
+  const [task] = (await f.controller.snapshot()).tasks;
+  const message = f.messages.get(task.receipt.messageId);
+  f.messages.set(message.id, { ...message, status: 'completed', result: 'Unverified result' });
+  const path = join(f.dir, 'assistant', 'controller.json');
+  const saved = JSON.parse(await readFile(path, 'utf8'));
+  saved.registrations[0].grant.taskId = task.id + ':occ:1';
+  await writeFile(path, JSON.stringify(saved));
+  f.restart();
+  await f.controller.tick();
+  const [after] = (await f.controller.snapshot()).tasks;
+  assert.deepEqual(after.receipt, task.receipt);
+  assert.equal(after.summary, undefined);
+  assert.equal(after.occurrence ?? 0, 0);
+});
+
 test('recurring dispatch keeps each incomplete receipt and only re-arms on its own result', async t => {
   const f = await makeControllerFixture(t);
   const startAt = '2026-12-18T09:00:00+08:00';
@@ -603,6 +632,65 @@ test('recurring scheduled dispatch re-arms across occurrences, renews expired gr
   assert.equal(task.occurrence, 2);
   assert.equal(task.startAt, Date.parse('2026-12-23T09:00:00+08:00'));
 
+  // Both grants must remain attributable after rotation and notification delivery.
+  f.restart();
+  const history = async () => {
+    const rows = [];
+    let offset = 0;
+    do {
+      const page = await f.controller.managementStatus('assistant', { taskId: task.id, timeline: true, offset, limit: 3 });
+      rows.push(...(page.completedRuns ?? []));
+      offset = page.timeline.nextOffset;
+    } while (offset !== null);
+    return rows;
+  };
+  const verified = await history();
+  assert.deepEqual(verified.map(row => [row.occurrence, row.attempt, row.receipt?.messageId, row.summary]), [
+    [0, 0, msg0.id, '周五晨报已完成'], [1, 0, msg1.id, '周一晨报已完成'],
+  ]);
+  const detail = await f.controller.managementStatus('assistant', { taskId: task.id });
+  assert.deepEqual(detail.completedRuns, verified.slice(-1));
+  assert.equal(detail.task.receipt, undefined);
+  assert.equal(detail.task.summary, undefined);
+  assert.equal(JSON.stringify(verified).includes('grantId'), false);
+  const unavailable = { occurrence: 0, attempt: 0, status: 'unavailable' };
+  for (const patch of [{ sourceSessionId: 'other' }, { targetSessionId: 'other' }, { result: 'changed' }, { status: 'running' }]) {
+    f.messages.set(msg0.id, { ...msg0, status: 'completed', result: '周五晨报已完成', ...patch });
+    assert.deepEqual(await history(), [unavailable, verified[1]]);
+  }
+  f.messages.delete(msg0.id);
+  assert.deepEqual(await history(), [unavailable, verified[1]]);
+  const project = initialGrant.projectPath;
+  initialGrant.projectPath = 'D:/unrelated';
+  f.messages.set(msg0.id, { ...msg0, status: 'completed', result: '周五晨报已完成' });
+  assert.deepEqual(await history(), [unavailable, verified[1]]);
+  initialGrant.projectPath = project;
+  assert.deepEqual(await history(), verified);
+  const unavailableBoth = [unavailable, { ...unavailable, occurrence: 1 }];
+  f.identities.delete('assistant');
+  assert.deepEqual(await history(), unavailableBoth);
+  f.identities.add('assistant');
+  const worker = f.sessions.find(session => session.id === firstSessionId);
+  worker.projectPath = 'D:/other';
+  assert.deepEqual(await history(), unavailableBoth);
+  delete worker.projectPath;
+  const active = f.dispatchRequests.at(-1).grantId;
+  f.cancelledGrants.push(active);
+  assert.deepEqual(await history(), unavailableBoth);
+  f.cancelledGrants.pop();
+  const path = join(f.dir, 'assistant', 'tasks.json');
+  const saved = JSON.parse(await readFile(path, 'utf8'));
+  for (const patch of [{ grantId: active }, { attempt: 1 }, { receipt: { ...verified[0].receipt, sessionId: 'other' } }]) {
+    const changed = structuredClone(saved);
+    Object.assign(changed.completedRuns[0], patch);
+    await writeFile(path, JSON.stringify(changed));
+    f.restart();
+    assert.deepEqual(await history(), [{ ...unavailable, attempt: patch.attempt ?? 0 }, verified[1]]);
+  }
+  await writeFile(path, JSON.stringify(saved));
+  f.restart();
+  assert.deepEqual(await history(), verified);
+
   // Security check: if assistant permission ceiling was raised to 'auto' and grant expires
   // (e.g. rescheduled beyond the 7-day grant lifetime), renewal MUST fail closed without escalating.
   const farNext = Date.parse('2026-12-30T09:00:00+08:00');
@@ -620,6 +708,7 @@ test('recurring scheduled dispatch re-arms across occurrences, renews expired gr
   await f.controller.tick();
   task = (await f.controller.snapshot()).tasks[0];
   assert.equal(task.state, 'cancelled');
+  assert.deepEqual(await history(), []);
 });
 
 test('aborting a running scheduled worker settles without needs_confirmation badge or duplicate canned bubble', async t => {

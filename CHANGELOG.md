@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Reopening an in-progress recurring assistant task no longer shows the previous run’s result in the task or a new progress report.
+- The personal assistant can now check earlier recurring task results after rescheduling or restarting. Deleted or changed results are marked unavailable rather than inferred from a notification.
 - Assistant tasks now wait for a result summary instead of reporting completion or scheduling the next occurrence when a worker finishes without one.
 
 - Personal Assistant: desktop and mobile can opt a recurring reminder into bounded follow-ups. Turning them off preserves the schedule; editing or cancelling the reminder revokes consent. Existing plans stay off by default.

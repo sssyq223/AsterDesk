@@ -19,6 +19,64 @@ function setup() {
   return {get api(){return api},ports,store,calls,reports,cancelled,receipts,reset,create,advance:ms=>now+=ms,task:async()=> (await api.list('source'))[0]};
 }
 async function running(s,options){const task=await s.create(options);await s.api.tick();await s.api.tick();assert.equal((await s.task()).state,'running');return task;}
+test('recurring evidence commits with rearm and outlives failed chat notices', async () => {
+  const s = setup();
+  const task = await s.create({ startAt: 2000, recurrence: { frequency: 'daily' } });
+  s.advance(1000);
+  await s.api.tick(); await s.api.tick();
+  const { receipt } = await s.task();
+  assert.ok(receipt);
+  const result = 'Result for the first occurrence';
+  s.ports.outcome = async () => ({ status: 'completed', summary: result, grantId: 'original' });
+  let failures = 0, lookups = 0;
+  s.ports.notifyChat = async () => { failures++; throw Error('offline'); };
+  s.ports.verifyRuns = async (_, runs) => { lookups++; return runs.map(() => result); };
+  const save = s.store.save;
+  s.store.save = async next => {
+    if (next.completedRuns?.length) throw Error('disk full');
+    await save(next);
+  };
+  assert.match((await s.api.tick()).errors[0].error, /disk full/);
+  assert.deepEqual((await s.task()).receipt, receipt);
+  assert.equal((await s.store.load()).completedRuns, undefined);
+  assert.equal(failures, 0);
+  s.store.save = save;
+  s.reset();
+  s.advance(1800000);
+  await s.api.tick();
+  for (let n = 0; n < 5; n++) { s.advance(1800000); await s.api.tick(); }
+  assert.equal(failures, 5);
+  assert.equal(s.calls.length, 1);
+  const saved = await s.store.load();
+  assert.equal(saved.chatNotices?.length ?? 0, 0);
+  assert.equal(saved.completedRuns.length, 1);
+  assert.equal(JSON.stringify(saved.completedRuns).includes(result), false);
+  assert.equal((await s.task()).receipt, undefined);
+  assert.equal((await s.task()).completedRuns, undefined);
+  s.reset();
+  const query = { taskId: task.id, timeline: false, countOnly: false, offset: 0, limit: 5 };
+  assert.deepEqual(await s.api.status('other', query), { task: null });
+  assert.equal((await s.api.status('source', { ...query, taskId: undefined })).completedRuns, undefined);
+  assert.equal(lookups, 0);
+  assert.deepEqual((await s.api.status('source', query)).completedRuns, [
+    { occurrence: 0, attempt: 0, status: 'verified', receipt, summary: result },
+  ]);
+  assert.equal(lookups, 1);
+  for (const patch of [{ taskId: 'other' }, { occurrence: 1 }, { eventIndex: -1 }, { digest: '' }]) {
+    await save({ ...saved, completedRuns: [{ ...saved.completedRuns[0], ...patch }] });
+    s.reset();
+    await assert.rejects(s.task(), /Invalid assistant task run index/);
+  }
+  await save({ ...saved, completedRuns: [...saved.completedRuns, ...saved.completedRuns] });
+  s.reset();
+  await assert.rejects(s.task(), /Invalid assistant task run index/);
+  delete saved.completedRuns;
+  await save(saved);
+  s.reset();
+  assert.equal((await s.api.status('source', query)).completedRuns, undefined);
+  assert.deepEqual(await s.store.load(), saved);
+});
+
 test('old recurring ledgers cannot seed a new progress report with the previous result',async()=>{
   for(const state of ['running','needs_confirmation','paused']) {
     const s=setup();await running(s,{reportAt:2000});

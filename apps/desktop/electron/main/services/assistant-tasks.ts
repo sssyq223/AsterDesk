@@ -1,8 +1,9 @@
 import { THINKING_LEVELS, type AssistantReminderRecurrence, type AssistantTaskView } from "@asterdesk/shared";
 import { catalogs, resolveLocale } from "@asterdesk/i18n";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
+import { completedRunPage, dispatchKeyFor, recordRun, validateRunIndex, type RunIndex, type VerifyRuns } from "./assistant-task-runs";
 import { readTaskStatus, type TaskLookup } from "./assistant-reads";
 import { queueTaskChatNotice, validateTaskChatNotices, deliverTaskChatNotices, type PendingTaskChatNotice } from "./assistant-task-notices";
 import { nextRecurringDueAt, normalizeRecurrence } from "./assistant-reminders";
@@ -13,12 +14,12 @@ export const MISSED_SCHEDULE_GRACE_MS = 30 * 60_000;
 export type TaskState = "scheduled" | "pending" | "selecting" | "dispatching" | "running" | "retry_wait" | "needs_confirmation" | "paused" | "cancelling" | "completed" | "cancelled";
 export type Candidate = { sessionId: string; projectPath: string; summary: string; reusable: boolean };
 export type TaskReceipt = { sessionId: string; messageId: string };
-export type TaskOutcome = { status: "pending" | "running" | "waiting_user" | "completed" | "failed" | "cancelled" | "interrupted"; summary?: string; retryable?: boolean };
+export type TaskOutcome = { status: "pending" | "running" | "waiting_user" | "completed" | "failed" | "cancelled" | "interrupted"; summary?: string; retryable?: boolean; grantId?: string };
 export type TaskReport = { taskId: string; sourceSessionId: string; title: string; state: TaskState; summary?: string; reason?: string; observedAt: number };
 export type TaskChatNotice = { kind: "started" | "missed" | "completed" | "needs_attention"; task: AssistantTask; idempotencyKey: string };
 type TickError = { taskId: string; error: string };
 export type AssistantTask = AssistantTaskView;
-export type TaskLedger = { version: 1 | 2; tasks: AssistantTask[]; chatNotices?: PendingTaskChatNotice[] };
+export type TaskLedger = { version: 1 | 2; tasks: AssistantTask[]; chatNotices?: PendingTaskChatNotice[]; completedRuns?: RunIndex[] };
 const LEDGER_VERSION = 2;
 // A rearmed schedule can show the last result until the next occurrence starts.
 function clearPreviousResult(task: AssistantTask) {
@@ -56,6 +57,7 @@ export interface TaskPorts {
   candidates(task: AssistantTask): Promise<Candidate[]>;
   // Adapter MUST persist this idempotencyKey and return the same receipt on replay.
   dispatch(task: AssistantTask, idempotencyKey: string): Promise<TaskReceipt>;
+  verifyRuns?: VerifyRuns;
   outcome(task: AssistantTask, receipt: TaskReceipt): Promise<TaskOutcome>;
   // Delivery MUST be idempotent across process restarts; it cannot require an LLM.
   report(report: TaskReport, idempotencyKey: string): Promise<void>;
@@ -109,6 +111,7 @@ export function validateLedger(value: unknown): asserts value is TaskLedger {
     }
     ids.add(task.id);
   }
+  validateRunIndex(ledger);
   validateTaskChatNotices(ledger.chatNotices, ledger.tasks, task => validateLedger({ version: LEDGER_VERSION, tasks: [task] }));
 }
 /** One main-process owner only. Never use a renderer path or a model-supplied path. */
@@ -185,21 +188,14 @@ export class AssistantTasks {
       });
     });
   }
-  private async update(id: string, change: (task: AssistantTask) => void, notice?: (task: AssistantTask) => TaskChatNotice | undefined) {
+  private async update(id: string, change: (task: AssistantTask, ledger: TaskLedger) => void, notice?: (task: AssistantTask) => TaskChatNotice | undefined) {
     const next = copy(this.ledger), task = next.tasks.find(row => row.id === id);
     if (!task) throw new Error("Task not found");
-    change(task); task.updatedAt = this.ports.now();
+    change(task, next); task.updatedAt = this.ports.now();
     const chatNotice = notice?.(task);
     if (chatNotice && this.ports.notifyChat) queueTaskChatNotice(next, chatNotice);
     next.version = LEDGER_VERSION;
     await this.store.save(next); this.ledger = next; return copy(task);
-  }
-  private dispatchKeyFor(id: string, occurrence: number | undefined, attempt: number): string {
-    const suffix = occurrence ? `:occ${occurrence}:${attempt}` : `:${attempt}`;
-    const candidate = `${id}${suffix}`;
-    if (candidate.length <= 80) return candidate;
-    const prefix = createHash("sha256").update(id).digest("hex").slice(0, 80 - suffix.length);
-    return `${prefix}${suffix}`;
   }
   private transition(task: AssistantTask, state: TaskState, note: string) {
     task.state = state; task.reason = note.slice(0, 2000);
@@ -249,7 +245,7 @@ export class AssistantTasks {
         ...(input.permissionCeiling ? { permissionCeiling: input.permissionCeiling } : {}),
         ...(input.directMessage ? { directMessage: true } : {}),
         ...(input.initialSessionId !== undefined ? { initialSessionId: input.initialSessionId } : {}),
-        state: initialState, attempt: 0, dispatchKey: this.dispatchKeyFor(id, recurrence ? 0 : undefined, 0), createdAt: now, updatedAt: now,
+        state: initialState, attempt: 0, dispatchKey: dispatchKeyFor(id, recurrence ? 0 : undefined, 0), createdAt: now, updatedAt: now,
         ...(input.reportAt !== undefined ? { reportAt: input.reportAt } : {}),
         reason: initialNote,
         events: [{ at: now, state: initialState, note: initialNote }],
@@ -264,7 +260,8 @@ export class AssistantTasks {
   async status(sourceSessionId: string, query: TaskLookup) {
     return this.serial(async () => {
       await this.load();
-      return readTaskStatus(this.ledger.tasks, sourceSessionId, query, states);
+      const status = readTaskStatus(this.ledger.tasks, sourceSessionId, query, states);
+      return { ...status, ...await completedRunPage(this.ledger, sourceSessionId, query, this.ports.verifyRuns) };
     });
   }
   /** Stops new dispatch/retries. An already running worker is not silently interrupted. */
@@ -330,7 +327,7 @@ export class AssistantTasks {
             row.occurrence = nextOccurrence;
             row.receipt = undefined;
             row.attempt = 0;
-            row.dispatchKey = this.dispatchKeyFor(row.id, nextOccurrence, 0);
+            row.dispatchKey = dispatchKeyFor(row.id, nextOccurrence, 0);
             row.selectedSessionId = undefined;
             row.notifiedChatKey = undefined;
           }
@@ -355,7 +352,7 @@ export class AssistantTasks {
           const priorSession = row.receipt?.sessionId;
           row.receipt = undefined;
           row.attempt++;
-          row.dispatchKey = this.dispatchKeyFor(row.id, row.occurrence, row.attempt);
+          row.dispatchKey = dispatchKeyFor(row.id, row.occurrence, row.attempt);
           row.selectedSessionId = decision.sessionId ?? row.selectedSessionId ?? priorSession;
           row.candidates = undefined;
           row.lastError = undefined;
@@ -468,16 +465,17 @@ export class AssistantTasks {
       const completedReceiptSnapshot = copy(task);
       completedReceiptSnapshot.summary = summary;
       let rearmedRecurring = false;
-      await this.update(task.id, row => {
+      await this.update(task.id, (row, ledger) => {
         row.summary = summary;
         if (row.recurrence && row.startAt !== undefined) {
+          if (outcome.grantId) recordRun(ledger, row, outcome.grantId, summary);
           const nextStart = nextRecurringDueAt(row.startAt, row.recurrence, this.ports.now());
           const nextOccurrence = (row.occurrence ?? 0) + 1;
           row.occurrence = nextOccurrence;
           row.startAt = nextStart;
           row.receipt = undefined;
           row.attempt = 0;
-          row.dispatchKey = this.dispatchKeyFor(row.id, nextOccurrence, 0);
+          row.dispatchKey = dispatchKeyFor(row.id, nextOccurrence, 0);
           row.selectedSessionId = undefined;
           row.notifiedChatKey = undefined;
           row.transportFailures = 0;
@@ -497,7 +495,7 @@ export class AssistantTasks {
     if (outcome.status === "failed" && outcome.retryable === true && task.attempt < 3) {
       await this.update(task.id, row => {
         row.attempt++; row.retryAt = this.ports.now() + Math.min(30 * 60_000, 60_000 * 2 ** (row.attempt - 1));
-        row.receipt = undefined; row.selectedSessionId = task.receipt?.sessionId; row.dispatchKey = this.dispatchKeyFor(row.id, row.occurrence, row.attempt);
+        row.receipt = undefined; row.selectedSessionId = task.receipt?.sessionId; row.dispatchKey = dispatchKeyFor(row.id, row.occurrence, row.attempt);
         this.transition(row, "retry_wait", "模型暂时不可用，任务已保存，等待重试");
       }); return;
     }
@@ -513,7 +511,7 @@ export class AssistantTasks {
           row.startAt = nextStart;
           row.receipt = undefined;
           row.attempt = 0;
-          row.dispatchKey = this.dispatchKeyFor(row.id, nextOccurrence, 0);
+          row.dispatchKey = dispatchKeyFor(row.id, nextOccurrence, 0);
           row.selectedSessionId = undefined;
           row.notifiedChatKey = undefined;
           row.transportFailures = 0;

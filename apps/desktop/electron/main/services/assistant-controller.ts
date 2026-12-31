@@ -1,5 +1,6 @@
 import { DailyProfile, type DailyExtraction } from "./daily-profile";
 import { page, parseStatus, reminderRead, scheduleStatus } from "./assistant-reads";
+import { boundedTaskKey, matchesTaskGrant, verifyTaskRuns } from "./assistant-task-runs";
 import { prepareProgressReport, readOwnedReportReceipt } from "./assistant-progress-report";
 import { reminderCheckIns as readCheckIns } from "./assistant-check-ins";
 import { listSeriesPolicies, revokeBeforeEdit, setSeriesPolicy } from "./assistant-series-policies";
@@ -363,9 +364,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
           ? `:occ:${occ}:r:${nextSeq}`
           : `:occ:${occ}`;
         await updateRegistration(task.id, { grantRenewalSeq: nextSeq });
-        const grantTaskId = `${task.id}${suffix}`.length <= 80
-          ? `${task.id}${suffix}`
-          : `${createHash("sha256").update(task.id).digest("hex").slice(0, 80 - suffix.length)}${suffix}`;
+        const grantTaskId = boundedTaskKey(task.id, suffix);
         const renewed = await deps.collaboration.createDesktopTaskGrant(task.sourceSessionId, {
           taskId: grantTaskId,
           expiresAt: now() + MAX_SCHEDULE_HORIZON_MS,
@@ -405,17 +404,21 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         return receipt;
       });
     },
+    verifyRuns: async (task, runs) => {
+      const client = deps.host();
+      const entry = state.registrations.find(row => row.input.requestId === task.id);
+      if (!client || !deps.available() || !entry?.activated || entry.cancelled || !entry.grant ||
+          entry.grant.sourceSessionId !== task.sourceSessionId || state.primarySessionId !== task.sourceSessionId) return [];
+      return verifyTaskRuns(client, task, runs, entry.grant.id,
+        () => deps.host() === client && deps.available() && state.primarySessionId === task.sourceSessionId, deps.log);
+    },
     outcome: async (task, receipt) => {
       if (!batch) throw Error("Task observation outside scheduler tick");
       await (batch.drain ??= deps.collaboration.drain());
       const message = await readOwnedReportReceipt(host(), task.sourceSessionId, receipt);
       const grant = registration(task.id).grant!;
-      const grantTaskIdHash = createHash("sha256").update(task.id).digest("hex");
-      const grantMatchesTask = grant.taskId === task.id
-        || grant.taskId.startsWith(`${task.id}:occ:`)
-        || (grant.taskId.includes(":occ:") && grantTaskIdHash.startsWith(grant.taskId.slice(0, grant.taskId.indexOf(":occ:"))));
-      if (message.pluginId !== DESKTOP_ASSISTANT || grant.pluginId !== DESKTOP_ASSISTANT ||
-          !grantMatchesTask || grant.sourceSessionId !== task.sourceSessionId ||
+      if (message.pluginId !== DESKTOP_ASSISTANT ||
+          !matchesTaskGrant(grant, grant.id, task, task.occurrence ?? 0) ||
           (await host().call<{ owned: boolean }>("session.collaboration.taskGrant.ownsReceipt", {
             grantId: grant.id, messageId: message.id, idempotencyKey: task.dispatchKey,
           })).owned !== true) {
@@ -433,7 +436,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         const label = catalogs[resolveLocale(deps.getLocale?.())].sessionCollaboration.statusPaused;
         return { status: "waiting_user", summary: [label, message.taskOutcome.note].filter(Boolean).join(" · ") };
       }
-      if (status === "completed") return { status, summary: message.result };
+      if (status === "completed") return { status, summary: message.result, grantId: grant.id };
       if (status === "cancelled") return { status, summary: message.error };
       // Unknown free-text errors are never treated as permission to replay side effects.
       return { status: "failed", summary: message.error || "执行中断，请查看工作会话", retryable: false };
