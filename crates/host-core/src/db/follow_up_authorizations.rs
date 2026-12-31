@@ -124,6 +124,7 @@ pub fn set(
              enabled_after_seq=excluded.enabled_after_seq",
         params![session_id, enabled, revision, enabled_after_seq],
     )?;
+    super::follow_up_cursors::sync_authorization(&tx, session_id)?;
     tx.commit()?;
     Ok(Authorization {
         enabled,

@@ -108,7 +108,7 @@ impl Database {
             Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
             _ => std::path::PathBuf::from("."),
         };
-        let conn = Connection::open(path).context("open sqlite")?;
+        let mut conn = Connection::open(path).context("open sqlite")?;
         conn.execute_batch(
             r#"
         PRAGMA journal_mode = WAL;
@@ -167,6 +167,7 @@ impl Database {
                 super::reminder_settings::initialize(&tx)?;
                 tx.execute_batch(super::owner_inputs::SCHEMA)?;
                 tx.execute_batch(super::follow_up_authorizations::SCHEMA)?;
+                tx.execute_batch(super::follow_up_cursors::SCHEMA)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
                 tx.commit()?;
             }
@@ -224,7 +225,7 @@ impl Database {
                 archive_legacy_db(path, legacy)?;
                 return Self::open(path);
             }
-            21..=28 | 31..=43 => {}
+            21..=28 | 31..=44 => {}
             SCHEMA_VERSION => {}
             29 | 30 => super::team_compat::validate(&conn, version)?,
             other => {
@@ -338,7 +339,9 @@ impl Database {
         super::reminder_settings::migrate(&conn, path)?;
         super::owner_inputs::migrate(&conn, path)?;
         super::follow_up_authorizations::migrate(&conn, path)?;
+        super::follow_up_cursors::migrate(&conn, path)?;
         super::team_compat::install(&conn, version)?;
+        super::follow_up_cursors::reconcile(&mut conn)?;
         crate::assistant_identity::initialize(&conn, &data_dir)?;
         let db = Self { conn, data_dir };
         db.boot_maintenance()?;

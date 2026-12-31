@@ -23,6 +23,7 @@ mod auto_title_tests;
 mod exec_read_tests;
 mod exec_reads;
 mod follow_up_authorizations;
+mod follow_up_cursors;
 mod owner_inputs;
 mod plans_rpc;
 #[cfg(test)]
@@ -2925,6 +2926,13 @@ async fn dispatch_request_inner(
                 return Err(rpc_err(1001, "private owner input API", "UNAUTHORIZED"));
             }
             follow_up_authorizations::handle(&st.db, method, params)
+        }
+        "session.getFollowUpCursor" | "session.listDueFollowUps" | "session.readFollowUpBatch" => {
+            let st = state.lock().await;
+            if !st.owner_input_client {
+                return Err(rpc_err(1001, "private owner input API", "UNAUTHORIZED"));
+            }
+            follow_up_cursors::handle(&st.db, method, params)
         }
         "session.appendOwnerUserMessage" | "session.listOwnerInputs" => {
             let st = state.lock().await;

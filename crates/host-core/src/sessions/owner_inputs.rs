@@ -81,6 +81,7 @@ pub(crate) fn append(
             .ok_or_else(|| anyhow!("short transcript append"))?;
         index_appended_record(&tx, session, Some(turn), &record, text.as_deref())?;
         tx.execute("INSERT INTO owner_inputs(message_id,session_id,turn_id,owner_origin,created_at,content_digest,byte_offset,byte_length) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![record.id,session,turn,origin.as_str(),now_ms(),hex::encode(Sha256::digest(&bytes)),offset as i64,bytes.len() as i64])?;
+        crate::db::follow_up_cursors::register_input(&tx, session)?;
         tx.commit()?;
         Ok(())
     })();
@@ -114,9 +115,31 @@ pub(crate) fn append(
 }
 
 pub(crate) fn list(db: &Database, session: &str, after: i64, limit: i64) -> Result<Value> {
-    let mut stmt=db.conn().prepare("SELECT o.seq,o.message_id,o.turn_id,o.owner_origin,o.created_at,o.content_digest,o.byte_offset,o.byte_length FROM owner_inputs o JOIN messages m ON m.id=o.message_id AND m.session_id=o.session_id AND m.turn_id=o.turn_id WHERE o.session_id=?1 AND o.seq>?2 ORDER BY o.seq LIMIT ?3")?;
+    list_through(db, session, after, i64::MAX, limit)
+}
+
+/// The caller owns the authorization/epoch check. Bound scans to its captured input range.
+pub(crate) fn list_through(
+    db: &Database,
+    session: &str,
+    after: i64,
+    through: i64,
+    limit: i64,
+) -> Result<Value> {
+    let tx = if db.conn().is_autocommit() {
+        Some(db.conn().unchecked_transaction()?)
+    } else {
+        None
+    };
+    anyhow::ensure!(
+        after >= 0 && through >= 0 && (1..=200).contains(&limit),
+        "Invalid owner input bounds"
+    );
+    let after = after.min(through);
+    let mut invalidated = false;
+    let mut stmt=db.conn().prepare("SELECT o.seq,o.message_id,o.turn_id,o.owner_origin,o.created_at,o.content_digest,o.byte_offset,o.byte_length FROM owner_inputs o JOIN messages m ON m.id=o.message_id AND m.session_id=o.session_id AND m.turn_id=o.turn_id WHERE o.session_id=?1 AND o.seq>?2 AND o.seq<=?4 ORDER BY o.seq LIMIT ?3")?;
     let rows = stmt
-        .query_map(params![session, after, limit], |r| {
+        .query_map(params![session, after, limit, through], |r| {
             Ok((
                 r.get::<_, i64>(0)?,
                 r.get::<_, String>(1)?,
@@ -163,7 +186,14 @@ pub(crate) fn list(db: &Database, session: &str, after: i64, limit: i64) -> Resu
         } else {
             db.conn()
                 .execute("DELETE FROM owner_inputs WHERE seq=?1", [seq])?;
+            invalidated = true;
         }
+    }
+    if invalidated {
+        crate::db::follow_up_cursors::register_input(db.conn(), session)?;
+    }
+    if let Some(tx) = tx {
+        tx.commit()?;
     }
     Ok(json!({"inputs":inputs,"nextAfterSeq":next}))
 }

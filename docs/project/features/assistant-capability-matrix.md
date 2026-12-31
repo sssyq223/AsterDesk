@@ -11,7 +11,9 @@ follow-ups. A separate default-off Host authorization now supports versioned
 per-session consent and a Host-owned new-input watermark. Revocation, re-enable
 and history edits invalidate old revisions; restart preserves consent state.
 The private authorization APIs have no user-facing opt-in control yet.
-Incremental extraction and proactive delivery remain disabled.
+Schema v45 now persists epoch-fenced idle cursors, atomically registers trusted
+input, reconciles on restart, and exposes bounded private work discovery without
+consumption. Incremental extraction and proactive delivery remain disabled.
 ### Checking off a delivered reminder
 
 Each recurring plan keeps its own identity, even when another has the same

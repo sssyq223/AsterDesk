@@ -1911,3 +1911,27 @@ re-enable starts a new epoch without scanning disabled-period or older inputs.
 Migration preserves transcript/source data, backs up old databases and does not
 backfill consent. No UI, extraction cursor, candidate, model call or sender is
 introduced by this foundation.
+
+## Idle incremental cursors (schema v45)
+
+`assistant_follow_up_cursors` is Host-owned, session-FK-cascaded state for an
+enabled follow-up authorization. It persists `authorization_revision`, a
+separate cursor `revision`, `last_processed_seq`, `pending_until_seq`, optional
+`last_user_message_at` and `next_run_at` (Host epoch milliseconds). Sequence
+values use the `owner_inputs.seq` domain. A new epoch starts at the consent
+watermark; no old or disabled-period input is backfilled.
+
+Trusted message append registers pending receipt metadata in the same transaction
+as the index and provenance record. The initial fixed idle interval is 600000 ms.
+The deadline uses the maximum pending Host receipt time, not message timestamps.
+Repeated registration and startup reconciliation are idempotent. Startup repairs
+missing cursor registration after views are installed. Disabled, unavailable or
+collaboration-worker streams cannot produce work; revocation removes the cursor
+atomically. Reconciliation and durable digest retirement may shrink pending
+metadata, but never advance the processed watermark.
+
+The v44-to-v45 migration creates a pre-upgrade backup. Fresh and historical
+upgrade paths install the same schema and triggers. Existing consent is retained;
+no consent is created implicitly. A cursor is a work-discovery record, not proof
+of completed extraction or permission to send. Only a future atomic candidate
+commit may advance processed state; this version exposes no such mutation.

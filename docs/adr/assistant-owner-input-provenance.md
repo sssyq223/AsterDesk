@@ -76,3 +76,36 @@ trusted human-input attestation. They therefore remain generic, even if initiall
 submitted by an authenticated owner. A future queue integration must retain a
 server-owned receipt; serialized origin fields or an internal owner principal
 must not be used to recover provenance.
+
+## Idle incremental cursors
+
+Schema v45 adds an independent cursor per enabled authorization epoch. The Host
+owns `lastProcessedSeq`, `pendingUntilSeq`, receipt time and `nextRunAt`; the
+cursor's `revision` is separate from `authorizationRevision`. Enable/re-enable
+starts at the consent watermark, and consent revocation retires the cursor in
+the same transaction, including history-rewrite-triggered revocation.
+
+A trusted append registers its pending range in the same SQLite transaction as
+the message index and provenance receipt. Registration failure rolls back these
+records and the synced JSONL append. The fixed initial idle window is 600000 ms
+from Host receipt time, never the client's message timestamp. Duplicate appends
+and recovery do not postpone it. Database startup reconciles enabled, visible,
+non-worker streams against the receipt ledger; missing registration is rebuilt
+without consuming input. No background model timer is installed here.
+
+The frozen private `pi-host` transport exposes `session.getFollowUpCursor`
+(`sessionId`, `authorizationRevision`), `session.listDueFollowUps` (`limit`,
+1..200, default 100; Host time only), and `session.readFollowUpBatch`
+(`sessionId`, `authorizationRevision`, `cursorRevision`, optional `afterSeq`
+and `limit`). Batch reads clamp the lower bound to the processed watermark,
+reject positions above the captured pending bound, and validate JSONL digests.
+New input invalidates an old cursor revision; callers restart rather than
+silently extending a page. Source retirement is committed and invalidates the
+current batch, with pending state recomputed without advancing processed state.
+The descriptors contain no message body. Due entries can still need source
+validation; consumers must read the batch before doing any work.
+
+There is intentionally no acknowledgement/checkpoint method: no extractor or
+candidate transaction exists yet. Reading, reaching the deadline, restarting,
+and encountering invalid receipts never acknowledge processing. This slice
+adds no UI, model calls, candidate creation, notifications or proactive sending.

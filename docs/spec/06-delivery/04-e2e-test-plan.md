@@ -20170,3 +20170,20 @@ version compatibility. Desktop tests cover the history selector and midnight.
 Automated coverage uses runtime.test.ts, plan-delegation.test.ts,
 exec/runtime-exec.test.ts, desktop settings/subagent interaction tests,
 and the offline bundled-sidecar scripts/e2e-exec.mjs.
+
+## Idle incremental cursors
+
+Run `node scripts/e2e-follow-up-cursors.mjs` with an isolated, exact-candidate
+`ASTERDESK_HOST_BIN`. It must not start Desktop, a provider, a notification or
+an external channel. The representative path enables a stream, appends trusted
+owner input, observes a Host-time idle deadline, retries an append, reads bounded
+pages, rejects a stale batch after new input, restarts, revokes/re-enables,
+and rewrites history. Assert no read or restart consumes pending input, no
+client clock or upper watermark is accepted, and untrusted/re-handshaken callers
+cannot reach the private API.
+
+Host tests use explicit clocks for just-before/at-deadline behavior, inject lost
+registration and restart, fail cursor registration to prove JSONL/index/receipt
+rollback, corrupt durable input to prove retirement and pending repair, and
+cover migration backups, authorization epochs, worker/visibility exclusion and
+idempotent reconciliation. No fixed sleeps or real model extraction are needed.

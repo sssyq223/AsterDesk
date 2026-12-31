@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Persist epoch-fenced personal-assistant idle input cursors with atomic trusted-input registration, a ten-minute Host-time deadline, restart reconciliation, and bounded private batch discovery; no extraction or proactive sending is enabled.
+
 - Add a private Host-only, default-off natural follow-up authorization foundation with persistent consent revisions, source watermarks, stale-request fencing and atomic revocation on history edits. No extraction or sending is enabled.
 
 - Persist trusted direct owner-input source receipts separately from chat messages as a foundation for future opt-in natural follow-ups; plugin, automated and historical inputs are not attributed to the owner. This does not enable proactive messages or extraction.
