@@ -1,5 +1,19 @@
 # 04. E2E 测试 Plan
 
+### E2E-PLUGIN-panel-net-capabilities：面板查询宿主网络能力
+
+- **前提**：临时插件、真实面板桥与插件子进程，以及离线 loopback HTTP 服务；
+  不使用用户 profile 或真实模型服务。
+- **步骤**：无授权、无 `onPanelInvoke` 时查询能力；增加试图拦截保留通道的
+  自定义处理器，与进程 API 对比。验证普通自定义通道、修改返回数组、卸载和重载。
+  按发现的手动重定向及二进制能力请求本地服务，拒绝未声明域名，撤销并恢复请求权限。
+- **预期**：能力由宿主返回，与进程契约一致，每次返回独立结果；查询无需网络授权且
+  不发请求。普通自定义通道仍可用，卸载后拒绝查询。实际请求仍受域名白名单和实时
+  授权约束；恢复授权后沿原路径恢复请求。
+- **自动化**：`apps/desktop/test/plugin-panel-net-capabilities.test.mjs` 覆盖真实
+  runtime/子进程边界；不代表完整 sandbox renderer 或手工 Electron GUI 验收。
+- **关联规范**：[插件 API 能力契约](../07-plugins/03-plugin-api.md#compatibility-aliases)。
+
 ### E2E-PLUGIN-provider-discovery-only：发现缓存跟随声明的端点
 
 - **前提**：隔离的临时 Host 数据、已授予 `provider.register` 的本地插件和 HTTP(S)

@@ -1346,8 +1346,12 @@ pi.net.fetch(input: {
 
 `net.getCapabilities` reports `fetchRedirectModes` (`follow`, `error`,
 `manual`), `binaryResponseBody` (true) and `maxResponseBodyBytes`
-(16 MiB for base64 responses). This process API makes no network request
-and neither requires nor grants `net.fetch`.
+(16 MiB for base64 responses). Process plugins call `pi.net.getCapabilities()`;
+panels call `invoke("net.getCapabilities")` and receive the same contract.
+The panel channel is reserved and handled by the host, not by the plugin's
+`onPanelInvoke`. Both queries make no network request and neither require nor
+grant `net.fetch`. Fetch permissions, egress policy and domain allowlists
+remain enforced independently. Queries still require a live, loaded plugin.
 
 Every request omits ambient Electron session credentials and bypasses the shared
 HTTP cache. Explicit Cookie or Authorization headers remain supported; session

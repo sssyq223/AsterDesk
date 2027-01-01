@@ -22,6 +22,7 @@ test.after(() => rmSync(fixtureRoot, { recursive: true, force: true }));
 register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
 const { PluginRuntime } = await import("../electron/main/plugin-runtime.ts");
 const { PluginWebSocketRegistry } = await import("../electron/main/plugin-websocket.ts");
+const pluginUserGesture = await import("../electron/shared/plugin-user-gesture.ts");
 
 const panelHostSrc = readFileSync(
   join(desktopRoot, "electron/main/plugin-panel-host.ts"),
@@ -439,6 +440,7 @@ new Function("require", "exports", ts.transpileModule(panelHostSrc, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText)((id) => {
   if (id === "@asterdesk/plugin-sdk") return sdk;
+  if (id === "../shared/plugin-user-gesture") return pluginUserGesture;
   if (id === "./wallpaper-engine") return { WALLPAPER_SCHEME: "wallpaper" };
   if (nativeModules.has(id)) return {};
   if (id.startsWith("node:")) return require(id);

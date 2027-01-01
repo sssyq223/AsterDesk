@@ -2457,6 +2457,8 @@ export class PluginRuntime {
       case "shell.openExternal":
         await api.shell.openExternal(String(payload?.url ?? ""));
         return { ok: true };
+      case "net.getCapabilities":
+        return api.net.getCapabilities();
       case "net.fetch":
         return api.net.fetch({
           url: String(payload?.url ?? ""),

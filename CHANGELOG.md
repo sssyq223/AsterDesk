@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Plugin panels can query `net.getCapabilities` through the built-in host route,
+  with the same permission-free, network-free result as process plugins. Custom
+  panel handlers no longer intercept this reserved channel; fetch permissions,
+  egress policy, domain allowlists and unload checks remain unchanged.
+
 - Plugin providers can declare discovery-only `models: []` with API-key auth
   (also the default when omitted) and a nonempty HTTP(S) endpoint. `models`
   remains a required array capped at 64; keyless empty declarations and plugin

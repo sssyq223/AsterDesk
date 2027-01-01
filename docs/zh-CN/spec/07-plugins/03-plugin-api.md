@@ -2,6 +2,13 @@
 
 ## Compatibility aliases
 
+进程插件调用 `pi.net.getCapabilities()`，面板调用 `invoke("net.getCapabilities")`，
+返回同一能力契约：`fetchRedirectModes` 为 `follow`、`error`、`manual`，
+`binaryResponseBody` 为 `true`，`maxResponseBodyBytes` 为 16777216（base64 响应上限）。
+该面板通道由宿主内置处理，不进入插件的 `onPanelInvoke`。查询不发网络请求，
+无需也不授予 `net.fetch`；实际请求仍受权限、egress 策略和域名白名单约束。
+插件必须仍处于已加载且未卸载的状态。
+
 `net.fetch` 使用 `responseType: "base64"` 时，`contentType` 取响应的 Content-Type，缺失时为 `application/octet-stream`；`byteLength` 是编码前实际读到的字节数（空响应为 0），不采信 Content-Length。文本响应不新增这两个字段。
 
 `PluginFsPreview.mtimeMs?` 为宿主提供的修改时间（Unix 纪元毫秒），可能缺失。`PluginModelContextResult` 是 `{ text: string }` 的导出类型，异步钩子仍可不返回内容。

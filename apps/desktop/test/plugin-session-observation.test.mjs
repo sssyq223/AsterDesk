@@ -78,7 +78,7 @@ test("process observation follows scope and grants; the old end event survives r
   runtime.broadcastEvent(start, [{ ...row, text: "private" }, "private"]);
   runtime.broadcastEvent(saved, [{ ...row, path: "private" }, "private"]);
   const result = await collect();
-  assert.deepEqual(result.app, { sessionTurnStarted: true, sessionUserMessagePersisted: true });
+  assert.deepEqual(result.app, { sessionTurnStarted: true, sessionUserMessagePersisted: true, sessionOpenActivatesWindow: true });
   assert.deepEqual(result.net, { fetchRedirectModes: ["follow", "error", "manual"], binaryResponseBody: true, maxResponseBodyBytes: 16777216 });
   assert.equal(result.denied, "PERMISSION_DENIED");
   assert.deepEqual(result.seen, [[start, turn], [saved, row]]);
@@ -94,6 +94,6 @@ test("process observation follows scope and grants; the old end event survives r
   runtime.broadcastEvent(start, [turn]);
   runtime.broadcastEvent(saved, [row]);
   const revoked = await collect();
-  assert.deepEqual(revoked.app, { sessionTurnStarted: false, sessionUserMessagePersisted: false });
+  assert.deepEqual(revoked.app, { sessionTurnStarted: false, sessionUserMessagePersisted: false, sessionOpenActivatesWindow: true });
   assert.deepEqual(revoked.seen, []);
 });

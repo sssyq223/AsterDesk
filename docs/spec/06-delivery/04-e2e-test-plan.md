@@ -1,5 +1,23 @@
 # 04. E2E Test Plan
 
+### E2E-PLUGIN-panel-net-capabilities
+
+- **Preconditions**: Temporary plugin fixtures, the real panel bridge and plugin
+  child process, and an offline loopback HTTP server; no user profile or provider.
+- **Steps**: Query capabilities without grants or an `onPanelInvoke` handler.
+  Repeat with a handler that tries to intercept the reserved channel and compare
+  with the process API. Round-trip a custom channel, mutate a returned array,
+  unload and reload. Use discovered manual-redirect/binary support to fetch from
+  loopback, reject an undeclared domain, revoke fetch permission and restore it.
+- **Expected**: Host-owned results match the process contract and remain fresh;
+  queries send no request and require no network grant. Custom channels still
+  work. Unloaded plugins reject queries. Fetch allowlists and revoked grants
+  remain enforced, and restoring the grant restores fetch, not a new API path.
+- **Automation**: `apps/desktop/test/plugin-panel-net-capabilities.test.mjs`
+  covers the real runtime/child boundary. This is not full sandboxed-renderer or
+  manual Electron GUI E2E coverage.
+- **Related spec**: [Plugin API: net](../07-plugins/03-plugin-api.md#net).
+
 ### E2E-PLUGIN-session-open-activation
 
 - **Preconditions**: Isolated test panel and process, a plugin granted
