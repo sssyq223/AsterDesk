@@ -2225,6 +2225,12 @@ Single message render — either user (plaintext) or assistant (markdown streami
   cumulative label/tooltip. A page without that user boundary, a settled
   response without usage, or missing/invalid cache metadata shows `—` for the
   cumulative rate. A pending response contributes only after reporting usage.
+  Runtime conversion preserves explicit zero cache-read/write counters from
+  Pi usage in both live events and persisted messages. A cold request therefore
+  shows 0% and remains in the weighted turn denominator when later requests
+  hit cache. This applies to account-backed and API-key providers alike.
+  Legacy records whose zero counters were discarded remain unknown; do not
+  infer their cache accounting from token totals or rewrite saved transcripts.
   These billing scopes never replace runtime occupancy or the model window.
   Tool usage is
   compressed into one aggregate row showing tool types, calls, and estimated

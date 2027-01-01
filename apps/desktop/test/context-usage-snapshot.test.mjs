@@ -9,6 +9,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 register(pathToFileURL(join(here, 'helpers/ts-import-hooks.mjs')));
 const { contextSnapshotIdentity: identity, readContextEstimate: read, writeContextEstimate: write } = await import('../src/lib/context-usage-snapshot.ts');
 const { latestTurnContextInspector: inspect } = await import('../src/lib/latest-turn-context.ts');
+const { usageFromPi } = await import('../../../packages/agent-runtime/src/agent-messages.ts');
 const session = { id:'a', updatedAt:'updated-1', messageCount:300, providerId:'p',modelId:'m',thinkingLevel:'high' };
 const tail = {id:'last',role:'assistant',content:'private text',status:'complete',createdAt:'date',providerId:'p',modelId:'m',usage:{inputTokens:180215,outputTokens:0,totalTokens:180215}};
 const mark = {id:'cp30',generation:30,throughMessageId:'old',summaryTokens:4000};
@@ -103,6 +104,35 @@ test('the open inspector distinguishes the last request from the weighted user t
  assert.ok(unknownRow);
  assert.equal(text(unknownRow).match(/—/g)?.length,2);
 });
+test('a cold provider request remains in the visible turn cache total after warm tool requests and reload', () => {
+ const messages = [{ id: 'user', role: 'user', content: 'Check the fixture', createdAt: '2027-01-01T00:00:00Z' }];
+ const request = (id, input, cacheRead) => ({
+  id, role: 'assistant', content: 'Fixture response', status: 'complete', createdAt: '2027-01-01T00:00:01Z',
+  usage: usageFromPi({ input, output: 40, cacheRead, cacheWrite: 0, totalTokens: input + cacheRead + 40,
+   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }),
+ });
+ const cacheText = (rows, marks = []) => {
+  const view = inspect(rows, {}, [], marks);
+  const all = nodes(render(60000, 'used', view.usage, true, { turnCacheRate: view.turnCacheRate }));
+  const cacheRow = all.find(n => n.props?.className?.split(' ').includes('context-inspector-cache'));
+  return nodes(cacheRow).flatMap(n => [].concat(n.props?.children ?? []).filter(v => typeof v === 'string')).join(' ');
+ };
+ messages.push(request('cold', 100_000, 0));
+ assert.match(cacheText(messages), /chat.usageCacheCurrentRequest\s*0%/);
+ assert.match(cacheText(messages), /chat.usageCacheTurn\s*0%/);
+ messages.push({ id: 'tool', role: 'tool', content: 'Fixture result', toolName: 'Read' });
+ messages.push(request('warm', 0, 100_000));
+ const marks = [{ id: 'checkpoint', throughMessageId: 'cold', generation: 1 }];
+ assert.match(cacheText(messages, marks), /chat.usageCacheCurrentRequest\s*100%/);
+ assert.match(cacheText(messages, marks), /chat.usageCacheTurn\s*50%/);
+ assert.equal(cacheText(JSON.parse(JSON.stringify(messages)), marks), cacheText(messages, marks));
+ // Older rows with discarded counters remain unknown; totals cannot recover
+ // whether the provider reported a cache value in the first place.
+ const legacy = structuredClone(messages);
+ delete legacy[1].usage.cacheReadTokens;
+ assert.match(cacheText(legacy, marks), /chat.usageCacheTurn\s*—/);
+});
+
 test('unknown occupancy renders no entry so a new conversation shows no empty ring',()=>{
  for(const mode of ['used','remaining']){
   assert.equal(render(undefined,mode),null);

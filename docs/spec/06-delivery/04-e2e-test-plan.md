@@ -6662,6 +6662,14 @@ Remote/native sessions and subframes must not trigger provider reads.
   must preserve the result once its full history is loaded. Offline coverage:
   `latest-turn-context.test.mjs` and `context-usage-snapshot.test.mjs` exercise
   the user-prompt/tool-loop/checkpoint/visible-inspector path.
+  Repeat with Pi reporting an explicit zero cache read/write on the first
+  100k-token request and a fully cached second 100k-token request. The first
+  request displays 0%; after a tool result and checkpoint, the newest request
+  displays 100% and the parent cumulative rate displays 50%. JSON reload must
+  preserve both values. A legacy first request with discarded cache metadata
+  still displays an unknown cumulative rate. `agent-messages.test.ts` covers
+  the runtime conversion/round trip; `context-usage-snapshot.test.mjs` feeds
+  that real conversion through the inspector and checks its rendered row.
   A published 1m-class
   limit (for example `gpt-5.6-luna` at 1,050,000 tokens) is shown instead of
   128k, the same effective window is used by the agent runtime, and a non-default
