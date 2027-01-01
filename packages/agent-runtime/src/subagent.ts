@@ -182,7 +182,6 @@ export type SubagentRunOptions = {
   persistCheckpoint?: (checkpoint: ContextCompactionRecord, signal: AbortSignal) => Promise<void>;
   onCompactionProgress?: (marks: ContextCompactionMark[]) => void;
   onCheckpointInstalled?: () => void;
-  preserveToolResultText?: (message: AgentMessage, text: string) => boolean;
 };
 
 /**
@@ -328,7 +327,6 @@ export class SubagentRun {
       binding: () => ({ model: this.binding.model, models: this.binding.models, provider: this.provider, sessionId: opts.sessionId }),
       progress: opts.onCompactionProgress,
       signal: this.runSignal(), persist: opts.persistCheckpoint, installed: opts.onCheckpointInstalled,
-      preserveToolResultText: opts.preserveToolResultText,
     });
     this.agent.subscribe((event) => this.handleEvent(event));
   }

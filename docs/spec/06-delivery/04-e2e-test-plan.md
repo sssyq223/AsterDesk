@@ -11,6 +11,45 @@
   confirmation. The provider and Host edge are fixtures; internal runtime
   cancellation and transcript bookkeeping are real.
 
+### E2E-REQUEST-directory-rule-prefix
+
+- **Preconditions**: Offline Host/HTTP fixtures and the real ordinary Responses
+  adapter; no Desktop attachment or paid provider requests.
+- **Steps**: Request a Write in directory A with a large instruction chain,
+  review and retry, then do the same in directory B and send a third user turn.
+  Exercise both standard system and reasoning-model developer roles.
+- **Expected**: Each first mutation returns `INSTRUCTIONS_REVIEW_REQUIRED`
+  without executing. A later model request contains the complete authentic
+  receipt and replacement system instruction before the unchanged Write is
+  forwarded to Host permissions. All previous input items, top-level tools and
+  cache key remain identical; no `additional_tools` items are introduced.
+  Named replacements do not include the superseded chain. Explicit endpoint
+  opt-outs still fold state, and section removal remains effective.
+- **Automated coverage**: `instruction-prefix-runtime.test.ts` covers the real
+  prompt/review/retry path; `provider-binding.test.ts` covers default/explicit
+  capabilities and removal. `assistant-time-prefix.test.ts` covers chronological
+  clock refresh. `node scripts/e2e-instruction-prefix.mjs` runs a copied,
+  standalone sidecar over real loopback HTTP through review and retry.
+  These verify serialization, not live cache-hit percentages.
+
+### E2E-REQUEST-reduction-threshold-prefix
+
+- **Preconditions**: Offline runtime and real Responses adapter. Controlled
+  usage counters move the durable context above the former 65% reduction
+  threshold while remaining below the safe hard limit.
+- **Steps**: Discover a plugin tool, execute it with a large synthetic result,
+  complete the response, then continue the session in another user prompt.
+- **Expected**: Previously sent input items remain identical across the pressure
+  transition. Historical results and reasoning are not removed below the hard
+  limit. At the safety boundary, main and child agents wait for the frozen
+  checkpoint. While it is pending no provider request is sent. After installing
+  it, unsummarized live thinking/tool tails remain intact on subsequent requests.
+  New-user prompt preflight follows the same policy; cancellation blocks sends.
+- **Automated coverage**: `request-prefix-runtime.test.ts` exercises the user
+  path over the real adapter; `context-compaction-lifecycle.test.ts` covers
+  main/child boundary waits, prompt preflight and live-tail preservation. No live provider
+  cache-hit percentage is inferred from these fixtures.
+
 ### E2E-REQUEST-prefix-diagnostics
 
 - **Preconditions**: Build/bundle the runtime. Use `scripts/e2e-exec.mjs` with
@@ -36,6 +75,28 @@
   task-progress, child-compaction and cached-summary suites cover cloned
   history, imported-grant rejection, section removal, temporary recovery,
   restart and checkpoint installation. No Desktop attachment is involved.
+  Detail records cover first-item field edits, moves/deletions, system appends
+  versus edits, changed cache/settings/header groups, unknown property privacy,
+  and the Desktop logger's per-record length limit.
+
+### E2E-REQUEST-budget-reminder-prefix
+
+- **Preconditions**: Offline Responses adapter and synthetic Host tools;
+  a 156,000-token window with controlled input usage near 119,720 tokens.
+- **Steps**: Discover and execute a plugin tool across the first budget warning,
+  then send another user prompt. Exercise both standard and developer roles.
+  Install a checkpoint and continue in the new window.
+- **Expected**: The warning is appended once and every later pre-checkpoint
+  request retains the exact preceding input items. No old system item is
+  removed just because the reminder was already claimed. A checkpoint retires
+  both reminder tiers without removing project/extension sections. Generated
+  warnings never enter durable conversation entries.
+- **Automated coverage**: `request-prefix-runtime.test.ts` covers the real
+  prompt/ToolSearch/execute/continue path; `system-transcript.test.ts` covers
+  cloned history, two tiers and checkpoint retirement; compaction lifecycle
+  tests cover main/child ownership. The standalone instruction-prefix sidecar
+  fixture also supports the capacity-warning transition. No live cache-hit
+  percentage is inferred.
 
 ### E2E-ASSISTANT-clock-prefix: Keep the optional clock after stable instructions
 
@@ -45,8 +106,9 @@
   advancing the clock between prompts. Repeat with awareness disabled and
   with an ordinary Agent supplied the awareness option.
 - **Expected**: Both requests retain the same instruction/memory prefix before
-  the complete current-time section. The second prompt refreshes the exact
-  clock text without duplicate clock sections or changed tool declarations.
+  the complete current-time section. Completions replaces the single effective
+  clock section; ordinary Responses retains prior input and appends exactly one
+  named clock update with the new snapshot. Tool declarations stay unchanged.
   Disabled assistants and ordinary Agents receive no current-device clock.
   This checks client serialization, not provider cache-hit percentages.
 - **Specs**: [Interpret dates and changes](../03-runtime/02-agent-runtime.md#interpret-dates-and-changes).
@@ -1077,9 +1139,10 @@ initialization and delayed-confirmation timing, without arbitrary sleeps.
   and offers no session grant. Script details retain outcomes, arguments and times.
   Under synthetic usage pressure, request five successive exec reads through
   the normal runtime/provider boundary. Compare outgoing requests after the
-  first reduction: aging a result out of the newest three keeps all previously
-  sent messages and tool schemas identical. Exercise the emergency pass,
-  instruction receipts, replacement text and checkpoint retirement separately.
+  first read: all previously sent messages, complete results and tool schemas
+  remain identical. Exercise enabled protection below the boundary and explicit
+  protection opt-out above it. Test boundary waits, instruction receipts and
+  checkpoint installation separately.
   This does not promise provider-side hits. Explicitly authorized live probes
   use only synthetic history and bounded output; report actual cache usage,
   HTTP failures and synthetic pressure separately from offline assertions.
@@ -8300,8 +8363,8 @@ Remote/native sessions and subframes must not trigger provider reads.
     task stays below the model-aware safe budget.
   - The 315K model starts background preparation at 252,000 tokens (80% of
     the raw window), never at 251,999. Install a ready result at the next safe
-    boundary. At 283,500 durable tokens, a pending job must not stall a reduced
-    request below the hard limit. An unsafe request must wait. Its 128K output capability does not restore the former 236,250
+    boundary. At 283,500 durable tokens, a pending job must block the next
+    provider request until a safe checkpoint is installed. Its 128K output capability does not restore the former 236,250
     (75%) boundary. During preparation, the usage indicator keeps increasing
     from the old window; after durable install it switches once to the compacted
      window including output produced during preparation.
@@ -8434,7 +8497,7 @@ Remote/native sessions and subframes must not trigger provider reads.
      resolver success, and a stale turn abort.
   9. Swap a target junction while instruction loading awaits, and attempt an
      Edit move with each Rust-supported Unicode whitespace delimiter.
-  10. Resume a child with enough Read history to trigger request reduction.
+  10. Resume a child with substantial Read history below the safe boundary.
       Run `git -C /external/repo status --short` against unseen rules, then
       retry the same arguments after reviewing the returned instructions.
 - **Expected**: Global rules retain their order. The host confirms target
@@ -8449,8 +8512,8 @@ Remote/native sessions and subframes must not trigger provider reads.
   Child discovery never replaces parent prompt state. Only the final outgoing
   provider payload can establish that actor's complete review evidence; a hook
   that removes rules and their receipt cannot authorize the response's mutation.
-  Under reduction the child's ordinary Read output is shortened, but its review
-  receipt reaches the provider intact. Only the retry reaches host execution,
+  Under context pressure both the child's ordinary Read output and its review
+  receipt reach the provider intact. Only the retry reaches host execution,
   once, with unchanged arguments and the usual permission checks.
   Cancellation settles only the exact host preflight, clears pending synthetic
   approvals, and never caches a late result; stale turn aborts leave the current
@@ -11390,6 +11453,8 @@ errors and lifecycle). Its isolated command is `node scripts/e2e-launcher-apps.m
 
 | Acceptance | Scenarios |
 |---|---|
+| C / Quality — Chronological request prefixes and safe context reduction | E2E-REQUEST-directory-rule-prefix, E2E-REQUEST-reduction-threshold-prefix, E2E-REQUEST-budget-reminder-prefix |
+| C / Quality / Security — Private final-request diagnostics | E2E-REQUEST-prefix-diagnostics |
 | C / Quality — Assistant optional clock prefix | E2E-ASSISTANT-clock-prefix |
 | C / E / F / Quality — SideAsk workspace and completed-turn snapshots | E2E-SIDEASK-workspace |
 | C / F — Ordered continuation and draft recovery | E2E-261 |

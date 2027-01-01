@@ -558,6 +558,44 @@ describe("buildProviderModel model-level wire API", () => {
   });
 
   it.each([undefined, true, false])(
+    "projects chronological Responses instructions with supportsMidConvoSystemMessages=%s",
+    async supportsMidConvoSystemMessages => {
+      const provider: RuntimeProviderConfig = {
+        ...responsesCatalogProvider,
+        modelConfig: { ...museCatalog, compat: supportsMidConvoSystemMessages === undefined
+          ? {} : { supportsMidConvoSystemMessages } },
+      };
+      const requests: { input: { role?: string; content?: string; type?: string }[]; tools: unknown[] }[] = [];
+      const fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        requests.push(JSON.parse(String(init?.body)));
+        return new Response("fixture complete", { status: 502 });
+      });
+      const model = buildProviderModel(provider);
+      await createProviderModels(provider, model).streamSimple(model, {
+        messages: [
+          { role: "system", content: "BASE", sections: { project: "OLD RULE" }, timestamp: 1 },
+          { role: "user", content: "Continue", timestamp: 2 },
+          { role: "system", content: "", sections: { project: "NEW RULE" }, timestamp: 3 },
+          { role: "user", content: "Confirm", timestamp: 4 },
+          { role: "system", content: "", sections: { project: null }, timestamp: 5 },
+        ],
+      }, { fetch }).result();
+      expect(requests).toHaveLength(1);
+      const instructions = requests[0].input.filter(item => item.role === "developer");
+      if (supportsMidConvoSystemMessages === false) {
+        expect(instructions.map(item => item.content)).toEqual(["BASE"]);
+      } else {
+        expect(instructions.map(item => item.content)).toEqual([
+          "BASE\n\nOLD RULE", 'Updated system prompt section "project":\n\nNEW RULE',
+          'Removed system prompt section "project".',
+        ]);
+        expect(requests[0].input.map(item => item.role)).toEqual(["developer", "user", "developer", "user", "developer"]);
+      }
+      expect(requests[0].input.some(item => item.type === "additional_tools")).toBe(false);
+    },
+  );
+
+  it.each([undefined, true, false])(
     "preserves optional Responses tool arguments with supportsStrictMode=%s",
     async (supportsStrictMode) => {
       const provider: RuntimeProviderConfig = {

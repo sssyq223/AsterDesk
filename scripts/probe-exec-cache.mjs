@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { DesktopAgentRuntime } from "../packages/agent-runtime/dist/runtime.js";
 import { applyNodeNetworkProxy } from "../packages/agent-runtime/dist/node-proxy.js";
-import { reduceRequestContext } from "../packages/agent-runtime/dist/request-context-reduction.js";
 
 assert.ok(process.argv.includes("--live"), "Pass --live to authorize paid synthetic requests.");
 let configuration = "";
@@ -28,13 +27,12 @@ const hash = (value) => createHash("sha256").update(JSON.stringify(value) ?? "nu
 const requests = [];
 const usage = [];
 const pressured = process.argv.includes("--pressure");
-const legacy = process.argv.includes("--legacy-reduction");
-assert.ok(!legacy || pressured, "Legacy reduction is only an isolated pressure comparator");
+assert.ok(!process.argv.includes("--legacy-reduction"), "The legacy reducer has been removed");
 const experiment = randomUUID();
 const history = [];
 if (pressured) {
   // Deliberately seed a synthetic usage ledger to reach the production
-  // reduction boundary without paying for an 80K-token diagnostic prompt.
+  // context pressure without paying for an 80K-token diagnostic prompt.
   const common = { createdAt: new Date(1).toISOString(), status: "complete", providerId: provider.id, modelId: provider.modelId };
   history.push({ ...common, id: "user", role: "user", content: "Inspect synthetic fixtures." });
   for (let index = 0; index < 3; index++) {
@@ -128,9 +126,6 @@ try {
       }
     },
   });
-  // Diagnostic-only comparison against the unchanged stateless baseline.
-  // Production/runtime tests enter through prompt() and never use this seam.
-  if (legacy) runtime.requestContextReducer = { reduce: reduceRequestContext };
   for (let turn = 1; turn <= 3; turn++) {
     lifetime.signal.throwIfAborted();
     const responsesBefore = usage.length;
@@ -139,7 +134,7 @@ try {
   }
   assert.equal(nativeReads, 3, "Expected one actual exec read per user turn");
   const totals = usage.reduce((sum, row) => ({ input: sum.input + row.input, cacheRead: sum.cacheRead + row.cacheRead, cacheWrite: sum.cacheWrite + row.cacheWrite, output: sum.output + row.output }), { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 });
-  console.log(JSON.stringify({ result: "completed", mode: legacy ? "legacy" : "stable", syntheticPressure: pressured, model: provider.modelId, apiStyle: provider.apiStyle, nativeReads, requests: requests.length, totals }));
+  console.log(JSON.stringify({ result: "completed", mode: "full-history", syntheticPressure: pressured, model: provider.modelId, apiStyle: provider.apiStyle, nativeReads, requests: requests.length, totals }));
 } catch (error) {
   // Provider error messages may contain body/headers. Emit no arbitrary error text.
   const name = ["Error", "TypeError", "AssertionError", "AbortError", "TimeoutError"].includes(error?.name) ? error.name : "Error";

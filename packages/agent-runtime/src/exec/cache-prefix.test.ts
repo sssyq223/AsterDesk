@@ -4,7 +4,7 @@ import type { RuntimeHost } from "../host-client.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("keeps already reduced exec results stable across successive model requests", async () => {
+it.each([80_000, 120_000])("keeps exec prefixes stable across successive model requests at %s input tokens", async promptTokens => {
   const requests: Array<{ messages: unknown[]; tools: unknown[] }> = [];
   let reads = 0;
   vi.stubGlobal("fetch", async (input: unknown, init?: RequestInit) => {
@@ -20,10 +20,9 @@ it("keeps already reduced exec results stable across successive model requests",
       } }] }
       : { content: "Finished reading." };
     const chunk = { id: `response_${round}`, object: "chat.completion.chunk", model: "fixture" };
-    // Report pressure without manufacturing a huge prompt. The structural
-    // estimate stays below the second pass, isolating the moving recent set.
+    // Isolate durable usage from the structural estimate and the recent set.
     const body = `data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`
-      + `data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: {}, finish_reason: round <= 5 ? "tool_calls" : "stop" }], usage: { prompt_tokens: 80_000, completion_tokens: 20, total_tokens: 80_020 } })}\n\ndata: [DONE]\n\n`;
+      + `data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: {}, finish_reason: round <= 5 ? "tool_calls" : "stop" }], usage: { prompt_tokens: promptTokens, completion_tokens: 20, total_tokens: promptTokens + 20 } })}\n\ndata: [DONE]\n\n`;
     return new Response(body, { headers: { "content-type": "text/event-stream" } });
   });
   const host: RuntimeHost = {
@@ -43,6 +42,9 @@ it("keeps already reduced exec results stable across successive model requests",
   const runtime = new DesktopAgentRuntime({
     host, sessionId: "cache-prefix", mode: "agent", thinkingLevel: "off",
     allowSubagents: false, taskProgressEnabled: false,
+    // Explicit protection opt-out preserves history even above the boundary.
+    // The 80K case keeps the production guard enabled.
+    compactionSettings: { enabled: promptTokens === 80_000, reserveTokens: 0, keepRecentTokens: 0 },
     provider: { id: "fixture", name: "Fixture", modelId: "fixture", baseUrl: "http://offline.invalid/v1", apiKey: "offline", supportsReasoning: false, supportedThinkingLevels: ["off"] },
     commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
     onEvent: () => {},
@@ -51,7 +53,7 @@ it("keeps already reduced exec results stable across successive model requests",
     await runtime.prompt("Read fixture.txt five times through exec, then report completion.");
     expect(reads).toBe(5);
     expect(requests).toHaveLength(6);
-    expect(JSON.stringify(requests[1])).toContain("older tool output shortened");
+    expect(JSON.stringify(requests[1]).includes("older tool output shortened")).toBe(false);
     for (let index = 2; index < requests.length; index++) {
       const previous = requests[index - 1];
       expect(requests[index].tools).toEqual(previous.tools);

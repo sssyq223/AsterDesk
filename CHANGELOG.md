@@ -9,13 +9,23 @@
   results normalize to text without changing string results, error/cancellation
   behavior or the existing 1 MiB UTF-8 output limit.
 
+- Context-budget warnings stay in the live request history until the next
+  checkpoint, preserving cached prefixes across following tool requests.
+  Optional diagnostics distinguish system appends, message edits/moves and
+  changes to request settings without logging private contents.
+
+- Main and child agents preserve complete ordinary request history and wait
+  for pending compaction at the safe context boundary. Checkpoint installation
+  preserves unsummarized live reasoning/tool tails; obsolete trimming state no
+  longer carries across checkpoints. Formal context recovery remains active.
+
+- Ordinary Responses requests preserve earlier conversation input when new
+  directory rules are discovered, avoiding unnecessary prompt-cache resets.
+  Rule review and execution permissions remain required.
+
 - Temporary expert lookup failures no longer add a graduation-cap button or
   expert error notice to ordinary chats. Existing expert choices and known
   bound-session errors retain their retry controls.
-
-- Repeated exec reads under context pressure retain earlier tool-output
-  projections instead of shortening them again solely because they became
-  older. Emergency trimming and checkpoint safety limits remain active.
 
 - The context inspector now separates last-request cache hit rate from the
   token-weighted parent-agent turn rate, including requests before compaction.

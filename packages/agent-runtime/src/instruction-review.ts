@@ -1,10 +1,9 @@
 import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { randomUUID } from "node:crypto";
-import type { Context, SimpleStreamOptions, ToolResultMessage } from "@earendil-works/pi-ai";
+import type { Context, SimpleStreamOptions } from "@earendil-works/pi-ai";
 
 type Evidence = { owner: string; toolCallId: string; toolName: string; prompt: string; text: string };
 const PARENT = "parent";
-const MAX_PRESERVED_RECEIPT_BYTES = 64 * 1024;
 
 /** Evidence is issued by preflight, then verified in the actor's actual request. */
 export class InstructionReview {
@@ -21,17 +20,6 @@ export class InstructionReview {
       if (oldest !== undefined) this.issued.delete(oldest);
     }
     return marked;
-  }
-
-  /** A clipping exemption is authority-owned; marker-shaped model text is not enough. */
-  preservesToolResultText(
-    message: Pick<ToolResultMessage, "toolCallId" | "toolName" | "isError">,
-    text: string,
-    owner = PARENT,
-  ): boolean {
-    if (!message.isError || Buffer.byteLength(text, "utf8") > MAX_PRESERVED_RECEIPT_BYTES) return false;
-    const receipt = this.receipt(text, message.toolCallId, message.toolName, owner);
-    return receipt !== undefined;
   }
 
   private receipt(text: string, toolCallId: string, toolName: string, owner: string): Evidence | undefined {

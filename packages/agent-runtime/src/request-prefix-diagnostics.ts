@@ -1,17 +1,20 @@
 import { createHmac, randomBytes } from "node:crypto";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { RequestContextReductionDiagnostics } from "./request-context-reduction.js";
+import { changedFields, fingerprintMessage, fingerprintRequest, summarizeMessage,
+  type Digest, type MessageFingerprint } from "./request-prefix-fingerprint.js";
 
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
 const MAX_MESSAGES = 4096;
 
-type Digest = { hash: string; bytes: number };
 type Snapshot = {
   request: number;
   identity: string;
   system: Digest;
   tools: Digest;
-  messages: Digest[];
+  messages: MessageFingerprint[];
+  fields: Readonly<Record<string, Digest>>;
+  systems: MessageFingerprint[];
   messageCount: number;
   complete: boolean;
 };
@@ -34,7 +37,7 @@ export class RequestPrefixDiagnostics {
 
   private digest(value: unknown): Digest {
     const json = JSON.stringify(value) ?? "null";
-    return { hash: createHmac("sha256", this.key).update(json).digest("hex"), bytes: Buffer.byteLength(json) };
+    return { hash: createHmac("sha256", this.key).update(json).digest("hex").slice(0, 32), bytes: Buffer.byteLength(json) };
   }
 
   private emit(record: object): void {
@@ -47,7 +50,7 @@ export class RequestPrefixDiagnostics {
   }
 
   /** Observe the serialized adapter body immediately before transport dispatch. */
-  request(body: unknown, identity: readonly string[], state: RequestPrefixState): number {
+  request(body: unknown, identity: readonly string[], state: RequestPrefixState, headers?: Headers): number {
     const request = ++this.sequence;
     if (this.closed) return request;
     try {
@@ -59,14 +62,18 @@ export class RequestPrefixDiagnostics {
       const payload: unknown = JSON.parse(body);
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Unsupported body");
       const record = payload as Record<string, unknown>;
-      const values = [record.messages, record.input, record.contents].find(Array.isArray) as unknown[] | undefined;
-      if (!values) throw new Error("Unsupported messages");
-      const messages = values.slice(0, MAX_MESSAGES).map(value => this.digest(value));
+      const messageField = ["messages", "input", "contents"].find(name => Array.isArray(record[name]));
+      if (!messageField) throw new Error("Unsupported messages");
+      const values = record[messageField] as unknown[];
+      const digest = (value: unknown) => this.digest(value);
+      const messages = values.slice(0, MAX_MESSAGES).map(value => fingerprintMessage(value, digest));
       const system = this.digest([record.system ?? null, record.instructions ?? null, record.systemInstruction ?? null,
         values.filter(value => value && typeof value === "object" && "role" in value
           && (value.role === "system" || value.role === "developer"))]);
       const tools = this.digest(record.tools ?? null);
       const current: Snapshot = { request, identity: this.digest(identity).hash, system, tools, messages,
+        fields: fingerprintRequest(record, messageField, digest, headers),
+        systems: messages.filter(message => message.role === "system" || message.role === "developer"),
         messageCount: values.length, complete: values.length <= MAX_MESSAGES };
       const previous = this.previous?.identity === current.identity ? this.previous : undefined;
       let shared = 0;
@@ -100,6 +107,29 @@ export class RequestPrefixDiagnostics {
           } } : {}),
         },
       });
+      if (previous) {
+        let sharedSystems = 0;
+        while (sharedSystems < Math.min(previous.systems.length, current.systems.length)
+          && previous.systems[sharedSystems].hash === current.systems[sharedSystems].hash) sharedSystems++;
+        // Separate records keep each line within the Desktop logger's 1,024-character string limit.
+        this.emit({ kind: "request-fields", request, previousRequest: previous.request,
+          complete: previous.complete && current.complete,
+          changed: changedFields(previous.fields, current.fields),
+          systems: { previous: previous.systems.length, current: current.systems.length, shared: sharedSystems,
+            historicalChanged: previous.complete && current.complete ? sharedSystems < previous.systems.length : null },
+        });
+        if (shared < Math.min(previous.messages.length, messages.length)
+          || (current.complete && messages.length < previous.messageCount)) {
+          const before = previous.messages[shared], after = messages[shared];
+          const movedTo = before ? messages.findIndex(message => message.hash === before.hash) : -1;
+          const replacedFrom = after ? previous.messages.findIndex(message => message.hash === after.hash) : -1;
+          this.emit({ kind: "message-diff", request, previousRequest: previous.request, index: shared,
+            before: summarizeMessage(before), after: summarizeMessage(after),
+            changed: before && after ? changedFields(before.fields, after.fields) : [before ? "deleted" : "added"],
+            movedTo: movedTo < 0 ? null : movedTo, replacedFrom: replacedFrom < 0 ? null : replacedFrom,
+          });
+        }
+      }
     } catch {
       this.previous = undefined;
       this.emit({ kind: "request", request, inspected: false });

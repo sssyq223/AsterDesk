@@ -91,8 +91,18 @@ it.each([
         const stablePrefix = first.slice(0, -firstClock.length);
         expect(stablePrefix).toContain(projectRule.trim());
         expect(stablePrefix).toContain(projectMemory.trim());
-        expect(second).toBe(stablePrefix + assistantTimePrompt(secondTime));
-        expect(second.split("# Current device time")).toHaveLength(2);
+        if (apiStyle === "responses") {
+          const previous = requests[0].input ?? [];
+          expect(requests[1].input?.slice(0, previous.length)).toEqual(previous);
+          const updates = systemText({ input: requests[1].input?.slice(previous.length) });
+          expect(updates).toContain('Updated system prompt section "asterdesk.prompt.time":');
+          expect(updates.endsWith(assistantTimePrompt(secondTime))).toBe(true);
+          expect(updates.split("# Current device time")).toHaveLength(2);
+          expect(updates).not.toContain(assistantTimePrompt(firstTime));
+        } else {
+          expect(second).toBe(stablePrefix + assistantTimePrompt(secondTime));
+          expect(second.split("# Current device time")).toHaveLength(2);
+        }
       } else {
         expect(first).not.toContain("# Current device time");
         expect(second).toBe(first);

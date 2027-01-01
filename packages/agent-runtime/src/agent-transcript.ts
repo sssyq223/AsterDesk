@@ -55,6 +55,14 @@ export function checkpointHistory(state: AgentState, messages: AgentMessage[]): 
   state.messages = checkpointSystemTranscript(state.messages, messages, state.tools);
 }
 
+/** Keep a once-per-window reminder in the live journal without persisting it. */
+export function retainContextBudgetReminder(state: AgentState, context: AgentContext, reminder: string): AgentContext {
+  const messages: AgentMessage[] = [...context.messages, { role: "system", content: "",
+    sections: { context_budget: reminder }, timestamp: Date.now() }];
+  state.messages = messages.slice();
+  return { ...context, messages };
+}
+
 /** Scope a desktop recovery instruction to one Pi continuation. */
 export function beginRecovery(state: AgentState, nudge: string): () => void {
   const before = getCurrentSystemMessage(state.messages);

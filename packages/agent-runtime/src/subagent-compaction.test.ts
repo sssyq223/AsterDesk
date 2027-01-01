@@ -263,6 +263,7 @@ describe("UP12 real child context lifecycle", () => {
     const h = resumedHistory();
     const f = await runtimeFixture({ history: [h.receipt, h.row], resume: "root" });
     await f.start(); await f.runtime.waitForSettlement();
+    expect([...f.internal.delegations.values()][0]?.result?.error).toBeUndefined();
     const row = f.stored.get("resume-task")!;
     const checkpoint = (row.toolResult as { details: { delegateContext: { checkpoint: ContextCompactionRecord } } }).details.delegateContext.checkpoint;
     expect((checkpoint.details as { generation: number }).generation).toBeGreaterThan(7);
@@ -285,6 +286,7 @@ describe("UP12 real child context lifecycle", () => {
     const f = await runtimeFixture();
     await f.start(); await f.runtime.waitForSettlement();
     const record = [...f.internal.delegations.values()][0];
+    expect(record.result?.error).toBeUndefined();
     expect(record.status).toBe("completed");
     const carrier = f.stored.get("task")!;
     expect(carrier).toBeDefined();

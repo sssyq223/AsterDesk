@@ -558,11 +558,13 @@ For every pi loop turn:
    valid checkpoint and estimates the next request budget
 3. install a ready checkpoint at the next safe provider boundary, including
    below the hard limit. Keep later messages after its original anchor.
-4. if durable usage reaches the hard limit while admitted background work is
-   pending, a reduced request strictly below its own hard limit can proceed
-   unless the model requested `new_context`. Otherwise, at the hard limit or
-   on a model request, wait for pending work and compact synchronously if
-   installation or recovery does not suffice. In the summary family,
+4. at the durable hard limit or on a model request, wait for pending work
+   and compact synchronously if installation or recovery does not suffice.
+   New-prompt preflight uses the same wait policy and includes the incoming
+   user message in its budget. Ordinary continuation never shortens historical
+   tool results or removes thinking blocks to bypass the boundary. The estimate
+   also includes the live system/tool journal so small windows reach compaction
+   before the final provider guard rejects them. In the summary family,
    generation is mandatory; the runtime preflights the summary input against
    the model window and splits an oversized range into bounded rolling summary
    requests. An automatic summary failure first attempts a deterministic
@@ -605,27 +607,22 @@ than exposing the summary request's transient token count. Runtime status also
 carries the checkpoint generation; delayed status from the previous generation
 cannot restore the pre-checkpoint occupancy after that switch. Inside one
 generation, durable occupancy uses the strongest successful provider-usage
-base plus messages appended after that base. A request-local tool-result
-reduction may lower the next wire request, but its smaller usage snapshot never
-lowers the durable ledger or feeds the following reduction decision. Installing
-a checkpoint removes the covered messages and therefore starts a fresh ledger.
+base plus messages appended after that base. A smaller subsequent usage
+snapshot never lowers that durable ledger. Installing a checkpoint removes
+the covered messages and therefore starts a fresh ledger.
 
-Request-local tool-result projections belong to the runtime session, or to one
-child context for a delegate. Parents and siblings never share projection
-decisions, even when their tool-call ids and source text match. Resuming a
-delegate creates a new owner and recomputes its ephemeral decisions. At 65% of
-the safe hard limit, the first reduction chooses text caps (1,200 characters
-for the newest three results, 500 for older results, 300 for errors). An
-unchanged result keeps its chosen cap across later requests; simply aging out
-of the newest three must not rewrite a previously sent prefix. Structural
-pressure above the 52% target can still apply the 240-character emergency
-pass. That smaller cap remains stable too. Authentic instruction-review
-receipts retain their exemption and stricter error caps still apply. Removed
-or replaced result text retires its projection; decisions are ephemeral and
-are recomputed after runtime recreation. The complete durable transcript,
-tool-call identities, permissions, compaction guards and checkpoint lineage
-remain unchanged. This reduces avoidable cache-prefix changes; provider cache
-availability and gateway routing remain outside the runtime's guarantee.
+Ordinary requests preserve complete tool results and thinking blocks. No
+request-local text caps or cross-checkpoint trimming state exist. Below the
+safe boundary, pending background work does not block continuation. At the
+boundary, main and child agents wait instead of rewriting an earlier prefix.
+An installed checkpoint replaces only its frozen range; messages appended
+after its anchor remain intact, including unsummarized reasoning and tool
+results. A checkpoint that cannot fit with that live tail must recover or
+block the request. Formal summary preparation, bounded retained-window recovery,
+overflow recovery, instruction review, and authorized extension projections
+retain their existing safety checks. Explicitly disabling automatic protection
+does not silently enable a separate request trimmer. Provider cache availability
+and gateway routing remain outside the runtime's guarantee.
 
 **What survives a checkpoint.** The default summary family combines native
 PI-Agent's rolling summary with a bounded continuous recent window. Older
@@ -703,12 +700,16 @@ and testable.
 
 **Model-facing surface.** `new_context` takes no parameters and starts a new
 context window at the next turn boundary; it never clears or resets environment
-state. Two budget reminders are appended to the current turn's system prompt,
+state. Two budget reminders are appended to the live system-message journal,
 each at most once per checkpoint window and reset when a checkpoint is
 installed: one when the remaining budget falls to
 `clamp(hardLimit * 0.15, 8k, 32k)`, asking the model to start closing out, and
 one at 2,000 tokens remaining, telling it to write down whatever must survive.
-Neither reminder is persisted or shown in the transcript.
+Neither reminder is persisted or shown in the transcript. Later requests retain
+the same reminder at its original position; removing it after one request would
+invalidate that request's trailing prefix. Installing a checkpoint removes the
+old window's reminder section before establishing the new baseline. Main and
+child agents use the same journal owner and checkpoint cleanup.
 
 The hard boundary follows Codex's default automatic-compaction limit: 90% of
 the active model context window. A 16,384-token minimum headroom still applies
@@ -766,8 +767,14 @@ historical positions. Generated systems remain memory-only: restart establishes
 a fresh authoritative baseline from current configuration, never imported
 instruction/tool grants. Cached-summary requests preserve every exact system
 delta on the wire while excluding all of them from durable source lineage.
-Pi collapses these updates for endpoints without mid-conversation/native-tool
-capabilities. This change does not globally enable either capability.
+Ordinary `openai-responses` bindings default to chronological standard
+system/developer input messages. Directory-rule replacements and removals retain
+their named-section semantics without rewriting earlier input items. Explicit
+catalog `supportsMidConvoSystemMessages: false` still folds the current state.
+Other APIs retain their existing defaults. Native tool updates remain a
+separate opt-in capability; this does not enable `additional_tools`. Changes
+to ordinary top-level tools can still invalidate the provider cache prefix.
+Instruction review and Host execution permission checks remain mandatory.
 
 Mode changes, expert revocation and extension activation project the same
 active tool set into Pi's executable tools and system declarations. Tool-only
@@ -1851,9 +1858,9 @@ the initial chain of a later delegate. A parent's context does not count as a
 delegate review. Review evidence is checked against the final outgoing provider
 payload after `before_provider_request` hooks. Receipts must retain their exact
 issued text, acting agent identity, tool name and matching tool-call provenance.
-Request-local reduction preserves eligible receipts using the issuing actor's
-identity, including the same delegate chain on resume. Ordinary tool output
-remains subject to clipping, and retained receipts still count toward the budget.
+Ordinary requests preserve both complete tool output and review receipts,
+including the same delegate chain on resume. All retained evidence still counts
+toward the budget; checkpoints and extensions may remove evidence.
 Stripped, clipped or rewritten evidence cannot authorize mutation; unknown or
 changed message envelopes fail closed. Hooks may still change unrelated request
 options. After compaction, omitted rule evidence must be presented again before
@@ -2608,6 +2615,21 @@ generation. Hashes are comparable only within one runtime; provider/API/model/
 endpoint changes reset prefix comparison. Request bodies, header names/values,
 prompt/cache-key/session contents and response text are never emitted. The
 diagnostic key is retired on runtime disposal. No persistence or IPC change.
+
+Additional `request-fields` records distinguish appended system messages from
+changes/removals to previously sent systems. They compare fixed groups covering
+every top-level request property (unknown properties are grouped as `other`),
+including cache affinity, service tier, reasoning, continuation and tools.
+Final HTTP headers are compared in authentication, routing and other groups;
+their names and values are never emitted. `message-diff` records describe the
+first differing item's fixed role/type, byte count, recognized runtime section
+markers, changed fields and matching positions when an item moved. Section
+markers are hints from serialized content, not proof of trusted provenance.
+Fingerprints retain 128 bits of runtime-keyed HMAC output. Detail records are
+separate from the request summary to fit the Desktop logger's 1,024-character
+string limit. An incomplete bounded comparison never certifies old systems as
+unchanged. These records identify local changes, not remote cache retention or
+routing decisions.
 
 Inspection accepts only string JSON bodies up to 16 MiB with `messages`,
 `input` or `contents` arrays. At most 4,096 prior message fingerprints are

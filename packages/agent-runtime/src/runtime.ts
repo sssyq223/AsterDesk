@@ -5,8 +5,8 @@ import { ExpertFinishGate } from "./expert-finish-gate.js";
 import { taskToolSpec } from "./task-tool.js";
 import { SubagentScheduler } from "./subagent-scheduler.js";
 import { createTaskSendTool } from "./task-send.js";
-import { beginRecovery, checkpointHistory, lastConversationIndex, missingFinishReceipt, providerRetryHistory, replaceHistory, replacePrompt, replaceTools, restoreAgentContext } from "./agent-transcript.js";
-import { initialSystemTranscript, runtimeSystemPrompt } from "./system-transcript.js";
+import { beginRecovery, checkpointHistory, lastConversationIndex, missingFinishReceipt, providerRetryHistory, replaceHistory, replacePrompt, replaceTools, restoreAgentContext, retainContextBudgetReminder } from "./agent-transcript.js";
+import { initialSystemTranscript, runtimeSystemPrompt, rebuildSystemTranscript } from "./system-transcript.js";
 import { pluginModelContext } from "./plugin-model-context.js";
 import { AssistantHistory } from "./assistant-history.js";
 import { AssistantToolBudget } from "./assistant-tool-budget.js";
@@ -20,7 +20,7 @@ import { buildContextCheckpoint, createContextCheckpoint, checkpointDetails, ret
 import { generateCompactionText, summaryInputLimit, compactionSummaryWouldExceedBudget,
   fitSummaryInputToBudget, planSummaryRequests, type CompactionBinding } from "./context-compaction-summary.js";
 import { prepareContextCompactionInput, piWindowPreparation, type CompactionRetentionMode, type ShapedPreparation } from "./context-compaction-preparation.js";
-import { contextBudget, retainedUserMessageBudget, compactionEnabled, resolveCompactionStrategy,
+import { contextBudget, budgetWithRequest, retainedUserMessageBudget, compactionEnabled, resolveCompactionStrategy,
   CONTEXT_COMPACTION_TOOL_NAME, CONTEXT_COMPACTION_TOOL_DESCRIPTION, CONTEXT_COMPACTION_TOOL_REPLY,
   type ContextBudget, type CompactionStrategy } from "./context-compaction-policy.js";
 import { viewImageFromHost, MAX_VIEW_IMAGE_BYTES } from "./view-image-host.js";
@@ -72,7 +72,7 @@ import {
   type PrepareNextTurnContext,
 } from "@earendil-works/pi-agent-core";
 import { convertToLlm } from "./pi-runtime-messages.js";
-import { estimateTokens } from "./pi-runtime-estimates.js";
+import { estimateTokens, estimateContextTokens } from "./pi-runtime-estimates.js";
 import { type CompactionPreparation, type Entry, type MessageEntry } from "./pi-runtime-types.js";
 import { Type } from "typebox";
 import {
@@ -251,7 +251,6 @@ import {
 } from "./compaction-tail.js";
 import {
   estimateDurableContextTokens,
-  RequestContextReducer,
   type RequestContextReductionDiagnostics,
 } from "./request-context-reduction.js";
 import { memoryLifecyclePrompt } from "./memory-lifecycle.js";
@@ -1812,7 +1811,6 @@ export class DesktopAgentRuntime {
   private set backgroundCompaction(value: BackgroundCompactionJob | undefined) { this.contextCompaction.backgroundCompaction = value; }
   private readonly compactionPresentation: CompactionPresentation;
   private requestContextDiagnostics?: RequestContextReductionDiagnostics;
-  private readonly requestContextReducer = new RequestContextReducer();
   private readonly requestPrefixDiagnostics = requestPrefixDiagnosticsFromEnvironment();
   /** The in-flight checkpoint was cut short by Stop/dispose, not by a failure. */
   private get compactionAborted(): boolean { return this.contextCompaction.compactionAborted; }
@@ -1873,6 +1871,7 @@ export class DesktopAgentRuntime {
     persist: (...args) => this.persistCheckpoint(...args),
     refresh: () => this.refreshResumablePrompt(),
     rebuild: (messages) => this.rebuiltAgentContext(messages),
+    remind: (context, reminder) => retainContextBudgetReminder(this.agent.state, context, reminder),
     compact: (...args) => this.runCompaction(...args),
   });
 
@@ -2035,15 +2034,15 @@ export class DesktopAgentRuntime {
               // Error still exists (issue #234).
               fetch: captureProviderResponse(
                 (input, init) => {
-                  diagnosticRequest = this.requestPrefixDiagnostics?.request(init?.body,
-                    [binding.provider.id, m.api, m.id, m.baseUrl], {
-                      mode: this.mode, activeTools: this.activeDeferredToolNames.size,
-                      generation: this.usageRequestGeneration, reduction: this.requestContextDiagnostics,
-                    });
                   const headers = new Headers(init?.headers);
                   if (binding.provider.authKind === "none" && headers.get("authorization") === "Bearer asterdesk-no-auth") {
                     headers.delete("authorization");
                   }
+                  diagnosticRequest = this.requestPrefixDiagnostics?.request(init?.body,
+                    [binding.provider.id, m.api, m.id, m.baseUrl], {
+                      mode: this.mode, activeTools: this.activeDeferredToolNames.size,
+                      generation: this.usageRequestGeneration, reduction: this.requestContextDiagnostics,
+                    }, headers);
                   return (options?.fetch ?? globalThis.fetch)(input, { ...init, headers });
                 },
                 (response, requestBytes, failure) => {
@@ -4926,7 +4925,6 @@ export class DesktopAgentRuntime {
             this.publishDelegationSettlement(record, true);
           },
           onCheckpointInstalled: () => this.instructionReview.forgetVisible(chain.delegateSessionId),
-          preserveToolResultText: (message, text) => message.role === "toolResult" && this.instructionReview.preservesToolResultText(message, text, chain.delegateSessionId),
           provider,
           thinkingLevel,
           fallbackModels: (definition.fallbackModels ?? []).map((pin) => ({
@@ -6847,7 +6845,8 @@ export class DesktopAgentRuntime {
   ): boolean {
     const context = this.liveSessionContext();
     const messages = [...context.messages, ...additionalMessages];
-    const budget = this.contextBudget(messages);
+    const budget = budgetWithRequest(this.contextBudget(messages),
+      rebuildSystemTranscript(this.agent.state.messages, messages, this.activeTools()));
     return this.compactionEnabled && budget.tokens >= budget.hardLimit;
   }
 
@@ -6896,30 +6895,16 @@ export class DesktopAgentRuntime {
   private rebuiltAgentContext(
     durableMessages = this.liveSessionContext().messages,
   ): AgentContext {
-    const reduction = this.reduceRequestContext(durableMessages);
-    this.requestContextDiagnostics = reduction.diagnostics;
-    return restoreAgentContext(this.agent.state, reduction.messages, this.activeTools());
-  }
-
-  /**
-   * Build the request-local context without touching the durable transcript.
-   * Keeping this as a separate helper lets an unfinished background summary
-   * yield a safe reduced request instead of turning the next turn into a
-   * synchronous compaction wait.
-   */
-  private reduceRequestContext(messages: AgentMessage[]) {
-    const budget = this.contextBudget(messages);
-    const reduced = this.requestContextReducer.reduce(messages, {
-      pressureTokens: budget.tokens,
-      hardLimit: budget.hardLimit,
-      preserveToolResultText: (message, text) => this.instructionReview.preservesToolResultText(message, text),
-    });
-    const converted = (values: AgentMessage[]) => this.projectMessagesForLlm(values);
-    // Record the paired source before any extension or later turn can mutate it.
-    this.compactionRequestLineage = cloneSnapshot({
-      source: converted(messages), sent: converted(reduced.messages),
-    });
-    return reduced;
+    const tokens = estimateContextTokens(durableMessages).tokens;
+    this.requestContextDiagnostics = {
+      originalTokens: tokens, reducedTokens: tokens,
+      toolResultsShortened: 0, thinkingBlocksRemoved: 0, applied: false,
+    };
+    // Capture the exact untrimmed source for cached-summary lineage. Extensions
+    // may still project a request through their authorized context hooks.
+    const projected = this.projectMessagesForLlm(durableMessages);
+    this.compactionRequestLineage = cloneSnapshot({ source: projected, sent: projected });
+    return restoreAgentContext(this.agent.state, durableMessages, this.activeTools());
   }
 
   /**
@@ -8938,40 +8923,12 @@ export class DesktopAgentRuntime {
       const promptNeedsCompaction = this.automaticCompactionNeeded([
         incomingUserMessage,
       ]);
-      let reducedPromptMessages: AgentMessage[] | undefined;
-      if (
-        promptNeedsCompaction &&
-        this.backgroundCompaction &&
-        !this.backgroundCompaction.awaitingAdmission &&
-        !this.backgroundCompaction.result
-      ) {
-        // The summary request is deliberately independent from the active
-        // prompt. If the deterministic request reduction leaves room for the
-        // new user message, send that reduced copy now and let the durable
-        // checkpoint finish in the background.
-        const reduced = this.reduceRequestContext(
-          this.liveSessionContext().messages,
-        );
-        const pendingBudget = this.contextBudget([
-          ...reduced.messages,
-          incomingUserMessage,
-        ], "request");
-        if (pendingBudget.tokens < pendingBudget.hardLimit) {
-          reducedPromptMessages = reduced.messages;
-          this.requestContextDiagnostics = reduced.diagnostics;
-        }
-      }
-      if (
-        promptNeedsCompaction &&
-        this.backgroundCompaction &&
-        !reducedPromptMessages
-      ) {
+      if (promptNeedsCompaction && this.backgroundCompaction) {
         checkpointInstalledBeforePrompt =
           await this.installBackgroundCompactionIfReady(true);
       }
       if (
-        this.automaticCompactionNeeded([incomingUserMessage]) &&
-        !reducedPromptMessages
+        this.automaticCompactionNeeded([incomingUserMessage])
       ) {
         const compacted = await this.runCompaction("threshold", false);
         if (!compacted) {
@@ -9014,8 +8971,7 @@ export class DesktopAgentRuntime {
       // fresh prompt. A failed stream may still be present in pi's in-memory
       // message list; the normalized partial response in `fullEntries` is the
       // continuation-safe representation the next request should receive.
-      if (reducedPromptMessages) replaceHistory(this.agent.state, reducedPromptMessages);
-      else this.rebuiltAgentContext();
+      this.rebuiltAgentContext();
       await this.extensionBeforeAgentStart(modelInput);
       if (this.runCancelled) throw turnAbortedError("Turn aborted before provider request");
       if (typeof modelInput === "string") {

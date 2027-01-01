@@ -1,4 +1,4 @@
-import { checkpointHistory, restoreAgentContext } from "./agent-transcript.js";
+import { checkpointHistory, restoreAgentContext, retainContextBudgetReminder } from "./agent-transcript.js";
 import { convertToLlm } from "./pi-runtime-messages.js";
 import { type Agent, type AgentContext, type AgentMessage, type PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
 import { type MessageEntry } from "./pi-runtime-types.js";
@@ -15,7 +15,6 @@ import type { CompactionRetentionMode } from "./context-compaction-preparation.j
 import type { CompactionBinding } from "./context-compaction-summary.js";
 import { delegateEntry, delegateEntryId, validDelegateContext } from "./delegate-context.js";
 import { retainCompactionImages } from "./compaction-images.js";
-import { RequestContextReducer } from "./request-context-reduction.js";
 import { alignRetainedReasoningIdentity } from "./reasoning-replay.js";
 import { buildSessionContext, normalizeToolCallPairs, restoredContextEntries } from "./session-context.js";
 import { stampUserMessagesForLlm } from "./message-timestamps.js";
@@ -27,7 +26,6 @@ export class SubagentContext {
   readonly controller: ContextCompactionController;
   private request?: CompactionRequestSnapshot;
   private lineage?: { source: Context["messages"]; sent: Context["messages"] };
-  private readonly requestContextReducer = new RequestContextReducer();
   private marks: ContextCompactionMark[] = [];
   private pending?: ContextCompactionMark;
   private revision = 0;
@@ -49,7 +47,6 @@ export class SubagentContext {
     persist?: (checkpoint: ContextCompactionRecord, signal: AbortSignal) => Promise<void>;
     progress?: (marks: ContextCompactionMark[]) => void;
     installed?: () => void;
-    preserveToolResultText?: (message: AgentMessage, text: string) => boolean;
   }) {
     this.entries = cloneSnapshot(options.entries ?? []);
     this.checkpoint = options.checkpoint && cloneSnapshot(options.checkpoint);
@@ -80,6 +77,7 @@ export class SubagentContext {
       persist: (checkpoint, _reason, _retry, mustFit) => this.persist(checkpoint, mustFit),
       refresh: () => {},
       rebuild: (messages) => this.rebuild(messages),
+      remind: (context, reminder) => retainContextBudgetReminder(options.agent.state, context, reminder),
       compact: (reason, retry, mode) => this.controller.runCompaction(reason, retry, mode),
     });
   }
@@ -124,12 +122,10 @@ export class SubagentContext {
       reasoningReplayIdentity(this.options.binding().model));
   }
   private rebuild(messages: AgentMessage[]): AgentContext {
-    const budget = contextBudget(this.options.binding().model, messages);
-    const reduced = this.requestContextReducer.reduce(messages, { pressureTokens: budget.tokens, hardLimit: budget.hardLimit,
-      preserveToolResultText: this.options.preserveToolResultText });
-    this.lineage = cloneSnapshot({ source: this.project(messages), sent: this.project(reduced.messages) });
+    const projected = this.project(messages);
+    this.lineage = cloneSnapshot({ source: projected, sent: projected });
     const { state } = this.options.agent;
-    return restoreAgentContext(state, reduced.messages, state.tools);
+    return restoreAgentContext(state, messages, state.tools);
   }
 
   record(message: AgentMessage, id: string): void {

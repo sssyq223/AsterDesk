@@ -6,7 +6,7 @@ import { cloneSnapshot } from "./clone-snapshot.js";
 import type { CompactionRequestSnapshot } from "./compaction-cache.js";
 import type { CheckpointBuild, CheckpointBuildSuccess } from "./context-checkpoint-builder.js";
 import type { CompactionRetentionMode, ShapedPreparation } from "./context-compaction-preparation.js";
-import { backgroundCompactionLimit, BACKGROUND_COMPACTION_RETRY_BASE_MS, BACKGROUND_COMPACTION_MAX_RETRIES,
+import { backgroundCompactionLimit, budgetWithRequest, BACKGROUND_COMPACTION_RETRY_BASE_MS, BACKGROUND_COMPACTION_MAX_RETRIES,
   CONTEXT_FALLBACK_REMINDER_TOKENS, CONTEXT_REMINDER_MAX_TOKENS, CONTEXT_REMINDER_MIN_TOKENS,
   CONTEXT_REMINDER_RATIO, contextBudgetReminder, contextFallbackReminder, type ContextBudget } from "./context-compaction-policy.js";
 
@@ -74,6 +74,7 @@ export type ContextCompactionPorts = {
     fallback?: ContextCompactionFallback, emitFailure?: boolean): Promise<"persisted" | "failed" | "oversized">;
   refresh(): void;
   rebuild(messages: AgentMessage[]): AgentContext;
+  remind(context: AgentContext, reminder: string): AgentContext;
   compact(reason: ContextCompactionReason, retry: boolean, mode: CompactionRetentionMode): Promise<CompactionOutcome>;
 };
 
@@ -356,6 +357,7 @@ export class ContextCompactionController {
     let durableMessages = this.ports.context().messages;
     let budget = this.ports.budget(durableMessages);
     let context = this.ports.rebuild(durableMessages);
+    budget = budgetWithRequest(budget, context.messages);
     if (!this.ports.enabled()) {
       this.pendingModelCompaction = false;
       return { context };
@@ -367,25 +369,9 @@ export class ContextCompactionController {
     // — nothing is over the boundary yet — so only the limit throws.
     const modelRequested = this.pendingModelCompaction;
     this.pendingModelCompaction = false;
-    // A background summary may still be generating when the durable context
-    // crosses the hard line. The request-local reduction above can still make
-    // this continuation fit; let the agent keep working and install the
-    // durable checkpoint at a later safe boundary. Only wait when the reduced
-    // request is also unsafe.
-    if (
-      hardLimitReached &&
-      !modelRequested &&
-      this.backgroundCompaction &&
-      !this.backgroundCompaction.awaitingAdmission &&
-      !this.backgroundCompaction.result
-    ) {
-      const reducedBudget = this.ports.budget(context.messages, "request");
-      if (reducedBudget.tokens < reducedBudget.hardLimit) {
-        return {
-          context: this.withContextBudgetReminder(context, reducedBudget),
-        };
-      }
-    }
+    // At the safe boundary wait for the frozen snapshot's checkpoint. A
+    // separate tool/thinking projection would invalidate the cached prefix
+    // and could discard unsummarized work appended while the summary runs.
     if (!hardLimitReached && !modelRequested) {
       // A completed background checkpoint is already safe to install. Waiting
       // for the hard boundary defeats asynchronous compaction: the durable
@@ -397,6 +383,7 @@ export class ContextCompactionController {
           durableMessages = this.ports.context().messages;
           budget = this.ports.budget(durableMessages);
           context = this.ports.rebuild(durableMessages);
+          budget = budgetWithRequest(budget, context.messages);
           hardLimitReached = budget.tokens >= budget.hardLimit;
           if (!hardLimitReached) return { context };
         }
@@ -408,7 +395,10 @@ export class ContextCompactionController {
             ? "active_turn"
             : "completed_turn",
         );
-        return { context: this.withContextBudgetReminder(context, budget) };
+        context = this.withContextBudgetReminder(context, budget);
+        budget = budgetWithRequest(budget, context.messages);
+        if (budget.tokens < budget.hardLimit) return { context };
+        hardLimitReached = true;
       }
     }
 
@@ -425,6 +415,7 @@ export class ContextCompactionController {
       durableMessages = this.ports.context().messages;
       budget = this.ports.budget(durableMessages);
       context = this.ports.rebuild(durableMessages);
+      budget = budgetWithRequest(budget, context.messages);
       const postBackgroundBudget = budget;
       if (postBackgroundBudget.tokens < postBackgroundBudget.hardLimit) {
         return { context };
@@ -455,6 +446,7 @@ export class ContextCompactionController {
     durableMessages = this.ports.context().messages;
     budget = this.ports.budget(durableMessages);
     context = this.ports.rebuild(durableMessages);
+    budget = budgetWithRequest(budget, context.messages);
     const postCompactionBudget = budget;
     if (postCompactionBudget.tokens >= postCompactionBudget.hardLimit) {
       throw new Error(
@@ -464,12 +456,7 @@ export class ContextCompactionController {
     return { context };
   }
 
-  /**
-   * Codex's two-tier `maybe_record`, as a system-prompt append for this turn
-   * only. Codex writes its reminders into conversation history; we have no
-   * channel for a synthetic message that stays out of the transcript, and the
-   * append is equivalent without persisting anything.
-   */
+  /** Append each tier once to the live journal; checkpoints retire the old warning. */
   withContextBudgetReminder(
     context: AgentContext,
     budget: ContextBudget,
@@ -477,11 +464,7 @@ export class ContextCompactionController {
     const remaining = Math.max(0, budget.hardLimit - budget.tokens);
     const reminder = this.claimContextBudgetReminder(remaining, budget);
     if (!reminder) return context;
-    return {
-      ...context,
-      messages: [...context.messages, { role: "system", content: "", sections: { context_budget: reminder },
-        timestamp: Date.now() }],
-    };
+    return this.ports.remind(context, reminder);
   }
 
   claimContextBudgetReminder(

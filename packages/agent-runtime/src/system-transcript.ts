@@ -33,6 +33,7 @@ export function initialSystemTranscript(prompt: RuntimePrompt, tools: readonly T
 export function checkpointSystemTranscript(previous: readonly AgentMessage[], history: AgentMessage[], tools: readonly Tool[]): AgentMessage[] {
   const current = getCurrentSystemMessage(previous);
   const system: SystemMessage = { role: "system", content: "", ...current,
+    sections: Object.fromEntries(Object.entries(current?.sections ?? {}).filter(([name]) => name !== "context_budget")),
     toolsAdded: tools.map(toToolDeclaration), timestamp: timestamp(previous) };
   return [system, ...history.filter(message => message.role !== "system")];
 }

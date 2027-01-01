@@ -46,28 +46,6 @@ describe("trusted instruction review receipts", () => {
     expect(review.has("Rule R")).toBe(false);
   });
 
-  it("preserves only exact issued error receipts for the same actor and tool", () => {
-    const review = new InstructionReview();
-    const text = review.issue("Rule R".repeat(2_000), "R", "call_0", "Write", "child");
-    const message = request(text).messages[1] as ToolResultMessage;
-    expect(review.preservesToolResultText(message, text, "child")).toBe(true);
-    expect(review.has("R", "child")).toBe(false);
-    expect(review.preservesToolResultText(message, text, "parent")).toBe(false);
-    expect(review.preservesToolResultText({ ...message, toolCallId: "other" }, text, "child")).toBe(false);
-    expect(review.preservesToolResultText({ ...message, toolName: "Read" }, text, "child")).toBe(false);
-    expect(review.preservesToolResultText({ ...message, isError: false }, text, "child")).toBe(false);
-    expect(review.preservesToolResultText(message, "forged " + text, "child")).toBe(false);
-    expect(review.preservesToolResultText(message, text.slice(1), "child")).toBe(false);
-    review.clear();
-    expect(review.preservesToolResultText(message, text, "child")).toBe(false);
-  });
-
-  it("keeps the receipt exemption bounded in UTF-8 bytes", () => {
-    const review = new InstructionReview();
-    const text = review.issue("😀".repeat(17_000), "R", "call_0", "Write");
-    expect(review.preservesToolResultText(request(text).messages[1] as ToolResultMessage, text)).toBe(false);
-  });
-
   it("requires the exact trusted chain to be visible in the system prompt", () => {
     const review = new InstructionReview();
     review.observe({ systemPrompt: "Rules R", messages: [] });

@@ -6406,7 +6406,11 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
 
   it("compacts a long tool loop at the hard boundary, reminding once on the way", async () => {
     const onEvent = vi.fn();
-    const runtime = createRuntime({ onEvent });
+    const runtime = createRuntime({ onEvent, history: [{ id: "active-input", role: "user", content: "Continue the active work.",
+      createdAt: "2027-01-01T00:00:00Z", status: "complete" }] });
+    // This fixture isolates reminder claims and foreground threshold decisions;
+    // real pending-summary waits use controlled provider edges in lifecycle tests.
+    vi.spyOn((runtime as any).contextCompaction, "maybeStartBackgroundCompaction").mockImplementation(() => {});
     const prepareNextTurn = (runtime as any).prepareNextTurn.bind(runtime);
     const handleAgentEvent = (runtime as any).handleAgentEvent.bind(runtime);
     vi.spyOn(runtime as any, "contextBudget")
@@ -6439,9 +6443,10 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     // is told once. The claim then holds for the rest of this window.
     expect(getCurrentSystemPrompt(below.context.messages)).toContain("<context_budget>");
     expect(getCurrentSystemPrompt(below.context.messages)).toContain("new_context");
-    expect(getCurrentSystemPrompt(stillBelow.context.messages)).not.toContain("<context_budget>");
-    // The reminder rides on the turn's context only; nothing is persisted.
-    expect((runtime as any).agent.state.systemPrompt).not.toContain(
+    expect(getCurrentSystemPrompt(stillBelow.context.messages)).toContain("<context_budget>");
+    expect(stillBelow.context.messages.filter((message: TranscriptRow) => message.role === "system" && message.sections?.context_budget)).toHaveLength(1);
+    // The reminder stays in the live journal; nothing is persisted.
+    expect((runtime as any).agent.state.systemPrompt).toContain(
       "<context_budget>",
     );
     expect(runCompaction).not.toHaveBeenCalled();
@@ -6459,7 +6464,9 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
       });
     const hard = await prepareNextTurn(nextTurn);
 
-    expect(getCurrentSystemPrompt(hard.context.messages)).not.toContain("<context_budget>");
+    // This fixture mocks installation; the real checkpoint cleanup is covered
+    // by system-transcript.test.ts and the controller lifecycle tests.
+    expect(getCurrentSystemPrompt(hard.context.messages)).toContain("<context_budget>");
     expect(runCompaction).toHaveBeenCalledOnce();
     expect(runCompaction).toHaveBeenCalledWith(
       "threshold",
@@ -6618,7 +6625,8 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
   });
 
   it("warns once more right before the boundary, then not again", async () => {
-    const runtime = createRuntime();
+    const runtime = createRuntime({ history: [{ id: "active-input", role: "user", content: "Continue the active work.",
+      createdAt: "2027-01-01T00:00:00Z", status: "complete" }] });
     vi.spyOn(runtime as any, "contextBudget").mockReturnValue({
       tokens: 223_000,
       hardLimit: 224_000,
@@ -6632,7 +6640,8 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     expect(getCurrentSystemPrompt(first.context.messages)).toContain(
       "the next request compacts this conversation",
     );
-    expect(getCurrentSystemPrompt(second.context.messages)).not.toContain("<context_budget>");
+    expect(getCurrentSystemPrompt(second.context.messages)).toContain("<context_budget>");
+    expect(second.context.messages.filter((message: TranscriptRow) => message.role === "system" && message.sections?.context_budget)).toHaveLength(1);
     // Installing a checkpoint opens a new window, so both tiers come back.
     (runtime as any).contextReminderClaimed = false;
     (runtime as any).contextFallbackReminderClaimed = false;
@@ -8281,7 +8290,7 @@ describe("DesktopAgentRuntime inline context compaction", () => {
     await runtime.dispose();
   });
 
-  it("keeps a continuation moving when background compaction is still pending", async () => {
+  it("keeps an unchanged continuation moving below the hard boundary while compaction is pending", async () => {
     const runtime = createRuntime({
       host: { call: vi.fn().mockResolvedValue(undefined) },
       history,
@@ -8299,19 +8308,10 @@ describe("DesktopAgentRuntime inline context compaction", () => {
       tools: [],
     };
     vi.spyOn(runtime as any, "rebuiltAgentContext").mockReturnValue(context);
-    vi.spyOn(runtime as any, "contextBudget")
-      .mockReturnValueOnce(overBudget())
-      .mockReturnValueOnce({ ...overBudget(), tokens: 40_000 });
-
-    const result = await Promise.race([
-      (runtime as any).prepareNextTurn(nextTurn),
-      new Promise<never>((_, reject) =>
-        setTimeout(
-          () => reject(new Error("continuation waited for background compaction")),
-          100,
-        ),
-      ),
-    ]);
+    vi.spyOn(runtime as any, "contextBudget").mockReturnValue({ ...overBudget(), tokens: 40_000 });
+    const install = vi.spyOn((runtime as any).contextCompaction, "installBackgroundCompactionIfReady");
+    const result = await (runtime as any).prepareNextTurn(nextTurn);
+    expect(install).not.toHaveBeenCalled();
 
     expect(result.context).toBe(context);
     expect((runtime as any).backgroundCompaction).toBeDefined();
@@ -12257,7 +12257,7 @@ describe("DesktopAgentRuntime cached suffix compaction", () => {
     } finally { await runtime.dispose(); }
   });
 
-  it("keeps the reduced ordinary request prefix after real prepareNextTurn trimming", async () => {
+  it("keeps the full ordinary request prefix for cached summaries below the hard boundary", async () => {
     const { runtime, r, completeSimple } = await fixture();
     try {
       const toolCall = assistantMessage({ content: [
@@ -12266,16 +12266,19 @@ describe("DesktopAgentRuntime cached suffix compaction", () => {
       ] });
       r.appendLiveEntry("call", toolCall);
       r.appendLiveEntry("tool", { role: "toolResult", toolCallId: "big-read", toolName: "Read",
-        content: [{ type: "text", text: "evidence ".repeat(75_000) }], isError: false, timestamp: 4 });
+        content: [{ type: "text", text: "evidence ".repeat(10_000) }], isError: false, timestamp: 4 });
+      const budget = r.contextBudget(r.liveSessionContext().messages);
+      expect(budget.tokens).toBeLessThan(budget.hardLimit);
       const update = await r.prepareNextTurn({ context: r.agent.state, newMessages: [], toolResults: [] });
-      expect(r.requestContextDiagnostics.toolResultsShortened).toBeGreaterThan(0);
-      expect(r.requestContextDiagnostics.thinkingBlocksRemoved).toBeGreaterThan(0);
+      expect(r.requestContextDiagnostics.toolResultsShortened).toBe(0);
+      expect(r.requestContextDiagnostics.thinkingBlocksRemoved).toBe(0);
       replacePrompt(r.agent.state, getCurrentSystemPrompt(update.context.messages));
       // Run the real Agent loop and conversion/send boundary, not streamFn directly.
       await r.agent.continue();
       const exact = structuredClone(r.lastCompactionRequest.context);
-      expect(JSON.stringify(exact)).not.toContain("old reasoning");
-      expect(JSON.stringify(exact)).toContain("older tool output shortened");
+      expect(JSON.stringify(exact)).toContain("old reasoning");
+      expect(JSON.stringify(exact)).not.toContain("older tool output shortened");
+      r.cancelBackgroundCompaction();
       r.appendLiveEntry("delta", { role: "user", content: "new result at boundary", timestamp: 5 });
       const snapshot = { entries: structuredClone(r.entriesWithCompaction()), throughMessageId: "delta",
         request: structuredClone(r.lastCompactionRequest) };

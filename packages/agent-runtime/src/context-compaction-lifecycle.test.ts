@@ -7,6 +7,7 @@ import { SubagentContext } from "./subagent-context.js";
 import { TrustedExtensionRunner } from "./extensions/runner.js";
 import { backgroundCompactionLimit, contextBudget } from "./context-compaction-policy.js";
 import { ContextCompactionController } from "./context-compaction.js";
+import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { buildProviderModel, createProviderModels, type RuntimeProviderConfig } from "./provider-binding.js";
 import { genericModelConfig } from "./model-capabilities.js";
 import { delegateEntry, parseDelegateContext, newerDelegateContext, validDelegateContext, MAX_DELEGATE_CONTEXT_BYTES } from "./delegate-context.js";
@@ -81,6 +82,76 @@ function actor(kind: "main" | "child", options: {
     checkpoint: () => internal.activeCompaction, stop: () => runtime.abort(), changeConfig: () => runtime.setCompactionSettings({ enabled: false, reserveTokens: 0, keepRecentTokens: 0 }) };
 }
 const turn = { toolResults: [], message: undefined } as unknown as PrepareNextTurnContext;
+
+it.each([false, true])("waits at main prompt preflight for the pending checkpoint before sending the new user request (Stop=%s)", async stop => {
+  const entered = deferred<void>(), waiting = deferred<void>(), summary = deferred<Response>();
+  let calls = 0;
+  const f = actor("main", { summary: () => {
+    if (++calls === 1) { entered.resolve(); return summary.promise; }
+    return Promise.resolve(response("Foreground completed"));
+  } });
+  if (!f.runtime) throw new Error("Expected main runtime");
+  f.controller.maybeStartBackgroundCompaction("completed_turn");
+  await entered.promise;
+  const liveTail = "Preserve evidence appended after the frozen snapshot. ".repeat(200);
+  f.entries.push(delegateEntry(f.entries, "live-tail", { role: "user", content: liveTail, timestamp: 3 }));
+  const install = f.controller.installBackgroundCompactionIfReady.bind(f.controller);
+  vi.spyOn(f.controller, "installBackgroundCompactionIfReady").mockImplementation((wait, signal) => {
+    if (wait) waiting.resolve();
+    return install(wait, signal);
+  });
+  let settled = false;
+  const pending = f.runtime.prompt("Continue with the preserved evidence.").then(result => { settled = true; return result; });
+  try {
+    await waiting.promise;
+    expect(settled).toBe(false);
+    expect(f.writes).toHaveLength(0);
+    expect(calls).toBe(1);
+    if (stop) {
+      await f.runtime.abort();
+      await pending;
+      expect(settled).toBe(true);
+      expect(f.writes).toHaveLength(0);
+      expect(calls).toBe(1);
+    }
+  } finally { summary.resolve(response()); }
+  await pending;
+  if (stop) {
+    expect(f.writes).toHaveLength(0);
+    expect(calls).toBe(1);
+    return;
+  }
+  expect(f.writes).toHaveLength(1);
+  expect(f.checkpoint()?.throughMessageId).toBe("evidence");
+  expect(calls).toBe(2);
+  const body = JSON.parse(String(vi.mocked(globalThis.fetch).mock.calls.at(-1)?.[1]?.body));
+  expect(JSON.stringify(body)).toContain(liveTail);
+  expect(JSON.stringify(body)).toContain("Continue with the preserved evidence.");
+  expect(JSON.stringify(body)).not.toContain("x".repeat(62_000));
+});
+
+it.each(["main", "child"] as const)("retains %s budget warnings through owner rebuilds and removes them on actual checkpoint installation", async kind => {
+  const f = actor(kind);
+  f.entries.splice(0, f.entries.length);
+  f.entries.push(delegateEntry(f.entries, "small-goal", { role: "user", content: "Continue the active goal", timestamp: 1 }));
+  const budget = { tokens: 119_720, hardLimit: 139_616, requestHeadroom: 16_384, keepRecentTokens: 20_000 };
+  const initial = (await f.controller.prepareNextTurnWithoutExtensions(turn)).context!;
+  const first = f.controller.withContextBudgetReminder(initial, budget);
+  const continued = (await f.controller.prepareNextTurnWithoutExtensions(turn)).context!;
+  expect(continued.messages).toEqual(first.messages);
+  expect(getCurrentSystemPrompt(continued.messages)).toContain("Start closing out");
+  f.controller.withContextBudgetReminder(continued, { ...budget, tokens: 138_616 });
+  const final = (await f.controller.prepareNextTurnWithoutExtensions(turn)).context!;
+  expect(final.messages.filter(message => message.role === "system" && message.sections?.context_budget)).toHaveLength(2);
+  expect(getCurrentSystemPrompt(final.messages)).toContain("the next request compacts this conversation");
+  expect(f.entries.every(entry => entry.message.role !== "system")).toBe(true);
+  expect(await f.controller.runCompaction("manual", false)).toBe(true);
+  const after = (await f.controller.prepareNextTurnWithoutExtensions(turn)).context!;
+  expect(getCurrentSystemPrompt(after.messages)).not.toContain("<context_budget>");
+  expect(f.controller.contextReminderClaimed).toBe(false);
+  expect(f.controller.contextFallbackReminderClaimed).toBe(false);
+  expect(f.writes).toHaveLength(1);
+});
 
 
 describe.each(["manual", "background"] as const)("assistant %s reconciliation user path", (path) => {
@@ -247,6 +318,41 @@ it.each([
 });
 
 describe.each(["main", "child"] as const)("%s shared compaction lifecycle", (kind) => {
+  it("waits for the pending checkpoint at the hard boundary and preserves the live reasoning/tool tail", async () => {
+    const entered = deferred<void>(), summary = deferred<Response>();
+    const f = actor(kind, { summary: () => { entered.resolve(); return summary.promise; } });
+    f.controller.maybeStartBackgroundCompaction("active_turn");
+    await entered.promise;
+    const tailThinking = "Unsummarized live reasoning. ".repeat(40);
+    const tailOutput = "Unsummarized live tool evidence. ".repeat(300);
+    f.entries.push(delegateEntry(f.entries, "live-call", { role: "assistant", content: [
+      { type: "thinking", thinking: tailThinking },
+      { type: "toolCall", id: "live-read", name: "Read", arguments: { path: "fixture.txt" } },
+    ], api: f.model.api, provider: f.model.provider, model: f.model.id, stopReason: "toolUse", usage, timestamp: 3 }));
+    f.entries.push(delegateEntry(f.entries, "live-result", { role: "toolResult", toolName: "Read", toolCallId: "live-read",
+      content: [{ type: "text", text: tailOutput }], isError: false, timestamp: 4 }));
+    const before = structuredClone(f.entries);
+    const install = vi.spyOn(f.controller, "installBackgroundCompactionIfReady");
+    let settled = false;
+    const pending = f.controller.prepareNextTurnWithoutExtensions(turn).then(result => { settled = true; return result; });
+    try {
+      expect(install).toHaveBeenCalledWith(true, undefined);
+      expect(settled).toBe(false);
+      expect(f.entries).toEqual(before);
+    } finally { summary.resolve(response()); }
+    const result = await pending;
+    expect(f.writes).toHaveLength(1);
+    expect(f.checkpoint()?.throughMessageId).toBe("evidence");
+    expect(JSON.stringify(result.context?.messages)).toContain(tailThinking);
+    expect(result.context?.messages).toContainEqual(expect.objectContaining({ role: "toolResult", toolCallId: "live-read",
+      content: [{ type: "text", text: tailOutput }] }));
+    const continued = await f.controller.prepareNextTurnWithoutExtensions(turn);
+    expect(continued.context?.messages.slice(0, result.context?.messages.length)).toEqual(result.context?.messages);
+    expect(continued.context?.messages.filter(message => message.role !== "system"))
+      .toEqual(result.context?.messages.filter(message => message.role !== "system"));
+    expect(f.entries).toEqual(before);
+  });
+
   it("retries the frozen range after growth and keeps newer messages outside the checkpoint", async () => {
     const clock = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
     let attempt = 0;

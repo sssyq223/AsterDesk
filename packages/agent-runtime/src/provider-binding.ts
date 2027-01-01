@@ -241,6 +241,11 @@ export function buildProviderModel(
       : binding.api === "openai-responses"
         ? {
             ...(catalogModel.compat ?? {}),
+            // Standard Responses input accepts chronological system/developer
+            // messages. Folding rule updates into the first item invalidates
+            // the entire conversation prefix. Keep explicit endpoint opt-outs;
+            // additional_tools remains a separate, opt-in capability.
+            supportsMidConvoSystemMessages: catalogModel.compat?.supportsMidConvoSystemMessages ?? true,
             // Responses may normalize omitted strict flags into required fields.
             // Let pi-ai emit strict:false and preserve optional tool arguments.
             supportsStrictMode: catalogModel.compat?.supportsStrictMode ?? true,

@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Agent, AgentTool } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type AssistantMessage, type Context, type Models } from "@earendil-works/pi-ai";
 import { genericModelConfig } from "./model-capabilities.js";
-import { REQUEST_REDUCTION_SUMMARY_MARKER } from "./request-context-reduction.js";
 import { DesktopAgentRuntime } from "./runtime.js";
 
 const transport = vi.hoisted(() => ({
@@ -114,7 +113,7 @@ describe("delegate instruction visibility through the real Task loop", () => {
     } finally { await runtime.dispose(); transport.stream = undefined; }
   });
 
-  it("keeps the resumed delegate's Bash review receipt intact under request reduction", async () => {
+  it("keeps the resumed delegate's Bash review receipt and Read history intact under context pressure", async () => {
     const rules = "Review the worktree before running commands.\n".repeat(60).trim();
     const args = { command: "git -C /external/repo status --short" };
     const shells: unknown[] = [];
@@ -123,7 +122,7 @@ describe("delegate instruction visibility through the real Task loop", () => {
         ? [{ source: "external/AGENTS.md", content: rules }] : [] };
       if (method === "tools.execute") {
         const { toolName } = params as { toolName: string };
-        // Keep the retained Read near the reduction threshold, below hard compaction.
+        // Keep retained Read history below the hard compaction boundary.
         if (toolName === "Read") return { ok: true, content: "history ".repeat(2_500) };
         if (toolName === "Bash") shells.push(params);
       }
@@ -133,7 +132,7 @@ describe("delegate instruction visibility through the real Task loop", () => {
       host: { call: call as never }, sessionId: "pressured-child", mode: "agent", thinkingLevel: "off",
       provider: { id: "fixture", name: "Fixture", baseUrl: "https://fixture.invalid/v1", modelId: "fixture",
         apiKey: "", authKind: "none", supportsReasoning: false, supportedThinkingLevels: ["off"],
-        modelConfig: { ...genericModelConfig("fixture", "https://fixture.invalid/v1"), contextWindow: 16_000, maxTokens: 2_000 } },
+        modelConfig: { ...genericModelConfig("fixture", "https://fixture.invalid/v1"), contextWindow: 32_000, maxTokens: 4_000 } },
       commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
       scratchDir: "/scratch/pressured-child", onEvent() {},
       subagents: [{ name: "fixer", description: "Inspect source", tools: ["Read", "Bash"], prompt: "Inspect the authorized target.", source: "builtin" }],
@@ -154,7 +153,7 @@ describe("delegate instruction visibility through the real Task loop", () => {
       expect(resumed.details).toMatchObject({ resumedFrom: resume });
       await toolCatalog.get("TaskWait")!.execute("finish", {});
       const retry = transport.payloads[3].messages;
-      expect(retry).toContainEqual(expect.objectContaining({ role: "tool", tool_call_id: "history", content: expect.stringContaining(REQUEST_REDUCTION_SUMMARY_MARKER) }));
+      expect(retry).toContainEqual(expect.objectContaining({ role: "tool", tool_call_id: "history", content: expect.stringContaining("history ".repeat(2_500)) }));
       expect(retry).toContainEqual(expect.objectContaining({ role: "tool", tool_call_id: "shell-3", content: expect.stringContaining(rules) }));
       expect(shells).toEqual([expect.objectContaining({ toolCallId: "shell-4", args })]);
     } finally { await runtime.dispose(); transport.stream = undefined; }

@@ -35,10 +35,29 @@ anchors, including reduced message clones. Imported systems grant neither
 instructions nor tools. Checkpoints fold current state into a new baseline;
 restart constructs a fresh baseline from current configuration, with no durable
 system journal. Unanchorable/reordered replacements fold conservatively.
+Each context-budget warning is appended once to this live journal and retained
+through later requests. Checkpoints retire the warning with the old window.
+Warnings are never persisted or displayed as conversation messages.
 Only explicit full prompt overrides replace all sections. Ordinary runtime
 refreshes patch owned time, memory, project, delegation and progress sections,
-preserving extension sections. Endpoint capability flags still determine
-whether Pi sends native deltas or collapses the effective state on the wire.
+preserving extension sections. Ordinary Responses bindings default to standard
+chronological system/developer messages so discovering directory instructions
+does not rewrite the first request item. Explicit model opt-outs still fold
+the effective state. Native tool updates remain a separate opt-in capability;
+ordinary Responses keeps its current top-level tool declarations.
+
+`scripts/replay-session-cache.mjs` (at the repository root) can replay an
+explicitly supplied canonical transcript turn against a built runtime. It
+restores the latest preceding checkpoint, stubs every Host operation and model
+response, and reports only request-prefix metadata. It never executes saved
+commands or measures live provider cache counters. Synthetic parser/comparison
+coverage is in `scripts/replay-session-cache.test.mjs`; the standalone sidecar
+HTTP regression is `scripts/e2e-instruction-prefix.mjs`.
+Optional request-prefix diagnostics report fixed message/section categories,
+changed fields, movement of the first differing item, and changes to all
+top-level request properties and final HTTP headers via keyed fingerprints.
+Separate bounded records distinguish system appends from historical edits;
+external names, credentials, cache keys and message contents are never logged.
 
 Only opted-in assistant coordinators receive the current device clock. Its
 owned prompt section follows the other runtime sections so refreshing time
@@ -285,20 +304,17 @@ and caps the whole experiment at eight requests/four minutes, 96 output tokens
 and 40 seconds per request. Only synthetic Host execution and metadata/usage
 are used. It does not enable capabilities in the user's saved configuration.
 
-`src/exec/cache-prefix.test.ts` exercises consecutive exec reads through the
-real runtime/adapter with an offline provider edge. Request-local reduction
-caps remain stable as results age; actual budget pressure can still shorten
-them. `request-context-reduction.test.ts` covers receipt exemptions and
-projection retirement. These tests do not claim provider-side cache hits.
+`src/exec/cache-prefix.test.ts` and `src/subagent-cache-prefix.test.ts`
+exercise five reads through real runtime/provider adapters at an offline edge.
+Ordinary and error results remain complete and previously sent items stay
+identical. `context-compaction-lifecycle.test.ts` covers main/child waits at the
+safe boundary, main prompt preflight, frozen-anchor installation and intact
+unsummarized thinking/tool tails after installation. Ordinary requests have no
+independent trimmer or cross-checkpoint projection caps. Formal checkpoint and
+overflow recovery remain bounded. `request-context-reduction.test.ts` covers
+the monotonic durable usage ledger. These tests do not claim live cache hits.
 
-`src/subagent-cache-prefix.test.ts` follows five native Read calls through
-`SubagentRun.run()` and the real HTTP adapter against an offline provider edge.
-Each child context owns its own stable reducer; aging results keep their caps,
-error caps cannot leak between children sharing a parent session, and
-unpressured results stay complete. Child compaction, fallback and Stop remain
-covered by `subagent-compaction.test.ts` and `subagent-fallback.test.ts`.
-
-`node scripts/probe-exec-cache.mjs --live [--pressure] [--legacy-reduction]`
+`node scripts/probe-exec-cache.mjs --live [--pressure]`
 (from the repository root) is an explicitly authorized live diagnostic. Supply
 `{ provider, networkProxy?, systemProxyUrl? }` as JSON on stdin, with an
 in-memory resolved `RuntimeProviderConfig`; never pass credentials on the
@@ -306,8 +322,8 @@ command line or persist them. A system proxy URL must already be resolved for
 the provider endpoint. The probe runs three synthetic read turns, caps each
 response at 384 tokens and the total at twelve requests/three minutes, and
 records only hashes, lengths and usage. `--pressure` seeds a synthetic 80K
-usage ledger to exercise trimming without sending 80K tokens. The optional
-legacy comparator uses the original stateless reducer in the isolated probe.
+usage ledger to exercise context pressure without sending 80K tokens.
+The obsolete `--legacy-reduction` comparator is rejected.
 Do not use historical user transcripts or run this from ordinary tests/CI.
 
 File-backed `ViewImage` uses Host `tools.execute` for permissions and bounded

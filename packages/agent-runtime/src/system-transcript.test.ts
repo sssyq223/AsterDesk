@@ -2,7 +2,7 @@ import { Agent, type AgentMessage, type AgentTool } from "@earendil-works/pi-age
 import { getCurrentSystemPrompt, getCurrentSystemMessage, getCurrentTools, toToolDeclaration } from "@earendil-works/pi-ai";
 import { expect, it } from "vitest";
 import { Type } from "typebox";
-import { beginRecovery, checkpointHistory, replaceHistory, replacePrompt, replaceTools, restoreAgentContext } from "./agent-transcript.js";
+import { beginRecovery, checkpointHistory, replaceHistory, replacePrompt, replaceTools, restoreAgentContext, retainContextBudgetReminder } from "./agent-transcript.js";
 import { initialSystemTranscript } from "./system-transcript.js";
 
 const tool: AgentTool = { name: "read", label: "Read", description: "Read", parameters: Type.Object({}),
@@ -131,4 +131,22 @@ it("retains append-only extension content while desktop sections refresh", () =>
   replacePrompt(state, { runtime: "Base", time: "new" });
   expect(state.messages.slice(0, prefix.length)).toEqual(prefix);
   expect(state.systemPrompt).toBe("Extension hint\n\nBase\n\nnew\n\nKeep");
+});
+
+it("retains both budget tiers across cloned continuations and retires them at a checkpoint", () => {
+  const state = fixture();
+  const first = retainContextBudgetReminder(state, restoreAgentContext(state, [user, result], [tool]), "First tier");
+  const prefix = structuredClone(first.messages);
+  first.messages.pop();
+  expect(state.messages).toEqual(prefix);
+  const restored = restoreAgentContext(state, [structuredClone(user), structuredClone(result), next], [tool]);
+  expect(restored.messages.slice(0, prefix.length)).toEqual(prefix);
+  replacePrompt(state, { runtime: "Base", time: "new" });
+  retainContextBudgetReminder(state, { ...restored, messages: state.messages }, "Final tier");
+  expect(state.messages.filter(message => message.role === "system" && message.sections?.context_budget)).toHaveLength(2);
+  expect(state.systemPrompt).toBe("Base\n\nnew\n\nFinal tier");
+  checkpointHistory(state, [next]);
+  expect(state.systemPrompt).toBe("Base\n\nnew");
+  expect(getCurrentSystemMessage(state.messages)?.sections).not.toHaveProperty("context_budget");
+  expect(state.messages.filter(message => message.role !== "system")).toEqual([next]);
 });

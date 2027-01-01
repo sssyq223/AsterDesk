@@ -2,7 +2,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import { genericModelConfig } from "./model-capabilities.js";
-import { REQUEST_REDUCTION_SUMMARY_MARKER } from "./request-context-reduction.js";
 import { SubagentRun } from "./subagent.js";
 
 afterEach(() => vi.restoreAllMocks());
@@ -29,7 +28,7 @@ async function readRun(options: { error?: boolean; owner?: string; pressure?: bo
         name: "Read", arguments: JSON.stringify({ path: "fixture.txt" }),
       } }] }
       : { content: "Finished reading." };
-    const promptTokens = options.pressure === false ? 100 : 80_000;
+    const promptTokens = options.pressure === false ? 80_000 : 120_000;
     const body = [
       { choices: [{ index: 0, delta, finish_reason: null }] },
       { choices: [{ index: 0, delta: {}, finish_reason: round <= 5 ? "tool_calls" : "stop" }],
@@ -47,6 +46,9 @@ async function readRun(options: { error?: boolean; owner?: string; pressure?: bo
     definition: { name: "explorer", description: "Explore", tools: ["Read"], prompt: "Finish", source: "builtin" },
     sessionId: "cache-prefix", parentToolCallId: options.owner ?? "child", task: "Read five times and report.",
     systemPrompt: "Finish the delegated work.", thinkingLevel: "off", tools: [tool],
+    // Exercise explicit protection opt-out above the safe boundary. Enabled
+    // waiting and checkpoint installation are covered in lifecycle tests.
+    compactionPolicy: { enabled: options.pressure === false, strategy: "summary" },
     provider: { id: "fixture", name: "Fixture", modelId: "child", apiKey: "fixture-only",
       baseUrl: "https://fixture.invalid/v1", apiStyle: "openai-chat", supportsReasoning: false,
       supportedThinkingLevels: ["off"], modelConfig: {
@@ -76,7 +78,7 @@ it("keeps child tool-result prefixes stable as five reads age out of the recent 
   const { requests, results, source } = await readRun();
   expect(source.length).toBeGreaterThan(1_200);
   expect(requests[1].messages.find(message => message.tool_call_id === "read_1")?.content)
-    .toBe(source.slice(0, 1_200) + REQUEST_REDUCTION_SUMMARY_MARKER);
+    .toBe(source);
   for (let index = 2; index < requests.length; index++) {
     const previous = requests[index - 1];
     expect(requests[index].tools).toEqual(previous.tools);
@@ -86,17 +88,17 @@ it("keeps child tool-result prefixes stable as five reads age out of the recent 
     .toHaveLength(5);
 });
 
-it("isolates caps between child runs sharing a parent session and tool-call ids", async () => {
+it("preserves full error and ordinary evidence across child runs sharing tool-call ids", async () => {
   const errors = await readRun({ error: true, owner: "first-child" });
   expect(errors.requests[1].messages.find(message => message.tool_call_id === "read_1")?.content)
-    .toBe(errors.source.slice(0, 300) + REQUEST_REDUCTION_SUMMARY_MARKER);
+    .toBe(errors.source);
   vi.restoreAllMocks();
   const next = await readRun({ owner: "second-child" });
   expect(next.requests[1].messages.find(message => message.tool_call_id === "read_1")?.content)
-    .toBe(next.source.slice(0, 1_200) + REQUEST_REDUCTION_SUMMARY_MARKER);
+    .toBe(next.source);
 });
 
-it("leaves child tool text intact when the request is below reduction pressure", async () => {
+it("leaves child tool text intact above the former 65% trigger and below the hard limit", async () => {
   const { requests, source } = await readRun({ pressure: false });
   for (const request of requests.slice(1)) {
     expect(request.messages.find(message => message.tool_call_id === "read_1")?.content).toBe(source);

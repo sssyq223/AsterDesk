@@ -105,9 +105,8 @@ export function contextFallbackReminder(): string {
 /**
  * Context thresholds derived from the active model's window.
  *
- * Durable usage at the hard limit triggers a request safety check. While
- * background preparation is running, a smaller request-local projection
- * below the limit can still continue.
+ * Durable usage at the hard limit waits for a checkpoint before continuation.
+ * Pending background preparation never authorizes request-local trimming.
  */
 export type ContextBudget = {
   /** Estimated tokens in the reconstructed model context. */
@@ -119,6 +118,11 @@ export type ContextBudget = {
   /** Approximate recent-context tokens a checkpoint should retain. */
   keepRecentTokens: number;
 };
+
+/** Include the actual live system/tool journal before the final request guard. */
+export function budgetWithRequest(budget: ContextBudget, messages: AgentMessage[]): ContextBudget {
+  return { ...budget, tokens: Math.max(budget.tokens, estimateContextTokens(messages).tokens) };
+}
 
 export function contextBudget(
   model: { contextWindow: number },

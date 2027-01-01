@@ -111,9 +111,9 @@ retained-tail recovery, ADR 0061's model-window-derived budgets, and ADR 0061's
    and asks the model to start closing out; tier two at `remaining <= 2_000`
    tells it to write down now whatever must survive. Each is claimed once and
    both claims reset when a checkpoint is installed. The reminder is appended to
-   the current turn's system prompt and restored in `finally` — the same
-   mechanism as `SILENT_TURN_NUDGE` — so it never enters the transcript or the
-   durable history.
+   live system-message journal, remaining at that position until checkpoint
+   installation retires it. It never enters the displayed transcript or durable
+   history. Keeping a sent warning avoids rewriting the old request's tail.
 6. **The whole checkpoint chain is durable.** `read_compactions()` and
    `write_transcript_with_compactions()` replace their latest-only predecessors;
    `sessions.rs` validates, forks, and remaps every record and adds
@@ -152,8 +152,12 @@ compaction controls and still ignores persisted `contextCompaction` values
   pre-provider estimate excludes part of the fixed system/tool prompt.
 - **Background preparation.** Codex's normal summarizing path runs inline.
   AsterDesk may pre-generate the same checkpoint to hide provider latency.
-  While an admitted draft runs, a safe reduced request can proceed even
-  above the durable guard. Intermediate summary usage stays hidden.
+  Below the safe boundary, ordinary requests retain complete history while
+  an admitted draft runs. At the boundary, both new-prompt preflight and main/
+  child continuations wait for the checkpoint; they never trim tool results or
+  thinking to bypass the guard. Installation preserves the live tail after the
+  frozen anchor. Intermediate summary usage stays hidden. This supersedes the
+  former request-local reduction policy; formal checkpoint recovery remains.
 - **Tool registration.** Codex gates `new_context` behind
   `Feature::TokenBudget`, so it exists only for the no-summary family. We
   register it in both, because the requirement was that the model has the tool.
@@ -162,10 +166,12 @@ compaction controls and still ignores persisted `contextCompaction` values
 - **Reminder thresholds and text.** Codex reads both from per-model metadata.
   We have no such feed, so the thresholds derive from the same `hardLimit` the
   guard uses and the wording is ours.
-- **Reminder delivery.** Codex injects synthetic history items. We have no
-  channel for a history entry that stays out of the transcript, so the reminder
-  is a per-turn system-prompt append instead — equivalent in effect and with no
-  persistence risk.
+- **Reminder delivery (amended 2027-01-01).** Codex injects synthetic history
+  items. AsterDesk retains each tier in the memory-only Pi system journal,
+  shared by main and child agents, until a checkpoint clears the reminder
+  section. The former request-only append disappeared on the next rebuild and
+  invalidated the previous request's trailing cache prefix. Thresholds, text,
+  once-per-window claims and durable conversation history remain unchanged.
 
 ### Transcript boundary projection (2026-11-04)
 
