@@ -1,22 +1,27 @@
 # Personal assistant capability matrix
 
-### Natural follow-up source and result foundation
+### Minimal opt-in natural follow-ups
 
-Trusted direct owner inputs have a separate host-persisted source receipt.
-Desktop admission uses a process-local IPC marker; remote admission requires an
-authenticated owner connection. Generic/plugin messages, automation, replay and
-command expansions do not qualify. Existing history is not backfilled and
-retries cannot upgrade old messages. These receipts do not authorize natural
-follow-ups. A separate default-off Host authorization now supports versioned
-per-session consent and a Host-owned new-input watermark. Revocation, re-enable
-and history edits invalidate old revisions; restart preserves consent state.
-The private authorization APIs have no user-facing opt-in control yet.
-Schema v45 now persists epoch-fenced idle cursors, atomically registers trusted
-input, reconciles on restart, and exposes bounded private work discovery. Schema
-v46 adds a private, quote-validated candidate ledger and atomic bounded result
-checkpoints, including explicit no-candidate results and restart-safe retries.
-Candidates remain untrusted review proposals. Automatic extraction, semantic
-promotion, an opt-in UI and proactive delivery remain disabled.
+The primary native desktop assistant has a **Natural follow-ups** toolbar panel:
+explicit enable/disable, visible source and waiting/terminal state, and
+complete/cancel actions. It starts disabled and enabling never scans prior or
+disabled-period messages. A deliberately conservative deterministic gate accepts
+only supported explicit low-risk personal intentions, not arbitrary NLP. After
+ten quiet minutes it can show a waiting item; the usual one-time question target
+is thirty minutes after the trusted input was received. No model is called.
+
+The Host reuses the v43 trusted-source receipts, v44 consent epochs, v45 idle
+cursors and v46 immutable candidate/result ledger. Schema v47 separately stores
+promoted follow-up state and one-time delivery identity; a candidate alone never
+grants sending permission. New input, revoked consent, unavailable sources,
+worker identities and history changes fence stale sends. Main gates delivery on
+an idle assistant, local daytime and priority for ordinary reminders. Delivery
+is one generic static message in the original chat, without system notification
+or external channel. `asked` ends delivery even without a reply; deletion/restart
+does not rearm it. This is not a general commitment or long-term goal engine.
+
+See [feature, limits and concrete test steps](assistant-natural-follow-ups.md).
+Packaged/live acceptance is separate from source and isolated test coverage.
 
 ### Checking off a delivered reminder
 
@@ -99,11 +104,12 @@ outer capability result and the remote snapshot producer does not yet populate
 that field, so empty-list configuration discovery is not complete.
 
 Host feedback/receipts are v40, series grants v41 and request settings v42.
-Reminder scheduling remains JSON. A2 natural-language revisits, A3 general
-commitments and full business-data SQLite migration remain incomplete. These
+Reminder scheduling remains JSON. A2 now has the narrow native desktop
+follow-up slice above; general NLP revisits, A3 commitments and full business-
+data SQLite migration remain incomplete. These
 capabilities do not constitute test execution or acceptance PASS evidence.
 
-Status checked on 2026-12-31 against the current source, feature notes, and accepted assistant ADRs. This document is the concise source for current product capability; historical milestone notes in `assistant-task-core-status.md` explain how the implementation evolved.
+Status checked on 2027-01-01 against the current source, feature notes, and accepted assistant ADRs. This document is the concise source for current product capability; historical milestone notes in `assistant-task-core-status.md` explain how the implementation evolved.
 
 | Area | Implemented | Current limits and validation state |
 | --- | --- | --- |
@@ -111,12 +117,17 @@ Status checked on 2026-12-31 against the current source, feature notes, and acce
 | Interaction cards | Question cards through `asktool`, durable task proposals with explicit confirmation, task status/report projections, permission cards, and reminder management. | Answers to clarification cards do not authorize execution, permissions, scheduling, or spending. |
 | User memory | Host-owned session, daily, project, and global records. The memory manager supports source review, editing, deletion, and confirmation for global decisions and unresolved candidates. | Compaction reconciliation accepts only confirmed decisions, preferences, and unresolved open items, preserving evidence and uncertainty; global preferences are saved directly to the profile while other global kinds use confirmation. It runs before checkpoint installation and does not block compaction; active memory saves remain the primary path for sessions that never compact. |
 | User profile | The personal assistant can summarize confirmed global records on request and preserves source attribution. | No idle profile digest or profile-specific RPC exists. Explicit global preferences are saved directly to the profile; global decisions, unresolved items and other long-term candidates use confirmation, while project and session candidates are Host-validated before writing. |
-| Task tracking | Persistent assistant tasks, scoped authorization, worker receipts, per-occurrence result verification in task detail and paged history (independent of chat delivery), completion only with a recorded result summary (missing results keep the original receipt pending and hold recurring dispatch), task status projection, and one-shot scheduled reports. The local controller checks task state on its timer and publishes meaningful state changes to the UI. | There is no independent review stage and no manual acceptance step; the user inspects the worker session when needed. State changes do not automatically start a model turn. Autonomous event-triggered follow-up and recurring schedules are not implemented. |
-| Reminders | Local one-shot and daily/weekly/monthly recurring reminders, grouped goal management and configurable explicit follow-ups, plus one-shot progress reports, with persistence, retry and restart recovery. | The desktop process must be available to deliver. No arbitrary cron recurrence, A2 natural-language revisit or A3 general commitment engine is implied. |
+| Task tracking | Persistent assistant tasks, scoped authorization, worker receipts, per-occurrence result verification in task detail and paged history (independent of chat delivery), completion only with a recorded result summary (missing results keep the original receipt pending and hold recurring dispatch), task status projection, and one-shot scheduled reports. The local controller checks task state on its timer and publishes meaningful state changes to the UI. | There is no independent review stage and no manual acceptance step; the user inspects the worker session when needed. State changes do not automatically start a model turn. Recurring scheduled dispatch is implemented; autonomous task-event-triggered coordination is not. Natural personal follow-ups are the separate opt-in slice above, not task review. |
+| Reminders | Local one-shot and daily/weekly/monthly recurring reminders, grouped goal management and configurable explicit follow-ups, plus one-shot progress reports, with persistence, retry and restart recovery. | The desktop process must be available to deliver. No arbitrary cron recurrence or A3 general commitment engine is implied. Minimal natural follow-ups are separate from these scheduled alarms. |
 | Cross-session coordination | Existing Session Orchestrator sessions can be delegated to and followed through their receipts. | There is no verified cross-product Codex dispatch and result-recovery path in the current assistant flow. |
 | Cloud execution | None in the personal-assistant runtime. | Work does not continue after the local desktop host is unavailable. |
 
-## Recommended order
+## Delivery rule and remaining order
+
+Deliver a user-testable vertical slice with its required backend: entry,
+processing, visible outcome and concrete acceptance steps. Do not count a new
+private API or schema as a complete product feature. The owner selected the
+minimal natural follow-up above before expanding general commitment semantics.
 
 1. Keep the profile a projection of confirmed global memories. Add a direct, understandable path to review and correct those records, without introducing a stale marker that reuses an unrelated memory status.
 2. Close the correction loop so a newer explicit user correction outranks older profile entries, shows its source, and remains pending until confirmation.

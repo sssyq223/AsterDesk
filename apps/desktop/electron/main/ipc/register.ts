@@ -24,6 +24,7 @@ import { registerNotificationSoundIpc } from "./notification-sound-ipc";
 import { registerPluginIpc } from "./plugin-ipc";
 import { registerPluginContextCardsIpc } from "./plugin-context-cards-ipc";
 import { registerComposerSuggestionIpc } from "./composer-suggestion-ipc";
+import { registerAssistantNaturalFollowUpIpc } from "./assistant-natural-follow-up-ipc";
 import { registerPluginUiIpc } from "./plugin-ui-ipc";
 import { registerWallpaperEngineIpc } from "./wallpaper-engine-ipc";
 import { registerProviderIpc } from "./provider-ipc";
@@ -270,6 +271,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   // Deliberately event-only: not installed in the internal/plugin invoke map or RACP.
   const assistant = dependencies.assistantController as ReturnType<typeof createAssistantController> | undefined;
   if (assistant) {
+    registerAssistantNaturalFollowUpIpc(registrar, assistant);
     for (const [channel, action] of [
       [IPC.invoke.assistantReminder, (input: unknown) => assistant.reminderFromUi(input)],
       [IPC.invoke.assistantSnapshot, () => assistant.snapshot()],

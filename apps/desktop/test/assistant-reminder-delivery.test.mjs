@@ -84,3 +84,29 @@ test('report toast uses explicit name, default fallback and removes duplicate re
  assert.ok(text('进展汇报：' + '长'.repeat(2000), '名'.repeat(100)).length < 160);
  assert.equal(text('Other notice'), 'Other notice');
 });
+
+for (const activeSessionId of ['assistant', 'another-chat']) {
+  test(`natural follow-up delivery updates its transcript once without alerts (${activeSessionId})`, () => {
+    const event = { ...reminder, message: { ...reminder.message, id: 'assistant-natural-followup:one', content: 'How did that go?' } };
+    let state = { activeSessionId, messages: [], retainedTranscripts: { assistant: [] } };
+    const alerts = [];
+    let chimes = 0;
+    const receive = createReminderDeliveryHandler({
+      update: update => { state = update(state); },
+      notify: text => { alerts.push(text); chimes++; },
+    });
+    receive(event); receive(event);
+    const messages = activeSessionId === 'assistant' ? state.messages : state.retainedTranscripts.assistant;
+    assert.deepEqual(messages.map(m => m.id), [event.message.id]);
+    assert.deepEqual(alerts, []);
+    assert.equal(chimes, 0);
+    if (activeSessionId !== 'assistant') assert.deepEqual(state.messages, []);
+  });
+}
+test('natural follow-up namespace does not accept lookalike IDs or non-assistant messages', () => {
+  let state = { activeSessionId: 'assistant', messages: [] };
+  const receive = createReminderDeliveryHandler({ update: update => { state = update(state); }, notify: () => assert.fail('no alert') });
+  receive({ ...reminder, message: { ...reminder.message, id: 'assistant-natural-followup-impostor:one' } });
+  receive({ ...reminder, message: { ...reminder.message, id: 'assistant-natural-followup:one', role: 'user' } });
+  assert.deepEqual(state.messages, []);
+});

@@ -25,6 +25,7 @@ mod exec_reads;
 mod follow_up_authorizations;
 mod follow_up_candidates;
 mod follow_up_cursors;
+mod natural_follow_ups;
 mod owner_inputs;
 mod plans_rpc;
 #[cfg(test)]
@@ -2927,6 +2928,16 @@ async fn dispatch_request_inner(
                 return Err(rpc_err(1001, "private owner input API", "UNAUTHORIZED"));
             }
             follow_up_authorizations::handle(&st.db, method, params)
+        }
+        "session.naturalFollowUpSnapshot"
+        | "session.setNaturalFollowUpEnabled"
+        | "session.actNaturalFollowUp"
+        | "session.tickNaturalFollowUps" => {
+            let st = state.lock().await;
+            if !st.owner_input_client {
+                return Err(rpc_err(1001, "private owner input API", "UNAUTHORIZED"));
+            }
+            natural_follow_ups::handle(&st.db, method, params)
         }
         "session.commitFollowUpBatch" | "session.listFollowUpCandidates" => {
             let st = state.lock().await;

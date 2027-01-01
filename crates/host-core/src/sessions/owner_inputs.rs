@@ -205,6 +205,21 @@ pub(crate) fn validated_texts(
     session: &str,
     seqs: &std::collections::HashSet<i64>,
 ) -> Result<HashMap<i64, Vec<String>>> {
+    validated_texts_inner(db, session, seqs, false)
+}
+pub(crate) fn validated_plain_texts(
+    db: &Database,
+    session: &str,
+    seqs: &std::collections::HashSet<i64>,
+) -> Result<HashMap<i64, Vec<String>>> {
+    validated_texts_inner(db, session, seqs, true)
+}
+fn validated_texts_inner(
+    db: &Database,
+    session: &str,
+    seqs: &std::collections::HashSet<i64>,
+    plain: bool,
+) -> Result<HashMap<i64, Vec<String>>> {
     anyhow::ensure!(seqs.len() <= 200, "too many follow-up evidence sources");
     let mut result = HashMap::new();
     if seqs.is_empty() {
@@ -257,7 +272,18 @@ pub(crate) fn validated_texts(
         if let Some(record) =
             record.filter(|r| r.id == id && r.role == "user" && r.blocks.is_array())
         {
-            result.insert(*seq, follow_up_text_blocks(&record.blocks));
+            if !plain {
+                result.insert(*seq, follow_up_text_blocks(&record.blocks));
+            } else if let Some(blocks) = record.blocks.as_array().filter(|b| b.len() == 1) {
+                if blocks[0]["type"] == "text" {
+                    if let Some(text) = blocks[0]["text"].as_str() {
+                        // Structured content arrays, images and quoted JSON strings are not intentions.
+                        if serde_json::from_str::<Value>(text).is_err() {
+                            result.insert(*seq, vec![text.to_owned()]);
+                        }
+                    }
+                }
+            }
         } else {
             db.conn().execute(
                 "DELETE FROM owner_inputs WHERE session_id=?1 AND seq=?2",

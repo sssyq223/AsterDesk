@@ -77,6 +77,13 @@ pub(super) fn handle(db: &Database, method: &str, params: Value) -> Result<Value
     }
 }
 fn commit(db: &Database, params: Value) -> Result<Value, JsonRpcError> {
+    commit_and(db, params, |_, _| Ok(()))
+}
+pub(super) fn commit_and(
+    db: &Database,
+    params: Value,
+    promote: impl FnOnce(&rusqlite::Transaction<'_>, &Value) -> Result<(), JsonRpcError>,
+) -> Result<Value, JsonRpcError> {
     let p: store::CommitArgs = serde_json::from_value(params).map_err(invalid)?;
     checked_session(db, &p.session_id, p.authorization_revision)?;
     if p.cursor_revision < 0 || !bounded_text(&p.commit_id, 128) || p.candidates.len() > 32 {
@@ -191,6 +198,7 @@ fn commit(db: &Database, params: Value) -> Result<Value, JsonRpcError> {
         &canonical,
     )
     .map_err(failure)?;
+    promote(&tx, &response)?;
     tx.commit().map_err(|e| failure(e.into()))?;
     Ok(response)
 }

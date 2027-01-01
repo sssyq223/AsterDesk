@@ -169,6 +169,7 @@ impl Database {
                 tx.execute_batch(super::follow_up_authorizations::SCHEMA)?;
                 tx.execute_batch(super::follow_up_cursors::SCHEMA)?;
                 tx.execute_batch(super::follow_up_candidates::SCHEMA)?;
+                tx.execute_batch(super::natural_follow_ups::SCHEMA)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
                 tx.commit()?;
             }
@@ -226,7 +227,7 @@ impl Database {
                 archive_legacy_db(path, legacy)?;
                 return Self::open(path);
             }
-            21..=28 | 31..=45 => {}
+            21..=28 | 31..=46 => {}
             SCHEMA_VERSION => {}
             29 | 30 => super::team_compat::validate(&conn, version)?,
             other => {
@@ -342,6 +343,7 @@ impl Database {
         super::follow_up_authorizations::migrate(&conn, path)?;
         super::follow_up_cursors::migrate(&conn, path)?;
         super::follow_up_candidates::migrate(&conn, path)?;
+        super::natural_follow_ups::migrate(&conn, path)?;
         super::team_compat::install(&conn, version)?;
         super::follow_up_cursors::reconcile(&mut conn)?;
         crate::assistant_identity::initialize(&conn, &data_dir)?;

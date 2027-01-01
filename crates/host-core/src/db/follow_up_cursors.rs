@@ -549,7 +549,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("db.sqlite");
         let db = Database::open(&path).unwrap();
-        assert_eq!(SCHEMA_VERSION, 46);
+        assert_eq!(SCHEMA_VERSION, 47);
         assert_eq!(count(db.conn()), 0);
         session(db.conn(), "s");
         receipt(db.conn(), "s", "old", 1, 1);

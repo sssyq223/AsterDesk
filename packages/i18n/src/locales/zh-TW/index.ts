@@ -1,6 +1,10 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const zhTW = {
+  assistantNaturalFollowUps: {
+    ...en.assistantNaturalFollowUps,
+    title: "自然回訪",
+  },
   reminderEditor: {
     title: "提醒",
     active: "提醒（{{number}} 則待提醒）",

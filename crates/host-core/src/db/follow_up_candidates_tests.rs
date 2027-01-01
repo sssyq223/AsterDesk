@@ -19,7 +19,7 @@ fn schema46_fresh_and_reopen_keep_foreign_keys_valid() {
         db.conn()
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        46
+        crate::db::SCHEMA_VERSION
     );
     assert_candidate_tables(&db);
     let mut statement = db.conn().prepare("PRAGMA foreign_key_check").unwrap();
@@ -43,14 +43,14 @@ fn schema45_upgrade_keeps_authorization_and_cursor_and_makes_backup() {
     auth::set(db.conn(), "s", 0, true).unwrap();
     let authorization = auth::get(db.conn(), "s").unwrap();
     let cursor = cursors::get(db.conn(), "s", authorization.revision).unwrap();
-    db.conn().execute_batch("DROP TABLE assistant_follow_up_candidates; DROP TABLE assistant_follow_up_commits; PRAGMA user_version=45;").unwrap();
+    db.conn().execute_batch("DROP TABLE assistant_natural_follow_up_deliveries; DROP TABLE assistant_natural_follow_ups; DROP TRIGGER natural_follow_up_new_input; DROP TRIGGER natural_follow_up_revoke; DROP TRIGGER natural_follow_up_source_deleted; DROP TABLE assistant_follow_up_candidates; DROP TABLE assistant_follow_up_commits; PRAGMA user_version=45;").unwrap();
     drop(db);
     let db = Database::open(&path).unwrap();
     assert_eq!(
         db.conn()
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        46
+        crate::db::SCHEMA_VERSION
     );
     assert_candidate_tables(&db);
     assert_eq!(auth::get(db.conn(), "s").unwrap(), authorization);
@@ -77,7 +77,7 @@ fn failed46_install_rolls_back_tables_and_version() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("host.db");
     let db = Database::open(&path).unwrap();
-    db.conn().execute_batch("DROP TABLE assistant_follow_up_candidates; DROP TABLE assistant_follow_up_commits; CREATE TABLE assistant_follow_up_candidates(id TEXT); PRAGMA user_version=45;").unwrap();
+    db.conn().execute_batch("DROP TABLE assistant_natural_follow_up_deliveries; DROP TABLE assistant_natural_follow_ups; DROP TRIGGER natural_follow_up_new_input; DROP TRIGGER natural_follow_up_revoke; DROP TRIGGER natural_follow_up_source_deleted; DROP TABLE assistant_follow_up_candidates; DROP TABLE assistant_follow_up_commits; CREATE TABLE assistant_follow_up_candidates(id TEXT); PRAGMA user_version=45;").unwrap();
     drop(db);
     assert!(Database::open(&path).is_err());
     let conn = Connection::open(&path).unwrap();

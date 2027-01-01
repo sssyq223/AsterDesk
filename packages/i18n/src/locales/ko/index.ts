@@ -1,6 +1,10 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const ko = {
+  assistantNaturalFollowUps: {
+    ...en.assistantNaturalFollowUps,
+    title: "자연스러운 후속 질문",
+  },
   reminderEditor: {
     title: "알림",
     active: "알림 (대기 중 {{number}}개)",

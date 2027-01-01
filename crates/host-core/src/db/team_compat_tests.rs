@@ -4,7 +4,7 @@ use crate::{session_search, sessions, turn_queue};
 fn fixture(path: &Path, version: i64) {
     let db = Database::open(path).unwrap();
     assert_eq!(schema_version(db.conn()), super::SCHEMA_VERSION);
-    db.conn().execute_batch("DROP INDEX idx_messages_turn; DROP INDEX idx_notifications_session; DROP INDEX idx_task_runs_session; DROP TABLE assistant_follow_up_candidates; DROP TABLE assistant_follow_up_commits;").unwrap();
+    db.conn().execute_batch("DROP INDEX idx_messages_turn; DROP INDEX idx_notifications_session; DROP INDEX idx_task_runs_session; DROP TABLE assistant_natural_follow_up_deliveries; DROP TABLE assistant_natural_follow_ups; DROP TRIGGER natural_follow_up_new_input; DROP TRIGGER natural_follow_up_revoke; DROP TRIGGER natural_follow_up_source_deleted; DROP TABLE assistant_follow_up_candidates; DROP TABLE assistant_follow_up_commits;").unwrap();
     db.conn()
         .execute_batch(match version {
             29 => include_str!("fixtures/team_v29.sql"),
@@ -48,6 +48,8 @@ fn opens_team_previews_without_changing_storage_or_running_team_work() {
         fixture(&path, version);
         let db = Database::open(&path).unwrap();
         for table in [
+            "assistant_natural_follow_ups",
+            "assistant_natural_follow_up_deliveries",
             "assistant_follow_up_candidates",
             "assistant_follow_up_commits",
         ] {
@@ -114,6 +116,8 @@ fn opens_team_previews_without_changing_storage_or_running_team_work() {
         let db = Database::open(&path).unwrap();
         assert_eq!(schema_version(db.conn()), version);
         for table in [
+            "assistant_natural_follow_ups",
+            "assistant_natural_follow_up_deliveries",
             "assistant_follow_up_candidates",
             "assistant_follow_up_commits",
         ] {

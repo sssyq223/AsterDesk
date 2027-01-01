@@ -1,6 +1,42 @@
 import type { EnglishCatalog } from "../en/index.ts";
 
 export const zhCN = {
+  assistantNaturalFollowUps: {
+    "title": "自然回访",
+    "toolbar": "个人助手快捷工具栏",
+    "settings": "助手设置",
+    "close": "关闭自然回访",
+    "scope": "默认关闭。开启后，只处理你在本会话中亲自输入的新消息，仅识别“我准备…”“我打算…”等少量明确意向，不扫描之前的消息。",
+    "timing": "仅在 AsterDesk 本地进程在线时工作。安静 10 分钟后检查意向，约在输入 30 分钟后在本会话问一句；只在本地时间 08:00–22:00 回访。",
+    "limits": "不调用模型。没有回复就不再追问。这不是提醒、任务，也不会写入长期记忆。 意向在输入 120 分钟后过期，不顺延到次日。",
+    "enabled": "本会话已开启",
+    "disabled": "本会话已关闭",
+    "unavailable": "状态暂不可用",
+    "enable": "开启自然回访",
+    "disable": "关闭自然回访",
+    "refresh": "刷新",
+    "refreshHelp": "仅读取最新状态，不提前检查或发送回访",
+    "refreshing": "正在刷新…",
+    "retry": "重新加载",
+    "loadError": "无法读取最新状态，请刷新后再操作。",
+    "saveError": "未能确认本次更改，已重新读取最新状态，请确认后再操作。",
+    "sessionChanged": "主助手会话已切换，未显示其他会话的内容。请打开当前助手后重试。",
+    "nextCheck": "下次检查：{{time}}",
+    "latest": "最近条目",
+    "empty": "还没有条目。开启后新输入的明确意向才可能出现在这里。",
+    "due": "预计回访：{{time}}",
+    "complete": "标记完成",
+    "cancel": "取消回访",
+    "statuses": {
+      "waiting": "等待回访",
+      "asked": "已询问，不再追问",
+      "completed": "已完成",
+      "cancelled": "已取消",
+      "expired": "已过期",
+      "answered": "已回复",
+      "superseded": "已被新意向替代"
+    }
+  },
   reminderEditor: {
     title: "提醒",
     active: "提醒（{{number}} 条待提醒）",

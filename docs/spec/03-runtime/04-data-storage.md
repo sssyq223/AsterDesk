@@ -1,4 +1,4 @@
-# 04. Data Storage (Schema v46)
+# 04. Data Storage (Schema v47)
 
 ## 0. Ownership decision
 
@@ -1972,3 +1972,46 @@ retry against the same consent epoch to inspect remaining live candidates.
 This is an inspection boundary, not an outbox.
 Automatic extraction, semantic promotion, reminders and proactive delivery
 are not enabled by this storage slice.
+
+
+## Minimal natural follow-up state and one-time delivery (schema v47)
+
+The v46 proposal ledger remains immutable and does not itself grant delivery.
+The v47 increment adds separate promoted, revisioned per-session state and a
+stable one-time delivery identity. Migration backs up older persisted databases;
+existing reminder, task and memory semantics are unchanged. See the
+[natural-follow-up ADR](../../adr/assistant-natural-follow-ups.md).
+
+The trusted native Main adapter resolves the primary assistant and calls private
+first-handshake-frozen `pi-host` methods only:
+
+- `session.naturalFollowUpSnapshot({sessionId})` reads enabled consent, its
+  `revision`, `nextCheckAt` and at most thirty visible current-epoch items.
+- `session.setNaturalFollowUpEnabled({sessionId,enabled,expectedRevision})`
+  applies the existing authorization CAS. Enable snapshots current trusted input;
+  disable prevents later use of pending work. Neither action backfills history.
+- `session.actNaturalFollowUp({sessionId,id,operation,expectedRevision})` uses
+  per-item revision checks for `complete` or `cancel`; terminal state never
+  resurrects a delivery.
+- `session.tickNaturalFollowUps({sessionId,questionText})` admits no caller clock,
+  source text, model payload or chosen processing watermark. It reads bounded
+  digest-validated owner input, applies the narrow deterministic intention gate,
+  reuses the atomic proposal/result checkpoint, and separately promotes only
+  eligible results. Empty extraction is a valid result. Snapshot reads do not
+  process input.
+
+Snapshots contain `{sessionId,enabled,revision,nextCheckAt,items}`. Each item has
+`id`, `sourceSeq`, `quote`, `summary`, `status`, `revision`, `createdAt`, `dueAt`
+and optional `askedAt`. States are `waiting`, `asked`, `completed`, `cancelled`,
+`expired`, `answered` or `superseded`. Tick additionally returns newly delivered
+`messages` for passive UI publication, never model execution or notifications.
+
+Delivery rechecks current consent, source and conversation progress. The usual
+window is thirty minutes after Host receipt with a two-hour cutoff, never before
+the ten-minute quiet deadline. The native lifecycle adapter additionally gates
+on idle state, same local day, 08:00-22:00 local time and ordinary reminder
+priority. New unprocessed owner input blocks stale sends. Prompt text is generic,
+not a disclosure of source quotes. A durable delivery identity and transaction/
+JSONL recovery boundary make `asked` final for sending: no reply, restart or
+message deletion may enqueue another copy. These states are not memory facts,
+reminder check-ins or proof that the owner completed/read anything.

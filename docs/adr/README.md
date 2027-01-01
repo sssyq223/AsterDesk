@@ -20,6 +20,7 @@ Each ADR includes:
 
 | ID | Title | Status |
 |---|---|---|
+| assistant-natural-follow-ups | [Minimal opt-in personal assistant natural follow-ups](assistant-natural-follow-ups.md) | Accepted for the minimal desktop increment; live/package acceptance separate |
 | unified-agent-workflow | [Unified agent execution workflow](unified-agent-workflow.md) | Accepted |
 | assistant-mobile-receipts | [Mobile assistant receipt projection](assistant-mobile-receipts.md) | Accepted for the paired owner interface |
 | browser-chords-and-downloads | [Keep keyboard chords and download observation in the retained browser](browser-chords-and-downloads.md) | Recorded implementation decision, original approval status unstated |

@@ -5,6 +5,7 @@ import { prepareProgressReport, readOwnedReportReceipt } from "./assistant-progr
 import { reminderCheckIns as readCheckIns } from "./assistant-check-ins";
 import { listSeriesPolicies, revokeBeforeEdit, setSeriesPolicy } from "./assistant-series-policies";
 import { createReminderFollowUps } from "./assistant-reminder-follow-ups";
+import { createAssistantNaturalFollowUps } from "./assistant-natural-follow-ups";
 import { AssistantReminders, normalizeRecurrence, parseReminderCommand } from "./assistant-reminders";
 import { catalogs, resolveLocale } from "@asterdesk/i18n";
 import { THINKING_LEVELS, type AssistantCreateInput as Input, type AssistantControlInput, type AssistantReminderRecurrence, type ThinkingLevel, type UiMessage, type SessionCollaborationSummary } from "@asterdesk/shared";
@@ -29,6 +30,8 @@ export type AssistantControllerDependencies = {
   extractDaily?: DailyExtraction;
   getLocale?: () => string;
   reminderDelivered?: (sessionId: string, message: UiMessage, recovered?: boolean) => void;
+  naturalFollowUpDelivered?: (sessionId: string, message: UiMessage) => void;
+  isSessionBusy?: (sessionId: string) => boolean;
   readReportStatus?: (sessionId: string, messageId?: string) => Promise<SessionCollaborationSummary>;
   dataDir: string; host: () => Host | null; available: () => boolean; now?: () => number;
   collaboration: {
@@ -294,6 +297,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         content: `${row.reportTarget ? row.reportContent : `提醒：${row.text}`}\n\n原定时间：${new Date(row.dueAt).toLocaleString()}${(row.deliveryStartedAt ?? row.dueAt) - row.dueAt >= 60_000 ? "（应用恢复后补发）" : ""}${recurringNote}` };
       // The Host deduplicates this stable message ID across crashes/lost replies.
       await reminderHost().call("session.appendMessage", { sessionId: row.sourceSessionId, message });
+      naturalFollowUps.reminderDelivered();
       try { deps.reminderDelivered?.(row.sourceSessionId, message); } catch (error) { deps.log(error); }
     },
   });
@@ -301,8 +305,15 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     sessionId: state.primarySessionId ?? "", verify: assertReminderOwner, host: reminderHost,
     list: (id: string) => reminders.list(id), changed: panelChanged, now,
   });
+  const naturalFollowUps = createAssistantNaturalFollowUps({
+    sessionId: () => state.primarySessionId, host: deps.host, now, getLocale: deps.getLocale,
+    running: () => !stopped && !restartDepth, canTick: deps.available,
+    isBusy: id => deps.isSessionBusy?.(id) ?? true,
+    reminders: () => reminders.list(state.primarySessionId ?? ""),
+    delivered: (id, message) => deps.naturalFollowUpDelivered?.(id, message), log: deps.log,
+  });
   const followUps = createReminderFollowUps(feedbackPorts, () => !stopped && !restartDepth,
-    (id, message, recovered) => deps.reminderDelivered?.(id, message, recovered), deps.log);
+    (id, message, recovered) => { naturalFollowUps.reminderDelivered(); deps.reminderDelivered?.(id, message, recovered); }, deps.log);
   const reminderCommand = async (sessionId: string, key: string, raw: unknown, ui = false) => {
     await load();
     await assertReminderOwner(sessionId);
@@ -574,6 +585,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     await load(); return { reminders: state.primarySessionId ? await reminders.list(state.primarySessionId) : [], primarySessionId: state.primarySessionId, tasks: (await tasks()).sort((a,b) => Number(terminal(a)) - Number(terminal(b)) || b.createdAt - a.createdAt).slice(0,100), sessions: state.sessions, proposals: (state.proposals ?? []).filter(p => !p.cancelled && !state.registrations.some(r => r.input.requestId === p.input.requestId)).map(p => ({...p.input, createdAt:p.createdAt, candidates:p.candidates})), pending: state.registrations.filter(r => !r.activated).map(r => ({ id: r.input.requestId, sourceSessionId: r.input.sourceSessionId, title: r.input.title, error: r.cancelled ? "登记已取消" : r.error || "正在登记授权", cancelled: r.cancelled })), reports: state.reports.slice(-100).reverse(), available: deps.available() };
   }
   const api = {
+    naturalFollowUp: (input: unknown) => serial(async () => { await load(); return naturalFollowUps.request(input); }),
     // Identity is Host-owned, independent of task/restart recovery and its scheduling queue.
     isAssistantSession: async (sessionId: string) => {
       const result = await host().call<{ isAssistant: boolean }>("session.assistant.is", { sessionId });
@@ -814,6 +826,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     snapshot: () => serial(snapshot),
     restart: (input: { requestId: string; confirmed: true }) => {
       restartDepth++;
+      naturalFollowUps.invalidate();
       return serial(async () => {
         try {
           if (!input || input.confirmed !== true || !restartId(input.requestId) || Object.keys(input).some(key => !["requestId", "confirmed"].includes(key))) throw Error("重启助手需要明确确认，且不能指定会话或路径");
@@ -1037,13 +1050,14 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         }
         const result = await core.tick(available ? "run" : "reports");
         for (const error of result.errors) deps.log(error);
+        await naturalFollowUps.tick();
       } finally {
         batch = undefined;
         if (current.changed) deps.changed();
       }
     }),
     start() { if (timer || stopped) return; const next = () => { timer=setTimeout(()=>{timer=undefined;void api.tick().catch(deps.log).finally(()=>{if(!stopped)next()})},3000); timer.unref?.(); }; next(); },
-    async stop() { stopped=true;if(timer)clearTimeout(timer);timer=undefined;await daily?.stop();await tail; },
+    async stop() { stopped=true;naturalFollowUps.invalidate();if(timer)clearTimeout(timer);timer=undefined;await daily?.stop();await tail; },
   };
   return api;
 }

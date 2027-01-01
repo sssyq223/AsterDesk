@@ -864,6 +864,11 @@ const assistantController = createAssistantController({
     if (!state.host) throw new Error("Local Host unavailable");
     return readSessionCollaboration(state.host, state.sidecar, sessionId, messageId);
   },
+  isSessionBusy,
+  naturalFollowUpDelivered: (sessionId, message) => {
+    sendToRenderer(IPC.event.assistantReminderDelivered, { sessionId, message, recovered: true });
+    state.agentHostBridge?.publishHostChange("assistant");
+  },
   reminderDelivered: (sessionId, message, recovered) => {
     sendToRenderer(IPC.event.assistantReminderDelivered, { sessionId, message, ...(recovered && { recovered }) });
     state.agentHostBridge?.publishHostChange("assistant");

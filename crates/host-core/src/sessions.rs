@@ -13,6 +13,7 @@ use crate::transcripts::{self, CompactionRecord, MessageRecord, RevisionRecord};
 
 pub mod compaction_progress;
 mod history;
+pub(crate) mod natural_follow_ups;
 pub(crate) mod owner_inputs;
 mod provider_replay;
 pub(crate) mod rounds;

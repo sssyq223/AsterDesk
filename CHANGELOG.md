@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+
+- Personal assistant: opt into minimal natural follow-ups from a dedicated
+  desktop panel, inspect explicit low-risk intentions, complete/cancel an item,
+  and receive one generic same-chat question without a background model or
+  system notification. Default-off versioned consent, trusted new-input evidence,
+  durable one-time state and restart/revocation fences preserve user control.
+
+
 - Persist untrusted natural-follow-up candidate proposals and idempotent result receipts in the same transaction as bounded input checkpoints; validate source quotes and current consent before consumption, without enabling extraction or sending.
 
 - Persist epoch-fenced personal-assistant idle input cursors with atomic trusted-input registration, a ten-minute Host-time deadline, restart reconciliation, and bounded private batch discovery; no extraction or proactive sending is enabled.

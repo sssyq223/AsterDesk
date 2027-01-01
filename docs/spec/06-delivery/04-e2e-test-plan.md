@@ -1,5 +1,37 @@
 # 04. E2E Test Plan
 
+
+## E2E-ASSISTANT-natural-follow-up: opt in, inspect and ask once
+
+- **Preconditions**: Dedicated task worktree; explicit newly built
+  `ASTERDESK_HOST_BIN`; isolated temporary Host data; synthetic trusted owner
+  inputs and controlled fixture receipt times. No Desktop attachment, paid
+  provider, system notification or external channel.
+- **Steps**: Read default-off state; enable from the native assistant action;
+  append supported direct input; elapse the idle period in the fixture; inspect
+  a waiting item; complete/cancel variants; for a live item reach its due time,
+  append one static question and restart without answering. Repeat with revoked
+  consent, history edits, new input, generic/plugin/worker sources, no-candidate
+  text, active turns, quiet hours, pending reminders and stale UI responses.
+- **Expected**: Only enabled future trusted input qualifies. UI exposes source,
+  due time and terminal state. A question appears at most once in the original
+  assistant transcript without a model turn. Complete/cancel/revoke/source
+  changes prevent stale delivery; restart and deletion never rearm it. No reply
+  creates no further question. Parser exclusions and stale revisions fail closed.
+  Fresh/v46/legacy upgrades preserve data with backups and no retrospective scan.
+- **Specs**: [Data storage](../03-runtime/04-data-storage.md#minimal-natural-follow-up-state-and-one-time-delivery-schema-v47),
+  [ADR](../../adr/assistant-natural-follow-ups.md),
+  [manual steps and limits](../../project/features/assistant-natural-follow-ups.md).
+- **Acceptance**: Native consent and session identity boundary; source evidence;
+  persistent one-time state; explicit owner controls; restart and async safety.
+- **Milestone**: Minimal natural follow-up vertical slice.
+- **Automated coverage**: `scripts/e2e-natural-follow-ups.mjs`, Rust natural
+  follow-up RPC/state tests, `assistant-natural-follow-ups.test.mjs` and
+  `assistant-natural-follow-ups-browser.test.mjs` under `apps/desktop/test`.
+- **Status**: Implementation and isolated checks are reported with their actual
+  results; installed-app/real-model acceptance remains a separate owner test.
+
+
 ## Follow-up authorization foundation acceptance
 
 Run `node scripts/e2e-follow-up-authorizations.mjs` with an explicitly built

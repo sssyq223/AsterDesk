@@ -1,6 +1,10 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const de = {
+  assistantNaturalFollowUps: {
+    ...en.assistantNaturalFollowUps,
+    title: "Natürliche Nachfragen",
+  },
   reminderEditor: {
     title: "Erinnerungen",
     active: "Erinnerungen ({{number}} ausstehend)",

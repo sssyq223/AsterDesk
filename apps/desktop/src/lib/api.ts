@@ -636,6 +636,8 @@ export const api = {
   assistantCheckIn: (input: import("@asterdesk/shared").AssistantCheckInCommand | { action: "listReminderCheckIns" }) =>
     invoke<import("@asterdesk/shared").AssistantCheckInResult>(IPC.invoke.assistantReminder, input),
   assistantReminder: (input: import("@asterdesk/shared").AssistantReminderCommand & { requestId?: string }) => invoke<import("@asterdesk/shared").AssistantReminderResult>(IPC.invoke.assistantReminder, input),
+  assistantNaturalFollowUp: (input: import("@asterdesk/shared").AssistantNaturalFollowUpInput): Promise<import("@asterdesk/shared").AssistantNaturalFollowUpSnapshot> =>
+    invoke<import("@asterdesk/shared").AssistantNaturalFollowUpSnapshot>(IPC.invoke.assistantNaturalFollowUp, input),
   assistantSnapshot: () => invoke<import("@asterdesk/shared").AssistantSnapshot>(IPC.invoke.assistantSnapshot),
   assistantOpen: (projectPath?: string) => invoke<{projectPath?:string;sessionId:string;assistantSessionIds?:string[]}>(IPC.invoke.assistantOpen, projectPath),
   assistantCreate: (input: import("@asterdesk/shared").AssistantCreateInput) => invoke<import("@asterdesk/shared").AssistantSnapshot>(IPC.invoke.assistantCreate, input),
