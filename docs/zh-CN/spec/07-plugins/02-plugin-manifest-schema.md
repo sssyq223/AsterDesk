@@ -437,6 +437,22 @@ MVP 只能实现：
    `command`（裸路径名称或插件相对，从不绝对）并拒绝 `url`/`headers`；
    `http` 需要绝对的 `http` 或 `https` `url`，并拒绝
    `command`/`args`/`env`。非回环 HTTP 不加密，必须声明在 `net.domains` 中。
+   stdio 的 `command` 和每个 `args` 条目均拒绝 NUL 和 CR/LF。
+   `url` 拒绝 NUL、解析后含 username/password 的凭证（包括 `https:` 和
+   反斜杠等替代 URL 形式），以及 authority 中空的 `@` 用户信息标记。
+   `env`、`headers` 记录键及 `{ setting: "<key>" }` 引用键不区分大小写地
+   拒绝 `Object.prototype` 的所有自有属性名及 `prototype`，包括
+   `__proto__`、`constructor`、`toString`、`valueOf`、`hasOwnProperty`。
+   `env` 不得覆盖以下受保护名称（不区分大小写）：
+   `LD_PRELOAD`、`LD_LIBRARY_PATH`、`DYLD_INSERT_LIBRARIES`、
+   `DYLD_LIBRARY_PATH`、`NODE_OPTIONS`、`BASH_ENV`、`ENV`、`PYTHONSTARTUP`、
+   `PATH`、`PATHEXT`、`COMSPEC`、`SYSTEMROOT`、`PI_PLUGIN_ID`。
+   字面值和解析结果均拒绝 NUL；headers 另拒绝 CR/LF。
+   引用只读取设置对象的自有属性，仅接受非空字符串、有限数值或布尔值；
+   缺失、继承或无效值均失败。普通插件和专家私有 MCP 均在启动进程或
+   发出网络请求前执行检查。无效声明无法通过验证，无效设置使受影响的服务器
+   跳过加载，不静默清洗。现有插件需迁移为安全的显式 env 和自有基本类型设置。
+   用户自行配置的可信 MCP、权限、出网和传输规则不变。
 11. `bus.publish` 条目必须是具体主题，`bus.subscribe` 条目必须是具体主题
    有效模式（§5.1）
 12. 需要权限的贡献在权限验证时失败

@@ -24,9 +24,20 @@ multiply CSS font sizes or page zoom again. The value is useful for canvas,
 PDF, or image rendering logic. Existing typography fields remain supported.
 
 `PluginModule.onModelContext` uses `PluginModelContextHook`, including its
-abort signal and asynchronous `{ text } | void` result. This declaration uses
-the existing process-only `agent.modelContext` permission and execution path;
-it does not expose conversation content or introduce another hook channel.
+abort signal and synchronous or asynchronous `{ text } | void` result. The
+host awaits either form. This declaration retains the existing process-only
+`agent.modelContext` permission and execution path; it does not expose
+conversation content or introduce another hook channel.
+
+The SDK helper `resolveMcpRefs(record, settings, mode?)` accepts an optional
+`"env" | "headers"` mode while preserving existing two-argument calls. Callers
+resolving MCP declarations must select the corresponding mode: `env` rejects
+protected overrides and `headers` rejects CR/LF. Both reject dangerous record
+and reference keys, NUL, and missing or invalid settings; references read own
+properties only and accept non-empty strings, finite numbers, or booleans.
+Validation fails rather than coercing arbitrary values or silently sanitizing
+configuration (see [manifest validation](02-plugin-manifest-schema.md) §7).
+
 ## Theme variables
 
 `pi.themes.setVariables(themeId, values)` requires `ui.theme`. The host accepts
@@ -542,6 +553,8 @@ read scope are omitted, denied names and protected paths are omitted, and heavy
 directories (`node_modules` and friends) are skipped. Directories are always
 returned so a narrow scope still yields a navigable tree, and at most 1000
 entries come back per call.
+The SDK exports `PLUGIN_FS_LIST_MAX_ENTRIES = 1000` as the shared cap;
+this additive export does not change runtime listing behavior.
 
 ### agent
 ```ts
@@ -1435,6 +1448,21 @@ The reviewed catalog includes `session/open(sessionId)` for a plugin UI to
 open an existing durable session. Plugin-originated `session/create` and
 `agent/prompt` calls refresh session state without changing the active
 renderer session; `session/open` is explicit navigation.
+
+Hosts reporting `sessionOpenActivatesWindow: true` also reveal and focus the
+main window when `session/open` succeeds from a trusted click or keyboard
+interaction in the plugin's panel. The host records the gesture in the
+isolated preload; plugin arguments cannot claim it. A short-lived, instance-bound
+host token can carry that interaction through the panel's process callback.
+Call the bridge during the interaction rather than from a later timer.
+Background plugin calls, agent tools, external MCP calls and synthetic DOM
+events remain focus-neutral; their existing session navigation events are
+unchanged. Invalid or failed opens never activate the window. If revealing
+the main window fails, the host logs the error and still delivers navigation.
+The gesture changes only focus behavior, not permissions or native consent.
+Standalone scripted form submission does not grant interaction authority.
+Unloading or replacing a plugin revokes pending window activation, including
+while the session-open backend is awaiting a result.
 
 This is the first-party plugin gateway to the reviewed operation catalog shared
 with the opt-in local MCP control plane (ADR 0203 / D370). The two catalogs

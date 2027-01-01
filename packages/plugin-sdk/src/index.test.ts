@@ -30,7 +30,7 @@ it("exposes additive preview, binary response and model context contracts", () =
   expectTypeOf<PluginNetFetchResult["byteLength"]>().toEqualTypeOf<number | undefined>();
   expectTypeOf<PluginNetFetchResult["contentType"]>().toEqualTypeOf<string | undefined>();
   expectTypeOf<PluginModelContextResult>().toEqualTypeOf<{ text: string }>();
-  expectTypeOf<ReturnType<PluginModelContextHook>>().toEqualTypeOf<Promise<PluginModelContextResult | void>>();
+  expectTypeOf<ReturnType<PluginModelContextHook>>().toEqualTypeOf<PluginModelContextResult | void | Promise<PluginModelContextResult | void>>();
 });
 
 describe("validateManifest", () => {

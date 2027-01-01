@@ -1,7 +1,7 @@
 import { readdirSync, realpathSync, statSync } from "node:fs";
 import { relative } from "node:path";
 import { previewFile, resolveRealPathWithinRoot } from "@asterdesk/host-runtime";
-import { isDeniedFsPath, isFsPathInScope, normalizeFsPath, type PluginFsRule } from "@asterdesk/plugin-sdk";
+import { isDeniedFsPath, isFsPathInScope, normalizeFsPath, PLUGIN_FS_LIST_MAX_ENTRIES, type PluginFsRule } from "@asterdesk/plugin-sdk";
 import * as Value from "typebox/value";
 import { WorkspacePluginFilesResultSchema,
   type WorkspacePluginFilesRequest, type WorkspacePluginFilesResult } from "@asterdesk/shared";
@@ -118,7 +118,7 @@ export function createPluginFileReads(deps: {
       const base = realpathSync(root);
       const entries: Array<{ name: string; path: string; isDirectory: boolean; size?: number; mtimeMs?: number }> = [];
       for (const name of names.sort()) {
-        if (entries.length >= 1000) break;
+        if (entries.length >= PLUGIN_FS_LIST_MAX_ENTRIES) break;
         const childRel = rel ? `${rel}/${name}` : name;
         if (isDeniedFsPath(childRel)) continue;
         const full = await resolveRealPathWithinRoot(root, childRel);

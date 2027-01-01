@@ -56,6 +56,17 @@ differently.
    environment, which holds provider keys. `command` must be a bare PATH name or
    stay inside the plugin directory; `url` may use `http` or `https`, with
    non-loopback HTTP subject to ADR 0142 and the plugin network allowlist.
+   Normal plugins and expert-private MCP validate configuration before spawn or
+   network access: reject protected environment overrides case-insensitively,
+   record and setting-reference keys matching any own-property name of
+   `Object.prototype` or `prototype` case-insensitively, NUL in env/header
+   values, and CR/LF in headers, for both literals and resolved settings.
+   Stdio `command` and `args` reject NUL and CR/LF; URLs reject NUL, parsed
+   username/password credentials (including alternate scheme/backslash forms),
+   and empty `@` authority userinfo.
+   References require own settings properties with non-empty string, finite
+   number, or boolean values; missing or invalid settings skip the affected
+   server. Exact key lists belong to the manifest spec §7.
 
 ## Consequences
 
@@ -73,6 +84,12 @@ differently.
   the plugin removes both, and a crashed plugin loses both.
 - A remote server sees tool arguments. No amount of host-side care changes that;
   the permission and its copy exist so the user decides.
+- Existing invalid plugin declarations fail validation and invalid settings skip
+  the affected server; neither is silently sanitized. Authors migrate to safe
+  explicit env entries and own primitive settings, then reload. This closes
+  injection and inherited-property paths without changing user-configured
+  trusted MCP, permissions, egress, or transport policy. Diagnostics and audit
+  exclude credential values.
 
 ## Alternatives
 

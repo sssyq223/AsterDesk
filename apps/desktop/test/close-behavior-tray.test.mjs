@@ -16,7 +16,8 @@ test("one tray owns both minimize-to-tray and close-to-tray", () => {
   // creator would resolve its own icon path and register its own click
   // handler, so the two features would drift apart the moment either changed.
   assert.doesNotMatch(mainSource, /function createTrayIcon\b/);
-  assert.doesNotMatch(mainSource, /function revealMainWindow\b/);
+  assert.equal([...mainSource.matchAll(/function revealMainWindow\b/g)].length, 1);
+  assert.match(mainSource, /function restoreMainWindow\(\)\s*\{\s*void revealMainWindow\(\)\.catch/);
   assert.match(mainSource, /function createTray\(\)/);
   assert.match(mainSource, /function trayIconPath\(\)/);
   assert.match(mainSource, /function restoreMainWindow\(\)/);

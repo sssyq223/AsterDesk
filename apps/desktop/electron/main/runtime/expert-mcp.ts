@@ -17,7 +17,8 @@ export function expertMcpClient(binding: SessionExpertBinding, config: ExpertMcp
     }
   };
   if (server.transport === "http") assertUrlAllowed(String(server.url ?? ""));
-  const refs = resolveMcpRefs(server.transport === "stdio" ? server.env : server.headers, settings);
+  const refs = resolveMcpRefs(server.transport === "stdio" ? server.env : server.headers, settings,
+    server.transport === "stdio" ? "env" : "headers");
   if (!refs.ok) throw new Error("Private MCP settings unavailable");
   // Server errors may echo credentials. Audit identifiers, timing and safe codes only.
   const audit: McpServerClientOptions["audit"] = entry => {

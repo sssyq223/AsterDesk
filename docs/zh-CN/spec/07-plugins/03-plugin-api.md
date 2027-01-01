@@ -16,9 +16,17 @@ and change broadcasts, defaulting to `1`. Docked pages are already scaled by
 the host; do not apply this factor to CSS font sizes or page zoom again.
 Use it only where rendering logic such as canvas, PDF, or images needs it.
 
-`PluginModule.onModelContext` uses the existing `PluginModelContextHook` abort
-signal and asynchronous `{ text } | void` result. It retains the process-only
-`agent.modelContext` permission and existing execution path.
+`PluginModule.onModelContext` 沿用 `PluginModelContextHook` 的取消信号，
+支持同步或异步返回 `{ text } | void`；宿主统一 `await` 两种形式。
+原有的仅进程侧 `agent.modelContext` 权限和执行路径不变，不新增对话内容读取或钩子通道。
+
+SDK 辅助函数 `resolveMcpRefs(record, settings, mode?)` 新增可选的
+`"env" | "headers"` 模式，保留原有双参数调用。解析 MCP 声明时需选择
+对应模式：`env` 拒绝受保护变量覆盖，`headers` 拒绝 CR/LF。两者均拒绝
+危险记录键和引用键、NUL、缺失或无效的设置；引用只读取自有属性，
+仅接受非空字符串、有限数值或布尔值。不对任意值强制转型或静默清洗配置，
+而是返回验证失败（参见[清单验证](/zh-CN/spec/07-plugins/02-plugin-manifest-schema) §7）。
+
 > **翻译说明：** 本页是与 [英文源规格](/spec/07-plugins/03-plugin-api) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
@@ -311,6 +319,8 @@ pi.fs.requestDirectory(): Promise<{ path: string; name: string } | null>
 因为列目录本身就是一次读取：读取范围之外的文件不会出现，被拒绝的名称与
 受保护路径不会出现，`node_modules` 之类的重目录会被跳过。目录始终返回，
 因此即使范围很窄也能得到可导航的树；单次调用最多返回 1000 个条目。
+SDK 导出共享上限 `PLUGIN_FS_LIST_MAX_ENTRIES = 1000`；
+此新增导出不改变运行时的目录列举行为。
 
 ###代理
 ```ts
@@ -843,6 +853,18 @@ pi.desktop.invoke(input: {
   confirm?: boolean
 }): Promise<unknown>
 ```
+
+目录中的 `session/open(sessionId)` 允许插件界面打开已有持久会话；
+`session/create` 和 `agent/prompt` 仍只刷新状态，不切换当前会话。
+报告 `sessionOpenActivatesWindow: true` 的宿主还会在插件面板的可信点击或
+键盘操作成功打开会话后显示并聚焦主窗口。手势由隔离 preload 记录，插件参数不能自报。
+宿主签发的短时、绑定插件实例的令牌可以把该交互传给面板的进程回调；
+应在交互时立即调用桥接，而不是等待后续计时器。
+后台插件、Agent 工具、外部 MCP 和合成 DOM 事件均不抢焦点，原有导航事件保持不变。
+非法或失败的打开不会激活窗口；显示窗口失败时宿主记录错误，但仍发送导航事件。
+手势只影响焦点，不放宽权限或原生确认。
+单独由脚本触发的表单提交不授予交互资格。插件卸载或实例替换后，
+即使会话打开仍在等待后端返回，也会撤销尚未执行的窗口激活。
 
 这是第一方插件通往与可选启用的本地 MCP 控制平面共用同一份已审查操作目录的
 网关（ADR 0203 / D370）。两份目录的差异仅在于标记为 plugin-only 的操作：六个

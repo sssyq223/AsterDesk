@@ -4,6 +4,24 @@ export const MCP_SERVER_ID = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
 export const MCP_ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export const MCP_HEADER_KEY = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 const BARE_COMMAND = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
+const FORBIDDEN_REF_KEYS = new Set(
+  [...Object.getOwnPropertyNames(Object.prototype), "prototype"].map((key) => key.toLowerCase()),
+);
+const PROTECTED_ENV_KEYS = new Set([
+  "LD_PRELOAD",
+  "LD_LIBRARY_PATH",
+  "DYLD_INSERT_LIBRARIES",
+  "DYLD_LIBRARY_PATH",
+  "NODE_OPTIONS",
+  "BASH_ENV",
+  "ENV",
+  "PYTHONSTARTUP",
+  "PATH",
+  "PATHEXT",
+  "COMSPEC",
+  "SYSTEMROOT",
+  "PI_PLUGIN_ID",
+]);
 
 export type McpValidationResult =
   | { ok: true; server: PluginMcpServerContrib }
@@ -26,29 +44,56 @@ function checkRelativePath(value: string, field: string): string | undefined {
   return undefined;
 }
 
+function hasControlBreak(value: string): boolean {
+  return value.includes("\r") || value.includes("\n");
+}
+
+function isSettingRef(value: unknown): value is { setting: string } {
+  if (!value || typeof value !== "object" || Array.isArray(value) || !Object.hasOwn(value, "setting")) {
+    return false;
+  }
+  const setting = (value as { setting?: unknown }).setting;
+  return typeof setting === "string" && setting.length > 0 && !setting.includes("\0") &&
+    !FORBIDDEN_REF_KEYS.has(setting.toLowerCase());
+}
+
 function checkRefRecord(
-  record: Record<string, string | { setting: string }> | undefined,
-  keyPattern: RegExp,
+  record: unknown,
+  keyPattern: RegExp | undefined,
   field: string,
+  mode?: "env" | "headers",
 ): string | undefined {
   if (record === undefined) return undefined;
   if (typeof record !== "object" || record === null || Array.isArray(record)) {
     return `${field} must be an object`;
   }
   for (const [key, value] of Object.entries(record)) {
-    if (!keyPattern.test(key)) return `${field} key "${key}" is not allowed`;
-    if (typeof value === "string") continue;
-    if (
-      value &&
-      typeof value === "object" &&
-      typeof (value as { setting?: unknown }).setting === "string" &&
-      (value as { setting: string }).setting.length > 0
-    ) {
+    if (FORBIDDEN_REF_KEYS.has(key.toLowerCase()) || key.includes("\0") || (keyPattern && !keyPattern.test(key))) {
+      return `${field} key "${key}" is not allowed`;
+    }
+    if (mode === "env" && PROTECTED_ENV_KEYS.has(key.toUpperCase())) {
+      return `${field} key "${key}" is protected and cannot be overridden`;
+    }
+    if (typeof value === "string") {
+      if (value.includes("\0")) return `${field}.${key} must not contain NUL bytes`;
+      if (mode === "headers" && hasControlBreak(value)) {
+        return `${field}.${key} literal or setting reference must not contain CR/LF characters`;
+      }
       continue;
     }
-    return `${field}.${key} must be a string or { setting: "<key>" }`;
+    if (isSettingRef(value)) continue;
+    return `${field}.${key} must be a string or setting reference { setting: "<key>" }`;
   }
   return undefined;
+}
+
+function urlAuthorityHasAt(url: string): boolean {
+  const schemeEnd = url.indexOf("://");
+  if (schemeEnd < 0) return false;
+  const rest = url.slice(schemeEnd + 3);
+  const endMatch = rest.search(/[/?#]/);
+  const authority = endMatch >= 0 ? rest.slice(0, endMatch) : rest;
+  return authority.includes("@");
 }
 
 /**
@@ -78,18 +123,24 @@ export function validateMcpServer(raw: unknown): McpValidationResult {
     if (typeof server.command !== "string" || !server.command.trim()) {
       return { ok: false, error: `${label} requires command` };
     }
+    if (server.command.includes("\0") || hasControlBreak(server.command)) {
+      return { ok: false, error: `${label} command must not contain NUL, CR, or LF characters` };
+    }
     const command = server.command.trim();
     const pathError = checkRelativePath(command, `${label} command`);
     if (pathError) return { ok: false, error: pathError };
     if (!/[\\/]/.test(command) && !BARE_COMMAND.test(command)) {
-      return { ok: false, error: `${label} command "${command}" is not a valid executable name` };
+      return { ok: false, error: `${label} command is not a valid executable name` };
     }
     if (server.args !== undefined) {
       if (!Array.isArray(server.args) || server.args.some((arg) => typeof arg !== "string")) {
         return { ok: false, error: `${label} args must be an array of strings` };
       }
+      if (server.args.some((arg) => arg.includes("\0") || hasControlBreak(arg))) {
+        return { ok: false, error: `${label} args must not contain NUL, CR, or LF characters` };
+      }
     }
-    const envError = checkRefRecord(server.env, MCP_ENV_KEY, `${label} env`);
+    const envError = checkRefRecord(server.env, MCP_ENV_KEY, `${label} env`, "env");
     if (envError) return { ok: false, error: envError };
     return { ok: true, server };
   }
@@ -100,6 +151,12 @@ export function validateMcpServer(raw: unknown): McpValidationResult {
   if (typeof server.url !== "string" || !server.url.trim()) {
     return { ok: false, error: `${label} requires url` };
   }
+  if (server.url.includes("\0")) {
+    return { ok: false, error: `${label} url must not contain NUL bytes` };
+  }
+  if (urlAuthorityHasAt(server.url)) {
+    return { ok: false, error: `${label} url must not contain "@" in authority` };
+  }
   let parsed: URL;
   try {
     parsed = new URL(server.url);
@@ -109,7 +166,10 @@ export function validateMcpServer(raw: unknown): McpValidationResult {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     return { ok: false, error: `${label} url must use http or https` };
   }
-  const headerError = checkRefRecord(server.headers, MCP_HEADER_KEY, `${label} headers`);
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: `${label} url must not contain credentials` };
+  }
+  const headerError = checkRefRecord(server.headers, MCP_HEADER_KEY, `${label} headers`, "headers");
   if (headerError) return { ok: false, error: headerError };
   return { ok: true, server };
 }
@@ -121,25 +181,45 @@ export type McpRefResolution =
 /**
  * Resolve literal values and `{ setting: "<key>" }` references against the
  * plugin's own settings. Host process environment is never consulted.
+ * Pass the transport's mode to enforce its key and value restrictions.
+ * Without a mode, special keys, malformed references and NUL remain forbidden.
  */
 export function resolveMcpRefs(
   record: Record<string, string | { setting: string }> | undefined,
   settings: Record<string, unknown>,
+  mode?: "env" | "headers",
 ): McpRefResolution {
+  const keyPattern = mode === "env" ? MCP_ENV_KEY : mode === "headers" ? MCP_HEADER_KEY : undefined;
+  const recordError = checkRefRecord(record, keyPattern, "mcp references", mode);
+  if (recordError) return { ok: false, error: recordError };
   const values: Record<string, string> = {};
   for (const [key, value] of Object.entries(record ?? {})) {
+    let resolved: string;
     if (typeof value === "string") {
-      values[key] = value;
-      continue;
+      resolved = value;
+    } else {
+      if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
+        return { ok: false, error: "plugin settings must be an object" };
+      }
+      if (!Object.hasOwn(settings, value.setting)) {
+        return { ok: false, error: `setting "${value.setting}" is not configured` };
+      }
+      const raw = settings[value.setting];
+      if (raw === undefined || raw === null || raw === "") {
+        return { ok: false, error: `setting "${value.setting}" is not configured` };
+      }
+      if (typeof raw !== "string" && typeof raw !== "boolean" && !(typeof raw === "number" && Number.isFinite(raw))) {
+        return { ok: false, error: `setting "${value.setting}" must be a string, finite number or boolean` };
+      }
+      resolved = String(raw);
     }
-    const raw = settings[value.setting];
-    if (raw === undefined || raw === null || raw === "") {
-      return { ok: false, error: `setting "${value.setting}" is not configured` };
+    if (resolved.includes("\0")) {
+      return { ok: false, error: `value for "${key}" must not contain NUL bytes` };
     }
-    if (typeof raw === "object") {
-      return { ok: false, error: `setting "${value.setting}" must be a scalar` };
+    if (mode === "headers" && hasControlBreak(resolved)) {
+      return { ok: false, error: `header "${key}" must not contain CR/LF characters` };
     }
-    values[key] = String(raw);
+    values[key] = resolved;
   }
   return { ok: true, values };
 }

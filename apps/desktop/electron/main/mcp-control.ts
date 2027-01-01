@@ -39,6 +39,10 @@ export type McpControlInvokeInput = {
   confirm?: boolean;
   /** Internal origin used to keep plugin background work from stealing focus. */
   source?: "mcp" | "plugin";
+  /** Internal panel gesture authority, supplied by Main rather than operation args. */
+  userGesture?: boolean;
+  /** Host-only revocable authority; never accepted from plugin payload or MCP args. */
+  isUserGestureActive?: () => boolean;
   /** Supplied only by PluginRuntime, never copied from plugin/MCP arguments. */
   pluginContext?: { pluginId: string; sessionId?: string; turnId?: string; invocationId?: string };
   signal?: AbortSignal;
@@ -631,7 +635,7 @@ export function mcpControlRendererEvent(
   if (operation.id === "session/archive" && typeof archive?.sessionId === "string" && typeof archive.archived === "boolean") {
     return { reason: "session.archive", sessionArchive: { sessionId: archive.sessionId, archived: archive.archived } };
   }
-  const sessionId = payload?.session?.id?.trim();
+  const sessionId = typeof payload?.session?.id === "string" ? payload.session.id.trim() : undefined;
   if (operation.id === "session/create" || operation.id === "session/fork") {
     if (!sessionId) return null;
     if (source === "plugin") return { reason: "plugin.session" };
@@ -687,6 +691,8 @@ export function createMcpControlController(options: {
     result: unknown,
     args: readonly unknown[],
     source?: McpControlInvocationSource,
+    userGesture?: boolean,
+    isUserGestureActive?: () => boolean,
   ) => void | Promise<void>;
 }): McpControlController {
   const operations = [...createMcpControlOperations(options.channels),
@@ -721,7 +727,10 @@ export function createMcpControlController(options: {
       const result = operation.channel === "internal:session-collaboration"
         ? await options.invokeSessionCollaboration!({ ...input, args: sanitized })
         : await options.invoke(operation.channel, sanitized);
-      await options.onOperationComplete?.(operation, result, sanitized, input.source);
+      await options.onOperationComplete?.(operation, result, sanitized, input.source,
+        input.source === "plugin" && operation.id === "session/open" && input.userGesture === true,
+        input.source === "plugin" && operation.id === "session/open" && input.userGesture === true
+          ? input.isUserGestureActive : undefined);
       return result;
     },
   };

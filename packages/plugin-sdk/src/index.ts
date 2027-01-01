@@ -1635,7 +1635,7 @@ export type PluginModelContextResult = { text: string };
 export type PluginModelContextHook = (
   input: PluginModelContextInput,
   context: { signal: AbortSignal },
-) => Promise<PluginModelContextResult | void>;
+) => PluginModelContextResult | void | Promise<PluginModelContextResult | void>;
 
 export type PluginPermission = (typeof PLUGIN_PERMISSIONS)[number];
 
@@ -2533,6 +2533,7 @@ export {
   FS_DENY_DIR_SEGMENTS,
   FS_DENY_FILE_PATTERNS,
   LEGACY_FS_PERMISSIONS,
+  PLUGIN_FS_LIST_MAX_ENTRIES,
   PLUGIN_FS_MODES,
   type MatchFsGlobOptions,
   type PluginFsMode,

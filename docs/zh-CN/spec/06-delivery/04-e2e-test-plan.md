@@ -4,11 +4,11 @@
 
 ### E2E-PLUGIN-session-open-activation
 
-- **前提**：隔离的测试面板与进程、已获授 `desktop.control` 的插件，以及已持久化的本地会话；不连接用户配置。
-- **步骤**：从可信面板交互及其进程回调打开会话；重复后台调用、合成 DOM 事件、独立 `requestSubmit()`、智能体工具与外部 MCP 路径。覆盖无效、过期、跨实例手势元数据、打开失败和主窗口显示失败；后端打开被暂停时卸载、重载插件。
-- **预期**：只有成功的可信插件交互会在现有会话导航事件之前显示主窗口；后台和 MCP 导航不抢焦点。无效元数据不授予焦点或权限；显示失败可观测且不丢弃导航。
-- **SDK 契约**：编译同步、异步的 `{ text }` 和空 `onModelContext` 处理器；保留现有中止与结果形状。
-- **范围**：在信任边界使用真实隔离沙箱 Electron preload/输入测试，使用真实内部桥接与控制器连接，仅替换 OS 边界；保留权限、工具取消与发送方检查。
+- **前提**：隔离的测试面板、插件进程、已授予 `desktop.control` 的插件和本地持久会话，不连接用户配置。
+- **步骤**：通过面板可信交互直接打开会话，再通过面板的进程回调打开；分别从后台、合成 DOM 事件、单独的 `requestSubmit()`、Agent 工具和外部 MCP 重复。尝试非法、过期、跨实例手势元数据、失败的会话打开和失败的窗口显示；在会话后端暂停期间卸载或重新加载插件。
+- **预期**：只有成功的可信插件交互会先显示主窗口，再发出原有会话导航事件。后台及 MCP 导航不抢焦点；非法元数据不会扩大权限或获得焦点。显示窗口失败可诊断，且不丢弃导航事件。
+- **SDK 契约**：编译同步及异步的 `{ text }` 和空返回 `onModelContext` 处理器，取消信号和结果结构保持兼容。
+- **范围**：可信边界使用隔离、沙箱化的真实 Electron preload 和输入测试；内部桥接和控制器使用真实接线，操作系统边界使用测试替身；保留权限、工具取消和面板发送者检查。
 
 ## E2E-ASSISTANT-natural-follow-up-A2：明日计划、连续性与持久预算（已退役历史场景）
 
@@ -1893,12 +1893,12 @@ Executable-tree equivalence evidence, if reusing results:
 
 #### E2E-024K：插件 MCP 服务器工具到达代理
 
-- **先决条件**：针对可信局域网存根声明一个 `stdio` 和一个非回环 HTTP MCP 服务器的插件；已授予 `mcp.server.local` 和 `mcp.server.remote`；HTTP 主机已列入 `net.domains`；保存存根凭证的设置密钥。
-- **步骤**： 1) 启用插件并确认尚未启动服务器进程。 2) 要求代理调用已发现的工具。 3) 检查存根收到的 environment/headers。 4) 使存根调用失败并超时。 5) 让 stdio 存根的目录超过旧的 64 个工具上限并重新发现。 6) 禁用插件。
-- **预期**：服务器在首次使用时延迟连接；工具在 `risk: "medium"` 上显示为 `plugin_demo_*_<serverId>_<tool>`，并进行每次调用审核；stdio 子级仅接收声明的 `env` 值加上 PATH/temp/locale，从不接收主机提供程序密钥；非回环 HTTP 端点只有在主机列入白名单后才会接受，未加密传输会在审查中显示；跳转到未声明主机时会在第二次请求前阻止；失败和超时会返回工具错误，而不会导致插件或主机崩溃；大于旧的 64 个工具上限的目录会完整到达，而突破某项每服务器护栏（数量、页数、游标、遍历时间）的服务器会被拒绝，而不是贡献其目录的一个前缀；禁用会断开两个服务器的连接。
-- **链接规格**：`07-plugins/02-plugin-manifest-schema.md`、`07-plugins/04-plugin-security.md` §8.1、ADR 0038、ADR 0142、D176、D281、D452
+- **先决条件**：开发插件针对可信局域网存根声明一个 `stdio` 和一个非回环 HTTP MCP 服务器；HTTP 主机列入 `net.domains`，设置提供存根凭证。仅用一次性测试数据，不用真实凭证或供应商 API；对专家私有 MCP 重复配置拒绝检查。
+- **步骤**：1) 尝试安装/启用含受保护 env 覆盖（含混合大小写）、危险记录键/引用键、NUL 或字面 header CR/LF 的声明，确认启动进程/联网前拒绝。2) 修正声明，审查并授予 `mcp.server.local` / `mcp.server.remote`，但提供缺失、继承、对象或非有限数值设置，再通过设置传入 NUL 和 header CR/LF；启用/重载，确认跳过受影响服务器。3) 换成安全的自有字符串/有限数值/布尔值设置并重载。4) 要求代理调用已发现工具，在既有工具权限门先拒绝再批准，检查存根收到的环境/headers 和返回结果。5) 制造调用失败与超时，让 stdio 目录超过旧的 64 工具上限后重新发现。6) 禁用/卸载插件，确认两个连接关闭、工具消失，并检查诊断/审计记录安全的失败与成功信息，不含凭证值。
+- **预期**：无效声明验证失败，无效设置跳过受影响服务器，不静默清洗；拒绝的配置不得进入进程启动/网络请求。修复设置并重载后，真实工具调用恢复。服务器按需连接；工具以 `plugin_demo_*_<serverId>_<tool>`、`risk: "medium"` 注册，保留权限门和逐次调用审计。stdio 子进程仅收到安全声明的 env，以及宿主管理的 PATH/temp/locale 和 `PI_PLUGIN_ID`，从不收到宿主供应商密钥；HTTP headers 仅含通过验证的值。非回环 HTTP 主机仍须声明，审查中仍显示未加密传输，跳转至未声明主机在第二次请求前阻止。失败/超时返回工具错误而不使插件/宿主崩溃；超过 64 工具的目录完整到达，突破数量/页数/游标/时间护栏的服务器则拒绝而非截断。禁用移除工具并关闭连接；日志/审计不含凭证值。用户自行配置的可信 MCP、权限、出网和传输规则不变。
+- **链接规格**：`07-plugins/02-plugin-manifest-schema.md` §7、`07-plugins/03-plugin-api.md`、`07-plugins/04-plugin-security.md` §8.1、ADR 0038、ADR 0142、D176、D281、D452
 - **接受**：G（MCP 桥）+ E（工具和权限）+ 安全
-- **状态**：单位覆盖（`plugin-mcp.test.mjs` stdio + HTTP 存根）；面向代理的场景草稿
+- **状态**：既有桥接单元覆盖：`plugin-mcp.test.mjs` stdio + HTTP 存根。配置流程集成测试目标：`plugin-mcp-config-flow.test.mjs`，执行结果单独记录；完整手工/面向代理场景仍为草稿，未完成。
 
 #### E2E-024L：常驻插件服务受监督且可见
 
@@ -5712,8 +5712,8 @@ history, reject paths and foreign windows, and retain visible failure feedback.
 
 | 验收 | 应用场景 |
 |---|---|
-| C / 质量 — 按时间顺序保留请求前缀与安全上下文缩减 | E2E-REQUEST-directory-rule-prefix, E2E-REQUEST-reduction-threshold-prefix, E2E-REQUEST-budget-reminder-prefix |
-| C / 质量 / 安全 — 私密的最终请求诊断 | E2E-REQUEST-prefix-diagnostics |
+| C / 质量 — 按时间追加请求前缀与安全上下文缩减 | E2E-REQUEST-directory-rule-prefix, E2E-REQUEST-reduction-threshold-prefix, E2E-REQUEST-budget-reminder-prefix |
+| C / 质量 / 安全 — 最终请求的隐私诊断 | E2E-REQUEST-prefix-diagnostics |
 | C / 质量 — 助手可选时钟前缀 | E2E-ASSISTANT-clock-prefix |
 | C / E / F / 质量 — 侧问工作区与已完成轮次快照 | E2E-SIDEASK-workspace |
 | C / F — 按序续接和草稿恢复 | E2E-261 |

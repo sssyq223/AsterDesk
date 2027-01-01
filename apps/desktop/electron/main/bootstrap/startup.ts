@@ -38,6 +38,7 @@ import { startLanRemoteServer, type LanRemoteServer } from "../lan-remote-server
 import { startRelayRemoteService, type RelayRemoteService } from "../relay-remote-service";
 import type { WallpaperEngineService } from "../wallpaper-engine";
 import { state as mainState } from "../main-state";
+import { deliverControlRendererEvent } from "../session-open-activation";
 
 type IpcInvoker = (
   channel: string,
@@ -112,6 +113,7 @@ export type StartupDependencies = {
   applyPluginLauncherShortcut: (keybindings?: KeybindingOverrides) => void;
   applyToggleWindowShortcut: (keybindings?: KeybindingOverrides) => void;
   ensureWindow: () => Promise<boolean>;
+  revealMainWindow: (isUserGestureActive?: () => boolean) => Promise<void>;
   /** Reconcile the Windows taskbar badge with persisted unread task results. */
   refreshTaskbarBadge?: () => void | Promise<void>;
   bootHostStatus: (bootError: unknown) => unknown;
@@ -261,9 +263,14 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       invoke: invokeIpc,
       channels: IPC.invoke,
       invokeSessionCollaboration: deps.invokeSessionCollaboration,
-      onOperationComplete: async (operation, result, args, source) => {
+      onOperationComplete: async (operation, result, args, source, userGesture, isUserGestureActive) => {
         const event = mcpControlRendererEvent(operation, result, args, source);
-        if (event) sendToRenderer(IPC.event.sessionsChanged, event);
+        await deliverControlRendererEvent({
+          operationId: operation.id, source, userGesture, isUserGestureActive, event,
+          revealMainWindow: deps.revealMainWindow,
+          send: value => sendToRenderer(IPC.event.sessionsChanged, value),
+          onRevealError: error => logger.app("runtime", "warn", "session open window activation failed", { data: String(error) }),
+        });
       },
     });
     state.desktopControl = control;
