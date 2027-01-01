@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Plugin editors gain scoped layout controls, explicit focus-view native
+  detach/dock without reloading, and bounded crops of their own visible surface.
+  Existing browser/webview defaults remain unchanged. Theme plugins gain
+  isolated synthetic previews and a 15-second Keep/Revert trial; only Keep
+  saves the preference. Existing theme IDs, variables and assets are preserved.
+
 - Process plugins gain `fs.projectRoot` for independent, memory-only local
   project directory identities. Both read/write grants and `userSelected`
   policies are required; workspace switches revoke workspace grants, reload

@@ -79,6 +79,7 @@
 - [06-release-runbook.md](/zh-CN/spec/06-delivery/06-release-runbook)
 - [07-remote-control-rollout.md](/zh-CN/spec/06-delivery/07-remote-control-rollout)
 - [项目根目录验收](/zh-CN/spec/06-delivery/e2e/plugin-project-roots)
+- [编辑界面验收](/zh-CN/spec/06-delivery/e2e/plugin-editing-surfaces)
 
 ## 7. 插件
 - [README.md](/zh-CN/spec/07-plugins/README)
@@ -104,6 +105,7 @@
 - [19-session-experts.md](/zh-CN/spec/07-plugins/19-session-experts)
 - [20-context-strategies.md](/zh-CN/spec/07-plugins/20-context-strategies)
 - [项目根目录授权](/zh-CN/spec/07-plugins/plugin-project-roots)
+- [编辑界面](/zh-CN/spec/07-plugins/plugin-editing-surfaces)
 
 ## 8. 元数据
 - [README.md](/zh-CN/spec/08-meta/README)

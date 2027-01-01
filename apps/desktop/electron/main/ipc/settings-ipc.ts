@@ -29,6 +29,7 @@ export type SettingsIpcDependencies = {
   resolveEffectiveCommandShell: () => Promise<unknown>;
   applyNotificationSound?: (input: unknown) => void;
   liveVoice?: Pick<LiveCallService, "beginSettingsWrite" | "settingsWritten">;
+  withThemePreferenceChange?: <T>(write: () => Promise<T>) => Promise<T>;
 };
 
 /** Register app settings and command-shell channels. */
@@ -48,6 +49,7 @@ export function registerSettingsIpc({
   resolveEffectiveCommandShell,
   applyNotificationSound,
   liveVoice,
+  withThemePreferenceChange,
 }: SettingsIpcDependencies): void {
   let host: HostProcess | null = null;
   let sidecar: AgentSidecar | null = null;
@@ -109,40 +111,47 @@ export function registerSettingsIpc({
     if (validatedSettings && typeof validatedSettings === "object" && "notificationSound" in validatedSettings) {
       validatedSettings.notificationSound = validateNotificationSound(validatedSettings.notificationSound);
     }
-    const releaseLiveSettingsWrite = liveVoice?.beginSettingsWrite(validatedSettings) ?? (() => undefined);
-    let result: unknown;
-    try {
-      result = await host.call("settings.set", validatedSettings);
-      await liveVoice?.settingsWritten(await host.call("settings.get"));
-    } finally {
-      releaseLiveSettingsWrite();
-    }
-    if (validatedSettings && typeof validatedSettings === "object" && "notificationSound" in validatedSettings) {
-      applyNotificationSound?.(validatedSettings.notificationSound);
-    }
-    await applyNetworkProxyFromAppSettings(validatedSettings);
-    if (sidecar) {
+    // A manual selection supersedes an outstanding trial, including its rollback.
+    const settingsHost = host;
+    const hasTheme = !!validatedSettings && typeof validatedSettings === "object" && "theme" in validatedSettings;
+    const write = async () => {
+      if (hasTheme && getHost() !== settingsHost) throw new Error("host changed during theme selection");
+      const releaseLiveSettingsWrite = liveVoice?.beginSettingsWrite(validatedSettings) ?? (() => undefined);
+      let result: unknown;
       try {
-        await sidecar.call("sidecar.configure", {
-          hostBinary: host.binaryPath,
-          dataDir,
-          networkProxy: currentNetworkProxy(),
-          systemProxyResolver: true,
-        });
-      } catch {
-        // Sidecar will pick up ASTERDESK_PROXY_JSON on the next spawn.
+        result = await settingsHost.call("settings.set", validatedSettings);
+        await liveVoice?.settingsWritten(await settingsHost.call("settings.get"));
+      } finally {
+        releaseLiveSettingsWrite();
       }
-    }
-    applyApplicationMenuSettings(
-      validatedSettings as {
-        language?: unknown;
-        theme?: unknown;
-        keybindings?: unknown;
-        developerMode?: unknown;
-      } | null,
-    );
-    applyDeveloperMode(validatedSettings as { developerMode?: unknown } | null);
-    return result;
+      if (validatedSettings && typeof validatedSettings === "object" && "notificationSound" in validatedSettings) {
+        applyNotificationSound?.(validatedSettings.notificationSound);
+      }
+      await applyNetworkProxyFromAppSettings(validatedSettings);
+      if (sidecar) {
+        try {
+          await sidecar.call("sidecar.configure", {
+            hostBinary: settingsHost.binaryPath,
+            dataDir,
+            networkProxy: currentNetworkProxy(),
+            systemProxyResolver: true,
+          });
+        } catch {
+          // Sidecar will pick up ASTERDESK_PROXY_JSON on the next spawn.
+        }
+      }
+      applyApplicationMenuSettings(
+        validatedSettings as {
+          language?: unknown;
+          theme?: unknown;
+          keybindings?: unknown;
+          developerMode?: unknown;
+        } | null,
+      );
+      applyDeveloperMode(validatedSettings as { developerMode?: unknown } | null);
+      return result;
+    };
+    return hasTheme && withThemePreferenceChange ? withThemePreferenceChange(write) : write();
   });
 
   handle(IPC.invoke.commandShellList, async () => resolveEffectiveCommandShell());

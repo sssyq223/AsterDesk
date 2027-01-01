@@ -1,3 +1,7 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createThemeCallDeadline } from "./plugin-theme-call-deadline";
+import { runtimeThemes } from "./plugin-runtime-themes";
+import { previewAssetResolver } from "./plugin-theme-preview-assets";
 import { expertProcesses } from "./runtime/expert-supervisor";
 import type { ComposerSuggestionOffer, ComposerSuggestionOutcome } from "./services/composer-suggestion";
 import {
@@ -345,7 +349,11 @@ export type PluginHostServices = DesktopSessionScopeServices & {
    * Persist and apply `AppSettings.theme`. Used by `pi.app.setTheme` so a
    * plugin panel can switch the shell theme without opening Settings.
    */
-  setThemePreference?: (theme: string) => Promise<void>;
+  setThemePreference?: (theme: string, verify: () => void, signal: AbortSignal) => Promise<void>;
+  previewTheme?: (owner: string, input: import("@asterdesk/plugin-sdk").PluginThemePreviewInput, assets: string[]) => Promise<Record<string, unknown>>;
+  releaseThemePreview?: (owner: string) => void;
+  releaseThemeOwner?: (owner: string) => void;
+  trialTheme?: (theme: string, verify: () => void, operation: { signal: AbortSignal; suspendDeadline?: () => (() => void) | undefined }) => Promise<{ confirmed: boolean }>;
   /**
    * Broadcast that this plugin's contributed themes changed (runtime upsert /
    * remove). Host should notify the renderer and refresh panel appearance.
@@ -538,6 +546,8 @@ const HOST_API_ALLOWLIST = new Set([
   "app.getLocale",
   "app.getAppearance",
   "app.setTheme",
+  "themes.preview",
+  "themes.trial",
   "themes.upsert",
   "themes.remove",
   "themes.list",
@@ -774,7 +784,7 @@ const WRITE_LEDGER_FILE = "fs-write-ledger.json";
 type PendingCall = {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
+  deadline: ReturnType<typeof createThemeCallDeadline>;
 };
 
 type LoadedPlugin = {
@@ -1401,6 +1411,7 @@ export class PluginRuntime {
   private busSubscriptions = new Map<string, BusSubscription>();
   private busRate = new Map<string, { windowStart: number; count: number }>();
   private readonly toolInvocations = new PluginToolInvocations();
+  private readonly parentCalls = new AsyncLocalStorage<{ loaded: LoadedPlugin; deadline: PendingCall["deadline"] } | undefined>();
   private readonly userGestures = new PluginUserGestures();
   private readonly sessionHistory = new PluginSessionHistoryAccess();
   private readonly projectRoots = new WeakMap<LoadedPlugin, PluginProjectRoots>();
@@ -2136,17 +2147,20 @@ export class PluginRuntime {
 
   /** Deregister contributions, run `onUnload` in the child, then stop it. */
   async unload(pluginId: string): Promise<void> {
-    await expertProcesses.releasePlugin(pluginId);
+    const releaseExperts = expertProcesses.releasePlugin(pluginId);
     const loaded = this.loaded.get(pluginId);
     if (loaded) {
       loaded.disposing = true;
       loaded.hookLifetime.abort(apiError("PLUGIN_UNLOADED", "Plugin unloaded"));
+      this.services.releaseThemeOwner?.(pluginId);
+      this.services.releaseThemePreview?.(pluginId);
       this.toolInvocations.cancelOwner(loaded, "Plugin unloaded");
       this.userGestures.revoke(loaded);
       // An explicit stop ends supervision; a supervisor-driven reload keeps it.
       if (!this.restarting.has(pluginId)) this.cancelRestarts(pluginId);
-      await this.stopServices(loaded);
     }
+    await releaseExperts;
+    if (loaded) await this.stopServices(loaded);
     if (loaded?.child) {
       loaded.disposing = true;
       try {
@@ -2240,6 +2254,8 @@ export class PluginRuntime {
     for (const loaded of loadedPlugins) {
       loaded.disposing = true;
       loaded.hookLifetime.abort(apiError("PLUGIN_UNLOADED", "Application shutting down"));
+      this.services.releaseThemeOwner?.(loaded.manifest.id);
+      this.services.releaseThemePreview?.(loaded.manifest.id);
       this.toolInvocations.cancelOwner(loaded, "Application shutting down");
       this.userGestures.revoke(loaded);
       this.cancelRestarts(loaded.manifest.id);
@@ -2496,6 +2512,10 @@ export class PluginRuntime {
       case "app.setTheme":
         await api.app.setTheme(String(payload?.themeId ?? ""));
         return { ok: true };
+      case "themes.preview":
+        return api.themes.preview(payload);
+      case "themes.trial":
+        return api.themes.trial(String(payload?.themeId ?? payload?.id ?? ""));
       case "themes.upsert":
         await api.themes.upsert({
           id: String(payload?.id ?? ""),
@@ -2621,20 +2641,20 @@ export class PluginRuntime {
         loaded.pending.get(id)?.reject(error);
         cancelChild(error);
       };
-      const cleanup = () => {
-        clearTimeout(timer);
+      const cleanup = (error: Error) => {
+        deadline.dispose(error);
         loaded.pending.delete(id);
         signal?.removeEventListener("abort", abort);
       };
-      const timer = setTimeout(() => {
+      const deadline = createThemeCallDeadline(timeoutMs, () => {
         const error = apiError("TIMEOUT", `plugin ${loaded.manifest.id} did not answer ${String(message.t)}`);
         loaded.pending.get(id)?.reject(error);
         cancelChild(error);
-      }, timeoutMs);
+      });
       loaded.pending.set(id, {
-        resolve: (value) => { cleanup(); resolvePromise(value); },
-        reject: (error) => { cleanup(); rejectPromise(error); },
-        timer,
+        resolve: (value) => { cleanup(apiError("TIMEOUT", "Plugin parent call finished")); resolvePromise(value); },
+        reject: (error) => { cleanup(error); rejectPromise(error); },
+        deadline,
       });
       signal?.addEventListener("abort", abort, { once: true });
       try {
@@ -2651,7 +2671,6 @@ export class PluginRuntime {
       const entry = loaded.pending.get(message.id);
       if (!entry) return;
       loaded.pending.delete(message.id);
-      clearTimeout(entry.timer);
       if (message.ok) entry.resolve(message.value);
       else entry.reject(apiError(message.error?.code ?? "UNKNOWN", message.error?.message ?? "plugin call failed"));
       return;
@@ -2667,7 +2686,11 @@ export class PluginRuntime {
       return;
     }
     if (message.t === "call") {
-      void this.toolInvocations.run(loaded, message.invocationId, async () => {
+      const parent = typeof message.parentCallId === "string" ? loaded.pending.get(message.parentCallId) : undefined;
+      void this.parentCalls.run(parent ? { loaded, deadline: parent.deadline } : undefined,
+        () => this.toolInvocations.run(loaded, message.invocationId, async () => {
+        if (message.parentCallId !== undefined && !parent) throw apiError("TIMEOUT", "Plugin parent call is no longer active");
+        parent?.deadline.signal.throwIfAborted();
         if (this.loaded.get(loaded.manifest.id) !== loaded) {
           throw apiError("PLUGIN_UNLOADED", "Plugin host process is no longer active");
         }
@@ -2679,7 +2702,7 @@ export class PluginRuntime {
         return invocation && api.startsWith("browser.") && this.services.browser?.withActivity
           ? this.services.browser.withActivity(invocation, operation)
           : operation();
-      })
+      }))
         .then((value) =>
           loaded.child?.postMessage({ t: "res", id: message.id, ok: true, value: value ?? null }),
         )
@@ -3345,7 +3368,6 @@ export class PluginRuntime {
 
   private rejectPending(loaded: LoadedPlugin, error: Error): void {
     for (const entry of loaded.pending.values()) {
-      clearTimeout(entry.timer);
       entry.reject(error);
     }
     loaded.pending.clear();
@@ -3507,6 +3529,8 @@ export class PluginRuntime {
   }
 
   private clearContributions(pluginId: string): void {
+    this.services.releaseThemeOwner?.(pluginId);
+    this.services.releaseThemePreview?.(pluginId);
     for (const [id, cmd] of this.commands) {
       if (cmd.pluginId === pluginId) this.commands.delete(id);
     }
@@ -5299,6 +5323,26 @@ export class PluginRuntime {
   private hostApi(loaded: LoadedPlugin) {
     const pluginId = loaded.manifest.id;
     const pluginPath = loaded.path;
+    const parent = this.parentCalls.getStore();
+    const parentDeadline = parent?.loaded === loaded ? parent.deadline : undefined;
+    const themeSignal = () => {
+      const invocation = this.toolInvocations.current(loaded);
+      return AbortSignal.any([loaded.hookLifetime.signal,
+        ...(invocation ? [invocation.signal] : []), ...(parentDeadline ? [parentDeadline.signal] : [])]);
+    };
+    const authorizeTheme = () => {
+      parentDeadline?.signal.throwIfAborted();
+      if (this.loaded.get(pluginId) !== loaded || loaded.disposing) throw apiError("PLUGIN_UNLOADED", "Plugin unloaded");
+      this.assertPermission(loaded, "ui.theme");
+    };
+    const themeApi = runtimeThemes({
+      pluginId, themes: this.themes, services: () => this.services, localId: THEME_LOCAL_ID_PATTERN,
+      authorize: authorizeTheme,
+      signal: themeSignal,
+      suspendTrialDeadline: () => parentDeadline?.suspendOnce(),
+      asset: target => this.externalThemeAsset(loaded, target),
+      previewAsset: previewAssetResolver([pluginPath, this.pluginDataDir(pluginId)]), error: apiError,
+    });
 
     const dataPath = () => {
       const dir = this.pluginDataDir(pluginId);
@@ -5330,7 +5374,7 @@ export class PluginRuntime {
             fontScale: 1,
           },
         setTheme: async (themeId: string) => {
-          this.assertPermission(loaded, "ui.theme");
+          authorizeTheme();
           const raw = String(themeId ?? "").trim();
           const isBuiltin =
             raw === "system" || raw === "light" || raw === "dark";
@@ -5340,7 +5384,9 @@ export class PluginRuntime {
           if (!this.services.setThemePreference) {
             throw apiError("UNSUPPORTED", "host api not available: app.setTheme");
           }
-          await this.services.setThemePreference(raw);
+          const cancellation = themeSignal();
+          cancellation.throwIfAborted();
+          await this.services.setThemePreference(raw, authorizeTheme, cancellation);
           this.services.audit?.({
             pluginId,
             api: "app.setTheme",
@@ -5351,69 +5397,9 @@ export class PluginRuntime {
         },
       },
       themes: {
-        upsert: async (input: {
-          id: string;
-          label: string;
-          base: "light" | "dark";
-          css: string;
-        }) => {
-          this.assertPermission(loaded, "ui.theme");
-          const themeId = String(input?.id ?? "").trim();
-          if (!THEME_LOCAL_ID_PATTERN.test(themeId)) {
-            throw apiError(
-              "INVALID_ARGUMENT",
-              `theme id must match [a-zA-Z][a-zA-Z0-9_-]{0,63}: ${themeId}`,
-            );
-          }
-          const base = input?.base === "light" ? "light" : "dark";
-          const label = String(input?.label ?? "").trim() || themeId;
-          const rawCss = String(input?.css ?? "");
-          const sanitized = sanitizeThemeCss(rawCss, THEME_CSS_MAX_BYTES, (target) =>
-            this.externalThemeAsset(loaded, target),
-          );
-          if (!sanitized.ok) {
-            throw apiError("INVALID_ARGUMENT", sanitized.error);
-          }
-          const id = pluginThemeId(pluginId, themeId);
-          const previous = this.themes.get(id);
-          this.themes.set(id, {
-            id,
-            pluginId,
-            themeId,
-            label,
-            base,
-            css: sanitized.css,
-            ...(previous?.windowBackground ? { windowBackground: previous.windowBackground } : {}),
-          });
-          this.services.onPluginThemesChanged?.(pluginId);
-          this.services.audit?.({
-            pluginId,
-            api: "themes.upsert",
-            ok: true,
-            themeId,
-            ts: Date.now(),
-          });
-        },
-        remove: async (themeId: string) => {
-          this.assertPermission(loaded, "ui.theme");
-          const local = String(themeId ?? "").trim();
-          const id = local.startsWith("plugin:") ? local : pluginThemeId(pluginId, local);
-          const existing = this.themes.get(id);
-          if (!existing || existing.pluginId !== pluginId) {
-            throw apiError("NOT_FOUND", `theme not found: ${local}`);
-          }
-          this.themes.delete(id);
-          this.services.onPluginThemesChanged?.(pluginId);
-          this.services.audit?.({
-            pluginId,
-            api: "themes.remove",
-            ok: true,
-            themeId: existing.themeId,
-            ts: Date.now(),
-          });
-        },
+        ...themeApi,
         list: async () => {
-          this.assertPermission(loaded, "ui.theme");
+          authorizeTheme();
           return this.getThemes()
             .filter((theme) => theme.pluginId === pluginId)
             .map((theme) => ({
@@ -5424,7 +5410,7 @@ export class PluginRuntime {
             }));
         },
         setVariables: async (themeId: string, values: Record<string, number | string>) => {
-          this.assertPermission(loaded, "ui.theme");
+          authorizeTheme();
           const localThemeId = String(themeId ?? "").replace(`plugin:${pluginId}:`, "");
           const contribution = (loaded.manifest.contributes?.themes ?? []).find(
             (theme) => theme.id === localThemeId,

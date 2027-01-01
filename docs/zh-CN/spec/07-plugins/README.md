@@ -31,3 +31,4 @@
 | [18-slipwing-native.md](/zh-CN/spec/07-plugins/18-slipwing-native) | 原版 Slipwing CLI 桥接与一次性批准 |
 | [20-context-strategies.md](20-context-strategies.md) | 保留原生压缩的可选受信任插件历史投影 |
 | [plugin-project-roots.md](plugin-project-roots.md) | 进程专用且归加载实例所有的项目目录授权 |
+| [plugin-editing-surfaces.md](plugin-editing-surfaces.md) | 编辑器布局、保状态脱离、局部截图、主题合成预览与限时试用 |

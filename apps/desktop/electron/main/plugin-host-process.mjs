@@ -52,6 +52,7 @@ const pending = new Map();
 const invocations = new Map();
 const invocationContext = new AsyncLocalStorage();
 const userGestureContext = new AsyncLocalStorage();
+const parentCallContext = new AsyncLocalStorage();
 let nextCallId = 1;
 
 /** Proxy a host API call to the broker and await its verdict. */
@@ -65,7 +66,9 @@ function call(api, args = []) {
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject, invocationId: invocation?.id });
     try {
-      send({ t: "call", id, api, args, ...(invocation ? { invocationId: invocation.id } : {}),
+      send({ t: "call", id, api, args,
+        ...((api.startsWith("themes.") || api === "app.setTheme") ? { parentCallId: parentCallContext.getStore() } : {}),
+        ...(invocation ? { invocationId: invocation.id } : {}),
         ...(gesture?.active ? { userGestureToken: gesture.token } : {}) });
     } catch (error) {
       pending.delete(id);
@@ -175,6 +178,8 @@ function buildApi() {
       setTheme: (themeId) => call("app.setTheme", [themeId]),
     },
     themes: {
+      preview: (input) => call("themes.preview", [input]),
+      trial: (themeId) => call("themes.trial", [themeId]),
       upsert: (input) => call("themes.upsert", [input]),
       remove: (themeId) => call("themes.remove", [themeId]),
       list: () => call("themes.list"),
@@ -798,9 +803,9 @@ onHostMessage((message) => {
     // shared lease inactive also strips it from detached timers after return.
     const gesture = { token: message.userGestureToken,
       active: message.method === "panel.invoke" && typeof message.userGestureToken === "string" };
-    void invocationContext.run(undefined, () => userGestureContext.run(gesture, () =>
+    void parentCallContext.run(message.id, () => invocationContext.run(undefined, () => userGestureContext.run(gesture, () =>
       handleParentCall(message.method, message.payload, message.invocationId, message.id),
-    )).finally(() => { gesture.active = false; })
+    ))).finally(() => { gesture.active = false; })
       .then((value) => send({ t: "res", id: message.id, ok: true, value: value ?? null }))
       .catch((error) =>
         send({

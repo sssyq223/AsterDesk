@@ -1,5 +1,10 @@
 # 14. Plugin Roadmap
 
+Editing compatibility is specified in [editing surfaces](plugin-editing-surfaces.md):
+opt-in native editor placement, transient layout, caller-local crops, synthetic
+theme preview and Keep/Revert trial. Full upstream paired-entry/live-scene
+equivalence is not claimed; ordinary webview behavior and existing themes remain.
+
 ## 1. Guiding principle
 
 ```text

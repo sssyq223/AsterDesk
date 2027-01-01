@@ -156,8 +156,19 @@ export type PluginViewMeta = {
   acceptsTranscriptSelection?: boolean;
   /** The host resolves an omitted manifest placement to "workPanel". */
   placement: PluginViewPlacement;
+  layout?: "focus" | "wideSplit" | "split";
+  sidebarEntry?: boolean;
+  dockTarget?: string;
   /** The host resolves an omitted manifest scope to "global". */
   scope: PluginViewScope;
+};
+
+/** A Main-authenticated, transient editor layout request. Never persisted as a user width preference. */
+export type PluginViewLayoutEvent = {
+  ref: string;
+  sessionId: string;
+  mode: "focus" | "split" | "exit" | "trial" | "edit";
+  width?: number;
 };
 
 /** A validated data-only group for the current local session and read generation. */

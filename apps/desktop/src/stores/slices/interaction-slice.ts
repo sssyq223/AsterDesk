@@ -4,6 +4,7 @@ import type {
   PlanResolveRequest,
 } from "@asterdesk/shared";
 import { api } from "../../lib/api";
+import { pluginWorkPanelTab } from "../../lib/work-panel-tabs";
 import {
   PLUGIN_VIEW_PAGE,
   pruneNavStack,
@@ -112,7 +113,14 @@ export function createInteractionSlice({
       showPage(invalid ? "chat" : page, invalid ? null : ref, opts?.record !== false);
     },
     openPluginPage: (ref) => {
-      if (ref && isLivePluginPage(ref)) showPage(PLUGIN_VIEW_PAGE, ref, true);
+      const view = get().pluginViews.find(item => item.ref === ref);
+      const dock = view && (view.placement !== "sidebar" && view.sidebarEntry === true ? view :
+        view.placement === "sidebar" && view.dockTarget ? get().pluginViews.find(item =>
+          item.pluginId === view.pluginId && item.viewId === view.dockTarget && item.placement !== "sidebar") : null);
+      if (dock) {
+        showPage("chat", null, true);
+        get().openWorkPanelTab(pluginWorkPanelTab(dock.pluginId, dock.viewId));
+      } else if (ref && isLivePluginPage(ref)) showPage(PLUGIN_VIEW_PAGE, ref, true);
     },
     dropStalePluginPages: (liveRefs) => {
       const state = get();

@@ -73,6 +73,7 @@ export function AppShell() {
     togglePresentedWorkPanel,
     workPanelMaximized,
     toggleWorkPanelMaximize,
+    pluginPanelWidth,
     backendDown,
     archMismatch,
     setArchMismatch,
@@ -275,6 +276,7 @@ export function AppShell() {
               sidebarExiting={sidebarExiting}
               onAutoCollapseSidebar={autoCollapseSidebar}
               maximized={workPanelMaximized}
+              temporaryWidth={pluginPanelWidth}
               onClose={togglePresentedWorkPanel}
               onToggleMaximize={toggleWorkPanelMaximize}
               headerActions={workPanelMaximized ? workPanelToggle : undefined}

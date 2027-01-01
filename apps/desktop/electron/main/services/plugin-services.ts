@@ -59,6 +59,7 @@ import {
 import { McpOAuthManager } from "../mcp-oauth";
 import { PluginPanelHost } from "../plugin-panel-host";
 import { PluginViewHost } from "../plugin-view-host";
+import { createPluginViewBridge } from "../plugin-view-bridge";
 import { BrowserPane } from "../browser-view";
 import { BrowserHost, BROWSER_PLUGIN_ID, BROWSER_VIEW_ID } from "../browser-host";
 import { createBrowserElementPickChannels } from "../browser-element-pick-channels";
@@ -695,6 +696,13 @@ export function createPluginServices({
       return true;
     },
   });
+  pluginPanels.setViewBridge(createPluginViewBridge({
+    plugins, pluginViews, pluginPanels, visibleSession, getHost,
+    currentWorkspacePath: getWorkspacePath,
+    pluginActiveInProject: (pluginId, projectPath) => pluginScopes.has(pluginId) &&
+      isActiveInProject({ enabled: true, scope: pluginScopes.get(pluginId) }, projectPath),
+    layout: request => sendToRenderer(IPC.event.pluginViewLayout, request),
+  }));
   const onTurnStarted = (sessionId: string, turnId: string) => {
     modelContext.end(sessionId);
     visibleSession.turnStarted(sessionId, turnId);

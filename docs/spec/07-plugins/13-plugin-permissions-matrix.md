@@ -138,6 +138,12 @@ plugin, so it carries three bounds the other modes do not:
   page reuse only. It neither changes activation scope nor grants access to
   sessions or files. All instances share the plugin's storage partition; the
   scope adds no project path or session ID to the page URL or plugin API.
+- [Editing surfaces](plugin-editing-surfaces.md) reuse existing grants:
+  `view.setLayout` needs a current `ui.view` focus editor; `view.setPlacement`
+  additionally needs `ui.panel` and a direct trusted gesture. Capture is limited
+  to the caller's visible ordinary panel (`ui.panel`) or work panel (`ui.view`).
+  `themes.preview` / `themes.trial` need live `ui.theme`; preview has no live app
+  pixels and trial saves only after the separate Keep confirmation.
 - [`pi.ui.revealView`](03-plugin-api.md#reveal-a-work-panel-view) and the panel
   channel `ui.revealView` require `ui.view` and activation in the current project.
   Only the caller's work panel views in the current local session are eligible.

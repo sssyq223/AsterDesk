@@ -1,4 +1,4 @@
-import { sidebarViews } from "@asterdesk/shared";
+import { sidebarEntryViews } from "@asterdesk/shared";
 import { useTranslation } from "react-i18next";
 import { pluginViewIcon, pluginViewInitial } from "../../lib/plugin-view-icons";
 import { useAppStore } from "../../stores/app-store";
@@ -7,7 +7,7 @@ export function SidebarPluginEntries() {
   const { t } = useTranslation();
   const views = useAppStore(s => s.pluginViews);
   const current = useAppStore(s => s.page === "pluginView" ? s.pluginViewRef : null);
-  const entries = sidebarViews(views);
+  const entries = sidebarEntryViews(views);
   if (!entries.length) return null;
 
   return (

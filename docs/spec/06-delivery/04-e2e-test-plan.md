@@ -1,5 +1,13 @@
 # 04. E2E Test Plan
 
+
+### E2E-PLUGIN-editing-surfaces
+
+See [editing acceptance](e2e/plugin-editing-surfaces.md) for isolated native
+document reparenting, authenticated crop boundaries, synthetic preview and
+Keep/Revert ownership. This does not authorize `verify:ui:*` or use of an
+existing desktop/profile; real user-theme visual acceptance remains separate.
+
 ### E2E-PLUGIN-project-roots
 
 The [project-root acceptance scenario](e2e/plugin-project-roots.md) covers the

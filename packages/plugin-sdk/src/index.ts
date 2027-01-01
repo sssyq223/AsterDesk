@@ -785,6 +785,12 @@ export type PluginViewContrib = {
   order?: number;
   /** Dock in the work panel (default), or open a full page from the sidebar. */
   placement?: PluginViewPlacement;
+  /** Optional initial editing layout. Only work panel views support it. */
+  layout?: "focus" | "wideSplit" | "split";
+  /** Offer a work panel view in the sidebar without creating another document. */
+  sidebarEntry?: boolean;
+  /** Same-plugin work panel target for a sidebar shortcut; falls back if unavailable. */
+  dockTarget?: string;
   /**
    * Share one live page across the app ("global", the default), within each
    * project ("project"), or only within one conversation ("session").
@@ -1171,6 +1177,20 @@ export type PluginAppearance = {
 /** Built-in theme preference, or a registered `plugin:<pluginId>:<themeId>` id. */
 export type AppThemePreferenceId = "system" | "light" | "dark" | `plugin:${string}`;
 
+/** Coordinates are CSS pixels in a synthetic fixture, never a user page. */
+export interface PluginThemePreviewInput {
+  action: "render" | "components" | "inspect" | "interact" | "hitTest" | "dispose" | "validate" | "capabilities";
+  css?: string;
+  base?: "dark" | "light";
+  scene?: string;
+  width?: number;
+  height?: number;
+  component?: string;
+  states?: string[];
+  x?: number;
+  y?: number;
+}
+
 /** Runtime theme payload for `pi.themes.upsert`. Sanitized with the load-time rules. */
 export type PluginThemeUpsertInput = {
   /** Local theme id (same rules as `contributes.themes[].id`). */
@@ -1204,6 +1224,10 @@ export type PluginHostApi = {
   };
   /** Runtime theme registry for the calling plugin only (`ui.theme`). */
   themes: {
+    /** Synthetic fixtures only; requires ui.theme. Discover scene/result support through capabilities. */
+    preview?: (input: PluginThemePreviewInput) => Promise<Record<string, unknown>>;
+    /** Trial one owned local theme for 15 seconds with a host-owned Keep/Revert guard. */
+    trial?: (themeId: string) => Promise<{ confirmed: boolean }>;
     upsert: (input: PluginThemeUpsertInput) => Promise<void>;
     remove: (themeId: string) => Promise<void>;
     list: () => Promise<PluginThemeSummary[]>;
@@ -2283,6 +2307,19 @@ export function validateContributions(
     }
     if (view.scope !== undefined && !PLUGIN_VIEW_SCOPES.includes(view.scope)) {
       return `view "${view.id}" scope must be one of: ${PLUGIN_VIEW_SCOPES.join(", ")}`;
+    }
+    if (view.layout !== undefined && !["focus", "wideSplit", "split"].includes(view.layout)) {
+      return `view "${view.id}" layout must be focus, wideSplit, or split`;
+    }
+    if (view.sidebarEntry !== undefined && typeof view.sidebarEntry !== "boolean") {
+      return `view "${view.id}" sidebarEntry must be a boolean`;
+    }
+    if (view.placement === "sidebar" && (view.layout !== undefined || view.sidebarEntry !== undefined)) {
+      return `view "${view.id}" layout and sidebarEntry require workPanel placement`;
+    }
+    if (view.dockTarget !== undefined && (view.placement !== "sidebar" || typeof view.dockTarget !== "string" ||
+        !/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(view.dockTarget) || view.dockTarget === view.id)) {
+      return `view "${view.id}" dockTarget must name another plugin-local work panel view from a sidebar page`;
     }
     // `icon` is intentionally unchecked: an unknown token degrades to a letter
     // tile, so rejecting one would break a plugin over a cosmetic detail.

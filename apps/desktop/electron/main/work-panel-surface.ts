@@ -25,6 +25,8 @@ export class WorkPanelSurface {
   private rejectReady!: (error: Error) => void;
   private timer?: ReturnType<typeof setTimeout>;
   private presentationOwner?: WorkPanelGuestOwner;
+  private nativeWindow: BrowserWindow | null = null;
+  private detachedWindow: BrowserWindow | null = null;
 
   get owner(): WorkPanelGuestOwner | undefined { return this.presentationOwner; }
   set owner(owner: WorkPanelGuestOwner | undefined) {
@@ -33,11 +35,11 @@ export class WorkPanelSurface {
     workPanelSurfaces.publish();
   }
 
-  constructor(readonly preferences: WebPreferences, readonly layer: "plugin" | "page") {
+  constructor(readonly preferences: WebPreferences, readonly layer: "plugin" | "page", readonly backend: "native" | "webview" = workPanelGuestBackend) {
     this.ready = new Promise((resolve, reject) => { this.resolveReady = resolve; this.rejectReady = reject; });
     // The owner may close/evict a pending surface before it ever awaits readiness.
     void this.ready.catch(() => {});
-    this.native = workPanelGuestBackend === "native" ? new WebContentsView({ webPreferences: preferences }) : null;
+    this.native = backend === "native" ? new WebContentsView({ webPreferences: preferences }) : null;
     if (this.native) {
       // A fresh view paints white until its document commits, so the dock showed
       // a white flash against its own tone on every native-backend open. Seed the
@@ -68,17 +70,36 @@ export class WorkPanelSurface {
     workPanelSurfaces.publish();
   }
 
+  /** Native-only transfer: never creates, navigates or replaces the guest document. */
+  moveToWindow(window: BrowserWindow | null): void {
+    if (!this.native || this.disposed) throw new Error("Surface cannot be moved between windows");
+    this.removeNative();
+    this.detachedWindow = window;
+    this.setVisible(this.visible);
+  }
+
+  private removeNative(): void {
+    const window = this.nativeWindow;
+    if (this.native && window && !window.isDestroyed() && window.contentView.children.includes(this.native)) {
+      window.contentView.removeChildView(this.native);
+    }
+    this.nativeWindow = null;
+  }
+
   setVisible(visible: boolean): void {
     if (this.disposed) return;
     const changed = this.visible !== visible;
     this.visible = visible;
-    const window = workPanelSurfaces.window;
+    const window = this.detachedWindow ?? workPanelSurfaces.window;
     if (this.native && window && !window.isDestroyed()) {
+      if (this.nativeWindow && this.nativeWindow !== window) this.removeNative();
       const children = window.contentView.children;
       if (children.includes(this.native) && (!visible || children.at(-1) !== this.native)) window.contentView.removeChildView(this.native);
       if (visible && !window.contentView.children.includes(this.native)) window.contentView.addChildView(this.native);
       this.native.setBounds(this.bounds);
+      this.nativeWindow = visible ? window : null;
     }
+    if (!visible) this.removeNative();
     if (changed) workPanelSurfaces.publish();
   }
 
@@ -141,8 +162,8 @@ class WorkPanelSurfaces {
     window.once("closed", () => { if (this.window === window) this.setWindow(null); });
   }
 
-  create(preferences: WebPreferences, layer: "plugin" | "page"): WorkPanelSurface {
-    const surface = new WorkPanelSurface(preferences, layer);
+  create(preferences: WebPreferences, layer: "plugin" | "page", backend: "native" | "webview" = workPanelGuestBackend): WorkPanelSurface {
+    const surface = new WorkPanelSurface(preferences, layer, backend);
     this.entries.set(surface.id, surface);
     this.publish();
     return surface;
@@ -152,11 +173,11 @@ class WorkPanelSurfaces {
 
   /** Called by the global deny hook. Unregistered windows/guests always fail closed. */
   authorize(sender: WebContents, preferences: WebPreferences, params: Record<string, string>): boolean {
-    if (workPanelGuestBackend !== "webview" || sender !== this.window?.webContents) return false;
+    if (sender !== this.window?.webContents) return false;
     const prefix = "about:blank#asterdesk-guest-";
     const id = params.src?.startsWith(prefix) ? params.src.slice(prefix.length) : "";
     const surface = this.entries.get(id);
-    if (!surface || surface.disposed || surface.attaching || surface.webContents || params.partition !== surface.preferences.partition) return false;
+    if (!surface || surface.native || surface.disposed || surface.attaching || surface.webContents || params.partition !== surface.preferences.partition) return false;
     surface.attaching = true;
     // Never merge renderer-controlled preferences. Only main-owned, allowlisted fields survive.
     for (const key of Object.keys(preferences)) delete (preferences as Record<string, unknown>)[key];

@@ -203,6 +203,12 @@ pi.themes.list(): Promise<Array<{ id: string; themeId: string; label: string; ba
 - After upsert/remove the host emits `pluginChanged` (`reason: "themes"`) and
   refreshes panel appearance, so an updated **active** theme restyles immediately.
 
+Optional `pi.themes.preview` and `pi.themes.trial` (also panel bridge channels
+`themes.preview` / `themes.trial`) add isolated synthetic previews and a bounded
+Keep/Revert trial. See [editing surfaces](plugin-editing-surfaces.md) for input,
+result, asset limits and compatibility. Preview never captures live app data;
+trial persists only after Keep.
+
 ### plugin
 ```ts
 pi.plugin.getId(): string
@@ -1738,6 +1744,11 @@ The Panel UI does not get the full `pi` directly; instead:
 window.pluginBridge.invoke(channel, payload?)
 window.pluginBridge.on(event, handler)
 ```
+
+The editing channels `view.setLayout`, `view.setPlacement`, and
+`view.captureRegion` are Main-owned, sender/context checked operations. See
+[editing surfaces](plugin-editing-surfaces.md) for layout, backend limitations,
+gesture requirements, and crop bounds.
 
 Detached `ui.panel` windows and `contributes.views` share the same bridge,
 permission checks and preload. Both work panel tabs (ADR 0104) and sidebar
