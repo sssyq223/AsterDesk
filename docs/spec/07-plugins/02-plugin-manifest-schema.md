@@ -592,6 +592,25 @@ MVP may implement only:
    `url`/`headers`; `http` requires an absolute `http` or `https` `url` and
    rejects `command`/`args`/`env`. Non-loopback HTTP is unencrypted and must be
    declared in `net.domains`.
+   Stdio `command` and every `args` entry reject NUL and CR/LF. `url` rejects
+   NUL, parsed username/password credentials (including alternate `https:` and
+   backslash URL forms), and an empty `@` authority userinfo marker.
+   `env` and `headers` record keys and `{ setting: "<key>" }` reference keys
+   reject every own-property name of `Object.prototype` plus `prototype`,
+   case-insensitively (including `__proto__`, `constructor`, `toString`,
+   `valueOf`, and `hasOwnProperty`).
+   `env` cannot override these protected names (case-insensitive):
+   `LD_PRELOAD`, `LD_LIBRARY_PATH`, `DYLD_INSERT_LIBRARIES`,
+   `DYLD_LIBRARY_PATH`, `NODE_OPTIONS`, `BASH_ENV`, `ENV`, `PYTHONSTARTUP`,
+   `PATH`, `PATHEXT`, `COMSPEC`, `SYSTEMROOT`, `PI_PLUGIN_ID`.
+   Literal and resolved values reject NUL; headers additionally reject CR/LF.
+   References read own settings properties only and accept a non-empty string,
+   finite number, or boolean; missing, inherited, or invalid values fail.
+   These checks apply to normal plugins and expert-private MCP before spawn or
+   network access. Invalid declarations fail validation; invalid settings skip
+   the affected server rather than silently sanitizing it. Existing plugin
+   authors must migrate to safe explicit env entries and own primitive settings.
+   User-configured trusted MCP, permissions, egress, and transports are unchanged.
 11. `bus.publish` entries must be concrete topics and `bus.subscribe` entries
    valid patterns (§5.1)
 12. A contribution that needs a permission fails validation when the permission

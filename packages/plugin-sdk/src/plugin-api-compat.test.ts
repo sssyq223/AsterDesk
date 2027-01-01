@@ -1,4 +1,5 @@
-import { expectTypeOf, test } from "vitest";
+import { expect, expectTypeOf, test } from "vitest";
+import * as sdk from "./index.js";
 import type { PluginAppearance, PluginHostApi, PluginModelContextHook, PluginModelContextInput, PluginModule, PluginNetFetchInput, PluginRevealViewInput } from "./index.js";
 
 test("upstream compatibility fields preserve existing SDK contracts", () => {
@@ -38,4 +39,18 @@ test("a plugin may reveal its sole view without arguments or target an active se
     readonly location?: string;
     readonly sessionId?: string;
   }>();
+});
+
+test("MCP hardening keeps the public resolver additive and exports the filesystem bound", () => {
+  expect(sdk).toHaveProperty("PLUGIN_FS_LIST_MAX_ENTRIES", 1000);
+  expect(sdk.resolveMcpRefs({ TOKEN: { setting: "token" } }, { token: true })).toEqual({
+    ok: true, values: { TOKEN: "true" },
+  });
+  expect(sdk.resolveMcpRefs({ Path: "unsafe" }, {}, "env").ok).toBe(false);
+  expect(sdk.resolveMcpRefs({ Authorization: { setting: "token" } }, { token: "bad\r\nvalue" }, "headers").ok).toBe(false);
+  expectTypeOf(sdk.resolveMcpRefs).parameters.toEqualTypeOf<[
+    record: Record<string, string | { setting: string }> | undefined,
+    settings: Record<string, unknown>,
+    mode?: "env" | "headers",
+  ]>();
 });

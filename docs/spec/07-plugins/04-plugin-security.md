@@ -368,10 +368,27 @@ manifest did not name:
   used on a trusted network. Plugin endpoints must also be covered by
   `manifest.net.domains`. Tool arguments leave the machine, which is why the
   permission copy says so plainly.
-- `env` and `headers` values resolve **only** from the plugin's own settings via
-  `{ "setting": "<key>" }`. The host environment is never passed through, and a
-  literal secret in the manifest is a review smell, not a supported pattern
-  (D018).
+- `env` and `headers` accept safe literal strings or
+  `{ "setting": "<key>" }` references to the plugin's own settings. References
+  require own properties containing non-empty strings, finite numbers, or
+  booleans; inherited, missing, and invalid values are refused. The host
+  environment is never used to resolve references; literal secrets remain a
+  review smell, not a supported credential pattern (D018).
+- Before spawn or network access, normal plugins and expert-private MCP reject
+  protected environment overrides (case-insensitive), record and reference keys
+  matching any own-property name of `Object.prototype` or `prototype`
+  (case-insensitive), and NUL in literal or resolved env/header values. Headers
+  additionally reject CR/LF, including settings-derived values. Stdio `command`
+  and `args` reject NUL and CR/LF; URLs reject NUL, parsed username/password
+  credentials (including alternate scheme/backslash forms), and empty `@`
+  authority userinfo. Exact rules are in
+  [manifest validation](02-plugin-manifest-schema.md) §7. This preserves the
+  minimal child environment and host-owned `PI_PLUGIN_ID`.
+- Invalid declarations fail validation; invalid settings skip the affected
+  server without silently sanitizing configuration. Diagnostics and audit must
+  not include credential values. Existing plugin authors migrate to safe
+  explicit env entries and own primitive settings, then reload. User-configured
+  trusted MCP and existing permissions, egress, and transports are unchanged.
 - Connection budget: 10s to complete `initialize`, 100s per `tools/call`, 4MB
   per stdio line. `tools/list` is followed to its last page under the per-server
   guards of §8.1 — 2048 tools, 100 pages, a cursor that repeats or is malformed,

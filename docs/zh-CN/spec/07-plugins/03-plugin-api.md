@@ -19,6 +19,14 @@ Use it only where rendering logic such as canvas, PDF, or images needs it.
 `PluginModule.onModelContext` 沿用 `PluginModelContextHook` 的取消信号，
 支持同步或异步返回 `{ text } | void`；宿主统一 `await` 两种形式。
 原有的仅进程侧 `agent.modelContext` 权限和执行路径不变，不新增对话内容读取或钩子通道。
+
+SDK 辅助函数 `resolveMcpRefs(record, settings, mode?)` 新增可选的
+`"env" | "headers"` 模式，保留原有双参数调用。解析 MCP 声明时需选择
+对应模式：`env` 拒绝受保护变量覆盖，`headers` 拒绝 CR/LF。两者均拒绝
+危险记录键和引用键、NUL、缺失或无效的设置；引用只读取自有属性，
+仅接受非空字符串、有限数值或布尔值。不对任意值强制转型或静默清洗配置，
+而是返回验证失败（参见[清单验证](/zh-CN/spec/07-plugins/02-plugin-manifest-schema) §7）。
+
 > **翻译说明：** 本页是与 [英文源规格](/spec/07-plugins/03-plugin-api) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
@@ -311,6 +319,8 @@ pi.fs.requestDirectory(): Promise<{ path: string; name: string } | null>
 因为列目录本身就是一次读取：读取范围之外的文件不会出现，被拒绝的名称与
 受保护路径不会出现，`node_modules` 之类的重目录会被跳过。目录始终返回，
 因此即使范围很窄也能得到可导航的树；单次调用最多返回 1000 个条目。
+SDK 导出共享上限 `PLUGIN_FS_LIST_MAX_ENTRIES = 1000`；
+此新增导出不改变运行时的目录列举行为。
 
 ###代理
 ```ts

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import * as fsPolicy from "./fs-policy.js";
 import {
   fsGlobIgnoresCase,
   isDeniedFsPath,
@@ -179,4 +180,8 @@ describe("parseFsPolicy", () => {
     expect(parseFsPolicy({ read: { scope: "docs/**" } }).error).toMatch(/must be an array/);
     expect(parseFsPolicy([]).error).toMatch(/fs must be an object/);
   });
+});
+
+it("exports the shared directory listing bound", () => {
+  expect(fsPolicy).toHaveProperty("PLUGIN_FS_LIST_MAX_ENTRIES", 1000);
 });

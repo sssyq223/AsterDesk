@@ -3924,6 +3924,7 @@ export class PluginRuntime {
       const refs = resolveMcpRefs(
         server.transport === "stdio" ? server.env : server.headers,
         settings,
+        server.transport === "stdio" ? "env" : "headers",
       );
       if (!refs.ok) {
         this.skipMcpServer(pluginId, server.id, "CONFIG_MISSING", refs.error);

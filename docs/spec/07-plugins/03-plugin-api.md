@@ -28,6 +28,16 @@ abort signal and synchronous or asynchronous `{ text } | void` result. The
 host awaits either form. This declaration retains the existing process-only
 `agent.modelContext` permission and execution path; it does not expose
 conversation content or introduce another hook channel.
+
+The SDK helper `resolveMcpRefs(record, settings, mode?)` accepts an optional
+`"env" | "headers"` mode while preserving existing two-argument calls. Callers
+resolving MCP declarations must select the corresponding mode: `env` rejects
+protected overrides and `headers` rejects CR/LF. Both reject dangerous record
+and reference keys, NUL, and missing or invalid settings; references read own
+properties only and accept non-empty strings, finite numbers, or booleans.
+Validation fails rather than coercing arbitrary values or silently sanitizing
+configuration (see [manifest validation](02-plugin-manifest-schema.md) §7).
+
 ## Theme variables
 
 `pi.themes.setVariables(themeId, values)` requires `ui.theme`. The host accepts
@@ -543,6 +553,8 @@ read scope are omitted, denied names and protected paths are omitted, and heavy
 directories (`node_modules` and friends) are skipped. Directories are always
 returned so a narrow scope still yields a navigable tree, and at most 1000
 entries come back per call.
+The SDK exports `PLUGIN_FS_LIST_MAX_ENTRIES = 1000` as the shared cap;
+this additive export does not change runtime listing behavior.
 
 ### agent
 ```ts

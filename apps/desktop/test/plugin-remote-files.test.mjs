@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { register } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,7 @@ const data = await mkdtemp(join(tmpdir(), "pi-remote-plugin-data-"));
 process.env.ASTERDESK_DATA_DIR = data;
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { PluginRuntime } = await import("../electron/main/plugin-runtime.ts");
+const { PLUGIN_FS_LIST_MAX_ENTRIES } = await import("@asterdesk/plugin-sdk");
 test.after(() => rm(data, { recursive: true, force: true }));
 
 const REMOTE = "remote-project:fixture";
@@ -146,3 +147,22 @@ for (const method of ["list", "readPreview"]) {
     });
   }
 }
+
+test("local process listing keeps its public 1000-entry cap, scope and sorted result shape", async t => {
+  const h = await harness(t);
+  const docs = join(h.directory, "docs");
+  await mkdir(docs);
+  await mkdir(join(docs, "node_modules"));
+  await writeFile(join(docs, ".env"), "fixture-secret");
+  await Promise.all(Array.from({ length: PLUGIN_FS_LIST_MAX_ENTRIES + 3 }, (_, i) =>
+    writeFile(join(docs, String(i).padStart(4, "0") + ".md"), "fixture")));
+  h.select(h.directory);
+  const entries = await h.invoke("fixture.read", { method: "list", path: "docs" });
+  assert.equal(PLUGIN_FS_LIST_MAX_ENTRIES, 1000);
+  assert.equal(entries.length, PLUGIN_FS_LIST_MAX_ENTRIES);
+  assert.equal(entries[0].name, "0000.md");
+  assert.equal(entries.at(-1).name, "0999.md");
+  assert.ok(entries.every(entry => entry.path === `docs/${entry.name}` && !entry.isDirectory &&
+    entry.size === 7 && Number.isFinite(entry.mtimeMs)));
+  assert.ok(h.audits.some(e => e.api === "fs.list" && e.ok && e.data?.entries === 1000));
+});

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Plugin and expert-private MCP configuration now rejects protected environment
+  overrides, all `Object.prototype` own-property names plus `prototype` as
+  record/reference keys (case-insensitive), invalid or inherited settings
+  references, NUL in env/headers, and CR/LF in headers. Stdio commands/args reject
+  NUL and CR/LF; URLs reject NUL, parsed credentials, and empty `@` userinfo.
+  Checks run before process or network access. Invalid declarations fail
+  validation; invalid settings skip the affected server.
+  Plugin authors should use safe explicit env entries and own primitive settings,
+  then reload. User-configured trusted MCP and permission/egress rules are unchanged.
+- The Plugin SDK adds an optional env/headers mode to `resolveMcpRefs` and exports
+  `PLUGIN_FS_LIST_MAX_ENTRIES = 1000`; existing two-argument calls remain supported
+  and filesystem listing behavior is unchanged.
+
 - Plugin panel interactions can reveal and focus the main window after a
   successful explicit session open. Background plugin and MCP calls remain
   focus-neutral; existing permissions and navigation behavior are preserved.
