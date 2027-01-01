@@ -30,9 +30,10 @@ completed compaction anchored within a turn stays at its chronological position;
 live marks also remain in their anchored process. This changes presentation only,
 not checkpoint boundaries or persisted anchors.
 
-Within a single response, validated ordered display metadata overrides prose
-folding: opening and intermediate text stays visible in its original position
-around hosted-search rows, even when settled activity is collapsed. See
+Within a single response, validated ordered display metadata preserves opening
+and intermediate text around hosted-search rows inside the process. Completed
+turns fold that prose together with tools, leaving only the trailing answer;
+expanding restores the original block order. See
 [Ordered assistant display blocks](ordered-assistant-display-blocks.md).
 Rows without recoverable order retain the legacy projection described above.
 

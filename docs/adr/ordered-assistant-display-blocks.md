@@ -23,10 +23,11 @@ table. The Host persists it as an additive assistant-only canonical JSONL block;
 editing or truncating the source text invalidates it. No SQL migration is needed.
 
 The Renderer validates coverage and projects distinct display slices without
-changing the source message identity or duplicating source-level actions. Prose
-within an ordered response stays at its actual position before/between/after
-search rows, including in a completed collapsed turn. Thinking retains the
-existing visibility preference and never becomes answer prose.
+changing the source message identity or duplicating source-level actions. Live
+and expanded prose stays at its actual position before/between/after search
+rows. A completed collapsed turn hides intermediate prose and tools together,
+leaving only the trailing conclusion. Thinking retains the existing visibility
+preference and never becomes answer prose.
 
 Older rows may recover display positions from `providerReplay` only when its
 text/thinking exactly matches the visible fields and every normalized search
@@ -50,6 +51,7 @@ speed of independent UI elements.
 Shared tests cover normalization, UTF-16 boundaries, malformed/legacy metadata,
 wire slimming, coalescing and resets. Runtime public prompt tests use a synthetic
 provider stream and exercise live transport plus completed/aborted snapshots.
-Renderer component tests cover the visible ordered user path and collapsed
-completion; Host tests cover canonical persistence, reopening and invalidation.
+Renderer component tests cover live ordering, completed collapse showing only
+the conclusion, disclosure expansion and JSON remount; Host tests cover canonical
+persistence, reopening and invalidation.
 Native Desktop acceptance is tracked separately in the E2E plan.

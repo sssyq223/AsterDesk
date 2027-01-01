@@ -1056,6 +1056,12 @@ message. Detailed mode does not wrap that process: the same parts stay in
 place. Assistant errors and trailing aborted partial replies stay visible.
 Compaction and user/system boundaries are unchanged.
 
+Validated ordered assistant blocks follow the same whole-process disclosure:
+after a completed conclusion, collapsing hides opening/intermediate prose and
+tools together and leaves only that conclusion visible. Expanding restores
+their original text/search/reasoning order, including after a session reopen;
+display-slice metadata never exempts intermediate prose from folding.
+
 Compact mode starts completed process areas collapsed. Manual choices and
 search reveals own the disclosure until unmount. Failed tools open an
 unclaimed active process even in compact mode and keep their invocation-level

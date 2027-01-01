@@ -116,7 +116,7 @@ test("compaction anchors follow the last projected slice, including a search act
   assert.equal(activityParts[activityMarker + 1].message, followup);
 });
 
-test("actual collapsed and expanded rendering keeps intro before native searches and final without duplicate prose or keys", async () => {
+test("completed collapse hides intermediate prose and tools; expanded and live rendering preserves original order", async () => {
   const server = await createServer({ root: fileURLToPath(new URL("..", import.meta.url)), configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false }, esbuild: { jsx: "automatic" }, appType: "custom", optimizeDeps: { noDiscovery: true, include: [] } });
   try {
@@ -136,18 +136,22 @@ test("actual collapsed and expanded rendering keeps intro before native searches
           assert.equal(html.split(token).length - 1, 1);
           previous = at;
         }
-        assert.match(html, /<p[^>]*>INTRO_PARAGRAPH 🧭<\/p>/);
-        assert.match(html, /<p[^>]*>INTERMEDIATE_PARAGRAPH<\/p>/);
-        assert.match(html, /data-message-id="native"/);
-        assert.match(html, new RegExp(`data-message-part-start="${intro.length}"`));
-        if (active || open) assert.ok(html.indexOf(intro) < html.indexOf('class="tool-activity-group'));
         if (active || open) {
+          assert.match(html, /<p[^>]*>INTRO_PARAGRAPH 🧭<\/p>/);
+          assert.match(html, /<p[^>]*>INTERMEDIATE_PARAGRAPH<\/p>/);
+          assert.match(html, new RegExp(`data-message-part-start="${intro.length}"`));
           const groups = [...html.matchAll(/class="tool-activity-group/g)].map(match => match.index);
           assert.equal(groups.length, 2);
           assert.ok(html.indexOf(intro) < groups[0] && groups[0] < html.indexOf(middle));
           assert.ok(html.indexOf(middle) < groups[1] && groups[1] < html.indexOf(final));
+        } else {
+          for (const token of [intro, middle]) {
+            assert.ok(html.includes(`<div class="turn-process-step" hidden="" inert=""><span data-message-id="native">${token}</span></div>`), `${token} folds with the process`);
+          }
+          assert.doesNotMatch(html, /class="tool-activity-group/);
+          assert.match(html, /<p[^>]*>FINAL_PARAGRAPH<\/p>/);
         }
-        assert.doesNotMatch(html, /turn-process-step[^>]*hidden[^>]*><[^>]*data-message-id="native"/);
+        assert.match(html, /data-message-id="native"/);
         assert.equal((html.match(/class="message-meta-actions"/g) ?? []).length, active ? 0 : 1);
       }
     }

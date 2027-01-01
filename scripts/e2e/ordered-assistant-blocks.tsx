@@ -56,6 +56,15 @@ export async function orderedAssistantBlocksProbe() {
       if (rows[index + 1]) assert(!!(group.compareDocumentPosition(rows[index + 1]) & Node.DOCUMENT_POSITION_FOLLOWING), "search precedes next paragraph");
     });
   };
+  const assertFolded = () => {
+    const visibleParagraphs = paragraphs().filter(row => !row.closest('[hidden], [inert], [aria-hidden="true"]'));
+    assert(visibleParagraphs.length === 1 && visibleParagraphs[0].textContent?.includes(final), "collapsed completion shows only the conclusion");
+    for (const token of [intro, middle]) {
+      const matches = [...container.querySelectorAll<HTMLElement>('[data-message-id="ordered"]')].filter(row => row.textContent?.includes(token));
+      assert(matches.length > 0 && matches.every(row => !!row.closest('[hidden], [inert], [aria-hidden="true"]')), "intermediate prose folds with the tools");
+    }
+    assert([...container.querySelectorAll<HTMLElement>(".tool-activity-group")].every(group => !!group.closest('[hidden], [inert], [aria-hidden="true"]')), "collapsed tools stay hidden");
+  };
   try {
     useAppStore.setState({ settings: { ...initialSettings, thinkingDisplayMode: "detailed", showThinking: false } });
     for (const count of [1, 2, 4, 5]) {
@@ -73,15 +82,23 @@ export async function orderedAssistantBlocksProbe() {
     assert(toggle, "completed process has disclosure");
     if (toggle.getAttribute("aria-expanded") === "true") flushSync(() => toggle.click());
     assert(toggle.getAttribute("aria-expanded") === "false", "completed process folds");
-    assertOrder([intro, middle, final], 0);
+    assertFolded();
     flushSync(() => toggle.click());
     assert(toggle.getAttribute("aria-expanded") === "true", "real disclosure expands");
     assertOrder([intro, middle, final], 2);
+    flushSync(() => toggle.click());
+    assertFolded();
     flushSync(() => root.render(null));
     render(JSON.parse(JSON.stringify(live)), false);
-    assertOrder([intro, middle, final], 0);
+    assertFolded();
     assert(container.querySelectorAll(".message-meta-actions").length === 1, "source actions occur once after reopen");
-    return { ok: true, streamSnapshots: 4, paragraphOrder: true, completedDisclosure: true, jsonReopen: true };
+    const reopenedToggle = container.querySelector<HTMLButtonElement>(".turn-process > button");
+    assert(reopenedToggle, "reopened process has disclosure");
+    flushSync(() => reopenedToggle.click());
+    assertOrder([intro, middle, final], 2);
+    flushSync(() => reopenedToggle.click());
+    assertFolded();
+    return { ok: true, streamSnapshots: 4, paragraphOrder: true, completedDisclosure: true, collapsedConclusionOnly: true, jsonReopen: true };
   } finally {
     flushSync(() => root.unmount());
     container.remove();

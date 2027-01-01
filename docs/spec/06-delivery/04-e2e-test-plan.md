@@ -2325,10 +2325,12 @@ isolated Electron test covers this path.
 - Verify every search-bearing frame already includes its preceding text. The
   visible order is opening response, first search, middle response, second search,
   final answer, with separate prose blocks rather than concatenated paragraphs.
-- Collapse the completed process, toggle thinking visibility, switch away/back,
-  and reopen the persisted session. Prose retains its original position and is
-  not hidden behind a tools-first disclosure. Source search/copy/quote still
-  address the original message, with no duplicated message-level actions.
+- Collapse the completed process: only the trailing conclusion remains visible;
+  intermediate assistant prose and tools fold together. Expand, toggle thinking
+  visibility, switch away/back, and reopen the persisted session. Expanded prose
+  and tools retain their original order; reopened completed turns follow the
+  same collapse rule. Source search/copy/quote still address the original
+  message, with no duplicated message-level actions.
 - Repeat with an aborted partial, paired Anthropic call/result blocks, an empty
   streaming slot, Unicode text, an exact legacy replay and invalid/missing ranges.
   Edits/truncation discard stale metadata; legacy fallback never drops prose.
@@ -2336,9 +2338,10 @@ isolated Electron test covers this path.
   `assistant-display-runtime.test.ts` and `assistant-display.test.ts`, ordered
   renderer component coverage and Host canonical/display reopen tests. The
   isolated Chromium probe `scripts/e2e/ordered-assistant-blocks.tsx` runs with
-  `pnpm test:e2e:transcript`: JSON delta transport, four live snapshots, completed
-  disclosure clicks and JSON remount. Quote-occurrence and compaction-anchor
-  regressions cover later slices. These fixtures never attach a user's profile;
+  `pnpm test:e2e:transcript`: JSON delta transport, four live snapshots, completion
+  showing only the conclusion, disclosure expand/collapse clicks and JSON remount.
+  Quote-occurrence and compaction-anchor regressions cover later slices. These
+  fixtures never attach a user's profile;
   persisted Host reopen and Chromium remount are separate checks, not a claim
   that native Desktop acceptance or a PR integration candidate has run.
 

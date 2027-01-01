@@ -789,7 +789,7 @@ export const AssistantTurn = memo(function AssistantTurn({
                 // progress anchor tracks the work instead of disappearing.
                 const showStep = part.kind === "compaction"
                   ? isActive || open
-                  : (part.kind === "message" && Boolean(part.sourceMessage)) || open || isFailedAssistantPart(part) ||
+                  : open || isFailedAssistantPart(part) ||
                     ((isActive || preserveUnfinishedProcess) &&
                       (part.kind === "activity" || hasVisibleMessage));
                 return userMessage
