@@ -950,6 +950,9 @@ while typing, reporting them as not shown. Reveal the same prediction when
 the draft is empty and composition ends, without sampling again. Acceptance,
 Escape, a new turn, session deletion or disabling prediction clears it. It
 does not complete partially typed text or send messages automatically.
+Cancelling IME input into an empty draft must also reveal the saved line.
+Normalize a newly inserted browser placeholder only after composition ends;
+preserve intentional line breaks and never rewrite an active composition.
 
 ### usage (requires `usage.read`)
 

@@ -4315,6 +4315,12 @@ on the required platform, retain its status and identify validation still needed
 - **Draft visibility**: Type then erase before delivery, across delivery and
   after display. Use native Backspace on the final character, then undo and redo.
   A browser placeholder BR must not count as text. Preserve intentional line breaks.
+  Use native IME composition to enter and commit Chinese text, then erase it
+  with a native Backspace. Also shorten and cancel an uncommitted composition:
+  its leftover browser BR must not prevent the prediction from returning.
+  Repeat cancellation in a draft with an intentional newline and preserve it.
+  Switch sessions during composition: a late composition-end event must not
+  remove a newline from the incoming draft.
   Show the same prediction only when text is empty and IME
   composition has ended. Do not sample again or overwrite text. Repeat with
   a late prediction behind two characters and restart: the characters return

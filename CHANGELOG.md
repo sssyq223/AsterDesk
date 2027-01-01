@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Tab predictions reappear after cancelling Chinese IME input in an empty
+  composer. The browser's leftover placeholder no longer counts as draft text;
+  intentional line breaks and active composition remain intact.
+
 - Trusted plugins can declare and register optional `contextStrategies` for
   bounded, request-local history projection. Global selection preserves the
   existing native compaction default, including automatic, background and manual

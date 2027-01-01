@@ -3,11 +3,39 @@ import { editorIndexAt, editorSelectionRange, readEditorValue, setEditorCaret } 
 type DeletionSnapshot = { expected: string; breaks: Set<HTMLBRElement> };
 
 /** Preserve native deletion/undo; remove only a proven extra Chromium placeholder. */
-export function installComposerDeletionGuard(editor: HTMLElement, readPrevious: () => string): () => void {
+export function installComposerDeletionGuard(
+  editor: HTMLElement,
+  readPrevious: () => string,
+  publishNormalized: () => void,
+): () => void {
   // Chromium reuses its original BR node on redo. Remember only nodes proven
   // spurious, never a string pattern that could also be an intentional newline.
   const placeholders = new WeakSet<HTMLBRElement>();
   let snapshot: DeletionSnapshot | null = null;
+  let composition: DeletionSnapshot | null = null;
+  const compositionStart = () => {
+    const before = readEditorValue(editor);
+    const { start, end } = editorSelectionRange(editor);
+    composition = {
+      expected: before.slice(0, start) + before.slice(end),
+      breaks: new Set(editor.querySelectorAll("br")),
+    };
+  };
+  const compositionEnd = (event: CompositionEvent) => {
+    const before = composition;
+    composition = null;
+    snapshot = null;
+    // Cancelling IME can leave a new BR after its last input event. Wait for
+    // compositionend before touching the DOM, and preserve pre-existing lines.
+    if (!before || event.data || before.expected !== "" || readEditorValue(editor) !== "\n") return;
+    const breaks = editor.querySelectorAll("br");
+    const br = breaks[0];
+    if (breaks.length !== 1 || !br || before.breaks.has(br)) return;
+    placeholders.add(br);
+    br.remove();
+    setEditorCaret(editor, 0);
+    publishNormalized();
+  };
   const beforeInput = (event: InputEvent) => {
     snapshot = null;
     if (event.isComposing || !event.inputType.startsWith("delete")) return;
@@ -63,9 +91,14 @@ export function installComposerDeletionGuard(editor: HTMLElement, readPrevious: 
   // before React serializes the DOM into the draft.
   editor.addEventListener("beforeinput", beforeInput);
   editor.addEventListener("input", input, true);
+  editor.addEventListener("compositionstart", compositionStart);
+  editor.addEventListener("compositionend", compositionEnd);
   return () => {
     snapshot = null;
+    composition = null;
     editor.removeEventListener("beforeinput", beforeInput);
     editor.removeEventListener("input", input, true);
+    editor.removeEventListener("compositionstart", compositionStart);
+    editor.removeEventListener("compositionend", compositionEnd);
   };
 }

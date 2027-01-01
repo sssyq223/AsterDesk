@@ -70,16 +70,20 @@ export function ComposerInput({
   const { t } = useTranslation();
   const suggestion = useComposerSuggestion(suggestionSource, inputBlocked, pasting);
   const previousValue = useRef(value);
+  const inputHandler = useRef(onInput);
   useLayoutEffect(() => {
     previousValue.current = value;
-  }, [value]);
+    inputHandler.current = onInput;
+  }, [value, onInput]);
   const cycle = (delta: -1 | 1) => {
     if (suggestion?.cycle(delta)) inputRef.current?.focus({ preventScroll: true });
   };
   useLayoutEffect(() => {
     const editor = inputRef.current;
-    return editor ? installComposerDeletionGuard(editor, () => previousValue.current) : undefined;
-  }, [inputRef]);
+    return editor ? installComposerDeletionGuard(editor, () => previousValue.current, () => {
+      inputHandler.current(readEditorValue(editor), editorSelectionRange(editor).start);
+    }) : undefined;
+  }, [inputRef, suggestionSource?.draft.draftKey]);
   return (
     <div className="composer-input-wrap">
       {imagePreview ? <ComposerImagePreview controller={imagePreview} /> : null}

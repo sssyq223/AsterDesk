@@ -424,6 +424,7 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
   const rendererRoot = join(desktop, "src/features/chat/composer");
   const entry = join(rendererRoot, "suggestion-fixture.jsx").replaceAll("\\", "/");
   const fixture = `
+    import { act } from "react";
     import { createRoot } from "react-dom/client";
     import { flushSync } from "react-dom";
     import { ComposerInput } from "./ComposerInput";
@@ -464,6 +465,14 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
       draft.ref.current.textContent = text;
       draft.ref.current.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: text ? "insertText" : "deleteContentBackward" }));
     });
+    const nativeKey = key => act(() => new Promise(resolve => {
+      document.addEventListener("input", () => queueMicrotask(resolve), { once: true });
+      console.log("NATIVE_KEY " + key);
+    }));
+    const nativeIme = (text, commit = false) => act(() => new Promise(resolve => {
+      globalThis.imeDone = resolve;
+      console.log("NATIVE_IME " + JSON.stringify({ text, commit }));
+    }));
     globalThis.fixtureDone = (async () => {
     try {
       if (location.hash === "#cleared") {
@@ -678,6 +687,41 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
       type("");
       check(line() === "Look at this image" && !readEditorValue(editor), "erasing reveals the same placeholder");
       editor.focus();
+      await nativeIme("ni");
+      check(!line() && draft.composing, "native IME hides the prediction");
+      await nativeIme("你", true);
+      check(!draft.composing && readEditorValue(editor) === "你", "native IME commits Chinese text");
+      await nativeKey("Backspace");
+      check(line() === "Look at this image" && !readEditorValue(editor), "erasing committed Chinese reveals prediction: " + JSON.stringify({ dom: editor.innerHTML, value: draft.value, composing: draft.composing }));
+      await nativeIme("ni");
+      await nativeIme("n");
+      check(draft.composing && readEditorValue(editor) === "n" && !line(), "editing an active composition keeps the IME text intact");
+      await nativeIme("");
+      check(line() === "Look at this image" && !readEditorValue(editor), "cancelling native IME reveals prediction");
+      flushSync(() => editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })));
+      show("a");
+      flushSync(() => {
+        editor.replaceChildren(document.createElement("br"));
+        editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertLineBreak" }));
+      });
+      flushSync(() => editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" })));
+      check(readEditorValue(editor) === "\\n", "a late composition end cannot clear another session's newline");
+      show("b");
+      await Promise.resolve();
+      flushSync(() => {});
+      check(line() === "Look at this image", "return restores the prediction after host authorization");
+      for (const text of ["字", "hello"]) {
+        flushSync(() => draft.applyEditorDraft(text, [], text.length));
+        editor.focus();
+        const selection = window.getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(editor);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        await nativeKey("Backspace");
+        check(line() === "Look at this image" && !readEditorValue(editor), "select-all deletion restores prediction: " + JSON.stringify({ text, dom: editor.innerHTML, value: draft.value }));
+      }
+      editor.focus();
       flushSync(() => document.execCommand("insertText", false, "字"));
       check(!line() && readEditorValue(editor) === "字", "native typing hides the prediction");
       flushSync(() => document.execCommand("delete"));
@@ -692,6 +736,9 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
         editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
       });
       check(!line() && readEditorValue(editor) === "\\n", "preserve an intentional remaining newline");
+      flushSync(() => editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })));
+      flushSync(() => editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" })));
+      check(!line() && readEditorValue(editor) === "\\n", "composition cancellation never removes a pre-existing newline");
       type("");
       press("Escape");
       check(!line() && !localStorage.getItem("pi.desktop.tabPrediction.v1:b"), "dismiss after erasing");
@@ -769,6 +816,20 @@ test("the visible chat offers a placeholder and Tab edits the live draft without
       'app.commandLine.appendSwitch("disable-background-networking");',
       'app.whenReady().then(async () => {',
       '  const window = new BrowserWindow({ show: false, width: 1024, height: 768, webPreferences: { backgroundThrottling: false, sandbox: true, contextIsolation: true, nodeIntegration: false } });',
+      '  window.webContents.on("console-message", event => {',
+      '    if (!event.message.startsWith("NATIVE_KEY ")) return;',
+      '    const keyCode = event.message.slice("NATIVE_KEY ".length);',
+      '    window.webContents.focus();',
+      '    for (const type of ["keyDown", "keyUp"]) window.webContents.sendInputEvent({ type, keyCode });',
+      '  });',
+      '  window.webContents.debugger.attach("1.3");',
+      '  window.webContents.on("console-message", event => {',
+      '    if (!event.message.startsWith("NATIVE_IME ")) return;',
+      '    const { text, commit } = JSON.parse(event.message.slice("NATIVE_IME ".length));',
+      '    void window.webContents.debugger.sendCommand(commit ? "Input.insertText" : "Input.imeSetComposition", commit ? { text } : { text, selectionStart: text.length, selectionEnd: text.length })',
+      '      .then(() => window.webContents.executeJavaScript("globalThis.imeDone()"))',
+      '      .catch(error => { console.error(error); app.exit(1); });',
+      '  });',
       '  try {',
       '    await window.loadFile(path.join(__dirname, "test.html"), { hash: process.argv.includes("--cleared") ? "cleared" : process.argv.includes("--restart-fixture") ? "restart" : "" });',
       '    await window.webContents.executeJavaScript("globalThis.fixtureDone");',
