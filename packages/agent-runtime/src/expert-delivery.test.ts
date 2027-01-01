@@ -141,10 +141,16 @@ describe("primary expert delivery", () => {
     const { runtime, history, call } = fixture(["Stale draft"], [() => { entered.resolve(true); return pending.promise; }]);
     const run = runtime.prompt("Review", "user", turn);
     await entered.promise;
+    const messages = runtime["agent"].state.messages;
+    messages.push({ role: "system", content: "", sections: { "fixture.cancel": "Retain this system update." }, timestamp: Date.now() });
+    const systemUpdates = messages.filter(message => message.role === "system");
+    expect(messages.at(-1)?.role).toBe("system");
+    expect(systemUpdates.length).toBeGreaterThan(1);
     await runtime.abort();
     await run;
     pending.resolve(confirm);
     expect(history()).not.toContain("Stale draft");
+    expect(runtime["agent"].state.messages.filter(message => message.role === "system")).toEqual(expect.arrayContaining(systemUpdates));
     expect(call.mock.calls.some(([name]) => name === "experts.confirmations.request")).toBe(false);
   });
 
