@@ -176,6 +176,7 @@ export function compactionMarksEqual(
     previous.id === next.id &&
     previous.phase === next.phase && previous.attempt === next.attempt &&
     previous.summary === next.summary &&
+    previous.preview?.summary === next.preview?.summary &&
     previous.throughMessageId === next.throughMessageId &&
     previous.generation === next.generation &&
     previous.summaryTokens === next.summaryTokens &&
@@ -845,6 +846,7 @@ export const AssistantTurn = memo(function AssistantTurn({
 export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
   const { t } = useTranslation();
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const summary = mark.phase === "prepared" ? mark.preview?.summary : mark.phase ? undefined : mark.summary;
   const [, refreshClock] = useState(0);
   const startedAt = mark.startedAt ? Date.parse(mark.startedAt) : Number.NaN;
   const timed = mark.phase === "running" && Number.isFinite(startedAt);
@@ -858,7 +860,7 @@ export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
         time: formatElapsedDuration(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)), t),
       })
     : t("chat.compactionRowRunning")
-    : mark.phase === "prepared" ? t("chat.compactionRowPrepared")
+    : mark.phase === "prepared" ? t(summary ? "chat.compactionRow" : "chat.compactionRowPrepared", { times: mark.generation })
     : mark.phase === "failed" ? t("chat.compactionRowFailed")
     : mark.phase === "interrupted" ? t("chat.compactionRowInterrupted")
     : mark.manual ? t("chat.compactionRowManual")
@@ -892,14 +894,14 @@ export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
         data-compaction-id={mark.id}
         aria-label={accessibleLabel}
         title={accessibleLabel}
-        disabled={!mark.summary}
+        disabled={!summary}
         onClick={() => setSummaryOpen(true)}
       >
         {rowContent}
       </button>
-      {summaryOpen ? (
+      {summaryOpen && summary ? (
         <CompactionSummaryDialog
-          mark={mark}
+          mark={{ ...mark, summary }}
           label={label}
           detail={detail}
           onClose={() => setSummaryOpen(false)}

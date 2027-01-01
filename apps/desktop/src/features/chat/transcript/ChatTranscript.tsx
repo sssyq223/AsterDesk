@@ -22,7 +22,7 @@ import {
 } from "react";
 import { Upload } from "lucide-react";
 import { AssistantPresentationContext, useAssistantPresentation } from "../../../lib/assistant-presentation";
-import { isTaskProgressEnabled, latestTaskProgress } from "@asterdesk/shared";
+import { isTaskProgressEnabled, latestTaskProgress, transcriptCompactionMarks } from "@asterdesk/shared";
 import "./assistant-conversation.css";
 import "./conversation-time.css";
 import { AssistantChatTasks } from "../../../components/AssistantChatTasks";
@@ -248,9 +248,16 @@ function TranscriptBody({
       ) ?? "plan",
   );
   const workspacePath = useAppStore((state) => state.workspace?.path);
-  const compactions = useAppStore((state) =>
+  const storedCompactions = useAppStore((state) =>
     sessionId ? state.sessionCompactions[sessionId] : undefined,
   );
+  const liveCompaction = useAppStore((state) =>
+    sessionId ? state.agentStatuses[sessionId]?.compactionProgress : undefined,
+  );
+  // A renderer reload can recover the memory-only reader from live status.
+  // Durable receipts and terminal attempts still dominate stale status echoes.
+  const compactions = useMemo(() => transcriptCompactionMarks(storedCompactions ?? [], liveCompaction),
+    [storedCompactions, liveCompaction]);
   // A manual operation owns one tail indicator, even when it adopts a pending
   // background checkpoint whose durable presentation anchor is inside history.
   // Keep those marks in the store for recovery; only defer their historical row.

@@ -85,6 +85,7 @@ export function compactionProgressMark(progress: ContextCompactionProgress): Con
   return { id: progress.id, throughMessageId: progress.throughMessageId,
     phase: progress.phase, attempt: progress.attempt,
     ...(progress.startedAt !== undefined ? { startedAt: progress.startedAt } : {}),
+    ...(progress.phase === "prepared" && progress.preview ? { preview: progress.preview } : {}),
     generation: 0, summaryTokens: 0, summarized: false };
 }
 
@@ -107,5 +108,9 @@ export function mergeCompactionMark(marks: ContextCompactionMark[] = [], mark: C
   const current = marks[index];
   if (mark.phase && (!current.phase || (current.attempt ?? 0) > (mark.attempt ?? 0) ||
       (current.attempt === mark.attempt && progressPhaseOrder(current.phase) > progressPhaseOrder(mark.phase)))) return marks;
+  // A durable prepared echo has no memory-only preview. Keep enrichment only
+  // within the exact same attempt; terminal/retry/receipt replacement still wins.
+  if (current.phase === "prepared" && mark.phase === "prepared" &&
+      current.attempt === mark.attempt && current.preview && !mark.preview) return marks;
   return marks.map((existing, i) => i === index ? mark : existing);
 }

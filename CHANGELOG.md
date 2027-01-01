@@ -18,8 +18,10 @@
   dispatch. Strategy state and history access remain Host-owned and scoped.
 
 - Background compaction stays visible when its answer finishes or the process is
-  folded. Once its summary is ready, an explicit waiting-to-apply state stops the
-  elapsed clock. Installed receipts stay at their original position between tool
+  folded. Once its summary is ready, the completed automatic label opens a read-only
+  preview immediately and stops the elapsed clock; actual application still waits
+  for the safe request boundary. Manual completion uses explicit completed wording,
+  while all initiation/running text is unchanged. Installed receipts stay at their original position between tool
   groups while the conversation continues, then return to folded process history
   when the turn ends. Late progress cannot revive settled turns or overwrite
   newer-turn activity.

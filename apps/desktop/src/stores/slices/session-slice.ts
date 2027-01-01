@@ -11,6 +11,7 @@ import {
   TRANSCRIPT_CONVERSATION_PAGE_SIZE,
 } from "../../lib/transcript-reading";
 import i18n from "i18next";
+import { transcriptCompactionMarks } from "@asterdesk/shared";
 import type {
   Mode,
   PlanProposal,
@@ -460,7 +461,15 @@ export function createSessionSlice({
       let pageCommitted = false;
       const contextPatch = (state: AppState) => {
         const current = state.sessions.find(session => session.id === id) ?? detailContextSource;
-        const mark = state.sessionCompactions[id]?.findLast(mark => !mark.phase);
+        // Presentation enrichment is independent of conversational/ledger admission.
+        // A settled runtime retains currentTurnId, but its prepared reader is live.
+        const progress = preparedContext?.sessionId === id && !contextInvalidated &&
+          runtime.navigationIntentIsCurrent(intent) && state.agentStatuses[id] === contextStatusAtStart
+          ? preparedContext.compactionProgress : undefined;
+        const marks = state.sessionCompactions[id];
+        const merged = progress ? transcriptCompactionMarks(marks ?? [], progress) : marks;
+        const presentation = merged !== marks ? { sessionCompactions: { ...state.sessionCompactions, [id]: merged! } } : {};
+        const mark = marks?.findLast(mark => !mark.phase);
         if (!preparedContext || !contextSource || !current ||
           contextInvalidated || !runtime.navigationIntentIsCurrent(intent) ||
           state.agentStatuses[id] !== contextStatusAtStart ||
@@ -471,8 +480,8 @@ export function createSessionSlice({
           current.modelId !== contextSource.modelId || current.thinkingLevel !== contextSource.thinkingLevel ||
           preparedContext.sessionId !== id || preparedContext.modelId !== current.modelId ||
           preparedContext.isRunning || preparedContext.currentTurnId || !hasContextEstimate(preparedContext) ||
-          (preparedContext.contextGeneration ?? 0) !== (mark?.generation ?? 0)) return {};
-        return { agentStatuses: { ...state.agentStatuses, [id]: preparedContext } };
+          (preparedContext.contextGeneration ?? 0) !== (mark?.generation ?? 0)) return presentation;
+        return { ...presentation, agentStatuses: { ...state.agentStatuses, [id]: preparedContext } };
       };
       const readEntryContext = async () => {
         try {

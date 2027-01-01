@@ -140,6 +140,8 @@ export type ContextCompactionMark = ContextCompactionStatus & {
   attempt?: number;
   /** ISO timestamp of the current attempt; absent on legacy rows. */
   startedAt?: string;
+  /** Memory-only reader content while prepared; never an installed checkpoint. */
+  preview?: ContextCompactionProgress["preview"];
   /** The persisted summary, shown on demand from the transcript row. */
   summary?: string;
   /** Stable display anchor; actual coverage may differ after a failed attempt. */
@@ -162,6 +164,8 @@ export type ContextCompactionProgress = {
   id: string;
   throughMessageId: string;
   phase: "running" | "prepared" | "failed" | "interrupted";
+  /** Live status only; omitted from durable progress and invalidated on restart. */
+  preview?: { summary: string };
   attempt: number;
   /** ISO timestamp of the current attempt; absent on legacy progress. */
   startedAt?: string;

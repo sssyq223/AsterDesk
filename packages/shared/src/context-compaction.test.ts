@@ -124,6 +124,23 @@ describe("stable compaction presentation", () => {
     expect(compactionProgressMark(progress)).not.toHaveProperty("startedAt");
     expect(contextCompactionMark(record())).not.toHaveProperty("startedAt");
   });
+  it("projects only a prepared preview, preserves enrichment across durable echoes, and clears it on terminal transitions", () => {
+    const preview = { summary: "Ready to read, not installed" };
+    const ready = { ...progress, phase: "prepared" as const, preview };
+    const mark = compactionProgressMark(ready);
+    expect(mark).toMatchObject({ phase: "prepared", preview, generation: 0, summaryTokens: 0, summarized: false });
+    expect(mark).not.toHaveProperty("summary");
+    const echo = compactionProgressMark({ ...progress, phase: "prepared" });
+    expect(mergeCompactionMark([mark], echo)).toEqual([mark]);
+    for (const phase of ["running", "failed", "interrupted"] as const) {
+      const next = compactionProgressMark({ ...ready, phase, attempt: 2 });
+      expect(next).not.toHaveProperty("preview");
+      expect(mergeCompactionMark([mark], next)).toEqual([next]);
+    }
+    const installed = contextCompactionMark(record({ details: { presentation: progress } }));
+    expect(mergeCompactionMark([mark], installed)).toEqual([installed]);
+    expect(mergeCompactionMark([installed], mark)).toEqual([installed]);
+  });
   it("projects the original display anchor without changing model coverage", () => {
     const checkpoint = record({ throughMessageId: "new-tail", firstKeptMessageId: "kept", details: { presentation: progress } });
     const mark = contextCompactionMark(checkpoint);

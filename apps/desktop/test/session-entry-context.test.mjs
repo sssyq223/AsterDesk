@@ -245,3 +245,21 @@ for(const change of ["navigation","live"]) test(`missing summary publication res
   f.finish();await pending;assert.deepEqual(f.get().sessions,[]);
   f.context.resolve({status});await tick();assert.equal(f.get().agentStatuses.a,undefined);
 });
+
+for (const when of ["before-page", "after-page"]) test(`settled turn hydrates prepared reader independently of estimates ${when}`, async () => {
+  const f=fixture(), pending=f.slice.selectSession("a",{skipModelPin:true});
+  const progress={version:1,id:"draft",throughMessageId:"reply",phase:"prepared",attempt:1};
+  if(when==="after-page"){f.finish({compactions:[{...progress,generation:0,summaryTokens:0,summarized:false}]});await pending;}
+  f.context.resolve({status:{...status,currentTurnId:"settled-turn",compactionProgress:{...progress,preview:{summary:"Live draft reader"}}}});await tick();
+  if(when==="before-page"){f.finish({compactions:[{...progress,generation:0,summaryTokens:0,summarized:false}]});await pending;}
+  assert.equal(f.get().sessionCompactions.a[0].preview?.summary,"Live draft reader");
+  assert.equal(f.get().agentStatuses.a,undefined,"progress must not admit old conversational or context state");
+  assert.equal(f.get().runningSessions.a,undefined);
+});
+for (const terminal of ["interrupted",undefined]) test(`session entry preview cannot replace ${terminal??"installed"} receipt`,async()=>{
+  const f=fixture(), pending=f.slice.selectSession("a",{skipModelPin:true});
+  const mark={id:"draft",throughMessageId:"reply",phase:terminal,attempt:1,generation:1,summaryTokens:1,summarized:true};
+  f.finish({compactions:[mark]});await pending;
+  f.context.resolve({status:{...status,currentTurnId:"settled",compactionProgress:{version:1,id:"draft",throughMessageId:"reply",phase:"prepared",attempt:1,preview:{summary:"Obsolete draft"}}}});await tick();
+  assert.equal(f.get().sessionCompactions.a[0],mark);
+});

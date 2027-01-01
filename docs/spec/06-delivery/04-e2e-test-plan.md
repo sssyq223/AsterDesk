@@ -19768,9 +19768,17 @@ request retains its own duration. Automated coverage:
 
 End a turn after its answer arrives but before background installation. Verify the
 running row remains visible outside the collapsed process and expanding neither
-loses nor duplicates it. Publish real prepared progress, require an untimed waiting
-label, then remount and verify it remains visible. Install the same-identity receipt:
-it folds back into process history and expanding reveals exactly one completed row.
+loses nor duplicates it. Publish prepared progress with a memory-only summary,
+require the untimed completed automatic label, click and read the exact summary,
+then close with Escape. Remount with durable-only marks plus live status and verify
+the reader remains available and visible outside the fold. Install the same-identity
+receipt while its reader is open: content updates without moving the row, which
+folds back into process history; expanding reveals exactly one completed row.
+Pair with runtime storage/restart tests: previews never enter pending-slot writes,
+requests or checkpoints before the safe boundary, and terminal/retry/restoration
+invalidates them. Durable same-attempt echoes retain the reader; late previews do
+not revive interrupted or installed work. Preserve automatic/manual running wording
+and verify the completed manual Chinese label "上下文已手动压缩".
 Pair with `retry-status-order.test.mjs`: progress after terminal or newer-turn status
 advances only the compaction slot, never activity, turn identity or token ledger.
 Late running/prepared cannot rewind preparation, cancellation or completion.

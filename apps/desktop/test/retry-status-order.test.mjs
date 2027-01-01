@@ -164,12 +164,20 @@ test('settled compaction progress advances without reviving conversation or repl
  f.emit(f.status(2,{contextTokens:999,compactionProgress:progress}));
  f.emit({type:'agent_end',messageIds:['answer']});
  const settled=f.get().agentStatuses.s;
- f.emit(f.status(1,{contextTokens:10,compactionProgress:{...progress,phase:'prepared'}}));
+ const preview={summary:'Readable before installation'};
+ f.emit(f.status(1,{contextTokens:10,compactionProgress:{...progress,phase:'prepared',preview}}));
+ assert.deepEqual(f.get().sessionCompactions.s[0].preview,preview);
+ f.emit(f.status(1,{compactionProgress:{...progress,phase:'prepared'}}));
+ assert.deepEqual(f.get().sessionCompactions.s[0].preview,preview,'durable echo retains live reader');
  assert.equal(f.get().sessionCompactions.s[0].phase,'prepared');
  assert.strictEqual(f.get().agentStatuses.s,settled,'progress-only frame leaves all settled status fields untouched');
  assert.equal(f.get().runningSessions.s,false);
  f.emit(f.status(1,{compactionProgress:progress}));
  assert.equal(f.get().sessionCompactions.s[0].phase,'prepared','late running cannot restart its clock');
+ f.emit(f.status(1,{compactionProgress:{...progress,phase:'interrupted'}}));
+ assert.equal(f.get().sessionCompactions.s[0].preview,undefined,'interruption invalidates reader');
+ f.emit(f.status(1,{compactionProgress:{...progress,phase:'prepared',preview}}));
+ assert.equal(f.get().sessionCompactions.s[0].preview,undefined,'late preview cannot revive interruption');
 });
 
 test('old-turn progress bypasses status timestamps but never changes new-turn activity',()=>{

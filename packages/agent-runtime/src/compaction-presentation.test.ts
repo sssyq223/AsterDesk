@@ -55,6 +55,23 @@ describe("compaction presentation lifecycle", () => {
     await slot.beforeCheckpoint();
   });
 
+  it("publishes a memory-only preview and strips it from storage, interruption and restoration", async () => {
+    const saved: ContextCompactionProgress[] = [];
+    const slot = new CompactionPresentation(async p => { saved.push(p); });
+    const first = slot.begin("tail");
+    const preview = { summary: "Readable draft" };
+    const ready = slot.prepared(preview);
+    expect(ready).toEqual({ ...first, phase: "prepared", preview });
+    await slot.beforeCheckpoint();
+    expect(saved).toEqual([first, { ...first, phase: "prepared" }]);
+    expect(new CompactionPresentation(async () => {}, ready).current).toEqual({ ...first, phase: "interrupted" });
+    expect(slot.fail(true)).toEqual({ ...first, phase: "interrupted" });
+    expect(ready?.preview).toEqual(preview); // Already emitted snapshots are immutable.
+    expect(slot.begin("new-tail")).not.toHaveProperty("preview");
+    await slot.beforeCheckpoint();
+    expect(JSON.stringify(saved)).not.toContain(preview.summary);
+  });
+
   it("waits for ordered pending writes before the checkpoint can settle the slot", async () => {
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });

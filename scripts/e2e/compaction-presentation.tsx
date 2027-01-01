@@ -437,7 +437,7 @@ export async function compactionPresentationProbe() {
       const transitions: AgentEvent[] = [
         { type: "compaction_end", reason: "threshold", ok: false, willRetry: true, progress: { ...progress, phase: "failed" } },
         { type: "compaction_start", reason: "threshold", background: true, progress: { ...progress, attempt: 2 } },
-        { type: "status", status: { isRunning: true, compactionProgress: { ...progress, attempt: 2, phase: "prepared" } } },
+        { type: "status", status: { isRunning: true, compactionProgress: { ...progress, attempt: 2, phase: "prepared", preview: { summary: "Summary" } } } },
         { type: "compaction_end", reason: "threshold", ok: true, willRetry: false, mark: contextCompactionMark({ id: "checkpoint", summary: "Summary", tokensBefore: 1000, createdAt, throughMessageId: "tail", firstKeptMessageId: "tail", details: { presentation: progress } }) },
         // Delayed status must not resurrect a completed row.
         { type: "compaction_start", reason: "threshold", background: true, progress },
@@ -490,23 +490,55 @@ export async function compactionPresentationProbe() {
       assert(pendingRow() === pendingNode && host.querySelectorAll('[data-compaction-id="pending"]').length === 1,
         "expanding remounted or duplicated ongoing compaction");
       await toggle();
-      emit({ type: "status", status: { isRunning: false, compactionProgress: { ...pending, phase: "prepared" } } });
+      const prepared = { ...pending, phase: "prepared" as const, preview: { summary: "Readable pending background summary" } };
+      emit({ type: "status", status: { isRunning: false, compactionProgress: { ...prepared, preview: undefined } } });
+      await painted();
+      assert((pendingRow() as HTMLButtonElement).disabled, "durable prepared row unexpectedly readable");
+      emit({ type: "status", status: { isRunning: false, compactionProgress: prepared } });
       await painted();
       assert(pendingRow() === pendingNode && !pendingRow()!.closest("[hidden]"), "preparation hid or remounted the slot");
-      assert(pendingRow()!.textContent?.includes("waiting to apply"), "missing waiting label");
+      assert(pendingRow()!.textContent?.includes("compacted"), "missing completed automatic label");
+      assert(!(pendingRow() as HTMLButtonElement).disabled, "prepared reader remains disabled");
+      flushSync(() => (pendingRow() as HTMLButtonElement).click());
+      await painted();
+      assert(document.querySelector('[role="dialog"]')?.textContent?.includes(prepared.preview.summary), "prepared reader lost exact summary");
+      flushSync(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+      await painted();
+      assert(!document.querySelector('[role="dialog"]'), "prepared reader did not close");
       assert(!pendingRow()!.querySelector(".compaction-running-label"), "waiting still animates as running");
       assert(!useAppStore.getState().runningSessions[sessionId], "progress revived conversation");
-      flushSync(() => root.render(null));
+      // Re-enter with durable marks plus getStatus's memory-only enrichment,
+      // as on renderer reload; neither receipt nor ledger is fabricated.
+      flushSync(() => {
+        root.render(null);
+        const state = useAppStore.getState();
+        useAppStore.setState({
+          sessionCompactions: { ...state.sessionCompactions, [sessionId]: state.sessionCompactions[sessionId]!.map(mark => {
+            if (mark.id !== pending.id) return mark;
+            const { preview: _preview, ...durable } = mark;
+            return durable;
+          }) },
+          agentStatuses: { ...state.agentStatuses, [sessionId]: { ...state.agentStatuses[sessionId]!, isRunning: false, compactionProgress: prepared } },
+        });
+      });
       paint(); await painted();
-      assert(pendingRow() && !pendingRow()!.closest("[hidden]") && pendingRow()!.textContent?.includes("waiting to apply"),
-        "reopening lost waiting progress");
+      assert(pendingRow() && !pendingRow()!.closest("[hidden]") && pendingRow()!.textContent?.includes("compacted"),
+        "reopening lost prepared progress");
+      assert(!(pendingRow() as HTMLButtonElement).disabled, "live getStatus did not hydrate prepared reader");
+      flushSync(() => (pendingRow() as HTMLButtonElement).click());
+      await painted();
+      assert(document.querySelector('[role="dialog"]')?.textContent?.includes(prepared.preview.summary), "hydrated reader lost summary");
       if (disclosure().getAttribute("aria-expanded") === "true") await toggle();
       emit({ type: "compaction_end", reason: "threshold", background: true, ok: true,
         mark: contextCompactionMark({ id: "pending-checkpoint", summary: "Installed background summary", tokensBefore: 1000,
           createdAt, throughMessageId: "tail", firstKeptMessageId: "tail", details: { presentation: pending } }) });
       await painted();
       assert(pendingRow() && pendingRow()!.closest("[hidden]"), "installed receipt did not fold back into process");
-      emit({ type: "status", status: { isRunning: false, compactionProgress: { ...pending, phase: "prepared" } } });
+      assert(document.querySelector('[role="dialog"]')?.textContent?.includes("Installed background summary"), "installation did not update the open reader");
+      assert(!document.querySelector('[role="dialog"]')?.textContent?.includes(prepared.preview.summary), "installed reader kept obsolete preview");
+      flushSync(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+      await painted();
+      emit({ type: "status", status: { isRunning: false, compactionProgress: prepared } });
       await painted();
       assert(pendingRow()!.closest("[hidden]") && pendingRow()!.textContent?.includes("compacted"),
         "late prepared progress revived the installed receipt");

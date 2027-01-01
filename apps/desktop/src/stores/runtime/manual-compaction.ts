@@ -37,7 +37,7 @@ export function releaseManualCompaction(
       sessionCompactions: {
         ...state.sessionCompactions,
         [sessionId]: marks.map(mark => ownsPendingMark(mark)
-          ? { ...mark, phase }
+          ? { ...mark, phase, preview: undefined }
           : mark),
       },
     } : {}),
