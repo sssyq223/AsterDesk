@@ -94,13 +94,18 @@ export function transcriptCompactionMarks(marks: ContextCompactionMark[], progre
   return mergeCompactionMark(marks, compactionProgressMark(progress));
 }
 
-/** Preserve row order and ignore stale progress echoes after failure or completion. */
+function progressPhaseOrder(phase: ContextCompactionProgress["phase"]): number {
+  return phase === "running" ? 0 : phase === "prepared" ? 1 : 2;
+}
+
+/** Preserve row order and ignore stale progress echoes after preparation, failure or completion. */
 export function mergeCompactionMark(marks: ContextCompactionMark[] = [], mark: ContextCompactionMark): ContextCompactionMark[] {
-  const index = marks.findIndex(existing => existing.id === mark.id ||
-    (!existing.phase && !mark.phase && existing.throughMessageId === mark.throughMessageId && existing.generation === mark.generation));
+  const identityIndex = marks.findIndex(existing => existing.id === mark.id);
+  const index = identityIndex >= 0 ? identityIndex : marks.findIndex(existing =>
+    !existing.phase && !mark.phase && existing.throughMessageId === mark.throughMessageId && existing.generation === mark.generation);
   if (index < 0) return [...marks, mark];
   const current = marks[index];
   if (mark.phase && (!current.phase || (current.attempt ?? 0) > (mark.attempt ?? 0) ||
-      (current.attempt === mark.attempt && current.phase !== "running" && mark.phase === "running"))) return marks;
+      (current.attempt === mark.attempt && progressPhaseOrder(current.phase) > progressPhaseOrder(mark.phase)))) return marks;
   return marks.map((existing, i) => i === index ? mark : existing);
 }

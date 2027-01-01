@@ -663,6 +663,7 @@ export const fr = {
     "usageImageCount_other": "{{count}} images",
     "usageCompaction": "Compacté {{times}}× · résumé",
     "compactionRowRunning": "Compression du contexte…",
+    "compactionRowPrepared": "Résumé prêt · en attente d’application",
     "compactionRowFailed": "Échec de la compression du contexte",
     "compactionRowInterrupted": "Compression du contexte interrompue",
     "compactionRowAttempt": "Tentative {{count}}",

@@ -206,8 +206,8 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.ok(runningCompaction.indexOf('data-compaction-id="compaction-live"')
       < runningCompaction.indexOf("Continuing while context compacts"));
 
-    // A prepared background summary can wait for the next request boundary.
-    // The final answer must retire the clock even without a checkpoint event.
+    // Settlement must not hide ongoing work. Only real preparation completion
+    // switches to an untimed waiting label until the checkpoint is installed.
     const timedMark = compactionProgressMark({ ...progress("running", 1), startedAt: new Date(start).toISOString() });
     assert.match(renderCompaction(compactionTurn([timedMark]), true), /正在压缩上下文 · /);
     const settledTurn = (mark) => buildTranscriptEntries([
@@ -216,7 +216,13 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     ], [mark]).entries.find((item) => item.kind === "assistant-turn");
     const settledPending = renderCompaction(settledTurn(timedMark), false);
     assert.match(settledPending, /FINAL AFTER PREPARATION/);
-    assert.doesNotMatch(settledPending, /正在压缩上下文/);
+    assert.match(settledPending, visibleRow);
+    assert.match(settledPending, /正在压缩上下文/);
+    const prepared = renderCompaction(settledTurn({ ...timedMark, phase: "prepared" }), false);
+    assert.match(prepared, visibleRow);
+    assert.match(prepared, /摘要已准备好，等待应用/);
+    assert.doesNotMatch(prepared, /正在压缩上下文|compaction-running-label/);
+    assert.match(rowButton(prepared), /disabled=""/);
     assert.match(renderCompaction(settledTurn(completedMark), false), foldedRow);
     assert.match(renderCompaction(settledTurn({ ...timedMark, phase: "failed" }), false), /压缩失败/);
 
@@ -231,8 +237,9 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
 
     const completedWhileRunning = renderCompaction(compactionTurn([completedMark]), true);
     assert.equal((completedWhileRunning.match(/data-compaction-id="compaction-live"/g) ?? []).length, 1);
-    assert.match(completedWhileRunning, visibleRow);
-    // Completion upgrades the same row in place and enables the summary dialog.
+    assert.match(completedWhileRunning, foldedRow);
+    assert.doesNotMatch(completedWhileRunning, visibleRow);
+    // Installation folds the same row even while the conversational turn runs.
     assert.doesNotMatch(rowButton(completedWhileRunning), /disabled/);
     assert.match(rowButton(completedWhileRunning), /上下文自动压缩/);
     assert.ok(completedWhileRunning.indexOf('data-compaction-id="compaction-live"')
@@ -375,9 +382,9 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
       processPhase: h("span", null, "正在补救空回复…"),
     })));
     assert.doesNotMatch(foldedRuntime, /正在补救空回复/);
-    // Compaction keeps its chronological slot inside the turn process. While
-    // the turn is running the slot stays visible even with the disclosure
-    // collapsed; settled turns fold it like every other process row.
+    // Compaction keeps its chronological slot inside the turn process. Pending
+    // work stays visible while folded; installation folds it independently of
+    // conversational activity.
     const visibleCheckpoint = (html) => {
       const slot = html.match(/<div class="turn-process-step"([^>]*)><button\b([^>]*data-compaction-id="checkpoint"[^>]*)>/);
       assert.ok(slot, "checkpoint must have its own direct process slot");
@@ -390,7 +397,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
       assert.ok(slot, "checkpoint must keep its own direct process slot");
       assert.match(slot[1], /\bhidden\b/);
     };
-    visibleCheckpoint(foldedRuntime);
+    foldedCheckpointSlot(foldedRuntime);
     const renderCheckpoint = (entry, search = null) => renderToStaticMarkup(
       h(I18nextProvider, { i18n }, h(TranscriptSearchContext.Provider, { value: search },
         h(AssistantTurn, { entry, isActive: false }))));
@@ -414,20 +421,21 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     visibleCheckpoint(expandedCheckpoint);
     // Retry/failure updates retain the checkpoint id and chronological slot;
     // a summary-less slot cannot open a nonexistent summary dialog.
-    for (const [phase, attempt] of [["running", 1], ["failed", 1], ["running", 2], ["interrupted", 2]]) {
+    for (const [phase, attempt] of [["running", 1], ["prepared", 1], ["failed", 1], ["running", 2], ["interrupted", 2]]) {
       const retryEntry = {
         ...finishedCheckpoint,
         parts: finishedCheckpoint.parts.map(part => part.kind === "compaction"
           ? { ...part, mark: { ...part.mark, phase, attempt, summary: undefined } } : part),
       };
       const html = renderCheckpoint(retryEntry);
-      if (phase === "running") {
-        assert.doesNotMatch(html, /data-compaction-id="checkpoint"/);
+      if (phase === "running" || phase === "prepared") {
+        assert.match(visibleCheckpoint(html), /disabled=""/);
         const expandedRetry = renderCheckpoint(retryEntry, {
           messageId: "compaction-tool", requestId: 1, query: "result",
         });
-        assert.doesNotMatch(expandedRetry, /data-compaction-id="checkpoint"/);
-        continue;
+        assert.match(visibleCheckpoint(expandedRetry), /disabled=""/);
+      } else {
+        foldedCheckpointSlot(html);
       }
       assert.equal((html.match(/data-compaction-id="checkpoint"/g) ?? []).length, 1);
       assert.ok(html.indexOf('data-compaction-id="checkpoint"') < html.indexOf("CHECKPOINT FINAL ANSWER"));

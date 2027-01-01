@@ -672,6 +672,7 @@ export const ko = {
     usageImageCount_other: "{{count}}장",
     usageCompaction: "{{times}}회 압축됨 · 요약",
     compactionRowRunning: "컨텍스트 압축 중…",
+    compactionRowPrepared: "요약 준비 완료 · 적용 대기 중",
     compactionRowFailed: "컨텍스트 압축 실패 · 재시도 대기",
     compactionRowInterrupted: "컨텍스트 압축 중단 · 재시도 대기",
     compactionRowAttempt: "시도 {{count}}",

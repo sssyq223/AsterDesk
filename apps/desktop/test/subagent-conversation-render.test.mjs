@@ -51,6 +51,9 @@ test("delegate conversation renders ordinary bubbles, Markdown, folded tools and
     const mark = { id: "compact-child", throughMessageId: "call:tool:read", generation: 1, summarized: true, summaryTokens: 9 };
     const compacting = render(withDetails({ delegateCompactions: [{ ...mark, phase: "running", attempt: 1 }] }), true);
     assert.ok(compacting.includes(i18n.t("chat.compactionRowRunning")));
+    const waiting = render(withDetails({ delegateCompactions: [{ ...mark, phase: "prepared", attempt: 1 }] }), true);
+    assert.ok(waiting.includes(i18n.t("chat.compactionRowPrepared")));
+    assert.doesNotMatch(waiting, /compaction-running-label/);
     const saved = render(withDetails({ delegateContext: { version: 1, checkpoint: {
       id: mark.id, throughMessageId: mark.throughMessageId, summary: "child summary", details: { generation: 1 },
     } } }), false, true);

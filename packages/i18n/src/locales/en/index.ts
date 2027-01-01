@@ -839,6 +839,7 @@ export const en = {
     usageImageCount_other: "{{count}} images",
     usageCompaction: "Compacted {{times}}× · summary",
     compactionRowRunning: "Compacting context…",
+    compactionRowPrepared: "Summary ready · waiting to apply",
     compactionRowFailed: "Context compaction failed",
     compactionRowInterrupted: "Context compaction interrupted",
     compactionRowAttempt: "Attempt {{count}}",

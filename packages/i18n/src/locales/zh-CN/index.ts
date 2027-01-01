@@ -833,6 +833,7 @@ export const zhCN = {
     usageImageCount_other: "{{count}} 张",
     usageCompaction: "已压缩 {{times}} 次 · 摘要",
     compactionRowRunning: "正在压缩上下文…",
+    compactionRowPrepared: "摘要已准备好，等待应用",
     compactionRowFailed: "上下文压缩失败",
     compactionRowInterrupted: "上下文压缩已中断",
     compactionRowAttempt: "第 {{count}} 次尝试",

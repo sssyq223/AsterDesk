@@ -161,7 +161,7 @@ export type ContextCompactionProgress = {
   version: 1;
   id: string;
   throughMessageId: string;
-  phase: "running" | "failed" | "interrupted";
+  phase: "running" | "prepared" | "failed" | "interrupted";
   attempt: number;
   /** ISO timestamp of the current attempt; absent on legacy progress. */
   startedAt?: string;

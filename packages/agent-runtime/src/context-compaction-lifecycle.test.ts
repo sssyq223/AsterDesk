@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Agent, type PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
 import { type MessageEntry } from "./pi-runtime-types.js";
-import type { ContextCompactionRecord, UiMessage } from "@asterdesk/shared";
+import type { AgentEventEnvelope, ContextCompactionProgress, ContextCompactionRecord, UiMessage } from "@asterdesk/shared";
 import { DesktopAgentRuntime } from "./runtime.js";
 import { SubagentContext } from "./subagent-context.js";
 import { TrustedExtensionRunner } from "./extensions/runner.js";
@@ -39,6 +39,7 @@ function profileDraft<T extends { profileSection?: string; kind?: string }>(topi
 function actor(kind: "main" | "child", options: {
   summary?: () => Promise<Response>; profile?: () => Promise<Response>; persist?: () => Promise<void>; assistant?: boolean; input?: string;
   reconcile?: (params: unknown) => Promise<unknown>;
+  progressSave?: (progress: ContextCompactionProgress) => Promise<void>;
 } = {}) {
   const provider: RuntimeProviderConfig = { id: "fixture", name: "Fixture", modelId: "model", apiKey: "fixture-only",
     apiStyle: "openai-chat", authKind: "api_key_and_base_url", baseUrl: "https://fixture.invalid/v1", supportsReasoning: false,
@@ -53,6 +54,8 @@ function actor(kind: "main" | "child", options: {
       ? options.profile?.() ?? Promise.resolve(response(profileDraft()))
       : options.summary?.() ?? Promise.resolve(response()));
   const writes: ContextCompactionRecord[] = [];
+  const events: AgentEventEnvelope["event"][] = [];
+  const progressWrites: ContextCompactionProgress[] = [];
   if (kind === "child") {
     const agent = new Agent({ initialState: { model, messages: [] }, streamFn: () => { throw new Error("Unexpected foreground request"); } });
     const child = new SubagentContext({ owner: "task", sessionId: "fixture-session", agent, entries,
@@ -70,18 +73,102 @@ function actor(kind: "main" | "child", options: {
     commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
     host: { onNotification: () => () => {}, call: async <T = unknown>(method: string, params?: unknown) => {
       if (method === "memory.compactionReconcile") return await options.reconcile?.(params) as T;
+      if (method === "session.setCompactionProgress") {
+        const progress = (params as { progress: ContextCompactionProgress }).progress;
+        await options.progressSave?.(progress);
+        progressWrites.push(progress);
+      }
       if (method === "session.appendCompaction") {
         await options.persist?.(); writes.push((params as { compaction: ContextCompactionRecord }).compaction);
       }
       return undefined as T;
-    } }, onEvent: () => {} });
+    } }, onEvent: envelope => { events.push(envelope.event); } });
   const internal = runtime as unknown as { contextCompaction: ContextCompactionController; fullEntries: MessageEntry[];
     activeCompaction?: ContextCompactionRecord; model: typeof model };
   cleanups.push(() => runtime.dispose());
-  return { runtime, controller: internal.contextCompaction, entries: internal.fullEntries, model: internal.model, provider, writes,
+  return { runtime, events, progressWrites, controller: internal.contextCompaction, entries: internal.fullEntries, model: internal.model, provider, writes,
     checkpoint: () => internal.activeCompaction, stop: () => runtime.abort(), changeConfig: () => runtime.setCompactionSettings({ enabled: false, reserveTokens: 0, keepRecentTokens: 0 }) };
 }
 const turn = { toolResults: [], message: undefined } as unknown as PrepareNextTurnContext;
+
+it("discloses a prepared background draft after settlement, drains progress, then installs at the next boundary", async () => {
+  const entered = deferred<void>(), summary = deferred<Response>();
+  const saving = deferred<void>(), saved = deferred<void>();
+  const secretSummary = "Prepared fixture summary must stay private until installation";
+  const f = actor("main", { summary: () => { entered.resolve(); return summary.promise; },
+    progressSave: async progress => {
+      if (progress.phase === "prepared") { saving.resolve(); await saved.promise; }
+    } });
+  if (!f.runtime) throw new Error("Expected main runtime");
+  f.controller.maybeStartBackgroundCompaction("completed_turn");
+  await entered.promise;
+  const start = f.events?.find(e => e.type === "compaction_start");
+  if (start?.type !== "compaction_start") throw new Error("Expected start event");
+  expect(f.runtime.getStatus().isRunning).toBe(false);
+  const generation = f.runtime.getStatus().contextGeneration;
+  const job = f.controller.backgroundCompaction!;
+  f.entries.push(delegateEntry(f.entries, "live-tail", { role: "user", content: "new unsummarized goal", timestamp: 3 }));
+  summary.resolve(response(secretSummary));
+  await job.promise;
+  expect(f.runtime.getStatus().compactionProgress).toEqual({ ...start.progress, phase: "prepared" });
+  expect(f.runtime.getStatus().isRunning).toBe(false);
+  expect(f.runtime.getStatus().contextGeneration).toBe(generation);
+  expect(f.events).toContainEqual(expect.objectContaining({ type: "status", status: expect.objectContaining({
+    isRunning: false, compactionProgress: { ...start.progress, phase: "prepared" },
+  }) }));
+  expect(f.events?.filter(e => e.type === "compaction_end")).toEqual([]);
+  expect(JSON.stringify(f.events)).not.toContain(secretSummary);
+  expect(f.writes).toEqual([]);
+  expect(f.checkpoint()).toBeUndefined();
+  let installed = false;
+  const pending = f.controller.prepareNextTurnWithoutExtensions(turn).then(result => { installed = true; return result; });
+  try {
+    await saving.promise;
+    expect(installed).toBe(false);
+    expect(f.writes).toEqual([]);
+  } finally { saved.resolve(); }
+  const next = await pending;
+  expect(f.progressWrites?.map(p => p.phase)).toEqual(["running", "prepared"]);
+  expect(f.writes).toHaveLength(1);
+  expect(f.checkpoint()?.throughMessageId).toBe("evidence");
+  expect(JSON.stringify(next.context?.messages)).toContain("new unsummarized goal");
+  expect(f.runtime.getStatus().compactionProgress).toBeUndefined();
+  expect(f.events?.filter(e => e.type === "compaction_end")).toHaveLength(1);
+});
+
+it.each(["stop", "config", "model", "generation", "abort", "replacement", "failure"] as const)(
+  "does not disclose prepared for a %s background result", async change => {
+    const entered = deferred<void>(), summary = deferred<Response>();
+    const f = actor("main", { summary: () => { entered.resolve(); return summary.promise; } });
+    if (!f.runtime) throw new Error("Expected main runtime");
+    f.controller.maybeStartBackgroundCompaction();
+    await entered.promise;
+    const job = f.controller.backgroundCompaction!;
+    if (change === "stop") await f.stop();
+    else if (change === "config") f.changeConfig();
+    else if (change === "model") f.model.contextWindow = 24_000;
+    else if (change === "generation") job.generation = -1;
+    else if (change === "abort") job.abort.abort();
+    else if (change === "replacement") f.controller.backgroundCompaction = { ...job };
+    summary.resolve(response("private draft", change === "failure" ? "length" : "stop"));
+    await job.promise;
+    expect(f.events?.filter(e => e.type === "status" && e.status.compactionProgress?.phase === "prepared")).toEqual([]);
+    expect(f.progressWrites?.some(p => p.phase === "prepared")).toBe(false);
+    expect(f.writes).toEqual([]);
+  });
+
+it.each(["stop", "config"] as const)("interrupts an already prepared draft on %s without installing it", async change => {
+  const f = actor("main");
+  if (!f.runtime) throw new Error("Expected main runtime");
+  f.controller.maybeStartBackgroundCompaction();
+  await f.controller.backgroundCompaction!.promise;
+  const prepared = f.runtime.getStatus().compactionProgress;
+  expect(prepared?.phase).toBe("prepared");
+  if (change === "stop") await f.stop();
+  else f.changeConfig();
+  expect(f.runtime.getStatus().compactionProgress).toEqual({ ...prepared, phase: "interrupted" });
+  expect(f.writes).toEqual([]);
+});
 
 it.each([false, true])("waits at main prompt preflight for the pending checkpoint before sending the new user request (Stop=%s)", async stop => {
   const entered = deferred<void>(), waiting = deferred<void>(), summary = deferred<Response>();

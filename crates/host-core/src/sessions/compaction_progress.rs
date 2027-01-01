@@ -17,6 +17,14 @@ pub struct CompactionProgress {
     started_at: Option<String>,
 }
 
+fn phase_order(phase: &str) -> u8 {
+    match phase {
+        "running" => 0,
+        "prepared" => 1,
+        _ => 2,
+    }
+}
+
 pub fn read(db: &Database, session_id: &str) -> Result<Option<CompactionProgress>> {
     db.kv_get(NAMESPACE, session_id)?
         .map(serde_json::from_value)
@@ -32,7 +40,10 @@ pub fn write(db: &Database, session_id: &str, value: CompactionProgress) -> Resu
         || value.id.len() > 128
         || value.through_message_id.is_empty()
         || value.through_message_id.len() > 512
-        || !matches!(value.phase.as_str(), "running" | "failed" | "interrupted")
+        || !matches!(
+            value.phase.as_str(),
+            "running" | "prepared" | "failed" | "interrupted"
+        )
     {
         return Err(anyhow!("invalid compaction progress"));
     }
@@ -44,8 +55,7 @@ pub fn write(db: &Database, session_id: &str, value: CompactionProgress) -> Resu
         }
         if value.attempt < previous.attempt
             || (value.attempt == previous.attempt
-                && value.phase == "running"
-                && previous.phase != "running")
+                && phase_order(&value.phase) < phase_order(&previous.phase))
         {
             return Ok(());
         }
@@ -79,6 +89,41 @@ mod tests {
 
     fn progress(phase: &str, attempt: u32) -> CompactionProgress {
         serde_json::from_value(json!({"version":1,"id":"slot","throughMessageId":"origin","phase":phase,"attempt":attempt})).unwrap()
+    }
+
+    #[test]
+    fn prepared_is_ordered_and_interrupts_on_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prepared.sqlite");
+        let db = Database::open(&path).unwrap();
+        let session = super::super::create_session(&db, None, None, None, None, None).unwrap();
+        write(&db, &session.id, progress("running", 1)).unwrap();
+        let mut prepared = progress("prepared", 1);
+        prepared.started_at = Some("2027-01-01T12:00:00.000Z".into());
+        write(&db, &session.id, prepared.clone()).unwrap();
+        write(&db, &session.id, progress("running", 1)).unwrap();
+        assert_eq!(read(&db, &session.id).unwrap(), Some(prepared.clone()));
+        for phase in ["failed", "interrupted"] {
+            write(&db, &session.id, progress(phase, 1)).unwrap();
+            write(&db, &session.id, prepared.clone()).unwrap();
+            assert_eq!(read(&db, &session.id).unwrap().unwrap().phase, phase);
+        }
+        write(&db, &session.id, progress("running", 2)).unwrap();
+        prepared.attempt = 2;
+        write(&db, &session.id, prepared.clone()).unwrap();
+        write(&db, &session.id, progress("failed", 1)).unwrap();
+        assert_eq!(read(&db, &session.id).unwrap(), Some(prepared.clone()));
+        drop(db);
+        let db = Database::open(&path).unwrap();
+        prepared.phase = "interrupted".into();
+        assert_eq!(read(&db, &session.id).unwrap(), Some(prepared));
+        complete(
+            &db,
+            &session.id,
+            Some(&json!({"presentation":{"id":"slot"}})),
+        )
+        .unwrap();
+        assert!(read(&db, &session.id).unwrap().is_none());
     }
 
     #[test]

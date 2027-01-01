@@ -841,6 +841,11 @@ keeps its existing busy lifecycle. All new starts carry a stable presentation
 slot; completion or failure updates it in place, and retries keep the first
 start position. See [compaction presentation](compaction-presentation.md) for the
 additive progress fields, persistence and reconciliation contract.
+Background generation completion publishes `phase: "prepared"` in
+`status.compactionProgress`, retaining the slot identity and attempt. This is a
+summary waiting for safe application, not `compaction_end` or an installed context
+generation. Renderer progress reconciliation accepts this metadata after turn
+settlement without accepting stale conversational activity or ledger fields.
 
 `compaction_end.mark` is present whenever a checkpoint was installed. It is the
 renderer's whole view of that compaction: `id`, the `throughMessageId` anchor the

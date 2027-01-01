@@ -16,13 +16,14 @@ double as a stable presentation anchor.
 
 Use one host-persisted, versioned pending presentation slot per session in the
 existing `kv` table (`session.compaction-progress.v1`). Runtime start, failure,
-interruption and retry update that slot. Its identity and initial message anchor
-remain immutable until successful installation. Attempts advance monotonically.
+preparation completion, interruption and retry update that slot. Its identity and
+initial message anchor remain immutable until successful installation. Attempts
+advance monotonically.
 
 The successful checkpoint carries this identity/anchor in `details.presentation`;
 its actual `throughMessageId` and `firstKeptMessageId` still determine model
 history. Host append clears the matching pending slot; reads recover an interrupted
-append/cleanup pair. Host startup marks unfinished running slots interrupted.
+append/cleanup pair. Host startup marks unfinished running/prepared slots interrupted.
 Truncating away the anchor drops the pending slot. Forks remap completed display
 anchors and do not copy pending operations.
 
@@ -42,3 +43,23 @@ The optional fields are additive. Legacy checkpoints without presentation metada
 keep their existing anchors. No credentials, model content or summary is stored in
 the pending slot. The internal write RPC remains session-scoped and is not an AI
 tool. Persistence failures are logged without blocking context safety/recovery.
+
+## 2027-01-01 amendment: preparation is not installation
+
+The pending phase enum adds `prepared`. Successful background generation publishes
+this state through existing status events without installing a checkpoint. Runtime
+guards the transition by job identity, binding/revision, generation and cancellation.
+The renderer keeps running/prepared work visible independently of turn settlement;
+prepared stops its clock and sweep until installation folds the receipt into history.
+
+Hiding the row at answer completion loses real ongoing work. Keeping `running`
+until installation misrepresents a parked draft and counts idle waiting as generation.
+A renderer inference from turn settlement cannot distinguish those cases. Explicit
+runtime progress preserves that distinction with no new event kind, table or summary
+content in display metadata. Same-attempt phase ordering blocks delayed regressions;
+completed receipts remain authoritative. Progress-only late statuses cannot revive
+conversation activity or overwrite its token ledger.
+
+The enum extension requires matching app components: older hosts reject prepared
+writes. Existing records remain readable, no schema migration is needed, and restart
+marks a prepared slot interrupted because its unpublished draft is memory-only.

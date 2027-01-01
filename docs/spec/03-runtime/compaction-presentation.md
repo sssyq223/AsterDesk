@@ -30,7 +30,7 @@ repeat at narrow width and verify the page and dialog do not overflow. Verify
 heading-free summaries omit the outline and updated summaries replace its targets.
 
 `ContextCompactionProgress` is `{ version: 1, id, throughMessageId, phase, attempt, startedAt? }`.
-The phase is `running`, `failed` or `interrupted`; attempt is a positive integer.
+The phase is `running`, `prepared`, `failed` or `interrupted`; attempt is a positive integer.
 `startedAt` is the current attempt's ISO start timestamp, renewed on every retry
 and preserved by host persistence and progress-to-mark projection. It is optional
 for compatibility with older progress records; no database migration is needed.
@@ -43,9 +43,13 @@ checkpoint ends this cycle; the next compaction creates a new slot.
 additive protocol-v11 fields. Host-owned `session.setCompactionProgress` accepts
 `{ sessionId, progress }`, is internal maintenance rather than a model tool, and
 rejects a changed pending identity/anchor. Writes with an older attempt are ignored.
+Within one attempt, running cannot replace prepared, and neither running nor
+prepared can replace failed/interrupted. Installed receipts dominate all progress.
 The host persists the versioned slot using its existing KV table, without a schema
-version change. Startup converts running slots to interrupted. Deletion clears the
-slot; transcript replacement clears it if its anchor was removed.
+version change. Startup converts running and prepared slots to interrupted because
+prepared drafts exist only in runtime memory. Deletion clears the slot; transcript
+replacement clears it if its anchor was removed. The new prepared enum value
+requires coordinated runtime/host/renderer deployment; older hosts reject it.
 
 Successful checkpoints persist `details.presentation: { id, throughMessageId }` and
 clear the matching pending slot. Display preview reads retain these small fields.
@@ -57,14 +61,15 @@ remaps completed display anchors, but starts with no unfinished operation.
 
 For automatic compaction, the renderer displays the start row immediately, then updates the same logical
 row on failure, retry and success, retaining its compaction ID. Live marks
-(`phase` is running, failed or interrupted) stay inside their assistant turn.
+(`phase` is running, prepared, failed or interrupted) stay inside their assistant turn.
 A live mark whose anchor is the prompt that opened its turn takes that turn's
 `parts[0]` slot, the same slot its completed form uses, so the row holds one
 position instead of standing above the duration header while it runs and moving
 inside once the checkpoint completes.
-While the turn is running, these rows remain visible with its duration disclosure
-collapsed, alongside streamed text, tools and decisions; settled turns fold their
-internal rows with that disclosure.
+Pending rows remain visible with the duration disclosure collapsed, alongside
+streamed text, tools and decisions. Running and prepared rows remain visible at
+that same anchor even after the turn settles. Installation folds the receipt
+regardless of conversational activity; expanding still reveals it in order.
 
 While manual or automatic compaction is running, its status label uses the
 running-command text sweep. Details remain static; terminal phases have no sweep.
@@ -72,14 +77,20 @@ Reduced-motion preferences disable the animation.
 Running automatic rows show elapsed time using the same localized duration format
 as manual compaction and refresh once per second. The clock uses `startedAt`, not
 mount time, so returning to a session continues the actual attempt duration. A
-retry resets elapsed time without moving or duplicating the row. Failure,
-interruption, completion and unmount dispose the refresh timer. Missing or invalid
-start timestamps retain the untimed running label; future starts clamp to zero.
+retry resets elapsed time without moving or duplicating the row. Preparation,
+failure, interruption, completion and unmount dispose the refresh timer. Missing
+or invalid start timestamps retain the untimed running label; future starts clamp to zero.
 
-When the owning turn settles before a background checkpoint is installed,
-unmount its running process row and timer, even with the process expanded.
-Preparation may be waiting for the next safe installation boundary. Preserve
-pending progress and render subsequent failures or receipts at their usual anchors.
+Only successful background summary generation for the current non-aborted job
+changes progress to `prepared`. Runtime persists the same identity/anchor/attempt
+and publishes it via `status.compactionProgress`. The row says the summary is ready
+and waiting to apply, without an elapsed clock or running animation. This does not
+install a checkpoint, advance generation, emit `compaction_end`, or expose summary
+content. Installation at a safe request boundary emits the normal receipt.
+Conversational settlement must not hide ongoing work or infer preparation success.
+Renderer merges monotonic progress independently of stale turn/status gates without
+reviving activity, changing turn identity or overwriting the context ledger. A late
+running/prepared frame cannot revive a completed or interrupted operation.
 
 Manual `/compact` remains a foreground awaited operation, including reuse of any
 prepared background summary. Admission immediately clears its submitted draft
@@ -127,7 +138,7 @@ duration disclosure: it is hidden while the settled process is collapsed and
 visible when expanded. If no following assistant turn is present, the completed
 row remains a standalone entry after its original anchor. Anchors in the middle
 of a turn keep their chronological position inside that turn. Live marks
-(`phase` is running, failed or interrupted) remain in the anchored turn and do
+(`phase` is running, prepared, failed or interrupted) remain in the anchored turn and do
 not move. This is display-only: neither the durable checkpoint boundary nor the
 presentation anchor changes. Multiple rows retain message order, and rows sharing
 a boundary retain checkpoint order without duplication. A checkpoint the loaded

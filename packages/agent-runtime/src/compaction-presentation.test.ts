@@ -37,6 +37,24 @@ describe("compaction presentation lifecycle", () => {
     await restored.beforeCheckpoint();
   });
 
+  it("preserves identity and timing while prepared, and interrupts a restored memory-only draft", async () => {
+    const saved: ContextCompactionProgress[] = [];
+    const slot = new CompactionPresentation(async p => { saved.push(p); });
+    expect(slot.prepared()).toBeUndefined();
+    const first = slot.begin("tail");
+    expect(slot.prepared()).toEqual({ ...first, phase: "prepared" });
+    expect(slot.prepared()).toEqual({ ...first, phase: "prepared" });
+    await slot.beforeCheckpoint();
+    expect(saved).toEqual([first, { ...first, phase: "prepared" }]);
+    const restored = new CompactionPresentation(async () => {}, saved.at(-1));
+    expect(restored.current).toEqual({ ...first, phase: "interrupted" });
+    expect(restored.prepared()).toBeUndefined();
+    expect(restored.begin("new-tail")).toMatchObject({ id: first.id, throughMessageId: "tail", attempt: 2, phase: "running" });
+    slot.fail();
+    expect(slot.prepared()).toBeUndefined();
+    await slot.beforeCheckpoint();
+  });
+
   it("waits for ordered pending writes before the checkpoint can settle the slot", async () => {
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
@@ -46,6 +64,7 @@ describe("compaction presentation lifecycle", () => {
       saved.push(p.phase);
     });
     slot.begin("tail");
+    expect(slot.prepared()).toMatchObject({ phase: "prepared", throughMessageId: "tail", attempt: 1 });
     slot.fail(true);
     let flushed = false;
     const flushing = slot.beforeCheckpoint().then(() => { flushed = true; });
@@ -54,6 +73,6 @@ describe("compaction presentation lifecycle", () => {
     expect(saved).toEqual([]);
     release();
     await flushing;
-    expect(saved).toEqual(["running", "interrupted"]);
+    expect(saved).toEqual(["running", "prepared", "interrupted"]);
   });
 });

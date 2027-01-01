@@ -19683,7 +19683,9 @@ the real progress projection, React row and translations with a controlled clock
 no model or user profile is used. A running attempt started 24 seconds earlier
 must render 24 seconds immediately and tick without new props. Retry resets the
 clock in the same node; switching away and returning retains elapsed time.
-Failure, interruption, completion and unmount stop timers. Legacy/malformed starts
+Preparation, failure, interruption, completion and unmount stop timers. Prepared
+shows a waiting-to-apply label, stays untimed across clock advances and remount,
+and does not animate as running. Legacy/malformed starts
 keep the untimed label and future starts clamp to zero. This covers the elapsed
 contract in `03-runtime/compaction-presentation.md` alongside runtime and host
 persistence tests; it does not replace Electron integration-candidate validation.
@@ -19699,22 +19701,29 @@ with file edits and verify that manual compaction does not restore edit counts. 
 request retains its own duration. Automated coverage:
 `failed-turn-compaction.test.mjs` and `e2e-compaction-presentation.mjs`.
 
-End a turn after its answer arrives but before background installation. Verify
-the running clock unmounts while the pending slot remains available for completion.
+End a turn after its answer arrives but before background installation. Verify the
+running row remains visible outside the collapsed process and expanding neither
+loses nor duplicates it. Publish real prepared progress, require an untimed waiting
+label, then remount and verify it remains visible. Install the same-identity receipt:
+it folds back into process history and expanding reveals exactly one completed row.
+Pair with `retry-status-order.test.mjs`: progress after terminal or newer-turn status
+advances only the compaction slot, never activity, turn identity or token ledger.
+Late running/prepared cannot rewind preparation, cancellation or completion.
 
 Run `node scripts/e2e-compaction-presentation.mjs` against the task candidate.
 This isolated Electron fixture checks the actual event store and transcript at
-wide/narrow widths: start reserves a row, later output follows it, failed retries
-and success at an internal anchor update the same node with unchanged
-height/position, and stale starts do not reopen it. An automatic receipt anchored to
+wide/narrow widths: start reserves a row and later output follows it. Pending
+retries preserve height/position; installation folds the same node at its original
+internal anchor even while the conversational turn is active. Stale starts and
+prepared statuses do not reopen it. An automatic receipt anchored to
 a user message followed by an assistant turn, or to the prior turn's terminal
 tail followed by a user message and assistant turn, appears at the start of the
 next assistant process. It belongs to that user-triggered turn and is hidden
 with the collapsed duration disclosure, before the visible answer; no standalone
 row appears between the user message and its assistant turn. If no following
 assistant turn is loaded, the completed row remains standalone after its anchor.
-Anchors in the middle of a turn keep their internal position; running, failed
-and interrupted marks keep their turn slots. Two checkpoints at distinct or
+Anchors in the middle of a turn keep their internal position; running, prepared,
+failed and interrupted marks keep their turn slots. Two checkpoints at distinct or
 shared boundaries must appear once each in message/checkpoint order. Renderer
 projection and SSR coverage: `assistant-turns.test.mjs` and
 `turn-process-rendering.test.mjs`. Pair with runtime retry and host

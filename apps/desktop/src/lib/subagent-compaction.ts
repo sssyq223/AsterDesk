@@ -9,7 +9,7 @@ function isMark(value: unknown): value is ContextCompactionMark {
     typeof value.generation === "number" && typeof value.summaryTokens === "number" &&
     typeof value.summarized === "boolean" && value.summary === undefined &&
     (value.attempt === undefined || typeof value.attempt === "number") &&
-    (value.phase === undefined || value.phase === "running" || value.phase === "failed" || value.phase === "interrupted");
+    (value.phase === undefined || value.phase === "running" || value.phase === "prepared" || value.phase === "failed" || value.phase === "interrupted");
 }
 
 /** The canonical Task can be loaded lazily. Legacy receipts only carry the latest checkpoint. */

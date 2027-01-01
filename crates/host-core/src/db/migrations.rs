@@ -7,7 +7,7 @@ impl Database {
     pub(crate) fn boot_maintenance(&self) -> Result<()> {
         let now = now_ms();
         self.conn.execute("UPDATE kv SET value_json = json_set(value_json, '$.phase', 'interrupted')
-            WHERE ns = 'session.compaction-progress.v1' AND json_extract(value_json, '$.phase') = 'running'", [])?;
+            WHERE ns = 'session.compaction-progress.v1' AND json_extract(value_json, '$.phase') IN ('running', 'prepared')", [])?;
         let _ = self.conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_turns_ended_at ON turns(ended_at DESC)",
             [],

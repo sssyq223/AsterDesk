@@ -197,11 +197,13 @@ test("a delayed failed API cannot pause or report an error against a newer turn"
   assert.equal(f.toasts.length, toastCount);
 });
 
-test("API settlement without an end event interrupts only its own running progress", async t => {
+test("API settlement without an end event interrupts its owned prepared draft", async t => {
   const f = fixture(); const pending = deferred();
   mockCompact(t, () => pending.promise);
   const request = f.compact();
   f.emit({ type: "compaction_start", reason: "manual", progress });
+  f.emit({ type: "status", status: { isRunning: true, compactionProgress: { ...progress, phase: "prepared" } } });
+  assert.equal(f.get().sessionCompactions.s[0].phase, "prepared");
   pending.resolve({ accepted: true }); await request;
   assert.equal(f.get().sessionCompactions.s[0].phase, "interrupted");
   assert.equal(f.get().isRunning, false);

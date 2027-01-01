@@ -63,6 +63,7 @@ export type ContextCompactionPorts = {
   build(signal: AbortSignal, mode: CompactionRetentionMode, snapshot?: CompactionSnapshot): Promise<CheckpointBuild>;
   beforeBackground?(mode: CompactionRetentionMode): Promise<boolean> | undefined;
   started(snapshot: CompactionSnapshot): void;
+  prepared?(): void;
   foregroundStarted(reason: ContextCompactionReason): void;
   beginForeground?(reason: ContextCompactionReason): () => void;
   wrapForeground?(perform: () => Promise<boolean>, reason: ContextCompactionReason, mode: CompactionRetentionMode): Promise<CompactionOutcome>;
@@ -189,6 +190,13 @@ export class ContextCompactionController {
         };
       } finally {
         job.completedAt = Date.now();
+        // A ready draft is display-only until a safe boundary installs it.
+        if (this.backgroundCompaction === job &&
+          this.current(job.revision ?? this.revision, job.binding) &&
+          job.generation === this.ports.generation?.() &&
+          !job.abort.signal.aborted && job.result?.ok) {
+          this.ports.prepared?.();
+        }
         // Failure is useful immediately even when the turn goes idle before a
         // later provider boundary calls `maybeStartBackgroundCompaction` again.
         // Success stays parked for atomic installation at the safe boundary.

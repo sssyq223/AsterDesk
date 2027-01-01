@@ -134,6 +134,35 @@ describe("stable compaction presentation", () => {
     expect(checkpoint.firstKeptMessageId).toBe("kept");
     expect(transcriptCompactionMarks([mark], progress)).toEqual([mark]);
   });
+  it("orders prepared progress between running and terminal states within an attempt", () => {
+    const running = compactionProgressMark(progress);
+    const prepared = compactionProgressMark({ ...progress, phase: "prepared" });
+    expect(mergeCompactionMark([running], prepared)).toEqual([prepared]);
+    expect(mergeCompactionMark([prepared], running)).toEqual([prepared]);
+    for (const phase of ["failed", "interrupted"] as const) {
+      const terminal = compactionProgressMark({ ...progress, phase });
+      expect(mergeCompactionMark([prepared], terminal)).toEqual([terminal]);
+      expect(mergeCompactionMark([terminal], prepared)).toEqual([terminal]);
+      const retry = compactionProgressMark({ ...progress, attempt: 2 });
+      expect(mergeCompactionMark([terminal], retry)).toEqual([retry]);
+      expect(mergeCompactionMark([retry], prepared)).toEqual([retry]);
+    }
+    const done = contextCompactionMark(record({ details: { presentation: progress } }));
+    expect(mergeCompactionMark([prepared], done)).toEqual([done]);
+    expect(mergeCompactionMark([done], prepared)).toEqual([done]);
+    expect(transcriptCompactionMarks([done], { ...progress, phase: "prepared" })).toEqual([done]);
+  });
+  it("installs the matching presentation before considering an older receipt at the same boundary", () => {
+    const pending = { ...progress, id: "pending", throughMessageId: "t11", phase: "prepared" as const };
+    const old = contextCompactionMark(record({ id: "old-slot", throughMessageId: "t11", details: { generation: 1 } }));
+    const prepared = compactionProgressMark(pending);
+    const installed = contextCompactionMark(record({ throughMessageId: "t11", details: { generation: 1, presentation: pending } }));
+    const merged = mergeCompactionMark([old, prepared], installed);
+    expect(merged).toEqual([old, installed]);
+    expect(mergeCompactionMark(merged, prepared)).toEqual([old, installed]);
+    expect(transcriptCompactionMarks(merged, pending)).toEqual([old, installed]);
+    expect(mergeCompactionMark([old], installed)).toEqual([installed]);
+  });
   it("merges stale snapshots without moving, reopening or duplicating a row", () => {
     const running = compactionProgressMark(progress);
     const failed = compactionProgressMark({ ...progress, phase: "failed" });

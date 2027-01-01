@@ -549,11 +549,8 @@ export const AssistantTurn = memo(function AssistantTurn({
   // Keep the trailing assistant answer outside the collapsible process for
   // both live and settled turns. Reconnect status changes must never move the
   // same text between a hidden process body and the answer lane.
-  // Background preparation can remain pending until the next request. Retire
-  // its clock with the owning turn without claiming the checkpoint was installed.
-  const displayParts = withoutProgressTools(isActive ? entry.parts : entry.parts.filter(
-    part => part.kind !== "compaction" || part.mark.phase !== "running",
-  ));
+  // Compaction owns its lifecycle independently of the conversational turn.
+  const displayParts = withoutProgressTools(entry.parts);
   // Regular sessions render tool rows inside the collapsible process; the
   // personal-assistant lane already lifts terminal question rows itself.
   const processParts = assistant ? displayParts : splitDecisionMessages(displayParts);
@@ -782,13 +779,11 @@ export const AssistantTurn = memo(function AssistantTurn({
                       (part.message.thinking || "").trim() ||
                       part.message.error,
                   );
-                // Persistence does not imply visibility: checkpoints keep their
-                // chronological position, but fold with the turn's process once
-                // the turn settles. While the turn is still running the row stays
-                // visible even when the duration disclosure is collapsed, so the
-                // progress anchor tracks the work instead of disappearing.
+                // Pending work stays visible at its original anchor even after
+                // the answer settles. Installed history folds with the process.
                 const showStep = part.kind === "compaction"
-                  ? isActive || open
+                  ? open || part.mark.phase === "running" || part.mark.phase === "prepared" ||
+                    (isActive && part.mark.phase !== undefined)
                   : open || isFailedAssistantPart(part) ||
                     ((isActive || preserveUnfinishedProcess) &&
                       (part.kind === "activity" || hasVisibleMessage));
@@ -864,6 +859,7 @@ export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
         time: formatElapsedDuration(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)), t),
       })
     : t("chat.compactionRowRunning")
+    : mark.phase === "prepared" ? t("chat.compactionRowPrepared")
     : mark.phase === "failed" ? t("chat.compactionRowFailed")
     : mark.phase === "interrupted" ? t("chat.compactionRowInterrupted")
     : mark.manual ? t("chat.compactionRowManual")

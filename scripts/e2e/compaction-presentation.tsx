@@ -435,8 +435,16 @@ export async function compactionPresentationProbe() {
         emit(event); await frame(); await frame();
         assert(host.querySelector('[data-compaction-id="slot"]') === row, "transition remounted the row");
         assert(host.querySelectorAll('[data-compaction-id="slot"]').length === 1, "transition duplicated row");
-        assert(Math.abs(row.getBoundingClientRect().height - height) < 1, `transition changed row height: ${JSON.stringify({ width, event: event.type, height, currentHeight: row.getBoundingClientRect().height, row: row.outerHTML, parent: row.parentElement?.outerHTML.slice(0, 1400) })}`);
-        assert(Math.abs(tail.getBoundingClientRect().top - row.getBoundingClientRect().top - before) < 1, "transition moved the anchor relative to following text");
+        if (row.closest("[hidden]")) {
+          assert(row.textContent?.includes("compacted"), "unfinished work folded during the active turn");
+        } else {
+          assert(!row.textContent?.includes("compacted"), "installed receipt stayed outside the folded process");
+          assert(Math.abs(row.getBoundingClientRect().height - height) < 1, "pending transition changed row height");
+          assert(Math.abs(tail.getBoundingClientRect().top - row.getBoundingClientRect().top - before) < 1,
+            "pending transition moved the anchor relative to following text");
+        }
+        assert(Boolean(row.compareDocumentPosition(tail) & Node.DOCUMENT_POSITION_FOLLOWING),
+          "transition reordered the row after following text");
       }
       assert(row.textContent?.includes("compacted"), `stale progress replaced completion: ${row.textContent}`);
       flushSync(() => root.render(null));
@@ -444,7 +452,9 @@ export async function compactionPresentationProbe() {
       const reopened = host.querySelector<HTMLElement>('[data-compaction-id="slot"]');
       const reopenedTail = host.querySelector<HTMLElement>('[data-message-id="tail"]');
       assert(reopened && reopenedTail, "reopened history lost the fixed row");
-      assert(Math.abs(reopenedTail.getBoundingClientRect().top - reopened.getBoundingClientRect().top - before) < 1,
+      assert(reopened.closest("[hidden]"), "reopening unfolded the installed receipt");
+      assert(reopened.closest(".assistant-turn") === reopenedTail.closest(".assistant-turn") &&
+        Boolean(reopened.compareDocumentPosition(reopenedTail) & Node.DOCUMENT_POSITION_FOLLOWING),
         "reopening moved the completed row to the newer coverage boundary");
       const pending = { ...progress, id: "pending", startedAt: new Date().toISOString() };
       emit({ type: "compaction_start", reason: "threshold", background: true, progress: pending });
@@ -457,10 +467,43 @@ export async function compactionPresentationProbe() {
         emit({ type: "agent_end", messageIds: ["tail"] });
         await painted();
       } finally { api.listSessions = listSessions; }
-      assert(!pendingRow(), "settled answer retained the background clock");
+      assert(pendingRow() && !pendingRow()!.closest("[hidden]"), "settled answer hid ongoing compaction");
       assert(useAppStore.getState().sessionCompactions[sessionId]?.some(mark =>
         mark.id === pending.id && mark.phase === "running"), "settlement changed durable progress");
-      results.push({ width, height, transitions: transitions.length, stable: true, reopened: true });
+      const pendingNode = pendingRow();
+      const disclosure = () => pendingRow()!.closest(".assistant-turn")!.querySelector<HTMLButtonElement>(".tool-activity-header")!;
+      const toggle = async () => { flushSync(() => disclosure().click()); await painted(); };
+      if (disclosure().getAttribute("aria-expanded") === "true") await toggle();
+      assert(!pendingRow()!.closest("[hidden]"), "folding hid ongoing compaction");
+      await toggle();
+      assert(pendingRow() === pendingNode && host.querySelectorAll('[data-compaction-id="pending"]').length === 1,
+        "expanding remounted or duplicated ongoing compaction");
+      await toggle();
+      emit({ type: "status", status: { isRunning: false, compactionProgress: { ...pending, phase: "prepared" } } });
+      await painted();
+      assert(pendingRow() === pendingNode && !pendingRow()!.closest("[hidden]"), "preparation hid or remounted the slot");
+      assert(pendingRow()!.textContent?.includes("waiting to apply"), "missing waiting label");
+      assert(!pendingRow()!.querySelector(".compaction-running-label"), "waiting still animates as running");
+      assert(!useAppStore.getState().runningSessions[sessionId], "progress revived conversation");
+      flushSync(() => root.render(null));
+      paint(); await painted();
+      assert(pendingRow() && !pendingRow()!.closest("[hidden]") && pendingRow()!.textContent?.includes("waiting to apply"),
+        "reopening lost waiting progress");
+      if (disclosure().getAttribute("aria-expanded") === "true") await toggle();
+      emit({ type: "compaction_end", reason: "threshold", background: true, ok: true,
+        mark: contextCompactionMark({ id: "pending-checkpoint", summary: "Installed background summary", tokensBefore: 1000,
+          createdAt, throughMessageId: "tail", firstKeptMessageId: "tail", details: { presentation: pending } }) });
+      await painted();
+      assert(pendingRow() && pendingRow()!.closest("[hidden]"), "installed receipt did not fold back into process");
+      emit({ type: "status", status: { isRunning: false, compactionProgress: { ...pending, phase: "prepared" } } });
+      await painted();
+      assert(pendingRow()!.closest("[hidden]") && pendingRow()!.textContent?.includes("compacted"),
+        "late prepared progress revived the installed receipt");
+      await toggle();
+      assert(!pendingRow()!.closest("[hidden]") && pendingRow()!.textContent?.includes("compacted"),
+        "expanded process lost installed history");
+      assert(host.querySelectorAll('[data-compaction-id="pending"]').length === 1, "installed receipt duplicated slot");
+      results.push({ width, height, transitions: transitions.length, stable: true, reopened: true, settledLifecycle: true });
     } finally { flushSync(() => root.unmount()); host.remove(); }
   }
   results.push(...await manualCompactionPresentationProbe());

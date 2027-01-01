@@ -276,6 +276,16 @@ export function createEventsSlice({
         event.type === "status" &&
         (event.status.contextGeneration ?? 0) >
           (currentStatus?.contextGeneration ?? 0);
+      // Progress has its own monotonic identity, independent of conversational
+      // settlement and status timestamps. Merge only that metadata before the
+      // stale-turn gate; it must not restore activity or replace the ledger.
+      if (event.type === "status" && event.status.compactionProgress) {
+        const previous = get().sessionCompactions[envelope.sessionId];
+        const marks = withCompactionMark(previous, compactionProgressMark(event.status.compactionProgress));
+        if (marks !== previous) set(state => ({ sessionCompactions: {
+          ...state.sessionCompactions, [envelope.sessionId]: marks,
+        } }));
+      }
       // The durable echo and a background checkpoint may legitimately arrive
       // after the terminal event. Only a status that advances the durable
       // context generation crosses that boundary; ordinary late status frames
@@ -493,8 +503,6 @@ export function createEventsSlice({
             ? mergeModelSwitchStatus(prior, selection) : prior;
           if (selection !== modelSwitch) status = { ...status, modelSwitch };
           return {
-            ...(status.compactionProgress ? { sessionCompactions: { ...state.sessionCompactions,
-              [envelope.sessionId]: withCompactionMark(state.sessionCompactions[envelope.sessionId], compactionProgressMark(status.compactionProgress)) } } : {}),
             agentStatuses: {
               ...state.agentStatuses,
               [envelope.sessionId]: status,

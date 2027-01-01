@@ -837,6 +837,7 @@ export const zhTW = {
     usageImageCount_other: "{{count}} 張",
     usageCompaction: "已壓縮 {{times}} 次 · 摘要",
     compactionRowRunning: "正在壓縮上下文…",
+    compactionRowPrepared: "摘要已準備好，等待套用",
     compactionRowFailed: "上下文壓縮失敗",
     compactionRowInterrupted: "上下文壓縮已中斷",
     compactionRowAttempt: "第 {{count}} 次嘗試",

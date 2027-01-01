@@ -28,13 +28,15 @@ export function releaseManualCompaction(
   const manualCompactions = { ...state.manualCompactions };
   delete manualCompactions[sessionId];
   const marks = state.sessionCompactions[sessionId];
-  const hasRunningMark = marks?.some(mark => mark.id === owner.compactionId && mark.phase === "running");
+  const ownsPendingMark = (mark: NonNullable<typeof marks>[number]) =>
+    mark.id === owner.compactionId && (mark.phase === "running" || mark.phase === "prepared");
+  const hasPendingMark = marks?.some(ownsPendingMark);
   return {
     manualCompactions,
-    ...(hasRunningMark ? {
+    ...(hasPendingMark ? {
       sessionCompactions: {
         ...state.sessionCompactions,
-        [sessionId]: marks.map(mark => mark.id === owner.compactionId && mark.phase === "running"
+        [sessionId]: marks.map(mark => ownsPendingMark(mark)
           ? { ...mark, phase }
           : mark),
       },

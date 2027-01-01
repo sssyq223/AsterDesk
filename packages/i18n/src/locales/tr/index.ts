@@ -672,6 +672,7 @@ export const tr = {
     usageImageCount_other: "{{count}} görsel",
     usageCompaction: "{{times}}× sıkıştırıldı · özet",
     compactionRowRunning: "Bağlam sıkıştırılıyor…",
+    compactionRowPrepared: "Özet hazır · uygulanmayı bekliyor",
     compactionRowFailed: "Bağlam sıkıştırılamadı · yeniden deneme bekleniyor",
     compactionRowInterrupted: "Bağlam sıkıştırma kesildi · yeniden deneme bekleniyor",
     compactionRowAttempt: "Deneme {{count}}",

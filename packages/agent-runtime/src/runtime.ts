@@ -1845,6 +1845,9 @@ export class DesktopAgentRuntime {
     started: (snapshot) => this.emit({ type: "compaction_start", reason: "threshold", background: true,
       progress: this.compactionPresentation.begin(snapshot.throughMessageId),
       diagnostics: this.compactionDiagnosticSnapshot(snapshot.entries) }),
+    prepared: () => {
+      if (this.compactionPresentation.prepared()) this.emitContextStatus();
+    },
     foregroundStarted: (reason) => {
       const boundary = this.fullEntries.at(-1)?.id;
       this.emit({ type: "compaction_start", reason,
@@ -1862,7 +1865,8 @@ export class DesktopAgentRuntime {
     },
     wrapForeground: (perform, reason, mode) => this.withMainCompactionLifecycle(perform, reason, mode),
     cancelled: () => {
-      if (this.compactionPresentation.current?.phase !== "running") return;
+      const phase = this.compactionPresentation.current?.phase;
+      if (phase !== "running" && phase !== "prepared") return;
       const progress = this.compactionPresentation.fail(true);
       this.emit({ type: "compaction_end", reason: "threshold", ok: false, willRetry: false,
         progress, error: { code: "TURN_ABORTED", message: "Context compaction was interrupted" } });

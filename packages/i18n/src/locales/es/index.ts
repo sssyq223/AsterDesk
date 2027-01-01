@@ -663,6 +663,7 @@ export const es = {
     "usageImageCount_other": "{{count}} imágenes",
     "usageCompaction": "Compactado {{times}}× · resumen",
     "compactionRowRunning": "Compactando el contexto…",
+    "compactionRowPrepared": "Resumen listo · pendiente de aplicar",
     "compactionRowFailed": "Error al compactar el contexto",
     "compactionRowInterrupted": "Compactación del contexto interrumpida",
     "compactionRowAttempt": "Intento {{count}}",
