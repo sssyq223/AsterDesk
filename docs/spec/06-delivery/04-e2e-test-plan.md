@@ -12756,6 +12756,10 @@ This test plan spec is accepted when:
   neither waits for nor disturbs the running packaged app. Step 6 starts a clean
   single instance, proving the lock is released on exit and never leaves a stale
   block.
+- **Cold launch variant**: Delay host readiness in an isolated installation,
+  launch again and click tray Show before the handshake completes. No main
+  window loads early. Release the host and verify one usable window without
+  a handshake error. Minimize and relaunch to verify focus restoration.
 - **Specs linked**: `03-runtime/07-process-model.md`,
   `08-meta/decisions-log.md` (D236, D599, D002), ADR 0094
 - **Acceptance**: A (app lifecycle), Quality

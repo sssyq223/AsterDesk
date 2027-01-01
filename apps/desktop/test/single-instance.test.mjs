@@ -73,3 +73,56 @@ test("a run with its own data directory keeps the current start behavior", () =>
     /const hasSingleInstanceLock = singleInstanceRequired\s*\n?\s*\? app\.requestSingleInstanceLock\(\)\s*\n?\s*: true;/,
   );
 });
+
+test("cold launch owns the first window even when activated repeatedly", async () => {
+  const { EventEmitter } = await import("node:events");
+  const { default: ts } = await import("typescript");
+  const app = new EventEmitter();
+  const actions = [];
+  const state = { mainWindow: null, quitting: false };
+  const appState = { applicationBooted: false, windowCreationPromise: null };
+  const imports = {
+    electron: { app },
+    "../tray-sessions": await import("../electron/main/tray-sessions.ts"),
+    "./window": { createWindow: async () => {
+      actions.push("create");
+      state.mainWindow = {
+        isDestroyed: () => false, isMinimized: () => false,
+        show: () => actions.push("show"), focus: () => actions.push("focus"),
+      };
+    } },
+  };
+  function load(source) {
+    const exports = {};
+    const { outputText } = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    });
+    new Function("require", "exports", outputText)(id => imports[id] ?? {}, exports);
+    return exports;
+  }
+  const { createApplicationLifecycle } = load(await readFile(
+    new URL("../electron/main/bootstrap/app-lifecycle.ts", import.meta.url), "utf8",
+  ));
+  const lifecycle = createApplicationLifecycle({
+    state, appState, getHost: () => null, getRunningSessionIds: () => [],
+    logger: { app: (...args) => assert.fail(String(args)) },
+  });
+  load(activationSource).registerApplicationActivation({
+    restoreMainWindow: lifecycle.restoreMainWindow,
+    isQuitting: () => state.quitting, isApplicationBooted: () => appState.applicationBooted,
+    hasVisibleWindow: () => false,
+  });
+  app.emit("second-instance");
+  app.emit("activate");
+  lifecycle.restoreMainWindow();
+  assert.deepEqual(actions, []);
+  await lifecycle.ensureWindow();
+  appState.applicationBooted = true;
+  app.emit("second-instance");
+  await Promise.resolve();
+  assert.deepEqual(actions, ["create", "show", "focus"]);
+  state.quitting = true;
+  app.emit("second-instance");
+  await Promise.resolve();
+  assert.deepEqual(actions, ["create", "show", "focus"]);
+});

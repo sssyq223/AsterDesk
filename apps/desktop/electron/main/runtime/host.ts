@@ -388,7 +388,9 @@ export function createHostRuntime({
     }
   }
   assertLinuxGlibcSupported();
+  const startMs = performance.now();
   const h = new HostProcess(dataDir, (text) => logger.child("host", text));
+  const constructedMs = performance.now();
   runtimeState.host = h;
   let starting = true;
   wireHost(h, () => starting);
@@ -396,7 +398,11 @@ export function createHostRuntime({
     await h.handshake();
     assertStartupActive();
     logger.app("runtime", "info", "host-core handshake ok", {
-      data: { generation: h.generation },
+      data: {
+        generation: h.generation,
+        hostConstructionMs: Math.round(constructedMs - startMs),
+        handshakeWaitMs: Math.round(performance.now() - constructedMs),
+      },
     });
     void importLegacyScheduled();
     // Drain before the renderer can session.get. Assistant/tool rows live in

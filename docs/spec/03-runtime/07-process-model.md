@@ -46,7 +46,10 @@ launcher shortcut, and the updater are singletons of the running desktop. A
 launch that does not take the lock quits before it creates a window, a tray, a
 log line, or a child process; the instance that holds the lock restores and
 focuses its main window from `second-instance`, recreating a window that was
-closed or hidden into the tray, exactly as the tray's Show action does. The lock
+closed or hidden into the tray, exactly as the tray's Show action does.
+During cold startup, activation and tray Show requests rely on the initial
+window opened by startup after backend initialization settles. They must
+never start a renderer while the host handshake is pending. The lock
 is Electron's, so its scope is `userData` — derived from the application name,
 which is therefore set before the request — rather than the data directory: a
 run pointed at its own `ASTERDESK_DATA_DIR` (E2E harnesses, the capture rig, a

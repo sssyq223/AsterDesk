@@ -161,6 +161,10 @@ export function createApplicationLifecycle({
   }
 
   async function revealMainWindow(isUserGestureActive?: () => boolean) {
+    // Startup already opens the first window after backend initialization.
+    // A second launch or tray click must not load the renderer ahead of IPC
+    // registration or race the host handshake.
+    if (state.quitting || (!appState.applicationBooted && !state.mainWindow)) return;
     await ensureWindow();
     if (isUserGestureActive && !isUserGestureActive()) return;
     const window = state.mainWindow;
