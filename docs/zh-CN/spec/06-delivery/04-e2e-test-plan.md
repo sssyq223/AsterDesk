@@ -1,5 +1,12 @@
 # 04. E2E 测试 Plan
 
+### 专家交付取消回归
+
+- 启动主专家轮次并暂停其自动交付检查。在暂存草稿之后追加一条系统状态更新，再停止该轮次。
+- 草稿必须从事件和对话历史中移除，系统状态更新保留。迟到的检查结果不得打开确认卡片。
+- 运行时集成覆盖：`packages/agent-runtime/src/expert-delivery.test.ts`。现有用例还覆盖等待确认期间的优雅关机和释放。
+  Provider 和 Host 边界使用测试替身；运行时内部取消流程和对话记录管理使用真实实现。
+
 ### E2E-SIDEASK-workspace
 
 - **前提**：使用临时 Host 数据和测试会话；父会话已有包含多个助手及工具记录的已完成轮次，随后另有一个运行中的轮次。
@@ -5670,6 +5677,7 @@ history, reject paths and foreign windows, and retain visible failure feedback.
 
 | 验收 | 应用场景 |
 |---|---|
+| C / 质量 — 助手可选时钟前缀 | E2E-ASSISTANT-clock-prefix |
 | C / E / F / 质量 — 侧问工作区与已完成轮次快照 | E2E-SIDEASK-workspace |
 | C / F — 按序续接和草稿恢复 | E2E-261 |
 | C / E / F — 可读的会话交接、权限与草稿恢复 | E2E-SESSION-REFERENCE |
