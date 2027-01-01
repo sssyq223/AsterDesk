@@ -43,11 +43,14 @@ test("idle consent, timing validation, paid checks, host eligibility, session is
     const css = output.filter(item => item.type === "asset" && item.fileName.endsWith(".css")).map(item => item.source).join("\n");
     const html = join(directory, "index.html");
     writeFileSync(html, `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head><body><div id="root"></div><pre id="results"></pre><script>window.onerror=message=>document.getElementById('results').textContent=JSON.stringify({error:String(message)});</script><script>${script.replaceAll("</script", "<\\/script")}</script></body></html>`);
-    const dom = execFileSync(browser, [
+    const runFixture = (width, name) => execFileSync(browser, [
       "--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking",
-      "--window-size=380,700", `--user-data-dir=${join(directory, "profile")}`,
+      `--window-size=${width},700`, `--user-data-dir=${join(directory, name)}`,
       "--virtual-time-budget=8000", "--dump-dom", pathToFileURL(html).href,
     ], { encoding: "utf8", timeout: 60000, maxBuffer: 12 * 1024 * 1024, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    const wide = runFixture(1360, "wide");
+    assert.match(wide, /<pre id="results">wide-toolbar-ok<\/pre>/, "wide toolbar must leave chat width unchanged");
+    const dom = runFixture(380, "narrow");
     const raw = dom.match(/<pre id="results">([^<]+)<\/pre>/)?.[1];
     assert.ok(raw, "browser results missing: " + dom.slice(0, dom.indexOf("<script>")));
     const result = JSON.parse(raw.replaceAll("&quot;", '"').replaceAll("&gt;", ">").replaceAll("&lt;", "<").replaceAll("&amp;", "&"));

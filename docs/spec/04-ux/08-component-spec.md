@@ -915,7 +915,8 @@ results, provider replay and internal collaboration records out of the dialog.
 These projections do not change stored transcripts, model context or permissions.
 
 The personal assistant toolbar opens reminders and work overview in mutually
-exclusive right drawers. Wide views reserve space for the drawer while chatting.
+exclusive compact popovers below the toolbar. Neither changes chat width.
+Hovering a button or its icon shows that button’s own tooltip.
 The settings dialog keeps navigation and actions fixed while its content scrolls.
 Role, model and permissions, environment, voice and proactive chat share this
 dialog. Opening proactive chat only reads the current session's snapshot.

@@ -1,4 +1,4 @@
-import { useAssistantDrawerDismiss } from "./use-assistant-drawer";
+import { useAssistantPopoverDismiss } from "./use-assistant-popover";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlarmClock, Bell, BellOff, Check, CircleAlert, Clock, ListFilter, Repeat, X } from "lucide-react";
 import type { AssistantReminder, AssistantReminderCommand, AssistantReminderFrequency, AssistantReminderRecurrence } from "@asterdesk/shared";
@@ -228,7 +228,7 @@ export function AssistantReminderPopover({
     requestId.current = crypto.randomUUID();
   };
 
-  useAssistantDrawerDismiss(open, variant, containerRef, triggerRef, setOpen);
+  useAssistantPopoverDismiss(open, containerRef, triggerRef, setOpen);
 
   if (!alwaysShowTrigger && activeCount === 0 && !open) return null;
 

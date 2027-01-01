@@ -1,4 +1,4 @@
-import { useAssistantDrawerDismiss } from "./use-assistant-drawer";
+import { useAssistantPopoverDismiss } from "./use-assistant-popover";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleAlert, CircleHelp, Clock, Layers, LoaderCircle, MessageSquare, PauseCircle, Repeat, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -178,7 +178,7 @@ export function AssistantWorkOverview({
     };
   }, [open, sessionId, limit]);
 
-  useAssistantDrawerDismiss(open, variant, containerRef, triggerRef, setOpen);
+  useAssistantPopoverDismiss(open, containerRef, triggerRef, setOpen);
 
   const visibleItems = hideFinished
     ? overview.items.filter(
@@ -214,6 +214,10 @@ export function AssistantWorkOverview({
           : pendingScheduledCount > 0
             ? `已预约 ${pendingScheduledCount} 项定时派工`
             : t("sessionCollaboration.overviewTriggerRecent", { count: visibleItems.length });
+
+  const iconLabel = variant !== "icon" ? undefined : visibleItems.length + scheduledTasks.length > 0
+    ? `${t("sessionCollaboration.overviewTitle")}（${triggerLabel}）`
+    : t("sessionCollaboration.overviewTitle");
 
   const triggerTone =
     totalBadgeAlerts > 0 ? "warning" : overview.running > 0 || pendingScheduledCount > 0 ? "active" : "idle";
@@ -319,10 +323,8 @@ export function AssistantWorkOverview({
         data-open={open ? "true" : "false"}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={variant === "icon"
-          ? (visibleItems.length + scheduledTasks.length > 0 ? `${t("sessionCollaboration.overviewTitle")}（${triggerLabel}）` : t("sessionCollaboration.overviewTitle"))
-          : undefined}
-        title={variant === "icon" ? (visibleItems.length + scheduledTasks.length > 0 ? triggerLabel : t("sessionCollaboration.overviewTitle")) : undefined}
+        aria-label={iconLabel}
+        title={iconLabel}
         onClick={() => setOpen((prev) => !prev)}
       >
         {variant === "icon" ? (

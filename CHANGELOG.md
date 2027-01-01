@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Dock reminders and work overview beside assistant chat, with reminder creation
+- Keep reminders and work overview in compact popovers, with reminder creation
   and work filters. Move proactive chat into assistant settings and separate
   cleared and retained data in restart confirmation.
 

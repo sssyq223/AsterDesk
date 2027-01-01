@@ -82,7 +82,7 @@ test("AssistantReminderPopover renders a dedicated reminders-only popover withou
       useEffect() {},
     },
     "../lib/api": { api: { assistantReminder: async () => ({}) } },
-    "./use-assistant-drawer": await import("../src/components/use-assistant-drawer.ts"),
+    "./use-assistant-popover": await import("../src/components/use-assistant-popover.ts"),
     "../lib/blocking-overlay": { useBlockingOverlay() {} },
     "./ReminderFollowUpActions": followUpActions,
     "../lib/assistant-reminder-actions": reminderActions,

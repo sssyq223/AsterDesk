@@ -1,9 +1,7 @@
 import { useEffect, type RefObject } from "react";
 
-/** Inline pills dismiss outside. Docked drawers also allow work in the chat. */
-export function useAssistantDrawerDismiss(
+export function useAssistantPopoverDismiss(
   open: boolean,
-  variant: "icon" | "pill",
   container: RefObject<HTMLElement | null>,
   trigger: RefObject<HTMLButtonElement | null>,
   setOpen: (open: boolean) => void,
@@ -22,8 +20,6 @@ export function useAssistantDrawerDismiss(
       if (!(target instanceof Element) || container.current?.contains(target)) return;
       // Keyboard activation of a sibling toolbar button has no mousedown.
       if (event.type === "click" && !target.closest(".assistant-topbar-icon-btn")) return;
-      if (variant === "icon" && target.closest(".assistant-chat-surface") &&
-          window.matchMedia("(min-width: 1180px)").matches) return;
       setOpen(false);
     };
     document.addEventListener("keydown", onKeyDown);
@@ -34,5 +30,5 @@ export function useAssistantDrawerDismiss(
       document.removeEventListener("mousedown", dismissOutside);
       document.removeEventListener("click", dismissOutside);
     };
-  }, [open, variant, container, trigger, setOpen]);
+  }, [open, container, trigger, setOpen]);
 }

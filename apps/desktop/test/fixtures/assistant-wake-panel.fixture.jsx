@@ -1,3 +1,4 @@
+import { installNativeTitleTooltips } from "../../src/components/native-title-tooltips.ts";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
@@ -111,25 +112,61 @@ const render = async (sessionId = "assistant", strict = false) => {
   if (renderError) throw renderError;
   const tools = [...document.querySelectorAll(".assistant-topbar-icon-btn")];
   check(tools.length === 3, "reminders, work and settings are the only quick tools");
+  let hovered;
+  const host = installNativeTitleTooltips(target => { hovered = target; });
+  tools[2].focus();
+  for (const tool of tools) {
+    const rect = tool.getBoundingClientRect();
+    for (const x of [rect.left + 3, rect.left + rect.width / 2]) {
+      const hit = document.elementFromPoint(x, rect.top + rect.height / 2);
+      hit.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+      check(hovered?.anchor === tool && hovered.label === tool.getAttribute("aria-label"),
+        "pointer over button edge and icon resolves " + tool.getAttribute("aria-label"));
+    }
+  }
+  host.dispose();
+  const chat = document.createElement("div");
+  chat.className = "assistant-chat-surface";
+  chat.append(document.createElement("div"));
+  document.body.append(chat);
+  const chatWidth = chat.firstChild.offsetWidth;
   await click(tools[0]);
-  const drawer = document.querySelector(".assistant-reminder-popover");
-  check(drawer && drawer.getBoundingClientRect().right <= innerWidth, "reminder drawer fits the viewport");
+  check(chat.firstChild.offsetWidth === chatWidth, "reminders leave chat width unchanged");
+  const popover = document.querySelector(".assistant-reminder-popover");
+  check(popover && popover.getBoundingClientRect().right <= innerWidth, "reminder popover fits the viewport");
+  check(getComputedStyle(popover).position === "absolute" && popover.offsetHeight < 460,
+    "short reminder list opens a compact anchored popover");
   await click(button("Create reminder"));
-  const field = drawer.querySelector("input");
+  const field = popover.querySelector("input");
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "Review");
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await click(button("Create reminder"));
   check(reminderCalls.length === 1 && reminderCalls[0].action === "create" && reminderCalls[0].text === "Review" &&
-    reminderCalls[0].requestId && Date.parse(reminderCalls[0].dueAt) > Date.now(), "drawer creates one future reminder with request identity");
+    reminderCalls[0].requestId && Date.parse(reminderCalls[0].dueAt) > Date.now(), "popover creates one future reminder with request identity");
   await click(tools[1]);
-  check(!drawer.isConnected && document.querySelector(".assistant-work-overview-popover"), "opening work closes reminders");
+  check(!popover.isConnected && document.querySelector(".assistant-work-overview-popover"), "opening work closes reminders");
+  const work = document.querySelector(".assistant-work-overview-popover");
+  check(getComputedStyle(work).position === "absolute" && work.offsetHeight < 400,
+    "short work list opens a compact anchored popover");
   await click(button("Needs approval"));
   check(button("Needs approval").getAttribute("aria-pressed") === "true" && button("Current").getAttribute("aria-pressed") === "false",
     "work filter changes without dispatching a task");
+  check(chat.firstChild.offsetWidth === chatWidth, "work overview leaves chat width unchanged");
+  check(getComputedStyle(chat).paddingInlineEnd === "0px", "popover reserves no chat padding");
+  await act(async () => { chat.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
+  check(!work.isConnected, "clicking chat dismisses the popover");
+  chat.remove();
+  await click(tools[1]);
   await click(document.querySelector(".assistant-work-overview-close"));
   check(document.activeElement === tools[1], "closing work returns focus to the toolbar");
+  if (innerWidth >= 1180) {
+    flushSync(() => root.unmount());
+    document.getElementById("results").textContent = checks.every(item => item.pass)
+      ? "wide-toolbar-ok" : JSON.stringify(checks.filter(item => !item.pass));
+    return;
+  }
   await click(tools[2]);
   await click(document.querySelector(".assistant-style-pill"));
   check(document.querySelector(".assistant-style-example")?.textContent.includes("Example"), "role selection previews the reply locally");
