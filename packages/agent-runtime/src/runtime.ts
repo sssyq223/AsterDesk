@@ -8284,7 +8284,12 @@ export class DesktopAgentRuntime {
               // a live entry, a checkpoint source or a future turn's context.
               gate.discarded.add(event.message);
               const messages = this.agent.state.messages;
-              if (messages.at(-1) === event.message) replaceHistory(this.agent.state, messages.slice(0, -1));
+              const index = lastConversationIndex(messages);
+              if (messages[index] === event.message) {
+                const history = messages.slice();
+                history.splice(index, 1);
+                replaceHistory(this.agent.state, history);
+              }
               this.currentAssistant = undefined;
               this.streamStartedAt = undefined;
               this.activeProviderRetryAttempt = 0;

@@ -33,7 +33,7 @@ test("transcript elapsed, step and change counts share numeric typography", () =
 
 test("user turns keep a compact right-aligned plate", () => {
   const userBubbleStyles = stylesSource.match(
-    /\.message-row\.user \.message-bubble,\s*\.message-row\.session-message \.message-bubble \{([^}]*)\}/,
+    /\.message-row\.user \.message-bubble,\s*\.message-row\.session-message \.message-bubble,\s*\.asktool-quote-bubble \{([^}]*)\}/,
   )?.[1];
   assert.ok(userBubbleStyles);
   assert.match(stylesSource, /\.message-row\.user,\s*\.message-row\.session-message \{\s*justify-content:\s*flex-end;/);
@@ -49,14 +49,14 @@ test("user turns keep a compact right-aligned plate", () => {
   );
   assert.match(
     stylesSource,
-    /\.message-row\.user \.message-bubble \{\s*background:\s*var\(--appearance-user-bg, var\(--ds-user-message-bg\)\);\s*color:\s*var\(--appearance-user-fg, var\(--ds-user-message-fg\)\);/,
+    /\.message-row\.user \.message-bubble,\s*\.asktool-quote-bubble \{\s*background:\s*var\(--appearance-user-bg, var\(--ds-user-message-bg\)\);\s*color:\s*var\(--appearance-user-fg, var\(--ds-user-message-fg\)\);/,
   );
   assert.doesNotMatch(userBubbleStyles, /var\(--ds-accent\)/);
 });
 
 test("user bubbles keep four matching rounded corners without a tail corner", () => {
   const userBubbleStyles = stylesSource.match(
-    /\.message-row\.user \.message-bubble,\s*\.message-row\.session-message \.message-bubble \{([^}]*)\}/,
+    /\.message-row\.user \.message-bubble,\s*\.message-row\.session-message \.message-bubble,\s*\.asktool-quote-bubble \{([^}]*)\}/,
   )?.[1];
   assert.ok(userBubbleStyles);
   assert.match(userBubbleStyles, /border-radius:\s*var\(--radius-md\);/);

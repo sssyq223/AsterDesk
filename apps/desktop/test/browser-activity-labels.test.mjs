@@ -7,6 +7,7 @@ import ts from "typescript";
 import { zhCN } from "../../../packages/i18n/src/locales/zh-CN/index.ts";
 import { getBrowserToolAction, getBrowserToolTitle, getBrowserElementLabel, getSessionTaskAction, getProcessToolAction, getBashTaskAction, getToolAction, getToolSummary } from "../src/lib/tool-display.ts";
 import { isToolRunning } from "@asterdesk/chat-ui/transcript";
+import { instructionReviewRequired } from "../src/lib/tool-instruction-review.ts";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { memoryToolDisplay } = await import("../src/lib/memory-tool-display.ts");
@@ -27,7 +28,7 @@ const keys = declarations("../src/features/chat/transcript/shared.tsx", ["TOOL_R
 const code = ts.transpileModule(keys + "\n" + selectors, {
   compilerOptions: {module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
 }).outputText;
-const context = vm.createContext({ exports:{}, getBrowserToolAction, getBrowserToolTitle, getBrowserElementLabel, getSessionTaskAction, getProcessToolAction, getBashTaskAction, getToolAction, getToolSummary, memoryToolDisplay, lifecycleKindOf, isToolRunning });
+const context = vm.createContext({ exports:{}, getBrowserToolAction, getBrowserToolTitle, getBrowserElementLabel, getSessionTaskAction, getProcessToolAction, getBashTaskAction, getToolAction, getToolSummary, memoryToolDisplay, lifecycleKindOf, isToolRunning, instructionReviewRequired });
 vm.runInContext(code, context);
 const t = (key, options = {}) => {
   const value = key.split(".").reduce((value, part) => value?.[part], zhCN) ?? key;

@@ -125,7 +125,7 @@ test("the hard boundary is enforced by the host, with a model-side escape hatch"
   // The reminder is a per-turn append, so it never reaches the transcript.
   assert.match(
     compaction,
-    /messages:\s*requestMessages\(context,\s*`\$\{getCurrentSystemPrompt\(context\.messages\)\}\\n\\n\$\{reminder\}`\)/,
+    /messages:\s*\[\.\.\.context\.messages,\s*\{ role: "system", content: "", sections: \{ context_budget: reminder \},\s*timestamp: Date\.now\(\) \}\]/,
   );
   assert.match(hostPermissions, /"new_context"/);
 });

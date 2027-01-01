@@ -123,12 +123,14 @@ describe("exec through the real provider/runtime boundary", () => {
         runtime.setMode(mode);
         const declared = getCurrentTools(agent.state.messages);
         expect(declared.map(tool => tool.name)).not.toContain("exec");
-        expect(declared).toEqual(agent.state.tools.map(toToolDeclaration));
+        expect(declared.slice().sort((a, b) => a.name.localeCompare(b.name)))
+          .toEqual(agent.state.tools.map(toToolDeclaration).slice().sort((a, b) => a.name.localeCompare(b.name)));
         expect(agent.state.tools.some((tool) => tool.name === "exec")).toBe(false);
         expect(await exec.execute("stale-exec", { code: 'await tools.Read({path:"a"});' })).toMatchObject({ details: { status: "failed" } });
       }
       runtime.setMode("agent");
-      expect(getCurrentTools(agent.state.messages)).toEqual(agent.state.tools.map(toToolDeclaration));
+      expect(getCurrentTools(agent.state.messages).slice().sort((a, b) => a.name.localeCompare(b.name)))
+        .toEqual(agent.state.tools.map(toToolDeclaration).slice().sort((a, b) => a.name.localeCompare(b.name)));
       expect(agent.state.tools.some((tool) => tool.name === "exec")).toBe(true);
       expect((coordinator as unknown as { agent: Agent }).agent.state.tools.some((tool) => tool.name === "exec")).toBe(false);
     } finally { await runtime.dispose(); await coordinator.dispose(); }

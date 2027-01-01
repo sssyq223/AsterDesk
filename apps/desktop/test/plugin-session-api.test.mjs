@@ -15,6 +15,7 @@ const hostProcessEntry = join(desktopRoot, "electron/main/plugin-host-process.mj
 
 register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
 const { PluginRuntime } = await import("../electron/main/plugin-runtime.ts");
+const { createVisibleSession } = await import("../electron/main/services/visible-session.ts");
 
 function forkPluginProcess({ entry }) {
   const child = fork(entry, [], { stdio: ["ignore", "pipe", "pipe", "ipc"] });
@@ -697,12 +698,23 @@ test("scope is recomputed on every call; own fallback ignores spoofed authority 
 test("read.all stays on the visible projection, history takes precedence only while globally active", async (t) => {
   let active = false;
   const visible = [];
+  const host = { call: async (method, input) => {
+    assert.equal(method, "session.get");
+    assert.deepEqual(input, { id: sessionId, summaryOnly: true });
+    return { session: { id: sessionId, source: "desktop", projectPath: "/workspace" } };
+  } };
+  const current = createVisibleSession(() => host, () => true);
+  await current.set({ sessionId });
   const { calls, run } = await sessionPlugin(t, ["session.read.all", "session.read.history"], {
     read: [["getActive"], ["list"], ["get", { sessionId }], ["listMessages", { sessionId, scope: "all" }]],
   }, {
     isPluginGloballyActive: () => active,
     visibleSession: {
-      snapshot: () => ({ sessionId }), getActive: async () => ({ receipt: "visible" }),
+      ...current,
+      activeSnapshot: async (pluginId) => {
+        const snapshot = await current.activeSnapshot(pluginId);
+        return snapshot ? { ...snapshot, receipt: "visible" } : null;
+      },
       listMessages: async (_, input) => { visible.push(input); return { receipt: "excerpt" }; },
     },
   });
