@@ -9,7 +9,8 @@ function load(file, dependencies={}) {
  const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const m={exports:{}};new Function('require','module','exports',js)((name)=>dependencies[name]??require(name),m,m.exports);return m.exports;
 }
-const presentation=load('../src/lib/tool-presentation.ts',{'./tool-display':{},'./workspace-review':{}});
+const instructionReview=load('../src/lib/tool-instruction-review.ts');
+const presentation=load('../src/lib/tool-presentation.ts',{'./tool-instruction-review':instructionReview,'./tool-display':{},'./workspace-review':{}});
 const {memoryToolDisplay:display}=load('../src/lib/memory-tool-display.ts',{'./tool-presentation':presentation});
 const locale=load('../../../packages/i18n/src/locales/zh-CN/index.ts');
 const root=locale.default??locale.zhCN??Object.values(locale)[0];
