@@ -1427,8 +1427,9 @@
 
 .message-meta {
   display: inline-flex;
+  max-width: 100%;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   gap: 6px;
   min-height: 20px;
   color: var(--ds-text-muted);
@@ -1466,7 +1467,9 @@
 
 .message-meta-actions {
   display: inline-flex;
-  align-items: center;
+  /* Share the timestamp's text baseline; SVG bottoms align without shrinking
+     the existing padded button hit targets. */
+  align-items: baseline;
   gap: 2px;
   min-height: 24px;
   opacity: 0;

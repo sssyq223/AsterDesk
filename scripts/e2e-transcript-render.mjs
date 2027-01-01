@@ -13,6 +13,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const sendHandoff = process.argv.includes("--send-handoff");
 const runtimeSlot = process.argv.includes("--runtime-slot");
 const toolRunLayout = process.argv.includes("--tool-run-layout");
+const messageMetaAlignment = process.argv.includes("--message-meta-alignment");
 const require = createRequire(
   join(root, "packages/agent-runtime/package.json"),
 );
@@ -119,6 +120,23 @@ try {
     drift.length === 0,
     `the built stylesheet is stale (${drift.join(", ")}); build with pnpm build:js`,
   );
+  const footerSource = (await readFile(join(root, "packages/chat-ui/src/messages.css"), "utf8"))
+    .replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, "");
+  for (const [selector, properties] of [
+    ["message-meta", ["align-items", "max-width"]],
+    ["message-meta-actions", ["align-items"]],
+  ]) {
+    const rule = new RegExp(`\\.${selector}\\{([^}]*)\\}`);
+    for (const property of properties) {
+      const declaration = new RegExp(`(?:^|;)${property}:([^;}]*)`);
+      const expected = footerSource.match(rule)?.[1].match(declaration)?.[1];
+      assert(expected, `missing source footer declaration ${selector}/${property}`);
+      const builtValue = [...builtCss.matchAll(new RegExp(rule.source, "g"))]
+        .map(match => match[1].match(declaration)?.[1]).filter(Boolean).at(-1);
+      assert.equal(builtValue, expected,
+        `the built footer is stale (${selector}/${property}); build with pnpm build:js`);
+    }
+  }
   // Layout regressions exercise source CSS without rebuilding/starting the app.
   if (toolRunLayout) {
     await cp(join(root, "apps/desktop/src/styles/messages.css"), join(temp, "messages.css"));
@@ -142,10 +160,21 @@ app.whenReady().then(async () => {
   window.webContents.on("console-message", (event) => console.error(event.message));
   try {
     await window.loadFile(path.join(__dirname, "index.html"));
-    const result = await window.webContents.executeJavaScript(${JSON.stringify(sendHandoff ? "globalThis.sendHandoffProbe()" : toolRunLayout
+    const result = await window.webContents.executeJavaScript(${JSON.stringify(messageMetaAlignment ? "globalThis.messageMetaAlignmentProbe()" : sendHandoff ? "globalThis.sendHandoffProbe()" : toolRunLayout
       ? "globalThis.toolRunLayoutProbe()"
       : runtimeSlot ? "globalThis.transcriptRuntimeSlotProbe()"
-      : "globalThis.transcriptRenderProbe().then((render) => globalThis.transcriptRuntimeSlotProbe().then((slot) => Object.assign({}, render, { runtimeSlot: slot, ok: render.ok && slot.ok })))")});
+      : `(async () => {
+          const run = async (name) => {
+            console.info("TRANSCRIPT_RENDER_STAGE " + name + " start");
+            const result = await globalThis[name]();
+            console.info("TRANSCRIPT_RENDER_STAGE " + name + " complete");
+            return result;
+          };
+          const meta = await run("messageMetaAlignmentProbe");
+          const render = await run("transcriptRenderProbe");
+          const slot = await run("transcriptRuntimeSlotProbe");
+          return { ...render, messageMetaAlignment: meta, runtimeSlot: slot, ok: meta.ok && render.ok && slot.ok };
+        })()`)});
     console.log("TRANSCRIPT_RENDER_PROBE " + JSON.stringify(result));
     app.quit();
   } catch (error) {
@@ -167,12 +196,14 @@ app.whenReady().then(async () => {
       output += data;
     });
   // The default run serializes render, interaction, and geometry probes.
-  const timeout = setTimeout(() => child.kill("SIGKILL"), 120_000);
+  let timedOut = false;
+  const timeout = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, 120_000);
   let code;
+  let signal;
   try {
     code = await new Promise((resolve, reject) => {
       child.once("error", reject);
-      child.once("close", resolve);
+      child.once("close", (exitCode, exitSignal) => { signal = exitSignal; resolve(exitCode); });
     });
   } finally {
     clearTimeout(timeout);
@@ -182,7 +213,7 @@ app.whenReady().then(async () => {
     .find((line) => line.startsWith("TRANSCRIPT_RENDER_PROBE "));
   assert(
     line,
-    `renderer returned no probe result (exit=${code}): ${output.slice(-2000)}`,
+    `renderer returned no probe result (exit=${code}, signal=${signal}, timedOut=${timedOut}): ${output.slice(-2000)}`,
   );
   const result = JSON.parse(line.slice("TRANSCRIPT_RENDER_PROBE ".length));
   console.log("TRANSCRIPT_RENDER_PROBE " + JSON.stringify(result));
@@ -191,7 +222,7 @@ app.whenReady().then(async () => {
   // The merged result above already carries the geometry snapshots; this turns
   // a failed scenario into a message that names the checks that failed.
   // check can be read from the scenario output alone.
-  if (!toolRunLayout && !sendHandoff && !runtimeSlot) assert.equal(
+  if (!toolRunLayout && !sendHandoff && !runtimeSlot && !messageMetaAlignment) assert.equal(
     result.runtimeSlot?.ok,
     true,
     `runtime status slot scenario failed: ${JSON.stringify(result.runtimeSlot?.failures)}`,

@@ -7,6 +7,11 @@
   panel handlers no longer intercept this reserved channel; fetch permissions,
   egress policy, domain allowlists and unload checks remain unchanged.
 
+- Assistant response footers align model captions, timestamps and action glyphs
+  on a shared baseline across font scales. Narrow footers wrap within the
+  transcript while retaining the existing padded button hit targets and focus
+  visibility.
+
 - Plugin providers can declare discovery-only `models: []` with API-key auth
   (also the default when omitted) and a nonempty HTTP(S) endpoint. `models`
   remains a required array capped at 64; keyless empty declarations and plugin

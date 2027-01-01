@@ -8277,6 +8277,23 @@ Remote/native sessions and subframes must not trigger provider reads.
   measures real geometry against; full provider streaming and shell
   responsiveness remain Draft.
 
+#### E2E-CHAT-response-footer-baselines
+
+- **Preconditions**: Built Desktop CSS and installed Electron. Uses a hidden
+  isolated profile, production `AssistantTurn`, real store/projection/i18n,
+  and fixture messages; no provider or running Desktop instance is used.
+- **Steps**: Render a streaming reply, finish it, focus its actions, vary light
+  and dark themes, 100%/150% font scales, 720px/280px transcript widths, and
+  Latin/CJK/long model captions. Unmount and reopen the completed turn; render
+  a model-less reply as well.
+- **Expected**: Model/time text baselines and SVG bottoms agree within 0.75px
+  when on the same line; wrapped toolbars remain aligned internally. All four
+  actions retain at least 26x24px bounds and hit-testable horizontal padding,
+  keyboard focus reveals them, and the footer stays inside the transcript.
+  Streaming action visibility and model-less timestamps remain unchanged.
+- **Status**: Automated by `pnpm test:e2e:transcript` (24 layout combinations).
+  Focused invocation: `node scripts/e2e-transcript-render.mjs --message-meta-alignment`.
+
 #### E2E-CHAT-runtime-status-keeps-row-position
 
 - **Preconditions**: A transcript with enough completed history to overflow the
