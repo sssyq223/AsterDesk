@@ -24,9 +24,10 @@ multiply CSS font sizes or page zoom again. The value is useful for canvas,
 PDF, or image rendering logic. Existing typography fields remain supported.
 
 `PluginModule.onModelContext` uses `PluginModelContextHook`, including its
-abort signal and asynchronous `{ text } | void` result. This declaration uses
-the existing process-only `agent.modelContext` permission and execution path;
-it does not expose conversation content or introduce another hook channel.
+abort signal and synchronous or asynchronous `{ text } | void` result. The
+host awaits either form. This declaration retains the existing process-only
+`agent.modelContext` permission and execution path; it does not expose
+conversation content or introduce another hook channel.
 ## Theme variables
 
 `pi.themes.setVariables(themeId, values)` requires `ui.theme`. The host accepts
@@ -1435,6 +1436,21 @@ The reviewed catalog includes `session/open(sessionId)` for a plugin UI to
 open an existing durable session. Plugin-originated `session/create` and
 `agent/prompt` calls refresh session state without changing the active
 renderer session; `session/open` is explicit navigation.
+
+Hosts reporting `sessionOpenActivatesWindow: true` also reveal and focus the
+main window when `session/open` succeeds from a trusted click or keyboard
+interaction in the plugin's panel. The host records the gesture in the
+isolated preload; plugin arguments cannot claim it. A short-lived, instance-bound
+host token can carry that interaction through the panel's process callback.
+Call the bridge during the interaction rather than from a later timer.
+Background plugin calls, agent tools, external MCP calls and synthetic DOM
+events remain focus-neutral; their existing session navigation events are
+unchanged. Invalid or failed opens never activate the window. If revealing
+the main window fails, the host logs the error and still delivers navigation.
+The gesture changes only focus behavior, not permissions or native consent.
+Standalone scripted form submission does not grant interaction authority.
+Unloading or replacing a plugin revokes pending window activation, including
+while the session-open backend is awaiting a result.
 
 This is the first-party plugin gateway to the reviewed operation catalog shared
 with the opt-in local MCP control plane (ADR 0203 / D370). The two catalogs

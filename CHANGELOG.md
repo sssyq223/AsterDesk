@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Plugin panel interactions can reveal and focus the main window after a
+  successful explicit session open. Background plugin and MCP calls remain
+  focus-neutral; existing permissions and navigation behavior are preserved.
+- Plugin model-context hooks now accept synchronous results in the public SDK,
+  matching the existing runtime while retaining asynchronous support.
+
 - Executable experts can read, write and delete session-private logical UTF-8
   state files with Host acknowledgement and flush support. Existing quotas,
   binding authorization and KV state remain intact; no database migration is needed.

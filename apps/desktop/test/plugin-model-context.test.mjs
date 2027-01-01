@@ -84,9 +84,9 @@ test('turn cancellation, project changes and invalid session parameters fail clo
   } finally { f.collector.dispose(); }
 });
 
-test('process plugins receive identifiers only and scope/reload permanently remove a frozen contribution', async t => {
-  const root = join(dir, 'plugin'); mkdirSync(root);
-  writeFileSync(join(root,'main.js'), `exports.onModelContext = async (input, {signal}) => {
+for (const mode of ['sync', 'async']) test(`${mode} process plugins receive identifiers only and scope/reload permanently remove a frozen contribution`, async t => {
+  const root = join(dir, `plugin-${mode}`); mkdirSync(root);
+  writeFileSync(join(root,'main.js'), `exports.onModelContext = ${mode === 'async' ? 'async ' : ''}(input, {signal}) => {
     if (Object.keys(input).sort().join(',') !== 'modelKey,sessionId,turnId' || !signal) throw Error('bad metadata');
     return {text:'process context'};
   };`);

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { IPC } from "@asterdesk/shared";
 import ts from "typescript";
 import * as scope from "../electron/main/plugin-view-scope.ts";
+import * as gesture from "../electron/shared/plugin-user-gesture.ts";
 
 // Execute both entry points without a live Electron window or global DOM mutations.
 function load(file, modules, globals = {}) {
@@ -30,7 +31,7 @@ test("panel invoke and legacy send preserve explicit reveal null without changin
       sendSync(...args) { calls.push(["sendSync", ...args]); },
     },
   };
-  load("../electron/preload/plugin-panel.ts", { electron }, {
+  load("../electron/preload/plugin-panel.ts", { electron, "../shared/plugin-user-gesture": gesture }, {
     window: { addEventListener() {} }, document: { readyState: "loading" },
   });
   for (const [method, transport, channel] of [
@@ -43,10 +44,10 @@ test("panel invoke and legacy send preserve explicit reveal null without changin
     await bridge[method]("ui.revealView", { location: "item:7" });
     await bridge[method]("ui.openSettings", null);
     assert.deepEqual(calls.splice(0), [
-      [transport, channel, "ui.revealView", null],
-      [transport, channel, "ui.revealView", {}],
-      [transport, channel, "ui.revealView", { location: "item:7" }],
-      [transport, channel, "ui.openSettings", {}],
+      [transport, channel, "ui.revealView", null, { userGesture: false }],
+      [transport, channel, "ui.revealView", {}, { userGesture: false }],
+      [transport, channel, "ui.revealView", { location: "item:7" }, { userGesture: false }],
+      [transport, channel, "ui.openSettings", {}, { userGesture: false }],
     ]);
   }
 });

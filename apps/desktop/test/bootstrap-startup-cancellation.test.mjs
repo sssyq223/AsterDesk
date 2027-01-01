@@ -81,7 +81,7 @@ function fixture({ pause, bootError, stopError, hasSingleInstanceLock = true } =
     }).outputText;
     const require = (id) => {
       if (Object.hasOwn(modules, id)) return modules[id];
-      if (["../main-state", "./work-panel-window"].includes(id)) {
+      if (["../main-state", "./work-panel-window", "../session-open-activation"].includes(id)) {
         return load(resolve(dirname(path), `${id}.ts`));
       }
       throw new Error(`Unexpected startup dependency: ${id}`);
@@ -113,7 +113,7 @@ function fixture({ pause, bootError, stopError, hasSingleInstanceLock = true } =
     planUiProbe: { install: mark("probe") },
     applyApplicationMenuSettings: mark("settings.apply"), applyDeveloperMode: mark("developer"),
     applyPluginLauncherShortcut: mark("shortcut"), applyToggleWindowShortcut: mark("toggle"),
-    ensureWindow: () => step("window", true), refreshTaskbarBadge: mark("badge"),
+    ensureWindow: () => step("window", true), revealMainWindow: () => step("reveal"), refreshTaskbarBadge: mark("badge"),
     bootHostStatus: (error) => ({ ok: !error, message: error ? String(error) : null }),
     flushPendingApplicationMenuCommands: mark("flush"),
   });

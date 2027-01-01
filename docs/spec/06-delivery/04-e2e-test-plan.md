@@ -1,5 +1,24 @@
 # 04. E2E Test Plan
 
+### E2E-PLUGIN-session-open-activation
+
+- **Preconditions**: Isolated test panel and process, a plugin granted
+  `desktop.control`, and a durable local session. Never attach a user's profile.
+- **Steps**: Open the session directly from a trusted panel interaction and
+  through its process callback. Repeat from a background call, synthetic DOM
+  event, standalone `requestSubmit()`, agent tool and external MCP. Try invalid,
+  expired and cross-instance gesture metadata, a failed session open, and a failed
+  main-window reveal. Unload/reload the plugin while the open backend is gated.
+- **Expected**: Only the successful trusted plugin interaction reveals the
+  main window, before its existing session navigation event. Background/MCP
+  navigation stays focus-neutral. Invalid metadata does not grant focus or
+  permissions. Reveal errors are observable and do not discard navigation.
+- **SDK contract**: Compile synchronous/asynchronous `{ text }` and empty
+  `onModelContext` handlers; existing abort and result shapes remain unchanged.
+- **Scope**: Use actual isolated sandboxed Electron preload/input coverage at
+  the trust boundary and real internal bridge/controller wiring with fixture OS
+  edges; retained permissions, tool cancellation and sender checks stay active.
+
 ### Expert delivery cancellation regression
 
 - Start a primary expert turn and pause its automatic delivery check. Append

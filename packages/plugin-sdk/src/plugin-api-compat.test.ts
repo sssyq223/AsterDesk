@@ -1,5 +1,5 @@
 import { expectTypeOf, test } from "vitest";
-import type { PluginAppearance, PluginHostApi, PluginModelContextHook, PluginModule, PluginNetFetchInput, PluginRevealViewInput } from "./index.js";
+import type { PluginAppearance, PluginHostApi, PluginModelContextHook, PluginModelContextInput, PluginModule, PluginNetFetchInput, PluginRevealViewInput } from "./index.js";
 
 test("upstream compatibility fields preserve existing SDK contracts", () => {
   expectTypeOf<PluginModule["onModelContext"]>().toEqualTypeOf<PluginModelContextHook | undefined>();
@@ -15,6 +15,20 @@ test("upstream compatibility fields preserve existing SDK contracts", () => {
   expectTypeOf(plugin).toMatchTypeOf<PluginModule>();
   expectTypeOf(appearance).toMatchTypeOf<PluginAppearance>();
   expectTypeOf(input).toMatchTypeOf<PluginNetFetchInput>();
+});
+
+test("model context hooks accept synchronous and asynchronous results without changing inputs", () => {
+  expectTypeOf<Parameters<PluginModelContextHook>>().toEqualTypeOf<[
+    input: PluginModelContextInput,
+    context: { signal: AbortSignal },
+  ]>();
+  const plugins = [
+    { onModelContext: (input, { signal }) => ({ text: signal.aborted ? "" : input.sessionId }) },
+    { onModelContext: () => {} },
+    { onModelContext: async (input, { signal }) => ({ text: signal.aborted ? "" : input.turnId }) },
+    { onModelContext: async () => {} },
+  ] satisfies PluginModule[];
+  expectTypeOf(plugins).toMatchTypeOf<PluginModule[]>();
 });
 
 test("a plugin may reveal its sole view without arguments or target an active session", () => {

@@ -16,6 +16,12 @@ import {
 // built-in window palette from the same table main and the panel host use.
 import { builtinWindowBackground } from "@asterdesk/shared/theme";
 import type { LauncherPayload } from "@asterdesk/shared";
+import { createPluginUserGestureState, PLUGIN_USER_GESTURE_EVENTS } from "../shared/plugin-user-gesture";
+
+const userGesture = createPluginUserGestureState(reset => { setTimeout(reset, 0); });
+for (const type of PLUGIN_USER_GESTURE_EVENTS) {
+  window.addEventListener(type, event => userGesture.observe(event), { capture: true, passive: true });
+}
 
 // Preserve invalid reveal payloads for main to reject, without changing legacy channels.
 function panelPayload(channel: string, payload?: Record<string, unknown>) {
@@ -24,11 +30,11 @@ function panelPayload(channel: string, payload?: Record<string, unknown>) {
 
 const bridge = {
   invoke: async (channel: string, payload?: Record<string, unknown>) => {
-    return ipcRenderer.invoke("pi-plugin-panel-invoke", channel, panelPayload(channel, payload));
+    return ipcRenderer.invoke("pi-plugin-panel-invoke", channel, panelPayload(channel, payload), { userGesture: userGesture.active() });
   },
   // Compatibility with the sample panel's older shape.
   send: (channel: string, payload?: Record<string, unknown>) => {
-    return ipcRenderer.sendSync("pi-plugin-panel-bridge", channel, panelPayload(channel, payload));
+    return ipcRenderer.sendSync("pi-plugin-panel-bridge", channel, panelPayload(channel, payload), { userGesture: userGesture.active() });
   },
   on: (event: string, handler: (...args: unknown[]) => void) => {
     const wrapped = (_evt: Electron.IpcRendererEvent, ...args: unknown[]) => handler(...args);

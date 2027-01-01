@@ -1635,7 +1635,7 @@ export type PluginModelContextResult = { text: string };
 export type PluginModelContextHook = (
   input: PluginModelContextInput,
   context: { signal: AbortSignal },
-) => Promise<PluginModelContextResult | void>;
+) => PluginModelContextResult | void | Promise<PluginModelContextResult | void>;
 
 export type PluginPermission = (typeof PLUGIN_PERMISSIONS)[number];
 

@@ -1,5 +1,13 @@
 # 04. E2E 测试 Plan
 
+### E2E-PLUGIN-session-open-activation
+
+- **前提**：隔离的测试面板、插件进程、已授予 `desktop.control` 的插件和本地持久会话，不连接用户配置。
+- **步骤**：通过面板可信交互直接打开会话，再通过面板的进程回调打开；分别从后台、合成 DOM 事件、单独的 `requestSubmit()`、Agent 工具和外部 MCP 重复。尝试非法、过期、跨实例手势元数据、失败的会话打开和失败的窗口显示；在会话后端暂停期间卸载或重新加载插件。
+- **预期**：只有成功的可信插件交互会先显示主窗口，再发出原有会话导航事件。后台及 MCP 导航不抢焦点；非法元数据不会扩大权限或获得焦点。显示窗口失败可诊断，且不丢弃导航事件。
+- **SDK 契约**：编译同步及异步的 `{ text }` 和空返回 `onModelContext` 处理器，取消信号和结果结构保持兼容。
+- **范围**：可信边界使用隔离、沙箱化的真实 Electron preload 和输入测试；内部桥接和控制器使用真实接线，操作系统边界使用测试替身；保留权限、工具取消和面板发送者检查。
+
 ### 专家交付取消回归
 
 - 启动主专家轮次并暂停其自动交付检查。在暂存草稿之后追加一条系统状态更新，再停止该轮次。
@@ -5677,6 +5685,8 @@ history, reject paths and foreign windows, and retain visible failure feedback.
 
 | 验收 | 应用场景 |
 |---|---|
+| C / 质量 — 按时间追加请求前缀与安全上下文缩减 | E2E-REQUEST-directory-rule-prefix, E2E-REQUEST-reduction-threshold-prefix, E2E-REQUEST-budget-reminder-prefix |
+| C / 质量 / 安全 — 最终请求的隐私诊断 | E2E-REQUEST-prefix-diagnostics |
 | C / 质量 — 助手可选时钟前缀 | E2E-ASSISTANT-clock-prefix |
 | C / E / F / 质量 — 侧问工作区与已完成轮次快照 | E2E-SIDEASK-workspace |
 | C / F — 按序续接和草稿恢复 | E2E-261 |

@@ -160,20 +160,20 @@ export function createApplicationLifecycle({
     );
   }
 
+  async function revealMainWindow(isUserGestureActive?: () => boolean) {
+    await ensureWindow();
+    if (isUserGestureActive && !isUserGestureActive()) return;
+    const window = state.mainWindow;
+    if (!window || window.isDestroyed()) return;
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+  }
+
   function restoreMainWindow() {
-    void ensureWindow()
-      .then(() => {
-        const window = state.mainWindow;
-        if (!window || window.isDestroyed()) return;
-        if (window.isMinimized()) window.restore();
-        window.show();
-        window.focus();
-      })
-      .catch((error) => {
-      logger.app("diagnostics", "error", "tray restore failed", {
-          data: String(error),
-        });
-      });
+    void revealMainWindow().catch((error) => {
+      logger.app("diagnostics", "error", "tray restore failed", { data: String(error) });
+    });
   }
 
   async function activateTraySession(sessionId: string | null) {
@@ -666,6 +666,7 @@ export function createApplicationLifecycle({
     applyDevelopmentBranding,
     hasVisibleWindow,
     restoreMainWindow,
+    revealMainWindow,
     toggleMainWindow,
     updateTrayMenu,
     createTray,

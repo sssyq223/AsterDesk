@@ -15,6 +15,7 @@ import { open as openFile } from "node:fs/promises";
 import { createPluginFileOpenActions } from "./plugin-fs-open";
 import { assertLocalPluginRoot, createPluginFileReads, pluginFsReadOptions, type PluginRemoteFilesRead } from "./plugin-remote-files";
 import { randomUUID } from "node:crypto";
+import { PluginUserGestures } from "./plugin-user-gestures";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { currentAgentAccent, currentAgentCursor } from "./agent-accent";
 import { fetchPluginNetwork, pluginNetCapabilities, type PluginFetchTransport } from "./plugin-net-fetch";
@@ -256,6 +257,8 @@ export type PluginPanelRequest = {
 export type PluginPanelBridgeContext = {
   senderId?: number;
   senderIsMainFrame?: boolean;
+  /** Host-only metadata from the isolated panel preload, never plugin payload. */
+  userGesture?: boolean;
   /** Absolute path recorded by the panel preload for a real drop gesture. */
   droppedPath?: string;
 };
@@ -1395,6 +1398,7 @@ export class PluginRuntime {
   private busSubscriptions = new Map<string, BusSubscription>();
   private busRate = new Map<string, { windowStart: number; count: number }>();
   private readonly toolInvocations = new PluginToolInvocations();
+  private readonly userGestures = new PluginUserGestures();
   private readonly sessionHistory = new PluginSessionHistoryAccess();
   private completeRate = new Map<string, { windowStart: number; count: number }>();
   /**
@@ -2131,6 +2135,7 @@ export class PluginRuntime {
       loaded.disposing = true;
       loaded.hookLifetime.abort(apiError("PLUGIN_UNLOADED", "Plugin unloaded"));
       this.toolInvocations.cancelOwner(loaded, "Plugin unloaded");
+      this.userGestures.revoke(loaded);
       // An explicit stop ends supervision; a supervisor-driven reload keeps it.
       if (!this.restarting.has(pluginId)) this.cancelRestarts(pluginId);
       await this.stopServices(loaded);
@@ -2229,6 +2234,7 @@ export class PluginRuntime {
       loaded.disposing = true;
       loaded.hookLifetime.abort(apiError("PLUGIN_UNLOADED", "Application shutting down"));
       this.toolInvocations.cancelOwner(loaded, "Application shutting down");
+      this.userGestures.revoke(loaded);
       this.cancelRestarts(loaded.manifest.id);
     }
     this.disposeWatchers();
@@ -2330,7 +2336,16 @@ export class PluginRuntime {
     payload?: Record<string, unknown>,
     context?: PluginPanelBridgeContext,
   ): Promise<unknown> {
-    return this.toolInvocations.withoutContext(() => this.invokePanelWithoutToolContext(pluginId, channel, payload, context));
+    const loaded = this.loaded.get(pluginId);
+    if (!loaded || loaded.disposing) throw apiError("NOT_FOUND", `plugin not loaded: ${pluginId}`);
+    const token = context?.userGesture === true && context.senderIsMainFrame === true
+      ? this.userGestures.begin(loaded) : undefined;
+    try {
+      return await this.toolInvocations.withoutContext(() => this.userGestures.run(loaded, token,
+        () => this.invokePanelWithoutToolContext(pluginId, channel, payload, context)));
+    } finally {
+      this.userGestures.end(token);
+    }
   }
 
   private async invokePanelWithoutToolContext(
@@ -2351,6 +2366,7 @@ export class PluginRuntime {
         {
           t: "call",
           method: "panel.invoke",
+          userGestureToken: this.userGestures.current(loaded),
           payload: { channel, payload: payload ?? {} },
         },
         PLUGIN_PANEL_TIMEOUT_MS,
@@ -2359,6 +2375,8 @@ export class PluginRuntime {
     const api = this.hostApi(loaded);
     if (channel === "session.getActiveDirectory") return this.dispatchHostCall(loaded, channel, []);
     switch (channel) {
+      case "desktop.invoke":
+        return api.desktop.invoke(payload);
       case "ui.showToast":
         await api.ui.showToast(String(payload?.message ?? ""), payload?.level as any);
         return { ok: true };
@@ -2550,6 +2568,7 @@ export class PluginRuntime {
           {
             t: "call",
             method: "panel.invoke",
+            userGestureToken: this.userGestures.current(loaded),
             payload: { channel, payload: payload ?? {} },
           },
           PLUGIN_PANEL_TIMEOUT_MS,
@@ -2643,7 +2662,9 @@ export class PluginRuntime {
           throw apiError("PLUGIN_UNLOADED", "Plugin host process is no longer active");
         }
         const api = String(message.api ?? "");
-        const operation = () => this.dispatchHostCall(loaded, api, message.args ?? []);
+        const operation = () => this.userGestures.run(loaded,
+          message.invocationId === undefined ? message.userGestureToken : undefined,
+          () => this.dispatchHostCall(loaded, api, message.args ?? []));
         const invocation = this.toolInvocations.current(loaded);
         return invocation && api.startsWith("browser.") && this.services.browser?.withActivity
           ? this.services.browser.withActivity(invocation, operation)
@@ -3191,6 +3212,7 @@ export class PluginRuntime {
 
   private handleChildExit(loaded: LoadedPlugin, code: number): void {
     this.toolInvocations.cancelOwner(loaded, "Plugin host process exited");
+    this.userGestures.revoke(loaded);
     if (loaded.disposing) return;
     if (this.loaded.get(loaded.manifest.id) !== loaded) return;
     const pluginId = loaded.manifest.id;
@@ -5260,6 +5282,7 @@ export class PluginRuntime {
         getCapabilities: async (): Promise<import("@asterdesk/plugin-sdk").PluginAppCapabilities> => {
           const observe = loaded.permissions.has("session.observe") && !!this.services.canObserveSession;
           return {
+            sessionOpenActivatesWindow: true,
             sessionTurnStarted: observe, sessionUserMessagePersisted: observe,
             ...(this.services.composerTargets ? {
               composerSuggestionCandidates: loaded.permissions.has("composer.suggest"),
@@ -5703,6 +5726,7 @@ export class PluginRuntime {
           try {
             const invocation = this.inFlightTool(pluginId);
             const controller = this.services.desktopControl;
+            const authority = !invocation && operation === "session/open" ? this.userGestures.claim(loaded) : undefined;
             const result = await invokeDesktopSessionRead(
               pluginId, operation, args, () => this.services,
               () => {
@@ -5716,6 +5740,8 @@ export class PluginRuntime {
                 args,
                 confirm: input.confirm === true,
                 source: "plugin",
+                ...(authority ? { userGesture: true, isUserGestureActive: () =>
+                  this.loaded.get(pluginId) === loaded && loaded.permissions.has("desktop.control") && authority() } : {}),
                 pluginContext: {
                   pluginId,
                   ...(invocation?.sessionId ? { sessionId: invocation.sessionId } : {}),

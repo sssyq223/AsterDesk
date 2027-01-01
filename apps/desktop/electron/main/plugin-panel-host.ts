@@ -6,6 +6,7 @@ import { isNetUrlAllowedWithGrant, THEME_ASSET_SCHEME } from "@asterdesk/plugin-
 import { builtinWindowBackground, type LauncherPayload } from "@asterdesk/shared";
 import { installWallpaperEngineProtocolForSession, WALLPAPER_SCHEME, type WallpaperEngineService } from "./wallpaper-engine";
 import { suppressLinuxFramelessSystemMenu } from "./frameless-system-menu";
+import { panelUserGesture } from "../shared/plugin-user-gesture";
 import {
   isPluginPanelWindowControlAction,
   PLUGIN_PANEL_MIN_SIZE,
@@ -86,7 +87,7 @@ type BridgeHandler = (
   pluginId: string,
   channel: string,
   payload?: Record<string, unknown>,
-  context?: { droppedPath?: string; senderId?: number; senderIsMainFrame?: boolean },
+  context?: { droppedPath?: string; senderId?: number; senderIsMainFrame?: boolean; userGesture?: boolean },
 ) => Promise<unknown>;
 
 /** Reports an egress attempt a panel was not allowed to make. */
@@ -234,7 +235,7 @@ export class PluginPanelHost {
     });
     ipcMain.handle(
       "pi-plugin-panel-invoke",
-      async (event, rawChannel: unknown, rawPayload: unknown) => {
+      async (event, rawChannel: unknown, rawPayload: unknown, metadata: unknown) => {
         const pluginId = this.pluginIdForSender(event.sender.id);
         if (!pluginId) throw new Error("invalid panel invoker");
         const channel = String(rawChannel ?? "");
@@ -251,6 +252,7 @@ export class PluginPanelHost {
           ...(droppedPath ? { droppedPath } : {}),
           senderId: event.sender.id,
           senderIsMainFrame: event.senderFrame === event.sender.mainFrame,
+          userGesture: panelUserGesture(metadata, !!event.senderFrame && event.senderFrame === event.sender.mainFrame),
         });
       },
     );
@@ -267,7 +269,7 @@ export class PluginPanelHost {
     // Legacy sync bridge used by older sample panels.
     ipcMain.on(
       "pi-plugin-panel-bridge",
-      (event, rawChannel: unknown, rawPayload: unknown) => {
+      (event, rawChannel: unknown, rawPayload: unknown, metadata: unknown) => {
         const pluginId = this.pluginIdForSender(event.sender.id);
         if (!pluginId) {
           event.returnValue = {
@@ -289,9 +291,10 @@ export class PluginPanelHost {
           event.returnValue = { ok: false, error: { code: "INVALID_ARGUMENT", message: "invalid reveal request" } };
           return;
         }
-        const context = channel === "ui.revealView" ? {
+        const context = {
           senderId: event.sender.id, senderIsMainFrame: event.senderFrame === event.sender.mainFrame,
-        } : undefined;
+          userGesture: panelUserGesture(metadata, !!event.senderFrame && event.senderFrame === event.sender.mainFrame),
+        };
         this.bridge(pluginId, channel, payload, context).catch((error) => {
           this.onBridgeError?.(pluginId, channel, error);
         });
