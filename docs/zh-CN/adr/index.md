@@ -12,6 +12,7 @@ ADR 记录那些不应被静默改变的架构选择。中文入口与英文索�
 | 决策 | 说明 |
 |---|---|
 | [可选插件上下文策略](/adr/plugin-context-strategies) | 复用受信任扩展与 Host 状态边界，保留既有原生压缩及失败恢复 |
+| [插件项目根目录授权](/adr/plugin-project-roots) | 由宿主加载实例管理目录身份、授权、撤销和异步代次 |
 | [ADR 0001：Electron 桌面壳](/adr/0001-use-electron) | 桌面窗口与平台能力的承载层 |
 | [ADR 0005：本地插件系统](/adr/0005-user-installable-plugin-system) | 用户安装插件的第一阶段边界 |
 | [ADR 0009：English-first 全球化](/adr/0009-english-first-globalization) | 源语言、术语和协作规则 |

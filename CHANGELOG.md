@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Process plugins gain `fs.projectRoot` for independent, memory-only local
+  project directory identities. Both read/write grants and `userSelected`
+  policies are required; workspace switches revoke workspace grants, reload
+  revokes all grants, and ordinary filesystem scopes remain unchanged.
+
 - Tab predictions reappear after cancelling Chinese IME input in an empty
   composer. The browser's leftover placeholder no longer counts as draft text;
   intentional line breaks and active composition remain intact.

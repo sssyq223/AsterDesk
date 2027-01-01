@@ -487,7 +487,15 @@ pi.fs.list(pathFromRoot: string, options?: PluginFsReadOptions): Promise<Array<{
 }>>
 pi.fs.remove(pathFromRoot: string): Promise<void>
 pi.fs.requestDirectory(): Promise<{ path: string; name: string } | null>
+pi.fs.projectRoot(input: { kind: "workspace" } | { kind: "choose" } | { kind: "check"; id: string } | { kind: "release"; id: string }): Promise<{ id: string; path: string } | null>
 ```
+
+`fs.projectRoot` is process-only and requires both effective `fs.read`/`fs.write`
+grants with both modes rooted at `userSelected`, plus active-project scope.
+It issues independent, load-owned root identities without changing
+`requestDirectory` or ordinary filesystem path scopes. Feature-detect on older
+hosts. Operations, errors, identity checks and lifecycle are defined by the
+[project-root contract](plugin-project-roots.md).
 
 `workspace.get` answers with the primary root — `path` and its leaf `name`,
 both unchanged — plus, when that folder belongs to a project group (ADR 0249),

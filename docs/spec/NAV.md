@@ -75,6 +75,7 @@
 - [05-change-checklist.md](06-delivery/05-change-checklist.md)
 - [06-release-runbook.md](06-delivery/06-release-runbook.md)
 - [07-remote-control-rollout.md](06-delivery/07-remote-control-rollout.md)
+- [Project-root acceptance](06-delivery/e2e/plugin-project-roots.md)
 
 ## 7. Plugins
 - [README.md](07-plugins/README.md)
@@ -99,6 +100,7 @@
 - [18-slipwing-native.md](07-plugins/18-slipwing-native.md)
 - [19-session-experts.md](07-plugins/19-session-experts.md)
 - [20-context-strategies.md](07-plugins/20-context-strategies.md)
+- [Project-root grants](07-plugins/plugin-project-roots.md)
 
 ## 8. Meta
 - [README.md](08-meta/README.md)

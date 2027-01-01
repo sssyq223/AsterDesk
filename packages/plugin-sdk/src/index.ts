@@ -1349,6 +1349,22 @@ export type PluginHostApi = {
     list: (pathFromRoot?: string, options?: PluginFsReadOptions) => Promise<PluginFsEntry[]>;
     remove: (pathFromRoot: string) => Promise<void>;
     /**
+     * Process-only, memory-only project roots; feature-detect on older hosts.
+     * Requires an active in-project plugin, fs.read + fs.write, and both modes
+     * rooted at userSelected. Acquisitions issue distinct opaque IDs (max 256).
+     * check returns null for stale/unknown IDs; release is idempotent. Workspace
+     * switches invalidate workspace grants, not picker grants. No ordinary fs
+     * scope is extended and requestDirectory's root is unchanged. Recheck before
+     * use/commit and validate descendants in the plugin process; not an OS sandbox.
+     */
+    projectRoot: (
+      input:
+        | { kind: "workspace" }
+        | { kind: "choose" }
+        | { kind: "check"; id: string }
+        | { kind: "release"; id: string },
+    ) => Promise<{ id: string; path: string } | null>;
+    /**
      * Ask the user to point at a directory, which becomes the root for this
      * run's `userSelected` rules. Nothing is remembered across restarts —
      * the grant lives exactly as long as the process.

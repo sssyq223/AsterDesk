@@ -1,5 +1,13 @@
 # 03. 插件 API
 
+## 项目根目录授权
+
+`pi.fs.projectRoot` 仅供插件进程调用，同时要求有效的 `fs.read`/`fs.write`、
+两个模式均声明 `root: "userSelected"`，并处于当前项目作用域。
+它提供独立且归加载实例所有的根目录身份，不改变 `requestDirectory` 或普通文件系统范围。
+旧宿主须先检查 API 是否存在。四种操作、错误、身份检查和生命周期见
+[项目根目录契约](plugin-project-roots.md)。
+
 ## 受信任上下文策略
 
 受信任 Agent 扩展可注册 manifest 声明的 `contextStrategies`。这是需主动选择的

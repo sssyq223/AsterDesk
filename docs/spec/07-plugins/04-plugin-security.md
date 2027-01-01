@@ -1,5 +1,16 @@
 # 04. Plugin Security
 
+## Project-root grant boundary
+
+The process-only [project-root API](plugin-project-roots.md) requires both
+effective filesystem grants and both `userSelected` policies within the active
+project. Main owns picker results, canonical directory identity, per-load IDs
+and async generation rechecks. Panels and caller-supplied paths or identities
+are refused. Workspace switches invalidate workspace grants, while chosen
+grants remain independent. Nothing persists or expands ordinary filesystem
+scope; process-local descendant safety remains the plugin's responsibility,
+not an OS sandbox guarantee.
+
 ## Context strategy boundary
 
 [Context strategies](20-context-strategies.md) require the existing high-risk

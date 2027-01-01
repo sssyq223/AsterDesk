@@ -54,3 +54,35 @@ test("MCP hardening keeps the public resolver additive and exports the filesyste
     mode?: "env" | "headers",
   ]>();
 });
+
+test("project roots preserve the additive process API and existing filesystem signatures", () => {
+  type ProjectRoot = PluginHostApi["fs"]["projectRoot"];
+  type Input = Parameters<ProjectRoot>[0];
+  expectTypeOf<ProjectRoot>().toEqualTypeOf<(
+    input:
+      | { kind: "workspace" }
+      | { kind: "choose" }
+      | { kind: "check"; id: string }
+      | { kind: "release"; id: string },
+  ) => Promise<{ id: string; path: string } | null>>();
+  const requests = [
+    { kind: "workspace" },
+    { kind: "choose" },
+    { kind: "check", id: "opaque-host-id" },
+    { kind: "release", id: "opaque-host-id" },
+  ] satisfies Input[];
+  expectTypeOf(requests).toMatchTypeOf<Input[]>();
+  expectTypeOf<{ kind: "check" }>().not.toMatchTypeOf<Input>();
+  expectTypeOf<{ kind: "release" }>().not.toMatchTypeOf<Input>();
+  expectTypeOf<{ kind: "check"; id: number }>().not.toMatchTypeOf<Input>();
+  expectTypeOf<keyof Extract<Input, { kind: "workspace" | "choose" }>>()
+    .toEqualTypeOf<"kind">();
+  expectTypeOf<keyof Extract<Input, { kind: "check" | "release" }>>()
+    .toEqualTypeOf<"kind" | "id">();
+  expectTypeOf<PluginHostApi["fs"]["requestDirectory"]>()
+    .toEqualTypeOf<() => Promise<{ path: string; name: string } | null>>();
+  expectTypeOf<PluginHostApi["fs"]["readText"]>()
+    .toEqualTypeOf<(pathFromRoot: string) => Promise<string>>();
+  expectTypeOf<PluginHostApi["fs"]["writeText"]>()
+    .toEqualTypeOf<(pathFromRoot: string, content: string) => Promise<void>>();
+});

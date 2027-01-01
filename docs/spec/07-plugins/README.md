@@ -27,3 +27,4 @@ this directory define the normative contracts and implementation boundaries.
 | [17-computer-use-capture.md](17-computer-use-capture.md) | Computer Use window capture and coordinate validation |
 | [18-slipwing-native.md](18-slipwing-native.md) | Original Slipwing CLI bridge and one-use approval |
 | [20-context-strategies.md](20-context-strategies.md) | Optional trusted plugin history projection with native compaction compatibility |
+| [plugin-project-roots.md](plugin-project-roots.md) | Process-only, load-owned project directory grants |

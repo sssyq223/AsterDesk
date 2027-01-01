@@ -1,5 +1,13 @@
 # 04. E2E Test Plan
 
+### E2E-PLUGIN-project-roots
+
+The [project-root acceptance scenario](e2e/plugin-project-roots.md) covers the
+real runtime and utility-process boundary with temporary directories and fake
+native picker/Host-state edges, without a real GUI, provider or user profile.
+It verifies independent acquisitions, ordinary filesystem compatibility,
+identity/ownership checks, workspace generations, revocation and late results.
+
 ### E2E-PLUGIN-context-strategies
 
 - **Preconditions**: Isolated plugin fixtures, Host-owned temporary database,
@@ -11557,6 +11565,9 @@ Remote/native sessions and subframes must not trigger provider reads.
   candidate check against the packaged executable.
 
 ## 8. Traceability Matrix
+
+`E2E-PLUGIN-project-roots` maps to G (additive plugin API), Security
+(host-owned root identity and revocation), and Quality (lifecycle and compatibility).
 
 `E2E-PLUGIN-launcher-triggers` maps to G (panel launch), Security (sender
 and recipient isolation), and Quality (IME and one-shot delivery).

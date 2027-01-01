@@ -1,5 +1,11 @@
 # 04. E2E 测试 Plan
 
+### E2E-PLUGIN-project-roots：项目根目录授权
+
+[项目根目录验收场景](e2e/plugin-project-roots.md) 使用真实 runtime 与 utility-process
+边界、临时目录和替代原生选择器/Host 状态，不使用真实 GUI、模型服务或用户 profile。
+覆盖独立获取、普通文件系统兼容、身份/所有权、工作区代次、撤权及迟到结果。
+
 ### E2E-PLUGIN-context-strategies：可选插件上下文策略
 
 - **前提**：隔离插件 fixture、Host 临时数据库、真实受信任扩展/运行时接线及离线模型 fixture。
@@ -5741,6 +5747,9 @@ IPC 请求无法关闭。
   别名。未测试携带凭据的网络发现、外部模型请求及 OpenCode Go UI 分支。
 
 ## 8. 可追溯性矩阵
+
+`E2E-PLUGIN-project-roots` 对应 G（增量插件 API）、Security（宿主所有的根目录
+身份与撤销）及 Quality（生命周期与兼容性）。
 
 `E2E-LAUNCHER-local-applications` maps to G (launcher/plugin compatibility),
 Security (sender and opaque-ID boundaries), and Quality (keyboard, persistence,

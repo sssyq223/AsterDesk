@@ -43,6 +43,7 @@ Each ADR includes:
 | session-artifacts | [Keep versioned deliverables local to a session](session-artifacts.md) | Accepted |
 | plugin-auto-title | [Authorize bounded first-turn titles separately from session editing](plugin-auto-title.md) | Accepted |
 | plugin-project-list | [Scope plugin project discovery to explicitly approved roots](plugin-project-list.md) | Accepted |
+| plugin-project-roots | [Keep plugin project root grants owned by the host load](plugin-project-roots.md) | Accepted |
 | plugin-session-history | [Independent grants for plugin session history and edits](plugin-session-history.md) | Accepted |
 | plugin-launcher-triggers | [One-shot input for plugin panels from the global launcher](plugin-launcher-triggers.md) | Accepted |
 | plugin-transcript-selection-views | [Docked views can accept transcript selections](plugin-transcript-selection-views.md) | Accepted |

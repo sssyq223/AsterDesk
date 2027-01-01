@@ -310,6 +310,7 @@ function buildApi() {
       list: (path, options) => call("fs.list", options === undefined ? [path] : [path, options]),
       remove: (path) => call("fs.remove", [path]),
       requestDirectory: () => call("fs.requestDirectory"),
+      projectRoot: (input) => call("fs.projectRoot", [input]),
     },
     agent: {
       registerTool: async (tool) => {

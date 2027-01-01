@@ -22,6 +22,7 @@ import { fetchPluginNetwork, pluginNetCapabilities, type PluginFetchTransport } 
 import { isSessionHistoryApi, PluginSessionHistoryAccess } from "./plugin-session-history-access";
 import { explicitPluginGrants } from "./plugin-explicit-grants";
 import { scopeVersion } from "./plugin-session-access";
+import { PluginProjectRoots } from "./plugin-project-roots";
 import { isLocalViewSession, pluginViewScope } from "./plugin-view-scope";
 import { modelContextProviders } from "./runtime/context-providers";
 import { activationEvent, SessionFollower } from "./services/plugin-session-follow";
@@ -1402,6 +1403,7 @@ export class PluginRuntime {
   private readonly toolInvocations = new PluginToolInvocations();
   private readonly userGestures = new PluginUserGestures();
   private readonly sessionHistory = new PluginSessionHistoryAccess();
+  private readonly projectRoots = new WeakMap<LoadedPlugin, PluginProjectRoots>();
   private completeRate = new Map<string, { windowStart: number; count: number }>();
   /**
    * File accesses the user allowed for the rest of the run, keyed
@@ -1953,6 +1955,9 @@ export class PluginRuntime {
    * here so even a generic broadcast cannot bypass the grant or project gate.
    */
   broadcastEvent(event: string, args: unknown[] = []): void {
+    if (event === "workspace:changed") {
+      for (const loaded of this.loaded.values()) this.projectRoots.get(loaded)?.refresh(this.services);
+    }
     // Regeneration is a private reply to the child that supplied the group.
     if (event === "composer:suggestionRegenerate" || event === artifactEvent || event === activationEvent) return;
     const observed = event === "session:turnStarted" || event === "session:userMessagePersisted";
@@ -2358,6 +2363,7 @@ export class PluginRuntime {
   ): Promise<unknown> {
     const loaded = this.loaded.get(pluginId);
     if (!loaded) throw apiError("NOT_FOUND", `plugin not loaded: ${pluginId}`);
+    if (channel === "fs.projectRoot") throw apiError("PERMISSION_DENIED", "Project roots are plugin-process-only");
     if (artifactChannels.includes(channel) || channel === "session.getActive") {
       return invokeArtifact(this, this.services, loaded, channel, payload, () => this.toolInvocations.current(loaded),
         context ?? {}, snapshot => this.sessionFollower.noteRead(loaded, snapshot));
@@ -2711,6 +2717,22 @@ export class PluginRuntime {
         (source) => this.sessionSource(loaded, source), pluginCallErrorCode);
     }
     switch (api) {
+      case "fs.projectRoot": {
+        const revision = scopeVersion(loaded);
+        const verify = () => {
+          if (this.loaded.get(pluginId) !== loaded || loaded.disposing || scopeVersion(loaded) !== revision) {
+            throw apiError("PERMISSION_DENIED", "Project root owner or scope changed");
+          }
+          this.toolInvocations.current(loaded);
+          this.assertPermission(loaded, "fs.read");
+          this.assertPermission(loaded, "fs.write");
+        };
+        let roots = this.projectRoots.get(loaded);
+        if (!roots) this.projectRoots.set(loaded, roots = new PluginProjectRoots());
+        return roots.invoke(args, loaded, this.services, verify,
+          path => this.isProtectedPath(path) || isDeniedFsPath(normalizeFsPath(path)),
+          this.inFlightTool(pluginId)?.sessionId);
+      }
       case "ui.refreshContextCard":
         this.assertContextCardAccess(loaded, args[0]);
         this.services.refreshContextCard?.(loaded, args[0], args[1]);
