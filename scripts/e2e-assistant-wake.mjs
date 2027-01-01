@@ -1,8 +1,10 @@
 // Real isolated Host boundary; no Desktop, provider, model, notification or owner profile.
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { register } from "node:module";
+register(new URL("../apps/desktop/test/helpers/ts-import-hooks.mjs", import.meta.url));
 import { PROTOCOL_VERSION } from "../packages/shared/dist/index.js";
 import { HostProcess } from "../packages/host-runtime/dist/host-process.js";
 
@@ -33,7 +35,7 @@ async function owner(sessionId, id, content) {
 }
 try {
   await open();
-  const sessionId = (await host.call("session.create", { title: "Scheduled wake", mode: "agent" })).session.id;
+  const sessionId = (await host.call("session.create", { title: "Idle chat boundary", mode: "agent" })).session.id;
   await host.call("session.assistant.register", { sessionId });
   await owner(sessionId, "start", "I will tidy my desk");
   const before = await context(sessionId);
@@ -94,13 +96,48 @@ try {
   const legacy = await host.call("session.naturalFollowUpSnapshot", { sessionId });
   assert.equal(legacy.authorization?.enabled ?? legacy.enabled ?? false, false);
   await assert.rejects(host.call("session.setNaturalFollowUpEnabled", { sessionId, enabled: true, expectedRevision: 0 }));
+  // Full program-owned idle path against the real Host with a deterministic,
+  // offline model edge. No appointment tool is involved and no notification port exists.
+  const { createAssistantController } = await import("../apps/desktop/electron/main/services/assistant-controller.ts");
+  const idleId = (await host.call("session.create", { title: "Idle controller", mode: "agent" })).session.id;
+  await host.call("session.assistant.register", { sessionId: idleId });
+  await owner(idleId, "idle-owner", "The desk is completely tidy; nothing remains.");
+  await mkdir(join(dataDir, "assistant"), { recursive: true });
+  await writeFile(join(dataDir, "assistant/controller.json"), JSON.stringify({ version: 2, primarySessionId: idleId, sessions: [{ sessionId: idleId }], registrations: [], reports: [] }));
+  const tomorrow = new Date(Date.now() + 36 * 3600_000); tomorrow.setHours(12, 0, 0, 0);
+  let clock = tomorrow.getTime(), requests = 0, reply = null;
+  const delivered = [];
+  const controller = createAssistantController({ dataDir, host: () => host, now: () => clock, available: () => true,
+    isSessionBusy: () => false, changed() {}, log: error => { throw error; },
+    generateWake: async input => { requests++; assert(input.messages.some(m => m.content.includes("completely tidy"))); return { text: reply }; },
+    wakeDelivered: (_session, message) => delivered.push(message),
+    collaboration: { async drain() {}, async settle() {}, async createDesktopTaskGrant() { throw Error("Unexpected worker grant"); }, async dispatchTaskGrant() { throw Error("Unexpected worker dispatch"); }, async cancelDesktopTask() {} },
+  });
+  const native = async input => controller.wakeRequest({ expectedRevision: (await controller.wakeRequest({ kind: "wake.snapshot" })).state.revision, ...input });
+  try {
+    await native({ kind: "wake.configure", enabled: true, policy: "idle-v1" });
+    clock += 45 * 60_000; await controller.tick();
+    assert.equal(requests, 1); assert.equal(delivered.length, 0);
+    assert.equal((await controller.wakeRequest({ kind: "wake.snapshot" })).state.lastOutcome, "silent");
+    await native({ kind: "wake.configure", paused: true });
+    clock += 120 * 60_000; await controller.tick(); assert.equal(requests, 1);
+    await native({ kind: "wake.configure", paused: false });
+    reply = "A useful current check-in.";
+    await native({ kind: "wake.runNow", confirmed: true });
+    const view = await controller.wakeRequest({ kind: "wake.snapshot" });
+    assert.equal(view.pending, null); assert.equal(view.state.waiting, true); assert.equal(delivered.length, 1);
+    assert.equal((await context(idleId)).messages.filter(m => m.id === delivered[0].id).length, 1);
+    await assert.rejects(native({ kind: "wake.runNow", confirmed: true }), /waiting/);
+    await assert.rejects(controller.proposeTask(idleId, "old-model-call", { mode: "wake", title: "Old", prompt: "Retired" }), /retired/);
+    assert.equal(requests, 2);
+  } finally { await controller.stop(); }
   await host.dispose();
   await open("plugin-host");
   await assert.rejects(context(sessionId), /private assistant wake API/);
   await assert.rejects(publish(sessionId, latest, "assistant-wake:plugin"), /private assistant wake API/);
   await host.call("app.handshake", { protocolVersion: PROTOCOL_VERSION, clientName: "pi-host" });
   await assert.rejects(context(sessionId), /private assistant wake API/);
-  console.log("PASS assistant wake: isolated latest context, owner/history revision fences, idle fence, dedup, restart, same-length assistant/system edits and deletions, retired sender and private transport");
+  console.log("PASS idle chat: real Host receipt, no-appointment program trigger, completion silence, pause/resume, confirmed manual check, waiting, retired model calls, owner/history/idle/dedup/restart/private-transport fences");
 } finally {
   await host?.dispose();
   await rm(root, { recursive: true, force: true });

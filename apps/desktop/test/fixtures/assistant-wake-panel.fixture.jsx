@@ -5,6 +5,7 @@ import i18next from "i18next";
 import { initReactI18next } from "react-i18next";
 import { catalogs } from "../../../../packages/i18n/src/index.ts";
 import { IPC } from "../../../../packages/shared/src/protocol.ts";
+import { ASSISTANT_WAKE_FAILURE_REASONS } from "../../../../packages/shared/src/assistant-wake-failure.ts";
 import { AssistantWakePanel } from "../../src/components/AssistantWakePanel.tsx";
 import "../../src/styles/tokens.css";
 import "../../src/components/assistant-top-right-bar.css";
@@ -18,35 +19,49 @@ const button = label => [...document.querySelectorAll("button")].find(node => no
 const trigger = () => document.querySelector("button[aria-haspopup=dialog]");
 const dialog = () => document.querySelector("[role=dialog]");
 const text = () => dialog()?.textContent ?? "";
+const failureRegion = () => {
+  const control = button(i18next.t("assistantWake.failureDetails"));
+  return control && document.getElementById(control.getAttribute("aria-controls"));
+};
+const detailValues = () => Object.fromEntries([...failureRegion().querySelectorAll("dt")]
+  .map(node => [node.textContent, node.nextElementSibling.textContent]));
+const inputs = () => [...dialog().querySelectorAll("input")];
 const click = async node => { if (!node) throw Error("Missing control"); flushSync(() => node.click()); await tick(); };
 const key = (value, shiftKey = false) => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: value, shiftKey, bubbles: true, cancelable: true }));
+const edit = async (index, value) => {
+  const node = inputs()[index];
+  if (!node) throw Error("Missing timing input " + index);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(node, value);
+    node.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
 const clone = value => structuredClone(value);
 const now = Date.parse("2027-01-01T10:00:00Z");
-const task = (sessionId = "assistant") => ({ id: "wake-1", mode: "wake", sourceSessionId: sessionId, title: "Wake", objective: "Fallback objective", wakePrompt: "Review whether a helpful check-in is needed.", startAt: now + 1800000, state: "scheduled", createdAt: now, updatedAt: now, attempt: 0, dispatchKey: "wake-1", events: [], acceptance: "" });
 let state = { sessionId: "assistant", state: { enabled: false, paused: false, waiting: false, silentCount: 0, revision: 2, day: "2027-01-01", timeZone: "UTC", used: 0 }, pending: null };
 let deferNext = false, release, failKind, failReload = false;
 window.piDesktop = { platform: "win32", async invoke(channel, input) {
-  if (channel !== IPC.invoke.assistantWake && channel !== IPC.invoke.assistantControl) throw Error("Unexpected IPC " + channel);
+  if (channel !== IPC.invoke.assistantWake) throw Error("Unexpected IPC " + channel);
   calls.push({ channel, ...clone(input) });
   if (deferNext) { deferNext = false; return new Promise(resolve => { release = resolve; }); }
   if ((failKind && failKind === input.kind) || (failReload && input.kind === "wake.snapshot")) {
     failKind = undefined; if (input.kind === "wake.snapshot") failReload = false;
     return { ok: false, error: { code: "CONFLICT", message: "private fixture diagnostic" } };
   }
-  if (channel === IPC.invoke.assistantControl) {
-    if (input.id !== state.pending?.id || input.action !== "cancel") throw Error("Unexpected task control");
-    state.pending = null;
-    return { ok: true, data: { available: true, tasks: [], sessions: [], pending: [], reports: [] } };
-  }
   if (input.kind === "wake.configure") {
     if (input.expectedRevision !== state.state.revision) throw Error("Missing CAS revision");
-    if (input.enabled !== undefined) state.state.enabled = input.enabled;
-    if (input.paused !== undefined) state.state.paused = input.paused;
+    if (input.enabled === true && input.policy !== "idle-v1") throw Error("Missing fresh idle consent");
+    for (const field of ["enabled", "paused", "policy", "idleMinutes", "intervalMinutes"]) {
+      if (input[field] !== undefined) state.state[field] = input[field];
+    }
     state.state.revision++;
-    state.pending = state.state.enabled && !state.state.paused ? task(state.sessionId) : null;
+    state.pending = null;
+    state.state.nextCheckAt = state.state.enabled && !state.state.paused ? now + 45 * 60000 : undefined;
   } else if (input.kind === "wake.runNow") {
-    if (!input.confirmed || input.expectedRevision !== state.state.revision || !state.state.enabled || state.state.paused) throw Error("Paid run boundary violated");
-    state.state.lastRunAt = now; state.state.revision++; state.state.waiting = true; state.pending = null;
+    if (!input.confirmed || input.expectedRevision !== state.state.revision || !state.state.enabled || state.state.paused || state.state.waiting || (state.state.cycleChecks ?? 0) >= 2 || ["no_owner", "busy"].includes(state.status)) throw Error("Paid run boundary violated");
+    state.state.lastOutcome = "sent"; state.state.lastOutcomeAt = now;
+    state.state.cycleChecks = (state.state.cycleChecks ?? 0) + 1;
+    state.state.revision++; state.state.waiting = true; state.pending = null;
   } else if (input.kind !== "wake.snapshot") throw Error("Unexpected wake request");
   return { ok: true, data: clone(state) };
 } };
@@ -59,114 +74,256 @@ const render = async (sessionId = "assistant", strict = false) => {
   await i18next.use(initReactI18next).init({ lng: "en", fallbackLng: "en", initImmediate: false,
     resources: Object.fromEntries(Object.entries(catalogs).map(([locale, catalog]) => [locale, { translation: catalog }])) });
   await render();
-  check(trigger().getAttribute("aria-label") === "Scheduled wake", "toolbar has a translated wake label");
+  check(trigger().getAttribute("aria-label") === "Proactive chat", "toolbar has a translated proactive-chat label");
   check(calls.length === 0, "closed panel makes no API requests");
   deferNext = true; trigger().focus(); await click(trigger());
   check(dialog() && document.activeElement === dialog(), "opening focuses the modal");
-  check(text().includes("Loading…") && !button("Enable paid automatic wakes"), "loading state offers no guessed consent");
+  check(text().includes("Loading…") && !button("Enable paid automatic checks"), "loading offers no guessed consent");
   await act(async () => { release({ ok: true, data: clone(state) }); });
   check(text().includes("Off") && button("Run now…").disabled, "fresh consent is off and manual model use is disabled");
-  check(text().includes("previous rule-based follow-up consent does not enable"), "old consent is explicitly independent");
-  check(text().includes("may incur provider charges") && text().includes("not chatting"), "automatic paid use is disclosed before opt-in");
-  check(text().includes("4 wakes per day") && text().includes("30 minutes apart"), "fixed automatic budget and gap are visible");
-  check(text().includes("No wake is currently scheduled"), "empty schedule has explicit copy");
-  const first = dialog().querySelector("button"), last = [...dialog().querySelectorAll("button:not(:disabled)")].at(-1);
-  first.focus(); key("Tab", true); check(document.activeElement === last, "Shift+Tab stays inside modal");
-  key("Tab"); check(document.activeElement === first, "Tab wraps to first enabled control");
-  await click(button("Enable paid automatic wakes"));
-  check(calls.at(-1).kind === "wake.configure" && calls.at(-1).enabled === true && calls.at(-1).expectedRevision === 2, "explicit enable uses the current CAS revision");
-  check(text().includes("Enabled") && button("Disable wakes"), "authoritative enable snapshot updates controls");
-  check(text().includes(state.pending.wakePrompt) && text().includes("Scheduled for:"), "returned schedule displays its prompt and next time");
-  check(text().includes("Automatic wakes used: 0 / 4") && text().includes("2027-01-01") && text().includes("UTC"), "persisted daily usage and zone are visible");
+  check(text().includes("old wake appointments"), "retired appointment consent is explicitly independent");
+  check(text().includes("may incur provider charges") && text().includes("remain silent"), "paid automatic silence is disclosed before opt-in");
+  check(text().includes("2 checks per silence cycle") && text().includes("4 automatic checks per day") && text().includes("08:00–22:00"), "fixed cycle, daily and local-hour limits are visible");
+  check(text().includes("not guaranteed") && text().includes("Existing reminders remain independent"), "no exact itinerary guarantee and independent reminders are explained");
+  check(inputs().length === 2 && inputs()[0].value === "45" && inputs()[1].value === "120", "legacy optional timing fields use 45 and 120 minute defaults");
+  check(button("Save settings").disabled && text().includes("No checks recorded yet"), "clean settings and empty history are explicit");
+  check(inputs().every(node => node.labels.length === 1 && node.getAttribute("aria-describedby")), "both timing inputs have labels and associated constraints");
+  const first = dialog().querySelector("button"), lastInput = inputs()[1];
+  first.focus(); key("Tab", true); check(document.activeElement === lastInput, "Shift+Tab includes the last input when later controls are disabled");
+  key("Tab"); check(document.activeElement === first, "Tab wraps from an input to the first control");
+  const beforeEdit = calls.length;
+  await edit(0, "60"); await edit(1, "180");
+  check(calls.length === beforeEdit && !button("Save settings").disabled, "editing timings never autosaves or enables paid checks");
+  const saveRevision = state.state.revision;
+  await click(button("Save settings"));
+  check(calls.at(-1).expectedRevision === saveRevision && calls.at(-1).idleMinutes === 60 && calls.at(-1).intervalMinutes === 180 && calls.at(-1).enabled === undefined && calls.at(-1).policy === undefined, "Save sends only both integer timings with CAS, not consent");
+  check(button("Save settings").disabled && text().includes("Settings saved") && !state.state.enabled, "saved authoritative timings leave automatic checks off");
+  for (const [index, invalid] of [[0, ""], [0, "4"], [0, "721"], [0, "5.5"], [1, "1441"], [1, "4"]]) {
+    const beforeInvalid = calls.length;
+    await edit(index, invalid); await click(button("Save settings"));
+    check(calls.length === beforeInvalid && inputs()[index].getAttribute("aria-invalid") === "true" && text().includes("whole minutes"), `invalid timing ${index}:${invalid} shows localized validation without mutation`);
+    await edit(index, index === 0 ? "60" : "180");
+  }
+  await edit(0, "5"); await edit(1, "1440");
+  await act(async () => { dialog().querySelector("form").requestSubmit(); });
+  check(calls.at(-1).idleMinutes === 5 && calls.at(-1).intervalMinutes === 1440 && text().includes("Settings saved"), "form submission accepts inclusive minimum idle and maximum interval");
+  await edit(0, "720"); await edit(1, "5"); await click(button("Save settings"));
+  check(calls.at(-1).idleMinutes === 720 && calls.at(-1).intervalMinutes === 5, "opposite inclusive timing boundaries save");
+  const enableRevision = state.state.revision;
+  await click(button("Enable paid automatic checks"));
+  check(calls.at(-1).kind === "wake.configure" && calls.at(-1).enabled === true && calls.at(-1).policy === "idle-v1" && calls.at(-1).expectedRevision === enableRevision, "explicit enable sends fresh idle-v1 consent with CAS");
+  check(button("Disable proactive chat") && !button("Run now…").disabled && state.pending === null, "manual check needs no appointment when eligible");
+  check(text().includes("Expected next check:") && text().includes("Checks this silence cycle: 0 / 2"), "next opportunity and cycle usage replace appointment display");
+  check(text().includes("Automatic checks used: 0 / 4") && text().includes("2027-01-01") && text().includes("UTC"), "authoritative daily usage and zone are visible");
   check(text().includes("Starting a new chat does not resume"), "manual-pause persistence is explained");
   const beforeRefresh = calls.length; await click(button("Refresh"));
-  check(calls.length === beforeRefresh + 1 && calls.at(-1).kind === "wake.snapshot", "refresh only reads a snapshot");
-  await click(button("Pause wakes"));
-  check(calls.at(-1).paused === true && calls.at(-1).expectedRevision === 3, "pause sends revision and no implicit disable");
-  check(text().includes("Manually paused") && button("Run now…").disabled && button("Resume wakes"), "manual pause disables paid runs and exposes explicit resume");
-  state.pending = task(); await click(button("Refresh"));
-  const cancelCalls = calls.length; await click(button("Cancel pending wake"));
-  check(calls.length === cancelCalls + 2 && calls.at(-2).channel === IPC.invoke.assistantControl && calls.at(-2).action === "cancel" && calls.at(-2).id === "wake-1" && calls.at(-1).kind === "wake.snapshot", "pending cancellation uses existing task control then refreshes");
-  check(!button("Cancel pending wake") && text().includes("No wake is currently scheduled"), "cancel result removes only the pending schedule");
-  check(button("Run now…").disabled && text().includes("Manually paused"), "cancelling does not implicitly resume a manual pause");
-  await click(button("Resume wakes"));
-  check(calls.at(-1).paused === false && calls.at(-1).expectedRevision === 4, "resume is an explicit revisioned action");
+  check(calls.length === beforeRefresh + 1 && calls.at(-1).kind === "wake.snapshot", "refresh reads only a snapshot");
+  const pauseRevision = state.state.revision; await click(button("Pause proactive chat"));
+  check(calls.at(-1).paused === true && calls.at(-1).expectedRevision === pauseRevision && calls.at(-1).enabled === undefined, "pause is explicit and revisioned");
+  check(text().includes("Manually paused") && button("Run now…").disabled, "paused state disables manual checks");
+  await click(button("Resume proactive chat"));
+  check(calls.at(-1).paused === false && calls.at(-1).policy === undefined && state.pending === null, "resume cannot reauthorize or resurrect old appointments");
   const beforeConfirm = calls.length; await click(button("Run now…"));
-  check(calls.length === beforeConfirm, "opening paid-run confirmation never calls the model");
-  check(text().includes("current assistant session now") && text().includes("provider charges") && text().includes("not a preview"), "confirmation explains current-session model use and cost");
-  check(text().includes("must not create an automatic successor while manually paused"), "confirmation explains paused successor safety");
+  check(calls.length === beforeConfirm, "opening paid confirmation never calls a model");
+  check(text().includes("current assistant session now") && text().includes("provider charges") && text().includes("not a preview"), "paid confirmation explains real current-session model use");
+  check(text().includes("does not reset") && text().includes("remain silent"), "confirmation explains unchanged cycle limits and paid silence");
   check(document.activeElement === button("Go back"), "confirmation focuses its safe action");
   key("Escape"); await tick();
   check(button("Run now…") && document.activeElement === button("Run now…") && calls.length === beforeConfirm, "Escape cancels confirmation and restores focus without model use");
   await click(button("Run now…")); await click(button("Go back"));
-  check(calls.length === beforeConfirm && button("Run now…"), "back cancels confirmation without an API request");
+  check(calls.length === beforeConfirm && button("Run now…"), "back cancels confirmation without API use");
+  const runRevision = state.state.revision;
   await click(button("Run now…")); await click(button("Confirm paid run"));
-  check(calls.at(-1).kind === "wake.runNow" && calls.at(-1).confirmed === true && calls.at(-1).expectedRevision === 5, "only explicit paid confirmation sends runNow and CAS");
-  check(text().includes("Waiting for your reply") && text().includes("No reply is not consent"), "run result shows waiting explanation");
-  check(text().includes("Last wake:"), "last-run time comes from returned state");
-  await click(button("Disable wakes"));
-  check(calls.at(-1).enabled === false && calls.at(-1).expectedRevision === 6 && button("Run now…").disabled, "disable is explicit and blocks further manual runs");
+  check(calls.at(-1).kind === "wake.runNow" && calls.at(-1).confirmed === true && calls.at(-1).expectedRevision === runRevision, "only confirmed paid action sends runNow with CAS");
+  check(text().includes("Waiting for your reply") && text().includes("No reply is not consent") && button("Run now…").disabled, "sent text waits for user and blocks manual repetition");
+  check(text().includes("Last check: Message sent") && text().includes("Recorded:") && state.state.cycleChecks === 1, "last outcome and time render without resetting cycle usage");
+  await click(button("Disable proactive chat"));
+  check(calls.at(-1).enabled === false && button("Run now…").disabled, "disable is explicit and blocks manual runs");
 
   failKind = "wake.snapshot"; await click(button("Refresh"));
-  check(document.querySelector("[role=alert]") && button("Retry loading") && !button("Enable paid automatic wakes"), "snapshot failures hide stale mutation controls and offer retry");
-  check(!text().includes("private fixture diagnostic"), "raw bridge diagnostics are not exposed in the UI");
+  check(document.querySelector("[role=alert]") && button("Retry loading") && !button("Enable paid automatic checks"), "load failure hides stale mutation controls");
+  check(!text().includes("private fixture diagnostic"), "raw bridge diagnostics stay private");
   await click(button("Retry loading"));
-  check(!document.querySelector("[role=alert]") && button("Enable paid automatic wakes"), "explicit retry recovers loading failure");
+  check(!document.querySelector("[role=alert]") && button("Enable paid automatic checks"), "explicit loading retry recovers");
   failKind = "wake.configure"; const conflictCalls = calls.length;
-  await click(button("Enable paid automatic wakes"));
-  check(calls.length === conflictCalls + 2 && calls.at(-2).kind === "wake.configure" && calls.at(-1).kind === "wake.snapshot", "failed mutation refetches without replaying it");
-  check(text().includes("Nothing was retried automatically") && text().includes("Off"), "uncertain action has observable recovery copy and authoritative state");
-  await click(button("Enable paid automatic wakes"));
+  await click(button("Enable paid automatic checks"));
+  check(calls.length === conflictCalls + 2 && calls.at(-2).kind === "wake.configure" && calls.at(-1).kind === "wake.snapshot", "failed consent refetches without replaying mutation");
+  check(text().includes("Nothing was retried automatically") && text().includes("Off"), "uncertain mutation shows latest authoritative state");
+  await edit(0, "80"); failKind = "wake.configure"; const failedSettings = calls.length;
+  await click(button("Save settings"));
+  check(calls.length === failedSettings + 2 && inputs()[0].value === "720" && !text().includes("Settings saved"), "rejected settings reload authoritative timings without false success");
+  state.state.waiting = false; await click(button("Enable paid automatic checks"));
   failKind = "wake.runNow"; const failedRun = calls.length;
   await click(button("Run now…")); await click(button("Confirm paid run"));
   check(calls.length === failedRun + 2 && calls.at(-2).kind === "wake.runNow" && calls.at(-1).kind === "wake.snapshot" && text().includes("A run may already have started"), "uncertain paid run is never automatically retried");
-  failKind = "wake.configure"; failReload = true; await click(button("Pause wakes"));
-  check(button("Retry loading") && !button("Run now…"), "failed recovery clears the stale snapshot");
+  failKind = "wake.configure"; failReload = true; await click(button("Pause proactive chat"));
+  check(button("Retry loading") && !button("Run now…"), "failed recovery clears stale snapshot");
   await click(button("Retry loading"));
 
-  deferNext = true; await click(button("Refresh"));
-  check(button("Disable wakes").disabled && button("Refresh").disabled && button("Run now…").disabled, "in-flight request disables overlapping actions");
-  const onCloseRelease = release; key("Escape"); await tick();
-  check(!dialog() && document.activeElement === trigger(), "Escape closes while busy and restores toolbar focus");
-  const closedCount = calls.length;
-  await act(async () => { onCloseRelease({ ok: true, data: { ...clone(state), pending: { ...task(), wakePrompt: "LATE CLOSED" } } }); });
-  check(!dialog() && calls.length === closedCount, "late unmounted response has no UI or follow-on requests");
+  for (const status of ["waiting", "exhausted", "busy", "no_owner", "daily_limit", "quiet_hours", "scheduled"]) {
+    state.status = status; state.state.waiting = false; state.state.cycleChecks = 0;
+    await click(button("Refresh"));
+    check(text().includes(i18next.t(`assistantWake.statuses.${status}`)) && button("Run now…").disabled === ["waiting", "exhausted", "busy", "no_owner"].includes(status), `${status} displays the host reason and correct manual eligibility`);
+  }
+  delete state.status;
+  state.state.cycleChecks = 2; await click(button("Refresh"));
+  check(button("Run now…").disabled && text().includes("Checks this silence cycle: 2 / 2"), "cycle exhaustion blocks manual checks even without optional status");
+  state.state.cycleChecks = 1;
+  for (const outcome of ["sent", "silent", "skipped", "failed", "interrupted"]) {
+    state.state.lastOutcome = outcome; state.state.lastOutcomeAt = now; await click(button("Refresh"));
+    check(text().includes(i18next.t(`assistantWake.outcomes.${outcome}`)) && text().includes("Recorded:"), `${outcome} outcome and timestamp render`);
+  }
+  const failure = { phase: "tool_followup", request: 2, code: "PROVIDER_RATE_LIMITED", status: 429, message: "The provider rate-limited the request." };
+  state.state.lastOutcome = "failed"; state.state.lastFailure = { ...failure, reasoning: "PRIVATE REASONING", providerBody: "PRIVATE BODY" };
+  await click(button("Refresh"));
+  check(button("Failure details")?.getAttribute("aria-expanded") === "false" && !text().includes(failure.message), "failure details are collapsed by default");
+  const beforeDetails = calls.length;
+  await click(button("Failure details"));
+  const detailButton = button("Failure details"), detailRegion = document.getElementById(detailButton.getAttribute("aria-controls"));
+  check(detailButton.getAttribute("aria-expanded") === "true" && detailRegion?.textContent.includes(failure.message), "expand exposes associated safe failure details");
+  check(text().includes("After a read tool") && text().includes("Request") && text().includes("429") && text().includes("PROVIDER_RATE_LIMITED"), "phase, request, status and code identify the exact failed request");
+  check(calls.length === beforeDetails && !text().includes("PRIVATE"), "expansion never calls a model or exposes unrecognized private fields");
+  await click(button("Refresh"));
+  check(button("Failure details").getAttribute("aria-expanded") === "true" && text().includes(failure.message), "refresh retains the matching failure detail");
+  state.state.lastFailure.message = "PRIVATE RAW PROVIDER ERROR";
+  await click(button("Refresh"));
+  check(text().includes(failure.message) && !text().includes("PRIVATE"), "canonical code rebuild hides raw diagnostic messages from the bridge");
+  state.state.lastFailure.message = failure.message;
+  await act(async () => { await i18next.changeLanguage("zh-CN"); });
+  check(button("失败详情") && text().includes("读取工具后续请求") && text().includes("请求序号") && text().includes("状态码"), "failure detail controls and metadata are localized in Chinese");
+  await act(async () => { await i18next.changeLanguage("en"); });
+  await click(button("Failure details"));
+  check(!text().includes(failure.message) && calls.at(-1).kind === "wake.snapshot", "collapsing hides details without any request");
+  state.state.lastOutcomeAt = now + 1;
+  state.state.lastFailure = { phase: "initial_request", request: 1, code: "NETWORK_ERROR", message: "The provider request failed in transport." };
+  await click(button("Refresh"));
+  check(button("Failure details").getAttribute("aria-expanded") === "false", "a newer failed attempt resets expansion");
+  await click(button("Failure details"));
+  check(text().includes("Initial request") && !text().includes("HTTP status"), "initial request without optional HTTP status displays no invented metadata");
+  check(!Object.hasOwn(detailValues(), "Reason") && !Object.hasOwn(detailValues(), "Normalized stop reason") && !Object.hasOwn(detailValues(), "Final turn") && !Object.hasOwn(detailValues(), "Text characters"), "legacy diagnostics display no invented reason or response metadata");
+  const diagnosticCalls = calls.length;
+  const diagnosticModelCalls = calls.filter(call => call.kind === "wake.runNow").length;
+  const invalidResponse = { phase: "initial_request", request: 1, code: "INVALID_RESPONSE", message: "PRIVATE RAW RESPONSE", reason: "decision_text_missing", stopReason: "stop", endTurn: false, textChars: 0,
+    text: "PRIVATE TEXT", reasoning: "PRIVATE REASONING", body: "PRIVATE BODY", parserError: "PRIVATE PARSER ERROR" };
+  state.state.lastFailure = clone(invalidResponse);
+  await click(button("Refresh"));
+  check(button("Failure details").getAttribute("aria-expanded") === "false" && failureRegion().hidden && !failureRegion().textContent, "new reason and metadata start collapsed with no diagnostic content");
+  await click(button("Failure details"));
+  check(detailValues().Reason === ASSISTANT_WAKE_FAILURE_REASONS.decision_text_missing && detailValues()["Normalized stop reason"] === "stop" && detailValues()["Final turn"] === "No" && detailValues()["Text characters"] === "0", "expanded diagnostics preserve localized false and zero metadata");
+  check(text().includes(i18next.t("assistantWake.failureMessages.INVALID_RESPONSE")) && !text().includes("PRIVATE"), "fine-grained diagnostics retain the generic summary without raw response or parser text");
+  const beforeDiagnosticRefresh = calls.length;
+  await click(button("Refresh"));
+  check(calls.length === beforeDiagnosticRefresh + 1 && calls.at(-1).kind === "wake.snapshot" && button("Failure details").getAttribute("aria-expanded") === "true" && detailValues()["Final turn"] === "No", "matching diagnostic refresh retains expansion and reads only a snapshot");
+  const beforeDiagnosticCollapse = calls.length;
+  await click(button("Failure details"));
+  check(calls.length === beforeDiagnosticCollapse && failureRegion().hidden && !failureRegion().textContent, "collapse removes reason and metadata without any request");
+  key("Escape"); await tick();
+  const beforeDiagnosticReopen = calls.length;
   await click(trigger());
-  check(!text().includes("LATE CLOSED") && calls.at(-1).kind === "wake.snapshot", "reopen reads fresh state without a model call");
-  deferNext = true; await click(button("Refresh")); const oldRelease = release;
-  state = { ...clone(state), sessionId: "next-session", pending: { ...task("next-session"), wakePrompt: "CURRENT SESSION PROMPT" } };
-  await render("next-session");
-  await act(async () => { oldRelease({ ok: true, data: { ...clone(state), sessionId: "assistant", pending: { ...task(), wakePrompt: "OLD SESSION PROMPT" } } }); });
-  check(text().includes("CURRENT SESSION PROMPT") && !text().includes("OLD SESSION PROMPT"), "late previous-session response cannot overwrite the current panel");
-  deferNext = true; await click(button("Refresh"));
-  await act(async () => { release({ ok: true, data: { ...clone(state), sessionId: "other-session", pending: { ...task(), wakePrompt: "PRIVATE MISMATCH" } } }); });
-  check(text().includes("primary assistant session changed") && !text().includes("PRIVATE MISMATCH") && !button("Run now…"), "mismatched snapshot session hides other-session data and controls");
-  await click(button("Retry loading"));
-  state.pending.mode = "execute"; await click(button("Refresh"));
-  check(text().includes("primary assistant session changed") && !button("Cancel pending wake"), "non-wake pending task is not exposed as a cancellable wake");
-  state.pending = { ...task("next-session"), wakePrompt: "x".repeat(12000) }; await click(button("Retry loading"));
-  check(innerWidth <= 520, "test uses a narrow viewport");
-  const bounds = dialog().getBoundingClientRect(), body = document.querySelector(".assistant-wake-body");
-  check(bounds.left >= 0 && bounds.right <= innerWidth && dialog().scrollWidth <= dialog().clientWidth + 1, "long prompt stays inside narrow dialog width");
-  body.scrollTop = body.scrollHeight; button("Run now…").focus();
-  const runBounds = button("Run now…").getBoundingClientRect();
-  check(body.scrollHeight > body.clientHeight && runBounds.bottom <= bounds.bottom + 1 && runBounds.top >= bounds.top, "long content scrolls to reachable model controls");
+  check(calls.length === beforeDiagnosticReopen + 1 && calls.at(-1).kind === "wake.snapshot" && button("Failure details").getAttribute("aria-expanded") === "false", "reopening persisted diagnostics reads only a snapshot and resets expansion");
+  await click(button("Failure details"));
+  check(detailValues().Reason === ASSISTANT_WAKE_FAILURE_REASONS.decision_text_missing && detailValues()["Text characters"] === "0", "reopened diagnostics preserve the authoritative failure and zero count");
+  for (const [reason, summary] of Object.entries(ASSISTANT_WAKE_FAILURE_REASONS)) {
+    state.state.lastFailure = { ...invalidResponse, reason };
+    await click(button("Refresh"));
+    if (button("Failure details").getAttribute("aria-expanded") === "false") await click(button("Failure details"));
+    check(catalogs.en.assistantWake.failureReasons[reason] === summary && detailValues().Reason === summary, `English reason ${reason} uses the canonical safe summary`);
+    await act(async () => { await i18next.changeLanguage("zh-CN"); });
+    const translated = catalogs["zh-CN"].assistantWake.failureReasons[reason];
+    check(translated && translated !== summary && detailValues()["具体原因"] === translated && detailValues()["标准化停止原因"] === "stop" && detailValues()["是否最终轮次"] === "否" && detailValues()["文本字符数"] === "0" && !text().includes("assistantWake.") && !text().includes("PRIVATE"), `Chinese reason ${reason} and false/zero metadata are localized`);
+    await act(async () => { await i18next.changeLanguage("en"); });
+  }
+  for (const stopReason of ["stop", "length", "toolUse", "error", "aborted"]) {
+    state.state.lastFailure = { ...invalidResponse, stopReason, endTurn: true, textChars: 42 };
+    await click(button("Refresh"));
+    if (button("Failure details").getAttribute("aria-expanded") === "false") await click(button("Failure details"));
+    check(detailValues()["Normalized stop reason"] === stopReason && detailValues()["Final turn"] === "Yes" && detailValues()["Text characters"] === "42", `allowlisted stop reason ${stopReason} and true metadata display`);
+  }
+  await act(async () => { await i18next.changeLanguage("zh-CN"); });
+  check(detailValues()["是否最终轮次"] === "是", "Chinese true metadata is localized");
+  await act(async () => { await i18next.changeLanguage("en"); });
+  for (const reason of [undefined, "PRIVATE UNKNOWN REASON", "__proto__", { text: "PRIVATE REASON" }]) {
+    state.state.lastFailure = { ...invalidResponse, reason };
+    await click(button("Refresh"));
+    if (button("Failure details").getAttribute("aria-expanded") === "false") await click(button("Failure details"));
+    const values = detailValues();
+    check(!Object.hasOwn(values, "Reason") && !Object.hasOwn(values, "Normalized stop reason") && !Object.hasOwn(values, "Final turn") && !Object.hasOwn(values, "Text characters") && text().includes("INVALID_RESPONSE") && !text().includes("PRIVATE"), `unknown or absent reason ${JSON.stringify(reason)} cannot authorize metadata`);
+  }
+  for (const [stopReason, endTurn, textChars] of [["PRIVATE STOP", "false", -1], [false, 0, 1.5], [null, null, "0"], [{ text: "PRIVATE STOP" }, "true", Number.MAX_SAFE_INTEGER + 1], ["STOP", [], null]]) {
+    state.state.lastFailure = { ...invalidResponse, stopReason, endTurn, textChars };
+    await click(button("Refresh"));
+    if (button("Failure details").getAttribute("aria-expanded") === "false") await click(button("Failure details"));
+    const values = detailValues();
+    check(values.Reason === ASSISTANT_WAKE_FAILURE_REASONS.decision_text_missing && !Object.hasOwn(values, "Normalized stop reason") && !Object.hasOwn(values, "Final turn") && !Object.hasOwn(values, "Text characters") && !text().includes("PRIVATE"), `malformed response metadata ${JSON.stringify([stopReason, endTurn, textChars])} is stripped`);
+  }
+  state.state.lastFailure = { ...invalidResponse, stopReason: "PRIVATE STOP", endTurn: false, textChars: 0 };
+  await click(button("Refresh")); await click(button("Failure details"));
+  check(!Object.hasOwn(detailValues(), "Normalized stop reason") && detailValues()["Final turn"] === "No" && detailValues()["Text characters"] === "0", "malformed stop reason does not discard independently valid false and zero metadata");
+  state.state.lastFailure = { ...invalidResponse, ...failure };
+  await click(button("Refresh")); await click(button("Failure details"));
+  check(!Object.hasOwn(detailValues(), "Reason") && !Object.hasOwn(detailValues(), "Final turn") && !Object.hasOwn(detailValues(), "Text characters") && !Object.hasOwn(detailValues(), "Normalized stop reason") && text().includes(failure.message), "non-invalid-response codes cannot display injected decision metadata");
+  check(calls.slice(diagnosticCalls).every(call => call.kind === "wake.snapshot") && calls.filter(call => call.kind === "wake.runNow").length === diagnosticModelCalls, "diagnostic expansion, refresh, localization and reopen never add model calls");
+  state.state.lastOutcome = "silent"; await click(button("Refresh"));
+  check(!button("Failure details") && !text().includes(failure.message), "nonfailure outcome cannot display stale failure details");
+  delete state.state.lastFailure;
+  state.state.lastOutcome = "failed"; await click(button("Refresh"));
+  check(!button("Failure details"), "legacy failed outcomes without diagnostics render without invented details");
   for (const zone of ["+08:00", "UTC+08:00", "+05:30", "-10:00", "Unavailable/StoredZone"]) {
     state.state.timeZone = zone; await click(button("Refresh"));
     const offset = zone === "-10:00" ? -10 : zone === "+05:30" ? 5.5 : 8;
-    const expected = zone === "Unavailable/StoredZone" ? new Date(state.pending.startAt).toISOString()
-      : new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(state.pending.startAt + offset * 3600000);
-    check(text().includes(expected), `${zone} renders persisted schedule time without crashing`);
+    const expected = zone === "Unavailable/StoredZone" ? new Date(state.state.nextCheckAt).toISOString()
+      : new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(state.state.nextCheckAt + offset * 3600000);
+    check(text().includes(expected), `${zone} renders next check without crashing`);
   }
-  state.state.silentCount = 2; state.state.used = 4; state.state.waiting = true;
-  state.pending = null; await click(button("Refresh"));
-  check(text().includes("Consecutive silent wakes: 2") && text().includes("Automatic wakes used: 4 / 4"), "silent and exhausted automatic budget state are shown without inventing a schedule");
+  state.pending = { title: "OLD PRIVATE TITLE", wakePrompt: "OLD PRIVATE PROMPT", sourceSessionId: "assistant", mode: "wake" };
+  await click(button("Refresh"));
+  check(!text().includes("OLD PRIVATE") && !text().includes("Cancel pending wake"), "legacy appointment title, prompt and cancellation never render");
+  state.state.policy = undefined; await click(button("Refresh"));
+  check(button("Enable paid automatic checks") && button("Run now…").disabled && !button("Resume proactive chat"), "legacy enabled state requires new native idle consent");
+  await click(button("Enable paid automatic checks"));
+
+  deferNext = true; await click(button("Refresh"));
+  check(button("Disable proactive chat").disabled && button("Refresh").disabled && button("Run now…").disabled && inputs().every(node => node.disabled), "in-flight requests disable all overlapping mutations including inputs");
+  const onCloseRelease = release; key("Escape"); await tick();
+  check(!dialog() && document.activeElement === trigger(), "busy Escape closes and restores toolbar focus");
+  const closedCount = calls.length;
+  await act(async () => { onCloseRelease({ ok: true, data: { ...clone(state), state: { ...state.state, idleMinutes: 111 } } }); });
+  check(!dialog() && calls.length === closedCount, "unmounted response has no UI or follow-on requests");
+  await click(trigger());
+  check(inputs()[0].value === "720" && calls.at(-1).kind === "wake.snapshot", "reopen reads fresh state without model use");
+  deferNext = true; await click(button("Refresh")); const oldRelease = release;
+  const oldState = clone(state); oldState.state.lastOutcome = "failed"; oldState.state.lastFailure = { ...invalidResponse, message: "PREVIOUS SESSION DIAGNOSTIC" };
+  state = { ...clone(state), sessionId: "next-session", state: { ...state.state, idleMinutes: 90 }, pending: null };
+  await render("next-session");
+  await act(async () => { oldRelease({ ok: true, data: oldState }); });
+  check(inputs()[0].value === "90" && !button("Failure details") && !text().includes("PREVIOUS SESSION") && !text().includes(ASSISTANT_WAKE_FAILURE_REASONS.decision_text_missing), "late previous-session response cannot overwrite current timings or diagnostics");
+  check(calls.filter(call => call.kind === "wake.runNow").length === diagnosticModelCalls, "session ownership fences never add model calls");
+  deferNext = true; await click(button("Refresh"));
+  await act(async () => { release({ ok: true, data: { ...clone(state), sessionId: "other-session", state: { ...state.state, timeZone: "PRIVATE MISMATCH" } } }); });
+  check(text().includes("primary assistant session changed") && !text().includes("PRIVATE MISMATCH") && !button("Run now…"), "mismatched snapshot hides all other-session state and controls");
+  await click(button("Retry loading"));
+  const scope = i18next.t("assistantWake.scope");
+  i18next.addResource("en", "translation", "assistantWake.scope", scope + " x".repeat(6000));
+  await click(button("Refresh"));
+  check(innerWidth <= 520, "test uses a narrow viewport");
+  const bounds = dialog().getBoundingClientRect(), body = document.querySelector(".assistant-wake-body");
+  check(bounds.left >= 0 && bounds.right <= innerWidth && dialog().scrollWidth <= dialog().clientWidth + 1, "long content and timing fields stay inside narrow dialog width");
+  body.scrollTop = body.scrollHeight; button("Run now…").focus();
+  const runBounds = button("Run now…").getBoundingClientRect();
+  check(body.scrollHeight > body.clientHeight && runBounds.bottom <= bounds.bottom + 1 && runBounds.top >= bounds.top, "long content scrolls to reachable manual controls");
+  const last = button("Run now…"); last.focus(); key("Tab");
+  check(document.activeElement === dialog().querySelector("button"), "Tab wraps from manual control after adding form inputs");
+  i18next.addResource("en", "translation", "assistantWake.scope", scope);
   for (const locale of ["en", "zh-CN", "de", "es", "fr", "ko", "tr", "zh-TW"]) {
     await act(async () => { await i18next.changeLanguage(locale); });
     check(!text().includes("assistantWake.") && trigger().getAttribute("aria-label") === i18next.t("assistantWake.title"), `${locale} uses catalog-backed copy without raw keys`);
   }
   await act(async () => { await i18next.changeLanguage("zh-CN"); });
-  check(text().includes("默认关闭") && text().includes("模型服务商费用") && trigger().getAttribute("aria-label") === "定时唤醒", "Simplified Chinese localizes independent paid opt-in");
+  check(text().includes("默认关闭") && text().includes("模型服务商费用") && trigger().getAttribute("aria-label") === "主动搭话", "Simplified Chinese localizes independent paid idle consent");
+  await render("next-session", true); await click(trigger());
+  check(dialog() && inputs()[0].value === "90", "StrictMode effect replay still accepts the current snapshot");
+  key("Escape"); await tick();
+  check(!dialog() && document.activeElement === trigger(), "StrictMode close restores focus");
   flushSync(() => root.unmount()); await tick();
   document.getElementById("results").textContent = JSON.stringify({ checks });
 })().catch(error => { document.getElementById("results").textContent = JSON.stringify({ error: error.stack ?? String(error), checks }); });

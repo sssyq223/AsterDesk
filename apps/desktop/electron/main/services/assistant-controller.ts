@@ -1,4 +1,5 @@
-import { createAssistantWakeSchedule, parseWakeCommand, validateWakeState, type WakeState, type WakeDependencies, type WakeContext } from "./assistant-wake-schedule";
+import { createAssistantWakeSchedule, parseWakeCommand, validateWakeState, type WakeState, type WakeDependencies } from "./assistant-wake-schedule";
+import { readAssistantIdleContext } from "./assistant-wake-context";
 import { DailyProfile, type DailyExtraction } from "./daily-profile";
 import { page, parseStatus, reminderRead, scheduleStatus } from "./assistant-reads";
 import { boundedTaskKey, matchesTaskGrant, verifyTaskRuns } from "./assistant-task-runs";
@@ -8,6 +9,7 @@ import { listSeriesPolicies, revokeBeforeEdit, setSeriesPolicy } from "./assista
 import { createReminderFollowUps } from "./assistant-reminder-follow-ups";
 import { createAssistantNaturalFollowUps } from "./assistant-natural-follow-ups";
 import { AssistantReminders, normalizeRecurrence, parseReminderCommand } from "./assistant-reminders";
+import { readReminderOwnerTime, verifyReminderIntent } from "./assistant-reminder-intent";
 import { catalogs, resolveLocale } from "@asterdesk/i18n";
 import { THINKING_LEVELS, type AssistantCreateInput as Input, type AssistantControlInput, type AssistantReminderRecurrence, type ThinkingLevel, type UiMessage, type SessionCollaborationSummary } from "@asterdesk/shared";
 import { createHash, randomUUID } from "node:crypto";
@@ -32,6 +34,8 @@ export type AssistantControllerDependencies = WakeDependencies & {
   getLocale?: () => string;
   reminderDelivered?: (sessionId: string, message: UiMessage, recovered?: boolean) => void;
   naturalFollowUpDelivered?: (sessionId: string, message: UiMessage) => void;
+  /** Main-owned active AssistantReminder tool turn, never supplied by model args. */
+  getReminderTurn?: (sessionId: string, toolCallId: string) => string | undefined;
   isSessionBusy?: (sessionId: string) => boolean;
   readReportStatus?: (sessionId: string, messageId?: string) => Promise<SessionCollaborationSummary>;
   dataDir: string; host: () => Host | null; available: () => boolean; now?: () => number;
@@ -120,6 +124,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
   const path = join(deps.dataDir, "assistant", "controller.json");
   let state: State = { version: 1, sessions: [], registrations: [], reports: [] }, loaded = false, loadHealthy = false, restartDepth = 0;
   let tail: Promise<unknown> = Promise.resolve(), timer: ReturnType<typeof setTimeout> | undefined, stopped = false;
+  let reminderEpoch = 0;
   const serial = <T>(fn: () => Promise<T>): Promise<T> => { const result = tail.then(fn); tail = result.catch(() => undefined); return result; };
   // Identity routing must not wait for the task scheduler's full snapshot.
   const openedAssistant = (entry: State["sessions"][number]) => ({
@@ -282,7 +287,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
   const reminders: AssistantReminders = new AssistantReminders({
     path: join(deps.dataDir, "assistant", "reminders.json"), now, log: deps.log,
     changed: () => { followUps.invalidate(); panelChanged(); },
-    beforeSeriesEdit: seriesId => revokeBeforeEdit(feedbackPorts(), seriesId),
+    beforeSeriesEdit: (seriesId, assertCurrent) => revokeBeforeEdit(feedbackPorts(), seriesId, assertCurrent),
     isActiveOwner: sessionId => Boolean(sessionId && sessionId === state.primarySessionId),
     prepareReport: async row => {
       await assertReminderOwner(row.sourceSessionId);
@@ -315,13 +320,20 @@ export function createAssistantController(deps: AssistantControllerDependencies)
   });
   const followUps = createReminderFollowUps(feedbackPorts, () => !stopped && !restartDepth,
     (id, message, recovered) => deps.reminderDelivered?.(id, message, recovered), deps.log);
-  const reminderCommand = async (sessionId: string, key: string, raw: unknown, ui = false) => {
+  const reminderCommand = async (sessionId: string, key: string, raw: unknown, ui = false, epoch = reminderEpoch, source = deps.host(), turnId?: string) => {
+    const toolCallId = key;
+    const assertCurrent = () => {
+      if (stopped || restartDepth || epoch !== reminderEpoch || !source || deps.host() !== source || sessionId !== state.primarySessionId || (turnId !== undefined && deps.getReminderTurn?.(sessionId, toolCallId) !== turnId)) throw Error("Stale owner reminder request; retry from the current assistant conversation");
+    };
     await load();
     await assertReminderOwner(sessionId);
     const clock = () => ({ now: formatLocalIso(now()), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
     const lookup = !ui && reminderRead(raw);
     if (lookup) {
-      if (lookup.action === "clock") return clock();
+      if (lookup.action === "clock") {
+        const ownerRequestReceivedAt = source && turnId ? await readReminderOwnerTime({ host: source, sessionId, turnId, now: now(), assertCurrent }) : undefined;
+        return { ...clock(), ...(ownerRequestReceivedAt && { ownerRequestReceivedAt }) };
+      }
       const rows = await reminders.list(sessionId);
       if (lookup.action === "count") return { count: rows.length };
       if (lookup.action === "get") {
@@ -331,11 +343,25 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const { items, ...pagination } = page(lookup, rows.reverse());
       return { ...clock(), reminders: items.map(row => scheduleStatus(row)), ...pagination };
     }
-    const input = parseReminderCommand(raw);
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw Error("Invalid reminder command");
+    const { ownerRequest, ...command } = raw as Record<string, unknown>;
+    if (ui && ownerRequest !== undefined) throw Error("Owner request evidence is model-only");
+    const input = parseReminderCommand(command);
+    const guard = !ui && (input.action === "create" || input.action === "update") ? assertCurrent : undefined;
+    if (!ui && (input.action === "create" || input.action === "update")) {
+      const rows = await reminders.list(sessionId);
+      assertCurrent();
+      const intent = await verifyReminderIntent({ host: source!, sessionId, turnId, ownerRequest, input, rows, now: now(), assertCurrent });
+      // Recheck identity after all provenance reads, then the Host history fence
+      // immediately before handing the mutation to the existing reminder ledger.
+      await assertReminderOwner(sessionId); assertCurrent();
+      await intent.recheck(); assertCurrent();
+      key = intent.key;
+    }
     if (input.action === "create" && input.reportTarget) await readOwnedReportReceipt(reminderHost(), sessionId, input.reportTarget);
     let reminder;
-    if (input.action === "create") reminder = await reminders.create(sessionId, key, { text: input.text!, dueAt: input.dueAt!, ...(input.reportTarget ? { reportTarget: input.reportTarget } : {}), ...(input.recurrence ? { recurrence: input.recurrence } : {}) });
-    if (input.action === "update" || input.action === "cancel") reminder = await reminders.change(sessionId, input.id!, input.revision!, { ...input, action: input.action });
+    if (input.action === "create") reminder = await reminders.create(sessionId, key, { text: input.text!, dueAt: input.dueAt!, ...(input.reportTarget ? { reportTarget: input.reportTarget } : {}), ...(input.recurrence ? { recurrence: input.recurrence } : {}) }, guard);
+    if (input.action === "update" || input.action === "cancel") reminder = await reminders.change(sessionId, input.id!, input.revision!, { ...input, action: input.action }, guard);
     // Listing schedules must not feed every saved worker report back into model context.
     const registration = (row: Awaited<ReturnType<typeof reminders.list>>[number]) => {
       const { reportContent: _content, ...metadata } = row;
@@ -583,11 +609,11 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     catch (error) { recoveryRequired = true; throw error; }
   }
   const wake = createAssistantWakeSchedule({
-    ...deps, now, tasks: core, sessionId: () => state.primarySessionId, state: () => state.wake,
+    ...deps, now, tasks: core, listTasks: () => core.listWakeTasks(), sessionId: () => state.primarySessionId, state: () => state.wake,
     save: value => save({ ...structuredClone(state), wake: value }),
     active: () => !stopped && !restartDepth && deps.available() && !!deps.host(),
     busy: id => deps.isSessionBusy?.(id) ?? true, changed: panelChanged,
-    readWakeContext: deps.readWakeContext ?? (sessionId => host().call<WakeContext>("session.wakeContext", { sessionId })),
+    readWakeContext: deps.readWakeContext ?? (sessionId => readAssistantIdleContext(host(), sessionId, now())),
     appendWakeMessage: deps.appendWakeMessage ?? (async ({ isCurrent, ...input }) => {
       if (!isCurrent()) return false;
       const result = await host().call<{ delivered: boolean; message?: UiMessage }>("session.appendWakeMessage", input);
@@ -599,7 +625,9 @@ export function createAssistantController(deps: AssistantControllerDependencies)
   }
   const api = {
     /** Main-only trusted Host admission hook; never enqueue behind generation. */
+    wakeInterrupted: () => wake.interrupted(),
     ownerInputAdmitted: (sessionId: string) => {
+      reminderEpoch++;
       if (sessionId === state.primarySessionId) wake.invalidate();
     },
     wakeRequest: (input: unknown) => {
@@ -639,18 +667,12 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       return result.isAssistant;
     },
     proposeTask: (sessionId: string, toolCallId: string, raw: {mode?:unknown;prompt?:unknown;wakeAction?:unknown;title?:unknown;objective?:unknown;acceptance?:unknown;message?:unknown;reportAt?:unknown;startAt?:unknown;recurrence?:unknown;model?:unknown;thinkingLevel?:unknown;projectPath?:unknown;sessionId?:unknown}) => {
-      const release = wake.holdProposal(sessionId, toolCallId, raw);
       return serial(async () => {
       await load();
       if (!state.sessions.some(s => s.sessionId === sessionId)) throw Error("PERMISSION_DENIED: not a registered assistant session");
       clean(toolCallId,256);
-      if (raw?.mode === "wake") {
-        if (Object.keys(raw).some(k => !["mode", "wakeAction", "title", "startAt", "prompt"].includes(k))) throw Error("Wake accepts only title, startAt, prompt and wakeAction; session is bound to origin");
-        const id = "wake-" + createHash("sha256").update(JSON.stringify([sessionId, toolCallId])).digest("hex").slice(0, 48);
-        return wake.propose(sessionId, id, raw);
-      }
+      if (raw?.mode === "wake" || raw?.prompt !== undefined || raw?.wakeAction !== undefined) throw Error("Model-scheduled wake is retired; proactive chat is controlled by native idle settings");
       if (raw?.mode !== undefined && raw.mode !== "execute") throw Error("Invalid assistant task mode");
-      if (raw?.prompt !== undefined || raw?.wakeAction !== undefined) throw Error("Wake fields require mode=wake");
       if (!raw || typeof raw !== "object" || Object.keys(raw).some(k => !["mode","title","objective","acceptance","message","reportAt","startAt","recurrence","model","thinkingLevel","projectPath","sessionId"].includes(k))) throw Error("Invalid assistant task fields");
       const requestId = "proposal-" + createHash("sha256").update(JSON.stringify([sessionId,toolCallId])).digest("hex").slice(0,48);
       const recurrence = parseOptionalRecurrence(raw.recurrence);
@@ -799,9 +821,12 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const candidates = await sessionCandidates(project,sessionId);
       if (input.sessionId && !candidates.some(c => c.sessionId === input.sessionId)) candidates.push(...await sessionCandidates(project,sessionId,undefined,input.sessionId));
       const proposal: Proposal = {input,createdAt:now(),candidates}; const next = structuredClone(state); (next.proposals ??= []).push(proposal); await save(next); deps.changed(); return receipt(proposal);
-      }).finally(release);
+      });
     },
-    reminder: (sessionId: string, key: string, input: unknown) => serial(() => reminderCommand(sessionId, key, input)),
+    reminder: (sessionId: string, key: string, input: unknown) => {
+      const epoch = reminderEpoch, source = deps.host(), turnId = deps.getReminderTurn?.(sessionId, key);
+      return serial(() => reminderCommand(sessionId, key, input, false, epoch, source, turnId));
+    },
     reminderFromUi: (raw: unknown) => serial(async () => {
       await load();
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw Error("Invalid reminder command");

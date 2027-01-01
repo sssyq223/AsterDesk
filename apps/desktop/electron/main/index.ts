@@ -4,6 +4,7 @@ import {
   BrowserWindow,
   ipcMain,
   protocol,
+  powerMonitor,
   session,
   nativeTheme,
   Tray,
@@ -12,7 +13,7 @@ import { createVoiceFileHandler } from "./services/voice-file";
 import { createDesktopNotifications } from "./desktop-notifications";
 import { createNotificationSoundRuntime } from "./notification-sound-runtime";
 import { taskNotificationNotice } from "./task-notification-copy";
-import type { AppNotification } from "@asterdesk/shared";
+import { normalizeAssistantWakeFailure, type AppNotification } from "@asterdesk/shared";
 import { join } from "node:path";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -116,6 +117,7 @@ import { extractDailyProfile, type RuntimeProviderConfig } from "@asterdesk/agen
 import { createAssistantWakeRuntime } from "./services/assistant-wake-runtime";
 import { OAUTH_AUTH_KIND } from "./oauth";
 import { createAssistantController } from "./services/assistant-controller";
+import { assistantReminderTurn } from "./runtime/assistant-reminder-turn";
 import { readSessionCollaboration } from "./services/session-collaboration";
 import {
   createApplicationLifecycle,
@@ -868,7 +870,7 @@ const assistantController = createAssistantController({
   }),
   wakeGenerated: (sessionId, result) => {
     logger.app("runtime", "info", "Assistant wake accounting", { sessionId,
-      data: { accounting: result.accounting, usage: result.usage, error: result.error } });
+      data: { accounting: result.accounting, usage: result.usage, error: result.error, failure: normalizeAssistantWakeFailure(result.failure) } });
   },
   wakeDelivered: (sessionId, message) => {
     sendToRenderer(IPC.event.assistantReminderDelivered, { sessionId, message, recovered: true });
@@ -894,6 +896,7 @@ const assistantController = createAssistantController({
     return readSessionCollaboration(state.host, state.sidecar, sessionId, messageId);
   },
   isSessionBusy,
+  getReminderTurn: (sessionId, callId) => assistantReminderTurn(activeTurns.get(sessionId), activeToolCalls.get(activeToolCallKey(sessionId, callId))),
   naturalFollowUpDelivered: (sessionId, message) => {
     sendToRenderer(IPC.event.assistantReminderDelivered, { sessionId, message, recovered: true });
     state.agentHostBridge?.publishHostChange("assistant");
@@ -1256,7 +1259,14 @@ registerApplicationStartup({
   dispatchNativeMenuAction,
   prewarmPluginLauncher,
   registerIpc,
-  bootBackends: async () => { await bootBackends(); assistantController.start(); },
+  bootBackends: async () => {
+    await bootBackends();
+    powerMonitor.removeListener("suspend", assistantController.wakeInterrupted);
+    powerMonitor.removeListener("resume", assistantController.wakeInterrupted);
+    powerMonitor.on("suspend", assistantController.wakeInterrupted);
+    powerMonitor.on("resume", assistantController.wakeInterrupted);
+    assistantController.start();
+  },
   planUiProbe,
   applyApplicationMenuSettings,
   applyDeveloperMode,
@@ -1279,6 +1289,8 @@ registerApplicationStartup({
 
 registerShutdownHandlers({
   stopAssistant: () => {
+    powerMonitor.removeListener("suspend", assistantController.wakeInterrupted);
+    powerMonitor.removeListener("resume", assistantController.wakeInterrupted);
     collaborationWatchdog.dispose();
     return assistantController.stop();
   },

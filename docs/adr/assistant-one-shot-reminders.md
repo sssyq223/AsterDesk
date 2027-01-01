@@ -41,6 +41,11 @@ and normal application restarts without running a sleeping worker or model poll.
 `now` (UTC ISO) and `timeZone` (local IANA zone), even with persona time awareness
 off. Clarify missing or materially ambiguous time; confirm the exact date/time
 only after successful durable registration. The model gets no execution powers.
+The [scheduled-wake decision](assistant-scheduled-wake.md#explicit-alerts-versus-autonomous-follow-up)
+adds current trusted-owner request admission for model create/update calls.
+Explicit fixed alerts still register without a second confirmation while wakes
+are off/paused; autonomous contextual follow-up cannot substitute a passive
+alarm. Native manual management and existing reminder delivery are unchanged.
 
 Create deduplicates by source session plus tool-call ID (desktop: stable request
 ID), checking the original payload fingerprint before future-time validation.

@@ -2,23 +2,44 @@
 
 ## Unreleased
 
-- Personal assistant: schedule contextual model wakes through the existing task
-  ledger, with independent paid consent, confirmed Run now, pause/off and bounded
-  automatic starts. The current assistant can reply, stay silent or propose a
-  successor using fresh history and read-only task/reminder snapshots. Trusted
-  new input aborts generation; atomic history/input fences reject stale output.
-  Retire rule extraction and fixed-phrase natural follow-ups while preserving
-  historical records. Old consent does not enable paid wakes.
-  After native paid opt-in, an independent same-turn policy favors useful wakes
-  for unfinished/interrupted activities without repeated reminder confirmation,
-  while skipping routine/vague/completed topics. Each turn refreshes bounded
-  consent, pause, pending and quota state even when reusing the runtime; missing
-  state clears old availability. Tool descriptions distinguish passive alarms,
-  contextual wakes and worker execution; no future-contact promise precedes a
-  successful scheduling receipt. Current-turn wake status explicitly overrides
-  historical registration receipts and promises: paused/off/empty/unavailable
-  state cannot justify claiming an old appointment is still active. Only a later
-  successful wake receipt in the same owner turn can update that snapshot.
+- Add safe fine-grained idle-check validation diagnostics for truncated/nonfinal
+  completions, JSON syntax/schema and response-envelope failures. Preserve the
+  top-level error and strict output contract; expose only canonical reason enums,
+  normalized stop/end-turn metadata and text length in local failure details.
+  Legacy failures remain generic; no response bodies, parser snippets, reasoning,
+  automatic retries or additional provider calls are introduced.
+- Fix personal-assistant idle replies being persisted and marked sent while the
+  renderer discarded their live delivery event. Accept complete `assistant-wake:`
+  messages in the existing session-scoped, deduplicated delivery path without
+  triggering notifications, sounds or another model request.
+- Personal assistant: replace model-scheduled wakes with program-owned idle chat,
+  default off with a new native `idle-v1` paid opt-in; old consent is not inherited.
+  Defaults are 45-minute idle and 120-minute checks, configurable within integer
+  bounds 5..720 and 5..1440 minutes. Each trusted owner input allows at most two
+  paid starts; silence, errors and started aborts consume, busy skips are free.
+  A visible reply waits for the owner; automatic checks remain limited to four
+  starts per local day during 08:00 inclusive to 22:00 exclusive. New input does
+  not reset cooldown/day usage or manual pause; a new day cannot revive exhaustion.
+  Confirmed native Run now needs no appointment and bypasses the automatic clock,
+  hours/day quota, not safety/cycle gates; it counts cycle/cooldown, not daily quota.
+  Pause/off aborts checks; enable/resume/settings/restart/system resume rearm full
+  idle without paid replay. `pending` stays null; model scheduling and successors
+  are retired. Restricted generation returns only text or silence with bounded
+  read-only task/reminder data. Host receipt/history/idle/identity fences and
+  message deduplication guard publication, retaining accounting for discarded work.
+  Cancel legacy nonterminal wakes while preserving history; no SQLite migration.
+  Explicit reminders, including cross-day alerts, retain existing authorization
+  and need no extra confirmation while idle chat is paused/off. Model-created or
+  retimed alerts still require current trusted request evidence. Execution tool
+  rows retain on-demand arguments and actual receipts, distinguishing reads and
+  refusals from successful registrations. This is an isolated candidate, not
+  a stable release or live-provider acceptance.
+  Failed checks now retain safe phase/request/category/HTTP diagnostics and expose
+  localized expandable details. Raw provider prose, bodies, headers and reasoning
+  are never persisted or displayed. Refresh/restart does not replay paid failures;
+  a new attempt clears old details and session changes prevent stale disclosure.
+  Local HTTP fixtures cover batch/split read-tool follow-ups and rejected requests;
+  the historical provider failure's cause remains unknown, not a claimed fix.
 
 - Plugin and expert-private MCP configuration now rejects protected environment
   overrides, all `Object.prototype` own-property names plus `prototype` as

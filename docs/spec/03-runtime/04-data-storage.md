@@ -2118,4 +2118,66 @@ CAS disable, including validated additive date/zone/rate metadata. Its tick does
 not poll Host or inspect busy/reminder/time gates and cannot deliver a question,
 call a model or send a notification, including after reconnect or restart.
 Legacy authorization, dates and budget never authorize the separately opted-in
-[scheduled model wake](../../adr/assistant-scheduled-wake.md).
+[program-owned idle chat](../../adr/assistant-scheduled-wake.md).
+
+
+## Program-owned idle chat state
+
+The `idle-v1` policy extends the existing Main-owned controller file and
+`AssistantTasks` file ledger, not SQLite. This policy transition adds no database
+migration or schema version; schema 49's rule-follow-up retirement above is a
+separate prior migration. Rust Host retains exclusive SQLite/transcript ownership.
+
+Keep existing wake state fields (`enabled`, `paused`, `waiting`, `silentCount`,
+`revision`, `day`, `timeZone`, `used`, optional `lastRunAt`) and add optional
+`policy: "idle-v1"`, `idleMinutes`, `intervalMinutes`, `cycleChecks`,
+`nextCheckAt`, `lastOutcome` and `lastOutcomeAt`. State times are epoch
+milliseconds; outcomes are `sent`, `silent`, `skipped`, `failed` or `interrupted`.
+Defaults are off, 45-minute idle and 120-minute start interval; valid integer
+settings are 5..720 and 5..1440 respectively. Persist native revision CAS and
+new paid policy consent. A legacy enabled flag without the new policy does not
+authorize paid checks; old consent must not be inherited.
+
+Optional `lastFailure` stores only a canonical failure phase, request ordinal,
+allowlisted category/summary and optional HTTP status. It belongs to the
+persisted `ownerSessionId` and a failed outcome, survives refresh/restart without
+replay, and is cleared on a new started attempt or nonfailure outcome. Mismatched
+or missing owner identity hides it. Normalize at read/write boundaries; never
+retain arbitrary provider messages, bodies, headers, credentials or reasoning.
+Absence remains valid for older controller files; no SQLite migration is added.
+For `INVALID_RESPONSE`, recognized optional validation reasons and normalized
+stop-reason/boolean end-turn/text-length metadata share those same owner,
+lifecycle and normalization fences. Persist only the fixed enum and primitive
+values, including false/zero; unknown reasons or malformed metadata do not
+become prose. Legacy generic errors remain generic. No response text, JSON
+parser snippets or extra replay metadata is retained.
+
+Persist verified owner receipt/session fences and rearm state internally. The
+owner receipt timestamp comes from Host, never assistant/tool/synthetic message
+times. A new trusted owner input resets cycle usage/waiting, not cooldown, daily
+usage or pause. Daily rollover clears only automatic usage; exhausted cycles do
+not revive. Settings, enable/resume, restart and system resume rearm a full idle
+window without resetting cycle/day/cooldown gates. Pause/off aborts in-flight
+work. Snapshot `pending` is retained for compatibility and always `null`.
+
+Each started check receives a ledger row and a durable pre-provider reservation
+of its cycle opportunity, `lastRunAt`, and automatic daily usage when applicable.
+The two-start cycle counts silence, failures and started aborts; busy skips are
+free. Manual confirmed starts consume cycle/cooldown state, not automatic day
+usage. They require no appointment. Finalization retains usage/error accounting
+and the last outcome even when publication is stale or fails. Reserved/running
+checks are terminal on recovery and never automatically retried or replayed;
+rearming is a future eligibility clock, not replay of interrupted paid work.
+
+Cancel legacy nonterminal wake rows on initialization, including rows for an
+old primary assistant. Preserve terminal rows, historical messages/receipts,
+ordinary tasks, explicit reminders (including cross-day alerts), reminder
+check-ins and their existing authorization. No data deletion, consent migration
+from an older policy or reconstructed model appointment is required.
+
+Host independently retains session `ownerSeq`, global owner watermark, opaque
+bounded `historyRevision`, atomic idle/queue/identity validation and message-ID
+deduplication for `session.appendWakeMessage`. A visible result is one complete
+assistant message only: no synthetic owner receipt, ordinary execution callback
+or notification. See [IPC](01-ipc-protocol.md#personal-assistant-scheduled-wake)
+and [runtime](02-agent-runtime.md#personal-assistant-scheduled-wake).

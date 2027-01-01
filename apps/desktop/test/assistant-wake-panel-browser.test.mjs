@@ -11,13 +11,13 @@ const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL("../", import.meta.url));
 const browser = process.env.ASTERDESK_TEST_BROWSER ?? "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 
-test("native toolbar exposes scheduled wake instead of legacy rule follow-ups", () => {
+test("native toolbar exposes proactive chat instead of legacy rule follow-ups", () => {
   const source = readFileSync(join(root, "src/components/AssistantTopRightBar.tsx"), "utf8");
   assert.match(source, /<AssistantWakePanel\b/);
   assert.doesNotMatch(source, /AssistantNaturalFollowUps/);
 });
 
-test("wake consent, schedule, pause, cancel, paid confirmation, stale sessions, recovery and narrow keyboard path", {
+test("idle consent, timing validation, paid checks, host eligibility, session isolation, recovery and narrow keyboard path", {
   skip: !existsSync(browser) && "Set ASTERDESK_TEST_BROWSER to an installed Chromium browser",
   timeout: 180000,
 }, async t => {
@@ -52,7 +52,17 @@ test("wake consent, schedule, pause, cancel, paid confirmation, stale sessions, 
     assert.ok(raw, "browser results missing: " + dom.slice(0, dom.indexOf("<script>")));
     const result = JSON.parse(raw.replaceAll("&quot;", '"').replaceAll("&gt;", ">").replaceAll("&lt;", "<").replaceAll("&amp;", "&"));
     assert.equal(result.error, undefined, JSON.stringify(result));
-    assert.ok(result.checks.length >= 55, JSON.stringify(result));
+    assert.ok(result.checks.length >= 130, JSON.stringify(result));
+    for (const message of [
+      "expanded diagnostics preserve localized false and zero metadata",
+      "collapse removes reason and metadata without any request",
+      "legacy diagnostics display no invented reason or response metadata",
+      "reopening persisted diagnostics reads only a snapshot and resets expansion",
+      "non-invalid-response codes cannot display injected decision metadata",
+      "diagnostic expansion, refresh, localization and reopen never add model calls",
+      "late previous-session response cannot overwrite current timings or diagnostics",
+      "session ownership fences never add model calls",
+    ]) assert.ok(result.checks.some(check => check.message === message), `Missing regression: ${message}`);
     for (const check of result.checks) await t.test(check.message, () => assert.equal(check.pass, true));
   } finally {
     rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

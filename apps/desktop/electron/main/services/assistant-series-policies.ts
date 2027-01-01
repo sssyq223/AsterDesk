@@ -74,11 +74,16 @@ export async function setSeriesPolicy(p: FeedbackPorts, raw: Record<string, unkn
 }
 
 /** Revoke before the ledger rename. On a failed save we prefer stopping over silently transferring consent. */
-export async function revokeBeforeEdit(p: FeedbackPorts, seriesId: string) {
+export async function revokeBeforeEdit(p: FeedbackPorts, seriesId: string, assertCurrent?: () => void) {
+  assertCurrent?.();
   const { bySeries, set } = await authority(p);
+  // A model edit may have lost its owner/turn while the policy RPC was pending.
+  // Guard before submission; a revoke already submitted must never be re-enabled.
+  assertCurrent?.();
   const grant = bySeries.get(seriesId);
   if (!grant?.enabled) return;
   const result = await set(seriesId, false, grant.revision, randomUUID(), grant.fromDueAt, grant.timeZone);
+  assertCurrent?.();
   if (result.outcome !== "applied") throw Error("Series policy changed; refresh before editing");
 }
 

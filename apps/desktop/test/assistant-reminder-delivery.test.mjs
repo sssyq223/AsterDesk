@@ -110,3 +110,47 @@ test('natural follow-up namespace does not accept lookalike IDs or non-assistant
   receive({ ...reminder, message: { ...reminder.message, id: 'assistant-natural-followup:one', role: 'user' } });
   assert.deepEqual(state.messages, []);
 });
+
+for (const recovered of [false, true]) {
+  test(`idle chat is delivered live once without notifications (recovered=${recovered})`, () => {
+    const message = { ...reminder.message, id: 'assistant-wake:wake-one', content: 'How is the desk now?' };
+    const draft = { text: 'Keep my draft' }, approvals = { permission: {} };
+    let state = { activeSessionId: 'assistant', messages: [], retainedTranscripts: { assistant: [] },
+      isRunning: false, draft, pendingPermissions: approvals };
+    const receive = createReminderDeliveryHandler({ update: update => { state = update(state); }, notify: () => assert.fail('idle chat must not notify') });
+    receive({ sessionId: 'assistant', message, recovered });
+    receive({ sessionId: 'assistant', message, recovered: !recovered });
+    assert.deepEqual(state.messages, [message]);
+    assert.deepEqual(state.retainedTranscripts.assistant, [message]);
+    assert.equal(state.isRunning, false);
+    assert.equal(state.draft, draft);
+    assert.equal(state.pendingPermissions, approvals);
+  });
+}
+
+test('background idle delivery stays in its retained session and remains deduplicated on return', () => {
+  const message = { ...reminder.message, id: 'assistant-wake:wake-background' };
+  const other = { id: 'other-owner', role: 'user', content: 'Other session' };
+  let state = { activeSessionId: 'other', messages: [other], retainedTranscripts: { assistant: [], other: [other] } };
+  const receive = createReminderDeliveryHandler({ update: update => { state = update(state); }, notify: () => assert.fail('no alert') });
+  receive({ sessionId: 'assistant', message });
+  assert.deepEqual(state.messages, [other]);
+  assert.equal(state.activeSessionId, 'other');
+  assert.deepEqual(state.retainedTranscripts.assistant, [message]);
+  state = { ...state, activeSessionId: 'assistant', messages: state.retainedTranscripts.assistant };
+  receive({ sessionId: 'assistant', message });
+  assert.deepEqual(state.messages, [message]);
+});
+
+test('idle delivery rejects wrong namespaces, roles and incomplete messages', () => {
+  let state = { activeSessionId: 'assistant', messages: [] };
+  const receive = createReminderDeliveryHandler({ update: update => { state = update(state); }, notify: () => assert.fail('no alert') });
+  for (const extra of [
+    { id: 'assistant-wake-impostor:one' },
+    { id: 'assistant-wake:wake-one', role: 'user' },
+    { id: 'assistant-wake:wake-one', role: 'tool' },
+    { id: 'assistant-wake:wake-one', status: 'streaming' },
+    { id: 'assistant-wake:wake-one', status: 'error' },
+  ]) receive({ ...reminder, message: { ...reminder.message, ...extra } });
+  assert.deepEqual(state.messages, []);
+});

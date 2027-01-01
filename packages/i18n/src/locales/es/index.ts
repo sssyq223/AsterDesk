@@ -1,6 +1,7 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const es = {
+  assistantExecutionTools: { ...en.assistantExecutionTools },
   assistantWake: { ...en.assistantWake },
   assistantNaturalFollowUps: {
     ...en.assistantNaturalFollowUps,

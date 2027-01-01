@@ -12,7 +12,7 @@ export async function generateAssistantWake(
   input: AssistantWakeInput,
   signal: AbortSignal,
 ): Promise<AssistantWakeResult> {
-  if (signal.aborted) return { text: null, nextWake: null, error: "aborted",
+  if (signal.aborted) return { text: null, error: "aborted",
     accounting: { modelRequests: 0, responses: 0, readToolCalls: 0, unreportedRequests: 0 } };
   const wakeId = randomUUID();
   // The child owns the deadline and accounting; cancellation returns its staged
@@ -24,7 +24,7 @@ export async function generateAssistantWake(
     const result = await sidecar.call<AssistantWakeResult>("assistant.wake", { sessionId: input.sessionId, wakeId, provider, input });
     // Even failed cancellation may not admit a stale draft. The provider counts
     // remain available; transport failure of the original RPC still rejects.
-    if (signal.aborted) return { ...result, text: null, nextWake: null, error: "aborted" };
+    if (signal.aborted) return { ...result, text: null, error: "aborted" };
     return result;
   } finally { signal.removeEventListener("abort", cancel); }
 }

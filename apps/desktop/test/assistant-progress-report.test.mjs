@@ -15,9 +15,13 @@ async function fixture(t) {
  await mkdir(join(dataDir, 'assistant'));
  await writeFile(join(dataDir, 'assistant/controller.json'), JSON.stringify({ version: 1, primarySessionId: 'assistant', sessions: [{ sessionId: 'assistant' }], registrations: [], reports: [] }));
  let now = Date.parse('2026-10-31T00:00:00Z');
- const state = { changes:0, message: receipt(), live: { status: 'running' }, calls: [], messages: new Map(), deliveries: [], lostReply: false, unavailable: false };
+ let ownerSeq = 0;
+ const state = { activeTurn: undefined, ownerMessage: undefined, ownerReceipt: undefined, historyRevision: 'history', intercept: async () => {}, changes:0, message: receipt(), live: { status: 'running' }, calls: [], messages: new Map(), deliveries: [], lostReply: false, unavailable: false };
  const host = { async call(method, input) {
-   state.calls.push([method, input]);
+   state.calls.push([method, input]); await state.intercept(method, input);
+   if (method === 'session.wakeContext') return { ownerSeq, latestOwnerSeq: ownerSeq, historyRevision: state.historyRevision, messages: [state.ownerMessage] };
+   if (method === 'session.listOwnerInputs') return { inputs: state.ownerReceipt ? [state.ownerReceipt] : [] };
+   if (method === 'session.getMessage') return { message: state.ownerMessage };
    if (method === 'session.assistant.is') return { isAssistant: input.sessionId === 'assistant' };
    if (method === 'session.get') return { session: { id: input.id } };
    if (method === 'session.collaboration.result') { if (state.unavailable) throw Error('offline'); return { message: state.message }; }
@@ -25,12 +29,22 @@ async function fixture(t) {
    if (method === 'session.appendMessage') { state.deliveries.push(input.message); state.messages.set(input.message.id, input.message); if (state.lostReply) { state.lostReply = false; throw Error('reply lost'); } return {}; }
    throw Error('Unexpected call: ' + method);
  } };
- const deps = { dataDir, host: () => host, available: () => false, now: () => now, changed() { state.changes++; }, log() {}, collaboration: {} };
+ const deps = { dataDir, host: () => host, available: () => false, now: () => now, changed() { state.changes++; }, log() {}, collaboration: {}, getReminderTurn: () => state.activeTurn };
  let api = createAssistantController(deps);
- return { state, host, get api() { return api; }, advance(ms = 120000) { now += ms; }, reopen() { api = createAssistantController(deps); }, input: { action: 'create', text: '项目进展', dueAt: new Date(now + 60000).toISOString(), reportTarget: target } };
+ const owner = (content = '1分钟后汇报项目进展') => {
+   ownerSeq++;
+   state.activeTurn = 'owner-turn-' + ownerSeq;
+   state.ownerMessage = { id: 'owner-' + ownerSeq, role: 'user', content, status: 'complete', turnId: state.activeTurn, createdAt: new Date(now).toISOString() };
+   state.ownerReceipt = { seq: ownerSeq, messageId: state.ownerMessage.id, turnId: state.activeTurn, ownerOrigin: 'desktop-owner', createdAt: now };
+   state.historyRevision = 'history-' + ownerSeq;
+   api.ownerInputAdmitted('assistant');
+ };
+ owner();
+ const input = { action: 'create', text: '项目进展', dueAt: new Date(now + 60000).toISOString(), reportTarget: target };
+ return { state, host, owner, get api() { return api; }, advance(ms = 120000) { now += ms; }, reopen() { api = createAssistantController(deps); }, get input() { return { ...input, ownerRequest: state.ownerMessage.content }; } };
 }
 test('due report uses owned receipt, reports unfinished work without model bridge or transcript reads', async t => {
- const f = await fixture(t); await f.api.reminder('assistant', 'key', f.input); await f.api.tick(); assert.equal(f.state.deliveries.length, 0);
+ const f = await fixture(t); await f.api.reminder('assistant', 'key', f.input); f.state.calls.length = 0; await f.api.tick(); assert.equal(f.state.deliveries.length, 0);
  f.advance(); await f.api.tick(); const text = f.state.deliveries[0].content;
  assert.match(text, /进展汇报：项目进展/); assert.match(text, /进行中/); assert.match(text, /尚无可用结果摘要/);
  assert.match(text, /不等于测试或评审通过/); assert.equal((await f.api.snapshot()).reminders[0].state, 'delivered');
@@ -47,7 +61,13 @@ test('reject wrong source, target, receipt or non-task before persisting', async
 
 test('distinct subscriptions for the same receipt each deliver once and share one panel refresh',async t=>{
  const f=await fixture(t);
- for(const key of ['first','second','first']) await f.api.reminder('assistant',key,f.input);
+ const first = await f.api.reminder('assistant','first',f.input);
+ assert.equal((await f.api.reminder('assistant','first-retry',f.input)).reminder.id,first.reminder.id);
+ f.owner();
+ const second = await f.api.reminder('assistant','second',f.input);
+ assert.notEqual(second.reminder.id,first.reminder.id);
+ assert.equal((await f.api.reminder('assistant','second-retry',f.input)).reminder.id,second.reminder.id);
+ assert.equal((await f.api.snapshot()).reminders.length,2);
  const before=f.state.changes;f.advance();await f.api.tick();f.reopen();await f.api.tick();
  assert.equal(f.state.messages.size,2);assert.equal(f.state.deliveries.length,2);
  assert.equal(f.state.changes,before+1);
@@ -120,4 +140,91 @@ test('cancelling a report returns user copy without claiming the worker is cance
  const result=await f.api.reminder('assistant','cancel',{action:'cancel',id:reminder.id,revision:1});
  assert.equal(result.userMessage,'已取消，不会再汇报。工作任务不受影响。');
  assert.equal(f.state.message.status,'running');assert.ok(f.state.calls.every(([method])=>!method.includes('cancel')));
+});
+
+const denied = /owner|request|intent|stale|explicit|scope|unsupported/i;
+test('plain reminders, plans and quoted report commands never authorize report targets', async t => {
+ for (const content of ['1分钟后提醒我项目进展', '1分钟后提醒我汇报项目进展', '明天做项目', '明天要汇报项目进展', '也许1分钟后汇报项目进展', '如果项目没完成，1分钟后汇报项目进展', '“1分钟后汇报项目进展”']) {
+   const f = await fixture(t); f.owner(content);
+   await assert.rejects(f.api.reminder('assistant','invalid',f.input),denied);
+   assert.equal((await f.api.snapshot()).reminders.length,0);
+ }
+});
+test('report command binds the exact title, time, period and report kind', async t => {
+ const f = await fixture(t);
+ for (const patch of [{ text:'其他项目' }, { dueAt:'2026-10-31T00:02:00Z' }, { reportTarget:undefined }]) {
+   await assert.rejects(f.api.reminder('assistant','mismatch',{...f.input,...patch}),denied);
+ }
+ await assert.rejects(f.api.reminder('assistant','recurrence',{...f.input,recurrence:'daily'}),/recurring/);
+ f.owner('每天21点汇报项目进展');
+ await assert.rejects(f.api.reminder('assistant','implicit-period',f.input),denied);
+ assert.equal((await f.api.snapshot()).reminders.length,0);
+});
+test('report scheduling requires the current original trusted owner receipt and active turn', async t => {
+ for (const change of ['request','receipt','turn','origin','sequence','message','truncated','plan']) {
+   const f = await fixture(t), input = f.input;
+   if (change === 'request') delete input.ownerRequest;
+   if (change === 'receipt') f.state.ownerReceipt = undefined;
+   if (change === 'turn') f.state.activeTurn = 'later-turn';
+   if (change === 'origin') f.state.ownerReceipt.ownerOrigin = 'automation';
+   if (change === 'sequence') f.state.ownerReceipt.seq--;
+   if (change === 'message') input.ownerRequest = '2分钟后汇报项目进展';
+   if (change === 'truncated') f.state.ownerMessage.displayTruncated = true;
+   if (change === 'plan') f.state.ownerMessage.sessionMessage = { kind:'plan' };
+   await assert.rejects(f.api.reminder('assistant',change,input),denied);
+   assert.equal((await f.api.snapshot()).reminders.length,0);
+ }
+});
+for (const boundary of ['session.getMessage','session.collaboration.result']) {
+ for (const change of ['turn','owner','history']) {
+   test('report admission rejects stale '+change+' across '+boundary, async t => {
+     const f = await fixture(t); let reached = false;
+     f.state.intercept = async method => {
+       if (reached || method !== boundary) return;
+       reached = true;
+       if (change === 'turn') f.state.activeTurn = 'new-turn';
+       if (change === 'owner') f.owner('2分钟后汇报其他项目');
+       if (change === 'history') { f.state.historyRevision += '-changed'; f.api.ownerInputAdmitted('assistant'); }
+     };
+     await assert.rejects(f.api.reminder('assistant','stale',f.input),denied);
+     assert.equal(reached,true);
+     assert.equal((await f.api.snapshot()).reminders.length,0);
+   });
+ }
+}
+test('report history fence rejects changes without a local owner callback', async t => {
+ const f = await fixture(t); let reads = 0;
+ f.state.intercept = async method => { if (method === 'session.wakeContext' && ++reads === 2) f.state.historyRevision += '-changed'; };
+ await assert.rejects(f.api.reminder('assistant','stale-history',f.input),denied);
+ assert.equal(reads,2); assert.equal((await f.api.snapshot()).reminders.length,0);
+});
+test('explicit report reschedule keeps the title and immutable owned target', async t => {
+ const f = await fixture(t);
+ const { reminder } = await f.api.reminder('assistant','create',f.input);
+ const update = { action:'update',id:reminder.id,revision:reminder.revision,dueAt:'2026-10-31T00:05:00Z' };
+ await assert.rejects(f.api.reminder('assistant','no-request',update),denied);
+ f.owner('把项目进展的提醒改到5分钟后');
+ await assert.rejects(f.api.reminder('assistant','reminder-not-report',{...update,ownerRequest:f.input.ownerRequest}),denied);
+ f.owner('把项目进展的汇报改到5分钟后');
+ await assert.rejects(f.api.reminder('assistant','wrong-title',{...update,text:'新标题',ownerRequest:f.input.ownerRequest}),denied);
+ const result = await f.api.reminder('assistant','reschedule',{...update,ownerRequest:f.input.ownerRequest});
+ assert.equal(result.reminder.dueAt,Date.parse(update.dueAt));
+ assert.equal(result.reminder.text,'项目进展'); assert.deepEqual(result.reminder.reportTarget,target);
+ f.advance(); await f.api.tick(); assert.equal(f.state.deliveries.length,0);
+ f.advance(180000); await f.api.tick(); assert.equal(f.state.deliveries.length,1);
+});
+test('report reschedule cannot edit an ordinary reminder or choose between duplicate report titles', async t => {
+ const f = await fixture(t);
+ f.owner('1分钟后提醒我项目进展');
+ const { reportTarget, ...ordinary } = f.input;
+ const { reminder } = await f.api.reminder('assistant','ordinary',ordinary);
+ f.owner('把项目进展的汇报改到5分钟后');
+ await assert.rejects(f.api.reminder('assistant','wrong-kind',{action:'update',id:reminder.id,revision:reminder.revision,dueAt:'2026-10-31T00:05:00Z',ownerRequest:f.input.ownerRequest}),denied);
+ f.owner(); const first = await f.api.reminder('assistant','first-report',f.input);
+ f.owner('把项目进展的汇报改到5分钟后');
+ const updated = await f.api.reminder('assistant','unique-report',{action:'update',id:first.reminder.id,revision:first.reminder.revision,dueAt:'2026-10-31T00:05:00Z',ownerRequest:f.input.ownerRequest});
+ assert.deepEqual(updated.reminder.reportTarget,target);
+ f.owner(); await f.api.reminder('assistant','second-report',f.input);
+ f.owner('把项目进展的汇报改到10分钟后');
+ await assert.rejects(f.api.reminder('assistant','ambiguous',{action:'update',id:updated.reminder.id,revision:updated.reminder.revision,dueAt:'2026-10-31T00:10:00Z',ownerRequest:f.input.ownerRequest}),denied);
 });

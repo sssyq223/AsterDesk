@@ -87,9 +87,9 @@ it.each([
       expect(first).toContain(projectMemory.trim());
       if (assistantCoordinator) {
         expect(first).toContain(ASSISTANT_COORDINATOR_PROMPT);
-        expect(second).toContain("An explicit scheduling request is not required");
-        expect(second).toContain("A plain plan is discretionary");
-        expect(second).toContain("only after native paid opt-in and while not paused");
+        expect(second).toContain("The program schedules idle checks");
+        expect(second).toContain("Do not schedule, cancel or reschedule your own check-ins");
+        expect(second).not.toContain('mode="wake"');
       } else {
         expect(first).not.toContain("An explicit scheduling request is not required");
         expect(second).not.toContain("A plain plan is discretionary");

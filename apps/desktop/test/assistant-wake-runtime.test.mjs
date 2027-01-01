@@ -6,7 +6,7 @@ const { createAssistantWakeRuntime } = await import('../electron/main/services/a
 const message = (role, content, status = 'complete') => ({ role, content, status });
 const input = () => ({ sessionId: 'assistant', prompt: 'Check progress', now: Date.parse('2027-01-01T12:00:00Z'),
   messages: [message('user', 'Latest correction: already done.'), message('assistant', 'Understood.')] });
-const result = { text: 'Draft only', nextWake: null, usage: { totalTokens: 10 },
+const result = { text: 'Draft only', usage: { totalTokens: 10 },
   accounting: { modelRequests: 1, responses: 1, readToolCalls: 0, unreportedRequests: 0 } };
 function fixture(extra = {}) {
   const calls = [];
@@ -146,7 +146,7 @@ test('post-dispatch backend replacement discards proposals while preserving usag
   const outcome = await run(f);
   assert.equal(outcome.error, 'aborted');
   assert.equal(outcome.text, null);
-  assert.equal(outcome.nextWake, null);
+  assert.equal(Object.hasOwn(outcome, 'nextWake'), false);
   assert.deepEqual(outcome.accounting, result.accounting);
   assert.deepEqual(outcome.usage, result.usage);
 });
@@ -173,4 +173,15 @@ test('resolution, read and auth failures stay observable without retries or mode
     assert.equal(attempts, 1);
     assert.equal(f.calls.length, 0);
   }
+});
+
+test('isolated dispatch passes safe validation metadata and accounting back without retries', async () => {
+ const failed = { text: null, error: 'invalid_response', accounting: { modelRequests: 2, responses: 2, readToolCalls: 2, unreportedRequests: 0 },
+  failure: { phase: 'tool_followup', request: 2, code: 'INVALID_RESPONSE', reason: 'decision_text_missing',
+   stopReason: 'stop', endTurn: false, textChars: 0, message: 'The provider result was incomplete or violated the decision contract.' } };
+ let calls = 0;
+ const sidecar = { async call(method) { assert.equal(method, 'assistant.wake'); calls++; return failed; } };
+ const f = fixture({ sidecar: () => sidecar });
+ assert.deepEqual(await run(f), failed);
+ assert.equal(calls, 1);
 });

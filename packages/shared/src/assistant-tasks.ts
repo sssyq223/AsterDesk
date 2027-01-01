@@ -147,15 +147,42 @@ export type AssistantControlInput = {
 export type AssistantSnapshot = {
   reminders?: AssistantReminder[]; available:boolean; primarySessionId?:string; proposals?: (AssistantCreateInput & {createdAt:number;candidates?:AssistantCandidate[]})[]; tasks:AssistantTaskView[]; sessions:{projectPath:string;sessionId:string}[]; pending:{id:string;sourceSessionId:string;title:string;error:string;cancelled?:boolean}[]; reports:(AssistantReport & {key:string})[] };
 
-/** Autonomous wake consent is independent of retired rule-follow-up settings. */
+export type AssistantWakeFailureReason =
+  | "response_error_flag" | "response_deferred" | "response_identity_mismatch" | "response_content_unsupported"
+  | "response_truncated" | "response_not_final" | "response_tool_stop_mismatch"
+  | "decision_text_missing" | "decision_json_syntax" | "decision_root_invalid" | "decision_field_missing"
+  | "decision_extra_fields" | "decision_text_type" | "decision_text_too_long";
+export type AssistantWakeStopReason = "pending" | "stop" | "length" | "toolUse" | "error" | "aborted" | "deferred";
+
+/** Canonical safe diagnostics only; never provider bodies, credentials or reasoning. */
+export type AssistantWakeFailure = {
+  phase: "initial_request" | "tool_followup";
+  request: number;
+  code: string;
+  status?: number;
+  message: string;
+  reason?: AssistantWakeFailureReason;
+  stopReason?: AssistantWakeStopReason;
+  endTurn?: boolean;
+  textChars?: number;
+};
+
+/** Idle check consent is independent of retired model-scheduled wake settings. */
 export type AssistantWakeState = {
   enabled: boolean; paused: boolean; waiting: boolean; silentCount: number;
   revision: number; day: string; timeZone: string; used: number; lastRunAt?: number;
+  policy?: "idle-v1"; idleMinutes?: number; intervalMinutes?: number; cycleChecks?: number;
+  nextCheckAt?: number;
+  lastOutcome?: "sent" | "silent" | "skipped" | "failed" | "interrupted";
+  lastOutcomeAt?: number;
+  lastFailure?: AssistantWakeFailure;
 };
 export type AssistantWakeSnapshot = {
   sessionId: string; state: AssistantWakeState; pending: AssistantTaskView | null;
+  status?: "disabled" | "paused" | "waiting" | "exhausted" | "daily_limit" | "quiet_hours" | "busy" | "no_owner" | "scheduled";
 };
 export type AssistantWakeCommand =
   | { kind: "wake.snapshot" }
-  | { kind: "wake.configure"; expectedRevision: number; enabled?: boolean; paused?: boolean }
+  | { kind: "wake.configure"; expectedRevision: number; enabled?: boolean; paused?: boolean;
+      policy?: "idle-v1"; idleMinutes?: number; intervalMinutes?: number }
   | { kind: "wake.runNow"; expectedRevision: number; confirmed: true };

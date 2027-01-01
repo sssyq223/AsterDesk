@@ -54,10 +54,12 @@ export function createReminderDeliveryHandler(ports: {
       ((message.role === "assistant" && message.status === "complete") || message.role === "tool");
     const isNaturalFollowUp = message.role === "assistant" && message.status === "complete" &&
       message.id.startsWith("assistant-natural-followup:");
-    if (!isReminder && !isTaskNotice && !isNaturalFollowUp) return;
+    const isIdleChat = message.role === "assistant" && message.status === "complete" &&
+      message.id.startsWith("assistant-wake:");
+    if (!isReminder && !isTaskNotice && !isNaturalFollowUp && !isIdleChat) return;
     ports.update(state => mergeReminderDelivery(state, delivery));
-    // Natural follow-ups only update chat; never emit a toast, chime or notification.
-    if (isNaturalFollowUp || message.role !== "assistant") return;
+    // Background chat only updates its transcript; never emit alerts or a chime.
+    if (isNaturalFollowUp || isIdleChat || message.role !== "assistant") return;
     const key = JSON.stringify([delivery.sessionId, message.id]);
     if (seen.has(key)) return;
     seen.add(key);

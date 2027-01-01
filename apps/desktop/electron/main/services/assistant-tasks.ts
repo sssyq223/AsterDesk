@@ -298,6 +298,10 @@ export class AssistantTasks {
   async list(sourceSessionId: string): Promise<AssistantTask[]> {
     return this.serial(async () => { await this.load(); return copy(this.ledger.tasks.filter(task => task.sourceSessionId === sourceSessionId)); });
   }
+  /** Main-owned retirement reads every assistant, not only currently registered identities. */
+  async listWakeTasks(): Promise<AssistantTask[]> {
+    return this.serial(async () => { await this.load(); return copy(this.ledger.tasks.filter(task => task.kind === "wake")); });
+  }
   async status(sourceSessionId: string, query: TaskLookup) {
     return this.serial(async () => {
       await this.load();

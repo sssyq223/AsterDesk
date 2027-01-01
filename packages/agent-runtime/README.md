@@ -111,39 +111,40 @@ for the next owner turn. The assistant-only `assistant_wake` named prompt sectio
 precedes the optional clock; ordinary Agents and delegates do not receive it.
 
 The snapshot is captured before the current owner turn, not once at app/runtime
-startup. For wake status it supersedes all previous-turn snapshots, successful
-receipts and assistant promises. Only successful wake tool receipts produced
-later in the same owner turn may update it. A plain status summary accompanies
-the bounded JSON: off/paused forbids active-appointment promises, and no pending
-wake forbids claiming an old appointment still exists. Missing/invalid state
-also forbids historical appointment promises. Resume with no pending wake does
-not resurrect prior receipts; a fresh same-turn successful registration can
-support a new promise. No historical messages or receipts are deleted.
-The snapshot is advisory, never a permission grant or live state during generation;
-Main/controller still recheck every mutation and admission.
-Wake scheduling is 30 minutes to seven days ahead;
-automatic starts are limited to 08:00 inclusive–22:00 exclusive in the stored
-timezone and four starts per local day. Native paid opt-in never grants worker,
-file or other action permissions and chat never overrides manual pause/off.
+startup. For wake status it supersedes previous-turn snapshots, receipts and
+assistant promises. It is advisory, not live state or a permission grant. The
+program schedules idle checks; normal chat cannot schedule, cancel or reschedule
+proactive contact or promise appointments. Off/paused/waiting state is summarized
+beside bounded JSON. The existing wire shape is retained for adapter compatibility;
+Main supplies `pending: null`. Legacy pending fields never establish appointment
+authority, even if history contains earlier successful registrations.
 
-Every owner turn assesses concrete unfinished activity, a valuable later decision
-time and existing pending work. When useful and enabled/unpaused, call
-`AssistantProposeTask` with `mode: "wake"` before the final reply, without another
-confirmation. Routine/vague/completed chat is skipped; ordinary plans remain
-discretionary. Passive reminders never wake the model. A later-contact promise
-requires a successful receipt; unrelated topics preserve a suitable pending wake.
-This is model judgment, not keyword extraction, a structured intent protocol or
-an extra model call. The coordinator policy remains below its 6,000-character
-budget; bounded dynamic state lives in this separate section.
+Normal chat exposes no wake mode, wake action or appointment prompt in
+`AssistantProposeTask`; omitted/default executable task semantics remain unchanged.
+Explicit owner fixed alerts still use `AssistantReminder`, and durable context uses
+ordinary authorized memory tools. Never substitute memory, reminders or workers
+for proactive contact. This policy is present even with active memory disabled.
+
+Isolated `assistant.wake` generation uses the current model, persona and latest
+conversation with a transient internal idle contact opportunity, not a user turn.
+The internal input name `wakePrompt` is retained for adapter compatibility. Only
+`read_tasks` and `read_reminders` are available, at most two reads over three model
+requests, with the existing 60-second deadline, cancellation and accounting.
+Web search and all memory/reminder/task writes, delegation, transcript writes
+and scheduling are unavailable. Model JSON output is exactly
+`{ text: string | null }`: grounded reply or silence. Extra fields, including
+legacy `nextWake`, fail closed as `invalid_response` without retry. Usage and
+accounting remain attached even to failures. Completion/correction overrides old
+follow-up context; do not manufacture user activity or repeat completed topics.
 
 Offline coverage: `assistant-wake-context.test.ts` validates the boundary;
-`assistant-wake-context-runtime.test.ts` exercises real reused sidecar/runtime
-Completions and Responses requests, same-turn wake tool dispatch/receipt and
-enabled → paused/off/resumed-empty/missing/pending transitions with the prior
-successful receipt and assistant promise retained in model history. Assertions
-cover current-state precedence and promise constraints in the actual outgoing
-requests, not a fixture model's ability to follow them. Only the provider transport
-and parent Host edge are fixtures; no running app or real provider is used.
+`assistant-wake-context-runtime.test.ts` exercises normal owner turns through real
+reused sidecar/runtime Completions and Responses adapters, actual desktop schemas,
+reminder/memory/execute dispatch and enabled/paused/off/waiting/unavailable state.
+`assistant-wake.test.ts` covers isolated reply/silence, extra-field and write
+rejection, budgets, cancellation and accounting. The sidecar suite preserves
+identity, overlap and parent-transport cancellation checks. Only provider transport
+and the parent Host edge are fixtures; no running app or real provider is used.
 
 ## Unified workflow
 

@@ -20558,57 +20558,112 @@ passing these tests does not certify semantic extraction or sending.
 
 ## E2E-ASSISTANT-scheduled-wake
 
-- **Status**: Candidate acceptance contract; an earlier packaged wake build is
-  not evidence for current source changes. Test availability is not a recorded
-  pass. Design rationale is in the [ADR](../../adr/assistant-scheduled-wake.md).
-- **Entry**: Native personal-assistant toolbar -> **Scheduled wake** -> read
-  cost notice -> **Enable paid automatic wakes** -> normal chat requests a wake
-  in 30 minutes -> inspect pending prompt/time -> **Run now...** ->
-  **Confirm paid run**. This avoids waiting 30 minutes, not the paid-model call.
-- **Preconditions**: Exact-candidate build, disposable profile, no real provider
-  for deterministic tests. A paid/native manual run needs explicit authorization;
-  never attach to the owner's running app/profile by default.
-- **Expected path**: One grounded assistant reply or genuine silence, no owner
-  receipt, worker completion callback or notification. Speaking waits for owner
-  with no successor; silence may schedule once and two silent runs stop.
-- **Selective initiative**: After native paid opt-in, describe in-progress work
-  interrupted by a break with remaining clutter and a tendency to abandon it,
-  without saying "schedule". Expect a useful bounded wake registered in the same
-  turn, not a request for another reminder confirmation. A plain desk plan is a
-  boundary case; contrast vague wishes, routine meals and completed topics: no
-  mechanical timers or repeated solicitation. Preserve suitable pending wakes
-  across unrelated chat. Off/paused rejects registration with no alarm/worker
-  fallback or unsupported promise.
-- **Per-turn state**: Verify enabled -> pending -> paused/off -> unavailable on
-  a reused runtime, without retaining earlier enabled/pending state. Include
-  session mismatch, malformed context, Host replacement, controls overtaking a
-  read and local-day quota rollover. Only assistant requests receive the bounded
-  advisory snapshot; no read creates an appointment or consumes a model run.
-- **Historical-receipt conflict**: Register a wake and retain its successful
-  receipt and assistant promise in the same conversation. Pause natively, then
-  send unfinished-work progress. The next request must contain current paused,
-  no-pending state and explicit precedence over previous-turn receipts/promises;
-  no history deletion or extra status query is needed. No new wake, passive alarm
-  or worker fallback, and no claim that the old appointment remains active or
-  promise of a scheduled check-in. Repeat off, resumed-without-pending and
-  missing/invalid state. A successful registration later in the same owner turn
-  may update that turn's pre-input empty snapshot; do not forbid valid new
-  promises. Offline requests prove state/rule delivery; actual response adherence
-  requires separately authorized model acceptance, not a scripted fixture reply.
-- **Corrections**: After scheduling a desk check, send “My desk is already tidy”.
-  The model may cancel it; if still pending, Run now must read completion and
-  remain silent. An unrelated normal message preserves the existing wake/time.
-  New owner input during generation discards the old draft. Offline fixtures
-  prove protocol/state paths, not semantic model choice; evaluate actual
-  proposal and false-positive behavior separately with explicit authorization.
-  New owner input during generation must discard the old draft.
-- **Controls/bounds**: Pause/off cancels pending and aborts/fences generation;
-  manual confirmation cannot bypass off/paused. Test stale `expectedRevision`,
-  native-main-frame rejection, min 30 minutes/seven-day horizon, 08:00–22:00 local
-  hours, four automatic starts/day, manual time/day bypass and no retry/replay.
-  Missing/`execute` mode retains legacy dispatch and reminder behavior.
+- **Status**: Source-candidate acceptance contract for program-owned idle chat,
+  not a recorded test pass or packaged/live result. Earlier builds are unchanged.
+  Design rationale is in the [ADR](../../adr/assistant-scheduled-wake.md).
+- **Entry**: Native personal-assistant toolbar -> idle-chat panel -> read paid
+  notice -> enable new `idle-v1` policy -> set idle and interval to 5 minutes ->
+  send a real owner message -> leave the assistant idle during automatic hours.
+  Alternatively choose **Run now...** -> **Confirm paid run** without creating an
+  appointment. Refresh/open/close/back never spends a model call.
+- **Preconditions**: Exact candidate and disposable profile. Use controlled
+  clocks/provider fixtures for deterministic coverage, not the owner's running
+  app. A real paid check is the owner's optional choice and needs explicit
+  authorization; this documentation task runs no real-provider/live-app tests.
+- **Expected path**: At most one contextual assistant message or genuine silence;
+  no owner receipt, worker callback/report or notification. `pending` is always
+  null. No model tool registers a time/prompt, successor or itinerary. Strict
+  model output is `{ text: string | null }`; reject `nextWake` and extra fields.
+- **Live delivery**: Confirm a manual check with a nonempty scripted reply;
+  route the emitted `assistantReminderDelivered` IPC through the real renderer
+  API/handler/store and render the real assistant transcript. The complete
+  `assistant-wake:` reply must appear immediately without navigation or reload,
+  alongside `sent`/waiting. Replay the event and return after a session switch:
+  one reply, no cross-session leakage, no model/history RPC on delivery and no
+  toast/chime/notification with either value of `recovered`. Preserve draft,
+  ordinary run state and approvals; reject non-assistant/incomplete/lookalike
+  messages. Cover the confirmed controller-to-renderer path as well as the
+  browser IPC-to-DOM path (`assistant-wake-delivery-browser.test.mjs`).
+- **Consent/settings**: Default off; do not inherit natural-follow-up or old
+  model-wake consent. Enable requires native `policy: "idle-v1"`. Verify defaults
+  45/120 minutes and integer bounds idle 5..720, interval 5..1440, rejecting
+  fractions/out-of-range values. Native controls use revision CAS; reject stale
+  commands, missing paid confirmation and non-main-frame/plugin/remote paths.
+- **Clock/cycle**: Anchor to Host trusted owner receipt time, never assistant,
+  tool or synthetic/user-role-only messages. Two paid starts maximum per owner
+  idle cycle; silence, error and started abort all consume, busy skips are free.
+  Any visible message waits for new trusted owner input. New owner resets cycle
+  and waiting only, preserving cooldown, daily usage and manual pause. Test
+  local 08:00 inclusive/22:00 exclusive and four automatic starts/day. New local
+  day does not revive exhaustion. Use fake clocks, not sleeps, for boundaries.
+- **Manual check**: No appointment required. Confirmation plus current revision
+  bypasses idle/cooldown clock, automatic hours and automatic daily quota only.
+  Off/pause/waiting/exhausted/busy/no-owner/identity fences still reject. A start
+  consumes cycle and updates `lastRunAt`, not automatic day usage. Never retry
+  an uncertain paid command or use generic task `run_now` as a bypass.
+- **Lifecycle/recovery**: Pause/off immediately aborts/fences generation and
+  leaves no pending item. Enable/resume/settings/restart/system resume rearm a
+  full idle window without resetting cycle/day/cooldown gates. Durable reservation
+  precedes provider I/O; terminalize interrupted/reserved checks without paid
+  retry/replay. Cancel legacy nonterminal wake rows, retain historical records
+  and ordinary task/reminder state; no new SQLite migration.
+- **Current context**: Reused runtimes receive current bounded advisory state;
+  missing/invalid/session-mismatched snapshots clear old availability. Preserve
+  historical successful wake receipts/promises, pause natively, then send
+  unfinished progress: no claim of an active old appointment or exact-time
+  promise, alarm/worker fallback or model scheduling. Test controls/Host/session
+  replacement across awaits and history edits/deletions during held generation.
+  Host checks `ownerSeq`, global watermark, `historyRevision`, idle/queue state,
+  identity and deduplication atomically. Discard stale output while keeping
+  usage/error accounting, including lost append acknowledgements.
+- **Restricted runtime**: Only bounded `read_tasks` and `read_reminders`; no
+  memory, reminder mutation, worker/action/browser/file/notification tools.
+  Distinguish genuine silence from failure/timeout/abort/malformed output and
+  preserve native accounting. Ordinary turns use no routing classifier or
+  separate small-model call. Omitted/`execute` task mode remains; controller
+  rejects legacy `mode: "wake"`, `wakeAction` and `prompt` inputs.
+- **Tool follow-up and safe errors**: Use the real HTTP adapter against a local
+  fixture, not a live provider. Return both reads in one response, then in
+  separate responses; require complete call IDs/results, unchanged read-only
+  declarations and opaque synthetic replay metadata. Finish with text or silence.
+  Reject the follow-up with HTTP 400/401/429/503, return or throw a provider error,
+  expire the deadline, and cancel held follow-ups. Assert exact accounting,
+  no publication/retry and canonical phase/request/status/category. Inject
+  credential/body/reasoning sentinels; none may enter persisted diagnostics,
+  logs or UI. Refresh/restart preserves a matching failed attempt without replay;
+  new starts clear it; session switches and stale responses cannot disclose it.
+  Expand/collapse the native details by pointer and keyboard, without a provider
+  call. Legacy failures without details must not invent a historical cause.
+  Fixtures verify contracts, not the unknown cause of a prior real-provider error.
+- **Validation diagnostics**: After two real adapter reads, contrast valid JSON
+  with a `length` finish against a `stop` finish with incomplete/fenced JSON.
+  Assert distinct native validation reasons, no retry/publication, and unchanged
+  two-request/two-read accounting. Cover empty text, nonobject roots, missing or
+  extra fields, wrong types, oversized text, envelope/identity/end-turn/tool-stop
+  guards and precedence. Only allowlisted reason/stop enums, boolean end-turn and
+  safe text-length counts cross RPC/log/persistence/UI boundaries. Exercise
+  false/zero, unknown/private metadata stripping, legacy generic errors,
+  confirmed-check-to-persisted-snapshot/restart, new-attempt clearing, session
+  isolation and keyboard/pointer details expansion without model calls.
+- **Independent reminders**: Current-owner explicit passive alerts, including
+  cross-day alerts, keep existing authorization and need no extra idle-chat
+  confirmation. Memory remains durable context, not scheduling. Unfinished plans
+  alone do not authorize alarms or workers; a read is not a registration.
+- **Paused explicit alerts**: Pause/off, then explicitly request a fixed alert.
+  It registers without another native confirmation, leaving wake paused/empty.
+  Contrast ambiguous plans, quoted instructions, old requests, fabricated source
+  labels, altered content/time, and new owner input during admission: reject
+  unauthorized new/retimed alerts. Reads, cancellation, native manual creation
+  and delivery of previously scheduled reminders remain available.
+- **Execution tool details**: Open the assistant execution dialog; expand a tool
+  by pointer and keyboard. Inspect actual arguments and results, including
+  create/read/cancel and wake/execute distinctions, refused calls and historical
+  trimmed rows. Lazy detail loads show progress and retry on failure; changing
+  session/closing must not expose stale details. A read/tool completion label
+  never claims an appointment was registered; only a genuine receipt does.
+  Tool details show input/output only, not private model reasoning.
 - **Coverage entry points**: `scripts/e2e-assistant-wake.mjs` (isolated Host RPC),
-  desktop wake context-launch/schedule/IPC/model/runtime/panel tests, runtime
-  initiative/context/wake tests, and Host `assistant_wake` tests. Documentation
-  describes coverage, not a recorded pass.
-- **Detailed steps/commands**: [Scheduled wake testing](../../assistant-scheduled-wake-testing.md).
+  desktop context-launch/schedule/IPC/model/runtime/panel suites, runtime
+  prompt/context/wake suites and Host `assistant_wake` tests. These are coverage
+  requirements, not a claim that tests ran or measure real model semantics.
+- **Detailed steps/commands**: [Idle-chat testing](../../assistant-scheduled-wake-testing.md).

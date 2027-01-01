@@ -27,7 +27,7 @@ let beforeStdin = process.stdin.listeners("end");
 const input: AssistantWakeInput = { sessionId: "assistant", messages: [{ role: "user", content: "Latest correction" }],
   instructions: "Current persona", wakePrompt: "Check progress", now: "2027-01-01T12:00:00Z" };
 const provider = { id: "fixture", modelId: "selected-current", apiKey: "fixture-only" };
-const output: AssistantWakeResult = { text: "staged", nextWake: null,
+const output: AssistantWakeResult = { text: "staged",
   accounting: { modelRequests: 1, responses: 1, readToolCalls: 0, unreportedRequests: 0 } };
 const request = (id: string, method: string, params: Record<string, unknown>) => harness.receive!(JSON.stringify({ id, method, params }));
 const params = (wakeId = "wake") => ({ sessionId: input.sessionId, input, provider, wakeId });
@@ -92,4 +92,27 @@ it("cancels an active wake when its owning parent transport ends", async () => {
   expect(harness.wake.mock.calls[0]![2].aborted).toBe(true);
   finish({ ...output, text: null, error: "aborted" });
   await running;
+});
+
+it("returns safe failed-followup diagnostics unchanged without transcript writes", async () => {
+  const result: AssistantWakeResult = { text: null, error: "provider_failed",
+    accounting: { modelRequests: 2, responses: 2, readToolCalls: 2, unreportedRequests: 0 },
+    failure: { phase: "tool_followup", request: 2, status: 400, code: "PROVIDER_REQUEST_INVALID",
+      message: "The provider rejected the request format or parameters." } };
+  harness.wake.mockResolvedValueOnce(result);
+  await request("failed", "assistant.wake", params());
+  expect(writes.map(line => JSON.parse(line))).toEqual([{ jsonrpc: "2.0", id: "failed", result }]);
+  expect(harness.host).not.toHaveBeenCalled();
+});
+
+it("preserves safe validation enums and false/zero metadata across JSON-RPC without Host writes", async () => {
+  const result: AssistantWakeResult = { text: null, error: "invalid_response",
+    accounting: { modelRequests: 2, responses: 2, readToolCalls: 2, unreportedRequests: 0 },
+    failure: { phase: "tool_followup", request: 2, code: "INVALID_RESPONSE", reason: "response_not_final",
+      stopReason: "stop", endTurn: false, textChars: 0,
+      message: "The provider result was incomplete or violated the decision contract." } };
+  harness.wake.mockResolvedValueOnce(result);
+  await request("invalid", "assistant.wake", params());
+  expect(writes.map(line => JSON.parse(line))).toEqual([{ jsonrpc: "2.0", id: "invalid", result }]);
+  expect(harness.host).not.toHaveBeenCalled();
 });

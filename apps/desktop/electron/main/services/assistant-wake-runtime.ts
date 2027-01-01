@@ -23,7 +23,7 @@ export type AssistantWakeRuntimeDependencies = {
 // Count JSON escaping, prompt, persona and envelope rather than raw content.
 const CONTEXT_BUDGET = 60_000;
 const refused = (error: AssistantWakeResult["error"]): AssistantWakeResult => ({
-  text: null, nextWake: null, error,
+  text: null, error,
   accounting: { modelRequests: 0, responses: 0, readToolCalls: 0, unreportedRequests: 0 },
 });
 
@@ -87,6 +87,6 @@ export function createAssistantWakeRuntime(deps: AssistantWakeRuntimeDependencie
       sessionId: data.sessionId, wakePrompt: data.prompt, now, messages,
       instructions: persona, ...(Object.keys(readData).length ? { readData } : {}),
     }, signal);
-    return current() ? result : { ...result, text: null, nextWake: null, error: "aborted" };
+    return current() ? result : { ...result, text: null, error: "aborted" };
   };
 }

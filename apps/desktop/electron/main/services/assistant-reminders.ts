@@ -182,7 +182,7 @@ export class AssistantReminders {
     deliver: (reminder: AssistantReminder, meta?: { nextScheduled?: boolean }) => Promise<void>;
     prepareReport?: (reminder: AssistantReminder) => Promise<string>;
     isActiveOwner?: (sessionId: string) => boolean;
-    beforeSeriesEdit?: (seriesId: string) => Promise<void>;
+    beforeSeriesEdit?: (seriesId: string, assertCurrent?: () => void) => Promise<void>;
     changed: () => void;
     log?: (error: unknown) => void;
   };
@@ -213,13 +213,24 @@ export class AssistantReminders {
       this.rows = data.reminders;
     } catch (error) { if ((error as NodeJS.ErrnoException)?.code === "ENOENT") this.rows = []; else throw error; }
   }
-  private async save(rows: AssistantReminder[]) {
-    await mkdir(dirname(this.ports.path), { recursive: true });
+  private async save(rows: AssistantReminder[], assertCurrent?: () => void) {
+    assertCurrent?.();
+    await mkdir(dirname(this.ports.path), { recursive: true }); assertCurrent?.();
     const tmp = `${this.ports.path}.${randomUUID()}.tmp`;
     try {
       const file = await open(tmp, "wx", 0o600);
-      try { await file.writeFile(JSON.stringify({ version: 1, reminders: rows })); await file.sync(); }
-      finally { await file.close(); }
+      try {
+        assertCurrent?.();
+        await file.writeFile(JSON.stringify({ version: 1, reminders: rows })); assertCurrent?.();
+        await file.sync(); assertCurrent?.();
+      } finally { await file.close(); }
+      assertCurrent?.();
+      // The final synchronous guard + rename submission is the linearization
+      // point. Admissions during staging reject; admissions after submission
+      // follow this mutation. Never reject a successful rename as stale after
+      // the fact: that would acknowledge failure for already-committed data.
+      // Candidates stay detached from this.rows until rename succeeds, so a
+      // rejected/failed mutation cannot leak into a later serialized save.
       await rename(tmp, this.ports.path); this.rows = rows;
     } finally { await unlink(tmp).catch(() => {}); }
     try { this.ports.changed(); } catch { /* UI notification failure cannot undo durable storage. */ }
@@ -236,9 +247,9 @@ export class AssistantReminders {
     return { text, dueAt };
   }
   list(source: string) { return this.serial(async () => { await this.load(); return structuredClone(this.rows!.filter(r => r.sourceSessionId === source)); }); }
-  create(source: string, registrationKey: string, input: AssistantReminderInput) {
+  create(source: string, registrationKey: string, input: AssistantReminderInput, assertCurrent?: () => void) {
     return this.serial(async () => {
-      await this.load();
+      await this.load(); assertCurrent?.();
       if (typeof source !== "string" || !source || typeof registrationKey !== "string" || !registrationKey || registrationKey.length > 256) throw Error("Reminder registration identity required");
       // Check retries before validating future time: a lost registration reply may be retried after its deadline.
       const normalizedRecurrence = input.recurrence !== undefined ? normalizeRecurrence(input.recurrence) : undefined;
@@ -253,12 +264,13 @@ export class AssistantReminders {
       const id = randomUUID(), now = this.ports.now();
       const row: AssistantReminder = { ...(input.reportTarget ? { reportTarget: structuredClone(input.reportTarget) } : {}), ...(normalizedRecurrence ? { recurrence: normalizedRecurrence, seriesId: id } : {}), id, sourceSessionId: source, registrationKey, requestFingerprint: fingerprint,
         messageId: `assistant-reminder:${id}`, ...value, revision: 1, state: "scheduled", failures: 0, createdAt: now, updatedAt: now };
-      await this.save([...this.rows!, row]); return structuredClone(row);
+      await this.save([...this.rows!, row], assertCurrent); return structuredClone(row);
     });
   }
-  change(source: string, id: string, revision: number, input: { action: "update" | "cancel"; text?: string; dueAt?: string; recurrence?: AssistantReminderRecurrence | null }) {
+  change(source: string, id: string, revision: number, input: { action: "update" | "cancel"; text?: string; dueAt?: string; recurrence?: AssistantReminderRecurrence | null }, assertCurrent?: () => void) {
     return this.serial(async () => {
-      await this.load(); const rows = structuredClone(this.rows!), row = rows.find(r => r.id === id && r.sourceSessionId === source);
+      await this.load(); assertCurrent?.();
+      const rows = structuredClone(this.rows!), row = rows.find(r => r.id === id && r.sourceSessionId === source);
       if (!row) throw Error("Reminder not found");
       if (input.action === "cancel" && row.state === "cancelled") return structuredClone(row);
       if (row.revision !== revision) throw Error("Reminder changed; refresh before editing");
@@ -293,8 +305,8 @@ export class AssistantReminders {
       }
       else if (input.action === "cancel") row.state = "cancelled";
       else throw Error("Unknown reminder operation");
-      if (previousSeries) await this.ports.beforeSeriesEdit?.(previousSeries);
-      row.revision++; row.updatedAt = this.ports.now(); await this.save(rows); return structuredClone(row);
+      if (previousSeries) { await this.ports.beforeSeriesEdit?.(previousSeries, assertCurrent); assertCurrent?.(); }
+      row.revision++; row.updatedAt = this.ports.now(); await this.save(rows, assertCurrent); return structuredClone(row);
     });
   }
   private canScheduleNextOccurrence(rows: AssistantReminder[], row: AssistantReminder): boolean {

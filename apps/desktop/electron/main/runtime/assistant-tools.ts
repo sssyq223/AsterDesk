@@ -29,19 +29,23 @@ export const assistantTools = [
   },
   {
     name: "AssistantReminder",
-    description: "Passive user-only local text alarms (one-shot or custom recurring: daily/weekly/monthly, or {frequency, interval?, weekdays?: [1..7] (1=Mon..7=Sun), monthDays?: [1..31]} e.g. Mon/Wed/Sat = {frequency:'weekly',weekdays:[1,3,6]}). ONLY posts a static reminder card for the user — NEVER wakes the assistant model, runs tools, or messages other sessions. For a later contextual decision, use AssistantProposeTask mode='wake', not this alarm; never use an alarm to bypass disabled/paused wakes. For authorized worker execution use mode='execute'. Keep text to a crisp, concise one-line summary for the user (never include raw session UUIDs, internal IDs, or multi-sentence checklists). Use clock for host time and timezone (read-only; creates no reminder), count for a total, list for a page, get for one id. Create with text, dueAt (ISO with offset), and optional recurrence (cannot combine with reportTarget). Optional reportTarget checks your exact SessionTask receipt once at delivery. Update/cancel require current id and revision. Only confirm after success; never promise model action when a passive alarm fires. Requires awake app, catches up on reopening. Use userMessage on cancellation, which leaves workers running.",
+    description: "Passive local reminders and explicitly requested receipt-bound work-progress reports. Model create/update ALWAYS requires ownerRequest containing the entire fresh, explicit owner command; the backend verifies trusted active-turn owner provenance and exact content/time/recurrence/type scope. Explicit user requests work directly even with proactive chat off/paused, without a second confirmation. Never invent a reminder or report for unfinished activities, plans or general concern; the program schedules idle checks for proactive contact. Ordinary reminders post static text; reportTarget reads only the specified existing owned task receipt at due time to prepare a bounded deterministic report. Neither wakes the model, dispatches work, resumes workers or messages other sessions. Use clock/count/list/get to inspect and cancel to stop without ownerRequest. Read clock for Host local time/zone. Conservatively supported commands are listed in ownerRequest; preserve the requested text/title. Unsupported or ambiguous requests need clarification in chat, never automatic manual-UI fallback. Update/cancel require current id/revision. Only confirm after success; use userMessage on cancellation. Requires awake app and catches up on reopening.",
     parameters: {
       type: "object", additionalProperties: false, required: ["action"],
       properties: {
         action: { type: "string", enum: ["clock", "count", "get", "list", "create", "update", "cancel"] },
         id, revision: { type: "integer", minimum: 1 }, ...paging,
+        ownerRequest: {
+          type: "string", minLength: 1, maxLength: 512,
+          description: "Required for model create/update: exact entire owner message from this active turn, not a paraphrase, memory, document quote or old receipt. Reminder examples: '21点提醒我提交报销', '明天21:00提醒我提交报销', '10分钟后提醒我提交报销', '每天21点提醒我喝水', '每周一三六21点提醒我运动', '每月5日21点提醒我交账单', explicit ISO time with offset followed by 提醒我 and text, 'remind me in 10 minutes to submit expenses', and '把提交报销的提醒改到明天21点'. Report examples: '1分钟后汇报项目进展', '把项目进展的汇报改到明天21点'; only these explicit report commands authorize reportTarget for an existing owned task receipt. A reminder command never authorizes a work report or vice versa. Relative times are anchored to Host receipt. Local recurrence uses the Host zone. Other intervals, named foreign zones or ambiguous wording need clarification. One source request authorizes only one registration.",
+        },
         text: {
           type: "string", maxLength: 2000,
           description: "Concise one-line reminder summary for the user (e.g. '运动', '给 .codex 会话发「继续」'). Keep it short and natural; never include raw session UUIDs, internal IDs, or verbose instructions.",
         },
-        dueAt: { type: "string" },
+        dueAt: { type: "string", description: "ISO timestamp with explicit timezone. For relative requests first read clock: when verified active-turn provenance exists it includes ownerRequestReceivedAt (ISO with milliseconds). Add the requested duration to that receipt timestamp, NOT clock.now or tool execution time. Keep the exact anchor/dueAt on retries; absence of an anchor requires clarification, never invented evidence." },
         recurrence: recurrenceSchema,
-        reportTarget: { type: "object", additionalProperties: false, required: ["sessionId", "messageId"], properties: { sessionId: id, messageId: id } },
+        reportTarget: { type: "object", description: "Only for an explicit current owner report command: exact existing task receipt owned by this assistant. Never infer reporting authority from an unfinished task, an ordinary alarm or a paused check-in. Omit on updates; the existing target is immutable.", additionalProperties: false, required: ["sessionId", "messageId"], properties: { sessionId: id, messageId: id } },
       },
     },
   },
@@ -59,44 +63,41 @@ export const assistantTools = [
   },
   {
     name: "AssistantProposeTask",
-    description: "Use mode='wake' for a later contextual decision in THIS assistant conversation: title, startAt (ISO with timezone, 30 minutes to 7 days ahead), prompt. With native paid opt-in already enabled and not paused, a concrete unfinished activity with a useful later check-in warrants scheduling directly in the current turn, not asking again whether to set a reminder. Skip vague/routine/completed topics; do not create a timer for every life plan. Consult the per-turn wake state; it is advisory and registration rechecks gates. The bounded wake reads latest history and optional read-only task/reminder snapshots, then stays silent or writes one contextual reply. No action tools, workers, other sessions or notifications. Preserve a suitable pending wake; unrelated topics must not replace it. A fresh schedule replaces the one pending wake. Cancel an obsolete/completed check with wakeAction='cancel'; 'pause' pauses and cancels (no title/time/prompt needed). Models cannot enable, resume or run now. Only promise a return after a successful registered receipt. Default mode='execute' preserves existing worker dispatch: pass sessionId+startAt+message for an authorized existing worker, or objective/acceptance with optional projectPath/model/thinkingLevel for new work. Execute without startAt awaits user confirmation; wake consent never authorizes execute work. AssistantReminder is only a passive static alarm, never a conditional model follow-up or fallback for rejected wakes.",
+    description: "Propose authorized executable work, not proactive chat or assistant appointments. Pass sessionId+startAt+message for an authorized existing worker, or objective/acceptance with optional projectPath/model/thinkingLevel for new work. Without startAt, the proposal awaits user confirmation. With startAt, schedule the executable task directly. Idle contact checks are scheduled by the program, never through this tool. Do not substitute workers for proactive contact. Use AssistantReminder for explicitly requested passive alerts or existing-task progress reports, not execution.",
     parameters: {
       type: "object", additionalProperties: false,
       properties: {
-        mode: { type: "string", enum: ["execute", "wake"], description: "Default execute; wake is a bounded decision in the originating assistant conversation." },
-        wakeAction: { type: "string", enum: ["schedule", "cancel", "pause"], description: "Wake mode only; default schedule. Cancel/pause need no title, time or prompt. Never enables consent." },
-        prompt: { type: "string", minLength: 1, maxLength: 4000, description: "Wake schedule only: unfinished context and why this time is useful; instruct a latest-context recheck and silence if completed, obsolete or unhelpful. Not a promised message or authority for actions." },
         sessionId: {
           ...id,
-          description: "Execute mode only: optional existing worker session ID to send directly into at startAt (reuses that session and its own model/thinkingLevel; omit model/thinkingLevel). Omit in wake mode, which is bound to the current assistant.",
+          description: "Optional existing worker session ID to send directly into at startAt (reuses that session and its own model/thinkingLevel; omit model/thinkingLevel).",
         },
         projectPath: {
           ...projectPath,
-          description: "Execute mode only: exact registered project or verified Git worktree path. Required for project/code tasks and non-scheduled proposals; omit for non-project daily scheduled tasks (with startAt) or auto-inherit from target sessionId. Omit in wake mode.",
+          description: "Exact registered project or verified Git worktree path. Required for project/code tasks and non-scheduled proposals; omit for non-project daily scheduled tasks (with startAt) or auto-inherit from target sessionId.",
         },
-        title: { type: "string", maxLength: 200, description: "Short user-visible title. Required when scheduling a wake, omitted for wake cancel/pause." },
+        title: { type: "string", maxLength: 200, description: "Short user-visible task title." },
         message: {
           type: "string", maxLength: 16000,
-          description: "Execute mode only: optional verbatim message for existing sessionId at startAt (e.g. '继续'), without task template. Requires startAt and sessionId; allows omitting objective and acceptance. Omit in wake mode.",
+          description: "Optional verbatim message for existing sessionId at startAt (e.g. '继续'), without task template. Requires startAt and sessionId; allows omitting objective and acceptance.",
         },
-        objective: { type: "string", maxLength: 16000, description: "Execute work objective; omit in wake mode." }, acceptance: { type: "string", maxLength: 8000, description: "Execute acceptance criteria; omit in wake mode." },
+        objective: { type: "string", maxLength: 16000, description: "Executable work objective." }, acceptance: { type: "string", maxLength: 8000, description: "Executable work acceptance criteria." },
         startAt: {
           anyOf: [{ type: "string" }, { type: "number" }],
-          description: "Wake schedule: REQUIRED ISO 8601 with timezone offset, 30 minutes to 7 days ahead; automatic starts use local 08:00–22:00 and 4/day. Use the observed time/timezone in fresh wake state, or read AssistantReminder clock if needed (clock does not create an alarm). Execute: optional ISO or Unix ms within 7 days, or 31 days with recurrence; omit to save a proposal awaiting confirmation. Wake cancel/pause needs no time.",
+          description: "Optional executable task start time: ISO or Unix ms within 7 days, or 31 days with recurrence; omit to save a proposal awaiting confirmation.",
         },
         recurrence: {
           ...recurrenceSchema,
-          description: "Execute mode only: recurring schedule (requires startAt): 'daily'|'weekly'|'monthly' or {frequency, interval?, weekdays?: [1..7] (1=Mon..7=Sun), monthDays?: [1..31]}. Schedules the next occurrence after completion. Omit in wake mode.",
+          description: "Recurring executable task schedule (requires startAt): 'daily'|'weekly'|'monthly' or {frequency, interval?, weekdays?: [1..7] (1=Mon..7=Sun), monthDays?: [1..31]}. Schedules the next occurrence after completion.",
         },
         model: {
           type: "string", maxLength: 512,
-          description: "Execute mode only: optional configured model key, alias, or name for a new work session. Omit when targeting existing sessionId or to inherit assistant model. Wake uses the current assistant model, never this override.",
+          description: "Optional configured model key, alias, or name for a new work session. Omit when targeting existing sessionId or to inherit assistant model.",
         },
         thinkingLevel: {
           type: "string", enum: ["off", "minimal", "low", "medium", "high", "xhigh"],
-          description: "Execute mode only: optional reasoning intensity for a new work session. Must be supported; omit for existing sessionId or to inherit assistant thinking level. Omit in wake mode.",
+          description: "Optional reasoning intensity for a new work session. Must be supported; omit for existing sessionId or to inherit assistant thinking level.",
         },
-        reportAt: { type: "number", description: "Execute mode only, on explicit request: Unix milliseconds within 24 hours, known timezone. Omit in wake mode." },
+        reportAt: { type: "number", description: "On explicit request: Unix milliseconds within 24 hours, known timezone." },
       },
     },
   },

@@ -1,6 +1,7 @@
 import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const zhTW = {
+  assistantExecutionTools: { ...en.assistantExecutionTools },
   assistantWake: { ...en.assistantWake },
   assistantNaturalFollowUps: {
     ...en.assistantNaturalFollowUps,

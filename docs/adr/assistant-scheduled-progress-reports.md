@@ -23,11 +23,34 @@ time. Missing reportTarget preserves ordinary reminder behavior and fingerprints
 The target must be an existing task receipt whose source is the current assistant,
 whose target matches sessionId and whose ID matches messageId. Verify on create
 and again before preparing the due report. Reject ordinary workers and unrelated
-receipts; never select by title or silently spawn work. Updates may change title
-and due time but cannot replace reportTarget. Cancelling the scheduled report does
-not cancel its worker. Creating a fresh schedule is an explicit new registration.
-A lost-create response should be reconciled with list and the original tool-call
-key; a new key is not automatically deduplicated by title/target.
+receipts; never select by title or silently spawn work. Native manual updates may
+change title and due time but cannot replace reportTarget. Cancelling the schedule
+does not cancel its worker.
+
+Model create/update uses the same current-owner verifier as ordinary reminders;
+reportTarget never bypasses it. Copy the entire current owner's plain command into
+ownerRequest (at most 512 characters). Host wakeContext, listOwnerInputs and the
+original getMessage must agree with the active top-level tool turn and a trusted
+desktop-owner/remote-owner receipt. Preserve current owner/history, identity,
+Host and turn guards across awaits and ledger persistence.
+
+The narrow Chinese report grammar is [请]<time>汇报<title> for create (for example,
+1分钟后汇报项目进展), and [请]把<title>的汇报改到<time> for rescheduling.
+Time uses the existing relative minutes/hours, local clock/tomorrow, or
+explicit-offset ISO grammar, anchored to the original Host receipt. Reports remain
+one-shot; recurrence is not inferred or added. Title, time and report-vs-reminder
+kind must match exactly. Ordinary 提醒我 commands cannot authorize reportTarget,
+and report commands cannot create or update ordinary text reminders. Quoted,
+conditional, plan-only, stale and missing-evidence requests fail closed. Unsupported
+wording requires clarification, not intent inference.
+
+Model rescheduling preserves the title and immutable target, and requires exactly
+one scheduled/failed report row with that title; title only identifies an existing
+schedule for an edit, never a business receipt. Repeated create calls from the same
+owner receipt deduplicate under its stable owner key even with different tool-call
+IDs. Two subscriptions to the same target require two explicit trusted owner
+receipts. Reconcile uncertain replies through list and the same owner command;
+a changed payload under its key is rejected rather than creating another row.
 
 At due time read only the specific receipt and, for running receipts, a bounded
 session status projection. Retry activity must match both receipt and turn. A
@@ -67,7 +90,9 @@ promise this increment upgrades that path or aggregates a project automatically.
 ## Verification
 
 assistant-progress-report.test.mjs covers production controller scheduling with
-model bridge offline, exact ownership, due-time revalidation, cancellation/edit,
+model bridge offline, current trusted owner admission, report-vs-reminder matching,
+explicit rescheduling, same-owner idempotency/two-owner subscriptions, stale-await
+rejections, exact target ownership, due-time revalidation, cancellation/edit,
 restart/lost-reply stable snapshots, read outages, status projection, bounded
 summaries and command validation. Existing reminder/controller/restart/delivery
 regressions remain mandatory. assistant-progress-report-browser-check.cjs mounts

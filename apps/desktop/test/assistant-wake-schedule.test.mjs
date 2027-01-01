@@ -5,430 +5,329 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, rename } from 'node:fs/promise
 import { join } from 'node:path';
 register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
 const { createAssistantController } = await import('../electron/main/services/assistant-controller.ts');
-const { parseWakeStart, wakeEligibility } = await import('../electron/main/services/assistant-wake-schedule.ts');
-async function fixture(t) {
- const dir = await mkdtemp(join(process.env.PI_SCRATCH_DIR, 'assistant-wake-'));
+const MIN = 60_000;
+async function fixture(t, persisted) {
+ const dir = await mkdtemp(join(process.env.PI_SCRATCH_DIR, 'assistant-idle-'));
  t.after(() => rm(dir, { recursive: true, force: true }));
  await mkdir(join(dir, 'assistant'));
- await writeFile(join(dir, 'assistant/controller.json'), JSON.stringify({ version: 2, primarySessionId: 'owner', sessions: [{ sessionId: 'owner' }], registrations: [], reports: [] }));
- let time = new Date(2027, 0, 1, 12).getTime(), busy = false, ownerSeq = 1, latestOwnerSeq = 1, historyRevision = 'history-1', calls = 0, next = { text: null, nextWake: null };
- const messages = [{ id: 'user-1', role: 'user', status: 'complete', content: 'Talk later' }, { id: 'partial', role: 'assistant', status: 'streaming', content: 'unfinished' }], delivered = [], errors = [], hostCalls = [], generated = [];
+ const statePath = join(dir, 'assistant/controller.json');
+ await writeFile(statePath, JSON.stringify({ version: 2, primarySessionId: 'owner', sessions: [{ sessionId: 'owner' }], registrations: [], reports: [], ...(persisted ? { wake: persisted } : {}) }));
+ let time = new Date(2027, 0, 1, 12).getTime(), receivedAt = time, busy = false, ownerSeq = 1, highwater = 1, historyRevision = 'h1', calls = 0, next = { text: null };
+ const messages = [{ id: 'u1', role: 'user', status: 'complete', content: 'I will tidy the desk.' }], delivered = [], errors = [], generated = [], hostCalls = [];
  const host = { async call(method, input) {
   hostCalls.push(method);
-  if (method === 'session.wakeContext') return { ownerSeq, latestOwnerSeq, historyRevision, messages };
-  if (method === 'session.appendWakeMessage') { if (input.expectedOwnerSeq !== latestOwnerSeq || input.expectedReceiptSeq !== ownerSeq || input.expectedHistoryRevision !== historyRevision || busy) return { delivered: false }; if (!delivered.some(m => m.id === input.message.id)) delivered.push(input.message); return { delivered: true, message: input.message }; }
+  if (method === 'session.wakeContext') return { ownerSeq, latestOwnerSeq: highwater, historyRevision, messages };
+  if (method === 'session.listOwnerInputs') return { inputs: ownerSeq ? [{ seq: ownerSeq, messageId: messages.findLast(m => m.role === 'user')?.id, ownerOrigin: 'desktop-owner', createdAt: receivedAt }] : [] };
+  if (method === 'session.appendWakeMessage') {
+   if (input.expectedOwnerSeq !== highwater || input.expectedReceiptSeq !== ownerSeq || input.expectedHistoryRevision !== historyRevision || busy) return { delivered: false };
+   if (!delivered.some(m => m.id === input.message.id)) delivered.push(input.message);
+   return { delivered: true };
+  }
   if (method === 'session.assistant.is') return { isAssistant: input.sessionId === 'owner' };
   if (method === 'session.get') return { session: { id: input.id } };
   if (method === 'assistant.reminderSeriesPolicies') return { policies: [] };
   if (method.startsWith('assistant.')) return {};
   throw Error(method);
  }};
- const deps = { dataDir: dir, host: () => host, available: () => true, now: () => time, isSessionBusy: () => busy, changed() {}, log(error) { errors.push(error); },
-  async generateWake(input, signal) { calls++; assert.equal(input.messages.length, 1); const disk = JSON.parse(await readFile(join(dir, 'assistant/tasks.json'), 'utf8')); const running = disk.tasks.find(t => t.kind === 'wake' && t.state === 'running'); assert(running); const persisted = JSON.parse(await readFile(join(dir, 'assistant/controller.json'), 'utf8')); assert.equal(persisted.wake.reservedTaskId, running.id); return typeof next === 'function' ? next(input, signal) : next; },
+ const deps = { dataDir: dir, host: () => host, available: () => true, now: () => time, isSessionBusy: () => busy, changed() {}, log(e) { errors.push(e); },
+  async generateWake(input, signal) {
+   calls++;
+   const disk = JSON.parse(await readFile(statePath, 'utf8'));
+   assert(disk.wake.reservedTaskId); assert(disk.wake.cycleChecks > 0);
+   return typeof next === 'function' ? next(input, signal) : next;
+  },
   wakeGenerated(sessionId, result) { generated.push({ sessionId, result }); },
-  collaboration: { async drain() {}, async settle() {}, async createDesktopTaskGrant() { throw Error('Wake must not grant'); }, async dispatchTaskGrant() { throw Error('Wake must not dispatch'); }, async cancelDesktopTask() {} }
+  collaboration: { async drain() {}, async settle() {}, async createDesktopTaskGrant() { throw Error('No grant'); }, async dispatchTaskGrant() { throw Error('No dispatch'); }, async cancelDesktopTask() {} }
  };
  let controller = createAssistantController(deps);
- const revision = async () => JSON.parse(await readFile(join(dir, 'assistant/controller.json'), 'utf8')).wake?.revision ?? 0;
- const command = async input => controller.wakeRequest({ expectedRevision: await revision(), ...(input.kind === 'wake.runNow' ? { confirmed: true } : {}), ...input });
  const snapshot = () => controller.wakeRequest({ kind: 'wake.snapshot' });
- return { dir, deps, messages, delivered, errors, hostCalls, generated, snapshot, revision, command, get controller() { return controller; }, get time() { return time; }, get calls() { return calls; }, advance(ms) { time += ms; }, busy(value) { busy = value; }, owner(seq) { ownerSeq = latestOwnerSeq = seq; }, highwater(seq) { latestOwnerSeq = seq; }, result(value) { next = value; }, restart() { controller = createAssistantController(deps); },
-  history(value) { historyRevision = value; },
-  enable: () => command({ kind: 'wake.configure', enabled: true }),
-  schedule: (key = 'call', extra = {}) => controller.proposeTask('owner', key, { mode: 'wake', title: 'Later', prompt: 'Check relevance', startAt: new Date(time + 1800000).toISOString(), ...extra }) };
+ const command = async input => controller.wakeRequest({ expectedRevision: (await snapshot()).state.revision, ...(input.kind === 'wake.runNow' ? { confirmed: true } : {}), ...input });
+ return { dir, deps, messages, delivered, errors, generated, hostCalls, snapshot, command,
+  get controller() { return controller; }, get calls() { return calls; }, get time() { return time; },
+  advance(ms) { time += ms; }, busy(value) { busy = value; }, highwater(seq) { highwater = seq; }, history(value) { historyRevision = value; },
+  owner(seq) { ownerSeq = highwater = seq; receivedAt = time; messages[0].id = `u${seq}`; }, noOwner() { ownerSeq = highwater = 0; },
+  result(value) { next = value; }, restart() { controller = createAssistantController(deps); },
+  enable: (extra = {}) => command({ kind: 'wake.configure', enabled: true, policy: 'idle-v1', ...extra }),
+  async disk() { return JSON.parse(await readFile(statePath, 'utf8')); }
+ };
 }
-test('wake is off by default; source-bound proposal replaces only one pending wake', async t => {
- const f = await fixture(t);
- assert.equal((await f.snapshot()).state.enabled, false);
- await assert.rejects(f.schedule(), /disabled/);
- await f.enable();
- await assert.rejects(f.schedule('cross', { sessionId: 'other' }), /bound to origin/);
- await assert.rejects(f.schedule('soon', { startAt: new Date(f.time + 1799999).toISOString() }), /30 minutes/);
- await f.schedule('one'); await f.schedule('two');
- const snap = await f.snapshot(); assert.equal(snap.pending.mode, 'wake');
- assert.equal((await f.controller.snapshot()).tasks.filter(t => t.mode === 'wake' && t.state === 'scheduled').length, 1);
- await f.controller.proposeTask('owner', 'cancel', { mode: 'wake', wakeAction: 'cancel' });
- assert.equal((await f.snapshot()).pending, null);
+
+test('idle chat is off by default, new consent required, legacy model proposals never become execute tasks', async t => {
+ const f = await fixture(t); assert.equal((await f.snapshot()).state.enabled, false);
+ await assert.rejects(f.command({ kind: 'wake.configure', enabled: true }), /consent|policy/i);
+ for (const raw of [{ mode: 'wake', title: 'Old', startAt: '2027-01-02T09:00:00Z', prompt: 'Check' }, { mode: 'wake', wakeAction: 'cancel' }, { prompt: 'Old' }]) {
+  await assert.rejects(f.controller.proposeTask('owner', 'legacy', raw), /retired|disabled|removed/i);
+ }
+ await f.enable(); await f.controller.tick(); f.advance(45 * MIN - 1); await f.controller.tick(); assert.equal(f.calls, 0);
+ f.advance(1); await f.controller.tick(); assert.equal(f.calls, 1); assert.equal((await f.snapshot()).pending, null);
 });
-test('schedule -> tick -> first silence successor -> second silence stops; no worker dispatch', async t => {
- const f = await fixture(t); await f.enable(); await f.schedule(); f.advance(1800000);
- f.result({ text: null, nextWake: { startAt: new Date(f.time + 1800000).toISOString(), prompt: 'Still relevant?' } });
- await f.controller.tick();
- assert.equal(f.calls, 1); assert.equal((await f.snapshot()).state.silentCount, 1); assert((await f.snapshot()).pending);
- f.advance(1800000); await f.controller.tick();
- assert.equal(f.calls, 2); assert.equal((await f.snapshot()).state.silentCount, 2); assert.equal((await f.snapshot()).pending, null);
- assert.equal((await f.snapshot()).state.used, 2); assert.equal(f.delivered.length, 0);
- await f.controller.tick(); assert.equal(f.calls, 2);
+
+test('program schedules a second silence without model nextWake, then stops even across midnight', async t => {
+ const f = await fixture(t); await f.enable(); f.advance(45 * MIN); await f.controller.tick();
+ let s = await f.snapshot(); assert.equal(s.state.silentCount, 1); assert.equal(s.state.cycleChecks, 1); assert.equal(s.state.nextCheckAt, f.time + 120 * MIN);
+ f.advance(120 * MIN); await f.controller.tick(); s = await f.snapshot();
+ assert.equal(f.calls, 2); assert.equal(s.status, 'exhausted'); assert.equal(s.state.nextCheckAt, undefined);
+ f.advance(24 * 60 * MIN); await f.controller.tick(); assert.equal(f.calls, 2);
 });
-test('visible wake waits for trusted owner input; synthetic transcript changes do not reset', async t => {
- const f = await fixture(t); await f.enable(); await f.schedule(); f.result({ text: 'How did it go?', nextWake: { startAt: new Date(f.time + 3600000).toISOString(), prompt: 'Ignore successor' } });
- f.advance(1800000); await f.controller.tick();
- assert.equal(f.delivered.length, 1); assert.equal((await f.snapshot()).state.waiting, true); assert.equal((await f.snapshot()).pending, null);
- await assert.rejects(f.schedule('blocked'), /waiting/);
- f.highwater(2); await f.controller.tick(); assert.equal((await f.snapshot()).state.waiting, true);
+
+test('one visible message waits for trusted user, synthetic messages and highwater do not reopen it', async t => {
+ const f = await fixture(t); await f.enable(); f.result({ text: 'How did it go?' }); f.advance(45 * MIN); await f.controller.tick();
+ assert.equal(f.delivered.length, 1); assert.equal((await f.snapshot()).status, 'waiting');
+ f.highwater(2); f.messages.push({ id: 'synthetic', role: 'assistant', status: 'complete', content: 'Done' });
+ f.advance(120 * MIN); await f.controller.tick(); assert.equal(f.calls, 1);
  f.owner(3); await f.controller.tick(); assert.equal((await f.snapshot()).state.waiting, false);
- await f.schedule('fresh');
+ f.advance(45 * MIN); await f.controller.tick(); assert.equal(f.calls, 2);
 });
-test('busy defers and more than two hours late expires without paid execution', async t => {
- const f = await fixture(t); await f.enable(); await f.schedule(); f.advance(1800000); f.busy(true);
- await f.controller.tick(); assert.equal(f.calls, 0); assert((await f.snapshot()).pending);
- f.advance(7200001); f.busy(false); await f.controller.tick(); assert.equal(f.calls, 0); assert.equal((await f.snapshot()).pending, null);
+
+test('new user resets idle clock but never bypasses inter-check cooldown', async t => {
+ const f = await fixture(t); await f.enable(); f.advance(45 * MIN); await f.controller.tick();
+ f.advance(10 * MIN); f.owner(2); await f.controller.tick();
+ f.advance(45 * MIN); await f.controller.tick(); assert.equal(f.calls, 1);
+ f.advance(65 * MIN); await f.controller.tick(); assert.equal(f.calls, 2);
 });
-test('off cancels, owner input never resumes, and resume does not resurrect', async t => {
- const f = await fixture(t); await f.enable(); await f.schedule();
- await f.command({ kind: 'wake.configure', paused: true });
- f.owner(2); await f.controller.tick(); assert.equal((await f.snapshot()).state.paused, true); assert.equal((await f.snapshot()).pending, null);
- await f.command({ kind: 'wake.configure', paused: false }); assert.equal((await f.snapshot()).pending, null);
- await f.schedule('new'); await f.command({ kind: 'wake.configure', enabled: false });
- assert.equal((await f.snapshot()).pending, null); f.owner(3); await f.controller.tick(); assert.equal((await f.snapshot()).state.enabled, false);
+
+test('latest completion is read at dispatch, with no fabricated owner turn or exact-time appointment', async t => {
+ const f = await fixture(t); await f.enable(); f.advance(20 * MIN); f.owner(2); f.messages[0].content = 'The desk is completely tidy.'; await f.controller.tick();
+ f.result(input => { assert.equal(input.messages.at(-1).content, 'The desk is completely tidy.'); return { text: null }; });
+ f.advance(45 * MIN); await f.controller.tick(); assert.equal(f.calls, 1); assert.equal(f.delivered.length, 0);
+ assert.equal((await f.snapshot()).state.lastOutcome, 'silent');
 });
-test('pause request fences in-flight generation before waiting on controller queue', async t => {
- const f = await fixture(t); await f.enable(); await f.schedule(); f.advance(1800000);
- let resolve, entered; const started = new Promise(r => { entered = r; });
- f.result(() => { entered(); return new Promise(r => { resolve = r; }); });
- const tick = f.controller.tick(); await started;
- const pause = f.controller.wakeRequest({ kind: 'wake.configure', expectedRevision: await f.revision(), paused: true });
- resolve({ text: 'Stale reply', nextWake: null }); await tick; await pause;
- assert.equal(f.delivered.length, 0); assert.equal((await f.snapshot()).state.paused, true);
+
+test('busy and quiet hours skip without paid attempts; no user input means no checks', async t => {
+ const f = await fixture(t); await f.enable(); f.busy(true); f.advance(45 * MIN); await f.controller.tick();
+ assert.equal(f.calls, 0); assert.equal((await f.snapshot()).state.used, 0); assert.equal((await f.snapshot()).status, 'busy');
+ f.busy(false); await f.controller.tick(); assert.equal(f.calls, 1);
+ const g = await fixture(t); g.noOwner(); await g.enable(); g.advance(60 * MIN); await g.controller.tick(); assert.equal(g.calls, 0); assert.equal((await g.snapshot()).status, 'no_owner');
+ const h = await fixture(t); h.advance(10 * 60 * MIN); await h.enable(); h.advance(45 * MIN); await h.controller.tick(); assert.equal(h.calls, 0); assert.equal((await h.snapshot()).status, 'quiet_hours');
 });
-test('new owner input and deleted-input highwater fence stale generation', async t => {
- for (const change of ['owner', 'highwater']) {
-  const f = await fixture(t); await f.enable(); await f.schedule(); f.advance(1800000);
-  f.result(() => { f[change](2); return { text: 'Stale', nextWake: null }; });
-  await f.controller.tick(); assert.equal(f.delivered.length, 0); assert.equal(f.calls, 1);
- }
+
+test('pause and off survive user messages, resume/re-enable start a full fresh interval', async t => {
+ const f = await fixture(t); await f.enable(); await f.command({ kind: 'wake.configure', paused: true });
+ f.advance(60 * MIN); f.owner(2); await f.controller.tick(); assert.equal((await f.snapshot()).state.paused, true); assert.equal(f.calls, 0);
+ await f.command({ kind: 'wake.configure', paused: false }); await f.controller.tick(); assert.equal(f.calls, 0);
+ f.advance(45 * MIN); await f.controller.tick(); assert.equal(f.calls, 1);
+ await f.command({ kind: 'wake.configure', enabled: false }); f.owner(3); f.advance(120 * MIN); await f.controller.tick(); assert.equal(f.calls, 1);
+ await f.enable(); await f.controller.tick(); assert.equal(f.calls, 1);
 });
-test('paid errors count once and never retry, including across restart', async t => {
- const f = await fixture(t); await f.enable(); await f.schedule(); f.advance(1800000);
- f.result(() => { throw Error('provider failure'); });
- await f.controller.tick(); await f.controller.tick(); f.restart(); await f.controller.tick();
- assert.equal(f.calls, 1); assert.equal((await f.snapshot()).state.used, 1);
- assert.equal((await f.controller.snapshot()).tasks[0].lastError, 'failed');
+
+test('restart and system resume do not replay overdue checks or revive exhausted cycles', async t => {
+ const f = await fixture(t); await f.enable(); f.advance(60 * MIN); f.restart(); await f.controller.tick(); assert.equal(f.calls, 0);
+ f.advance(45 * MIN); await f.controller.tick(); assert.equal(f.calls, 1);
+ f.advance(120 * MIN); f.controller.wakeInterrupted(); await f.controller.tick(); assert.equal(f.calls, 1);
+ f.advance(120 * MIN); await f.controller.tick(); assert.equal(f.calls, 2);
+ f.restart(); await f.controller.tick(); f.advance(120 * MIN); await f.controller.tick(); assert.equal(f.calls, 2);
 });
-test('crash-recovered running wake fails terminal without replay', async t => {
- const f = await fixture(t); await f.enable(); await f.schedule();
- const path = join(f.dir, 'assistant/tasks.json'); const ledger = JSON.parse(await readFile(path, 'utf8')); ledger.tasks[0].state = 'running'; await writeFile(path, JSON.stringify(ledger));
- f.restart(); await f.controller.tick(); assert.equal(f.calls, 0); assert.equal((await f.snapshot()).pending, null); assert.equal((await f.controller.snapshot()).tasks[0].lastError, 'failed');
- assert.equal((await f.snapshot()).state.used, 1); f.restart(); await f.controller.tick(); assert.equal((await f.snapshot()).state.used, 1);
-});
-test('manual UI run bypasses time and daily budget but never pause/consent', async t => {
- const f = await fixture(t); await f.enable();
- for (let i = 0; i < 4; i++) { await f.schedule(`auto-${i}`); f.advance(1800000); f.result({ text: 'Hello', nextWake: null }); await f.controller.tick(); f.owner(i + 2); await f.controller.tick(); }
- assert.equal((await f.snapshot()).state.used, 4);
- await f.schedule('manual'); await f.controller.tick(); assert.equal(f.calls, 4);
- await f.command({ kind: 'wake.runNow' }); assert.equal(f.calls, 5); assert.equal((await f.snapshot()).state.used, 4);
-});
-test('wake time validation rejects timezone-less and impossible calendar dates', () => {
- const now = Date.UTC(2027, 1, 28, 0);
- assert.throws(() => parseWakeStart('2027-02-28T12:00:00', now), /offset/);
- assert.throws(() => parseWakeStart('2027-02-30T12:00:00Z', now), /calendar/);
- assert.equal(parseWakeStart('2027-02-28T00:30:00Z', now), now + 1800000);
-});
-test('daily automatic budget survives disable, re-enable and restart', async t => {
- const f = await fixture(t); await f.enable();
- for (let i = 0; i < 4; i++) { await f.schedule(`budget-${i}`); f.advance(1800000); f.result({ text: 'Hi', nextWake: null }); await f.controller.tick(); f.owner(i + 2); await f.controller.tick(); }
- await f.command({ kind: 'wake.configure', enabled: false }); await f.enable(); f.restart();
- await f.schedule('fifth'); f.advance(1800000); await f.controller.tick();
- assert.equal(f.calls, 4); assert.equal((await f.snapshot()).state.used, 4); assert((await f.snapshot()).pending);
-});
-test('native cancel fences the running wake before the serialized control executes', async t => {
- const f = await fixture(t); await f.enable(); await f.schedule(); const id = (await f.snapshot()).pending.id; f.advance(1800000);
- let resolve, entered; const started = new Promise(r => { entered = r; });
- f.result(() => { entered(); return new Promise(r => { resolve = r; }); });
- const tick = f.controller.tick(); await started;
- const cancel = f.controller.control({ id, action: 'cancel' });
- resolve({ text: 'Obsolete', nextWake: null }); await tick; await cancel;
- assert.equal(f.delivered.length, 0); assert.equal((await f.snapshot()).pending, null);
-});
-test('quiet hours defer automatic wake while explicit UI run may run it', async t => {
- const f = await fixture(t); await f.enable();
- // Controlled local clock starts at noon; move to 22:00 and schedule 22:30.
- f.advance(10 * 3600000); await f.schedule(); f.advance(1800000); f.result({ text: 'Explicit manual wake', nextWake: null });
- await f.controller.tick(); assert.equal(f.calls, 0);
- await f.command({ kind: 'wake.runNow' }); assert.equal(f.calls, 1);
-});
-test('malformed persisted wake kind cannot enter the executable dispatch lane', async t => {
- const f = await fixture(t); await f.enable(); await f.schedule();
- const path = join(f.dir, 'assistant/tasks.json'); const ledger = JSON.parse(await readFile(path, 'utf8')); delete ledger.tasks[0].kind; await writeFile(path, JSON.stringify(ledger));
- f.restart(); await assert.rejects(f.controller.tick(), /kind is required/); assert.equal(f.calls, 0);
-});
-test('pure eligibility preserves consent and waiting while enforcing time/day boundaries', () => {
- const now = Date.UTC(2027, 0, 1, 12), due = now - 60000;
- const state = { enabled: true, paused: false, waiting: false, silentCount: 0, revision: 0, day: '2027-01-01', timeZone: 'UTC', used: 0 };
- assert.equal(wakeEligibility(state, due, now), 'run');
- assert.equal(wakeEligibility(state, now + 1, now), 'defer');
- assert.equal(wakeEligibility(state, now - 7200001, now), 'expired');
- assert.equal(wakeEligibility(state, now - 7200000, now), 'run');
- assert.equal(wakeEligibility({ ...state, used: 4 }, due, now), 'defer');
- assert.equal(wakeEligibility({ ...state, day: '2026-12-31', used: 4 }, due, now), 'run');
- for (const patch of [{ enabled: false }, { paused: true }, { waiting: true }, { silentCount: 2 }]) {
-  assert.equal(wakeEligibility({ ...state, ...patch }, due, now, true), 'defer');
- }
- assert.equal(wakeEligibility({ ...state, used: 4 }, now + 3600000, now, true), 'run');
-});
-test('native pause, cancel and stop abort the provider signal synchronously and reject late output', async t => {
- for (const action of ['pause', 'cancel', 'stop']) {
-  const f = await fixture(t); await f.enable(); await f.schedule(); const id = (await f.snapshot()).pending.id; f.advance(1800000);
-  let resolve, entered, signal; const started = new Promise(r => { entered = r; });
-  f.result((_input, value) => { signal = value; entered(); return new Promise(r => { resolve = r; }); });
-  const tick = f.controller.tick(); await started;
-  const control = action === 'pause' ? f.controller.wakeRequest({ kind: 'wake.configure', expectedRevision: await f.revision(), paused: true }) : action === 'cancel' ? f.controller.control({ id, action: 'cancel' }) : f.controller.stop();
-  const synchronouslyAborted = signal?.aborted;
-  resolve({ text: 'Too late', nextWake: null }); await tick; await control;
-  assert.equal(synchronouslyAborted, true, action); assert.equal(f.delivered.length, 0);
- }
-});
-test('returned generation errors preserve accounting, fail terminal and never become silence or successors', async t => {
- for (const text of [null, 'Invalid partial reply']) {
-  const f = await fixture(t); await f.enable(); await f.schedule(); f.advance(1800000);
-  const result = { text, nextWake: { startAt: new Date(f.time + 1800000).toISOString(), prompt: 'Must not run' }, error: 'provider_failed', usage: { totalTokens: 12 }, accounting: { modelRequests: 1, responses: 0, readToolCalls: 0, unreportedRequests: 1 } };
-  f.result(result); await f.controller.tick(); f.restart(); await f.controller.tick();
-  assert.equal(f.calls, 1); assert.equal(f.delivered.length, 0); assert.equal((await f.snapshot()).pending, null);
-  assert.equal((await f.snapshot()).state.silentCount, 0); assert.equal((await f.snapshot()).state.used, 1);
-  assert.equal((await f.controller.snapshot()).tasks[0].lastError, 'failed');
-  assert(f.errors.some(error => String(error).includes('provider_failed'))); assert.deepEqual(f.generated, [{ sessionId: 'owner', result }]);
- }
-});
-test('a failed running-ledger write retains a durable budget reservation and restart never dispatches it', async t => {
- const f = await fixture(t); await f.enable(); await f.schedule(); const id = (await f.snapshot()).pending.id; f.advance(1800000);
- const path = join(f.dir, 'assistant/tasks.json'), backup = `${path}.saved`;
- await rename(path, backup); await mkdir(path);
- try { await assert.rejects(f.controller.tick()); }
- finally { await rm(path, { recursive: true }); await rename(backup, path); }
- const persisted = JSON.parse(await readFile(join(f.dir, 'assistant/controller.json'), 'utf8'));
- assert.equal(persisted.wake.used, 1); assert.equal(persisted.wake.reservedTaskId, id); assert.equal(f.calls, 0);
- f.restart(); await f.controller.tick(); await f.controller.tick();
- assert.equal((await f.snapshot()).state.used, 1); assert.equal((await f.snapshot()).pending, null); assert.equal(f.calls, 0);
- assert.equal((await f.controller.snapshot()).tasks[0].lastError, 'failed');
-});
-test('failed budget persistence cannot record a running intent or dispatch a provider', async t => {
- const f = await fixture(t); await f.enable(); await f.schedule(); f.advance(1800000);
- const path = join(f.dir, 'assistant/controller.json'), backup = `${path}.saved`;
- await rename(path, backup); await mkdir(path);
- try { await f.controller.tick(); }
- finally { await rm(path, { recursive: true }); await rename(backup, path); }
- const ledger = JSON.parse(await readFile(join(f.dir, 'assistant/tasks.json'), 'utf8'));
- assert.notEqual(ledger.tasks[0].state, 'running'); assert.equal(f.calls, 0);
-});
-test('cooperative provider cancellation preserves aborted accounting and fails without silence or retry', async t => {
- const f = await fixture(t); await f.enable(); await f.schedule(); f.advance(1800000);
- let entered; const started = new Promise(r => { entered = r; });
- f.result((_input, signal) => new Promise(resolve => {
-  signal.addEventListener('abort', () => resolve({ text: null, nextWake: null, error: 'aborted', accounting: { modelRequests: 1, responses: 0, readToolCalls: 0, unreportedRequests: 1 } }), { once: true });
-  entered();
- }));
- const tick = f.controller.tick(); await started; const pause = f.controller.wakeRequest({ kind: 'wake.configure', expectedRevision: await f.revision(), paused: true }); await tick; await pause;
- assert.equal(f.generated[0].result.error, 'aborted'); assert.equal(f.generated[0].result.accounting.unreportedRequests, 1);
- assert.equal((await f.snapshot()).state.silentCount, 0); assert.equal((await f.snapshot()).state.used, 1);
- assert.equal((await f.controller.snapshot()).tasks[0].lastError, 'failed'); assert.equal(f.delivered.length, 0);
+
+test('paid failures consume an opportunity and keep accounting, not silence or immediate retries', async t => {
+ const f = await fixture(t); await f.enable(); f.result({ text: null, error: 'provider_failed', accounting: { modelRequests: 1, responses: 0, readToolCalls: 0, unreportedRequests: 1 } });
+ f.advance(45 * MIN); await f.controller.tick(); await f.controller.tick();
+ assert.equal(f.calls, 1); assert.equal((await f.snapshot()).state.used, 1); assert.equal((await f.snapshot()).state.cycleChecks, 1); assert.equal((await f.snapshot()).state.silentCount, 0);
+ assert.equal((await f.snapshot()).state.lastOutcome, 'failed'); assert.equal(f.generated[0].result.error, 'provider_failed');
  f.restart(); await f.controller.tick(); assert.equal(f.calls, 1);
 });
-test('recovery of a reserved running wake does not double-charge its daily start', async t => {
- const f = await fixture(t); await f.enable(); await f.schedule(); const id = (await f.snapshot()).pending.id;
- const controllerPath = join(f.dir, 'assistant/controller.json'), tasksPath = join(f.dir, 'assistant/tasks.json');
- const state = JSON.parse(await readFile(controllerPath, 'utf8')); state.wake.used = 1; state.wake.reservedTaskId = id; await writeFile(controllerPath, JSON.stringify(state));
- const ledger = JSON.parse(await readFile(tasksPath, 'utf8')); ledger.tasks[0].state = 'running'; await writeFile(tasksPath, JSON.stringify(ledger));
- f.restart(); await f.controller.tick(); f.restart(); await f.controller.tick();
- assert.equal((await f.snapshot()).state.used, 1); assert.equal((await f.snapshot()).pending, null); assert.equal(f.calls, 0);
+
+const safeFailure = { phase: 'tool_followup', request: 2, code: 'PROVIDER_RATE_LIMITED', status: 429, message: 'The provider rate-limited the request.' };
+const invalidFailure = { phase: 'tool_followup', request: 2, code: 'INVALID_RESPONSE',
+ message: 'The provider result was incomplete or violated the decision contract.', reason: 'response_truncated', stopReason: 'length', endTurn: false, textChars: 13 };
+
+test('failed request details roundtrip through schedule, snapshot and restart without replay', async t => {
+ const f = await fixture(t); await f.enable();
+ f.result({ text: null, error: 'provider_failed', failure: { ...safeFailure, message: 'PRIVATE PROVIDER BODY WITH CREDENTIAL', providerBody: 'PRIVATE BODY', reasoning: 'PRIVATE REASONING' } });
+ f.advance(45 * MIN); await f.controller.tick();
+ const before = await f.snapshot();
+ assert.deepEqual(before.state.lastFailure, safeFailure);
+ assert.deepEqual((await f.disk()).wake.lastFailure, safeFailure);
+ assert.equal(before.state.used, 1); assert.equal(before.state.cycleChecks, 1); assert.equal(before.state.silentCount, 0);
+ assert.equal(f.delivered.length, 0);
+ f.restart(); const refreshed = await f.snapshot();
+ assert.deepEqual(refreshed.state.lastFailure, safeFailure); assert.equal(refreshed.state.lastOutcomeAt, before.state.lastOutcomeAt);
+ await f.controller.tick(); assert.equal(f.calls, 1);
+ f.result(async () => { assert.equal((await f.disk()).wake.lastFailure, undefined); return { text: null }; });
+ await f.command({ kind: 'wake.runNow' });
+ assert.equal((await f.snapshot()).state.lastOutcome, 'silent'); assert.equal((await f.snapshot()).state.lastFailure, undefined);
+ assert.equal((await f.disk()).wake.lastFailure, undefined);
 });
-test('fresh automatic starts reset the persisted budget when the local day changes', async t => {
- const f = await fixture(t); await f.enable(); await f.schedule(); f.advance(1800000); f.result({ text: 'Hi', nextWake: null }); await f.controller.tick();
- f.owner(2); await f.controller.tick(); f.advance(86400000); await f.schedule('tomorrow'); f.advance(1800000); await f.controller.tick();
- assert.equal(f.calls, 2); assert.equal((await f.snapshot()).state.used, 1);
+
+test('confirmed check retains safe validation reasons through persistence and restart, then clears on the next attempt', async t => {
+ for (const failure of [invalidFailure, { ...invalidFailure, reason: 'decision_json_syntax', stopReason: 'stop', endTurn: true }]) {
+  const f = await fixture(t); await f.enable();
+  f.result({ text: null, error: 'invalid_response', accounting: { modelRequests: 2, responses: 2, readToolCalls: 2, unreportedRequests: 0 },
+   failure: { ...failure, message: 'PRIVATE BODY', parserError: 'PRIVATE JSON SNIPPET', reasoning: 'PRIVATE REASONING' } });
+  await f.command({ kind: 'wake.runNow' });
+  assert.deepEqual((await f.snapshot()).state.lastFailure, failure);
+  assert.deepEqual((await f.disk()).wake.lastFailure, failure);
+  assert.doesNotMatch(JSON.stringify(await f.disk()), /PRIVATE/);
+  assert.equal((await f.snapshot()).state.cycleChecks, 1); assert.equal((await f.snapshot()).state.silentCount, 0);
+  assert.equal(f.calls, 1); assert.equal(f.delivered.length, 0);
+  f.restart(); assert.deepEqual((await f.snapshot()).state.lastFailure, failure);
+  await f.controller.tick(); assert.equal(f.calls, 1);
+  f.result(async () => { assert.equal((await f.disk()).wake.lastFailure, undefined); return { text: null }; });
+  await f.command({ kind: 'wake.runNow' });
+  assert.equal((await f.snapshot()).state.lastOutcome, 'silent'); assert.equal((await f.disk()).wake.lastFailure, undefined);
+ }
 });
-test('native wake commands enforce exact fields, revision CAS and explicit run confirmation', async t => {
- const f = await fixture(t); const before = await f.snapshot();
- const bad = [null, [], { kind: 'wake.snapshot', enabled: true }, { kind: 'wake.configure', enabled: true },
-  ...[-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, '0'].map(expectedRevision => ({ kind: 'wake.configure', expectedRevision, enabled: true })),
-  { kind: 'wake.configure', expectedRevision: 0, enabled: undefined }, { kind: 'wake.configure', expectedRevision: 0, enabled: 'yes' },
-  { kind: 'wake.configure', expectedRevision: 0, enabled: true, confirmed: true }, { kind: 'wake.configure', expectedRevision: 0 },
-  { kind: 'wake.runNow', expectedRevision: 0 }, { kind: 'wake.runNow', expectedRevision: 0, confirmed: false },
-  { kind: 'wake.runNow', expectedRevision: 0, confirmed: true, enabled: true }];
- for (const input of bad) await assert.rejects(f.controller.wakeRequest(input), /Invalid wake/);
- assert.deepEqual(await f.snapshot(), before);
- const first = f.controller.wakeRequest({ kind: 'wake.configure', expectedRevision: 0, enabled: true });
- const stale = assert.rejects(f.controller.wakeRequest({ kind: 'wake.configure', expectedRevision: 0, paused: true }), /REVISION_CONFLICT/);
- await first; await stale; assert.equal((await f.snapshot()).state.enabled, true); assert.equal((await f.snapshot()).state.paused, false);
- await assert.rejects(f.controller.wakeRequest({ kind: 'wake.configure', expectedRevision: 0, enabled: false }), /REVISION_CONFLICT/);
- await f.schedule(); const id = (await f.snapshot()).pending.id;
- await assert.rejects(f.controller.control({ id, action: 'run_now' }), /confirmed native/); assert.equal(f.calls, 0);
- await f.command({ kind: 'wake.runNow' }); assert.equal(f.calls, 1);
- await f.command({ kind: 'wake.configure', paused: true }); await assert.rejects(f.command({ kind: 'wake.runNow' }), /paused/);
- await f.command({ kind: 'wake.configure', enabled: false }); await assert.rejects(f.command({ kind: 'wake.runNow' }), /disabled/);
+
+test('legacy failure and thrown exceptions never persist raw errors as diagnostic messages', async t => {
+ for (const result of [{ text: null, error: 'PRIVATE PROVIDER BODY' }, () => { throw Error('PRIVATE EXCEPTION WITH CREDENTIAL'); }]) {
+  const f = await fixture(t); await f.enable(); f.result(result); f.advance(45 * MIN); await f.controller.tick();
+  assert.equal((await f.snapshot()).state.lastOutcome, 'failed');
+  assert.equal((await f.snapshot()).state.lastFailure, undefined);
+  assert.doesNotMatch(JSON.stringify(await f.disk()), /PRIVATE/);
+  assert.doesNotMatch(f.errors.map(error => error instanceof Error ? error.message : JSON.stringify(error)).join('\n'), /PRIVATE/);
+ }
 });
-test('snapshots, stale commands and malformed model payloads cannot invalidate in-flight generation', async t => {
- const f = await fixture(t); await f.enable(); await f.schedule(); f.advance(1800000);
- let resolve, entered, signal; const started = new Promise(r => { entered = r; });
- f.result((_input, value) => { signal = value; entered(); return new Promise(r => { resolve = r; }); });
- const tick = f.controller.tick(); await started; const expectedRevision = await f.revision();
- const read = f.controller.wakeRequest({ kind: 'wake.snapshot' });
- await assert.rejects(f.controller.wakeRequest({ kind: 'wake.configure', expectedRevision, paused: 'yes' }), /Invalid wake/);
- await assert.rejects(f.controller.wakeRequest({ kind: 'wake.configure', expectedRevision: expectedRevision - 1, paused: true }), /REVISION_CONFLICT/);
- const malformed = assert.rejects(f.controller.proposeTask('owner', 'bad-stop', { mode: 'wake', wakeAction: 'cancel', sessionId: 'other' }), /bound to origin/);
- assert.equal(signal.aborted, false); resolve({ text: 'Current reply', nextWake: null }); await tick; await read; await malformed;
- assert.equal(f.delivered.length, 1); assert.equal(signal.aborted, false);
+
+test('failed details from an aborted generation do not replace interruption diagnostics', async t => {
+ const f = await fixture(t); await f.enable(); f.advance(45 * MIN);
+ let release, enter; const started = new Promise(r => { enter = r; });
+ f.result(() => { enter(); return new Promise(r => { release = r; }); });
+ const tick = f.controller.tick(); await started; f.controller.wakeInterrupted();
+ release({ text: null, error: 'provider_failed', failure: safeFailure }); await tick;
+ assert.equal((await f.snapshot()).state.lastOutcome, 'interrupted'); assert.equal((await f.snapshot()).state.lastFailure, undefined);
+ assert.equal(f.generated.length, 1); assert.equal(f.calls, 1);
 });
-test('source-bound model cancel and pause abort synchronously before the queued proposal executes', async t => {
- for (const wakeAction of ['cancel', 'pause']) {
-  const f = await fixture(t); await f.enable(); await f.schedule(); f.advance(1800000);
+
+test('mismatched or missing persisted failure owner is hidden before observation', async t => {
+ for (const lastFailure of [safeFailure, invalidFailure]) for (const ownerSessionId of ['other-session', undefined]) {
+  const f = await fixture(t, { enabled: true, policy: 'idle-v1', paused: false, waiting: false, silentCount: 0, revision: 4, day: '2027-01-01', timeZone: 'UTC', used: 1, ownerSessionId, lastOutcome: 'failed', lastFailure });
+  assert.equal((await f.snapshot()).state.lastFailure, undefined);
+  assert.equal((await f.disk()).wake.lastFailure, undefined);
+ }
+});
+
+test('failure diagnostic validation rejects malformed fields and strips unrecognized data', async t => {
+ const { validateWakeState, defaultWakeState } = await import('../electron/main/services/assistant-wake-schedule.ts');
+ const base = { ...defaultWakeState(Date.now()), ownerSessionId: 'owner', lastOutcome: 'failed' };
+ for (const failure of [null, [], { ...safeFailure, phase: 'reasoning' }, { ...safeFailure, request: 0 }, { ...safeFailure, request: 4 }, { ...safeFailure, request: 1.5 }, { ...safeFailure, status: 399 }, { ...safeFailure, status: 600 }, { ...safeFailure, code: 'raw error' }, { ...safeFailure, code: 'UNKNOWN_CODE' }, { ...safeFailure, code: 'A'.repeat(65) }, { ...safeFailure, message: '' }, { ...safeFailure, message: 'x'.repeat(301) }, { ...safeFailure, message: 'unsafe\nmessage' }]) {
+  assert.throws(() => validateWakeState({ ...base, lastFailure: failure }), /Invalid assistant wake state/);
+ }
+ for (const request of [1, 3]) validateWakeState({ ...base, lastFailure: { ...safeFailure, request, status: request === 1 ? 400 : 599, message: 'x'.repeat(300) } });
+ const f = await fixture(t); await f.enable(); f.result({ text: null, error: 'failed', failure: { ...safeFailure, request: 4 } });
+ f.advance(45 * MIN); await f.controller.tick();
+ assert.equal((await f.snapshot()).state.lastOutcome, 'failed'); assert.equal((await f.snapshot()).state.lastFailure, undefined);
+});
+
+test('four automatic starts per day survive toggles and restart; new day does not itself reopen a cycle', async t => {
+ const f = await fixture(t); await f.enable({ idleMinutes: 5, intervalMinutes: 5 });
+ for (let i = 0; i < 4; i++) { if (i) { f.owner(i + 1); await f.controller.tick(); } f.advance(5 * MIN); await f.controller.tick(); }
+ assert.equal(f.calls, 4); await f.command({ kind: 'wake.configure', enabled: false }); await f.enable(); f.restart(); await f.controller.tick();
+ f.owner(5); f.advance(5 * MIN); await f.controller.tick(); f.advance(5 * MIN); await f.controller.tick(); assert.equal(f.calls, 4); assert.equal((await f.snapshot()).status, 'daily_limit');
+});
+
+test('manual paid check requires no appointment but cannot reset waiting/exhaustion or consent', async t => {
+ const f = await fixture(t); await f.enable(); await f.command({ kind: 'wake.runNow' });
+ assert.equal(f.calls, 1); assert.equal((await f.snapshot()).state.used, 0); assert.equal((await f.snapshot()).state.cycleChecks, 1);
+ await f.command({ kind: 'wake.runNow' }); assert.equal(f.calls, 2);
+ await assert.rejects(f.command({ kind: 'wake.runNow' }), /exhausted|waiting/i);
+ const g = await fixture(t); await g.enable(); g.result({ text: 'Hello' }); await g.command({ kind: 'wake.runNow' });
+ await assert.rejects(g.command({ kind: 'wake.runNow' }), /waiting/i);
+});
+
+test('native commands validate bounded integer settings, exact keys, revision and paid confirmation', async t => {
+ const f = await fixture(t);
+ for (const input of [{ kind: 'wake.configure', idleMinutes: 4 }, { kind: 'wake.configure', intervalMinutes: 1441 }, { kind: 'wake.configure', idleMinutes: 5.1 }, { kind: 'wake.configure', intervalMinutes: '5' }, { kind: 'wake.configure', policy: 'old', enabled: true }, { kind: 'wake.runNow', confirmed: false }]) await assert.rejects(f.command(input), /Invalid wake/);
+ const before = await f.snapshot(); await f.enable(); await assert.rejects(f.controller.wakeRequest({ kind: 'wake.configure', expectedRevision: before.state.revision, paused: true }), /REVISION_CONFLICT/);
+ await f.command({ kind: 'wake.configure', idleMinutes: 5, intervalMinutes: 1440 }); assert.equal((await f.snapshot()).state.intervalMinutes, 1440);
+});
+
+test('pause, owner admission and stop abort in-flight synchronously, preserve accounting and suppress late text', async t => {
+ for (const action of ['pause', 'owner', 'stop', 'resume']) {
+  const f = await fixture(t); await f.enable(); f.advance(45 * MIN);
   let resolve, entered, signal; const started = new Promise(r => { entered = r; });
   f.result((_input, value) => { signal = value; entered(); return new Promise(r => { resolve = r; }); });
   const tick = f.controller.tick(); await started;
-  const stop = f.controller.proposeTask('owner', `stop-${wakeAction}`, { mode: 'wake', wakeAction });
-  assert.equal(signal.aborted, true); resolve({ text: 'Obsolete', nextWake: null }); await tick; await stop;
-  assert.equal(f.delivered.length, 0); assert.equal((await f.snapshot()).pending, null);
-  assert.equal((await f.snapshot()).state.paused, wakeAction === 'pause');
+  let control;
+  if (action === 'owner') { f.owner(2); f.controller.ownerInputAdmitted('owner'); }
+  else if (action === 'resume') f.controller.wakeInterrupted();
+  else if (action === 'stop') control = f.controller.stop();
+  // command() first performs a queued snapshot; native admission must use the known durable revision instead.
+  if (action === 'pause') { control = f.controller.wakeRequest({ kind: 'wake.configure', expectedRevision: (await f.disk()).wake.revision, paused: true }); }
+  assert.equal(signal.aborted, true, action);
+  resolve({ text: 'Late text', accounting: { modelRequests: 1 } }); await tick; if (control) await control;
+  assert.equal(f.delivered.length, 0); assert.equal(f.generated.length, 1);
  }
 });
-test('wake prompt limit is 4000 at schema, scheduling, successor and persisted-ledger boundaries', async t => {
- const { assistantTools } = await import('../electron/main/runtime/assistant-tools.ts');
- assert.equal(assistantTools.find(tool => tool.name === 'AssistantProposeTask').parameters.properties.prompt.maxLength, 4000);
- const f = await fixture(t); await f.enable(); await assert.rejects(f.schedule('too-long', { prompt: 'x'.repeat(4001) }), /Invalid wake text/);
- await f.schedule('limit', { prompt: 'x'.repeat(4000) }); f.advance(1800000);
- f.result({ text: null, nextWake: { startAt: new Date(f.time + 1800000).toISOString(), prompt: 'x'.repeat(4001) } });
- await f.controller.tick(); assert.equal((await f.snapshot()).pending, null); assert.equal((await f.snapshot()).state.silentCount, 0);
- assert.equal((await f.controller.snapshot()).tasks[0].lastError, 'failed');
- const path = join(f.dir, 'assistant/tasks.json'); const ledger = JSON.parse(await readFile(path, 'utf8')); ledger.tasks[0].wakePrompt = 'x'.repeat(4001); await writeFile(path, JSON.stringify(ledger));
- f.restart(); await assert.rejects(f.controller.tick(), /Invalid wake task/);
-});
-test('dispatch-time wakeReadData is bounded, owner-scoped and never queues behind the running tick', { timeout: 5000 }, async t => {
- const f = await fixture(t); await f.enable();
- for (let i = 0; i < 13; i++) {
-  await f.schedule(`read-${i}`, { prompt: 'Context'.repeat(100) });
-  await f.controller.reminder('owner', `reminder-${i}`, { action: 'create', text: `Reminder ${i}`, dueAt: new Date(f.time + 3600000).toISOString() });
+
+test('history changes and global receipt changes fence both text and silence', async t => {
+ for (const change of ['history', 'highwater']) {
+  const f = await fixture(t); await f.enable(); f.advance(45 * MIN);
+  f.result(() => { f[change](change === 'history' ? 'h2' : 2); return { text: 'Stale' }; });
+  await f.controller.tick(); assert.equal(f.delivered.length, 0); assert.equal((await f.snapshot()).state.silentCount, 0);
  }
- await assert.rejects(f.controller.wakeReadData('other'), /current personal assistant/);
- let data; f.result(async () => { data = await f.controller.wakeReadData('owner'); return { text: 'Read current status', nextWake: null }; });
- f.advance(1800000); await f.controller.tick();
- assert.equal(data.tasks.length, 12); assert.equal(data.reminders.length, 12);
- assert(data.tasks.every(row => row.objective.length === 500 && Object.keys(row).sort().join() === 'id,objective,startAt,state,title'));
- assert(data.reminders.every(row => Object.keys(row).sort().join() === 'dueAt,id,state,text'));
- assert.equal(f.delivered.length, 1); assert.equal(f.calls, 1);
 });
-test('trusted owner admission aborts immediately out of queue and preserves pending appointments', async t => {
- const f = await fixture(t); await f.enable(); await f.schedule(); const pending = (await f.snapshot()).pending.id;
- f.controller.ownerInputAdmitted?.('other'); f.controller.ownerInputAdmitted?.('owner');
- assert.equal((await f.snapshot()).pending.id, pending);
- f.advance(1800000); let resolve, entered, signal; const started = new Promise(r => { entered = r; });
- f.result((_input, value) => { signal = value; entered(); return new Promise(r => { resolve = r; }); });
+
+test('advisory turn snapshot is fresh and never queues behind generation or creates an appointment', async t => {
+ const f = await fixture(t); await f.enable(); f.advance(45 * MIN);
+ let release, entered; const started = new Promise(r => { entered = r; });
+ f.result(() => { entered(); return new Promise(r => { release = r; }); });
  const tick = f.controller.tick(); await started;
- try {
-  f.controller.ownerInputAdmitted?.('other'); assert.equal(signal.aborted, false);
-  f.owner(2); f.controller.ownerInputAdmitted?.('owner'); assert.equal(signal.aborted, true);
- } finally { resolve({ text: 'Obsolete answer', nextWake: null }); await tick; }
- assert.equal(f.delivered.length, 0); const state = (await f.snapshot()).state;
- assert.equal(state.used, 1); assert.equal(state.silentCount, 0); assert.equal(state.waiting, false);
+ const context = await f.controller.wakeDecisionContext('owner'); assert.equal(context.pending, null); assert.equal(context.remainingAutomaticRuns, 3);
+ release({ text: null }); await tick; assert.equal(await f.controller.wakeDecisionContext('other'), undefined);
 });
-test('history revision fences both visible output and silent successors without owner sequence changes', async t => {
- for (const text of ['Old history answer', null]) {
-  const f = await fixture(t); await f.enable(); await f.schedule(); f.advance(1800000);
-  f.result(() => { f.history('history-2'); return { text, nextWake: { startAt: new Date(f.time + 1800000).toISOString(), prompt: 'Must not schedule' } }; });
-  await f.controller.tick(); assert.equal(f.delivered.length, 0); assert.equal((await f.snapshot()).pending, null);
-  assert.equal((await f.snapshot()).state.silentCount, 0); assert.equal((await f.snapshot()).state.waiting, false);
-  assert.equal((await f.controller.snapshot()).tasks[0].lastError, undefined);
- }
+
+test('failed budget persistence cannot spend or leave a model request in flight', async t => {
+ const f = await fixture(t); await f.enable(); f.advance(45 * MIN);
+ const path = join(f.dir, 'assistant/controller.json'), backup = `${path}.saved`;
+ await rename(path, backup); await mkdir(path);
+ try { await f.controller.tick().catch(() => {}); } finally { await rm(path, { recursive: true }); await rename(backup, path); }
+ assert.equal(f.calls, 0);
 });
-test('successful wake append forwards the exact opaque history revision', async t => {
- const f = await fixture(t); await f.enable(); await f.schedule(); f.history('opaque-history:007');
- f.result({ text: 'Current history', nextWake: null }); f.advance(1800000); await f.controller.tick();
- assert.equal(f.delivered.length, 1);
+
+test('legacy scheduled wakes are cancelled once, old paid opt-in never enables idle chat', async t => {
+ const f = await fixture(t, { enabled: true, paused: false, waiting: false, silentCount: 0, revision: 4, day: '2027-01-01', timeZone: 'UTC', used: 2 });
+ const { AssistantTasks, FileTaskStore } = await import('../electron/main/services/assistant-tasks.ts');
+ const store = new FileTaskStore(join(f.dir, 'assistant/tasks.json'));
+ const tasks = new AssistantTasks(store, { now: () => f.time });
+ await tasks.createWake({ id: 'wake-legacy', sourceSessionId: 'owner', title: 'Old', prompt: 'Old context', startAt: f.time });
+ await f.controller.tick(); const s = await f.snapshot(); assert.equal(s.state.enabled, false); assert.equal(s.state.used, 2); assert.equal(f.calls, 0);
+ assert.equal((await f.controller.snapshot()).tasks[0].state, 'cancelled'); f.restart(); await f.controller.tick(); assert.equal(f.calls, 0);
 });
-test('decision context follows consent, pending cancellation and fresh owner input without scheduling or charging', async t => {
+
+test('retirement also cancels appointments belonging to assistants no longer registered', async t => {
  const f = await fixture(t);
- const context = () => f.controller.wakeDecisionContext('owner');
- assert.equal((await context()).enabled, false);
- assert.equal(await f.controller.wakeDecisionContext('other'), undefined);
- await f.enable();
- const enabled = await context();
- assert.equal(enabled.remainingAutomaticRuns, 4);
- assert.equal(enabled.observedAt, new Date(f.time).toISOString());
- assert.equal(enabled.sessionId, 'owner');
- assert.equal(enabled.pending, null);
- await f.schedule();
- assert.deepEqual((await context()).pending, { title: 'Later', startAt: new Date(f.time + 1800000).toISOString(), prompt: 'Check relevance' });
- f.result({ text: 'How did it go?', nextWake: null }); f.advance(1800000); await f.controller.tick();
- assert.equal((await context()).waiting, true);
- assert.equal((await context()).remainingAutomaticRuns, 3);
- f.owner(2);
- assert.equal((await context()).waiting, false);
- // Advisory reads must not persist input reconciliation or spend a model call.
- assert.equal((await f.snapshot()).state.waiting, true);
- assert.equal(f.calls, 1);
- await f.schedule('after-owner');
- await f.command({ kind: 'wake.configure', paused: true });
- f.owner(3);
- const paused = await context();
- assert.equal(paused.paused, true); assert.equal(paused.pending, null);
- assert.equal(f.calls, 1);
- await f.command({ kind: 'wake.configure', enabled: false });
- assert.equal((await context()).enabled, false);
- f.advance(86400000);
- assert.equal((await context()).remainingAutomaticRuns, 4);
+ const { AssistantTasks, FileTaskStore } = await import('../electron/main/services/assistant-tasks.ts');
+ const tasks = new AssistantTasks(new FileTaskStore(join(f.dir, 'assistant/tasks.json')), { now: () => f.time });
+ await tasks.createWake({ id: 'wake-retired-owner', sourceSessionId: 'retired-owner', title: 'Old', prompt: 'Old context', startAt: f.time });
+ await f.controller.tick();
+ assert.equal((await tasks.list('retired-owner'))[0].state, 'scheduled'); // This independent instance intentionally retains its old snapshot.
+ const fresh = new AssistantTasks(new FileTaskStore(join(f.dir, 'assistant/tasks.json')), { now: () => f.time });
+ assert.equal((await fresh.list('retired-owner'))[0].state, 'cancelled');
 });
-test('decision context rejects stale reads and is not queued behind paid generation', async t => {
- const f = await fixture(t); await f.enable(); await f.schedule(); f.advance(1800000);
- let release, entered;
- const started = new Promise(resolve => { entered = resolve; });
- f.result(() => { entered(); return new Promise(resolve => { release = resolve; }); });
+
+test('semantically invalid and stale controls cannot abort an authorized in-flight check', async t => {
+ const f = await fixture(t); await f.enable(); f.advance(45 * MIN);
+ let release, entered, signal; const started = new Promise(r => { entered = r; });
+ f.result((_input, value) => { signal = value; entered(); return new Promise(r => { release = r; }); });
  const tick = f.controller.tick(); await started;
  try {
-  const context = await f.controller.wakeDecisionContext('owner');
-  assert.equal(context.enabled, true);
-  assert.equal(context.remainingAutomaticRuns, 3);
- } finally { release({ text: null, nextWake: null }); await tick; }
- await f.controller.stop();
- assert.equal(await f.controller.wakeDecisionContext('owner'), undefined);
+  const revision = (await f.disk()).wake.revision;
+  await assert.rejects(f.controller.wakeRequest({ kind: 'wake.configure', expectedRevision: revision - 1, paused: true }), /REVISION_CONFLICT/);
+  await assert.rejects(f.controller.wakeRequest({ kind: 'wake.configure', expectedRevision: revision, idleMinutes: 0 }), /Invalid/);
+  assert.equal(signal.aborted, false);
+ } finally { release({ text: null }); await tick; }
+ assert.equal((await f.snapshot()).state.silentCount, 1);
 });
-test('turn snapshot drops a result when native pause overtakes the read', async t => {
- const f = await fixture(t); await f.enable();
- const host = f.deps.host(), original = host.call;
- let release, entered;
- const blocked = new Promise(resolve => { entered = resolve; });
- host.call = async (method, input) => {
-  if (method === 'session.wakeContext') { entered(); await new Promise(resolve => { release = resolve; }); }
-  return original(method, input);
- };
- const reading = f.controller.wakeDecisionContext('owner');
- await blocked;
- await f.command({ kind: 'wake.configure', paused: true });
- release();
- assert.equal(await reading, undefined);
- host.call = original;
- assert.equal((await f.controller.wakeDecisionContext('owner')).paused, true);
-});
-test('registered wake reads completion from latest owner context and deterministic silence ends the appointment', async t => {
- const f = await fixture(t); await f.enable();
- const receipt = await f.schedule('started-work', { prompt: 'Ask about remaining clutter only if unfinished' });
- assert.equal(receipt.status, 'registered'); assert.equal(receipt.mode, 'wake');
- assert.equal((await f.controller.wakeDecisionContext('owner')).pending.prompt, 'Ask about remaining clutter only if unfinished');
- f.messages.splice(0, f.messages.length, { id: 'completed', role: 'user', status: 'complete', content: 'My desk is already tidy; nothing remains.' });
- f.owner(2);
- assert((await f.controller.wakeDecisionContext('owner')).pending);
- f.result(input => {
-  assert.equal(input.messages.at(-1).content, f.messages[0].content);
-  return { text: null, nextWake: null };
- });
- f.advance(1800000); await f.controller.tick();
- assert.equal(f.calls, 1); assert.equal(f.delivered.length, 0);
- assert.equal((await f.controller.wakeDecisionContext('owner')).pending, null);
- f.owner(3); await f.command({ kind: 'wake.configure', paused: true });
- await assert.rejects(f.schedule('paused'), /paused/);
- f.advance(1800000); await f.controller.tick();
- assert.equal(f.calls, 1); assert.equal(f.delivered.length, 0);
-});
-test('tool contracts separate contextual wakes, passive alarms and execute-only fields', async () => {
- const { assistantTools } = await import('../electron/main/runtime/assistant-tools.ts');
- const wake = assistantTools.find(tool => tool.name === 'AssistantProposeTask');
- const reminder = assistantTools.find(tool => tool.name === 'AssistantReminder');
- assert.deepEqual(wake.parameters.properties.mode.enum, ['execute', 'wake']);
- assert.equal(wake.parameters.required, undefined);
- assert.equal(wake.parameters.additionalProperties, false);
- assert.match(wake.description, /current turn/);
- assert.match(wake.description, /registered receipt/);
- assert.match(reminder.description, /never use an alarm to bypass disabled\/paused wakes/);
- assert.match(wake.parameters.properties.startAt.description, /30 minutes to 7 days/);
- assert.match(wake.parameters.properties.prompt.description, /silence if completed/);
- for (const name of ['sessionId', 'projectPath', 'message', 'recurrence', 'model', 'thinkingLevel', 'reportAt']) {
-  assert.match(wake.parameters.properties[name].description, /Execute mode only/);
- }
+
+test('confirmed idle check publishes into the live renderer transcript before reporting waiting', async t => {
+ const { createReminderDeliveryHandler } = await import('../src/lib/assistant-reminder-delivery.ts');
+ const f = await fixture(t);
+ let state = { activeSessionId: 'owner', messages: [], retainedTranscripts: { owner: [] }, draft: 'Keep this draft' };
+ const receive = createReminderDeliveryHandler({ update: update => { state = update(state); }, notify: () => assert.fail('idle checks must not alert') });
+ f.deps.wakeDelivered = (sessionId, message) => receive({ sessionId, message, recovered: true });
+ f.restart();
+ await f.enable();
+ f.result({ text: 'How is the desk now?' });
+ await f.command({ kind: 'wake.runNow' });
+ assert.equal(f.calls, 1);
+ assert.equal(f.delivered.length, 1);
+ assert.deepEqual(state.messages, f.delivered);
+ assert.deepEqual(state.retainedTranscripts.owner, f.delivered);
+ assert.equal(state.draft, 'Keep this draft');
+ const snapshot = await f.snapshot();
+ assert.equal(snapshot.status, 'waiting');
+ assert.equal(snapshot.state.lastOutcome, 'sent');
+ await assert.rejects(f.command({ kind: 'wake.runNow' }), /waiting/);
+ assert.equal(f.calls, 1);
+ assert.deepEqual(state.messages, f.delivered);
+ assert.deepEqual(f.errors, []);
 });

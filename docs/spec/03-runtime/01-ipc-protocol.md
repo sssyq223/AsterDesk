@@ -2696,9 +2696,9 @@ existing authoritative snapshot fallback for cross-identity unread routing.
 
 ## Personal assistant scheduled wake
 
-Accepted target contract; implementation in progress, not packaged. Existing
-running builds are unchanged. See [ADR](../../adr/assistant-scheduled-wake.md)
-for rationale and the observed controller CAS/confirmation drift.
+Program-owned idle chat candidate contract; source changes do not update running
+builds. The historical section/IPC names remain stable. See the
+[ADR](../../adr/assistant-scheduled-wake.md) for the policy transition.
 
 ### Native control IPC
 
@@ -2707,33 +2707,74 @@ both the main-window sender and `event.senderFrame === event.sender.mainFrame`.
 It is not a plugin invoke, model tool or remote control surface. Main resolves
 the primary assistant; the renderer cannot choose an arbitrary session.
 
-`AssistantWakeCommand` is the following union from
-`packages/shared/src/assistant-tasks.ts`:
+`AssistantWakeCommand` retains these native commands:
 
 - `{ kind: "wake.snapshot" }`
-- `{ kind: "wake.configure"; expectedRevision: number; enabled?: boolean; paused?: boolean }`
+- `{ kind: "wake.configure"; expectedRevision: number; enabled?: boolean; paused?: boolean; policy?: "idle-v1"; idleMinutes?: number; intervalMinutes?: number }`
 - `{ kind: "wake.runNow"; expectedRevision: number; confirmed: true }`
 
-All return `AssistantWakeSnapshot`: `{ sessionId, state, pending }`, where
-`pending` is an `AssistantTaskView | null`. `AssistantWakeState` contains
-`enabled`, `paused`, `waiting`, `silentCount`, `revision`, `day`, `timeZone`,
-`used` and optional `lastRunAt`. Pending tasks expose `mode: "wake"`,
-`wakePrompt` and `startAt`; missing task `mode` means `execute` for compatibility.
-Opening/refreshing reads state only and never calls a model.
+`idleMinutes` defaults to 45 and accepts integers 5..720; `intervalMinutes`
+defaults to 120 and accepts integers 5..1440. Enabling requires explicit native
+paid opt-in with `policy: "idle-v1"`; neither legacy rule-follow-up nor old
+model-scheduled-wake consent is inherited. Configure and Run now compare the
+current `expectedRevision` before admission. Stale/uncertain results reload
+state, never retry a paid call. Opening or refreshing only reads state.
 
-Configure and Run now must compare the current `expectedRevision` before
-mutation/admission. Stale or uncertain commands reload the snapshot without
-retrying a paid call. Enable requires separate paid-model opt-in, default off;
-legacy natural-follow-up consent cannot enable it. Run now additionally requires
-`confirmed: true`; off/paused remain forbidden even with confirmation. Manual
-admission bypasses automatic due time, hours and daily cap, not safety fences.
-No generic task-control, plugin, remote or model path may bypass confirmation.
+All return `AssistantWakeSnapshot`: `{ sessionId, state, pending, status? }`.
+`pending` retains the compatible `AssistantTaskView | null` type but is always
+`null`: there is no appointment. Existing state fields are `enabled`, `paused`,
+`waiting`, `silentCount`, `revision`, `day`, `timeZone`, `used` and optional
+`lastRunAt`. New optional state fields are:
 
-`AssistantProposeTask` defaults to `mode: "execute"`. Wake mode permits only
-`mode`, `wakeAction` (`schedule` by default, `cancel` or `pause`), `title`,
-`startAt` and `prompt`; schedule requires the latter three. Origin binds the
-session. Models cannot enable/resume consent or request Run now. Existing
-execute-mode dispatch and passive `AssistantReminder` behavior are unchanged.
+- `policy?: "idle-v1"`, `idleMinutes?: number`, `intervalMinutes?: number`;
+- `cycleChecks?: number`: consumed starts in the current two-opportunity cycle;
+- `nextCheckAt?: number`: earliest clock eligibility, not a delivery promise;
+- `lastOutcome?: "sent" | "silent" | "skipped" | "failed" | "interrupted"`;
+- `lastOutcomeAt?: number`;
+- `lastFailure?: { phase: "initial_request" | "tool_followup"; request: number;
+  code: string; status?: number; message: string }` for the matching session's
+  failed attempt. Request is 1..3, HTTP status when available is 400..599, and
+  code/message are canonical allowlisted diagnostics, never provider prose.
+  Unknown fields are stripped and summaries are rebuilt at persistence and
+  display boundaries. Legacy states without details remain readable. A new
+  started check or nonfailure outcome clears details; switching sessions hides
+  the old session's details. The panel expands details locally, without a paid
+  request, and refresh never retries the failed check.
+  For `INVALID_RESPONSE` only, a recognized optional `reason` identifies the
+  validation branch; optional `stopReason` is the normalized fixed enum, `endTurn`
+  is boolean, and `textChars` is the nonnegative safe-integer joined text-block
+  length (before JSON decoding). See the runtime failure contract. Unknown reason
+  values remove validation metadata, malformed optional values are stripped,
+  and `false`/zero remain valid. No parser prose, response text or reasoning is
+  accepted. Existing generic records require neither new fields nor migration.
+
+State timestamps are epoch milliseconds. Optional status is `disabled`, `paused`,
+`waiting`, `exhausted`, `daily_limit`, `quiet_hours`, `busy`, `no_owner` or
+`scheduled`; `scheduled` means program eligibility, not a model reservation.
+New optional fields preserve historical read compatibility, not old consent.
+
+Each trusted Host owner receipt starts a fresh two-start cycle and clears
+waiting, not cooldown, daily usage or manual pause. Silence/error/started abort
+consume a start; busy skips are free. A visible reply waits for another trusted
+owner input. Automatic starts require local 08:00 inclusive to 22:00 exclusive,
+at most four starts per local day, the full idle window and interval cooldown.
+A new day does not revive an exhausted cycle.
+
+Run now requires `confirmed: true` and no pending appointment. It bypasses the
+automatic hours/day quota and idle/cooldown clock only. Off, pause, waiting,
+exhaustion, busy, no trusted owner and identity/input fences still block it.
+A manual start counts toward the cycle and `lastRunAt`, not automatic day usage.
+No generic task-control, plugin, remote or model path bypasses confirmation.
+Pause/off aborts in-flight work and leaves no pending item. Enable/resume/settings,
+restart and system resume rearm a full idle window without resetting quotas or
+replaying a paid start.
+
+`AssistantProposeTask` retains omitted/`mode: "execute"` behavior. Its schema no
+longer advertises wake scheduling; the controller rejects legacy `mode: "wake"`,
+`wakeAction` and `prompt` inputs. Historical wake row types remain readable for
+ledger compatibility only. Ordinary explicit `AssistantReminder` requests,
+including cross-day reminders, keep their existing authorization and require no
+extra wake confirmation, even while idle chat is paused/off.
 
 ### Private Host publication RPC
 
@@ -2743,8 +2784,14 @@ APIs. Host independently verifies a live, projectless assistant identity.
 - `session.wakeContext({ sessionId }) -> { ownerSeq, latestOwnerSeq, historyRevision, messages }`
   reads bounded current conversation and trusted fences. `ownerSeq` is the
   validated session receipt sequence; `latestOwnerSeq` is the Host-wide owner
-  watermark. `historyRevision` is an opaque revision of the bounded history.
-  A `role: "user"` row alone is not provenance.
+  watermark. `historyRevision` is an opaque revision of bounded history.
+  Main's `readAssistantIdleContext` separately calls `session.listOwnerInputs`
+  with `afterSeq: ownerSeq - 1, limit: 1`, verifies receipt sequence, owner origin
+  and matching complete nonsynthetic owner message, then derives its internal
+  `ownerReceivedAt` from the receipt's `createdAt` in epoch milliseconds. This
+  timestamp is not an added `session.wakeContext` wire field. Missing trusted
+  receipt/time blocks paid admission; assistant/tool/synthetic timestamps or a
+  `role: "user"` row alone cannot supply it.
 - `session.appendWakeMessage({ sessionId, expectedOwnerSeq, expectedReceiptSeq,
   expectedHistoryRevision, message }) -> { delivered: boolean, message?: UiMessage }`
   atomically checks input, history, idle/queue state, identity and deduplication.
@@ -2755,9 +2802,12 @@ APIs. Host independently verifies a live, projectless assistant identity.
   Stale fences, busy state or duplicate IDs yield `delivered: false`; invalid
   identity/payload is an error. Lost acknowledgement never replays paid work.
 
-Main rechecks its local consent/generation fence immediately before submitting
-append; Host owns the atomic input/idle check. Successful append is an assistant
-message only: no owner-input receipt, ordinary turn, completion callback or
-notification. Schema 49 retires the old rule-based natural-follow-up sender;
-these RPCs do not reactivate it. See [runtime](02-agent-runtime.md#personal-assistant-scheduled-wake)
-and [testing](../../assistant-scheduled-wake-testing.md).
+Main rechecks local consent/generation fences immediately before append; Host
+owns atomic input/idle publication. Successful append is an assistant message
+only: no owner-input receipt, ordinary turn, completion callback or notification.
+The internal runtime `assistant.wake` retains input `wakePrompt`; model output
+is strictly `{ text: string | null }`, never `nextWake`. Native usage/accounting
+and typed error metadata remain separate and survive discarded output.
+Schema 49's retired rule-follow-up sender remains disabled. See
+[runtime](02-agent-runtime.md#personal-assistant-scheduled-wake) and
+[testing](../../assistant-scheduled-wake-testing.md).
