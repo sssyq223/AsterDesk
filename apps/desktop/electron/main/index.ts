@@ -486,6 +486,7 @@ const {
 
 const createdSessionLaunchRuntime = createSessionLaunchRuntime({
   isAssistantSession: sessionId => assistantController.isAssistantSession(sessionId),
+  readAssistantWakeContext: sessionId => assistantController.wakeDecisionContext(sessionId),
   runtimeState,
   logger,
   userMcp,

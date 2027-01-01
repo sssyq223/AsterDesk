@@ -610,6 +610,15 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const release = command.kind === "wake.configure" ? wake.hold() : () => {};
       return serial(async () => { await load(); return wake.request(command); }).finally(release);
     },
+    // Turn preparation must not queue behind an in-flight automatic generation.
+    wakeDecisionContext: async (sessionId: string) => {
+      await load();
+      const source = deps.host();
+      const current = () => !!sessionId && !stopped && !restartDepth && deps.available() && !!source && source === deps.host() && sessionId === state.primarySessionId;
+      if (!current()) return undefined;
+      const context = await wake.decisionContext(sessionId);
+      return current() ? context : undefined;
+    },
     // Internal dispatch-time reads must never wait behind the tick's model call.
     wakeReadData: async (sessionId: string) => {
       await load();

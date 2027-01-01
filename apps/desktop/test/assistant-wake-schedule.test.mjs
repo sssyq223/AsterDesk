@@ -32,7 +32,7 @@ async function fixture(t) {
  const revision = async () => JSON.parse(await readFile(join(dir, 'assistant/controller.json'), 'utf8')).wake?.revision ?? 0;
  const command = async input => controller.wakeRequest({ expectedRevision: await revision(), ...(input.kind === 'wake.runNow' ? { confirmed: true } : {}), ...input });
  const snapshot = () => controller.wakeRequest({ kind: 'wake.snapshot' });
- return { dir, deps, delivered, errors, hostCalls, generated, snapshot, revision, command, get controller() { return controller; }, get time() { return time; }, get calls() { return calls; }, advance(ms) { time += ms; }, busy(value) { busy = value; }, owner(seq) { ownerSeq = latestOwnerSeq = seq; }, highwater(seq) { latestOwnerSeq = seq; }, result(value) { next = value; }, restart() { controller = createAssistantController(deps); },
+ return { dir, deps, messages, delivered, errors, hostCalls, generated, snapshot, revision, command, get controller() { return controller; }, get time() { return time; }, get calls() { return calls; }, advance(ms) { time += ms; }, busy(value) { busy = value; }, owner(seq) { ownerSeq = latestOwnerSeq = seq; }, highwater(seq) { latestOwnerSeq = seq; }, result(value) { next = value; }, restart() { controller = createAssistantController(deps); },
   history(value) { historyRevision = value; },
   enable: () => command({ kind: 'wake.configure', enabled: true }),
   schedule: (key = 'call', extra = {}) => controller.proposeTask('owner', key, { mode: 'wake', title: 'Later', prompt: 'Check relevance', startAt: new Date(time + 1800000).toISOString(), ...extra }) };
@@ -332,4 +332,103 @@ test('successful wake append forwards the exact opaque history revision', async 
  const f = await fixture(t); await f.enable(); await f.schedule(); f.history('opaque-history:007');
  f.result({ text: 'Current history', nextWake: null }); f.advance(1800000); await f.controller.tick();
  assert.equal(f.delivered.length, 1);
+});
+test('decision context follows consent, pending cancellation and fresh owner input without scheduling or charging', async t => {
+ const f = await fixture(t);
+ const context = () => f.controller.wakeDecisionContext('owner');
+ assert.equal((await context()).enabled, false);
+ assert.equal(await f.controller.wakeDecisionContext('other'), undefined);
+ await f.enable();
+ const enabled = await context();
+ assert.equal(enabled.remainingAutomaticRuns, 4);
+ assert.equal(enabled.observedAt, new Date(f.time).toISOString());
+ assert.equal(enabled.sessionId, 'owner');
+ assert.equal(enabled.pending, null);
+ await f.schedule();
+ assert.deepEqual((await context()).pending, { title: 'Later', startAt: new Date(f.time + 1800000).toISOString(), prompt: 'Check relevance' });
+ f.result({ text: 'How did it go?', nextWake: null }); f.advance(1800000); await f.controller.tick();
+ assert.equal((await context()).waiting, true);
+ assert.equal((await context()).remainingAutomaticRuns, 3);
+ f.owner(2);
+ assert.equal((await context()).waiting, false);
+ // Advisory reads must not persist input reconciliation or spend a model call.
+ assert.equal((await f.snapshot()).state.waiting, true);
+ assert.equal(f.calls, 1);
+ await f.schedule('after-owner');
+ await f.command({ kind: 'wake.configure', paused: true });
+ f.owner(3);
+ const paused = await context();
+ assert.equal(paused.paused, true); assert.equal(paused.pending, null);
+ assert.equal(f.calls, 1);
+ await f.command({ kind: 'wake.configure', enabled: false });
+ assert.equal((await context()).enabled, false);
+ f.advance(86400000);
+ assert.equal((await context()).remainingAutomaticRuns, 4);
+});
+test('decision context rejects stale reads and is not queued behind paid generation', async t => {
+ const f = await fixture(t); await f.enable(); await f.schedule(); f.advance(1800000);
+ let release, entered;
+ const started = new Promise(resolve => { entered = resolve; });
+ f.result(() => { entered(); return new Promise(resolve => { release = resolve; }); });
+ const tick = f.controller.tick(); await started;
+ try {
+  const context = await f.controller.wakeDecisionContext('owner');
+  assert.equal(context.enabled, true);
+  assert.equal(context.remainingAutomaticRuns, 3);
+ } finally { release({ text: null, nextWake: null }); await tick; }
+ await f.controller.stop();
+ assert.equal(await f.controller.wakeDecisionContext('owner'), undefined);
+});
+test('turn snapshot drops a result when native pause overtakes the read', async t => {
+ const f = await fixture(t); await f.enable();
+ const host = f.deps.host(), original = host.call;
+ let release, entered;
+ const blocked = new Promise(resolve => { entered = resolve; });
+ host.call = async (method, input) => {
+  if (method === 'session.wakeContext') { entered(); await new Promise(resolve => { release = resolve; }); }
+  return original(method, input);
+ };
+ const reading = f.controller.wakeDecisionContext('owner');
+ await blocked;
+ await f.command({ kind: 'wake.configure', paused: true });
+ release();
+ assert.equal(await reading, undefined);
+ host.call = original;
+ assert.equal((await f.controller.wakeDecisionContext('owner')).paused, true);
+});
+test('registered wake reads completion from latest owner context and deterministic silence ends the appointment', async t => {
+ const f = await fixture(t); await f.enable();
+ const receipt = await f.schedule('started-work', { prompt: 'Ask about remaining clutter only if unfinished' });
+ assert.equal(receipt.status, 'registered'); assert.equal(receipt.mode, 'wake');
+ assert.equal((await f.controller.wakeDecisionContext('owner')).pending.prompt, 'Ask about remaining clutter only if unfinished');
+ f.messages.splice(0, f.messages.length, { id: 'completed', role: 'user', status: 'complete', content: 'My desk is already tidy; nothing remains.' });
+ f.owner(2);
+ assert((await f.controller.wakeDecisionContext('owner')).pending);
+ f.result(input => {
+  assert.equal(input.messages.at(-1).content, f.messages[0].content);
+  return { text: null, nextWake: null };
+ });
+ f.advance(1800000); await f.controller.tick();
+ assert.equal(f.calls, 1); assert.equal(f.delivered.length, 0);
+ assert.equal((await f.controller.wakeDecisionContext('owner')).pending, null);
+ f.owner(3); await f.command({ kind: 'wake.configure', paused: true });
+ await assert.rejects(f.schedule('paused'), /paused/);
+ f.advance(1800000); await f.controller.tick();
+ assert.equal(f.calls, 1); assert.equal(f.delivered.length, 0);
+});
+test('tool contracts separate contextual wakes, passive alarms and execute-only fields', async () => {
+ const { assistantTools } = await import('../electron/main/runtime/assistant-tools.ts');
+ const wake = assistantTools.find(tool => tool.name === 'AssistantProposeTask');
+ const reminder = assistantTools.find(tool => tool.name === 'AssistantReminder');
+ assert.deepEqual(wake.parameters.properties.mode.enum, ['execute', 'wake']);
+ assert.equal(wake.parameters.required, undefined);
+ assert.equal(wake.parameters.additionalProperties, false);
+ assert.match(wake.description, /current turn/);
+ assert.match(wake.description, /registered receipt/);
+ assert.match(reminder.description, /never use an alarm to bypass disabled\/paused wakes/);
+ assert.match(wake.parameters.properties.startAt.description, /30 minutes to 7 days/);
+ assert.match(wake.parameters.properties.prompt.description, /silence if completed/);
+ for (const name of ['sessionId', 'projectPath', 'message', 'recurrence', 'model', 'thinkingLevel', 'reportAt']) {
+  assert.match(wake.parameters.properties[name].description, /Execute mode only/);
+ }
 });

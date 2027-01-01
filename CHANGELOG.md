@@ -9,6 +9,16 @@
   new input aborts generation; atomic history/input fences reject stale output.
   Retire rule extraction and fixed-phrase natural follow-ups while preserving
   historical records. Old consent does not enable paid wakes.
+  After native paid opt-in, an independent same-turn policy favors useful wakes
+  for unfinished/interrupted activities without repeated reminder confirmation,
+  while skipping routine/vague/completed topics. Each turn refreshes bounded
+  consent, pause, pending and quota state even when reusing the runtime; missing
+  state clears old availability. Tool descriptions distinguish passive alarms,
+  contextual wakes and worker execution; no future-contact promise precedes a
+  successful scheduling receipt. Current-turn wake status explicitly overrides
+  historical registration receipts and promises: paused/off/empty/unavailable
+  state cannot justify claiming an old appointment is still active. Only a later
+  successful wake receipt in the same owner turn can update that snapshot.
 
 - Plugin and expert-private MCP configuration now rejects protected environment
   overrides, all `Object.prototype` own-property names plus `prototype` as

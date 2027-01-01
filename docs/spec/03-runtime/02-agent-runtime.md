@@ -2707,10 +2707,10 @@ request may advertise a retired expert-only Task.
 
 ## Personal assistant scheduled wake
 
-Accepted target contract, not a packaged/installed feature. Existing running
-builds are unchanged. The [ADR](../../adr/assistant-scheduled-wake.md) records
-current controller CAS/confirmation drift; it is not permission to weaken the
-[IPC contract](01-ipc-protocol.md#personal-assistant-scheduled-wake).
+Work-in-progress candidate contract. Packaging of an earlier wake build does
+not establish that it contains the current initiative/context changes. The
+[ADR](../../adr/assistant-scheduled-wake.md) explains the design; the
+[IPC contract](01-ipc-protocol.md#personal-assistant-scheduled-wake) defines controls.
 
 The existing `AssistantTasks` file ledger and `assistant-controller.ts` queue
 and timer own wake lifecycle. No second timer, worker, execution grant or task
@@ -2729,6 +2729,51 @@ A new owner turn clears waiting/silent-count gates, never manual pause/off.
 Host's opaque `historyRevision` also fences drafts and successors after history
 edits/deletions, including non-owner messages. Use verified receipts and history
 fences, never user-role text, task completions or UI snapshot revisions.
+
+An independent coordinator policy assesses each ordinary owner turn in the same
+model call: is there a concrete unfinished activity, a useful later decision
+time, and no suitable pending appointment? After native paid opt-in, useful
+in-progress or interrupted work should lead directly to `AssistantProposeTask`
+with `mode: "wake"` before the final reply, rather than another "shall I remind
+you?" question. No explicit scheduling phrase is required. A plain plan is
+discretionary, not automatically rejected or scheduled; vague wishes, routine
+chat and completed topics do not justify mechanical timers. Choose the bounded
+time and a prompt requiring latest-context re-evaluation and silence if resolved.
+Preserve a suitable appointment across unrelated topics; related changes may
+adjust it, and completion may cancel it. If it remains pending, dispatch still
+checks the latest completion context before speaking. Promise future contact
+only after a successful `registered` receipt, never after an attempted/rejected
+call. Disabled/paused/unavailable state must not trigger a passive reminder or
+worker fallback. Wake consent grants no file access or execution authority.
+
+Main supplies `assistantWakeContext` on every coordinator launch, including
+reused runtimes. The bounded read-only shape is `{ sessionId, observedAt,
+enabled, paused, waiting, silentCount, remainingAutomaticRuns, timeZone,
+pending: null | { title, startAt, prompt } }`; timestamps are offset-bearing ISO,
+remaining runs are 0..4. It derives from the existing controller/ledger, binds to
+the current primary assistant, projects trusted new-owner resets without state
+mutation, and counts the current local calendar day rather than stale usage.
+Reads stay outside the generation queue and discard results overtaken by native
+controls, primary-session or Host replacement. No new timer, ledger or grant is
+created. Runtime validates shape, bounds and session binding, replacing its owned
+prompt section before each turn; missing/invalid state clears prior availability
+without failing ordinary chat. Ordinary agents receive no section. This is an
+advisory observed snapshot captured before the current owner turn, not once at
+app/runtime startup or live during generation. For current wake status it
+supersedes previous-turn snapshots, successful registration receipts and assistant
+promises. Only successful wake tool receipts produced later in this owner turn
+may update it; tool admission still rechecks authority. The named section includes
+a plain-language status/pending summary beside JSON. Off/paused forbids claiming
+an active appointment or promising a scheduled check-in; no pending wake forbids
+repeating an old appointment promise unless a new wake is successfully registered
+later in this turn. Missing/invalid state cannot justify a historical appointment
+promise. Resume without pending work never revives an old receipt. Preserve
+historical messages and receipts; precedence must not rely on deleting history.
+
+There is no extra model pass, rule extractor or stored reasoning/intent trace.
+Offline fixtures verify injection, protocol and scheduling lifecycle; they do
+not measure actual model proposal/false-positive rates. Real-model choice and
+completed-topic silence require separately authorized semantic acceptance.
 
 `createAssistantWakeSchedule` obtains fresh `session.wakeContext` and passes
 complete messages, current time and private prompt to the isolated

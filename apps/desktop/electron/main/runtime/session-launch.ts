@@ -29,6 +29,7 @@ import {
   visionFromModelConfig,
   type UserSubagentDocument,
   type RuntimeProviderConfig,
+  type AssistantWakeDecisionContext,
 } from "@asterdesk/agent-runtime";
 import { builtinSkills } from "../builtin-skills";
 import { OAUTH_AUTH_KIND, type VendorOAuth } from "../oauth";
@@ -54,6 +55,7 @@ const ErrorCodes = {
 
 export type SessionLaunchRuntimeDependencies = {
   isAssistantSession?: (sessionId: string) => Promise<boolean>;
+  readAssistantWakeContext?: (sessionId: string) => Promise<AssistantWakeDecisionContext | undefined>;
   runtimeState: RuntimeState;
   logger: Logger;
   userMcp: UserMcpRuntime;
@@ -102,6 +104,7 @@ export function createSessionLaunchRuntime({
   effectiveSubagentModelConfig,
   normalizeThinkingLevel,
   isAssistantSession,
+  readAssistantWakeContext,
 }: SessionLaunchRuntimeDependencies) {
   const isHostUnavailable = (error: unknown): boolean =>
     (error as { errorCode?: string } | null | undefined)?.errorCode ===
@@ -469,6 +472,7 @@ export function createSessionLaunchRuntime({
     } = {},
   ) {
     if (!runtimeState.host) throw new Error("host unavailable");
+    const launchHost = runtimeState.host;
     if (typeof session.projectPath === "string" && /^remote-project:/i.test(session.projectPath.trim())) {
       throw Object.assign(new Error("Remote workspaces cannot launch a local agent"), { code: "UNSUPPORTED" });
     }
@@ -727,6 +731,16 @@ export function createSessionLaunchRuntime({
             : [],
         ),
     );
+    let assistantWakeContext: AssistantWakeDecisionContext | undefined;
+    if (assistantCoordinator && readAssistantWakeContext && launchHost === runtimeState.host) {
+      try {
+        const context = await readAssistantWakeContext(sessionId);
+        if (launchHost === runtimeState.host && context?.sessionId === sessionId) assistantWakeContext = context;
+      } catch {
+        // Missing state disables proactive proposals, not the owner's ordinary chat.
+        logger.app("runtime", "warn", "Assistant wake decision context unavailable", { sessionId });
+      }
+    }
     return {
       providerId: provider.id,
       modelId,
@@ -734,6 +748,7 @@ export function createSessionLaunchRuntime({
       sidecarParams: {
         assistantCoordinator,
         assistantHistoryRecall: assistantCoordinator,
+        assistantWakeContext,
         pluginModelContextEnabled: !!overrides.turnId && !assistantCoordinator &&
           !sessionId.startsWith("native-pi:") && !session.source,
         assistantPersona: assistantCoordinator ? settings.assistantPersona : undefined,

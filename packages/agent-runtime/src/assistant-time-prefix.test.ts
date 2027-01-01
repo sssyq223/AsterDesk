@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { assistantTimePrompt } from "./assistant-prompt.js";
+import { ASSISTANT_COORDINATOR_PROMPT, assistantTimePrompt } from "./assistant-prompt.js";
 import { DesktopAgentRuntime } from "./runtime.js";
 
 afterEach(() => {
@@ -75,9 +75,9 @@ it.each([
       onEvent: ({ event }) => { if (event.type === "error") errors.push(event.error); },
     });
     try {
-      await runtime.prompt("Say ready.");
+      await runtime.prompt("我准备整理桌面，主要是把文件分类、清掉杂物。");
       vi.setSystemTime(secondTime);
-      await runtime.prompt("Say ready again.");
+      await runtime.prompt("已经全部整理完了，不需要再问进展。");
       expect(errors).toEqual([]);
       expect(requests).toHaveLength(2);
       expect(requests[1].tools).toEqual(requests[0].tools);
@@ -85,6 +85,15 @@ it.each([
       const second = systemText(requests[1]);
       expect(first).toContain(projectRule.trim());
       expect(first).toContain(projectMemory.trim());
+      if (assistantCoordinator) {
+        expect(first).toContain(ASSISTANT_COORDINATOR_PROMPT);
+        expect(second).toContain("An explicit scheduling request is not required");
+        expect(second).toContain("A plain plan is discretionary");
+        expect(second).toContain("only after native paid opt-in and while not paused");
+      } else {
+        expect(first).not.toContain("An explicit scheduling request is not required");
+        expect(second).not.toContain("A plain plan is discretionary");
+      }
       if (assistantCoordinator && assistantTimeAwareness) {
         const firstClock = assistantTimePrompt(firstTime);
         expect(first.endsWith(firstClock)).toBe(true);

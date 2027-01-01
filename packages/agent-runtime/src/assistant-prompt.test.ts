@@ -7,7 +7,8 @@ import { ASSISTANT_MEMORY_PROMPT } from "./active-memory.js";
 
 describe("assistant coordinator prompt", () => {
   it("stays concise, natural, and free of defensive boilerplate or conflicting Task-only routing", () => {
-    expect(ASSISTANT_COORDINATOR_PROMPT.length).toBeLessThan(5000);
+    // Keep a bounded prompt budget, including selective wake initiative.
+    expect(ASSISTANT_COORDINATOR_PROMPT.length).toBeLessThan(6000);
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Match your response depth to the task");
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("verify key assumptions against actual source files");
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("notifyOnCompletion explicitly enabled");
@@ -126,6 +127,35 @@ describe("assistant coordinator prompt", () => {
       "Unrelated messages do not cancel appointments", "chat cannot undo manual pause"])
       expect(ASSISTANT_COORDINATOR_PROMPT).toContain(rule);
   });
+  it("requires an independent initiative assessment and same-turn scheduling when useful", () => {
+    for (const rule of [
+      "Every owner turn, assess",
+      "concrete unfinished activity",
+      "valuable later decision time",
+      "no suitable pending wake",
+      "An explicit scheduling request is not required",
+      "BEFORE the final reply",
+      "without requesting another confirmation",
+      "Choose the time and prompt yourself",
+      "latest context and stay silent if resolved",
+      "Never promise a later check-in without a successful scheduling receipt",
+    ]) expect(ASSISTANT_COORDINATOR_PROMPT).toContain(rule);
+  });
+
+  it("distinguishes ongoing support from routine plans without a mechanical schedule", () => {
+    for (const rule of [
+      "only after native paid opt-in and while not paused",
+      "started sorting the desktop halfway, resting, tends to give up",
+      "might tidy someday", "dinner noodles", "finished",
+      "A plain plan is discretionary",
+      "no mechanical schedule",
+      "Do not replace a pending wake merely because the topic changed",
+      "Do not ask about scheduling after every message",
+      "does not authorize workers, file access or other actions",
+      "manual pause/off",
+    ]) expect(ASSISTANT_COORDINATOR_PROMPT).toContain(rule);
+  });
+
   it("provides a concise assistant-tailored SessionTask description prioritizing projectPath", () => {
     expect(ASSISTANT_SESSION_TASK_DESCRIPTION.length).toBeLessThan(1200);
     expect(ASSISTANT_SESSION_TASK_DESCRIPTION).toContain("ALWAYS pass projectPath");

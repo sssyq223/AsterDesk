@@ -1,5 +1,6 @@
 import type { Usage } from "@earendil-works/pi-ai";
 import type { AssistantWakeCommand, AssistantWakeSnapshot, AssistantWakeState, UiMessage } from "@asterdesk/shared";
+import type { AssistantWakeDecisionContext } from "@asterdesk/agent-runtime";
 import type { AssistantTask, AssistantTasks } from "./assistant-tasks";
 
 export const WAKE_MIN_DELAY_MS = 30 * 60_000;
@@ -130,6 +131,25 @@ export function createAssistantWakeSchedule(ports: Ports) {
     const state: AssistantWakeState = { enabled: value.enabled, paused: value.paused, waiting: value.waiting, silentCount: value.silentCount, revision: value.revision, day: value.day, timeZone: value.timeZone, used: value.used, ...(value.lastRunAt !== undefined ? { lastRunAt: value.lastRunAt } : {}) };
     return { sessionId, state, pending: sessionId ? (await rows(sessionId)).find(t => !terminal(t)) ?? null : null };
   }
+  /** Advisory turn snapshot; never enters the generation queue or mutates consent. */
+  async function decisionContext(sessionId: string): Promise<AssistantWakeDecisionContext | undefined> {
+    const value = current(), epoch = fence;
+    const valid = () => !!sessionId && sessionId === ports.sessionId() && ports.active() && !controls && epoch === fence && value.revision === current().revision;
+    if (!valid()) return undefined;
+    const [tasks, input] = await Promise.all([rows(sessionId), ports.readWakeContext?.(sessionId)]);
+    if (!valid()) return undefined;
+    if (input && (!Number.isSafeInteger(input.ownerSeq) || input.ownerSeq < 0 || !Number.isSafeInteger(input.latestOwnerSeq) || input.latestOwnerSeq < input.ownerSeq)) throw Error("Invalid wake owner context");
+    const freshOwner = !!input && input.ownerSeq > (value.ownerSeq ?? 0);
+    const now = ports.now(), clock = localClock(now, value.timeZone);
+    const pending = tasks.find(task => task.sourceSessionId === sessionId && task.state === "scheduled");
+    return {
+      sessionId, observedAt: new Date(now).toISOString(), enabled: value.enabled, paused: value.paused,
+      waiting: freshOwner ? false : value.waiting, silentCount: freshOwner ? 0 : Math.min(2, value.silentCount),
+      remainingAutomaticRuns: value.day === clock.day ? Math.max(0, 4 - value.used) : 4,
+      timeZone: value.timeZone,
+      pending: pending ? { title: pending.title, startAt: new Date(pending.startAt!).toISOString(), prompt: pending.wakePrompt! } : null,
+    };
+  }
   async function configure(input: { enabled?: boolean; paused?: boolean }) {
     if (!input || Object.keys(input).some(k => !["enabled", "paused"].includes(k)) ||
         (input.enabled !== undefined && typeof input.enabled !== "boolean") || (input.paused !== undefined && typeof input.paused !== "boolean")) throw Error("Invalid wake configuration");
@@ -255,5 +275,5 @@ export function createAssistantWakeSchedule(ports: Ports) {
     }
     return snapshot();
   }
-  return { snapshot, configure, propose, tick, invalidate, hold, holdProposal, checkRevision, request };
+  return { snapshot, decisionContext, configure, propose, tick, invalidate, hold, holdProposal, checkRevision, request };
 }

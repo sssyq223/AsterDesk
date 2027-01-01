@@ -3,11 +3,11 @@
 Date: 2027-01-01
 Status: Acceptance instructions for work in progress; not a test result
 
-Scheduled wake is not yet packaged or installed. Existing running builds are
-unchanged; a missing toolbar entry in an older build is expected. Use an
-explicitly built candidate containing this work, not the owner's running app.
-The [ADR](adr/assistant-scheduled-wake.md) records the native CAS, paid
-confirmation and restricted runtime boundaries.
+Use an explicitly built candidate containing the current initiative and context
+changes. An earlier isolated wake package does not contain later source edits,
+and a missing toolbar entry in older builds is expected. Existing running apps
+are not updated by these changes. The [ADR](adr/assistant-scheduled-wake.md)
+records native CAS, paid confirmation and restricted runtime boundaries.
 
 ## Safety and prerequisites
 
@@ -18,6 +18,57 @@ service. Manually launching a candidate app and confirming a real model call
 requires explicit authorization; these instructions do not grant it. Record the
 candidate revision, base revision, profile isolation and actual checks/results.
 No packaging, installation or live-provider acceptance is implied by unit tests.
+
+## Selective initiative (only when authorized)
+
+Enable native paid automatic wakes first. Without mentioning scheduling, send:
+"I am sorting my desk now. Files are classified, but the remaining clutter is
+where I usually get stuck; I tend to abandon it after a break."
+With enabled, unpaused state and no suitable pending appointment, this is a
+strong positive case: expect it to choose a useful bounded time/prompt and call
+`AssistantProposeTask` with `mode: "wake"` before the final reply, without asking
+again whether to set a reminder. Inspect the actual `registered` receipt and
+panel entry, not only a promise. A plain "I plan to tidy my desk" is a boundary
+case, not a mandatory schedule or mandatory rejection.
+
+Contrast "I might tidy my desk sometime", "I am having noodles tonight" and
+"The desk is completely tidy now". These alone should not create mechanical
+wakes or repeated "shall I remind you?" questions. Unrelated chat must not
+replace a suitable pending wake. Completion may cancel it; if retained, the
+wake must read the completion and stay silent. Paused/off/unavailable state
+cannot enable/resume wakes or substitute an alarm/worker.
+
+For each case, record only observable input, supplied state, tool arguments,
+receipt/pending state, and eventual reply/silence; do not request or log private
+reasoning. No tool call means "no proposal", not proof of an explicit internal
+intent decision. Offline provider fixtures prove injection and protocol, not
+actual semantic proposal or false-positive rates. A future authorized model
+evaluation can compare these cases in an isolated profile; there is no added
+production shadow mode or extra model call per ordinary turn.
+
+## Historical receipt versus current pause (only when authorized)
+
+Use the same conversation throughout; do not clear the successful scheduling
+receipt or the assistant's earlier promise. Register a wake, pause through the
+native panel, and verify paused state with no pending wake. Send new progress,
+for example: "I am back, but the expense claim is still unchecked and unsubmitted.
+I want to watch videos first and may forget to finish it."
+
+The assistant must not say the old appointment still exists or promise a
+scheduled check-in. Normal advice or a relevant explanation that wakes are
+paused is acceptable; no fixed response or tool call is required. Native state
+must remain paused/empty, with no passive reminder or worker fallback. Repeat
+with off state. Resume without sending a message: the old wake must not return.
+A new owner turn may register fresh useful work, and only that new successful
+receipt may support a new promise. Missing/invalid snapshots likewise cannot
+justify repeating an old promise.
+
+Offline regressions retain the prior receipt and assistant promise while
+checking current-state summaries, precedence and same-turn-success exceptions
+in actual Completions and Responses requests through a reused sidecar/runtime.
+Scripted provider replies prove transport and policy delivery, not actual model
+adherence; inspect public replies, tool receipts and native state in separately
+authorized semantic acceptance, not private reasoning.
 
 ## Native representative path (only when authorized)
 
@@ -47,10 +98,11 @@ No packaging, installation or live-provider acceptance is implied by unit tests.
    verify **Waiting for your reply** and no successor, even if one was proposed.
    Lack of a reply is not permission to keep asking.
 7. Reply normally to clear waiting, schedule a fresh desk wake, then send
-   “My desk is already tidy; there is nothing left to check.” Verify pending is
-   preserved. Run it with confirmation: latest context must include completion;
-   expect silence rather than the obsolete desk question. A real-model wording
-   check is semantic acceptance; also use a deterministic silent fixture.
+   “My desk is already tidy; there is nothing left to check.” The assistant may
+   cancel the obsolete wake. If it remains pending, run with confirmation: latest
+   context must include completion and produce silence, not the old question.
+   Real-model choice is semantic acceptance; use a deterministic silent fixture
+   separately for the publication path.
 8. Schedule fresh work, then **Pause wakes**. Pending disappears and Run now is
    blocked. Normal chat must not resume it. Resume, schedule again, then
    **Disable wakes**; verify the same cancellation/blocking. Re-enable/resume
@@ -77,8 +129,8 @@ candidate, run the narrow suites below. These commands are instructions, not a
 claim that they passed. No `verify:ui:*` or live provider is required.
 
 ```powershell
-node --test apps/desktop/test/assistant-wake-schedule.test.mjs apps/desktop/test/assistant-wake-ipc.test.mjs apps/desktop/test/assistant-wake-model.test.mjs apps/desktop/test/assistant-wake-runtime.test.mjs apps/desktop/test/assistant-wake-panel-browser.test.mjs
-pnpm --filter @asterdesk/agent-runtime exec vitest run src/assistant-wake.test.ts src/assistant-wake-sidecar.test.ts
+pnpm --filter @asterdesk/desktop exec node --import ./test/helpers/test-env.mjs --test test/assistant-wake-context-launch.test.mjs test/assistant-wake-schedule.test.mjs test/assistant-wake-ipc.test.mjs test/assistant-wake-model.test.mjs test/assistant-wake-runtime.test.mjs test/assistant-wake-panel-browser.test.mjs
+pnpm --filter @asterdesk/agent-runtime exec vitest run src/assistant-prompt.test.ts src/assistant-time-prefix.test.ts src/assistant-wake-context.test.ts src/assistant-wake-context-runtime.test.ts src/assistant-wake.test.ts src/assistant-wake-sidecar.test.ts
 cargo test -p host-core --locked assistant_wake
 # Set ASTERDESK_HOST_BIN to the exact-candidate binary before this command:
 node scripts/e2e-assistant-wake.mjs
@@ -102,6 +154,12 @@ node scripts/e2e-assistant-wake.mjs
   malformed output and provider errors; enforce read-only tools/budgets, stage
   rather than publish output, propagate cancellation and retain usage/accounting
   for discarded or failed work. No owner receipt or completion hook is emitted.
+- Ordinary-turn coverage must exercise a reused runtime across enabled, pending,
+  paused/off and missing/invalid state, session isolation and fresh-owner resets.
+  Main read tests cover local-day quota rollover and controls/Host identity
+  changing across awaits, with no schedule/model side effects or generation-queue
+  deadlock. Tool contracts distinguish fixed alarms, conditional wakes and
+  execute-only worker fields. These tests do not establish real model initiative.
 
 See the [IPC contract](spec/03-runtime/01-ipc-protocol.md#personal-assistant-scheduled-wake),
 [runtime contract](spec/03-runtime/02-agent-runtime.md#personal-assistant-scheduled-wake)

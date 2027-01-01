@@ -20558,9 +20558,9 @@ passing these tests does not certify semantic extraction or sending.
 
 ## E2E-ASSISTANT-scheduled-wake
 
-- **Status**: Acceptance contract; not yet packaged. Existing running builds
-  are unchanged. Test availability is not a recorded pass; controller
-  CAS/confirmation drift is tracked in the [ADR](../../adr/assistant-scheduled-wake.md).
+- **Status**: Candidate acceptance contract; an earlier packaged wake build is
+  not evidence for current source changes. Test availability is not a recorded
+  pass. Design rationale is in the [ADR](../../adr/assistant-scheduled-wake.md).
 - **Entry**: Native personal-assistant toolbar -> **Scheduled wake** -> read
   cost notice -> **Enable paid automatic wakes** -> normal chat requests a wake
   in 30 minutes -> inspect pending prompt/time -> **Run now...** ->
@@ -20571,9 +20571,36 @@ passing these tests does not certify semantic extraction or sending.
 - **Expected path**: One grounded assistant reply or genuine silence, no owner
   receipt, worker completion callback or notification. Speaking waits for owner
   with no successor; silence may schedule once and two silent runs stop.
-- **Corrections**: Schedule a desk check, send “My desk is already tidy”, preserve
-  the pending wake, then verify fresh context and silence on Run now. Send an
-  unrelated normal message and confirm the same pending wake/time remains.
+- **Selective initiative**: After native paid opt-in, describe in-progress work
+  interrupted by a break with remaining clutter and a tendency to abandon it,
+  without saying "schedule". Expect a useful bounded wake registered in the same
+  turn, not a request for another reminder confirmation. A plain desk plan is a
+  boundary case; contrast vague wishes, routine meals and completed topics: no
+  mechanical timers or repeated solicitation. Preserve suitable pending wakes
+  across unrelated chat. Off/paused rejects registration with no alarm/worker
+  fallback or unsupported promise.
+- **Per-turn state**: Verify enabled -> pending -> paused/off -> unavailable on
+  a reused runtime, without retaining earlier enabled/pending state. Include
+  session mismatch, malformed context, Host replacement, controls overtaking a
+  read and local-day quota rollover. Only assistant requests receive the bounded
+  advisory snapshot; no read creates an appointment or consumes a model run.
+- **Historical-receipt conflict**: Register a wake and retain its successful
+  receipt and assistant promise in the same conversation. Pause natively, then
+  send unfinished-work progress. The next request must contain current paused,
+  no-pending state and explicit precedence over previous-turn receipts/promises;
+  no history deletion or extra status query is needed. No new wake, passive alarm
+  or worker fallback, and no claim that the old appointment remains active or
+  promise of a scheduled check-in. Repeat off, resumed-without-pending and
+  missing/invalid state. A successful registration later in the same owner turn
+  may update that turn's pre-input empty snapshot; do not forbid valid new
+  promises. Offline requests prove state/rule delivery; actual response adherence
+  requires separately authorized model acceptance, not a scripted fixture reply.
+- **Corrections**: After scheduling a desk check, send “My desk is already tidy”.
+  The model may cancel it; if still pending, Run now must read completion and
+  remain silent. An unrelated normal message preserves the existing wake/time.
+  New owner input during generation discards the old draft. Offline fixtures
+  prove protocol/state paths, not semantic model choice; evaluate actual
+  proposal and false-positive behavior separately with explicit authorization.
   New owner input during generation must discard the old draft.
 - **Controls/bounds**: Pause/off cancels pending and aborts/fences generation;
   manual confirmation cannot bypass off/paused. Test stale `expectedRevision`,
@@ -20581,6 +20608,7 @@ passing these tests does not certify semantic extraction or sending.
   hours, four automatic starts/day, manual time/day bypass and no retry/replay.
   Missing/`execute` mode retains legacy dispatch and reminder behavior.
 - **Coverage entry points**: `scripts/e2e-assistant-wake.mjs` (isolated Host RPC),
-  desktop wake schedule/IPC/model/runtime/panel tests, runtime wake tests, and
-  Host `assistant_wake` tests. None are asserted run by this documentation edit.
+  desktop wake context-launch/schedule/IPC/model/runtime/panel tests, runtime
+  initiative/context/wake tests, and Host `assistant_wake` tests. Documentation
+  describes coverage, not a recorded pass.
 - **Detailed steps/commands**: [Scheduled wake testing](../../assistant-scheduled-wake-testing.md).

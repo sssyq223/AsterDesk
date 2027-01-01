@@ -39,8 +39,8 @@ Each context-budget warning is appended once to this live journal and retained
 through later requests. Checkpoints retire the warning with the old window.
 Warnings are never persisted or displayed as conversation messages.
 Only explicit full prompt overrides replace all sections. Ordinary runtime
-refreshes patch owned time, memory, project, delegation and progress sections,
-preserving extension sections. Ordinary Responses bindings default to standard
+refreshes patch owned time, assistant-wake, memory, project, delegation and
+progress sections, preserving extension sections. Ordinary Responses bindings default to standard
 chronological system/developer messages so discovering directory instructions
 does not rewrite the first request item. Explicit model opt-outs still fold
 the effective state. Native tool updates remain a separate opt-in capability;
@@ -80,6 +80,70 @@ patches preserve search events, tool activation, provider replay, token
 retries, service tier forwarding and the GPT-6.1 Sol fallback window.
 Run the [frozen fixture suite](test/fixtures/pi-0.85.1/README.md) on each
 kernel update. Do not regenerate old fixtures with the candidate SDK.
+
+## Assistant wake initiative context
+
+Main supplies `AgentRuntimeOptions.assistantWakeContext?: unknown` (the same
+optional sidecar launch field) from the existing controller before each owner
+turn. The package exports `AssistantWakeDecisionContext` for that producer:
+
+```ts
+type AssistantWakeDecisionContext = {
+  sessionId: string;
+  observedAt: string; // ISO instant with timezone offset
+  enabled: boolean;
+  paused: boolean;
+  waiting: boolean;
+  silentCount: number; // Integer 0..2
+  remainingAutomaticRuns: number; // Integer 0..4 for the observed local day
+  timeZone: string;
+  pending: null | { title: string; startAt: string; prompt: string };
+};
+```
+
+`assistant-wake-context.ts` rejects unknown keys, accessors, invalid timestamps,
+invalid timezones, session mismatches and oversized fields (session/title 200,
+pending prompt 4,000 characters). Missing or malformed input becomes an
+unavailable snapshot, not a failed chat. `setAssistantWakeContext(value: unknown)`
+replaces the next-turn snapshot on reused runtimes, including clearing previous
+valid state. Each `prompt` consumes it once; callers must supply a fresh snapshot
+for the next owner turn. The assistant-only `assistant_wake` named prompt section
+precedes the optional clock; ordinary Agents and delegates do not receive it.
+
+The snapshot is captured before the current owner turn, not once at app/runtime
+startup. For wake status it supersedes all previous-turn snapshots, successful
+receipts and assistant promises. Only successful wake tool receipts produced
+later in the same owner turn may update it. A plain status summary accompanies
+the bounded JSON: off/paused forbids active-appointment promises, and no pending
+wake forbids claiming an old appointment still exists. Missing/invalid state
+also forbids historical appointment promises. Resume with no pending wake does
+not resurrect prior receipts; a fresh same-turn successful registration can
+support a new promise. No historical messages or receipts are deleted.
+The snapshot is advisory, never a permission grant or live state during generation;
+Main/controller still recheck every mutation and admission.
+Wake scheduling is 30 minutes to seven days ahead;
+automatic starts are limited to 08:00 inclusive–22:00 exclusive in the stored
+timezone and four starts per local day. Native paid opt-in never grants worker,
+file or other action permissions and chat never overrides manual pause/off.
+
+Every owner turn assesses concrete unfinished activity, a valuable later decision
+time and existing pending work. When useful and enabled/unpaused, call
+`AssistantProposeTask` with `mode: "wake"` before the final reply, without another
+confirmation. Routine/vague/completed chat is skipped; ordinary plans remain
+discretionary. Passive reminders never wake the model. A later-contact promise
+requires a successful receipt; unrelated topics preserve a suitable pending wake.
+This is model judgment, not keyword extraction, a structured intent protocol or
+an extra model call. The coordinator policy remains below its 6,000-character
+budget; bounded dynamic state lives in this separate section.
+
+Offline coverage: `assistant-wake-context.test.ts` validates the boundary;
+`assistant-wake-context-runtime.test.ts` exercises real reused sidecar/runtime
+Completions and Responses requests, same-turn wake tool dispatch/receipt and
+enabled → paused/off/resumed-empty/missing/pending transitions with the prior
+successful receipt and assistant promise retained in model history. Assertions
+cover current-state precedence and promise constraints in the actual outgoing
+requests, not a fixture model's ability to follow them. Only the provider transport
+and parent Host edge are fixtures; no running app or real provider is used.
 
 ## Unified workflow
 

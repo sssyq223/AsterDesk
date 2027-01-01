@@ -45,6 +45,7 @@ import {
 export { commandShellGuidance } from "./tool-guidance.js";
 import { isActiveInProject, normalizeChoiceDetails, type ActivationScope } from "@asterdesk/shared";
 import { DELEGATION_ROUTING_PROMPT, ASSISTANT_COORDINATOR_PROMPT, ASSISTANT_SESSION_TASK_DESCRIPTION, assistantPersonaPrompt, normalizeAssistantPersona, assistantTimePrompt } from "./assistant-prompt.js";
+import { assistantWakeContextPrompt, parseAssistantWakeContext, type AssistantWakeDecisionContext } from "./assistant-wake-context.js";
 import { ASSISTANT_PROMISE_TURN_NUDGE, isAssistantPromiseOnlyTurn } from "./assistant-promise-recovery.js";
 import { randomUUID } from "node:crypto";
 import { cloneSnapshot } from "./clone-snapshot.js";
@@ -1065,6 +1066,8 @@ export type AgentRuntimeOptions = {
   assistantHistoryRecall?: boolean;
   assistantPersona?: string;
   assistantTimeAwareness?: boolean;
+  /** Main-owned next-turn advisory snapshot; invalid or absent means unavailable. */
+  assistantWakeContext?: unknown;
   /** Plugin agent tools to expose to the model this session. */
   pluginTools?: PluginToolDef[];
   /** Host grant for the enabled bundled task-progress plugin; absent is disabled. */
@@ -1532,6 +1535,8 @@ export class DesktopAgentRuntime {
   private baseSystemPrompt: string;
   private assistantPersona = "";
   private assistantTimeAwareness = false;
+  private assistantWakeContext?: AssistantWakeDecisionContext;
+  private nextAssistantWakeContext?: AssistantWakeDecisionContext;
   private planningState: PlanningState;
   private pendingPlanId?: string;
   private currentAssistant?: UiMessage;
@@ -2001,6 +2006,7 @@ export class DesktopAgentRuntime {
       : defaultSystemPrompt;
     this.assistantTimeAwareness = this.assistantCoordinator && opts.assistantTimeAwareness === true;
     this.assistantPersona = this.assistantCoordinator ? normalizeAssistantPersona(opts.assistantPersona) : "";
+    this.setAssistantWakeContext(opts.assistantWakeContext);
     if (this.assistantCoordinator) this.baseSystemPrompt += assistantPersonaPrompt(this.assistantPersona);
     this.agent = new Agent({
       streamFn: (m, context, options) => {
@@ -2349,6 +2355,7 @@ export class DesktopAgentRuntime {
       memory: memoryPrompt ?? "",
       delegation: resumablePrompt,
       progress: withTaskProgressContext("", this.fullEntries, currentTools.has(TASK_PROGRESS_TOOL_NAME), this.transcriptHistory, this.activeCompaction).trim(),
+      assistant_wake: this.assistantCoordinator ? assistantWakeContextPrompt(this.assistantWakeContext) : "",
       time: this.assistantTimeAwareness ? assistantTimePrompt() : "",
     };
     this.composedSystemPrompt = Object.values(this.composedSystemSections).filter(Boolean).join("\n\n");
@@ -2601,6 +2608,11 @@ export class DesktopAgentRuntime {
     if (this.disposed) throw new Error("runtime disposed");
     if (enabled !== this.fastMode) this.prediction.invalidate();
     this.fastMode = enabled;
+  }
+
+  /** Replace the next-turn snapshot, including clearing stale valid context. */
+  setAssistantWakeContext(value: unknown): void {
+    this.nextAssistantWakeContext = this.assistantCoordinator ? parseAssistantWakeContext(value, this.sessionId) : undefined;
   }
 
   /** True when this runtime can be reused for a prompt with the given config. */
@@ -8897,6 +8909,8 @@ export class DesktopAgentRuntime {
   ): Promise<{ turnId: string }> {
     if (this.disposed) throw new Error("runtime disposed");
     this.assertNotRunning();
+    this.assistantWakeContext = this.nextAssistantWakeContext;
+    this.nextAssistantWakeContext = undefined;
     const admitted = this.delegationLifecycle.capture();
     await this.refreshActiveMemory();
     if (!admitted()) {

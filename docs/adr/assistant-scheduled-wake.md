@@ -1,6 +1,6 @@
 # ADR assistant-scheduled-wake: Personal assistant scheduled wake
 
-- Status: Accepted; implementation not packaged
+- Status: Accepted; current initiative/context changes are source-only
 - Date: 2027-01-01
 
 ## Context
@@ -31,6 +31,15 @@ a paid call. Models may propose, cancel or pause a wake through
 `AssistantProposeTask`, but models, plugins and remote clients cannot enable,
 resume or run it immediately.
 
+The ordinary coordinator receives a bounded read-only wake decision snapshot
+on each turn, refreshed on reused runtimes. This removes guesswork about native
+consent, manual pause, existing appointments and remaining automatic starts.
+It assesses useful unfinished work in the same model call rather than adding a
+second intention pass or extraction ledger. Snapshots are advisory, not grants;
+controller admission still rechecks current authority. Missing/invalid snapshots
+clear earlier availability without breaking ordinary chat. Independent policy
+must not override persona boundaries or expand wake consent into worker actions.
+
 Pause/off persist the gate, cancel pending wakes and immediately invalidate and
 abort in-flight generation. Resume/re-enable does not resurrect cancelled work;
 schedule a fresh wake. Normal owner conversation preserves a pending wake and
@@ -51,15 +60,14 @@ again before `session.appendWakeMessage`. Host atomically checks assistant
 identity, trusted input fences, idle/queue state and message-ID deduplication
 before appending one complete assistant message. No owner receipt, worker
 completion callback, execution report or system notification is produced.
-fresh-context and atomic-publication RPCs. A committed trusted owner input
-immediately aborts in-flight generation without cancelling pending appointments.
-Publication and successor scheduling check verified owner receipts plus an opaque
-bounded-history revision, so editing/deleting assistant history also invalidates
-staged drafts. Stale results, pause, revocation, cancellation, queue activity,
-model switch or session switch discard output and successors.
-input and never creates a successor, even if the model proposes one. A new
-trusted owner input resets the silent/waiting gate, but does not automatically
-create a wake or override manual pause/off.
+A committed trusted owner input immediately aborts in-flight generation without
+cancelling pending appointments. Publication and successor scheduling check
+verified owner receipts plus an opaque bounded-history revision, so editing or
+deleting assistant history also invalidates staged drafts. Stale results, pause,
+revocation, cancellation, queue activity, model or session switch discard output
+and successors. A visible reply waits for fresh owner input and never creates
+a successor, even if the model proposes one. A trusted owner input resets the
+silent/waiting gate, but never creates a wake or overrides manual pause/off.
 
 Scheduled times require an explicit timezone offset, at least 30 minutes ahead
 and at most seven days ahead. Automatic starts are limited to four per local
@@ -91,8 +99,9 @@ replayed. Main resolves the current selected model/persona and bounded read-only
 snapshots on dispatch, with selected-only OAuth bindings.
 
 Deterministic tests cover the native panel, controller, restricted runtime and
-isolated Host publication path. Packaging, installation and live-provider
-acceptance remain separate; existing running builds are unchanged.
+isolated Host publication path. Earlier isolated packaging is not evidence for
+the current initiative/context changes; packaging and live-provider acceptance
+remain separate, and source changes do not update running builds.
 
 ## References
 

@@ -130,6 +130,7 @@ type RuntimeParams = {
   assistantHistoryRecall?: boolean;
   assistantPersona?: string;
   assistantTimeAwareness?: boolean;
+  assistantWakeContext?: unknown;
   pluginSkills?: PluginSkillDef[];
   /** Trusted extensions enabled for this session (D387). */
   trustedExtensions?: TrustedExtensionSpec[];
@@ -280,6 +281,7 @@ async function runtimeFor(
   if (reusable) {
     reusable.setCompactionSettings(params.compactionSettings);
     reusable.setFastMode(params.fastMode === true);
+    reusable.setAssistantWakeContext(params.assistantWakeContext);
     reusable.setMode(mode);
     return reusable;
   }
@@ -327,6 +329,7 @@ async function runtimeFor(
     assistantHistoryRecall: params.assistantCoordinator === true && params.assistantHistoryRecall === true,
     assistantPersona: params.assistantCoordinator === true ? params.assistantPersona : undefined,
     assistantTimeAwareness: params.assistantCoordinator === true && params.assistantTimeAwareness === true,
+    assistantWakeContext: params.assistantWakeContext,
     sessionId,
     mode,
     turnId: params.turnId,
