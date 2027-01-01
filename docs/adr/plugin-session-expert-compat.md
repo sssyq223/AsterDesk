@@ -25,6 +25,26 @@ refuse links/traversal/oversized files and revalidate authorization after I/O.
 Keep legacy binding/auto APIs and isolation. Do not add a second runtime,
 OS sandbox claim, renderer.extension, context strategy, OAuth or schema migration.
 
+## Accepted extension: logical files and tool results (2027-01-01)
+
+Expose `ctx.state.readFile`, `writeFile` and `deleteFile` through the existing
+expert state channel and Rust-owned `session_expert_files` table. Reuse exact
+session/plugin/expert/version authorization, name validation, quotas, the KV
+operation queue and explicit Host acknowledgements; `flush` includes queued file
+mutations. Keep files separate from KV and workspace paths. Missing files return
+`undefined`, missing KV keys remain `null`, and empty files remain present. This
+is an additive SDK extension with no schema migration or new storage owner.
+
+Allow private JavaScript handlers to return `unknown` or `Promise<unknown>` and
+normalize inside the expert process: preserve strings, extract nonempty text
+blocks from object `content` arrays using `String(text ?? '')` and newline joins,
+or fall back to `JSON.stringify(value ?? null, null, 2)`. Reject top-level
+functions/symbols and serialization failures; preserve errors and cancellation.
+Prefer this adapter over widening the runtime protocol: the existing `{ text }`
+result and 1 MiB UTF-8 output budget remain unchanged. Existing string handlers
+and persisted state stay compatible; this adds neither workspace writes nor a
+structured-result transport.
+
 ## Consequences
 
 Existing plugins remain compatible. Late subscribers initialize with getActive;

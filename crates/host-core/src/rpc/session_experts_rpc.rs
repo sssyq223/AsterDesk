@@ -192,6 +192,9 @@ pub(super) fn handles(method: &str) -> bool {
             | "experts.state.list"
             | "experts.state.read"
             | "experts.state.batch"
+            | "experts.state.readFile"
+            | "experts.state.writeFile"
+            | "experts.state.deleteFile"
             | "experts.confirmations.create"
             | "experts.confirmations.get"
             | "experts.confirmations.resolve"
@@ -220,6 +223,37 @@ pub(super) fn dispatch(st: &AppState, method: &str, params: Value) -> Result<Val
         }
         return session_experts::confirmations::handle(&st.db, &st.plugins, id, operation, &params)
             .map_err(map_error);
+    }
+    if matches!(
+        method,
+        "experts.state.readFile" | "experts.state.writeFile" | "experts.state.deleteFile"
+    ) {
+        let invalid = || rpc_err(1002, "Invalid expert state file request", "INVALID_PARAMS");
+        let count = if method == "experts.state.writeFile" {
+            4
+        } else {
+            3
+        };
+        if params.as_object().map(|obj| obj.len()) != Some(count) || !params["binding"].is_object()
+        {
+            return Err(invalid());
+        }
+        let binding = Binding::deserialize(&params["binding"]).map_err(|_| invalid())?;
+        let name = params["name"].as_str().ok_or_else(invalid)?;
+        if method == "experts.state.readFile" {
+            let content = session_experts::state_read_file(&st.db, &st.plugins, id, &binding, name)
+                .map_err(map_error)?;
+            return Ok(json!({"content":content}));
+        }
+        if method == "experts.state.writeFile" {
+            let content = params["content"].as_str().ok_or_else(invalid)?;
+            session_experts::state_write_file(&st.db, &st.plugins, id, &binding, name, content)
+                .map_err(map_error)?;
+        } else {
+            session_experts::state_delete_file(&st.db, &st.plugins, id, &binding, name)
+                .map_err(map_error)?;
+        }
+        return Ok(json!({"ok":true}));
     }
     if matches!(
         method,
@@ -293,3 +327,6 @@ pub(super) fn dispatch(st: &AppState, method: &str, params: Value) -> Result<Val
     let result = session_experts::resolve(&st.db, &st.plugins, id).map_err(map_error)?;
     Ok(json!(result))
 }
+
+#[cfg(test)]
+mod tests;

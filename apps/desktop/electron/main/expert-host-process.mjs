@@ -43,9 +43,23 @@ function reply(data) {
 
 function validReply(method, result) {
   if (method === "read") return exact(result, "value");
+  if (method === "readFile") return exact(result, "content") && (result.content === null || typeof result.content === "string");
   if (method === "list") return exact(result, "keys") && Array.isArray(result.keys) && result.keys.every(k => typeof k === "string");
   if (method === "readWorkspaceFile") return exact(result, "text") && (result.text === null || typeof result.text === "string");
   return exact(result, "ok") && result.ok === true;
+}
+
+// Normalize inside the expert process so only text crosses the runtime boundary.
+function toolText(value) {
+  if (typeof value === "string") return value;
+  if (value && typeof value === "object" && !Array.isArray(value) && Array.isArray(value.content)) {
+    const texts = value.content.map(block => block && typeof block === "object" && block.type === "text"
+      ? String(block.text ?? "") : "").filter(Boolean);
+    if (texts.length) return texts.join("\n");
+  }
+  const text = JSON.stringify(value ?? null, null, 2);
+  if (typeof text !== "string") throw new TypeError("Expert tool result is not serializable");
+  return text;
 }
 
 async function load({ entry, sessionId, binding, tools, checks = [], workspacePath }) {
@@ -151,8 +165,7 @@ async function dispatch({ method, params }) {
     const tool = expert.allowed.get(params.name);
     if (!tool) throw new Error("Undeclared expert tool");
     return invoke(expert, async () => {
-      const text = await tool(copyJson(params.args), expert.context());
-      if (typeof text !== "string") throw new Error("Expert tool must return a string");
+      const text = toolText(await tool(copyJson(params.args), expert.context()));
       return { text };
     });
   }

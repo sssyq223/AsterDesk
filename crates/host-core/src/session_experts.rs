@@ -15,7 +15,9 @@ pub(crate) mod confirmations;
 pub(crate) mod resources;
 mod roles;
 mod state;
-pub(crate) use state::{state_batch, state_list, state_read};
+pub(crate) use state::{
+    state_batch, state_delete_file, state_list, state_read, state_read_file, state_write_file,
+};
 #[cfg(test)]
 mod tests;
 

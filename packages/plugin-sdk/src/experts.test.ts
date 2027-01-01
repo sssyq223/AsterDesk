@@ -8,7 +8,10 @@ it("defines a session expert without wrapping or losing inferred tool names", ()
       const runtime: sdk.ExpertRuntimeContext = ctx;
       const state: sdk.ExpertSessionStateApi = runtime.state;
       const keys: string[] = await state.list();
-      return (await runtime.readWorkspaceFile?.("review.txt")) ?? keys.join(",");
+      const saved: string | undefined = await state.readFile("review.txt");
+      await state.writeFile("review.txt", saved ?? "");
+      await state.deleteFile("review.txt");
+      return { content: [{ type: "text", text: (await runtime.readWorkspaceFile?.("review.txt")) ?? keys.join(",") }] };
     } },
   });
   const tool: sdk.ExpertPrivateToolHandler = expert.tools.inspect;

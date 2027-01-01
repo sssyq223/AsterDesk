@@ -128,10 +128,49 @@ plugin, changing its scope, or losing authorization invalidates execution.
 
 Installation approval is not tool approval. Every private call goes through
 host permission policy (at least medium risk, with normal session decisions)
-and a fresh binding check before dispatch. Return text of at most 1 MiB.
+and a fresh binding check before dispatch. Normalized tool result text is limited to 1 MiB.
 Activation, execution, flush and deactivation have separate deadlines of
 10, 60, 5 and 3 seconds respectively. A failed instance is not silently
 replaced by the resident plugin or an unbound chat.
+
+### Logical UTF-8 state files
+
+`ctx.state` also exposes `readFile(name): Promise<string | undefined>`,
+`writeFile(name, content: string): Promise<void>` and
+`deleteFile(name): Promise<void>`. Rust owns these logical UTF-8 files in the
+existing SQLite `session_expert_files` table; they are not operating-system or
+workspace files, and require no database migration. Every RPC checks the exact
+`sessionId`, `pluginId`, `expertId` and `boundVersion`, session scope and current
+authorization. The caller cannot override the process's session or binding.
+
+Names must be valid plain logical names of at most 128 bytes, not paths. The
+existing cap of 256 files and shared 10 MiB KV/file payload budget still apply.
+`readFile` returns `undefined` for a missing file, unlike missing KV `get`, which
+returns `null`. Empty strings are retained. Deleting an absent file is a no-op.
+File and KV namespaces are independent: a file and a key may share a name.
+
+File operations use the same operation queue as KV state. `writeFile` and
+`deleteFile` resolve only after an explicit Host acknowledgement; `flush()` also
+waits for queued file writes and deletes. Rejections remain observable. Only
+acknowledged data is durable across crash or forced termination; restore it in
+`onActivate` alongside KV state after idle recycling or restart.
+
+### Private JavaScript tool results
+
+`ExpertPrivateToolHandler` accepts a return value of `unknown` or
+`Promise<unknown>`. Strings pass through unchanged. For a non-array object with
+a `content` array, keep blocks whose `type` is `"text"`, convert each with
+`String(text ?? '')`, discard empty strings and join the remaining strings with
+`\n` if any remain. Otherwise use `JSON.stringify(value ?? null, null, 2)`.
+Thus top-level `null` and `undefined` become `"null"`; a content array without
+nonempty text uses the JSON fallback, not an empty result.
+
+Top-level functions or symbols, and JSON serialization errors (for example,
+cycles or BigInt), reject the call rather than becoming successful text. Handler
+errors and cancellation retain their existing behavior. Normalization happens
+inside the expert process; only the existing `{ text }` response crosses the
+runtime boundary. The existing 1 MiB UTF-8 output budget applies to the normalized
+text, with no new structured-result protocol or budget bypass.
 
 ## Local primary commit checks
 

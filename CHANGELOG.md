@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Executable experts can read, write and delete session-private logical UTF-8
+  state files with Host acknowledgement and flush support. Existing quotas,
+  binding authorization and KV state remain intact; no database migration is needed.
+- Private JavaScript expert tools can return objects and other serializable values;
+  results normalize to text without changing string results, error/cancellation
+  behavior or the existing 1 MiB UTF-8 output limit.
+
 - Temporary expert lookup failures no longer add a graduation-cap button or
   expert error notice to ordinary chats. Existing expert choices and known
   bound-session errors retain their retry controls.

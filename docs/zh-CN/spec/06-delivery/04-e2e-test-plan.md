@@ -8821,3 +8821,12 @@ the latest destination. These assertions measure work counts, not device FPS.
 - Automated coverage: sidebar-session-selection.test.mjs, assistant-controller.test.mjs
   and assistant-restart-controller.test.mjs. All fixtures are isolated and use
   synthetic Host/model edges rather than the user's running instance or paid APIs.
+
+## 专家逻辑状态文件与 JavaScript 结果归一化
+
+执行方案：在任务工作树内构建桌面端、插件 SDK 和 host-core。将 `ASTERDESK_TEST_ELECTRON` 与 `ASTERDESK_PROFILE_TEST_HOST` 指向构建后的可执行文件，再运行 `node --test apps/desktop/test/expert-process.test.mjs`。仅使用测试创建的一次性配置与夹具插件，缺少前置条件或跳过测试均不算通过。
+
+- 真实进程夹具 `helpers/expert-electron.cjs` 将缺失文件读为 `undefined`，写入并读取空字符串，删除后确认缺失。逻辑 `counts` 文件与同名 KV 状态同时持久化；写后读核对 Host 确认，空闲回收和崩溃后恢复两者，并确认绑定同一专家的两个会话计数独立。
+- 夹具工具返回含 `content: [{ type: 'text', text: ... }]` 的对象，仍应得到原先预期的文本结果，并保留模块全局变量重置、拒绝审批以及常驻插件继续响应的断言。
+- 运行 `node --test apps/desktop/test/expert-child.test.mjs` 和 `node --test apps/desktop/test/expert-supervisor.test.mjs`，覆盖文件操作顺序、确认、Host 错误、刷新、结果归一化及输出预算。验证字符串不变、文本提取与转换、JSON 回退、序列化拒绝、取消以及不变的 1 MiB UTF-8 结果上限。
+- 保留 Host 对每次文件 RPC 的精确绑定、作用域和授权校验，验证无效名称、128 字节名称上限、256 个文件及共享 10 MiB 配额；确认没有新增物理文件或工作区文件访问，也没有数据库迁移。

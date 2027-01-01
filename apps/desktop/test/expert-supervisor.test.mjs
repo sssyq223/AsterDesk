@@ -24,7 +24,8 @@ function setup(t) {
       if (method === "experts.approveTool") return this.approve();
       if (method === "experts.state.list") return { keys: ["count"] };
       if (method === "experts.state.read") return { value: 7 };
-      if (method === "experts.state.batch") return { ok: true };
+      if (method === "experts.state.readFile") return { content: "saved" };
+      if (["experts.state.batch", "experts.state.writeFile", "experts.state.deleteFile"].includes(method)) return { ok: true };
       throw new Error(method);
     },
   };
@@ -92,16 +93,27 @@ test("child state requests cannot choose the owner or another RPC", async t => {
   const { begin, children, calls } = setup(t);
   await begin();
   const changes = [{ key: "count", value: 8 }];
-  for (const method of ["read", "batch", "list", "plugins.list"]) children[0].emit("message", {
-    method, requestId: method, params: { sessionId: "other", binding: {}, key: "count", changes },
+  for (const method of ["read", "batch", "list", "readFile", "writeFile", "deleteFile", "plugins.list"]) children[0].emit("message", {
+    method, requestId: method, params: { sessionId: "other", binding: {}, key: "count", changes, name: "a.txt", content: "saved" },
   });
   await drain();
   assert.deepEqual(calls.filter(c => c.method !== "experts.forTurn"), [
     { method: "experts.state.read", params: { sessionId: "s", binding, key: "count" } },
     { method: "experts.state.batch", params: { sessionId: "s", binding, changes } },
     { method: "experts.state.list", params: { sessionId: "s", binding } },
+    { method: "experts.state.readFile", params: { sessionId: "s", binding, name: "a.txt" } },
+    { method: "experts.state.writeFile", params: { sessionId: "s", binding, name: "a.txt", content: "saved" } },
+    { method: "experts.state.deleteFile", params: { sessionId: "s", binding, name: "a.txt" } },
   ]);
   assert.ok(children[0].sent.find(m => m.requestId === "plugins.list").error);
+  for (const [index, method] of [null, 0, [], { toString: null }].entries()) {
+    children[0].emit("message", { method, requestId: "invalid-" + index, params: {} });
+  }
+  await drain();
+  for (let index = 0; index < 4; index++) {
+    assert.equal(children[0].sent.find(m => m.requestId === "invalid-" + index)?.error, "Invalid expert state request");
+  }
+  assert.equal(calls.filter(c => c.method.startsWith("experts.state.")).length, 6);
 });
 
 test("a loaded expert reads scoped files and loses its workspace when the grant changes", async t => {
@@ -300,6 +312,23 @@ test("oversized results are rejected; a stalled dispatch is terminated at the de
   assert.equal(children[0].killed, true);
 });
 
+
+test("real child formatting precedes the unchanged UTF-8 output budget", async t => {
+  const { host } = setup(t);
+  const dir = await mkdtemp(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), "expert-results-"));
+  const entry = join(dir, "entry.mjs");
+  const manager = new ExpertSupervisor(spawnExpert);
+  t.after(async () => { await manager.shutdown(); await rm(dir, { recursive: true, force: true }); });
+  await writeFile(entry, `export const tools = { ["get-count"]({ kind }) {
+    if (kind === "large") return { text: "é".repeat(524288) };
+    return { content: [{ type: "text", text: "visible" }, { type: "image", data: "x".repeat(1048577) }] };
+  } };`);
+  host.expert = { ...expert, execution: { ...expert.execution, entry } };
+  const { invocationId } = await manager.begin(host, "s", "t", host.expert);
+  const run = kind => manager.execute(host, "t", { sessionId: "s", invocationId, name: "get-count", args: { kind }, toolCallId: kind });
+  await assert.rejects(run("large"), /oversized/);
+  assert.deepEqual(await run("blocks"), { text: "visible" });
+});
 
 test("mixed JS/MCP closes clients but flushes and reuses JS on the next turn", async t => {
   const s = setup(t); let closed = 0;

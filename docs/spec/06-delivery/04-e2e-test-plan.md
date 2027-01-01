@@ -20181,3 +20181,29 @@ and the offline bundled-sidecar scripts/e2e-exec.mjs.
   denials retain their existing failure or denied presentation.
 - Persist and reload the result. The notice matches structured
   INSTRUCTIONS_REVIEW_REQUIRED metadata, never incidental text.
+
+## Expert logical state files and JavaScript result normalization
+
+Recipe: build desktop, plugin SDK
+and host-core in the task worktree. Set `ASTERDESK_TEST_ELECTRON` and
+`ASTERDESK_PROFILE_TEST_HOST` to the built executables, then run
+`node --test apps/desktop/test/expert-process.test.mjs`. Use only the disposable
+profile and fixture plugin created by the test. Missing prerequisites or a
+skipped test are not a pass.
+
+- In the real-process `helpers/expert-electron.cjs` fixture, read a missing file
+  as `undefined`, write and read an empty string, delete it and verify absence.
+  Persist a logical `counts` file alongside the same-named KV state. Check Host
+  acknowledgement by reading after write, restore both after idle recycling and
+  crash, and retain independent counters in two sessions bound to the same expert.
+- Return an object with `content: [{ type: 'text', text: ... }]` from the fixture
+  tool. Expect the same prior text result and module-global reset expectations;
+  retain approval denial and resident-plugin responsiveness checks.
+- Run `node --test apps/desktop/test/expert-child.test.mjs` and
+  `node --test apps/desktop/test/expert-supervisor.test.mjs` for file ordering,
+  acknowledgements, Host errors, flush, normalized results and output budgets.
+  Cover unchanged strings, text extraction/coercion and JSON fallback, rejected
+  serialization, cancellation, and the unchanged 1 MiB UTF-8 result limit.
+- Retain Host checks for exact binding/scope/authorization on every file RPC,
+  invalid names and the 128-byte limit, 256 files and the shared 10 MiB quota.
+  Confirm no physical/workspace file access and no schema migration are added.

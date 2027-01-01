@@ -48,13 +48,22 @@ async function main() {
       export async function onActivate(ctx) {
         if (globalThis.pi) throw Error('Unexpected resident API');
         state = await ctx.state.auto('counts', { n: 0 });
+        const saved = await ctx.state.readFile('counts');
+        if ((saved ?? '0') !== String(state.n)) throw Error('File/KV restoration mismatch');
+        if (await ctx.state.readFile('empty') !== undefined) throw Error('Unexpected logical file');
+        await ctx.state.writeFile('empty', '');
+        if (await ctx.state.readFile('empty') !== '') throw Error('Lost empty file');
+        await ctx.state.deleteFile('empty');
+        if (await ctx.state.readFile('empty') !== undefined) throw Error('File not deleted');
       }
       export const tools = { async count({ action }, ctx) {
         if (action === 'crash') process.exit(23);
         if (action === 'hang') { process.parentPort.postMessage({ enteredLoop: true }); for (;;) {} }
         state.n++;
         await ctx.state.flush();
-        return [ctx.sessionId, state.n, ++calls].join(':');
+        await ctx.state.writeFile('counts', String(state.n));
+        if (await ctx.state.readFile('counts') !== String(state.n)) throw Error('File acknowledgement mismatch');
+        return { content: [{ type: 'text', text: [ctx.sessionId, state.n, ++calls].join(':') }] };
       } };
     `);
     await host.handshake();

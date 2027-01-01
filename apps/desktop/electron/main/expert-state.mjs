@@ -118,6 +118,24 @@ export function createExpertState(request) {
       checkKey(key);
       return replace({ key, delete: true });
     },
+    async readFile(name) {
+      checkCall(arguments.length, 1);
+      if (typeof name !== "string") throw new TypeError("Invalid expert file name");
+      return enqueue(async () => {
+        const { content } = await request("readFile", { name });
+        return content ?? undefined;
+      });
+    },
+    async writeFile(name, content) {
+      checkCall(arguments.length, 2);
+      if (typeof name !== "string" || typeof content !== "string") throw new TypeError("Invalid expert file arguments");
+      await enqueue(() => request("writeFile", { name, content }));
+    },
+    async deleteFile(name) {
+      checkCall(arguments.length, 1);
+      if (typeof name !== "string") throw new TypeError("Invalid expert file name");
+      await enqueue(() => request("deleteFile", { name }));
+    },
     async auto(key, defaultValue) {
       checkCall(arguments.length, 2);
       checkKey(key);

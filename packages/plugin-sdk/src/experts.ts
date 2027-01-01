@@ -215,6 +215,12 @@ export type PluginExpertState = Readonly<{
   set(key: string, value: PluginExpertJson): Promise<void>;
   /** Immediate, acknowledged removal. Invalidates any auto proxy for this key. */
   delete(key: string): Promise<void>;
+  /** Read a UTF-8 logical state file, or undefined when absent. Not a workspace path. */
+  readFile(name: string): Promise<string | undefined>;
+  /** Acknowledged replacement in the bound session's logical file store. */
+  writeFile(name: string, content: string): Promise<void>;
+  /** Acknowledged removal; absent files are a no-op. */
+  deleteFile(name: string): Promise<void>;
   /** Sorted persisted keys plus pending auto edits, excluding untouched defaults. */
   list(): Promise<string[]>;
   /** Reuse a tracked object. A missing/null key uses the default without writing until mutated.
@@ -238,7 +244,7 @@ export type PluginExpertContext = Readonly<{
   state: PluginExpertState;
 }>;
 
-export type PluginExpertTool = (args: PluginExpertJsonObject, ctx: PluginExpertContext) => string | Promise<string>;
+export type PluginExpertTool = (args: PluginExpertJsonObject, ctx: PluginExpertContext) => unknown | Promise<unknown>;
 
 /** Default export or equivalent named exports of a session expert entry module. */
 export type PluginExpertModule = {

@@ -19,6 +19,7 @@ async function child(t, source, sessionId = "one") {
   const port = new EventEmitter();
   const replies = new Map();
   const values = new Map();
+  const files = new Map();
   const requests = [];
   let seq = 0;
   function send(data) { port.emit("message", { data: structuredClone(data) }); }
@@ -39,6 +40,12 @@ async function child(t, source, sessionId = "one") {
     } else if (method === "readWorkspaceFile") {
       assert.deepEqual(params, { relativePath: "report.md", commandId: "2" });
       queueMicrotask(() => send({ requestId, result: { text: "report" } }));
+    } else if (method === "readFile") {
+      send({ requestId, result: { content: files.get(params.name) ?? null } });
+    } else if (method === "writeFile" || method === "deleteFile") {
+      if (method === "writeFile") files.set(params.name, params.content);
+      else files.delete(params.name);
+      send({ requestId, result: ok });
     } else if (method === "read") {
       assert.deepEqual(Object.keys(params), ["key"]);
       send({ requestId, result: { value: values.get(params.key) ?? null } });
@@ -66,7 +73,7 @@ async function child(t, source, sessionId = "one") {
     send({ id, method, params });
     return result.promise;
   }
-  return { call, activate: (tools, options) => call("activate", { entry, sessionId, binding, tools, ...options }), values, requests, port, send };
+  return { call, activate: (tools, options) => call("activate", { entry, sessionId, binding, tools, ...options }), values, files, requests, port, send };
 }
 
 test("runtime aliases, durable keys, pending auto edits and workspace reads share one binding", async t => {
@@ -150,7 +157,7 @@ test("named exports run in order, flush every hook/tool and cannot switch scope"
   await b.call("deactivate");
 });
 
-test("default exports validate all declared tools before activation and enforce text results", async t => {
+test("default exports validate all declared tools before activation and normalize primitive results", async t => {
   const source = `export default {
     onActivate: ctx => ctx.state.set("active", true),
     tools: { wrong: () => 5, text: () => "yes" }
@@ -161,7 +168,7 @@ test("default exports validate all declared tools before activation and enforce 
   const good = await child(t, source);
   await good.activate(["text", "wrong"]);
   assert.equal(good.values.get("active"), true);
-  await assert.rejects(good.call("execute", { name: "wrong", args: {} }), /string/);
+  assert.deepEqual(await good.call("execute", { name: "wrong", args: {} }), { text: "5" });
   assert.deepEqual(await good.call("execute", { name: "text", args: {} }), { text: "yes" });
   await good.call("deactivate");
 });
@@ -334,4 +341,90 @@ test("a final write can be retried after deactivation without reviving the exper
   await c.call("flush");
   assert.deepEqual(c.values.get("end"), { n: 1 });
   await assert.rejects(c.call("deactivate"), /not active/);
+});
+
+
+test("logical text files share the state queue without colliding with JSON keys or sessions", async t => {
+  const source = `export const tools = { async files(_, { state }) {
+    if (await state.readFile("missing.txt") !== undefined) throw Error("missing file");
+    await state.set("report.txt", { kind: "json" });
+    await state.writeFile("report.txt", "雪 😀");
+    const first = await state.readFile("report.txt");
+    await state.writeFile("report.txt", "");
+    const empty = await state.readFile("report.txt");
+    await state.deleteFile("report.txt");
+    await state.deleteFile("missing.txt");
+    const missing = await state.readFile("report.txt");
+    await state.writeFile("saved.txt", "durable");
+    await state.flush();
+    return [first, empty, missing === undefined, (await state.get("report.txt")).kind].join(":");
+  } };`;
+  const a = await child(t, source), b = await child(t, source, "two");
+  await a.activate(["files"]);
+  await b.activate(["files"]);
+  assert.deepEqual(await a.call("execute", { name: "files", args: {} }), { text: "雪 😀::true:json" });
+  assert.equal(a.files.get("saved.txt"), "durable");
+  assert.equal(b.files.size, 0);
+  assert.deepEqual(a.values.get("report.txt"), { kind: "json" });
+  await a.call("deactivate");
+  await b.call("deactivate");
+});
+
+test("file writes require acknowledgements, flush waits, and rejected writes do not poison the queue", async () => {
+  const sent = Promise.withResolvers(), ack = Promise.withResolvers();
+  const calls = [];
+  const storage = createExpertState(async (method, params) => {
+    calls.push({ method, params });
+    if (calls.length === 1) { sent.resolve(); return ack.promise; }
+    if (method === "readFile") return { content: "saved" };
+    return ok;
+  });
+  const write = storage.state.writeFile("a.txt", "saved");
+  const rejected = assert.rejects(write, /denied/);
+  await sent.promise;
+  let flushed = false;
+  const flush = storage.state.flush().then(() => { flushed = true; });
+  await turn();
+  assert.equal(flushed, false);
+  ack.reject(Error("denied"));
+  await rejected;
+  await flush;
+  await storage.state.writeFile("a.txt", "saved");
+  assert.equal(await storage.state.readFile("a.txt"), "saved");
+  for (const invoke of [
+    () => storage.state.readFile(), () => storage.state.readFile(3),
+    () => storage.state.writeFile("a", 1), () => storage.state.writeFile("a"),
+    () => storage.state.deleteFile("a", "extra"),
+  ]) await assert.rejects(invoke, /Invalid expert/);
+  storage.close();
+  await assert.rejects(storage.state.readFile("a"), /closed/);
+});
+
+test("tool results preserve text, extract content blocks and serialize JSON without hiding failures", async t => {
+  const a = await child(t, `export const tools = { result({ kind }) {
+    if (kind === "object") return { ok: true, count: 2 };
+    if (kind === "array") return [1, "two", false];
+    if (kind === "blocks") return { content: [null, {type:"image",data:"ignored"}, {type:"text",text:"first"}, {type:"text",text:0}, {type:"text",text:"last"}] };
+    if (kind === "emptyBlocks") return { content: [] };
+    if (kind === "null") return null;
+    if (kind === "undefined") return undefined;
+    if (kind === "false") return false;
+    if (kind === "function") return () => {};
+    if (kind === "symbol") return Symbol("x");
+    if (kind === "bigint") return 1n;
+    if (kind === "cycle") { const x = {}; x.self = x; return x; }
+    if (kind === "throws") throw Error("handler failed");
+    return "  unchanged\\n";
+  }};`);
+  await a.activate(["result"]);
+  const run = kind => a.call("execute", { name: "result", args: { kind } });
+  for (const [kind, text] of [
+    ["text", "  unchanged\n"], ["object", JSON.stringify({ok:true,count:2}, null, 2)],
+    ["array", JSON.stringify([1,"two",false], null, 2)], ["blocks", "first\n0\nlast"],
+    ["emptyBlocks", JSON.stringify({content:[]}, null, 2)], ["null", "null"], ["undefined", "null"], ["false", "false"],
+  ]) assert.deepEqual(await run(kind), { text }, kind);
+  for (const kind of ["function", "symbol", "bigint", "cycle"]) await assert.rejects(run(kind));
+  await assert.rejects(run("throws"), /handler failed/);
+  assert.deepEqual(await run("text"), { text: "  unchanged\n" });
+  await a.call("deactivate");
 });

@@ -132,7 +132,65 @@ pub(crate) fn state_batch(
     )
 }
 
-// Listing and file operations remain host-only, without a public bridge.
+pub(crate) fn state_read_file(
+    db: &Database,
+    manager: &PluginManager,
+    id: &str,
+    binding: &Binding,
+    name: &str,
+) -> Result<Option<String>> {
+    with_state(
+        db,
+        manager,
+        id,
+        binding,
+        TransactionBehavior::Deferred,
+        |scope, conn| {
+            scope
+                .read_file(conn, name)?
+                .map(String::from_utf8)
+                .transpose()
+                .context("Invalid UTF-8 in expert state file")
+        },
+    )
+}
+
+pub(crate) fn state_write_file(
+    db: &Database,
+    manager: &PluginManager,
+    id: &str,
+    binding: &Binding,
+    name: &str,
+    content: &str,
+) -> Result<()> {
+    with_state(
+        db,
+        manager,
+        id,
+        binding,
+        TransactionBehavior::Immediate,
+        |scope, conn| scope.write_file(conn, name, content.as_bytes()),
+    )
+}
+
+pub(crate) fn state_delete_file(
+    db: &Database,
+    manager: &PluginManager,
+    id: &str,
+    binding: &Binding,
+    name: &str,
+) -> Result<()> {
+    with_state(
+        db,
+        manager,
+        id,
+        binding,
+        TransactionBehavior::Immediate,
+        |scope, conn| scope.delete_file(conn, name).map(|_| ()),
+    )
+}
+
+// Raw scope operations stay host-only; the bridge reauthorizes each request.
 #[cfg_attr(not(test), allow(dead_code))]
 impl StateScope<'_> {
     /// Validate on every call, in the same snapshot as the operation. Join a

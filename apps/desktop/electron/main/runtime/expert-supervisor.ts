@@ -109,8 +109,8 @@ export class ExpertSupervisor {
     const reply = (body: object) => {
       if (this.owns(item)) item.child?.postMessage({ requestId, ...body });
     };
-    if (!record(params) || item.requests >= 64 ||
-      (method !== "read" && method !== "batch" && method !== "list" && method !== "readWorkspaceFile")) {
+    if (!record(params) || item.requests >= 64 || typeof method !== "string" ||
+      !["read", "batch", "list", "readFile", "writeFile", "deleteFile", "readWorkspaceFile"].includes(method)) {
       reply({ error: "Invalid expert state request" });
       return;
     }
@@ -131,6 +131,9 @@ export class ExpertSupervisor {
       const result = method === "read"
         ? await item.host.call("experts.state.read", { ...scope, key: params.key })
         : method === "list" ? await item.host.call("experts.state.list", scope)
+        : method === "readFile" ? await item.host.call("experts.state.readFile", { ...scope, name: params.name })
+        : method === "writeFile" ? await item.host.call("experts.state.writeFile", { ...scope, name: params.name, content: params.content })
+        : method === "deleteFile" ? await item.host.call("experts.state.deleteFile", { ...scope, name: params.name })
         : await item.host.call("experts.state.batch", { ...scope, changes: params.changes });
       reply({ result });
     } catch (error) {
