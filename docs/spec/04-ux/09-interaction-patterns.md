@@ -1102,6 +1102,12 @@ session-scoped, and the original question metadata is retained unchanged.
 - Each section scrolls internally and exposes its own copy action.
 - The disclosure chevron rotates on expansion. Reduced-motion disables
   non-essential running-marker pulse and rotation animation.
+- Assistant response footers align the model caption and timestamp on their
+  text baseline, with action glyph bottoms on that baseline. Caption and time
+  retain their independent font sizes; alignment must not translate the
+  toolbar or shrink its padded action targets (minimum 26px wide, 24px high).
+  Hover/focus visibility is unchanged. Long captions and narrow panes wrap
+  within the transcript instead of widening it.
 
 ### 4.3 Tool result truncation
 

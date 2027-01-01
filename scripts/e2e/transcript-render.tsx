@@ -1,5 +1,6 @@
 import { turnProcessProbe } from "./turn-process";
 import { orderedAssistantBlocksProbe } from "./ordered-assistant-blocks";
+import { messageMetaAlignmentProbe } from "./message-meta-alignment";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { createInstance } from "i18next";
@@ -21,7 +22,10 @@ declare global {
   var transcriptRuntimeSlotProbe: () => Promise<unknown>;
   var sendHandoffProbe: () => Promise<unknown>;
   var toolRunLayoutProbe: () => Promise<unknown>;
+  var messageMetaAlignmentProbe: () => Promise<unknown>;
 }
+
+globalThis.messageMetaAlignmentProbe = messageMetaAlignmentProbe;
 
 function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
