@@ -779,11 +779,10 @@ export const AssistantTurn = memo(function AssistantTurn({
                       (part.message.thinking || "").trim() ||
                       part.message.error,
                   );
-                // Pending work stays visible at its original anchor even after
-                // the answer settles. Installed history folds with the process.
+                // Keep completed rows at their anchor while the turn is active.
+                // After settlement, only pending work escapes the folded process.
                 const showStep = part.kind === "compaction"
-                  ? open || part.mark.phase === "running" || part.mark.phase === "prepared" ||
-                    (isActive && part.mark.phase !== undefined)
+                  ? open || isActive || part.mark.phase === "running" || part.mark.phase === "prepared"
                   : open || isFailedAssistantPart(part) ||
                     ((isActive || preserveUnfinishedProcess) &&
                       (part.kind === "activity" || hasVisibleMessage));

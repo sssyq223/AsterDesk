@@ -237,9 +237,9 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
 
     const completedWhileRunning = renderCompaction(compactionTurn([completedMark]), true);
     assert.equal((completedWhileRunning.match(/data-compaction-id="compaction-live"/g) ?? []).length, 1);
-    assert.match(completedWhileRunning, foldedRow);
-    assert.doesNotMatch(completedWhileRunning, visibleRow);
-    // Installation folds the same row even while the conversational turn runs.
+    assert.match(completedWhileRunning, visibleRow);
+    assert.doesNotMatch(completedWhileRunning, foldedRow);
+    // Installation stays visible until the conversational turn settles.
     assert.doesNotMatch(rowButton(completedWhileRunning), /disabled/);
     assert.match(rowButton(completedWhileRunning), /上下文自动压缩/);
     assert.ok(completedWhileRunning.indexOf('data-compaction-id="compaction-live"')
@@ -250,6 +250,29 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.match(foldedCompaction, foldedRow);
     assert.doesNotMatch(foldedCompaction, visibleRow);
     assert.match(foldedCompaction, /Continuing while context compacts/);
+
+    // Keep the completed receipt between the two script groups, not at the tail.
+    const scriptMessages = [compactionMessages[0],
+      row("script-before", "tool", "done", { toolCallId: "call-before", toolName: "Bash", toolArgs: { command: "echo before" }, toolStatus: "success" }),
+      row("script-after", "tool", "done", { toolCallId: "call-after", toolName: "Bash", toolArgs: { command: "echo after" }, toolStatus: "success" }),
+      compactionMessages.at(-1)];
+    const scriptReceipt = contextCompactionMark({
+      id: "compaction-live", summary: "Script summary", throughMessageId: "script-after",
+      tokensBefore: 1200, createdAt: new Date(start).toISOString(),
+      details: { presentation: { id: "compaction-live", throughMessageId: "script-before" } },
+    });
+    for (const mark of [
+      compactionProgressMark({ ...progress("running", 1), throughMessageId: "script-before" }),
+      compactionProgressMark({ ...progress("prepared", 1), throughMessageId: "script-before" }),
+      scriptReceipt,
+    ]) {
+      const scriptEntry = buildTranscriptEntries(scriptMessages, [mark]).entries.find(item => item.kind === "assistant-turn");
+      assert.deepEqual(scriptEntry.parts.slice(0, 3).map(part => part.kind === "compaction"
+        ? part.mark.id : part.items[0].message.id), ["script-before", "compaction-live", "script-after"]);
+      const html = renderCompaction(scriptEntry, true);
+      assert.match(html, visibleRow);
+      assert.equal((html.match(/data-compaction-id="compaction-live"/g) ?? []).length, 1);
+    }
 
     // A background compaction starts before the turn has produced its first
     // frame, so its only durable anchor is the prompt itself. The row must
@@ -382,9 +405,8 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
       processPhase: h("span", null, "正在补救空回复…"),
     })));
     assert.doesNotMatch(foldedRuntime, /正在补救空回复/);
-    // Compaction keeps its chronological slot inside the turn process. Pending
-    // work stays visible while folded; installation folds it independently of
-    // conversational activity.
+    // Compaction keeps its chronological slot inside the turn process. Completed
+    // work stays visible while active and folds only after the turn settles.
     const visibleCheckpoint = (html) => {
       const slot = html.match(/<div class="turn-process-step"([^>]*)><button\b([^>]*data-compaction-id="checkpoint"[^>]*)>/);
       assert.ok(slot, "checkpoint must have its own direct process slot");
@@ -397,7 +419,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
       assert.ok(slot, "checkpoint must keep its own direct process slot");
       assert.match(slot[1], /\bhidden\b/);
     };
-    foldedCheckpointSlot(foldedRuntime);
+    visibleCheckpoint(foldedRuntime);
     const renderCheckpoint = (entry, search = null) => renderToStaticMarkup(
       h(I18nextProvider, { i18n }, h(TranscriptSearchContext.Provider, { value: search },
         h(AssistantTurn, { entry, isActive: false }))));

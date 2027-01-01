@@ -402,7 +402,7 @@ export async function compactionPresentationProbe() {
     let messages = [message("user", "user", "Review the project")];
     for (let i = 0; i < 12; i++) {
       messages.push(message(`a${i}`, "assistant", ""),
-        message(`t${i}`, "tool", "File contents", { toolCallId: `call${i}`, toolName: "Read" }));
+        message(`t${i}`, "tool", "File contents", { toolCallId: `call${i}`, toolName: i === 11 ? "Bash" : "Read" }));
     }
     const progress = { version: 1 as const, id: "slot", throughMessageId: "t11", phase: "running" as const, attempt: 1 };
     const emit = (event: AgentEvent) => flushSync(() => useAppStore.getState().handleAgentEvent({ sessionId, ts: Date.now(), event }));
@@ -419,14 +419,25 @@ export async function compactionPresentationProbe() {
       assert(row, "start must immediately render a placeholder even with folded process");
       const height = row.getBoundingClientRect().height;
       assert(height > 10, "placeholder must reserve visible height");
-      messages = [...messages, message("tail", "assistant", "The answer continues after the original compaction position. ".repeat(30))];
+      messages = [...messages,
+        message("script-after", "tool", "Script completed", { toolCallId: "script-after", toolName: "Bash", toolArgs: { command: "echo after" }, toolStatus: "success" }),
+        message("tail", "assistant", "The answer continues after the original compaction position. ".repeat(30))];
       paint(); await frame(); await frame();
       const tail = host.querySelector<HTMLElement>('[data-message-id="tail"]');
       assert(tail, "new output missing");
       const before = tail.getBoundingClientRect().top - row.getBoundingClientRect().top;
+      const assertBetweenTools = (receipt: HTMLElement) => {
+        const groups = Array.from(host.querySelectorAll<HTMLElement>(".tool-activity-group"));
+        assert(groups.some(group => Boolean(group.compareDocumentPosition(receipt) & Node.DOCUMENT_POSITION_FOLLOWING)),
+          "receipt lost the preceding tool group");
+        assert(groups.some(group => Boolean(receipt.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING)),
+          "receipt lost the following script group");
+      };
+      assertBetweenTools(row);
       const transitions: AgentEvent[] = [
         { type: "compaction_end", reason: "threshold", ok: false, willRetry: true, progress: { ...progress, phase: "failed" } },
         { type: "compaction_start", reason: "threshold", background: true, progress: { ...progress, attempt: 2 } },
+        { type: "status", status: { isRunning: true, compactionProgress: { ...progress, attempt: 2, phase: "prepared" } } },
         { type: "compaction_end", reason: "threshold", ok: true, willRetry: false, mark: contextCompactionMark({ id: "checkpoint", summary: "Summary", tokensBefore: 1000, createdAt, throughMessageId: "tail", firstKeptMessageId: "tail", details: { presentation: progress } }) },
         // Delayed status must not resurrect a completed row.
         { type: "compaction_start", reason: "threshold", background: true, progress },
@@ -435,14 +446,11 @@ export async function compactionPresentationProbe() {
         emit(event); await frame(); await frame();
         assert(host.querySelector('[data-compaction-id="slot"]') === row, "transition remounted the row");
         assert(host.querySelectorAll('[data-compaction-id="slot"]').length === 1, "transition duplicated row");
-        if (row.closest("[hidden]")) {
-          assert(row.textContent?.includes("compacted"), "unfinished work folded during the active turn");
-        } else {
-          assert(!row.textContent?.includes("compacted"), "installed receipt stayed outside the folded process");
-          assert(Math.abs(row.getBoundingClientRect().height - height) < 1, "pending transition changed row height");
-          assert(Math.abs(tail.getBoundingClientRect().top - row.getBoundingClientRect().top - before) < 1,
-            "pending transition moved the anchor relative to following text");
-        }
+        assert(!row.closest("[hidden]"), "active turn hid its compaction row");
+        assert(Math.abs(row.getBoundingClientRect().height - height) < 1, "transition changed row height");
+        assert(Math.abs(tail.getBoundingClientRect().top - row.getBoundingClientRect().top - before) < 1,
+          "transition moved the anchor relative to following text");
+        assertBetweenTools(row);
         assert(Boolean(row.compareDocumentPosition(tail) & Node.DOCUMENT_POSITION_FOLLOWING),
           "transition reordered the row after following text");
       }
@@ -452,7 +460,8 @@ export async function compactionPresentationProbe() {
       const reopened = host.querySelector<HTMLElement>('[data-compaction-id="slot"]');
       const reopenedTail = host.querySelector<HTMLElement>('[data-message-id="tail"]');
       assert(reopened && reopenedTail, "reopened history lost the fixed row");
-      assert(reopened.closest("[hidden]"), "reopening unfolded the installed receipt");
+      assert(!reopened.closest("[hidden]"), "reopening the active turn hid the installed receipt");
+      assertBetweenTools(reopened);
       assert(reopened.closest(".assistant-turn") === reopenedTail.closest(".assistant-turn") &&
         Boolean(reopened.compareDocumentPosition(reopenedTail) & Node.DOCUMENT_POSITION_FOLLOWING),
         "reopening moved the completed row to the newer coverage boundary");
@@ -468,6 +477,8 @@ export async function compactionPresentationProbe() {
         await painted();
       } finally { api.listSessions = listSessions; }
       assert(pendingRow() && !pendingRow()!.closest("[hidden]"), "settled answer hid ongoing compaction");
+      assert(host.querySelector('[data-compaction-id="slot"]') === reopened && reopened.closest("[hidden]"),
+        "settled folded process did not retain and hide the completed receipt");
       assert(useAppStore.getState().sessionCompactions[sessionId]?.some(mark =>
         mark.id === pending.id && mark.phase === "running"), "settlement changed durable progress");
       const pendingNode = pendingRow();
@@ -503,6 +514,14 @@ export async function compactionPresentationProbe() {
       assert(!pendingRow()!.closest("[hidden]") && pendingRow()!.textContent?.includes("compacted"),
         "expanded process lost installed history");
       assert(host.querySelectorAll('[data-compaction-id="pending"]').length === 1, "installed receipt duplicated slot");
+      const expandedReceipt = host.querySelector<HTMLElement>('[data-compaction-id="slot"]');
+      assert(expandedReceipt && !expandedReceipt.closest("[hidden]"), "expanding lost the earlier completed receipt");
+      assertBetweenTools(expandedReceipt);
+      await toggle();
+      flushSync(() => root.render(null));
+      paint(); await painted();
+      const restored = host.querySelector<HTMLElement>('[data-compaction-id="slot"]');
+      assert(restored?.closest("[hidden]"), "reopening a settled turn unfolded its receipt");
       results.push({ width, height, transitions: transitions.length, stable: true, reopened: true, settledLifecycle: true });
     } finally { flushSync(() => root.unmount()); host.remove(); }
   }

@@ -68,8 +68,10 @@ position instead of standing above the duration header while it runs and moving
 inside once the checkpoint completes.
 Pending rows remain visible with the duration disclosure collapsed, alongside
 streamed text, tools and decisions. Running and prepared rows remain visible at
-that same anchor even after the turn settles. Installation folds the receipt
-regardless of conversational activity; expanding still reveals it in order.
+that same anchor even after the turn settles. Installation keeps the receipt
+visible at its original position while the conversational turn is active, including
+between tool groups. Only after that turn settles does a collapsed process hide the
+receipt; expanding reveals it in order. Remounting preserves these visibility rules.
 
 While manual or automatic compaction is running, its status label uses the
 running-command text sweep. Details remain static; terminal phases have no sweep.

@@ -50,7 +50,8 @@ The pending phase enum adds `prepared`. Successful background generation publish
 this state through existing status events without installing a checkpoint. Runtime
 guards the transition by job identity, binding/revision, generation and cancellation.
 The renderer keeps running/prepared work visible independently of turn settlement;
-prepared stops its clock and sweep until installation folds the receipt into history.
+prepared stops its clock and sweep. Installation retains the receipt at its anchor
+while the turn is active; only a settled, collapsed process hides completed history.
 
 Hiding the row at answer completion loses real ongoing work. Keeping `running`
 until installation misrepresents a parked draft and counts idle waiting as generation.

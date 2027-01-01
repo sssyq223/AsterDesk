@@ -19777,10 +19777,13 @@ Late running/prepared cannot rewind preparation, cancellation or completion.
 
 Run `node scripts/e2e-compaction-presentation.mjs` against the task candidate.
 This isolated Electron fixture checks the actual event store and transcript at
-wide/narrow widths: start reserves a row and later output follows it. Pending
-retries preserve height/position; installation folds the same node at its original
-internal anchor even while the conversational turn is active. Stale starts and
-prepared statuses do not reopen it. An automatic receipt anchored to
+wide/narrow widths: start reserves a row between tool groups and later output follows
+it. Failure, retry, preparation and installation preserve the same visible node,
+height and original position while the conversational turn is active. Remounting
+an active turn keeps the installed receipt visible. Settlement hides completed
+history only when the process is collapsed; expanding restores it in order, and
+remounting a settled turn keeps it folded. Stale starts and prepared statuses do not
+replace a completed receipt or revive its timer. An automatic receipt anchored to
 a user message followed by an assistant turn, or to the prior turn's terminal
 tail followed by a user message and assistant turn, appears at the start of the
 next assistant process. It belongs to that user-triggered turn and is hidden

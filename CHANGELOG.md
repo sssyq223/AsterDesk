@@ -19,8 +19,10 @@
 
 - Background compaction stays visible when its answer finishes or the process is
   folded. Once its summary is ready, an explicit waiting-to-apply state stops the
-  elapsed clock; the installed receipt returns to folded process history. Late
-  progress cannot revive settled turns or overwrite newer-turn activity.
+  elapsed clock. Installed receipts stay at their original position between tool
+  groups while the conversation continues, then return to folded process history
+  when the turn ends. Late progress cannot revive settled turns or overwrite
+  newer-turn activity.
 
 - Plugin panels can query `net.getCapabilities` through the built-in host route,
   with the same permission-free, network-free result as process plugins. Custom
