@@ -1207,8 +1207,11 @@ sklm: {
     noSecret: "Henüz API anahtarı yok",
     pluginProviderBadge: "Eklenti",
     pluginProviderBy: "{{plugin}} tarafından sağlanır",
+    pluginProviderSelectModels: "Model seç",
+    pluginProviderModelsTitle: "{{name}} modelleri",
+    pluginProviderModelsHint: "Bu servisten modeller seçin. Seçilen ilk model varsayılandır. Bağlantı ayarları eklenti tarafından yönetilmeye devam eder.",
     pluginProviderManaged:
-      "Bu servis, uç noktasını ve modellerini sağlayan “{{plugin}}” eklentisinden gelir. “Uzantılar” sayfasından açıp kapatabilirsiniz.",
+      "Bu servis, bağlantı ayarlarını yöneten “{{plugin}}” eklentisinden gelir. “Uzantılar” sayfasından açıp kapatabilirsiniz.",
     pluginProviderKey: "API anahtarı",
     pluginProviderKeyHint: "AsterDesk’ta saklanır ve çalışma zamanı tarafından kullanılır. Eklenti bu anahtarı asla almaz.",
     pluginProviderKeyRemove: "Anahtarı kaldır",

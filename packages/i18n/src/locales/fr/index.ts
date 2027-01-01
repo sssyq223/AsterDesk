@@ -1199,8 +1199,11 @@ sklm: {
     "noSecret": "Aucune clé API pour l'instant",
     "pluginProviderBadge": "Plugin",
     "pluginProviderBy": "Fourni par {{plugin}}",
+    "pluginProviderSelectModels": "Choisir les modèles",
+    "pluginProviderModelsTitle": "Modèles de {{name}}",
+    "pluginProviderModelsHint": "Choisissez les modèles de ce service. Le premier modèle choisi est celui par défaut. Les paramètres de connexion restent gérés par le plugin.",
     "pluginProviderManaged":
-      "Ce fournisseur provient du plugin « {{plugin}} », qui fournit son point de terminaison et ses modèles. Activez-le ou désactivez-le dans la page « Extensions ».",
+      "Ce fournisseur provient du plugin « {{plugin}} », qui gère ses paramètres de connexion. Activez-le ou désactivez-le dans la page « Extensions ».",
     "pluginProviderKey": "Clé API",
     "pluginProviderKeyHint":
       "Stockée dans AsterDesk et utilisée par l'environnement d'exécution. Le plugin ne la reçoit jamais.",

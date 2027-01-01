@@ -17495,7 +17495,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   acceptance remains outstanding. Required candidate suites: `test:e2e`,
   `test:e2e:subagents`, `test:e2e:subagent-models`.
 
-#### E2E-PLUGIN-declared-provider-appears-in-the-native-provider-list: A plugin-declared provider is a Host-owned, read-only row
+#### E2E-PLUGIN-declared-provider-appears-in-the-native-provider-list: A static plugin-declared provider is a Host-owned, read-only row
 
 - **Preconditions**: An installed local plugin declares one provider in
   `contributes.providers` with the `provider.register` permission, one model, a
@@ -17533,6 +17533,64 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   disable/enable, undeclare and uninstall cleanup, and the manifest refusals are
   covered by host-core unit tests; the renderer's read-only row presentation
   remains additional validation.
+
+#### E2E-PLUGIN-provider-discovery-only: Discovery cache follows the declared endpoint
+
+- **Preconditions**: Isolated temporary Host data, a local plugin granted
+  `provider.register`, and a fixture HTTP(S) model endpoint. No live provider,
+  real credential or user's running Desktop instance is needed.
+- **Steps**: 1) Register and enable a provider with `models: []`, a fixture
+  `baseUrl`, and explicit `api_key`; repeat with `authKind` omitted. Store a
+  fixture key through the existing credential flow and request model discovery
+  for the saved provider. Verify discovery alone leaves selected bindings/default
+  empty. 2) Use the native model editor to select models and save a default;
+  reopen the editor and verify the saved selection is available to session model
+  selection. Re-register and reconcile the same manifest, reload the plugin,
+  disable/re-enable it, then restart the Host and read the cache and selection
+  without another discovery. 3) Change only `baseUrl`, then separately change
+  only `apiStyle`; reconcile each change and verify both discovered cache and
+  discovery-only bindings/default clear, then discover and explicitly select
+  again. 4) With the same endpoint/style, replace `[]` with static models and
+  then restore `[]`; test that static models cannot be edited. Attempt changes
+  to endpoint, auth, headers, name and enabled state, including updates mixed
+  with a model selection, and try deleting the plugin-owned row.
+  5) Try missing/non-array `models`, empty/omitted/non-HTTP(S) `baseUrl` with
+  empty models, `none` with empty models, an OAuth declaration, 65 static
+  models, 9 providers, and missing `provider.register` permission. Check valid
+  boundaries of 64 static models and 8 providers as well.
+- **Expected**: Both API-key forms register a Host-owned row. Automatic discovery
+  writes only the durable cache, never selected bindings/default or the manifest.
+  Only explicit user model/default selection writes discovery-only bindings;
+  native editor and session model selection reflect the saved choice, and model
+  editing remains available after a nonempty selection. Same-endpoint/effective-
+  style lifecycle operations retain cache, user selection and stored key.
+  Changing endpoint or style clears discovered cache and discovery-only
+  bindings/default before new discovery. Static declarations replace user
+  selection in declaration order with the first as default and remain
+  noneditable; returning from static to `[]` clears old static bindings/default
+  without erasing same-endpoint/style cache. Other plugin fields remain
+  immutable even in mixed updates; deletion stays refused. Invalid declarations
+  fail validation; the 64-model/8-provider boundaries pass. Grants, disablement
+  and undeclare/uninstall cleanup remain unchanged; OAuth remains unsupported.
+- **Specs linked**: `07-plugins/02-plugin-manifest-schema.md` §5.4;
+  `03-runtime/11-provider-model-system.md` §6.2;
+  `03-runtime/12-provider-config-schema.md` §2; ADR 0259.
+- **Status**: Partially automated.
+  `apps/desktop/test/plugin-provider-discovery-host.test.mjs` passed for both
+  omitted/default and explicit `api_key`, using real `registerProviderIpc`,
+  `HostProcess` and a loopback HTTP endpoint: registration → stored key → HTTP
+  discovery → explicit selection → cache → `plugins.loadDev` reload → Host
+  restart → disabled editing rejection → re-enable → endpoint/style invalidation
+  and rediscovery → uninstall. Static-row and mixed/raw-field update rejection
+  run through the same IPC boundary. Host tests in
+  `crates/host-core/src/plugins/providers/discovery_tests.rs` and
+  `crates/host-core/src/rpc/provider_selection_tests.rs` passed for validation,
+  static transitions, selection persistence/reset and live authorization.
+  `apps/desktop/test/plugin-provider-model-selection.test.mjs` passed using the
+  real React settings page, store, discovery hook and picker with API-edge
+  fixtures, including endpoint/style changes, late discovery, cancellation,
+  retry and disabled/revoked editor teardown. Full manual Electron GUI
+  acceptance has not been run.
 
 #### E2E-CHAT-disclosure-toggle-keeps-reading-position
 

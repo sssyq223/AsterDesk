@@ -1199,8 +1199,11 @@ sklm: {
     "noSecret": "Noch kein API-Schlüssel",
     "pluginProviderBadge": "Plugin",
     "pluginProviderBy": "Bereitgestellt von {{plugin}}",
+    "pluginProviderSelectModels": "Modelle auswählen",
+    "pluginProviderModelsTitle": "Modelle für {{name}}",
+    "pluginProviderModelsHint": "Wählen Sie Modelle dieses Dienstes aus. Das erste ausgewählte Modell ist der Standard. Die Verbindungseinstellungen werden weiterhin vom Plugin verwaltet.",
     "pluginProviderManaged":
-      "Dieser Anbieter stammt aus dem Plugin „{{plugin}}“, das Endpunkt und Modelle bereitstellt. Aktivieren oder deaktivieren Sie es auf der Seite „Erweiterungen“.",
+      "Dieser Anbieter stammt aus dem Plugin „{{plugin}}“, das seine Verbindungseinstellungen verwaltet. Aktivieren oder deaktivieren Sie es auf der Seite „Erweiterungen“.",
     "pluginProviderKey": "API-Schlüssel",
     "pluginProviderKeyHint":
       "Wird in AsterDesk gespeichert und von der Laufzeitumgebung verwendet. Das Plugin erhält ihn niemals.",

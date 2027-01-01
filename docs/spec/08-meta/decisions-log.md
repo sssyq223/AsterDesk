@@ -5436,6 +5436,16 @@ not an unreviewed upstream registry passthrough.
 
 **A plugin may declare `contributes.providers`, and the Host materializes each entry as a provider row in the native Settings → Provider list, owned by that plugin (`providers.owner_plugin_id`, schema v17; row id `plugin:<pluginId>:<declaredId>`). The declaration is re-read on every load and is authoritative for its own fields, so a dropped entry is deleted together with both credential references; `providers.update` / `providers.delete` refuse a plugin-owned row with `PROVIDER_OWNED_BY_PLUGIN`. A non-empty declaration needs the new high-risk `provider.register` permission, and an `oauth` block or `authKind: "oauth"` is refused until a Host-owned login flow exists. See ADR 0259, `07-plugins/02-plugin-manifest-schema.md` §5.4, `07-plugins/13-plugin-permissions-matrix.md`, `03-runtime/04-data-storage.md` §4.3/§7, and E2E-PLUGIN-declared-provider-appears-in-the-native-provider-list.**
 
+Amendment (2027-01-01): the blanket update refusal above now has one exception:
+for a current discovery-only declaration (`models: []`), users may explicitly
+save models/defaults through the native editor. Automatic discovery fills only
+the Host cache. Same-endpoint/style registration, reconciliation, reload and
+restart preserve cache and user selection; endpoint/style changes clear
+discovered cache and discovery-only bindings/default. Static declarations
+remain authoritative; static-to-`[]` clears old static bindings/default. Other
+plugin configuration fields and deletion remain protected. Grants, Host
+ownership and database/process boundaries are unchanged (ADR 0259).
+
 It deliberately does not include plugin OAuth: the `provider.oauth` permission
 and a Host-owned plugin login flow are future work, so a declared provider has no
 OAuth login, token refresh, or account label today.

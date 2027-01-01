@@ -113,12 +113,31 @@
 
 插件通过 `contributes.providers` 声明的行带有 `ownerPluginId`（其行 id 为
 `plugin:<pluginId>:<declaredId>`），对模型解析、发现、连接测试和会话绑定而言
-它是一行普通 provider。用户路径对它只读：`providers.update` 与
-`providers.delete` 会以 `PROVIDER_OWNED_BY_PLUGIN` 错误拒绝。该声明在每次插件
+它是一行普通 provider。用户路径不能编辑插件配置或删除行，否则报
+`PROVIDER_OWNED_BY_PLUGIN`。唯一的配置编辑例外是仅发现声明的已选 `models` /
+`defaultModelId`，通过下述原生模型编辑器及宿主更新路径保存。静态声明连同模型
+选择仍只读。该声明在每次插件
 加载时从插件 manifest 重新读取，并对自己拥有的字段具有权威性，而已存储的
 `headers`、OAuth 账户标签以及用户填入的凭据都会保留。停用插件保留该行并将其
 关闭；卸载插件或移除该声明会删除该行及其两个凭据引用（ADR 0259，
 `07-plugins/02-plugin-manifest-schema.md` §5.4）。
+
+插件声明的 `models` 仍是必填数组，最多 64 条。空数组表示仅发现模式，要求
+`authKind: "api_key"`（或省略时的默认值），并提供通过现有 `http(s)` 校验的
+非空 `baseUrl`。`none` 仍须声明静态模型，插件 OAuth 声明仍不支持。
+自动发现只写入宿主拥有的持久目录缓存，不自动填充已选 `models` 或指定默认模型。
+仅当当前 manifest 声明为 `models: []` 时，用户可通过原生模型编辑器显式保存已选
+`models` 和 `defaultModelId`。已保存的非空选择不会将声明变为静态或使其失去编辑
+资格。端点、`apiStyle`、认证、headers、名称、启用状态及其他插件字段仍只读，
+混合更新也不能改变它们。现有凭据路径仍可存储 API-key，`providers.delete` 仍拒绝
+所有插件行。
+
+端点与生效的 `apiStyle` 不变时，注册或 reconcile manifest、重载、禁用后重新启用
+及重启宿主均保留发现缓存和仅发现行的用户 binding/默认值。端点或风格变化会清除
+发现缓存及仅发现行的 binding/默认值。`[]` 变为非空声明时，以声明列表及首项默认
+模型替换用户选择；静态声明变为 `[]` 时，清除旧静态 binding/默认值，但保留同端点/
+风格缓存。静态 provider 仍由 manifest 权威控制，不开放模型编辑。最多 8 个
+provider、`provider.register` 授权、宿主所有权、进程边界及数据库 schema 均不变。
 
 `models[].alias` 是可选展示标签（ADR 0192）。`models[].id` 仍是发给提供商的
 身份，别名从不用于提供商或模型解析。host-core 会修剪别名、丢弃空白值，
@@ -354,10 +373,13 @@ Copilot 的上下文相关请求标头；已保存的同名自定义 header 会�
 - 行为：保留配置；如果存在secretValue，则写入密钥存储并设置
   `secretRef`；传统思维领域可能仍保留在
   `config_json.compatibility` 但不影响运行时分辨率
+- 插件行仅在当前声明为仅发现模式（`models: []`）时，接受用户显式的模型/默认模型
+  选择更新；插件字段仍不可变，静态声明仍只读。其他更新报 `PROVIDER_OWNED_BY_PLUGIN`（§2）。
 - 输出：`ProviderPublic`
 
 ### `providers.delete`
 - 在：`{ id, deleteSecret?: boolean }` 默认 `deleteSecret=true`
+- 插件行一律以 `PROVIDER_OWNED_BY_PLUGIN` 拒绝；仅所属插件的生命周期可删除该行。
 - 行为：同时清除两个凭据引用（`:api_key` 与 `:oauth`）及其元数据记录，
   因此重新创建的提供商绝不会继承他人的刷新令牌
 - 输出：`{ ok: true }`

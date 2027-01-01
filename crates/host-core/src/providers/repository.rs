@@ -12,6 +12,7 @@ pub(crate) fn provider_from_row(
     let has_api_key = secret_ref.as_ref().map(|r| secrets.has(r)).unwrap_or(false);
     let has_oauth = secrets.has(&secret_ref_for_provider_oauth(&id));
     Ok(ProviderPublic {
+        plugin_models_editable: false,
         id,
         name: row.get(1)?,
         vendor_key: row.get(2)?,

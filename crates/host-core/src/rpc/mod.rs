@@ -1,5 +1,7 @@
 #[cfg(test)]
 mod process_tests;
+#[cfg(test)]
+mod provider_selection_tests;
 use std::io::{self, BufRead, BufReader as StdBufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -2291,8 +2293,11 @@ async fn dispatch_request_inner(
                 .and_then(|v| v.as_bool())
                 .unwrap_or(true);
             let st = state.lock().await;
-            let list = providers::list_providers(&st.db, &st.secrets, include_disabled)
+            let mut list = providers::list_providers(&st.db, &st.secrets, include_disabled)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            for provider in &mut list {
+                crate::plugins::provider_selection::annotate_provider(&st.plugins, provider);
+            }
             Ok(json!({ "providers": list }))
         }
         "providers.reorder" => {
@@ -2318,12 +2323,19 @@ async fn dispatch_request_inner(
                 providers::create_provider(&st.db, &st.secrets, input).map_err(provider_rpc_err)?;
             Ok(json!({ "provider": provider }))
         }
+        // Selection-only edits for discovery-only plugin declarations are
+        // authorized against the live registry, not a renderer marker.
         "providers.update" => {
-            let input: ProviderUpdateInput = serde_json::from_value(params)
+            let _: ProviderUpdateInput = serde_json::from_value(params.clone())
                 .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
             let st = state.lock().await;
-            let provider =
-                providers::update_provider(&st.db, &st.secrets, input).map_err(provider_rpc_err)?;
+            let provider = crate::plugins::provider_selection::update_provider_selection(
+                &st.db,
+                &st.secrets,
+                &st.plugins,
+                params,
+            )
+            .map_err(provider_rpc_err)?;
             Ok(json!({ "provider": provider }))
         }
         "providers.delete" => {
@@ -2342,8 +2354,11 @@ async fn dispatch_request_inner(
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
             let st = state.lock().await;
-            let provider = providers::get_provider(&st.db, &st.secrets, id)
+            let mut provider = providers::get_provider(&st.db, &st.secrets, id)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            if let Some(provider) = provider.as_mut() {
+                crate::plugins::provider_selection::annotate_provider(&st.plugins, provider);
+            }
             Ok(json!({ "provider": provider }))
         }
         "providers.getSecret" => {

@@ -243,7 +243,7 @@ type PluginProviderContrib = {
  baseUrl?: string; // 绝对 http(s) URL
  apiStyle?: PluginProviderApiStyle; // 线路风格，默认 `chat_completions`
  authKind?: "api_key" | "none"; // 默认 `api_key`；`oauth` 暂被拒绝
- models: PluginProviderModelContrib[]; // 1..64 条
+ models: PluginProviderModelContrib[]; // 必填，最多 64 条；仅发现模式可为 []（见 5.4）
 };
 
 type PluginProviderApiStyle =
@@ -396,12 +396,31 @@ type PluginNetDomains = string[]; // "api.example.com" 或 "*.example.com"
 - `apiStyle` 可选，默认 `chat_completions`；可取值是 provider 配置中除 `auto`
   以外的风格
 - `authKind` 可选，为 `api_key`（默认）或 `none`
-- `models` 要求 1..64 条，id 唯一且长度为 1..256
+- `models` 仍是必填数组，最多 64 条，id 唯一且长度为 1..256。仅当
+  `authKind: "api_key"`（包括省略时的默认值），且 `baseUrl` 非空并通过现有
+  `http(s)` URL 校验时，才允许 `models: []`，表示仅发现模式。缺失或非数组的
+  `models`、`authKind: "none"` 配合空数组，以及没有该端点的空数组均被拒绝。
+  静态声明仍按现有 `api_key` / `none` 规则接受 1..64 个模型，`baseUrl` 仍可选。
 
 非空的 `contributes.providers` 需要高风险权限 `provider.register`
 （[13-plugin-permissions-matrix.md](/zh-CN/spec/07-plugins/13-plugin-permissions-matrix)）。
 声明会在每次插件加载时重新读取，并对其自身字段具有权威；禁用插件会保留这些行并
 将其关闭，而删除声明或卸载插件会连同已存凭据一起删除该行。
+
+发现沿用宿主管理的 provider 路径，插件不自行获取或拥有另一份模型目录。宿主将
+发现结果存入持久缓存，与已选模型 binding 分离。自动发现只更新缓存，不自动选中
+模型或指定默认值。仅发现声明可通过原生模型编辑器，由用户显式保存 `models` 和
+`defaultModelId`。可编辑资格取决于 manifest 的 `models: []`，而不是已保存的选择
+是否为空。端点、认证、headers、名称、启用状态及其他插件字段仍只读，用户删除仍
+被拒绝；现有 API-key 存储方式不变。
+
+仅发现声明的端点和生效的 `apiStyle` 不变时，重新注册或 reconcile、重载插件、
+禁用后重新启用及重启宿主均保留缓存和用户显式选择。端点或 `apiStyle` 改变时，
+清除发现缓存及仅发现行的已选 binding/默认值。`[]` 变为非空静态声明时，manifest
+恢复权威，以声明的 binding 替换用户选择并以首项为默认。静态声明变回 `[]` 时，
+清除旧静态 binding/默认值，但保留同端点/风格缓存。静态 provider 仍完全由声明
+控制，不开放用户模型编辑。发现和用户选择均不改写 manifest。最多 8 个 provider、
+权限授予、宿主所有权及数据库/进程边界均不变。
 
 `oauth` **暂不支持**：宿主还没有插件 OAuth 登录流程，因此 `oauth` 块或
 `authKind: \"oauth\"` 会在清单元数据校验阶段被拒绝。计划中的 `provider.oauth`

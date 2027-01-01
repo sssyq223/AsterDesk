@@ -46,3 +46,38 @@ pub(super) fn validate_model(id: &str, model_id: &str, model: &Map<String, Value
     }
     Ok(())
 }
+
+// Discovery-only declarations must be usable network endpoints. Keep the
+// historical prefix-only check for static declarations unchanged.
+pub(super) fn valid_discovery_endpoint(value: &str) -> bool {
+    let value = value.trim();
+    let Some(rest) = value
+        .strip_prefix("https://")
+        .or_else(|| value.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    if value.chars().any(|c| c.is_whitespace() || c.is_control()) || value.contains('\\') {
+        return false;
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host_port = authority.rsplit('@').next().unwrap_or_default();
+    let valid_port = |port: &str| {
+        !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok()
+    };
+    if let Some(ipv6) = host_port.strip_prefix('[') {
+        let Some((address, suffix)) = ipv6.split_once(']') else {
+            return false;
+        };
+        return address.parse::<std::net::Ipv6Addr>().is_ok()
+            && (suffix.is_empty() || suffix.strip_prefix(':').is_some_and(valid_port));
+    }
+    let (host, port) = host_port
+        .split_once(':')
+        .map_or((host_port, None), |(host, port)| (host, Some(port)));
+    !host.is_empty()
+        && !host
+            .chars()
+            .any(|c| matches!(c, '%' | '[' | ']' | '<' | '>' | '^' | '|'))
+        && port.is_none_or(valid_port)
+}

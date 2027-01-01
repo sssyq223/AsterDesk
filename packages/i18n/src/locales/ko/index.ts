@@ -1207,8 +1207,11 @@ sklm: {
     noSecret: "API 키가 아직 없음",
     pluginProviderBadge: "플러그인",
     pluginProviderBy: "{{plugin}} 제공",
+    pluginProviderSelectModels: "모델 선택",
+    pluginProviderModelsTitle: "{{name}} 모델",
+    pluginProviderModelsHint: "이 서비스에서 모델을 선택하세요. 첫 번째로 선택한 모델이 기본 모델입니다. 연결 설정은 플러그인에서 계속 관리합니다.",
     pluginProviderManaged:
-      "이 프로바이더는 플러그인 “{{plugin}}”에서 제공하며 엔드포인트와 모델도 함께 제공합니다. “확장 기능” 페이지에서 켜거나 끌 수 있습니다.",
+      "이 프로바이더는 연결 설정을 관리하는 플러그인 “{{plugin}}”에서 제공합니다. “확장 기능” 페이지에서 켜거나 끌 수 있습니다.",
     pluginProviderKey: "API 키",
     pluginProviderKeyHint: "AsterDesk에 저장되고 런타임에서 사용됩니다. 플러그인은 이 키를 받지 않습니다.",
     pluginProviderKeyRemove: "키 제거",

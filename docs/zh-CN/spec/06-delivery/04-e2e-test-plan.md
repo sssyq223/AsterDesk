@@ -1,5 +1,48 @@
 # 04. E2E 测试 Plan
 
+### E2E-PLUGIN-provider-discovery-only：发现缓存跟随声明的端点
+
+- **前提**：隔离的临时 Host 数据、已授予 `provider.register` 的本地插件和 HTTP(S)
+  模型端点测试替身；不使用真实服务、凭据或用户正在运行的 Desktop。
+- **步骤**：1）注册并启用声明 `models: []`、测试 `baseUrl` 及显式 `api_key` 的
+  provider，再以省略 `authKind` 的形式重复。通过现有凭据流程存储测试密钥，
+  对已保存的 provider 请求模型发现，确认仅发现后已选 binding/默认值仍为空。
+  2）通过原生模型编辑器选择模型并保存默认值，重开编辑器并检查会话模型选择可使用
+  该选择。重新注册和 reconcile 同一 manifest、重载插件、禁用后重新启用，再重启
+  宿主，不重新发现而读取缓存及选择。3）仅修改 `baseUrl`，再单独仅修改 `apiStyle`，
+  每次 reconcile 后检查发现缓存和仅发现行的 binding/默认值均清除，再发现并显式
+  选择。4）同端点/风格下将 `[]` 改为静态模型后再恢复 `[]`，检查静态模型不可编辑。
+  尝试修改端点、认证、headers、名称、启用状态（包括混合模型选择的更新）及删除行。
+  5）尝试缺失或非数组
+  `models`、空模型配合空/缺失/非 HTTP(S) `baseUrl`、`none` 配合空模型、OAuth
+  声明、65 个静态模型、9 个 provider 及缺少 `provider.register` 的声明；同时检查
+  64 个静态模型和 8 个 provider 的合法边界。
+- **预期**：显式及默认 API-key 形式均创建宿主拥有的行。自动发现只写持久缓存，
+  不改写已选 binding/默认值或 manifest。仅用户显式选择模型/默认值才写入仅发现行
+  的 binding；原生编辑器和会话模型选择反映保存结果，保存非空选择后仍可编辑模型。
+  端点和生效风格不变时，上述生命周期操作保留缓存、用户选择和密钥；端点/风格
+  变化会在新发现前清除发现缓存及仅发现行的 binding/默认值。静态声明按声明顺序
+  替换用户选择，以首项为默认且不可编辑；静态变回 `[]` 清除旧静态 binding/默认值，
+  不清除同端点/风格缓存。其他插件字段即使在混合更新中仍不可变，删除仍被拒绝。
+  非法声明校验失败，64 模型/8 provider 边界通过。授权、禁用及移除声明/卸载清理
+  规则不变，OAuth 仍不支持。
+- **关联规范**：`07-plugins/02-plugin-manifest-schema.md` §5.4；
+  `03-runtime/11-provider-model-system.md` §6.2；`03-runtime/12-provider-config-schema.md`
+  §2；ADR 0259。
+- **状态**：部分自动化。
+  `apps/desktop/test/plugin-provider-discovery-host.test.mjs` 已通过省略/默认及显式
+  `api_key` 两组，使用真实 `registerProviderIpc`、`HostProcess` 和 loopback HTTP
+  端点，覆盖注册 → 存储密钥 → HTTP 发现 → 显式选择 → 缓存 → `plugins.loadDev`
+  重载 → Host 重启 → 禁用时拒绝编辑 → 重新启用 → 端点/风格失效及重新发现 → 卸载。
+  同一 IPC 边界还覆盖静态行及混合/原始字段更新拒绝。
+  `crates/host-core/src/plugins/providers/discovery_tests.rs` 和
+  `crates/host-core/src/rpc/provider_selection_tests.rs` 已通过校验、静态切换、
+  选择持久化/重置及实时授权测试。
+  `apps/desktop/test/plugin-provider-model-selection.test.mjs` 使用真实 React
+  设置页、store、发现 hook 和选择器，仅在 API 边界使用 fixture，已通过端点/风格
+  切换、迟到发现、取消、重试及禁用/撤销时关闭编辑器等用例。
+  完整手工 Electron GUI 验收尚未运行。
+
 ### E2E-PLUGIN-session-open-activation
 
 - **前提**：隔离的测试面板、插件进程、已授予 `desktop.control` 的插件和本地持久会话，不连接用户配置。

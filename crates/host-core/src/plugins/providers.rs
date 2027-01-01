@@ -243,21 +243,39 @@ pub(crate) fn sync_plugin_providers(
             ),
             None => {}
         }
-        let (existing_config, existing_secret_ref): (Option<String>, Option<String>) = db
+        let (existing_config, existing_secret_ref, same_endpoint): (
+            Option<String>,
+            Option<String>,
+            bool,
+        ) = db
             .conn()
             .query_row(
-                "SELECT config_json, secret_ref FROM providers WHERE id = ?1",
-                params![row_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                "SELECT config_json, secret_ref,
+                        base_url IS ?2 AND COALESCE(api_style, 'chat_completions') = ?3
+                 FROM providers WHERE id = ?1",
+                params![row_id, provider.base_url, provider.api_style],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?
-            .unwrap_or((None, None));
-        let models = providers::normalize_model_bindings(&provider.models);
+            .unwrap_or((None, None, false));
+        let selected =
+            provider.models.is_empty() && provider.auth_kind == "api_key" && same_endpoint;
+        let saved = selected
+            .then(|| {
+                super::provider_selection::selected_models(
+                    existing_config.as_deref().unwrap_or("{}"),
+                )
+            })
+            .flatten();
+        let models = saved
+            .clone()
+            .unwrap_or_else(|| providers::normalize_model_bindings(&provider.models));
         // The merge replaces only the model bindings: headers and the OAuth
         // account label a login flow wrote are not this function's to drop.
-        let config = providers::config_with_model_bindings(
+        let config = super::provider_selection::selection_config(
             existing_config.as_deref().unwrap_or("{}"),
             &models,
+            saved.is_some(),
         )?;
         // A declaration that no longer asks for an API key keeps its credential
         // only while it does: leaving the reference behind would keep the
@@ -277,9 +295,21 @@ pub(crate) fn sync_plugin_providers(
         // The public projection derives the default from the first binding, so
         // the declared order is the plugin's choice of default.
         let default_model_id = models.first().map(|model| model.id.clone());
-        db.conn()
-            .prepare_cached(
-                "INSERT INTO providers (
+        // The catalog is independent of declared bindings, but discoveries
+        // belong to the endpoint and effective style that produced them.
+        // Keep invalidation atomic with the provider refresh.
+        let tx = db.conn().unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM models WHERE provider_id = ?1 AND source = 'discovered'
+             AND EXISTS (
+                 SELECT 1 FROM providers WHERE id = ?1 AND owner_plugin_id = ?4
+                 AND (base_url IS NOT ?2
+                      OR COALESCE(api_style, 'chat_completions') != ?3)
+             )",
+            params![row_id, provider.base_url, provider.api_style, plugin_id],
+        )?;
+        tx.prepare_cached(
+            "INSERT INTO providers (
                     id, name, vendor_key, type, protocol, enabled, base_url, auth_kind,
                     api_style, default_model_id, config_json, owner_plugin_id,
                     secret_ref, created_at, updated_at
@@ -299,22 +329,23 @@ pub(crate) fn sync_plugin_providers(
                     secret_ref = excluded.secret_ref,
                     updated_at = excluded.updated_at
                  WHERE providers.owner_plugin_id = excluded.owner_plugin_id",
-            )?
-            .execute(params![
-                row_id,
-                provider.name,
-                provider.vendor_key,
-                protocol_for_api_style(&provider.api_style),
-                if enabled { 1 } else { 0 },
-                provider.base_url,
-                provider.auth_kind,
-                provider.api_style,
-                default_model_id,
-                config,
-                plugin_id,
-                secret_ref,
-                now
-            ])?;
+        )?
+        .execute(params![
+            row_id,
+            provider.name,
+            provider.vendor_key,
+            protocol_for_api_style(&provider.api_style),
+            if enabled { 1 } else { 0 },
+            provider.base_url,
+            provider.auth_kind,
+            provider.api_style,
+            default_model_id,
+            config,
+            plugin_id,
+            secret_ref,
+            now
+        ])?;
+        tx.commit()?;
         written += 1;
     }
     let declared_rows: Vec<String> = declared

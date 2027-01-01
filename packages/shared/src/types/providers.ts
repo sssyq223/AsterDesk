@@ -42,11 +42,12 @@ export type ProviderPublic = {
   temperature?: number;
   /**
    * Owning plugin id when the row came from `contributes.providers`. Absent for
-   * a row the user created. A plugin-owned row is read-only in Settings: the
-   * plugin refreshes it on every load, and `providers.update` /
-   * `providers.delete` refuse it.
+   * a row the user created. Plugin configuration remains read-only; only a
+   * discovery-only declaration permits user-selected model bindings.
    */
   ownerPluginId?: string;
+  /** Host-derived UI hint; never grants permission to mutate plugin fields. */
+  pluginModelsEditable?: boolean;
   createdAt: string;
   updatedAt: string;
 };

@@ -25,6 +25,7 @@ pub mod marketplace;
 mod model;
 mod permissions;
 pub(crate) mod progress;
+pub(crate) mod provider_selection;
 mod providers;
 mod registry;
 mod resolve;

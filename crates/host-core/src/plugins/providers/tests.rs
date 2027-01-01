@@ -667,3 +667,6 @@ fn dropping_the_api_key_auth_kind_clears_the_stored_key() {
         .unwrap()
         .is_none());
 }
+
+#[path = "discovery_tests.rs"]
+mod discovery_tests;

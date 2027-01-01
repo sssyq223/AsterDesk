@@ -1379,8 +1379,11 @@ sklm: {
     noSecret: "No API key yet",
     pluginProviderBadge: "Plugin",
     pluginProviderBy: "Provided by {{plugin}}",
+    pluginProviderSelectModels: "Select models",
+    pluginProviderModelsTitle: "Models for {{name}}",
+    pluginProviderModelsHint: "Choose models from this service. The first chosen model is its default. Connection settings remain managed by the plugin.",
     pluginProviderManaged:
-      "This provider comes from the plugin \"{{plugin}}\", which supplies its endpoint and models. Enable or disable it on the Plugins page.",
+      "This provider comes from the plugin \"{{plugin}}\", which manages its connection settings. Enable or disable it on the Plugins page.",
     pluginProviderKey: "API key",
     pluginProviderKeyHint:
       "Stored in AsterDesk and used by the runtime. The plugin never receives it.",

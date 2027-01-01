@@ -1370,8 +1370,11 @@ sklm: {
     noSecret: "尚未設定 API 金鑰",
     pluginProviderBadge: "外掛",
     pluginProviderBy: "由 {{plugin}} 提供",
+    pluginProviderSelectModels: "選擇模型",
+    pluginProviderModelsTitle: "{{name}} 的模型",
+    pluginProviderModelsHint: "從此服務選擇模型，第一個已選模型為預設模型。連線設定仍由外掛管理。",
     pluginProviderManaged:
-      "此服務來自外掛“{{plugin}}”，介面地址和模型均由該外掛提供。可在“擴充套件”頁面啟用或停用。",
+      "此服務來自外掛“{{plugin}}”，連線設定由該外掛管理。可在“擴充套件”頁面啟用或停用。",
     pluginProviderKey: "API 金鑰",
     pluginProviderKeyHint: "儲存在 AsterDesk 中，由執行環境使用。外掛拿不到此金鑰。",
     pluginProviderKeyRemove: "移除金鑰",

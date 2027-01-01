@@ -178,6 +178,24 @@ AsterDesk must not permanently restrict users to a short fixed model list.
    the generic text-only, non-reasoning baseline when it is absent from
    models.dev. Settings still permits an explicit thinking-level override for
    an endpoint the catalog does not know yet.
+
+   Plugin-declared providers use this same discovery path and Host-owned durable
+   cache. Their manifest `models` array is required (max 64), but may be `[]`
+   only for `api_key` auth (also the omitted default) with a nonempty `baseUrl`
+   passing existing `http(s)` validation. Keyless `none` still requires static
+   models; plugin OAuth remains unsupported. Automatic discovery fills only the
+   Host cache; the user explicitly saves selected `models` and `defaultModelId`
+   through the native model editor for discovery-only declarations. All other
+   plugin fields (endpoint, auth, headers, name, enabled state) remain read-only,
+   and deletion is refused. Same-endpoint/effective-`apiStyle` registration,
+   reconciliation, reload, disable/re-enable and Host restart preserve both the
+   cache and user selection; changing endpoint or style clears discovered cache
+   and discovery-only bindings/default. Nonempty static declarations override
+   user selection with their binding order and first-model default; switching
+   back to `[]` clears old static bindings/default, not same-endpoint/style
+   cache. Static declarations do not gain user model editing.
+   The 8-provider cap, `provider.register` grant and Host ownership remain in
+   force (manifest schema §5.4; ADR 0259).
 4. The models.dev record maps `id`, `name`, `description`, `family`,
    `attachment`, `reasoning`, `reasoning_options`, `tool_call`,
    `structured_output`, `temperature`, `knowledge`, `release_date`,

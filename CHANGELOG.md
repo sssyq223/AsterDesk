@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Plugin providers can declare discovery-only `models: []` with API-key auth
+  (also the default when omitted) and a nonempty HTTP(S) endpoint. `models`
+  remains a required array capped at 64; keyless empty declarations and plugin
+  OAuth remain unsupported. Discovery fills only the Host cache; users can
+  explicitly save selected models/defaults for discovery-only providers in the
+  native model editor. Endpoint, authentication, headers, name, enabled state
+  and other plugin fields remain read-only. Same-endpoint/API-style registration,
+  reconciliation, reload and restart retain the cache and user selection;
+  endpoint/style changes clear discovered cache and discovery-only selection.
+  Static declarations override user selection, and switching from static models
+  to `[]` clears old static bindings/defaults. The 8-provider cap, grants, Host
+  ownership and database/process boundaries are unchanged.
+
 - Assistant responses preserve original text/search/reasoning block order while
   streaming and after reopening a session. Opening and intermediate prose stays
   before/between tool rows instead of joining the final answer below all tools;

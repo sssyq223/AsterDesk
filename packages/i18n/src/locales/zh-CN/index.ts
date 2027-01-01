@@ -1371,8 +1371,11 @@ sklm: {
     noSecret: "尚未设置 API 密钥",
     pluginProviderBadge: "插件",
     pluginProviderBy: "由 {{plugin}} 提供",
+    pluginProviderSelectModels: "选择模型",
+    pluginProviderModelsTitle: "{{name}} 的模型",
+    pluginProviderModelsHint: "从此服务选择模型，第一个已选模型为默认模型。连接设置仍由插件管理。",
     pluginProviderManaged:
-      "此服务来自插件“{{plugin}}”，接口地址和模型均由该插件提供。可在“扩展”页面启用或停用。",
+      "此服务来自插件“{{plugin}}”，连接设置由该插件管理。可在“扩展”页面启用或停用。",
     pluginProviderKey: "API 密钥",
     pluginProviderKeyHint: "保存在 AsterDesk 中，由运行时使用。插件拿不到此密钥。",
     pluginProviderKeyRemove: "移除密钥",

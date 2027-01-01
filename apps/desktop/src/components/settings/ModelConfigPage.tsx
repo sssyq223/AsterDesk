@@ -12,6 +12,7 @@ import {
   OAUTH_AUTH_KIND,
   bindingDefaultThinkingMenuLevels,
   modelIdsMatch,
+  normalizeApiStyle,
   resolveBindingDefaultThinkingLevel,
   type ModelBinding,
   type ProviderPublic,
@@ -43,6 +44,7 @@ import {
 } from "./default-model";
 import { copyProviderConfiguration, type ProviderCopyDraft } from "./provider-copy";
 import { PluginProviderDetails } from "./PluginProviderDetails";
+import { PluginProviderModelsDialog } from "./PluginProviderModelsDialog";
 import {
   composerProviderDisplayName,
   composerProviderSearchText,
@@ -85,6 +87,7 @@ export function ModelConfigPage() {
   // null = closed, "" = add flow, provider id = edit flow.
   const [copyDraft, setCopyDraft] = useState<ProviderCopyDraft | null>(null);
   const [setupFor, setSetupFor] = useState<string | null>(null);
+  const [modelsFor, setModelsFor] = useState<string | null>(null);
   const [pickingDefault, setPickingDefault] = useState(false);
   const [defaultModelQuery, setDefaultModelQuery] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -120,6 +123,13 @@ export function ModelConfigPage() {
     })();
   }, []);
 
+  const modelSelectionProvider = providers.find((provider) =>
+    provider.id === modelsFor && provider.enabled && provider.ownerPluginId && provider.pluginModelsEditable === true,
+  );
+  useEffect(() => {
+    if (modelsFor !== null && !modelSelectionProvider) setModelsFor(null);
+  }, [modelsFor, modelSelectionProvider]);
+
   const providerReady = (provider: ProviderPublic) =>
     provider.enabled &&
     !!defaultModelIdOf(provider) &&
@@ -129,7 +139,7 @@ export function ModelConfigPage() {
     () => providers.filter((provider) => provider.authKind !== OAUTH_AUTH_KIND),
     [providers],
   );
-  const reorder = useProviderReorder(aiProviders, deleting.size > 0 || busyId !== null || testingId !== null || setupFor !== null);
+  const reorder = useProviderReorder(aiProviders, deleting.size > 0 || busyId !== null || testingId !== null || setupFor !== null || modelsFor !== null);
   const readyProviders = providers.filter(providerReady);
   const defaultModelOptionsList = defaultModelOptions(readyProviders);
   const visibleDefaultModelOptions = useMemo(() => {
@@ -288,6 +298,10 @@ export function ModelConfigPage() {
       await refreshProviders();
       setKeyFor(null);
       setKeyValue("");
+      const current = useAppStore.getState().providers.find((row) => row.id === provider.id);
+      if (value.trim() && current?.enabled && current.ownerPluginId && current.pluginModelsEditable === true) {
+        setModelsFor(current.id);
+      }
       showToast(
         t(value.trim() ? "settings.pluginProviderKeySaved" : "settings.pluginProviderKeyRemoved"),
         { variant: "success" },
@@ -538,9 +552,8 @@ export function ModelConfigPage() {
                 const rowBusy = reorder.saving || deleting.has(provider.id) || busyId === provider.id || testingId === provider.id;
                 const confirming = confirmDeleteId === provider.id;
                 const modelCount = provider.models?.length ?? 0;
-                // A plugin-declared row is refreshed from the plugin's manifest
-                // on every load, so its fields and its enabled switch are not
-                // the user's to change. The credential is.
+                // Plugin connection fields and enabled state stay read-only.
+                // Only a live Host hint permits the separate model picker.
                 const ownedByPlugin = provider.ownerPluginId;
                 const keyEntry = keyFor === provider.id;
                 return (
@@ -629,6 +642,18 @@ export function ModelConfigPage() {
                           }}
                         >
                           <IconKey size={14} />
+                        </TooltipButton>
+                      ) : null}
+                      {ownedByPlugin && provider.pluginModelsEditable === true ? (
+                        <TooltipButton
+                          type="button"
+                          className="icon-btn icon-btn-square model-provider-icon-btn"
+                          tooltip={t("settings.pluginProviderSelectModels")}
+                          ariaLabel={t("settings.pluginProviderSelectModels")}
+                          disabled={rowBusy || !provider.enabled}
+                          onClick={() => setModelsFor(provider.id)}
+                        >
+                          <IconConfig size={14} />
                         </TooltipButton>
                       ) : null}
                       <TooltipButton
@@ -799,6 +824,18 @@ export function ModelConfigPage() {
           initialDraft={copyDraft}
           onClose={() => { setSetupFor(null); setCopyDraft(null); }}
           onSaved={(saved, models) => void afterSaved(saved, models)}
+        />
+      ) : null}
+      {modelSelectionProvider ? (
+        <PluginProviderModelsDialog
+          key={JSON.stringify([modelSelectionProvider.id, modelSelectionProvider.baseUrl?.trim() ?? "", normalizeApiStyle(modelSelectionProvider.apiStyle)])}
+          provider={modelSelectionProvider}
+          onClose={() => setModelsFor(null)}
+          onSaved={async () => {
+            await refreshProviders();
+            setModelsFor(null);
+            showToast(t("settings.providerUpdated"), { variant: "success" });
+          }}
         />
       ) : null}
     </div>

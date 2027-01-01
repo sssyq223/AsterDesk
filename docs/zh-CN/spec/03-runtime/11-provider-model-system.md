@@ -166,6 +166,19 @@ AsterDesk 不得把用户永久限制在一份简短的固定模型列表上。
    模型元数据。已配置的自由格式 id 在 models.dev 中不存在时，仍可选中，
    并使用通用的纯文本、非推理基线。对于目录尚不认识的端点，设置里依然允许
    显式覆盖思考级别。
+
+   插件声明的 provider 沿用该发现路径和宿主持久缓存。manifest 的 `models`
+   数组仍必填且最多 64 条；仅当 `authKind` 为 `api_key`（包括省略时的默认值），
+   并提供通过现有 `http(s)` 校验的非空 `baseUrl` 时，才允许 `[]`。
+   免密的 `none` 仍须声明静态模型，插件 OAuth 仍不支持。自动发现只填宿主缓存；
+   仅发现声明允许用户通过原生模型编辑器显式保存已选 `models` 和 `defaultModelId`。
+   其他插件字段（端点、认证、headers、名称、启用状态）仍只读，删除仍被拒绝。
+   端点和生效的 `apiStyle` 不变时，注册、reconcile、重载、禁用后重新启用及重启
+   宿主均保留缓存和用户选择；改变端点或风格会清除发现缓存及仅发现行的
+   binding/默认值。非空静态声明按其 binding 顺序及首项默认模型覆盖用户选择；
+   变回 `[]` 时清除旧静态 binding/默认值，不清除同端点/风格缓存。静态声明不开放
+   用户模型编辑。最多 8 个 provider、`provider.register` 授权和宿主所有权均不变
+   （manifest schema §5.4；ADR 0259）。
 4. models.dev 记录把 `id`、`name`、`description`、`family`、`attachment`、
    `reasoning`、`reasoning_options`、`tool_call`、`structured_output`、
    `temperature`、`knowledge`、`release_date`、`last_updated`、

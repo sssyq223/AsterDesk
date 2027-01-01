@@ -632,7 +632,7 @@ export type PluginProviderContrib = {
   baseUrl?: string;
   apiStyle?: PluginProviderApiStyle;
   authKind?: PluginProviderAuthKind;
-  /** 1..64 models with unique ids. */
+  /** Up to 64 unique models; [] requires API-key auth and an HTTP(S) baseUrl for discovery. */
   models: PluginProviderModelContrib[];
 };
 
@@ -2057,7 +2057,7 @@ export function validateContributions(
       if (typeof provider.baseUrl !== "string") {
         return `provider "${provider.id}" baseUrl must be a string`;
       }
-      // The runtime reaches this endpoint, so only an absolute http(s) URL
+      // Keep validation aligned with the Host: only HTTP(S) provider endpoints
       // may be declared.
       if (!(provider.baseUrl.startsWith("http://") || provider.baseUrl.startsWith("https://"))) {
         return `provider "${provider.id}" baseUrl must be an http(s) URL`;
@@ -2088,8 +2088,24 @@ export function validateContributions(
     if (!Array.isArray(provider.models)) {
       return `provider "${provider.id}" requires models`;
     }
-    if (provider.models.length === 0 || provider.models.length > MAX_PLUGIN_PROVIDER_MODELS) {
-      return `provider "${provider.id}" declares 1 to ${MAX_PLUGIN_PROVIDER_MODELS} models`;
+    if (provider.models.length > MAX_PLUGIN_PROVIDER_MODELS) {
+      return `provider "${provider.id}" declares at most ${MAX_PLUGIN_PROVIDER_MODELS} models`;
+    }
+    if (provider.models.length === 0) {
+      if ((provider.authKind ?? "api_key") !== "api_key") {
+        return `provider "${provider.id}" empty models requires api_key authKind`;
+      }
+      if (typeof provider.baseUrl !== "string" || !provider.baseUrl.trim()) {
+        return `provider "${provider.id}" empty models requires baseUrl`;
+      }
+      try {
+        const endpoint = new URL(provider.baseUrl);
+        if (!endpoint.hostname || !["http:", "https:"].includes(endpoint.protocol)) {
+          return `provider "${provider.id}" empty models requires a valid http(s) baseUrl`;
+        }
+      } catch {
+        return `provider "${provider.id}" empty models requires a valid http(s) baseUrl`;
+      }
     }
     const modelIds = new Set<string>();
     for (const model of provider.models) {

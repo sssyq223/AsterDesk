@@ -254,14 +254,43 @@ default.
 A row a plugin declared through `contributes.providers` carries
 `ownerPluginId` (its row id is `plugin:<pluginId>:<declaredId>`), and it is a
 normal provider row for model resolution, discovery, connection testing, and
-session binding. It is read-only for the user path: `providers.update` and
-`providers.delete` refuse it with a `PROVIDER_OWNED_BY_PLUGIN` error. The
+session binding. The user path cannot edit plugin-owned configuration or delete
+the row (`PROVIDER_OWNED_BY_PLUGIN`). The only configuration-edit exception is
+selected `models` / `defaultModelId` for a discovery-only declaration, through
+the native model editor and Host update path described below. Static declarations
+remain read-only, including model selection. The
 declaration is re-read from the plugin manifest on every plugin load and is
 authoritative for its own fields, while stored `headers`, the OAuth account
 label, and a credential the user entered are kept. Disabling the plugin keeps
 the row and turns it off; uninstalling it, or removing the declaration, deletes
 the row and both credential refs (ADR 0259,
 `07-plugins/02-plugin-manifest-schema.md` §5.4).
+
+For plugin declarations, `models` is still a required array capped at 64.
+An empty array is discovery-only: it requires `authKind: "api_key"` (or its
+omitted default) and a nonempty `baseUrl` passing the existing `http(s)` check.
+`none` still needs static models; plugin OAuth declarations remain unsupported.
+Automatic discovery writes only Host-owned durable catalog cache entries; it
+does not populate selected `models` or choose a default. For a provider whose
+current manifest declaration has `models: []`, the user may explicitly save
+selected `models` and `defaultModelId` through the native model editor. A saved
+nonempty selection does not make the declaration static or remove eligibility.
+Endpoint, `apiStyle`, authentication, headers, name, enabled state and all other
+plugin-owned fields remain read-only; mixed updates cannot change those fields.
+API-key storage through the existing credential path is unchanged, and
+`providers.delete` still refuses every plugin-owned row.
+
+Manifest registration/reconciliation, reload, disable/re-enable and Host restart
+retain both discovered cache and discovery-only user bindings/default when the
+endpoint and effective `apiStyle` stay the same. Changing endpoint or style
+clears discovered cache and discovery-only bindings/default. Moving from `[]`
+to a nonempty declaration replaces user bindings with the declared list and
+first-model default. Moving from static models to `[]` clears old static
+bindings/default while retaining the same-endpoint/style cache. Static
+providers remain manifest-authoritative and do not gain model editing. The
+8-provider limit, `provider.register` grant, Host ownership, process boundaries
+and database schema are unchanged.
+
 ### Copy a provider into an independent draft
 
 Model configuration offers **Copy** on ordinary non-OAuth provider rows. The
@@ -485,8 +514,10 @@ The canonical DDL lives in [04-data-storage](04-data-storage.md) (D086). Summary
 - behavior: persist config; if secretValue present, write secret store and set
   `secretRef`; legacy thinking fields may remain in
   `config_json.compatibility` but do not affect runtime resolution
-- a plugin-owned row is refused with `PROVIDER_OWNED_BY_PLUGIN`; its declaration
-  is the only writer of its own fields (§2)
+- a plugin-owned row accepts only explicit model/default selection updates when
+  its current declaration is discovery-only (`models: []`); plugin-owned fields
+  remain immutable and static declarations remain read-only. Other updates
+  fail with `PROVIDER_OWNED_BY_PLUGIN` (§2)
 - out: `ProviderPublic`
 
 ### `providers.delete`

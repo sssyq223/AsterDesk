@@ -993,6 +993,36 @@ describe("contributes.providers", () => {
     expect(result.manifest?.contributes?.providers?.[0]?.models).toHaveLength(2);
   });
 
+  it.each(["api_key", undefined] as const)("accepts discovery-only providers with authKind %s", (authKind) => {
+    const declaration = { ...provider, authKind, models: [] };
+    const result = validateManifest({ ...base, permissions: ["provider.register"],
+      contributes: { providers: [declaration] } });
+    expect(result.ok).toBe(true);
+    expect(result.manifest?.contributes?.providers?.[0]?.models).toEqual([]);
+    expect(validateManifest({ ...base, contributes: { providers: [declaration] } }).error)
+      .toMatch(/provider\.register permission/);
+  });
+
+  it.each([
+    { baseUrl: undefined }, { baseUrl: "" }, { baseUrl: " " },
+    { baseUrl: "file:///tmp/models" }, { authKind: "none" }, { authKind: "oauth" },
+    { baseUrl: "https://" }, { baseUrl: "http://bad host" },
+    { baseUrl: "https://example.test:invalid" }, { baseUrl: "http://example.test:70000" },
+  ])("rejects discovery-only providers without an API-key endpoint: %j", (invalid) => {
+    const result = validateManifest({ ...base, permissions: ["provider.register"],
+      contributes: { providers: [{ ...provider, models: [], ...invalid }] } });
+    expect(result.ok).toBe(false);
+  });
+
+  it("keeps the model array required and bounded for discovery-capable providers", () => {
+    for (const models of [undefined, null, {}, Array.from({ length: 65 }, (_, i) => ({ id: `m${i}` }))]) {
+      expect(validateManifest({ ...base, permissions: ["provider.register"],
+        contributes: { providers: [{ ...provider, models }] } }).ok).toBe(false);
+    }
+    expect(validateContributions({ providers: [{ ...provider, authKind: "none" }] })).toBeUndefined();
+    expect(validateContributions({ providers: [{ ...provider, baseUrl: undefined }] })).toBeUndefined();
+  });
+
   it("rejects a declaration without the provider.register permission", () => {
     expect(validateManifest({ ...base, contributes: { providers: [provider] } }).error).toMatch(
       /provider\.register permission/,
@@ -1022,8 +1052,8 @@ describe("contributes.providers", () => {
         providers: [{ ...provider, baseUrl: "file:///etc/passwd" }],
       }),
     ).toMatch(/http\(s\) URL/);
-    expect(validateContributions({ providers: [{ ...provider, models: [] }] })).toMatch(
-      /1 to 64 models/,
+    expect(validateContributions({ providers: [{ ...provider, baseUrl: undefined, models: [] }] })).toMatch(
+      /baseUrl/,
     );
     expect(
       validateContributions({

@@ -440,12 +440,16 @@ off | minimal | low | medium | high | xhigh | max
 
 ### 提供商与模型
 - `providers.list` / `providers.get` / `providers.create` /
-- `providers.update` / `providers.delete` 拒绝插件自有的行
-  （`ownerPluginId`）：该行每次加载都由 manifest 刷新，因此只由其所属插件的
-  生命周期改动或删除，错误信息以 `PROVIDER_OWNED_BY_PLUGIN` 开头（ADR 0259）
+  `providers.update` / `providers.delete`
+- 插件自有行（`ownerPluginId`）每次加载由 manifest 刷新。`providers.update`
+  仅在当前声明为仅发现模式（`models: []`）时接受用户的 `models` / `defaultModelId`
+  选择，其他插件字段仍不可变，静态声明仍只读。其他配置更新及所有
+  `providers.delete` 均报 `PROVIDER_OWNED_BY_PLUGIN`。同端点/风格刷新保留用户显式
+  选择；端点/风格变化清除发现缓存及该选择。静态声明仍有权威性
+  （ADR 0259；provider 配置 schema §2）。
 - `providers.setSecret({ id, secretValue })` — 写入或清除某一行 provider 的
   API key（`secret:provider:<id>:api_key` 与行的 `secret_ref`）。这是插件自有行
-  接受的写入：只改声明要求的凭据，绝不改 manifest 拥有的字段。`secretValue`
+  接受的凭据写入：只改声明要求的凭据，绝不改 manifest 拥有的字段。`secretValue`
   为空或省略即删除已存 key。返回 `{ provider }`，未知 id 返回 `null`
 - `providers.getSecret` — 仅限 main/host，渲染器永远无法触达
 - `providers.listModels` / `providers.cacheModels` — 已发现的模型行及其

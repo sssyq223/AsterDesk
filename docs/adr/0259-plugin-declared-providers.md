@@ -26,7 +26,11 @@ Ownership is the part that needs a decision: a provider row is no longer only
 
 1. Add `contributes.providers[]` to the plugin manifest. The entry shape is fixed
    by `07-plugins/02-plugin-manifest-schema.md` §5.4: `id`, required `name`,
-   optional `vendorKey`, `baseUrl`, `apiStyle`, `authKind`, and 1..64 `models`.
+   optional `vendorKey`, `baseUrl`, `apiStyle`, `authKind`, and a required `models`
+   array capped at 64. Discovery-only `models: []` is permitted only for
+   `api_key` (including its omitted default) with a nonempty `baseUrl` passing
+   the existing `http(s)` check. `none` still requires 1..64 static models;
+   missing/non-array `models` is rejected. The maximum remains 8 providers.
 2. The Host materializes each declaration as a real row in `providers`, not in a
    plugin-side registry. The row id is `plugin:<pluginId>:<declaredId>`, it is
    owned by that plugin, and it appears in the native Settings → Provider list, so
@@ -35,17 +39,35 @@ Ownership is the part that needs a decision: a provider row is no longer only
    partial index. The migration is additive: every pre-v17 row is a user row and
    keeps a NULL owner. The public provider payload carries `ownerPluginId`.
 4. The declaration is re-read from the manifest on every plugin load and is
-   authoritative for the fields it declares (name, vendorKey, baseUrl, authKind,
-   apiStyle, models). Values the declaration does not own — stored headers and
-   the OAuth account label — are preserved across a refresh.
+   authoritative for plugin configuration (name, vendorKey, baseUrl, authKind,
+   apiStyle, and static models); discovery-only user selection is the narrow
+   exception below. Values the declaration does not own — stored headers and
+   the OAuth account label — are preserved across a refresh. Discovered models
+   belong to the Host's durable catalog cache, not the declared bindings.
+   Registration/reconciliation with the same endpoint and effective `apiStyle`
+   preserves that cache and discovery-only user bindings/default across plugin
+   reload, disable/re-enable and Host restart; changing the endpoint or
+   `apiStyle` clears discovered cache and discovery-only bindings/default.
+   Automatic discovery fills only the cache. Explicit user selection through
+   the native model editor writes discovery-only bindings/default without
+   rewriting the manifest. A transition to nonempty declared models replaces
+   user selection and uses the first as default; a transition from static
+   models to `[]` clears old static bindings/default, not same-endpoint/style
+   cache. Static declarations remain manifest-authoritative.
 5. Credentials stay in the Host secret store under the same refs as any provider:
    `secret:provider:<id>:api_key` and `secret:provider:<id>:oauth`. The plugin
    neither holds nor exports the credential, and the row is an ordinary runtime
    row for model resolution, discovery, and connection tests.
-6. The user path refuses a plugin-owned row. `providers.update` and
-   `providers.delete` fail with a `PROVIDER_OWNED_BY_PLUGIN` error, because the
-   manifest declaration would overwrite a user edit on the next load and only the
-   plugin's own lifecycle can decide the row is gone.
+6. The user path accepts model/default selection updates only for a provider
+   whose current manifest declaration is discovery-only (`models: []`). The
+   selected array may then be nonempty without changing that eligibility.
+   Endpoint, `apiStyle`, authentication, headers, name, enabled state and other
+   plugin-owned fields remain immutable, including through mixed updates.
+   Static declarations remain read-only. Other configuration updates and every
+   `providers.delete` fail with `PROVIDER_OWNED_BY_PLUGIN`; only the plugin's
+   lifecycle removes its row. The existing credential path remains available.
+   This narrow exception uses existing Host ownership and storage boundaries;
+   it adds no process boundary or database schema migration.
 7. Disabling a plugin keeps its rows and sets `enabled = 0`, so re-enabling
    restores the credential the user already stored. Uninstalling the plugin, or
    dropping an entry from the declaration, deletes the row together with both
@@ -79,9 +101,10 @@ Ownership is the part that needs a decision: a provider row is no longer only
   development-plugin limit for v1.1 bound that exposure.
 - A credential is only as durable as the declaration: dropping an entry from the
   manifest, or uninstalling the plugin, deletes the stored key or token.
-- The plugin-side surface is deliberately narrow (no OAuth, no plugin-owned
-  headers, no user editing), so a row cannot become a writable side channel
-  around the provider config schema.
+- The plugin-side surface is deliberately narrow (no OAuth or plugin-owned
+  headers). User model/default selection is restricted to discovery-only
+  declarations; it cannot write plugin-owned endpoint or configuration fields
+  or turn a static declaration into a user-editable row.
 - The v15→v16 session-collaboration step now stamps its own version `16` instead
   of the latest schema constant, so a v15 file can walk v15→v16→v17 in one
   launch.

@@ -369,7 +369,7 @@ type PluginProviderContrib = {
  baseUrl?: string; // absolute http(s) URL
  apiStyle?: PluginProviderApiStyle; // wire style, default `chat_completions`
  authKind?: "api_key" | "none"; // default `api_key`; `oauth` is refused for now
- models: PluginProviderModelContrib[]; // 1..64 entries
+ models: PluginProviderModelContrib[]; // required, max 64; [] only for discovery-only (section 5.4)
 };
 
 type PluginProviderApiStyle =
@@ -546,7 +546,13 @@ as rows in the native provider list, owned by the plugin ([ADR 0259](../../adr/0
 - `apiStyle` is optional and defaults to `chat_completions`; the accepted values
   are the provider-config styles except `auto`
 - `authKind` is optional, either `api_key` (default) or `none`
-- `models` requires 1..64 entries with unique ids of 1..256 characters
+- `models` remains a required array of at most 64 entries, with unique ids of
+  1..256 characters. `models: []` is discovery-only and is accepted only with
+  `authKind: "api_key"` (including the omitted default) and a nonempty `baseUrl`
+  that passes the existing `http(s)` URL validation. Missing/non-array `models`,
+  an empty list with `authKind: "none"`, or an empty list without that endpoint
+  is rejected. Static declarations still accept 1..64 models under the existing
+  `api_key` / `none` rules; `baseUrl` remains optional for static declarations.
 
 A non-empty `contributes.providers` needs the high-risk `provider.register`
 permission ([13-plugin-permissions-matrix.md](13-plugin-permissions-matrix.md)).
@@ -554,6 +560,28 @@ The declaration is re-read on every plugin load and is authoritative for its own
 fields; disabling the plugin keeps the rows and turns them off, while dropping a
 declaration or uninstalling the plugin deletes the row with its stored
 credentials.
+
+Discovery uses the existing Host-managed provider path; plugins do not fetch or
+own a separate model catalog. The Host stores discovered models in its durable
+cache, separate from selected model bindings. Automatic discovery updates only
+the cache; it does not select models or choose a default. For a discovery-only
+declaration, the native model editor lets the user explicitly save `models` and
+`defaultModelId`. Eligibility depends on the manifest's `models: []`, not on
+whether the persisted selection is empty. Endpoint, authentication, headers,
+name, enabled state and other plugin-owned fields remain read-only; user
+deletion remains refused. Existing API-key storage is unchanged.
+
+Re-registering or reconciling a discovery-only declaration with the same endpoint
+and effective `apiStyle` retains both the cache and explicit user selection,
+including plugin reload, disable/re-enable and Host restart. An endpoint or
+`apiStyle` change clears the discovered cache and discovery-only selected
+bindings/default. Moving from `[]` to nonempty declared models makes the manifest
+authoritative again: its bindings replace the selection, with the first as
+default. Moving from a static declaration back to `[]` clears old static
+bindings/default, but retains the same-endpoint/style cache. Static providers
+remain fully manifest-controlled and do not gain user model editing. Discovery
+and user selection do not rewrite the manifest. The 8-provider cap, permission
+grant, Host ownership and database/process boundaries are unchanged.
 
 `oauth` is **not supported yet**: the Host has no plugin OAuth login flow, so an
 `oauth` block or `authKind: "oauth"` fails manifest validation. The planned

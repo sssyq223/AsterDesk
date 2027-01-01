@@ -926,13 +926,18 @@ or permission-mode field grants access. Protocol version remains unchanged.
 - `providers.list` / `providers.get` / `providers.create` /
   `providers.update` / `providers.delete`
 - a plugin-owned row (`ownerPluginId`) is refreshed from its manifest on every
-  load, so `providers.update` / `providers.delete` refuse it with a
-  `PROVIDER_OWNED_BY_PLUGIN` error; only the owning plugin's lifecycle changes
-  or removes it (ADR 0259)
+  load. `providers.update` accepts user `models` / `defaultModelId` selection
+  only when the current declaration is discovery-only (`models: []`); all other
+  plugin fields remain immutable and static declarations remain read-only.
+  Other configuration updates and every `providers.delete` fail with
+  `PROVIDER_OWNED_BY_PLUGIN`. Same-endpoint/style refresh preserves explicit
+  discovery-only selection; endpoint/style changes clear discovered cache and
+  that selection. Static declarations remain authoritative (ADR 0259; provider
+  config schema §2)
 - `providers.setSecret({ id, secretValue })` — stores or clears one provider's
   API key (`secret:provider:<id>:api_key` and the row's `secret_ref`). It is the
-  write a plugin-owned row accepts: only the credential the declaration asks for
-  changes, never a field the manifest owns. An empty or omitted `secretValue`
+  credential write a plugin-owned row accepts: only the credential requested by
+  the declaration changes, never a field the manifest owns. An empty or omitted `secretValue`
   deletes the stored key. Returns `{ provider }`, or `null` for an unknown id
 - `providers.getSecret` — main/host only, never reachable from the renderer
 - `providers.listModels` / `providers.cacheModels` — discovered model rows

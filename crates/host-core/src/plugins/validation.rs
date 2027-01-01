@@ -332,10 +332,17 @@ fn validate_package_contributions(
                 Some(value) => array_of(value, "contributes.providers.models")?,
                 None => bail!("PLUGIN_INVALID: provider {id} requires models"),
             };
-            if models.is_empty() || models.len() > MAX_PLUGIN_PROVIDER_MODELS {
-                bail!(
-                    "PLUGIN_INVALID: provider {id} declares 1 to {MAX_PLUGIN_PROVIDER_MODELS} models"
-                );
+            // Discovery-only declarations require a key-backed, usable HTTP(S)
+            // endpoint. The array remains required when discovery supplies IDs.
+            let discovery_only = obj
+                .get("authKind")
+                .is_none_or(|kind| kind.as_str() == Some("api_key"))
+                && obj
+                    .get("baseUrl")
+                    .and_then(Value::as_str)
+                    .is_some_and(provider_fields::valid_discovery_endpoint);
+            if (models.is_empty() && !discovery_only) || models.len() > MAX_PLUGIN_PROVIDER_MODELS {
+                bail!("PLUGIN_INVALID: provider {id} must declare 1 to 64 models unless discovery-only with api_key and a valid baseUrl");
             }
             let mut seen_models: Vec<&str> = Vec::new();
             for model in models {
