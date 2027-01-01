@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const harness = vi.hoisted(() => ({
   receive: undefined as undefined | ((line: string) => Promise<void>),
@@ -44,14 +44,31 @@ function deferred<T>() {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe("sidecar lifecycle admission", () => {
-  it.each(["agent.abort", "agent.disposeSession"])("%s waits for restore but can cancel long compaction", async (method) => {
-    const beforeExit = process.listeners("exit");
-    const beforeRejection = process.listeners("unhandledRejection");
-    const beforeStdinEnd = process.stdin.listeners("end");
+  let beforeExit = process.listeners("exit");
+  let beforeRejection = process.listeners("unhandledRejection");
+  let beforeStdinEnd = process.stdin.listeners("end");
+  let writes: string[] = [];
+  let registerSessionResourceCleanup: (typeof import("@earendil-works/pi-ai"))["registerSessionResourceCleanup"];
+
+  beforeEach(async () => {
+    beforeExit = process.listeners("exit");
+    beforeRejection = process.listeners("unhandledRejection");
+    beforeStdinEnd = process.stdin.listeners("end");
     vi.resetModules();
-    const writes: string[] = [];
+    writes = [];
     vi.spyOn(process.stdout, "write").mockImplementation((chunk) => { writes.push(String(chunk)); return true; });
     vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    // Keep fresh module loading outside the request lifecycle's five-second budget.
+    ({ registerSessionResourceCleanup } = await import("@earendil-works/pi-ai"));
+    await import("./sidecar.js");
+  });
+
+  afterEach(() => {
+    for (const listener of process.listeners("exit")) if (!beforeExit.includes(listener)) process.removeListener("exit", listener);
+    for (const listener of process.listeners("unhandledRejection")) if (!beforeRejection.includes(listener)) process.removeListener("unhandledRejection", listener);
+    for (const listener of process.stdin.listeners("end")) if (!beforeStdinEnd.includes(listener)) process.stdin.removeListener("end", listener as () => void);
+  });
+  it.each(["agent.abort", "agent.disposeSession"])("%s waits for restore but can cancel long compaction", async (method) => {
     const history = deferred<unknown>();
     const historyStarted = deferred<void>();
     const compaction = deferred<void>();
@@ -75,10 +92,8 @@ describe("sidecar lifecycle admission", () => {
     });
     const pending: Promise<void>[] = [];
     const cleanup = vi.fn();
-    const { registerSessionResourceCleanup } = await import("@earendil-works/pi-ai");
     const unregister = registerSessionResourceCleanup(cleanup);
     try {
-      await import("./sidecar.js");
       // Capture this module instance's receiver rather than a later test's hook.
       const receive = harness.receive!;
       const request = (id: string, method: string, extra = {}) => {
@@ -155,9 +170,6 @@ describe("sidecar lifecycle admission", () => {
       history.resolve({ session: { messages: [] } });
       compaction.resolve();
       await Promise.all(pending);
-      for (const listener of process.listeners("exit")) if (!beforeExit.includes(listener)) process.removeListener("exit", listener);
-      for (const listener of process.listeners("unhandledRejection")) if (!beforeRejection.includes(listener)) process.removeListener("unhandledRejection", listener);
-      for (const listener of process.stdin.listeners("end")) if (!beforeStdinEnd.includes(listener)) process.stdin.removeListener("end", listener as () => void);
     }
   });
 });

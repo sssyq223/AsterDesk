@@ -67,7 +67,6 @@ test("steering stays below current answer and above the next answer in actual tr
 });
 
 test("whole-turn SSR: live header, final collapse, search expansion, steering and truthful history", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: start + 84000 });
   // Transform-only middleware; no listening server or desktop application.
   const server = await createServer({
     root: fileURLToPath(new URL("..", import.meta.url)), configFile: false,
@@ -76,13 +75,18 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   try {
-    const { AssistantTurn } = await server.ssrLoadModule("/src/features/chat/transcript/AssistantTurn.tsx");
+    const { AssistantTurn, TranscriptEntryView } = await server.ssrLoadModule("/src/features/chat/transcript/AssistantTurn.tsx");
     const { TurnProcessLabel } = await server.ssrLoadModule("/src/features/chat/transcript/TurnProcess.tsx");
-    const { TurnProcessTimingContext } = await server.ssrLoadModule("/src/lib/turn-process-context.ts");
+    const { TurnProcessTimingContext, TurnProcessDisclosureContext } = await server.ssrLoadModule("/src/lib/turn-process-context.ts");
     const { TranscriptSearchContext } = await server.ssrLoadModule("/src/lib/transcript-search-context.ts");
     const i18n = createInstance();
     await i18n.init({ lng: "zh-CN", resources: { "zh-CN": { translation: zhCN } } });
     const { AssistantPresentationContext } = await server.ssrLoadModule("/src/lib/assistant-presentation.ts");
+    const { MessageRow } = await server.ssrLoadModule("/src/features/chat/transcript/MessageRow.tsx");
+    const { compactionProgressMark, contextCompactionMark } = await server.ssrLoadModule("@asterdesk/shared");
+    const { useAppStore } = await server.ssrLoadModule("/src/stores/app-store.ts");
+    // Keep Vite module loading on real time; freeze only rendered timing.
+    t.mock.timers.enable({ apis: ["Date"], now: start + 84000 });
     const plainMessages = [row("plain-u", "user", "hello"), row("plain-a", "assistant", "PLAIN_REPLY", { modelId: "MODEL_MUST_NOT_SHOW", status: "complete" })];
     const plainEntry = buildTranscriptEntries(plainMessages).entries.find(item => item.kind === "assistant-turn");
     const renderPlain = (entry, active=false) => renderToStaticMarkup(h(I18nextProvider, { i18n }, h(AssistantPresentationContext.Provider, { value:true }, h(AssistantTurn, {entry,isActive:active,runtimePhase:"正在处理…",runtimeLastActivityAt:0,isSessionRunning:active,runActiveTurnId:active?"turn":null}))));
@@ -93,7 +97,6 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.match(plainHtml,/assistant-chat-bubble" title="[^"]*\d{2}:\d{2}:\d{2}/);
     assert.match(plainHtml,/class="assistant-reaction-btn"/);
     assert.doesNotMatch(plainHtml,/assistant-execution-details/);
-    const { MessageRow } = await server.ssrLoadModule("/src/features/chat/transcript/MessageRow.tsx");
     const userHtml = renderToStaticMarkup(h(I18nextProvider, {i18n}, h(AssistantPresentationContext.Provider, {value:true}, h(MessageRow, {message:plainMessages[0],isRunning:false}))));
     assert.doesNotMatch(userHtml,/message-action-timestamp/);
     assert.match(userHtml,/title="[^"]*\d{2}:\d{2}:\d{2}/);
@@ -165,7 +168,6 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     // arrives as a progress mark, not as a message field. The turn keeps
     // streaming after the checkpoint starts, so the row must stay visible while
     // the turn runs even when the duration disclosure is collapsed.
-    const { compactionProgressMark, contextCompactionMark } = await server.ssrLoadModule("@asterdesk/shared");
     const compactionMessages = [
       row("compaction-user", "user", "Continue working"),
       row("compaction-step", "assistant", "STEP WHILE CONTEXT FILLS", { status: "complete" }),
@@ -284,7 +286,6 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
 
     // Completed terminal and user anchors both render in the next request's
     // process, not between its user message and assistant turn.
-    const { TranscriptEntryView } = await server.ssrLoadModule("/src/features/chat/transcript/AssistantTurn.tsx");
     const userAnchorMark = contextCompactionMark({
       id: "compaction-user-anchor", summary: "Summary before the response",
       throughMessageId: "next-compaction-user", tokensBefore: 1200,
@@ -582,9 +583,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.doesNotMatch(recovered, /执行失败|已中止/);
     assert.match(recovered, /RECOVERED CONCLUSION/);
     assert.match(recovered, /class="turn-process-step" hidden="" inert=""><\/div>/);
-    const { useAppStore } = await server.ssrLoadModule("/src/stores/app-store.ts");
     useAppStore.getInitialState().plugins = [{ id: "pi.task-progress", enabled: true, bundled: true, source: "builtin", scope: { mode: "global", projects: [] } }];
-    const { TurnProcessDisclosureContext } = await server.ssrLoadModule("/src/lib/turn-process-context.ts");
     const freshTask = {
       kind: "task_progress", version: 1, taskId: "task-live", title: "Repair feature",
       status: "active", updatedAt: new Date(start).toISOString(),
@@ -704,7 +703,10 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
         }
       }
     }
-  } finally { await server.close(); }
+  } finally {
+    t.mock.timers.reset();
+    await server.close();
+  }
 });
 
 test("real disclosure hook keeps manual choices across completion and search reopens it", async () => {
@@ -815,15 +817,18 @@ test("clicking process contents does not permanently pin the outer turn open", a
 });
 
 test('the fallback failure card uses process steps and yields to inline errors', async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: start + 84000 });
   const server = await createServer({
     root: fileURLToPath(new URL("..", import.meta.url)), configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
     esbuild: { jsx: "automatic" }, appType: "custom",
     optimizeDeps: { noDiscovery: true, include: [] },
   });
-  t.after(() => server.close());
+  t.after(async () => {
+    t.mock.timers.reset();
+    await server.close();
+  });
   const { TurnOutcomeCard } = await server.ssrLoadModule("/src/components/TurnOutcomeCard.tsx");
+  t.mock.timers.enable({ apis: ["Date"], now: start + 84000 });
   const i18n = createInstance();
   await i18n.init({ lng: "zh-CN", resources: { "zh-CN": { translation: zhCN } } });
   const messages = [row("u", "user", "request"), row("p", "assistant", "progress"),

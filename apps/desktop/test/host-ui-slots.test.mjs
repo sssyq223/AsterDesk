@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -8,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import { build } from "vite";
+import { launchIsolatedBrowser } from "./helpers/isolated-browser.mjs";
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -21,6 +21,7 @@ test("host UI slots follow settled actions, project and locale, and dispatch onl
   timeout: 90000,
 }, async () => {
   const dir = mkdtempSync(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), "host-ui-slots-"));
+  let isolated;
   try {
     const entry = join(dir, "entry.jsx");
     writeFileSync(entry, `
@@ -154,17 +155,21 @@ exercise().then(() => get('#result').textContent = 'pass', error => get('#result
     const script = output.find(item => item.type === "chunk").code;
     const css = output.find(item => item.fileName.endsWith(".css")).source;
     const page = join(dir, "fixture.html");
+    writeFileSync(join(dir, "fixture.js"), script);
     writeFileSync(page, `<!doctype html><meta charset="utf-8">
-      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'">
       <style>${css}</style><pre id="result"></pre><div id="root" style="width:320px"></div>
       <script>window.onerror = message => document.querySelector('#result').textContent = encodeURIComponent(message);</script>
-      <script>${script.replaceAll("</script", "<\\/script")}</script>`);
-    const dom = execFileSync(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking",
-      `--user-data-dir=${join(dir, "profile")}`, "--virtual-time-budget=15000", "--dump-dom", pathToFileURL(page).href,
-    ], { encoding: "utf8", timeout: 60000, maxBuffer: 32 * 1024 * 1024, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-    const result = dom.match(/<pre id="result">([^<]*)<\/pre>/)?.[1];
+      <script src="fixture.js"></script>`);
+    // Keep requestAnimationFrame-driven interactions on the real browser clock.
+    isolated = await launchIsolatedBrowser(dir);
+    const browserPage = await isolated.newPage();
+    await browserPage.goto(pathToFileURL(page).href);
+    await browserPage.waitForFunction(() => !!document.getElementById('result')?.textContent);
+    const result = await browserPage.evaluate(() => document.getElementById('result').textContent);
     assert.equal(decodeURIComponent(result || "Browser fixture did not finish"), "pass");
   } finally {
+    await isolated?.close();
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });

@@ -1,5 +1,16 @@
 # 04. E2E Test Plan
 
+### Expert delivery cancellation regression
+
+- Start a primary expert turn and pause its automatic delivery check. Append
+  a system-state update after the buffered draft, then Stop the turn.
+- The draft must disappear from events and conversation history; the system
+  update survives. A late check result must not open a confirmation.
+- Runtime integration coverage: `packages/agent-runtime/src/expert-delivery.test.ts`.
+  Existing cases also cover graceful shutdown and disposal while awaiting
+  confirmation. The provider and Host edge are fixtures; internal runtime
+  cancellation and transcript bookkeeping are real.
+
 ### E2E-REQUEST-prefix-diagnostics
 
 - **Preconditions**: Build/bundle the runtime. Use `scripts/e2e-exec.mjs` with

@@ -180,6 +180,8 @@ AsterDesk 的行为类似于桌面应用程序 shell，因此意外拖动
 | `--color-text-secondary` | `color-mix(#1a1c1f 70%, transparent)` | 导航项目、筹码、话题标题 |
 | `--color-text-muted` | `#5d5d5d`（灰色-500） | 部分标签 |
 | `--color-text-faint` | `#afafaf`（灰色-300） | 占位符 |
+| `--ds-tool-meta-ink` | 浅色 `#767676` / 深色 `#9a9a9a` | 工具标签、图标及中性活动元数据；适用于桌面端和远程 Web 端 |
+| `--ds-panel-meta-ink` | 浅色 gray-500 / 深色 gray-300 | 设置、助手人设和记忆管理器的次要文案；独立于工具文字色 |
 | `--color-border-default` | `color-mix(#1a1c1f 8%, transparent)` | 默认边框 |
 | `--color-border-subtle` | `color-mix(#1a1c1f 5%, transparent)` | 侧边栏边缘/分隔线 |
 | `--color-accent` | `#1a1c1f` | 主要强调、CTA、页脚徽章（中性墨水） |

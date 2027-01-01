@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
+import WebSocket from 'ws';
+import { closeFixtureBrowser } from './helpers/fixture-browser-cleanup.mjs';
 import { mobileClientHtml } from '../../../packages/remote-web/dist/mobile-client.js';
 
 const browser = process.env.ASTERDESK_TEST_BROWSER ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
@@ -13,9 +15,14 @@ test('mobile list and settings use the space above navigation and keep their las
   const script = html.match(/<script>([\s\S]*)<\/script>/)[1];
   const chrome = script.slice(script.indexOf('const TAB_MSG_ICON='), script.indexOf('function syncThemeSwitch('));
   assert.ok(chrome.includes('function injectMobileChrome()'));
+  const placeholder = script.slice(script.indexOf('function syncComposerPlaceholder('), script.indexOf('function syncHeaderState('));
+  assert.ok(placeholder.includes('function syncComposerPlaceholder()'));
   const directory = mkdtempSync(join(tmpdir(), 'asterdesk-bottom-navigation-'));
   const fixture = html.replace(/<script>[\s\S]*<\/script>/, `<style>#tabbar,.session-drawer{transition:none!important}</style><script>
-    const $=selector=>document.querySelector(selector),mountSheetControls=()=>{};
+    window.fixtureErrors=[];
+    window.addEventListener('error',event=>window.fixtureErrors.push(event.message));
+    const $=selector=>document.querySelector(selector),mountSheetControls=()=>{},currentSessionMeta=null;
+    ${placeholder}
     ${chrome}
     injectMobileChrome();
     const app=$('#app'),drawer=$('#sessionDrawer'),list=$('#drawerMain'),settings=$('#mobileSettings'),sessions=$('#sessions');
@@ -27,6 +34,7 @@ test('mobile list and settings use the space above navigation and keep their las
   const file = join(directory, 'preview.html');
   writeFileSync(file, fixture);
   const edge = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0', '--user-data-dir='+join(directory,'profile'), 'about:blank'], { stdio: 'ignore' });
+  const browserClosed = new Promise(resolve => edge.once('close',resolve));
   let socket;
   try {
     let port;
@@ -49,7 +57,7 @@ test('mobile list and settings use the space above navigation and keep their las
     await call('Page.navigate',{url:pathToFileURL(file).href});
     let ready=false;
     for(let i=0;i<100;i++){ready=await evaluate('!!window.fixtureReady');if(ready)break;await new Promise(resolve=>setTimeout(resolve,50));}
-    assert.ok(ready,'navigation fixture is ready');
+    assert.ok(ready,'navigation fixture is ready: '+JSON.stringify(await evaluate('window.fixtureErrors')));
     for(const width of [390,600]) {
       await call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:true});
       for(const theme of ['light','dark'])for(const safe of [0,34])for(const fontSize of [10.5,18])for(const view of ['list','settings']) {
@@ -86,10 +94,8 @@ test('mobile list and settings use the space above navigation and keep their las
       const {data}=await call('Page.captureScreenshot',{format:'png'});
       writeFileSync(process.env.ASTERDESK_NAV_PREVIEW.replace(/\.html$/,'.png'),Buffer.from(data,'base64'));
     }
-    await send('Browser.close');
   } finally {
-    socket?.close();
-    if(edge.exitCode===null){const closed=new Promise(resolve=>edge.once('exit',resolve));edge.kill();await closed;}
+    await closeFixtureBrowser(edge,socket,browserClosed);
     rmSync(directory,{recursive:true,force:true,maxRetries:10,retryDelay:100});
   }
 });

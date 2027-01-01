@@ -196,7 +196,8 @@ export const checks = {
 - The composer keeps Stop and queueing available but prevents steering while
   waiting. A reload can recover a live card. After Stop, turn end, lost authority
   or host restart, an interrupted card can only be dismissed. Replies are never
-  replayed as future consent.
+  replayed as future consent. Stopping also removes the pending checked draft
+  from conversation history without removing later system-state updates.
 
 ## Private Skills and MCP leases
 

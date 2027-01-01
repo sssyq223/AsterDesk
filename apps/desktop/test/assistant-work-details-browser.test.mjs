@@ -168,7 +168,8 @@ window.resultPromise=(async()=>{
     const script = output.find(item => item.type === 'chunk').code;
     const css = output.filter(item => item.type === 'asset' && item.fileName.endsWith('.css')).map(item => item.source).join('\n');
     const page = join(dir, 'test.html');
-    writeFileSync(page, `<!doctype html><html data-platform="win32" data-theme="light"><meta charset="utf-8"><style>${css}</style><style>body{margin:0;padding:24px;font:14px/1.6 sans-serif}*{box-sizing:border-box}</style><main class="assistant-conversation"><div id="root"></div></main><script>${script.replaceAll('</script','<\\/script')}</script></html>`);
+    writeFileSync(join(dir, 'fixture.js'), script);
+    writeFileSync(page, `<!doctype html><html data-platform="win32" data-theme="light"><meta charset="utf-8"><style>${css}</style><style>body{margin:0;padding:24px;font:14px/1.6 sans-serif}*{box-sizing:border-box}</style><main class="assistant-conversation"><div id="root"></div></main><script src="fixture.js"></script></html>`);
     child = spawn(browser, ['--headless=new','--disable-gpu','--no-first-run','--disable-background-networking','--remote-debugging-port=0',`--user-data-dir=${join(dir,'profile')}`,'about:blank'], {stdio:['ignore','ignore','pipe']});
     browserClosed = new Promise(resolve => child.once('close',resolve));
     const endpoint = await new Promise((resolve,reject) => {
