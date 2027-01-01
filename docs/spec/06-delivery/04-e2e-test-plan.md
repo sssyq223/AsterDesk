@@ -1,6 +1,34 @@
 # 04. E2E Test Plan
 
 
+## E2E-ASSISTANT-natural-follow-up-A2: tomorrow, continuity and durable budget
+
+- **Entry**: Native personal-assistant Natural follow-ups panel; same private
+  Host path and isolated `ASTERDESK_HOST_BIN` fixture as the first slice.
+- **Sequence**: Enable; submit an explicit tomorrow plan; wait for the idle
+  checkpoint; inspect the target date, 18:00-21:00 window and stored zone; send
+  ordinary chat and verify the same item survives; restart; send `改到后天。`;
+  inspect the revised date with original quote retained; submit exact completion
+  and cancellation variants. Unsupported/third-person/ambiguous text does not
+  edit a plan. No candidate appears from disabled-period or untrusted input.
+- **Delivery**: At the target window, with no unprocessed input/active turn and
+  no ordinary-reminder conflict, append at most one generic chat question. Never
+  catch up after expiry or reinterpret tomorrow on restart. Revoke/history edits
+  and timezone mismatch fence delivery. Old undated same-day expiry is unchanged.
+- **Budget**: Show used/day and next allowed state. A second otherwise eligible
+  question stays blocked after Host restart, consent disable/re-enable and
+  deleting the first delivery/source/session. Verify the next calendar date and
+  sixty-minute boundary with controlled Rust clocks; failed append rolls back
+  both delivery and reservation. Migration preserves v47 deliveries and data.
+- **Automation**: Extended `scripts/e2e-natural-follow-ups.mjs` covers real
+  process/RPC continuity, persistence and same-day budget. Rust natural-follow-up
+  tests cover controlled future date, expiry, atomicity, migration and clock
+  edges. Main contract and real-panel browser tests cover metadata, controls,
+  CAS recovery and stale lifecycle. No production clock override, live Desktop,
+  provider or channel is used. Report actual execution, not presumed acceptance.
+- **Manual**: [Concrete dated-plan steps](../../project/features/assistant-natural-follow-ups.md).
+- **Spec**: [Schema v48](../03-runtime/04-data-storage.md#dated-natural-follow-up-continuity-and-persistent-budget-schema-v48).
+
 ## E2E-ASSISTANT-natural-follow-up: opt in, inspect and ask once
 
 - **Preconditions**: Dedicated task worktree; explicit newly built

@@ -13,6 +13,7 @@ CREATE TABLE owner_inputs (
  turn_id TEXT NOT NULL REFERENCES turns(id) ON DELETE CASCADE,
  owner_origin TEXT NOT NULL CHECK(owner_origin IN ('desktop-owner','remote-owner')),
  created_at INTEGER NOT NULL,
+ received_time_zone TEXT,
  content_digest TEXT NOT NULL,
  byte_offset INTEGER NOT NULL CHECK(byte_offset >= 0),
  byte_length INTEGER NOT NULL CHECK(byte_length > 0)

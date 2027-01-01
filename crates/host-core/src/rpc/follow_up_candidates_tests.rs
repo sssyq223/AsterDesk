@@ -298,16 +298,12 @@ fn retired_sources_commit_retirement_but_never_consume_even_if_cursor_aggregate_
         .unwrap();
     let p = request(&app, &id, "retired", json!([]));
     assert_eq!(commit(&app, p.clone()).unwrap_err().code, 1008);
-    assert_eq!(
-        cursor(&app, &id).last_processed_seq,
-        before.last_processed_seq
-    );
+    assert!(cursors::get(app.db.conn(), &id, 1).is_err());
+    assert!(!auth::get(app.db.conn(), &id).unwrap().enabled);
     assert_eq!(count(&app, "owner_inputs"), 1);
     assert_eq!(count(&app, "assistant_follow_up_commits"), 0);
-    assert_eq!(
-        commit(&app, p).unwrap()["throughSeq"],
-        before.pending_until_seq
-    );
+    assert_eq!(commit(&app, p).unwrap_err().code, 1008);
+    assert!(before.pending_until_seq > before.last_processed_seq);
 }
 #[test]
 fn digest_tamper_retires_entire_page_without_checkpoint() {
@@ -328,11 +324,11 @@ fn digest_tamper_retires_entire_page_without_checkpoint() {
             .code,
         1008
     );
-    let after = cursor(&app, &id);
-    assert_eq!(after.last_processed_seq, before.last_processed_seq);
-    assert_eq!(after.pending_until_seq, before.last_processed_seq);
-    assert_eq!(after.next_run_at, None);
+    assert!(cursors::get(app.db.conn(), &id, 1).is_err());
+    assert!(!auth::get(app.db.conn(), &id).unwrap().enabled);
+    assert_eq!(count(&app, "assistant_follow_up_commits"), 0);
     assert_eq!(count(&app, "owner_inputs"), 0);
+    assert!(before.pending_until_seq > before.last_processed_seq);
 }
 #[test]
 fn quote_accepts_text_blocks_but_not_metadata_or_serialized_roles() {
@@ -506,7 +502,10 @@ fn listing_revalidates_digest_after_out_of_band_transcript_mutation() {
     let error = list(&app, &id, 1).unwrap_err();
     assert_eq!(error.code, 1008);
     assert!(error.message.contains("source retirement"));
-    assert!(list(&app, &id, 1).unwrap()["items"]
+    assert_eq!(list(&app, &id, 1).unwrap_err().code, 1008);
+    assert!(!auth::get(app.db.conn(), &id).unwrap().enabled);
+    auth::set(app.db.conn(), &id, 2, true).unwrap();
+    assert!(list(&app, &id, 3).unwrap()["items"]
         .as_array()
         .unwrap()
         .is_empty());
@@ -514,7 +513,7 @@ fn listing_revalidates_digest_after_out_of_band_transcript_mutation() {
 }
 
 #[test]
-fn listing_retirement_conflicts_before_retry_returns_next_valid_limited_candidate() {
+fn listing_retirement_revokes_epoch_and_does_not_backscan_surviving_candidate() {
     let dir = tempfile::tempdir().unwrap();
     let (app, id, turn) = setup(&dir);
     auth::set(app.db.conn(), &id, 0, true).unwrap();
@@ -523,7 +522,7 @@ fn listing_retirement_conflicts_before_retry_returns_next_valid_limited_candidat
     append(&app, &id, &turn, "source-b", "owner bravo");
     make_due(&app, &id);
     let second = cursor(&app, &id).pending_until_seq;
-    let receipt = commit(
+    commit(
         &app,
         request(
             &app,
@@ -552,10 +551,18 @@ fn listing_retirement_conflicts_before_retry_returns_next_valid_limited_candidat
     assert_eq!(error.code, 1008);
     assert!(error.message.contains("source retirement"));
     assert_eq!(count(&app, "owner_inputs"), 1);
-    let items = handle(&app.db, "session.listFollowUpCandidates", params).unwrap();
-    assert_eq!(items["items"].as_array().unwrap().len(), 1);
-    assert_eq!(items["items"][0]["sourceSeq"], second);
-    assert_eq!(items["items"][0]["id"], receipt["candidateIds"][1]);
+    assert_eq!(
+        handle(&app.db, "session.listFollowUpCandidates", params)
+            .unwrap_err()
+            .code,
+        1008
+    );
+    assert!(!auth::get(app.db.conn(), &id).unwrap().enabled);
+    auth::set(app.db.conn(), &id, 2, true).unwrap();
+    assert!(list(&app, &id, 3).unwrap()["items"]
+        .as_array()
+        .unwrap()
+        .is_empty());
 }
 
 #[test]

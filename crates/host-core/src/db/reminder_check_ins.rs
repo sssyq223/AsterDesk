@@ -57,7 +57,7 @@ pub(super) fn migrate(conn: &Connection, path: &Path) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if !matches!(
         version,
-        29 | 30 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47
+        29 | 30 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48
     ) {
         return Ok(());
     }

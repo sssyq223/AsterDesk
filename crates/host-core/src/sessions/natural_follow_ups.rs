@@ -1,12 +1,15 @@
 //! One-shot follow-up append: provenance, consent, ledger and transcript under one writer lock.
 use super::*;
 use crate::db::{
-    follow_up_authorizations as auth, follow_up_cursors as cursors, natural_follow_ups::Item,
+    follow_up_authorizations as auth, follow_up_cursors as cursors,
+    natural_follow_ups::{self as store, Item},
 };
+#[cfg(test)]
 use chrono::{Local, Timelike};
 use std::fs::OpenOptions;
 
 /// Host-local daytime and source day; no caller-supplied clock or next-day catch-up.
+#[cfg(test)]
 pub(crate) fn delivery_window(created: i64, due: i64, expires: i64, now: i64) -> bool {
     let Some(source) = chrono::DateTime::from_timestamp_millis(created) else {
         return false;
@@ -28,6 +31,16 @@ pub(crate) fn deliver(
     item: &Item,
     question: &str,
 ) -> Result<Option<UiMessage>> {
+    deliver_at(db, session, epoch, item, question, now_ms())
+}
+fn deliver_at(
+    db: &Database,
+    session: &str,
+    epoch: i64,
+    item: &Item,
+    question: &str,
+    now: i64,
+) -> Result<Option<UiMessage>> {
     anyhow::ensure!(
         question.len() <= 200 && !question.is_empty() && !question.contains(&item.quote),
         "INVALID_PARAMS: generic question required"
@@ -39,36 +52,26 @@ pub(crate) fn deliver(
         return Ok(None);
     }
     let cursor = cursors::get(&tx, session, epoch)?;
-    let now = now_ms();
     let ready:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM assistant_natural_follow_ups n JOIN owner_inputs o ON o.seq=n.source_seq AND o.session_id=n.session_id
       WHERE n.id=?1 AND n.session_id=?2 AND n.authorization_revision=?3 AND n.revision=?4 AND n.status='waiting'
-      AND n.source_seq=?5 AND n.quote=?6 AND n.created_at=o.created_at AND n.due_at<=?7 AND n.expires_at>?7
+      AND n.source_seq=?5 AND n.quote=?6 AND n.created_at=o.created_at AND n.due_at<=?7 AND n.expires_at>?7 AND n.due_at=?8 AND n.expires_at=?9 AND n.target_date IS ?10 AND n.time_zone IS ?11
       AND n.source_seq>(SELECT enabled_after_seq FROM assistant_follow_up_authorizations WHERE session_id=?2)
-      AND NOT EXISTS(SELECT 1 FROM owner_inputs newer WHERE newer.session_id=n.session_id AND newer.seq>n.source_seq)
+      AND NOT EXISTS(SELECT 1 FROM owner_inputs newer WHERE newer.session_id=n.session_id AND newer.seq>(SELECT last_processed_seq FROM assistant_follow_up_cursors WHERE session_id=n.session_id))
       AND NOT EXISTS(SELECT 1 FROM turns t WHERE t.session_id=n.session_id AND t.status='running')
       AND NOT EXISTS(SELECT 1 FROM turn_queue q WHERE q.session_id=n.session_id)
-      AND NOT EXISTS(SELECT 1 FROM assistant_natural_follow_up_deliveries d WHERE d.item_id=n.id))",params![item.id,session,epoch,item.revision,item.source_seq,item.quote,now],|r|r.get(0))?;
+      AND NOT EXISTS(SELECT 1 FROM assistant_natural_follow_up_deliveries d WHERE d.item_id=n.id))",params![item.id,session,epoch,item.revision,item.source_seq,item.quote,now,item.due_at,item.window_ends_at,item.target_date,item.time_zone],|r|r.get(0))?;
     if !ready
         || cursor.pending_until_seq != cursor.last_processed_seq
-        || !delivery_window(
-            item.created_at,
-            item.due_at,
-            item.created_at.saturating_add(7_200_000),
-            now,
-        )
+        || !store::schedule::eligible(item, now)
     {
         return Ok(None);
     }
-    let evidence = owner_inputs::validated_plain_texts(
-        db,
-        session,
-        &std::collections::HashSet::from([item.source_seq]),
-    )?;
-    if !evidence
-        .get(&item.source_seq)
-        .is_some_and(|texts| texts.len() == 1 && texts[0] == item.quote)
-    {
+    if !valid_evidence(db, session, item)? {
         tx.commit()?;
+        return Ok(None);
+    }
+    let rate = store::rate_limit(&tx, now)?;
+    if rate.delivered_today > 0 || rate.next_allowed_at.is_some_and(|t| t > now) {
         return Ok(None);
     }
     // No await or external callback between this final evidence check and append.
@@ -82,6 +85,7 @@ fn append_checked(
     question: &str,
     now: i64,
 ) -> Result<UiMessage> {
+    store::reserve_budget(&tx, now)?;
     let message_id = format!("assistant-natural-followup:{}", item.id);
     let message: UiMessage = serde_json::from_value(
         json!({"id":message_id,"role":"assistant","status":"complete","content":question,"createdAt":ms_to_ts(now)}),
@@ -157,3 +161,25 @@ fn append_checked(
 #[cfg(test)]
 #[path = "natural_follow_ups_tests.rs"]
 mod tests;
+
+pub(crate) fn valid_evidence(db: &Database, session: &str, item: &Item) -> Result<bool> {
+    let rows = store::evidence(db.conn(), item)?;
+    if rows.len() > 32 {
+        return Ok(false);
+    }
+    let seqs = rows.iter().map(|r| r.0).collect();
+    let texts = owner_inputs::validated_plain_texts(db, session, &seqs)?;
+    let mut valid = true;
+    for (seq, quote, created, zone) in rows {
+        let same:bool=db.conn().query_row("SELECT EXISTS(SELECT 1 FROM owner_inputs WHERE seq=?1 AND session_id=?2 AND created_at=?3 AND (?4 IS NULL OR received_time_zone IS ?4))",params![seq,session,created,zone],|r|r.get(0))?;
+        valid &= same
+            && texts
+                .get(&seq)
+                .is_some_and(|t| t.len() == 1 && t[0] == quote);
+    }
+    if !valid {
+        db.conn().execute("UPDATE assistant_follow_up_authorizations SET enabled=0,revision=revision+1 WHERE session_id=?1 AND enabled=1",[session])?;
+        db.conn().execute("UPDATE assistant_natural_follow_ups SET status='cancelled',revision=revision+1 WHERE id=?1 AND status='waiting'",[&item.id])?;
+    }
+    Ok(valid)
+}

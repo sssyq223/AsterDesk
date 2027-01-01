@@ -112,9 +112,9 @@ pub(super) fn handle(db: &Database, method: &str, params: Value) -> Result<Value
             )
             .map_err(failure)?;
             let current =
-                follow_up_cursors::get(&snapshot, &p.session_id, p.authorization_revision)
-                    .map_err(failure)?;
+                follow_up_cursors::get(&snapshot, &p.session_id, p.authorization_revision);
             snapshot.commit().map_err(|e| failure(e.into()))?;
+            let current = current.map_err(failure)?;
             // Keep invalid-receipt retirement committed, but invalidate this frozen read.
             if current.revision != cursor.revision {
                 return Err(rpc_err(
@@ -243,7 +243,7 @@ mod tests {
         assert_eq!(serde_json::to_value(cursor(&app, &id)).unwrap(), original);
     }
     #[test]
-    fn follow_up_cursor_digest_retirement_clears_pending_without_acknowledging() {
+    fn follow_up_cursor_digest_retirement_revokes_epoch_without_acknowledging() {
         let dir = tempfile::tempdir().unwrap();
         let (app, id, turn) = setup(&dir);
         append(&app, &id, &turn, "corrupt-input").unwrap();
@@ -257,18 +257,28 @@ mod tests {
             .unwrap_err()
             .message
             .contains("revision conflict"));
-        let after = cursor(&app, &id);
-        assert_eq!(after.last_processed_seq, before.last_processed_seq);
-        assert_eq!(after.pending_until_seq, before.last_processed_seq);
-        assert_eq!(after.next_run_at, None);
+        assert!(follow_up_cursors::get(app.db.conn(), &id, 1).is_err());
+        assert!(
+            !follow_up_authorizations::get(app.db.conn(), &id)
+                .unwrap()
+                .enabled
+        );
         assert!(follow_up_cursors::due(app.db.conn(), i64::MAX, 200)
             .unwrap()
             .is_empty());
-        assert!(
-            batch(&app, &id, after.revision, json!({})).unwrap()["page"]["inputs"]
-                .as_array()
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            batch(&app, &id, before.revision, json!({}))
+                .unwrap_err()
+                .code,
+            1008
+        );
+        assert_eq!(
+            app.db
+                .conn()
+                .query_row("SELECT count(*) FROM owner_inputs", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            0
         );
     }
     #[test]

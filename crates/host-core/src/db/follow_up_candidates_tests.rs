@@ -43,7 +43,7 @@ fn schema45_upgrade_keeps_authorization_and_cursor_and_makes_backup() {
     auth::set(db.conn(), "s", 0, true).unwrap();
     let authorization = auth::get(db.conn(), "s").unwrap();
     let cursor = cursors::get(db.conn(), "s", authorization.revision).unwrap();
-    db.conn().execute_batch("DROP TABLE assistant_natural_follow_up_deliveries; DROP TABLE assistant_natural_follow_ups; DROP TRIGGER natural_follow_up_new_input; DROP TRIGGER natural_follow_up_revoke; DROP TRIGGER natural_follow_up_source_deleted; DROP TABLE assistant_follow_up_candidates; DROP TABLE assistant_follow_up_commits; PRAGMA user_version=45;").unwrap();
+    db.conn().execute_batch("DROP TRIGGER natural_follow_up_revoke; DROP TRIGGER natural_follow_up_source_deleted; DROP TABLE assistant_natural_follow_up_evidence; DROP TABLE assistant_natural_follow_up_budget; DROP TABLE assistant_natural_follow_up_deliveries; DROP TABLE assistant_natural_follow_ups; ALTER TABLE owner_inputs DROP COLUMN received_time_zone; DROP TABLE assistant_follow_up_candidates; DROP TABLE assistant_follow_up_commits; PRAGMA user_version=45;").unwrap();
     drop(db);
     let db = Database::open(&path).unwrap();
     assert_eq!(
@@ -77,7 +77,7 @@ fn failed46_install_rolls_back_tables_and_version() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("host.db");
     let db = Database::open(&path).unwrap();
-    db.conn().execute_batch("DROP TABLE assistant_natural_follow_up_deliveries; DROP TABLE assistant_natural_follow_ups; DROP TRIGGER natural_follow_up_new_input; DROP TRIGGER natural_follow_up_revoke; DROP TRIGGER natural_follow_up_source_deleted; DROP TABLE assistant_follow_up_candidates; DROP TABLE assistant_follow_up_commits; CREATE TABLE assistant_follow_up_candidates(id TEXT); PRAGMA user_version=45;").unwrap();
+    db.conn().execute_batch("DROP TRIGGER natural_follow_up_revoke; DROP TRIGGER natural_follow_up_source_deleted; DROP TABLE assistant_natural_follow_up_evidence; DROP TABLE assistant_natural_follow_up_budget; DROP TABLE assistant_natural_follow_up_deliveries; DROP TABLE assistant_natural_follow_ups; ALTER TABLE owner_inputs DROP COLUMN received_time_zone; DROP TABLE assistant_follow_up_candidates; DROP TABLE assistant_follow_up_commits; CREATE TABLE assistant_follow_up_candidates(id TEXT); PRAGMA user_version=45;").unwrap();
     drop(db);
     assert!(Database::open(&path).is_err());
     let conn = Connection::open(&path).unwrap();

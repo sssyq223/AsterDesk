@@ -83,11 +83,57 @@ const render = async (sessionId = "assistant") => {
   await click(button("Refresh"));
   check(calls.length === beforeRefresh + 1 && JSON.stringify(calls.at(-1)) === '{"action":"snapshot"}', "manual refresh reads only; never advances time");
   check(panelText().includes("我准备整理书桌。") && panelText().includes("整理书桌") && panelText().includes("Follow-up due:"), "waiting entry shows quote, summary, due time and status");
+  check(!panelText().includes("Target date:") && !panelText().includes("Questions today:"), "legacy snapshot omits unsupported calendar and rate metadata without inventing values");
   await click(button("Mark complete"));
   check(calls.at(-1).action === "complete" && calls.at(-1).expectedRevision === 4 && panelText().includes("Completed"), "complete uses the item revision and renders completion");
   await click(button("Cancel follow-up"));
   check(calls.at(-1).action === "cancel" && panelText().includes("Cancelled"), "cancel renders the cancelled entry");
   check(!button("Mark complete") && !button("Cancel follow-up"), "terminal entries expose no mutation buttons");
+
+  // This fixture supplies authoritative bridge snapshots, not a second parser or scheduler.
+  const scheduled = {
+    ...item("dated"), quote: "我明天准备整理书桌。", targetDate: "2027-01-02",
+    dueAt: Date.parse("2027-01-03T04:00:00Z"), windowEndsAt: Date.parse("2027-01-03T07:00:00Z"),
+    timeZone: "Pacific/Honolulu",
+  };
+  const scheduledTime = value => new Intl.DateTimeFormat("en", {
+    dateStyle: "medium", timeStyle: "short", timeZone: scheduled.timeZone,
+  }).format(value);
+  state.items = [clone(scheduled)];
+  state.rateLimit = { dailyLimit: 1, minGapMinutes: 60, deliveredToday: 0, nextAllowedAt: null };
+  await click(button("Refresh"));
+  check(panelText().includes("Target date: 2027-01-02") && dialog().querySelector('time[datetime="2027-01-02"]'), "target calendar date is rendered literally, without browser timezone conversion");
+  check(panelText().includes(scheduledTime(scheduled.dueAt)) && panelText().includes(scheduledTime(scheduled.windowEndsAt)) && panelText().includes("Pacific/Honolulu"), "dated window shows both persisted boundaries in the stored timezone");
+  check(panelText().includes("Questions today: 0 / 1") && panelText().includes("60 minutes") && !panelText().includes("Rate-limit eligibility:"), "unused daily allowance and fixed gap render without inventing a next-allowed time");
+  check(panelText().includes("one waiting intention") && panelText().includes("我准备明天整理书桌。") && panelText().includes("改到后天。") && panelText().includes("取消了。") && panelText().includes("已经完成。") && panelText().includes("desktop awake"), "help describes bounded tomorrow wording, exact feedback, sole pending item and awake requirement");
+  const ordinarySnapshot = clone(state);
+  await click(button("Refresh"));
+  check(panelText().includes("Waiting") && panelText().includes("Target date: 2027-01-02") && JSON.stringify(state) === JSON.stringify(ordinarySnapshot), "ordinary-chat snapshot preserves the sole waiting item and refresh does not mutate it");
+  state.items = [{ ...scheduled, targetDate: "2027-01-03", dueAt: scheduled.dueAt + 86400000, windowEndsAt: scheduled.windowEndsAt + 86400000, revision: 5 }];
+  await click(button("Refresh"));
+  check(panelText().includes("Target date: 2027-01-03") && !panelText().includes("Target date: 2027-01-02") && dialog().querySelector("blockquote").textContent === scheduled.quote, "processed reschedule updates the date separately from the unchanged original quote");
+  await click(button("Cancel follow-up"));
+  check(calls.at(-1).expectedRevision === 5 && panelText().includes("Cancelled") && !button("Mark complete"), "rescheduled waiting item cancels immediately with its latest revision");
+  state.items = [{ ...scheduled, id: "dated-complete", quote: "我准备明天整理书桌。" }];
+  await click(button("Refresh")); await click(button("Mark complete"));
+  check(panelText().includes("Completed") && !button("Cancel follow-up"), "alternate tomorrow quote can be completed immediately from the panel");
+  state.items = [item("already-asked", "asked"), { ...scheduled, id: "second-waiting" }];
+  state.rateLimit = { dailyLimit: 1, minGapMinutes: 60, deliveredToday: 1, nextAllowedAt: Date.parse("2027-01-04T08:00:00Z") };
+  await click(button("Refresh"));
+  check(panelText().includes("Questions today: 1 / 1") && panelText().includes("Rate-limit eligibility:") && panelText().includes(new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(state.rateLimit.nextAllowedAt)), "used daily allowance shows the stored next eligibility time without implying immediate delivery");
+  check(buttons().filter(node => node.textContent.trim() === "Mark complete").length === 1 && panelText().includes("Waiting"), "rate-limited second waiting item stays manageable while asked entry stays terminal");
+  check(!dialog().querySelector("input, select") && !button("Reschedule"), "read-only date and fixed limits add no unsupported editor or configurable controls");
+  for (const zone of ["+08:00", "UTC+08:00", "+05:30", "-10:00"]) {
+    state.items = [{ ...scheduled, timeZone: zone }];
+    await click(button("Refresh"));
+    const offset = zone === "-10:00" ? -10 : zone === "+05:30" ? 5.5 : 8;
+    const expected = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+    check(panelText().includes(zone) && panelText().includes(expected.format(scheduled.dueAt + offset * 3600000)) && panelText().includes(expected.format(scheduled.windowEndsAt + offset * 3600000)), `${zone} fixed-offset schedule renders both times without relying on Intl offset-zone support`);
+  }
+  state.items = [{ ...scheduled, timeZone: "Unavailable/StoredZone" }];
+  await click(button("Refresh"));
+  check(panelText().includes(new Date(scheduled.dueAt).toISOString()) && panelText().includes(new Date(scheduled.windowEndsAt).toISOString()) && panelText().includes("Unavailable/StoredZone"), "unresolvable stored zone preserves explicit UTC instants instead of crashing or claiming local times");
+  delete state.rateLimit;
 
   state.items = [item("asked-complete", "asked"), item("asked-cancel", "asked")];
   await click(button("Refresh"));
@@ -130,7 +176,8 @@ const render = async (sessionId = "assistant") => {
   check(panelText().includes("primary assistant session changed") && !panelText().includes("PRIVATE OTHER SESSION") && !button("Enable natural follow-ups"), "mismatched response session is rejected and its content hidden");
   await click(button("Retry loading"));
 
-  state.items = [{ ...item("long"), summary: "Long summary ".repeat(60), quote: "x".repeat(2000) }];
+  state.items = [{ ...scheduled, id: "long", summary: "Long summary ".repeat(60), quote: "x".repeat(2000) }];
+  state.rateLimit = { dailyLimit: 1, minGapMinutes: 60, deliveredToday: 1, nextAllowedAt: now + 86400000 };
   await click(button("Refresh"));
   check(innerWidth <= 520, "browser fixture uses a narrow viewport");
   const bounds = dialog().getBoundingClientRect();
@@ -145,6 +192,10 @@ const render = async (sessionId = "assistant") => {
   check(trigger().getAttribute("aria-label") === "自然回访" && panelText().includes("开启自然回访") && panelText().includes("默认关闭"), "real Simplified Chinese catalog localizes entry and consent");
   await act(async () => { await i18next.changeLanguage("de"); });
   check(trigger().getAttribute("aria-label") === "Natürliche Nachfragen" && !panelText().includes("assistantNaturalFollowUps."), "other shipped locales use catalog-backed English fallback without raw keys");
+  for (const locale of ["de", "en", "es", "fr", "ko", "tr", "zh-CN", "zh-TW"]) {
+    await act(async () => { await i18next.changeLanguage(locale); });
+    check(!panelText().includes("assistantNaturalFollowUps.") && panelText().includes(i18next.t("assistantNaturalFollowUps.rateUsage", { used: 1, limit: 1 })) && dialog().querySelector('time[datetime="2027-01-02"]'), `${locale} catalog supplies schedule and rate strings without raw keys`);
+  }
   const callCount = calls.length;
   flushSync(() => root.unmount()); await tick();
   check(calls.length === callCount, "unmount performs no background API action");

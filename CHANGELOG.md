@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Personal assistant: preserve a pending natural intention through ordinary
+  conversation, resolve explicit tomorrow plans to a visible dated 18:00-21:00
+  window, and accept supported unambiguous reschedule/complete/cancel messages.
+  Persist one-question-per-day and sixty-minute minimum-gap accounting across
+  restarts, re-enabling and deletion without adding model calls or notifications.
+
 
 - Personal assistant: opt into minimal natural follow-ups from a dedicated
   desktop panel, inspect explicit low-risk intentions, complete/cancel an item,

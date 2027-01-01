@@ -33,10 +33,29 @@ function parseInput(raw: unknown): AssistantNaturalFollowUpInput {
   throw Error("Invalid natural follow-up action");
 }
 
+function validCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 function publicSnapshot(value: AssistantNaturalFollowUpSnapshot, sessionId: string): AssistantNaturalFollowUpSnapshot {
   if (!value || value.sessionId !== sessionId || typeof value.enabled !== "boolean" || !revision(value.revision) ||
       (value.nextCheckAt !== null && !Number.isFinite(value.nextCheckAt)) || !Array.isArray(value.items)) throw Error("Invalid natural follow-up Host snapshot");
-  return { sessionId, enabled: value.enabled, revision: value.revision, nextCheckAt: value.nextCheckAt, items: value.items };
+  const rate = value.rateLimit;
+  if (rate !== undefined && (!rate || rate.dailyLimit !== 1 || rate.minGapMinutes !== 60 ||
+      !revision(rate.deliveredToday) || (rate.nextAllowedAt !== null && !Number.isFinite(rate.nextAllowedAt)))) {
+    throw Error("Invalid natural follow-up rate limit");
+  }
+  for (const item of value.items) {
+    if ((item.targetDate !== undefined && (typeof item.targetDate !== "string" || !validCalendarDate(item.targetDate))) ||
+        (item.windowEndsAt !== undefined && (!Number.isFinite(item.windowEndsAt) || item.windowEndsAt <= item.dueAt)) ||
+        (item.timeZone !== undefined && (typeof item.timeZone !== "string" || !item.timeZone.trim() || item.timeZone.length > 128 || /[\u0000-\u001f]/.test(item.timeZone)))) {
+      throw Error("Invalid natural follow-up window");
+    }
+  }
+  return { sessionId, enabled: value.enabled, revision: value.revision, nextCheckAt: value.nextCheckAt, items: value.items,
+    ...(rate !== undefined && { rateLimit: rate }) };
 }
 const daytime = (now: number) => { const hour = new Date(now).getHours(); return hour >= 8 && hour < 22; };
 

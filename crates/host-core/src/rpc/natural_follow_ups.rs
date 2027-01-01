@@ -8,11 +8,12 @@ use crate::{
     sessions,
 };
 use anyhow::{ensure, Result};
-use chrono::Local;
+use store::schedule;
+#[path = "natural_follow_up_processing.rs"]
+mod processing;
 use rusqlite::{params, Transaction, TransactionBehavior};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::HashSet;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -71,11 +72,22 @@ fn checked(db: &Database, id: &str) -> Result<()> {
     Ok(())
 }
 /// Closed vocabulary: no free-form object, continuation or semantic guessing.
+#[cfg(test)]
 pub(super) fn parse(text: &str) -> Option<&str> {
-    let chinese = text
-        .strip_prefix("我准备")
-        .or_else(|| text.strip_prefix("我打算"));
-    if let Some(action) = chinese {
+    parse_plan(text).map(|p| p.0)
+}
+fn parse_plan(text: &str) -> Option<(&str, u64)> {
+    let chinese = [
+        ("我明天准备", 1),
+        ("我明天打算", 1),
+        ("我准备明天", 1),
+        ("我打算明天", 1),
+        ("我准备", 0),
+        ("我打算", 0),
+    ]
+    .into_iter()
+    .find_map(|(prefix, days)| text.strip_prefix(prefix).map(|action| (action, days)));
+    if let Some((action, days)) = chinese {
         let action = action.strip_suffix('。').unwrap_or(action);
         return matches!(
             action,
@@ -91,10 +103,15 @@ pub(super) fn parse(text: &str) -> Option<&str> {
                 | "练习钢琴"
                 | "画画"
         )
-        .then_some(action);
+        .then_some((action, days));
     }
     let action = text.strip_prefix("I plan to ")?;
     let action = action.strip_suffix('.').unwrap_or(action);
+    let (action, days) = if let Some(a) = action.strip_suffix(" tomorrow") {
+        (a, 1)
+    } else {
+        (action, 0)
+    };
     matches!(
         action,
         "read a book"
@@ -106,7 +123,7 @@ pub(super) fn parse(text: &str) -> Option<&str> {
             | "draw a picture"
             | "practice handwriting"
     )
-    .then_some(action)
+    .then_some((action, days))
 }
 
 pub(super) fn snapshot(db: &Database, session: &str) -> Result<Value> {
@@ -118,28 +135,49 @@ pub(super) fn snapshot(db: &Database, session: &str) -> Result<Value> {
     } else {
         vec![]
     };
-    let seqs = items.iter().map(|i| i.source_seq).collect();
-    let evidence = sessions::owner_inputs::validated_plain_texts(db, session, &seqs)?;
-    items.retain(|item| {
-        evidence
-            .get(&item.source_seq)
-            .is_some_and(|texts| texts.len() == 1 && texts[0] == item.quote)
-    });
-    let mut next = items
-        .iter()
-        .filter(|i| i.status == "waiting")
-        .map(|i| i.due_at)
-        .min();
-    if a.enabled {
-        let cursor = cursors::get(&tx, session, a.revision)?;
-        if let Some(deadline) = cursor.next_run_at {
-            next = Some(next.map_or(deadline, |n| n.min(deadline)));
+    let mut verified = Vec::new();
+    for item in items.drain(..) {
+        if sessions::natural_follow_ups::valid_evidence(db, session, &item)? {
+            verified.push(item);
         }
     }
+    items = verified;
+    let now = crate::db::now_ms();
+    let rate = store::rate_limit(&tx, now)?;
+    let mut next = None;
+    if a.enabled && auth::get(&tx, session)?.enabled {
+        let cursor = cursors::get(&tx, session, a.revision)?;
+        if cursor.pending_until_seq > cursor.last_processed_seq {
+            next = cursor.next_run_at.map(|d| d.max(now.saturating_add(1_000)));
+        } else {
+            next = items
+                .iter()
+                .filter(|i| i.status == "waiting")
+                .filter_map(|i| schedule::next_check(i, now, &rate))
+                .min();
+        }
+    }
+    let a = auth::get(&tx, session)?;
+    if !a.enabled {
+        items.clear();
+        next = None;
+    }
     tx.commit()?;
+    let items = items
+        .iter()
+        .map(serialize_item)
+        .collect::<Result<Vec<_>>>()?;
     Ok(
-        json!({"sessionId":session,"enabled":a.enabled,"revision":a.revision,"nextCheckAt":next,"items":items}),
+        json!({"sessionId":session,"enabled":a.enabled,"revision":a.revision,"nextCheckAt":next,"items":items,"rateLimit":rate}),
     )
+}
+// The wire representation is not the authoritative scheduling/evidence record.
+fn serialize_item(item: &store::Item) -> Result<Value> {
+    let mut value = serde_json::to_value(item)?;
+    if let Some(zone) = schedule::display_zone(item) {
+        value["timeZone"] = json!(zone);
+    }
+    Ok(value)
 }
 fn act(db: &Database, p: Act) -> Result<Value> {
     checked(db, &p.session_id)?;
@@ -161,12 +199,7 @@ fn act(db: &Database, p: Act) -> Result<Value> {
         item.revision == p.expected_revision,
         "Natural follow-up item revision conflict"
     );
-    let seqs = HashSet::from([item.source_seq]);
-    let evidence = sessions::owner_inputs::validated_plain_texts(db, &p.session_id, &seqs)?;
-    if !evidence
-        .get(&item.source_seq)
-        .is_some_and(|t| t.len() == 1 && t[0] == item.quote)
-    {
+    if !sessions::natural_follow_ups::valid_evidence(db, &p.session_id, &item)? {
         tx.commit()?;
         return Err(anyhow::anyhow!(
             "Natural follow-up source revision conflict"
@@ -183,83 +216,10 @@ fn act(db: &Database, p: Act) -> Result<Value> {
     tx.commit()?;
     snapshot(db, &p.session_id)
 }
-fn process(
-    db: &Database,
-    session: &str,
-    a: &auth::Authorization,
-) -> std::result::Result<(), JsonRpcError> {
-    let cursor = cursors::get(db.conn(), session, a.revision).map_err(failure)?;
-    let now = crate::db::now_ms();
-    if cursor.next_run_at.is_none_or(|d| d > now)
-        || cursor.pending_until_seq <= cursor.last_processed_seq
-    {
-        return Ok(());
-    }
-    let batch = super::follow_up_cursors::handle(
-        db,
-        "session.readFollowUpBatch",
-        json!({"sessionId":session,"authorizationRevision":a.revision,"cursorRevision":cursor.revision,"limit":200}),
-    )?;
-    let inputs = batch["page"]["inputs"]
-        .as_array()
-        .ok_or_else(|| invalid("Invalid input page"))?;
-    let seqs = inputs.iter().filter_map(|v| v["seq"].as_i64()).collect();
-    let texts =
-        sessions::owner_inputs::validated_plain_texts(db, session, &seqs).map_err(failure)?;
-    // Promote only the newest direct owner input, never an older surviving statement.
-    let latest: i64 = db
-        .conn()
-        .query_row(
-            "SELECT COALESCE(MAX(seq),0) FROM owner_inputs WHERE session_id=?1",
-            [session],
-            |r| r.get(0),
-        )
-        .map_err(|e| failure(e.into()))?;
-    let selected = inputs.iter().find_map(|source| {
-        let seq = source["seq"].as_i64()?;
-        if seq != latest {
-            return None;
-        }
-        let text = texts.get(&seq)?.as_slice();
-        if text.len() != 1 {
-            return None;
-        }
-        let summary = parse(&text[0])?;
-        Some((
-            seq,
-            text[0].clone(),
-            summary.to_owned(),
-            source["createdAt"].as_i64()?,
-        ))
-    });
-    let candidates = selected.as_ref().map_or_else(
-        || json!([]),
-        |(seq, quote, summary, _)| json!([{"sourceSeq":seq,"quote":quote,"summary":summary}]),
-    );
-    let through = batch["page"]["nextAfterSeq"]
-        .as_i64()
-        .ok_or_else(|| invalid("Invalid input boundary"))?;
-    let commit_id = format!("natural:{}:{}:{through}", a.revision, cursor.revision);
-    super::follow_up_candidates::commit_and(
-        db,
-        json!({"sessionId":session,"authorizationRevision":a.revision,"cursorRevision":cursor.revision,"commitId":commit_id,"candidates":candidates}),
-        |tx, receipt| {
-            if let Some((seq, quote, summary, created)) = &selected {
-                let id = receipt["candidateIds"][0]
-                    .as_str()
-                    .ok_or_else(|| invalid("Missing candidate identity"))?;
-                let due = created
-                    .saturating_add(1_800_000)
-                    .max(cursor.next_run_at.unwrap_or(i64::MAX));
-                tx.execute("UPDATE assistant_natural_follow_ups SET status='superseded',revision=revision+1 WHERE session_id=?1 AND status='waiting'",[session]).map_err(|e|failure(e.into()))?;
-                tx.execute("INSERT INTO assistant_natural_follow_ups(id,session_id,authorization_revision,source_seq,quote,summary,status,created_at,due_at,expires_at,message_id) VALUES(?1,?2,?3,?4,?5,?6,'waiting',?7,?8,?9,?10)",params![id,session,a.revision,seq,quote,summary,created,due,created.saturating_add(7_200_000),format!("assistant-natural-followup:{id}")]).map_err(|e|failure(e.into()))?;
-            }
-            Ok(())
-        },
-    )?;
-    Ok(())
-}
 fn tick(db: &Database, p: Tick) -> std::result::Result<Value, JsonRpcError> {
+    tick_at(db, p, crate::db::now_ms())
+}
+fn tick_at(db: &Database, p: Tick, now: i64) -> std::result::Result<Value, JsonRpcError> {
     checked(db, &p.session_id).map_err(failure)?;
     if p.question_text.is_empty()
         || p.question_text.len() > 200
@@ -271,27 +231,23 @@ fn tick(db: &Database, p: Tick) -> std::result::Result<Value, JsonRpcError> {
     let a = auth::get(db.conn(), &p.session_id).map_err(failure)?;
     let mut messages = vec![];
     if a.enabled {
-        process(db, &p.session_id, &a)?;
-        let now = crate::db::now_ms();
+        processing::process(db, &p.session_id, &a).map_err(failure)?;
+        let live = auth::get(db.conn(), &p.session_id).map_err(failure)?;
+        let reconciled = if live.enabled && live.revision == a.revision {
+            let cursor = cursors::get(db.conn(), &p.session_id, a.revision).map_err(failure)?;
+            cursor.pending_until_seq <= cursor.last_processed_seq
+        } else {
+            false
+        };
         for item in store::items(db.conn(), &p.session_id, a.revision)
             .map_err(failure)?
             .into_iter()
-            .filter(|i| i.status == "waiting")
+            // Timely controls in later pages must run before expiry or delivery.
+            .filter(|i| i.status == "waiting" && reconciled)
         {
-            let expires = item.created_at.saturating_add(7_200_000);
-            let same_day = chrono::DateTime::from_timestamp_millis(item.created_at)
-                .zip(chrono::DateTime::from_timestamp_millis(now))
-                .is_some_and(|(s, n)| {
-                    s.with_timezone(&Local).date_naive() == n.with_timezone(&Local).date_naive()
-                });
-            if now >= expires || !same_day {
+            if now >= item.window_ends_at {
                 db.conn().execute("UPDATE assistant_natural_follow_ups SET status='expired',revision=revision+1 WHERE id=?1 AND status='waiting'",[&item.id]).map_err(|e|failure(e.into()))?;
-            } else if sessions::natural_follow_ups::delivery_window(
-                item.created_at,
-                item.due_at,
-                expires,
-                now,
-            ) {
+            } else if schedule::eligible(&item, now) {
                 if let Some(message) = sessions::natural_follow_ups::deliver(
                     db,
                     &p.session_id,

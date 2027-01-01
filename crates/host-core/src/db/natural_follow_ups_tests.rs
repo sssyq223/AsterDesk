@@ -1,7 +1,7 @@
 use super::*;
 use crate::db::{migration_backup_path, Database, SCHEMA_VERSION};
 #[test]
-fn schema47_fresh_v46_upgrade_backup_and_reopen() {
+fn natural_follow_up_schema48_fresh_v46_upgrade_backup_and_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("pi.sqlite");
     let db = Database::open(&path).unwrap();
@@ -9,7 +9,7 @@ fn schema47_fresh_v46_upgrade_backup_and_reopen() {
         db.conn()
             .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
             .unwrap(),
-        47
+        48
     );
     db.conn()
         .execute_batch(
@@ -17,7 +17,7 @@ fn schema47_fresh_v46_upgrade_backup_and_reopen() {
         )
         .unwrap();
     crate::db::follow_up_authorizations::set(db.conn(), "keep", 0, true).unwrap();
-    db.conn().execute_batch("DROP TABLE assistant_natural_follow_up_deliveries; DROP TABLE assistant_natural_follow_ups; DROP TRIGGER natural_follow_up_new_input; DROP TRIGGER natural_follow_up_revoke; DROP TRIGGER natural_follow_up_source_deleted; PRAGMA user_version=46;").unwrap();
+    db.conn().execute_batch("DROP TABLE assistant_natural_follow_up_deliveries; DROP TABLE assistant_natural_follow_ups; DROP TRIGGER IF EXISTS natural_follow_up_new_input; DROP TRIGGER natural_follow_up_revoke; DROP TRIGGER natural_follow_up_source_deleted; ALTER TABLE owner_inputs DROP COLUMN received_time_zone; PRAGMA user_version=46;").unwrap();
     drop(db);
     let db = Database::open(&path).unwrap();
     assert_eq!(
@@ -53,11 +53,11 @@ fn schema47_fresh_v46_upgrade_backup_and_reopen() {
     Database::open(&path).unwrap();
 }
 #[test]
-fn schema47_failed_upgrade_preserves_version_and_backup() {
+fn natural_follow_up_schema48_failed_upgrade_preserves_version_and_backup() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("pi.sqlite");
     let db = Database::open(&path).unwrap();
-    db.conn().execute_batch("DROP TABLE assistant_natural_follow_up_deliveries; DROP TABLE assistant_natural_follow_ups; DROP TRIGGER natural_follow_up_new_input; DROP TRIGGER natural_follow_up_revoke; DROP TRIGGER natural_follow_up_source_deleted; CREATE TABLE assistant_natural_follow_ups(id TEXT); PRAGMA user_version=46;").unwrap();
+    db.conn().execute_batch("DROP TABLE assistant_natural_follow_up_deliveries; DROP TABLE assistant_natural_follow_ups; DROP TRIGGER IF EXISTS natural_follow_up_new_input; DROP TRIGGER natural_follow_up_revoke; DROP TRIGGER natural_follow_up_source_deleted; CREATE TABLE assistant_natural_follow_ups(id TEXT); ALTER TABLE owner_inputs DROP COLUMN received_time_zone; PRAGMA user_version=46;").unwrap();
     drop(db);
     assert!(Database::open(&path).is_err());
     let conn = Connection::open(&path).unwrap();
@@ -69,12 +69,12 @@ fn schema47_failed_upgrade_preserves_version_and_backup() {
     assert!(migration_backup_path(&path, 46).exists());
 }
 #[test]
-fn schema47_team_previews_keep_stamp_and_default_off() {
+fn natural_follow_up_schema48_team_previews_keep_stamp_and_default_off() {
     for version in [29, 30] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("pi.sqlite");
         let db = Database::open(&path).unwrap();
-        db.conn().execute_batch("DROP TABLE assistant_natural_follow_up_deliveries; DROP TABLE assistant_natural_follow_ups; DROP TRIGGER natural_follow_up_new_input; DROP TRIGGER natural_follow_up_revoke; DROP TRIGGER natural_follow_up_source_deleted;").unwrap();
+        db.conn().execute_batch("DROP TABLE assistant_natural_follow_up_deliveries; DROP TABLE assistant_natural_follow_ups; DROP TRIGGER IF EXISTS natural_follow_up_new_input; DROP TRIGGER natural_follow_up_revoke; DROP TRIGGER natural_follow_up_source_deleted; ALTER TABLE owner_inputs DROP COLUMN received_time_zone;").unwrap();
         db.conn()
             .execute_batch(if version == 29 {
                 include_str!("fixtures/team_v29.sql")
@@ -99,4 +99,46 @@ fn schema47_team_previews_keep_stamp_and_default_off() {
             .is_ok());
         assert!(migration_backup_path(&path, version).exists());
     }
+}
+
+#[test]
+fn natural_follow_up_budget_rollback_daily_gap_and_new_day() {
+    use chrono::{Local, TimeZone};
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(&dir.path().join("db.sqlite")).unwrap();
+    let at = |day, h, m| {
+        Local
+            .with_ymd_and_hms(2026, 12, day, h, m, 0)
+            .single()
+            .unwrap()
+            .timestamp_millis()
+    };
+    let first = at(30, 23, 40);
+    let midnight = at(31, 0, 0);
+    {
+        let tx = db.conn().unchecked_transaction().unwrap();
+        reserve_budget(&tx, first).unwrap();
+    }
+    assert_eq!(rate_limit(db.conn(), first).unwrap().delivered_today, 0);
+    {
+        let tx = db.conn().unchecked_transaction().unwrap();
+        reserve_budget(&tx, first).unwrap();
+        tx.commit().unwrap();
+    }
+    assert_eq!(
+        rate_limit(db.conn(), first + 3_600_000)
+            .unwrap()
+            .delivered_today,
+        0
+    );
+    assert_eq!(
+        rate_limit(db.conn(), midnight).unwrap().next_allowed_at,
+        Some(first + 3_600_000)
+    );
+    assert!(reserve_budget(db.conn(), midnight).is_err());
+    reserve_budget(db.conn(), first + 3_600_000).unwrap();
+    let rate = rate_limit(db.conn(), at(31, 18, 0)).unwrap();
+    assert_eq!(rate.delivered_today, 1);
+    assert!(rate.next_allowed_at.unwrap() > at(31, 21, 0));
+    assert!(reserve_budget(db.conn(), at(31, 18, 0)).is_err());
 }

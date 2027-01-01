@@ -111,6 +111,12 @@ fn natural_index_failure_rolls_back_ledger_item_and_synced_jsonl_then_retry() {
         .contains("natural atomic failure"));
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     assert_eq!(
+        store::rate_limit(app.db.conn(), now_ms())
+            .unwrap()
+            .delivered_today,
+        0
+    );
+    assert_eq!(
         store::items(app.db.conn(), &id, 1).unwrap()[0].status,
         "waiting"
     );
@@ -179,4 +185,251 @@ fn natural_local_daylight_due_expiry_and_midnight_boundaries() {
         at(31, 1, 30),
         at(31, 0, 30)
     ));
+}
+
+fn dated(db: &Database, session: &str, item: &Item, source: i64) -> Item {
+    let zone = store::schedule::local_zone().unwrap();
+    let schedule = store::schedule::resolve(source, 1, Some(&zone)).unwrap();
+    db.conn()
+        .execute(
+            "UPDATE owner_inputs SET created_at=?2 WHERE seq=?1",
+            params![item.source_seq, source],
+        )
+        .unwrap();
+    db.conn().execute("UPDATE assistant_natural_follow_ups SET created_at=?2,due_at=?3,expires_at=?4,target_date=?5,time_zone=?6 WHERE id=?1",params![item.id,source,schedule.due_at,schedule.expires_at,schedule.target_date,schedule.time_zone]).unwrap();
+    store::items(db.conn(), session, 1).unwrap().remove(0)
+}
+#[test]
+fn natural_follow_up_next_day_single_send_restart_zone_change_and_expiry() {
+    use chrono::TimeZone;
+    let at = |day, hour| {
+        Local
+            .with_ymd_and_hms(2026, 12, day, hour, 0, 0)
+            .single()
+            .unwrap()
+            .timestamp_millis()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (app, id, item) = fixture(&dir);
+    let item = dated(&app.db, &id, &item, at(29, 10));
+    assert!(!store::schedule::eligible(&item, at(29, 18)));
+    assert!(!store::schedule::eligible(&item, at(30, 17)));
+    let mut changed = item.clone();
+    changed.time_zone = Some("different-zone".into());
+    assert!(!store::schedule::eligible(&changed, at(30, 18)));
+    assert!(!store::schedule::eligible(&item, at(30, 21)));
+    assert!(!store::schedule::eligible(&item, at(31, 18)));
+    assert!(deliver_at(&app.db, &id, 1, &item, QUESTION, at(30, 17))
+        .unwrap()
+        .is_none());
+    drop(app);
+    let app = AppState::open(dir.path()).unwrap();
+    let message = deliver_at(&app.db, &id, 1, &item, QUESTION, at(30, 18))
+        .unwrap()
+        .unwrap();
+    assert!(deliver_at(&app.db, &id, 1, &item, QUESTION, at(30, 19))
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        store::rate_limit(app.db.conn(), at(30, 19))
+            .unwrap()
+            .delivered_today,
+        1
+    );
+    delete_message(&app.db, &id, &message.id).unwrap();
+    assert_eq!(
+        store::rate_limit(app.db.conn(), at(30, 19))
+            .unwrap()
+            .delivered_today,
+        1
+    );
+    assert!(deliver_at(&app.db, &id, 1, &item, QUESTION, at(31, 18))
+        .unwrap()
+        .is_none());
+}
+#[test]
+fn natural_follow_up_budget_survives_consent_epochs_item_and_session_deletion() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, id, item) = fixture(&dir);
+    let now = now_ms();
+    let _ = append(&app, &id, &item).unwrap();
+    auth::set(app.db.conn(), &id, 1, false).unwrap();
+    auth::set(app.db.conn(), &id, 2, true).unwrap();
+    assert_eq!(
+        store::rate_limit(app.db.conn(), now)
+            .unwrap()
+            .delivered_today,
+        1
+    );
+    app.db
+        .conn()
+        .execute(
+            "DELETE FROM assistant_natural_follow_ups WHERE id=?1",
+            [&item.id],
+        )
+        .unwrap();
+    app.db
+        .conn()
+        .execute("DELETE FROM sessions WHERE id=?1", [&id])
+        .unwrap();
+    drop(app);
+    let (app, id, item) = fixture(&dir);
+    assert_eq!(
+        store::rate_limit(app.db.conn(), now)
+            .unwrap()
+            .delivered_today,
+        1
+    );
+    assert!(append(&app, &id, &item)
+        .unwrap_err()
+        .to_string()
+        .contains("rate budget"));
+    assert_eq!(
+        store::items(app.db.conn(), &id, 1).unwrap()[0].status,
+        "waiting"
+    );
+}
+#[test]
+fn natural_follow_up_new_unprocessed_input_fences_due_send_even_if_cursor_is_stale() {
+    use chrono::TimeZone;
+    let dir = tempfile::tempdir().unwrap();
+    let (app, id, item) = fixture(&dir);
+    let source = Local
+        .with_ymd_and_hms(2026, 12, 29, 10, 0, 0)
+        .single()
+        .unwrap()
+        .timestamp_millis();
+    let item = dated(&app.db, &id, &item, source);
+    let turn = begin_turn(&app.db, &id, None, None).unwrap();
+    let message=serde_json::from_value(json!({"id":"ordinary","role":"user","content":"Ordinary chat","status":"complete","createdAt":ms_to_ts(now_ms())})).unwrap();
+    owner_inputs::append(
+        &app.db,
+        &id,
+        &turn,
+        &message,
+        owner_inputs::OwnerOrigin::Desktop,
+    )
+    .unwrap();
+    app.db
+        .conn()
+        .execute("UPDATE turns SET status='completed' WHERE id=?1", [turn])
+        .unwrap();
+    // Even a stale/equal cached cursor cannot bypass the fresh-receipt SQL fence.
+    app.db.conn().execute("UPDATE assistant_follow_up_cursors SET pending_until_seq=last_processed_seq WHERE session_id=?1",[&id]).unwrap();
+    assert!(deliver_at(&app.db, &id, 1, &item, QUESTION, item.due_at)
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        store::rate_limit(app.db.conn(), item.due_at)
+            .unwrap()
+            .delivered_today,
+        0
+    );
+}
+#[test]
+fn natural_follow_up_v47_migration_seeds_non_cascading_success_budget() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, id, item) = fixture(&dir);
+    append(&app, &id, &item).unwrap();
+    let now = now_ms();
+    let path = dir.path().join("pi.sqlite");
+    // A faithful v47 shape: successful deliveries exist; no schedule/receipt zone or new ledgers.
+    app.db.conn().execute_batch("DROP TRIGGER natural_follow_up_source_deleted; DROP TABLE assistant_natural_follow_up_evidence; DROP TABLE assistant_natural_follow_up_budget;
+        ALTER TABLE assistant_natural_follow_ups DROP COLUMN target_date; ALTER TABLE assistant_natural_follow_ups DROP COLUMN time_zone;
+        ALTER TABLE owner_inputs DROP COLUMN received_time_zone; PRAGMA user_version=47;").unwrap();
+    drop(app);
+    let app = AppState::open(dir.path()).unwrap();
+    assert_eq!(
+        store::rate_limit(app.db.conn(), now)
+            .unwrap()
+            .delivered_today,
+        1
+    );
+    assert_eq!(
+        store::items(app.db.conn(), &id, 1).unwrap()[0].status,
+        "asked"
+    );
+    assert!(crate::db::migration_backup_path(&path, 47).exists());
+    app.db
+        .conn()
+        .execute("DELETE FROM sessions WHERE id=?1", [&id])
+        .unwrap();
+    assert_eq!(
+        store::rate_limit(app.db.conn(), now)
+            .unwrap()
+            .delivered_today,
+        1
+    );
+}
+
+#[test]
+fn natural_follow_up_v47_waiting_preserves_same_day_window_and_evidence_fallback() {
+    use chrono::TimeZone;
+    let at = |day, h, m| {
+        Local
+            .with_ymd_and_hms(2026, 12, day, h, m, 0)
+            .single()
+            .unwrap()
+            .timestamp_millis()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (app, id, item) = fixture(&dir);
+    let created = at(30, 21, 0);
+    let due = created + 1_800_000;
+    let expires = created + 7_200_000;
+    app.db
+        .conn()
+        .execute("UPDATE owner_inputs SET created_at=?1", [created])
+        .unwrap();
+    app.db
+        .conn()
+        .execute(
+            "UPDATE assistant_natural_follow_ups SET created_at=?1,due_at=?2,expires_at=?3",
+            params![created, due, expires],
+        )
+        .unwrap();
+    app.db.conn().execute_batch("DROP TRIGGER natural_follow_up_source_deleted; DROP TABLE assistant_natural_follow_up_evidence; DROP TABLE assistant_natural_follow_up_budget;
+        ALTER TABLE assistant_natural_follow_ups DROP COLUMN target_date; ALTER TABLE assistant_natural_follow_ups DROP COLUMN time_zone;
+        ALTER TABLE owner_inputs DROP COLUMN received_time_zone; PRAGMA user_version=47;").unwrap();
+    drop(app);
+    let app = AppState::open(dir.path()).unwrap();
+    let legacy = store::items(app.db.conn(), &id, 1).unwrap().remove(0);
+    assert_eq!(legacy.id, item.id);
+    assert_eq!(legacy.status, "waiting");
+    assert_eq!(legacy.revision, 0);
+    assert_eq!(
+        (legacy.created_at, legacy.due_at, legacy.window_ends_at),
+        (created, due, expires)
+    );
+    assert!(legacy.target_date.is_none());
+    assert!(legacy.time_zone.is_none());
+    assert_eq!(
+        store::evidence(app.db.conn(), &legacy).unwrap(),
+        vec![(legacy.source_seq, legacy.quote.clone(), created, None)]
+    );
+    assert!(valid_evidence(&app.db, &id, &legacy).unwrap());
+    assert!(store::schedule::resolve(created, 1, None).is_none());
+    assert!(!store::schedule::eligible(&legacy, due - 1));
+    assert!(store::schedule::eligible(&legacy, due));
+    assert!(!store::schedule::eligible(&legacy, at(30, 22, 0)));
+    assert!(!store::schedule::eligible(&legacy, expires));
+    assert!(!store::schedule::eligible(&legacy, at(31, 21, 30)));
+    assert!(
+        deliver_at(&app.db, &id, 1, &legacy, QUESTION, at(31, 21, 30))
+            .unwrap()
+            .is_none()
+    );
+    assert!(deliver_at(&app.db, &id, 1, &legacy, QUESTION, due)
+        .unwrap()
+        .is_some());
+    assert_eq!(
+        store::items(app.db.conn(), &id, 1).unwrap()[0].status,
+        "asked"
+    );
+    assert_eq!(
+        store::rate_limit(app.db.conn(), due)
+            .unwrap()
+            .delivered_today,
+        1
+    );
 }

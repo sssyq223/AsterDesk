@@ -1,6 +1,6 @@
 # Personal assistant capability matrix
 
-### Minimal opt-in natural follow-ups
+### Opt-in natural follow-ups: first two A2 slices
 
 The primary native desktop assistant has a **Natural follow-ups** toolbar panel:
 explicit enable/disable, visible source and waiting/terminal state, and
@@ -8,10 +8,15 @@ complete/cancel actions. It starts disabled and enabling never scans prior or
 disabled-period messages. A deliberately conservative deterministic gate accepts
 only supported explicit low-risk personal intentions, not arbitrary NLP. After
 ten quiet minutes it can show a waiting item; the usual one-time question target
-is thirty minutes after the trusted input was received. No model is called.
+is thirty minutes after the trusted input was received. Explicit tomorrow plans
+persist a target date and 18:00-21:00 next-day window; ordinary chat preserves
+the item, and supported unambiguous reschedule/complete/cancel messages update it.
+The panel shows the window/zone and durable one-per-day / sixty-minute rate
+limit. Restart, re-enable and deleting a delivered question do not reset that
+budget. No model is called.
 
 The Host reuses the v43 trusted-source receipts, v44 consent epochs, v45 idle
-cursors and v46 immutable candidate/result ledger. Schema v47 separately stores
+cursors and v46 immutable candidate/result ledger. Schema v48 extends v47 and stores
 promoted follow-up state and one-time delivery identity; a candidate alone never
 grants sending permission. New input, revoked consent, unavailable sources,
 worker identities and history changes fence stale sends. Main gates delivery on
@@ -127,7 +132,10 @@ Status checked on 2027-01-01 against the current source, feature notes, and acce
 Deliver a user-testable vertical slice with its required backend: entry,
 processing, visible outcome and concrete acceptance steps. Do not count a new
 private API or schema as a complete product feature. The owner selected the
-minimal natural follow-up above before expanding general commitment semantics.
+first two A2 slices above before expanding general commitment semantics.
+A3 commitment admission/evidence, general relative-time NLP, memory linkage and
+A4 plugin/shared-channel work remain separate; the current slice does not close
+those capabilities.
 
 1. Keep the profile a projection of confirmed global memories. Add a direct, understandable path to review and correct those records, without introducing a stale marker that reuses an unrelated memory status.
 2. Close the correction loop so a newer explicit user correction outranks older profile entries, shows its source, and remains pending until confirmation.

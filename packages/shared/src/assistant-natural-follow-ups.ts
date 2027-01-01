@@ -9,6 +9,10 @@ export type AssistantNaturalFollowUpItem = {
   createdAt: number;
   dueAt: number;
   askedAt?: number;
+  /** Host-resolved local calendar date; never reinterpreted by a renderer. */
+  targetDate?: string;
+  windowEndsAt?: number;
+  timeZone?: string;
 };
 
 export type AssistantNaturalFollowUpSnapshot = {
@@ -17,6 +21,12 @@ export type AssistantNaturalFollowUpSnapshot = {
   revision: number;
   nextCheckAt: number | null;
   items: AssistantNaturalFollowUpItem[];
+  rateLimit?: {
+    dailyLimit: 1;
+    minGapMinutes: 60;
+    deliveredToday: number;
+    nextAllowedAt: number | null;
+  };
 };
 
 export type AssistantNaturalFollowUpInput =

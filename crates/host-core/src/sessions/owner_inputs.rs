@@ -80,7 +80,7 @@ pub(crate) fn append(
             .checked_sub(bytes.len() as u64)
             .ok_or_else(|| anyhow!("short transcript append"))?;
         index_appended_record(&tx, session, Some(turn), &record, text.as_deref())?;
-        tx.execute("INSERT INTO owner_inputs(message_id,session_id,turn_id,owner_origin,created_at,content_digest,byte_offset,byte_length) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![record.id,session,turn,origin.as_str(),now_ms(),hex::encode(Sha256::digest(&bytes)),offset as i64,bytes.len() as i64])?;
+        tx.execute("INSERT INTO owner_inputs(message_id,session_id,turn_id,owner_origin,created_at,content_digest,byte_offset,byte_length,received_time_zone) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![record.id,session,turn,origin.as_str(),now_ms(),hex::encode(Sha256::digest(&bytes)),offset as i64,bytes.len() as i64,crate::db::natural_follow_ups::schedule::local_zone()])?;
         crate::db::follow_up_cursors::register_input(&tx, session)?;
         tx.commit()?;
         Ok(())
@@ -184,8 +184,7 @@ pub(crate) fn list_through(
         if valid {
             inputs.push(json!({"messageId":id,"turnId":turn,"seq":seq,"ownerOrigin":origin,"createdAt":created}));
         } else {
-            db.conn()
-                .execute("DELETE FROM owner_inputs WHERE seq=?1", [seq])?;
+            retire_invalid_receipt(db, session, seq)?;
             invalidated = true;
         }
     }
@@ -199,7 +198,7 @@ pub(crate) fn list_through(
 }
 
 /// Read at most 200 exact receipt spans, never the whole transcript. The caller
-/// owns the transaction so retirement can commit before a checkpoint conflict.
+/// may own the transaction so retirement can commit before a checkpoint conflict.
 pub(crate) fn validated_texts(
     db: &Database,
     session: &str,
@@ -225,6 +224,11 @@ fn validated_texts_inner(
     if seqs.is_empty() {
         return Ok(result);
     }
+    let tx = if db.conn().is_autocommit() {
+        Some(db.conn().unchecked_transaction()?)
+    } else {
+        None
+    };
     let path = transcripts::transcript_path(db.data_dir(), session)?;
     let mut file = match File::open(path) {
         Ok(file) => Some(file),
@@ -285,17 +289,26 @@ fn validated_texts_inner(
                 }
             }
         } else {
-            db.conn().execute(
-                "DELETE FROM owner_inputs WHERE session_id=?1 AND seq=?2",
-                params![session, seq],
-            )?;
+            retire_invalid_receipt(db, session, *seq)?;
             retired = true;
         }
     }
     if retired {
         crate::db::follow_up_cursors::register_input(db.conn(), session)?;
     }
+    if let Some(tx) = tx {
+        tx.commit()?;
+    }
     Ok(result)
+}
+// Both receipt readers hold a transaction. Revocation and retirement are indivisible.
+fn retire_invalid_receipt(db: &Database, session: &str, seq: i64) -> Result<()> {
+    db.conn().execute("UPDATE assistant_follow_up_authorizations SET enabled=0,revision=revision+1 WHERE session_id=?1 AND enabled=1",[session])?;
+    db.conn().execute(
+        "DELETE FROM owner_inputs WHERE session_id=?1 AND seq=?2",
+        params![session, seq],
+    )?;
+    Ok(())
 }
 fn follow_up_text_blocks(blocks: &Value) -> Vec<String> {
     let mut texts = Vec::new();

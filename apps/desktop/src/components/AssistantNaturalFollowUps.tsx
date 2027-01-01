@@ -101,9 +101,22 @@ function NaturalFollowUpDialog({ sessionId, onClose, restoreFocus }: {
 
   useEffect(() => { void request({ action: "snapshot" }); }, [request]);
 
-  const formatTime = (value: number) => new Intl.DateTimeFormat(i18n.resolvedLanguage || i18n.language, {
-    dateStyle: "medium", timeStyle: "short",
-  }).format(value);
+  const formatTime = (value: number, timeZone?: string) => {
+    // Host Local may persist a fixed offset rather than an IANA identifier.
+    const offset = timeZone?.match(/^(?:UTC)?([+-])(\d{2}):(\d{2})$/);
+    const minutes = offset && Number(offset[2]) <= 23 && Number(offset[3]) < 60
+      ? (Number(offset[2]) * 60 + Number(offset[3])) * (offset[1] === "-" ? -1 : 1)
+      : null;
+    try {
+      return new Intl.DateTimeFormat(i18n.resolvedLanguage || i18n.language, {
+        dateStyle: "medium", timeStyle: "short", timeZone: minutes !== null ? "UTC" : timeZone,
+      }).format(value + (minutes ?? 0) * 60_000);
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      // Preserve the instant explicitly if this browser cannot resolve a stored zone.
+      return new Date(value).toISOString();
+    }
+  };
   const items = snapshot ? [...snapshot.items].sort((a, b) => b.createdAt - a.createdAt || b.sourceSeq - a.sourceSeq) : [];
 
   return <CentralDialog onClose={onClose}>
@@ -135,6 +148,7 @@ function NaturalFollowUpDialog({ sessionId, onClose, restoreFocus }: {
         <div id={helpId} className="natural-follow-ups-explanation">
           <p>{t(`${namespace}.scope`)}</p>
           <p>{t(`${namespace}.timing`)}</p>
+          <p>{t(`${namespace}.feedback`)}</p>
           <p>{t(`${namespace}.limits`)}</p>
         </div>
         <div className="natural-follow-ups-controls">
@@ -160,6 +174,11 @@ function NaturalFollowUpDialog({ sessionId, onClose, restoreFocus }: {
           {snapshot.enabled && snapshot.nextCheckAt !== null && <p className="natural-follow-ups-meta">
             {t(`${namespace}.nextCheck`, { time: formatTime(snapshot.nextCheckAt) })}
           </p>}
+          {snapshot.rateLimit && <div className="natural-follow-ups-rate-limit">
+            <p>{t(`${namespace}.rateUsage`, { used: snapshot.rateLimit.deliveredToday, limit: snapshot.rateLimit.dailyLimit })}</p>
+            <p>{t(`${namespace}.rateGap`, { minutes: snapshot.rateLimit.minGapMinutes })}</p>
+            {snapshot.rateLimit.nextAllowedAt !== null && <p>{t(`${namespace}.rateNext`, { time: formatTime(snapshot.rateLimit.nextAllowedAt) })}</p>}
+          </div>}
           <h3>{t(`${namespace}.latest`)}</h3>
           {items.length === 0 ? <p className="natural-follow-ups-empty">{t(`${namespace}.empty`)}</p> :
             <ul className="natural-follow-ups-list">{items.map(item => <li key={item.id}>
@@ -168,7 +187,11 @@ function NaturalFollowUpDialog({ sessionId, onClose, restoreFocus }: {
               <div className="natural-follow-ups-item-footer">
                 <div className="natural-follow-ups-meta">
                   <span>{t(`${namespace}.statuses.${item.status}`)}</span>
-                  <span>{t(`${namespace}.due`, { time: formatTime(item.dueAt) })}</span>
+                  {item.targetDate && <time dateTime={item.targetDate}>{t(`${namespace}.targetDate`, { date: item.targetDate })}</time>}
+                  <span>{item.windowEndsAt !== undefined
+                    ? t(`${namespace}.window`, { start: formatTime(item.dueAt, item.timeZone), end: formatTime(item.windowEndsAt, item.timeZone) })
+                    : t(`${namespace}.due`, { time: formatTime(item.dueAt, item.timeZone) })}</span>
+                  {item.timeZone && <span>{t(`${namespace}.timeZone`, { zone: item.timeZone, interpolation: { escapeValue: false } })}</span>}
                 </div>
                 {item.status === "waiting" && <div className="natural-follow-ups-actions">
                   <Button type="button" size="sm" disabled={busy} onClick={() => void request({

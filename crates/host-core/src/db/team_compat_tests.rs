@@ -4,7 +4,7 @@ use crate::{session_search, sessions, turn_queue};
 fn fixture(path: &Path, version: i64) {
     let db = Database::open(path).unwrap();
     assert_eq!(schema_version(db.conn()), super::SCHEMA_VERSION);
-    db.conn().execute_batch("DROP INDEX idx_messages_turn; DROP INDEX idx_notifications_session; DROP INDEX idx_task_runs_session; DROP TABLE assistant_natural_follow_up_deliveries; DROP TABLE assistant_natural_follow_ups; DROP TRIGGER natural_follow_up_new_input; DROP TRIGGER natural_follow_up_revoke; DROP TRIGGER natural_follow_up_source_deleted; DROP TABLE assistant_follow_up_candidates; DROP TABLE assistant_follow_up_commits;").unwrap();
+    db.conn().execute_batch("DROP INDEX idx_messages_turn; DROP INDEX idx_notifications_session; DROP INDEX idx_task_runs_session; DROP TRIGGER natural_follow_up_revoke; DROP TRIGGER natural_follow_up_source_deleted; DROP TABLE assistant_natural_follow_up_evidence; DROP TABLE assistant_natural_follow_up_budget; DROP TABLE assistant_natural_follow_up_deliveries; DROP TABLE assistant_natural_follow_ups; ALTER TABLE owner_inputs DROP COLUMN received_time_zone; DROP TABLE assistant_follow_up_candidates; DROP TABLE assistant_follow_up_commits;").unwrap();
     db.conn()
         .execute_batch(match version {
             29 => include_str!("fixtures/team_v29.sql"),

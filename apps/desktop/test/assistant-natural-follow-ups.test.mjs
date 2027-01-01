@@ -45,6 +45,7 @@ function fixture() {
   let service = createAssistantNaturalFollowUps(ports);
   const candidate = () => { snapshot.items = [{ id: "one", sourceSeq: 3, quote: "I will do it", summary: "do it", status: "waiting", revision: 0, createdAt: now - 1800000, dueAt: now - 1 }]; };
   return { get service() { return service; }, calls, events, errors, candidate,
+    patch: value => { Object.assign(snapshot, value); },
     enabled: () => { snapshot.enabled = true; }, time: value => { now = value; }, advance: ms => { now += ms; },
     owner: value => { owner = value; }, stop: () => { running = false; service.invalidate(); },
     busy: value => { busy = value; }, status: value => { status = value; }, block: value => { block = value; },
@@ -150,4 +151,43 @@ test("public API and passive broadcaster are wired without exposing remote/model
   const main = await readFile(new URL("../electron/main/index.ts", import.meta.url), "utf8");
   assert.match(api, /assistantNaturalFollowUp:/);
   assert.match(main, /naturalFollowUpDelivered:[\s\S]*?assistantReminderDelivered[\s\S]*?recovered: true/);
+});
+
+test("dated window and durable rate metadata survive the native adapter unchanged", async () => {
+  const f = fixture(); f.enabled(); f.candidate();
+  const before = await f.service.request({ action: "snapshot" });
+  const item = { ...before.items[0], targetDate: "2027-01-01", dueAt: new Date(2027,0,1,18).getTime(), windowEndsAt: new Date(2027,0,1,21).getTime(), timeZone: "Asia/Shanghai" };
+  const rateLimit = { dailyLimit: 1, minGapMinutes: 60, deliveredToday: 1, nextAllowedAt: new Date(2027,0,2,0).getTime() };
+  f.patch({ items: [item], rateLimit });
+  const result = await f.service.request({ action: "snapshot" });
+  assert.deepEqual(result.items[0], item);
+  assert.deepEqual(result.rateLimit, rateLimit);
+  f.time(new Date(2027,0,1,18).getTime());
+  await f.service.tick();
+  assert.equal(f.calls.filter(([method]) => method === "session.tickNaturalFollowUps").length, 1);
+  // The Host owns both date and rate decisions, not a competing Main ledger.
+  const params = f.calls.find(([method]) => method === "session.tickNaturalFollowUps")[1];
+  assert.deepEqual(Object.keys(params).sort(), ["questionText", "sessionId"]);
+});
+test("malformed additive date, zone and rate metadata fails closed", async () => {
+  for (const patch of [
+    { rateLimit: { dailyLimit: 0, minGapMinutes: 60, deliveredToday: 0, nextAllowedAt: null } },
+    { rateLimit: { dailyLimit: 1, minGapMinutes: 0, deliveredToday: 0, nextAllowedAt: null } },
+    { rateLimit: { dailyLimit: 1, minGapMinutes: 60, deliveredToday: -1, nextAllowedAt: null } },
+    { rateLimit: { dailyLimit: 1, minGapMinutes: 60, deliveredToday: 0, nextAllowedAt: "tomorrow" } },
+    { items: [{ targetDate: "tomorrow", windowEndsAt: 2, dueAt: 1, timeZone: "Asia/Shanghai" }] },
+    { items: [{ targetDate: "2027-02-30", windowEndsAt: 2, dueAt: 1, timeZone: "Asia/Shanghai" }] },
+    { items: [{ targetDate: "2027-01-01", windowEndsAt: 1, dueAt: 2, timeZone: "Asia/Shanghai" }] },
+    { items: [{ targetDate: "2027-01-01", windowEndsAt: 2, dueAt: 1, timeZone: "" }] },
+  ]) {
+    const f = fixture(); f.patch(patch);
+    await assert.rejects(f.service.request({ action: "snapshot" }), /Invalid natural follow-up/);
+  }
+});
+test("date, source and budget cannot be overridden by renderer requests", async () => {
+  const f = fixture();
+  for (const key of ["targetDate", "windowEndsAt", "timeZone", "rateLimit", "now", "sourceSeq"]) {
+    await assert.rejects(f.service.request({ action: "setEnabled", enabled: true, expectedRevision: 0, [key]: 1 }), /Invalid/);
+  }
+  assert.equal(f.calls.some(([m]) => m === "session.setNaturalFollowUpEnabled"), false);
 });

@@ -16,9 +16,9 @@ test("personal assistant exposes the natural follow-up entry", () => {
   assert.ok(existsSync(join(root, "src/components/AssistantNaturalFollowUps.tsx")), "natural follow-up panel is missing");
 });
 
-test("natural follow-up consent, lifecycle, recovery, keyboard and narrow layout", {
+test("natural follow-up consent, persisted schedules, rate limits, lifecycle, recovery, keyboard and narrow layout", {
   skip: !existsSync(browser) && "Set ASTERDESK_TEST_BROWSER to an installed Chromium browser",
-  timeout: 90000,
+  timeout: 180000,
 }, async t => {
   assert.ok(process.env.PI_SCRATCH_DIR, "test-env must provide isolated scratch");
   const directory = mkdtempSync(join(process.env.PI_SCRATCH_DIR, "natural-follow-ups-ui-"));
@@ -52,7 +52,7 @@ test("natural follow-up consent, lifecycle, recovery, keyboard and narrow layout
     assert.ok(raw, "browser results missing: " + dom.slice(0, dom.indexOf("<script>")));
     const result = JSON.parse(raw.replaceAll("&quot;", '"').replaceAll("&gt;", ">").replaceAll("&lt;", "<").replaceAll("&amp;", "&"));
     assert.equal(result.error, undefined, JSON.stringify(result));
-    assert.ok(result.checks.length >= 30, JSON.stringify(result));
+    assert.ok(result.checks.length >= 60, JSON.stringify(result));
     for (const check of result.checks) await t.test(check.message, () => assert.equal(check.pass, true));
   } finally {
     rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

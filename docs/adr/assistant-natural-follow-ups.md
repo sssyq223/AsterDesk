@@ -1,6 +1,6 @@
-# Minimal opt-in personal assistant natural follow-ups
+# Opt-in personal assistant natural follow-ups
 
-Status: Accepted for the minimal desktop increment; live/package acceptance separate
+Status: Accepted for the first two A2 desktop slices; live/package acceptance separate
 Date: 2027-01-01
 
 ## Context
@@ -40,13 +40,30 @@ Do not quote the owner's intention in a system notification; this increment
 sends no system notification at all. The normal target is thirty minutes after
 Host receipt, never before ten minutes of quiet. Main additionally requires an
 idle assistant, desktop-local daytime and priority for ordinary reminders.
-Expired work is not chased across days. `asked` is terminal for delivery: no
+Undated expired work is not chased across days. Explicit tomorrow plans use
+the persisted target day's 18:00-21:00 window, never a later-day catch-up. `asked` is terminal for delivery: no
 reply does not enqueue another question, and deleting a message does not rearm it.
 
 A SQLite schema increment, migration backup, per-item revisions and a durable
 message identity support cancellation races and restart recovery. JSONL and
 index persistence follow the existing rollback/recovery boundary. A model-
 proposed candidate alone never authorizes this path.
+
+## Second-slice continuity decision
+
+Keep one pending intention per assistant. An unrelated trusted message is a
+processing barrier, not evidence of cancellation or completion. Process the
+bounded batch in order, retain the original source and validate affecting
+corrections. Only closed-vocabulary, unambiguous corrections change that item.
+Persist resolved dates and the source-local zone; do not reinterpret relative
+dates after restart. Retain the first slice's same-day expiry for undated text.
+
+Keep rate accounting independent of cascading source/delivery history: one
+natural question per local day, with a sixty-minute absolute minimum gap,
+transactionally committed with a successful chat append. This prevents restart,
+re-enable or deletion from silently granting another question. It is deliberately
+not a general cross-feature or plugin budget. Additive snapshot metadata lets
+the panel explain timing without allowing the renderer to choose authority.
 
 ## Alternatives
 

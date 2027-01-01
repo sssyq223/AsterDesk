@@ -2009,9 +2009,72 @@ and optional `askedAt`. States are `waiting`, `asked`, `completed`, `cancelled`,
 Delivery rechecks current consent, source and conversation progress. The usual
 window is thirty minutes after Host receipt with a two-hour cutoff, never before
 the ten-minute quiet deadline. The native lifecycle adapter additionally gates
-on idle state, same local day, 08:00-22:00 local time and ordinary reminder
+on idle state, 08:00-22:00 local time and ordinary reminder
 priority. New unprocessed owner input blocks stale sends. Prompt text is generic,
 not a disclosure of source quotes. A durable delivery identity and transaction/
 JSONL recovery boundary make `asked` final for sending: no reply, restart or
 message deletion may enqueue another copy. These states are not memory facts,
 reminder check-ins or proof that the owner completed/read anything.
+
+
+## Dated natural follow-up continuity and persistent budget (schema v48)
+
+The second A2 slice extends v47 without introducing a model, memory write,
+notification, remote/plugin control or general commitment engine. Migrations
+preserve old same-day windows and delivery terminality, create a backup before
+upgrading existing storage, and never backfill historical/disabled-period input.
+
+The deterministic low-risk vocabulary additionally accepts explicit tomorrow
+plans, such as `我明天准备整理书桌。`, `我准备明天整理书桌。` and
+`I plan to tidy my desk tomorrow.` Dates resolve from the trusted Host receipt's
+local calendar day, not model/message dates or the time extraction happens.
+The persisted target is the following day, with a window of 18:00 inclusive to
+21:00 exclusive. Same-day undated plans retain the existing thirty-minute target
+and two-hour cutoff; they do not inherit cross-day eligibility. Neither window
+catches up after its cutoff. Changing the local zone pauses an incompatible
+stored schedule rather than silently moving its date.
+
+A bounded idle batch is consumed in source order. Ordinary chat advances the
+checkpoint without destroying the pending intention. Expiry and delivery wait
+until all pending pages reconcile, so a timely correction behind the first
+32 receipts can still apply from its receipt date. A correction received after
+the old cutoff never revives the old item. Unprocessed trusted input
+still blocks delivery. Only an unambiguous single waiting item accepts exact
+supported revisions: `改到明天。` / `改到后天。` resolve from that revision's
+receipt date; `取消了。` / `不做了。` cancel; `已经完成。` and supported exact
+completion variants complete. Arbitrary references, third-person claims,
+quotations and unclear corrections do not update items. A new explicit supported
+plan supersedes the previous waiting plan rather than growing an implicit task
+list. Revisions preserve the original quote and stable one-time delivery ID;
+original and affecting correction evidence remain subject to validation and
+history/consent revocation. Terminal items never become waiting again.
+
+Item snapshots add optional `targetDate` (YYYY-MM-DD), `windowEndsAt` (epoch ms)
+and `timeZone`; `dueAt` is still the earliest delivery time, not a new timer.
+The internal stored zone is an OS identity (including daylight-policy identity),
+not a season-specific offset. When it still matches the Host, snapshot
+serialization projects the offset at the persisted `dueAt` for display (for
+example `+08:00`), not today's seasonal offset. On mismatch, retain the identity
+and render explicit UTC fallback without changing the stored instants. Legacy
+v47 waiting items with no zone retain their unchanged same-day due/expiry and
+never acquire a new dated schedule from missing zone evidence.
+Old snapshots remain readable. The panel displays the target date, full stored
+window/zone, original quote, revision's visible outcome and rate status. Native
+request fields are unchanged: no caller-specified date, clock, watermark, budget
+or target session is admitted from the renderer.
+
+A separate minimal non-content Host budget is shared across natural follow-ups:
+max one successfully appended question per Host-local calendar date and at least
+sixty minutes since the previous question. It is checked and persisted inside
+the same delivery transaction as the final permission check and chat append.
+Failure rolls back the reservation. Source/item/message/session deletion,
+consent re-enabling and process restarts do not reset this evidence. Existing
+v47 successful deliveries seed the budget at migration. No quote or personal
+activity belongs in that durable accounting record. The budget does not enroll
+or alter ordinary reminders and is not yet a shared plugin/notification budget.
+
+Snapshots additionally include optional
+`rateLimit:{dailyLimit:1,minGapMinutes:60,deliveredToday,nextAllowedAt}`.
+`nextAllowedAt` is null while unrestricted, otherwise the earliest budget slot,
+not a promise to send an item after expiry. `nextCheckAt` includes processing and
+eligibility deadlines; no renderer-owned rate ledger competes with the Host.

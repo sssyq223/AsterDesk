@@ -146,8 +146,11 @@ pub(super) fn commit_and(
     if source_changes(&tx)? != changes {
         cursors::register_input(&tx, &p.session_id).map_err(failure)?;
     }
-    let after = cursors::get(&tx, &p.session_id, authorization.revision).map_err(failure)?;
-    if before != after || source_changes(&tx)? != changes {
+    // Retirement may revoke authorization and remove the cursor. Commit it before
+    // any lookup requiring that now-invalid epoch, rather than rolling it back.
+    if source_changes(&tx)? != changes
+        || before != cursors::get(&tx, &p.session_id, authorization.revision).map_err(failure)?
+    {
         tx.commit().map_err(|e| failure(e.into()))?;
         return Err(conflict("Follow-up source retirement revision conflict"));
     }
@@ -173,8 +176,9 @@ pub(super) fn commit_and(
     }
     let requested = p.candidates.iter().map(|c| c.source_seq).collect();
     let evidence = owner_inputs::validated_texts(db, &p.session_id, &requested).map_err(failure)?;
-    let after = cursors::get(&tx, &p.session_id, authorization.revision).map_err(failure)?;
-    if before != after || source_changes(&tx)? != changes {
+    if source_changes(&tx)? != changes
+        || before != cursors::get(&tx, &p.session_id, authorization.revision).map_err(failure)?
+    {
         tx.commit().map_err(|e| failure(e.into()))?;
         return Err(conflict("Follow-up evidence retirement revision conflict"));
     }
