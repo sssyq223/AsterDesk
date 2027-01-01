@@ -229,6 +229,12 @@ describe("RACP-WS turns, events, and approvals", () => {
       .toMatchObject({items: [], hasMore: false});
     await expect(client.request("session/history", {sessionId:"s1", projection:"other"}))
       .rejects.toMatchObject({code:"INVALID_ARGUMENT"});
+    await expect(client.request("session/configure", {sessionId:"s1", permissionMode:"auto"}))
+      .rejects.toMatchObject({code:"FORBIDDEN"});
+    await expect(client.request("session/fork", {sessionId:"s1"}))
+      .rejects.toMatchObject({code:"FORBIDDEN"});
+    await expect(client.request("session/rename", {sessionId:"s1", title:"Hijack"}))
+      .rejects.toMatchObject({code:"FORBIDDEN"});
     await client.close();
   });
 

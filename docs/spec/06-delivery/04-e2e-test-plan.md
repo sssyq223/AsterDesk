@@ -1,5 +1,127 @@
 # 04. E2E Test Plan
 
+### E2E-PLUGIN-session-open-activation
+
+- **Preconditions**: Isolated test panel and process, a plugin granted
+  `desktop.control`, and a durable local session. Never attach a user's profile.
+- **Steps**: Open the session directly from a trusted panel interaction and
+  through its process callback. Repeat from a background call, synthetic DOM
+  event, standalone `requestSubmit()`, agent tool and external MCP. Try invalid,
+  expired and cross-instance gesture metadata, a failed session open, and a failed
+  main-window reveal. Unload/reload the plugin while the open backend is gated.
+- **Expected**: Only the successful trusted plugin interaction reveals the
+  main window, before its existing session navigation event. Background/MCP
+  navigation stays focus-neutral. Invalid metadata does not grant focus or
+  permissions. Reveal errors are observable and do not discard navigation.
+- **SDK contract**: Compile synchronous/asynchronous `{ text }` and empty
+  `onModelContext` handlers; existing abort and result shapes remain unchanged.
+- **Scope**: Use actual isolated sandboxed Electron preload/input coverage at
+  the trust boundary and real internal bridge/controller wiring with fixture OS
+  edges; retained permissions, tool cancellation and sender checks stay active.
+
+
+## E2E-ASSISTANT-natural-follow-up-A2: tomorrow, continuity and durable budget (retired historical scenario)
+
+> Historical coverage only: schema 49 retires the rule-based natural-follow-up
+> path. This is not current acceptance or consent for paid model calls; use
+> [Scheduled wake](#e2e-assistant-scheduled-wake) for the replacement contract.
+
+- **Entry**: Native personal-assistant Natural follow-ups panel; same private
+  Host path and isolated `ASTERDESK_HOST_BIN` fixture as the first slice.
+- **Sequence**: Enable; submit an explicit tomorrow plan; wait for the idle
+  checkpoint; inspect the target date, 18:00-21:00 window and stored zone; send
+  ordinary chat and verify the same item survives; restart; send `改到后天。`;
+  inspect the revised date with original quote retained; submit exact completion
+  and cancellation variants. Unsupported/third-person/ambiguous text does not
+  edit a plan. No candidate appears from disabled-period or untrusted input.
+- **Delivery**: At the target window, with no unprocessed input/active turn and
+  no ordinary-reminder conflict, append at most one generic chat question. Never
+  catch up after expiry or reinterpret tomorrow on restart. Revoke/history edits
+  and timezone mismatch fence delivery. Old undated same-day expiry is unchanged.
+- **Budget**: Show used/day and next allowed state. A second otherwise eligible
+  question stays blocked after Host restart, consent disable/re-enable and
+  deleting the first delivery/source/session. Verify the next calendar date and
+  sixty-minute boundary with controlled Rust clocks; failed append rolls back
+  both delivery and reservation. Migration preserves v47 deliveries and data.
+- **Automation**: Extended `scripts/e2e-natural-follow-ups.mjs` covers real
+  process/RPC continuity, persistence and same-day budget. Rust natural-follow-up
+  tests cover controlled future date, expiry, atomicity, migration and clock
+  edges. Main contract and real-panel browser tests cover metadata, controls,
+  CAS recovery and stale lifecycle. No production clock override, live Desktop,
+  provider or channel is used. Report actual execution, not presumed acceptance.
+- **Manual**: [Concrete dated-plan steps](../../project/features/assistant-natural-follow-ups.md).
+- **Spec**: [Schema v48](../03-runtime/04-data-storage.md#dated-natural-follow-up-continuity-and-persistent-budget-schema-v48).
+
+## E2E-ASSISTANT-natural-follow-up: opt in, inspect and ask once (retired historical scenario)
+
+> Historical coverage only: schema 49 retires the rule-based natural-follow-up
+> path. This is not current acceptance or consent for paid model calls; use
+> [Scheduled wake](#e2e-assistant-scheduled-wake) for the replacement contract.
+
+- **Preconditions**: Dedicated task worktree; explicit newly built
+  `ASTERDESK_HOST_BIN`; isolated temporary Host data; synthetic trusted owner
+  inputs and controlled fixture receipt times. No Desktop attachment, paid
+  provider, system notification or external channel.
+- **Steps**: Read default-off state; enable from the native assistant action;
+  append supported direct input; elapse the idle period in the fixture; inspect
+  a waiting item; complete/cancel variants; for a live item reach its due time,
+  append one static question and restart without answering. Repeat with revoked
+  consent, history edits, new input, generic/plugin/worker sources, no-candidate
+  text, active turns, quiet hours, pending reminders and stale UI responses.
+- **Expected**: Only enabled future trusted input qualifies. UI exposes source,
+  due time and terminal state. A question appears at most once in the original
+  assistant transcript without a model turn. Complete/cancel/revoke/source
+  changes prevent stale delivery; restart and deletion never rearm it. No reply
+  creates no further question. Parser exclusions and stale revisions fail closed.
+  Fresh/v46/legacy upgrades preserve data with backups and no retrospective scan.
+- **Specs**: [Data storage](../03-runtime/04-data-storage.md#minimal-natural-follow-up-state-and-one-time-delivery-schema-v47),
+  [ADR](../../adr/assistant-natural-follow-ups.md),
+  [manual steps and limits](../../project/features/assistant-natural-follow-ups.md).
+- **Acceptance**: Native consent and session identity boundary; source evidence;
+  persistent one-time state; explicit owner controls; restart and async safety.
+- **Milestone**: Minimal natural follow-up vertical slice.
+- **Automated coverage**: `scripts/e2e-natural-follow-ups.mjs`, Rust natural
+  follow-up RPC/state tests, `assistant-natural-follow-ups.test.mjs` and
+  `assistant-natural-follow-ups-browser.test.mjs` under `apps/desktop/test`.
+- **Status**: Implementation and isolated checks are reported with their actual
+  results; installed-app/real-model acceptance remains a separate owner test.
+
+
+## Follow-up authorization foundation acceptance
+
+Run `node scripts/e2e-follow-up-authorizations.mjs` with an explicitly built
+`ASTERDESK_HOST_BIN`. This starts isolated Host processes, never Desktop or a
+real model/channel. Cover the reachable private Host API sequence:
+
+- A new or migrated session defaults to disabled revision 0 without a consent row.
+- Append trusted input, enable consent, and confirm only later trusted input is
+  listed; earlier cursors cannot bypass the Host watermark and generic user-role
+  messages never qualify. Keep provenance and transcript cursor domains distinct.
+- Repeat with the current revision (idempotent); reject stale and concurrent CAS
+  requests. Consent and cursors stay isolated between sessions.
+- Revoke, append while disabled, restart, then re-enable: no disabled-period input
+  is admitted. A later direct input is eligible under the new revision.
+- Delete or rewrite history: atomically revoke active consent and invalidate its
+  revision. Database tests also cover update triggers and transaction rollback.
+- Reject invalid revisions/pagination, client-chosen watermarks, unknown fields,
+  unavailable sessions, plugins and untrusted or identity-upgraded handshakes.
+- Database tests cover v43 migration/backup, legacy migration paths, reopen,
+  session deletion and project unlink visibility. No extraction or sending occurs.
+
+## Trusted owner input provenance acceptance
+
+- Persist direct native desktop owner input and authenticated remote owner input;
+  verify one source receipt for the durable message after host restart.
+- Retry the same message, including a row originally appended without provenance;
+  never create a second receipt or backfill an old row.
+- Submit plugin/generic appends and forged serialized origin fields, internal owner
+  calls, automation, collaboration, replay and slash-command expansions; no receipt.
+- Reject malformed origin, role, turn/session binding and pagination. A failed
+  atomic append leaves neither a new user row nor a receipt and starts no turn.
+- Delete, truncate or replace content and verify the former source identity cannot
+  be inherited by replacement content. Upgrade existing databases without backfill.
+- Verify no extraction, model request, memory write or proactive message is started.
+
 ### Expert delivery cancellation regression
 
 - Start a primary expert turn and pause its automatic delivery check. Append
@@ -217,6 +339,113 @@
   `node scripts/e2e-sideask-workspace.mjs` covers
   `E2E-SIDEASK-completed-turn-snapshot`, `E2E-SIDEASK-parallel-isolation` and
   `E2E-SIDEASK-restart`; renderer interaction checks cover explicit child controls.
+
+## Assistant reminder feedback scenarios
+
+These are acceptance scenarios, not execution results or PASS evidence. Record
+actual commands, candidate/base revisions and results separately. Use controlled
+clocks, isolated fixtures and no paid providers or user desktop instance.
+
+### Slice 7: configurable goal management
+
+- Through desktop and phone create same-text recurring series, deliver multiple
+  occurrences and restart/edit cadence. Group by stable owner-scoped `seriesId`,
+  never text; each occurrence retains an independent `messageId` and feedback.
+  Check, skip, undo or stop one occurrence without changing its sibling or next
+  schedule. Show current delivery status separately from the next scheduled item.
+- Edit the reminder schedule and confirm stop-plan on both surfaces. Verify saved
+  state/restart and retained delivered messages. Stop occurrence follow-ups and
+  disable future consent separately; schedule cancellation revokes grant-linked
+  automatic windows but leaves manually started windows independent.
+- Seed authoritative completed/skipped/unconfirmed records and missing feedback.
+  Count retained matched records only, never absence as unconfirmed or lifetime
+  history. Exercise undo, pruning, loading/read failure and retry; no fabricated
+  progress or same-text joins.
+- Empty Host lists still expose outer `configurable: true`; entries do too.
+  Verify phone `snapshot.checkInsConfigurable` enables editors before entries
+  exist. Old Hosts retain basic actions without editors and receive no settings.
+  Cover optional snapshot `timeZone`, reminder `seriesId`/`messageId`, feedback
+  `seriesId`, and desktop scheduler-time-zone/timing preview at midnight and DST.
+- Enable a series with defaults from each client; choose/save one/two rounds,
+  refresh and verify settings. Reject nonintegers/out-of-range `5..720`, one-round
+  final != first, two-round final < first + 5, cutoff < final + 5 and extra fields
+  at shared/Host boundaries. Defaults remain `2/30/110/120`.
+- Start manual follow-ups with settings through the command boundary. Reject
+  settings (including null) on check/undo/snooze/mute/skip and series disable;
+  legacy omission remains valid. Replay identical requests; reject changed-settings
+  reuse of request ID and stale CAS. Replacing enabled consent requires explicit
+  different settings, not an omitted or unchanged configuration.
+- Replace an enabled grant with active/pending linked windows. End those windows
+  atomically with grant/receipt storage; preserve manual windows, never restart
+  this occurrence, and apply new settings only to future matching deliveries.
+  Exercise failed writes, replay, stale edits and disable.
+- Delayed delivery anchors automatic timing to actual `deliveredAt`; manual
+  start anchors to action `now`, never scheduled due time. One round, including
+  early snooze and pending-claim restart, sends only final round `2`, with
+  `followUp.rounds: 1` and no `skippedFirst`. Cover custom/default two-round
+  boundaries, late missed-first polling, rejection of cross-midnight manual start, skipped cross-midnight enrollment, no snooze
+  extension or next-day sends, and no repeated native alert during recovery.
+- Upgrade native v40/v41 fixtures to v42 and reopen: default old grants, null
+  legacy replay fingerprints, `request_settings` in both request tables,
+  pre-upgrade backup and rollback on migration failure. Extend known v29/v30
+  previews without stamp changes or replacing verified backups. Scheduling stays
+  JSON; do not infer A2 natural revisits, A3 commitments or full SQLite migration.
+
+### Existing consent, identity and recovery coverage
+
+Run node scripts/e2e-assistant-series.mjs with the built Host (set
+ASTERDESK_HOST_BIN for a nonstandard target). Confirm default-off recurring
+reminders, explicit consent and stale revision rejection, then interrupt
+registration after a real delivery. Restart with isolated data and verify
+the original delivery clock, one first follow-up and no duplicate. Fail a
+revocation and verify cancellation does not persist. Disable from the next
+scheduled row, restart and check the final round is suppressed but the next
+reminder remains. Re-enable the series, skip a delivery, restart, replay the
+request and submit a stale snooze. Verify no check-in or prompt for that
+occurrence, normal follow-up on the next day and a manual correction of the
+skipped entry. Also exercise desktop and mobile confirmation, stale views,
+same-title series isolation, edited plans, time-zone changes and midnight.
+Exhaust retries, authorize the next occurrence and reschedule the failure
+past that occurrence. The retry cannot manage, inherit or revoke the later
+grant. Cancelling the current schedule must still revoke it.
+
+Create two identically named daily plans. Across deliveries, edits, restart
+and pruning, expect one seriesId per plan but independent message IDs and
+feedback. Reopen a reversed v1 chain with no seriesId, a missing ancestor,
+a cross-owner link and an older writer that removed recurrence. Check that
+reading is side-effect free, next times are preserved and consent is never
+inherited. Keep a failed parent while pruning its cancelled successor past
+300 settled rows. Restart and tick twice: no new occurrence may be scheduled.
+
+Use an isolated assistant and controlled clock. Deliver two ordinary reminders
+with identical text and a progress report. Check one from the desktop popover;
+verify the chat card and a paired mobile snapshot agree and the second occurrence
+is unchanged. Submit a stale undo from mobile, then undo at the current revision.
+Restart and verify the undone state and revision. Repeat a request after a lost
+reply; verify one revision increment. Disconnect the Host: no unconfirmed mark
+or local fallback. Reconnect, change assistant, remove the source, and attempt
+an old edit. Expect no cross-session write, no report check-in, no new reminder
+and no model call. Also verify that a legacy mobile server without the field
+continues to show device-local marks.
+
+Confirm follow-up on one unchecked delivery. Verify cancel leaves no policy,
+a cross-midnight manual window is rejected, and clients cannot inject absolute times or
+session identity. Use default two-round settings for the following offsets. At +2 minutes defer from mobile; check one extra
+notification at +12, none at +30 and no new ordinary reminder. Restart, check
+from the paired phone, undo and verify no final round. Separately mute, remove
+the source, switch owner, or lose the Host while due: no wrong-owner delivery.
+Wake at +110 with neither slot reserved: only round two is emitted and its
+card can check the original; a fabricated round one cannot. At +120 send
+nothing. Lose the claim reply or fail before append: restart and verify one
+chat repair under the same ID, no extra reservation and no native alert.
+Fail the index insert after the transcript was written. Append another turn,
+restart and verify one copy in file and index, original turn attribution,
+and a silent update of the open and retained transcript. Reject stale versions,
+wrong rounds and messages at cutoff. A normal delivery alerts only once.
+Lose the append reply, reindex, delete the follow-up and restart: no replay.
+Verify an older claim with unknown outcome, a superseding check-in, a change
+of owner or Host during verification, and shutdown all prevent stale repair.
+No scenario should invoke a model or modify the next recurrence.
 
 ## Assistant tool discovery
 
@@ -18102,6 +18331,9 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - In a chat proposal, task panel proposal and manual form, verify there is no
   review option and no acceptance action. A model proposal cannot set a review
   phase or a worker.
+- Run `node scripts/e2e-assistant-runs.mjs` normally and with `--delete-worker` against an isolated Host. Settle two daily occurrences with different desktop grants and different results, rotate and revoke the first grant, then reopen the Host and ledger. Page through the timeline and verify both original receipts exactly once. Revoking the current grant or deleting the shared worker must hide both results. No provider calls are required.
+- Fail the rearm write and restart with the original receipt. Exhaust completion notice retries and check that one indexed result remains. Change one result, dispatch attempt or original project and verify that only the affected run loses its receipt and summary. Reject a future grant generation at settlement. Old ledgers without an index must not synthesize evidence.
+- Return a completed worker receipt without a result, then repeat with whitespace on the next occurrence. Restart and poll each time: expect one attention notice per occurrence, no completion notice, unchanged receipt and attempt, no previous summary on the new receipt, and no redispatch or re-arm. Reopen a legacy in-flight occurrence with a stale result: the initial snapshot and a newly due report must omit it, without rewriting the file on read. Supply a real summary on that receipt and expect exactly one completion and one new schedule.
 - Complete a worker delivery and reload. Expect one worker, its recorded summary
   and the terminal completed state, with no further polling and no redispatch.
   A permission wait, failure or interrupted delivery stays a decision or failed
@@ -20192,6 +20424,15 @@ handshake and reject late client creation without reopening a stopped lease.
   from Pi messages immediately after Stop and on the next provider request.
   Verify that Task is absent when no other delegate remains.
 
+### E2E daily assistant profile
+
+Run `node scripts/e2e/daily-profile.mjs` with an isolated PI_SCRATCH_DIR and
+built Host and runtime packages. Confirm project-only data skips the model,
+yesterday's Worker evidence reaches a tool-free fixture with related context,
+restart skips duplicate extraction and assistant memory_list returns only
+two dated sections. Run `node scripts/e2e/compaction-profile.mjs` for numbered
+version compatibility. Desktop tests cover the history selector and midnight.
+
 ### E2E-PLUGIN-session-follow-expert-compat
 
 - Subscribe then query; switch A → B → none, start/end a turn and switch back
@@ -20234,6 +20475,23 @@ Automated coverage uses runtime.test.ts, plan-delegation.test.ts,
 exec/runtime-exec.test.ts, desktop settings/subagent interaction tests,
 and the offline bundled-sidecar scripts/e2e-exec.mjs.
 
+## Idle incremental cursors
+
+Run `node scripts/e2e-follow-up-cursors.mjs` with an isolated, exact-candidate
+`ASTERDESK_HOST_BIN`. It must not start Desktop, a provider, a notification or
+an external channel. The representative path enables a stream, appends trusted
+owner input, observes a Host-time idle deadline, retries an append, reads bounded
+pages, rejects a stale batch after new input, restarts, revokes/re-enables,
+and rewrites history. Assert no read or restart consumes pending input, no
+client clock or upper watermark is accepted, and untrusted/re-handshaken callers
+cannot reach the private API.
+
+Host tests use explicit clocks for just-before/at-deadline behavior, inject lost
+registration and restart, fail cursor registration to prove JSONL/index/receipt
+rollback, corrupt durable input to prove retirement and pending repair, and
+cover migration backups, authorization epochs, worker/visibility exclusion and
+idempotent reconciliation. No fixed sleeps or real model extraction are needed.
+
 
 ### Instruction-review tool notice
 
@@ -20272,3 +20530,57 @@ skipped test are not a pass.
 - Retain Host checks for exact binding/scope/authorization on every file RPC,
   invalid names and the 128-byte limit, 256 files and the shared 10 MiB quota.
   Confirm no physical/workspace file access and no schema migration are added.
+
+## Atomic natural follow-up results (retired historical scenario)
+
+> Historical coverage only: schema 49 retires the rule-based natural-follow-up
+> path. This is not current acceptance or consent for paid model calls; use
+> [Scheduled wake](#e2e-assistant-scheduled-wake) for the replacement contract.
+
+Run `node scripts/e2e-follow-up-candidates.mjs` with an isolated,
+exact-candidate `ASTERDESK_HOST_BIN`. No Desktop, provider, notification or
+channel is used. The script stops its private Host and edits only the private
+receipt clock to make the idle boundary deterministic; production RPC never
+accepts a client clock.
+
+The representative path is enable consent -> append trusted owner input ->
+reject early commit -> elapse idle -> read bounded descriptors -> reject a
+fabricated quote without moving the cursor -> persist a grounded candidate and
+checkpoint together -> retry across restart without duplication -> append new
+input and fence stale work -> commit an explicit empty result -> revoke and
+re-enable without exposing old candidates or receipts. Also verify bounded
+inspection and non-private transport denial.
+
+Rust contract tests additionally cover >200-source pagination, strict schemas,
+insert failure rollback, digest retirement without consumption, hidden/worker
+sessions and migration compatibility. A proposal is always review-only;
+passing these tests does not certify semantic extraction or sending.
+
+## E2E-ASSISTANT-scheduled-wake
+
+- **Status**: Acceptance contract; not yet packaged. Existing running builds
+  are unchanged. Test availability is not a recorded pass; controller
+  CAS/confirmation drift is tracked in the [ADR](../../adr/assistant-scheduled-wake.md).
+- **Entry**: Native personal-assistant toolbar -> **Scheduled wake** -> read
+  cost notice -> **Enable paid automatic wakes** -> normal chat requests a wake
+  in 30 minutes -> inspect pending prompt/time -> **Run now...** ->
+  **Confirm paid run**. This avoids waiting 30 minutes, not the paid-model call.
+- **Preconditions**: Exact-candidate build, disposable profile, no real provider
+  for deterministic tests. A paid/native manual run needs explicit authorization;
+  never attach to the owner's running app/profile by default.
+- **Expected path**: One grounded assistant reply or genuine silence, no owner
+  receipt, worker completion callback or notification. Speaking waits for owner
+  with no successor; silence may schedule once and two silent runs stop.
+- **Corrections**: Schedule a desk check, send “My desk is already tidy”, preserve
+  the pending wake, then verify fresh context and silence on Run now. Send an
+  unrelated normal message and confirm the same pending wake/time remains.
+  New owner input during generation must discard the old draft.
+- **Controls/bounds**: Pause/off cancels pending and aborts/fences generation;
+  manual confirmation cannot bypass off/paused. Test stale `expectedRevision`,
+  native-main-frame rejection, min 30 minutes/seven-day horizon, 08:00–22:00 local
+  hours, four automatic starts/day, manual time/day bypass and no retry/replay.
+  Missing/`execute` mode retains legacy dispatch and reminder behavior.
+- **Coverage entry points**: `scripts/e2e-assistant-wake.mjs` (isolated Host RPC),
+  desktop wake schedule/IPC/model/runtime/panel tests, runtime wake tests, and
+  Host `assistant_wake` tests. None are asserted run by this documentation edit.
+- **Detailed steps/commands**: [Scheduled wake testing](../../assistant-scheduled-wake-testing.md).

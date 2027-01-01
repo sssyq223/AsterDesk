@@ -12,6 +12,9 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot, Mutex};
 
 mod admission;
+mod assistant_wake;
+#[cfg(test)]
+mod assistant_wake_tests;
 use admission::RequestState;
 #[cfg(test)]
 mod admission_tests;
@@ -22,6 +25,11 @@ mod auto_title_tests;
 #[cfg(test)]
 mod exec_read_tests;
 mod exec_reads;
+mod follow_up_authorizations;
+mod follow_up_candidates;
+mod follow_up_cursors;
+mod natural_follow_ups;
+mod owner_inputs;
 mod plans_rpc;
 #[cfg(test)]
 mod plugin_install_tests;
@@ -30,6 +38,9 @@ mod plugin_session_tests;
 mod project_remove;
 #[cfg(test)]
 mod project_remove_tests;
+mod reminder_check_ins;
+#[cfg(test)]
+mod reminder_check_ins_tests;
 mod request_budget;
 mod session_artifacts_rpc;
 mod session_configuration;
@@ -1809,6 +1820,10 @@ async fn dispatch_request_inner(
                 ));
             }
             let mut st = state.lock().await;
+            if !st.handshook {
+                st.owner_input_client =
+                    params.get("clientName").and_then(Value::as_str) == Some("pi-host");
+            }
             st.handshook = true;
             // Restore the current workspace from kv → projects.
             if let Ok(Some(pid)) = st.db.kv_get("app", "currentProjectId") {
@@ -2420,6 +2435,21 @@ async fn dispatch_request_inner(
                 .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?;
             Ok(json!({ "exists": exists }))
         }
+        "assistant.reminderCheckIns"
+        | "assistant.reminderSeriesPolicies"
+        | "assistant.setReminderSeriesPolicy"
+        | "assistant.enrollReminderSeries"
+        | "assistant.setReminderCheckIn"
+        | "assistant.setReminderFollowUp"
+        | "assistant.claimReminderFollowUp"
+        | "assistant.appendReminderFollowUp" => {
+            let st = state.lock().await;
+            if st.shutting_down {
+                return Err(rpc_err(1001, "host is shutting down", "HOST_SHUTTING_DOWN"));
+            }
+            reminder_check_ins::dispatch(&st.db, method, params)
+                .map_err(session_collaboration_rpc_err)
+        }
         "assistant.history.search" => {
             let st = state.lock().await;
             if st.shutting_down {
@@ -2530,6 +2560,15 @@ async fn dispatch_request_inner(
                 .transpose()?;
             let project_side_ask_response = side_ask_parent.is_some() && response_options.is_none();
             let st = state.lock().await;
+            if crate::assistant_identity::is_assistant(&st.db, session_id)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+            {
+                return Err(rpc_err(
+                    1008,
+                    "Personal assistants cannot be forked",
+                    "CONFLICT",
+                ));
+            }
             let session = match sessions::fork_session_through_with_side_ask_options(
                 &st.db,
                 session_id,
@@ -2772,6 +2811,16 @@ async fn dispatch_request_inner(
             let thinking_level = thinking_level_param(&params)?;
             let requested_permission_mode = params.get("permissionMode").and_then(|v| v.as_str());
             let mut st = state.lock().await;
+            if mode != "agent"
+                && crate::assistant_identity::is_assistant(&st.db, id)
+                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+            {
+                return Err(rpc_err(
+                    1002,
+                    "Personal assistants must stay in agent mode",
+                    "INVALID_PARAMS",
+                ));
+            }
             let session = sessions::configure_session_with_fast_mode(
                 &st.db,
                 id,
@@ -2861,9 +2910,65 @@ async fn dispatch_request_inner(
             let title = sessions::normalize_session_title(title)
                 .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
             let st = state.lock().await;
+            if crate::assistant_identity::is_assistant(&st.db, id)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+            {
+                return Err(rpc_err(
+                    1008,
+                    "Personal assistants cannot be renamed through ordinary session rename",
+                    "CONFLICT",
+                ));
+            }
             let ok = sessions::rename_session(&st.db, id, &title)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "ok": ok }))
+        }
+        "session.getFollowUpAuthorization"
+        | "session.setFollowUpAuthorization"
+        | "session.listFollowUpInputs" => {
+            let st = state.lock().await;
+            if !st.owner_input_client {
+                return Err(rpc_err(1001, "private owner input API", "UNAUTHORIZED"));
+            }
+            follow_up_authorizations::handle(&st.db, method, params)
+        }
+        "session.naturalFollowUpSnapshot"
+        | "session.setNaturalFollowUpEnabled"
+        | "session.actNaturalFollowUp"
+        | "session.tickNaturalFollowUps" => {
+            let st = state.lock().await;
+            if !st.owner_input_client {
+                return Err(rpc_err(1001, "private owner input API", "UNAUTHORIZED"));
+            }
+            natural_follow_ups::handle(&st.db, method, params)
+        }
+        "session.commitFollowUpBatch" | "session.listFollowUpCandidates" => {
+            let st = state.lock().await;
+            if !st.owner_input_client {
+                return Err(rpc_err(1001, "private owner input API", "UNAUTHORIZED"));
+            }
+            follow_up_candidates::handle(&st.db, method, params)
+        }
+        "session.getFollowUpCursor" | "session.listDueFollowUps" | "session.readFollowUpBatch" => {
+            let st = state.lock().await;
+            if !st.owner_input_client {
+                return Err(rpc_err(1001, "private owner input API", "UNAUTHORIZED"));
+            }
+            follow_up_cursors::handle(&st.db, method, params)
+        }
+        "session.wakeContext" | "session.appendWakeMessage" => {
+            let st = state.lock().await;
+            if !st.owner_input_client {
+                return Err(rpc_err(1001, "private assistant wake API", "UNAUTHORIZED"));
+            }
+            assistant_wake::handle(&st.db, method, params)
+        }
+        "session.appendOwnerUserMessage" | "session.listOwnerInputs" => {
+            let st = state.lock().await;
+            if !st.owner_input_client {
+                return Err(rpc_err(1001, "private owner input API", "UNAUTHORIZED"));
+            }
+            owner_inputs::handle(&st.db, method, params)
         }
         "session.appendMessage" => {
             let session_id = params
@@ -3779,6 +3884,12 @@ async fn dispatch_request_inner(
             st.db
                 .assistant_project_pulse_memories(session_id, project_path, limit)
                 .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))
+        }
+        "memory.dailyProfile" => {
+            let st = state.lock().await;
+            st.db
+                .daily_profile(&params)
+                .map_err(|e| rpc_err(1002, e.to_string(), "DAILY_PROFILE_FAILED"))
         }
         "memory.assistantProfileContext" => {
             let st = state.lock().await;

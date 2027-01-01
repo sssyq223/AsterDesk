@@ -816,12 +816,35 @@ export function useAppShellRuntime() {
     });
     const offReminder = api.onAssistantReminderDelivered(createReminderDeliveryHandler({
       update: updater => useAppStore.setState(state => updater(state)),
-      notify: text => {
+      notify: (text, delivery) => {
         notifyAssistantChime("reminder", { isViewingSession: false });
+        const isPlainReminder = delivery.message.id.startsWith("assistant-reminder:") && !text.startsWith("进展汇报");
+        const reminderBody = text.replace(/^提醒[：:]\s*/, "").trim();
+        const actions = [
+          {
+            label: t("assistantPanel.openAssistant"),
+            onClick: async () => {
+              await useAppStore.getState().selectSession(delivery.sessionId);
+              useAppStore.getState().setPage("chat");
+            },
+          },
+          ...(isPlainReminder && reminderBody ? [{
+            label: t("assistantPanel.snooze10m"),
+            onClick: async () => {
+              const dueAt = new Date(Date.now() + 10 * 60_000).toISOString();
+              await api.assistantReminder({
+                action: "create",
+                requestId: `toast-snooze:${delivery.message.id}:${Date.now()}`,
+                text: reminderBody,
+                dueAt,
+              });
+            },
+          }] : []),
+        ];
         // Read current display settings on delivery, including edits from another window.
         void api.getSettings().then(settings => {
-          useAppStore.getState().showToast(reminderNotificationText(text, settings.assistantName));
-        }, () => useAppStore.getState().showToast(reminderNotificationText(text)));
+          useAppStore.getState().showToast(reminderNotificationText(text, settings.assistantName), { actions });
+        }, () => useAppStore.getState().showToast(reminderNotificationText(text), { actions }));
       },
     }));
     const offWatchdog = api.onSessionCollaborationWatchdog((alert) => {

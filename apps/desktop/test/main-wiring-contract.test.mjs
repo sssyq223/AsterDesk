@@ -185,6 +185,13 @@ test("the IPC registrar passes every required agent IPC dependency", () => {
   );
 });
 
+test("the IPC registrar forwards trusted owner admissions to the assistant controller", () => {
+  assert.match(
+    callArgument(read("ipc/register.ts"), "registerAgentIpc"),
+    /onOwnerInputAdmitted:\s*sessionId\s*=>\s*dependencies\.assistantController\?\.ownerInputAdmitted\(sessionId\)/,
+  );
+});
+
 test("browser state reaches every plugin surface", () => {
   const services = read("services/plugin-services.ts");
   const state = braceBody(

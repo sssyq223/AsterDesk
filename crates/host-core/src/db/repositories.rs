@@ -108,7 +108,7 @@ impl Database {
             Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
             _ => std::path::PathBuf::from("."),
         };
-        let conn = Connection::open(path).context("open sqlite")?;
+        let mut conn = Connection::open(path).context("open sqlite")?;
         conn.execute_batch(
             r#"
         PRAGMA journal_mode = WAL;
@@ -156,11 +156,20 @@ impl Database {
                 tx.execute_batch(crate::session_collaboration::TASK_GRANTS_SCHEMA)?;
                 tx.execute_batch(MEMORY_SCHEMA)?;
                 tx.execute_batch(super::profile_document_migration::SCHEMA)?;
+                tx.execute_batch(super::profile_document_migration::DAILY_SCHEMA)?;
                 tx.execute_batch(super::session_delete_indexes::SQL)?;
                 super::session_artifacts_migration::initialize(&tx)?;
                 tx.execute_batch(super::session_experts_migration::SCHEMA)?;
                 tx.execute_batch(PLAN_TASK_SLOT_SCHEMA)?;
                 tx.execute_batch(super::expert_confirmations_migration::SCHEMA)?;
+                tx.execute_batch(super::reminder_check_ins::SCHEMA)?;
+                super::reminder_series::initialize(&tx)?;
+                super::reminder_settings::initialize(&tx)?;
+                tx.execute_batch(super::owner_inputs::SCHEMA)?;
+                tx.execute_batch(super::follow_up_authorizations::SCHEMA)?;
+                tx.execute_batch(super::follow_up_cursors::SCHEMA)?;
+                tx.execute_batch(super::follow_up_candidates::SCHEMA)?;
+                tx.execute_batch(super::natural_follow_ups::SCHEMA)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
                 tx.commit()?;
             }
@@ -218,7 +227,7 @@ impl Database {
                 archive_legacy_db(path, legacy)?;
                 return Self::open(path);
             }
-            21..=28 | 31..=37 => {}
+            21..=28 | 31..=48 => {}
             SCHEMA_VERSION => {}
             29 | 30 => super::team_compat::validate(&conn, version)?,
             other => {
@@ -326,7 +335,18 @@ impl Database {
         super::session_experts_migration::migrate(&conn, path)?;
         super::plan_task_slot_migration::migrate(&conn, path)?;
         super::expert_confirmations_migration::migrate(&conn, path)?;
+        super::profile_document_migration::migrate_daily(&conn, path)?;
+        super::reminder_check_ins::migrate(&conn, path)?;
+        super::reminder_series::migrate(&conn, path)?;
+        super::reminder_settings::migrate(&conn, path)?;
+        super::owner_inputs::migrate(&conn, path)?;
+        super::follow_up_authorizations::migrate(&conn, path)?;
+        super::follow_up_cursors::migrate(&conn, path)?;
+        super::follow_up_candidates::migrate(&conn, path)?;
+        super::natural_follow_ups::migrate(&conn, path)?;
+        super::natural_follow_ups::migrate_retirement(&conn, path)?;
         super::team_compat::install(&conn, version)?;
+        super::follow_up_cursors::reconcile(&mut conn)?;
         crate::assistant_identity::initialize(&conn, &data_dir)?;
         let db = Self { conn, data_dir };
         db.boot_maintenance()?;

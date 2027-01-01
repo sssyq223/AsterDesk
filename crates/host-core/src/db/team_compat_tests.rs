@@ -4,7 +4,7 @@ use crate::{session_search, sessions, turn_queue};
 fn fixture(path: &Path, version: i64) {
     let db = Database::open(path).unwrap();
     assert_eq!(schema_version(db.conn()), super::SCHEMA_VERSION);
-    db.conn().execute_batch("DROP INDEX idx_messages_turn; DROP INDEX idx_notifications_session; DROP INDEX idx_task_runs_session;").unwrap();
+    db.conn().execute_batch("DROP INDEX idx_messages_turn; DROP INDEX idx_notifications_session; DROP INDEX idx_task_runs_session; DROP TRIGGER natural_follow_up_revoke; DROP TRIGGER natural_follow_up_source_deleted; DROP TABLE assistant_natural_follow_up_evidence; DROP TABLE assistant_natural_follow_up_budget; DROP TABLE assistant_natural_follow_up_deliveries; DROP TABLE assistant_natural_follow_ups; ALTER TABLE owner_inputs DROP COLUMN received_time_zone; DROP TABLE assistant_follow_up_candidates; DROP TABLE assistant_follow_up_commits;").unwrap();
     db.conn()
         .execute_batch(match version {
             29 => include_str!("fixtures/team_v29.sql"),
@@ -47,6 +47,15 @@ fn opens_team_previews_without_changing_storage_or_running_team_work() {
         let path = dir.path().join("pi.sqlite");
         fixture(&path, version);
         let db = Database::open(&path).unwrap();
+        for table in [
+            "assistant_natural_follow_ups",
+            "assistant_natural_follow_up_deliveries",
+            "assistant_follow_up_candidates",
+            "assistant_follow_up_commits",
+        ] {
+            assert!(db.conn().prepare(&format!("SELECT * FROM {table}")).is_ok());
+        }
+        assert_eq!(schema_version(db.conn()), version);
         assert_eq!(
             db.conn()
                 .query_row(
@@ -106,6 +115,14 @@ fn opens_team_previews_without_changing_storage_or_running_team_work() {
         drop(db);
         let db = Database::open(&path).unwrap();
         assert_eq!(schema_version(db.conn()), version);
+        for table in [
+            "assistant_natural_follow_ups",
+            "assistant_natural_follow_up_deliveries",
+            "assistant_follow_up_candidates",
+            "assistant_follow_up_commits",
+        ] {
+            assert!(db.conn().prepare(&format!("SELECT * FROM {table}")).is_ok());
+        }
         assert!(sessions::session_exists(&db, &ordinary.id).unwrap());
         assert_eq!(
             db.kv_get("test", "sample").unwrap(),
@@ -204,5 +221,35 @@ fn rejects_unrecognized_schema_before_boot_maintenance() {
             .query_row("SELECT status FROM turns WHERE id='bar'", [], |r| r.get(0))
             .unwrap();
         assert_eq!(status, "running");
+    }
+}
+
+#[test]
+fn reminder_series_upgrades_legacy_preview_without_changing_version() {
+    for version in [29, 30] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pi.sqlite");
+        fixture(&path, version);
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "DROP INDEX idx_reminder_enrollments;
+            ALTER TABLE assistant_reminder_check_ins DROP COLUMN request_settings;
+            ALTER TABLE assistant_reminder_check_ins DROP COLUMN grant_request_id;
+            DROP TABLE assistant_reminder_series;",
+            )
+            .unwrap();
+        for _ in 0..2 {
+            let db = Database::open(&path).unwrap();
+            assert_eq!(schema_version(db.conn()), version);
+            assert!(super::reminder_series::policies(db.conn(), "lead")
+                .unwrap()
+                .is_empty());
+            db.conn()
+                .prepare(
+                    "SELECT grant_request_id,request_settings FROM assistant_reminder_check_ins",
+                )
+                .unwrap();
+        }
     }
 }

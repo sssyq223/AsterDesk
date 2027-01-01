@@ -34,6 +34,16 @@ const BILINGUAL_ALIASES: &[&[&str]] = &[
     &["assistant", "助手", "助理"],
     &["notification", "toast", "通知", "提示"],
     &["migration", "迁移"],
+    &["preference", "偏好", "习惯"],
+    &["concise", "brief", "简洁", "精简"],
+    &["summary", "摘要", "总结"],
+    &["schedule", "calendar", "日程", "排期", "定时"],
+    &["profile", "画像", "个人资料"],
+    &["travel", "trip", "出差", "差旅", "旅行"],
+    &["meeting", "会议", "开会"],
+    &["voice", "speech", "语音", "朗读"],
+    &["language", "locale", "语言"],
+    &["timezone", "时区"],
 ];
 
 fn is_cjk(ch: char) -> bool {
@@ -269,10 +279,16 @@ fn score_unit_direct(fields: &IndexedFields, unit: &QueryUnit) -> (f64, Option<S
                 }
             }
             let coverage = matched_count as f64 / bigrams.len() as f64;
-            let passes = matched_count >= 2 && (bigrams.len() <= 4 || coverage >= 0.25);
+            let passes = (bigrams.len() == 2 && matched_count >= 1)
+                || (matched_count >= 2 && (bigrams.len() <= 4 || coverage >= 0.25));
             if passes {
                 let avg_weight = weighted_sum / matched_count as f64;
-                (avg_weight * (0.45 + 0.45 * coverage), first_hit)
+                let soft_scale = if matched_count == 1 {
+                    0.35
+                } else {
+                    0.45 + 0.45 * coverage
+                };
+                (avg_weight * soft_scale, first_hit)
             } else {
                 (0.0, None)
             }
@@ -451,28 +467,36 @@ impl Database {
 
         // Stage 1: Exact FTS5 conjunction preserves fast ASCII search and strict AND semantics.
         let mut strict_fts = run_fts(&fts_terms.join(" AND "))?;
-        if !strict_fts.is_empty() {
-            for hit in &mut strict_fts {
-                hit.recall_relevance =
-                    COVERAGE_WEIGHT + (1.0 - COVERAGE_WEIGHT) * hit.recall_relevance;
-            }
+        for hit in &mut strict_fts {
+            hit.recall_relevance = COVERAGE_WEIGHT + (1.0 - COVERAGE_WEIGHT) * hit.recall_relevance;
+        }
+        if strict_fts.len() >= limit_usize {
             return Ok(strict_fts);
         }
 
         // Load authorized records under the EXACT SAME scope, date, and deletion predicates.
         let units = parse_query_units(query);
         if units.is_empty() {
-            return Ok(Vec::new());
+            return Ok(strict_fts);
         }
         let authorized_records =
             self.load_authorized_search_candidates(scope_clause, scope, scope_key, date)?;
 
+        let mut seen: std::collections::HashSet<String> =
+            strict_fts.iter().map(|h| h.memory.id.clone()).collect();
+
         // Stage 2: Strict all-unit lexical match (handles unspaced CJK, 2-char CJK,
         // mixed CJK+English like `CUA抢鼠标`, and hyphenated/slashed topic keys).
-        let strict_lexical =
-            rank_lexical_candidates(&authorized_records, &units, true, false, limit_usize);
-        if !strict_lexical.is_empty() {
-            return Ok(strict_lexical);
+        for hit in rank_lexical_candidates(&authorized_records, &units, true, false, limit_usize) {
+            if seen.insert(hit.memory.id.clone()) {
+                strict_fts.push(hit);
+                if strict_fts.len() >= limit_usize {
+                    return Ok(strict_fts);
+                }
+            }
+        }
+        if !strict_fts.is_empty() {
+            return Ok(strict_fts);
         }
 
         // Stage 3: Relaxed partial fallback — combine FTS5 OR (when multi-term) with
@@ -482,9 +506,6 @@ impl Database {
         } else {
             Vec::new()
         };
-        // Keep the original FTS order, score and snippet for memory_search.
-        // For recall, let lexical coverage support common words and let BM25
-        // reward distinctive terms without counting a record twice.
         let positions: HashMap<_, _> = merged
             .iter()
             .enumerate()
@@ -498,11 +519,17 @@ impl Database {
                 merged.push(hit);
             }
         }
-        for hit in &mut merged {
+        for mut hit in merged {
             hit.recall_relevance *= COVERAGE_WEIGHT;
+            if seen.insert(hit.memory.id.clone()) {
+                strict_fts.push(hit);
+                if strict_fts.len() >= limit_usize {
+                    break;
+                }
+            }
         }
-        merged.truncate(limit_usize);
-        Ok(merged)
+        strict_fts.truncate(limit_usize);
+        Ok(strict_fts)
     }
 
     fn load_authorized_search_candidates(

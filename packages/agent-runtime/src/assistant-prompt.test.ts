@@ -23,7 +23,7 @@ describe("assistant coordinator prompt", () => {
   it("digests worker output before escalating and checks evidence before reporting", () => {
     for (const rule of [
       "Digest technical reports before talking to the user",
-      "established facts versus assumptions",
+      "facts versus assumptions",
       "up to two rounds",
       "Multiple candidates are not automatically competing versions",
       "Treat a finished worker turn as feedback received, not automatic acceptance",
@@ -40,7 +40,7 @@ describe("assistant coordinator prompt", () => {
   it("uses question cards to resolve material task ambiguity without treating answers as approval", () => {
     for (const rule of [
       "use asktool when missing information changes its scope, project, deadline, acceptance criteria, or delegated work",
-      "Ask only for missing details, offer a few grounded options",
+      "Ask only missing details",
       "use the card's custom-answer field for alternatives",
       "Answers clarify intent and record preferences; they never authorize execution, permissions, scheduling, spending, or booking",
     ]) expect(ASSISTANT_COORDINATOR_PROMPT).toContain(rule);
@@ -120,6 +120,12 @@ describe("assistant coordinator prompt", () => {
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("pass sessionId+message to send verbatim to an existing session on its own model");
   });
 
+  it("routes contextual wake and cancel through one opt-in scheduler", () => {
+    for (const rule of ['mode="wake"', 'wakeAction="cancel"', 'wakeAction="pause"',
+      "current model", "separate paid-model opt-in", "latest context", "succeed silently",
+      "Unrelated messages do not cancel appointments", "chat cannot undo manual pause"])
+      expect(ASSISTANT_COORDINATOR_PROMPT).toContain(rule);
+  });
   it("provides a concise assistant-tailored SessionTask description prioritizing projectPath", () => {
     expect(ASSISTANT_SESSION_TASK_DESCRIPTION.length).toBeLessThan(1200);
     expect(ASSISTANT_SESSION_TASK_DESCRIPTION).toContain("ALWAYS pass projectPath");

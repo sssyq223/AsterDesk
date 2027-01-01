@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { RemoteAssistantChat, RemoteAssistantCommand } from "@asterdesk/shared";
+import type { RemoteAssistantChat, RemoteAssistantCommand, RemoteAssistantSnapshot } from "@asterdesk/shared";
+import { canSkipOccurrence, canSnoozeFollowUp, canStartFollowUp, normalizeReminderKeyText, verifiedOccurrence, type useReminderCheckIns } from "./reminder-check-ins";
 import type { AssistantMemoryTag } from "@asterdesk/chat-ui/assistant-memory";
 import {
   extractAssistantQuickReplies,
@@ -9,13 +10,17 @@ import {
 } from "@asterdesk/chat-ui/assistant-reminder";
 import { isHistoricalWork, assistantReceiptState, assistantWorkMeta, assistantWorkTitle, type AssistantWorkLink } from "@asterdesk/chat-ui/assistant-work";
 import { ProposalCard } from "./assistant";
+import { ManualFollowUp } from "./follow-up";
+import { clock } from "./follow-up-time";
 
 type Receipt = RemoteAssistantChat["receipts"][number];
 type Proposal = RemoteAssistantChat["proposals"][number];
 export type ChatAccess = {
   selection: number;
   read(ids: string[]): Promise<RemoteAssistantChat>;
-  command(input: RemoteAssistantCommand): Promise<void>;
+  sessionId: string;
+  snapshot(): Promise<RemoteAssistantSnapshot>;
+  command(input: RemoteAssistantCommand): Promise<{ sessionId?: string }>;
   send?(text: string): Promise<boolean>;
   openProfile?(): void;
   open(id: string): void;
@@ -28,9 +33,6 @@ type CheckInLedger = {
   doneKeys: Record<string, { text: string; checkedAt: number }>;
   countsByText: Record<string, number>;
 };
-function normalizeReminderKeyText(text: string): string {
-  return text.trim().replace(/\s+/g, " ");
-}
 function readCheckInLedger(): CheckInLedger {
   try {
     const raw = globalThis.localStorage?.getItem(CHECKIN_STORAGE_KEY);
@@ -57,7 +59,7 @@ function readCheckInLedger(): CheckInLedger {
     return { doneKeys: {}, countsByText: {} };
   }
 }
-function toggleCheckIn(entryKey: string, text: string): { checked: boolean; count: number } {
+function toggleCheckIn(entryKey: string, text: string) {
   const ledger = readCheckInLedger();
   const normalized = normalizeReminderKeyText(text);
   const doneKeys = { ...ledger.doneKeys };
@@ -77,28 +79,38 @@ function toggleCheckIn(entryKey: string, text: string): { checked: boolean; coun
   const entries = Object.entries(doneKeys);
   const bounded = entries.length > MAX_STORED_CHECKINS ? Object.fromEntries(entries.slice(entries.length - MAX_STORED_CHECKINS)) : doneKeys;
   try { globalThis.localStorage?.setItem(CHECKIN_STORAGE_KEY, JSON.stringify({ doneKeys: bounded, countsByText })); } catch {}
-  return { checked: !wasChecked, count: normalized ? countsByText[normalized] ?? 0 : 0 };
 }
 
 export function AssistantReminderBubbleActions({
-  messageId, content, access,
+  messageId, content, access, checkIns, t,
 }: {
   messageId: string; content: string; access?: ChatAccess;
+  checkIns: ReturnType<typeof useReminderCheckIns>["data"];
+  t(key: string, vars?: Record<string, unknown>): string;
 }) {
   const parsed = useMemo(() => parseDeliveredReminderMessage(content), [content]);
-  const [checkState, setCheckState] = useState(() => {
-    if (!parsed) return { checked: false, count: 0 };
+  const [legacyRevision, reloadLegacy] = useState(0);
+  const alias = messageId.startsWith("assistant-followup:");
+  const entry = parsed && checkIns && !checkIns.legacy ? verifiedOccurrence(checkIns, messageId, parsed.text, content) : undefined;
+  const legacy = useMemo(() => {
+    if (!parsed || !checkIns?.legacy || alias) return;
     const ledger = readCheckInLedger();
-    const normalized = normalizeReminderKeyText(parsed.text);
-    return { checked: Boolean(ledger.doneKeys[messageId]), count: normalized ? ledger.countsByText[normalized] ?? 0 : 0 };
-  });
+    return { checked: Boolean(ledger.doneKeys[messageId]), count: ledger.countsByText[normalizeReminderKeyText(parsed.text)] ?? 0 };
+  }, [parsed, messageId, checkIns, alias, legacyRevision]);
+  const checkState = entry ?? legacy;
   const [busy, setBusy] = useState(false);
   const [statusNote, setStatusNote] = useState("");
   const [errorNote, setErrorNote] = useState("");
-  if (!parsed) return null;
+  if (!parsed || !checkIns || !checkState) return null;
+  const disabled = !access || busy || checkIns.busy;
+  const policy = entry?.followUp;
+  const active = policy?.status === "active";
+  const skipped = entry?.skipped === true;
+  const allowSnooze = !alias && !active && !skipped;
+  const now = Date.now();
 
   async function snooze(delayMs: number) {
-    if (!access || busy || !parsed) return;
+    if (!access || disabled || !parsed || !allowSnooze) return;
     setBusy(true);
     setErrorNote("");
     try {
@@ -113,24 +125,50 @@ export function AssistantReminderBubbleActions({
     }
   }
 
-  const checkLabel = checkState.checked
+  const checkLabel = checkState?.checked
     ? (parsed.isRecurring || checkState.count > 1) && checkState.count > 0
-      ? `✓ 已打卡 · 累计 ${checkState.count} 次`
-      : "✓ 已打卡"
-    : "已完成打卡";
+      ? t("reminder.checkCount", { count: checkState.count })
+      : t("reminder.checked")
+    : t("reminder.check");
 
   return <div className="assistant-bubble-actions" role="group" aria-label="提醒快捷操作">
-    {SNOOZE_PRESETS.map(preset => (
-      <button key={preset.delayMs} type="button" className="assistant-action-chip" disabled={!access || busy}
+    {allowSnooze && SNOOZE_PRESETS.map(preset => (
+      <button key={preset.delayMs} type="button" className="assistant-action-chip" disabled={disabled}
         onClick={() => void snooze(preset.delayMs)}>
         {preset.label}
       </button>
     ))}
     <button type="button" className={`assistant-action-chip${checkState.checked ? " is-checked" : ""}`}
-      aria-pressed={checkState.checked}
-      onClick={() => setCheckState(toggleCheckIn(messageId, parsed.text))}>
+      aria-pressed={checkState.checked} disabled={disabled}
+      onClick={() => {
+        if (entry) return checkIns.update(entry.messageId, "check");
+        toggleCheckIn(messageId, parsed.text);
+        reloadLegacy(value => value + 1);
+      }}>
       {checkLabel}
     </button>
+    {entry && canSkipOccurrence(entry) && <button type="button" className="assistant-action-chip" disabled={disabled}
+      onClick={() => checkIns.update(entry.messageId, "skip")}>{t("reminder.skipOccurrence")}</button>}
+    {skipped && <span className="assistant-action-note">{t("reminder.skippedOccurrence")}</span>}
+    {entry && !entry.checked && !skipped && !policy && (entry.configurable
+      ? checkIns.timeZone && <ManualFollowUp key={JSON.stringify([entry.messageId, entry.revision, checkIns.timeZone])}
+          timeZone={checkIns.timeZone} disabled={disabled} submit={settings => checkIns.update(entry.messageId, "start", settings)}/>
+      : canStartFollowUp(now)
+      ? <button type="button" className="assistant-action-chip" disabled={disabled} onClick={() => {
+          if (window.confirm(t("reminder.followConfirm"))) checkIns.update(entry.messageId, "start");
+        }}>{t("reminder.followStart")}</button>
+      : <span className="assistant-action-note">{t("reminder.followLate")}</span>)}
+    {entry && active && !entry.checked && !skipped && <>
+      <span className="assistant-action-note">{policy.timeZone && policy.rounds
+        ? t("reminder.followActive", { rounds: policy.rounds, next: clock(policy.nextAt, policy.timeZone),
+            cutoff: clock(policy.cutoffAt, policy.timeZone), zone: policy.timeZone })
+        : t("reminder.followNext", { time: formatSnoozeTimeLabel(policy.nextAt) })}</span>
+      <button type="button" className="assistant-action-chip" disabled={disabled || !canSnoozeFollowUp(entry, now)}
+        onClick={() => checkIns.update(entry.messageId, "snooze")}>{t("reminder.followSnooze")}</button>
+      <button type="button" className="assistant-action-chip" disabled={disabled}
+        onClick={() => checkIns.update(entry.messageId, "mute")}>{t("reminder.followMute")}</button>
+    </>}
+    {policy && !active && !skipped && <span className="assistant-action-note">{t(policy.status === "muted" ? "reminder.followMuted" : "reminder.followFinished")}</span>}
     {statusNote && <span className="assistant-action-note">{statusNote}</span>}
     {errorNote && <span className="assistant-action-error" role="alert">{errorNote}</span>}
   </div>;
@@ -220,10 +258,13 @@ export function AssistantMemorySavedTags({ tags, access }: { tags?: readonly Ass
     {tags.map(tag => <MemoryTagItem key={tag.key} tag={tag} access={access} />)}
   </div>;
 }
-const labels = { running: "进行中", queued: "排队中", returned: "已反馈", paused: "已暂停",
-  interrupted: "已中断", failed: "失败", cancelled: "已取消" };
+const labels = {
+  waiting_permission: "待审批", retrying: "重试中", running: "进行中", queued: "排队中", returned: "已反馈", paused: "已暂停",
+  interrupted: "已中断", failed: "失败", cancelled: "已取消",
+};
 
 export function historicalReceipt(link: AssistantWorkLink, receipt?: Receipt) {
+  if (link.keepCompleted) return undefined;
   return receipt?.sessionId === link.sessionId && isHistoricalWork(assistantReceiptState(receipt.status, receipt.paused))
     ? receipt : undefined;
 }
@@ -276,7 +317,11 @@ export function WorkCard({ link, access, receipt, pending }: {
   const valid = receipt?.sessionId === link.sessionId ? receipt : undefined;
   const title = assistantWorkTitle(link, valid?.title, session?.title);
   const meta = assistantWorkMeta(title, session);
-  const state = valid && assistantReceiptState(valid.status, valid.paused);
+  const state = valid
+    ? valid.waitingPermission ? "waiting_permission"
+      : valid.retrying ? "retrying"
+      : assistantReceiptState(valid.status, valid.paused)
+    : undefined;
   return <button type="button" className="assistant-work-card" disabled={!valid || !access}
     onClick={() => access?.open(link.sessionId)}>
     <span className="work-copy"><strong>{title}</strong>{meta && <small>{meta}</small>}</span>

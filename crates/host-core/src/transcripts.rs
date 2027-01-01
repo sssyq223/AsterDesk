@@ -801,7 +801,7 @@ fn scan_layout(path: &Path, mut layout: TranscriptLayout, end: u64) -> Result<Tr
 /// key would place it after the payload and force a reader to walk a whole
 /// multi-megabyte tool result before it can tell what the line is. Writing it
 /// first makes classification a fixed-cost prefix check.
-fn tagged(tag: &str, body: &impl Serialize) -> Result<String> {
+pub(crate) fn tagged(tag: &str, body: &impl Serialize) -> Result<String> {
     #[derive(Serialize)]
     struct Tagged<'a, T> {
         #[serde(rename = "type")]

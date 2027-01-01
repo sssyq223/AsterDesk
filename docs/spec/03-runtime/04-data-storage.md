@@ -1,4 +1,4 @@
-# 04. Data Storage (Schema v38)
+# 04. Data Storage (Schema v47)
 
 ## 0. Ownership decision
 
@@ -8,7 +8,7 @@ store with it (D119). Plan/Goal artifacts and queue records are also host-owned
 
 - Node pi sidecar does not open the DB or transcript files directly
 - Electron main does not write DB or transcript files directly
-- All persistent app data — sessions, settings, providers, scheduled tasks,
+- Except for the assistant scheduling ledgers described below, persistent app data — sessions, settings, providers, scheduled tasks,
   artifacts, notifications, audit — goes through host RPC. (v1 violation
   fixed: scheduled tasks previously lived in an Electron-owned
   `scheduled-tasks.json`.)
@@ -1781,12 +1781,71 @@ of the draft or the user's answer. Resolution consumes the row atomically.
 Turn termination and boot interrupt pending rows; dismissal or a replacement
 removes interrupted rows. Deleting the binding or turn cascades to the card.
 
+### Daily profile versions (v39)
+
+After backup (`pi.sqlite.v38.bak`), add `daily_profile_versions` and the `profile_history` view.
+Daily snapshots store the evidence day, insertion sequence, a complete validated
+document and the last numbered version as their ordering base. One session/day
+pair can commit once. A later manual edit advances the minor number, a completed
+compaction advances the major. Daily rows cascade on session purge. Preview
+databases retain their stamps. Older binaries cannot open a v39 database.
+
+### Assistant reminder check-in state
+
+Schema v40 introduces `assistant_reminder_check_ins`, whose immutable request
+receipts also act as successful feedback revisions; conflict receipts bind the
+request ID without a revision. The key is `(session_id, request_id)`, with unique
+`(message_id, revision)`. Feedback belongs to an indexed delivered message, not
+a schedule or title; source/session deletion cascades. Explicit check, undo,
+start, snooze, mute and skip share CAS and request-id replay protection. Pending
+chat reservations and acceptance receipts support silent recovery, not repeated
+native alerts. This table is not another scheduler or a general commitment store.
+
+V41 adds `assistant_reminder_series` (owner/session-scoped `series_id`, revisions,
+consent boundary/time zone and request receipts) and `grant_request_id` links
+from check-in receipts. Stable `seriesId` lives in the JSON scheduling ledger;
+every delivery has independent `messageId`. Completed/skipped/unconfirmed summaries
+use retained authoritative feedback matched to deliveries, never equal text,
+missing feedback or lifetime history. Scheduling remains profile-local JSON:
+these additions do not complete the business-data SQLite migration.
+
+### Configurable reminder settings (v42)
+
+Native v41 is backed up before nullable `request_settings TEXT` is added to both
+`assistant_reminder_check_ins` and `assistant_reminder_series` in the transaction
+advancing `user_version` to 42. These are request/receipt tables, not new settings
+stores. Relative explicit settings participate in replay comparison, including
+conflicts; legacy null fingerprints remain valid. Old grants use defaults.
+Known team-preview v29/v30 layouts receive the same missing columns without
+changing their stamps; reuse the first verified backup rather than overwrite it.
+A failed migration leaves the backup and rolls back schema/version changes.
+
+`AssistantFollowUpSettings` has `rounds: 1 | 2` and integer `firstMinutes`,
+`finalMinutes`, `cutoffMinutes` in `5..720`. One round requires final = first;
+two require final >= first + 5; cutoff >= final + 5. Defaults are `2/30/110/120`,
+not fixed windows. Only `start` and series `enabled: true` may include settings;
+other actions/disabling must omit them, including null. Automatic windows use
+actual `deliveredAt`, manual starts action `now`. Main skips automatic enrollment
+and rejects manual start when cutoff crosses desktop-local midnight; snooze
+never extends it or crosses days. One round emits only final
+round `2`, `followUp.rounds: 1`, without `skippedFirst`, even after early snooze.
+
+Replacing an enabled grant requires explicit different settings and current CAS
+revision. Reuse of an ID with changed settings fails. Replacement/disable,
+termination of old grant-linked active/pending windows and receipt storage share
+one transaction; manual windows survive. New settings affect only future matching
+deliveries, not a restart of this occurrence. Schedule edit/cancel revokes
+future-series consent and fences its linked windows, without deleting delivered
+messages or ending independent manually started windows. A2 natural revisits
+and A3 general commitments
+remain outside reminder-window storage; see the independent consent foundation below.
+
 ### Team preview compatibility in the assistant build
 
-The assistant creates v38 databases and retains the existing migrations through
+The assistant creates v42 databases and retains the existing migrations through
 v28, followed by v31 cascade indexes, v32 profile sections, v33 profile document
-versions, v34 session title provenance, v35 artifacts, v36 expert bindings, v37 task ownership
-and v38 expert confirmations. It can read and write
+versions, v34 session title provenance, v35 artifacts, v36 expert bindings, v37 task ownership,
+v38 expert confirmations, v39 daily profiles, v40 reminder feedback, v41 series grants and v42 request settings. It can read and write
 shared records in the additive team preview layouts v29 and v30. It checks
 team tables, member columns, the source-turn index and
 required shared columns before boot maintenance. An unknown higher version or
@@ -1817,3 +1876,246 @@ Team messages, callbacks and queued work stay with the preview. Session deletion
 and bulk project removal must preserve team membership and associated data.
 Orphan cleanup still sees all live session IDs. Quit one build before opening
 the same profile with the other.
+
+
+### Natural follow-up consent foundation (schema v44)
+
+`assistant_follow_up_authorizations` belongs to Host SQLite, independent of
+reminder grants and owner source receipts. It is keyed by session with cascading
+session deletion. An absent row reads as disabled/revision 0/watermark 0 without
+writing a row. Private native Host APIs validate available session visibility and
+reject collaboration worker sessions recorded in `session_collaboration_links`.
+Enabling is not inferred from a source receipt or from an existing reminder.
+
+`session.setFollowUpAuthorization({sessionId, expectedRevision, enabled})` uses an
+immediate transaction and compare-and-swap. A matching same-state request leaves
+revision and watermark unchanged. A transition increments revision; enabling
+snapshots the current session `owner_inputs.seq` watermark, and disabling keeps
+that watermark. This sequence is not `messages.seq`; unrelated sessions and
+generic messages cannot change the cursor domain. Negative/stale revisions and
+unknown request fields fail. Callers cannot supply `enabledAfterSeq`.
+
+`session.getFollowUpAuthorization({sessionId})` returns only `enabled`, `revision`
+and `enabledAfterSeq`. `session.listFollowUpInputs({sessionId, revision, afterSeq?,
+limit?})` requires current enabled consent in the same snapshot as source reads,
+clamps the cursor to the watermark, and reuses durable provenance validation.
+Pagination is 1..200, default 100; explicit null, negative and unknown inputs are
+rejected. Results are body-free descriptors plus `nextAfterSeq`; consent does not
+alter the older source-inspection API. All three methods are restricted to the
+frozen private `pi-host` transport identity, not Plugin SDK tools.
+
+Message DELETE/UPDATE triggers revoke enabled consent and increment revision in
+the same transaction as historical mutation. Updates cover both affected sessions.
+Failure rolls everything back. Restart never resets consent or extends its scope;
+re-enable starts a new epoch without scanning disabled-period or older inputs.
+Migration preserves transcript/source data, backs up old databases and does not
+backfill consent. This authorization migration introduces no UI, model call or
+sender; the v45/v46 cursor and result extensions are specified below.
+
+## Idle incremental cursors (schema v45)
+
+`assistant_follow_up_cursors` is Host-owned, session-FK-cascaded state for an
+enabled follow-up authorization. It persists `authorization_revision`, a
+separate cursor `revision`, `last_processed_seq`, `pending_until_seq`, optional
+`last_user_message_at` and `next_run_at` (Host epoch milliseconds). Sequence
+values use the `owner_inputs.seq` domain. A new epoch starts at the consent
+watermark; no old or disabled-period input is backfilled.
+
+Trusted message append registers pending receipt metadata in the same transaction
+as the index and provenance record. The initial fixed idle interval is 600000 ms.
+The deadline uses the maximum pending Host receipt time, not message timestamps.
+Repeated registration and startup reconciliation are idempotent. Startup repairs
+missing cursor registration after views are installed. Disabled, unavailable or
+collaboration-worker streams cannot produce work; revocation removes the cursor
+atomically. Reconciliation and durable digest retirement may shrink pending
+metadata, but never advance the processed watermark.
+
+The v44-to-v45 migration creates a pre-upgrade backup. Fresh and historical
+upgrade paths install the same schema and triggers. Existing consent is retained;
+no consent is created implicitly. A cursor is a work-discovery record, not proof
+of completed extraction or permission to send. Discovery and reads do not
+advance processed state; only the v46 atomic result commit below does so.
+
+## Natural follow-up candidate result ledger (schema v46)
+
+The Host persists candidate proposals and idempotent batch-result receipts in
+SQLite alongside the epoch-fenced input cursor. Upgrading v45 backs up the
+source database; fresh and older supported databases retain their data.
+All proposals remain `candidate` and have no dispatch authorization.
+
+`session.commitFollowUpBatch` (private `pi-host` only) atomically records a
+bounded result and advances `lastProcessedSeq` through the Host-derived first
+pending page (maximum 200 source descriptors). It accepts the current
+`authorizationRevision`, `cursorRevision`, an idempotency `commitId` (1..128
+bytes), and up to 32 `{sourceSeq,quote,summary}` proposals. Quotes (1..2000
+bytes) must occur in actual digest-validated owner text; summaries (1..1000
+bytes) remain untrusted proposals. Duplicate evidence and unknown fields are
+rejected. Canonical payload size is at most 640000 bytes; evidence reads have
+a 64 MiB aggregate byte budget per call. The caller cannot choose `throughSeq`,
+`afterSeq` or the clock.
+The idle deadline must have elapsed for a new result. An explicit empty list
+is a completed no-candidate result, not an extraction failure.
+
+A commit returns `{commitId,throughSeq,cursorRevision,candidateIds}`. Exact
+retries return the stored receipt after restart; identity reuse with changed
+payload conflicts. Revoke/re-enable, unavailable sessions and workers reject
+old receipts. A failed write leaves proposals, receipt and cursor unchanged.
+Source retirement may independently commit source invalidation but never
+advance the processed watermark. Remaining pending pages keep their original
+deadline. Recovery does not resurrect already processed input.
+
+`session.listFollowUpCandidates({sessionId,authorizationRevision,limit?})`
+returns `{items}` for the current enabled epoch and live source evidence;
+`limit` is 1..200, default 100. If source validation retires evidence, listing
+commits retirement and returns a conflict rather than an empty filtered page;
+retry against the same consent epoch to inspect remaining live candidates.
+This is an inspection boundary, not an outbox.
+Automatic extraction, semantic promotion, reminders and proactive delivery
+are not enabled by this storage slice.
+
+
+## Minimal natural follow-up state and one-time delivery (schema v47)
+
+> Historical behavior, retired by schema v49 below. These v47/v48 descriptions
+> document retained storage and the former sender, not current authorization.
+
+The v46 proposal ledger remains immutable and does not itself grant delivery.
+The v47 increment adds separate promoted, revisioned per-session state and a
+stable one-time delivery identity. Migration backs up older persisted databases;
+existing reminder, task and memory semantics are unchanged. See the
+[natural-follow-up ADR](../../adr/assistant-natural-follow-ups.md).
+
+The trusted native Main adapter resolves the primary assistant and calls private
+first-handshake-frozen `pi-host` methods only:
+
+- `session.naturalFollowUpSnapshot({sessionId})` reads enabled consent, its
+  `revision`, `nextCheckAt` and at most thirty visible current-epoch items.
+- `session.setNaturalFollowUpEnabled({sessionId,enabled,expectedRevision})`
+  applies the existing authorization CAS. Enable snapshots current trusted input;
+  disable prevents later use of pending work. Neither action backfills history.
+- `session.actNaturalFollowUp({sessionId,id,operation,expectedRevision})` uses
+  per-item revision checks for `complete` or `cancel`; terminal state never
+  resurrects a delivery.
+- `session.tickNaturalFollowUps({sessionId,questionText})` admits no caller clock,
+  source text, model payload or chosen processing watermark. It reads bounded
+  digest-validated owner input, applies the narrow deterministic intention gate,
+  reuses the atomic proposal/result checkpoint, and separately promotes only
+  eligible results. Empty extraction is a valid result. Snapshot reads do not
+  process input.
+
+Snapshots contain `{sessionId,enabled,revision,nextCheckAt,items}`. Each item has
+`id`, `sourceSeq`, `quote`, `summary`, `status`, `revision`, `createdAt`, `dueAt`
+and optional `askedAt`. States are `waiting`, `asked`, `completed`, `cancelled`,
+`expired`, `answered` or `superseded`. Tick additionally returns newly delivered
+`messages` for passive UI publication, never model execution or notifications.
+
+Delivery rechecks current consent, source and conversation progress. The usual
+window is thirty minutes after Host receipt with a two-hour cutoff, never before
+the ten-minute quiet deadline. The native lifecycle adapter additionally gates
+on idle state, 08:00-22:00 local time and ordinary reminder
+priority. New unprocessed owner input blocks stale sends. Prompt text is generic,
+not a disclosure of source quotes. A durable delivery identity and transaction/
+JSONL recovery boundary make `asked` final for sending: no reply, restart or
+message deletion may enqueue another copy. These states are not memory facts,
+reminder check-ins or proof that the owner completed/read anything.
+
+
+## Dated natural follow-up continuity and persistent budget (schema v48)
+
+> Historical behavior, retired by schema v49 below. Existing dated evidence and
+> budget records remain stored; they no longer schedule or authorize a question.
+
+The second A2 slice extends v47 without introducing a model, memory write,
+notification, remote/plugin control or general commitment engine. Migrations
+preserve old same-day windows and delivery terminality, create a backup before
+upgrading existing storage, and never backfill historical/disabled-period input.
+
+The deterministic low-risk vocabulary additionally accepts explicit tomorrow
+plans, such as `我明天准备整理书桌。`, `我准备明天整理书桌。` and
+`I plan to tidy my desk tomorrow.` Dates resolve from the trusted Host receipt's
+local calendar day, not model/message dates or the time extraction happens.
+The persisted target is the following day, with a window of 18:00 inclusive to
+21:00 exclusive. Same-day undated plans retain the existing thirty-minute target
+and two-hour cutoff; they do not inherit cross-day eligibility. Neither window
+catches up after its cutoff. Changing the local zone pauses an incompatible
+stored schedule rather than silently moving its date.
+
+A bounded idle batch is consumed in source order. Ordinary chat advances the
+checkpoint without destroying the pending intention. Expiry and delivery wait
+until all pending pages reconcile, so a timely correction behind the first
+32 receipts can still apply from its receipt date. A correction received after
+the old cutoff never revives the old item. Unprocessed trusted input
+still blocks delivery. Only an unambiguous single waiting item accepts exact
+supported revisions: `改到明天。` / `改到后天。` resolve from that revision's
+receipt date; `取消了。` / `不做了。` cancel; `已经完成。` and supported exact
+completion variants complete. Arbitrary references, third-person claims,
+quotations and unclear corrections do not update items. A new explicit supported
+plan supersedes the previous waiting plan rather than growing an implicit task
+list. Revisions preserve the original quote and stable one-time delivery ID;
+original and affecting correction evidence remain subject to validation and
+history/consent revocation. Terminal items never become waiting again.
+
+Item snapshots add optional `targetDate` (YYYY-MM-DD), `windowEndsAt` (epoch ms)
+and `timeZone`; `dueAt` is still the earliest delivery time, not a new timer.
+The internal stored zone is an OS identity (including daylight-policy identity),
+not a season-specific offset. When it still matches the Host, snapshot
+serialization projects the offset at the persisted `dueAt` for display (for
+example `+08:00`), not today's seasonal offset. On mismatch, retain the identity
+and render explicit UTC fallback without changing the stored instants. Legacy
+v47 waiting items with no zone retain their unchanged same-day due/expiry and
+never acquire a new dated schedule from missing zone evidence.
+Old snapshots remain readable. The panel displays the target date, full stored
+window/zone, original quote, revision's visible outcome and rate status. Native
+request fields are unchanged: no caller-specified date, clock, watermark, budget
+or target session is admitted from the renderer.
+
+A separate minimal non-content Host budget is shared across natural follow-ups:
+max one successfully appended question per Host-local calendar date and at least
+sixty minutes since the previous question. It is checked and persisted inside
+the same delivery transaction as the final permission check and chat append.
+Failure rolls back the reservation. Source/item/message/session deletion,
+consent re-enabling and process restarts do not reset this evidence. Existing
+v47 successful deliveries seed the budget at migration. No quote or personal
+activity belongs in that durable accounting record. The budget does not enroll
+or alter ordinary reminders and is not yet a shared plugin/notification budget.
+
+Snapshots additionally include optional
+`rateLimit:{dailyLimit:1,minGapMinutes:60,deliveredToday,nextAllowedAt}`.
+`nextAllowedAt` is null while unrestricted, otherwise the earliest budget slot,
+not a promise to send an item after expiry. `nextCheckAt` includes processing and
+eligibility deadlines; no renderer-owned rate ledger competes with the Host.
+
+
+## Non-destructive natural follow-up retirement (schema v49)
+
+Schema v49 retires the deterministic rule-based follow-up sender. Before changing
+v48 storage, Host creates the existing migration backup, then transactionally:
+
+- disables enabled legacy authorizations and increments their revisions;
+- cancels waiting promoted items and increments their revisions;
+- deletes legacy processing cursors so idle work cannot resume;
+- advances the schema version to 49 only on successful commit.
+
+The same retirement is applied to active legacy state in preview schemas v29/v30
+without changing their version stamps. Reopening is idempotent. No follow-up
+table is dropped: historical transcript questions, sessions, trusted owner
+inputs, candidate/result receipts, item/evidence/delivery rows and durable budget
+records remain. Terminal items are not rewritten and historical messages are
+not deleted or rearmed. Ordinary reminders, check-ins, tasks and memory are not
+re-enrolled or rewritten by this retirement.
+
+Private legacy compatibility reads fence stale in-process state as well as
+startup migration. Host snapshots return the existing public shape with
+`enabled:false`, `nextCheckAt:null`, no active items and retained rate metadata.
+Explicit disable still checks `expectedRevision`; stale revisions conflict.
+Enable through either legacy consent endpoint and item complete/cancel actions
+are rejected as retired. A direct legacy tick returns no messages and performs
+no extraction, promotion, input consumption or transcript append; due scans
+return no legacy work.
+
+The native Main adapter remains only a compatibility boundary for snapshots and
+CAS disable, including validated additive date/zone/rate metadata. Its tick does
+not poll Host or inspect busy/reminder/time gates and cannot deliver a question,
+call a model or send a notification, including after reconnect or restart.
+Legacy authorization, dates and budget never authorize the separately opted-in
+[scheduled model wake](../../adr/assistant-scheduled-wake.md).

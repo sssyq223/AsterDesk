@@ -3,6 +3,7 @@ import { catalogs, resolveLocale } from "@asterdesk/i18n";
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
+import { completedRunPage, dispatchKeyFor, recordRun, validateRunIndex, type RunIndex, type VerifyRuns } from "./assistant-task-runs";
 import { readTaskStatus, type TaskLookup } from "./assistant-reads";
 import { queueTaskChatNotice, validateTaskChatNotices, deliverTaskChatNotices, type PendingTaskChatNotice } from "./assistant-task-notices";
 import { nextRecurringDueAt, normalizeRecurrence } from "./assistant-reminders";
@@ -13,13 +14,22 @@ export const MISSED_SCHEDULE_GRACE_MS = 30 * 60_000;
 export type TaskState = "scheduled" | "pending" | "selecting" | "dispatching" | "running" | "retry_wait" | "needs_confirmation" | "paused" | "cancelling" | "completed" | "cancelled";
 export type Candidate = { sessionId: string; projectPath: string; summary: string; reusable: boolean };
 export type TaskReceipt = { sessionId: string; messageId: string };
-export type TaskOutcome = { status: "pending" | "running" | "waiting_user" | "completed" | "failed" | "cancelled" | "interrupted"; summary?: string; retryable?: boolean };
+export type TaskOutcome = { status: "pending" | "running" | "waiting_user" | "completed" | "failed" | "cancelled" | "interrupted"; summary?: string; retryable?: boolean; grantId?: string };
 export type TaskReport = { taskId: string; sourceSessionId: string; title: string; state: TaskState; summary?: string; reason?: string; observedAt: number };
 export type TaskChatNotice = { kind: "started" | "missed" | "completed" | "needs_attention"; task: AssistantTask; idempotencyKey: string };
 type TickError = { taskId: string; error: string };
-export type AssistantTask = AssistantTaskView;
-export type TaskLedger = { version: 1 | 2; tasks: AssistantTask[]; chatNotices?: PendingTaskChatNotice[] };
+export type AssistantTask = AssistantTaskView & { kind?: "session" | "message" | "wake"; wakePrompt?: string };
+export type TaskLedger = { version: 1 | 2; tasks: AssistantTask[]; chatNotices?: PendingTaskChatNotice[]; completedRuns?: RunIndex[] };
 const LEDGER_VERSION = 2;
+// A rearmed schedule can show the last result until the next occurrence starts.
+function clearPreviousResult(task: AssistantTask) {
+  if (!task.occurrence) return;
+  const state = task.state === "paused" ? task.pausedState : task.state;
+  if (state !== "scheduled" && state !== "completed" && state !== "cancelled") {
+    task.summary = undefined;
+  }
+}
+
 // Older ledgers persisted the retired review phase and its acceptance wait.
 const legacyReviewStates = new Set(["reviewing"]);
 function legacyReviewTask(task: AssistantTask) {
@@ -47,6 +57,7 @@ export interface TaskPorts {
   candidates(task: AssistantTask): Promise<Candidate[]>;
   // Adapter MUST persist this idempotencyKey and return the same receipt on replay.
   dispatch(task: AssistantTask, idempotencyKey: string): Promise<TaskReceipt>;
+  verifyRuns?: VerifyRuns;
   outcome(task: AssistantTask, receipt: TaskReceipt): Promise<TaskOutcome>;
   // Delivery MUST be idempotent across process restarts; it cannot require an LLM.
   report(report: TaskReport, idempotencyKey: string): Promise<void>;
@@ -73,12 +84,20 @@ const states = new Set<TaskState>(["scheduled", "pending", "selecting", "dispatc
 export function validateLedger(value: unknown): asserts value is TaskLedger {
   const ledger = value as TaskLedger;
   if (!ledger || !Array.isArray(ledger.tasks) || (ledger.version !== 1 && ledger.version !== LEDGER_VERSION)) throw new Error("Invalid assistant task ledger; refusing to reset it");
-  const ids = new Set<string>();
+  const ids = new Set<string>(), wakeOwners = new Set<string>();
   for (const task of ledger.tasks) {
     if (!task || !task.id || ids.has(task.id) || !(states.has(task.state) || legacyReviewStates.has(task.state)) ||
         !task.sourceSessionId || (task.projectPath !== undefined && (typeof task.projectPath !== "string" || !task.projectPath.trim() || task.projectPath.length > 4096)) || !task.objective || !task.acceptance || !task.dispatchKey ||
         !Number.isFinite(task.createdAt) || !Number.isFinite(task.updatedAt) || !Number.isInteger(task.attempt) || task.attempt < 0 || !Array.isArray(task.events)) {
       throw new Error("Invalid persisted assistant task; refusing to execute it");
+    }
+    if (task.kind !== undefined && !["session", "message", "wake"].includes(task.kind)) throw new Error("Invalid task kind");
+    if (task.kind === "wake" && (task.mode !== "wake" || typeof task.wakePrompt !== "string" || !task.wakePrompt.trim() || task.wakePrompt.length > 4000 || !Number.isFinite(task.startAt) || task.recurrence || task.receipt)) throw new Error("Invalid wake task");
+    if (task.mode === "wake" && task.kind !== "wake") throw new Error("Wake task kind is required");
+    if (task.kind === "wake" && !["scheduled", "running", "completed", "cancelled"].includes(task.state)) throw new Error("Invalid wake state");
+    if (task.kind === "wake" && task.state !== "completed" && task.state !== "cancelled") {
+      if (wakeOwners.has(task.sourceSessionId)) throw new Error("Multiple pending wakes for one assistant");
+      wakeOwners.add(task.sourceSessionId);
     }
     for (const key of ["startAt", "reportAt", "retryAt", "transportRetryAt", "reportRetryAt"] as const) {
       if (task[key] !== undefined && !Number.isFinite(task[key])) throw new Error(`Invalid task ${key}`);
@@ -100,6 +119,7 @@ export function validateLedger(value: unknown): asserts value is TaskLedger {
     }
     ids.add(task.id);
   }
+  validateRunIndex(ledger);
   validateTaskChatNotices(ledger.chatNotices, ledger.tasks, task => validateLedger({ version: LEDGER_VERSION, tasks: [task] }));
 }
 /** One main-process owner only. Never use a renderer path or a model-supplied path. */
@@ -156,6 +176,9 @@ export class AssistantTasks {
     // Keep an untouched v1 ledger byte-equivalent until the next write upgrades it,
     // so restart recovery can still match its durable backup digest.
     if (normalized) { ledger.version = LEDGER_VERSION; await this.store.save(ledger); }
+    // Old in-flight rows may still carry a result. Reading alone must not rewrite
+    // the ledger, emit events, or alter a prepared report awaiting retry.
+    for (const task of ledger.tasks) clearPreviousResult(task);
     this.ledger = ledger; this.ready = true;
   }
   /** Hold the task queue across the Host reset and durable local commit. */
@@ -173,10 +196,10 @@ export class AssistantTasks {
       });
     });
   }
-  private async update(id: string, change: (task: AssistantTask) => void, notice?: (task: AssistantTask) => TaskChatNotice | undefined) {
+  private async update(id: string, change: (task: AssistantTask, ledger: TaskLedger) => void, notice?: (task: AssistantTask) => TaskChatNotice | undefined) {
     const next = copy(this.ledger), task = next.tasks.find(row => row.id === id);
     if (!task) throw new Error("Task not found");
-    change(task); task.updatedAt = this.ports.now();
+    change(task, next); task.updatedAt = this.ports.now();
     const chatNotice = notice?.(task);
     if (chatNotice && this.ports.notifyChat) queueTaskChatNotice(next, chatNotice);
     next.version = LEDGER_VERSION;
@@ -184,12 +207,46 @@ export class AssistantTasks {
   }
   private transition(task: AssistantTask, state: TaskState, note: string) {
     task.state = state; task.reason = note.slice(0, 2000);
+    clearPreviousResult(task);
     task.events.push({ at: this.ports.now(), state, note: task.reason });
   }
   private beginCancellation(task: AssistantTask, note: string) {
     task.pausedState = undefined; task.pausedReason = undefined; task.resumeState = undefined;
     task.transportFailures = 0; task.transportRetryAt = undefined; task.lastError = undefined;
     this.transition(task, "cancelling", note);
+  }
+  /** Wake rows share the ledger, but never enter worker dispatch or transport retry. */
+  createWake(input: { id: string; sourceSessionId: string; title: string; prompt: string; startAt: number }): Promise<AssistantTask> {
+    return this.serial(async () => {
+      await this.load();
+      const existing = this.ledger.tasks.find(row => row.id === input.id);
+      if (existing) {
+        if (existing.kind !== "wake" || existing.sourceSessionId !== input.sourceSessionId || existing.title !== input.title || existing.wakePrompt !== input.prompt || existing.startAt !== input.startAt) throw Error("Wake registration idempotency conflict");
+        return copy(existing);
+      }
+      if (!Number.isFinite(input.startAt)) throw Error("Invalid wake startAt");
+      const now = this.ports.now(), next = copy(this.ledger);
+      for (const row of next.tasks) if (row.kind === "wake" && row.sourceSessionId === input.sourceSessionId && !["completed", "cancelled"].includes(row.state)) {
+        this.transition(row, "cancelled", "Superseded wake"); row.updatedAt = now;
+      }
+      const task: AssistantTask = {
+        id: bounded(input.id, "wake id", 80), sourceSessionId: bounded(input.sourceSessionId, "source session", 200),
+        kind: "wake", mode: "wake", title: bounded(input.title, "title", 200),
+        wakePrompt: bounded(input.prompt, "wake prompt", 4000), objective: input.prompt, acceptance: "Bounded assistant wake",
+        startAt: input.startAt, state: "scheduled", attempt: 0, dispatchKey: `wake:${input.id}`,
+        createdAt: now, updatedAt: now, events: [{ at: now, state: "scheduled", note: "Wake scheduled" }],
+      };
+      next.tasks.push(task); next.version = LEDGER_VERSION;
+      await this.store.save(next); this.ledger = next; return copy(task);
+    });
+  }
+  updateWake(id: string, state: "running" | "completed" | "cancelled", note: string, failed = false): Promise<AssistantTask> {
+    return this.serial(async () => {
+      await this.load();
+      const task = this.ledger.tasks.find(row => row.id === id);
+      if (task?.kind !== "wake") throw Error("Wake not found");
+      return this.update(id, row => { this.transition(row, state, note); if (failed) row.lastError = "failed"; });
+    });
   }
   async create(input: Pick<AssistantTask, "sourceSessionId" | "projectPath" | "title" | "objective" | "acceptance" | "startAt" | "recurrence" | "modelKey" | "thinkingLevel" | "permissionCeiling" | "directMessage" | "reportAt" | "initialSessionId">, registrationId?: string): Promise<AssistantTask> {
     return this.serial(async () => {
@@ -229,7 +286,7 @@ export class AssistantTasks {
         ...(input.permissionCeiling ? { permissionCeiling: input.permissionCeiling } : {}),
         ...(input.directMessage ? { directMessage: true } : {}),
         ...(input.initialSessionId !== undefined ? { initialSessionId: input.initialSessionId } : {}),
-        state: initialState, attempt: 0, dispatchKey: `${id}:0`, createdAt: now, updatedAt: now,
+        state: initialState, attempt: 0, dispatchKey: dispatchKeyFor(id, recurrence ? 0 : undefined, 0), createdAt: now, updatedAt: now,
         ...(input.reportAt !== undefined ? { reportAt: input.reportAt } : {}),
         reason: initialNote,
         events: [{ at: now, state: initialState, note: initialNote }],
@@ -244,7 +301,8 @@ export class AssistantTasks {
   async status(sourceSessionId: string, query: TaskLookup) {
     return this.serial(async () => {
       await this.load();
-      return readTaskStatus(this.ledger.tasks, sourceSessionId, query, states);
+      const status = readTaskStatus(this.ledger.tasks, sourceSessionId, query, states);
+      return { ...status, ...await completedRunPage(this.ledger, sourceSessionId, query, this.ports.verifyRuns) };
     });
   }
   /** Stops new dispatch/retries. An already running worker is not silently interrupted. */
@@ -284,7 +342,7 @@ export class AssistantTasks {
       if (decision.action === "reschedule") {
         const canReschedule = task.state === "scheduled" ||
           (task.state === "paused" && task.pausedState === "scheduled") ||
-          (task.state === "needs_confirmation" && task.resumeState === "pending" && !task.receipt);
+          (task.state === "needs_confirmation" && ((task.resumeState === "pending" && !task.receipt) || Boolean(task.recurrence)));
         if (!canReschedule) throw new Error("Only unstarted scheduled tasks can be rescheduled");
         if (typeof decision.startAt !== "number" || !Number.isFinite(decision.startAt) || decision.startAt <= this.ports.now()) {
           throw new Error("Reschedule time must be in the future");
@@ -305,6 +363,15 @@ export class AssistantTasks {
             row.recurrence = nextRecurrence;
             if (row.occurrence === undefined) row.occurrence = 0;
           }
+          if (row.receipt) {
+            const nextOccurrence = (row.occurrence ?? 0) + 1;
+            row.occurrence = nextOccurrence;
+            row.receipt = undefined;
+            row.attempt = 0;
+            row.dispatchKey = dispatchKeyFor(row.id, nextOccurrence, 0);
+            row.selectedSessionId = undefined;
+            row.notifiedChatKey = undefined;
+          }
           row.pausedState = undefined; row.pausedReason = undefined; row.resumeState = undefined;
           row.transportFailures = 0; row.transportRetryAt = undefined;
           this.transition(row, "scheduled", `已改期至 ${new Date(nextStart).toLocaleString()}`);
@@ -317,7 +384,23 @@ export class AssistantTasks {
       if (task.resumeState) {
         return this.update(id, row => { const state = row.resumeState!; row.resumeState = undefined; row.transportFailures = 0; row.transportRetryAt = undefined; this.transition(row, state, decision.note); });
       }
-      if (task.receipt) throw new Error("Resolve the worker's approval or cancellation before resuming");
+      if (task.receipt) {
+        // Active permission waits (waiting_user) must be resolved in the worker session;
+        // only failed or interrupted receipts can be explicitly retried by resuming.
+        const waitingApproval = task.resumeState === undefined && task.lastError !== "failed" && task.lastError !== "interrupted";
+        if (waitingApproval) throw new Error("Resolve the worker's approval or cancellation before resuming");
+        return this.update(id, row => {
+          const priorSession = row.receipt?.sessionId;
+          row.receipt = undefined;
+          row.attempt++;
+          row.dispatchKey = dispatchKeyFor(row.id, row.occurrence, row.attempt);
+          row.selectedSessionId = decision.sessionId ?? row.selectedSessionId ?? priorSession;
+          row.candidates = undefined;
+          row.lastError = undefined;
+          row.transportFailures = 0; row.transportRetryAt = undefined;
+          this.transition(row, "dispatching", decision.note);
+        });
+      }
       if (decision.sessionId && !task.candidates?.some(row => row.sessionId === decision.sessionId && row.reusable)) throw new Error("Session is not an eligible candidate");
       return this.update(id, row => {
         row.selectedSessionId = decision.sessionId; row.candidates = undefined;
@@ -415,23 +498,25 @@ export class AssistantTasks {
       if (task.state === "needs_confirmation") await this.update(task.id, row => this.transition(row, "running", "工作会话已恢复"));
       return;
     }
-    if (outcome.status === "completed") {
-      // The work session is the whole task: a finished turn completes it directly.
+    // A terminal worker status without a result is not evidence of delivery.
+    const summary = typeof outcome.summary === "string" ? outcome.summary.slice(0, 8000) : undefined;
+    const occSuffix = task.occurrence ? `:occ${task.occurrence}` : "";
+    if (outcome.status === "completed" && summary?.trim()) {
       // Recurring scheduled tasks rearm for the next occurrence instead of terminating.
-      const prevOccurrence = task.occurrence ?? 0;
       const completedReceiptSnapshot = copy(task);
-      completedReceiptSnapshot.summary = (outcome.summary || "未提供结果摘要").slice(0, 8000);
+      completedReceiptSnapshot.summary = summary;
       let rearmedRecurring = false;
-      await this.update(task.id, row => {
-        row.summary = (outcome.summary || "未提供结果摘要").slice(0, 8000);
+      await this.update(task.id, (row, ledger) => {
+        row.summary = summary;
         if (row.recurrence && row.startAt !== undefined) {
+          if (outcome.grantId) recordRun(ledger, row, outcome.grantId, summary);
           const nextStart = nextRecurringDueAt(row.startAt, row.recurrence, this.ports.now());
           const nextOccurrence = (row.occurrence ?? 0) + 1;
           row.occurrence = nextOccurrence;
           row.startAt = nextStart;
           row.receipt = undefined;
           row.attempt = 0;
-          row.dispatchKey = `${row.id}:occ${nextOccurrence}:0`;
+          row.dispatchKey = dispatchKeyFor(row.id, nextOccurrence, 0);
           row.selectedSessionId = undefined;
           row.notifiedChatKey = undefined;
           row.transportFailures = 0;
@@ -444,7 +529,6 @@ export class AssistantTasks {
         this.transition(row, "completed", row.startAt !== undefined ? "定时派工已完成" : "工作会话已结束，任务完成");
       }, row => {
         const completed = rearmedRecurring ? completedReceiptSnapshot : row;
-        const occSuffix = prevOccurrence ? `:occ${prevOccurrence}` : "";
         return { kind: "completed", task: completed, idempotencyKey: `task-notice:${task.id}:completed${occSuffix}:${completed.attempt}` };
       });
       return;
@@ -452,7 +536,7 @@ export class AssistantTasks {
     if (outcome.status === "failed" && outcome.retryable === true && task.attempt < 3) {
       await this.update(task.id, row => {
         row.attempt++; row.retryAt = this.ports.now() + Math.min(30 * 60_000, 60_000 * 2 ** (row.attempt - 1));
-        row.receipt = undefined; row.selectedSessionId = task.receipt?.sessionId; row.dispatchKey = `${row.id}:${row.attempt}`;
+        row.receipt = undefined; row.selectedSessionId = task.receipt?.sessionId; row.dispatchKey = dispatchKeyFor(row.id, row.occurrence, row.attempt);
         this.transition(row, "retry_wait", "模型暂时不可用，任务已保存，等待重试");
       }); return;
     }
@@ -468,7 +552,7 @@ export class AssistantTasks {
           row.startAt = nextStart;
           row.receipt = undefined;
           row.attempt = 0;
-          row.dispatchKey = `${row.id}:work:occ${nextOccurrence}:0`;
+          row.dispatchKey = dispatchKeyFor(row.id, nextOccurrence, 0);
           row.selectedSessionId = undefined;
           row.notifiedChatKey = undefined;
           row.transportFailures = 0;
@@ -481,12 +565,21 @@ export class AssistantTasks {
       });
       return;
     }
-    const reason = (outcome.summary || (outcome.status === "waiting_user"
-      ? "工作会话等待用户确认；不自动批准" : `执行${outcome.status}，需要用户处理`)).slice(0, 2000);
+    const reason = outcome.status === "completed"
+      ? catalogs[resolveLocale(this.ports.getLocale?.())].sessionCollaboration.missingTaskResult
+      : (outcome.summary || (outcome.status === "waiting_user"
+        ? "工作会话等待用户确认；不自动批准" : `执行${outcome.status}，需要用户处理`)).slice(0, 2000);
     // A repeated observation of the current receipt must not append another event.
     if (task.state === "needs_confirmation" && task.reason === reason) return;
-    await this.update(task.id, row => this.transition(row, "needs_confirmation", reason), row => ({
-      kind: "needs_attention", task: row, idempotencyKey: `task-notice:${task.id}:attention:${row.attempt}:${outcome.status}`,
+    await this.update(task.id, row => {
+      if (outcome.status === "failed" || outcome.status === "interrupted") {
+        row.lastError = outcome.status;
+      } else {
+        row.lastError = undefined;
+      }
+      this.transition(row, "needs_confirmation", reason);
+    }, row => ({
+      kind: "needs_attention", task: row, idempotencyKey: `task-notice:${task.id}:attention${occSuffix}:${row.attempt}:${outcome.status}`,
     }));
   }
   private async advance(task: AssistantTask, errors: TickError[]) {
@@ -591,6 +684,7 @@ export class AssistantTasks {
         // Updates replace the ledger without changing order. Observe existing
         // workers before freezing new evidence, never dispatch just to report.
         for (const [index, task] of before.tasks.entries()) {
+          if (task.kind === "wake") continue;
           const runnable = mode === "run" && !["completed", "cancelled", "paused"].includes(task.state) &&
             !(task.state === "needs_confirmation" && task.resumeState !== undefined) && (task.transportRetryAt ?? 0) <= this.ports.now();
           const observeFirst = runnable && task.receipt && !task.preparedReport && task.state !== "cancelling";

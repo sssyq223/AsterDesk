@@ -155,3 +155,15 @@ it("makes malformed chapter output observable without leaking provider output", 
   expect(result).toMatchObject({ status: "failed", failedChunks: 1, error: "invalid_response", candidates: [] });
   expect(JSON.stringify(result)).not.toContain("private response text");
 });
+
+it("extracts a dated change from Worker memory without any chat messages", async () => {
+  const daily = { ...source, scope: "daily", id: "worker-note" };
+  const referenced = { ...topic("Review complete", "The duplicate bubble fix was verified"),
+    evidenceSource: { memoryId: daily.id, revision: daily.revision } };
+  const f = fixture(draft({ recent_activity: [referenced] }));
+  const result = await generateAssistantProfile({ binding: f.binding, dailyDate: "2026-12-28",
+    messages: [], context: { ...hostContext, existingProfile: [], sources: [daily, source] } }, new AbortController().signal);
+  expect(result.status).toBe("completed");
+  expect(result.candidates).toEqual([expect.objectContaining({ profileSection: "recent_activity", evidenceSource: referenced.evidenceSource })]);
+  expect(f.complete.mock.calls[0][1].systemPrompt).toContain("2026-12-28");
+});

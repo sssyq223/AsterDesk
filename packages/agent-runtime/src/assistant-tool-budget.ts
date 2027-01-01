@@ -69,15 +69,40 @@ function workerStatus(value: unknown, accepted = false) {
   return worker;
 }
 
+function sliceUtf8(text: string, maxBytes: number, fromEnd = false): string {
+  const chars = Array.from(text);
+  if (fromEnd) chars.reverse();
+  const out: string[] = [];
+  let used = 0;
+  for (const ch of chars) {
+    const b = Buffer.byteLength(ch);
+    if (used + b > maxBytes) break;
+    out.push(ch);
+    used += b;
+  }
+  if (fromEnd) out.reverse();
+  return out.join("");
+}
+
 function delivery(value: unknown, finding: boolean) {
   if (!isRecord(value) || !isRecord(value.message)) return value;
   const { content: _content, result, ...message } = value.message;
   if (typeof result === "string" && result) {
-    // A prefix can say "done" while the last line names a blocker.
-    if (finding && Buffer.byteLength(result) <= REPORT_BYTES) message.result = result;
-    else {
+    // A prefix can say "done" while the last line names a blocker, so when a
+    // finding exceeds REPORT_BYTES keep both a bounded head and trailing tail
+    // instead of blanking out the worker report completely.
+    if (finding && Buffer.byteLength(result) <= REPORT_BYTES) {
+      message.result = result;
+    } else if (finding) {
+      const marker = "\n…[truncated]…\n";
+      const budget = REPORT_BYTES - Buffer.byteLength(marker);
+      const headBudget = Math.floor(budget * 0.7);
+      const tailBudget = budget - headBudget;
+      message.result = `${sliceUtf8(result, headBudget)}${marker}${sliceUtf8(result, tailBudget, true)}`;
+      message.reportTruncated = true;
+      message.partial = true;
+    } else {
       message.reportOmitted = true;
-      if (finding) message.partial = true;
     }
   }
   return { ...value, message };

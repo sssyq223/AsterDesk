@@ -112,6 +112,9 @@ import { createSessionCollaborationWatchdog } from "./services/session-collabora
 import { wirePluginThemeRuntimeServices } from "./plugin-theme-services";
 import { WallpaperEngineService } from "./wallpaper-engine";
 import { createSessionCollaborationService } from "./services/session-collaboration";
+import { extractDailyProfile, type RuntimeProviderConfig } from "@asterdesk/agent-runtime";
+import { createAssistantWakeRuntime } from "./services/assistant-wake-runtime";
+import { OAUTH_AUTH_KIND } from "./oauth";
 import { createAssistantController } from "./services/assistant-controller";
 import { readSessionCollaboration } from "./services/session-collaboration";
 import {
@@ -843,14 +846,75 @@ const sessionCollaboration = createSessionCollaborationService({
 });
 
 const assistantController = createAssistantController({
+  generateWake: createAssistantWakeRuntime({
+    host: () => state.host,
+    sidecar: () => state.sidecar,
+    async resolveCurrent(sessionId) {
+      const host = state.host, sidecar = state.sidecar;
+      if (!host || !sidecar) throw Error("Assistant wake runtime unavailable");
+      const { session } = await host.call<{ session?: { id: string; projectPath?: string | null; archivedAt?: string | null } }>("session.get", { id: sessionId, summaryOnly: true });
+      if (session?.id !== sessionId || session.projectPath || session.archivedAt) throw Error("Current projectless assistant required");
+      const settings = await host.call<{ assistantPersona?: string }>("settings.get");
+      const { binding, provider, assistantCoordinator } = await createdSessionLaunchRuntime.resolveSessionModel(sessionId, session, settings);
+      if (!assistantCoordinator || host !== state.host || sidecar !== state.sidecar || isSessionBusy(sessionId)) throw Error("Stale assistant wake runtime");
+      // Wake has only the selected model's credentials, never subagent bindings.
+      sidecar.setVendorAuthBindings(sessionId, provider.authKind === OAUTH_AUTH_KIND ? [{ providerId: provider.id }] : []);
+      return { binding, persona: settings.assistantPersona };
+    },
+    readTasks: async (_host, sessionId): Promise<unknown> => (await assistantController.wakeReadData(sessionId)).tasks,
+    readReminders: async (_host, sessionId): Promise<unknown> => (await assistantController.wakeReadData(sessionId)).reminders,
+  }),
+  wakeGenerated: (sessionId, result) => {
+    logger.app("runtime", "info", "Assistant wake accounting", { sessionId,
+      data: { accounting: result.accounting, usage: result.usage, error: result.error } });
+  },
+  wakeDelivered: (sessionId, message) => {
+    sendToRenderer(IPC.event.assistantReminderDelivered, { sessionId, message, recovered: true });
+    state.agentHostBridge?.publishHostChange("assistant");
+  },
+  async extractDaily(sessionId, job, signal) {
+    const host = state.host;
+    if (!host) throw Error("Host unavailable");
+    const { session } = await host.call<{ session?: { id: string } }>("session.get", { id: sessionId, summaryOnly: true });
+    if (session?.id !== sessionId) throw Error("Missing assistant");
+    const settings = await host.call("settings.get");
+    const { binding, provider, assistantCoordinator } = await createdSessionLaunchRuntime.resolveSessionModel(sessionId, session, settings);
+    signal.throwIfAborted();
+    if (!assistantCoordinator || host !== state.host) throw Error("Stale assistant");
+    const runtimeProvider = binding as RuntimeProviderConfig;
+    return extractDailyProfile(runtimeProvider.authKind === OAUTH_AUTH_KIND
+      ? { ...runtimeProvider, resolveAuth: () => vendorOAuth.resolveAuth(provider.id) }
+      : runtimeProvider, sessionId, job.day, job.context, signal);
+  },
   getLocale: () => state.updaterLocale,
   readReportStatus: (sessionId, messageId) => {
     if (!state.host) throw new Error("Local Host unavailable");
     return readSessionCollaboration(state.host, state.sidecar, sessionId, messageId);
   },
-  reminderDelivered: (sessionId, message) => {
-    sendToRenderer(IPC.event.assistantReminderDelivered, { sessionId, message });
+  isSessionBusy,
+  naturalFollowUpDelivered: (sessionId, message) => {
+    sendToRenderer(IPC.event.assistantReminderDelivered, { sessionId, message, recovered: true });
     state.agentHostBridge?.publishHostChange("assistant");
+  },
+  reminderDelivered: (sessionId, message, recovered) => {
+    sendToRenderer(IPC.event.assistantReminderDelivered, { sessionId, message, ...(recovered && { recovered }) });
+    state.agentHostBridge?.publishHostChange("assistant");
+    if (!recovered && message.role === "assistant" && message.status === "complete") {
+      const firstLine = message.content.split("\n")[0]?.trim() || "";
+      if (firstLine) {
+        const isZh = (state.updaterLocale ?? "").toLowerCase().startsWith("zh");
+        const title = firstLine.startsWith("进展汇报")
+          ? (isZh ? "个人助手进展汇报" : "Assistant Progress Report")
+          : (isZh ? "个人助手提醒" : "Assistant Reminder");
+        void nativeNotifications.show({
+          id: message.id,
+          sessionId,
+          kind: "task",
+          title,
+          body: firstLine.slice(0, 200),
+        });
+      }
+    }
   },
   dataDir, host: () => state.host, available: () => !!state.host && !!state.agentHostBridge && !state.quitting,
   collaboration: sessionCollaboration,

@@ -31,6 +31,11 @@ class FakeHost implements RuntimeHostLink {
       case "session.beginTurn":
         this.turnCounter += 1;
         return { turnId: `turn-${this.turnCounter}` } as T;
+      case "session.collaboration.message":
+        return { message: { id: params.messageId, targetSessionId: "s1", sourceSessionId: "worker", sourceTitle: "Worker", status: "queued", kind: "result", content: "Generated worker result" } } as T;
+      case "session.collaboration.markDispatched":
+        return {} as T;
+      case "session.appendOwnerUserMessage":
       case "session.appendMessage": {
         if (this.failAppend) throw Object.assign(new Error("disk full"), { errorCode: "INTERNAL" });
         const list = this.messages.get(String(params.sessionId)) ?? [];
@@ -250,6 +255,50 @@ describe("RuntimeService prompt lifecycle", () => {
     expect(host.calls.find((call) => call.method === "session.endTurn")?.params).toMatchObject({ status: "error" });
   });
 
+  it("persists direct authenticated remote owner input through the private provenance boundary", async () => {
+    const { host, service } = build();
+    await service.prompt({ sessionId: "s1", content: "I will submit the draft tomorrow", effectivePermissionMode: "ask", principal: { ...owner, connectionId: "remote-1" } });
+    expect(host.calls.find((call) => call.method === "session.appendOwnerUserMessage")?.params).toMatchObject({
+      sessionId: "s1", turnId: "turn-1", ownerOrigin: "remote-owner",
+      message: { role: "user", content: "I will submit the draft tomorrow" },
+    });
+    expect(host.calls.some((call) => call.method === "session.appendMessage")).toBe(false);
+  });
+
+  it("does not attest collaboration input carried by an authenticated owner connection", async () => {
+    const { service, host, sidecar } = build();
+    await service.prompt({
+      sessionId: "s1", effectivePermissionMode: "ask",
+      principal: { ...owner, connectionId: "connection-1" },
+      content: "Caller-controlled text",
+      sessionMessageId: "collaboration-1",
+    });
+    expect(sidecar.calls.find(call => call.method === "agent.prompt")?.params.content).toBe("Generated worker result");
+    expect(host.calls.filter(call => call.method === "session.appendOwnerUserMessage")).toEqual([]);
+    expect(host.calls.find(call => call.method === "session.appendMessage")?.params.message).toMatchObject({
+      content: "Generated worker result",
+      sessionMessage: { messageId: "collaboration-1" },
+    });
+  });
+
+  it.each([
+    ["local internal owner", owner, "hello"],
+    ["remote observer", { subject: "viewer", roles: [] as Principal["roles"], connectionId: "remote-1" }, "hello"],
+    ["remote command expansion", { ...owner, connectionId: "remote-1" }, "/review draft"],
+  ] satisfies [string, Principal, string][])("does not attest %s as direct remote owner input", async (_name, principal, content) => {
+    const { host, service } = build();
+    await service.prompt({ sessionId: "s1", content, effectivePermissionMode: "ask", principal });
+    expect(host.calls.some((call) => call.method === "session.appendOwnerUserMessage")).toBe(false);
+    expect(host.calls.some((call) => call.method === "session.appendMessage")).toBe(true);
+  });
+
+  it("does not fall back to untrusted persistence when the private append fails", async () => {
+    const { host, sidecar, service } = build();
+    host.failAppend = true;
+    await expect(service.prompt({ sessionId: "s1", content: "hello", effectivePermissionMode: "ask", principal: { ...owner, connectionId: "remote-1" } })).rejects.toThrow("disk full");
+    expect(host.calls.some((call) => call.method === "session.appendMessage")).toBe(false);
+    expect(sidecar.calls.some((call) => call.method === "agent.prompt")).toBe(false);
+  });
   it("records an abort before the cancel request so a late agent_end cannot restate it as completed", async () => {
     const { host, sidecar, service, ended } = build();
     await service.prompt({ sessionId: "s1", content: "hello", effectivePermissionMode: "ask", principal: owner });

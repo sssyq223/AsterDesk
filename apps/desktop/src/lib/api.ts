@@ -567,7 +567,7 @@ export type ProfileSection = NonNullable<DurableMemory["profileSection"]>;
 export type PersonalProfileSectionContent = { section: ProfileSection; content: string };
 export type PersonalProfileVersion = {
   id: string; major: number; minor: number; createdAt: number;
-  source: "compaction" | "manual";
+  day?: string | null; source: "compaction" | "manual" | "daily";
 };
 export type PersonalProfileDocument = PersonalProfileVersion & {
   sections: PersonalProfileSectionContent[];
@@ -623,11 +623,23 @@ export type BrowserPreviewEvent = {
   reveal?: true;
 };
 export const api = {
-  onAssistantReminderDelivered: (listener: (value: { sessionId: string; message: import("@asterdesk/shared").UiMessage }) => void) => window.piDesktop?.on(IPC.event.assistantReminderDelivered, value => listener(value as { sessionId: string; message: import("@asterdesk/shared").UiMessage })) ?? (() => undefined),
+  onAssistantReminderDelivered: (listener: (value: import("./assistant-reminder-delivery").ReminderDelivery) => void) =>
+    window.piDesktop?.on(IPC.event.assistantReminderDelivered, value => listener(value as import("./assistant-reminder-delivery").ReminderDelivery)) ?? (() => undefined),
   onAssistantTasksChanged: (listener: () => void) => window.piDesktop?.on(IPC.event.assistantTasksChanged, () => listener()) ?? (() => undefined),
   onSessionCollaborationWatchdog: (listener: (alert: import("@asterdesk/shared").SessionCollaborationWatchdogAlert) => void) => window.piDesktop?.on(IPC.event.sessionCollaborationWatchdog, value => listener(value as import("@asterdesk/shared").SessionCollaborationWatchdogAlert)) ?? (() => undefined),
   assistantRestart: (input: { requestId: string; confirmed: true }) => invoke<{sessionId:string;retiredSessionIds:string[]}>(IPC.invoke.assistantRestart, input),
+  listReminderSeriesPolicies: () => invoke<{ policies: import("@asterdesk/shared").AssistantSeriesPolicyView[] }>(
+    IPC.invoke.assistantReminder, { action: "listReminderSeriesPolicies" },
+  ),
+  setReminderSeriesPolicy: (input: import("@asterdesk/shared").AssistantSeriesPolicyCommand) =>
+    invoke<{ outcome: "applied" | "conflict" | "replayed" }>(IPC.invoke.assistantReminder, input),
+  assistantCheckIn: (input: import("@asterdesk/shared").AssistantCheckInCommand | { action: "listReminderCheckIns" }) =>
+    invoke<import("@asterdesk/shared").AssistantCheckInResult>(IPC.invoke.assistantReminder, input),
   assistantReminder: (input: import("@asterdesk/shared").AssistantReminderCommand & { requestId?: string }) => invoke<import("@asterdesk/shared").AssistantReminderResult>(IPC.invoke.assistantReminder, input),
+  assistantNaturalFollowUp: (input: import("@asterdesk/shared").AssistantNaturalFollowUpInput): Promise<import("@asterdesk/shared").AssistantNaturalFollowUpSnapshot> =>
+    invoke<import("@asterdesk/shared").AssistantNaturalFollowUpSnapshot>(IPC.invoke.assistantNaturalFollowUp, input),
+  assistantWake: (input: import("@asterdesk/shared").AssistantWakeCommand): Promise<import("@asterdesk/shared").AssistantWakeSnapshot> =>
+    invoke<import("@asterdesk/shared").AssistantWakeSnapshot>(IPC.invoke.assistantWake, input),
   assistantSnapshot: () => invoke<import("@asterdesk/shared").AssistantSnapshot>(IPC.invoke.assistantSnapshot),
   assistantOpen: (projectPath?: string) => invoke<{projectPath?:string;sessionId:string;assistantSessionIds?:string[]}>(IPC.invoke.assistantOpen, projectPath),
   assistantCreate: (input: import("@asterdesk/shared").AssistantCreateInput) => invoke<import("@asterdesk/shared").AssistantSnapshot>(IPC.invoke.assistantCreate, input),

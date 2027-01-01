@@ -26,6 +26,8 @@ import type { UserMcpRuntime } from "../user-mcp";
 import type { RuntimeState } from "./context";
 import type { FinishTurn } from "./plans";
 
+export { generateAssistantWake, type AssistantWakeInput, type AssistantWakeResult } from "../services/assistant-wake-model";
+
 export type SidecarRuntimeDependencies = {
   speech: SpeechService;
   readPluginModelContext: (params: Record<string, unknown>) => Promise<unknown>;

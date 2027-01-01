@@ -240,10 +240,23 @@ export async function buildContextCheckpoint(input: ContextCheckpointInput, sign
   }
 
   // This comes from the frozen transcript, not the prepared (possibly already
-  // compacted) context. Include retained turns, exclude compaction summaries and
-  // any messages beyond this job's durable boundary.
+  // compacted) context. Slice incrementally after the latest prior compaction
+  // whose profile extraction completed cleanly; if an earlier extraction failed
+  // or predated profile extraction, retain those turns so they can be recovered.
   const boundary = entries.findIndex((entry) => entry.id === throughMessageId);
-  const originalMessages = entries.slice(0, boundary < 0 ? entries.length : boundary + 1)
+  const end = boundary < 0 ? entries.length : boundary + 1;
+  let start = 0;
+  for (let i = end - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (entry?.type !== "compaction") continue;
+    const details = entry.details as Record<string, unknown> | undefined;
+    const extraction = details?.assistantProfileExtraction as { status?: unknown; failedChunks?: unknown } | undefined;
+    if (extraction?.status === "completed" && extraction.failedChunks === 0) {
+      start = i + 1;
+      break;
+    }
+  }
+  const originalMessages = entries.slice(start, end)
     .flatMap((entry) => entry.type === "message" ? [entry.message] : []);
   const profileAbort = new AbortController();
   const profileSignal = AbortSignal.any([signal, profileAbort.signal]);

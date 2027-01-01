@@ -112,7 +112,6 @@ async function exercise(outputs, run) {
 async function prompt(sessionId, calls, assistant = true) {
   const reply = "Fixture final answer";
   const steps = calls.map(args => ({ name: "AssistantHistory", args }));
-  if (steps.length) steps.unshift({ name: "ToolSearch", args: { query: "AssistantHistory" } });
   const wire = await exercise([...steps, reply], async () => {
     let done;
     const ended = new Promise(resolve => { done = resolve; });
@@ -134,7 +133,7 @@ async function prompt(sessionId, calls, assistant = true) {
       "final model answer did not reach the bound sidecar");
   });
   const tools = wire[0].tools.map(t => t.function.name);
-  assert.ok(!tools.includes("AssistantHistory"));
+  assert.equal(tools.includes("AssistantHistory"), assistant, "only the assistant has first-turn history access");
   if (assistant) {
     assert.ok(tools.includes("ToolSearch"));
     assert.ok(!tools.includes("Bash"));
@@ -144,8 +143,7 @@ async function prompt(sessionId, calls, assistant = true) {
     assert.ok(!wire[1].tools.some(t => t.function.name === "Bash"));
   }
   assert.ok(!tools.includes("search.sessions"));
-  // Keep result indices relative to history calls, excluding discovery.
-  return steps.length ? [wire[0], ...wire.slice(2)] : wire;
+  return wire;
 }
 
 async function append(sessionId, id, role, content) {
@@ -228,7 +226,10 @@ try {
   assert.match(hit.match.revision, /^[0-9a-f]{64}$/);
   assert.equal(hit.after.text, confirmation);
   assert.deepEqual(result(wire, 2), { hits: [], hasMore: false });
-  assert.ok(!JSON.stringify(wire[2].messages).includes("Cedar-9427"), "duplicate source on follow-up");
+  const expanded = wire[2].messages.filter(m => JSON.stringify(m).includes("Cedar-9427"));
+  assert.equal(expanded.length, 1, "keep exactly one original result within the same turn");
+  assert.equal(expanded[0].role, "tool");
+  assert.deepEqual(JSON.parse(expanded[0].content), { hits, hasMore });
   const restored = await prompt(assistant, []);
   assert.ok(!JSON.stringify(restored).includes("Cedar-9427"), "expanded source survived reuse");
   console.log("PASS cold restore and scoped original exchange, including roles, time and source revision");

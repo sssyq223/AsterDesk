@@ -11,8 +11,11 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::transcripts::{self, CompactionRecord, MessageRecord, RevisionRecord};
 
+pub(crate) mod assistant_wake;
 pub mod compaction_progress;
 mod history;
+pub(crate) mod natural_follow_ups;
+pub(crate) mod owner_inputs;
 mod provider_replay;
 pub(crate) mod rounds;
 mod side_ask_boundary;
@@ -3143,6 +3146,18 @@ fn append_record(
     transcripts::append_message(db.data_dir(), session_id, session_created, record)?;
     let conn = db.conn();
     let tx = conn.unchecked_transaction()?;
+    index_appended_record(&tx, session_id, turn_id, record, text)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn index_appended_record(
+    tx: &rusqlite::Transaction<'_>,
+    session_id: &str,
+    turn_id: Option<&str>,
+    record: &MessageRecord,
+    text: Option<&str>,
+) -> Result<()> {
     let now = now_ms();
     let seq: Option<i64> = tx
         .prepare_cached(
@@ -3154,10 +3169,43 @@ fn append_record(
     let Some(seq) = seq else {
         return Err(anyhow!("session not found: {session_id}"));
     };
-    insert_index_row(&tx, session_id, seq - 1, turn_id, record, text)?;
-    side_ask_boundary::remember_question(&tx, session_id, record, text)?;
-    tx.commit()?;
+    insert_index_row(tx, session_id, seq - 1, turn_id, record, text)?;
+    side_ask_boundary::remember_question(tx, session_id, record, text)?;
     Ok(())
+}
+
+/// The claim and source were checked in this transaction. Never recreate a
+/// missing session or namespace a collision: the receipt requires the exact id.
+pub(crate) fn append_reserved_reminder(
+    db: &Database,
+    tx: &rusqlite::Transaction<'_>,
+    session_id: &str,
+    message: UiMessage,
+) -> Result<Option<UiMessage>> {
+    let message = crate::session_collaboration::prepare_append(db, session_id, &message, None)?;
+    let created = session_created_at(db, session_id)?;
+    anyhow::ensure!(
+        message_owner(db, &message.id)?.is_none(),
+        "Follow-up message id already indexed"
+    );
+    let records = transcripts::read_transcript(db.data_dir(), session_id)?;
+    if let Some(existing) = records.iter().find(|row| row.id == message.id) {
+        // JSONL survived a failed index transaction. Preserve turn ownership
+        // even if new messages have since been appended beyond the gap.
+        anyhow::ensure!(existing.role == "assistant", "Unexpected follow-up role");
+        let texts: Vec<_> = records.iter().map(record_index_text).collect();
+        let turns = indexed_turns(tx, session_id)?;
+        rebuild_message_index(tx, session_id, &records, &texts, &turns)?;
+        tx.execute(
+            "UPDATE sessions SET last_seq = ?1 WHERE id = ?2",
+            params![records.len() as i64, session_id],
+        )?;
+        return Ok(Some(record_to_ui(existing.clone())));
+    }
+    let (record, text) = ui_to_record(&message);
+    transcripts::append_message(db.data_dir(), session_id, &created, &record)?;
+    index_appended_record(tx, session_id, None, &record, text.as_deref())?;
+    Ok(None)
 }
 
 /// Checkpoint the assistant message currently streaming for `session_id`
@@ -3613,6 +3661,30 @@ pub(crate) fn replace_plugin_history(
     rewrite_messages(db, session_id, messages, false)
 }
 
+fn rebuild_message_index(
+    tx: &rusqlite::Transaction<'_>,
+    session_id: &str,
+    records: &[MessageRecord],
+    texts: &[Option<String>],
+    owning_turns: &HashMap<String, String>,
+) -> Result<()> {
+    crate::db::reminder_check_ins::preserve_during_reindex(tx, session_id, || {
+        tx.prepare_cached("DELETE FROM messages WHERE session_id = ?1")?
+            .execute(params![session_id])?;
+        for (seq, record) in records.iter().enumerate() {
+            insert_index_row(
+                tx,
+                session_id,
+                seq as i64,
+                owning_turns.get(&record.id).map(String::as_str),
+                record,
+                texts[seq].as_deref(),
+            )?;
+        }
+        Ok(())
+    })
+}
+
 fn rewrite_messages(
     db: &Database,
     session_id: &str,
@@ -3639,6 +3711,23 @@ fn rewrite_messages(
         &compactions,
     )?;
     let conn = db.conn();
+    let owning_turns = indexed_turns(conn, session_id)?;
+    let tx = conn.unchecked_transaction()?;
+    if !retain_checkpoints
+        || compaction_progress::read(db, session_id)?
+            .is_some_and(|p| !records.iter().any(|r| r.id == p.through_message_id))
+    {
+        compaction_progress::clear(db, session_id)?;
+    }
+    rebuild_message_index(&tx, session_id, &records, &texts, &owning_turns)?;
+    tx.prepare_cached("UPDATE sessions SET last_seq = ?1, updated_at = ?2 WHERE id = ?3")?
+        .execute(params![records.len() as i64, now_ms(), session_id])?;
+    tx.commit()?;
+    crate::session_artifacts::prune_after_rewrite(db, session_id);
+    Ok(())
+}
+
+fn indexed_turns(conn: &rusqlite::Connection, session_id: &str) -> Result<HashMap<String, String>> {
     // A rewrite reseats every index row, so the turn each surviving message was
     // produced in has to be carried across it. Dropping it here cost the whole
     // session its turn/token attribution on any regenerate.
@@ -3657,30 +3746,7 @@ fn rewrite_messages(
             owning_turns.insert(id, turn_id);
         }
     }
-    let tx = conn.unchecked_transaction()?;
-    if !retain_checkpoints
-        || compaction_progress::read(db, session_id)?
-            .is_some_and(|p| !records.iter().any(|r| r.id == p.through_message_id))
-    {
-        compaction_progress::clear(db, session_id)?;
-    }
-    tx.prepare_cached("DELETE FROM messages WHERE session_id = ?1")?
-        .execute(params![session_id])?;
-    for (seq, record) in records.iter().enumerate() {
-        insert_index_row(
-            &tx,
-            session_id,
-            seq as i64,
-            owning_turns.get(&record.id).map(String::as_str),
-            record,
-            texts[seq].as_deref(),
-        )?;
-    }
-    tx.prepare_cached("UPDATE sessions SET last_seq = ?1, updated_at = ?2 WHERE id = ?3")?
-        .execute(params![records.len() as i64, now_ms(), session_id])?;
-    tx.commit()?;
-    crate::session_artifacts::prune_after_rewrite(db, session_id);
-    Ok(())
+    Ok(owning_turns)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -4405,18 +4471,7 @@ fn activate_revision(
          WHERE session_id = ?1 AND root_user_id = ?2",
     )?
     .execute(params![session_id, root_user_id, revision_index])?;
-    tx.prepare_cached("DELETE FROM messages WHERE session_id = ?1")?
-        .execute(params![session_id])?;
-    for (seq, record) in records.iter().enumerate() {
-        insert_index_row(
-            &tx,
-            session_id,
-            seq as i64,
-            owning_turns.get(&record.id).map(String::as_str),
-            record,
-            texts[seq].as_deref(),
-        )?;
-    }
+    rebuild_message_index(&tx, session_id, &records, &texts, &owning_turns)?;
     tx.prepare_cached("UPDATE sessions SET last_seq = ?1, updated_at = ?2 WHERE id = ?3")?
         .execute(params![records.len() as i64, now_ms(), session_id])?;
     tx.commit()?;
@@ -10051,7 +10106,7 @@ mod tests {
         let first = create_session(&db, None, None, None, None, None).unwrap();
         let other = create_session(&db, None, None, None, None, None).unwrap();
         let message = user_msg("shared", "original", "2025-05-01T00:00:00Z");
-        replace_messages(&db, &first.id, &[message.clone()]).unwrap();
+        replace_messages(&db, &first.id, std::slice::from_ref(&message)).unwrap();
         // Imported/legacy transcripts can carry the same physical ID in two sessions.
         let mut other_record = ui_to_record(&message).0;
         other_record.blocks = json!([{"type":"text", "text":"other session"}]);
@@ -10083,7 +10138,7 @@ mod tests {
 
         // Equal-length replacement defeats file-length-only freshness checks.
         let replacement = user_msg("change", "replaced", &message.created_at);
-        replace_messages(&db, &first.id, &[replacement.clone()]).unwrap();
+        replace_messages(&db, &first.id, std::slice::from_ref(&replacement)).unwrap();
         assert_eq!(std::fs::metadata(&path).unwrap().len(), before.len() as u64);
         assert!(get_session_message(&db, &first.id, "shared")
             .unwrap()

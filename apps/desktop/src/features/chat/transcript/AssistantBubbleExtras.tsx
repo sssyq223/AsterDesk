@@ -1,4 +1,6 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Check, Copy, Volume2, Square } from "lucide-react";
 import { api } from "../../../lib/api";
 import {
   extractTurnMemoryTags,
@@ -16,20 +18,76 @@ import {
   snoozeAssistantReminder,
   useReminderCheckIn,
 } from "../../../lib/assistant-reminder-actions";
+import { ReminderFollowUpActions } from "../../../components/ReminderFollowUpActions";
 import type { AssistantTurnPart } from "../../../lib/assistant-turns";
 import { useAppStore } from "../../../stores/app-store";
 import "./assistant-bubble-extras.css";
 
 export function AssistantReactionWrap({
   messageId,
+  sessionId,
+  content,
   disabled = false,
   children,
 }: {
   messageId: string;
+  sessionId?: string;
+  content?: string;
   disabled?: boolean;
   children: ReactNode;
 }) {
   const [selected, toggle] = useAssistantReaction(messageId);
+  const [copied, setCopied] = useState(false);
+  const [speaking, setSpeaking] = useState<"idle" | "loading" | "playing">("idle");
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const activeRef = useRef(true);
+  useEffect(() => {
+    activeRef.current = true;
+    return () => {
+      activeRef.current = false;
+      audioRef.current?.pause();
+      audioRef.current = null;
+    };
+  }, []);
+  const trimmed = (content ?? "").trim();
+  const handleCopy = (event: React.MouseEvent) => {
+    event.stopPropagation();
+    if (!trimmed) return;
+    void navigator.clipboard?.writeText(trimmed).then(() => {
+      if (!activeRef.current) return;
+      setCopied(true);
+      window.setTimeout(() => { if (activeRef.current) setCopied(false); }, 1500);
+    }).catch(() => {});
+  };
+  const handleSpeak = async (event: React.MouseEvent) => {
+    event.stopPropagation();
+    if (!trimmed) return;
+    if (speaking === "playing") {
+      audioRef.current?.pause();
+      audioRef.current = null;
+      setSpeaking("idle");
+      return;
+    }
+    if (speaking === "loading") return;
+    setSpeaking("loading");
+    try {
+      const result = await api.speechSynthesize({ sessionId: sessionId ?? null, text: trimmed.slice(0, 2000) });
+      if (!activeRef.current) return;
+      if (!result.dataUrl) throw new Error("Audio playback unavailable");
+      const player = new Audio(result.dataUrl);
+      audioRef.current = player;
+      player.onended = () => { if (activeRef.current) setSpeaking("idle"); };
+      player.onerror = () => { if (activeRef.current) setSpeaking("idle"); };
+      await player.play();
+      if (activeRef.current) setSpeaking("playing");
+      else player.pause();
+    } catch (cause) {
+      if (activeRef.current) {
+        setSpeaking("idle");
+        useAppStore.getState().showToast(cause instanceof Error ? cause.message : String(cause), { variant: "warning" });
+      }
+    }
+  };
   return (
     <div className="assistant-bubble-reaction-wrap" data-has-reaction={selected ? "true" : undefined}>
       <div className="assistant-bubble-reaction-row">
@@ -52,6 +110,29 @@ export function AssistantReactionWrap({
                 {emoji}
               </button>
             ))}
+            {trimmed ? (
+              <>
+                <button
+                  type="button"
+                  className="assistant-reaction-btn"
+                  aria-label={copied ? "已复制" : "复制消息"}
+                  title={copied ? "已复制" : "复制消息"}
+                  onClick={handleCopy}
+                >
+                  {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                </button>
+                <button
+                  type="button"
+                  className="assistant-reaction-btn"
+                  aria-label={speaking === "playing" ? "停止朗读" : "朗读消息"}
+                  title={speaking === "playing" ? "停止朗读" : "朗读消息"}
+                  disabled={speaking === "loading"}
+                  onClick={(event) => void handleSpeak(event)}
+                >
+                  {speaking === "playing" ? <Square size={12} aria-hidden="true" /> : <Volume2 size={13} aria-hidden="true" />}
+                </button>
+              </>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -122,7 +203,9 @@ export function AssistantReminderBubbleActions({
   content: string;
 }) {
   const parsed = useMemo(() => parseDeliveredReminderMessage(content), [content]);
-  const { checked, count, toggle } = useReminderCheckIn(messageId, parsed?.text ?? "");
+  const { t: checkInText } = useTranslation();
+  const feedback = useReminderCheckIn(messageId, parsed?.text ?? "", content);
+  const { checked, count, toggle, checkInDisabled, checkInFailed, retryRead } = feedback;
   const [busy, setBusy] = useState(false);
   const [statusNote, setStatusNote] = useState("");
   const [errorNote, setErrorNote] = useState("");
@@ -151,7 +234,7 @@ export function AssistantReminderBubbleActions({
 
   return (
     <div className="assistant-reminder-bubble-actions" role="group" aria-label="提醒快捷操作">
-      {SNOOZE_PRESETS.map((preset) => (
+      {feedback.allowOrdinarySnooze && SNOOZE_PRESETS.map((preset) => (
         <button
           key={preset.delayMs}
           type="button"
@@ -166,10 +249,14 @@ export function AssistantReminderBubbleActions({
         type="button"
         className={`assistant-quick-reply-chip${checked ? " is-checked" : ""}`}
         aria-pressed={checked}
+        disabled={checkInDisabled}
         onClick={toggle}
       >
-        {checkInLabel}
+        {retryRead ? checkInText("reminderFeedback.retry") : checkInLabel}
       </button>
+      <ReminderFollowUpActions key={feedback.entry?.messageId} feedback={feedback}
+        disabled={busy} className="assistant-quick-reply-chip" />
+      {checkInFailed && !retryRead && <span role="alert">{checkInText("reminderFeedback.failed")}</span>}
       {statusNote ? <span className="assistant-reminder-bubble-note">{statusNote}</span> : null}
       {errorNote ? <span className="assistant-reminder-bubble-error" role="alert">{errorNote}</span> : null}
     </div>

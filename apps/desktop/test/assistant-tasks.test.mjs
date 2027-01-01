@@ -19,6 +19,100 @@ function setup() {
   return {get api(){return api},ports,store,calls,reports,cancelled,receipts,reset,create,advance:ms=>now+=ms,task:async()=> (await api.list('source'))[0]};
 }
 async function running(s,options){const task=await s.create(options);await s.api.tick();await s.api.tick();assert.equal((await s.task()).state,'running');return task;}
+test('recurring evidence commits with rearm and outlives failed chat notices', async () => {
+  const s = setup();
+  const task = await s.create({ startAt: 2000, recurrence: { frequency: 'daily' } });
+  s.advance(1000);
+  await s.api.tick(); await s.api.tick();
+  const { receipt } = await s.task();
+  assert.ok(receipt);
+  const result = 'Result for the first occurrence';
+  s.ports.outcome = async () => ({ status: 'completed', summary: result, grantId: 'original' });
+  let failures = 0, lookups = 0;
+  s.ports.notifyChat = async () => { failures++; throw Error('offline'); };
+  s.ports.verifyRuns = async (_, runs) => { lookups++; return runs.map(() => result); };
+  const save = s.store.save;
+  s.store.save = async next => {
+    if (next.completedRuns?.length) throw Error('disk full');
+    await save(next);
+  };
+  assert.match((await s.api.tick()).errors[0].error, /disk full/);
+  assert.deepEqual((await s.task()).receipt, receipt);
+  assert.equal((await s.store.load()).completedRuns, undefined);
+  assert.equal(failures, 0);
+  s.store.save = save;
+  s.reset();
+  s.advance(1800000);
+  await s.api.tick();
+  for (let n = 0; n < 5; n++) { s.advance(1800000); await s.api.tick(); }
+  assert.equal(failures, 5);
+  assert.equal(s.calls.length, 1);
+  const saved = await s.store.load();
+  assert.equal(saved.chatNotices?.length ?? 0, 0);
+  assert.equal(saved.completedRuns.length, 1);
+  assert.equal(JSON.stringify(saved.completedRuns).includes(result), false);
+  assert.equal((await s.task()).receipt, undefined);
+  assert.equal((await s.task()).completedRuns, undefined);
+  s.reset();
+  const query = { taskId: task.id, timeline: false, countOnly: false, offset: 0, limit: 5 };
+  assert.deepEqual(await s.api.status('other', query), { task: null });
+  assert.equal((await s.api.status('source', { ...query, taskId: undefined })).completedRuns, undefined);
+  assert.equal(lookups, 0);
+  assert.deepEqual((await s.api.status('source', query)).completedRuns, [
+    { occurrence: 0, attempt: 0, status: 'verified', receipt, summary: result },
+  ]);
+  assert.equal(lookups, 1);
+  for (const patch of [{ taskId: 'other' }, { occurrence: 1 }, { eventIndex: -1 }, { digest: '' }]) {
+    await save({ ...saved, completedRuns: [{ ...saved.completedRuns[0], ...patch }] });
+    s.reset();
+    await assert.rejects(s.task(), /Invalid assistant task run index/);
+  }
+  await save({ ...saved, completedRuns: [...saved.completedRuns, ...saved.completedRuns] });
+  s.reset();
+  await assert.rejects(s.task(), /Invalid assistant task run index/);
+  delete saved.completedRuns;
+  await save(saved);
+  s.reset();
+  assert.equal((await s.api.status('source', query)).completedRuns, undefined);
+  assert.deepEqual(await s.store.load(), saved);
+});
+
+test('old recurring ledgers cannot seed a new progress report with the previous result',async()=>{
+  for(const state of ['running','needs_confirmation','paused']) {
+    const s=setup();await running(s,{reportAt:2000});
+    const ledger=await s.store.load(),row=ledger.tasks[0];
+    Object.assign(row,{state,occurrence:1,recurrence:{frequency:'daily'},startAt:1000,summary:'Previous result'});
+    if(state==='paused')row.pausedState='running';
+    await s.store.save(ledger);s.reset();
+    const reports=[];s.ports.report=async report=>reports.push(report);
+    s.advance(1000);await s.api.tick('reports');
+    assert.equal(reports.length,1);assert.equal(reports[0].state,state);
+    assert.equal(reports[0].summary,undefined,'a new report must describe the current occurrence');
+    s.reset();assert.equal((await s.task()).summary,undefined);
+    assert.equal(s.calls.length,1);
+  }
+});
+test('a completed worker needs a nonblank result before settlement, including after restart',async()=>{
+ const s=setup();await running(s);
+ const {receipt}=await s.task();
+ for(const summary of [undefined,'','  \t\n ',null,42,' '.repeat(8000)+'outside the retained result']){
+   s.ports.outcome=async()=>({status:'completed',summary});
+   await s.api.settle(receipt);
+   const pending=await s.task();
+   assert.equal(pending.state,'needs_confirmation');
+   assert.deepEqual(pending.receipt,receipt);
+   assert.ok(pending.reason);
+   assert.equal(pending.summary,undefined);
+   s.reset();await s.api.tick();
+   assert.deepEqual(await s.task(),pending);
+ }
+ assert.equal(s.calls.length,1);
+ s.ports.outcome=async()=>({status:'completed',summary:'Recovered result'});
+ await s.api.settle(receipt);
+ assert.equal((await s.task()).state,'completed');
+ assert.equal((await s.task()).summary,'Recovered result');
+ assert.equal(s.calls.length,1);
+});
 test('work completion finishes the task directly and terminal tasks reject further controls',async()=>{
  const s=setup(),task=await running(s);
  s.ports.outcome=async()=>({status:'completed',summary:'tests passed'});
@@ -257,4 +351,24 @@ test('a later persistence failure cannot hide a committed update for another tas
  };
  await assert.rejects(s.api.tick(),/disk full/);
  assert.equal(changes,1);s.reset();assert.equal((await s.task()).state,'dispatching');
+});
+
+test('failed task in needs_confirmation can be resumed with a fresh bounded dispatchKey <= 80 chars', async () => {
+ const s = setup();
+ const longId = 'a'.repeat(80);
+ const created = await s.api.create({ sourceSessionId: 'assistant', projectPath: '/repo', title: 'Long', objective: 'Obj', acceptance: 'Acc', initialSessionId: null }, longId);
+ assert.equal(created.id, longId);
+ assert.ok(created.dispatchKey.length <= 80);
+ s.ports.outcome = async () => ({ status: 'failed', summary: 'worker crashed', retryable: false });
+ await s.api.tick(); // selecting -> dispatching
+ await s.api.tick(); // dispatching -> running
+ await s.api.tick(); // running -> needs_confirmation (failed)
+ const stuck = (await s.api.list('assistant')).find(t => t.id === longId);
+ assert.equal(stuck.state, 'needs_confirmation');
+ const resumed = await s.api.confirm('assistant', longId, { action: 'resume', note: 'retry after failure' });
+ assert.equal(resumed.state, 'dispatching');
+ assert.equal(resumed.receipt, undefined);
+ assert.equal(resumed.attempt, 1);
+ assert.ok(resumed.dispatchKey.length <= 80);
+ assert.notEqual(resumed.dispatchKey, created.dispatchKey);
 });

@@ -20,6 +20,10 @@ Each ADR includes:
 
 | ID | Title | Status |
 |---|---|---|
+| assistant-scheduled-wake | [Personal assistant scheduled wake](assistant-scheduled-wake.md) | Accepted; implementation not packaged |
+| assistant-natural-follow-ups | [Historical rule-based natural follow-ups](assistant-natural-follow-ups.md) | Retired by schema v49; replaced by separately authorized scheduled wake |
+| assistant-owner-input-provenance | [Trusted owner input provenance](assistant-owner-input-provenance.md) | Accepted |
+| assistant-reminder-check-ins | [Host-owned reminder feedback](assistant-reminder-check-ins.md) | Accepted |
 | unified-agent-workflow | [Unified agent execution workflow](unified-agent-workflow.md) | Accepted |
 | assistant-mobile-receipts | [Mobile assistant receipt projection](assistant-mobile-receipts.md) | Accepted for the paired owner interface |
 | browser-chords-and-downloads | [Keep keyboard chords and download observation in the retained browser](browser-chords-and-downloads.md) | Recorded implementation decision, original approval status unstated |

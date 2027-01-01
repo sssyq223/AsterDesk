@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Personal assistant: schedule contextual model wakes through the existing task
+  ledger, with independent paid consent, confirmed Run now, pause/off and bounded
+  automatic starts. The current assistant can reply, stay silent or propose a
+  successor using fresh history and read-only task/reminder snapshots. Trusted
+  new input aborts generation; atomic history/input fences reject stale output.
+  Retire rule extraction and fixed-phrase natural follow-ups while preserving
+  historical records. Old consent does not enable paid wakes.
+
 - Executable experts can read, write and delete session-private logical UTF-8
   state files with Host acknowledgement and flush support. Existing quotas,
   binding authorization and KV state remain intact; no database migration is needed.
@@ -22,6 +30,30 @@
 - Ordinary Responses requests preserve earlier conversation input when new
   directory rules are discovered, avoiding unnecessary prompt-cache resets.
   Rule review and execution permissions remain required.
+
+
+
+- Persist untrusted natural-follow-up candidate proposals and idempotent result receipts in the same transaction as bounded input checkpoints; validate source quotes and current consent before consumption, without enabling extraction or sending.
+
+- Persist epoch-fenced personal-assistant idle input cursors with atomic trusted-input registration, a ten-minute Host-time deadline, restart reconciliation, and bounded private batch discovery; no extraction or proactive sending is enabled.
+
+- Add a private Host-only, default-off natural follow-up authorization foundation with persistent consent revisions, source watermarks, stale-request fencing and atomic revocation on history edits. No extraction or sending is enabled.
+
+- Persist trusted direct owner-input source receipts separately from chat messages as a foundation for future opt-in natural follow-ups; plugin, automated and historical inputs are not attributed to the owner. This does not enable proactive messages or extraction.
+- Skip a delivered personal assistant reminder on desktop or phone without recording a check-in or stopping future reminders and their authorized follow-ups.
+- Reopening an in-progress recurring assistant task no longer shows the previous run’s result in the task or a new progress report.
+- The personal assistant can now check earlier recurring task results after rescheduling or restarting. Deleted or changed results are marked unavailable rather than inferred from a notification.
+- Assistant tasks now wait for a result summary instead of reporting completion or scheduling the next occurrence when a worker finishes without one.
+
+- Personal Assistant: manage recurring goals by stable series identity on desktop and phone, with independent occurrence message IDs, current/next items and completed/skipped/unconfirmed counts from retained authoritative records, not lifetime history. Edit or stop the schedule separately from stopping follow-ups; existing plans stay off by default and schedule edits/cancellation revoke future-series consent without ending manual occurrence windows.
+- Reminder follow-ups support configurable one/two-round timing, defaulting to 30/110 minutes with a 120-minute cutoff; windows crossing desktop-local midnight are not started. Changing series settings ends old grant-linked windows and applies only to future deliveries. Desktop shows the scheduler time zone and timing preview; older Hosts retain basic actions without receiving unsupported settings. Host schema 42 adds request settings with migration backups and team-preview v29/v30 compatibility; scheduling remains JSON.
+
+- Personal assistant: keep recurring reminders distinct across restarts and prevent a cancelled successor from returning after history pruning.
+- Personal assistant: recover interrupted follow-up chat messages within their time window without repeating system alerts or restoring deleted deliveries.
+
+- Personal assistant: opt into up to two follow-ups for a single delivered reminder. Defer, stop or check off from desktop or mobile without changing future recurrences.
+
+- Personal assistant: desktop reminder cards, the reminder popover and paired mobile clients now share confirmed check-ins for retained deliveries. Stale edits reload the latest state instead of overwriting another device.
 
 - Temporary expert lookup failures no longer add a graduation-cap button or
   expert error notice to ordinary chats. Existing expert choices and known
@@ -94,6 +126,11 @@
 - Add workspace identity guards to plugin filesystem listing/preview and expose
   persisted remote workspace metadata, with read-only remote plugin file access
   over the existing paired-host connection.
+
+- With assistant memory and cross-project reading enabled, the primary
+  assistant uses its configured model to refresh Current focus and Recent
+  activity after midnight on days with eligible Worker notes. Dated versions
+  appear in profile history. The assistant reads them on demand.
 
 - Plugin compatibility: support `net.fetch.maxResponseBytes` alongside `maxBytes`
   (the stricter supplied limit wins), expose `appearance.fontScale` alongside

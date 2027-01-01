@@ -1,6 +1,6 @@
 import type { UiMessage } from "@asterdesk/shared";
 
-export type ReminderDelivery = { sessionId: string; message: UiMessage };
+export type ReminderDelivery = { sessionId: string; message: UiMessage; recovered?: boolean };
 /** UI copy only: never alter the durable message or parse persona text as identity. */
 export function reminderNotificationText(firstLine: string, assistantName?: string): string {
   const name = (assistantName ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 40) || "个人助手";
@@ -14,33 +14,54 @@ export function reminderNotificationText(firstLine: string, assistantName?: stri
   return reminder ? `${name}提醒你：${reminder[1]}`.slice(0, 160) : firstLine.slice(0, 160);
 }
 
-type Transcript = { activeSessionId?: string; messages: UiMessage[] };
+type Transcript = {
+  activeSessionId?: string;
+  messages: UiMessage[];
+  retainedTranscripts?: Record<string, UiMessage[]>;
+};
 
 /** A persisted reminder is not an agent turn event: never change run state or the current draft. */
 export function mergeReminderDelivery<T extends Transcript>(state: T, delivery: ReminderDelivery): T {
   const { sessionId, message } = delivery;
-  if (state.activeSessionId !== sessionId || state.messages.some(row => row.id === message.id)) return state;
-  return { ...state, messages: [...state.messages, message] };
+  let next: T = state;
+  if (state.activeSessionId === sessionId && !state.messages.some(row => row.id === message.id)) {
+    next = { ...next, messages: [...next.messages, message] };
+  }
+  const retained = next.retainedTranscripts?.[sessionId];
+  if (Array.isArray(retained) && !retained.some(row => row.id === message.id)) {
+    next = {
+      ...next,
+      retainedTranscripts: {
+        ...next.retainedTranscripts,
+        [sessionId]: [...retained, message],
+      },
+    };
+  }
+  return next;
 }
 
 /** Bound renderer-only notification dedup; durable message dedup remains Host-owned. */
 export function createReminderDeliveryHandler(ports: {
   update: (updater: (state: Transcript) => Transcript) => void;
-  notify: (text: string) => void;
+  notify: (text: string, delivery: ReminderDelivery) => void;
 }) {
   const seen = new Set<string>();
   return (delivery: ReminderDelivery) => {
     const { message } = delivery;
-    const isReminder = message.id.startsWith("assistant-reminder:") && message.role === "assistant" && message.status === "complete";
+    const isReminder = message.role === "assistant" && message.status === "complete" &&
+      (message.id.startsWith("assistant-reminder:") || /^assistant-followup:[12]:[a-zA-Z0-9-]+$/.test(message.id));
     const isTaskNotice = message.id.startsWith("task-notice:") &&
       ((message.role === "assistant" && message.status === "complete") || message.role === "tool");
-    if (!isReminder && !isTaskNotice) return;
+    const isNaturalFollowUp = message.role === "assistant" && message.status === "complete" &&
+      message.id.startsWith("assistant-natural-followup:");
+    if (!isReminder && !isTaskNotice && !isNaturalFollowUp) return;
     ports.update(state => mergeReminderDelivery(state, delivery));
-    if (message.role !== "assistant") return;
+    // Natural follow-ups only update chat; never emit a toast, chime or notification.
+    if (isNaturalFollowUp || message.role !== "assistant") return;
     const key = JSON.stringify([delivery.sessionId, message.id]);
     if (seen.has(key)) return;
     seen.add(key);
     if (seen.size > 256) seen.delete(seen.values().next().value!);
-    ports.notify(message.content.split("\n")[0].slice(0, 160));
+    if (!delivery.recovered) ports.notify(message.content.split("\n")[0].slice(0, 160), delivery);
   };
 }

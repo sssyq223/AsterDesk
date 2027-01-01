@@ -117,12 +117,15 @@ describe("assistant SessionTask exchanges", () => {
     } finally { dispose(); }
   });
 
-  it("does not present an unqualified prefix of a long report or charge for removed copies", async () => {
+  it("bounds a long report with head and tail excerpts without charging for removed copies", async () => {
     const { request, dispose } = await coordinator("All done " + "大".repeat(2000) + " except a new blocker.");
     try {
       const value = await request({ action: "result", sessionId: "w", messageId: "m" });
-      expect(value).toMatchObject({ ready: true, message: { ...receipt, taskOutcome: pause, partial: true, reportOmitted: true } });
-      expect(JSON.stringify(value)).not.toContain("All done");
+      expect(value).toMatchObject({ ready: true, message: { ...receipt, taskOutcome: pause, partial: true, reportTruncated: true } });
+      const truncatedResult = (value as { message: { result: string } }).message.result;
+      expect(Buffer.byteLength(truncatedResult)).toBeLessThanOrEqual(4096);
+      expect(truncatedResult).toContain("All done");
+      expect(truncatedResult).toContain("except a new blocker.");
       const batch = await request({ action: "wait", sessionIds: ["w", "x"] });
       expect(batch).toMatchObject({ timedOut: false, results: [
         { message: { id: "m", targetSessionId: "w", taskOutcome: pause } },

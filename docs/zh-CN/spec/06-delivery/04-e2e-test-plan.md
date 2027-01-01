@@ -1,5 +1,41 @@
 # 04. E2E 测试 Plan
 
+> **翻译说明：** 本页对应 [英文源规格](/spec/06-delivery/04-e2e-test-plan)。代码、命令、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
+
+### E2E-PLUGIN-session-open-activation
+
+- **前提**：隔离的测试面板与进程、已获授 `desktop.control` 的插件，以及已持久化的本地会话；不连接用户配置。
+- **步骤**：从可信面板交互及其进程回调打开会话；重复后台调用、合成 DOM 事件、独立 `requestSubmit()`、智能体工具与外部 MCP 路径。覆盖无效、过期、跨实例手势元数据、打开失败和主窗口显示失败；后端打开被暂停时卸载、重载插件。
+- **预期**：只有成功的可信插件交互会在现有会话导航事件之前显示主窗口；后台和 MCP 导航不抢焦点。无效元数据不授予焦点或权限；显示失败可观测且不丢弃导航。
+- **SDK 契约**：编译同步、异步的 `{ text }` 和空 `onModelContext` 处理器；保留现有中止与结果形状。
+- **范围**：在信任边界使用真实隔离沙箱 Electron preload/输入测试，使用真实内部桥接与控制器连接，仅替换 OS 边界；保留权限、工具取消与发送方检查。
+
+## E2E-ASSISTANT-natural-follow-up-A2：明日计划、连续性与持久预算（已退役历史场景）
+
+> 仅保留历史覆盖：schema 49 已退役基于规则的自然回访路径，不作为当前验收或付费模型调用授权；替代契约见[定时唤醒](#e2e-assistant-scheduled-wake)。
+
+- **入口与步骤**：在原生个人助手自然回访面板开启后提交明确的明日计划，等待空闲检查点；检查目标日期、18:00–21:00 时间窗和时区。普通聊天不移除该项；重启后发送“改到后天。”，更新日期但保留原始引用，再检查明确完成、取消及不受支持、第三人称、歧义表达。停用期间或不可信输入不生成候选。
+- **投递**：仅目标时间窗内、无未处理输入或活动轮次且不与普通提醒冲突时追加一次通用问题。不补发过期项目，不在重启后重新解释“明天”；撤权、历史编辑和时区变化阻止投递，原无日期项目的当日过期规则不变。
+- **预算**：显示每日用量和下次允许状态；重启、停用再开启、删除首次投递及其来源或会话均不重置预算。受控 Rust 时钟覆盖次日、六十分钟边界、追加失败时投递与预算预留共同回滚，以及保留 v47 数据的迁移。
+- **自动化**：`scripts/e2e-natural-follow-ups.mjs` 覆盖真实进程/RPC 连续性、持久化及当日预算；Rust 测试覆盖日期、过期、原子性、迁移与时钟边界；Main 契约和真实面板浏览器测试覆盖元数据、控制、CAS 恢复与过期生命周期。不使用生产时钟覆盖、用户 Desktop、Provider 或外部渠道；按实际执行结果报告。
+- **参考**：[历史手工步骤与限制](/project/features/assistant-natural-follow-ups)、[schema v48](/spec/03-runtime/04-data-storage#dated-natural-follow-up-continuity-and-persistent-budget-schema-v48)。
+
+## E2E-ASSISTANT-natural-follow-up：开启、检查与只问一次（已退役历史场景）
+
+> 仅保留历史覆盖：schema 49 已退役此规则路径；原同意状态不授权付费模型调用。当前验收见[定时唤醒](#e2e-assistant-scheduled-wake)。
+
+- **前提与步骤**：使用专用工作树、明确新构建的 `ASTERDESK_HOST_BIN`、隔离临时 Host 数据、合成可信所有者输入和受控接收时间；不连接 Desktop、付费 Provider、系统通知或外部渠道。先检查默认关闭，再从原生助手开启；追加支持的直接输入，经过空闲期后查看等待项，检查完成、取消、到期追加一次静态问题及不答复重启。
+- **预期**：仅开启后的可信新输入合格；显示来源、到期时间和终态；原助手对话最多追加一个问题且不启动模型轮次。完成、取消、撤权、来源变化、重启和删除均不重新投递；不答复不产生后续问题。覆盖新输入、不可信来源、无候选文本、活动轮次、静默时段、待投递提醒及过期 UI 响应；解析排除与过期版本安全拒绝。新建、v46 与旧库升级均保留数据及备份，不回溯扫描。
+- **覆盖**：`scripts/e2e-natural-follow-ups.mjs`、Rust 自然回访 RPC/状态测试，以及 `apps/desktop/test` 中的 `assistant-natural-follow-ups.test.mjs` 和 `assistant-natural-follow-ups-browser.test.mjs`。原生同意、会话边界、来源证据、持久一次性状态、所有者控制、重启与异步安全均需验收；安装应用和真实模型验收另行报告。
+
+## 自然回访结果的原子提交（已退役历史场景）
+
+> 仅保留历史覆盖，不代表当前提取或发送能力；当前替代契约见[定时唤醒](#e2e-assistant-scheduled-wake)。
+
+使用隔离、精确候选版本的 `ASTERDESK_HOST_BIN` 运行 `node scripts/e2e-follow-up-candidates.mjs`，不连接 Desktop、Provider、通知或外部渠道。脚本只修改其私有 Host 的接收时钟；生产 RPC 不接受客户端时钟。
+
+代表路径：开启同意 → 追加可信输入 → 拒绝提前提交 → 经过空闲期 → 读取有界描述 → 拒绝伪造引用且不移动游标 → 原子持久化候选与检查点 → 重启重试不重复 → 新输入阻止过期工作 → 提交明确空结果 → 撤销并重开后不暴露旧候选或接收记录。另检查有界查看及非私有传输拒绝；Rust 契约测试覆盖超过 200 个来源的分页、严格结构、插入失败回滚、摘要退役但不消费、隐藏或 Worker 会话与迁移兼容性。提案始终仅供审核，测试通过不代表语义提取或发送验收。
+
 ### 专家交付取消回归
 
 - 启动主专家轮次并暂停其自动交付检查。在暂存草稿之后追加一条系统状态更新，再停止该轮次。
@@ -431,7 +467,6 @@ user instance is used.
   使用运行态样式；混合批次仍显示无关工具。
 
 
-> **翻译说明：** 本页对应 [英文源规格](/spec/06-delivery/04-e2e-test-plan)。代码、命令、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
 
 > 范围：MVP 接受场景加上 AsterDesk 当前发货的产品增量
@@ -5677,6 +5712,8 @@ history, reject paths and foreign windows, and retain visible failure feedback.
 
 | 验收 | 应用场景 |
 |---|---|
+| C / 质量 — 按时间顺序保留请求前缀与安全上下文缩减 | E2E-REQUEST-directory-rule-prefix, E2E-REQUEST-reduction-threshold-prefix, E2E-REQUEST-budget-reminder-prefix |
+| C / 质量 / 安全 — 私密的最终请求诊断 | E2E-REQUEST-prefix-diagnostics |
 | C / 质量 — 助手可选时钟前缀 | E2E-ASSISTANT-clock-prefix |
 | C / E / F / 质量 — 侧问工作区与已完成轮次快照 | E2E-SIDEASK-workspace |
 | C / F — 按序续接和草稿恢复 | E2E-261 |
@@ -8830,3 +8867,14 @@ the latest destination. These assertions measure work counts, not device FPS.
 - 夹具工具返回含 `content: [{ type: 'text', text: ... }]` 的对象，仍应得到原先预期的文本结果，并保留模块全局变量重置、拒绝审批以及常驻插件继续响应的断言。
 - 运行 `node --test apps/desktop/test/expert-child.test.mjs` 和 `node --test apps/desktop/test/expert-supervisor.test.mjs`，覆盖文件操作顺序、确认、Host 错误、刷新、结果归一化及输出预算。验证字符串不变、文本提取与转换、JSON 回退、序列化拒绝、取消以及不变的 1 MiB UTF-8 结果上限。
 - 保留 Host 对每次文件 RPC 的精确绑定、作用域和授权校验，验证无效名称、128 字节名称上限、256 个文件及共享 10 MiB 配额；确认没有新增物理文件或工作区文件访问，也没有数据库迁移。
+
+## E2E-ASSISTANT-scheduled-wake
+
+- **状态**：验收契约，尚未打包；现有运行版本不变。测试可用不等于已通过；控制器 CAS/确认偏差见 [ADR](/adr/assistant-scheduled-wake)。
+- **入口**：原生个人助手工具栏 → **定时唤醒** → 阅读费用说明 → **开启付费自动唤醒** → 普通聊天请求 30 分钟后唤醒 → 检查待执行提示和时间 → **立即运行…** → **确认付费运行**。立即运行只免去等待，不免去付费模型调用。
+- **前提**：精确候选构建和一次性配置；确定性测试不使用真实 Provider。付费或原生手工测试需明确授权，默认不连接所有者正在运行的应用或配置。
+- **预期路径**：追加一条有依据的助手答复或确实保持沉默；不产生所有者输入接收记录、Worker 完成回调或通知。发言后等待所有者，不创建后继；沉默时可安排一次后继，连续两次沉默后停止。
+- **纠正**：安排整理桌面检查后发送“我的桌子已经整理好了”，保留待唤醒项；立即运行时读取新上下文并保持沉默。普通无关消息保留同一待唤醒项及时间；生成期间的新所有者输入使旧草稿失效。
+- **控制与边界**：暂停或关闭取消待唤醒项并中止、阻止旧生成；手动确认不绕过关闭或暂停。覆盖过期 `expectedRevision`、非原生主 frame 拒绝、至少 30 分钟且最多七天、本地 08:00–22:00、每日四次自动启动、手动时间/每日次数豁免，以及不重试、不重放。缺省或 `execute` 模式保留既有派发与提醒行为。
+- **覆盖入口**：`scripts/e2e-assistant-wake.mjs`（隔离 Host RPC）、桌面唤醒 schedule/IPC/model/runtime/panel 测试、运行时唤醒测试及 Host `assistant_wake` 测试。本次文档修改不声称这些测试已执行。
+- **详细步骤与命令**：[定时唤醒测试](/assistant-scheduled-wake-testing)。

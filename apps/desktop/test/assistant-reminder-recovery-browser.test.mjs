@@ -59,8 +59,11 @@ const render = async (surface, row, enabled=true) => {
   if (surface.name === 'popover' && !document.querySelector('[role=dialog]')) await click(document.querySelector('.assistant-reminder-trigger'));
 };
 (async () => {
-  for (const surface of [{name:'panel',Component:AssistantRemindersPanel,save:'保存提醒'}, {name:'popover',Component:AssistantReminderPopover,save:'保存'}]) {
+  for (const surface of [{name:'panel',Component:AssistantRemindersPanel,save:'保存提醒'}, {name:'popover',Component:AssistantReminderPopover,save:'Save'}]) {
     const label = text => surface.name+': '+text;
+    const edit = surface.name === 'panel' ? '编辑' : 'Edit';
+    const contentField = surface.name === 'panel' ? 'input[aria-label="提醒内容"]' : 'input[aria-label="Reminder text"]';
+    const repeatField = surface.name === 'panel' ? 'select[aria-label="重复周期"]' : 'select[aria-label="Repeat"]';
     await render(surface,{...base,id:'report',state:'failed',deliveryStartedAt:Date.now()-1000,reportTarget:{sessionId:'worker',messageId:'receipt'}});
     check(!button('Retry'),label('failed reports hide ordinary Retry'));
     check(!document.querySelector('[title*="Retry the original"]'),label('failed reports do not advertise ordinary recovery'));
@@ -83,11 +86,11 @@ const render = async (surface, row, enabled=true) => {
     check(!button('Retry') && !button('Cancel'),label('disabled assistant exposes no recovery action'));
 
     await render(surface,{...base,id:'recovered',deliveryStartedAt:Date.now()-1000});
-    await click(button('编辑'));
-    const text=document.querySelector('input[aria-label="提醒内容"]');
-    const recurrence=document.querySelector('select[aria-label="重复周期"]');
+    await click(button(edit));
+    const text=document.querySelector(contentField);
+    const recurrence=document.querySelector(repeatField);
     const weekdays=[...document.querySelectorAll('input[type=checkbox]')];
-    const time=document.querySelector('input[aria-label="提醒时间"]');
+    const time=document.querySelector(surface.name === 'panel' ? 'input[aria-label="提醒时间"]' : 'input[aria-label="Reminder time"]');
     check(text.readOnly || text.disabled,label('recovered message content is locked'));
     check(recurrence.disabled && weekdays.length===7 && weekdays.every(node=>node.disabled),label('recovered recurrence and weekdays are locked'));
     check(!time.disabled && !time.readOnly,label('recovered delivery time remains editable'));
@@ -100,9 +103,9 @@ const render = async (surface, row, enabled=true) => {
     check(calls.length===beforeSave+1 && saved.id==='recovered' && saved.revision===7 && saved.dueAt===new Date(next).toISOString() && !('text' in saved) && !('recurrence' in saved),label('saving a recovered row sends only the changed time'));
 
     await render(surface,{...base,id:'new'});
-    await click(button('编辑'));
-    const freshText=document.querySelector('input[aria-label="提醒内容"]');
-    const freshRule=document.querySelector('select[aria-label="重复周期"]');
+    await click(button(edit));
+    const freshText=document.querySelector(contentField);
+    const freshRule=document.querySelector(repeatField);
     check(!freshText.readOnly && !freshText.disabled && !freshRule.disabled && [...document.querySelectorAll('input[type=checkbox]')].every(node=>!node.disabled),label('unattempted reminders retain normal content and recurrence editing'));
     await setInput(freshText,'Exercise');
     await setInput(freshRule,'daily');

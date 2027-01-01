@@ -14,11 +14,85 @@ export type AssistantReminderRecurrenceRule = {
 export type AssistantReminderRecurrence = AssistantReminderFrequency | AssistantReminderRecurrenceRule;
 export type AssistantReminderInput = { text: string; dueAt: string; reportTarget?: AssistantReportTarget; recurrence?: AssistantReminderRecurrence };
 export type AssistantReminder = {
+  /** The settled successor was pruned; a repair must not recreate it. */
+  successorPruned?: true;
+  /** Stable within one owner; never a feedback key or permission to follow up. */
+  seriesId?: string;
   id: string; sourceSessionId: string; registrationKey: string; requestFingerprint: string; messageId: string;
   reportTarget?: AssistantReportTarget; reportContent?: string; reportObservedAt?: number;
   recurrence?: AssistantReminderRecurrence;
   text: string; dueAt: number; revision: number; state: "scheduled" | "delivering" | "delivered" | "cancelled" | "failed";
   failures: number; retryAt?: number; createdAt: number; updatedAt: number; deliveryStartedAt?: number; deliveredAt?: number;
+};
+/** Offsets in elapsed minutes from delivery (or manual opt-in). */
+export type AssistantFollowUpSettings = {
+  rounds: 1 | 2;
+  firstMinutes: number;
+  finalMinutes: number;
+  cutoffMinutes: number;
+};
+export const DEFAULT_FOLLOW_UP_SETTINGS: Readonly<AssistantFollowUpSettings> = Object.freeze({
+  rounds: 2, firstMinutes: 30, finalMinutes: 110, cutoffMinutes: 120,
+});
+export function isFollowUpSettings(value: unknown): value is AssistantFollowUpSettings {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 4 ||
+    !Object.keys(DEFAULT_FOLLOW_UP_SETTINGS).every(key => Object.hasOwn(value, key))) return false;
+  const { rounds, firstMinutes, finalMinutes, cutoffMinutes } = value as AssistantFollowUpSettings;
+  return [firstMinutes, finalMinutes, cutoffMinutes].every(n => Number.isInteger(n) && n >= 5 && n <= 720) &&
+    (rounds === 1 ? firstMinutes === finalMinutes : rounds === 2 && finalMinutes >= firstMinutes + 5) &&
+    cutoffMinutes >= finalMinutes + 5;
+}
+/** A future scheduled occurrence is the only handle for managing series consent. */
+export type AssistantSeriesPolicyView = {
+  /** Omitted by legacy hosts that support only fixed timing. */
+  settings?: AssistantFollowUpSettings;
+  id: string;
+  revision: number;
+  policyRevision: number;
+  enabled: boolean;
+  timeZone: string;
+};
+export type AssistantSeriesPolicyCommand = AssistantSeriesPolicyView & {
+  action: "setReminderSeriesPolicy";
+  requestId: string;
+};
+export type AssistantReminderFollowUp = {
+  rounds?: 1 | 2;
+  timeZone?: string;
+  status: "active" | "muted" | "finished";
+  nextAt: number;
+  finalAt: number;
+  cutoffAt: number;
+  sent: number;
+  /** Only round two was reserved after the first slot was missed. */
+  skippedFirst?: boolean;
+};
+/** A delivered occurrence, not a recurring series. Revision zero means no feedback yet. */
+export type AssistantReminderCheckIn = {
+  configurable?: true;
+  /** Absent on older hosts without occurrence skipping. */
+  skipped?: boolean;
+  followUp?: AssistantReminderFollowUp;
+  messageId: string;
+  text: string;
+  checked: boolean;
+  revision: number;
+  checkedAt: number;
+};
+export type AssistantFollowUpOperation = "start" | "mute" | "snooze" | "skip";
+export type AssistantCheckInCommand = {
+  messageId: string;
+  expectedRevision: number;
+  requestId: string;
+  /** Trusted recurring-series identity, also available when follow-up is disabled. */
+  seriesId?: string;
+} & (
+  | { action: "setReminderCheckIn"; checked: boolean }
+  | { action: "setReminderFollowUp"; operation: AssistantFollowUpOperation; settings?: AssistantFollowUpSettings }
+);
+export type AssistantCheckInResult = {
+  entries: AssistantReminderCheckIn[];
+  outcome?: "applied" | "conflict" | "replayed";
 };
 export type AssistantReminderCommand = { action: "list" | "create" | "update" | "cancel"; id?: string; revision?: number; text?: string; dueAt?: string; reportTarget?: AssistantReportTarget; recurrence?: AssistantReminderRecurrence | null };
 export type AssistantReminderResult = { userMessage?: string; now: string; timeZone: string; reminder?: AssistantReminder; scheduledFor?: string; reminders: AssistantReminder[] };
@@ -28,6 +102,9 @@ export type AssistantReceipt = { sessionId: string; messageId: string };
 export type AssistantOutcome = { status: "pending" | "running" | "waiting_user" | "completed" | "failed" | "cancelled" | "interrupted"; summary?: string; retryable?: boolean };
 export type AssistantReport = { taskId: string; sourceSessionId: string; title: string; state: AssistantTaskState; summary?: string; reason?: string; observedAt: number };
 export type AssistantTaskView = {
+  /** Missing mode is the backward-compatible executable task mode. */
+  mode?: "execute" | "wake";
+  wakePrompt?: string;
   id: string; sourceSessionId: string; projectPath?: string; title: string; objective: string; acceptance: string;
   /** Scheduled dispatch timestamp (Unix ms). Present for scheduled tasks even after dispatch begins. */
   startAt?: number;
@@ -56,6 +133,8 @@ export type AssistantTaskView = {
 };
 
 export type AssistantCreateInput = {
+  mode?: "execute" | "wake";
+  prompt?: string;
   requestId: string; sourceSessionId: string; projectPath?: string; title: string; objective: string; acceptance: string;
   reportAt?: number; startAt?: number | null; recurrence?: AssistantReminderRecurrence | null;
   modelKey?: string | null; thinkingLevel?: ThinkingLevel | null;
@@ -67,3 +146,16 @@ export type AssistantControlInput = {
 };
 export type AssistantSnapshot = {
   reminders?: AssistantReminder[]; available:boolean; primarySessionId?:string; proposals?: (AssistantCreateInput & {createdAt:number;candidates?:AssistantCandidate[]})[]; tasks:AssistantTaskView[]; sessions:{projectPath:string;sessionId:string}[]; pending:{id:string;sourceSessionId:string;title:string;error:string;cancelled?:boolean}[]; reports:(AssistantReport & {key:string})[] };
+
+/** Autonomous wake consent is independent of retired rule-follow-up settings. */
+export type AssistantWakeState = {
+  enabled: boolean; paused: boolean; waiting: boolean; silentCount: number;
+  revision: number; day: string; timeZone: string; used: number; lastRunAt?: number;
+};
+export type AssistantWakeSnapshot = {
+  sessionId: string; state: AssistantWakeState; pending: AssistantTaskView | null;
+};
+export type AssistantWakeCommand =
+  | { kind: "wake.snapshot" }
+  | { kind: "wake.configure"; expectedRevision: number; enabled?: boolean; paused?: boolean }
+  | { kind: "wake.runNow"; expectedRevision: number; confirmed: true };

@@ -1,5 +1,18 @@
 # 02. Agent Runtime
 
+## Trusted owner input provenance
+
+Direct desktop main-window input and authenticated remote owner input may use
+`session.appendOwnerUserMessage` to atomically persist a new user row and a
+host-owned source receipt. Generic/plugin appends, automation, collaboration,
+history replay and slash-command expansion do not create receipts. The origin
+is not a `UiMessage` field and serialized input cannot grant it. Retries never
+backfill a receipt for an existing row. Receipts are bound to the durable
+session, turn and message content; changed/deleted history cannot transfer them.
+`session.listOwnerInputs` is a bounded private incremental identity read, not an
+extraction or delivery authorization. Existing databases start with no historical
+receipts. No model request, memory write or proactive message is enabled by this
+foundation. See [the source provenance ADR](../../adr/assistant-owner-input-provenance.md).
 ## 1. Goal
 
 Applied decisions: **D002/D003/D008/D158/D189/D190/D193/D194/D278/D378**.
@@ -2360,7 +2373,11 @@ Use ordinary collaboration list/status/result/send/spawn for explicit coordinati
 
 Answer directly when relevant, current evidence suffices. Use existing lookups for small gaps and qualify the scope of observations. Delegate execution or material investigation, reusing relevant work and requesting missing evidence from the original worker. The project owns its verification procedures. Ordinary coordination requests a separate reviewer only on explicit user request for that task.
 
-Proposals in chat, the task panel and manual creation do not select a review phase. Changing the worker clears consent. The coordinator must distinguish a proposal from a scheduled booking. Without `startAt`, `AssistantProposeTask` saves a proposal pending user confirmation and does not dispatch it. With an authorized `startAt`, it registers the schedule directly. Registration does not mean the worker has started. A finished work session ends the task in completed with its summary; a permission wait, failure or interrupted delivery stays a decision or failed state. There is no separate review stage and no manual acceptance step. The assistant reports the result and the user inspects the session transcript when needed.
+Proposals in chat, the task panel and manual creation do not select a review phase. Changing the worker clears consent. The coordinator must distinguish a proposal from a scheduled booking. Without `startAt`, `AssistantProposeTask` saves a proposal pending user confirmation and does not dispatch it. With an authorized `startAt`, it registers the schedule directly. Registration does not mean the worker has started. A finished work session settles the task only with a nonblank result in the retained summary. Otherwise keep the original receipt, attempt and occurrence in `needs_confirmation` without redispatch, completion notice or recurrence advancement. Polling or a matching receipt update can settle that same occurrence once a summary arrives. A rearmed schedule can show the previous result until the next occurrence starts or misses its dispatch window. On reopening an older in-flight occurrence, discard its stale summary in memory before the first snapshot or new report. Preserve the receipt, event history and any report already prepared for retry. Attention notices are deduplicated per occurrence, attempt and outcome. A permission wait, failure or interrupted delivery stays a decision or failed state. There is no separate review stage and no manual acceptance step. The assistant reports the result and the user inspects the session transcript when needed.
+
+For recurring desktop assistant tasks, commit an optional `completedRuns` index in the v2 task ledger in the same replacement as the scheduled transition and pending completion notice. Bind the task, zero-based occurrence and attempt, transition position, original grant and worker receipt to a SHA-256 fingerprint of the retained result (first 8,000 UTF-16 code units). Do not duplicate result text or reconstruct evidence from old ledgers, reports or notices. A failed write retains the old receipt for reconciliation. Retrying or retiring a chat notice never changes the index. Reject corrupt, duplicate or out-of-order entries on load.
+
+Task management detail returns the most recent indexed run; with a timeline, only include runs whose rearm transition is in the requested event window. Omit this optional top-level `completedRuns` field on lists, counts, unindexed pages and cancelled tasks. Verify the current assistant identity and live source, Host and unrevoked registration before and after reading. A rotated grant may substantiate a historical delivery, not authorize present access. Check the original task generation, project, dispatch key, worker and source IDs, completed non-paused message and fingerprint. A verified run exposes occurrence, attempt, status, receipt and at most 800 result characters (with `truncated` when needed). Otherwise return only occurrence, attempt and `unavailable` status. This does not confer new dispatch rights or certify acceptance of the user's objective.
 
 All created workers remain ordinary sessions. Collaboration creation publishes the existing sessionsChanged event before runtime admission; the renderer uses the normal new-project reveal helper without switching focus. Pathless sessions remain in the ordinary session list. Existing closed projects are not reopened by status-only updates. No new persistence or RPC contract is introduced. See [ADR: assistant collaboration reuse](../../adr/assistant-reuses-session-collaboration.md).
 
@@ -2566,6 +2583,28 @@ edits. Every new major regenerates all chapters from eligible records; manual
 prose remains intact in earlier versions, never pinned over future extraction.
 See [ADR 0307](../../adr/0307-personal-profile-document-versions.md).
 
+### On-demand daily profile
+
+Desktop checks the primary assistant at startup, local midnight and on recovery.
+Host selects the oldest unprocessed day among the six completed local days in
+the existing seven-day authorization window. Only active or waiting Worker
+daily records from authorized projects trigger extraction. Up to 32 dated
+records and related project records (48 total, bounded by input budget) supply
+context. No eligible day means no model call. Each day is processed once.
+The assistant's selected provider and model run a separate tool-free request.
+Failures retry at 15-minute intervals up to three failed cycles per local day
+per running scheduler. Stop cancels extraction.
+
+Desktop-only memory.dailyProfile prepare/apply rechecks the session, grants,
+current version, source snapshot and daily evidence inside the write transaction.
+Only session facts for current_focus and recent_activity may be added. Preserve
+the three other chapters, manual prose and prior versions. History reports
+source daily and an ISO local day. Automatic updates never append chat messages
+or insert a profile in the prompt. For relevant questions the assistant may use
+memory_list(view="profile") to read up to 1200 characters per dynamic section,
+version, time and truncation status. Require enabled assistant memory and the
+cross-project grant. Verify live status separately.
+
 ### Per-request plugin context isolation
 
 For explicitly enabled managed local desktop sessions, each actual provider
@@ -2665,3 +2704,70 @@ loss, session disposal and runtime shutdown retire affected instances. See [sess
 On Stop, revoke expert grants and refresh executable tools before rebuilding
 the Pi system message. Neither the active transcript nor the next provider
 request may advertise a retired expert-only Task.
+
+## Personal assistant scheduled wake
+
+Accepted target contract, not a packaged/installed feature. Existing running
+builds are unchanged. The [ADR](../../adr/assistant-scheduled-wake.md) records
+current controller CAS/confirmation drift; it is not permission to weaken the
+[IPC contract](01-ipc-protocol.md#personal-assistant-scheduled-wake).
+
+The existing `AssistantTasks` file ledger and `assistant-controller.ts` queue
+and timer own wake lifecycle. No second timer, worker, execution grant or task
+storage subsystem is introduced. `mode` is additive: omitted/`execute` retains
+legacy execution; `wake` uses internal `kind: "wake"` and `wakePrompt`, with
+only `scheduled`, `running`, `completed`, `cancelled` states. Keep one pending
+wake per primary assistant; a new schedule replaces the old one. Wake rows do
+not enter ordinary worker dispatch, report or completion-callback processing.
+
+Consent is default off, separate from retired natural-follow-up settings, and
+native-owner-only with revision CAS. Pause/off cancels pending work, fences and
+aborts in-flight generation. Resume requires a fresh schedule. Ordinary owner
+messages preserve pending work and refresh context; a committed trusted owner
+input immediately aborts in-flight generation outside the scheduler queue.
+A new owner turn clears waiting/silent-count gates, never manual pause/off.
+Host's opaque `historyRevision` also fences drafts and successors after history
+edits/deletions, including non-owner messages. Use verified receipts and history
+fences, never user-role text, task completions or UI snapshot revisions.
+
+`createAssistantWakeSchedule` obtains fresh `session.wakeContext` and passes
+complete messages, current time and private prompt to the isolated
+`generateAssistantWake` operation in `packages/agent-runtime/src/assistant-wake.ts`.
+The runtime receives the current model/provider binding, current trusted
+persona instructions and optional authorized task/reminder snapshots. Its
+transient internal request does not persist an owner message/receipt or trigger
+a normal user turn. Only `wake_tasks` and `wake_reminders` are available, at most
+two total read calls over at most three model requests, with no provider retry.
+No action tools, delegation, file/browser access, memory writes, transcript
+writes or notifications are available. Web search is off.
+
+The operation has a 60-second deadline, AbortSignal cancellation and bounded
+input/output/context budgets. It returns staged `{ text: string | null,
+nextWake: { startAt, prompt } | null }` plus usage/accounting and optional typed
+`error`. Abort, timeout, provider failure, malformed output, unauthorized tools
+and exhausted budgets are failures, not successful silence. Preserve accounting
+even for failed or discarded output. Never stream the draft into the transcript.
+
+Before publishing, Main rechecks consent, generation identity, latest owner
+input and idle state; Host's `session.appendWakeMessage` performs atomic
+input/idle/identity/dedup checks. Publish at most one assistant message, without
+an owner receipt, worker completion callback, report or system notification.
+Speaking sets waiting-for-owner and ignores any `nextWake`. Silence may create
+one validated successor; two consecutive silent runs stop. An owner message
+unblocks later scheduling, not an automatic successor.
+
+`startAt` must include a timezone offset and be 30 minutes to seven days ahead.
+Automatic admission permits at most four started wakes per local calendar day,
+08:00 inclusive to 22:00 exclusive in the stored local timezone; reserve usage
+before calling the model, including runs later discarded or failed. Off/paused,
+waiting/silent-stop, busy, stale identity or missing atomic append wiring block
+admission. Confirmed native Run now executes pending work without waiting for
+its scheduled time and bypasses automatic hours/day budget, not off/paused or
+input/identity/idle fences. It does not consume the automatic day budget.
+
+Persist reservation intent before generation. Interrupted/reserved started work
+is terminal on recovery, never retried or crash-replayed; wakes more than two
+hours late expire without catch-up. The app must stay running and the desktop
+awake. Schema 49 retires the old natural-follow-up sender, not reminder
+check-ins or execute-mode tasks. [Testing](../../assistant-scheduled-wake-testing.md)
+separates deterministic coverage from explicitly authorized paid acceptance.

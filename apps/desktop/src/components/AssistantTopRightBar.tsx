@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
 import { SlidersHorizontal } from "lucide-react";
 import { api } from "../lib/api";
@@ -7,13 +8,15 @@ import { AssistantPanelView } from "./AssistantPanel";
 import { AssistantPersonaDialog } from "./AssistantPersonaDialog";
 import { AssistantReminderPopover } from "./AssistantReminderPopover";
 import { AssistantWorkOverview } from "./AssistantWorkOverview";
+import { AssistantWakePanel } from "./AssistantWakePanel";
 import "./assistant-top-right-bar.css";
 
 /**
  * Unified top-right minimalist icon bar for the personal assistant chat:
- * Reminder bell (with badge) · Delegation overview (with live dot/badge) · Settings.
+ * Reminders · Delegation overview · Scheduled wake · Settings.
  */
 export function AssistantTopRightBar({ sessionId }: { sessionId: string }) {
+  const { t } = useTranslation();
   const taskSource = useAssistantTaskSnapshot();
   const { snapshot, refresh, mutate } = taskSource;
   const [managingPanel, setManagingPanel] = useState(false);
@@ -41,8 +44,10 @@ export function AssistantTopRightBar({ sessionId }: { sessionId: string }) {
       {!managingPanel &&
         !settingsOpen &&
         createPortal(
-          <div className="assistant-top-right-bar" role="toolbar" aria-label="个人助手快捷工具栏">
+          <div className="assistant-top-right-bar" role="toolbar" aria-label={t("assistantNaturalFollowUps.toolbar")}>
             <AssistantReminderPopover
+              key={sessionId}
+              policySource={taskSource.reminderPolicySource}
               variant="icon"
               alwaysShowTrigger
               enabled={Boolean(snapshot?.primarySessionId)}
@@ -62,11 +67,12 @@ export function AssistantTopRightBar({ sessionId }: { sessionId: string }) {
               }}
               onOpenPanel={() => setManagingPanel(true)}
             />
+            <AssistantWakePanel key={sessionId} sessionId={sessionId} />
             <button
               type="button"
               className="assistant-topbar-icon-btn"
-              aria-label="助手设置"
-              title="助手设置"
+              aria-label={t("assistantNaturalFollowUps.settings")}
+              title={t("assistantNaturalFollowUps.settings")}
               aria-haspopup="dialog"
               onClick={() => setSettingsOpen(true)}
             >

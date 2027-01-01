@@ -6,12 +6,17 @@ import {
   type ParsedDeliveredReminder,
 } from "@asterdesk/chat-ui/assistant-reminder";
 import { api } from "./api";
+import { createCheckInStore, normalizeReminderKeyText } from "./assistant-check-in-store";
 
 export { parseDeliveredReminderMessage, SNOOZE_PRESETS, type ParsedDeliveredReminder };
 
 const CHECKIN_STORAGE_KEY = "asterdesk.assistant.reminderCheckins.v1";
-const CHECKIN_CHANGE_EVENT = "asterdesk:assistant-reminder-checkins";
-const MAX_STORED_CHECKINS = 400;
+const checkIns = createCheckInStore(api);
+
+export function useGoalCheckIns() {
+  const state = useSyncExternalStore(checkIns.subscribe, checkIns.snapshot, checkIns.serverSnapshot);
+  return { entries: state.entries, loaded: state.loaded, unavailable: state.unavailable, refresh: checkIns.refresh };
+}
 
 type CheckInLedger = {
   doneKeys: Record<string, { text: string; checkedAt: number }>;
@@ -19,11 +24,6 @@ type CheckInLedger = {
 };
 
 let cachedLedger: CheckInLedger | null = null;
-const listeners = new Set<() => void>();
-
-function normalizeReminderKeyText(text: string): string {
-  return text.trim().replace(/\s+/g, " ");
-}
 
 function readLedger(): CheckInLedger {
   if (cachedLedger) return cachedLedger;
@@ -63,25 +63,6 @@ function readLedger(): CheckInLedger {
   }
 }
 
-function persistLedger(next: CheckInLedger) {
-  const entries = Object.entries(next.doneKeys);
-  const doneKeys = entries.length > MAX_STORED_CHECKINS
-    ? Object.fromEntries(entries.slice(entries.length - MAX_STORED_CHECKINS))
-    : next.doneKeys;
-  cachedLedger = { doneKeys, countsByText: next.countsByText };
-  try {
-    if (typeof localStorage !== "undefined") {
-      localStorage.setItem(CHECKIN_STORAGE_KEY, JSON.stringify(cachedLedger));
-    }
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new Event(CHECKIN_CHANGE_EVENT));
-    }
-  } catch {
-    // Ignore storage write failures.
-  }
-  for (const listener of listeners) listener();
-}
-
 export function getReminderCheckInState(
   entryKey: string,
   text: string,
@@ -94,83 +75,50 @@ export function getReminderCheckInState(
   };
 }
 
-export function toggleReminderCheckIn(
-  entryKey: string,
-  text: string,
-): { checked: boolean; count: number } {
-  if (!entryKey) return { checked: false, count: 0 };
-  const ledger = readLedger();
-  const normalized = normalizeReminderKeyText(text);
-  const doneKeys = { ...ledger.doneKeys };
-  const countsByText = { ...ledger.countsByText };
-  const wasChecked = Boolean(doneKeys[entryKey]);
-  if (wasChecked) {
-    delete doneKeys[entryKey];
-    if (normalized) {
-      const nextCount = Math.max(0, (countsByText[normalized] ?? 1) - 1);
-      if (nextCount > 0) countsByText[normalized] = nextCount;
-      else delete countsByText[normalized];
-    }
-  } else {
-    doneKeys[entryKey] = { text: normalized, checkedAt: Date.now() };
-    if (normalized) {
-      countsByText[normalized] = (countsByText[normalized] ?? 0) + 1;
-    }
-  }
-  persistLedger({ doneKeys, countsByText });
-  return {
-    checked: !wasChecked,
-    count: normalized ? countsByText[normalized] ?? 0 : 0,
-  };
-}
-
 export function resetReminderCheckInsForTest(): void {
   cachedLedger = null;
-  for (const listener of listeners) listener();
 }
 
-export function useReminderCheckIn(
-  entryKey: string,
-  text: string,
-): { checked: boolean; count: number; toggle: () => void } {
-  const subscribe = useCallback((notify: () => void) => {
-    listeners.add(notify);
-    const onExternal = () => {
-      cachedLedger = null;
-      notify();
-    };
-    if (typeof window !== "undefined") {
-      window.addEventListener(CHECKIN_CHANGE_EVENT, notify);
-      window.addEventListener("storage", onExternal);
-    }
-    return () => {
-      listeners.delete(notify);
-      if (typeof window !== "undefined") {
-        window.removeEventListener(CHECKIN_CHANGE_EVENT, notify);
-        window.removeEventListener("storage", onExternal);
-      }
-    };
-  }, []);
-
-  const snapshot = useSyncExternalStore(
-    subscribe,
-    () => {
-      const state = getReminderCheckInState(entryKey, text);
-      return `${state.checked ? "1" : "0"}:${state.count}`;
-    },
-    () => {
-      const state = getReminderCheckInState(entryKey, text);
-      return `${state.checked ? "1" : "0"}:${state.count}`;
-    },
+const noopSubscribe = () => () => {};
+export function reminderOccurrenceId(id: string) {
+  return id.replace(/^assistant-followup:[12]:([a-zA-Z0-9-]+)$/, "assistant-reminder:$1");
+}
+export function matchesReminderDelivery(messageId: string, text: string, content: string,
+  row: import("@asterdesk/shared").AssistantReminderCheckIn) {
+  if (row.messageId !== reminderOccurrenceId(messageId) || normalizeReminderKeyText(row.text) !== normalizeReminderKeyText(text)) return false;
+  if (messageId === row.messageId) return true;
+  if (!/\n原定时间：\S/.test(content)) return false;
+  const round = Number(messageId.split(":")[1]);
+  const policy = row.followUp;
+  return policy?.skippedFirst ? round === 2 && policy.sent === 1 : (policy?.sent ?? 0) >= round;
+}
+export function useReminderCheckIn(messageId: string, text: string, content = "") {
+  const entryKey = reminderOccurrenceId(messageId);
+  const state = useSyncExternalStore(
+    entryKey && text ? checkIns.subscribe : noopSubscribe, checkIns.snapshot, checkIns.serverSnapshot,
   );
-  const [checkedFlag, countRaw] = snapshot.split(":");
+  const source = state.entries.get(entryKey);
+  const entry = source && matchesReminderDelivery(messageId, text, content, source) ? source : undefined;
+  // Historical, device-only marks are read-only. A Host entry (even unchecked) wins.
+  const legacy = source || entryKey !== messageId || state.unavailable ? undefined : getReminderCheckInState(entryKey, text);
+  const count = entry ? state.counts.get(normalizeReminderKeyText(entry.text)) ?? 0 : legacy?.count ?? 0;
   const toggle = useCallback(() => {
-    toggleReminderCheckIn(entryKey, text);
-  }, [entryKey, text]);
+    if (state.unavailable) void checkIns.refresh();
+    else if (entry) void checkIns.toggle(entryKey);
+  }, [entryKey, entry, state.unavailable]);
+  // Only older IDs predate Host feedback. A missing modern row could be
+  // loading, pruned or already under a follow-up policy on another device.
+  const legacyId = !messageId.startsWith("assistant-reminder:") && !messageId.startsWith("assistant-followup:");
   return {
-    checked: checkedFlag === "1",
-    count: Number(countRaw) || 0,
-    toggle,
+    checked: entry?.checked ?? legacy?.checked ?? false, count, toggle, entry,
+    allowOrdinarySnooze: (legacyId || (entry?.messageId === messageId && !entry.followUp)) &&
+      !entry?.skipped && !state.unavailable && !state.pending.has(entryKey),
+    followUp: (operation: import("@asterdesk/shared").AssistantFollowUpOperation,
+      settings?: import("@asterdesk/shared").AssistantFollowUpSettings) => {
+      if (entry) void checkIns.followUp(entryKey, operation, settings);
+    },
+    checkInDisabled: state.pending.has(entryKey) || (!entry && !state.unavailable),
+    checkInFailed: state.failed.has(entryKey), retryRead: state.unavailable,
   };
 }
 

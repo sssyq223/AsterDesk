@@ -50,6 +50,13 @@ import type {
   UiMessage,
 } from "@asterdesk/shared";
 
+export type { AssistantWakeInput, AssistantWakeResult } from "./assistant-wake.js";
+import type { AssistantWakeInput } from "./assistant-wake.js";
+
+const wakeRuns = new Map<string, { sessionId: string; abort: AbortController }>();
+// Cancellation can overtake admission while the session worker is starting.
+const cancelledWakes = new Set<string>();
+
 type RuntimeMap = Map<string, DesktopAgentRuntime>;
 
 const runtimes: RuntimeMap = new Map();
@@ -59,7 +66,10 @@ const stopMemoryDiagnostics = startMemoryDiagnostics(
   (line) => { if (!process.stderr.writableNeedDrain) process.stderr.write(line); },
 );
 process.once("exit", stopMemoryDiagnostics);
-process.stdin.once("end", stopMemoryDiagnostics);
+process.stdin.once("end", () => {
+  stopMemoryDiagnostics();
+  for (const run of wakeRuns.values()) run.abort.abort();
+});
 // Cancellation/disposal must wait for restore/admission to finish, otherwise
 // an abort can miss a runtime still being constructed and it starts afterward.
 const startingSessions = new Map<string, Promise<unknown>>();
@@ -455,6 +465,35 @@ async function handle(method: string, params: any, admitted?: () => void): Promi
             typeof params.throughMessageId === "string" ? params.throughMessageId : undefined,
         }),
       };
+    case "assistant.wake.cancel": {
+      const key = String(params.wakeId ?? "");
+      const sessionId = String(params.sessionId ?? "");
+      if (!key || !sessionId) throw new Error("Wake identity required");
+      const active = wakeRuns.get(key);
+      if (active?.sessionId === sessionId) active.abort.abort();
+      else {
+        const token = JSON.stringify([sessionId, key]);
+        cancelledWakes.add(token);
+        if (cancelledWakes.size > 128) cancelledWakes.delete(cancelledWakes.values().next().value!);
+      }
+      return { ok: true };
+    }
+    case "assistant.wake": {
+      const input = params.input as AssistantWakeInput;
+      const key = String(params.wakeId ?? "");
+      const sessionId = String(params.sessionId ?? "");
+      if (!key || !sessionId || input?.sessionId !== sessionId || !params.provider?.id || !params.provider?.modelId) {
+        throw new Error("Wake input and selected provider required");
+      }
+      if (wakeRuns.size) throw new Error("Assistant wake already running");
+      const abort = new AbortController();
+      const token = JSON.stringify([sessionId, key]);
+      if (cancelledWakes.delete(token)) abort.abort();
+      wakeRuns.set(key, { sessionId, abort });
+      try {
+        return await DesktopAgentRuntime.assistantWake(withVendorAuth(sessionId, params.provider), input, abort.signal);
+      } finally { wakeRuns.delete(key); }
+    }
     case "agent.testRuntimeIdentity": {
       return testRuntimeIdentity(String(params.sessionId ?? ""));
     }
@@ -760,6 +799,7 @@ readNdjsonLines(process.stdin, async (line) => {
   let admitted: (() => void) | undefined;
   try {
     if (sessionId && ["agent.abort", "agent.stop", "agent.disposeSession"].includes(msg.method)) {
+      for (const run of wakeRuns.values()) if (run.sessionId === sessionId) run.abort.abort();
       const pending = startingSessions.get(sessionId);
       if (pending) await pending.catch(() => undefined);
     }

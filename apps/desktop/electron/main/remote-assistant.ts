@@ -2,7 +2,8 @@ import type { AppSettings, RemoteAssistantAccess, RemoteAssistantChat, RemoteAss
 import type { HostRpc } from "@asterdesk/host-runtime";
 import type { createAssistantController } from "./services/assistant-controller";
 
-type Controller = Pick<ReturnType<typeof createAssistantController>, "snapshot" | "open" | "control" | "create" | "reminderFromUi" | "isAssistantSession">;
+type Controller = Pick<ReturnType<typeof createAssistantController>, "snapshot" | "open" | "control" | "create" | "reminderFromUi" | "isAssistantSession"> &
+  Partial<Pick<ReturnType<typeof createAssistantController>, "remoteSnapshot">>;
 type Entry = RemoteProfileEntry & { scope: string; status: string; deletedAt?: number | null };
 type AssistantHooks = {
   isSessionBusy?(sessionId: string): boolean;
@@ -93,16 +94,22 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
       };
     },
     async snapshot() {
-      const { primarySessionId, tasks, reports, reminders, proposals, pending } = await controller.snapshot();
+      const current = controller.remoteSnapshot
+        ? await controller.remoteSnapshot()
+        : { ...await controller.snapshot(), reminderCheckIns: undefined, reminderSeriesPolicies: undefined };
+      const { primarySessionId, tasks, reports, reminders, proposals, pending } = current;
       return {
         primarySessionId,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        ...(current.reminderCheckIns && { reminderCheckIns: current.reminderCheckIns }),
+        ...(current.reminderSeriesPolicies && { reminderSeriesPolicies: current.reminderSeriesPolicies }),
         tasks: tasks.map(task => ({
           id: task.id, title: task.title, state: task.state, updatedAt: task.updatedAt,
           workSessionId: task.workSessionId, summary: task.summary, reason: task.reason,
-          resumable: task.state === "paused" || (task.state === "needs_confirmation" && !!task.resumeState),
+          resumable: task.state === "paused" || (task.state === "needs_confirmation" && (!!task.resumeState || task.lastError === "failed" || task.lastError === "interrupted")),
           canScheduleManage: task.state === "scheduled" ||
             (task.state === "paused" && task.pausedState === "scheduled") ||
-            (task.state === "needs_confirmation" && task.resumeState === "pending" && !task.receipt),
+            (task.state === "needs_confirmation" && ((task.resumeState === "pending" && !task.receipt) || Boolean(task.recurrence))),
           ...(task.startAt !== undefined ? { startAt: task.startAt } : {}),
           ...(task.recurrence ? { recurrence: task.recurrence } : {}),
           ...(task.modelKey ? { modelKey: task.modelKey } : {}),
@@ -111,7 +118,7 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
           ...(task.initialSessionId !== undefined ? { initialSessionId: task.initialSessionId } : {}),
           ...(task.candidates?.length ? { candidates: projectCandidates(task.candidates) } : {}),
         })),
-        pending: pending.filter(row => !row.cancelled).map(({ id, title }) => ({ id, title })),
+        pending: pending.filter(row => !row.cancelled).map(({ id, title, error }) => ({ id, title, ...(error ? { error } : {}) })),
         proposals: proposals.map(({ requestId, title, objective, acceptance, projectPath, reportAt, startAt, modelKey, thinkingLevel, sessionId, candidates }) => ({
           requestId, title, objective, acceptance, projectPath, reportAt, sessionId,
           ...(startAt !== undefined ? { startAt } : {}),
@@ -121,8 +128,10 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
         })),
         reports: reports.map(({ taskId, title, state, summary, reason, observedAt }) =>
           ({ taskId, title, state, summary, reason, observedAt })),
-        reminders: reminders.map(({ id, text, state, revision, dueAt, recurrence, reportTarget, deliveryStartedAt, deliveredAt }) => ({
+        reminders: reminders.map(({ id, text, state, revision, dueAt, recurrence, reportTarget, deliveryStartedAt, deliveredAt, seriesId, messageId }) => ({
           id, text, state, revision, dueAt,
+          ...(seriesId ? { seriesId } : {}),
+          ...(messageId ? { messageId } : {}),
           ...(recurrence ? { recurrence } : {}),
           ...(reportTarget ? { reportTarget: true } : {}),
           ...(deliveryStartedAt !== undefined ? { payloadLocked: true } : {}),
@@ -148,7 +157,7 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
             });
             if (getHost() !== host) throw Error("Host changed");
             profile = {
-              versions: history.versions.map(({ id, major, minor, createdAt, source }) => ({ id, major, minor, createdAt, source })),
+              versions: history.versions.map(({ id, major, minor, createdAt, source, day }) => ({ id, major, minor, createdAt, source, ...(day ? { day } : {}) })),
               currentVersionId: history.currentVersionId,
               document: docRes?.document ? {
                 id: docRes.document.id,
@@ -156,6 +165,7 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
                 minor: docRes.document.minor,
                 createdAt: docRes.document.createdAt,
                 source: docRes.document.source,
+                ...(docRes.document.day ? { day: docRes.document.day } : {}),
                 sections: docRes.document.sections.map(({ section, content }) => ({ section, content })),
               } : null,
             };
@@ -242,6 +252,11 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
           hooks?.onSessionConfigured?.(primarySessionId);
           break;
         }
+        case "setReminderSeriesPolicy":
+        case "setReminderFollowUp":
+        case "setReminderCheckIn":
+          await controller.reminderFromUi(input);
+          break;
         case "createReminder":
           await controller.reminderFromUi({
             action: "create", requestId: input.requestId, text: input.text, dueAt: input.dueAt,
@@ -272,7 +287,12 @@ export function remoteAssistant(controller: Controller, getHost: () => HostRpc |
           break;
         }
         case "reschedule":
-          await controller.control({ action: "reschedule", id: input.id, startAt: input.startAt });
+          await controller.control({
+            action: "reschedule",
+            id: input.id,
+            startAt: input.startAt,
+            ...(input.recurrence !== undefined ? { recurrence: input.recurrence } : {}),
+          });
           break;
         case "run_now":
           await controller.control({ action: "run_now", id: input.id });

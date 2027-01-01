@@ -1,5 +1,6 @@
 import { createPortal } from "react-dom";
 import { getHistorySlot, subscribeHistorySlot } from "./assistant-cards";
+import { useReminderCheckIns } from "./reminder-check-ins";
 import { Fragment, memo, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { mobileToolActivityPresentation, mobileToolPresentation } from "./tool-presentation";
 import { projectMobileActivityParts, type MobileActivityItem } from "./activity-parts";
@@ -375,6 +376,13 @@ function assistantRows(group: Group, active: boolean, receipts: Set<string>): As
    if (link && !receipts.has(link.messageId)) {
     receipts.add(link.messageId);
     rows.push({ ...message, link });
+   } else if (message.toolName === 'send_voice' && message.toolStatus === 'success' && !message.isError) {
+    const rawResult = message.toolResult && typeof message.toolResult === 'object' ? message.toolResult as Record<string, unknown> : undefined;
+    const payload = (rawResult?.structuredResult ?? rawResult?.details ?? rawResult) as { text?: unknown } | undefined;
+    const voiceText = typeof payload?.text === 'string' && payload.text.trim() ? payload.text.trim() : message.text?.trim();
+    if (voiceText) rows.push({ ...message, role: 'assistant', text: `🔊 ${voiceText}` });
+   } else if ((message.toolName === 'asktool' || message.toolName === 'AskUserQuestion') && message.toolStatus === 'success' && !message.isError && message.text?.trim()) {
+    rows.push({ ...message, role: 'assistant', text: message.text.trim() });
    }
    if (message.toolStatus === 'denied') failure = '这项操作未获授权，未执行。';
    else if (message.isError || message.toolStatus === 'error') failure = '操作未完成，可以让我重试。';
@@ -460,6 +468,7 @@ function AssistantConversation({ props }: { props: Props }) {
  const receipts = new Set<string>();
  const allRows = props.groups.flatMap((group, index) => assistantRows(group, props.turnState.active && index === props.groups.length - 1, receipts));
  const cards = useAssistantCards(props.assistantAccess, [...receipts], props.turnState.active);
+ const checkIns = useReminderCheckIns(props.assistantAccess, allRows.some(row => row.role === "assistant" && props.displayText(row).trimStart().startsWith("提醒：")));
  const history: { link: AssistantWorkLink; receipt: RemoteAssistantChat["receipts"][number] }[] = [];
  const rows = allRows.filter(({ link }) => {
   if (!link) return true;
@@ -492,13 +501,14 @@ function AssistantConversation({ props }: { props: Props }) {
       : message.proposal ? cards.proposal(message.proposal)
       : <MessageView message={message} props={props} showMetadata={false} />}
     {settledAssistant && <AssistantMemorySavedTags tags={message.memoryTags} access={props.assistantAccess} />}
-    {settledAssistant && <AssistantReminderBubbleActions messageId={message.id} content={text} access={props.assistantAccess} />}
+    {settledAssistant && <AssistantReminderBubbleActions messageId={message.id} content={text} access={props.assistantAccess} checkIns={checkIns.data} t={translate} />}
     {settledAssistant && isLastRow && <AssistantQuickReplyBar messageId={message.id} content={text} access={props.assistantAccess} />}
    </Fragment>;
   })}
   {slot && history.length > 0 && props.assistantAccess && createPortal(
     <WorkHistory records={history} access={{ ...props.assistantAccess, open: slot.open }} />, slot.element
   )}
+  {checkIns.error && <button className="history-retry" type="button" onClick={checkIns.refresh}>{translate(checkIns.error)}</button>}
   {cards.error}
   {!history.length && !rows.length && !props.turnState.active && !props.hasMoreHistory ? <div className="empty">还没有消息</div> : null}
   {retrying ? <button type="button" className="history-retry" disabled={props.retryPending} onClick={props.onRetryNow}>连接中断 · 立即重试</button> : null}
@@ -534,6 +544,16 @@ export function renderTranscript(element: HTMLElement, props: Props) {
 }
 
 const labels: Record<string, string> = {
+ 'reminder.skipOccurrence':'跳过本次','reminder.skippedOccurrence':'已跳过本次',
+ 'reminder.followStart':'开启跟进','reminder.followMute':'停止本次跟进','reminder.followSnooze':'跟进延后 10 分钟',
+ 'reminder.followConfirm':'仅本次提醒开启跟进？开启后第 30 和 110 分钟，助手会在助手对话中提醒你并按正常设置发送通知，最多额外 2 次。第 120 分钟截止，不跨天。延后会把下次跟进改到 10 分钟后。打卡即停止，撤销打卡也不会恢复。',
+ 'reminder.followLate':'今天剩余时间不足 2 小时，无法开启跟进。','reminder.followCutoff':'跟进即将截止，无法再延后。',
+ 'reminder.followInvalid':'请检查跟进时间，截止不得跨过桌面当地午夜。',
+ 'reminder.followActive':'个人助手对话 · 最多 {{rounds}} 次 · 下次跟进 {{next}}，{{cutoff}} 截止（{{zone}}）',
+ 'reminder.followNext':'下次跟进 {{time}}','reminder.followMuted':'已停止本次跟进','reminder.followFinished':'本次跟进已结束',
+ 'reminder.followConflict':'跟进状态已更新，请核对后再操作。','reminder.followFailed':'跟进操作未能确认，请检查最新状态。',
+ 'reminder.check':'已完成打卡','reminder.checked':'✓ 已打卡','reminder.checkCount':'✓ 已打卡 · 累计 {{count}} 次',
+ 'reminder.checkConflict':'打卡状态已更新，请核对后再操作。','reminder.checkFailed':'打卡操作未能确认，请检查最新状态。','reminder.checkUnavailable':'暂时无法读取打卡状态，点击重试。',
  'askTool.title':'需要回答几个问题','askTool.progress':'第 {{current}} / {{total}} 题','askTool.queued':'还有 {{count}} 项','askTool.decline':'全部拒绝','askTool.indicatorLabel':'问题进度','askTool.questionNumber':'问题 {{number}}',
  'askTool.status.answered':'问题 {{number}} 已回答','askTool.status.unanswered':'问题 {{number}} 未回答','askTool.status.skipped':'问题 {{number}} 已跳过','askTool.customOption':'输入其他答案','askTool.customPlaceholder':'输入你的回答','askTool.skip':'跳过','askTool.submit':'提交答案','askTool.next':'下一题',
  'askTool.browseChoices':'展开查看选项','askTool.closeChoices':'关闭选项对比','askTool.candidateCount':'共 {{count}} 个选项','askTool.chosenCount':'已选 {{count}} 项',

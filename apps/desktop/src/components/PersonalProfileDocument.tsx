@@ -53,9 +53,10 @@ export function PersonalProfileDocument({ sessionId, refreshKey, memories, loadi
       <div className="memory-profile-version-bar">
         <label>{t("memoryManager.profileVersions")}<select aria-label={t("memoryManager.profileVersions")} value={profile.selectedVersionId ?? ""} disabled={busy || reading || editing || !profile.versions.length} onChange={event => void profile.selectVersion(event.target.value)}>
           {!profile.versions.length && <option value="">{t(profile.ready ? "memoryManager.profileUnversioned" : "memoryManager.loading")}</option>}
-          {profile.versions.map(version => <option value={version.id} key={version.id}>{t("memoryManager.profileVersion", version)} · {t(version.source === "compaction" ? "memoryManager.profileCompaction" : "memoryManager.profileManual")}{version.id === profile.currentVersionId ? ` · ${t("memoryManager.profileLatest")}` : ""}</option>)}
+          {profile.versions.map(version => <option value={version.id} key={version.id}>{version.source === "daily" ? version.day : t("memoryManager.profileVersion", version)} · {t(version.source === "daily" ? "memoryManager.profileDaily" : version.source === "compaction" ? "memoryManager.profileCompaction" : "memoryManager.profileManual")}{version.id === profile.currentVersionId ? ` · ${t("memoryManager.profileLatest")}` : ""}</option>)}
         </select></label>
         {historical && <Button variant="ghost" disabled={busy || reading} onClick={() => { if (profile.currentVersionId) void profile.selectVersion(profile.currentVersionId); }}>{t("memoryManager.profileReturnLatest")}</Button>}
+        {historical && profile.document && <Button variant="ghost" disabled={busy || reading || profile.saving} onClick={() => void profile.restoreSelected()}>{t("memoryManager.profileRestoreVersion")}</Button>}
         {profile.document && <span className="memory-profile-version-date">{renderTimestamp(profile.document.createdAt)}</span>}
       </div>
       <p className="memory-profile-version-help">{t("memoryManager.profileVersionHelp")}</p>

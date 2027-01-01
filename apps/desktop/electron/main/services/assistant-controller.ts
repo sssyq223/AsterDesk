@@ -1,5 +1,12 @@
+import { createAssistantWakeSchedule, parseWakeCommand, validateWakeState, type WakeState, type WakeDependencies, type WakeContext } from "./assistant-wake-schedule";
+import { DailyProfile, type DailyExtraction } from "./daily-profile";
 import { page, parseStatus, reminderRead, scheduleStatus } from "./assistant-reads";
+import { boundedTaskKey, matchesTaskGrant, verifyTaskRuns } from "./assistant-task-runs";
 import { prepareProgressReport, readOwnedReportReceipt } from "./assistant-progress-report";
+import { reminderCheckIns as readCheckIns } from "./assistant-check-ins";
+import { listSeriesPolicies, revokeBeforeEdit, setSeriesPolicy } from "./assistant-series-policies";
+import { createReminderFollowUps } from "./assistant-reminder-follow-ups";
+import { createAssistantNaturalFollowUps } from "./assistant-natural-follow-ups";
 import { AssistantReminders, normalizeRecurrence, parseReminderCommand } from "./assistant-reminders";
 import { catalogs, resolveLocale } from "@asterdesk/i18n";
 import { THINKING_LEVELS, type AssistantCreateInput as Input, type AssistantControlInput, type AssistantReminderRecurrence, type ThinkingLevel, type UiMessage, type SessionCollaborationSummary } from "@asterdesk/shared";
@@ -16,13 +23,16 @@ const restartId = (value: unknown): value is string => typeof value === "string"
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const validReceipt = (value: RestartReceipt | undefined): value is RestartReceipt => !!value && typeof value.sessionId === "string" && !!value.sessionId && Array.isArray(value.retiredSessionIds) && value.retiredSessionIds.every(id => typeof id === "string" && !!id && id !== value.sessionId);
 type Host = { call<T>(method: string, params?: Record<string, unknown>): Promise<T> };
-type Registration = { input: Input; expiresAt: number; grant?: AssistantTaskGrant; grantDeliveries?: number; activated?: boolean; cancelled?: boolean; revoked?: boolean; error?: string; retryAt?: number };
+type Registration = { input: Input; expiresAt: number; grant?: AssistantTaskGrant; grantDeliveries?: number; grantRenewalSeq?: number; lastDispatchedKey?: string; activated?: boolean; cancelled?: boolean; revoked?: boolean; error?: string; retryAt?: number };
 type Proposal = { input: Input; createdAt: number; candidates?: Candidate[]; cancelled?: boolean };
-type State = { version: 1 | 2; restartRequestId?: string; primarySessionId?: string; sessions: { projectPath?: string; sessionId: string }[]; registrations: Registration[]; proposals?: Proposal[]; reports: (TaskReport & { key: string })[] };
+type State = { version: 1 | 2; wake?: WakeState; restartRequestId?: string; primarySessionId?: string; sessions: { projectPath?: string; sessionId: string }[]; registrations: Registration[]; proposals?: Proposal[]; reports: (TaskReport & { key: string })[] };
 const CONTROLLER_VERSION: State["version"] = 2;
-export type AssistantControllerDependencies = {
+export type AssistantControllerDependencies = WakeDependencies & {
+  extractDaily?: DailyExtraction;
   getLocale?: () => string;
-  reminderDelivered?: (sessionId: string, message: UiMessage) => void;
+  reminderDelivered?: (sessionId: string, message: UiMessage, recovered?: boolean) => void;
+  naturalFollowUpDelivered?: (sessionId: string, message: UiMessage) => void;
+  isSessionBusy?: (sessionId: string) => boolean;
   readReportStatus?: (sessionId: string, messageId?: string) => Promise<SessionCollaborationSummary>;
   dataDir: string; host: () => Host | null; available: () => boolean; now?: () => number;
   collaboration: {
@@ -42,7 +52,7 @@ const MAX_ACTIVE_TASKS = 12;
 const GRANT_RENEW_BUFFER_MS = 60_000;
 const GRANT_MAX_DELIVERIES = 8;
 const PERMISSION_RANK: Record<string, number> = { ask: 0, "accept-edits": 1, auto: 2 };
-const ISO_OFFSET_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+const ISO_OFFSET_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 function formatLocalIso(ms: number): string {
   const d = new Date(ms);
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -58,7 +68,12 @@ function parseScheduledStartAt(value: unknown, currentMs: number, recurring = fa
     ms = value;
   } else if (typeof value === "string") {
     const trimmed = value.trim();
-    if (!ISO_OFFSET_RE.test(trimmed)) throw Error("定时派工时间需包含明确时区偏移（ISO 8601）或 Unix 毫秒时间戳");
+    const parts = ISO_OFFSET_RE.exec(trimmed);
+    if (!parts) throw Error("定时派工时间需包含明确时区偏移（ISO 8601）或 Unix 毫秒时间戳");
+    const [, year, month, day, hour, minute, second = "0"] = parts;
+    if (+month < 1 || +month > 12 || +day < 1 || +day > new Date(Date.UTC(+year, +month, 0)).getUTCDate() || +hour > 23 || +minute > 59 || +second > 59) {
+      throw Error("无效的定时派工日历日期或时间");
+    }
     ms = Date.parse(trimmed);
   } else {
     throw Error("无效的定时派工时间");
@@ -100,9 +115,10 @@ const canonical = async (path: string) => { const value = (await realpath(path))
 
 /** Single main-process owner. No renderer/model payload can select ledger paths or grant identities. */
 export function createAssistantController(deps: AssistantControllerDependencies) {
+  const daily = deps.extractDaily && new DailyProfile(deps.extractDaily, deps.log, deps.changed);
   const now = deps.now ?? Date.now;
   const path = join(deps.dataDir, "assistant", "controller.json");
-  let state: State = { version: 1, sessions: [], registrations: [], reports: [] }, loaded = false, restartDepth = 0;
+  let state: State = { version: 1, sessions: [], registrations: [], reports: [] }, loaded = false, loadHealthy = false, restartDepth = 0;
   let tail: Promise<unknown> = Promise.resolve(), timer: ReturnType<typeof setTimeout> | undefined, stopped = false;
   const serial = <T>(fn: () => Promise<T>): Promise<T> => { const result = tail.then(fn); tail = result.catch(() => undefined); return result; };
   // Identity routing must not wait for the task scheduler's full snapshot.
@@ -115,6 +131,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const value = JSON.parse(await readFile(path, "utf8")) as State;
       if (!Array.isArray(value?.sessions) || !Array.isArray(value.registrations) || !Array.isArray(value.reports) || (value.proposals !== undefined && !Array.isArray(value.proposals)) || value.registrations.some(r => !r.input?.requestId || !r.input?.sourceSessionId || !Number.isFinite(r.expiresAt)) ||
           (value.version !== 1 && value.version !== CONTROLLER_VERSION) || value.sessions.some(s => !s.sessionId || (s.projectPath !== undefined && (typeof s.projectPath !== "string" || !s.projectPath.trim())))) throw Error("助手任务登记文件损坏，已停止调度；不会自动清空");
+      validateWakeState(value.wake);
       // Retired review choice may still exist on rows written by older builds.
       for (const row of [...value.registrations, ...(value.proposals ?? [])]) delete (row.input as Record<string, unknown>).independentReview;
       state = value;
@@ -181,8 +198,13 @@ export function createAssistantController(deps: AssistantControllerDependencies)
   async function load() {
     await loadState();
     const intent = await readIntent();
-    if (intent && !intent.completed && !intent.rejected) await finishRestart(intent);
-    else if (intent?.completed && (state.restartRequestId !== intent.requestId || state.primarySessionId !== intent.receipt?.sessionId)) throw Error("助手重启记录与当前身份不符，已停止调度");
+    if (intent && !intent.completed && !intent.rejected) {
+      loadHealthy = false;
+      await finishRestart(intent);
+    } else if (intent?.completed && (state.restartRequestId !== intent.requestId || state.primarySessionId !== intent.receipt?.sessionId)) {
+      loadHealthy = false;
+      throw Error("助手重启记录与当前身份不符，已停止调度");
+    }
     if (recoveryRequired) {
       // The task file may have committed before the registration's final write.
       // Recover by the original ID without asking the Host for another grant.
@@ -199,6 +221,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       }
       recoveryRequired = false;
     }
+    loadHealthy = true;
   }
   async function save(next: State) {
     next.version = CONTROLLER_VERSION;
@@ -256,23 +279,42 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     const result = await client.call<{ session?: { id: string } }>("session.get", { id: sessionId, summaryOnly: true });
     if (result?.session?.id !== sessionId) throw Error("Reminder owner session no longer exists");
   }
-  const reminders = new AssistantReminders({
-    path: join(deps.dataDir, "assistant", "reminders.json"), now, changed: panelChanged, log: deps.log,
+  const reminders: AssistantReminders = new AssistantReminders({
+    path: join(deps.dataDir, "assistant", "reminders.json"), now, log: deps.log,
+    changed: () => { followUps.invalidate(); panelChanged(); },
+    beforeSeriesEdit: seriesId => revokeBeforeEdit(feedbackPorts(), seriesId),
+    isActiveOwner: sessionId => Boolean(sessionId && sessionId === state.primarySessionId),
     prepareReport: async row => {
       await assertReminderOwner(row.sourceSessionId);
       if (!row.reportTarget) throw Error("Report target required");
       return prepareProgressReport(reminderHost(), row.sourceSessionId, row.reportTarget, row.text, now(), deps.readReportStatus);
     },
-    deliver: async row => {
+    deliver: async (row, meta) => {
       await assertReminderOwner(row.sourceSessionId);
+      const recurringNote = row.recurrence
+        ? (meta?.nextScheduled === false ? "（当前待提醒数量已达上限，暂未自动安排下一次，清理后将自动续排）" : "（周期提醒已自动安排下一次）")
+        : "";
       const message: UiMessage = { id: row.messageId, role: "assistant", status: "complete",
         createdAt: new Date(row.deliveryStartedAt ?? row.dueAt).toISOString(),
-        content: `${row.reportTarget ? row.reportContent : `提醒：${row.text}`}\n\n原定时间：${new Date(row.dueAt).toLocaleString()}${(row.deliveryStartedAt ?? row.dueAt) - row.dueAt >= 60_000 ? "（应用恢复后补发）" : ""}${row.recurrence ? "（周期提醒已自动安排下一次）" : ""}` };
+        content: `${row.reportTarget ? row.reportContent : `提醒：${row.text}`}\n\n原定时间：${new Date(row.dueAt).toLocaleString()}${(row.deliveryStartedAt ?? row.dueAt) - row.dueAt >= 60_000 ? "（应用恢复后补发）" : ""}${recurringNote}` };
       // The Host deduplicates this stable message ID across crashes/lost replies.
       await reminderHost().call("session.appendMessage", { sessionId: row.sourceSessionId, message });
       try { deps.reminderDelivered?.(row.sourceSessionId, message); } catch (error) { deps.log(error); }
     },
   });
+  const feedbackPorts = () => ({
+    sessionId: state.primarySessionId ?? "", verify: assertReminderOwner, host: reminderHost,
+    list: (id: string) => reminders.list(id), changed: panelChanged, now,
+  });
+  const naturalFollowUps = createAssistantNaturalFollowUps({
+    sessionId: () => state.primarySessionId, host: deps.host, now, getLocale: deps.getLocale,
+    running: () => !stopped && !restartDepth, canTick: deps.available,
+    isBusy: id => deps.isSessionBusy?.(id) ?? true,
+    reminders: () => reminders.list(state.primarySessionId ?? ""),
+    delivered: (id, message) => deps.naturalFollowUpDelivered?.(id, message), log: deps.log,
+  });
+  const followUps = createReminderFollowUps(feedbackPorts, () => !stopped && !restartDepth,
+    (id, message, recovered) => deps.reminderDelivered?.(id, message, recovered), deps.log);
   const reminderCommand = async (sessionId: string, key: string, raw: unknown, ui = false) => {
     await load();
     await assertReminderOwner(sessionId);
@@ -317,12 +359,26 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     dispatch: async (task, key) => {
       let r = registration(task.id); if (!r.activated || r.cancelled) throw Error("Task registration is inactive");
       // Recurring scheduled tasks outlive a single 7-day / 8-delivery Host grant.
-      // Mint a fresh bounded grant on demand without ever exceeding the original permission ceiling.
-      if (task.recurrence && r.grant && (r.grant.expiresAt <= now() + GRANT_RENEW_BUFFER_MS || (r.grantDeliveries ?? 0) >= GRANT_MAX_DELIVERIES)) {
+      // Never rotate the grant when replaying an already-dispatched key (crash
+      // between dispatchTaskGrant and tasks.json receipt write), so Host's
+      // (grant_id, delivery_key) idempotency key prevents duplicate execution.
+      const replayingSameKey = r.lastDispatchedKey === key;
+      if (task.recurrence && r.grant && !replayingSameKey && (r.grant.expiresAt <= now() + GRANT_RENEW_BUFFER_MS || (r.grantDeliveries ?? 0) >= GRANT_MAX_DELIVERIES)) {
         const previousGrant = r.grant;
         const originalCeiling = task.permissionCeiling ?? previousGrant.permissionCeiling;
+        const occ = task.occurrence ?? 0;
+        const prevSeq = r.grantRenewalSeq ?? 0;
+        const nextSeq = prevSeq + 1;
+        // Preserve `${task.id}:occ:${occ}` on the first renewal for an occurrence;
+        // append `:r:${seq}` on retries so a revoked/stale grant row never causes
+        // a permanent IDEMPOTENCY_CONFLICT.
+        const suffix = previousGrant.taskId === `${task.id}:occ:${occ}` || prevSeq > 0
+          ? `:occ:${occ}:r:${nextSeq}`
+          : `:occ:${occ}`;
+        await updateRegistration(task.id, { grantRenewalSeq: nextSeq });
+        const grantTaskId = boundedTaskKey(task.id, suffix);
         const renewed = await deps.collaboration.createDesktopTaskGrant(task.sourceSessionId, {
-          taskId: `${task.id}:occ:${task.occurrence ?? 0}`,
+          taskId: grantTaskId,
           expiresAt: now() + MAX_SCHEDULE_HORIZON_MS,
           ...(r.input.projectPath ? { projectPath: r.input.projectPath } : r.input.startAt !== undefined ? { allowProjectless: true } : {}),
           ...(r.input.modelKey ? { modelKey: r.input.modelKey } : {}),
@@ -334,7 +390,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
           await deps.collaboration.cancelDesktopTask(renewed.id).catch(deps.log);
           throw Error("PERMISSION_DENIED: target permission mode exceeds original task ceiling");
         }
-        await updateRegistration(task.id, { grant: renewed, grantDeliveries: 0 });
+        await updateRegistration(task.id, { grant: renewed, grantDeliveries: 0, lastDispatchedKey: undefined });
         if (previousGrant.id !== renewed.id) {
           await deps.collaboration.cancelDesktopTask(previousGrant.id).catch(deps.log);
         }
@@ -343,6 +399,9 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const content = task.directMessage === true && task.selectedSessionId
         ? task.objective
         : `任务：${task.title}\n目标：${task.objective}\n验收标准：${task.acceptance}\n只完成本次任务，返回证据、未完成事项和需要用户确认的问题。遵循项目自身的验收流程，不要代替助手另行派工或追加评审。`;
+      if (r.lastDispatchedKey !== key) {
+        await updateRegistration(task.id, { lastDispatchedKey: key }).catch(deps.log);
+      }
       return deps.collaboration.dispatchTaskGrant(r.grant!.id, {
         content,
         idempotencyKey: key,
@@ -357,14 +416,21 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         return receipt;
       });
     },
+    verifyRuns: async (task, runs) => {
+      const client = deps.host();
+      const entry = state.registrations.find(row => row.input.requestId === task.id);
+      if (!client || !deps.available() || !entry?.activated || entry.cancelled || !entry.grant ||
+          entry.grant.sourceSessionId !== task.sourceSessionId || state.primarySessionId !== task.sourceSessionId) return [];
+      return verifyTaskRuns(client, task, runs, entry.grant.id,
+        () => deps.host() === client && deps.available() && state.primarySessionId === task.sourceSessionId, deps.log);
+    },
     outcome: async (task, receipt) => {
       if (!batch) throw Error("Task observation outside scheduler tick");
       await (batch.drain ??= deps.collaboration.drain());
       const message = await readOwnedReportReceipt(host(), task.sourceSessionId, receipt);
       const grant = registration(task.id).grant!;
-      const grantMatchesTask = grant.taskId === task.id || grant.taskId.startsWith(`${task.id}:occ:`);
-      if (message.pluginId !== DESKTOP_ASSISTANT || grant.pluginId !== DESKTOP_ASSISTANT ||
-          !grantMatchesTask || grant.sourceSessionId !== task.sourceSessionId ||
+      if (message.pluginId !== DESKTOP_ASSISTANT ||
+          !matchesTaskGrant(grant, grant.id, task, task.occurrence ?? 0) ||
           (await host().call<{ owned: boolean }>("session.collaboration.taskGrant.ownsReceipt", {
             grantId: grant.id, messageId: message.id, idempotencyKey: task.dispatchKey,
           })).owned !== true) {
@@ -382,14 +448,17 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         const label = catalogs[resolveLocale(deps.getLocale?.())].sessionCollaboration.statusPaused;
         return { status: "waiting_user", summary: [label, message.taskOutcome.note].filter(Boolean).join(" · ") };
       }
-      if (status === "completed") return { status, summary: message.result || "工作会话未提供结果摘要，请核验会话" };
+      if (status === "completed") return { status, summary: message.result, grantId: grant.id };
       if (status === "cancelled") return { status, summary: message.error };
       // Unknown free-text errors are never treated as permission to replay side effects.
       return { status: "failed", summary: message.error || "执行中断，请查看工作会话", retryable: false };
     },
     report: async (report, key) => {
       if (state.reports.some(r => r.key === key)) return;
-      const next = structuredClone(state); next.reports.push({ ...report, key }); await save(next); panelChanged();
+      const next = structuredClone(state);
+      next.reports.push({ ...report, key });
+      if (next.reports.length > 500) next.reports = next.reports.slice(-500);
+      await save(next); panelChanged();
     },
     notifyChat: async ({ kind, task, idempotencyKey }) => {
       const client = deps.host();
@@ -513,21 +582,67 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     try { await updateRegistration(id, { activated: true, error: undefined, retryAt: undefined }); }
     catch (error) { recoveryRequired = true; throw error; }
   }
+  const wake = createAssistantWakeSchedule({
+    ...deps, now, tasks: core, sessionId: () => state.primarySessionId, state: () => state.wake,
+    save: value => save({ ...structuredClone(state), wake: value }),
+    active: () => !stopped && !restartDepth && deps.available() && !!deps.host(),
+    busy: id => deps.isSessionBusy?.(id) ?? true, changed: panelChanged,
+    readWakeContext: deps.readWakeContext ?? (sessionId => host().call<WakeContext>("session.wakeContext", { sessionId })),
+    appendWakeMessage: deps.appendWakeMessage ?? (async ({ isCurrent, ...input }) => {
+      if (!isCurrent()) return false;
+      const result = await host().call<{ delivered: boolean; message?: UiMessage }>("session.appendWakeMessage", input);
+      return result.delivered;
+    }),
+  });
   async function snapshot() {
     await load(); return { reminders: state.primarySessionId ? await reminders.list(state.primarySessionId) : [], primarySessionId: state.primarySessionId, tasks: (await tasks()).sort((a,b) => Number(terminal(a)) - Number(terminal(b)) || b.createdAt - a.createdAt).slice(0,100), sessions: state.sessions, proposals: (state.proposals ?? []).filter(p => !p.cancelled && !state.registrations.some(r => r.input.requestId === p.input.requestId)).map(p => ({...p.input, createdAt:p.createdAt, candidates:p.candidates})), pending: state.registrations.filter(r => !r.activated).map(r => ({ id: r.input.requestId, sourceSessionId: r.input.sourceSessionId, title: r.input.title, error: r.cancelled ? "登记已取消" : r.error || "正在登记授权", cancelled: r.cancelled })), reports: state.reports.slice(-100).reverse(), available: deps.available() };
   }
   const api = {
+    /** Main-only trusted Host admission hook; never enqueue behind generation. */
+    ownerInputAdmitted: (sessionId: string) => {
+      if (sessionId === state.primarySessionId) wake.invalidate();
+    },
+    wakeRequest: (input: unknown) => {
+      let command: ReturnType<typeof parseWakeCommand>;
+      try { command = parseWakeCommand(input); if (loaded && loadHealthy) wake.checkRevision(command); }
+      catch (error) { return Promise.reject(error); }
+      // Validate before fencing; native controls abort before entering the queue.
+      const release = command.kind === "wake.configure" ? wake.hold() : () => {};
+      return serial(async () => { await load(); return wake.request(command); }).finally(release);
+    },
+    // Internal dispatch-time reads must never wait behind the tick's model call.
+    wakeReadData: async (sessionId: string) => {
+      await load();
+      const current = () => !stopped && !restartDepth && sessionId === state.primarySessionId;
+      if (!sessionId || !current()) throw Error("Wake data requires the current personal assistant");
+      const [taskRows, reminderRows] = await Promise.all([core.list(sessionId), reminders.list(sessionId)]);
+      if (!current()) throw Error("Stale wake data request");
+      return {
+        tasks: taskRows.filter(row => row.sourceSessionId === sessionId).slice(-12).map(row => ({ id: row.id, title: row.title, state: row.state, objective: row.objective.slice(0, 500), startAt: row.startAt })),
+        reminders: reminderRows.filter(row => row.sourceSessionId === sessionId).slice(-12).map(row => ({ id: row.id, text: row.text.slice(0, 500), state: row.state, dueAt: row.dueAt })),
+      };
+    },
+    naturalFollowUp: (input: unknown) => serial(async () => { await load(); return naturalFollowUps.request(input); }),
     // Identity is Host-owned, independent of task/restart recovery and its scheduling queue.
     isAssistantSession: async (sessionId: string) => {
       const result = await host().call<{ isAssistant: boolean }>("session.assistant.is", { sessionId });
       if (typeof result?.isAssistant !== "boolean") throw Error("Host returned an invalid assistant identity");
       return result.isAssistant;
     },
-    proposeTask: (sessionId: string, toolCallId: string, raw: {title?:unknown;objective?:unknown;acceptance?:unknown;message?:unknown;reportAt?:unknown;startAt?:unknown;recurrence?:unknown;model?:unknown;thinkingLevel?:unknown;projectPath?:unknown;sessionId?:unknown}) => serial(async () => {
+    proposeTask: (sessionId: string, toolCallId: string, raw: {mode?:unknown;prompt?:unknown;wakeAction?:unknown;title?:unknown;objective?:unknown;acceptance?:unknown;message?:unknown;reportAt?:unknown;startAt?:unknown;recurrence?:unknown;model?:unknown;thinkingLevel?:unknown;projectPath?:unknown;sessionId?:unknown}) => {
+      const release = wake.holdProposal(sessionId, toolCallId, raw);
+      return serial(async () => {
       await load();
       if (!state.sessions.some(s => s.sessionId === sessionId)) throw Error("PERMISSION_DENIED: not a registered assistant session");
       clean(toolCallId,256);
-      if (!raw || typeof raw !== "object" || Object.keys(raw).some(k => !["title","objective","acceptance","message","reportAt","startAt","recurrence","model","thinkingLevel","projectPath","sessionId"].includes(k))) throw Error("提案仅允许任务目录、目标、验收标准、消息内容、定时时间、周期规则、模型、思考强度和汇报时间");
+      if (raw?.mode === "wake") {
+        if (Object.keys(raw).some(k => !["mode", "wakeAction", "title", "startAt", "prompt"].includes(k))) throw Error("Wake accepts only title, startAt, prompt and wakeAction; session is bound to origin");
+        const id = "wake-" + createHash("sha256").update(JSON.stringify([sessionId, toolCallId])).digest("hex").slice(0, 48);
+        return wake.propose(sessionId, id, raw);
+      }
+      if (raw?.mode !== undefined && raw.mode !== "execute") throw Error("Invalid assistant task mode");
+      if (raw?.prompt !== undefined || raw?.wakeAction !== undefined) throw Error("Wake fields require mode=wake");
+      if (!raw || typeof raw !== "object" || Object.keys(raw).some(k => !["mode","title","objective","acceptance","message","reportAt","startAt","recurrence","model","thinkingLevel","projectPath","sessionId"].includes(k))) throw Error("Invalid assistant task fields");
       const requestId = "proposal-" + createHash("sha256").update(JSON.stringify([sessionId,toolCallId])).digest("hex").slice(0,48);
       const recurrence = parseOptionalRecurrence(raw.recurrence);
       const startAt = parseScheduledStartAt(raw.startAt, now(), Boolean(recurrence));
@@ -602,8 +717,23 @@ export function createAssistantController(deps: AssistantControllerDependencies)
           if (!sameInput(existingReg.input, directInput)) throw Error("任务登记编号已用于其他内容");
           return scheduledReceipt(existingReg);
         }
+        const allTasks = await tasks();
+        const pruneRegistrations = (next: State) => {
+          if (next.registrations.length < 950) return;
+          const terminalIds = new Set(allTasks.filter(terminal).map(t => t.id));
+          const settled = next.registrations.filter(r => r.cancelled || (r.activated && terminalIds.has(r.input.requestId)));
+          if (settled.length > 200) {
+            const drop = new Set(settled.slice(0, settled.length - 200).map(r => r.input.requestId));
+            next.registrations = next.registrations.filter(r => !drop.has(r.input.requestId));
+          }
+        };
+        if (state.registrations.length >= 950) {
+          const pruned = structuredClone(state);
+          pruneRegistrations(pruned);
+          if (pruned.registrations.length !== state.registrations.length) await save(pruned);
+        }
         if (state.registrations.length >= 1000) throw Error("任务登记已达上限，请先导出整理");
-        if ((await tasks()).filter(t => !terminal(t)).length + state.registrations.filter(r => !r.activated && !r.cancelled).length >= MAX_ACTIVE_TASKS) {
+        if (allTasks.filter(t => !terminal(t)).length + state.registrations.filter(r => !r.activated && !r.cancelled).length >= MAX_ACTIVE_TASKS) {
           throw Error(`最多同时管理 ${MAX_ACTIVE_TASKS} 个未完成任务`);
         }
         if (input.reportAt !== undefined && (typeof input.reportAt !== "number" || !Number.isFinite(input.reportAt) || input.reportAt <= now() || input.reportAt > now() + 86400000)) {
@@ -618,9 +748,20 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         try {
           await activate(r);
         } catch (error) {
-          const rollback = structuredClone(state);
-          rollback.registrations = rollback.registrations.filter(item => item.input.requestId !== requestId);
-          await save(rollback);
+          const currentReg = state.registrations.find(item => item.input.requestId === requestId);
+          const createdTask = (await core.list(sessionId)).some(t => t.id === requestId);
+          if (createdTask) {
+            // Task is already persisted in tasks.json; keep the registration so
+            // recovery/cancellation can settle it without leaving an orphan.
+            await updateRegistration(requestId, { error: String(error).slice(0, 2000), retryAt: now() + 60_000 }).catch(deps.log);
+          } else {
+            if (currentReg?.grant) {
+              await deps.collaboration.cancelDesktopTask(currentReg.grant.id).catch(deps.log);
+            }
+            const rollback = structuredClone(state);
+            rollback.registrations = rollback.registrations.filter(item => item.input.requestId !== requestId);
+            await save(rollback);
+          }
           throw error;
         }
         deps.changed();
@@ -631,6 +772,16 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const receipt = (p: Proposal) => ({proposalId:requestId,status:p.cancelled ? "cancelled" : state.registrations.find(r => r.input.requestId === requestId)?.cancelled ? "cancelled" : state.registrations.find(r => r.input.requestId === requestId)?.activated ? "registered" : state.registrations.some(r => r.input.requestId === requestId) ? "registering" : "awaiting_user_confirmation",notice:"提案不代表已派工；请用户在聊天任务确认卡或任务与汇报中核对并确认。", now: formatLocalIso(now()), ...(p.input.startAt ? { scheduledFor: formatLocalIso(p.input.startAt) } : {}), ...(p.input.modelKey ? { modelKey: p.input.modelKey } : {}), ...(p.input.thinkingLevel ? { thinkingLevel: p.input.thinkingLevel } : {})});
       if (prior) { if (!sameInput(prior.input,input)) throw Error("提案调用编号已用于其他内容"); return receipt(prior); }
       if (input.reportAt !== undefined && (typeof input.reportAt !== "number" || !Number.isFinite(input.reportAt) || input.reportAt <= now() || input.reportAt > now()+86400000)) throw Error("汇报时间须在未来 24 小时内");
+      if ((state.proposals ?? []).length >= 950) {
+        const regIds = new Set(state.registrations.map(r => r.input.requestId));
+        const settled = (state.proposals ?? []).filter(p => p.cancelled || regIds.has(p.input.requestId));
+        if (settled.length > 200) {
+          const drop = new Set(settled.slice(0, settled.length - 200).map(p => p.input.requestId));
+          const pruned = structuredClone(state);
+          pruned.proposals = (pruned.proposals ?? []).filter(p => !drop.has(p.input.requestId));
+          await save(pruned);
+        }
+      }
       if ((state.proposals ?? []).length >= 1000) throw Error("提案记录已达上限");
       if ((state.proposals ?? []).filter(p => !p.cancelled && !state.registrations.some(r => r.input.requestId === p.input.requestId)).length >= 10) throw Error("请先处理待确认提案");
       await validateSelection(input);
@@ -639,13 +790,26 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const candidates = await sessionCandidates(project,sessionId);
       if (input.sessionId && !candidates.some(c => c.sessionId === input.sessionId)) candidates.push(...await sessionCandidates(project,sessionId,undefined,input.sessionId));
       const proposal: Proposal = {input,createdAt:now(),candidates}; const next = structuredClone(state); (next.proposals ??= []).push(proposal); await save(next); deps.changed(); return receipt(proposal);
-    }),
+      }).finally(release);
+    },
     reminder: (sessionId: string, key: string, input: unknown) => serial(() => reminderCommand(sessionId, key, input)),
     reminderFromUi: (raw: unknown) => serial(async () => {
       await load();
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw Error("Invalid reminder command");
       const { requestId, ...input } = raw as Record<string, unknown>;
       if (requestId !== undefined && (typeof requestId !== "string" || !requestId || requestId.length > 256)) throw Error("Invalid reminder request ID");
+      if (input.action === "listReminderSeriesPolicies") {
+        if (Object.keys(raw).length !== 1) throw Error("Invalid series policy query");
+        return listSeriesPolicies(feedbackPorts());
+      }
+      if (input.action === "setReminderSeriesPolicy") {
+        followUps.invalidate();
+        return setSeriesPolicy(feedbackPorts(), raw as Record<string, unknown>);
+      }
+      if (input.action === "listReminderCheckIns" || input.action === "setReminderCheckIn" || input.action === "setReminderFollowUp") {
+        if (input.action !== "listReminderCheckIns") followUps.invalidate();
+        return readCheckIns(feedbackPorts(), raw as Record<string, unknown>);
+      }
       if (input.action === "create" && !requestId) throw Error("Reminder registration request ID required");
       return reminderCommand(state.primarySessionId!, typeof requestId === "string" ? requestId : randomUUID(), input, true);
     }),
@@ -683,9 +847,34 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         case "tasks": return core.status(sessionId, lookup);
       }
     }),
+    remoteSnapshot: () => serial(async () => {
+      const current = await snapshot();
+      let reminderCheckIns: import("@asterdesk/shared").AssistantReminderCheckIn[] = [];
+      if (current.primarySessionId && current.reminders.some(row => row.state === "delivered" && !row.reportTarget)) {
+        try {
+          ({ entries: reminderCheckIns } = await readCheckIns({
+            sessionId: current.primarySessionId, verify: assertReminderOwner, host: reminderHost,
+            list: async () => current.reminders, changed: panelChanged, now,
+          }, { action: "listReminderCheckIns" }));
+        } catch {
+          console.warn("Assistant check-ins unavailable for remote snapshot");
+        }
+      }
+      let reminderSeriesPolicies: import("@asterdesk/shared").AssistantSeriesPolicyView[] = [];
+      if (current.primarySessionId) {
+        try {
+          ({ policies: reminderSeriesPolicies } = await listSeriesPolicies({ ...feedbackPorts(), list: async () => current.reminders }));
+        } catch {
+          console.warn("Assistant series policies unavailable for remote snapshot");
+        }
+      }
+      return { ...current, reminderCheckIns, reminderSeriesPolicies };
+    }),
     snapshot: () => serial(snapshot),
     restart: (input: { requestId: string; confirmed: true }) => {
       restartDepth++;
+      wake.invalidate();
+      naturalFollowUps.invalidate();
       return serial(async () => {
         try {
           if (!input || input.confirmed !== true || !restartId(input.requestId) || Object.keys(input).some(key => !["requestId", "confirmed"].includes(key))) throw Error("重启助手需要明确确认，且不能指定会话或路径");
@@ -703,9 +892,9 @@ export function createAssistantController(deps: AssistantControllerDependencies)
           await load();
           if (state.registrations.some(r => (!r.activated && !r.cancelled) || (r.cancelled && r.grant && !r.revoked))) throw Error("请先在任务与汇报中完成或取消待登记任务，并等待撤销完成，再重启助手");
           await core.exclusiveRestart(async ledger => {
+            if (state.primarySessionId && (await reminders.list(state.primarySessionId)).some(r => ["scheduled", "delivering"].includes(r.state))) throw Error("Cancel or finish pending reminders before resetting assistant identity");
             const backup = { requestId: input.requestId, controller: state, ledger };
             await writeDurable(backupPath(input.requestId), backup);
-            if (state.primarySessionId && (await reminders.list(state.primarySessionId)).some(r => ["scheduled", "delivering"].includes(r.state))) throw Error("Cancel or finish pending reminders before resetting assistant identity");
             await writeDurable(restartPath, { version: 1, requestId: input.requestId, confirmed: true, backupHash: digest(backup) });
           });
           return await finishRestart((await readIntent())!);
@@ -716,15 +905,19 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       // Fast-path opening an already-loaded primary assistant so clicking the
       // sidebar entry never stalls behind a slow background tick/drain, while
       // still fencing behind any active restart.
-      if (loaded && restartDepth === 0) {
+      if (loaded && loadHealthy && restartDepth === 0) {
         const existing = state.sessions.find(s => s.sessionId === state.primarySessionId);
         if (existing) {
-          const value = await host().call<{ session?: { id: string } }>("session.get", { id: existing.sessionId, summaryOnly: true });
-          if (value.session && restartDepth === 0 && state.primarySessionId === existing.sessionId) {
-            await host().call("session.assistant.register", { sessionId: existing.sessionId });
-            if (restartDepth === 0 && state.primarySessionId === existing.sessionId) {
-              return openedAssistant(existing);
+          try {
+            const value = await host().call<{ session?: { id: string } }>("session.get", { id: existing.sessionId, summaryOnly: true });
+            if (value.session && loadHealthy && restartDepth === 0 && state.primarySessionId === existing.sessionId) {
+              await host().call("session.assistant.register", { sessionId: existing.sessionId });
+              if (loadHealthy && restartDepth === 0 && state.primarySessionId === existing.sessionId) {
+                return openedAssistant(existing);
+              }
             }
+          } catch {
+            // Fall through to the serialized path if restart or state transition raced the fast-path.
           }
         }
       }
@@ -743,17 +936,27 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const recurrence = raw?.recurrence === null ? undefined : parseOptionalRecurrence(raw?.recurrence);
       const startAt = raw?.startAt === null ? undefined : parseScheduledStartAt(raw?.startAt, now(), Boolean(recurrence));
       if (recurrence && startAt === undefined) throw Error("设置周期派工时必须同时提供首次触发时间");
-      const modelKey = raw?.modelKey === undefined || raw?.modelKey === null || raw?.modelKey === "" ? undefined : clean(raw.modelKey, 512);
-      const thinkingLevel = parseOptionalThinkingLevel(raw?.thinkingLevel);
-      const hasProjectPath = raw?.projectPath !== undefined && raw.projectPath !== null && (typeof raw.projectPath !== "string" || raw.projectPath.trim() !== "");
+      const targetSessionId = raw?.sessionId == null ? null : clean(raw.sessionId, 200);
+      const modelKey = targetSessionId || raw?.modelKey === undefined || raw?.modelKey === null || raw?.modelKey === "" ? undefined : clean(raw.modelKey, 512);
+      const thinkingLevel = targetSessionId ? undefined : parseOptionalThinkingLevel(raw?.thinkingLevel);
+      const hasProjectPath = raw?.projectPath !== undefined && raw?.projectPath !== null && (typeof raw.projectPath !== "string" || raw.projectPath.trim() !== "");
+      let resolvedProjectPath = hasProjectPath ? await resolveProject(raw.projectPath) : undefined;
+      if (!resolvedProjectPath && targetSessionId && startAt !== undefined) {
+        const { sessions } = await host().call<{ sessions: { id: string; projectPath?: string }[] }>("session.list");
+        const target = sessions.find(s => s.id === targetSessionId);
+        if (target?.projectPath && target.projectPath.trim()) {
+          resolvedProjectPath = await resolveProject(target.projectPath);
+        }
+      }
       const input: Input = {
         requestId: clean(raw?.requestId, 80),
         sourceSessionId: clean(raw?.sourceSessionId, 200),
-        sessionId: raw?.sessionId == null ? null : clean(raw.sessionId, 200),
-        ...(hasProjectPath ? { projectPath: await resolveProject(raw.projectPath) } : {}),
+        sessionId: targetSessionId,
+        ...(resolvedProjectPath ? { projectPath: resolvedProjectPath } : {}),
         title: clean(raw?.title, 200),
         objective: clean(raw?.objective, 16000),
         acceptance: clean(raw?.acceptance, 8000),
+        ...(raw?.directMessage === true && targetSessionId && startAt !== undefined ? { directMessage: true } : {}),
         ...(startAt !== undefined ? { startAt } : {}),
         ...(recurrence ? { recurrence } : {}),
         ...(modelKey ? { modelKey } : {}),
@@ -767,8 +970,19 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const prior = state.registrations.find(r => r.input.requestId === input.requestId);
       if (prior) { if (!sameInput(prior.input,input)) throw Error("任务登记编号已用于其他内容"); return snapshot(); }
       if (!state.sessions.some(s => s.sessionId === input.sourceSessionId)) throw Error("请选择个人助手会话");
+      const currentTasks = await tasks();
+      if (state.registrations.length >= 950) {
+        const terminalIds = new Set(currentTasks.filter(terminal).map(t => t.id));
+        const settled = state.registrations.filter(r => r.cancelled || (r.activated && terminalIds.has(r.input.requestId)));
+        if (settled.length > 200) {
+          const drop = new Set(settled.slice(0, settled.length - 200).map(r => r.input.requestId));
+          const pruned = structuredClone(state);
+          pruned.registrations = pruned.registrations.filter(r => !drop.has(r.input.requestId));
+          await save(pruned);
+        }
+      }
       if (state.registrations.length >= 1000) throw Error("任务登记已达上限，请先导出整理");
-      if ((await tasks()).filter(t => !terminal(t)).length + state.registrations.filter(r => !r.activated && !r.cancelled).length >= MAX_ACTIVE_TASKS) throw Error(`最多同时管理 ${MAX_ACTIVE_TASKS} 个未完成任务`);
+      if (currentTasks.filter(t => !terminal(t)).length + state.registrations.filter(r => !r.activated && !r.cancelled).length >= MAX_ACTIVE_TASKS) throw Error(`最多同时管理 ${MAX_ACTIVE_TASKS} 个未完成任务`);
       if (input.reportAt !== undefined && (!Number.isFinite(input.reportAt) || input.reportAt <= now() || input.reportAt > now()+86400000)) throw Error("汇报时间须在未来 24 小时内");
       await validateSelection(input);
       const expiresAt = Math.min((startAt ?? now()) + 86_400_000, now() + MAX_SCHEDULE_HORIZON_MS);
@@ -776,8 +990,18 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       try { await activate(r); } catch (error) { await updateRegistration(input.requestId, { error: String(error).slice(0,2000), retryAt: now()+60000 }); }
       deps.changed(); return snapshot();
     }),
-    control: (input: AssistantControlInput) => serial(async () => {
+    control: (input: AssistantControlInput) => {
+      const release = typeof input?.id === "string" && input.id.startsWith("wake-") && input.id.length <= 80 && (input.action === "cancel" || input.action === "pause") ? wake.hold() : () => {};
+      return serial(async () => {
       await load(); const id = clean(input?.id,80); if (!["pause","resume","cancel","run_now","reschedule"].includes(input.action)) throw Error("未知任务操作");
+      const wakeTask = (await tasks()).find(t => t.id === id && t.kind === "wake");
+      if (wakeTask) {
+        if (input.action === "cancel") await core.updateWake(id, "cancelled", "Owner cancelled wake");
+        else if (input.action === "pause") await wake.configure({ paused: true });
+        else if (input.action === "run_now") throw Error("Use confirmed native wake.runNow");
+        else throw Error("Schedule a fresh wake after resume or reschedule");
+        deps.changed(); return snapshot();
+      }
       const r = state.registrations.find(r => r.input.requestId === id);
       if (!r) { const p = (state.proposals ?? []).find(p => p.input.requestId === id); if (!p || input.action !== "cancel") throw Error("任务不存在或提案尚未确认"); const next = structuredClone(state); next.proposals!.find(p => p.input.requestId === id)!.cancelled = true; await save(next); deps.changed(); return snapshot(); }
       if (!r.activated) { if (input.action !== "cancel") throw Error("任务尚在登记"); await updateRegistration(id,{cancelled:true}); if (r.grant) { await deps.collaboration.cancelDesktopTask(r.grant.id); await updateRegistration(id,{revoked:true}); } deps.changed(); return snapshot(); }
@@ -826,7 +1050,8 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         queueMicrotask(() => { void api.tick().catch(deps.log); });
       }
       return snap;
-    }),
+      }).finally(release);
+    },
     async settle(sessionId: string, turnId: string) {
       // Ordinary collaboration settlement must never depend on assistant storage.
       await deps.collaboration.settle(sessionId, turnId);
@@ -855,11 +1080,21 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       batch = current;
       try {
         await reminders.tick();
+        await followUps.tick();
         const available = deps.available();
         if (available) {
+          const primary = state.primarySessionId;
+          const activeHost = deps.host();
+          if (primary && activeHost) void daily?.tick(primary, activeHost, now(), () =>
+            !stopped && !restartDepth && state.primarySessionId === primary && deps.available() && deps.host() === activeHost);
           for (const r of state.registrations.filter(r => !r.activated && !r.cancelled && (r.retryAt ?? 0) <= now())) {
             try {
-              if (r.expiresAt <= now()) throw Error("登记授权已过期，请取消后重新登记");
+              if (r.expiresAt <= now()) {
+                const reason = "登记授权已过期，请取消后重新登记";
+                await updateRegistration(r.input.requestId, { error: reason, retryAt: Number.MAX_SAFE_INTEGER });
+                if (r.error !== reason) panelChanged();
+                continue;
+              }
               await activate(r); panelChanged();
             } catch (error) {
               const reason = String(error).slice(0, 2000);
@@ -874,13 +1109,14 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         }
         const result = await core.tick(available ? "run" : "reports");
         for (const error of result.errors) deps.log(error);
+        if (available && (state.wake || deps.generateWake)) await wake.tick();
       } finally {
         batch = undefined;
         if (current.changed) deps.changed();
       }
     }),
     start() { if (timer || stopped) return; const next = () => { timer=setTimeout(()=>{timer=undefined;void api.tick().catch(deps.log).finally(()=>{if(!stopped)next()})},3000); timer.unref?.(); }; next(); },
-    async stop() { stopped=true;if(timer)clearTimeout(timer);timer=undefined;await tail; },
+    async stop() { stopped=true;wake.invalidate();naturalFollowUps.invalidate();if(timer)clearTimeout(timer);timer=undefined;await daily?.stop();await tail; },
   };
   return api;
 }

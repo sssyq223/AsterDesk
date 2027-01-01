@@ -2501,6 +2501,104 @@ validation rejects malformed inputs and unknown properties. Results include
 `now`, `timeZone`, `reminders`, and optionally `reminder`/`scheduledFor`.
 `AssistantSnapshot.reminders` is additive/optional for older clients.
 
+The existing UI reminder IPC also accepts listReminderCheckIns and
+setReminderCheckIn. The latter takes only messageId, checked, expectedRevision
+(nonnegative safe integer), and requestId (1-256 ASCII letters, digits, hyphens
+or underscores). These commands are not model tools.
+The authenticated remote assistant accepts the same mutation and reads the
+optional reminderCheckIns snapshot field. Each entry contains messageId, text,
+checked, revision and checkedAt (Unix milliseconds); a retained eligible delivery
+with no feedback starts unchecked at revision and timestamp zero. An empty array
+is authoritative; only absence denotes a legacy service. Remote writes return an
+acknowledgement, not a state assertion; read the snapshot to reconcile.
+
+Desktop listReminderSeriesPolicies returns {policies, configurable?: true}; authenticated remote
+snapshots expose optional reminderSeriesPolicies. Each entry contains id and
+revision of the scheduled occurrence, policyRevision (zero initially), enabled
+and timeZone. setReminderSeriesPolicy takes that shape plus action and a
+feedback requestId. Main validates the current owner, schedule and time zone,
+derives seriesId and fromDueAt, and returns applied, conflict or replayed
+in outcome. Remote writes acknowledge with {} and refresh the snapshot.
+Missing views grant no authority. The model tool cannot issue these commands.
+A retried predecessor with a successor is not a policy target. For enrollment,
+dueAt is the original due time even after a retry; deliveredAt is the actual
+delivery time.
+
+Host v41 adds assistant.reminderSeriesPolicies {sessionId},
+assistant.setReminderSeriesPolicy {sessionId,seriesId,expectedRevision,requestId,
+enabled,fromDueAt,timeZone,settings?} and assistant.enrollReminderSeries {sessionId,
+seriesId,expectedRevision,messageId,dueAt,deliveredAt,now,timeZone} returning
+{applied}. Milliseconds are absolute. Enrollment requires live original chat,
+revision zero, eligible due time, and unexpired actual delivery. Automatic
+followUp includes timeZone; Main skips enrollment if the configured cutoff
+crosses desktop-local midnight and checks zone before claim and append. Revocation fences pending automatic
+rounds. One-off follow-ups are independent.
+
+UI and authenticated remote clients may send setReminderFollowUp with the same
+messageId, expectedRevision and requestId, replacing checked with operation
+(start, snooze, mute or skip). Only start may add relative settings; no client-specified absolute times or session IDs are accepted.
+Skip accepts an unchecked, unskipped delivery even without an active policy.
+It returns skipped: true on that entry, keeps checked false and checkedAt
+unchanged, and stops further prompts for this occurrence only. Until a manual
+check-in corrects it, only that correction is accepted at the new revision.
+Other entries return skipped: false. Clients hide the skip action when an
+older Host omits the field. This is distinct from both
+mute (stop prompting) and skippedFirst (a missed notification slot).
+Entries may also contain followUp: status (active, muted or finished), nextAt
+(zero when stopped), finalAt, cutoffAt (all Unix milliseconds), sent (0-2
+reserved slots), optional rounds (1 or 2) and optional skippedFirst (a missed first slot in a two-round window, never a one-round window).
+
+Main maps operation to action in assistant.setReminderFollowUp and supplies
+sessionId, now and derived times. Manual start uses action now; automatic
+consent uses actual deliveredAt. Default nextAt/finalAt/cutoffAt offsets are
++30/+110/+120 minutes, configurable below. Manual start rejects a window crossing
+desktop-local midnight. Snooze replaces
+nextAt with now + 10 minutes, strictly before cutoffAt. Mute stops this
+occurrence. Feedback shares one revision and request namespace. Completing
+ends active follow-up; undo does not restart it. A second start is rejected.
+
+Host-only assistant.claimReminderFollowUp takes sessionId, messageId,
+expectedRevision and now. A successful reservation returns round (1 or 2)
+and revision before append. At or past cutoff, no round is returned. At or
+past finalAt, only round two is reserved. A final-round reservation always ends
+the window. Chat IDs assistant-followup:<round>:<id> refer to the original
+assistant-reminder:<id>; mutations always target that original ID.
+Recurring scheduled reminders may expose seriesId, stable within their owner
+across successor IDs. The scheduler assigns it, never the client. A series is
+not a check-in target: messageId, revision and follow-up consent remain local
+to one delivery. Removing recurrence clears seriesId. In a v1 ledger without
+this field resolve retained same-owner predecessor links, without a write on
+read or changes to due times, delivery state or registration keys. When a
+settled successor is pruned before its predecessor, persist successorPruned
+on the surviving predecessor in that same save. It must not schedule another
+successor when repairing a previous delivery failure.
+
+The internal assistant.appendReminderFollowUp command takes sessionId,
+messageId, expectedRevision (after reservation), now and a completed assistant
+message. The Host rechecks the live source, slot, revision and deadline in the
+index transaction. A superseded slot returns accepted: false. A transcript-only
+write is reindexed without another append; the accepted receipt includes
+recovered: true and the original message. No public client can reserve or
+append a round through the feedback commands.
+Host entries may carry pendingRound (1 or 2) for the current outstanding
+chat reservation. Main strips this field from all desktop and remote results.
+Indexing the stable message acknowledges that round without advancing the
+feedback revision. Repair uses the same ID before finalAt (round one) or
+cutoffAt (round two), never reclaims the slot or repeats a native alert, and
+ignores superseded, accepted and legacy reservations. A successful repair
+emits assistantReminderDelivered with recovered: true. This updates the
+open transcript and invalidates mobile state without a toast or system alert.
+
+Main derives the active session and joins only delivered, non-report rows by
+exact delivery ID. Host RPC assistant.reminderCheckIns takes sessionId;
+assistant.setReminderCheckIn adds messageId, checked, expectedRevision, requestId.
+Both return indexed reminder entries without text, including revision zero.
+Main intersects these with the ledger, never inferring a missing source is live.
+Writes also return applied, replayed or conflict
+as outcome. A successful undo retains the revision. Old versions cannot update
+state and the same request ID cannot be reused with different inputs. See the
+[check-in decision](../../adr/assistant-reminder-check-ins.md).
+
 `AssistantReminder` is the authenticated assistant-only local tool using the
 same controller and the tool-call ID as registration key. Both runtime and Host
 policy enforce this boundary; model/persona text never authorizes a worker.
@@ -2513,6 +2611,43 @@ automatically. Missing an event does not remove the durable chat message.
 See [the reminder ADR](../../adr/assistant-one-shot-reminders.md) for ownership,
 recovery, cancellation boundaries and local-availability limitations.
 
+
+### Configurable reminder follow-ups and goal presentation
+
+`AssistantFollowUpSettings` contains `rounds: 1 | 2` and integer `firstMinutes`,
+`finalMinutes`, `cutoffMinutes` in `5..720`. One round requires
+`finalMinutes === firstMinutes`; two require `finalMinutes >= firstMinutes + 5`;
+cutoff requires `cutoffMinutes >= finalMinutes + 5`. Defaults are
+`{ rounds: 2, firstMinutes: 30, finalMinutes: 110, cutoffMinutes: 120 }`, not
+fixed windows. Only `setReminderFollowUp` operation `start` or series
+`enabled: true` may carry `settings`; all other actions/disabling must omit it,
+including null. Legacy omission resolves to defaults. Snooze cannot extend
+cutoff or cross local midnight. One round emits only final round `2`, including
+after early snooze, with `followUp.rounds: 1` and no `skippedFirst`.
+
+Editing an enabled grant requires explicit different settings, current revision
+and a replay-safe request ID. Replaying the identical payload is safe; changing
+settings under the same ID fails. Replacement/disable atomically terminates old
+grant-linked active/pending windows, not manual windows. Only future matching
+deliveries use new settings; this occurrence is never restarted.
+
+Host list results expose outer `configurable: true` even empty and entries also
+expose it. The phone contract defines `snapshot.checkInsConfigurable`; current
+Main list wrapping drops the outer flag and the snapshot producer does not
+populate it, so empty-list capability discovery remains unfinished. When
+capability is absent, clients must conservatively treat the Host as older:
+clients send no settings and retain basic actions without configuration editors.
+Phone adds optional `snapshot.timeZone`, reminder `seriesId`/`messageId`, and
+feedback `seriesId` in `snapshot.reminderCheckIns`. Desktop shows scheduler time
+zone and follow-up timing preview.
+
+Desktop/phone group by owner-scoped stable `seriesId`, never equal text; every
+occurrence retains its independent `messageId`. Both distinguish current delivery
+from next scheduled item and count completed/skipped/unconfirmed from retained
+authoritative feedback, not missing records or lifetime history. Schedule edit/
+stop-plan, stop occurrence follow-ups and disable future-series consent are
+separate. Editing or cancelling revokes future-series consent and fences its
+linked windows; delivered messages and independent manual windows remain intact.
 
 ### Scheduled progress report extension
 
@@ -2558,3 +2693,71 @@ fence; it does not wait for a full scheduled-work snapshot. It adds no task data
 new permission, persisted field or model call. Older consumers ignore the extra
 field; a renderer receiving an older response without the field retains the
 existing authoritative snapshot fallback for cross-identity unread routing.
+
+## Personal assistant scheduled wake
+
+Accepted target contract; implementation in progress, not packaged. Existing
+running builds are unchanged. See [ADR](../../adr/assistant-scheduled-wake.md)
+for rationale and the observed controller CAS/confirmation drift.
+
+### Native control IPC
+
+`IPC.invoke.assistantWake` is `asterdesk/assistant/wake`. Its registrar checks
+both the main-window sender and `event.senderFrame === event.sender.mainFrame`.
+It is not a plugin invoke, model tool or remote control surface. Main resolves
+the primary assistant; the renderer cannot choose an arbitrary session.
+
+`AssistantWakeCommand` is the following union from
+`packages/shared/src/assistant-tasks.ts`:
+
+- `{ kind: "wake.snapshot" }`
+- `{ kind: "wake.configure"; expectedRevision: number; enabled?: boolean; paused?: boolean }`
+- `{ kind: "wake.runNow"; expectedRevision: number; confirmed: true }`
+
+All return `AssistantWakeSnapshot`: `{ sessionId, state, pending }`, where
+`pending` is an `AssistantTaskView | null`. `AssistantWakeState` contains
+`enabled`, `paused`, `waiting`, `silentCount`, `revision`, `day`, `timeZone`,
+`used` and optional `lastRunAt`. Pending tasks expose `mode: "wake"`,
+`wakePrompt` and `startAt`; missing task `mode` means `execute` for compatibility.
+Opening/refreshing reads state only and never calls a model.
+
+Configure and Run now must compare the current `expectedRevision` before
+mutation/admission. Stale or uncertain commands reload the snapshot without
+retrying a paid call. Enable requires separate paid-model opt-in, default off;
+legacy natural-follow-up consent cannot enable it. Run now additionally requires
+`confirmed: true`; off/paused remain forbidden even with confirmation. Manual
+admission bypasses automatic due time, hours and daily cap, not safety fences.
+No generic task-control, plugin, remote or model path may bypass confirmation.
+
+`AssistantProposeTask` defaults to `mode: "execute"`. Wake mode permits only
+`mode`, `wakeAction` (`schedule` by default, `cancel` or `pause`), `title`,
+`startAt` and `prompt`; schedule requires the latter three. Origin binds the
+session. Models cannot enable/resume consent or request Run now. Existing
+execute-mode dispatch and passive `AssistantReminder` behavior are unchanged.
+
+### Private Host publication RPC
+
+These methods are authenticated Main-only operations, not public plugin/remote
+APIs. Host independently verifies a live, projectless assistant identity.
+
+- `session.wakeContext({ sessionId }) -> { ownerSeq, latestOwnerSeq, historyRevision, messages }`
+  reads bounded current conversation and trusted fences. `ownerSeq` is the
+  validated session receipt sequence; `latestOwnerSeq` is the Host-wide owner
+  watermark. `historyRevision` is an opaque revision of the bounded history.
+  A `role: "user"` row alone is not provenance.
+- `session.appendWakeMessage({ sessionId, expectedOwnerSeq, expectedReceiptSeq,
+  expectedHistoryRevision, message }) -> { delivered: boolean, message?: UiMessage }`
+  atomically checks input, history, idle/queue state, identity and deduplication.
+  Pass the context's `latestOwnerSeq`, `ownerSeq` and `historyRevision` unchanged
+  as the corresponding expected fences. History edits/deletions invalidate drafts
+  even when owner receipts are unchanged. `message` must be complete assistant
+  text with an `assistant-wake:` ID, no `sessionMessage`, and bounded content.
+  Stale fences, busy state or duplicate IDs yield `delivered: false`; invalid
+  identity/payload is an error. Lost acknowledgement never replays paid work.
+
+Main rechecks its local consent/generation fence immediately before submitting
+append; Host owns the atomic input/idle check. Successful append is an assistant
+message only: no owner-input receipt, ordinary turn, completion callback or
+notification. Schema 49 retires the old rule-based natural-follow-up sender;
+these RPCs do not reactivate it. See [runtime](02-agent-runtime.md#personal-assistant-scheduled-wake)
+and [testing](../../assistant-scheduled-wake-testing.md).

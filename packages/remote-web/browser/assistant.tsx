@@ -5,6 +5,8 @@ import { RemoteMarkdown } from "./markdown";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { AssistantReminderFrequency, AssistantReminderRecurrence, RemoteAssistantAccess, RemoteAssistantCommand, RemoteAssistantSettings, RemoteAssistantSnapshot, RemoteProfileDocumentState, RemoteProfileEntry } from "@asterdesk/shared";
+import { SeriesFollowUp } from "./follow-up";
+import { deliveryCheck } from "./reminder-check-ins";
 import { formatRecurrenceLabel, REMINDER_WEEKDAY_NAMES } from "@asterdesk/chat-ui/assistant-reminder";
 import "./assistant.css";
 
@@ -13,7 +15,7 @@ type Props = {
   models?: readonly AssistantModelOption[];
   navigate(id: string): Promise<void>;
   settings(): void;
-  initial: Page;
+  initial?: Page;
 };
 type Page = "home" | "tasks" | "reports" | "reminders" | "profile" | "settings";
 type Reminder = RemoteAssistantSnapshot["reminders"][number];
@@ -65,7 +67,16 @@ function ReminderEditor({ row, execute, close }: { row?: Reminder; execute: Exec
   const toggleWeekday = (day: number) => setWeekdays(prev => prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day].sort((a, b) => a - b));
   const buildRecurrence = (): AssistantReminderRecurrence | undefined => {
     if (!frequency) return undefined;
-    if (frequency === "weekly" && weekdays.length > 0) return { frequency: "weekly", weekdays };
+    const prevRule = row?.recurrence && typeof row.recurrence === "object" ? row.recurrence : undefined;
+    const sameFreq = prevRule?.frequency === frequency;
+    const interval = sameFreq && prevRule?.interval && prevRule.interval > 1 ? prevRule.interval : undefined;
+    const monthDays = frequency === "monthly" && sameFreq && prevRule?.monthDays?.length ? prevRule.monthDays : undefined;
+    if (frequency === "weekly" && (weekdays.length > 0 || interval)) {
+      return { frequency: "weekly", ...(interval ? { interval } : {}), ...(weekdays.length > 0 ? { weekdays } : {}) };
+    }
+    if (interval || monthDays) {
+      return { frequency, ...(interval ? { interval } : {}), ...(monthDays ? { monthDays } : {}) };
+    }
     return frequency;
   };
   async function save() {
@@ -119,35 +130,81 @@ function ReminderEditor({ row, execute, close }: { row?: Reminder; execute: Exec
     <div><button type="button" onClick={close}>返回</button><button className="ah-primary" disabled={!payloadLocked && !text.trim()}>保存提醒</button></div>
   </form>;
 }
-function Reminders({ rows, execute }: { rows: Reminder[]; execute: Execute }) {
+// Join only retained deliveries and their authoritative feedback. Neither the
+// displayed text nor a local check-in ledger identifies a recurring plan.
+function reminderGroups(data: RemoteAssistantSnapshot) {
+  const groups = new Map<string, Reminder[]>();
+  const checks = new Map(data.reminderCheckIns?.map(check => [check.messageId, check]));
+  for (const row of data.reminders) {
+    const key = !row.reportTarget && row.seriesId ? `series:${row.seriesId}` : `row:${row.id}`;
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
+  }
+  return [...groups.values()].map(group => {
+    group.sort((a, b) => (b.deliveredAt ?? b.dueAt) - (a.deliveredAt ?? a.dueAt));
+    const active = group.filter(r => r.state !== "delivered" && r.state !== "cancelled");
+    const row = active.sort((a, b) => a.dueAt - b.dueAt)[0] ?? group[0];
+    if (row.reportTarget || !row.seriesId) return { row };
+    const seen = new Set<string>();
+    const history = group.filter(r => r.state === "delivered").flatMap(delivery => {
+      const check = deliveryCheck(delivery, checks);
+      if (check && seen.has(check.messageId)) return [];
+      if (check) seen.add(check.messageId);
+      const status = !check ? "无记录" : check.checked ? "已完成" : check.skipped ? "已跳过" : "未确认";
+      return [{ delivery, status, check }];
+    });
+    return { row, history };
+  }).sort(({ row: a }, { row: b }) => Number(b.state === "scheduled") - Number(a.state === "scheduled") || a.dueAt - b.dueAt);
+}
+
+function Reminders({ data, execute }: { data: RemoteAssistantSnapshot; execute: Execute }) {
   const [editing, edit] = useState<Reminder | "new" | null>(null);
   if (editing) return <ReminderEditor row={editing === "new" ? undefined : editing} execute={execute} close={() => edit(null)}/>;
+  const policies = new Map(data.reminderSeriesPolicies?.map(policy => [policy.id, policy]));
   return <>
     <div className="ah-reminder-toolbar">
       <button className="ah-primary ah-reminder-new" onClick={() => edit("new")}>＋ 新建提醒</button>
       <p className="ah-reminder-hint">提醒会发到个人助手对话（支持一次性或周期重复），届时请保持桌面端运行。</p>
     </div>
-    {[...rows].sort((a, b) => Number(b.state === "scheduled") - Number(a.state === "scheduled") || a.dueAt - b.dueAt).map(row => <article key={row.id} className="ah-reminder-item" data-state={row.state}>
-      <div className="ah-reminder-main">
-        <div className="ah-reminder-time-row">
-          <time dateTime={new Date(row.dueAt).toISOString()}>{date(row.dueAt)}</time>
-          {row.recurrence && <span className="ah-reminder-recurrence">{formatRecurrenceLabel(row.recurrence)}</span>}
+    {reminderGroups(data).map(({ row, history }) => {
+      const policy = policies.get(row.id);
+      const scheduled = row.state === "scheduled";
+      const completed = history?.filter(item => item.check?.checked).length;
+      const skipped = history?.filter(item => item.check?.skipped).length;
+      const pending = history?.filter(item => item.check && !item.check.checked && !item.check.skipped).length;
+      const cancel = () => {
+        const prompt = history ? `停止整个计划“${row.text}”？将取消后续提醒及周期自动跟进，保留历史记录。只想停催请返回。` : "取消这条提醒？";
+        if (confirm(prompt)) void execute({ action: "cancelReminder", id: row.id, revision: row.revision });
+      };
+      return <article key={row.id} className="ah-reminder-item" data-state={row.state}>
+        <div className="ah-reminder-main">
+          <div className="ah-reminder-time-row">
+            <time dateTime={new Date(row.dueAt).toISOString()}>{history && scheduled && "下期 "}{date(row.dueAt)}</time>
+            {row.recurrence && <span className="ah-reminder-recurrence">{formatRecurrenceLabel(row.recurrence)}</span>}
+          </div>
+          <p className="ah-reminder-text">{row.reportTarget ? "进展汇报：" : ""}{row.text}</p>
+          {row.deliveredAt && row.deliveredAt - row.dueAt >= 60_000 && <small className="ah-reminder-note">延迟送达</small>}
         </div>
-        <p className="ah-reminder-text">{row.reportTarget ? "进展汇报：" : ""}{row.text}</p>
-        {row.deliveredAt && row.deliveredAt - row.dueAt >= 60_000 && <small className="ah-reminder-note">延迟送达</small>}
-      </div>
-      <div className="ah-reminder-side">
-        <span className="ah-reminder-state" data-state={row.state}>{row.reportTarget && row.state === "delivered" ? "已汇报" : reminderStatus[row.state]}</span>
-        {row.state === "scheduled" && <div className="ah-reminder-actions">
-          <button onClick={() => edit(row)}>修改</button>
-          <button className="ah-danger" onClick={() => confirm("取消这条提醒？") && void execute({ action: "cancelReminder", id: row.id, revision: row.revision })}>取消提醒</button>
+        <div className="ah-reminder-side">
+          <span className="ah-reminder-state" data-state={row.state}>{row.reportTarget && row.state === "delivered" ? "已汇报" : reminderStatus[row.state]}</span>
+          {(scheduled || row.state === "failed") && <div className="ah-reminder-actions">
+            {scheduled ? <button onClick={() => edit(row)}>{history ? "编辑排期" : "修改"}</button>
+              : !row.reportTarget && <button className="ah-primary" onClick={() => void execute({ action: "updateReminder", id: row.id, revision: row.revision, dueAt: new Date(Date.now() + 1000).toISOString() })}>重试</button>}
+            <button className="ah-danger" onClick={cancel}>{history ? "停止整个计划" : "取消提醒"}</button>
+          </div>}
+        </div>
+        {history && <div className="ah-goal">
+          <strong>长期目标 · 本期{history[0]?.status ?? "尚未送达"}</strong>{!scheduled && " · 暂无下期"}
+          {data.reminderCheckIns && history.length > 0 ? <details>
+            <summary>保留记录：完成 {completed} · 跳过 {skipped} · 未确认 {pending}</summary>
+            {history.map(({ delivery, status }) => <div key={delivery.id}>{date(delivery.deliveredAt ?? delivery.dueAt)} · {delivery.text} · {status}</div>)}
+          </details> : <div>暂无打卡记录</div>}
         </div>}
-        {row.state === "failed" && <div className="ah-reminder-actions">
-          {!row.reportTarget && <button className="ah-primary" onClick={() => void execute({ action: "updateReminder", id: row.id, revision: row.revision, dueAt: new Date(Date.now() + 1000).toISOString() })}>重试</button>}
-          <button className="ah-danger" onClick={() => confirm("取消这条提醒？") && void execute({ action: "cancelReminder", id: row.id, revision: row.revision })}>取消提醒</button>
-        </div>}
-      </div>
-    </article>)}
+        {scheduled && row.recurrence && !row.reportTarget && policy && policy.revision === row.revision &&
+          <SeriesFollowUp dueAt={row.dueAt} policy={policy} execute={execute}/>}
+      </article>;
+    })}
   </>;
 }
 function ProfileRow({ row, execute }: { row: RemoteProfileEntry; execute: Execute }) {
@@ -175,6 +232,7 @@ export function ProposalCard({ proposal: p, execute }: { proposal: RemoteAssista
   const [sessionId, setSessionId] = useState(initialSession);
   const [scheduled, setScheduled] = useState(initialScheduled);
   const [startAtInput, setStartAtInput] = useState(() => localTime(initialScheduled ? p.startAt! : Date.now() + 3600000));
+  const [consented, setConsented] = useState(false);
   const [error, setError] = useState("");
   const candidates = p.candidates ?? [];
   const selectedCandidate = candidates.find(candidate => candidate.sessionId === sessionId);
@@ -186,6 +244,7 @@ export function ProposalCard({ proposal: p, execute }: { proposal: RemoteAssista
       {!candidates.length && p.sessionId && <p>复用会话　{p.sessionId}</p>}{p.reportAt && <p>汇报时间　{date(p.reportAt)}</p>}
       <form onSubmit={event => {
         event.preventDefault();
+        if (!consented) { setError("请先勾选授权确认"); return; }
         if (!sessionEligible) { setError("所选会话暂不可复用，请改选或新建独立会话"); return; }
         const payload: Extract<RemoteAssistantCommand, { action: "confirm" }> = { action: "confirm", id: p.requestId };
         if (sessionId !== initialSession) payload.sessionId = sessionId || null;
@@ -214,8 +273,9 @@ export function ProposalCard({ proposal: p, execute }: { proposal: RemoteAssista
           <button type="button" className={scheduled ? "ah-chip is-selected" : "ah-chip"} aria-pressed={scheduled} onClick={() => { setScheduled(true); setError(""); }}>定时派工</button>
         </div>
         {scheduled && <label>预定派工时间<input type="datetime-local" aria-label="预定派工时间" value={startAtInput} onChange={event => { setStartAtInput(event.target.value); setError(""); }}/></label>}
+        <label className="ah-consent"><input type="checkbox" checked={consented} onChange={event => { setConsented(event.target.checked); setError(""); }}/><span>我已核对目标与目录，授权按以上配置派工执行</span></label>
         {error && <p role="alert">{error}</p>}
-        <button type="button" onClick={() => confirm("确定取消这项任务？") && void execute({ action: "cancel", id: p.requestId })}>取消提案</button><button className="ah-primary" disabled={!sessionEligible}>{scheduled ? "确认定时派工" : "确认派工"}</button>
+        <button type="button" onClick={() => confirm("确定取消这项任务？") && void execute({ action: "cancel", id: p.requestId })}>取消提案</button><button className="ah-primary" disabled={!sessionEligible || !consented}>{scheduled ? "确认定时派工" : "确认派工"}</button>
       </form>
     </article>;
 }
@@ -231,6 +291,7 @@ function Tasks({ data, execute, open }: { data: RemoteAssistantSnapshot; execute
     {data.proposals.map(p => <ProposalCard key={p.requestId} proposal={p} execute={execute}/>)}
     {data.pending.map(p => <article key={p.id} className="ah-task-card">
       <div className="ah-task-head"><h3>{p.title}</h3><span className="ah-task-badge" data-state="pending">登记中</span></div>
+      {p.error && <p className="ah-task-reason">{p.error}</p>}
       <div className="ah-task-actions"><button className="ah-danger" onClick={() => cancel(p.id)}>取消任务</button></div>
     </article>)}
     {openTasks.map(t => {
@@ -275,13 +336,15 @@ function Tasks({ data, execute, open }: { data: RemoteAssistantSnapshot; execute
           <div className="ah-task-actions">
             <button className="ah-primary" onClick={() => {
               const nextStart = Date.parse(rescheduleInput);
-              if (!Number.isFinite(nextStart) || nextStart <= Date.now() || nextStart > Date.now() + 31 * 86400000) {
-                setRescheduleError("请选择未来有效时间");
+              const maxDays = t.recurrence ? 31 : 7;
+              if (!Number.isFinite(nextStart) || nextStart <= Date.now() || nextStart > Date.now() + maxDays * 86400000) {
+                setRescheduleError(`请选择未来 ${maxDays} 天内的有效时间`);
                 return;
               }
-              setRescheduleId(null);
               setRescheduleError("");
-              void execute({ action: "reschedule", id, startAt: Math.trunc(nextStart) });
+              void execute({ action: "reschedule", id, startAt: Math.trunc(nextStart) }).then(ok => {
+                if (ok) setRescheduleId(null);
+              });
             }}>保存时间</button>
             <button onClick={() => { setRescheduleId(null); setRescheduleError(""); }}>放弃</button>
           </div>
@@ -330,7 +393,7 @@ function TaskHistory({ open }: { open(id: string): void }) {
 }
 
 function Assistant({ api, models = [], settings, navigate, initial }: Props) {
-  const [page, change] = useState<Page>(initial);
+  const [page, change] = useState<Page>(initial ?? "home");
   const [data, setData] = useState<RemoteAssistantSnapshot>();
   const [profile, setProfile] = useState<{ memories: RemoteProfileEntry[]; total: number; profile?: RemoteProfileDocumentState }>();
   const [profileTab, setProfileTab] = useState<"doc" | "global">("doc");
@@ -338,6 +401,8 @@ function Assistant({ api, models = [], settings, navigate, initial }: Props) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
+  const deferredRefresh = useRef(false);
+  const refreshGen = useRef(0);
   const alive = useRef(true);
   async function run(operation: () => Promise<void>) {
     if (running.current || !alive.current) return false;
@@ -346,16 +411,36 @@ function Assistant({ api, models = [], settings, navigate, initial }: Props) {
     try { await operation(); return true; }
     catch (reason) {
       const code = reason instanceof Error && "code" in reason ? reason.code : undefined;
-      setError(code === "FORBIDDEN" ? "请使用已配对的所有者设备。" : code === "METHOD_NOT_FOUND" ? "请更新桌面端后重试。" : "操作未能确认，请刷新后检查最新状态。");
+      const msg = reason instanceof Error ? reason.message.trim() : "";
+      setError(
+        code === "FORBIDDEN" ? (msg || "请使用已配对的所有者设备。")
+        : code === "METHOD_NOT_FOUND" ? "请更新桌面端后重试。"
+        : (code === "CONFLICT" || code === "INVALID_ARGUMENT") && msg ? msg
+        : "操作未能确认，请刷新后检查最新状态。",
+      );
       return false;
-    } finally { running.current = false; setBusy(false); }
+    } finally {
+      running.current = false;
+      if (alive.current) {
+        setBusy(false);
+        if (deferredRefresh.current) {
+          deferredRefresh.current = false;
+          void refreshBackground(page);
+        }
+      }
+    }
   }
   async function refresh(next: Page, more = false, versionId?: string) {
     if (!api || !alive.current) return;
+    const gen = ++refreshGen.current;
+    if (!data && (next === "profile" || next === "settings")) {
+      const snap = await api.snapshot().catch(() => undefined);
+      if (alive.current && gen === refreshGen.current && snap) setData(snap);
+    }
     if (next === "profile") {
       const previous = more && profile ? profile.memories : [];
       const result = await api.profile(previous.length, versionId);
-      if (alive.current) setProfile({
+      if (alive.current && gen === refreshGen.current) setProfile({
         total: result.total,
         memories: [...previous, ...result.memories],
         profile: result.profile ?? (more ? profile?.profile : undefined),
@@ -363,40 +448,57 @@ function Assistant({ api, models = [], settings, navigate, initial }: Props) {
     } else if (next === "settings") {
       if (!api.settings) throw Object.assign(Error("Assistant settings unavailable"), { code: "METHOD_NOT_FOUND" });
       const nextSettings = await api.settings();
-      if (alive.current) setAssistantSettings(nextSettings);
+      if (alive.current && gen === refreshGen.current) setAssistantSettings(nextSettings);
     } else {
-      const snap = await api.snapshot();
-      if (alive.current) setData(snap);
+      try {
+        const snap = await api.snapshot();
+        if (alive.current && gen === refreshGen.current) setData(snap);
+      } catch (reason) {
+        if (alive.current && gen === refreshGen.current) {
+          setData(previous => previous?.reminderSeriesPolicies ? { ...previous, reminderSeriesPolicies: undefined } : previous);
+        }
+        throw reason;
+      }
     }
+  }
+  async function refreshBackground(targetPage: Page) {
+    if (!api || !alive.current || running.current) return;
+    try { await refresh(targetPage); } catch { /* background refresh stays silent */ }
   }
   function go(next: Page) {
     change(next); setProfile(undefined); setProfileTab("doc"); setAssistantSettings(undefined); setError("");
     if (next === "home" || next === "settings" || (next === "profile" && data?.primarySessionId)) void run(() => refresh(next));
   }
   useEffect(() => {
+    if (initial !== undefined) change(initial);
+  }, [initial]);
+  useEffect(() => {
     alive.current = true;
-    void run(() => refresh(initial));
+    const target = initial ?? page;
+    if (api) void run(() => refresh(target));
     return () => { alive.current = false; };
   }, [api, initial]);
   useEffect(() => {
     const onAssistantChange = () => {
-      if (!api || !alive.current || running.current) return;
-      if (page === "home" || page === "tasks" || page === "reports" || page === "reminders") {
-        void api.snapshot().then(next => { if (alive.current) setData(next); }).catch(() => {});
-      }
+      if (!api || !alive.current) return;
+      if (running.current) { deferredRefresh.current = true; return; }
+      void refreshBackground(page);
     };
     document.addEventListener("asterdesk:assistantchange", onAssistantChange);
     return () => document.removeEventListener("asterdesk:assistantchange", onAssistantChange);
   }, [api, page]);
   const execute: Execute = async input => {
     if (!api) return false;
-    let done = false;
-    await run(async () => {
-      await api.command(input);
-      done = true;
+    return run(async () => {
+      try {
+        await api.command(input);
+      } catch (reason) {
+        // Conflicts and lost replies require a read, never a replay of consent.
+        if (input.action === "setReminderSeriesPolicy" || input.action === "cancelReminder" || input.action === "updateReminder") await refresh(page);
+        throw reason;
+      }
       await refresh(page);
     });
-    return done;
   };
   function open(id?: string) {
     if (!api) return;
@@ -434,7 +536,7 @@ function Assistant({ api, models = [], settings, navigate, initial }: Props) {
           </article>;
         }))}
         {data && (page === "profile" || page === "reminders") && !data.primarySessionId && <p>请先返回助手首页，点击“开始对话”。</p>}
-        {data?.primarySessionId && page === "reminders" && <Reminders rows={data.reminders} execute={execute}/>}
+        {data?.primarySessionId && page === "reminders" && <Reminders data={data} execute={execute}/>}
         {page === "profile" && profile && <>
           {profile.profile && <div className="ah-sections">
             <button type="button" aria-pressed={profileTab === "doc"} onClick={() => setProfileTab("doc")}>个人画像</button>
@@ -457,8 +559,19 @@ function Assistant({ api, models = [], settings, navigate, initial }: Props) {
     </div>
   </>;
 }
+const assistantRoots = new Map<HTMLElement, ReturnType<typeof createRoot>>();
 export function mountAssistant(element: HTMLElement, props: Props) {
-  const root = createRoot(element);
+  let root = assistantRoots.get(element);
+  if (!root) {
+    root = createRoot(element);
+    assistantRoots.set(element, root);
+  }
   root.render(<Assistant {...props}/>);
-  return () => root.unmount();
+  return () => {
+    const current = assistantRoots.get(element);
+    if (current === root) {
+      assistantRoots.delete(element);
+      root.unmount();
+    }
+  };
 }

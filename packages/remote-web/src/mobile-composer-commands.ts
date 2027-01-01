@@ -56,6 +56,7 @@ function runComposerCommand(command,fromPanel=false){
  if(!fromPanel){applyDraft('');saveCurrentDraft();syncComposerInset()}
  if(command.name==='compact'){void requestCompaction();return}
  if(command.name==='new'){void clearSelectedSession();return}
+ if(currentSessionMeta?.personalAssistant===true&&(command.name==='plan'||command.name==='goal')){showToast('个人助手保持在默认对话模式');return}
  void configureSession({mode:command.name},'会话模式');
  if(!currentSessionMeta)showToast('新会话将使用 '+command.name+' 模式');
 }

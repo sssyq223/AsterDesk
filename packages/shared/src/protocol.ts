@@ -203,6 +203,8 @@ export const IPC = {
     projectRemove: "asterdesk/project/remove",
     pullsList: "asterdesk/pulls/list",
     assistantReminder: "asterdesk/assistant/reminder",
+    assistantNaturalFollowUp: "asterdesk/assistant/naturalFollowUp",
+    assistantWake: "asterdesk/assistant/wake",
     assistantSnapshot: "asterdesk/assistant/snapshot",
     assistantOpen: "asterdesk/assistant/open",
     assistantRestart: "asterdesk/assistant/restart",

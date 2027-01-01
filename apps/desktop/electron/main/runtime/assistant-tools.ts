@@ -59,10 +59,13 @@ export const assistantTools = [
   },
   {
     name: "AssistantProposeTask",
-    description: "Book a one-shot or recurring scheduled dispatch directly (when startAt is provided; call AssistantReminder clock first — registers immediately with no confirmation card; user can reschedule, run now, or cancel in Orchestration Overview), or save a non-scheduled durable task proposal awaiting user confirmation (when startAt is omitted). REQUIRED for ANY future/scheduled execution OR scheduled message to an existing session (never use AssistantReminder or immediate SessionTask for future sends). To send a scheduled message directly into an existing worker session (e.g. '继续' at 05:05), pass sessionId + startAt + message (verbatim text; objective/acceptance optional) and omit model/thinkingLevel — it sends directly to that session using its own model without spawning a new session. For new scheduled tasks, pass exact registered project/worktree path for project tasks or omit projectPath for non-project daily tasks.",
+    description: "Schedule a source-bound assistant wake with mode='wake', title, startAt (ISO with timezone, at least 30 minutes ahead), prompt; opt-in must already be enabled by the user. The bounded wake can stay silent or write one contextual reply in THIS assistant conversation only, never tools, other sessions or notifications. At most one pending wake is kept; a fresh schedule replaces it. wakeAction='cancel' cancels pending wake; 'pause' pauses and cancels it (no title/time/prompt needed). Models cannot enable or resume wake. Default mode='execute' preserves existing scheduled worker dispatch: pass sessionId+startAt+message to send verbatim into a worker, or objective/acceptance with optional projectPath/model/thinkingLevel for new work. Without startAt, execute saves a proposal awaiting user confirmation. AssistantReminder remains a passive static alarm, not a model wake.",
     parameters: {
-      type: "object", additionalProperties: false, required: ["title"],
+      type: "object", additionalProperties: false,
       properties: {
+        mode: { type: "string", enum: ["execute", "wake"], description: "Default execute; wake is a bounded decision in the originating assistant conversation." },
+        wakeAction: { type: "string", enum: ["schedule", "cancel", "pause"], description: "Wake mode only; default schedule. Cancel/pause need no title, time or prompt. Never enables consent." },
+        prompt: { type: "string", minLength: 1, maxLength: 4000, description: "Wake mode only: private context for deciding whether a useful reply is warranted at startAt." },
         sessionId: {
           ...id,
           description: "Optional existing worker session ID to send directly into at startAt (reuses that session and its own model/thinkingLevel; does NOT spawn a new session — omit model/thinkingLevel).",

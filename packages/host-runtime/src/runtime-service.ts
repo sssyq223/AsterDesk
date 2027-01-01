@@ -340,7 +340,17 @@ export class RuntimeService implements RuntimePort {
       ...(command ? { command } : {}),
     };
     try {
-      await host.call("session.appendMessage", { sessionId, message: userMessage, turnId });
+      // Only the authenticated connection principal can attest direct remote input.
+      // Commands expand into generated text and must not acquire owner provenance.
+      const directRemoteOwner = !sessionMessage
+        && request.principal.roles.includes("owner")
+        && typeof request.principal.connectionId === "string"
+        && request.principal.connectionId.trim().length > 0
+        && !request.content.trimStart().startsWith("/");
+      await host.call(directRemoteOwner ? "session.appendOwnerUserMessage" : "session.appendMessage", {
+        sessionId, message: userMessage, turnId,
+        ...(directRemoteOwner ? { ownerOrigin: "remote-owner" } : {}),
+      });
     } catch (error) {
       await this.finishTurn(sessionId, "error", errorCodeOf(error), { turnId });
       // A turn whose user message could not be appended must not be started:

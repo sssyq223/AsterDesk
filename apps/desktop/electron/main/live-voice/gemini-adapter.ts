@@ -82,7 +82,7 @@ export function createGeminiAdapter(context: LiveAdapterContext): LiveAdapter {
         if (!closed) context.onEvent({ kind: "error", code: "LIVE_NETWORK_ERROR" });
       });
       await waitForSocketReady(liveSocket, context.signal);
-      sendJsonBounded(liveSocket, geminiSetupMessage({ modelId: binding.modelId, voice: binding.voice }));
+      sendJsonBounded(liveSocket, geminiSetupMessage({ modelId: binding.modelId, voice: binding.voice, assistantContext: context.assistantContext }));
       await waitForReady(ready, context.signal, 12_000, "Gemini Live setup timed out");
       return {};
     },

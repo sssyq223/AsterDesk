@@ -616,3 +616,69 @@ fn malformed_memory_reference_never_falls_back_to_user_evidence() {
         assert_eq!(result["saved"], 0);
     }
 }
+
+#[test]
+fn daily_profile_is_dated_authorized_and_idempotent() {
+    let (dir, db) = fixture();
+    let key = dir.path().to_str().unwrap();
+    source_grant(&db, true);
+    let prepare = json!({"sessionId":"assistant","action":"prepare"});
+    profile_source_record(&db, "project", key, "Related project");
+    assert!(db.daily_profile(&prepare).unwrap().is_null());
+    let today = chrono::Local::now().date_naive();
+    profile_source_record(
+        &db,
+        "daily",
+        &json!([key, today.to_string()]).to_string(),
+        "Still in progress",
+    );
+    assert!(db.daily_profile(&prepare).unwrap().is_null());
+    let yesterday = (today - chrono::Duration::days(1)).to_string();
+    let daily = profile_source_record(
+        &db,
+        "daily",
+        &json!([key, yesterday]).to_string(),
+        "Completed project review",
+    );
+    let job = db.daily_profile(&prepare).unwrap();
+    assert_eq!(job["day"], yesterday);
+    assert_eq!(job["context"]["sources"].as_array().unwrap().len(), 2);
+    let apply = json!({"sessionId":"assistant","action":"apply","job":job,"candidates":[sourced_candidate(&daily)]});
+    source_grant(&db, false);
+    assert!(db.daily_profile(&apply).is_err());
+    source_grant(&db, true);
+    db.daily_profile(&apply).unwrap();
+    assert!(db.daily_profile(&apply).is_err());
+    assert!(db.daily_profile(&prepare).unwrap().is_null());
+    let args = json!({"view":"profile"});
+    assert!(db
+        .execute_memory_tool("memory_list", &args, "worker", None)
+        .is_err());
+    let profile = db
+        .execute_memory_tool("memory_list", &args, "assistant", None)
+        .unwrap();
+    assert_eq!(profile["day"], yesterday);
+    assert_eq!(profile["sections"].as_array().unwrap().len(), 2);
+    assert!(profile
+        .to_string()
+        .contains("Project progress was recorded."));
+    let history = db
+        .memory_manage(&json!({"action":"profileHistory","profileSessionId":"assistant"}))
+        .unwrap();
+    assert_eq!(history["versions"][0]["source"], "daily");
+    assert_eq!(history["versions"][0]["day"], yesterday);
+    let directory = db
+        .active_memory_directory("assistant", Some("session"), None, 0, 20)
+        .unwrap();
+    assert!(!directory.to_string().contains("Project progress"));
+    let doc = db
+        .memory_manage(&json!({"action":"profileDocument","profileSessionId":"assistant"}))
+        .unwrap()["document"]
+        .clone();
+    let saved=db.memory_manage(&json!({"action":"profileSave","profileSessionId":"assistant","expectedVersionId":doc["id"],"sections":doc["sections"]})).unwrap();
+    assert_eq!(saved["document"]["minor"], 1);
+    source_grant(&db, false);
+    assert!(db
+        .execute_memory_tool("memory_list", &args, "assistant", None)
+        .is_err());
+}

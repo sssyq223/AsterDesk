@@ -143,11 +143,24 @@
 }
 
 .assistant-reminder-bubble-actions {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin-top: 6px;
+}
+
+.assistant-reminder-bubble-actions > button {
+  height: auto;
+  min-height: 28px;
+  min-width: 0;
+  max-width: 100%;
+  padding-block: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .assistant-reminder-bubble-note {
