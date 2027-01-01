@@ -340,7 +340,7 @@ export class ContextCompactionController {
   }
 
   async prepareNextTurnWithoutExtensions(
-    turn: PrepareNextTurnContext,
+    turn: { toolResults?: PrepareNextTurnContext["toolResults"]; message?: Pick<PrepareNextTurnContext["message"], "stopReason"> },
     signal?: AbortSignal,
   ): Promise<AgentLoopTurnUpdate> {
     signal?.throwIfAborted();
@@ -356,7 +356,7 @@ export class ContextCompactionController {
     finally { signal?.removeEventListener("abort", abort); }
   }
 
-  private async prepareCurrentTurn(turn: PrepareNextTurnContext, signal: AbortSignal | undefined, check: () => void): Promise<AgentLoopTurnUpdate> {
+  private async prepareCurrentTurn(turn: { toolResults?: PrepareNextTurnContext["toolResults"]; message?: Pick<PrepareNextTurnContext["message"], "stopReason"> }, signal: AbortSignal | undefined, check: () => void): Promise<AgentLoopTurnUpdate> {
     check();
     this.ports.refresh();
     // A background summary is preparation while it is running. Once its result

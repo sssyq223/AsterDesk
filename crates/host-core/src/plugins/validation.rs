@@ -2,6 +2,7 @@ use super::*;
 
 mod composer_transforms;
 mod context_cards;
+mod context_strategies;
 mod experts;
 mod launcher_triggers;
 mod provider_fields;
@@ -52,6 +53,7 @@ fn validate_package_contributions(
     }
     ui_slots::validate(map)?;
     context_cards::validate(map, manifest)?;
+    context_strategies::validate(map)?;
     composer_transforms::validate(map, manifest)?;
     launcher_triggers::validate(map, manifest)?;
 

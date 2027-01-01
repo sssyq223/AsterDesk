@@ -252,6 +252,7 @@ fn uses_control_reserve(method: &str) -> bool {
         method,
         // Replies and cancellation release requests already holding general slots.
         "permissions.resolve" | "tools.abort" | "plugins.resolveExecution"
+        | "contextStrategy.cancel" | "contextStrategy.close"
         // Model selection and its required local metadata follow-ups. No history
         // reads, arbitrary tool execution, or broad domain-prefix exemptions.
         | "session.configure" | "settings.get" | "providers.list"

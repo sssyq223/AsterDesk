@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Agent, type PrepareNextTurnContext } from "@earendil-works/pi-agent-core";
+import { DEFAULT_CONTEXT_STRATEGY } from "@asterdesk/shared";
 import { type MessageEntry } from "./pi-runtime-types.js";
 import type { AgentEventEnvelope, ContextCompactionProgress, ContextCompactionRecord, UiMessage } from "@asterdesk/shared";
 import { DesktopAgentRuntime } from "./runtime.js";
@@ -40,6 +41,7 @@ function actor(kind: "main" | "child", options: {
   summary?: () => Promise<Response>; profile?: () => Promise<Response>; persist?: () => Promise<void>; assistant?: boolean; input?: string;
   reconcile?: (params: unknown) => Promise<unknown>;
   progressSave?: (progress: ContextCompactionProgress) => Promise<void>;
+  contextStrategy?: string;
 } = {}) {
   const provider: RuntimeProviderConfig = { id: "fixture", name: "Fixture", modelId: "model", apiKey: "fixture-only",
     apiStyle: "openai-chat", authKind: "api_key_and_base_url", baseUrl: "https://fixture.invalid/v1", supportsReasoning: false,
@@ -69,7 +71,7 @@ function actor(kind: "main" | "child", options: {
   const history: UiMessage[] = [{ id: "input", role: "user", content: options.input ?? "Preserve goal", createdAt: "2026-10-01T00:00:00Z" },
     { id: "evidence", role: "assistant", content: "x".repeat(62_000), status: "complete", createdAt: "2026-10-01T00:00:01Z" }];
   const runtime = new DesktopAgentRuntime({ sessionId: "fixture-session", mode: "agent", provider, thinkingLevel: "off", history,
-    assistantCoordinator: options.assistant, assistantHistoryRecall: options.assistant,
+    assistantCoordinator: options.assistant, assistantHistoryRecall: options.assistant, contextStrategy: options.contextStrategy,
     commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
     host: { onNotification: () => () => {}, call: async <T = unknown>(method: string, params?: unknown) => {
       if (method === "memory.compactionReconcile") return await options.reconcile?.(params) as T;
@@ -136,7 +138,7 @@ it("discloses a prepared background draft after settlement, drains progress, the
   expect(f.events?.filter(e => e.type === "compaction_end")).toHaveLength(1);
 });
 
-it.each(["stop", "config", "model", "generation", "abort", "replacement", "failure"] as const)(
+it.each(["stop", "dispose", "config", "model", "generation", "abort", "replacement", "failure"] as const)(
   "does not disclose prepared for a %s background result", async change => {
     const entered = deferred<void>(), summary = deferred<Response>();
     const f = actor("main", { summary: () => { entered.resolve(); return summary.promise; } });
@@ -145,6 +147,7 @@ it.each(["stop", "config", "model", "generation", "abort", "replacement", "failu
     await entered.promise;
     const job = f.controller.backgroundCompaction!;
     if (change === "stop") await f.stop();
+    else if (change === "dispose") await f.runtime.dispose();
     else if (change === "config") f.changeConfig();
     else if (change === "model") f.model.contextWindow = 24_000;
     else if (change === "generation") job.generation = -1;
@@ -157,7 +160,7 @@ it.each(["stop", "config", "model", "generation", "abort", "replacement", "failu
     expect(f.writes).toEqual([]);
   });
 
-it.each(["stop", "config"] as const)("interrupts an already prepared draft on %s without installing it", async change => {
+it.each(["stop", "dispose", "config"] as const)("interrupts an already prepared draft on %s without installing it", async change => {
   const f = actor("main");
   if (!f.runtime) throw new Error("Expected main runtime");
   f.controller.maybeStartBackgroundCompaction();
@@ -165,9 +168,61 @@ it.each(["stop", "config"] as const)("interrupts an already prepared draft on %s
   const prepared = f.runtime.getStatus().compactionProgress;
   expect(prepared?.phase).toBe("prepared");
   if (change === "stop") await f.stop();
+  else if (change === "dispose") await f.runtime.dispose();
   else f.changeConfig();
   expect(f.runtime.getStatus().compactionProgress).toEqual({ ...prepared, phase: "interrupted" });
   expect(f.writes).toEqual([]);
+});
+
+it.each([undefined, DEFAULT_CONTEXT_STRATEGY, "plugin:missing/notes"])(
+  "installs a prepared native checkpoint through the real prompt boundary with selection %s", async contextStrategy => {
+    // Explicit baseline: a previous native/default-fallback boundary prepared this frozen snapshot.
+    const f = actor("main", { contextStrategy });
+    if (!f.runtime) throw new Error("Expected main runtime");
+    f.controller.maybeStartBackgroundCompaction("completed_turn");
+    await f.controller.backgroundCompaction!.promise;
+    const prepared = f.runtime.getStatus().compactionProgress;
+    expect(prepared?.phase).toBe("prepared");
+    expect(f.writes).toEqual([]);
+    const generation = f.runtime.getStatus().contextGeneration;
+    await f.runtime.prompt("NEW_TASK_AFTER_PREPARED_CHECKPOINT");
+    expect(f.writes).toHaveLength(1);
+    expect(f.checkpoint()?.throughMessageId).toBe("evidence");
+    expect(f.runtime.getStatus().contextGeneration).toBeGreaterThan(generation ?? 0);
+    expect(f.runtime.getStatus().compactionProgress).toBeUndefined();
+    expect(f.runtime.getMemoryDiagnostics().historyEntries).toBeGreaterThanOrEqual(2);
+    const body = String(vi.mocked(globalThis.fetch).mock.calls.at(-1)?.[1]?.body);
+    expect(body).toContain("Complete fixture summary");
+    expect(body).toContain("NEW_TASK_AFTER_PREPARED_CHECKPOINT");
+    expect(body).not.toContain("x".repeat(62_000));
+    expect(f.events?.filter(e => e.type === "compaction_end" && e.ok)).toHaveLength(1);
+  });
+
+it.each(["abort", "dispose"] as const)("%s during native fallback's prepared-progress drain never installs or dispatches", async action => {
+  const saving = deferred<void>(), release = deferred<void>(), installing = deferred<void>();
+  const f = actor("main", { contextStrategy: "plugin:missing/notes", progressSave: async progress => {
+    if (progress.phase === "prepared") { saving.resolve(); await release.promise; }
+  } });
+  if (!f.runtime) throw new Error("Expected main runtime");
+  f.controller.maybeStartBackgroundCompaction("completed_turn");
+  await f.controller.backgroundCompaction!.promise;
+  await saving.promise;
+  const install = f.controller.installBackgroundCompactionIfReady.bind(f.controller);
+  vi.spyOn(f.controller, "installBackgroundCompactionIfReady").mockImplementation((wait, signal) => {
+    installing.resolve();
+    return install(wait, signal);
+  });
+  const pending = f.runtime.prompt("CANCELLED_FALLBACK_TASK");
+  try {
+    await installing.promise;
+    await f.runtime[action]();
+    expect(f.writes).toEqual([]);
+  } finally { release.resolve(); }
+  await pending;
+  expect(f.writes).toEqual([]);
+  expect(f.checkpoint()).toBeUndefined();
+  expect(vi.mocked(globalThis.fetch).mock.calls).toHaveLength(1); // Only the earlier background summary.
+  expect(f.events?.filter(e => e.type === "compaction_end" && e.ok)).toEqual([]);
 });
 
 it.each([false, true])("waits at main prompt preflight for the pending checkpoint before sending the new user request (Stop=%s)", async stop => {

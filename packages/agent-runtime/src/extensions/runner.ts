@@ -10,6 +10,8 @@
  * never throws into extension code.
  */
 import { spawn } from "node:child_process";
+import type { ContextStrategy, ContextStrategyScope } from "@asterdesk/plugin-sdk";
+import { ContextCoordinator, STRATEGY_FAILURE_MESSAGE } from "../context-coordinator.js";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import {
   createAssistantMessageEventStream,
@@ -366,6 +368,7 @@ export type TrustedExtensionRunnerOptions = {
   bridge: TrustedExtensionBridge;
   /** Names an extension tool may not take (core, plugin, MCP tools). */
   reservedToolNames?: () => Iterable<string>;
+  contextCoordinator?: ContextCoordinator;
 };
 
 export class TrustedExtensionRunner {
@@ -377,11 +380,13 @@ export class TrustedExtensionRunner {
   private readonly reports = new Map<string, TrustedExtensionLoadReport>();
   private publishScheduled = false;
   private disposed = false;
+  private readonly contextCoordinator?: ContextCoordinator;
 
   constructor(options: TrustedExtensionRunnerOptions) {
     this.bridge = options.bridge;
     this.specs = options.specs;
     this.reservedToolNames = options.reservedToolNames ?? (() => []);
+    this.contextCoordinator = options.contextCoordinator;
   }
 
   get extensionIds(): string[] {
@@ -391,6 +396,7 @@ export class TrustedExtensionRunner {
   /** Load every entry. A failing entry is reported and skipped (spec §4.4). */
   async load(): Promise<TrustedExtensionLoadReport[]> {
     for (const spec of this.specs) {
+      if (this.disposed) break;
       const extension: LoadedExtension = {
         spec,
         tools: new Map(),
@@ -428,6 +434,7 @@ export class TrustedExtensionRunner {
       }
       try {
         await factory(this.createApi(extension));
+        if (this.disposed) break;
       } catch (err) {
         this.report(spec.id, "factory_error", errorMessage(err), undefined, errorStack(err));
         this.reports.set(spec.id, this.errorReport(spec.id));
@@ -443,6 +450,9 @@ export class TrustedExtensionRunner {
         eventNames: [...extension.handlers.keys()],
       });
     }
+    await this.contextCoordinator?.activate(this.loaded, () => this.report(
+      this.contextCoordinator!.id, "handler_error", STRATEGY_FAILURE_MESSAGE, "contextStrategy",
+    ));
     this.bridge.publishCommands(this.getCommands());
     this.flushDiagnostics();
     await this.emit("session_start", { type: "session_start", reason: "startup" });
@@ -451,6 +461,7 @@ export class TrustedExtensionRunner {
 
   async dispose(): Promise<void> {
     if (this.disposed) return;
+    await this.contextCoordinator?.dispose();
     await this.emit("session_shutdown", { type: "session_shutdown", reason: "quit" });
     this.disposed = true;
     this.bridge.publishCommands([]);
@@ -811,6 +822,29 @@ export class TrustedExtensionRunner {
   private createApi(extension: LoadedExtension): Record<string, unknown> {
     const bridge = this.bridge;
     const api: Record<string, unknown> = {
+      registerContextStrategy: (definition: ContextStrategy) => {
+        const register = this.createApi(extension);
+        const cleanup: Array<() => void> = [];
+        const scopeApi: Pick<ContextStrategyScope, "registerTool" | "on"> & { dispose(): void } = {
+          dispose: () => { for (const remove of cleanup.splice(0)) remove(); },
+          registerTool: (tool) => {
+            (register.registerTool as (tool: ToolDefinitionLike) => void)(tool);
+            if (extension.tools.get(tool.name) !== tool) throw new Error("Rejected context strategy tool");
+            cleanup.push(() => extension.tools.delete(tool.name));
+          },
+          on: (event, handler) => {
+            if (!(TRUSTED_EXTENSION_EVENTS as readonly string[]).includes(event) || RESULT_EVENTS.has(event)) {
+              throw new Error("Strategy scope only accepts notification handlers");
+            }
+            (register.on as (event: string, handler: Handler) => void)(event, handler);
+            cleanup.push(() => {
+              extension.handlers.set(event, (extension.handlers.get(event) ?? []).filter(item => item !== handler));
+            });
+          },
+        };
+        if (!this.contextCoordinator) throw new Error("Context strategy runtime is unavailable");
+        this.contextCoordinator.register(extension.spec, definition, scopeApi);
+      },
       on: (event: string, handler: Handler) => {
         if (typeof handler !== "function") return;
         if (

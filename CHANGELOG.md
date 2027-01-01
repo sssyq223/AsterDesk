@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Trusted plugins can declare and register optional `contextStrategies` for
+  bounded, request-local history projection. Global selection preserves the
+  existing native compaction default, including automatic, background and manual
+  behavior. Strategy errors safely return to native history; cancellation stops
+  dispatch. Strategy state and history access remain Host-owned and scoped.
+
 - Background compaction stays visible when its answer finishes or the process is
   folded. Once its summary is ready, an explicit waiting-to-apply state stops the
   elapsed clock; the installed receipt returns to folded process history. Late

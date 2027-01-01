@@ -399,6 +399,7 @@ export function createHeadlessLaunchResolver(options: HeadlessLaunchResolverOpti
         pluginTools: [],
         pluginSkills,
         trustedExtensions: [],
+        contextStrategy: typeof settings.contextStrategy === "string" ? settings.contextStrategy : undefined,
         allowSubagents: settings.allowSubagents !== false,
         subagents: subagentCatalog.definitions,
         subagentProviders: subagentBindings.providers,

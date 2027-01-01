@@ -199,6 +199,15 @@ the message and stack in diagnostics, the remaining extensions load, and the
 turn proceeds. The composer shows a one-line notice when an enabled
 extension failed to load for the active session.
 
+### 4.5 Optional context strategies
+
+The AsterDesk adapter additionally exposes `registerContextStrategy` for
+plugin-owned implementations declared in `contributes.contextStrategies`.
+The strategy selector reuses this trusted-extension loading pipeline and its
+existing grant/scope checks; it does not create a second registry. Missing or
+default selection retains native compaction. See [context strategies](20-context-strategies.md)
+for projection, Host state, cancellation, and safe fallback semantics.
+
 ## 5. API support matrix (v1)
 
 Every `ExtensionAPI` member falls into exactly one class. Unsupported members

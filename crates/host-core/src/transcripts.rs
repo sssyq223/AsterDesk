@@ -19,6 +19,8 @@
 //! Unlike scratch dirs these files are user data: they are removed only with
 //! their session, never by an age or orphan sweep.
 
+pub(crate) mod observation;
+
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, BufWriter, Seek, SeekFrom, Write};
@@ -962,6 +964,7 @@ pub fn list_transcript_sessions(data_dir: &Path) -> Result<Vec<String>> {
 /// Durable single-line append shared by transcript and revision writers.
 /// `header` is written first when the file does not exist yet.
 fn append_line(path: &Path, header: Option<String>, line: String) -> Result<()> {
+    let _mutation = observation::Mutation::begin(path);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -1461,6 +1464,7 @@ pub fn write_transcript_with_compactions(
 /// an existing file (D010: Windows post-MVP); on POSIX the plain rename keeps
 /// the replacement atomic.
 fn swap_into_place(tmp: &Path, path: &Path) -> Result<()> {
+    let _mutation = observation::Mutation::begin(path);
     #[cfg(windows)]
     let _ = fs::remove_file(path);
     fs::rename(tmp, path).with_context(|| format!("replace {}", path.display()))?;
@@ -1525,6 +1529,7 @@ pub(crate) fn replace_indexed_reply(
         if fs::metadata(&path)?.len() != layout.file_len {
             anyhow::bail!("transcript changed before replacement");
         }
+        let _mutation = observation::Mutation::begin(&path);
         fs::rename(&tmp, &path)?;
         Ok(())
     };
@@ -1732,6 +1737,7 @@ impl TranscriptBackup {
         if !self.active {
             return Ok(());
         }
+        let _mutation = observation::Mutation::begin(&self.path);
         if let Some(from) = self.tail_from {
             let mut source = File::open(&self.backup)?;
             let len = from + source.metadata()?.len();
@@ -1855,6 +1861,7 @@ pub fn remove_message_range(
             .any(|offset| *offset >= from && !dropped_checkpoints.contains(offset))
     {
         let backup = TranscriptBackup::capture(data_dir, session_id, Some(from))?;
+        let _mutation = observation::Mutation::begin(&path);
         let file = OpenOptions::new().write(true).open(&path)?;
         file.set_len(from)?;
         file.sync_data()?;
@@ -2219,6 +2226,7 @@ pub fn remove_session_files(data_dir: &Path, session_id: &str) {
     let Ok(transcript) = transcript_path(data_dir, session_id) else {
         return;
     };
+    let _mutation = observation::Mutation::begin(&transcript);
     let Ok(revisions) = revisions_path(data_dir, session_id) else {
         return;
     };

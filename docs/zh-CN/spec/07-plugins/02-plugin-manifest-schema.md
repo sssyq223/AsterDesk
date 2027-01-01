@@ -124,6 +124,7 @@ type PluginContributes = {
  agentTools?: PluginAgentToolContrib[];
  skills?: Array<string | PluginSkillContrib>; // relative paths, or metadata overrides
  agentExtensions?: string[]; // 在 agent sidecar 内运行的 ExtensionAPI 模块；需要 `agent.extension`（规格 16）
+ contextStrategies?: Array<{ id: string; name: string; description?: string; apiVersion: 1 }>; // 规格 20；要求 agentExtensions 与 agent.extension
  providers?: PluginProviderContrib[]; // 宿主拥有的 provider 行；需要 `provider.register`（规格 13）
  settings?: PluginSettingContrib[];
  themes?: PluginThemeContrib[];

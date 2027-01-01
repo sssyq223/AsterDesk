@@ -215,6 +215,12 @@ export function registerPluginIpc({
         providerCatalog: loaded?.ready && !loaded.disposing && loaded.manifest.contributes?.providers?.length &&
           loaded.permissions.has("provider.register") ? providerMetadata(loaded.manifest, getUpdaterLocale()) : undefined,
         composerTransforms,
+        // Only the current, granted runtime may advertise strategy declarations.
+        contextStrategies: loaded?.ready && !loaded.disposing && loaded.permissions.has("agent.extension")
+          ? (plugin.contextStrategies ?? []).filter(strategy => plugins.getAgentExtensions().some(extension =>
+              extension.pluginId === plugin.id && extension.pluginRuntimeId === loaded.runtimeId
+              && extension.contextStrategies?.some(declared => declared.id === strategy.id)))
+          : undefined,
         hasContextCards: hasContextCards ? true : undefined,
         ...(sidebar ? { sessionCollaborationSidebar: true as const } : {}),
         launcherTriggers,

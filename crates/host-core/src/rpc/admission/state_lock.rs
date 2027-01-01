@@ -69,6 +69,10 @@ impl<T> DerefMut for StateGuard<'_, T> {
 }
 
 impl<T> RequestState<T> {
+    /// Retain diagnostics, not AppState, for an admitted blocking file job.
+    pub(in crate::rpc) fn blocking_diagnostics(&self) -> impl Send + 'static {
+        self.request.clone()
+    }
     /// Artifact jobs can outlive the originating request. Never retain its
     /// admission guard while waiting for a background command to settle.
     pub(in crate::rpc) fn artifact_state(&self) -> &Arc<Mutex<T>> {

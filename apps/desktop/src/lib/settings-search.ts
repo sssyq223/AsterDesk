@@ -105,6 +105,8 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "settings.thinkingDisplayMode",
       "settings.thinkingDisplayDetailed",
       "settings.thinkingDisplayCompact",
+      "settings.contextStrategy",
+      "settings.contextStrategyDesc",
       "settings.contextUsageDisplay",
       "settings.contextUsageDisplayRemaining",
       "settings.contextUsageDisplayUsed",

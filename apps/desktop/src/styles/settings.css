@@ -797,6 +797,16 @@
   justify-content: flex-end;
 }
 
+.settings-context-strategy {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.settings-context-strategy p {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .settings-thinking-visibility {
   display: inline-flex;
   align-items: center;

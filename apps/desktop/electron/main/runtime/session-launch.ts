@@ -730,6 +730,7 @@ export function createSessionLaunchRuntime({
         thinkingLevel,
         fastMode,
         commandShell,
+        contextStrategy: typeof settings.contextStrategy === "string" ? settings.contextStrategy : undefined,
         scratchDir: join(dataDir, "scratch", sessionId),
         attachmentsDir: join(dataDir, "attachments"),
         projectPath,
@@ -773,6 +774,9 @@ export function createSessionLaunchRuntime({
           .filter((extension) => pluginActiveInProject(extension.pluginId, projectPath))
           .map((extension) => ({
             id: extension.id,
+            pluginId: extension.pluginId,
+            pluginRuntimeId: extension.pluginRuntimeId,
+            contextStrategies: extension.contextStrategies,
             entry: extension.entry,
             label: extension.pluginName,
             source: "plugin" as const,

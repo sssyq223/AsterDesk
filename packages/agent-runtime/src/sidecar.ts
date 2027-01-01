@@ -123,6 +123,7 @@ type RuntimeParams = {
   pluginSkills?: PluginSkillDef[];
   /** Trusted extensions enabled for this session (D387). */
   trustedExtensions?: TrustedExtensionSpec[];
+  contextStrategy?: string;
   /** Built-in Task gate, snapshotted for a new execution turn (not steering). */
   allowSubagents?: boolean;
   /** Delegates this session may spawn through `Task` (ADR 0062). */
@@ -245,6 +246,7 @@ async function runtimeFor(
     taskProgressEnabled,
     pluginSkills,
     trustedExtensions,
+    contextStrategy: params.contextStrategy,
     assistantCoordinator: params.assistantCoordinator === true,
     assistantHistoryRecall: params.assistantCoordinator === true && params.assistantHistoryRecall === true,
     assistantPersona: params.assistantCoordinator === true ? params.assistantPersona : undefined,
@@ -332,6 +334,7 @@ async function runtimeFor(
     taskProgressEnabled,
     pluginSkills,
     trustedExtensions,
+    contextStrategy: params.contextStrategy,
     allowSubagents,
     subagents,
     subagentProviders,

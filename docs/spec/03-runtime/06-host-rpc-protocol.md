@@ -15,6 +15,30 @@ Main-only Rust methods under `experts.confirmations.` take `sessionId`:
 Both return `{ ok: true }`. The host rechecks live authorization on creation,
 read and reply. A read that detects revocation can interrupt the waiter.
 
+## Trusted context strategy cache
+
+The bound local sidecar proxies `contextStrategy.open`, `.begin`, `.cancel`,
+`.close`, `.read`, `.validate`, `.write`, and `.history`. All require an exact
+`sessionId` matching that sidecar plus `pluginId`, `strategyId`, and UUID
+`leaseId` and positive safe-integer `leaseGeneration`; every method except
+`open`/`close` also takes UUID `operationId` and `operationGeneration`. The
+embedding proxy stamps authoritative `sourceGeneration` per sidecar transport;
+sidecars cannot choose it. Lease generations increase across coordinators in
+one sidecar, and operation generations increase within each lease. Host keeps
+constant-space high-water marks instead of accumulating per-call tombstones.
+`open` captures the currently selected, granted strategy. `begin` replaces the
+active projection operation; data methods recheck the live owner and operation
+without rereading the global selection. `cancel` and `close` only invalidate
+matching identities and are idempotent. Host-acknowledged cancellation fences
+late operations, not already accepted cache writes.
+
+`read` returns `{history, revision, values}`. `validate` and `write` require the
+same `history` hash and cache `revision`; `write` adds a bounded string-map
+`values`. `history` accepts optional `beforeItemId` and returns at most 32
+messages plus `hasMoreBefore`. Mutations return `{ok:true}`. These methods
+never create a compaction checkpoint or rewrite a transcript. See
+[context strategies](../07-plugins/20-context-strategies.md).
+
 ## 1. Goal
 
 Define the local protocol between:

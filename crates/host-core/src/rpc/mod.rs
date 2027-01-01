@@ -1,3 +1,6 @@
+mod context_strategy;
+mod settings_validation;
+use settings_validation::validate_settings_value;
 #[cfg(test)]
 mod process_tests;
 #[cfg(test)]
@@ -874,7 +877,8 @@ fn permission_parent_param(params: &Value) -> Result<Option<String>, JsonRpcErro
 /// Drop the per-session files and caches that live outside SQLite. Shared by
 /// `session.delete` and `projects.remove` so removing a project cleans up
 /// exactly the same side data as deleting one session.
-fn drop_session_side_data(st: &AppState, id: &str) {
+fn drop_session_side_data(st: &mut AppState, id: &str) {
+    st.context_strategy_leases.remove_session(id);
     st.scratch_cleanup.remove_session_dir(id);
     st.scratch_cleanup.remove_artifacts(id);
     review::remove_session(&st.data_dir, id);
@@ -988,113 +992,6 @@ fn effective_command_shell_id(settings: Option<&Value>) -> Option<String> {
     tools::shell::catalog(configured)
         .effective
         .map(|shell| shell.id)
-}
-
-fn validate_settings_value(value: &Value) -> Result<(), JsonRpcError> {
-    if value
-        .get("assistantTimeAwareness")
-        .is_some_and(|enabled| !enabled.is_boolean())
-    {
-        return Err(rpc_err(
-            1002,
-            "assistantTimeAwareness must be a boolean",
-            "INVALID_PARAMS",
-        ));
-    }
-    if let Some(name) = value.get("assistantName") {
-        if !name.as_str().is_some_and(|text| {
-            text.encode_utf16().count() <= 40 && !text.chars().any(char::is_control)
-        }) {
-            return Err(rpc_err(
-                1002,
-                "assistantName must be a single line of at most 40 UTF-16 units",
-                "INVALID_PARAMS",
-            ));
-        }
-    }
-    if let Some(persona) = value.get("assistantPersona") {
-        if !persona
-            .as_str()
-            .is_some_and(|text| text.encode_utf16().count() <= 8000)
-        {
-            return Err(rpc_err(
-                1002,
-                "assistantPersona must be a string of at most 8000 UTF-16 units",
-                "INVALID_PARAMS",
-            ));
-        }
-    }
-    let Some(object) = value.as_object() else {
-        return Ok(());
-    };
-    if object
-        .get("allowSubagents")
-        .is_some_and(|value| !value.is_boolean())
-    {
-        return Err(rpc_err(
-            1002,
-            "allowSubagents must be a boolean",
-            "INVALID_PARAMS",
-        ));
-    }
-    if let Some(template_value) = object.get("promptEnhancementUserTemplate") {
-        if let Some(message) =
-            prompt_enhancement_template_error("promptEnhancementUserTemplate", template_value)
-        {
-            return Err(rpc_err(1002, message, "INVALID_PARAMS"));
-        }
-    }
-    if let Some(threshold_value) = object.get("largePasteThreshold") {
-        let Some(threshold) = threshold_value.as_i64() else {
-            return Err(rpc_err(
-                1002,
-                "largePasteThreshold must be an integer",
-                "INVALID_PARAMS",
-            ));
-        };
-        if !(MIN_LARGE_PASTE_THRESHOLD..=MAX_LARGE_PASTE_THRESHOLD).contains(&threshold) {
-            return Err(rpc_err(
-                1002,
-                format!(
-                    "largePasteThreshold must be between {MIN_LARGE_PASTE_THRESHOLD} and {MAX_LARGE_PASTE_THRESHOLD}"
-                ),
-                "INVALID_PARAMS",
-            ));
-        }
-    }
-    if let Err(message) = crate::network_proxy::validate_network_proxy(value) {
-        return Err(rpc_err(1002, message, "INVALID_PARAMS"));
-    }
-    let Some(shell_value) = object.get("defaultCommandShell") else {
-        return Ok(());
-    };
-    let Some(shell_id) = shell_value.as_str() else {
-        return Err(rpc_err(
-            1002,
-            "defaultCommandShell must be a supported command shell ID",
-            "COMMAND_SHELL_INVALID",
-        ));
-    };
-    if !tools::shell::is_known_shell_id(shell_id) {
-        return Err(rpc_err(
-            1002,
-            format!("unknown command shell ID '{shell_id}'"),
-            "COMMAND_SHELL_INVALID",
-        ));
-    }
-    let catalog = tools::shell::catalog(None);
-    if !catalog
-        .choices
-        .iter()
-        .any(|choice| choice.id == shell_id && choice.available)
-    {
-        return Err(rpc_err(
-            1002,
-            format!("command shell ID '{shell_id}' is unavailable on this platform"),
-            "COMMAND_SHELL_INVALID",
-        ));
-    }
-    Ok(())
 }
 
 fn gate_default_command_shell_setting(state: &AppState) -> Result<(), JsonRpcError> {
@@ -1791,6 +1688,14 @@ async fn dispatch_request_inner(
     }
 
     match method {
+        "contextStrategy.open"
+        | "contextStrategy.begin"
+        | "contextStrategy.cancel"
+        | "contextStrategy.close"
+        | "contextStrategy.read"
+        | "contextStrategy.validate"
+        | "contextStrategy.write"
+        | "contextStrategy.history" => context_strategy::handle(&state, method, params).await,
         method if method.starts_with("session.collaboration.") => {
             let st = state.lock().await;
             // Collaboration is coordination, not direct execution. All sources use
@@ -2055,7 +1960,7 @@ async fn dispatch_request_inner(
 
         "projects.remove" => {
             let mut st = state.lock().await;
-            let result = project_remove::remove(&st, &params)?;
+            let result = project_remove::remove(&mut st, &params)?;
             session_configuration::prune_admissions(&mut st)?;
             Ok(result)
         }
@@ -2844,7 +2749,7 @@ async fn dispatch_request_inner(
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             let cleanup_started = std::time::Instant::now();
             if ok {
-                drop_session_side_data(&st, id);
+                drop_session_side_data(&mut st, id);
                 session_configuration::prune_admissions(&mut st)?;
             }
             tracing::info!(
@@ -3270,7 +3175,7 @@ async fn dispatch_request_inner(
                         .map_err(plugin_session_rpc_err)?;
                     if params["mode"] == "purge" {
                         if let Some(id) = params["sessionId"].as_str() {
-                            drop_session_side_data(&st, id);
+                            drop_session_side_data(&mut st, id);
                             st.session_grants.remove(id);
                         }
                     }
@@ -5391,10 +5296,7 @@ async fn dispatch_request_inner(
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
             let mut st = state.lock().await;
-            let ok = st
-                .plugins
-                .uninstall(id)
-                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            let ok = context_strategy::uninstall_plugin(&mut st, id)?;
             if ok {
                 if let Err(error) = crate::plugins::remove_plugin_providers(&st.db, &st.secrets, id)
                 {

@@ -27,6 +27,7 @@ Each ADR includes:
 | browser-conversation-tab-selection | [Conversation-owned browser tab selection](browser-conversation-tab-selection.md) | Accepted |
 | host-rpc-deadlines | [Host RPC deadlines](host-rpc-deadlines.md) | Recorded implementation decision, original approval status unstated |
 | persistent-plan-goal-task-ownership | [Persistent Plan and Goal task ownership](persistent-plan-goal-task-ownership.md) | Accepted |
+| plugin-context-strategies | [Optional plugin context strategies with native compaction compatibility](plugin-context-strategies.md) | Accepted |
 | plugin-model-context | [Process-only per-turn plugin model context](plugin-model-context.md) | Accepted |
 | plugin-session-expert-compat | [Plugin session follow and expert SDK compatibility](plugin-session-expert-compat.md) | Accepted |
 | plugin-session-open-activation | [Trusted plugin session opens activate the main window](plugin-session-open-activation.md) | Accepted |

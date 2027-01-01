@@ -152,6 +152,13 @@ main、渲染层或插件宿主进程中。
 扩展继续加载，回合照常进行。当某个已启用扩展在当前会话加载失败时，composer
 显示一行提示。
 
+### 4.5 可选上下文策略
+
+AsterDesk 适配器额外提供 `registerContextStrategy`，注册由
+`contributes.contextStrategies` 声明的插件实现。策略选择复用现有扩展加载、授权
+及范围检查，不新增平行注册表。未选择或选择默认值时保留原生压缩。
+投影、Host 状态、取消与安全回退契约见[上下文策略](20-context-strategies.md)。
+
 ## 5. API 支持矩阵（v1）
 
 每个 `ExtensionAPI` 成员恰好落入一个类别。不支持的成员仍存在于对象上，不做

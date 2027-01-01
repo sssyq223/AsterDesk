@@ -1,5 +1,14 @@
 # 04. Plugin Security
 
+## Context strategy boundary
+
+[Context strategies](20-context-strategies.md) require the existing high-risk
+`agent.extension` grant and a matching declaration. Rust owns session/plugin
+state and history access; request projection cannot rewrite protected task or
+system entries or split tool transactions. Failed projection never bypasses
+the native budget gate; cancellation never becomes fallback dispatch. Trusted
+sidecar execution is not an OS sandbox or a new permission grant.
+
 ## 1. Threat model
 
 Plugins may come from:

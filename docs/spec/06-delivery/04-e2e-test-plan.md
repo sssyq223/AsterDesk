@@ -1,5 +1,24 @@
 # 04. E2E Test Plan
 
+### E2E-PLUGIN-context-strategies
+
+- **Preconditions**: Isolated plugin fixtures, Host-owned temporary database,
+  real trusted-extension/runtime wiring, and an offline provider fixture.
+- **Steps**: Leave selection absent/default and compare native compaction;
+  select a declared trusted strategy, send consecutive prompts, inspect provider
+  history and durable transcript, then switch back. Exercise tool transactions,
+  protected/unknown IDs, budgets, state revision conflicts, session isolation,
+  unload/revocation, exceptions, timeout, Stop and late asynchronous completion.
+  Pause a large-history scan, complete unrelated Host requests and cancel it, then
+  resume; also race appends, same-size rewrites, compaction and session deletion.
+- **Expected**: Only the selected provider view changes. Native automatic,
+  background and manual compaction retain their existing semantics. Ordinary
+  failure safely uses untouched native history; Stop/disposal sends no fallback
+  request and permits no late state write. Upgrades preserve existing data.
+  History scanning does not monopolize the global state lock, and stale scan
+  results neither leak revoked history nor commit cache state.
+- **Related spec**: [Context strategies](../07-plugins/20-context-strategies.md).
+
 ### E2E-PLUGIN-panel-net-capabilities
 
 - **Preconditions**: Temporary plugin fixtures, the real panel bridge and plugin

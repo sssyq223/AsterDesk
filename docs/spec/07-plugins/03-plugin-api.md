@@ -1,5 +1,13 @@
 # 03. Plugin API
 
+## Trusted context strategies
+
+Trusted agent extensions can register manifest-declared `contextStrategies`.
+This is a separate opt-in history projection API, not an `onModelContext`
+alias. The built-in default and native compaction remain unchanged. See
+[context strategies](20-context-strategies.md) for the SDK, trust, state,
+failure, cancellation, and compatibility contracts.
+
 ## Compatibility aliases
 
 With `responseType: "base64"`, `net.fetch` returns `contentType` from

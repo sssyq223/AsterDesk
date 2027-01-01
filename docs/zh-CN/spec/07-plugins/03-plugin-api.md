@@ -1,5 +1,11 @@
 # 03. 插件 API
 
+## 受信任上下文策略
+
+受信任 Agent 扩展可注册 manifest 声明的 `contextStrategies`。这是需主动选择的
+历史投影接口，不是 `onModelContext` 的别名。内置默认值与原生压缩保持不变。
+SDK、信任、状态、失败、取消与兼容性契约见[上下文策略](20-context-strategies.md)。
+
 ## Compatibility aliases
 
 进程插件调用 `pi.net.getCapabilities()`，面板调用 `invoke("net.getCapabilities")`，

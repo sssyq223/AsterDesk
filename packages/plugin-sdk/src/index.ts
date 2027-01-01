@@ -1,3 +1,4 @@
+import { validateAgentContributions, type ContextStrategyContribution } from "./context-strategies.js";
 import type { BrowserPressKey, BrowserState, BrowserTabInfo } from "./browser.js";
 export type { BrowserState, BrowserTabInfo } from "./browser.js";
 import { isValidBusTopic, isValidBusTopicPattern } from "./bus-topics.js";
@@ -146,6 +147,7 @@ export type PluginManifest = {
      * the plugin directory (spec 07-plugins/16).
      */
     agentExtensions?: string[];
+    contextStrategies?: ContextStrategyContribution[];
     /** Multi-version Session Expert declarations. Requires agent.expert. */
     experts?: PluginExpertContrib[];
     /**
@@ -1552,7 +1554,7 @@ export type PluginModule = PluginContextCardHooks & {
 };
 
 /** Upper bound on ExtensionAPI modules one plugin may contribute. */
-export const MAX_AGENT_EXTENSIONS_PER_PLUGIN = 8;
+export * from "./context-strategies.js";
 /** Upper bound on system-wide accelerators one plugin may declare. */
 export const MAX_GLOBAL_SHORTCUTS_PER_PLUGIN = 8;
 
@@ -2000,21 +2002,8 @@ export function validateContributions(
   const expertsError = validateExpertContributions(contributes.experts);
   if (expertsError) return expertsError;
 
-  const agentExtensions = contributes.agentExtensions ?? [];
-  if (!Array.isArray(agentExtensions)) return "contributes.agentExtensions must be an array";
-  if (agentExtensions.length > MAX_AGENT_EXTENSIONS_PER_PLUGIN) {
-    return `contributes.agentExtensions allows at most ${MAX_AGENT_EXTENSIONS_PER_PLUGIN} entries`;
-  }
-  for (const entry of agentExtensions) {
-    if (typeof entry !== "string" || !entry.trim()) {
-      return "contributes.agentExtensions entries must be paths";
-    }
-    const pathError = relativePathError(entry, "contributes.agentExtensions path");
-    if (pathError) return pathError;
-    if (!/\.(ts|mts|js|mjs)$/.test(entry)) {
-      return "contributes.agentExtensions entries must be .ts or .js files";
-    }
-  }
+  const agentError = validateAgentContributions(contributes.agentExtensions ?? [], contributes.contextStrategies, relativePathError);
+  if (agentError) return agentError;
 
   const declaredProviders = contributes.providers ?? [];
   if (!Array.isArray(declaredProviders)) return "contributes.providers must be an array";

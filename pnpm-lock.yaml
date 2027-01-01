@@ -260,6 +260,9 @@ importers:
 
   packages/agent-runtime:
     dependencies:
+      '@asterdesk/plugin-sdk':
+        specifier: workspace:*
+        version: link:../plugin-sdk
       '@asterdesk/shared':
         specifier: workspace:*
         version: link:../shared

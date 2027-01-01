@@ -238,6 +238,7 @@ impl PluginManager {
                 ui: manifest.ui.clone(),
                 fs: manifest.fs.clone(),
                 settings: derive_settings(&manifest),
+                context_strategies: Vec::new(),
                 i18n: manifest.i18n.clone(),
             };
             let plugin = self.upsert_summary(summary)?;

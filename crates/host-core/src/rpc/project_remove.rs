@@ -9,7 +9,7 @@ fn internal(error: impl ToString) -> JsonRpcError {
 
 /// The caller holds the host state lock throughout preflight, transaction and
 /// cleanup, preventing another RPC from starting a turn or reusing a session.
-pub(super) fn remove(st: &AppState, params: &Value) -> Result<Value, JsonRpcError> {
+pub(super) fn remove(st: &mut AppState, params: &Value) -> Result<Value, JsonRpcError> {
     let path = params
         .get("path")
         .and_then(Value::as_str)

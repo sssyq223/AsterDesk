@@ -101,6 +101,7 @@
 - [17-computer-use-capture.md](/zh-CN/spec/07-plugins/17-computer-use-capture)
 - [18-slipwing-native.md](/zh-CN/spec/07-plugins/18-slipwing-native)
 - [19-session-experts.md](/zh-CN/spec/07-plugins/19-session-experts)
+- [20-context-strategies.md](/zh-CN/spec/07-plugins/20-context-strategies)
 
 ## 8. 元数据
 - [README.md](/zh-CN/spec/08-meta/README)

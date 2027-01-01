@@ -184,6 +184,8 @@ export type RegisteredAgentExtension = {
   id: string;
   pluginId: string;
   pluginName: string;
+  pluginRuntimeId: string;
+  contextStrategies?: import("@asterdesk/shared").ContextStrategyDescriptor[];
   /** Absolute module path inside the plugin directory. */
   entry: string;
   root: string;
@@ -3585,6 +3587,8 @@ export class PluginRuntime {
         id,
         pluginId,
         pluginName: loaded.manifest.name,
+        pluginRuntimeId: loaded.runtimeId,
+        contextStrategies: loaded.manifest.contributes?.contextStrategies?.map(strategy => ({ ...strategy })),
         entry,
         root: loaded.path,
       });

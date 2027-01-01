@@ -24,7 +24,13 @@ const PLUGIN_BATCH_IMPORT_RATE_LIMIT: usize = 5;
 const PLUGIN_DELETE_RATE_LIMIT: usize = 20;
 const PLUGIN_MESSAGE_RATE_LIMIT: usize = 60;
 
+mod context_strategy_leases;
+mod context_strategy_scans;
+pub(crate) use context_strategy_leases::{LeaseIdentity, OperationIdentity};
+
 pub struct AppState {
+    pub(crate) context_strategy_leases: context_strategy_leases::ContextStrategyLeases,
+    pub(crate) context_strategy_scans: context_strategy_scans::ContextStrategyScans,
     pub data_dir: std::path::PathBuf,
     pub db: Database,
     pub scratch_cleanup: crate::scratch::Cleanup,
@@ -122,6 +128,8 @@ impl AppState {
         let user_skills = UserSkillRegistry::new(data_dir);
         let user_subagents = UserSubagentRegistry::new(data_dir);
         Ok(Self {
+            context_strategy_leases: Default::default(),
+            context_strategy_scans: Default::default(),
             data_dir: data_dir.to_path_buf(),
             scratch_cleanup: crate::scratch::Cleanup::start(data_dir)?,
             db,

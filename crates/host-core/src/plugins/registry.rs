@@ -248,6 +248,7 @@ impl PluginManager {
                     ui: manifest.ui.clone(),
                     fs: manifest.fs.clone(),
                     settings: derive_settings(&manifest),
+                    context_strategies: Vec::new(),
                     i18n: manifest.i18n.clone(),
                 });
             }
@@ -532,6 +533,7 @@ impl PluginManager {
             ui: manifest.ui.clone(),
             fs: manifest.fs.clone(),
             settings: derive_settings(&manifest),
+            context_strategies: Vec::new(),
             i18n: manifest.i18n.clone(),
         };
         self.upsert_summary(summary)

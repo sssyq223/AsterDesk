@@ -31,6 +31,7 @@ import { AgentMcpPage } from "../../components/settings/AgentMcpPage";
 import { AgentSkillsPage } from "../../components/settings/AgentSkillsPage";
 import { AgentSubagentsPage } from "../../components/settings/AgentSubagentsPage";
 import { AppearanceColorRows } from "../../components/settings/AppearanceColorRows";
+import { ContextStrategySelect } from "../../components/settings/ContextStrategySelect";
 import { FontFamilyRow } from "../../components/settings/FontFamilyRow";
 import { FontSizeRow } from "../../components/settings/FontSizeRow";
 import { KeyboardShortcutsSection } from "../../components/settings/KeyboardShortcutsSection";
@@ -95,6 +96,7 @@ export function SettingsPage() {
   const setSettingsAnchor = useAppStore((s) => s.setSettingsAnchor);
   const setPage = useAppStore((s) => s.setPage);
   const settings = useAppStore((s) => s.settings);
+  const plugins = useAppStore((s) => s.plugins);
   const voicePlugin = useVoicePlugin();
   const version = useAppStore((s) => s.version);
   const refreshProviders = useAppStore((s) => s.refreshProviders);
@@ -472,6 +474,9 @@ export function SettingsPage() {
                       </button>
                     ))}
                   </div>
+                </SettingsRow>
+                <SettingsRow title={t("settings.contextStrategy")} description={t("settings.contextStrategyDesc")}>
+                  <ContextStrategySelect settings={settings} plugins={plugins} saveSettings={saveSettings} />
                 </SettingsRow>
                 <CommandShellRow settings={settings} saveSettings={saveSettings} />
                 <LinkOpenTargetRow settings={settings} saveSettings={saveSettings} />

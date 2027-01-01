@@ -1,4 +1,4 @@
-# 04. Data Storage (Schema v38)
+# 04. Data Storage (Schema v39)
 
 ## 0. Ownership decision
 
@@ -12,6 +12,22 @@ store with it (D119). Plan/Goal artifacts and queue records are also host-owned
   artifacts, notifications, audit — goes through host RPC. (v1 violation
   fixed: scheduled tasks previously lived in an Electron-owned
   `scheduled-tasks.json`.)
+
+### Plugin context cache (schema v39)
+
+`context_strategy_cache` stores disposable strategy state keyed by
+`(session_id, plugin_id, strategy_id, api_version)`, with a revision and JSON
+string-map payload. It is not a transcript or compaction checkpoint. Each
+namespace is bounded to 128 keys, 128 UTF-8 bytes per key, and 256 KiB serialized
+payload. Session deletion cascades; history edits/deletes invalidate the cache,
+and native checkpoint changes invalidate its revision prefix. Runtime/operation
+leases are Host-owned memory only, not persisted in this table.
+
+The v38→v39 migration takes a verified recovery backup and adds the table and
+invalidation triggers transactionally. Existing sessions, messages, expert
+state/files, task slots, checkpoints, and settings are preserved. Compatibility
+paths from v29/v30 retain their existing migration backups. See
+[plugin context strategies](../07-plugins/20-context-strategies.md).
 
 ## 1. Goals
 

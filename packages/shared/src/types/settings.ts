@@ -27,6 +27,8 @@ export type AgentBehaviorMode = "safe" | "fast";
 export type CloseBehavior = "ask" | "tray" | "quit";
 
 export type AppSettings = {
+  /** Global strategy; absent preserves the existing compaction policy. */
+  contextStrategy?: string;
   /** Absent preserves the system notification sound. Custom assets are profile-local. */
   notificationSound?: NotificationSound;
   /** Local-profile assistant style/background; empty uses the built-in role. */

@@ -2,6 +2,25 @@
 
 > **翻译说明：** 本页是与 [英文源规格](/spec/03-runtime/06-host-rpc-protocol) 一一对应的机器辅助翻译。代码、协议字段和标识符保持原文；如翻译与英文源事实有歧义，以英文版本为准。
 
+## 受信任上下文策略缓存
+
+绑定本地会话的 sidecar 代理 `contextStrategy.open`、`.begin`、`.cancel`、
+`.close`、`.read`、`.validate`、`.write`、`.history`。所有方法的 `sessionId`
+必须与 sidecar 精确匹配，另需 `pluginId`、`strategyId`、UUID `leaseId` 及正安全整数
+`leaseGeneration`；除 `open` / `close` 外还需 UUID `operationId` 与 `operationGeneration`。
+嵌入代理按 sidecar 传输盖上权威 `sourceGeneration`，sidecar 不能自行选择。租约代际
+在同一 sidecar 的协调器之间递增，操作代际在每个租约内递增；Host 保存常量空间的
+高水位，而不累积逐次调用墓碑。`open` 固定当前选择且已授权的
+策略，`begin` 替换当前投影操作。数据调用重验实时归属和操作，但不重读全局选择。
+`cancel` / `close` 仅使匹配身份失效，且可重复调用。Host 确认取消后阻止迟到操作，
+不回滚此前已接受的缓存写入。
+
+`read` 返回 `{history, revision, values}`；`validate` / `write` 必须携带相同
+历史哈希 `history` 和缓存版本 `revision`，`write` 另带有界字符串映射 `values`。
+`history` 接受可选 `beforeItemId`，返回最多 32 条消息和 `hasMoreBefore`。
+修改操作返回 `{ok:true}`，不创建压缩检查点或改写原始记录。
+参见[上下文策略](../07-plugins/20-context-strategies.md)。
+
 
 ## 1. Goal
 

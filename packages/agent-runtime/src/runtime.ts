@@ -13,6 +13,8 @@ import { AssistantToolBudget } from "./assistant-tool-budget.js";
 import { withFastModeOptions } from "./fast-mode.js";
 import { validDelegateContext, publicDelegateResult, type DelegateContext } from "./delegate-context.js";
 import { ContextCompactionController, type CompactionOutcome, type CompactionSnapshot, type BackgroundCompactionJob } from "./context-compaction.js";
+import { ContextCoordinator } from "./context-coordinator.js";
+import { extensionContext } from "./extensions/context-projection.js";
 import { restoredContextEntries } from "./session-context.js";
 import { ToolCallIdentity } from "./tool-call-identity.js";
 import { buildContextCheckpoint, createContextCheckpoint, checkpointDetails, retainedReasoningForCheckpoint,
@@ -1074,6 +1076,7 @@ export type AgentRuntimeOptions = {
   /** Trusted extensions enabled for this session (D387); loaded by
    * `loadTrustedExtensions()` before the first prompt. */
   trustedExtensions?: TrustedExtensionSpec[];
+  contextStrategy?: string;
   /** Effective command shell selected by host-core for this session. */
   commandShell: CommandShellOption;
   /** Absolute per-session scratch directory for temporary files (D114).
@@ -1118,6 +1121,7 @@ export type RuntimeMatchConfig = {
   taskProgressEnabled?: boolean;
   pluginSkills?: PluginSkillDef[];
   trustedExtensions?: TrustedExtensionSpec[];
+  contextStrategy?: string;
   projectInstructions?: ProjectInstructions;
   projectMemory?: string;
   projectPath?: string;
@@ -1133,7 +1137,7 @@ export type RuntimeMatchConfig = {
  * message that requested any is never a silent turn: the loop keeps going and
  * the user sees the tool activity. */
 function trustedExtensionIds(specs: TrustedExtensionSpec[]): string {
-  return specs.map((spec) => spec.id).sort().join("\n");
+  return specs.map((spec) => JSON.stringify([spec.id, spec.pluginId, spec.pluginRuntimeId, spec.contextStrategies])).sort().join("\n");
 }
 
 function messageRequestsTools(message: unknown): boolean {
@@ -1547,6 +1551,8 @@ export class DesktopAgentRuntime {
   private pluginSkills: PluginSkillDef[];
   private trustedExtensionSpecs: TrustedExtensionSpec[];
   private extensionRunner?: TrustedExtensionRunner;
+  private readonly contextCoordinator: ContextCoordinator;
+  private contextTaskStart = 0;
   private requiredProjection?: { owner: string; turnEpoch: number };
   private extensionSessionName?: string;
   private extensionTurnIndex = 0;
@@ -1898,6 +1904,8 @@ export class DesktopAgentRuntime {
     this.thinkingLevel = clampThinkingLevel(opts.provider, opts.thinkingLevel);
     this.fastMode = opts.fastMode === true;
     this.host = opts.host;
+    this.contextCoordinator = new ContextCoordinator(opts.contextStrategy, opts.host, opts.sessionId,
+      (messages) => ({ ...contextBudget(this.model, messages, "request"), tokens: messages.reduce((total, message) => total + estimateTokens(message), 0) }));
     this.streamSink = createStreamCoalescer(opts.onEvent);
     this.onModelBindings = opts.onModelBindings;
     this.onEvent = (envelope) => this.streamSink.push(envelope);
@@ -2186,7 +2194,7 @@ export class DesktopAgentRuntime {
       getApiKey: async () => providerRequestKey(this.modelSwitch.active?.provider ?? this.provider) || undefined,
       convertToLlm: (messages) => this.projectMessagesForLlm(messages),
       // prepareNextTurn skips the first request of each run.
-      transformContext: (messages) => this.extensionContext(messages),
+      transformContext: (messages, signal) => this.extensionContext(messages, signal),
       prepareNextTurnWithContext: (context, signal) =>
         this.prepareNextTurn(context, signal),
       afterToolCall: async (context) => this.afterToolCall(context),
@@ -2448,33 +2456,20 @@ export class DesktopAgentRuntime {
     return Object.keys(out).length ? out : undefined;
   }
 
-  private async extensionContext(messages: AgentMessage[]): Promise<AgentMessage[]> {
-    const runner = this.extensionRunner;
-    const guard = this.requiredProjection?.turnEpoch === this.turnEpoch ? this.requiredProjection : undefined;
-    if (!guard && !runner?.hasHandlers("context")) return messages;
-    let projectedBy: string | undefined;
-    let failed = false;
-    const result = await runner?.emit<{ messages?: AgentMessage[] }>(
-      "context",
-      // pi-agent-core passes its live messages. Isolate even in-place edits.
-      { type: "context", messages: cloneSnapshot(messages) },
-      (_acc, next, owner) => { projectedBy = owner; return next; },
-      () => { failed = true; },
-    );
-    if (guard) {
-      if (this.runCancelled || this.disposed || guard.turnEpoch !== this.turnEpoch) throw turnAbortedError("Turn superseded during context projection");
-      if (failed || projectedBy !== guard.owner || !Array.isArray(result?.messages) || !result.messages.length) {
-        throw new Error("CONTEXT_COMPACTION_FAILED: missing the required extension context projection");
-      }
-      // Historical usage may refer to a different projection. Count this
-      // replacement, including the incoming message or current tool results.
-      const { hardLimit } = this.contextBudget(result.messages, "request");
-      const tokens = result.messages.reduce((total, message) => total + estimateTokens(message), 0);
-      if (!Number.isFinite(tokens) || tokens >= hardLimit) {
-        throw new Error("CONTEXT_COMPACTION_FAILED: projected request exceeds the safe model budget");
-      }
+  private async extensionContext(messages: AgentMessage[], signal?: AbortSignal): Promise<AgentMessage[]> {
+    if (this.contextCoordinator.selected) {
+      const task = this.fullEntries.slice(this.contextTaskStart).find(entry => entry.message.role === "user")?.message;
+      const boundary = task ? messages.indexOf(task) : -1;
+      const projected = await this.contextCoordinator.project(messages, signal, this.pendingModelCompaction ? "requested" : "request", Math.max(0, boundary));
+      if (projected) this.pendingModelCompaction = false;
+      if (this.runCancelled || this.disposed) throw turnAbortedError("Turn aborted during context projection");
+      messages = projected ?? (await this.contextCompaction.prepareNextTurnWithoutExtensions({ message: { stopReason: "toolUse" } }, signal)).context?.messages ?? messages;
     }
-    return Array.isArray(result?.messages) ? result.messages : messages;
+    const guard = this.requiredProjection?.turnEpoch === this.turnEpoch ? this.requiredProjection : undefined;
+    return extensionContext(messages, this.extensionRunner, guard, () => {
+      signal?.throwIfAborted();
+      if (this.runCancelled || this.disposed || (guard && guard.turnEpoch !== this.turnEpoch)) throw turnAbortedError("Turn superseded during context projection");
+    }, (next) => this.contextBudget(next, "request").hardLimit, this.contextCoordinator.selected);
   }
 
   /** Mirror pi-agent-core events to extension handlers (spec 16 §6). */
@@ -2693,6 +2688,7 @@ export class DesktopAgentRuntime {
         safeJson([...new Set(config.subagentModelKeys ?? [])].sort()) &&
       // Enabling or disabling a trusted extension retires the runtime so the
       // next prompt reloads the set (spec 16 §4.3).
+      this.contextCoordinator.matches(config.contextStrategy) &&
       trustedExtensionIds(this.trustedExtensionSpecs) ===
         trustedExtensionIds(config.trustedExtensions ?? [])
     );
@@ -2704,11 +2700,12 @@ export class DesktopAgentRuntime {
    * never fails the session.
    */
   async loadTrustedExtensions(): Promise<void> {
-    if (this.disposed || this.extensionRunner || this.trustedExtensionSpecs.length === 0) return;
+    if (this.disposed || this.extensionRunner || (!this.trustedExtensionSpecs.length && !this.contextCoordinator.selected)) return;
     const runner = new TrustedExtensionRunner({
       specs: this.trustedExtensionSpecs,
       bridge: this.createExtensionBridge(),
       reservedToolNames: () => this.toolCatalog.keys(),
+      contextCoordinator: this.contextCoordinator,
     });
     this.extensionRunner = runner;
     await runner.load();
@@ -6861,7 +6858,7 @@ export class DesktopAgentRuntime {
    * remain a live tail and are kept after installation.
    */
   private maybeStartBackgroundCompaction(retentionMode: CompactionRetentionMode = "active_turn"): void {
-    this.contextCompaction.maybeStartBackgroundCompaction(retentionMode);
+    if (!this.contextCoordinator.selected) this.contextCompaction.maybeStartBackgroundCompaction(retentionMode);
   }
   private installBackgroundCompactionIfReady(wait: boolean): Promise<boolean> {
     return this.contextCompaction.installBackgroundCompactionIfReady(wait);
@@ -6959,7 +6956,7 @@ export class DesktopAgentRuntime {
       const { model, thinkingLevel } = binding;
       let next: AgentContext = { ...context, tools: this.activeTools() };
       const budget = contextBudget(model, next.messages, "request");
-      if (budget.tokens >= budget.hardLimit) {
+      if (!this.contextCoordinator.selected && budget.tokens >= budget.hardLimit) {
         if (!this.compactionEnabled) throw new Error("CONTEXT_TOO_LARGE: context exceeds the model context window");
         const compacted = await this.runCompaction("threshold", false, "active_turn");
         signal?.throwIfAborted();
@@ -7001,7 +6998,7 @@ export class DesktopAgentRuntime {
   private prepareNextTurn(turn: PrepareNextTurnContext, signal?: AbortSignal): Promise<AgentLoopTurnUpdate> {
     signal?.throwIfAborted();
     const binding = this.modelSwitch.preview(() => this.currentModelBinding());
-    if (binding.selection && binding.provider !== this.provider) {
+    if (this.contextCoordinator.selected || (binding.selection && binding.provider !== this.provider)) {
       // The next normal prepareRequest owns target validation and compaction.
       // Do not run the old model's context gate first (a larger target can fit),
       // or mutate a binding while an independent summary is still streaming.
@@ -8722,6 +8719,7 @@ export class DesktopAgentRuntime {
     if (this.disposed) throw new Error("runtime disposed");
     this.assertNotRunning();
     this.retainPendingSteering();
+    this.contextTaskStart = this.fullEntries.length;
     if (execution.sessionId !== this.sessionId) {
       throw Object.assign(new Error("approved plan belongs to another session"), {
         errorCode: "PLAN_EXECUTION_NOT_FOUND",
@@ -8862,6 +8860,7 @@ export class DesktopAgentRuntime {
       ? { ...input, text: formatSessionMessage(input.text, input.sessionMessage), sessionMessage: undefined }
       : input;
     this.retainPendingSteering();
+    this.contextTaskStart = this.fullEntries.length;
     const nextTurnId = durableTurnId?.trim() || randomUUID();
     this.hostTurnId = nextTurnId;
     this.turnId = nextTurnId;
@@ -8899,19 +8898,17 @@ export class DesktopAgentRuntime {
       // full transcript and the inspector can briefly report a window larger
       // than the model even though asynchronous compaction already finished.
       let checkpointInstalledBeforePrompt = false;
-      if (this.backgroundCompaction?.result) {
+      if (!this.contextCoordinator.selected && this.backgroundCompaction?.result) {
         checkpointInstalledBeforePrompt =
           await this.installBackgroundCompactionIfReady(false);
       }
-      const promptNeedsCompaction = this.automaticCompactionNeeded([
-        incomingUserMessage,
-      ]);
+      const promptNeedsCompaction = !this.contextCoordinator.selected && this.automaticCompactionNeeded([incomingUserMessage]);
       if (promptNeedsCompaction && this.backgroundCompaction) {
         checkpointInstalledBeforePrompt =
           await this.installBackgroundCompactionIfReady(true);
       }
       if (
-        this.automaticCompactionNeeded([incomingUserMessage])
+        !this.contextCoordinator.selected && this.automaticCompactionNeeded([incomingUserMessage])
       ) {
         const compacted = await this.runCompaction("threshold", false);
         if (!compacted) {
@@ -8947,7 +8944,7 @@ export class DesktopAgentRuntime {
       // another background job immediately would produce two consecutive
       // "Context automatically compacted" rows before the model has added any
       // new work. Tool results can still arm the next checkpoint later.
-      if (!checkpointInstalledBeforePrompt) {
+      if (!this.contextCoordinator.selected && !checkpointInstalledBeforePrompt) {
         this.maybeStartBackgroundCompaction("completed_turn");
       }
       // Rebuild pi's provider context from the durable projection before a
@@ -9228,6 +9225,7 @@ export class DesktopAgentRuntime {
     this.acceptingSteering = false;
     this.gracefulStopRequested = false;
     this.runCancelled = true;
+    this.contextCoordinator.cancel();
     this.writeProgress = undefined;
     this.assistantHistory?.clear();
     this.compactionRevision++;
@@ -9391,11 +9389,13 @@ export class DesktopAgentRuntime {
     if (this.disposed) return;
     // Close admission before any asynchronous extension teardown can yield.
     this.disposed = true;
+    const strategyDisposal = this.contextCoordinator.dispose();
     this.assistantToolBudget?.clear();
     const retirement = this.abort();
     const runner = this.extensionRunner;
     this.extensionRunner = undefined;
     await retirement;
+    await strategyDisposal;
     this.requestPrefixDiagnostics?.dispose();
     await this.browserRepl.dispose();
 

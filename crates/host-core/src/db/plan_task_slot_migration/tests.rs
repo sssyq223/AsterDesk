@@ -209,7 +209,7 @@ fn combined_upgrade_backfills_before_boot_and_preserves_backups() {
         assert_eq!(
             conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            38
+            crate::db::SCHEMA_VERSION
         );
         let backup = Connection::open(migration_backup_path(&path, stamp)).unwrap();
         assert_eq!(rows(&backup, history), approvals);
@@ -233,6 +233,6 @@ fn combined_upgrade_backfills_before_boot_and_preserves_backups() {
         drop(db);
         let reopened = Database::open(&path).unwrap();
         assert_eq!(rows(reopened.conn(), ids), before);
-        assert_eq!(migration_backup_path(&path, 38).exists(), stamp == 38);
+        assert!(migration_backup_path(&path, 38).exists());
     }
 }

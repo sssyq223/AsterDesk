@@ -143,6 +143,41 @@ test("plugin list resolves only live granted provider text and discards stale me
   assert.equal(await list(), undefined);
 });
 
+test("plugin strategy catalog rejects stale runtime declarations and revoked grants", async () => {
+  const strategy = { id: "rolling", name: "Rolling", apiVersion: 1 };
+  const row = { id: "demo.context", enabled: true, status: "ready", contextStrategies: [strategy, { ...strategy, id: "stale" }] };
+  const loaded = { ready: true, runtimeId: "current", permissions: new Set(["agent.extension"]), manifest: { id: row.id } };
+  const extension = { pluginId: row.id, pluginRuntimeId: "current", contextStrategies: [strategy] };
+  const handlers = new Map();
+  registerPluginIpc({
+    registrar: { handle(channel, handler) { handlers.set(channel, handler); } },
+    getHost: () => ({ async call(method) { assert.equal(method, "plugins.list"); return { plugins: [row] }; } }),
+    getUpdaterLocale: () => "en", plugins: { getAgentExtensions: () => [extension], getLoaded: () => loaded },
+    agentExtensions: { statusForPlugin: () => ({ state: "enabled", toolNames: [], commandNames: [], agentNames: [], diagnostics: [] }) },
+    pluginScopes: new Map(), rememberPluginScopes() {}, liveVoice: { async setVoicePlugin() {} },
+  });
+  const list = async () => (await handlers.get(shared.IPC.invoke.pluginList)()).plugins[0].contextStrategies;
+  assert.deepEqual(await list(), [strategy]);
+  extension.pluginRuntimeId = "previous";
+  assert.deepEqual(await list(), []);
+  extension.pluginRuntimeId = "current";
+  extension.pluginId = "another.plugin";
+  assert.deepEqual(await list(), []);
+  extension.pluginId = row.id;
+  loaded.permissions.clear();
+  assert.equal(await list(), undefined);
+  loaded.permissions.add("agent.extension");
+  loaded.disposing = true;
+  assert.equal(await list(), undefined);
+  loaded.disposing = false;
+  loaded.ready = false;
+  assert.equal(await list(), undefined);
+  loaded.ready = true;
+  row.enabled = false;
+  assert.equal(await list(), undefined);
+  assert.equal(row.contextStrategies.length, 2, "listing does not rewrite persisted Host metadata");
+});
+
 test("voice plugin activation follows catalog, scope and disable even with an older list in flight", async () => {
   const manifest = JSON.parse(readFileSync(new URL("../../../plugins/pi.live-voice/manifest.json", import.meta.url), "utf8"));
   assert.equal(manifest.id, "pi.live-voice");

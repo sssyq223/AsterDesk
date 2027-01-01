@@ -56,6 +56,13 @@ const provider: HostProviderRecord = {
 };
 
 describe("createHeadlessLaunchResolver", () => {
+  it.each([undefined, "pi-desktop", "plugin:demo.notes/notes"])("forwards global strategy %s without enabling headless plugin loading", async contextStrategy => {
+    const { host } = hostWith([{ ...provider, authKind: "none" }]);
+    const resolver = createHeadlessLaunchResolver({ getHost: () => host, dataDir: "/data", log: () => undefined });
+    const launch = await resolver.resolve("s1", { providerId: "p1", modelId: "gpt-a" }, { contextStrategy });
+    expect(launch.sidecarParams.contextStrategy).toBe(contextStrategy);
+    expect(launch.sidecarParams.trustedExtensions).toEqual([]);
+  });
   it.each([undefined, true, false])("passes allowSubagents=%s to the sidecar without clearing definitions", async (allowSubagents) => {
     const { host } = hostWith([{ ...provider, authKind: "none" }]);
     const resolver = createHeadlessLaunchResolver({ getHost: () => host, dataDir: "/data", log: () => undefined });

@@ -89,6 +89,8 @@ pub struct PluginSummary {
     pub fs: Option<Value>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub settings: Vec<PluginSettingDefinition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context_strategies: Vec<Value>,
     /// `manifest.i18n`, held in memory only.
     ///
     /// Display metadata that the host resolves before a row leaves the
@@ -175,6 +177,7 @@ impl PluginSummary {
     /// strings its author wrote.
     pub(crate) fn localized(&self, locale: &str) -> PluginSummary {
         let mut out = self.clone();
+        out.context_strategies = self.eligible_context_strategies();
         if let Some(name) = localized_field(self.i18n.as_ref(), locale, |entry| entry.name.as_ref())
         {
             out.name = name.clone();

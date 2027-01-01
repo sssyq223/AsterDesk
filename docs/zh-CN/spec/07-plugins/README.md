@@ -29,3 +29,4 @@
 | [16-trusted-extensions.md](/zh-CN/spec/07-plugins/16-trusted-extensions) | 受信任扩展（sidecar 内扩展面） |
 | [17-computer-use-capture.md](/zh-CN/spec/07-plugins/17-computer-use-capture) | Computer Use 窗口捕获与坐标验证 |
 | [18-slipwing-native.md](/zh-CN/spec/07-plugins/18-slipwing-native) | 原版 Slipwing CLI 桥接与一次性批准 |
+| [20-context-strategies.md](20-context-strategies.md) | 保留原生压缩的可选受信任插件历史投影 |
